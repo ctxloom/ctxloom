@@ -168,7 +168,7 @@ fn without_a_file_every_setting_is_ctxlooms_own_choice() {
         .iter()
         .filter_map(|s| match s.value {
             SettingValue::Time(t) => Some((s.name.clone(), t)),
-            SettingValue::Flag(_) => None,
+            SettingValue::Flag(_) | SettingValue::List(_) | SettingValue::Bytes(_) => None,
         })
         .collect();
     assert_eq!(
@@ -187,6 +187,78 @@ fn without_a_file_every_setting_is_ctxlooms_own_choice() {
     assert!(listed.iter().all(|s| s.file.is_none()));
     assert!(!settings.allow_prompts_off_on_host);
     assert_eq!(listed.last().unwrap().value, SettingValue::Flag(false));
+    assert_eq!(listed.last().unwrap().name, "allow_prompts_off_on_host");
+}
+
+#[test]
+fn what_a_close_does_with_ignored_files_is_set_by_two_settings_with_ctxlooms_own_defaults() {
+    let dir = TestDir::new("seat-config-ignored-defaults");
+    let settings = read_settings(&fs(), dir.path()).unwrap();
+    let listed = settings.listing();
+    let find = |name: &str| {
+        listed
+            .iter()
+            .find(|s| s.name == name)
+            .unwrap()
+            .value
+            .clone()
+    };
+    assert_eq!(
+        find("tree.build-folders"),
+        SettingValue::List(
+            [
+                "target",
+                "node_modules",
+                "dist",
+                "build",
+                ".venv",
+                "__pycache__"
+            ]
+            .map(String::from)
+            .to_vec()
+        )
+    );
+    assert_eq!(find("tree.ignored-size"), SettingValue::Bytes(1024 * 1024));
+    let rule = settings.ignored_rule();
+    assert_eq!(rule.max_bytes, 1024 * 1024);
+    assert!(rule.build_folders.contains(&"node_modules".to_owned()));
+}
+
+#[test]
+fn the_build_folders_and_the_size_are_read_from_the_file_and_name_it() {
+    let dir = TestDir::new("seat-config-ignored-set");
+    write(
+        &dir,
+        "config.json",
+        r#"{"tree.build-folders":["out","cache"],"tree.ignored-size":2048}"#,
+    );
+    let settings = read_settings(&fs(), dir.path()).unwrap();
+    let rule = settings.ignored_rule();
+    assert_eq!(rule.build_folders, ["out", "cache"]);
+    assert_eq!(rule.max_bytes, 2048);
+    let file = dir.path().join("config.json");
+    let listed = settings.listing();
+    let named = |name: &str| listed.iter().find(|s| s.name == name).unwrap().file.clone();
+    assert_eq!(named("tree.build-folders").as_deref(), Some(file.as_path()));
+    assert_eq!(named("tree.ignored-size").as_deref(), Some(file.as_path()));
+}
+
+#[test]
+fn a_build_folder_that_is_no_name_and_a_size_that_is_no_number_are_errors_naming_the_key() {
+    let dir = TestDir::new("seat-config-ignored-bad");
+    for (text, key) in [
+        (r#"{"tree.build-folders":"target"}"#, "tree.build-folders"),
+        (r#"{"tree.build-folders":["a/b"]}"#, "tree.build-folders"),
+        (r#"{"tree.build-folders":[""]}"#, "tree.build-folders"),
+        (r#"{"tree.build-folders":[1]}"#, "tree.build-folders"),
+        (r#"{"tree.ignored-size":"1M"}"#, "tree.ignored-size"),
+        (r#"{"tree.ignored-size":-1}"#, "tree.ignored-size"),
+    ] {
+        write(&dir, "config.json", text);
+        let error = read_settings(&fs(), dir.path()).unwrap_err();
+        assert_eq!(error.code(), "seat-config-bad-value", "{text}");
+        assert_eq!(error.parts().1, key, "{text}");
+    }
 }
 
 #[test]

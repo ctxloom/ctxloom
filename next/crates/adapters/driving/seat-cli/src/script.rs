@@ -192,6 +192,7 @@ impl Desk for Script {
             wire::close_seat_answer::Answer::Closed(wire::close_seat_answer::Closed {
                 seat: request.seat.clone(),
                 kept_worktree: String::new(),
+                kept_ignored: Vec::new(),
                 children: Vec::new(),
             })
         });

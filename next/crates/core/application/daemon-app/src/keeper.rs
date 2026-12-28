@@ -40,6 +40,13 @@ pub const TOOK_MESSAGE: seat_ports::Moment = seat_ports::Moment::new("daemon-too
 /// How long a stop whose time is over on the clock is given, in real time, for an end that is on its way.
 const END_ON_ITS_WAY: std::time::Duration = std::time::Duration::from_secs(3);
 
+/// What a close kept of a seat's worktree: where, and the small ignored files that are the reason (none when it is unsaved work).
+#[derive(Default)]
+struct Kept {
+    folder: Option<std::path::PathBuf>,
+    ignored: Vec<String>,
+}
+
 /// The person's door to the daemon.
 #[derive(Clone)]
 pub struct Keeper {
@@ -526,7 +533,7 @@ impl Keeper {
 
     /// What became of a closed seat's worktree: where it is kept, if it is. The seat is closed when its run is over; the worktree is
     /// given back by the reactor, and asked again here it says what became of it, never both at once.
-    async fn kept_of(&self, seat: &str) -> Reply<Option<std::path::PathBuf>> {
+    async fn kept_of(&self, seat: &str) -> Reply<Kept> {
         self.core.work.texts.forget(seat);
         self.wait_end(seat, false).await?;
         let facts = self.core.facts(seat).await.map_err(unavailable)?;
@@ -538,11 +545,19 @@ impl Keeper {
                     .close_tree(site_of(&self.core.work, seat))
                     .await;
                 match closed {
-                    Ok(tree_ports::Closed::Kept { folder, .. }) => Some(folder),
-                    _ => None,
+                    Ok(tree_ports::Closed::Kept {
+                        folder, because, ..
+                    }) => Kept {
+                        folder: Some(folder),
+                        ignored: match because {
+                            tree_ports::KeptBecause::SmallIgnored { files } => files,
+                            _ => Vec::new(),
+                        },
+                    },
+                    _ => Kept::default(),
                 }
             }
-            _ => None,
+            _ => Kept::default(),
         })
     }
 
@@ -561,21 +576,23 @@ impl Keeper {
                 Unclosable::Unavailable(why) => unavailable(why),
             })?;
         let mut children = Vec::new();
-        let mut kept_worktree = None;
+        let mut kept_here = Kept::default();
         for closed in order {
             let kept = self.kept_of(&closed).await?;
             if closed == seat.as_str() {
-                kept_worktree = kept;
+                kept_here = kept;
             } else {
                 children.push(ClosedChild {
                     seat: SeatName::from(closed.as_str()),
-                    kept_worktree: kept,
+                    kept_worktree: kept.folder,
+                    kept_ignored: kept.ignored,
                 });
             }
         }
         Ok(Closed {
             seat,
-            kept_worktree,
+            kept_worktree: kept_here.folder,
+            kept_ignored: kept_here.ignored,
             children,
         })
     }

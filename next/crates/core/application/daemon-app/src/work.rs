@@ -321,7 +321,8 @@ impl Work {
     ) -> Result<tree_ports::Closed, tree_ports::TreeError> {
         let _one = self.trees.lock().await;
         let trees = self.outside.trees.clone();
-        tokio::task::spawn_blocking(move || trees.close(&site))
+        let ignored = self.outside.config.ignored_rule();
+        tokio::task::spawn_blocking(move || trees.close_with(&site, &ignored))
             .await
             .unwrap_or_else(|e| {
                 Err(tree_ports::TreeError::Git {

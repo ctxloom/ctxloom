@@ -197,11 +197,14 @@ message CloseSeatAnswer {
     string kept_worktree = 2;
     // The children that a close with children closed first, the deepest first.
     repeated ClosedChild children = 120;
+    // The small files that version control ignores, which are why the worktree is kept; empty when something is not saved instead.
+    repeated string kept_ignored = 121;
   }
   message ClosedChild {
     string seat = 1;
     // Its worktree, kept for what is in it; empty when it is gone or there was none.
     string kept_worktree = 2;
+    repeated string kept_ignored = 3;
   }
 }
 
@@ -418,7 +421,14 @@ message StopDaemonAnswer {
 message ShowSettingsRequest {}
 message Setting {
   string name = 1;
-  oneof value { google.protobuf.Duration time = 2; bool flag = 3; }
+  oneof value {
+    google.protobuf.Duration time = 2;
+    bool flag = 3;
+    StringList list = 120;
+    // A size in bytes.
+    uint64 bytes = 121;
+  }
+  message StringList { repeated string items = 1; }
   // The file it was read from; empty when it is ctxloom's own choice.
   string file = 4;
 }

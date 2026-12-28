@@ -480,12 +480,14 @@ impl PersonDoor for PersonService {
                 Answer::Closed(Closed {
                     seat: c.seat.to_string(),
                     kept_worktree: c.kept_worktree.map(|p| path(&p)).unwrap_or_default(),
+                    kept_ignored: c.kept_ignored,
                     children: c
                         .children
                         .into_iter()
                         .map(|c| wire::close_seat_answer::ClosedChild {
                             seat: c.seat.to_string(),
                             kept_worktree: c.kept_worktree.map(|p| path(&p)).unwrap_or_default(),
+                            kept_ignored: c.kept_ignored,
                         })
                         .collect(),
                 })
@@ -786,6 +788,10 @@ impl PersonDoor for PersonService {
                             value: Some(match s.value {
                                 SettingValue::Time(t) => wire::setting::Value::Time(duration(t)),
                                 SettingValue::Flag(f) => wire::setting::Value::Flag(f),
+                                SettingValue::List(items) => {
+                                    wire::setting::Value::List(wire::setting::StringList { items })
+                                }
+                                SettingValue::Bytes(n) => wire::setting::Value::Bytes(n),
                             }),
                         })
                         .collect(),

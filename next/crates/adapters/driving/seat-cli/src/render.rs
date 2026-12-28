@@ -519,6 +519,8 @@ pub fn settings(settings: &[wire::Setting], json: bool) -> String {
                 )),
                 Some(wire::setting::Value::Flag(true)) => "on".to_owned(),
                 Some(wire::setting::Value::Flag(false)) => "off".to_owned(),
+                Some(wire::setting::Value::List(list)) => list.items.join(", "),
+                Some(wire::setting::Value::Bytes(n)) => format!("{n} bytes"),
                 None => "-".to_owned(),
             };
             let source = if s.file.is_empty() {

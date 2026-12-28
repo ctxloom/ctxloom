@@ -16,8 +16,8 @@ mod types;
 
 pub use error::{diagnostic_samples, TreeError, EN_US};
 pub use types::{
-    branch_for, valid_seat, Closed, KeptBecause, NoTree, Placement, SeatSite, SeatTree, TreeAnswer,
-    BRANCH_PREFIX,
+    branch_for, valid_seat, Closed, IgnoredRule, KeptBecause, NoTree, Placement, SeatSite,
+    SeatTree, TreeAnswer, BRANCH_PREFIX, BUILD_FOLDERS, IGNORED_BYTES,
 };
 
 /// Makes and takes back the worktrees of seats.
@@ -35,4 +35,10 @@ pub trait SeatTrees {
     /// nothing in it is unsaved, the branch never. What is kept is said,
     /// with the reason; a kept folder is not an error.
     fn close(&self, site: &SeatSite) -> Result<Closed, TreeError>;
+
+    /// As [`SeatTrees::close`], with the rule for the files that version control ignores. An implementation that has no such files
+    /// to tell of leaves it to `close`.
+    fn close_with(&self, site: &SeatSite, _ignored: &IgnoredRule) -> Result<Closed, TreeError> {
+        self.close(site)
+    }
 }

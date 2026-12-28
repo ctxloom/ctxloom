@@ -133,6 +133,7 @@ impl PersonKeeper for Keeper {
             noted.map(|()| Closed {
                 seat,
                 kept_worktree: Some("/trees/x".into()),
+                kept_ignored: vec!["deploy.key".into()],
                 children: Vec::new(),
             })
         })
@@ -143,9 +144,11 @@ impl PersonKeeper for Keeper {
             noted.map(|()| Closed {
                 seat,
                 kept_worktree: None,
+                kept_ignored: Vec::new(),
                 children: vec![seat_ports::ClosedChild {
                     seat: "brisk-copper-moth".into(),
                     kept_worktree: Some("/trees/c".into()),
+                    kept_ignored: vec!["a.key".into(), "b.key".into()],
                 }],
             })
         })
@@ -596,7 +599,7 @@ async fn a_call_the_keeper_cannot_answer_now_is_unavailable_and_repeats_under_it
     assert_eq!(first.code(), Code::Unavailable);
     let second = client.close_seat(request).await.unwrap().into_inner();
     assert!(
-        matches!(second.answer, Some(wire::close_seat_answer::Answer::Closed(c)) if c.kept_worktree == "/trees/x")
+        matches!(second.answer, Some(wire::close_seat_answer::Answer::Closed(c)) if c.kept_worktree == "/trees/x" && c.kept_ignored == ["deploy.key"])
     );
     assert_eq!(
         keeper.asked(),
@@ -625,6 +628,7 @@ async fn a_close_with_children_reaches_the_keepers_close_with_children_and_names
     assert_eq!(closed.children.len(), 1);
     assert_eq!(closed.children[0].seat, "brisk-copper-moth");
     assert_eq!(closed.children[0].kept_worktree, "/trees/c");
+    assert_eq!(closed.children[0].kept_ignored, ["a.key", "b.key"]);
     assert_eq!(
         keeper.asked(),
         vec!["close-with-children c-1 amber-quiet-heron"]

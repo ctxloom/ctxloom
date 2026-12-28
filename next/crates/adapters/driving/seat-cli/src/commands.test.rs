@@ -677,6 +677,7 @@ async fn close_names_a_worktree_that_is_kept() {
         wire::close_seat_answer::Closed {
             seat: "x-y".into(),
             kept_worktree: "/trees/x-y".into(),
+            kept_ignored: Vec::new(),
             children: Vec::new(),
         },
     ));
@@ -699,14 +700,17 @@ async fn close_with_children_asks_for_it_and_names_each_closed_seat_deepest_firs
         wire::close_seat_answer::Closed {
             seat: "x-y".into(),
             kept_worktree: String::new(),
+            kept_ignored: Vec::new(),
             children: vec![
                 wire::close_seat_answer::ClosedChild {
                     seat: "leaf-one".into(),
                     kept_worktree: "/trees/leaf-one".into(),
+                    kept_ignored: vec!["deploy.key".into(), "secrets/one.key".into()],
                 },
                 wire::close_seat_answer::ClosedChild {
                     seat: "mid-two".into(),
                     kept_worktree: String::new(),
+                    kept_ignored: Vec::new(),
                 },
             ],
         },
@@ -731,6 +735,12 @@ async fn close_with_children_asks_for_it_and_names_each_closed_seat_deepest_firs
     );
     assert!(leaf < mid && mid < top, "{said}");
     assert!(said.contains("/trees/leaf-one is kept"), "{said}");
+    assert!(
+        said.contains(
+            "small files that version control ignores are in it: deploy.key, secrets/one.key"
+        ),
+        "{said}"
+    );
 }
 
 #[tokio::test]

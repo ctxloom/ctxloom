@@ -196,6 +196,8 @@ pub struct Closed {
     pub seat: SeatName,
     /// Its worktree, kept because something in it is not committed, or because small files that version control ignores are in it.
     pub kept_worktree: Option<PathBuf>,
+    /// The small files that version control ignores, which are the reason it is kept; none when something is not saved, or nothing is kept.
+    pub kept_ignored: Vec<String>,
     /// The seats that a close with children closed first, the deepest first, each with its worktree if one is kept; none otherwise.
     pub children: Vec<ClosedChild>,
 }
@@ -205,6 +207,7 @@ pub struct Closed {
 pub struct ClosedChild {
     pub seat: SeatName,
     pub kept_worktree: Option<PathBuf>,
+    pub kept_ignored: Vec<String>,
 }
 
 // --- the list -----------------------------------------------------------------------------------------------------------------
@@ -424,6 +427,10 @@ pub struct DaemonStopped {
 pub enum SettingValue {
     Time(Duration),
     Flag(bool),
+    /// Names, such as the folders that hold build output.
+    List(Vec<String>),
+    /// A size in bytes.
+    Bytes(u64),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

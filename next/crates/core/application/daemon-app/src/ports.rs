@@ -59,6 +59,10 @@ pub trait Config: Send + Sync {
     fn times(&self) -> Result<Times, Refusal>;
     /// The settings in force, each with where it comes from.
     fn listing(&self) -> Result<Vec<Setting>, Refusal>;
+    /// What a close does with the files that version control ignores: which folders are build output, and how much is kept.
+    fn ignored_rule(&self) -> tree_ports::IgnoredRule {
+        tree_ports::IgnoredRule::default()
+    }
     /// The role, if it may be opened here: refused when it is not there, when its file is wrong, when it says container and when its
     /// prompts are off and the setting does not allow it.
     fn admit(&self, role: &str) -> Result<Admitted, Refusal>;

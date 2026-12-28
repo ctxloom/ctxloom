@@ -3430,6 +3430,7 @@ dependencies = [
  "seat-ports",
  "serde_json",
  "test-dir",
+ "tree-ports",
 ]
 
 [[package]]

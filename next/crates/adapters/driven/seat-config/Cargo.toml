@@ -13,6 +13,7 @@ duration-text.workspace = true
 file-system.workspace = true
 seat-ports.workspace = true
 serde_json.workspace = true
+tree-ports.workspace = true
 
 [dev-dependencies]
 os.workspace = true

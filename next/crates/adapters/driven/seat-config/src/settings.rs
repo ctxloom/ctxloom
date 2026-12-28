@@ -8,11 +8,17 @@ use std::time::Duration;
 use file_system::Fs;
 use seat_ports::{Setting, SettingValue};
 use serde_json::Value;
+use tree_ports::IgnoredRule;
 
 use crate::error::ConfigError;
 
 /// The setting that lets a role with its prompts off run on the host. Off unless set.
 pub const ALLOW_PROMPTS_OFF_ON_HOST: &str = "allow_prompts_off_on_host";
+
+/// The folders that hold build output: a close throws away what version control ignores in them. `[inferred]` name.
+pub const BUILD_FOLDERS: &str = "tree.build-folders";
+/// How much of what version control ignores outside them a close keeps, in bytes, in all. `[inferred]` name.
+pub const IGNORED_SIZE: &str = "tree.ignored-size";
 
 pub const ASK_WAIT: &str = "ask.wait";
 pub const GIVE_UP_AFTER: &str = "child.give-up-after";
@@ -37,6 +43,8 @@ pub struct Settings {
     /// What a turn has to finish at an incompatible upgrade.
     pub upgrade_turn_wait: Duration,
     pub allow_prompts_off_on_host: bool,
+    /// What a close does with the files that version control ignores.
+    ignored: IgnoredRule,
     file: PathBuf,
     set: Vec<&'static str>,
 }
@@ -50,12 +58,19 @@ impl Settings {
             stop_wait: Duration::from_secs(10),
             upgrade_turn_wait: Duration::from_secs(10 * 60),
             allow_prompts_off_on_host: false,
+            ignored: IgnoredRule::default(),
             file,
             set: Vec::new(),
         }
     }
 
-    /// Each setting with its value and where it comes from: the five times in the order of their names, then the flag.
+    /// What a close does with the files that version control ignores.
+    pub fn ignored_rule(&self) -> IgnoredRule {
+        self.ignored.clone()
+    }
+
+    /// Each setting with its value and where it comes from: the five times in the order of their names, the two of what a close does
+    /// with ignored files, then the flag.
     pub fn listing(&self) -> Vec<Setting> {
         let from = |name: &str| self.set.contains(&name).then(|| self.file.clone());
         let time = |name: &'static str, value: Duration| Setting {
@@ -70,12 +85,35 @@ impl Settings {
             time(STOP_WAIT, self.stop_wait),
             time(TURN_WAIT, self.upgrade_turn_wait),
             Setting {
+                name: BUILD_FOLDERS.to_owned(),
+                value: SettingValue::List(self.ignored.build_folders.clone()),
+                file: from(BUILD_FOLDERS),
+            },
+            Setting {
+                name: IGNORED_SIZE.to_owned(),
+                value: SettingValue::Bytes(self.ignored.max_bytes),
+                file: from(IGNORED_SIZE),
+            },
+            Setting {
                 name: ALLOW_PROMPTS_OFF_ON_HOST.to_owned(),
                 value: SettingValue::Flag(self.allow_prompts_off_on_host),
                 file: from(ALLOW_PROMPTS_OFF_ON_HOST),
             },
         ]
     }
+}
+
+/// A list of folder names: strings that name one folder each, so none is empty or holds a slash.
+fn folder_names(value: &Value) -> Option<Vec<String>> {
+    value
+        .as_array()?
+        .iter()
+        .map(|v| {
+            v.as_str()
+                .filter(|n| !n.is_empty() && !n.contains('/'))
+                .map(str::to_owned)
+        })
+        .collect()
 }
 
 /// The settings of `data`'s `config.json`; a home without the file has ctxloom's own choices.
@@ -104,7 +142,7 @@ pub fn read_settings(fs: &dyn Fs, data: &Path) -> Result<Settings, ConfigError> 
         });
     };
     let mut known: Vec<&'static str> = TIMES.to_vec();
-    known.push(ALLOW_PROMPTS_OFF_ON_HOST);
+    known.extend([BUILD_FOLDERS, IGNORED_SIZE, ALLOW_PROMPTS_OFF_ON_HOST]);
     for (key, value) in &object {
         let Some(name) = known.iter().copied().find(|k| k == key) else {
             return Err(ConfigError::BadKey {
@@ -113,7 +151,20 @@ pub fn read_settings(fs: &dyn Fs, data: &Path) -> Result<Settings, ConfigError> 
                 allowed: known.join(", "),
             });
         };
-        if name == ALLOW_PROMPTS_OFF_ON_HOST {
+        let bad = |allowed: &str| ConfigError::BadValue {
+            file: file.clone(),
+            key: key.clone(),
+            allowed: allowed.into(),
+        };
+        if name == BUILD_FOLDERS {
+            settings.ignored.build_folders = folder_names(value).ok_or_else(|| {
+                bad("a list of folder names, none with a slash, such as [\"target\"]")
+            })?;
+        } else if name == IGNORED_SIZE {
+            settings.ignored.max_bytes = value
+                .as_u64()
+                .ok_or_else(|| bad("a size in bytes, a whole number such as 1048576"))?;
+        } else if name == ALLOW_PROMPTS_OFF_ON_HOST {
             settings.allow_prompts_off_on_host =
                 value.as_bool().ok_or_else(|| ConfigError::BadValue {
                     file: file.clone(),

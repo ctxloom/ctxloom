@@ -791,28 +791,48 @@ fn closed_text(closed: &wire::close_seat_answer::Closed, json: bool) -> String {
         return render::pretty(&serde_json::json!({
             "seat": closed.seat,
             "kept_worktree": (!closed.kept_worktree.is_empty()).then_some(&closed.kept_worktree),
+            "kept_ignored": closed.kept_ignored,
             "children": closed.children.iter().map(|c| serde_json::json!({
                 "seat": c.seat,
                 "kept_worktree": (!c.kept_worktree.is_empty()).then_some(&c.kept_worktree),
+                "kept_ignored": c.kept_ignored,
             })).collect::<Vec<_>>(),
         }));
     }
     let mut out = String::new();
     // The children come first, as they were closed: the deepest first.
     for child in &closed.children {
-        out.push_str(&closed_line(&child.seat, &child.kept_worktree));
+        out.push_str(&closed_line(
+            &child.seat,
+            &child.kept_worktree,
+            &child.kept_ignored,
+        ));
     }
-    out.push_str(&closed_line(&closed.seat, &closed.kept_worktree));
+    out.push_str(&closed_line(
+        &closed.seat,
+        &closed.kept_worktree,
+        &closed.kept_ignored,
+    ));
     out
 }
 
-/// One closed seat, and where its worktree is kept if it is.
-fn closed_line(seat: &str, kept_worktree: &str) -> String {
+/// One closed seat, and where its worktree is kept if it is, with the small ignored files that keep it when they do.
+fn closed_line(seat: &str, kept_worktree: &str, kept_ignored: &[String]) -> String {
     let mut out = format!("closed {}\n", plain::line(seat));
-    if !kept_worktree.is_empty() {
+    if kept_worktree.is_empty() {
+        return out;
+    }
+    if kept_ignored.is_empty() {
         out.push_str(&format!(
-            "its worktree {} is kept, because something in it is not saved: a change that is not committed, or a small file that version control ignores\n",
+            "its worktree {} is kept, because something in it is not committed\n",
             plain::line(kept_worktree)
+        ));
+    } else {
+        let named: Vec<String> = kept_ignored.iter().map(|f| plain::line(f)).collect();
+        out.push_str(&format!(
+            "its worktree {} is kept, because small files that version control ignores are in it: {}\n",
+            plain::line(kept_worktree),
+            named.join(", ")
         ));
     }
     out

@@ -1,0 +1,67 @@
+//! A message that the agent took while its runner was killed before it told the daemon: the runner's own record holds it, and the
+//! daemon learns of it when the runner is found gone, so that the one who sent it is told that it may have been lost.
+
+mod common;
+
+use common::*;
+use run::domain::TurnStarted;
+use runner_wire::wire::SendMessage;
+use runner_wire::RunnerAsks as _;
+use runner_wire_nats::NatsAsks;
+
+async fn quiet(node: &Node) {
+    let app = std::sync::Arc::clone(&node.daemon().app);
+    node.on(async move { app.quiet().await }).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_that_only_the_runners_record_says_was_taken_is_told_as_maybe_lost_to_its_sender()
+{
+    let world = World::new("handed-over-record");
+    let node = world.start().await;
+    let (person, run) = open_terminal(&node, "own", "planner").await;
+    let child = open_child(&world, &person, "c1", "dev").await;
+    let runner = Runner::start(&world, "runner.db").await;
+    let lock = world.take(&person);
+    runner.connected(&person, &run, pid()).await;
+    quiet(&node).await;
+    // The child writes to the person's seat, which accepts it and posts it to its run.
+    let asks = NatsAsks::new(world.nats().client().await, &child);
+    asks.send_message(
+        "m1".to_owned(),
+        SendMessage {
+            to: person.clone(),
+            text: "check the tests".to_owned(),
+            way: 1,
+        },
+    )
+    .await
+    .expect("sent");
+    quiet(&node).await;
+    // The agent took it and began its turn; the runner kept that, and was killed before it could say so to the daemon.
+    let id = daemon_app::core::agent_call(&child, "m1");
+    world
+        .records
+        .hold(vec![TurnStarted { messages: vec![id] }.into()]);
+    drop(lock);
+    wait_for_event(&node, &person, "RunEnded", 1).await;
+    quiet(&node).await;
+    let told: Vec<String> = seat_events(&node, &child)
+        .await
+        .iter()
+        .filter_map(|e| match e {
+            seat::domain::SeatEvent::MessageAccepted(m) if m.text.from == "ctxloom" => {
+                Some(m.text.text.clone())
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(
+        told[0].contains("check the tests") && told[0].contains("lost"),
+        "{}",
+        told[0]
+    );
+    runner.shutdown().await;
+    node.shutdown().await;
+}

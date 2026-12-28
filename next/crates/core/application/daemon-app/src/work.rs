@@ -148,9 +148,20 @@ impl Work {
     /// it: or the seat would hang with a run that nobody lives.
     pub async fn runner_gone(&self, run: &str) {
         // What its record says of its end, if the runner got so far: its agent's exit, which it was to tell and could not.
-        let over = self.recorded(run).await.and_then(|r| r.over);
+        let recorded = self.recorded(run).await;
+        let over = recorded.as_ref().and_then(|r| r.over.clone());
+        // What its agent took in the turn that was open, and the runner was cut off before it could say so: the record is the run's own.
+        let taken = recorded
+            .and_then(|r| r.cut)
+            .map(|cut| cut.messages)
+            .unwrap_or_default();
         loop {
-            match self.try_gone(run, over.as_ref()).await {
+            // SYNC-REQUIRED: what was taken is said before the end, which the seat ignores for a run that is over.
+            let done = match self.tell_taken(run, &taken).await {
+                Ok(()) => self.try_gone(run, over.as_ref()).await,
+                Err(why) => Err(why),
+            };
+            match done {
                 Ok(()) => return,
                 Err(why) => {
                     self.log("a runner's loss could not be told to its seat", &why);
@@ -162,6 +173,25 @@ impl Work {
                 }
             }
         }
+    }
+
+    /// The messages of the turn that the record holds as open are handed over, as the runner would have said. Said before the run's
+    /// end, which is the seat's to count what was given and not answered (a seat ignores it when it already knows, or the run is over).
+    async fn tell_taken(&self, run: &str, taken: &[String]) -> Result<(), String> {
+        let shop = self
+            .handle
+            .shop()
+            .ok_or_else(|| "the daemon has not started".to_owned())?;
+        for id in taken {
+            SeatClient::new(shop.clone())
+                .record_handed_over(crate::shop::root(seat_of(run)))
+                .run(run)
+                .message(id)
+                .send(&format!("gone-handed-{run}-{id}"), LIMIT)
+                .await
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(())
     }
 
     /// What the kept record of `run` says, read only: of a run whose runner is gone, and of one whose runner lives (it reads as it stands).

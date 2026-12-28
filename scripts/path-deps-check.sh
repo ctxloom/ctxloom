@@ -29,7 +29,9 @@
 # (crates/<ring>/<role>/<crate>), and the table is next/arch-rules.toml's (its
 # roles, its @classes, its dev_checked: a dev edge is judged only for those),
 # so an edge to the old workspace has the same rule as an edge within next/
-# (arch-lint reads one workspace and cannot see it). Only with --next, which is
+# (arch-lint reads one workspace and cannot see it). An edge the owner admitted
+# is an [[edge]] (from, to, optional kind, reason) of next/old-edges.toml; one
+# that no refused edge uses is stale and fails. Only with --next, which is
 # what the gate of next/ runs. With --next, what is IN FORCE when next/ builds is judged as
 # well, from the working copy: no cargo config cargo reads for next/ (next/.cargo
 # and every directory above it, and $CARGO_HOME) holds a [patch] or `paths`,
@@ -217,7 +219,7 @@ def permitted(allow_list, classes, role, crate):
 def check_old_edges():
     ws = next_docs.get("next/Cargo.toml", {}).get("workspace", {})
     ws_deps = ws.get("dependencies", {}) if isinstance(ws, dict) else {}
-    edges = []  # (manifest, source role, kind, dep name, old crate, old role)
+    edges = []  # (manifest, source role, kind, dep name, old crate, old role, member)
     for path, doc in sorted(next_docs.items()):
         m = re.fullmatch(r"next/crates/([^/]+/[^/]+)/[^/]+/Cargo\.toml", path)
         if not m:
@@ -244,8 +246,22 @@ def check_old_edges():
                 crate = spec.get("package", dep.get("package", name))
                 t = target.split("/")
                 role = "/".join(t[1:3]) if len(t) == 4 and t[0] == "crates" else None
-                edges.append((path, m.group(1), kind, name, crate, role))
+                edges.append((path, m.group(1), kind, name, crate, role, doc.get("package", {}).get("name")))
+    admitted = []
+    if "next/old-edges.toml" in entries:
+        try:
+            listed = tomllib.loads(blob_text("next/old-edges.toml")).get("edge", [])
+        except tomllib.TOMLDecodeError as e:
+            findings.append("next/old-edges.toml: does not parse (%s); the admitted edges cannot be read" % e)
+            listed = []
+        for entry in listed:
+            if all(isinstance(entry.get(k), str) and entry[k] for k in ("from", "to", "reason")):
+                admitted.append([entry, False])
+            else:
+                findings.append("next/old-edges.toml: an [[edge]] needs from, to and a reason: %s" % entry)
     if not edges:
+        for entry, _ in admitted:
+            findings.append("next/old-edges.toml: stale, no edge of %s to %s" % (entry["from"], entry["to"]))
         return
     if "next/arch-rules.toml" not in entries:
         findings.append("next/arch-rules.toml: not tracked, so the edges to the old workspace cannot be judged by role")
@@ -257,9 +273,15 @@ def check_old_edges():
         return
     roles, classes = rules.get("roles", {}), rules.get("classes", {})
     dev_checked = rules.get("dev_checked", [])
-    for path, src_role, kind, name, crate, role in edges:
+    for path, src_role, kind, name, crate, role, member in edges:
         if kind == "dev" and src_role not in dev_checked:
             continue
+        if role is not None and src_role in roles and not permitted(roles[src_role].get("allow", []), classes, role, crate):
+            hit = [a for a in admitted if a[0]["from"] == member and a[0]["to"] == crate and a[0].get("kind", kind) == kind]
+            if hit:
+                for a in hit:
+                    a[1] = True
+                continue
         label = "%s: [%s-dependencies] %s -> the old crate %s" % (path, kind, name, crate)
         if role is None:
             findings.append("%s: it does not lie at crates/<ring>/<role>/<crate> of the root, so its role is unknown" % label)
@@ -267,6 +289,9 @@ def check_old_edges():
             findings.append("%s (%s): %s has no rule in next/arch-rules.toml" % (label, role, src_role))
         elif not permitted(roles[src_role].get("allow", []), classes, role, crate):
             findings.append("%s (%s): refused for %s: %s" % (label, role, src_role, roles[src_role].get("rule", "no reason given")))
+    for entry, used in admitted:
+        if not used:
+            findings.append("next/old-edges.toml: stale, no refused edge of %s to %s" % (entry["from"], entry["to"]))
 
 def config_files(start):
     seen, out = set(), []
@@ -324,7 +349,7 @@ if findings:
     if len(findings) > 38:
         print("+%d more, see the log" % (len(findings) - 38))
     if any(": refused for " in f or " has no rule in " in f for f in findings):
-        print("an edge to an old crate: pass the trait or function in from the composition root, or move the test to where it may name both; the table is next/arch-rules.toml, with no exception for old code")
+        print("an edge to an old crate: pass the trait or function in from the composition root, or move the test to where it may name both; the table is next/arch-rules.toml, admitted only in next/old-edges.toml, with its reason")
     print("fix: " + FIX)
     if any("next/" in f for f in findings):
         print("next/: " + NEXT_FIX + "; a local angzarr (cargo local-pins, .cargo/local-pins.toml) is for the old side: build next/ where no config of it is in force")

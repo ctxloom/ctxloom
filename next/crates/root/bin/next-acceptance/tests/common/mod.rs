@@ -8,12 +8,16 @@
 )]
 
 use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
+use std::process::{Child, Command};
 
 use next_acceptance::reasons::Why;
 use next_acceptance::sentences::dispatch;
 use next_acceptance::stand_in::AgentDir;
 use next_acceptance::world::World;
 use serde_json::{json, Value};
+use worker_ports::{At, Clock};
+use worker_test_support::SharedClock;
 
 /// A world in which the agent of `worker` has said `events`, each as of the process `pid`.
 pub fn world_with(worker: &str, events: &[(u32, Value)]) -> World {
@@ -88,4 +92,37 @@ pub fn world_that_hears(
     );
     answers.install(&mut world, "ctxloom-next");
     world
+}
+
+/// A process of the test home, so that something runs there; ended with the test, also when it fails.
+pub struct Running(Child);
+
+impl Running {
+    pub fn in_home(test: &Path) -> Running {
+        Running(
+            Command::new("sleep")
+                .arg("300")
+                .env(worker_test_support::TEST_HOME_VARIABLE, test)
+                .spawn()
+                .expect("sleep"),
+        )
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// Sleeps on the shared clock until `at`, in a thread of its own; the sleeper is on the clock when this returns. Gives the time at
+/// which it woke.
+pub fn sleeper(clock: &SharedClock, at: At) -> std::thread::JoinHandle<At> {
+    let clock: &'static SharedClock = Box::leak(Box::new(clock.clone()));
+    let asleep = clock.sleep_until(at);
+    std::thread::spawn(move || {
+        futures::executor::block_on(asleep);
+        clock.now()
+    })
 }

@@ -580,7 +580,7 @@ fn apply(world: &mut World, name: &str, fact: &Fact, existed: bool) -> Check {
                 name,
                 json!({"op":"ask","tool":tool,"input":{"command":input}}),
             )?;
-            world.wait_event(name, "asking", 1)?;
+            world.wait_ask_taken(name)?;
         }
         Fact::WaitsForAnswer => {
             order(
@@ -588,7 +588,7 @@ fn apply(world: &mut World, name: &str, fact: &Fact, existed: bool) -> Check {
                 name,
                 json!({"op":"ask","tool":"Bash","input":{"command":"rm -rf build/"}}),
             )?;
-            world.wait_event(name, "asking", 1)?;
+            world.wait_ask_taken(name)?;
         }
         Fact::RunsCommand => {
             order(

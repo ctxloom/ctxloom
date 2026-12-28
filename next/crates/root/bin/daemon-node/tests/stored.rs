@@ -17,6 +17,10 @@ async fn quiet(node: &Node) {
 }
 
 /// The world, with the older store in place of the daemon's file.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test copies a fixture into a directory of its own"
+)]
 fn world_over_the_older_store(name: &str) -> World {
     let world = World::new(name);
     let from = Path::new(env!("CARGO_MANIFEST_DIR"))

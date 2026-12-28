@@ -17,6 +17,10 @@ use words::domain::Way;
 
 /// A copy of the older run's file in `dir`, its stream keyed by the root that the tests' rig reads (a root is a key of the stream; the
 /// pages are not touched), and cut to its first `keep` events, with every cursor at `next` but the feeder's, which is at `feeder`.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test copies a fixture into a directory of its own"
+)]
 async fn older_run(dir: &TestDir, keep: i64, next: i64, feeder: i64) -> PathBuf {
     let from = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../../adapters/driven/run-records/tests/fixtures/mvp-88e9f4055-run.db");

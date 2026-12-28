@@ -267,10 +267,47 @@ fn a_real_orchestrator_and_a_real_child_do_the_whole_loop() {
         &format!("ctxloom seat transcript {CHILD}"),
         |s| s.contains("STOPPED"),
     );
-    let last = until(
+    let _after_interrupt = until(
         &mut world,
         &|| terminal.screen(),
         "the child is idle after the interrupt",
+        60,
+        "ctxloom seat list",
+        |s| {
+            s.lines()
+                .any(|l| l.starts_with(CHILD) && l.contains("idle"))
+        },
+    );
+    // A clear: the new conversation begins with nothing to be given, is shown idle, and answers the next message.
+    say(&mut world, &format!("ctxloom seat clear {CHILD}"));
+    until(
+        &mut world,
+        &|| terminal.screen(),
+        "the cleared child is idle",
+        60,
+        "ctxloom seat list",
+        |s| {
+            s.lines()
+                .any(|l| l.starts_with(CHILD) && l.contains("idle"))
+        },
+    );
+    say(
+        &mut world,
+        &format!("ctxloom seat send {CHILD} wake \"Reply only CLEARED.\""),
+    );
+    let cleared = until(
+        &mut world,
+        &|| terminal.screen(),
+        "the cleared child answers",
+        120,
+        &format!("ctxloom seat transcript {CHILD}"),
+        |s| s.contains("CLEARED"),
+    );
+    println!("== the child after the clear\n{cleared}");
+    let last = until(
+        &mut world,
+        &|| terminal.screen(),
+        "the child is idle after the clear",
         60,
         "ctxloom seat list",
         |s| {

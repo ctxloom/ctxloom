@@ -151,7 +151,7 @@ impl Work {
         }
     }
 
-    /// What the kept record of `run` says, read only: the caller has seen its runner gone.
+    /// What the kept record of `run` says, read only: of a run whose runner is gone, and of one whose runner lives (it reads as it stands).
     pub async fn recorded(&self, run: &str) -> Option<crate::recorded::Recorded> {
         let seat = Self::name(seat_of(run));
         match self.outside.records.pages(&seat, run).await {
@@ -160,10 +160,7 @@ impl Work {
             ))),
             Ok(None) => None,
             Err(why) => {
-                self.log(
-                    "the record of a run whose runner is gone could not be read",
-                    why,
-                );
+                self.log("the record of a run could not be read", why);
                 None
             }
         }

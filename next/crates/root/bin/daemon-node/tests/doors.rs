@@ -887,3 +887,99 @@ async fn a_one_off_request_is_an_unknown_seat_to_every_command_and_agent_but_its
     assert!(by_run.is_ok(), "{by_run:?}");
     node.shutdown().await;
 }
+
+/// RUN-PLACE-002, the order forced: a runner that lives has kept a finished turn and is running another, and the daemon reads the
+/// transcript before the runner tells it, and again after. The finished turn is shown once each time, and the turn that runs is never
+/// shown as a cut one.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_living_runners_finished_turn_is_shown_once_also_after_it_told_it_and_its_running_turn_is_not_cut(
+) {
+    use run::domain::{TextWritten, TurnEnded, TurnStarted};
+    let world = World::new("transcript-live");
+    let node = world.start().await;
+    let (boss, _) = open_terminal(&node, "boss", "planner").await;
+    let child = open_child(&world, &boss, "c1", "dev").await;
+    let run = format!("{child}.1");
+    let runner = Runner::start(&world, "runner.db").await;
+    let _lock = world.take(&child);
+    runner.connected(&child, &run, pid()).await;
+    quiet(&node).await;
+    let task_id = daemon_app::core::agent_call(&boss, "c1");
+    let task_id = task_id.as_str();
+    let told = runner
+        .seat()
+        .record_handed_over(daemon_app::shop::root(&child))
+        .run(&run)
+        .message(task_id)
+        .send("h", LIMIT)
+        .await;
+    assert!(told.is_ok());
+    // What the runner kept while the daemon was away: turn 1 ended, turn 2 runs.
+    world.records.hold(vec![
+        TurnStarted {
+            messages: vec![task_id.to_owned()],
+        }
+        .into(),
+        TextWritten {
+            turn: 1,
+            offset: 0,
+            text: "all green".to_owned(),
+        }
+        .into(),
+        TurnEnded {
+            messages: vec![task_id.to_owned()],
+            how: run::words::TurnEnd::Answered,
+            text: "all green".to_owned(),
+            turn: 1,
+            pieces: 0,
+            goes_on: false,
+        }
+        .into(),
+        TurnStarted {
+            messages: Vec::new(),
+        }
+        .into(),
+        TextWritten {
+            turn: 2,
+            offset: 0,
+            text: "half of it".to_owned(),
+        }
+        .into(),
+    ]);
+    let keeper = node.daemon().keeper();
+    let before = keeper
+        .transcript(child.as_str().into())
+        .await
+        .expect("a transcript");
+    assert_eq!(
+        before.iter().map(|t| t.text.as_str()).collect::<Vec<_>>(),
+        ["all green"],
+        "the kept turn, and no cut turn for the one that runs"
+    );
+    // The runner tells it again.
+    let told = runner
+        .seat()
+        .record_turn_done(daemon_app::shop::root(&child))
+        .run(&run)
+        .messages(vec![task_id.to_owned()])
+        .how(seat::words::TurnEnd::Answered)
+        .text("all green")
+        .turn(1)
+        .pieces(0)
+        .send("t", LIMIT)
+        .await;
+    assert!(told.is_ok(), "{told:?}");
+    quiet(&node).await;
+    let after = keeper
+        .transcript(child.as_str().into())
+        .await
+        .expect("a transcript");
+    assert_eq!(
+        after.iter().map(|t| t.text.as_str()).collect::<Vec<_>>(),
+        ["all green"],
+        "shown once, not twice, and the running turn is no cut one"
+    );
+    assert!(after.iter().all(|t| !t.cut));
+    runner.shutdown().await;
+    node.shutdown().await;
+}

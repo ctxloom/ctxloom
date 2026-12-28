@@ -27,7 +27,7 @@ Feature: What guidance there is, and what a run is given of it
       And the bundle "extra" with the fragments "speed", which has the tag "rust", and "unused"
       And a profile "base" that names the bundle "house" and leaves out its fragment "errors"
       And a profile "dev" with the parent "base", which names the fragment "testing" of "house" and the tag "rust"
-      When Alice starts a seat of her own in a role with the profile "dev"
+      When Alice starts a worker of her own in a role with the profile "dev"
       Then the agent was given "naming", "testing", "speed" and the server "search", each once
       And it was not given "errors" or "unused"
       And the files of the bundle "house" are unchanged
@@ -39,9 +39,9 @@ Feature: What guidance there is, and what a run is given of it
       And a profile "lean" that names the bundle "house" and leaves out its fragment "errors" and its server "search"
       And a profile "full" that names the bundle "house"
       And a role "developer" with the profiles "lean" and "full"
-      When Alice starts a seat of her own in the role "developer"
+      When Alice starts a worker of her own in the role "developer"
       Then the agent was given "errors" and the server "search"
-      When Alice leaves <an item> out of the role "developer", and starts another seat in it
+      When Alice leaves <an item> out of the role "developer", and starts another worker in it
       Then that agent was not given <an item>, although the profile "full" gives it
 
       Examples:
@@ -56,12 +56,12 @@ Feature: What guidance there is, and what a run is given of it
       And a profile "picky" that names the bundle "house" and, of it, the command "build" only
       And a profile "plain" that names the bundle "extra"
       And a role "developer" with the profiles "picky" and "plain"
-      When Alice starts a seat of her own in the role "developer"
+      When Alice starts a worker of her own in the role "developer"
       Then the agent was given the commands "build", "lint" and "format"
       And it was not given the command "deploy"
 
   @LIB-PROFILE-002 @pending
-  Rule: If a profile names a fragment, a bundle or a parent that is not there, or brings two servers of the same name, a new seat is refused, saying which; a seat that goes on starts without it, and says so.
+  Rule: If a profile names a fragment, a bundle or a parent that is not there, or brings two servers of the same name, a new worker is refused, saying which; a worker that goes on starts without it, and says so.
 
     An agent that lacks a rule does not know it, and nobody else would notice.
     But one wrong edit in the evening must not stop every child that crashes
@@ -71,7 +71,7 @@ Feature: What guidance there is, and what a run is given of it
     Scenario Outline: A profile that cannot be put together as it is written
       # new: each kind of fault, and the way past it.
       Given a role "developer" whose profile <has a fault>
-      When Alice starts a seat of her own in the role "developer"
+      When Alice starts a worker of her own in the role "developer"
       Then it is refused, naming <what is wrong>
       And no agent was started
       When Alice starts it again with "--degraded"
@@ -85,7 +85,7 @@ Feature: What guidance there is, and what a run is given of it
         | names two bundles that each bring a server "search" | "search" and both of the bundles |
 
     Scenario: A child that crashed goes on although its profile was broken meanwhile
-      # new: from the owner's answer. The seat had started with a whole profile.
+      # new: from the owner's answer. The worker had started with a whole profile.
       Given a child "brisk-copper-moth" in a role whose profile names the fragments "naming" and "testing"
       And its agent is held in a turn on "check the tests"
       And the fragment "testing" has been removed since
@@ -100,10 +100,10 @@ Feature: What guidance there is, and what a run is given of it
     They are passed over without a word today. A missing fragment is another
     matter, and refuses a first start (LIB-PROFILE-002).
 
-    Scenario Outline: Said, and the seat starts
+    Scenario Outline: Said, and the worker starts
       # new: from the owner's answer. One row for each of the three; the start is not refused, and the person need not say "--degraded".
       Given a role "developer" whose profile <has a gap>
-      When Alice starts a seat of her own in the role "developer"
+      When Alice starts a worker of her own in the role "developer"
       Then the agent was started
       And her terminal names <what is missing>, and says why
 
@@ -137,12 +137,12 @@ Feature: What guidance there is, and what a run is given of it
     Scenario: An edit makes the distilled form out of date
       # new: before and after the edit, and after distilling again.
       Given a role "developer" with the fragment "rules", which has a distilled form
-      When Alice starts a seat of her own in the role "developer"
+      When Alice starts a worker of her own in the role "developer"
       Then the agent was given the distilled form of "rules"
-      When Alice edits "rules" by hand, and starts another seat in the role "developer"
+      When Alice edits "rules" by hand, and starts another worker in the role "developer"
       Then that agent was given the text of "rules" as she left it
       And her terminal says that a distilled form is out of date
-      When Alice distils "rules" again, and starts a third seat in the role "developer"
+      When Alice distils "rules" again, and starts a third worker in the role "developer"
       Then that agent was given the new distilled form of "rules"
 
   @LIB-ROLE-001 @pending
@@ -158,7 +158,7 @@ Feature: What guidance there is, and what a run is given of it
       When I run "ctxloom role show developer"
       Then the output lists these five items, each with the bundle it comes from
       And it says what the hook and the server run
-      When Alice starts a seat of her own in the role "developer"
+      When Alice starts a worker of her own in the role "developer"
       Then the agent was given what the output lists, and no more
 
     Scenario Outline: The role leaves out one item, and only that
@@ -167,7 +167,7 @@ Feature: What guidance there is, and what a run is given of it
       Given a role "developer" that is given <an item> and other items
       When Alice leaves <an item> out of the role "developer"
       Then "ctxloom role show developer" lists it as left out
-      And the agent of a new seat in the role "developer" is not given it, and is given the others
+      And the agent of a new worker in the role "developer" is not given it, and is given the others
 
       Examples:
         | an item                          |
@@ -190,7 +190,7 @@ Feature: What guidance there is, and what a run is given of it
       Given the bundle "house" with the fragments "alpha", "delta" and "omega"
       And the bundle "extra" with the fragments "speed", which has the tag "rust", and "zeta"
       And a profile that names the bundle "house", the fragment "zeta" of the bundle "extra", and the tag "rust", <with priorities>
-      When Alice starts a seat of her own in a role with that profile
+      When Alice starts a worker of her own in a role with that profile
       Then the agent was given the fragments in the order <order>
 
       Examples:
@@ -202,7 +202,7 @@ Feature: What guidance there is, and what a run is given of it
       # new: the part is replaceable. The strategy here is a stand-in of the test that lists the fragments by name, backwards.
       Given the bundle "house" with the fragments "alpha", "delta" and "omega"
       And Alice's settings name a strategy that lists them backwards
-      When Alice starts a seat of her own in a role with a profile that names "house"
+      When Alice starts a worker of her own in a role with a profile that names "house"
       Then the agent was given "omega", "delta", "alpha", in this order
       And "ctxloom role show" for that role names the strategy
       And the record of the run names the strategy
@@ -223,20 +223,20 @@ Feature: What guidance there is, and what a run is given of it
       # new: nothing is kept from the run before; the bundle's name is ctxloom's to make.
       Given a registered companion "acme" that brings the fragment "tasks"
       And a role "developer" whose profile does not name it
-      When Alice starts a seat of her own in the role "developer"
+      When Alice starts a worker of her own in the role "developer"
       Then the agent was given "tasks", from the bundle "bin-companion-acme"
       When "acme" is replaced by a version that brings the fragment "tasks-2" instead
-      And Alice starts another seat in the role "developer"
+      And Alice starts another worker in the role "developer"
       Then that agent was given "tasks-2" and not "tasks"
 
     Scenario: The user's settings say which roles get a companion
       # new: from the owner's answer, which replaces the naming of companions in profiles. The setting is in ctxloom-next's own settings, which today's ctxloom never reads.
       Given a registered companion "acme" that brings the fragment "tasks"
       And roles "developer" and "reviewer", whose profiles do not name it
-      When Alice starts a seat of her own in each of the two roles
+      When Alice starts a worker of her own in each of the two roles
       Then both agents were given "tasks"
       When Alice's own settings leave "acme" out for the role "reviewer"
-      And she starts a seat of her own in each of the two roles again
+      And she starts a worker of her own in each of the two roles again
       Then the agent in "developer" was given "tasks", and the agent in "reviewer" was not
       And "ctxloom role show reviewer" says that "acme" is left out, by her settings
 
@@ -244,14 +244,14 @@ Feature: What guidance there is, and what a run is given of it
       # new: the project's files are shared, and whom a companion is for is a matter of one machine.
       Given a registered companion "acme" that brings the fragment "tasks"
       And a trusted project whose file leaves "acme" out for its role "developer"
-      When Alice starts a seat of her own in the role "developer"
+      When Alice starts a worker of her own in the role "developer"
       Then the agent was given "tasks"
       And her terminal says that a project's files do not say this, and where it belongs
 
     Scenario: A trusted project registers a companion, and one whose program is missing is a warning
       # new: from the owner's answer. The project's shared settings may register; they do not say which roles get it.
       Given a trusted project whose settings register the companions "acme" and "blunt", and only "acme" is installed
-      When Alice starts a seat of her own
+      When Alice starts a worker of her own
       Then the agent was started, and was given the bundle of "acme"
       And her terminal warns that "blunt" is registered and its program is missing
 
@@ -260,7 +260,7 @@ Feature: What guidance there is, and what a run is given of it
       Given a registered companion "acme" that brings the fragments "tasks" and "notes"
       And the bundle "house" with the fragment "errors"
       And <an entry> that leaves out the fragment "tasks" of "bin-companion-acme", and one that leaves out "gone" of "house"
-      When Alice starts a seat of her own in a role with a profile that names "house"
+      When Alice starts a worker of her own in a role with a profile that names "house"
       Then the agent was given "errors" and "notes", and not "tasks"
       And the entry that found nothing is no error, and the start is not refused
       And "notes" is placed among the bundles' fragments, by name, as if "acme" were a bundle of the project
@@ -273,7 +273,7 @@ Feature: What guidance there is, and what a run is given of it
     Scenario Outline: Without a companion's answer, the run starts without its bundle
       # new: each way in which the program does not answer.
       Given a registered companion "acme" whose program <does not answer>
-      When Alice starts a seat of her own
+      When Alice starts a worker of her own
       Then the agent was started, and it was not refused
       And her terminal says that the guidance of "acme" is missing, and why
 
@@ -286,7 +286,7 @@ Feature: What guidance there is, and what a run is given of it
     Scenario: A companion that is only installed is not run
       # new: a dependency of some project could have put it there.
       Given the program "ctxloom-companion-acme" is installed and not registered
-      When Alice starts a seat of her own
+      When Alice starts a worker of her own
       Then "ctxloom-companion-acme" was not run
 
   # ---- The files ----
@@ -299,7 +299,7 @@ Feature: What guidance there is, and what a run is given of it
     Scenario Outline: An edit by hand is there at once
       # new: each kind of directory; no command comes between the edit and its use.
       Given <a project> with a role "developer" that has the fragment "rules"
-      When Alice edits "rules" by hand, and starts a seat of her own in the role "developer"
+      When Alice edits "rules" by hand, and starts a worker of her own in the role "developer"
       Then the agent was given "rules" as she left it
 
       Examples:
@@ -462,7 +462,7 @@ Feature: What guidance there is, and what a run is given of it
       And a role "developer" whose profile names the bundles "house" and "bin-companion-acme"
       When Alice <gets> a bundle "bin-companion-acme" with a hook
       Then <at once>
-      When Alice starts a seat of her own in the role "developer" with "--degraded"
+      When Alice starts a worker of her own in the role "developer" with "--degraded"
       Then her terminal says that the name is kept for companions
       And the agent was given the bundle "house", and not that hook
 

@@ -12,14 +12,8 @@ use serde_json::{Map, Value};
 use crate::error::ConfigError;
 use crate::settings::Settings;
 
-/// The modes of Claude's `permissions.defaultMode` that ask for what is not allowed.
-const ASKING_MODES: [&str; 4] = ["default", "manual", "acceptEdits", "plan"];
-
-/// The modes that never ask and act: `bypassPermissions` runs all, `auto` lets a classifier approve. `manual` is `default`.
-pub const NO_PROMPT_MODES: [&str; 2] = ["bypassPermissions", "auto"];
-
-/// The mode that never asks and denies instead: refused on the host, as not supported yet (it is no prompts-off mode).
-pub const UNSUPPORTED_MODES: [&str; 1] = ["dontAsk"];
+use engine_claude::{Mode, ASKING_MODES};
+pub use engine_claude::{NO_PROMPT_MODES, UNSUPPORTED_MODES};
 
 const KEYS: [&str; 8] = [
     "name",
@@ -41,29 +35,18 @@ pub struct RoleFile {
 }
 
 impl RoleFile {
-    /// The `permissions.defaultMode` of the role's settings, if it has one.
+    /// The `defaultMode` of the role's settings (the permissions document itself), if it names one that is not asking.
     pub fn mode(&self) -> Option<String> {
-        self.role
-            .settings
-            .as_deref()
-            .and_then(|text| serde_json::from_str::<Value>(text).ok())
-            .and_then(|s| s["permissions"]["defaultMode"].as_str().map(str::to_owned))
+        match engine_claude::mode(self.role.settings.as_deref()) {
+            Mode::Unsupported(mode) => Some(mode),
+            _ => None,
+        }
     }
 
-    /// Whether the role leaves the program's permission prompts off: its `permissions.defaultMode` is one that never asks
-    /// ([`NO_PROMPT_MODES`]). `[inferred]` The words are Claude's; the program's own adapter should say this one day. A role
-    /// carries no launch flag: the adapter passes none, so the mode in the settings is the one way.
+    /// Whether the role leaves the program's permission prompts off. `[inferred]` The words are Claude's and so is the reading
+    /// (`engine_claude::mode`), which is also the one the launch's check uses: the adapter is the one place that says it.
     pub fn prompts_off(&self) -> bool {
-        self.role
-            .settings
-            .as_deref()
-            .and_then(|text| serde_json::from_str::<Value>(text).ok())
-            .and_then(|settings| {
-                settings["permissions"]["defaultMode"]
-                    .as_str()
-                    .map(str::to_owned)
-            })
-            .is_some_and(|mode| NO_PROMPT_MODES.contains(&mode.as_str()))
+        engine_claude::prompts_off(self.role.settings.as_deref())
     }
 }
 
@@ -167,24 +150,26 @@ fn parse(file: &str, name: &str, object: &Map<String, Value>) -> Result<RoleFile
     let settings = match object.get("settings") {
         None | Some(Value::Null) => None,
         Some(settings @ Value::Object(_)) => {
+            // The settings are the permissions document itself: a `permissions` inside it has no effect in claude's settings file,
+            // so a role that wrote its mode there would pass as one that asks while claude asks nothing, or the reverse.
+            if settings.get("permissions").is_some() {
+                return Err(bad(
+                    "settings.permissions",
+                    "the permission words themselves (defaultMode, allow, deny, ask), not inside a permissions key",
+                ));
+            }
+            let text = settings.to_string();
             // A mode that is not known is refused, not let through.
-            let mode = &settings["permissions"]["defaultMode"];
-            if !mode.is_null()
-                && !mode.as_str().is_some_and(|m| {
-                    ASKING_MODES.contains(&m)
-                        || NO_PROMPT_MODES.contains(&m)
-                        || UNSUPPORTED_MODES.contains(&m)
-                })
-            {
+            if engine_claude::mode(Some(&text)) == Mode::Unknown {
                 let allowed: Vec<&str> = ASKING_MODES
                     .iter()
                     .chain(&NO_PROMPT_MODES)
                     .chain(&UNSUPPORTED_MODES)
                     .copied()
                     .collect();
-                return Err(bad("settings.permissions.defaultMode", &allowed.join(", ")));
+                return Err(bad("settings.defaultMode", &allowed.join(", ")));
             }
-            Some(settings.to_string())
+            Some(text)
         }
         Some(_) => return Err(bad("settings", "an object of the program's own settings")),
     };

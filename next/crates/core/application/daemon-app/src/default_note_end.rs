@@ -1,7 +1,7 @@
 //! DefaultNoteEnd: a run has ended; whoever waits for one is told. A reactor that does no outside work but to say so: to the one
 //! who waits, and to an orchestrator whose message may have been lost with the run (once: the notice has an id of its own).
 
-use seat::domain::{AskEnded, Caller, Origin, RunEnded, SendToSeat};
+use seat::domain::{AskEnded, Caller, Origin, RunEnded, SeatGivenUp, SendToSeat};
 use words::domain::{Text, Way};
 
 use crate::core::times_of;
@@ -72,6 +72,62 @@ async fn orchestrators_to_tell(
     Ok(out)
 }
 
+/// A span in the largest whole unit it fills (`2d`, `90m`, `45s`), as the settings are written and the person's inbox shows it.
+fn span(seconds: i64) -> String {
+    for (unit, name) in [(86_400, "d"), (3_600, "h"), (60, "m")] {
+        if seconds > 0 && seconds % unit == 0 {
+            return format!("{}{name}", seconds / unit);
+        }
+    }
+    format!("{seconds}s")
+}
+
+/// The orchestrator of a child that was given up is told so, and why, in a message of its own beside the person's inbox entry. The
+/// notice's id holds the run that was the last, so that a reactor that is told again, or a daemon that comes back, gives it once; a
+/// child that is given up again after a new run is another notice. A seat that no orchestrator started is the person's to know of.
+async fn orchestrator_of_given_up(
+    work: &Work,
+    ctx: &ReactorContext,
+    event: &SeatGivenUp,
+) -> Result<Outputs<NoteEndSends>, Bug> {
+    let shop = work.handle.need()?;
+    let facts = SeatFacts::of(&events(&shop, &cover_of(ctx.source_root())).await?);
+    if !facts.child || facts.orchestrator.is_empty() {
+        return Ok(Outputs::new());
+    }
+    let last = facts.wished.last().map_or("", String::as_str);
+    let times = work
+        .outside
+        .config
+        .times()
+        .ok()
+        .as_ref()
+        .map_or_else(Default::default, times_of);
+    let notice = Text {
+        id: format!("{last}/given-up"),
+        text: format!(
+            "ctxloom: {} was given up after {} ({} tries): it kept crashing. Resume it, or write to it, to try again",
+            facts.name,
+            span(event.after.as_secs()),
+            event.tries
+        ),
+        way: Way::Wake,
+        from: "ctxloom".to_owned(),
+        retry: false,
+    };
+    Ok(Outputs::new().send_to(
+        root(&facts.orchestrator),
+        SendToSeat {
+            text: notice,
+            caller: Caller {
+                origin: Origin::Agent,
+                seat: String::new(),
+            },
+            times,
+        },
+    ))
+}
+
 impl NoteEnd for DefaultNoteEnd {
     async fn run_ended(
         &self,
@@ -99,6 +155,17 @@ impl NoteEnd for DefaultNoteEnd {
         _: &ReactorContext,
     ) -> Result<Option<seat::domain::RecordRunnerGone>, Bug> {
         Ok(None)
+    }
+
+    async fn seat_given_up(
+        &self,
+        event: &SeatGivenUp,
+        ctx: &ReactorContext,
+    ) -> Result<Outputs<NoteEndSends>, Bug> {
+        match &self.work {
+            Some(work) => orchestrator_of_given_up(work, ctx, event).await,
+            None => Ok(nothing()),
+        }
     }
 
     /// An ask ended: a person's answer that waits to hear how it came out is told.

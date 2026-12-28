@@ -75,7 +75,11 @@ message ListSeats {}
 // the daemon judges that, and a refusal comes as `ToolAnswer.refused`.
 message StopChild { string seat = 1; }
 // `seat` is the child to close, under the same judgement.
-message CloseChild { string seat = 1; }
+message CloseChild {
+  string seat = 1;
+  // Close the child's own children first, and theirs before them, the deepest first.
+  bool with_children = 120;
+}
 // `seat` is the child whose conversation is to be cleared, under the same judgement. Its turn that runs is not cut.
 message ClearChild { string seat = 1; }
 
@@ -100,7 +104,11 @@ message ToolAnswer {
   message Launched { string seat = 1; }
   message Sent { string message_id = 1; }
   message Stopped { string seat = 1; }
-  message Closed { string seat = 1; }
+  message Closed {
+    string seat = 1;
+    // The seats that were closed first, the deepest first.
+    repeated string children = 120;
+  }
   message Cleared { string seat = 1; }
   message Refused {
     string why = 1;

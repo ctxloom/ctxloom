@@ -110,9 +110,13 @@ message ChildStopped {
 
 message CloseChild {
   string seat = 1;
+  // Close the child's own children first, and theirs before them, the deepest first.
+  bool with_children = 120;
 }
 message ChildClosed {
   string seat = 1;
+  // The seats that were closed first, the deepest first.
+  repeated string children = 120;
 }
 
 message ClearChild {

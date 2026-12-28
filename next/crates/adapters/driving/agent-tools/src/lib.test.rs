@@ -470,6 +470,11 @@ async fn each_tool_is_the_one_call_of_the_door_it_names() {
     wire.tool("child_close", json!({"child": "brave-otter"}))
         .await;
     wire.tool(
+        "child_close",
+        json!({"child": "brave-otter", "with_children": true}),
+    )
+    .await;
+    wire.tool(
         "message_send",
         json!({"to": "brave-otter", "text": "hi", "way": "urgent"}),
     )
@@ -499,7 +504,12 @@ async fn each_tool_is_the_one_call_of_the_door_it_names() {
                 seat: "brave-otter".into()
             }),
             Tool::CloseChild(wire::CloseChild {
-                seat: "brave-otter".into()
+                seat: "brave-otter".into(),
+                with_children: false,
+            }),
+            Tool::CloseChild(wire::CloseChild {
+                seat: "brave-otter".into(),
+                with_children: true,
             }),
             Tool::SendMessage(wire::SendMessage {
                 to: "brave-otter".into(),

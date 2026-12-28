@@ -99,6 +99,10 @@ impl PersonKeeper for InterimKeeper {
         ready(Err(no_seat(&seat)))
     }
 
+    fn close_seat_with_children(&self, _: CallId, seat: SeatName) -> BoxFuture<'_, Reply<Closed>> {
+        ready(Err(no_seat(&seat)))
+    }
+
     fn list_seats(&self) -> BoxFuture<'_, Reply<Vec<SeatRow>>> {
         ready(Ok(Vec::new()))
     }

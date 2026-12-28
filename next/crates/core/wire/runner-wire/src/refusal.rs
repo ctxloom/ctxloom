@@ -29,6 +29,8 @@ pub enum Refusal {
     NoWorktree { seat: String },
     /// The seat was closed: nothing is sent to it, and nothing of it starts.
     SeatClosed { seat: String },
+    /// The seat has children that are not closed, and was not asked to close them too: `children` are their names.
+    HasOpenChildren { seat: String, children: Vec<String> },
     /// A text that cannot arrive: `what` is the message, task, guidance or the messages that wait together; the sizes are bytes.
     TooLarge { what: String, size: u64, limit: u64 },
     /// The sender used this id before, for other words: the same id with the same words is the same message, with others it is refused.
@@ -53,6 +55,7 @@ pub enum Advice {
     NothingToDo,
     PutInAFile,
     NewId,
+    CloseWithChildren,
 }
 
 fn arg<'a>(args: &'a BTreeMap<String, String>, key: &str) -> &'a str {
@@ -72,6 +75,7 @@ impl Refusal {
             Self::NoOrchestrator { .. } => "no_orchestrator",
             Self::NoWorktree { .. } => "no_worktree",
             Self::SeatClosed { .. } => "seat_closed",
+            Self::HasOpenChildren { .. } => "has_open_children",
             Self::Unavailable { .. } => "unavailable",
             Self::TooLarge { .. } => "too_large",
             Self::IdUsed { .. } => "id_used",
@@ -94,6 +98,7 @@ impl Refusal {
             Self::Unavailable { .. } => Advice::TryLater,
             Self::TooLarge { .. } => Advice::PutInAFile,
             Self::IdUsed { .. } => Advice::NewId,
+            Self::HasOpenChildren { .. } => Advice::CloseWithChildren,
             Self::Unknown { .. } => Advice::NothingToDo,
         }
     }
@@ -125,6 +130,10 @@ impl Refusal {
                 ("limit".to_owned(), limit.to_string()),
             ]),
             Self::IdUsed { id } => BTreeMap::from([("id".to_owned(), id.clone())]),
+            Self::HasOpenChildren { seat, children } => BTreeMap::from([
+                ("seat".to_owned(), seat.clone()),
+                ("children".to_owned(), children.join(", ")),
+            ]),
             Self::Unknown { args, .. } => args.clone(),
         };
         wire::Refusal {
@@ -158,6 +167,14 @@ impl Refusal {
                 what: arg(&args, "what").to_owned(),
                 size: arg(&args, "size").parse().unwrap_or(0),
                 limit: arg(&args, "limit").parse().unwrap_or(0),
+            },
+            "has_open_children" => Self::HasOpenChildren {
+                seat: seat(),
+                children: arg(&args, "children")
+                    .split(", ")
+                    .filter(|c| !c.is_empty())
+                    .map(str::to_owned)
+                    .collect(),
             },
             "id_used" => Self::IdUsed {
                 id: arg(&args, "id").to_owned(),
@@ -207,6 +224,10 @@ impl Refusal {
                 limit: 524_288,
             },
             Self::IdUsed { id: "m1".into() },
+            Self::HasOpenChildren {
+                seat: "brave-otter".into(),
+                children: vec!["brisk-copper-moth".into(), "quiet-silver-fern".into()],
+            },
             Self::Unknown {
                 name: "from_the_future".into(),
                 args: BTreeMap::new(),
@@ -230,6 +251,7 @@ impl Diagnostic for Refusal {
             Self::Unavailable { .. } => code!("refused-unavailable"),
             Self::TooLarge { .. } => code!("refused-too-large"),
             Self::IdUsed { .. } => code!("refused-id-used"),
+            Self::HasOpenChildren { .. } => code!("refused-has-open-children"),
             Self::Unknown { .. } => code!("refused-unknown"),
         }
     }
@@ -255,6 +277,10 @@ impl Diagnostic for Refusal {
                 ("limit", Arg::Uint(*limit)),
             ],
             Self::IdUsed { id } => vec![("id", id.as_str().into())],
+            Self::HasOpenChildren { seat, children } => vec![
+                ("seat", seat.as_str().into()),
+                ("children", children.join(", ").into()),
+            ],
             Self::Unknown { name, .. } => vec![("name", name.as_str().into())],
         }
     }
@@ -278,6 +304,7 @@ impl Diagnostic for Advice {
             Self::NothingToDo => code!("advice-nothing-to-do"),
             Self::PutInAFile => code!("advice-put-in-a-file"),
             Self::NewId => code!("advice-new-id"),
+            Self::CloseWithChildren => code!("advice-close-with-children"),
         }
     }
 
@@ -305,6 +332,7 @@ impl Advice {
             Self::NothingToDo,
             Self::PutInAFile,
             Self::NewId,
+            Self::CloseWithChildren,
         ]
     }
 }

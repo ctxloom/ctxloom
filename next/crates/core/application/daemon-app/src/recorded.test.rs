@@ -71,3 +71,20 @@ fn a_turn_that_ended_is_not_cut_and_a_piece_twice_is_read_once() {
     let events = [started(&["m1"]), wrote(1, 0, "a"), wrote(1, 0, "a")];
     assert_eq!(recorded(&events).cut.map(|c| c.text), Some("a".to_owned()));
 }
+
+/// A message that was handed over and whose turn was not begun when the record ends is still taken: the agent has it.
+#[test]
+fn the_messages_handed_over_are_read_also_when_no_turn_was_begun() {
+    use run::domain::MessageHandedOver;
+    let handed = |id: &str, following: &[&str]| -> RunEvent {
+        MessageHandedOver {
+            message: id.to_owned(),
+            way: words::domain::Way::Wake,
+            following: following.iter().map(|s| (*s).to_owned()).collect(),
+        }
+        .into()
+    };
+    let read = recorded(&[handed("m1", &["m2"]), handed("m2", &[])]);
+    assert_eq!(read.handed, ["m1", "m2"]);
+    assert!(read.cut.is_none());
+}

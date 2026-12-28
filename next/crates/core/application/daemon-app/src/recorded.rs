@@ -30,6 +30,8 @@ pub struct Recorded {
     pub finished: Vec<Finished>,
     pub cut: Option<Cut>,
     pub over: Option<RunOver>,
+    /// The messages the run handed over to its agent, in order, whatever became of their turns.
+    pub handed: Vec<String>,
 }
 
 /// The events of the pages, in order. A page that does not decode, or that is no event of a run, is left out.
@@ -77,6 +79,13 @@ pub fn recorded(events: &[RunEvent]) -> Recorded {
                     text: e.text.clone(),
                 });
                 open = None;
+            }
+            RunEvent::MessageHandedOver(e) => {
+                for id in std::iter::once(&e.message).chain(&e.following) {
+                    if !out.handed.contains(id) {
+                        out.handed.push(id.clone());
+                    }
+                }
             }
             RunEvent::RunOver(e) => out.over = Some(e.clone()),
             _ => {}

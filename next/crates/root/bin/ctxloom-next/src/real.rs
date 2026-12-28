@@ -99,6 +99,13 @@ impl Config for FileConfig {
         self.settings().map(|s| s.listing())
     }
 
+    /// The settings that cannot be read leave ctxloom's own choice: a close does not fail for them, and keeps what is small.
+    fn ignored_rule(&self) -> tree_ports::IgnoredRule {
+        self.settings()
+            .map(|s| s.ignored_rule())
+            .unwrap_or_default()
+    }
+
     fn admit(&self, role: &str) -> Result<Admitted, Refusal> {
         let settings = self.settings()?;
         let admitted = admit_role(self.fs.as_ref(), &self.data, role, &settings)?;

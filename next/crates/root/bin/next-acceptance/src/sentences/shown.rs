@@ -271,8 +271,17 @@ fn inbox(t: &mut Vec<Sentence>) {
         t,
         r#"Alice's inbox shows @Q for @Q as perhaps lost(?:, and does not show @Q)?"#,
         |w, a| {
-            let entries = w.inbox()?;
-            let found = said::entries_with(&entries, KIND_LOST, a.get(2), a.get(1));
+            // The inbox is a projection of what the run told the daemon, and the agent that sent the message is told by the daemon's own
+            // reactor: the projection may be a moment behind. What is on its way is waited for, the backstop being the lists' deadline.
+            let until = std::time::Instant::now() + w.list_wait;
+            let (entries, found) = loop {
+                let entries = w.inbox()?;
+                let found = said::entries_with(&entries, KIND_LOST, a.get(2), a.get(1));
+                if found == 1 || std::time::Instant::now() >= until {
+                    break (entries, found);
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            };
             expect(found == 1, || {
                 format!(
                     "the inbox shows {:?} for {} {found} times: {:?}",

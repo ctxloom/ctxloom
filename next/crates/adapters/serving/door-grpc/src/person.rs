@@ -172,6 +172,11 @@ fn refused(refusal: Refusal) -> wire::Refused {
             reason(R::IsClosed);
             out.seat = seat;
         }
+        Refusal::HasOpenChildren { seat, children } => {
+            reason(R::HasOpenChildren);
+            out.seat = seat;
+            out.children = children;
+        }
         Refusal::NotClearable { seat } => {
             reason(R::NotClearable);
             out.seat = seat;
@@ -205,6 +210,13 @@ fn refused(refusal: Refusal) -> wire::Refused {
         }
     }
     out
+}
+
+fn not_removed(n: seat_ports::NotRemoved) -> wire::close_seat_answer::NotRemoved {
+    wire::close_seat_answer::NotRemoved {
+        folder: path(&n.folder),
+        why: n.why,
+    }
 }
 
 fn place(place: Place) -> wire::Place {
@@ -514,13 +526,32 @@ impl PersonDoor for PersonService {
         use wire::close_seat_answer::{Answer, Closed};
         let r = request.into_inner();
         let call = call_id(r.call_id)?;
-        let reply = self.keeper.close_seat(call, seat(r.seat)?).await;
+        let reply = match r.with_children {
+            true => {
+                self.keeper
+                    .close_seat_with_children(call, seat(r.seat)?)
+                    .await
+            }
+            false => self.keeper.close_seat(call, seat(r.seat)?).await,
+        };
         let answer = answered(
             reply,
             |c| {
                 Answer::Closed(Closed {
                     seat: c.seat.to_string(),
                     kept_worktree: c.kept_worktree.map(|p| path(&p)).unwrap_or_default(),
+                    kept_ignored: c.kept_ignored,
+                    not_removed: c.not_removed.map(not_removed),
+                    children: c
+                        .children
+                        .into_iter()
+                        .map(|c| wire::close_seat_answer::ClosedChild {
+                            seat: c.seat.to_string(),
+                            kept_worktree: c.kept_worktree.map(|p| path(&p)).unwrap_or_default(),
+                            kept_ignored: c.kept_ignored,
+                            not_removed: c.not_removed.map(not_removed),
+                        })
+                        .collect(),
                 })
             },
             Answer::Refused,
@@ -820,6 +851,10 @@ impl PersonDoor for PersonService {
                             value: Some(match s.value {
                                 SettingValue::Time(t) => wire::setting::Value::Time(duration(t)),
                                 SettingValue::Flag(f) => wire::setting::Value::Flag(f),
+                                SettingValue::List(items) => {
+                                    wire::setting::Value::List(wire::setting::StringList { items })
+                                }
+                                SettingValue::Bytes(n) => wire::setting::Value::Bytes(n),
                                 SettingValue::Text(t) => wire::setting::Value::Text(t),
                             }),
                         })

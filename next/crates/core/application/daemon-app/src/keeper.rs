@@ -8,23 +8,23 @@ use angzarr_embedded::Answer;
 use futures::future::BoxFuture;
 use futures::FutureExt as _;
 use seat::domain::{
-    AnswerAskRefuses, AskHow, Caller, ClearSeatRefuses, CloseSeatRefuses, Origin,
-    ResumeSeatRefuses, RetitleSeatRefuses, SeatClient, SeatEvent, SendToSeatRefuses,
-    StopSeatRefuses,
+    AnswerAskRefuses, AskHow, Caller, ClearSeatRefuses, Origin, ResumeSeatRefuses,
+    RetitleSeatRefuses, SeatClient, SeatEvent, SendToSeatRefuses, StopSeatRefuses,
 };
 use seat_list::{
     ended_after, entries, list, mark_entry, messages_of, row_named, runs_of, turn_has_ended,
     turns_of, Marks,
 };
 use seat_ports::{
-    At, CallId, Cleared, Closed, DaemonStopped, DoorError, Entry, EntryDetail, EntryDone,
-    EntryKind, OpenSeat, PersonFailure, PersonKeeper, Refusal, Reply, ResumeSeat, Retitled,
-    SeatDetail, SeatName, SeatRow, SendTo, Sent, Setting, Started, Stopped, TerminalOrder, Turn,
-    WatchCursor, Watched, Way,
+    At, CallId, Cleared, Closed, ClosedChild, DaemonStopped, DoorError, Entry, EntryDetail,
+    EntryDone, EntryKind, NotRemoved, OpenSeat, PersonFailure, PersonKeeper, Refusal, Reply,
+    ResumeSeat, Retitled, SeatDetail, SeatName, SeatRow, SendTo, Sent, Setting, Started, Stopped,
+    TerminalOrder, Turn, WatchCursor, Watched, Way,
 };
 use seat_rules::{seat_root, MessageId};
 use words::domain::Way as WordsWay;
 
+use crate::closing::Unclosable;
 use crate::core::{command_id, person_call, text_of, times_of, Core, Denied, Opened, Opening};
 use crate::default_close_tree::site_of;
 use crate::shop::{root, LIMIT};
@@ -39,6 +39,15 @@ pub const TOOK_MESSAGE: seat_ports::Moment = seat_ports::Moment::new("daemon-too
 
 /// How long a stop whose time is over on the clock is given, in real time, for an end that is on its way.
 const END_ON_ITS_WAY: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// What a close kept of a seat's worktree: where, and the small ignored files that are the reason (none when it is unsaved work).
+#[derive(Default)]
+struct Kept {
+    folder: Option<std::path::PathBuf>,
+    ignored: Vec<String>,
+    /// The folder could not be taken back, and why.
+    not_removed: Option<NotRemoved>,
+}
 
 /// The person's door to the daemon.
 #[derive(Clone)]
@@ -115,6 +124,7 @@ fn denied(denied: Denied) -> PersonFailure {
         Denied::NoContainer(role) => Refusal::NoContainer { role }.into(),
         Denied::PromptsOff(role) => Refusal::PromptsOff { role }.into(),
         Denied::NoOrchestrator(seat) | Denied::NoWorktree(seat) => no_seat(&seat),
+        Denied::OrchestratorClosed(seat) => is_closed(&seat),
         Denied::TooLarge { what, size, limit } => Refusal::TooLarge { what, size, limit }.into(),
         Denied::IdUsed(id) => Refusal::IdUsed { id }.into(),
         Denied::Unavailable(why) => unavailable(why),
@@ -432,8 +442,8 @@ impl Keeper {
         }
     }
 
-    /// The turns the transcript holds, and those that only a kept record of a run whose runner is gone holds: a turn that was told to
-    /// no daemon, and the turn that the runner was cut off in. Read only then, and only what the transcript does not hold.
+    /// The turns the transcript holds, and those that only a kept record holds: a turn that was told to no daemon, and, of a run whose
+    /// runner is gone, the turn that the runner was cut off in. Only what the transcript does not hold.
     async fn do_transcript(&self, seat: SeatName) -> Reply<Vec<Turn>> {
         let name = seat.as_str();
         // A one-off request is no seat, and is named by its run: its record is on record, and is read by the run's name.
@@ -605,48 +615,101 @@ impl Keeper {
         recorded
     }
 
-    async fn do_close(&self, call: CallId, seat: SeatName) -> Reply<Closed> {
-        let shop = self.core.shop().ok_or_else(|| unavailable("not started"))?;
-        let answer = SeatClient::new(shop)
-            .close_seat(root(seat.as_str()))
-            .caller(person())
-            .stop_by(self.stop_by())
-            .send(
-                command_id(call.as_str(), &format!("close/{}", seat.as_str())),
-                LIMIT,
-            )
-            .await
-            .map_err(unavailable)?;
-        match answer {
-            Answer::Accepted(_) => {}
-            Answer::Refused(CloseSeatRefuses::NoSuchSeat(_)) => return Err(no_seat(seat.as_str())),
-            Answer::Refused(CloseSeatRefuses::IsClosed(_)) => return Err(is_closed(seat.as_str())),
-            Answer::Refused(CloseSeatRefuses::NotYourChild(_)) => {
-                return Err(unavailable("a person may close any seat"))
-            }
-        }
-        self.core.work.texts.forget(seat.as_str());
-        // The seat is closed when its run is over; its worktree is given back by the reactor, and asked again here it says
-        // what became of it, never both at once.
-        self.wait_end(seat.as_str(), false).await?;
-        let facts = self.core.facts(seat.as_str()).await.map_err(unavailable)?;
-        let kept_worktree = match facts.worktree.as_ref() {
+    /// What became of a closed seat's worktree: where it is kept, if it is. The seat is closed when its run is over; the worktree is
+    /// given back by the reactor, and asked again here it says what became of it, never both at once.
+    async fn kept_of(&self, seat: &str) -> Reply<Kept> {
+        self.core.work.texts.forget(seat);
+        self.wait_end(seat, false).await?;
+        let facts = self.core.facts(seat).await.map_err(unavailable)?;
+        Ok(match facts.worktree.as_ref() {
             Some(w) if matches!(w.record, seat::domain::WorktreeRecord::Made(_)) => {
                 let closed = self
                     .core
                     .work
-                    .close_tree(site_of(&self.core.work, seat.as_str()))
+                    .close_tree(site_of(&self.core.work, seat))
                     .await;
                 match closed {
-                    Ok(tree_ports::Closed::Kept { folder, .. }) => Some(folder),
-                    _ => None,
+                    Ok(tree_ports::Closed::Kept {
+                        folder, because, ..
+                    }) => match because {
+                        tree_ports::KeptBecause::SmallIgnored { files } => Kept {
+                            folder: Some(folder),
+                            ignored: files,
+                            not_removed: None,
+                        },
+                        // What git would not remove: the folder stays, and not for unsaved work.
+                        tree_ports::KeptBecause::GitRefused { why } => Kept {
+                            not_removed: Some(NotRemoved {
+                                folder: folder.clone(),
+                                why,
+                            }),
+                            folder: Some(folder),
+                            ignored: Vec::new(),
+                        },
+                        _ => Kept {
+                            folder: Some(folder),
+                            ..Kept::default()
+                        },
+                    },
+                    // The close itself failed (git, a lock, no right): the seat is closed, and the folder may still be there.
+                    Err(error) => Kept {
+                        not_removed: Some(NotRemoved {
+                            folder: facts
+                                .worktree
+                                .as_ref()
+                                .and_then(|w| match &w.record {
+                                    seat::domain::WorktreeRecord::Made(made) => {
+                                        Some(std::path::PathBuf::from(&made.folder))
+                                    }
+                                    _ => None,
+                                })
+                                .unwrap_or_default(),
+                            why: error.to_string(),
+                        }),
+                        ..Kept::default()
+                    },
+                    _ => Kept::default(),
                 }
             }
-            _ => None,
-        };
+            _ => Kept::default(),
+        })
+    }
+
+    async fn do_close(&self, call: CallId, seat: SeatName, with_children: bool) -> Reply<Closed> {
+        let order = self
+            .core
+            .close_family(seat.as_str(), person(), call.as_str(), with_children)
+            .await
+            .map_err(|refused| match refused {
+                Unclosable::NoSuchSeat(seat) => no_seat(&seat),
+                Unclosable::IsClosed(seat) => is_closed(&seat),
+                Unclosable::NotYourChild(_) => unavailable("a person may close any seat"),
+                Unclosable::OpenChildren { seat, children } => {
+                    Refusal::HasOpenChildren { seat, children }.into()
+                }
+                Unclosable::Unavailable(why) => unavailable(why),
+            })?;
+        let mut children = Vec::new();
+        let mut kept_here = Kept::default();
+        for closed in order {
+            let kept = self.kept_of(&closed).await?;
+            if closed == seat.as_str() {
+                kept_here = kept;
+            } else {
+                children.push(ClosedChild {
+                    seat: SeatName::from(closed.as_str()),
+                    kept_worktree: kept.folder,
+                    kept_ignored: kept.ignored,
+                    not_removed: kept.not_removed,
+                });
+            }
+        }
         Ok(Closed {
             seat,
-            kept_worktree,
+            kept_worktree: kept_here.folder,
+            kept_ignored: kept_here.ignored,
+            not_removed: kept_here.not_removed,
+            children,
         })
     }
 
@@ -954,7 +1017,15 @@ impl PersonKeeper for Keeper {
     }
 
     fn close_seat(&self, call: CallId, seat: SeatName) -> BoxFuture<'_, Reply<Closed>> {
-        self.do_close(scoped(call), seat).boxed()
+        self.do_close(scoped(call), seat, false).boxed()
+    }
+
+    fn close_seat_with_children(
+        &self,
+        call: CallId,
+        seat: SeatName,
+    ) -> BoxFuture<'_, Reply<Closed>> {
+        self.do_close(scoped(call), seat, true).boxed()
     }
 
     fn list_seats(&self) -> BoxFuture<'_, Reply<Vec<SeatRow>>> {

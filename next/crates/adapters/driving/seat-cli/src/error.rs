@@ -72,6 +72,11 @@ pub enum CliError {
     IsClosed {
         seat: String,
     },
+    /// The seat has children that are not closed; `children` are their names.
+    HasOpenChildren {
+        seat: String,
+        children: String,
+    },
     /// A seat of a person's own program is cleared by typing, in its terminal.
     NotClearable {
         seat: String,
@@ -207,6 +212,7 @@ impl Diagnostic for CliError {
             Self::NotAnOption { .. } => code!("not-an-option"),
             Self::NotRunning { .. } => code!("not-running"),
             Self::IsClosed { .. } => code!("is-closed"),
+            Self::HasOpenChildren { .. } => code!("has-open-children"),
             Self::NotClearable { .. } => code!("not-clearable"),
             Self::TooLarge { .. } => code!("too-large"),
             Self::IdUsed { .. } => code!("id-used"),
@@ -264,6 +270,9 @@ impl Diagnostic for CliError {
             | Self::NotClearable { seat }
             | Self::StopNotOver { seat } => {
                 vec![s("seat", seat)]
+            }
+            Self::HasOpenChildren { seat, children } => {
+                vec![s("seat", seat), s("children", children)]
             }
             Self::TooLarge { what, size, limit } => vec![
                 s("what", what),

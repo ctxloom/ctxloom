@@ -50,6 +50,9 @@ pub struct Work {
     /// Counts the runs that ended, so that a wait for one is told.
     ended: Arc<tokio::sync::watch::Sender<u64>>,
     watched: Arc<Mutex<BTreeSet<String>>>,
+    /// One gate for each seat that has children: a child's start holds it for reading, a close of the seat for writing. In memory
+    /// only, which is allowed: see `closing`.
+    families: Arc<Mutex<std::collections::BTreeMap<String, Arc<tokio::sync::RwLock<()>>>>>,
     /// The tries of a title that this process asked for.
     titles: Arc<Mutex<BTreeSet<(String, u32, u32)>>>,
     /// What the runners told of the turns that run, which watchers are shown.
@@ -65,9 +68,20 @@ impl Work {
             trees: Arc::default(),
             ended: Arc::new(tokio::sync::watch::channel(0).0),
             watched: Arc::default(),
+            families: Arc::default(),
             titles: Arc::default(),
             texts: Arc::default(),
         }
+    }
+
+    /// The gate of a seat's family: see `closing`.
+    pub fn family(&self, seat: &str) -> Arc<tokio::sync::RwLock<()>> {
+        self.families
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .entry(seat.to_owned())
+            .or_default()
+            .clone()
     }
 
     /// The facts of a seat's stream, read now; a record that cannot be read is no record of nothing.
@@ -135,9 +149,17 @@ impl Work {
     /// it: or the seat would hang with a run that nobody lives.
     pub async fn runner_gone(&self, run: &str) {
         // What its record says of its end, if the runner got so far: its agent's exit, which it was to tell and could not.
-        let over = self.recorded(run).await.and_then(|r| r.over);
+        let recorded = self.recorded(run).await;
+        let over = recorded.as_ref().and_then(|r| r.over.clone());
+        // What its agent was handed, and the runner was cut off before it could say so: the record is the run's own.
+        let taken = recorded.map(|r| r.handed).unwrap_or_default();
         loop {
-            match self.try_gone(run, over.as_ref()).await {
+            // SYNC-REQUIRED: what was taken is said before the end, which the seat ignores for a run that is over.
+            let done = match self.tell_taken(run, &taken).await {
+                Ok(()) => self.try_gone(run, over.as_ref()).await,
+                Err(why) => Err(why),
+            };
+            match done {
                 Ok(()) => return,
                 Err(why) => {
                     self.log("a runner's loss could not be told to its seat", &why);
@@ -151,7 +173,26 @@ impl Work {
         }
     }
 
-    /// What the kept record of `run` says, read only: the caller has seen its runner gone.
+    /// The messages that the record holds as handed over are handed over, as the runner would have said. Said before the run's
+    /// end, which is the seat's to count what was given and not answered (a seat ignores it when it already knows, or the run is over).
+    async fn tell_taken(&self, run: &str, taken: &[String]) -> Result<(), String> {
+        let shop = self
+            .handle
+            .shop()
+            .ok_or_else(|| "the daemon has not started".to_owned())?;
+        for id in taken {
+            SeatClient::new(shop.clone())
+                .record_handed_over(crate::shop::root(seat_of(run)))
+                .run(run)
+                .message(id)
+                .send(&format!("gone-handed-{run}-{id}"), LIMIT)
+                .await
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+
+    /// What the kept record of `run` says, read only: of a run whose runner is gone, and of one whose runner lives (it reads as it stands).
     pub async fn recorded(&self, run: &str) -> Option<crate::recorded::Recorded> {
         let seat = Self::name(seat_of(run));
         match self.outside.records.pages(&seat, run).await {
@@ -160,10 +201,7 @@ impl Work {
             ))),
             Ok(None) => None,
             Err(why) => {
-                self.log(
-                    "the record of a run whose runner is gone could not be read",
-                    why,
-                );
+                self.log("the record of a run could not be read", why);
                 None
             }
         }
@@ -320,7 +358,8 @@ impl Work {
     ) -> Result<tree_ports::Closed, tree_ports::TreeError> {
         let _one = self.trees.lock().await;
         let trees = self.outside.trees.clone();
-        tokio::task::spawn_blocking(move || trees.close(&site))
+        let ignored = self.outside.config.ignored_rule();
+        tokio::task::spawn_blocking(move || trees.close_with(&site, &ignored))
             .await
             .unwrap_or_else(|e| {
                 Err(tree_ports::TreeError::Git {

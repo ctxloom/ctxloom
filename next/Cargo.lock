@@ -1029,6 +1029,7 @@ dependencies = [
  "futures",
  "nats-test-support",
  "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
+ "prost",
  "put-back",
  "run",
  "runner-wire",
@@ -3435,6 +3436,7 @@ dependencies = [
  "seat-ports",
  "serde_json",
  "test-dir",
+ "tree-ports",
 ]
 
 [[package]]

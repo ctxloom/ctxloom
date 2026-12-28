@@ -94,6 +94,7 @@ fn the_person_service_offers_these_calls() {
             "OpenSeat",
             "ResendEntry",
             "ResumeSeat",
+            "RetitleSeat",
             "SendToSeat",
             "ShowEntry",
             "ShowSeat",

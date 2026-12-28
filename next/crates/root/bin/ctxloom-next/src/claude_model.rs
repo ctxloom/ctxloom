@@ -15,7 +15,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use engine_claude::{question_args, CHILD_CREDENTIAL_ENV};
 use file_system::Fs;
 use process_env::EnvSnapshot;
-use seat_ports::{Model, ModelFailure};
+use seat_ports::{At, Model, ModelFailure};
 use serde_json::Value;
 
 /// How long a question has before it is ended. [inferred]
@@ -203,7 +203,7 @@ pub fn answer_of(stream: &str) -> Result<String, ModelFailure> {
                     lifts = info
                         .and_then(|i| i.get("resetsAt"))
                         .and_then(Value::as_u64)
-                        .map(|s| UNIX_EPOCH + Duration::from_secs(s));
+                        .map(|s| At::from_unix(Duration::from_secs(s)));
                 }
             }
             Some("result") => {

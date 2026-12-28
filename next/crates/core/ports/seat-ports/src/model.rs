@@ -1,16 +1,16 @@
 //! One question to a model: what ctxloom asks for itself (a title), and no more than that. A call has no tools, no servers, no
 //! prompts and no conversation; it is text in and one answer out.
 
-use std::fmt;
-use std::time::SystemTime;
-
 use coded_diagnostic::{Arg, Diagnostic};
+use std::fmt;
+
+use crate::At;
 
 /// Why a question came to no answer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ModelFailure {
     /// The provider's usage limit is reached; `lifts_at` is when it lifts, if the provider said.
-    UsageLimit { lifts_at: Option<SystemTime> },
+    UsageLimit { lifts_at: Option<At> },
     /// The program has no login (no credential was handed on by name).
     NoLogin,
     /// The program could not be run, took too long, or answered nothing; `why` holds no secret.

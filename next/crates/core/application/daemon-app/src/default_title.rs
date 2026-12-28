@@ -5,8 +5,6 @@
 //! was recorded, is stale or is over; this process also asks for each try once. So a daemon that dies between the record and the
 //! answer leaves a conversation with no title that nothing asks for again: the call's process dies with the daemon.
 
-use std::time::UNIX_EPOCH;
-
 use seat::domain::{SeatClient, TitleWanted};
 use seat_ports::{ModelFailure, Moment};
 
@@ -105,10 +103,7 @@ async fn make(work: Work, seat: String, wanted: TitleWanted) {
             .map(|_| ()),
         Err(failure) => {
             let retry_at = match &failure {
-                ModelFailure::UsageLimit { lifts_at: Some(at) } => at
-                    .duration_since(UNIX_EPOCH)
-                    .ok()
-                    .map(|d| stamp(seat_ports::At::from_unix(d))),
+                ModelFailure::UsageLimit { lifts_at: Some(at) } => Some(stamp(*at)),
                 _ => None,
             };
             client()

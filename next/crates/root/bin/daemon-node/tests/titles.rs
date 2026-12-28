@@ -105,7 +105,7 @@ async fn a_usage_limit_is_waited_out_and_the_title_is_asked_again_once_when_it_h
     let world = world("title-limit");
     // The limit lifts 10 minutes after the clock's present moment (1_000_000).
     world.model.answers(Err(ModelFailure::UsageLimit {
-        lifts_at: Some(std::time::UNIX_EPOCH + Duration::from_secs(1_000_600)),
+        lifts_at: Some(seat_ports::At::from_unix(Duration::from_secs(1_000_600))),
     }));
     world.model.answers(Ok("Checking the tests".to_owned()));
     let node = world.start().await;

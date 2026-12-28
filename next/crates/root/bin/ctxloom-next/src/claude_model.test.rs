@@ -83,7 +83,8 @@ fn the_program_is_started_once_without_tools_and_is_given_the_request_on_its_sta
         "nothing of the environment but the login"
     );
     assert!(
-        !std::path::Path::new(&read(&dir, "cwd").trim().to_owned()).exists(),
+        fs().metadata(std::path::Path::new(read(&dir, "cwd").trim()))
+            .is_err(),
         "its folders are gone once it has answered"
     );
 }
@@ -145,7 +146,7 @@ fn a_usage_limit_says_when_it_lifts_when_the_program_says_so() {
     assert_eq!(
         answer_of(said),
         Err(ModelFailure::UsageLimit {
-            lifts_at: Some(UNIX_EPOCH + Duration::from_secs(1_700_000_000))
+            lifts_at: Some(At::from_unix(Duration::from_secs(1_700_000_000)))
         })
     );
     let unknown = r#"{"type":"result","is_error":true,"api_error_status":429,"result":"limit"}"#;

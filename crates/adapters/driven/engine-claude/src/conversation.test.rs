@@ -1047,3 +1047,45 @@ fn a_result_for_a_blocked_prompt_ends_the_turn_as_refused_when_the_program_refus
     );
     assert_eq!(blocked.writes, vec![user_line("m-2", "next")]);
 }
+
+/// Review of 28 December (second round), S1: a `result` that comes before the echo and does not say "operation blocked by hook" is not
+/// a blocked prompt's: it is an agent's turn of its own (a background command ended), and ends nothing, as before the opt-in.
+#[test]
+fn a_result_before_the_echo_that_is_no_block_ends_no_turn_even_when_the_program_refuses_blocked_prompts(
+) {
+    let mut conversation = Conversation {
+        refuses_blocked: true,
+        ..Conversation::default()
+    };
+    conversation
+        .send(message("m-1", "real"), MessageDelivery::Wake)
+        .unwrap();
+    conversation
+        .send(message("m-2", "next"), MessageDelivery::Wake)
+        .unwrap();
+    let own_turn = conversation.read(
+        r#"{"type":"result","subtype":"success","is_error":false,"result":"the background command ended","session_id":"s"}"#,
+    );
+    assert_eq!(own_turn.observations, Vec::new());
+    assert!(own_turn.writes.is_empty(), "{:?}", own_turn.writes);
+    // The message's own echo and result are still its own.
+    let started = conversation.read(ECHO);
+    assert_eq!(
+        started.observations,
+        vec![ChildObservation::TurnStarted {
+            message_ids: vec!["m-1".to_string()]
+        }]
+    );
+    let ended = conversation.read(RESULT);
+    assert!(
+        matches!(
+            ended.observations.as_slice(),
+            [ChildObservation::TurnEnded {
+                outcome: TurnOutcome::Answered { .. },
+                ..
+            }]
+        ),
+        "{:?}",
+        ended.observations
+    );
+}

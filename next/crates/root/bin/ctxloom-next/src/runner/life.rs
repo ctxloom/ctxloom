@@ -835,7 +835,11 @@ async fn earlier_guidance(host: &Host<'_>, args: &Args, conversation: &str) -> V
     }));
     let mut target = conversation.to_owned();
     for run in runs {
-        let Ok(Some(pages)) = records.pages(&args.seat, &run).await else {
+        // The runners of the runs before this one are gone: this process is the one that lives.
+        let Ok(seat_ports::Record::Pages(pages)) = records
+            .pages(&args.seat, &run, seat_ports::Runner::Gone)
+            .await
+        else {
             continue;
         };
         match guidance_step(&daemon_app::recorded::events_of(&pages), &target) {

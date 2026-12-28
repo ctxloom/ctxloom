@@ -488,9 +488,15 @@ impl seat_ports::Model for FakeModel {
 
 /// The kept record of a run, as a runner's file would hold it: the events it holds now, which a test sets and changes.
 #[derive(Default)]
-pub struct FakeRecords(pub Mutex<Vec<RunEvent>>);
+pub struct FakeRecords(pub Mutex<Vec<RunEvent>>, pub Mutex<bool>);
 
 impl FakeRecords {
+    /// The record is in an older form than the build reads without bringing it forward: a runner that lives is not asked, and the
+    /// answer says so.
+    pub fn behind(&self, behind: bool) {
+        *self.1.lock().unwrap_or_else(PoisonError::into_inner) = behind;
+    }
+
     pub fn hold(&self, events: Vec<RunEvent>) {
         *self.0.lock().unwrap_or_else(PoisonError::into_inner) = events;
     }
@@ -501,8 +507,13 @@ impl seat_ports::RunRecords for FakeRecords {
         &self,
         _: &SeatName,
         _: &str,
-    ) -> BoxFuture<'_, Result<Option<Vec<Vec<u8>>>, seat_ports::ReadFailure>> {
+        runner: seat_ports::Runner,
+    ) -> BoxFuture<'_, Result<seat_ports::Record, seat_ports::ReadFailure>> {
         use prost::Message as _;
+        let behind = *self.1.lock().unwrap_or_else(PoisonError::into_inner);
+        if behind && runner == seat_ports::Runner::Lives {
+            return Box::pin(async { Ok(seat_ports::Record::Behind) });
+        }
         let events = self
             .0
             .lock()
@@ -520,7 +531,12 @@ impl seat_ports::RunRecords for FakeRecords {
                 .encode_to_vec()
             })
             .collect::<Vec<_>>();
-        Box::pin(async move { Ok((!pages.is_empty()).then_some(pages)) })
+        Box::pin(async move {
+            Ok(match pages.is_empty() {
+                true => seat_ports::Record::Absent,
+                false => seat_ports::Record::Pages(pages),
+            })
+        })
     }
 }
 

@@ -29,10 +29,11 @@ pub use person::{
     Cleared, Closed, ClosedChild, DaemonStopped, End, Entry, EntryDetail, EntryDone, EntryKind,
     NotRemoved, OpenSeat, PersonFailure, PersonKeeper, Refusal, Reply, ResumeSeat, Retitled,
     RunLine, SeatDetail, SeatRow, SendTo, Sent, Setting, SettingValue, Started, State, StateKind,
-    Stopped, TerminalOrder, Turn, TurnHow, TurnMessage, WatchCursor, WatchItem, Watched,
+    Stopped, TerminalOrder, Transcript, Turn, TurnHow, TurnMessage, WatchCursor, WatchItem,
+    Watched,
 };
 pub use record::{RecordError, RunRecord, Seen, TurnEnd};
-pub use records::{NoRecords, ReadFailure, RunRecords};
+pub use records::{NoRecords, ReadFailure, Record, RunRecords, Runner};
 pub use seat_rules::{run_root, At, MessageId, Way};
 pub use time::{Clock, Moment, Moments, NoMoments};
 

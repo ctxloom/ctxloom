@@ -659,6 +659,8 @@ async fn a_finished_turn_is_in_the_transcript_with_the_messages_it_answered() {
         .transcript(child.as_str().into())
         .await
         .expect("a transcript");
+    assert!(!turns.behind);
+    let turns = turns.turns;
     assert_eq!(turns.len(), 1);
     assert_eq!(turns[0].text, "all green");
     assert_eq!(turns[0].messages[0].text, "check the tests");
@@ -1046,7 +1048,11 @@ async fn a_living_runners_finished_turn_is_shown_once_also_after_it_told_it_and_
         .await
         .expect("a transcript");
     assert_eq!(
-        before.iter().map(|t| t.text.as_str()).collect::<Vec<_>>(),
+        before
+            .turns
+            .iter()
+            .map(|t| t.text.as_str())
+            .collect::<Vec<_>>(),
         ["all green"],
         "the kept turn, and no cut turn for the one that runs"
     );
@@ -1069,11 +1075,33 @@ async fn a_living_runners_finished_turn_is_shown_once_also_after_it_told_it_and_
         .await
         .expect("a transcript");
     assert_eq!(
-        after.iter().map(|t| t.text.as_str()).collect::<Vec<_>>(),
+        after
+            .turns
+            .iter()
+            .map(|t| t.text.as_str())
+            .collect::<Vec<_>>(),
         ["all green"],
         "shown once, not twice, and the running turn is no cut one"
     );
-    assert!(after.iter().all(|t| !t.cut));
+    assert!(after.turns.iter().all(|t| !t.cut));
+    behind_is_told(&world, &keeper, &child, &after.turns).await;
     runner.shutdown().await;
     node.shutdown().await;
+}
+
+/// The runner that lives keeps its record in an older form than this daemon reads without bringing it forward: the daemon does not
+/// open it, shows what it has, and says that the newest turns are told later. Said only then.
+async fn behind_is_told(
+    world: &World,
+    keeper: &std::sync::Arc<impl seat_ports::PersonKeeper + ?Sized>,
+    seat: &str,
+    shown: &[seat_ports::Turn],
+) {
+    world.records.behind(true);
+    let behind = keeper.transcript(seat.into()).await.expect("a transcript");
+    assert!(behind.behind, "the person is told");
+    assert_eq!(behind.turns, shown, "what the daemon has is shown");
+    world.records.behind(false);
+    let again = keeper.transcript(seat.into()).await.expect("a transcript");
+    assert!(!again.behind);
 }

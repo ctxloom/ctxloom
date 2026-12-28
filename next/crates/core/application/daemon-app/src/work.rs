@@ -59,6 +59,16 @@ pub struct Work {
     pub texts: Arc<crate::open_text::OpenTexts>,
 }
 
+/// What a look at a run's kept record found.
+pub enum Kept {
+    /// Read.
+    Read(crate::recorded::Recorded),
+    /// There is none, or it could not be read (said in the log).
+    None,
+    /// Its runner lives and it is in an older form than this build's: not opened, and nothing is known of it.
+    Behind,
+}
+
 impl Work {
     pub fn new(handle: Handle, outside: Outside) -> Work {
         Work {
@@ -192,17 +202,27 @@ impl Work {
         Ok(())
     }
 
-    /// What the kept record of `run` says, read only: of a run whose runner is gone, and of one whose runner lives (it reads as it stands).
+    /// What the kept record of `run` says, read only: of a run whose runner is gone (the record is brought forward first, if it is
+    /// older: see `run-records`).
     pub async fn recorded(&self, run: &str) -> Option<crate::recorded::Recorded> {
+        match self.kept(run, seat_ports::Runner::Gone).await {
+            Kept::Read(recorded) => Some(recorded),
+            Kept::None | Kept::Behind => None,
+        }
+    }
+
+    /// What the kept record of `run` is: read, not there, or (of a runner that lives, in an older form than this build's) not opened.
+    pub async fn kept(&self, run: &str, runner: seat_ports::Runner) -> Kept {
         let seat = Self::name(seat_of(run));
-        match self.outside.records.pages(&seat, run).await {
-            Ok(Some(pages)) => Some(crate::recorded::recorded(&crate::recorded::events_of(
-                &pages,
-            ))),
-            Ok(None) => None,
+        match self.outside.records.pages(&seat, run, runner).await {
+            Ok(seat_ports::Record::Pages(pages)) => Kept::Read(crate::recorded::recorded(
+                &crate::recorded::events_of(&pages),
+            )),
+            Ok(seat_ports::Record::Absent) => Kept::None,
+            Ok(seat_ports::Record::Behind) => Kept::Behind,
             Err(why) => {
                 self.log("the record of a run could not be read", why);
-                None
+                Kept::None
             }
         }
     }

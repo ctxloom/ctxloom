@@ -698,7 +698,14 @@ async fn show_transcript(ctx: &Context<'_>, name: String) -> Result<Outcome, Cli
         .transcript(wire::TranscriptRequest { seat })
         .await?;
     let done = unwrap_answer!(ctx.zone, answer, transcript_answer, Transcribed)?;
-    Ok(Outcome::done(render::transcript(&done.turns, ctx.json)))
+    let mut text = render::transcript(&done.turns, ctx.json);
+    if done.behind && !ctx.json {
+        // [inferred] Only in the words: the JSON stays the list of turns that it was.
+        text.push_str(
+            "the newest turns of the running agent are told later: its record is in an older form, which is not changed while it runs\n",
+        );
+    }
+    Ok(Outcome::done(text))
 }
 
 async fn send(

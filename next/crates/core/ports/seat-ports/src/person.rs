@@ -352,6 +352,15 @@ pub enum TurnHow {
     Limit,
 }
 
+/// What the daemon has of a seat's turns.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Transcript {
+    pub turns: Vec<Turn>,
+    /// The seat's running agent keeps its record in an older form than this daemon reads without changing it, and the daemon does not
+    /// open it while the agent lives: the newest turns of that run are told by its runner later.
+    pub behind: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Turn {
     pub messages: Vec<TurnMessage>,
@@ -510,7 +519,7 @@ pub trait PersonKeeper: Send + Sync {
     ) -> BoxFuture<'_, Reply<Closed>>;
     fn list_seats(&self) -> BoxFuture<'_, Reply<Vec<SeatRow>>>;
     fn show_seat(&self, seat: SeatName) -> BoxFuture<'_, Reply<SeatDetail>>;
-    fn transcript(&self, seat: SeatName) -> BoxFuture<'_, Reply<Vec<Turn>>>;
+    fn transcript(&self, seat: SeatName) -> BoxFuture<'_, Reply<Transcript>>;
     /// What came after `cursor`, waiting until there is something: the pieces of the turn that runs and the turns that ended. The answer
     /// holds the cursor that goes with the next call.
     fn watch(&self, _seat: SeatName, _cursor: WatchCursor) -> BoxFuture<'_, Reply<Watched>> {

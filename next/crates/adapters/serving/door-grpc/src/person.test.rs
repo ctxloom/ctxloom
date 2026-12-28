@@ -13,7 +13,7 @@ use local_tls::CertNames;
 use seat_ports::{
     At, Cleared, Closed, DaemonStopped, DoorKeeper, Entry, EntryDetail, EntryDone, EntryKind,
     OpenSeat, Place, Role, RunId, SeatDetail, SeatRow, SendTo, Sent, Setting, Started, State,
-    StateKind, Stopped, TerminalOrder, Turn,
+    StateKind, Stopped, TerminalOrder,
 };
 use tonic::metadata::{Ascii, MetadataValue};
 use tonic::service::interceptor::InterceptedService;
@@ -174,9 +174,9 @@ impl PersonKeeper for Keeper {
             .into())
         })
     }
-    fn transcript(&self, seat: SeatName) -> Reply<Vec<Turn>> {
+    fn transcript(&self, seat: SeatName) -> Reply<seat_ports::Transcript> {
         let noted = self.note(format!("transcript {seat}"));
-        Box::pin(async move { noted.map(|()| Vec::new()) })
+        Box::pin(async move { noted.map(|()| seat_ports::Transcript::default()) })
     }
     fn watch(&self, seat: SeatName, cursor: seat_ports::WatchCursor) -> Reply<seat_ports::Watched> {
         let noted = self.note(format!(

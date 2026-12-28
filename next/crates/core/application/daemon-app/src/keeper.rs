@@ -19,7 +19,7 @@ use seat_ports::{
     At, CallId, Cleared, Closed, ClosedChild, DaemonStopped, DoorError, Entry, EntryDetail,
     EntryDone, EntryKind, NotRemoved, OpenSeat, PersonFailure, PersonKeeper, Refusal, Reply,
     ResumeSeat, Retitled, SeatDetail, SeatName, SeatRow, SendTo, Sent, Setting, Started, Stopped,
-    TerminalOrder, Turn, WatchCursor, Watched, Way,
+    TerminalOrder, Transcript, Turn, WatchCursor, Watched, Way,
 };
 use seat_rules::{seat_root, MessageId};
 use words::domain::Way as WordsWay;
@@ -129,6 +129,13 @@ fn denied(denied: Denied) -> PersonFailure {
         Denied::IdUsed(id) => Refusal::IdUsed { id }.into(),
         Denied::Unavailable(why) => unavailable(why),
     }
+}
+
+/// The number of a run (`NAME.N`), 0 for one that has none.
+fn run_number(run: &str) -> u64 {
+    run.rsplit_once('.')
+        .and_then(|(_, n)| n.parse::<u64>().ok())
+        .unwrap_or(0)
 }
 
 impl Keeper {
@@ -444,7 +451,7 @@ impl Keeper {
 
     /// The turns the transcript holds, and those that only a kept record holds: a turn that was told to no daemon, and, of a run whose
     /// runner is gone, the turn that the runner was cut off in. Only what the transcript does not hold.
-    async fn do_transcript(&self, seat: SeatName) -> Reply<Vec<Turn>> {
+    async fn do_transcript(&self, seat: SeatName) -> Reply<Transcript> {
         let name = seat.as_str();
         // A one-off request is no seat, and is named by its run: its record is on record, and is read by the run's name.
         let of_run = crate::work::seat_of(name);
@@ -458,7 +465,12 @@ impl Keeper {
         };
         let row = row.ok_or_else(|| no_seat(name))?;
         if row.one_off {
-            return turns_of(self.pool(), &row.root).await.map_err(unavailable);
+            return Ok(Transcript {
+                turns: turns_of(self.pool(), &row.root)
+                    .await
+                    .map_err(unavailable)?,
+                behind: false,
+            });
         }
         let root = seat_root(name);
         let turns = turns_of(self.pool(), &root).await.map_err(unavailable)?;
@@ -467,24 +479,31 @@ impl Keeper {
             .map_err(unavailable)?;
         let facts = self.core.facts(name).await.map_err(unavailable)?;
         let lock_held = self.core.work.outside.locks.is_held(&seat).unwrap_or(true);
-        let number = |run: &str| {
-            run.rsplit_once('.')
-                .and_then(|(_, n)| n.parse::<u64>().ok())
-                .unwrap_or(0)
-        };
+        let number = run_number;
         let mut all: Vec<(u64, u32, Turn)> = turns
             .into_iter()
             .zip(&held)
             .map(|(turn, key)| (number(&key.run), key.turn, turn))
             .collect();
         let last = facts.wished.last().cloned();
+        let mut behind = false;
         for run in &facts.wished {
             // The runner of a run that a later one followed is gone; that of the latest is gone when nobody holds the seat's lock. A runner that
             // lives has told the daemon what it can, and what it kept while the daemon was away (it tells it again after a wait) is read from
             // its record all the same, the turns that ended and no more: a turn that runs is no cut turn.
             let live = lock_held && Some(run) == last.as_ref();
-            let Some(record) = self.core.work.recorded(run).await else {
-                continue;
+            let runner = if live {
+                seat_ports::Runner::Lives
+            } else {
+                seat_ports::Runner::Gone
+            };
+            let record = match self.core.work.kept(run, runner).await {
+                crate::work::Kept::Read(record) => record,
+                crate::work::Kept::Behind => {
+                    behind = true;
+                    continue;
+                }
+                crate::work::Kept::None => continue,
             };
             let told = |turn: u32| held.iter().any(|k| &k.run == run && k.turn == turn);
             for done in record.finished.iter().filter(|f| !told(f.turn)) {
@@ -529,7 +548,10 @@ impl Keeper {
             }
         }
         all.sort_by_key(|(run, turn, _)| (*run, *turn));
-        Ok(all.into_iter().map(|(_, _, turn)| turn).collect())
+        Ok(Transcript {
+            turns: all.into_iter().map(|(_, _, turn)| turn).collect(),
+            behind,
+        })
     }
 
     /// What a watcher is shown next, waiting until there is something. Subscribed first, looked at second, waited for third: a turn
@@ -1061,7 +1083,7 @@ impl PersonKeeper for Keeper {
         .boxed()
     }
 
-    fn transcript(&self, seat: SeatName) -> BoxFuture<'_, Reply<Vec<Turn>>> {
+    fn transcript(&self, seat: SeatName) -> BoxFuture<'_, Reply<Transcript>> {
         self.do_transcript(seat).boxed()
     }
 

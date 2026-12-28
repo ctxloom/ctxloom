@@ -18,7 +18,7 @@ use seat_config::{admit_role, read_settings, Settings};
 use seat_ports::{
     CallId, Cleared, Closed, DaemonStopped, DoorError, Entry, EntryDetail, EntryDone, OpenSeat,
     PersonFailure, PersonKeeper, Refusal, Reply, ResumeSeat, SeatDetail, SeatName, SeatRow, SendTo,
-    Sent, Setting, Started, Stopped, Turn,
+    Sent, Setting, Started, Stopped, Transcript,
 };
 
 pub struct InterimKeeper {
@@ -111,7 +111,7 @@ impl PersonKeeper for InterimKeeper {
         ready(Err(no_seat(&seat)))
     }
 
-    fn transcript(&self, seat: SeatName) -> BoxFuture<'_, Reply<Vec<Turn>>> {
+    fn transcript(&self, seat: SeatName) -> BoxFuture<'_, Reply<Transcript>> {
         ready(Err(no_seat(&seat)))
     }
 

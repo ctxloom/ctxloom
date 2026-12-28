@@ -625,9 +625,11 @@ impl PersonDoor for PersonService {
             .await;
         let answer = answered(
             reply,
-            |turns| {
+            |transcript| {
                 Answer::Transcribed(Transcribed {
-                    turns: turns
+                    behind: transcript.behind,
+                    turns: transcript
+                        .turns
                         .into_iter()
                         .map(|t| wire::Turn {
                             messages: t

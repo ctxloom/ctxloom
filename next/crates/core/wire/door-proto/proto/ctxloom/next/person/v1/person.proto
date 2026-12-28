@@ -339,7 +339,11 @@ message Turn {
 }
 message TranscriptAnswer {
   oneof answer { Transcribed transcribed = 1; Refused refused = 2; }
-  message Transcribed { repeated Turn turns = 1; }
+  message Transcribed {
+    repeated Turn turns = 1;
+    // The running agent keeps its record in an older form, which the daemon does not open while the agent lives: its newest turns are told later.
+    bool behind = 2;
+  }
 }
 
 // --- watching --------------------------------------------------------------------------------------------------------------

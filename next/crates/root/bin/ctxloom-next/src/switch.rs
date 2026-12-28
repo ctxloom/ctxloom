@@ -8,7 +8,7 @@ use futures::future::BoxFuture;
 use seat_ports::{
     CallId, Cleared, Closed, DaemonStopped, Entry, EntryDetail, EntryDone, OpenSeat, PersonKeeper,
     Reply, ResumeSeat, Retitled, SeatDetail, SeatName, SeatRow, SendTo, Sent, Setting, Started,
-    Stopped, Turn, WatchCursor, Watched,
+    Stopped, Transcript, WatchCursor, Watched,
 };
 use tokio::sync::watch;
 
@@ -129,7 +129,7 @@ impl PersonKeeper for Switch {
         of_daemon!(self, show_seat(seat))
     }
 
-    fn transcript(&self, seat: SeatName) -> BoxFuture<'_, Reply<Vec<Turn>>> {
+    fn transcript(&self, seat: SeatName) -> BoxFuture<'_, Reply<Transcript>> {
         of_daemon!(self, transcript(seat))
     }
 

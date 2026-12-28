@@ -5,6 +5,14 @@ use test_dir::TestDir;
 
 use super::*;
 
+/// The pages of a record that is there.
+fn held(record: Record) -> Vec<Vec<u8>> {
+    match record {
+        Record::Pages(pages) => pages,
+        other => panic!("a record with pages, not {other:?}"),
+    }
+}
+
 /// The pages that a run's record is made of, as angzarr's writer would record them.
 fn pages(count: u8) -> Vec<EventPage> {
     (0..count).map(|n| page(u64::from(n), n + 1)).collect()
@@ -48,10 +56,10 @@ async fn a_record_is_read_in_order_and_left_as_it_was() {
     let at = file.clone();
     let records = FileRunRecords::new(Box::new(move |_, _| Some(at.clone())));
     let read = records
-        .pages(&SeatName::from("s"), "s.1")
+        .pages(&SeatName::from("s"), "s.1", Runner::Gone)
         .await
-        .expect("read")
-        .expect("a record");
+        .map(held)
+        .expect("read");
     let written = pages(3);
     let read = decoded(&read);
     assert_eq!(read.len(), 3);
@@ -61,10 +69,10 @@ async fn a_record_is_read_in_order_and_left_as_it_was() {
     }
     // Read again, it is the same: reading writes no event, and the file's own checkpoint of what the writer left in its log is not a change of the record.
     let again = records
-        .pages(&SeatName::from("s"), "s.1")
+        .pages(&SeatName::from("s"), "s.1", Runner::Gone)
         .await
-        .expect("read")
-        .expect("a record");
+        .map(held)
+        .expect("read");
     assert_eq!(decoded(&again), read);
 }
 
@@ -77,10 +85,10 @@ async fn another_runs_stream_is_not_read() {
     let at = file.clone();
     let records = FileRunRecords::new(Box::new(move |_, _| Some(at.clone())));
     let read = records
-        .pages(&SeatName::from("s"), "s.1")
+        .pages(&SeatName::from("s"), "s.1", Runner::Gone)
         .await
-        .expect("read")
-        .expect("a file");
+        .map(held)
+        .expect("read");
     assert!(read.is_empty());
 }
 
@@ -88,9 +96,19 @@ async fn another_runs_stream_is_not_read() {
 #[tokio::test]
 async fn a_run_without_a_file_has_no_record() {
     let records = FileRunRecords::new(Box::new(|_, _| None));
-    assert_eq!(records.pages(&SeatName::from("s"), "s.1").await, Ok(None));
+    assert_eq!(
+        records
+            .pages(&SeatName::from("s"), "s.1", Runner::Gone)
+            .await,
+        Ok(Record::Absent)
+    );
     let records = FileRunRecords::new(Box::new(|_, _| Some("/nonexistent/run.db".into())));
-    assert_eq!(records.pages(&SeatName::from("s"), "s.1").await, Ok(None));
+    assert_eq!(
+        records
+            .pages(&SeatName::from("s"), "s.1", Runner::Gone)
+            .await,
+        Ok(Record::Absent)
+    );
 }
 
 /// A record that a runner holds and writes to is read as it stands: the pages of the transactions that ended, whole, and nothing of one
@@ -138,10 +156,10 @@ async fn a_record_read_while_a_writer_has_a_transaction_open_shows_whole_turns_o
     let records = FileRunRecords::new(Box::new(move |_, _| Some(at.clone())));
     let read = || async {
         let read = records
-            .pages(&SeatName::from("s"), "s.1")
+            .pages(&SeatName::from("s"), "s.1", Runner::Lives)
             .await
-            .expect("read")
-            .expect("a record");
+            .map(held)
+            .expect("read");
         read.len()
     };
     assert_eq!(read().await, 2);

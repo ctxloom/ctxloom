@@ -6,7 +6,7 @@
 )]
 
 use std::os::unix::fs::PermissionsExt as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use test_dir::TestDir;
 
@@ -211,4 +211,40 @@ mod stop_first {
     async fn a_stop_that_cannot_be_recorded_is_acted_on_after_the_refusal() {
         assert_eq!(order_of(true).await, ["could not record", "acted"]);
     }
+}
+
+/// A copy of a run's record that the program before the move to angzarr 878a546 wrote (its ledger is older than this build's), in
+/// `dir`, and the newest migration that its ledger holds, looked at without opening the store.
+fn older_record(dir: &TestDir, name: &str) -> PathBuf {
+    let from = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../adapters/driven/run-records/tests/fixtures/mvp-9dc54160b-run.db");
+    let to = dir.path().join(name);
+    std::fs::copy(from, &to).unwrap();
+    to
+}
+
+async fn newest_migration(file: &Path) -> i64 {
+    use angzarr_store_sqlite::sqlx::Connection as _;
+    let mut one = connect::reading(file, &connect::Settings::default())
+        .await
+        .unwrap();
+    let newest = sqlx::query_scalar::<_, i64>("SELECT max(version) FROM _sqlx_migrations")
+        .fetch_one(&mut one)
+        .await
+        .unwrap();
+    one.close().await.unwrap();
+    newest
+}
+
+/// Looking at a record, as `check` does for the setting aside and the start of a run, brings nothing forward: the record of a runner
+/// that lives, or one that is about to be opened by the writer that owns it, keeps the form that it has.
+#[tokio::test]
+async fn a_look_at_an_older_record_migrates_nothing() {
+    let dir = TestDir::new("store-older");
+    let file = older_record(&dir, "brisk-copper-moth.1.db");
+    let before = newest_migration(&file).await;
+    check(&fs(), &seat(), &file)
+        .await
+        .expect("an older record is no damage");
+    assert_eq!(newest_migration(&file).await, before);
 }

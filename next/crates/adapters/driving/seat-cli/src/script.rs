@@ -282,7 +282,10 @@ impl Desk for Script {
         Box::pin(async move {
             Ok(wire::TranscriptAnswer {
                 answer: Some(wire::transcript_answer::Answer::Transcribed(
-                    wire::transcript_answer::Transcribed { turns },
+                    wire::transcript_answer::Transcribed {
+                        turns,
+                        behind: false,
+                    },
                 )),
             })
         })

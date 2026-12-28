@@ -8,6 +8,9 @@ use crate::default_post_to_run::over;
 use crate::domain::*;
 use crate::work::{run_uuid, Work};
 
+/// The clear is wished and the reactor is about to ask it of the run: a scenario holds the clear on its way here.
+pub const CLEAR_ON_ITS_WAY: seat_ports::Moment = seat_ports::Moment::new("daemon-clear-on-its-way");
+
 #[derive(Clone, Default)]
 pub struct DefaultClearToRun {
     pub work: Option<Work>,
@@ -40,6 +43,9 @@ impl ClearToRun for DefaultClearToRun {
         event: &ClearWished,
         _: &ReactorContext,
     ) -> Result<Outputs<ClearToRunSends>, Bug> {
+        if let Some(work) = &self.work {
+            work.outside.moments.reached(CLEAR_ON_ITS_WAY);
+        }
         Ok(Outputs::new().send_to(RunRoot::of(run_uuid(&event.run)), ClearRun {}))
     }
 

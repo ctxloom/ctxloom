@@ -11,6 +11,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use crate::claude_mode::claude_mode;
 use coded_diagnostic::Diagnostic;
 use file_system::Fs;
 use futures::future::BoxFuture;
@@ -63,7 +64,15 @@ impl PersonKeeper for InterimKeeper {
         // What is true without the bus is told: the role is judged as the real daemon will. A role that passes cannot be opened yet.
         let reply = self
             .settings_now()
-            .and_then(|settings| admit_role(self.fs.as_ref(), &self.data, &asked.role, &settings))
+            .and_then(|settings| {
+                admit_role(
+                    self.fs.as_ref(),
+                    &self.data,
+                    &asked.role,
+                    &settings,
+                    claude_mode,
+                )
+            })
             .map_err(PersonFailure::from)
             .and_then(|_| Err(no_bus()));
         ready(reply)

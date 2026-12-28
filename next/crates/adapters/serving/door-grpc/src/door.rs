@@ -97,8 +97,9 @@ fn answer(done: ToolAnswer) -> wire::ToolAnswer {
         ToolAnswer::Stopped { seat } => Answer::Stopped(Stopped {
             seat: seat.to_string(),
         }),
-        ToolAnswer::Cleared { seat } => Answer::Cleared(Cleared {
+        ToolAnswer::Cleared { seat, waits } => Answer::Cleared(Cleared {
             seat: seat.to_string(),
+            waits,
         }),
         ToolAnswer::Closed {
             seat,

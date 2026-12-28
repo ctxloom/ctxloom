@@ -53,7 +53,7 @@ pub use held::{
     Variables, MAX_ANSWER, MAX_LINE, RESUME_CUT_TURN, RETRY_WATCHDOG,
 };
 pub use messaging::{TerminalWake, SOCKET_VARIABLE, TOKEN_VARIABLE};
-pub use prompts::prompts_off;
+pub use prompts::{mode, prompts_off, Mode, ASKING_MODES, NO_PROMPT_MODES, UNSUPPORTED_MODES};
 pub use question::question_args;
 pub use relocate::{
     relocated_folder, relocated_state, transcripts_folder, Relocation, RELOCATED_FILES,

@@ -9,6 +9,7 @@ mod door;
 mod ending;
 mod ids;
 mod lock;
+mod mode;
 mod model;
 mod person;
 mod record;
@@ -24,6 +25,7 @@ pub use door::{AskAnswer, DoorError, DoorKeeper, KeptTree, SeatInfo, Tool, ToolA
 pub use ending::{CannotEnd, CannotIdentify, Ended, Ending, GONE_START};
 pub use ids::{CallId, ConversationId, DoorAddress, Process, RunId, SeatName};
 pub use lock::{Held, RunnerLock, Taken};
+pub use mode::{Mode, ModeReader};
 pub use model::{Model, ModelFailure};
 pub use person::{
     Cleared, Closed, ClosedChild, DaemonStopped, End, Entry, EntryDetail, EntryDone, EntryKind,

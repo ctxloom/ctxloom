@@ -16,6 +16,7 @@ use seat_host::{FileLocks, HostEnding, Places, RunnerSpawner};
 use seat_ports::{Refusal, RunId, SeatName, Setting};
 use tree_ports::SeatTrees;
 
+use crate::claude_mode::claude_mode;
 use crate::seams::Seams;
 
 /// How long a git command may take.
@@ -57,7 +58,8 @@ impl FileConfig {
     /// What each of the role's guidance files says, one item for each, as the role names them now. [inferred] An item is a file.
     pub fn guidance_items(&self, role: &str) -> Option<Vec<String>> {
         let settings = self.settings().ok()?;
-        let admitted = admit_role(self.fs.as_ref(), &self.data, role, &settings).ok()?;
+        let admitted =
+            admit_role(self.fs.as_ref(), &self.data, role, &settings, claude_mode).ok()?;
         self.guidance_parts(role, &admitted.file.guidance).ok()
     }
 
@@ -113,7 +115,7 @@ impl Config for FileConfig {
 
     fn admit(&self, role: &str) -> Result<Admitted, Refusal> {
         let settings = self.settings()?;
-        let admitted = admit_role(self.fs.as_ref(), &self.data, role, &settings)?;
+        let admitted = admit_role(self.fs.as_ref(), &self.data, role, &settings, claude_mode)?;
         Ok(Admitted {
             guidance: self.guidance(role, &admitted.file.guidance)?,
             role: admitted.file.role,

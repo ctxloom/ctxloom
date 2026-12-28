@@ -19,5 +19,9 @@ seat-test-support.workspace = true
 serde_json.workspace = true
 test-dir.workspace = true
 
+[dev-dependencies]
+# The reading of claude's mode that the program hands to the role's reader, included from the program's own file.
+engine-claude.workspace = true
+
 [lints]
 workspace = true

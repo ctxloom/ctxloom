@@ -5,6 +5,7 @@
 //! `CTXLOOM_DATA_DIR`, else `~/.ctxloom-next` (`seat_host::Places::resolve`).
 
 mod agent;
+mod claude_mode;
 mod claude_model;
 mod daemon;
 mod error;

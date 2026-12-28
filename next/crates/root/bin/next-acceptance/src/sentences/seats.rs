@@ -365,6 +365,21 @@ fn prompts(t: &mut Vec<Sentence>) {
         |w, _| {
             let (refused, text) = launch_answer(w)?;
             expect(!refused, || format!("the launch was refused: {text}"))?;
+            // The file that the program was given says what the role says: its prompts are off there, so the notice is true of it.
+            let child = w
+                .seats
+                .iter()
+                .find(|(_, s)| s.orchestrator.is_some() && s.role == "developer")
+                .map(|(name, _)| name.clone())
+                .ok_or_else(|| wrong("the child of the role was not noted"))?;
+            let start = w.agent(&child).events_of("start").last().cloned();
+            let mode = start
+                .as_ref()
+                .map(|e| e["home_settings"]["permissions"]["defaultMode"].clone())
+                .unwrap_or_default();
+            expect(mode == "bypassPermissions", || {
+                format!("the child was not given its prompts off: its settings say {mode}")
+            })?;
             let orchestrator = w.cur.clone();
             // The notice is a message to the orchestrator, which its agent takes when it next takes a prompt: no moment is promised, and
             // the child's readiness (what the launch waited for) does not order the two. It is waited for.

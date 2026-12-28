@@ -153,6 +153,9 @@ pub fn times_of(settings: &Settings) -> Times {
     }
 }
 
+/// How long a clear is waited for to be taken by its run, on ctxloom's clock.
+pub const CLEAR_WAIT: Duration = Duration::from_secs(5);
+
 impl Core {
     pub fn new(handle: Handle, pool: SqlitePool, work: Work) -> Core {
         Core { handle, pool, work }
@@ -167,6 +170,26 @@ impl Core {
             why: "the daemon has not started".to_owned(),
         })?;
         Ok(SeatFacts::of(&events(&shop, &cover(seat)).await?))
+    }
+
+    /// The run is told to clear itself and the answer waits until it has taken it (its record holds the clear), so that nothing that
+    /// happens after the answer (a turn that ends, a message that waits) can overtake it. `false`: the run did not take it within
+    /// [`CLEAR_WAIT`] of ctxloom's clock; the clear is recorded in the seat and its reactor carries it to the run all the same.
+    pub async fn clear_taken(&self, call: &str, run: &str) -> bool {
+        use angzarr_embedded::markup::AggregateRoot as _;
+        let Some(shop) = self.shop() else {
+            return false;
+        };
+        let clock = self.work.outside.clock.clone();
+        let now = clock.now();
+        let until = now.checked_add(CLEAR_WAIT).unwrap_or(now);
+        let told = run::domain::RunClient::new(shop)
+            .clear_run(run::domain::RunRoot::of(crate::work::run_uuid(run)))
+            .send(command_id(call, &format!("clear-run/{run}")), LIMIT);
+        tokio::select! {
+            told = told => told.is_ok(),
+            () = clock.sleep_until(until) => false,
+        }
     }
 
     /// Makes the table of the calls, if there is none.

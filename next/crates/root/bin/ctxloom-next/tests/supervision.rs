@@ -284,11 +284,11 @@ fn a_stop_ends_the_supervisor_the_daemon_and_the_bus() {
     let out = home.stop();
     assert!(out.status.success(), "{out:?}");
     assert!(String::from_utf8_lossy(&out.stdout).contains("the daemon has ended"));
-    assert!(
-        home.children[sup].try_wait().unwrap().is_some(),
-        "the supervisor ended"
-    );
     assert!(!alive(&daemon) && !alive(&bus));
+    // The stop answers once the supervisor's lock is free; its process is over a moment after it let go of it.
+    until("the supervisor has ended", || {
+        home.children[sup].try_wait().unwrap().is_some()
+    });
     assert!(
         !home.log("a.log").contains("ended, started again"),
         "{}",
@@ -312,7 +312,9 @@ fn a_stop_during_a_wait_after_a_crash_brings_nothing_back() {
     });
     let out = home.stop();
     assert!(out.status.success(), "{out:?}");
-    assert!(home.children[0].try_wait().unwrap().is_some());
+    until("the supervisor has ended", || {
+        home.children[0].try_wait().unwrap().is_some()
+    });
     assert!(
         home.record("daemon")
             .is_some_and(|who| who == daemon && !alive(&who)),

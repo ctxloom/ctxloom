@@ -1,5 +1,9 @@
 use super::*;
 
+#[path = "../../../ctxloom-next/src/claude_mode.rs"]
+mod claude_mode;
+use claude_mode::claude_mode;
+
 #[test]
 fn a_command_of_a_program_that_is_not_built_says_so_and_starts_nothing() {
     let mut driver = Driver::new();
@@ -68,7 +72,7 @@ fn the_files_a_scenario_sets_are_where_the_program_reads_them() {
         .expect("the settings read as the program reads them");
     assert_eq!(settings.ask_wait, Duration::from_secs(120));
     assert!(settings.allow_prompts_off_on_host);
-    let read = seat_config::read_role(&os, &driver.data, "reviewer")
+    let read = seat_config::read_role(&os, &driver.data, "reviewer", claude_mode)
         .expect("the role reads as the program reads it")
         .expect("it is there");
     assert_eq!(read.role.name, "reviewer");
@@ -82,6 +86,26 @@ fn the_files_a_scenario_sets_are_where_the_program_reads_them() {
         std::fs::read_to_string(guidance).expect("guidance"),
         "be kind"
     );
+}
+
+/// The role the scenarios write for "its prompts are off" is read as prompts off by the program's own reader: the stand-in carries
+/// the mode in the form that takes effect in the file the program is given, not in one that the program's reader ignores.
+#[test]
+fn a_role_with_its_prompts_off_is_one_the_programs_reader_calls_prompts_off() {
+    let mut driver = Driver::new();
+    let mut role = RoleSpec::new("developer", &driver.agent_program_for("developer"));
+    role.prompts_off = true;
+    driver.roles.push(role);
+    driver.write_files();
+    let read = seat_config::read_role(
+        &file_system_for_test(),
+        &driver.data,
+        "developer",
+        claude_mode,
+    )
+    .expect("the role reads as the program reads it")
+    .expect("it is there");
+    assert!(read.prompts_off());
 }
 
 #[test]

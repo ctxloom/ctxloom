@@ -611,10 +611,14 @@ impl World {
             .map_err(|e| wrong(e.to_string()))
     }
 
-    /// Time passes on ctxloom's clock to each moment that something waits for, one after the other, until `total` has passed: the
-    /// waits of a program that is tried again are then its own, and not the size of a step of the scenario. After each, a restart that
-    /// it was the moment of is waited for (the agent is started again), and its crash and the next wait given a moment to be recorded.
-    pub fn pass_each_wait(&self, seat: &str, total: Duration) -> Check {
+    /// Time passes on ctxloom's clock to each moment at which the program says it starts the seat's agent again, one after the other,
+    /// until `total` has passed: the waits of a program that is tried again are then its own, and not the size of a step of the
+    /// scenario. Nothing moves the clock before the program has recorded the crash that the next wait follows (the seat list says
+    /// `starts again` for a moment later than the one before): a crash that is recorded later is recorded at a later moment, and the wait that
+    /// follows it is that much longer. The moment is the program's own, to the millisecond, as the sleeper it set for it shows on the
+    /// clock; a sleeper that is earlier (the alarm clock's own pause) is passed first, and a clock that is not moved past what the
+    /// program said is not moved to the wrong one.
+    pub fn pass_each_wait(&mut self, seat: &str, total: Duration) -> Check {
         use seat_ports::Clock;
         self.d
             .assert_something_runs(&format!("a sleeper on the clock to pass {total:?}"))?;
@@ -624,51 +628,67 @@ impl World {
             .now()
             .checked_add(total)
             .ok_or_else(|| wrong("the time overflows"))?;
-        // The first crash and its wait are given a moment to be recorded: the clock does not move before the program has said when it will
-        // try again. [inferred] There is no event to wait for here; it is the one time of this step.
-        self.settle();
-        // The alarm of the first restart is set by the daemon a moment after the crash is recorded, and what sleeps on the clock until
-        // then is only the alarm clock's own pause (a minute): the time is not moved to that before the restart is there to be moved to.
-        // `[inferred]` At most twelve seconds (the alarm clock gives an alarm ten to be answered), once.
-        {
-            let began = Instant::now();
-            let near = |w: &World| {
-                let now = w.d.clock.now().since_epoch();
-                w.d.clock.next_due().is_some_and(|due| {
-                    due.since_epoch().saturating_sub(now) <= Duration::from_secs(10)
-                })
-            };
-            while !near(self) && began.elapsed() < Duration::from_secs(12) {
-                std::thread::sleep(Duration::from_millis(50));
-            }
-        }
+        let mut last_said = 0;
         loop {
             let now = self.d.clock.now();
             if now >= end {
                 return Ok(());
             }
-            let Some(due) = self.d.clock.next_due() else {
-                // Nothing waits for a moment yet: the program is between two waits. A look again, and then the time that is left.
-                std::thread::sleep(Duration::from_millis(100));
-                if self.d.clock.next_due().is_none() {
+            // What the program says: when it will start the agent again, after a crash it has recorded.
+            let looked = Instant::now();
+            let row = loop {
+                let row = self.seat_row(seat)?;
+                if row.kind == "given-up" {
                     return self.pass(end.since_epoch().saturating_sub(now.since_epoch()));
                 }
-                continue;
+                if row.kind == "starts-again" && row.at.is_some_and(|at| at > last_said) {
+                    break row;
+                }
+                // After a restart: when the program has recorded the end of every run of the seat and says no start is due, none is (the
+                // seat is to be given up when the time comes, which the clock's own moving brings): the rest of the time passes at once.
+                let started = self.agent(seat).events_of("start").len();
+                if last_said > 0 && {
+                    let runs = self.seat_info(seat)?.runs;
+                    runs.len() >= started && runs.iter().all(|r| r.until.is_some())
+                } {
+                    let row = self.seat_row(seat)?;
+                    if !(row.kind == "starts-again" && row.at.is_some_and(|at| at > last_said)) {
+                        return self.pass(end.since_epoch().saturating_sub(now.since_epoch()));
+                    }
+                    break row;
+                }
+                if looked.elapsed() > crate::agent_handle::deadline() {
+                    return Err(wrong(format!(
+                        "{seat} does not say when it starts again: its state is {}",
+                        row.state
+                    )));
+                }
+                std::thread::sleep(Duration::from_millis(100));
             };
-            let to = if due < end { due } else { end };
+            let said = Duration::from_secs(row.at.unwrap_or(0));
             let before = self.agent(seat).events_of("start").len();
             runs_within_bounds(seat, before)?;
-            self.d.clock.set(to).map_err(|e| wrong(e.to_string()))?;
-            if to == due {
-                // A moment that is not a restart's brings no start: the wait for one is short, and the program's crash and its
-                // next wait are given a moment to be recorded.
-                let started = Instant::now();
-                while self.agent(seat).events_of("start").len() <= before
-                    && started.elapsed() < Duration::from_millis(400)
-                {
-                    std::thread::sleep(Duration::from_millis(20));
+            // The sleeper that is the program's own for this moment is waited for, and an earlier one is passed on the way.
+            let to = loop {
+                let due = self.d.clock.next_due();
+                if let Some(due) = due.filter(|d| d.since_epoch() < said + Duration::from_secs(1)) {
+                    break due;
                 }
-                std::thread::sleep(Duration::from_millis(150));
+                if looked.elapsed() > crate::agent_handle::deadline() {
+                    return Err(wrong(format!(
+                        "nothing sleeps on the clock for the time {seat} says it starts again"
+                    )));
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            };
+            let to = if to < end { to } else { end };
+            self.d.clock.set(to).map_err(|e| wrong(e.to_string()))?;
+            if to.since_epoch() >= said {
+                if to >= end {
+                    return Ok(());
+                }
+                self.wait_event(seat, "start", before + 1)?;
+                last_said = said.as_secs();
             }
         }
     }

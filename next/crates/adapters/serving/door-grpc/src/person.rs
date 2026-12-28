@@ -486,6 +486,7 @@ impl PersonDoor for PersonService {
                 Answer::Asked(Asked {
                     seat: name.to_string(),
                     had_run: cleared.had_run,
+                    waits: cleared.waits,
                 })
             },
             Answer::Refused,

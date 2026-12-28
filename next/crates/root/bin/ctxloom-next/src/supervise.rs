@@ -268,7 +268,7 @@ pub async fn stop(fs: &Arc<dyn Fs>, places: &Places) -> Result<Stopped, String> 
             supervisor
                 .terminate()
                 .map_err(|e| format!("the signal: {e}"))?;
-            // The supervisor holds its lock until it is gone: taking it is the proof it is.
+            // The supervisor lets go of its lock last, when what it kept has ended: with the lock taken, it does nothing more.
             lock_within(fs.as_ref(), &lock, STOP_WAITS)
                 .map_err(|e| format!("the supervisor did not end: {e}"))?
         }

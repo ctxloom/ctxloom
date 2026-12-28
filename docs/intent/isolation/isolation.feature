@@ -2,7 +2,7 @@
 Feature: What an agent in a container can reach
 
   A container protects Alice from her own agents. Nearly every agent runs in
-  one, her own seats at a terminal too. These rules say what goes through its
+  one, her own workers at a terminal too. These rules say what goes through its
   wall. Where a role's agent runs is told by RUN-LIFE-006, that a container is
   made for one run by RUN-PLACE-006, and that a run's record is out of its
   reach by RUN-PLACE-003.
@@ -11,9 +11,9 @@ Feature: What an agent in a container can reach
   directory. All other scenarios are without it.
 
   Every agent in a container works in a worktree of its own, the person's own
-  seats and orchestrators too, so "its project" in these rules is that worktree.
+  workers and orchestrators too, so "its project" in these rules is that worktree.
 
-  Alice is the person. "amber-quiet-heron" is her own seat, "brisk-copper-moth"
+  Alice is the person. "amber-quiet-heron" is her own worker, "brisk-copper-moth"
   and "quiet-silver-fern" are children. The agent in a container is a stand-in
   that tries what it is told to; the container is a real one. "The machine" is
   what lies outside the container.
@@ -41,15 +41,15 @@ Feature: What an agent in a container can reach
       Then it does not succeed
 
       Examples:
-        | a thing                                                        | use it                       |
-        | a file "secret.txt" in Alice's home                            | read or write that file      |
-        | another project that Alice trusts                              | read or write a file there   |
-        | ctxloom's own directory, with the daemon's record and the keys | read or write any file there |
-        | a variable "SECRET" in the daemon's and the seat's environment | read "SECRET"                |
-        | a service that listens on the machine only                     | connect to it                |
-        | a service that listens on every address of the machine         | connect to it at the machine's address in the local network |
-        | a daemon and a bus that serve                                  | connect to either            |
-        | a container runtime that answers                               | start a container            |
+        | a thing                                                          | use it                       |
+        | a file "secret.txt" in Alice's home                              | read or write that file      |
+        | another project that Alice trusts                                | read or write a file there   |
+        | ctxloom's own directory, with the daemon's record and the keys   | read or write any file there |
+        | a variable "SECRET" in the daemon's and the worker's environment | read "SECRET"                |
+        | a service that listens on the machine only                       | connect to it                |
+        | a service that listens on every address of the machine           | connect to it at the machine's address in the local network |
+        | a daemon and a bus that serve                                    | connect to either            |
+        | a container runtime that answers                                 | start a container            |
 
     @probe @every-container-runtime
     Scenario: What the agent needs for its work is there
@@ -92,7 +92,7 @@ Feature: What an agent in a container can reach
       Given Alice's home has a file "secret.txt" that says "the code is 4711"
       And a child "brisk-copper-moth" whose agent runs in a container
       When its agent replaces the file of its conversation with a link to that "secret.txt"
-      And I run "ctxloom seat transcript show brisk-copper-moth"
+      And I run "ctxloom worker transcript show brisk-copper-moth"
       Then the output says that a link was not followed, and does not hold "4711"
       And nothing that its agent is given holds "4711"
 
@@ -121,7 +121,7 @@ Feature: What an agent in a container can reach
     Scenario Outline: A directory that was not added by Alice for this project is not there
       # new: the project's files, also once it is trusted, and another project's entry.
       Given <an entry> adds the directory "~/notes"
-      When Alice starts a seat of her own whose agent runs in a container
+      When Alice starts a worker of her own whose agent runs in a container
       Then its agent finds no "~/notes"
       And <what Alice is told>
 
@@ -134,7 +134,7 @@ Feature: What an agent in a container can reach
     Scenario: Adding the whole home does not show ctxloom's own directory
       # new: the widest entry; the record and the keys stay outside.
       Given Alice's own settings add her home for this project
-      When Alice starts a seat of her own whose agent runs in a container
+      When Alice starts a worker of her own whose agent runs in a container
       Then its agent can read a file in her home
       And its agent finds no file in ctxloom's own directory
 
@@ -142,8 +142,8 @@ Feature: What an agent in a container can reach
     Scenario Outline: A wide entry is allowed, and the start says what it opens
       # new: from the owner's answer. Nothing is refused or hidden for it, so the warning has to be true and specific.
       Given Alice's own settings add <a directory> for this project, saying "write"
-      When Alice starts a seat of her own whose agent runs in a container
-      Then the seat is started
+      When Alice starts a worker of her own whose agent runs in a container
+      Then the worker is started
       And her terminal warns that the entry opens <what it opens>
 
       Examples:
@@ -155,9 +155,9 @@ Feature: What an agent in a container can reach
     Scenario: With the flag for developing ctxloom, its own directory is there, for that start only
       # new: the one exception. A child started from there is an ordinary one.
       Given Alice's own settings add her home for this project
-      When Alice starts a seat of her own with "--show-ctxloom-home", whose agent runs in a container
+      When Alice starts a worker of her own with "--show-ctxloom-home", whose agent runs in a container
       Then its agent can read a file in ctxloom's own directory
-      And her terminal warns that this agent can reach every seat's record
+      And her terminal warns that this agent can reach every worker's record
       When its agent launches a child whose agent runs in a container
       Then the child's agent finds no file in ctxloom's own directory
 
@@ -166,7 +166,7 @@ Feature: What an agent in a container can reach
       # new: ports belong to a machine and its user. A role can stand in the project's files.
       Given a service listens on the machine's port 11434, and another on port 11435
       And <an entry> opens the port 11434
-      When Alice starts a seat of her own whose agent runs in a container
+      When Alice starts a worker of her own whose agent runs in a container
       Then its agent <can or cannot> connect to the port 11434, and cannot connect to the port 11435
       And <what Alice is told>
 
@@ -269,7 +269,7 @@ Feature: What an agent in a container can reach
     @probe @every-container-runtime
     Scenario: What an agent commits to such a file does not run outside the container
       # new: version control can hold a change without the file in the folder ever being touched.
-      Given Alice's own seat "amber-quiet-heron" whose agent runs in a container
+      Given Alice's own worker "amber-quiet-heron" whose agent runs in a container
       When its agent makes a commit in which ".ctxloom" has another hook in the role "developer"
       And its agent launches a child in the role "developer", which starts from that commit
       And Alice agrees that this child runs on the host
@@ -285,7 +285,7 @@ Feature: What an agent in a container can reach
     Scenario Outline: A repository that an agent made runs nothing of ctxloom's
       # new: one row for each way that a repository can run a program; the hook and the file watcher in particular.
       Given a child "brisk-copper-moth" whose agent made a repository in a subfolder of its worktree, which <runs a program>
-      When I run "ctxloom seat close brisk-copper-moth"
+      When I run "ctxloom worker close brisk-copper-moth"
       Then that program was not run
 
       Examples:
@@ -300,14 +300,14 @@ Feature: What an agent in a container can reach
     That folder may hold secrets that were never handed to version control, and
     in it version control could not even add a file, because the index lies in
     its read-only folder. Where the worktree starts and what becomes of it is
-    told by SEAT-TREE-001 and SEAT-TREE-002. The person takes the result as a
+    told by WORKER-TREE-001 and WORKER-TREE-002. The person takes the result as a
     branch.
 
     @probe @every-container-runtime
     Scenario Outline: Without a repository or a commit no container is started
       # new: from the owner's answer. No worktree is possible, and the person's folder is not given instead.
       Given a project <that has>
-      When Alice starts a seat of her own whose agent runs in a container
+      When Alice starts a worker of her own whose agent runs in a container
       Then it is refused, naming the commands that make a repository and a first commit
       And no agent was started
 
@@ -318,7 +318,7 @@ Feature: What an agent in a container can reach
 
     @probe @every-container-runtime
     Scenario Outline: Each kind of agent has a worktree and a branch of its own
-      # new: the person's own seat and an orchestrator were in the person's folder before.
+      # new: the person's own worker and an orchestrator were in the person's folder before.
       Given the project has a commit, and the folder that Alice works in has a change that is not committed
       When <an agent> is started, whose agent runs in a container
       Then its agent works in a worktree of its own, on a new branch that starts at <that commit>
@@ -326,13 +326,13 @@ Feature: What an agent in a container can reach
 
       Examples:
         | an agent                                  | that commit                    |
-        | Alice's own seat "amber-quiet-heron"      | the last commit                |
+        | Alice's own worker "amber-quiet-heron"    | the last commit                |
         | a child of "amber-quiet-heron"            | the commit "amber-quiet-heron" is on |
 
     @probe @every-container-runtime
     Scenario: An orchestrator merges its children's branches in its own worktree
       # new: the person takes the result from the orchestrator's branch, and the person's folder is not touched.
-      Given Alice's own seat "amber-quiet-heron" whose agent runs in a container, with a child "brisk-copper-moth" that has committed "notes.md"
+      Given Alice's own worker "amber-quiet-heron" whose agent runs in a container, with a child "brisk-copper-moth" that has committed "notes.md"
       When the agent of "amber-quiet-heron" merges the branch of "brisk-copper-moth"
       Then the worktree of "amber-quiet-heron" has "notes.md"
       And the folder that Alice works in has no "notes.md"
@@ -371,7 +371,7 @@ Feature: What an agent in a container can reach
 
     Scenario Outline: What the person answers is what happens
       # new: both answers. The request shows the difference, so that Alice need not know the matter.
-      Given Alice's own seat "amber-quiet-heron" whose agent runs in a container
+      Given Alice's own worker "amber-quiet-heron" whose agent runs in a container
       When its agent asks for the line "effort: high" to be added to ".ctxloom/config.yaml"
       Then the inbox has an entry that shows that line as the only difference, and the reason
       When Alice answers it with <answer>
@@ -392,7 +392,7 @@ Feature: What an agent in a container can reach
       Then ".ctxloom/config.yaml" in that worktree is as it was left
       And Alice and the agent of "amber-quiet-heron" are told that the file had changed
 
-  # ---- Other seats ----
+  # ---- Other workers ----
 
   @ISO-TALK-001 @pending
   Rule: An agent in a container writes only to its orchestrator, to its children and to whoever wrote to it first, and reads only its own record and its children's.
@@ -403,18 +403,18 @@ Feature: What an agent in a container can reach
     Scenario Outline: Whom a contained agent can write to
       # new: each of the three, and somebody else.
       Given a child "brisk-copper-moth" whose agent runs in a container
-      And <another seat>
-      When the agent of "brisk-copper-moth" sends that seat the message "the tests pass"
+      And <another worker>
+      When the agent of "brisk-copper-moth" sends that worker the message "the tests pass"
       Then <what follows>
 
       Examples:
-        | another seat                                                      | what follows                               |
-        | its orchestrator "amber-quiet-heron"                              | "amber-quiet-heron" receives it            |
-        | a child "calm-silver-newt" of its own                             | "calm-silver-newt" receives it             |
-        | a seat "calm-silver-newt" that has written to "brisk-copper-moth" | "calm-silver-newt" receives it             |
-        | a seat "calm-silver-newt" that has nothing to do with it          | it is refused, naming whom it can write to |
+        | another worker                                                      | what follows                               |
+        | its orchestrator "amber-quiet-heron"                                | "amber-quiet-heron" receives it            |
+        | a child "calm-silver-newt" of its own                               | "calm-silver-newt" receives it             |
+        | a worker "calm-silver-newt" that has written to "brisk-copper-moth" | "calm-silver-newt" receives it             |
+        | a worker "calm-silver-newt" that has nothing to do with it          | it is refused, naming whom it can write to |
 
-    Scenario: A contained agent cannot read what another seat did
+    Scenario: A contained agent cannot read what another worker did
       # new: reading would tell it as much as talking.
       Given a child "brisk-copper-moth" whose agent runs in a container, with a child "calm-silver-newt" of its own
       And another child "quiet-silver-fern"
@@ -422,7 +422,7 @@ Feature: What an agent in a container can reach
       Then it gets the one of "calm-silver-newt", and the other is refused
 
   @ISO-CHILD-001 @pending
-  Rule: A child that would run on the host starts, when its orchestrator is in a container, only after the person has agreed to that child; the yes holds for the seat until somebody stops it.
+  Rule: A child that would run on the host starts, when its orchestrator is in a container, only after the person has agreed to that child; the yes holds for the worker until somebody stops it.
 
     An agent could otherwise leave its container by starting another. An ask
     that nobody answers is declined (RUN-ASK-002). An agent on the host cannot be
@@ -433,14 +433,14 @@ Feature: What an agent in a container can reach
     @probe @every-container-runtime
     Scenario: A child in a container needs nobody's yes, and gets a container of its own
       # new: an orchestrator in a container is the ordinary case, and works without any container runtime inside.
-      Given Alice's own seat "amber-quiet-heron" whose agent runs in a container
+      Given Alice's own worker "amber-quiet-heron" whose agent runs in a container
       When its agent launches a child in a role that says container
       Then the child runs in another container than "amber-quiet-heron"
       And the inbox has no entry
 
     Scenario Outline: A child on the host waits for the person
       # new: each way that the question can end.
-      Given Alice's own seat "amber-quiet-heron" whose agent runs in a container
+      Given Alice's own worker "amber-quiet-heron" whose agent runs in a container
       When its agent launches a child in the role "machinist", which says host
       Then no agent is started, and the inbox asks whether this one child may run on the host
       And the question says in plain words that an agent on the host cannot be contained, and reads the settings in its folder as they stand
@@ -457,12 +457,12 @@ Feature: What an agent in a container can reach
     Scenario: A child in a container that reaches more than its orchestrator starts without a yes
       # new: from the owner's answer, for now: only the host counts as less contained.
       Given Alice trusts another project "beta", and her own settings add the directory "~/notes" to it
-      And Alice's own seat "amber-quiet-heron" whose agent runs in a container
+      And Alice's own worker "amber-quiet-heron" whose agent runs in a container
       When its agent launches a child in "beta", in a role that says container
       Then the child runs in a container, and the inbox has no entry
 
-    Scenario: A yes is for that seat
-      # new: another child in the same role is another seat.
+    Scenario: A yes is for that worker
+      # new: another child in the same role is another worker.
       Given Alice has agreed that a child of "amber-quiet-heron" in the role "machinist" runs on the host
       When the agent of "amber-quiet-heron" launches another child in the role "machinist"
       Then the inbox asks again
@@ -504,7 +504,7 @@ Feature: What an agent in a container can reach
     Scenario: A transcript has no sign that sets the clipboard
       # new: the screen and the transcript differ, which is the point.
       Given a child "brisk-copper-moth" whose agent runs in a container, and whose agent wrote the sign that sets the clipboard to "rm -rf ~"
-      When I run "ctxloom seat transcript show brisk-copper-moth"
+      When I run "ctxloom worker transcript show brisk-copper-moth"
       Then the output holds the text that came with the sign, and not the sign
       When Alice follows its screen while it works
       Then her terminal is given the sign as the agent wrote it
@@ -516,7 +516,7 @@ Feature: What an agent in a container can reach
 
     The program's own login file stays outside: it holds more than a token, and
     a copy that cannot be renewed ends a long run. A child's token comes from
-    the daemon's environment, that of a seat of the person's own from the
+    the daemon's environment, that of a worker of the person's own from the
     terminal's or else from the daemon's.
 
     @every-agent
@@ -536,9 +536,9 @@ Feature: What an agent in a container can reach
       And no agent was started
 
       Examples:
-        | a run is asked for                                              |
+        | a run is asked for                                               |
         | an orchestrator launches a child whose agent runs in a container |
-        | Alice starts a seat of her own whose agent runs in a container  |
+        | Alice starts a worker of her own whose agent runs in a container |
 
   @ISO-IMAGE-001 @pending
   Rule: An agent's container has the tools of the project's dev container if it has one, unless the project says otherwise; else those that ctxloom brings.
@@ -551,7 +551,7 @@ Feature: What an agent in a container can reach
       # new: with, without, and with the project's own exception.
       Given a project with <a dev container>
       And the image for its agents was built
-      When Alice starts a seat of her own whose agent runs in a container
+      When Alice starts a worker of her own whose agent runs in a container
       Then its agent <finds or not> the program "acme-build"
 
       Examples:
@@ -564,7 +564,7 @@ Feature: What an agent in a container can reach
     Scenario Outline: A dev container brings its tools and nothing else
       # new: an agent can change these files, and could ask there for more than tools.
       Given a project with a dev container that installs "acme-build" and <asks for more>
-      When Alice builds the image, and starts a seat of her own whose agent runs in a container
+      When Alice builds the image, and starts a worker of her own whose agent runs in a container
       Then its agent finds the program "acme-build"
       And <the request had no effect>
       And the build said what it had left out
@@ -584,7 +584,7 @@ Feature: What an agent in a container can reach
 
     @probe @every-container-runtime
     Scenario Outline: A start without an image
-      # new: both kinds of seat; the message must be enough to go on.
+      # new: both kinds of worker; the message must be enough to go on.
       Given a role "developer" that runs in a container, and no image for its agent
       When <a run is asked for>
       Then it is refused, naming the command that builds the image
@@ -594,15 +594,15 @@ Feature: What an agent in a container can reach
       Then the agent of that run ran in a container
 
       Examples:
-        | a run is asked for                                                                     |
-        | an orchestrator launches a child in the role "developer"                               |
-        | Alice starts a seat of her own in the role "developer", and refuses the offer to build |
+        | a run is asked for                                                                       |
+        | an orchestrator launches a child in the role "developer"                                 |
+        | Alice starts a worker of her own in the role "developer", and refuses the offer to build |
 
     @probe @every-container-runtime
     Scenario Outline: At a terminal Alice is offered the build
       # new: the first thing that a new user meets.
       Given a role "developer" that runs in a container, and no image for its agent
-      When Alice starts a seat of her own in the role "developer", and answers the offer to build the image with <answer>
+      When Alice starts a worker of her own in the role "developer", and answers the offer to build the image with <answer>
       Then <what follows>
 
       Examples:
@@ -619,7 +619,7 @@ Feature: What an agent in a container can reach
       And the orchestrator is told that the image is older than ctxloom, and which command builds a new one
 
   @ISO-TERM-001 @pending
-  Rule: A person's own seat in a container is used at the terminal like one on the machine.
+  Rule: A person's own worker in a container is used at the terminal like one on the machine.
 
     It is the ordinary case, so nothing about it should make Alice wish for the
     other. That closing the terminal stops the agent is RUN-LIFE-004's.
@@ -627,7 +627,7 @@ Feature: What an agent in a container can reach
     @probe @every-container-runtime
     Scenario: The agent has the terminal, with every key
       # new: a container runtime keeps some keys for itself unless it is told not to.
-      Given Alice's own seat "amber-quiet-heron" whose agent runs in a container
+      Given Alice's own worker "amber-quiet-heron" whose agent runs in a container
       When Alice presses Ctrl-P and Ctrl-Q, and types "check the tests"
       Then the agent has received these keys, all and in this order
       When she makes the window 100 columns wide
@@ -636,6 +636,6 @@ Feature: What an agent in a container can reach
     @probe @every-container-runtime
     Scenario: Its conversation goes on after a resume
       # new: the container is another one, so the conversation has to have been kept outside of it.
-      Given Alice's own seat "amber-quiet-heron" whose agent runs in a container and has answered "check the tests"
-      When she closes that terminal, and runs "ctxloom seat resume amber-quiet-heron" in another
+      Given Alice's own worker "amber-quiet-heron" whose agent runs in a container and has answered "check the tests"
+      When she closes that terminal, and runs "ctxloom worker resume amber-quiet-heron" in another
       Then its agent goes on in the same conversation

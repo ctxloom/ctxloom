@@ -32,6 +32,8 @@ message SeatAlarms {
     // A run is wished by some other way: what was due is void, cancels "restart" and "give-up".
     ctxloom.next.seat.v1.RunWished run_wished = 7;
     ctxloom.next.seat.v1.SeatGivenUp seat_given_up = 8;
+    // Arms "title-retry" at the moment a usage limit that a title's call met has lifted.
+    ctxloom.next.seat.v1.TitleRetryDue title_retry_due = 9;
   }
   message Sends {
     io.angzarr.scheduler.v1.ArmAlarm arm_alarm = 1;

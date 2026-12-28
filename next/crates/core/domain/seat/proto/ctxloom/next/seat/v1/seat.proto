@@ -43,6 +43,7 @@ message Seat {
     RecordTitle record_title = 41;
     RecordTitleFailed record_title_failed = 42;
     RetitleSeat retitle_seat = 43;
+    RecordTitleCalled record_title_called = 44;
   }
 }
 
@@ -633,6 +634,35 @@ message NotClearable { string seat = 1; }
 message TitleWanted {
   uint32 key = 1;
   string text = 2;
+  // The try for this conversation, counted from 0: a retry after a usage limit, and a title that the person asks for anew, are
+  // each a try of their own, so that each is called once and none is called twice.
+  uint32 attempt = 3;
+  // The person asked for this one: a title that was set by hand gives way to it.
+  bool by_person = 4;
+}
+
+// The daemon is about to call the model for the try `attempt` of the title of `key`: recorded BEFORE the call, so that a daemon
+// that died in between asks no more (the seat then goes without a title, as for a failed call). A second record of the same try,
+// or one for a conversation that is over or whose title is set, is nothing: its call is not made.
+message RecordTitleCalled {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    TitleCalled title_called = 1;
+  }
+  uint32 key = 1;
+  uint32 attempt = 2;
+}
+
+message TitleCalled {
+  uint32 key = 1;
+  uint32 attempt = 2;
+}
+
+// The next try of a title, once a usage limit has lifted: the alarm `title-retry` at `at` makes the seat want the title again.
+message TitleRetryDue {
+  uint32 key = 1;
+  uint32 attempt = 2;
+  google.protobuf.Timestamp at = 3;
 }
 
 // The model made a title for the conversation `key`.
@@ -650,16 +680,21 @@ message RecordTitleFailed {
   option (io.angzarr.v1.fact) = {};
   message Emits {
     TitleFailed title_failed = 1;
+    TitleRetryDue title_retry_due = 2;
   }
   uint32 key = 1;
   string why = 2;
+  // The call met a usage limit that lifts at this moment: the title is tried once more then. Unset: it is not tried again.
+  google.protobuf.Timestamp retry_at = 3;
 }
 
-// A title that the person sets by hand; it stays until the next clear.
+// A title that the person sets by hand; it stays until the next clear. With no title, a new one is asked of the model for the
+// present conversation, from its first message (a new try).
 message RetitleSeat {
   option (io.angzarr.v1.command) = {};
   message Emits {
     TitleSet title_set = 1;
+    TitleWanted title_wanted = 2;
   }
   message Refuses {
     NoSuchSeat no_such_seat = 1;

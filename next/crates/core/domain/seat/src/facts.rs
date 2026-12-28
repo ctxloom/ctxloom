@@ -335,6 +335,10 @@ impl DefaultSeat {
             (STOP, _, Some((run, at))) if *at == fact.at && self.lives(run) => {
                 SeatRecordAlarmEmits::from(StopOverdue { run: run.clone() })
             }
+            (crate::titles::TITLE_RETRY, _, _) => match self.decide_title_retry(fact.at) {
+                Some(wanted) => SeatRecordAlarmEmits::from(wanted),
+                None => none(),
+            },
             _ => none(),
         }
     }

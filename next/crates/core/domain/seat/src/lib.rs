@@ -36,9 +36,11 @@ mod commands;
 mod convert;
 pub mod default_seat;
 mod facts;
+mod titles;
 
 pub use commands::PROMPTS_OFF_SETTING;
 pub use facts::{GIVE_UP, RESTART, STOP};
+pub use titles::TITLE_RETRY;
 
 #[cfg(test)]
 #[path = "alarm.test.rs"]

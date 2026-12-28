@@ -163,6 +163,8 @@ impl DefaultSeat {
                 emits = emits.and(TitleWanted {
                     key: 0,
                     text: cmd.task.text.clone(),
+                    attempt: 0,
+                    by_person: false,
                 });
             }
         }
@@ -259,6 +261,8 @@ impl DefaultSeat {
             emits = emits.and(TitleWanted {
                 key: self.cleared,
                 text: cmd.text.text.clone(),
+                attempt: 0,
+                by_person: false,
             });
         }
         if self.live().is_none() && self.starts_for(self.sender(&cmd.caller)) {
@@ -283,49 +287,6 @@ impl DefaultSeat {
             .into(),
             _ => RecordTitleEmits::none(),
         }
-    }
-
-    /// A call that came to no title ends the asking for its conversation, once; the seat goes without a title of its own making.
-    pub(crate) fn decide_title_failed(&self, fact: &RecordTitleFailed) -> RecordTitleFailedEmits {
-        match self.title_asked.contains(&fact.key) && !self.title_over.contains(&fact.key) {
-            true => TitleFailed {
-                key: fact.key,
-                why: fact.why.chars().take(200).collect(),
-            }
-            .into(),
-            false => RecordTitleFailedEmits::none(),
-        }
-    }
-
-    /// The person's own title, for the present conversation: it stays until the next clear.
-    pub(crate) fn decide_retitle(
-        &self,
-        cmd: &RetitleSeat,
-    ) -> Result<RetitleSeatEmits<Self>, Failed<RetitleSeatRefuses>> {
-        if !self.opened {
-            return Err(refuse(NoSuchSeat {
-                seat: self.name.clone(),
-            }));
-        }
-        if self.shut() {
-            return Err(refuse(IsClosed {
-                seat: self.name.clone(),
-            }));
-        }
-        if cmd.caller.origin != Origin::Person {
-            return Err(refuse(NotThePerson {
-                call: self.name.clone(),
-            }));
-        }
-        Ok(match seat_rules::title_made_of(&cmd.title) {
-            Some(title) => TitleSet {
-                key: self.cleared,
-                title,
-                by_hand: true,
-            }
-            .into(),
-            None => RetitleSeatEmits::none(),
-        })
     }
 
     /// A clear: the conversation is forgotten at once, and the run that lives ends as cleared when its turn has ended. A stop

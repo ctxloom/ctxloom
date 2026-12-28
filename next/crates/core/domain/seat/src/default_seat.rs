@@ -57,6 +57,14 @@ pub struct DefaultSeat {
     pub(crate) title_asked: std::collections::BTreeSet<u32>,
     pub(crate) title_over: std::collections::BTreeSet<u32>,
     pub(crate) title_by_hand: Option<u32>,
+    /// What each conversation's title is made of: its first message. The latest try of each, the tries whose call was recorded, and the
+    /// conversation whose title was retried after a usage limit, which is once.
+    pub(crate) title_text: std::collections::BTreeMap<u32, String>,
+    pub(crate) title_try: std::collections::BTreeMap<u32, u32>,
+    pub(crate) title_called: std::collections::BTreeSet<(u32, u32)>,
+    pub(crate) title_retried: std::collections::BTreeSet<u32>,
+    /// The retry that waits for its alarm: conversation, try, moment.
+    pub(crate) title_retry: Option<(u32, u32, Timestamp)>,
     pub(crate) closing: bool,
     pub(crate) closed: bool,
     /// The stop that is waited for: its run and the moment it is ended by force.
@@ -116,6 +124,13 @@ impl Seat for DefaultSeat {
     }
     fn record_title(&self, fact: &RecordTitle, _: &Context) -> Result<RecordTitleEmits, Bug> {
         Ok(self.decide_title(fact))
+    }
+    fn record_title_called(
+        &self,
+        fact: &RecordTitleCalled,
+        _: &Context,
+    ) -> Result<RecordTitleCalledEmits, Bug> {
+        Ok(self.decide_title_called(fact))
     }
     fn record_title_failed(
         &self,
@@ -220,7 +235,13 @@ impl Seat for DefaultSeat {
         state.fold_clear_wished(event);
     }
     fn apply_title_wanted(state: &mut Self, event: &TitleWanted, _: &PageContext<'_>) {
-        state.title_asked.insert(event.key);
+        state.fold_title_wanted(event);
+    }
+    fn apply_title_called(state: &mut Self, event: &TitleCalled, _: &PageContext<'_>) {
+        state.title_called.insert((event.key, event.attempt));
+    }
+    fn apply_title_retry_due(state: &mut Self, event: &TitleRetryDue, _: &PageContext<'_>) {
+        state.fold_title_retry_due(event);
     }
     fn apply_title_set(state: &mut Self, event: &TitleSet, _: &PageContext<'_>) {
         state.fold_title_set(event);

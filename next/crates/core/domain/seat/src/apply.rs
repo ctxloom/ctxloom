@@ -90,9 +90,11 @@ impl DefaultSeat {
             SeatEvent::SeatClosed(_) => self.fold_closed(),
             SeatEvent::RunnerConnected(e) => self.fold_connected(e),
             SeatEvent::AgentStarted(e) => self.fold_agent_started(e),
-            SeatEvent::TitleWanted(e) => {
-                self.title_asked.insert(e.key);
+            SeatEvent::TitleWanted(e) => self.fold_title_wanted(e),
+            SeatEvent::TitleCalled(e) => {
+                self.title_called.insert((e.key, e.attempt));
             }
+            SeatEvent::TitleRetryDue(e) => self.fold_title_retry_due(e),
             SeatEvent::TitleSet(e) => self.fold_title_set(e),
             SeatEvent::TitleFailed(e) => {
                 self.title_over.insert(e.key);

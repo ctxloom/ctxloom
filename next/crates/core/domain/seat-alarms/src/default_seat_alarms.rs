@@ -6,8 +6,9 @@ use angzarr_embedded::v1::Cover;
 use angzarr_scheduler::AlarmOutputs as _;
 use seat::domain::{
     GiveUpDue, RestartDue, RunEnded, RunWished, SeatClosed, SeatGivenUp, SeatStopped, StopWished,
+    TitleRetryDue,
 };
-use seat::{GIVE_UP, RESTART, STOP};
+use seat::{GIVE_UP, RESTART, STOP, TITLE_RETRY};
 
 use crate::domain::*;
 
@@ -32,6 +33,10 @@ impl SeatAlarms for DefaultSeatAlarms {
 
     fn give_up_due(&self, event: &GiveUpDue, ctx: &PolicyContext) -> Said {
         Ok(Outputs::new().alarm(&seat(ctx), GIVE_UP, event.at))
+    }
+
+    fn title_retry_due(&self, event: &TitleRetryDue, ctx: &PolicyContext) -> Said {
+        Ok(Outputs::new().alarm(&seat(ctx), TITLE_RETRY, event.at))
     }
 
     /// A stop makes what is due void; the alarm of the stop itself stays until the run ends.

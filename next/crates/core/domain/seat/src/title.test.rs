@@ -1,5 +1,7 @@
 //! Titles: asked for once for each conversation, taken once, and the person's own stays until the next clear.
 
+use angzarr_embedded::Timestamp;
+
 use crate::domain::*;
 use crate::testing::*;
 use crate::words::{Ending, Way};
@@ -23,6 +25,18 @@ fn title(key: u32, title: &str) -> RecordTitle {
         key,
         title: title.to_owned(),
     }
+}
+
+fn failed(key: u32, why: &str) -> RecordTitleFailed {
+    RecordTitleFailed {
+        key,
+        why: why.to_owned(),
+        retry_at: Timestamp::UNIX_EPOCH,
+    }
+}
+
+fn called(key: u32, attempt: u32) -> RecordTitleCalled {
+    RecordTitleCalled { key, attempt }
 }
 
 fn retitle(title: &str, caller: Caller) -> RetitleSeat {
@@ -69,10 +83,7 @@ fn an_answer_for_a_conversation_that_was_not_asked_or_is_over_sets_nothing() {
 #[test]
 fn a_failed_call_ends_the_asking_and_asks_no_more() {
     let mut w = World::working();
-    let failed = RecordTitleFailed {
-        key: 0,
-        why: "usage limit".to_owned(),
-    };
+    let failed = failed(0, "usage limit");
     assert_eq!(names(&w.fact(failed.clone())), ["TitleFailed"]);
     assert!(w.fact(failed).is_empty());
     assert!(
@@ -132,4 +143,126 @@ fn a_clear_that_a_person_types_is_the_next_conversation_too() {
     w.fact(started(RUN1, "conv-2"));
     let events = w.cmd(send("m2", Way::Wake, person())).expect("accepted");
     assert_eq!(wanted(&events)[0].0, 1);
+}
+
+#[test]
+fn a_call_is_recorded_before_it_is_made_and_a_second_record_of_the_same_try_is_nothing() {
+    let mut w = World::working();
+    assert_eq!(names(&w.fact(called(0, 0))), ["TitleCalled"]);
+    assert!(
+        w.fact(called(0, 0)).is_empty(),
+        "a duplicate or a replay makes no call"
+    );
+}
+
+#[test]
+fn no_call_is_recorded_for_a_try_that_was_not_asked_or_whose_conversation_is_over_or_titled() {
+    let mut w = World::working();
+    assert!(w.fact(called(7, 0)).is_empty(), "never asked");
+    assert!(w.fact(called(0, 1)).is_empty(), "a try that was not wanted");
+    w.fact(title(0, "Made"));
+    assert!(w.fact(called(0, 0)).is_empty(), "already titled");
+    let mut w = World::working();
+    w.cmd(retitle("By hand", person())).expect("set");
+    assert!(w.fact(called(0, 0)).is_empty(), "set by hand");
+    let mut w = World::working();
+    w.cmd(clear(person())).expect("cleared");
+    assert!(w.fact(called(0, 0)).is_empty(), "the conversation before");
+}
+
+fn limited(key: u32, retry_at: i64) -> RecordTitleFailed {
+    RecordTitleFailed {
+        retry_at: at(retry_at),
+        ..failed(key, "usage limit")
+    }
+}
+
+#[test]
+fn a_call_that_met_a_usage_limit_is_tried_again_once_when_the_limit_has_lifted() {
+    let mut w = World::working();
+    w.fact(called(0, 0));
+    let events = w.fact(limited(0, 5000));
+    assert_eq!(names(&events), ["TitleFailed", "TitleRetryDue"]);
+    // The alarm at another moment is no alarm of this retry.
+    assert!(w.fact(alarm("title-retry", 4999)).is_empty());
+    let events = w.fact(alarm("title-retry", 5000));
+    let [SeatEvent::TitleWanted(wanted)] = events.as_slice() else {
+        panic!("{events:?}")
+    };
+    assert_eq!(
+        (
+            wanted.key,
+            wanted.attempt,
+            wanted.text.as_str(),
+            wanted.by_person
+        ),
+        (0, 1, "text of t1", false)
+    );
+    assert_eq!(names(&w.fact(called(0, 1))), ["TitleCalled"]);
+    assert_eq!(names(&w.fact(title(0, "Made late"))), ["TitleSet"]);
+}
+
+#[test]
+fn a_title_is_retried_once_only_so_that_no_loop_of_asking_starts() {
+    let mut w = World::working();
+    w.fact(called(0, 0));
+    w.fact(limited(0, 5000));
+    w.fact(alarm("title-retry", 5000));
+    w.fact(called(0, 1));
+    assert_eq!(names(&w.fact(limited(0, 9000))), ["TitleFailed"]);
+    assert!(w.fact(alarm("title-retry", 9000)).is_empty());
+}
+
+#[test]
+fn a_retry_that_a_clear_or_a_title_by_hand_crossed_asks_nothing() {
+    let mut w = World::working();
+    w.fact(called(0, 0));
+    w.fact(limited(0, 5000));
+    w.cmd(retitle("Night work", person())).expect("set");
+    assert!(w.fact(alarm("title-retry", 5000)).is_empty());
+    let mut w = World::working();
+    w.fact(called(0, 0));
+    w.fact(limited(0, 5000));
+    w.cmd(clear(person())).expect("cleared");
+    assert!(w.fact(alarm("title-retry", 5000)).is_empty());
+}
+
+#[test]
+fn a_retitle_without_a_title_asks_the_model_anew_under_a_new_try_and_gives_way_to_the_title_by_hand(
+) {
+    let mut w = World::working();
+    w.fact(called(0, 0));
+    w.fact(title(0, "First"));
+    w.cmd(retitle("Night work", person())).expect("set by hand");
+    let events = w.cmd(retitle("", person())).expect("asked anew");
+    let [SeatEvent::TitleWanted(wanted)] = events.as_slice() else {
+        panic!("{events:?}")
+    };
+    assert_eq!(
+        (wanted.key, wanted.attempt, wanted.by_person),
+        (0, 1, true),
+        "a try of its own"
+    );
+    assert_eq!(names(&w.fact(called(0, 1))), ["TitleCalled"]);
+    let events = w.fact(title(0, "Second"));
+    let [SeatEvent::TitleSet(set)] = events.as_slice() else {
+        panic!("{events:?}")
+    };
+    assert_eq!((set.title.as_str(), set.by_hand), ("Second", false));
+}
+
+#[test]
+fn only_the_person_asks_for_a_new_title_and_a_clear_conversation_with_no_message_has_nothing_to_ask_of(
+) {
+    let mut w = World::working();
+    assert!(w
+        .cmd(retitle("", agent(BOSS)))
+        .expect_err("refused")
+        .rejection::<NotThePerson>()
+        .is_some());
+    w.cmd(clear(person())).expect("cleared");
+    assert!(
+        w.cmd(retitle("", person())).expect("nothing").is_empty(),
+        "the next conversation has no first message yet"
+    );
 }

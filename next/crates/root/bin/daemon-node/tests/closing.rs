@@ -226,3 +226,66 @@ async fn a_worktree_that_cannot_be_removed_is_said_with_the_folder_and_the_reaso
         node.shutdown().await;
     }
 }
+
+/// The daemon dies in the middle of a close with children, after the deepest child was closed: the next daemon, given the command
+/// again under the same call, closes what is still open and the seat, and nothing twice.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_daemon_that_dies_in_a_close_with_children_is_followed_by_one_that_finishes_it_once() {
+    let world = World::new("close-dies");
+    no_agent_starts(&world);
+    let node = world.start().await;
+    let (person, _) = open_terminal(&node, "boss", "planner").await;
+    let boss = open_child(&world, &person, "c0", "dev").await;
+    let mid = open_child(&world, &boss, "c1", "dev").await;
+    let other = open_child(&world, &boss, "c2", "dev").await;
+    let leaf = open_child(&world, &mid, "c3", "dev").await;
+    quiet(&node).await;
+    world.moments.hold("close-child-closed").expect("held");
+    let keeper = node.daemon().keeper();
+    let seat = boss.clone();
+    let _first = tokio::spawn(async move {
+        keeper
+            .close_seat_with_children(CallId::from("close"), seat.as_str().into())
+            .await
+    });
+    // The leaf is closed, and the daemon is held there: it dies with the rest of the family open.
+    world
+        .moments
+        .wait_held("close-child-closed", 1)
+        .expect("reached");
+    node.kill();
+    let node = world.start().await;
+    // What the dead daemon was held at is let go: it is no daemon any more, and the next one is not held there.
+    world.moments.release("close-child-closed").expect("let go");
+    quiet(&node).await;
+    assert!(closed(&seat_events(&node, &leaf).await));
+    assert!(!closed(&seat_events(&node, &mid).await));
+    assert!(!closed(&seat_events(&node, &boss).await));
+    let keeper = node.daemon().keeper();
+    let seat = boss.clone();
+    let done = node
+        .on(async move {
+            keeper
+                .close_seat_with_children(CallId::from("close"), seat.as_str().into())
+                .await
+        })
+        .await
+        .expect("the command given again closes the rest");
+    let order: Vec<String> = done.children.iter().map(|c| c.seat.to_string()).collect();
+    assert_eq!(
+        order,
+        vec![mid.clone(), other.clone()],
+        "the leaf is not closed twice"
+    );
+    quiet(&node).await;
+    for seat in [&boss, &mid, &other, &leaf] {
+        let events = seat_events(&node, seat).await;
+        assert_eq!(
+            names(&events).iter().filter(|n| *n == "SeatClosed").count(),
+            1,
+            "{seat} is closed once: {:?}",
+            names(&events)
+        );
+    }
+    node.shutdown().await;
+}

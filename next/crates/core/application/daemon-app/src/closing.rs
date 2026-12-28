@@ -3,15 +3,27 @@
 //! the orchestrator's family gate for reading, a close holds it for writing, so one of the two comes first and the other sees it
 //! (a close that came first leaves an orchestrator that is closing, and the child is refused; a start that came first has its child
 //! in the list, which the close then closes).
+//!
+//! The gate is a lock in the daemon's memory, and that is allowed because it holds no work and passes none: it only orders two
+//! commands that one process, the one writer of the store, takes at once. What a close decides is on record, seat by seat, in the
+//! seats' own events (a seat that is closing or closed refuses a new child by what its stream says, never by what the gate says).
+//! A daemon that dies in the middle of a close with children loses the gate and nothing else: the seats closed so far stay closed,
+//! the rest are open, and the next daemon begins with a gate that is free. The command given again lists the children that are still
+//! open and closes them, then the seat; each close is made under the call's own id, so what was done is not done twice.
 
 use angzarr_embedded::Answer;
 use futures::future::BoxFuture;
 use futures::FutureExt as _;
 use seat::domain::{Caller, CloseSeatRefuses, Origin, SeatClient};
 
+use seat_ports::Moment;
+
 use crate::core::{command_id, Core};
 use crate::shop::{root, LIMIT};
 use crate::work::stamp;
+
+/// Reached when a child has been closed and its orchestrator, or the rest of its family, has not: a test kills the daemon here.
+pub const CHILD_CLOSED: Moment = Moment::new("close-child-closed");
 
 /// Why a seat was not closed.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -81,7 +93,10 @@ impl Core {
                 };
                 for child in &children {
                     match self.close_family(child, mother.clone(), call, true).await {
-                        Ok(mut done) => order.append(&mut done),
+                        Ok(mut done) => {
+                            order.append(&mut done);
+                            self.work.outside.moments.reached(CHILD_CLOSED);
+                        }
                         // Closed in the meantime by someone else: nothing is left to close of it.
                         Err(Unclosable::IsClosed(_) | Unclosable::NoSuchSeat(_)) => {}
                         Err(other) => return Err(other),

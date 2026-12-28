@@ -50,7 +50,8 @@ pub struct Work {
     /// Counts the runs that ended, so that a wait for one is told.
     ended: Arc<tokio::sync::watch::Sender<u64>>,
     watched: Arc<Mutex<BTreeSet<String>>>,
-    /// One gate for each seat that has children: a child's start holds it for reading, a close of the seat for writing.
+    /// One gate for each seat that has children: a child's start holds it for reading, a close of the seat for writing. In memory
+    /// only, which is allowed: see `closing`.
     families: Arc<Mutex<std::collections::BTreeMap<String, Arc<tokio::sync::RwLock<()>>>>>,
     /// The tries of a title that this process asked for.
     titles: Arc<Mutex<BTreeSet<(String, u32, u32)>>>,

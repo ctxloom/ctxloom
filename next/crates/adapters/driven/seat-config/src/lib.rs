@@ -12,7 +12,7 @@ pub use error::ConfigError;
 pub use roles::{admit_role, read_role, role_names, Admitted, RoleFile};
 pub use settings::{
     read_settings, Settings, ALLOW_PROMPTS_OFF_ON_HOST, ASK_WAIT, GIVE_UP_AFTER, LONGEST_WAIT,
-    STOP_WAIT, TIMES, TURN_WAIT,
+    STOP_WAIT, TIMES, TITLE_MODEL, TURN_WAIT,
 };
 
 /// This crate's en-US messages, its name first.

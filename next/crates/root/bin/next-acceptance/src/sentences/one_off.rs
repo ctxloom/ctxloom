@@ -216,6 +216,9 @@ fn limit(t: &mut Vec<Sentence>) {
             w.limit_lifts_at = at;
             w.plan(AGENT)["limited"] = json!(true);
             w.plan(AGENT)["limit_resets_at"] = json!(at);
+            // The model that ctxloom asks for itself is at the same provider: its usage limit is reached until that time too.
+            w.plan(crate::stand_in::QUESTION_ID)["limit_until"] = json!(at);
+            w.flush_plan(crate::stand_in::QUESTION_ID)?;
             w.flush_plan(AGENT)
         },
     );

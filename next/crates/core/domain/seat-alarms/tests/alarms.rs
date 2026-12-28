@@ -338,6 +338,46 @@ async fn a_restart_that_is_due_while_the_process_was_dead_comes_after_it_is_back
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_title_that_met_a_usage_limit_is_wanted_again_when_it_has_lifted_also_after_a_death() {
+    let dir = TestDir::new("seat-alarms-title");
+    let time = Passing::new();
+    let node = Node::start(dir.path(), &time, true).await;
+    working(&node).await;
+    node.client()
+        .record_title_called(root())
+        .key(0)
+        .attempt(0)
+        .send("called", LIMIT)
+        .await
+        .expect("told");
+    let lifts = Timestamp::constant(1_000_600, 0);
+    node.client()
+        .record_title_failed(root())
+        .key(0)
+        .why("usage limit")
+        .retry_at(lifts)
+        .send("failed", LIMIT)
+        .await
+        .expect("told");
+    node.app.quiet().await;
+    assert_eq!(node.alarms().await, ["title-retry"]);
+    assert_eq!(count(&node.events().await, "TitleWanted"), 1);
+    node.die().await;
+
+    time.pass(Duration::from_secs(3600));
+    let back = Node::start(dir.path(), &time, true).await;
+    back.app.quiet().await;
+    time.settle().await;
+    back.app.quiet().await;
+    assert_eq!(
+        count(&back.events().await, "TitleWanted"),
+        2,
+        "the title is wanted once more when the limit has lifted"
+    );
+    back.die().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_stop_cancels_the_restart_that_was_due() {
     let dir = TestDir::new("seat-alarms-stop");
     let time = Passing::new();

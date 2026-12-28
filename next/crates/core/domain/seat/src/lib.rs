@@ -36,9 +36,11 @@ mod commands;
 mod convert;
 pub mod default_seat;
 mod facts;
+mod titles;
 
 pub use commands::PROMPTS_OFF_SETTING;
 pub use facts::{GIVE_UP, RESTART, STOP};
+pub use titles::TITLE_RETRY;
 
 #[cfg(test)]
 #[path = "alarm.test.rs"]
@@ -46,6 +48,9 @@ mod alarm_tests;
 #[cfg(test)]
 #[path = "asks.test.rs"]
 mod asks_tests;
+#[cfg(test)]
+#[path = "clear.test.rs"]
+mod clear_tests;
 #[cfg(test)]
 #[path = "crash.test.rs"]
 mod crash_tests;
@@ -66,3 +71,6 @@ mod runs_tests;
 mod stop_tests;
 #[cfg(test)]
 mod testing;
+#[cfg(test)]
+#[path = "title.test.rs"]
+mod title_tests;

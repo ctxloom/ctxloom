@@ -39,6 +39,11 @@ message Seat {
     RecordAsked record_asked = 14;
     RecordAskEnded record_ask_ended = 15;
     AnswerAsk answer_ask = 16;
+    ClearSeat clear_seat = 40;
+    RecordTitle record_title = 41;
+    RecordTitleFailed record_title_failed = 42;
+    RetitleSeat retitle_seat = 43;
+    RecordTitleCalled record_title_called = 44;
   }
 }
 
@@ -111,6 +116,8 @@ enum Wish {
   WISH_MESSAGE = 3;
   // The alarm of a restart that was due.
   WISH_RESTART = 4;
+  // The conversation was cleared: the new run begins empty.
+  WISH_CLEARED = 40;
 }
 
 // Why a run ended, as far as the seat is concerned.
@@ -122,6 +129,8 @@ enum Cause {
   CAUSE_CRASH = 2;
   // The agent reached a usage limit that it does not wait out.
   CAUSE_LIMIT = 3;
+  // The run's conversation was cleared: the seat goes on in a new one at once.
+  CAUSE_CLEARED = 40;
   // A run's record could not be opened: nothing is due, the person is told.
   CAUSE_RECORD_DAMAGED = 60;
   // The daemon speaks another protocol than the run's runner: the run was ended for it, and goes on in a new one.
@@ -136,6 +145,7 @@ message OpenSeat {
     SeatOpened seat_opened = 1;
     MessageAccepted message_accepted = 2;
     RunWished run_wished = 3;
+    TitleWanted title_wanted = 41;
   }
   message Refuses {
     NameTaken name_taken = 1;
@@ -181,6 +191,7 @@ message SendToSeat {
     MessageAccepted message_accepted = 1;
     RunWished run_wished = 3;
     TimesSet times_set = 4;
+    TitleWanted title_wanted = 41;
   }
   message Refuses {
     NoSuchSeat no_such_seat = 1;
@@ -224,6 +235,23 @@ message CloseSeat {
   }
   Caller caller = 1;
   google.protobuf.Timestamp stop_by = 2;
+}
+
+// A clear of the seat's conversation: its run (if one lives) waits for the turn that runs, then ends as cleared, and the seat's next
+// run begins empty, with the guidance as it is then. Only a person, or the orchestrator of a child, clears; a seat that a person types
+// into is cleared by typing, which its runner sees.
+message ClearSeat {
+  option (io.angzarr.v1.command) = {};
+  message Emits {
+    ClearWished clear_wished = 1;
+  }
+  message Refuses {
+    NoSuchSeat no_such_seat = 1;
+    NotYourChild not_your_child = 2;
+    IsClosed is_closed = 3;
+    NotClearable not_clearable = 4;
+  }
+  Caller caller = 1;
 }
 
 message RecordRunnerConnected {
@@ -292,6 +320,7 @@ message RecordRunEnded {
     SeatGivenUp seat_given_up = 4;
     SeatClosed seat_closed = 5;
     AskEnded ask_ended = 6;
+    RunWished run_wished = 40;
   }
   string run = 1;
   ctxloom.next.words.v1.Ending ending = 2;
@@ -316,6 +345,7 @@ message RecordRunnerGone {
     SeatGivenUp seat_given_up = 4;
     SeatClosed seat_closed = 5;
     AskEnded ask_ended = 6;
+    RunWished run_wished = 40;
   }
   string run = 1;
   google.protobuf.Timestamp at = 2;
@@ -583,4 +613,105 @@ message NotYourChild {
   string seat = 1;
   string orchestrator = 2;
   string caller = 3;
+}
+
+// The conversation is over, and so is the one the seat would resume. `run` is the run that lives and ends with it; empty when none lives.
+message ClearWished {
+  string run = 1;
+  // Who asked: empty for the person, else the orchestrator's seat name.
+  string by = 2;
+}
+
+// A seat that a person types into is cleared in its terminal.
+message NotClearable { string seat = 1; }
+
+// --- titles -----------------------------------------------------------------------------------------------------------------
+// A title describes the conversation. Its number is `key`: the conversation's count in the seat (a clear begins the next). The call
+// that makes a title is a side effect of the daemon's, asked for by `TitleWanted` once for each key, and answered by a fact that is
+// taken once for each key, so that a restart or a replay never asks again.
+
+// The first message of a conversation was accepted: a title is wanted of it. `text` is what the message said, as it was sent.
+message TitleWanted {
+  uint32 key = 1;
+  string text = 2;
+  // The try for this conversation, counted from 0: a retry after a usage limit, and a title that the person asks for anew, are
+  // each a try of their own, so that each is called once and none is called twice.
+  uint32 attempt = 3;
+  // The person asked for this one: a title that was set by hand gives way to it.
+  bool by_person = 4;
+}
+
+// The daemon is about to call the model for the try `attempt` of the title of `key`: recorded BEFORE the call, so that a daemon
+// that died in between asks no more (the seat then goes without a title, as for a failed call). A second record of the same try,
+// or one for a conversation that is over or whose title is set, is nothing: its call is not made.
+message RecordTitleCalled {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    TitleCalled title_called = 1;
+  }
+  uint32 key = 1;
+  uint32 attempt = 2;
+}
+
+message TitleCalled {
+  uint32 key = 1;
+  uint32 attempt = 2;
+}
+
+// The next try of a title, once a usage limit has lifted: the alarm `title-retry` at `at` makes the seat want the title again.
+message TitleRetryDue {
+  uint32 key = 1;
+  uint32 attempt = 2;
+  google.protobuf.Timestamp at = 3;
+}
+
+// The model made a title for the conversation `key`.
+message RecordTitle {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    TitleSet title_set = 1;
+  }
+  uint32 key = 1;
+  string title = 2;
+}
+
+// The call for the title of `key` did not come to a title (it failed, was switched off, or made nothing): the seat goes without one.
+message RecordTitleFailed {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    TitleFailed title_failed = 1;
+    TitleRetryDue title_retry_due = 2;
+  }
+  uint32 key = 1;
+  string why = 2;
+  // The call met a usage limit that lifts at this moment: the title is tried once more then. Unset: it is not tried again.
+  google.protobuf.Timestamp retry_at = 3;
+}
+
+// A title that the person sets by hand; it stays until the next clear. With no title, a new one is asked of the model for the
+// present conversation, from its first message (a new try).
+message RetitleSeat {
+  option (io.angzarr.v1.command) = {};
+  message Emits {
+    TitleSet title_set = 1;
+    TitleWanted title_wanted = 2;
+  }
+  message Refuses {
+    NoSuchSeat no_such_seat = 1;
+    IsClosed is_closed = 2;
+    NotThePerson not_the_person = 3;
+  }
+  string title = 1;
+  Caller caller = 2;
+}
+
+message TitleSet {
+  uint32 key = 1;
+  string title = 2;
+  bool by_hand = 3;
+}
+
+message TitleFailed {
+  uint32 key = 1;
+  string why = 2;
 }

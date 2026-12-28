@@ -161,6 +161,10 @@ fn add_roles(t: &mut Vec<Sentence>) {
             Ok(())
         },
     );
+    sentence(t, r#"the role @Q"#, |w, a| {
+        w.role(a.get(1));
+        Ok(())
+    });
     sentence(
         t,
         r#"a role @Q that says that its agent runs (on the host|in a container)"#,

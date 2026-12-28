@@ -158,6 +158,13 @@ mod pure {
         ) -> BoxFuture<'_, Result<wire::ChildStopped, Refusal>> {
             Box::pin(async { Ok(wire::ChildStopped::default()) })
         }
+        fn clear_child(
+            &self,
+            _: Who,
+            _: wire::ClearChild,
+        ) -> BoxFuture<'_, Result<wire::ChildCleared, Refusal>> {
+            Box::pin(async { Ok(wire::ChildCleared::default()) })
+        }
         fn close_child(
             &self,
             _: Who,

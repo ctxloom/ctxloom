@@ -240,10 +240,11 @@ async fn ask_what_to_start(
     }
 }
 
-const COMPONENTS: [&str; 4] = [
+const COMPONENTS: [&str; 5] = [
     "reactor-starter",
     "reactor-feeder",
     "reactor-stopper",
+    "reactor-clearer",
     "policy-to-seat",
 ];
 
@@ -634,22 +635,96 @@ fn stop_on_hangup(
 }
 
 /// The hooks of the agent, as the body hears them: read by Claude's adapter into what the agent's stream would say.
-struct BodyHooks(Arc<RunnerBody>);
+struct BodyHooks(Arc<RunnerBody>, Arc<Guidance>);
+
+/// What the role loads, as the agent has it: the text it was launched with, and what the library says now.
+/// [inferred] The runner reads the role's files itself (the daemon's own reader, in the same data folder), so that it needs no call of
+/// the daemon to know what changed.
+struct Guidance {
+    config: crate::real::FileConfig,
+    role: String,
+    state: std::sync::Mutex<super::guidance::Had>,
+    /// A compaction began and what hooks gave is not in the conversation any more: a child's home registers no `SessionStart` (it fires
+    /// at every process of `claude -p`), so its next prompt's hook gives it again.
+    compacted: std::sync::atomic::AtomicBool,
+}
+
+impl Guidance {
+    fn new(config: crate::real::FileConfig, role: &str, launched: Vec<String>) -> Guidance {
+        Guidance {
+            config,
+            role: role.to_owned(),
+            state: std::sync::Mutex::new(super::guidance::Had::launched_with(launched)),
+            compacted: std::sync::atomic::AtomicBool::new(false),
+        }
+    }
+
+    /// What one hook gives now: see [`super::guidance::Had::give`]. Claude Code takes at most [`HOOK_LIMIT`] characters from one hook.
+    fn due(&self, lost: bool) -> Option<String> {
+        let now = self.config.guidance_items(&self.role)?;
+        self.state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .give(&now, lost, super::guidance::HOOK_LIMIT)
+    }
+}
+
+/// What the agent of this order was given, to compare with what the library says later.
+fn guidance_of(host: &Host<'_>, args: &Args, order: &Order) -> Arc<Guidance> {
+    let config = crate::real::FileConfig::new(Arc::clone(&host.fs), host.places.root().to_owned());
+    let role = order.loadout.as_ref().map_or("", |l| l.role.as_str());
+    let items = config.guidance_items(role).unwrap_or_default();
+    // A conversation that is resumed has the text it began with, whatever the library says now: what is in its own file is what it holds.
+    let launched = match (order.resume.is_empty(), host.places.seat_home(&args.seat)) {
+        (true, _) => items,
+        (false, Ok(home)) => {
+            let folder = order.loadout.as_ref().map_or("", |l| l.folder.as_str());
+            engine_claude::system_prompt_of(
+                &*host.fs,
+                &home,
+                &super::conversations::program_folder(folder)
+                    .display()
+                    .to_string(),
+                &order.resume,
+            )
+            .map(|prompt| super::guidance::held_in(&prompt, &items))
+            .unwrap_or_default()
+        }
+        (false, Err(_)) => Vec::new(),
+    };
+    Arc::new(Guidance::new(config, role, launched))
+}
 
 impl HookSink for BodyHooks {
-    fn heard(&self, event: String, payload: Vec<u8>) -> BoxFuture<'static, ()> {
-        let body = Arc::clone(&self.0);
+    fn heard(&self, event: String, payload: Vec<u8>) -> BoxFuture<'static, Vec<u8>> {
+        let (body, guidance) = (Arc::clone(&self.0), Arc::clone(&self.1));
         Box::pin(async move {
             // The body tells the record from the thread it is on, which waits: not a thread of the runtime's.
-            let _ = tokio::task::spawn_blocking(move || {
+            tokio::task::spawn_blocking(move || {
                 let payload = String::from_utf8_lossy(&payload);
-                if let Some(seen) =
-                    engine_claude::terminal_observation(&event, &payload, &runner_app::ids_in)
-                {
+                let seen =
+                    engine_claude::terminal_observation(&event, &payload, &runner_app::ids_in);
+                // A new conversation begins empty: what the library says now is given into it, if it differs from what the agent has.
+                if event == "PreCompact" || event == "PostCompact" {
+                    guidance.compacted.store(true, Ordering::SeqCst);
+                }
+                let cleared = engine_claude::context_lost(&event, &payload);
+                if let Some(seen) = seen {
                     body.observe(seen);
                 }
+                // The mark of a compaction is taken by the first hook that can give something, whichever it is.
+                let gives = cleared || event == "UserPromptSubmit" || event == "PostToolUse";
+                let lost = gives && (guidance.compacted.swap(false, Ordering::SeqCst) || cleared);
+                match gives {
+                    true => guidance
+                        .due(lost)
+                        .map(|text| engine_claude::hook_answer_with(&event, &text))
+                        .unwrap_or_default(),
+                    false => Vec::new(),
+                }
             })
-            .await;
+            .await
+            .unwrap_or_default()
         })
     }
 }
@@ -1000,7 +1075,8 @@ async fn go(args: Args, host: Host<'_>) -> Result<Ended, Failure> {
     let record = gathered(&host, &facts, &tail, &desk, &args.run);
     let body = make_body(&host, args.at, args.one_off, record, &door);
     // What the agent's hooks report is read by the program's adapter, and told to the body: a terminal's turns are known by it alone.
-    let _ = hooks.set(Arc::new(BodyHooks(Arc::clone(&body))));
+    let guidance = guidance_of(&host, &args, &order);
+    let _ = hooks.set(Arc::new(BodyHooks(Arc::clone(&body), guidance)));
     let signalled = Arc::new(std::sync::Mutex::new(None));
     if args.at == SeatedAt::Terminal || args.one_off {
         stop_on_hangup(&body, &app, &facts, &args.run, args.one_off, &signalled)?;

@@ -405,6 +405,7 @@ fn shown() -> wire::show_seat_answer::Shown {
         branch: "brisk-copper-moth".into(),
         program: "claude".into(),
         model: "opus".into(),
+        children: vec![],
         runs: vec![
             wire::RunLine {
                 number: 3,
@@ -627,6 +628,62 @@ async fn a_stop_is_asked_though_the_list_still_says_stopped_and_the_seats_answer
         ]
     );
     assert_eq!((out.code, out.stdout.as_str()), (0, "stopped x-y\n"));
+}
+
+#[tokio::test]
+async fn clear_asks_and_does_not_wait_for_the_turn_that_runs() {
+    let r = Run::new();
+    let out = seat(&r.context(), SeatCommand::Clear { name: "x-y".into() }).await;
+    assert_eq!(
+        r.desk.logged(),
+        vec!["list_seats", "clear id=id-1 seat=x-y"]
+    );
+    assert_eq!(
+        (out.code, out.stdout.as_str()),
+        (
+            0,
+            "clearing x-y: its run ends when its turn has, and its next conversation begins empty\n"
+        )
+    );
+    let none = Run::new();
+    *none.desk.no_run.lock().unwrap() = true;
+    let out = seat(&none.context(), SeatCommand::Clear { name: "x-y".into() }).await;
+    assert!(out.stdout.contains("it has no run"), "{}", out.stdout);
+}
+
+#[tokio::test]
+async fn a_retitle_with_a_text_sets_it_by_hand_and_without_one_asks_the_model_anew() {
+    let r = Run::new();
+    let out = seat(
+        &r.context(),
+        SeatCommand::Retitle {
+            name: "x-y".into(),
+            text: Some("Night work".into()),
+        },
+    )
+    .await;
+    assert_eq!(
+        r.desk.logged(),
+        vec!["list_seats", "retitle id=id-1 seat=x-y title=Night work"]
+    );
+    assert_eq!(
+        (out.code, out.stdout.as_str()),
+        (0, "x-y: its title is set, and stays until its next clear\n")
+    );
+    let anew = Run::new();
+    let out = seat(
+        &anew.context(),
+        SeatCommand::Retitle {
+            name: "x-y".into(),
+            text: None,
+        },
+    )
+    .await;
+    assert_eq!(
+        anew.desk.logged(),
+        vec!["list_seats", "retitle id=id-1 seat=x-y title="]
+    );
+    assert_eq!(out.stdout, "x-y: a new title is asked of the model\n");
 }
 
 #[tokio::test]
@@ -1054,6 +1111,22 @@ fn setting(name: &str, seconds: i64, file: &str) -> wire::Setting {
 }
 
 #[tokio::test]
+async fn config_show_names_the_model_that_makes_titles_and_says_none_when_it_is_empty() {
+    let text = |value: &str| wire::Setting {
+        name: "title.model".into(),
+        value: Some(wire::setting::Value::Text(value.into())),
+        file: String::new(),
+    };
+    for (given, shown) in [("haiku", "haiku"), ("", "none")] {
+        let r = Run::new();
+        *r.desk.settings.lock().unwrap() = vec![text(given)];
+        let out = config(&r.context(), ConfigCommand::Show).await;
+        let words: Vec<&str> = out.stdout.split_whitespace().collect();
+        assert_eq!(words, ["title.model", shown, "default"]);
+    }
+}
+
+#[tokio::test]
 async fn config_show_names_each_setting_with_its_value_and_where_it_comes_from() {
     let r = Run::new();
     *r.desk.settings.lock().unwrap() = vec![
@@ -1213,10 +1286,12 @@ async fn a_one_off_request_needs_no_terminal_opens_no_seat_for_a_person_and_prin
     assert_eq!(out.code, 0);
     assert_eq!(out.stdout, "the tests pass\n");
     assert_eq!(out.stderr, "");
-    // The role of a request that names none is `developer`; the request goes with the call, and the daemon is asked for no list.
+    // The role of a request that names none is `default`; the request goes with the call, and the daemon is asked for no list.
     assert_eq!(
         r.desk.logged(),
-        vec!["open_seat id=id-1 role=developer title= dir=/work/project one-off text=check the tests"]
+        vec![
+            "open_seat id=id-1 role=default title= dir=/work/project one-off text=check the tests"
+        ]
     );
     assert_eq!(r.runner.orders.lock().unwrap().len(), 1);
 }

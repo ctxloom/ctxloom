@@ -81,6 +81,28 @@ impl PersonDoor for Daemon {
         }))
     }
 
+    async fn clear_seat(
+        &self,
+        request: Request<wire::ClearSeatRequest>,
+    ) -> Result<Response<wire::ClearSeatAnswer>, Status> {
+        let r = request.into_inner();
+        Ok(Response::new(wire::ClearSeatAnswer {
+            answer: Some(wire::clear_seat_answer::Answer::Asked(
+                wire::clear_seat_answer::Asked {
+                    seat: r.seat,
+                    had_run: true,
+                },
+            )),
+        }))
+    }
+
+    async fn retitle_seat(
+        &self,
+        _: Request<wire::RetitleSeatRequest>,
+    ) -> Result<Response<wire::RetitleSeatAnswer>, Status> {
+        Err(Status::unimplemented("not scripted"))
+    }
+
     async fn open_seat(
         &self,
         _: Request<wire::OpenSeatRequest>,

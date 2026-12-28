@@ -28,6 +28,8 @@ message SeatList {
     ctxloom.next.seat.v1.CloseAsked close_asked = 12;
     ctxloom.next.seat.v1.SeatClosed seat_closed = 13;
     ctxloom.next.seat.v1.LimitWaiting limit_waiting = 14;
+    ctxloom.next.seat.v1.TitleSet title_set = 41;
+    ctxloom.next.seat.v1.ClearWished clear_wished = 42;
   }
 }
 

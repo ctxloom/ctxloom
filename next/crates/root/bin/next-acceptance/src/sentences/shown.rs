@@ -96,11 +96,29 @@ fn names_family(w: &mut World, orchestrator: &str, child: &str) -> Check {
             format!("`{}` does not name {name:?}: {shown}", ran.line)
         })?;
     }
-    let row = w.seat_row(child)?;
+    // The seat that was shown: its orchestrator is the one named, and the child's is it.
+    let seat = ran
+        .line
+        .split_whitespace()
+        .skip_while(|word| *word != "show")
+        .nth(1)
+        .unwrap_or_default()
+        .to_string();
+    let child_row = w.seat_row(child)?;
+    expect(
+        child_row.orchestrator.as_deref() == Some(seat.as_str()),
+        || {
+            format!(
+                "the list has {child} under {:?}, not {seat}",
+                child_row.orchestrator
+            )
+        },
+    )?;
     if !orchestrator.is_empty() {
+        let row = w.seat_row(&seat)?;
         expect(row.orchestrator.as_deref() == Some(orchestrator), || {
             format!(
-                "the list has {child} under {:?}, not {orchestrator}",
+                "the list has {seat} under {:?}, not {orchestrator}",
                 row.orchestrator
             )
         })?;
@@ -444,29 +462,28 @@ fn lists(t: &mut Vec<Sentence>) {
         })
     });
     sentence(t, r#"the seat list shows @Q with the title @Q"#, |w, a| {
-        let row = w.seat_row(a.get(1))?;
-        expect(row.title.as_deref() == Some(a.get(2)), || {
-            format!(
-                "{} has the title {:?}, not {:?}",
-                a.get(1),
-                row.title,
-                a.get(2)
-            )
+        let want = a.get(2).to_owned();
+        let title = super::titles::title_when(w, a.get(1), |t| t.as_deref() == Some(&want))?;
+        expect(title.as_deref() == Some(a.get(2)), || {
+            format!("{} has the title {:?}, not {:?}", a.get(1), title, a.get(2))
         })
     });
     sentence(
         t,
         r#"the seat list shows @Q with a title made from @Q"#,
         |w, a| {
-            let row = w.seat_row(a.get(1))?;
             // A title made by a model from a task: the stand-in's title is `re: <task>`, and it must have been made from this one.
+            let from = a.get(2).to_owned();
+            let title = super::titles::title_when(w, a.get(1), |t| {
+                t.as_deref().is_some_and(|t| t.contains(&from))
+            })?;
             expect(
-                row.title.as_deref().is_some_and(|t| t.contains(a.get(2))),
+                title.as_deref().is_some_and(|t| t.contains(a.get(2))),
                 || {
                     format!(
                         "{} has the title {:?}, which is not made from {:?}",
                         a.get(1),
-                        row.title,
+                        title,
                         a.get(2)
                     )
                 },

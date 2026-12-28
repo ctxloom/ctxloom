@@ -170,6 +170,7 @@ fn ending(ending: run::words::Ending) -> seat::words::Ending {
         Of::CouldNotStart => To::CouldNotStart,
         Of::Limit => To::Limit,
         Of::Lost => To::Lost,
+        Of::Cleared => To::Cleared,
         Of::RecordDamaged => To::RecordDamaged,
         Of::Upgrade => To::Upgrade,
         Of::OldAgentRuns => To::OldAgentRuns,

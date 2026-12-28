@@ -23,6 +23,7 @@ use run::default_run::DefaultRun;
 use run::domain::{RunClient, RunEvent, RunRoot};
 use run::words::{Loadout, Text, Way};
 use runner_app::default_asker::DefaultAsker;
+use runner_app::default_clearer::DefaultClearer;
 use runner_app::default_feeder::DefaultFeeder;
 use runner_app::default_starter::DefaultStarter;
 use runner_app::default_stopper::DefaultStopper;
@@ -232,6 +233,13 @@ pub async fn open(file: &Path, reactors: bool) -> Rig {
             },
         )
         .expect("stopper");
+        runner_app::register_clearer(
+            &mut registry,
+            DefaultClearer {
+                handling: Arc::clone(&handling),
+            },
+        )
+        .expect("clearer");
         runner_app::register_asker(
             &mut registry,
             DefaultAsker {
@@ -378,6 +386,8 @@ pub fn names(events: &[RunEvent]) -> Vec<&'static str> {
             RunEvent::PermissionEnded(_) => "PermissionEnded",
             RunEvent::RunOver(_) => "RunOver",
             RunEvent::LimitWaiting(_) => "LimitWaiting",
+            RunEvent::ClearAsked(_) => "ClearAsked",
+            RunEvent::ClearDue(_) => "ClearDue",
             RunEvent::TextWritten(_) => "TextWritten",
         })
         .collect()

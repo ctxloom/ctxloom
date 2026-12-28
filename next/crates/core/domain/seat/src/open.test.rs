@@ -17,7 +17,7 @@ fn a_child_is_opened_with_its_task_and_its_first_run() {
     let events = w.cmd(open_child()).expect("opened");
     assert_eq!(
         names(&events),
-        ["SeatOpened", "MessageAccepted", "RunWished"]
+        ["SeatOpened", "MessageAccepted", "TitleWanted", "RunWished"]
     );
     let SeatEvent::SeatOpened(opened) = &events[0] else {
         panic!()
@@ -27,7 +27,7 @@ fn a_child_is_opened_with_its_task_and_its_first_run() {
     assert_eq!(opened.title, "check the tests");
     assert_eq!(opened.worktree, made());
     assert!(!opened.prompts_off_on_host);
-    let SeatEvent::RunWished(wished) = &events[2] else {
+    let SeatEvent::RunWished(wished) = &events[3] else {
         panic!()
     };
     assert_eq!(
@@ -50,7 +50,7 @@ fn a_name_is_never_used_twice() {
     w.cmd(open_child()).expect("opened");
     let taken: NameTaken = refusal(w.cmd(open_child()));
     assert_eq!(taken.name, SEAT);
-    assert_eq!(w.events().len(), 3, "the refusal recorded nothing");
+    assert_eq!(w.events().len(), 4, "the refusal recorded nothing");
 }
 
 #[test]

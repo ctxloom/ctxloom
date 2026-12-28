@@ -27,6 +27,7 @@ message Run {
     AnswerPermission answer_permission = 11;
     DeclinePermission decline_permission = 12;
     RecordReadyForHandOver record_ready_for_hand_over = 14;
+    ClearRun clear_run = 40;
     RecordText record_text = 15;
   }
 }
@@ -36,6 +37,7 @@ message BeginRun {
   message Emits {
     RunBegun run_begun = 1;
     MessageHandedOver message_handed_over = 2;
+    ClearDue clear_due = 40;
     PermissionEnded permission_ended = 3;
     RunOver run_over = 4;
   }
@@ -74,11 +76,22 @@ message StopRun {
   }
 }
 
+// The conversation is to be cleared: the run takes no hand-over from now on, and ends as cleared once the turn that runs has ended.
+message ClearRun {
+  option (io.angzarr.v1.command) = {};
+  message Emits {
+    ClearAsked clear_asked = 1;
+    ClearDue clear_due = 2;
+    PermissionEnded permission_ended = 3;
+  }
+}
+
 message RecordAgentStarted {
   option (io.angzarr.v1.fact) = {};
   message Emits {
     AgentStarted agent_started = 1;
     MessageHandedOver message_handed_over = 2;
+    ClearDue clear_due = 40;
     PermissionEnded permission_ended = 3;
   }
   string conversation = 1;
@@ -91,6 +104,7 @@ message RecordTurnStarted {
   message Emits {
     TurnStarted turn_started = 1;
     MessageHandedOver message_handed_over = 2;
+    ClearDue clear_due = 40;
     PermissionEnded permission_ended = 3;
   }
   repeated string messages = 1;
@@ -101,6 +115,7 @@ message RecordTurnEnded {
   message Emits {
     TurnEnded turn_ended = 1;
     MessageHandedOver message_handed_over = 2;
+    ClearDue clear_due = 40;
     PermissionEnded permission_ended = 3;
   }
   repeated string messages = 1;
@@ -116,6 +131,7 @@ message RecordMessageRefused {
   message Emits {
     MessageRefused message_refused = 1;
     MessageHandedOver message_handed_over = 2;
+    ClearDue clear_due = 40;
     PermissionEnded permission_ended = 3;
   }
   string message = 1;
@@ -127,6 +143,7 @@ message RecordMessageMaybeGiven {
   message Emits {
     MessageMaybeGiven message_maybe_given = 1;
     MessageHandedOver message_handed_over = 2;
+    ClearDue clear_due = 40;
     PermissionEnded permission_ended = 3;
   }
   string message = 1;
@@ -139,6 +156,7 @@ message RecordReadyForHandOver {
   option (io.angzarr.v1.fact) = {};
   message Emits {
     MessageHandedOver message_handed_over = 1;
+    ClearDue clear_due = 40;
     PermissionEnded permission_ended = 2;
   }
 }
@@ -223,6 +241,10 @@ message Answered {
   string text = 2;
 }
 message StopAsked {}
+// A clear was asked of the run.
+message ClearAsked {}
+// No turn runs and a clear was asked: the agent is ended now, and its end is the clear. Once for a run.
+message ClearDue {}
 message RunOver {
   ctxloom.next.words.v1.Ending ending = 1;
   int32 code = 2;

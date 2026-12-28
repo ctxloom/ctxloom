@@ -6,14 +6,11 @@ use std::path::{Path, PathBuf};
 
 use coded_diagnostic::Diagnostic;
 use file_system::{Fs, Kind};
-use seat_ports::{Place, Refusal, Role};
+use seat_ports::{Mode, ModeReader, Place, Refusal, Role};
 use serde_json::{Map, Value};
 
 use crate::error::ConfigError;
 use crate::settings::Settings;
-
-use engine_claude::{Mode, ASKING_MODES};
-pub use engine_claude::{NO_PROMPT_MODES, UNSUPPORTED_MODES};
 
 const KEYS: [&str; 8] = [
     "name",
@@ -32,21 +29,14 @@ pub struct RoleFile {
     pub role: Role,
     /// The files of its guidance, in the order the role gives them, as written.
     pub guidance: Vec<PathBuf>,
+    /// What the role's settings say of the permission mode, as the program's adapter reads them.
+    pub mode: Mode,
 }
 
 impl RoleFile {
-    /// The `defaultMode` of the role's settings (the permissions document itself), if it names one that is not asking.
-    pub fn mode(&self) -> Option<String> {
-        match engine_claude::mode(self.role.settings.as_deref()) {
-            Mode::Unsupported(mode) => Some(mode),
-            _ => None,
-        }
-    }
-
-    /// Whether the role leaves the program's permission prompts off. `[inferred]` The words are Claude's and so is the reading
-    /// (`engine_claude::mode`), which is also the one the launch's check uses: the adapter is the one place that says it.
+    /// Whether the role leaves the program's permission prompts off.
     pub fn prompts_off(&self) -> bool {
-        engine_claude::prompts_off(self.role.settings.as_deref())
+        self.mode == Mode::NoPrompts
     }
 }
 
@@ -76,7 +66,12 @@ pub fn role_names(fs: &dyn Fs, data: &Path) -> Vec<String> {
 }
 
 /// The role `name`: `None` when it has no file, an error when its file is not as it must be.
-pub fn read_role(fs: &dyn Fs, data: &Path, name: &str) -> Result<Option<RoleFile>, ConfigError> {
+pub fn read_role(
+    fs: &dyn Fs,
+    data: &Path,
+    name: &str,
+    reading: ModeReader,
+) -> Result<Option<RoleFile>, ConfigError> {
     let path = file_of(data, name);
     let file = path.display().to_string();
     let text = match fs.read_to_string(&path) {
@@ -99,10 +94,15 @@ pub fn read_role(fs: &dyn Fs, data: &Path, name: &str) -> Result<Option<RoleFile
             ext_err_txt: "it holds no object".into(),
         });
     };
-    parse(&file, name, &object).map(Some)
+    parse(&file, name, &object, reading).map(Some)
 }
 
-fn parse(file: &str, name: &str, object: &Map<String, Value>) -> Result<RoleFile, ConfigError> {
+fn parse(
+    file: &str,
+    name: &str,
+    object: &Map<String, Value>,
+    reading: ModeReader,
+) -> Result<RoleFile, ConfigError> {
     let allowed = KEYS.join(", ");
     if let Some(key) = object.keys().find(|k| !KEYS.contains(&k.as_str())) {
         return Err(ConfigError::BadKey {
@@ -159,20 +159,15 @@ fn parse(file: &str, name: &str, object: &Map<String, Value>) -> Result<RoleFile
                 ));
             }
             let text = settings.to_string();
-            // A mode that is not known is refused, not let through.
-            if engine_claude::mode(Some(&text)) == Mode::Unknown {
-                let allowed: Vec<&str> = ASKING_MODES
-                    .iter()
-                    .chain(&NO_PROMPT_MODES)
-                    .chain(&UNSUPPORTED_MODES)
-                    .copied()
-                    .collect();
-                return Err(bad("settings.defaultMode", &allowed.join(", ")));
-            }
             Some(text)
         }
         Some(_) => return Err(bad("settings", "an object of the program's own settings")),
     };
+    // A mode that is not known is refused, not let through.
+    let mode = reading(settings.as_deref());
+    if let Mode::Unknown { allowed } = &mode {
+        return Err(bad("settings.defaultMode", &allowed.join(", ")));
+    }
     let guidance = match object.get("guidance") {
         None => Vec::new(),
         Some(Value::Array(files)) => files
@@ -193,6 +188,7 @@ fn parse(file: &str, name: &str, object: &Map<String, Value>) -> Result<RoleFile
             place,
         },
         guidance,
+        mode,
     })
 }
 
@@ -211,8 +207,9 @@ pub fn admit_role(
     data: &Path,
     name: &str,
     settings: &Settings,
+    reading: ModeReader,
 ) -> Result<Admitted, Refusal> {
-    let read = read_role(fs, data, name).map_err(|e| {
+    let read = read_role(fs, data, name, reading).map_err(|e| {
         let (file, key, allowed) = e.parts();
         Refusal::RoleInvalid {
             role: name.to_owned(),
@@ -231,13 +228,10 @@ pub fn admit_role(
             role: name.to_owned(),
         });
     }
-    if let Some(mode) = file
-        .mode()
-        .filter(|m| UNSUPPORTED_MODES.contains(&m.as_str()))
-    {
+    if let Mode::Unsupported(mode) = &file.mode {
         return Err(Refusal::ModeNotSupported {
             role: name.to_owned(),
-            mode,
+            mode: mode.clone(),
         });
     }
     let prompts_off = file.prompts_off();

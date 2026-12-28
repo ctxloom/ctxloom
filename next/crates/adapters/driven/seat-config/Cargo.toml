@@ -10,8 +10,6 @@ publish.workspace = true
 [dependencies]
 coded-diagnostic.workspace = true
 duration-text.workspace = true
-# The one reading of a role's permission mode, shared with the launch.
-engine-claude.workspace = true
 file-system.workspace = true
 seat-ports.workspace = true
 serde_json.workspace = true

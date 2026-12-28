@@ -6,6 +6,10 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+#[path = "../src/claude_mode.rs"]
+mod claude_mode;
+
+use claude_mode::claude_mode;
 use engine_claude::Claude;
 use engine_ports::{Engine, LaunchSurfaces, PrepareRequest, SessionHome};
 use seat_config::{admit_role, read_settings};
@@ -91,7 +95,7 @@ fn the_check_and_the_file_claude_is_given_agree_for_every_mode() {
                 &format!(r#"{{"allow_prompts_off_on_host":{allow}}}"#),
             );
             let config = read_settings(&fs(), dir.path()).unwrap();
-            let outcome = admit_role(&fs(), dir.path(), "r", &config);
+            let outcome = admit_role(&fs(), dir.path(), "r", &config, claude_mode);
             match outcome {
                 Ok(admitted) => {
                     assert_eq!(

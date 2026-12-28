@@ -21,7 +21,7 @@ pub use body::{
 };
 pub use conversation::{ConversationAt, Conversations, Holding, LaunchVariables, Looked};
 pub use door::{AskAnswer, DoorError, DoorKeeper, SeatInfo, Tool, ToolAnswer};
-pub use ending::{CannotEnd, CannotIdentify, Ended, Ending};
+pub use ending::{CannotEnd, CannotIdentify, Ended, Ending, GONE_START};
 pub use ids::{CallId, ConversationId, DoorAddress, Process, RunId, SeatName};
 pub use lock::{Held, RunnerLock, Taken};
 pub use model::{Model, ModelFailure};
@@ -62,6 +62,7 @@ pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
         Box::new(CannotIdentify {
             pid: 4242,
             ext_err_txt: "no such process".into(),
+            gone: true,
         }),
         Box::new(CannotEnd {
             pid: 4242,

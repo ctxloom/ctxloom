@@ -264,3 +264,24 @@ pub fn agent_env(home: &Path) -> BTreeMap<String, String> {
         ("STAND_IN_ID".to_string(), "seat1".to_string()),
     ])
 }
+
+/// An ending that says of every process that it is gone: it exited, and was reaped, before it was looked at.
+pub struct AlreadyGone;
+
+impl seat_ports::Ending for AlreadyGone {
+    fn identify(&self, pid: u32) -> Result<seat_ports::Process, seat_ports::CannotIdentify> {
+        Err(seat_ports::CannotIdentify {
+            pid,
+            ext_err_txt: "no such process".to_owned(),
+            gone: true,
+        })
+    }
+
+    fn end(
+        &self,
+        _: &seat_ports::Process,
+        _: Duration,
+    ) -> Result<seat_ports::Ended, seat_ports::CannotEnd> {
+        Ok(seat_ports::Ended::Gone)
+    }
+}

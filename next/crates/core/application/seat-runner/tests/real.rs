@@ -571,6 +571,7 @@ impl seat_ports::Ending for Nobody {
         Err(seat_ports::CannotIdentify {
             pid,
             ext_err_txt: "no identity".to_owned(),
+            gone: false,
         })
     }
 
@@ -687,4 +688,23 @@ fn a_stop_of_a_terminal_seat_ends_the_agent_and_its_command() {
         1
     );
     assert_eq!(body.trouble(), []);
+}
+
+/// A terminal agent that is gone before it is identified did start: the start goes on, and the watch reads its exit.
+#[test]
+fn a_terminal_agent_that_is_gone_before_it_is_identified_has_started_and_its_exit_is_told() {
+    let mut rig = Rig::new(&json!({"exits_at_start": 3}), SeatedAt::Terminal, &[]);
+    rig.wiring.ending = Arc::new(common::AlreadyGone);
+    let body = rig.wiring.body(SeatedAt::Terminal);
+    let program = stand_in_exe();
+    body.start(order(
+        rig.home.path(),
+        SeatedAt::Terminal,
+        program.to_str().unwrap(),
+    ))
+    .expect("the start goes on: the agent did start");
+    // The program exits at once, and nothing ends it: its exit is what the watch reads.
+    rig.record.wait("the exit", |s| {
+        s.iter().any(|x| matches!(x, Seen::AgentExited { .. }))
+    });
 }

@@ -35,7 +35,14 @@ impl std::error::Error for CannotEnd {}
 pub struct CannotIdentify {
     pub pid: u32,
     pub ext_err_txt: String,
+    /// The process is gone: no process has that number (it exited, and was reaped, before it was looked at). That is a thing known, not
+    /// a failure to tell: for an agent that this runner started itself, the start goes on and its exit is read.
+    pub gone: bool,
 }
+
+/// What stands as the start of a process that was gone when it was to be identified: no start time that any process has, so that a
+/// later run that finds this number finds `Gone`, or `Another` for a process that took the number, and never takes it for a living one.
+pub const GONE_START: &str = "gone";
 
 impl Diagnostic for CannotIdentify {
     fn code(&self) -> &str {

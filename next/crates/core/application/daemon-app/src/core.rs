@@ -112,6 +112,8 @@ impl From<Refusal> for Denied {
 pub enum Opening {
     /// A seat of a person: it works in the folder the command ran in.
     Terminal { directory: PathBuf, title: String },
+    /// A one-off request: as a seat of a person's in where it works, with nobody to restart it and in no list.
+    OneOff { directory: PathBuf },
     /// A child: it works in a tree of its own, from where its orchestrator is, unless its role says otherwise.
     Child {
         orchestrator: String,
@@ -283,6 +285,7 @@ impl Core {
             let loadout = loadout_of(&admitted, &folder, &branch);
             let (kind, orchestrator, title) = match &opening {
                 Opening::Terminal { title, .. } => (Kind::Terminal, String::new(), title.clone()),
+                Opening::OneOff { .. } => (Kind::OneOff, String::new(), String::new()),
                 Opening::Child {
                     orchestrator,
                     title,
@@ -359,8 +362,9 @@ impl Core {
             ..
         } = opening
         else {
-            let Opening::Terminal { directory, .. } = opening else {
-                unreachable!("an opening is a terminal or a child")
+            let (Opening::Terminal { directory, .. } | Opening::OneOff { directory }) = opening
+            else {
+                unreachable!("an opening is a terminal, a one-off request or a child")
             };
             let folder = directory.display().to_string();
             let record = Worktree {

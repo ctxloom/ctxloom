@@ -30,7 +30,8 @@ enum State {
     /// Not with the agent. `held`: refused, and not offered again before a turn ends.
     Waiting { held: bool },
     /// With the agent, in the turn that has not ended.
-    Given { order: u64 },
+    /// `released`: how many times a release had happened when it was given.
+    Given { order: u64, released: u64 },
     /// Answered, or left behind by a turn cut on purpose: never given again.
     Done,
 }
@@ -60,6 +61,8 @@ impl Entry {
 pub struct Mailbox {
     entries: Vec<Entry>,
     given: u64,
+    /// How many times what was refused was let go to be offered again.
+    released: u64,
 }
 
 impl Mailbox {
@@ -106,10 +109,10 @@ impl Mailbox {
     /// The agent has it. Only a message that waits and is not held can be given, so nothing is given twice in one run;
     /// `false` otherwise. When an interrupt cut the turn, call `turn_cut` before giving the interrupt.
     pub fn given(&mut self, id: &MessageId) -> bool {
-        let order = self.given;
+        let (order, released) = (self.given, self.released);
         match self.find(id) {
             Some(e) if e.state == (State::Waiting { held: false }) => {
-                e.state = State::Given { order };
+                e.state = State::Given { order, released };
                 self.given += 1;
                 true
             }
@@ -128,10 +131,16 @@ impl Mailbox {
     }
 
     /// The agent did not take it: it waits until a turn ends, and is offered again then.
+    ///
+    /// A refusal that is told after the offer was let go already (a turn started or ended since the message was given: the
+    /// refusal came late) is not held: nothing is left to let it go, and it would wait for ever at an idle agent.
     pub fn refused(&mut self, id: &MessageId) {
+        let released = self.released;
         if let Some(e) = self.find(id) {
-            if matches!(e.state, State::Given { .. }) {
-                e.state = State::Waiting { held: true };
+            if let State::Given { released: at, .. } = e.state {
+                e.state = State::Waiting {
+                    held: at == released,
+                };
             }
         }
     }
@@ -183,7 +192,7 @@ impl Mailbox {
             .entries
             .iter()
             .filter_map(|e| match e.state {
-                State::Given { order } => Some((order, &e.id)),
+                State::Given { order, .. } => Some((order, &e.id)),
                 _ => None,
             })
             .collect();
@@ -203,6 +212,7 @@ impl Mailbox {
     }
 
     fn release(&mut self) {
+        self.released += 1;
         for e in &mut self.entries {
             if e.state == (State::Waiting { held: true }) {
                 e.state = State::Waiting { held: false };

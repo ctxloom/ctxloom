@@ -158,6 +158,14 @@ impl DefaultSeat {
                 self.again.remove(at);
                 self.mail.given(&id);
                 self.mail.answered(&[id]);
+            } else if self.mail.waiting().contains(&id)
+                && self.live().is_some_and(|live| !live.connected)
+            {
+                // Given back to a run that has been wished since (the turn was reported after the wish), whose runner has not yet
+                // reported itself, so that no order was made from it: an answer of an earlier run is an answer, and what waits for the
+                // new agent is only what is new. Once the runner is connected the order may be made, and it stays given again.
+                self.mail.given(&id);
+                self.mail.answered(&[id]);
             }
         }
     }

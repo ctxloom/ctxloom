@@ -36,6 +36,8 @@ pub enum Fact {
     RunnerFrozen,
     Silent,
     StartHeld,
+    /// The agent has written this in the turn that it is held in.
+    Wrote(String),
     /// T3. A runner that a newer daemon cannot speak to: no seam makes one.
     Protocol,
     Crashed,
@@ -95,6 +97,7 @@ fn patterns() -> &'static [Pattern] {
     P.get_or_init(|| {
         let q = r#""([^"]*)""#;
         let table: Vec<Row> = vec![
+            (format!(r", in which it has written {q}"), |g| Fact::Wrote(g[1].clone())),
             (format!(r"(?:whose agent )?(?:is )?held in a turn on {q}, which the steer {q} has joined"), |g| Fact::Held { task: g[1].clone(), joined: Some(g[2].clone()) }),
             (format!(r"(?:whose agent )?(?:is )?held in a turn on {q}"), |g| Fact::Held { task: g[1].clone(), joined: None }),
             (format!(r"whose agent exited with code (\d+) in a turn on {q}"), |g| Fact::ExitedWith { code: g[1].parse().unwrap_or(1), task: g[2].clone() }),
@@ -400,6 +403,40 @@ fn sender(facts: &[Fact]) -> Option<String> {
     })
 }
 
+/// Waits, bounded, until the daemon's record has every turn that the agent of `name` has ended: the agent's own word that a turn ended
+/// is before the run has recorded it, and a message that is posted in between is decided on by the run at that end (a wake goes to
+/// an agent that was idle) and not by what comes after. The last command of the world is not read.
+fn wait_turns_recorded(world: &mut World, name: &str) -> Check {
+    let ended = world.agent(name).events_of("turn-ended").len();
+    if ended == 0 {
+        return Ok(());
+    }
+    let began = std::time::Instant::now();
+    loop {
+        let ran = world.d.run(&[
+            "seat".into(),
+            "transcript".into(),
+            name.into(),
+            "--format".into(),
+            "json".into(),
+        ])?;
+        let turns = serde_json::from_str::<serde_json::Value>(&ran.said())
+            .ok()
+            .and_then(|v| v.as_array().map(Vec::len))
+            .unwrap_or(0);
+        if turns >= ended {
+            return Ok(());
+        }
+        if began.elapsed() > crate::agent_handle::deadline() {
+            return Err(wrong(format!(
+                "the daemon has {turns} of the {ended} turns of {name} within {}s",
+                crate::agent_handle::deadline().as_secs()
+            )));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
 fn send_and_wait_begun(
     world: &mut World,
     name: &str,
@@ -424,6 +461,7 @@ fn send_and_wait_begun(
             "turn-ended",
             world.agent(name).events_of("turn-ended").len().max(1),
         )?;
+        wait_turns_recorded(world, name)?;
     }
     Ok(())
 }
@@ -445,9 +483,15 @@ fn apply(world: &mut World, name: &str, fact: &Fact, existed: bool) -> Check {
                 world.wait_event(name, "joined", before + 1)?;
             }
         }
+        Fact::Wrote(text) => crate::sentences::agents::run(
+            world,
+            name,
+            &[crate::sentences::agents::Action::Write(text.clone())],
+        )?,
         Fact::Answered(task) if existed => send_and_wait_begun(world, name, task, true, None)?,
         Fact::Answered(_) => {
             world.wait_event(name, "turn-ended", 1)?;
+            wait_turns_recorded(world, name)?;
         }
         Fact::LimitInTurn { task, named } if existed => {
             let at = named.then(|| world.now_secs() + crate::sentences::agents::LIMIT_LIFTS_IN);
@@ -555,13 +599,28 @@ fn apply(world: &mut World, name: &str, fact: &Fact, existed: bool) -> Check {
         Fact::StopNotReceived => {
             World::signal(&world.require_runner(name)?, libc::SIGSTOP);
             world.start_cmd(&format!("ctxloom seat stop {name}"))?;
+            // The stop is the daemon's once the seat is stopping: a daemon that is killed before has recorded nothing that is due, and
+            // the stop (a command that stays, as its runner does not answer) is lost with it.
+            super::when::wait_until_stopping(world, name)?;
         }
         Fact::MessageNotReceived(text) => {
             World::signal(&world.require_runner(name)?, libc::SIGSTOP);
             world.start_cmd(&format!("ctxloom seat send {name} wake \"{text}\""))?;
+            // The seat has the message once the command that sends it has its answer: a daemon that is killed before it is not
+            // holding anything that is due. A command that stays (nothing answers it) is not waited for for ever.
+            world.wait_last_started_ended(std::time::Duration::from_secs(10));
         }
-        Fact::Idle
-        | Fact::Nothing
+        Fact::Idle => {
+            // An idle child has answered the task that it was launched with: until the run has that on record, a message that is sent
+            // is handed over by the end of that turn and not by what comes after.
+            if world.seats.get(name).is_some_and(|s| !s.own) {
+                world.wait_event(name, "turn-begun", 1)?;
+                let begun = world.agent(name).events_of("turn-begun").len();
+                world.wait_event(name, "turn-ended", begun)?;
+                wait_turns_recorded(world, name)?;
+            }
+        }
+        Fact::Nothing
         | Fact::Protocol
         | Fact::IgnoresStop
         | Fact::Middle

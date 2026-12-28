@@ -2,7 +2,7 @@
 # the crate's name; the variables are its args. A refusal says what to do.
 
 seat-cli-needs-terminal = "ctxloom { $command }" needs a terminal, because the agent talks to you there, and this is none. Run it in a terminal. To start an agent without one, have an agent launch it as a child.
-seat-cli-seat-in-use = { $seat } is in use since { $since }. Write to it with "ctxloom seat send", or stop it first with "ctxloom seat stop { $seat }".
+seat-cli-seat-in-use = { $seat } is in use since { $since }, started in a terminal. Write to it with "ctxloom seat send", or stop it first with "ctxloom seat stop { $seat }".
 seat-cli-seat-in-use-by-orchestrator = { $seat } is in use since { $since }, as a child of { $orchestrator }. Write to it with "ctxloom seat send", or stop it first with "ctxloom seat stop { $seat }".
 seat-cli-no-such-seat = there is no seat { $seat }. See the seats there are with "ctxloom seat list".
 seat-cli-no-such-role = there is no role { $role }; the roles are { $roles }. The first word of "ctxloom run" is the role now, and no longer the prompt: write the role first, and the prompt to the agent in its terminal.
@@ -25,6 +25,12 @@ seat-cli-ambiguous-entry = { $given } begins more than one entry: { $matches }. 
 seat-cli-stop-not-over = { $seat } was asked to stop, and the time for that passed with it not stopped. It is stopping still: look again with "ctxloom seat show { $seat }".
 seat-cli-answer-late = your answer to { $entry } was recorded, but the ask had ended by then (declined because nobody had answered in time, or closed with its turn), so it came too late. The agent asks again if it still needs it.
 seat-cli-no-text = "ctxloom seat send" has no text to send. Write the text after the way, or give it on standard input.
+seat-cli-no-request = "ctxloom run --one-shot" has no request to run. Write the text after --one-shot, or write - and give it on standard input.
+seat-cli-usage-limit = the provider's usage limit is reached, and { $lifts }. Nothing was waited for, and nothing goes on for this request: ask again later.
+seat-cli-ask-unanswered = nobody answered the ask { $ask } in time, so the request ended. Its agent asked to run { $tool } with { $input }; the tool was not run.
+seat-cli-one-off-failed = the request ended without an answer: { $why }.
+seat-cli-interrupted = the request was ended by signal { $signal }, and its agent with it. The run is on record.
+seat-cli-no-seat-given = "ctxloom seat transcript" needs the name of a seat: "ctxloom seat transcript show NAME" prints what it did, "ctxloom seat transcript watch NAME" follows it.
 seat-cli-stdin-unreadable = standard input could not be read: { $ext_err_txt }
 seat-cli-unknown-refusal = the daemon refused for a reason this program does not know ({ $reason }). It may be newer than this program: install the same version of both.
 seat-cli-runner-failed = the agent of { $seat } could not be run on this terminal: { $ext_err_txt }. The seat is open; "ctxloom seat resume { $seat }" tries again.

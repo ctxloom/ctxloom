@@ -136,6 +136,8 @@ fn a_turn_that_comes_after_the_message_was_given_again_leaves_it_so() {
     let mut w = crashed_with_m1();
     let wish = wished(&w.fact(alarm("restart", 105)));
     assert_eq!(wish.again, ["m1"]);
+    // The runner of the new run is there: the order of what it is given may have been made.
+    w.fact(connected(RUN2));
     let events = w.fact(turn_done(RUN1, &["m1"], TurnEnd::Answered));
     assert_eq!(names(&events), ["TurnDone"], "still the transcript's");
     w.fact(handed(RUN2, "m1"));
@@ -208,4 +210,16 @@ fn a_message_accepted_before_the_runner_has_started_is_posted_to_the_run_that_wa
         accepted.run, RUN1,
         "the run is wished and has not begun: it takes the post, and its texts may hold it too"
     );
+}
+
+/// An interrupt that was handed over before the cut turn's end was told is not in the conversation: if the agent dies, it is given again.
+#[test]
+fn an_interrupt_handed_over_before_the_cut_turn_was_told_is_given_again_when_the_agent_dies() {
+    let mut w = World::working();
+    w.cmd(send("m1", Way::Interrupt, person()))
+        .expect("accepted");
+    w.fact(handed(RUN1, "m1"));
+    w.fact(turn_done(RUN1, &["t1"], TurnEnd::Cut));
+    w.fact(ended(RUN1, Ending::Killed, 100));
+    assert_eq!(again(&w), ["m1"]);
 }

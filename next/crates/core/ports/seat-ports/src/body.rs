@@ -132,10 +132,18 @@ pub trait AgentBody: Send + Sync {
     fn prompts_off(&self, role: &Role) -> bool;
     /// Launched; that it is ready comes as a [`Seen`](crate::Seen).
     fn start(&self, order: StartOrder) -> Result<(), StartError>;
+    /// Returns when the body can take a hand-over; the runner asks the run for the next one only then, so that what is posted
+    /// while the body cannot take one is decided on together, by urgency, when it can. The default can always.
+    fn ready_for_hand_over(&self) {}
+    /// The run decided to hand these over (the one that is about to be, and those that its decision hands over after it): called
+    /// before the first of them, so that a turn of the agent that ends before the others are looked at is known to go on for them.
+    /// Each is then handed over by `hand_over`, which may refuse it. The default knows nothing of it.
+    fn will_hand_over(&self, _messages: &[MessageId]) {}
     /// `Ok`: the agent has the message, once (the same message handed over again is `Ok` too and is not given again).
     /// `Err(NotGiven::NotTaken)`: certainly not given. `Err(NotGiven::MaybeGiven)`: perhaps given, never offered as new.
     fn hand_over(&self, given: HandOver) -> Result<(), NotGiven>;
-    /// Returns when the agent and everything it started have exited and the record has answered that it is over, so that the
-    /// caller may end its program next. A record that hangs is not waited for without end.
+    /// Returns when the agent has exited, everything it started has been killed (the system may take a moment more to finish
+    /// the dying of one that is not the agent's own) and the record has answered that it is over, so that the caller may end
+    /// its program next. A record that hangs is not waited for without end.
     fn stop(&self, grace: Duration);
 }

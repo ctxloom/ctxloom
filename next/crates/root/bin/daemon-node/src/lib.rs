@@ -53,25 +53,42 @@ pub struct Settings {
 
 /// ctxloom's clock as angzarr's [`Time`]: the instant and the steady count are the clock's, and a sleep ends when the clock reaches
 /// it, which a test moves by days at once. For the alarm clock only.
+///
+/// A sleep is `after` the alarm clock's last reading of `now`, not of the clock at the moment it begins: the alarm clock works out how
+/// long it waits for an alarm from a reading, and a clock that is moved between the reading and the sleep (the alarm is set a moment
+/// after the move) would otherwise be slept until a later moment than the alarm's, and nothing would look again until it moved again.
 #[derive(Clone)]
-pub struct ClockTime(pub Arc<dyn Clock>);
+pub struct ClockTime {
+    clock: Arc<dyn Clock>,
+    read: Arc<Mutex<Option<At>>>,
+}
 
 impl ClockTime {
+    pub fn new(clock: Arc<dyn Clock>) -> ClockTime {
+        ClockTime {
+            clock,
+            read: Arc::new(Mutex::new(None)),
+        }
+    }
+
     fn at(&self) -> Duration {
-        self.0.now().since_epoch()
+        self.clock.now().since_epoch()
     }
 }
 
 impl Time for ClockTime {
     fn sleep(&self, after: Duration) -> BoxFuture<'_, ()> {
-        let now = self.0.now();
-        let until = now.checked_add(after).unwrap_or(now);
-        self.0.sleep_until(until)
+        let read = *self.read.lock().unwrap_or_else(PoisonError::into_inner);
+        let from = read.unwrap_or_else(|| self.clock.now());
+        let until = from.checked_add(after).unwrap_or(from);
+        self.clock.sleep_until(until)
     }
 
     fn now(&self) -> Timestamp {
+        let now = self.clock.now();
+        *self.read.lock().unwrap_or_else(PoisonError::into_inner) = Some(now);
         Timestamp::UNIX_EPOCH
-            .checked_add(self.at())
+            .checked_add(now.since_epoch())
             .unwrap_or(Timestamp::MAX)
     }
 
@@ -142,7 +159,7 @@ impl Daemon {
         let mut tasks = Vec::new();
         let clock = alarms.clock(
             SchedulerAggregateClient::new(Arc::clone(&app)),
-            ClockTime(Arc::clone(&settings.outside.clock)),
+            ClockTime::new(Arc::clone(&settings.outside.clock)),
         );
         tasks.push(tokio::spawn(clock.run(stopped.clone(), |e| {
             eprintln!("alarm clock: {e}");

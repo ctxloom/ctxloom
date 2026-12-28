@@ -132,8 +132,9 @@ async fn serve_local(
     Ok(server)
 }
 
-/// How old a dead letter is when the application puts it back by itself. [inferred] Half a minute.
-const PUT_BACK_AFTER: Duration = Duration::from_secs(30);
+/// How often what was set aside for a runner is put back and caught up by the daemon's own task, for a runner that comes back with
+/// no notice (one that was frozen). [inferred] Five seconds: a person waits for a message that a thawed runner has not received.
+const PUT_BACK_AFTER: Duration = Duration::from_secs(5);
 
 /// Serves until told to end by a signal, and ends cleanly.
 pub async fn serve(

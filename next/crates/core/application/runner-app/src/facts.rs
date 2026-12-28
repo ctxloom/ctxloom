@@ -20,11 +20,31 @@ const WITHIN: Duration = Duration::from_secs(10);
 /// which it lifts, when the provider said. [inferred] The run's end holds no field for it; the policy reads it from here.
 pub const LIMIT_UNTIL: &str = "limit-until:";
 
+/// How long before a write that the record refused is tried again. [inferred]
+const AGAIN: Duration = Duration::from_secs(1);
+
+/// Tries `attempt` until it is recorded, or `over` says the run is, with `pause` between the tries.
+pub async fn tried_until_recorded<F, Fut>(mut attempt: F, over: impl Fn() -> bool, pause: Duration)
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Result<(), RecordError>>,
+{
+    while attempt().await.is_err() && !over() {
+        tokio::time::sleep(pause).await;
+    }
+}
+
 #[derive(Default)]
 struct State {
     next: u64,
     /// What the record refused, with the id it was told under: a repeat of it is the same fact.
     refused: Vec<(Told, String)>,
+    /// The turn that ends next goes on for what it did not name (told just before its end).
+    goes_on: bool,
+    /// The hang-up of a closed terminal was seen: the end that follows is the stop's, whether or not the stop is recorded yet.
+    hung_up: bool,
+    /// The run's end was recorded: nothing is told again to be recorded.
+    over: bool,
     /// A limit that the program does not wait out, seen and not yet followed by the program's exit.
     limit: Option<Option<Duration>>,
 }
@@ -37,6 +57,8 @@ enum Told {
         message: String,
         why: String,
     },
+    /// The runner can take a hand-over: the run decides which of what waits goes now.
+    Ready,
     /// The run's end, as it was decided when it was first told (a limit seen before it is part of it).
     Over {
         ending: Ending,
@@ -63,6 +85,13 @@ impl RunFacts {
             state: Mutex::new(State::default()),
             told: tokio::sync::watch::channel(0).0,
         }
+    }
+
+    /// The hang-up of the terminal was seen. An exit that is told from now on is a stop, since the agent hangs on the same
+    /// terminal and ends with it: the stop that is being recorded may not be there when the exit is. An exit that was told before
+    /// is the agent's own and stands (what is true then: the agent ended first).
+    pub fn hung_up(&self) {
+        self.state().hung_up = true;
     }
 
     /// The number of tellings that have come to an end. It only grows.
@@ -102,9 +131,24 @@ impl RunFacts {
         Box::pin(self.send(Told::MaybeGiven { message, why }))
     }
 
+    /// The runner can take a hand-over now: the run hands over what may go, the most urgent first. Said when a message was posted
+    /// (and once the runner is not held), not decided when it was posted, so that a more urgent message passes one that waits.
+    pub fn ready_for_hand_over(&self) -> BoxFuture<'_, Result<(), RecordError>> {
+        Box::pin(self.send(Told::Ready))
+    }
+
+    /// The hand-over is asked for until the record has it, or the run is over: a refused write is no reason for an idle agent to
+    /// wait for ever for a message that no next report will bring.
+    pub async fn ready_until_recorded(&self) {
+        tried_until_recorded(|| self.ready_for_hand_over(), || self.state().over, AGAIN).await;
+    }
+
     async fn send(&self, told: Told) -> Result<(), RecordError> {
         let id = self.id_of(&told);
         let done = self.deliver(&told, &id).await;
+        if done.is_ok() && matches!(told, Told::Over { .. }) {
+            self.state().over = true;
+        }
         if done.is_err() {
             self.refused(told, id);
         }
@@ -121,6 +165,13 @@ impl RunFacts {
                 .record_message_maybe_given(root)
                 .message(message.clone())
                 .why(why.clone())
+                .send(id, WITHIN)
+                .await
+                .map(drop)
+                .map_err(failed),
+            Told::Ready => self
+                .client
+                .record_ready_for_hand_over(root)
                 .send(id, WITHIN)
                 .await
                 .map(drop)
@@ -178,15 +229,24 @@ impl RunFacts {
                     seat_ports::TurnEnd::Cut => (TurnEnd::Cut, text.clone()),
                     seat_ports::TurnEnd::Limit => (TurnEnd::Limit, text.clone()),
                 };
+                let goes_on = std::mem::take(&mut self.state().goes_on);
                 self.client
                     .record_turn_ended(root)
                     .messages(messages.iter().map(ToString::to_string).collect::<Vec<_>>())
                     .how(how)
                     .text(text)
+                    .goes_on(goes_on)
                     .send(id, WITHIN)
                     .await
                     .map(drop)
             }
+            Seen::Wrote { text } => self
+                .client
+                .record_text(root)
+                .text(text.as_str())
+                .send(id, WITHIN)
+                .await
+                .map(drop),
             Seen::MessageRefused { message, why } => self
                 .client
                 .record_message_refused(root)
@@ -209,9 +269,10 @@ impl RunFacts {
                 .await
                 .map(drop),
             // Not recorded by itself, and the end is told as `Told::Over`.
-            Seen::LimitReached { .. } | Seen::CouldNotStart { .. } | Seen::AgentExited { .. } => {
-                Ok(())
-            }
+            Seen::TurnGoesOn
+            | Seen::LimitReached { .. }
+            | Seen::CouldNotStart { .. }
+            | Seen::AgentExited { .. } => Ok(()),
         }
     }
 
@@ -257,11 +318,13 @@ fn limit_detail(until: Option<Duration>, detail: &str) -> String {
 fn kind(told: &Told) -> &'static str {
     match told {
         Told::MaybeGiven { .. } => "maybe-given",
+        Told::Ready => "ready",
         Told::Seen(Seen::AgentStarted { .. }) => "agent-started",
         Told::Seen(Seen::TurnStarted { .. }) => "turn-started",
         Told::Seen(Seen::TurnEnded { .. }) => "turn-ended",
+        Told::Seen(Seen::Wrote { .. }) => "text",
         Told::Seen(Seen::MessageRefused { .. }) => "message-refused",
-        Told::Seen(Seen::LimitReached { .. }) => "limit-waiting",
+        Told::Seen(Seen::LimitReached { .. } | Seen::TurnGoesOn) => "limit-waiting",
         Told::Seen(Seen::CouldNotStart { .. } | Seen::AgentExited { .. }) | Told::Over { .. } => {
             "run-over"
         }
@@ -272,6 +335,10 @@ impl RunRecord for RunFacts {
     fn tell(&self, seen: Seen) -> BoxFuture<'_, Result<(), RecordError>> {
         Box::pin(async move {
             let told = match seen {
+                Seen::TurnGoesOn => {
+                    self.state().goes_on = true;
+                    return Ok(());
+                }
                 Seen::LimitReached {
                     until,
                     waits_by_itself,
@@ -304,8 +371,12 @@ impl RunRecord for RunFacts {
                     signal,
                     detail,
                 } => {
-                    let limit = self.state().limit.take();
+                    let (limit, hung_up) = {
+                        let mut state = self.state();
+                        (state.limit.take(), state.hung_up)
+                    };
                     let (ending, detail) = match (limit, signal) {
+                        (None, _) if hung_up => (Ending::Stopped, detail),
                         (Some(until), _) => (Ending::Limit, limit_detail(until, &detail)),
                         (None, Some(_)) => (Ending::Killed, detail),
                         (None, None) => (Ending::Exited, detail),

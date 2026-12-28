@@ -209,7 +209,9 @@ pub async fn run(
     write_record(fs.as_ref(), &places.supervisor_record(), &me)
         .map_err(|e| format!("its record: {e}"))?;
     seams.moments.reached(RECORDED);
-    Supervisor::new(Arc::clone(&seams.clock), settings)
+    // The supervisor keeps processes alive: its waits are the machine's time, never the clock that a scenario moves (a daemon that was
+    // killed is started again whatever the scenario's clock says).
+    Supervisor::new(Arc::new(seat_host::SystemClock), settings)
         .run(
             programs(&fs, places, nats_server, seams.nats.clone(), &seams.moments),
             asked.as_ref(),

@@ -11,6 +11,18 @@ use crate::script::{refused, row, stamp, started, Script};
 
 use super::*;
 
+/// Standard input that was closed: reading it fails.
+struct Closed;
+
+impl Stdin for Closed {
+    fn is_terminal(&self) -> bool {
+        false
+    }
+    fn read_all(&self) -> io::Result<String> {
+        Err(io::Error::from_raw_os_error(9))
+    }
+}
+
 struct Terminal(bool, Mutex<String>);
 
 impl Stdin for Terminal {
@@ -26,12 +38,24 @@ impl Stdin for Terminal {
 struct Seam {
     orders: Mutex<Vec<wire::TerminalOrder>>,
     code: i32,
+    /// How the one-off request ends, when the runner is asked for one.
+    one_off: Mutex<Option<OneOffEnd>>,
 }
 
 impl Runner for Seam {
     fn run(&self, order: wire::TerminalOrder) -> Result<i32, CliError> {
         self.orders.lock().unwrap().push(order);
         Ok(self.code)
+    }
+
+    fn run_one_off(&self, order: wire::TerminalOrder) -> Result<OneOffEnd, CliError> {
+        self.orders.lock().unwrap().push(order);
+        Ok(self
+            .one_off
+            .lock()
+            .unwrap()
+            .clone()
+            .expect("a scripted end"))
     }
 }
 
@@ -40,7 +64,7 @@ struct Run {
     desk: Script,
     runner: Seam,
     terminal: bool,
-    stdin: Terminal,
+    stdin: Box<dyn Stdin>,
     json: bool,
     ids: AtomicUsize,
 }
@@ -51,7 +75,7 @@ impl Run {
             desk: Script::default(),
             runner: Seam::default(),
             terminal: true,
-            stdin: Terminal(false, Mutex::new(String::new())),
+            stdin: Box::new(Terminal(false, Mutex::new(String::new()))),
             json: false,
             ids: AtomicUsize::new(0),
         }
@@ -67,7 +91,7 @@ impl Run {
         Context {
             desk: &self.desk,
             runner: &self.runner,
-            stdin: &self.stdin,
+            stdin: &*self.stdin,
             now: UNIX_EPOCH + Duration::from_secs(18 * 3600),
             zone: &crate::FixedZone(0),
             json: self.json,
@@ -96,8 +120,9 @@ async fn run_without_a_terminal_is_refused_and_says_what_to_do_before_the_daemon
     let out = run(
         &r.context(),
         RunArgs {
-            role: "developer".into(),
+            role: Some("developer".into()),
             title: None,
+            one_shot: None,
         },
     )
     .await;
@@ -118,8 +143,9 @@ async fn run_opens_a_seat_where_the_command_ran_and_hands_its_order_to_the_runne
     let out = run(
         &r.context(),
         RunArgs {
-            role: "developer".into(),
+            role: Some("developer".into()),
             title: Some("lid".into()),
+            one_shot: None,
         },
     )
     .await;
@@ -145,8 +171,9 @@ async fn run_says_when_the_role_has_its_prompts_off() {
     let out = run(
         &r.context(),
         RunArgs {
-            role: "free".into(),
+            role: Some("free".into()),
             title: None,
+            one_shot: None,
         },
     )
     .await;
@@ -166,8 +193,9 @@ async fn a_first_word_that_is_no_role_lists_the_roles_and_says_it_is_not_the_pro
     let out = run(
         &r.context(),
         RunArgs {
-            role: "fix".into(),
+            role: Some("fix".into()),
             title: None,
+            one_shot: None,
         },
     )
     .await;
@@ -508,7 +536,10 @@ async fn the_id_of_the_person_is_the_id_of_the_call_so_a_repeat_sends_once() {
 #[tokio::test]
 async fn the_text_of_a_send_may_come_on_standard_input() {
     let mut r = Run::new();
-    r.stdin = Terminal(false, Mutex::new("a long task\nover two lines\n".into()));
+    r.stdin = Box::new(Terminal(
+        false,
+        Mutex::new("a long task\nover two lines\n".into()),
+    ));
     seat(
         &r.context(),
         SeatCommand::Send {
@@ -525,7 +556,7 @@ async fn the_text_of_a_send_may_come_on_standard_input() {
 #[tokio::test]
 async fn a_send_with_no_text_and_no_input_is_written_wrongly() {
     let mut r = Run::new();
-    r.stdin = Terminal(true, Mutex::new(String::new()));
+    r.stdin = Box::new(Terminal(true, Mutex::new(String::new())));
     let out = seat(
         &r.context(),
         SeatCommand::Send {
@@ -666,7 +697,14 @@ fn turn(text: &str, cut: bool) -> wire::Turn {
 async fn the_transcript_shows_each_turn_with_the_messages_it_answered_and_says_a_cut_turn_is_cut() {
     let r = Run::new();
     *r.desk.turns.lock().unwrap() = vec![turn("all green", false), turn("half", true)];
-    let out = seat(&r.context(), SeatCommand::Transcript { name: "x-y".into() }).await;
+    let out = seat(
+        &r.context(),
+        SeatCommand::Transcript {
+            name: Some("x-y".into()),
+            how: None,
+        },
+    )
+    .await;
     assert!(out.stdout.contains("turn 1 (answered)"));
     assert!(out.stdout.contains("you -> m1 (wake): check the tests"));
     assert!(out.stdout.contains("answer: all green"));
@@ -693,7 +731,8 @@ async fn control_characters_of_what_an_agent_wrote_never_reach_the_terminal() {
     for command in [
         SeatCommand::List,
         SeatCommand::Transcript {
-            name: "amber-quiet-heron".into(),
+            name: Some("amber-quiet-heron".into()),
+            how: None,
         },
     ] {
         let out = seat(&r.context(), command).await;
@@ -1138,4 +1177,427 @@ async fn the_lists_tell_times_in_the_zone_handed_in_and_json_in_utc() {
     let value: serde_json::Value = serde_json::from_str(&out.stdout).unwrap();
     assert_eq!(value["runs"][1]["since"], "1970-01-01T17:02:00+00:00");
     assert_eq!(value["runs"][0]["until"], serde_json::Value::Null);
+}
+
+// --- run --one-shot ------------------------------------------------------------------------------------------------------
+
+fn one_shot(text: &str) -> RunArgs {
+    RunArgs {
+        role: None,
+        title: None,
+        one_shot: Some(text.into()),
+    }
+}
+
+fn ends(how: OneOffHow, answer: &str) -> OneOffEnd {
+    OneOffEnd {
+        run: "amber-quiet-heron-1".into(),
+        how,
+        answer: answer.into(),
+    }
+}
+
+/// A script whose one-off request ends as `end`.
+fn ending(end: OneOffEnd) -> Run {
+    let r = Run::new();
+    *r.runner.one_off.lock().unwrap() = Some(end);
+    r
+}
+
+#[tokio::test]
+async fn a_one_off_request_needs_no_terminal_opens_no_seat_for_a_person_and_prints_its_answer_alone(
+) {
+    let mut r = ending(ends(OneOffHow::Answered, "the tests pass"));
+    r.terminal = false;
+    let out = run(&r.context(), one_shot("check the tests")).await;
+    assert_eq!(out.code, 0);
+    assert_eq!(out.stdout, "the tests pass\n");
+    assert_eq!(out.stderr, "");
+    // The role of a request that names none is `developer`; the request goes with the call, and the daemon is asked for no list.
+    assert_eq!(
+        r.desk.logged(),
+        vec!["open_seat id=id-1 role=developer title= dir=/work/project one-off text=check the tests"]
+    );
+    assert_eq!(r.runner.orders.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn a_one_off_request_may_name_its_role() {
+    let r = ending(ends(OneOffHow::Answered, "ok"));
+    let args = RunArgs {
+        role: Some("planner".into()),
+        ..one_shot("plan it")
+    };
+    let _ = run(&r.context(), args).await;
+    assert!(r.desk.logged()[0].contains("role=planner"));
+}
+
+#[tokio::test]
+async fn a_request_of_a_dash_is_read_from_standard_input_without_its_last_line_end() {
+    let mut r = ending(ends(OneOffHow::Answered, "ok"));
+    r.stdin = Box::new(Terminal(false, Mutex::new("check\nthe tests\n".into())));
+    let _ = run(&r.context(), one_shot("-")).await;
+    assert!(r.desk.logged()[0].ends_with("text=check\nthe tests"));
+}
+
+#[tokio::test]
+async fn a_request_with_no_words_is_written_wrongly_and_the_daemon_is_not_asked() {
+    for given in ["", "   ", "-"] {
+        let mut r = ending(ends(OneOffHow::Answered, "ok"));
+        r.stdin = Box::new(Terminal(false, Mutex::new("\n".into())));
+        let out = run(&r.context(), one_shot(given)).await;
+        assert_eq!(out.code, WRITTEN_WRONGLY, "{given:?}");
+        assert_eq!(code_of(&out), "seat-cli-no-request");
+        assert_eq!(r.desk.logged(), Vec::<String>::new());
+    }
+}
+
+#[tokio::test]
+async fn a_dash_on_a_terminal_is_no_request() {
+    let mut r = ending(ends(OneOffHow::Answered, "ok"));
+    r.stdin = Box::new(Terminal(true, Mutex::new("typed".into())));
+    let out = run(&r.context(), one_shot("-")).await;
+    assert_eq!(code_of(&out), "seat-cli-no-request");
+}
+
+#[tokio::test]
+async fn a_large_answer_is_printed_whole() {
+    let big = "x".repeat(2_000_000);
+    let r = ending(ends(OneOffHow::Answered, &big));
+    let out = run(&r.context(), one_shot("write much")).await;
+    assert_eq!(out.stdout.len(), big.len() + 1);
+}
+
+#[tokio::test]
+async fn an_answer_written_by_an_agent_cannot_move_the_cursor() {
+    let r = ending(ends(OneOffHow::Answered, "fine\u{1b}[2J\nsecond line"));
+    let out = run(&r.context(), one_shot("x")).await;
+    assert_eq!(out.stdout, "fine [2J\nsecond line\n");
+}
+
+#[tokio::test]
+async fn at_the_usage_limit_it_ends_with_the_code_of_a_limit_and_says_when_it_lifts() {
+    let r = ending(ends(
+        OneOffHow::UsageLimit {
+            lifts_at: Some(UNIX_EPOCH + Duration::from_secs(18 * 3600 + 42 * 60)),
+        },
+        "",
+    ));
+    let out = run(&r.context(), one_shot("check the tests")).await;
+    assert_eq!(out.code, USAGE_LIMIT);
+    assert_eq!(out.stdout, "");
+    assert!(out.stderr.contains("usage limit is reached"));
+    assert!(out.stderr.contains("it lifts at 18:42"));
+    assert_eq!(code_of(&out), "seat-cli-usage-limit");
+}
+
+#[tokio::test]
+async fn at_a_limit_with_no_time_it_says_that_this_is_not_known() {
+    let r = ending(ends(OneOffHow::UsageLimit { lifts_at: None }, ""));
+    let out = run(&r.context(), one_shot("x")).await;
+    assert_eq!(out.code, USAGE_LIMIT);
+    assert!(out.stderr.contains("it is not known when it lifts"));
+}
+
+#[tokio::test]
+async fn an_ask_nobody_answered_ends_with_its_own_code_and_names_the_ask_and_what_it_wanted() {
+    let r = ending(ends(
+        OneOffHow::UnansweredAsk {
+            tool: "Bash".into(),
+            input: "touch hi.txt".into(),
+        },
+        "",
+    ));
+    *r.desk.entries.lock().unwrap() = vec![wire::Entry {
+        name: "calm-amber-otter".into(),
+        kind: wire::EntryKind::EntryPermission as i32,
+        from: "amber-quiet-heron-1".into(),
+        ..wire::Entry::default()
+    }];
+    let out = run(&r.context(), one_shot("touch hi.txt")).await;
+    assert_eq!(out.code, UNANSWERED_ASK);
+    assert!(out.stderr.contains("calm-amber-otter"));
+    assert!(out.stderr.contains("Bash"));
+    assert!(out.stderr.contains("touch hi.txt"));
+    assert_eq!(out.stdout, "");
+}
+
+#[tokio::test]
+async fn a_signal_ends_it_with_the_shells_code_for_it() {
+    for (signal, code) in [(2, 130), (1, 129), (15, 143)] {
+        let r = ending(ends(OneOffHow::Signalled { signal }, ""));
+        let out = run(&r.context(), one_shot("x")).await;
+        assert_eq!(out.code, code);
+        assert_eq!(code_of(&out), "seat-cli-interrupted");
+    }
+}
+
+#[tokio::test]
+async fn a_request_whose_agent_failed_is_a_failure() {
+    let r = ending(ends(
+        OneOffHow::Failed {
+            why: "its agent ended with code 1".into(),
+        },
+        "",
+    ));
+    let out = run(&r.context(), one_shot("x")).await;
+    assert_eq!(out.code, REFUSED);
+    assert!(out.stderr.contains("its agent ended with code 1"));
+}
+
+#[tokio::test]
+async fn with_json_standard_output_holds_one_object_with_the_answer_how_it_ended_and_the_code() {
+    let mut r = ending(ends(
+        OneOffHow::UsageLimit {
+            lifts_at: Some(UNIX_EPOCH + Duration::from_secs(3600)),
+        },
+        "",
+    ));
+    r.json = true;
+    let out = run(&r.context(), one_shot("x")).await;
+    let object: serde_json::Value = serde_json::from_str(&out.stdout).unwrap();
+    assert_eq!(object["ended"], "usage-limit");
+    assert_eq!(object["code"], 4);
+    assert_eq!(object["answer"], "");
+    assert_eq!(object["lifts_at"], "1970-01-01T01:00:00+00:00");
+    assert_eq!(object["run"], "amber-quiet-heron-1");
+    // The human line goes to standard error all the same.
+    assert!(out.stderr.contains("usage limit"));
+    let mut answered = ending(ends(OneOffHow::Answered, "yes"));
+    answered.json = true;
+    let out = run(&answered.context(), one_shot("x")).await;
+    let object: serde_json::Value = serde_json::from_str(&out.stdout).unwrap();
+    assert_eq!(object["answer"], "yes");
+    assert_eq!(object["ended"], "answered");
+    assert_eq!(object["code"], 0);
+}
+
+#[tokio::test]
+async fn a_refusal_of_the_daemon_is_a_refusal() {
+    let r = ending(ends(OneOffHow::Answered, "x"));
+    *r.desk.open.lock().unwrap() = Some(wire::open_seat_answer::Answer::Refused(wire::Refused {
+        role: "developer".into(),
+        ..refused(wire::Reason::NoSuchRole)
+    }));
+    let out = run(&r.context(), one_shot("x")).await;
+    assert_eq!(out.code, REFUSED);
+    assert!(r.runner.orders.lock().unwrap().is_empty());
+}
+
+// The exit codes are one table: no number twice, each in the help of `run`.
+#[test]
+fn the_exit_codes_are_one_table_with_no_number_used_twice_and_the_help_of_run_prints_it() {
+    use clap::{CommandFactory, Parser};
+    let codes = [
+        REFUSED,
+        WRITTEN_WRONGLY,
+        UNANSWERED_ASK,
+        USAGE_LIMIT,
+        SIGNALLED + 1,
+        SIGNALLED + 2,
+        SIGNALLED + 15,
+    ];
+    let mut sorted = codes.to_vec();
+    sorted.sort_unstable();
+    sorted.dedup();
+    assert_eq!(sorted.len(), codes.len());
+    assert!(!codes.contains(&0));
+    #[derive(Parser)]
+    struct Cli {
+        #[command(flatten)]
+        run: RunArgs,
+    }
+    let help = Cli::command().render_long_help().to_string();
+    assert!(help.contains("Exit codes:"));
+    for line in ["3    --one-shot", "4    --one-shot", "128+N"] {
+        assert!(help.contains(line), "{line}");
+    }
+    // A text that begins with a dash is the request, not an option.
+    let parsed = Cli::try_parse_from(["run", "--one-shot", "-fix this"]).unwrap();
+    assert_eq!(parsed.run.one_shot.as_deref(), Some("-fix this"));
+    assert!(parsed.run.role.is_none());
+    // A seat needs its role, and a title is not for a request.
+    assert!(Cli::try_parse_from(["run"]).is_err());
+    assert!(Cli::try_parse_from(["run", "--one-shot", "x", "--title", "t"]).is_err());
+}
+
+#[tokio::test]
+async fn a_closed_standard_input_is_a_request_written_wrongly_with_a_sentence_and_nothing_is_started(
+) {
+    let mut r = ending(ends(OneOffHow::Answered, "x"));
+    r.stdin = Box::new(Closed);
+    let out = run(&r.context(), one_shot("-")).await;
+    assert_eq!(out.code, WRITTEN_WRONGLY);
+    assert_eq!(code_of(&out), "seat-cli-stdin-unreadable");
+    assert!(out.stderr.contains("could not be read"));
+    assert_eq!(r.desk.logged(), Vec::<String>::new());
+    assert!(r.runner.orders.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_request_over_the_limit_is_refused_by_the_daemon_with_code_2_and_no_agent_is_run() {
+    let r = ending(ends(OneOffHow::Answered, "x"));
+    *r.desk.open.lock().unwrap() = Some(wire::open_seat_answer::Answer::Refused(wire::Refused {
+        what: "task".into(),
+        size: 600_000,
+        limit: 524_288,
+        ..refused(wire::Reason::TooLarge)
+    }));
+    let out = run(&r.context(), one_shot("x")).await;
+    assert_eq!(out.code, WRITTEN_WRONGLY);
+    assert_eq!(code_of(&out), "seat-cli-too-large");
+    assert!(out.stderr.contains("524288"));
+    assert!(r.runner.orders.lock().unwrap().is_empty());
+}
+
+// --- following a seat: `seat transcript watch` ---------------------------------------------------------------------------------------
+
+fn watched(
+    items: Vec<wire::watch_item::Item>,
+    after: i64,
+    turn: u32,
+    offset: u64,
+) -> Result<wire::WatchAnswer, CliError> {
+    Ok(wire::WatchAnswer {
+        answer: Some(wire::watch_answer::Answer::Watched(
+            wire::watch_answer::Watched {
+                items: items
+                    .into_iter()
+                    .map(|item| wire::WatchItem { item: Some(item) })
+                    .collect(),
+                cursor: Some(wire::WatchCursor {
+                    begun: true,
+                    after,
+                    run: "x-y.1".into(),
+                    turn,
+                    offset,
+                    check: 0,
+                }),
+            },
+        )),
+    })
+}
+
+fn piece(text: &str) -> wire::watch_item::Item {
+    wire::watch_item::Item::Piece(text.into())
+}
+
+fn gone() -> Result<wire::WatchAnswer, CliError> {
+    Err(CliError::DaemonGone {
+        attempts: 4,
+        ext_err_txt: "refused".into(),
+    })
+}
+
+async fn watch_x(r: &Run) -> Outcome {
+    seat(
+        &r.context(),
+        SeatCommand::Transcript {
+            name: None,
+            how: Some(TranscriptCommand::Watch { name: "x-y".into() }),
+        },
+    )
+    .await
+}
+
+/// RUN-WATCH-001: what was shown is what the daemon said came next, once, in order; each call is made with the cursor of the answer before,
+/// and a daemon that is gone is asked again with the same one, so that nothing is lost and nothing repeated.
+#[tokio::test]
+async fn a_watch_shows_the_pieces_in_order_and_asks_again_with_the_cursor_it_was_given() {
+    let r = Run::new();
+    {
+        let mut script = r.desk.watches.lock().unwrap();
+        script.push_back(watched(vec![piece("one")], 0, 1, 3));
+        script.push_back(gone());
+        script.push_back(watched(vec![piece("two"), piece("three")], 0, 1, 11));
+    }
+    let out = watch_x(&r).await;
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert_eq!(out.stdout, "onetwothree\n");
+    let asked: Vec<String> = r
+        .desk
+        .logged()
+        .into_iter()
+        .filter(|l| l.starts_with("watch"))
+        .collect();
+    assert_eq!(asked.len(), 4, "{asked:?}");
+    assert!(asked[0].contains("begun=false"));
+    assert!(asked[1].contains("begun=true") && asked[1].contains("offset=3"));
+    assert_eq!(
+        asked[1], asked[2],
+        "the same cursor after the daemon was gone"
+    );
+    assert!(asked[3].contains("offset=11"));
+}
+
+/// A turn that ended after its pieces were shown is not shown again; one that was never shown as pieces is shown with its text.
+#[tokio::test]
+async fn a_turn_is_shown_with_its_text_only_when_its_pieces_were_not() {
+    let r = Run::new();
+    let turn = |text: &str, shown: bool| {
+        wire::watch_item::Item::Turn(wire::WatchedTurn {
+            how: wire::TurnHow::TurnAnswered as i32,
+            text: text.into(),
+            shown,
+        })
+    };
+    r.desk.watches.lock().unwrap().push_back(watched(
+        vec![
+            piece("the tests pass"),
+            turn("the tests pass", true),
+            turn("the docs are done", false),
+        ],
+        2,
+        0,
+        0,
+    ));
+    let out = watch_x(&r).await;
+    assert_eq!(out.stdout, "the tests pass\nthe docs are done\n");
+}
+
+/// What an agent writes in pieces cannot move the terminal, also when an escape sequence is cut between two pieces.
+#[tokio::test]
+async fn a_sequence_cut_between_two_pieces_reaches_the_terminal_as_nothing() {
+    let r = Run::new();
+    r.desk.watches.lock().unwrap().push_back(watched(
+        vec![
+            piece("red \u{1b}[3"),
+            piece("1mnot red \u{1b}]0;ti"),
+            piece("tle\u{7}\rdone"),
+        ],
+        0,
+        1,
+        0,
+    ));
+    let out = watch_x(&r).await;
+    assert!(
+        !out.stdout
+            .chars()
+            .any(|c| c.is_control() && c != '\n' && c != '\t'),
+        "{:?}",
+        out.stdout
+    );
+    assert!(out.stdout.contains("red "));
+}
+
+/// `--format json`: one object for each thing shown, a line each.
+#[tokio::test]
+async fn a_json_watch_is_one_object_to_a_line() {
+    let mut r = Run::new();
+    r.json = true;
+    r.desk
+        .watches
+        .lock()
+        .unwrap()
+        .push_back(watched(vec![piece("a\u{1b}b"), piece("c")], 0, 1, 4));
+    let out = watch_x(&r).await;
+    let lines: Vec<serde_json::Value> = out
+        .stdout
+        .lines()
+        .map(|l| serde_json::from_str(l).expect("a line is one object"))
+        .collect();
+    assert_eq!(lines[0]["piece"], "a\u{1b}b");
+    assert_eq!(lines[1]["piece"], "c");
+    assert_eq!(lines[2]["closed"], true);
+    assert_eq!(lines.len(), 3);
 }

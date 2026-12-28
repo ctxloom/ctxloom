@@ -22,9 +22,15 @@ pub struct DefaultRun {
     unconfirmed: bool,
     mail: Mailbox,
     stopping: bool,
+    /// A turn met the provider's usage limit: the agent ends (or waits it out by itself and says so), and is given nothing more.
+    limited: bool,
     over: Option<Ending>,
     /// When the limit that the program waits out lifts, as it named it (0: none), until a turn ends: told once, not again.
     limit_waiting: Option<i64>,
+    /// Turns that have ended in this run.
+    turns_ended: u32,
+    /// Bytes of the open turn's text recorded as pieces.
+    piece_bytes: u64,
     /// The permission asks of this run by call: what the program may be answered, and how each ended, once.
     asks: BTreeMap<String, Ask>,
 }
@@ -35,6 +41,11 @@ struct Ask {
     options: Vec<String>,
     ended: Option<(AskEnd, String)>,
 }
+
+/// The most bytes of one turn that are recorded as pieces. [inferred] The turn's end holds the whole text, so the pieces are only
+/// what lets the text be read before the end, or after a runner that was lost in the turn: a turn that writes more is read whole
+/// when it ends.
+pub const PIECE_LIMIT: usize = 256 * 1024;
 
 impl Default for DefaultRun {
     fn default() -> Self {
@@ -47,8 +58,11 @@ impl Default for DefaultRun {
             unconfirmed: false,
             mail: Mailbox::default(),
             stopping: false,
+            limited: false,
             over: None,
             limit_waiting: None,
+            turns_ended: 0,
+            piece_bytes: 0,
             asks: BTreeMap::new(),
         }
     }
@@ -96,25 +110,40 @@ impl DefaultRun {
                 }
                 self.mail.answered(&[]);
             }
+            RunEvent::TextWritten(e) => self.piece_bytes = e.offset + e.text.len() as u64,
             RunEvent::TurnEnded(e) => {
                 self.agent_ready = true;
+                self.turns_ended += 1;
+                self.piece_bytes = 0;
                 let ids: Vec<MessageId> = e
                     .messages
                     .iter()
                     .map(|m| MessageId::from(m.as_str()))
                     .collect();
                 // The end of a turn that an interrupt cut comes late and names the cut turn's messages: it ends no other.
+                // A turn that names some of what was given ends: a program that is idle says so, and what it did not name is not
+                // known to be answered (a terminal's steer that was read inside a tool has no hook), which must not keep a turn
+                // alive for ever. The mailbox keeps what was not named as given, and a refusal that comes late is offered again.
                 if ids.is_empty()
                     || self.in_turn.is_empty()
                     || ids.iter().any(|m| self.in_turn.contains(m))
                 {
-                    self.turn = Turn::None;
-                    self.in_turn.clear();
-                    self.unconfirmed = false;
+                    self.in_turn.retain(|m| !ids.contains(m));
+                    // What the end did not name is in a turn that goes on only when the program says so (it carries a message that
+                    // was given while the turn ran into a next turn of its own): otherwise nothing will name it, and it keeps
+                    // no turn alive.
+                    if !(e.goes_on && !ids.is_empty() && !self.in_turn.is_empty()) {
+                        self.turn = Turn::None;
+                        self.in_turn.clear();
+                        self.unconfirmed = false;
+                    }
                 }
                 match e.how {
                     // A usage limit answers nothing and fails nothing: what was given stays given.
-                    TurnEnd::Limit => self.mail.answered(&[]),
+                    TurnEnd::Limit => {
+                        self.limited = true;
+                        self.mail.answered(&[]);
+                    }
                     _ => self.mail.answered(&ids),
                 }
                 self.limit_waiting = None;
@@ -225,6 +254,21 @@ impl DefaultRun {
             after.fold(&next);
             events.push(next);
         }
+        // Each hand-over of this decision names the ones after it: the acting side knows of all of them from the first.
+        let decided: Vec<String> = events
+            .iter()
+            .filter_map(|e| match e {
+                RunEvent::MessageHandedOver(h) => Some(h.message.clone()),
+                _ => None,
+            })
+            .collect();
+        let mut at = 0;
+        for event in &mut events {
+            if let RunEvent::MessageHandedOver(h) = event {
+                at += 1;
+                h.following = decided[at..].to_vec();
+            }
+        }
         events
     }
 
@@ -251,7 +295,7 @@ impl DefaultRun {
     /// the turn that a hand-over began is not confirmed, so that a second interrupt never cuts the first before the agent has
     /// seen it, and the messages behind it wait their turn.
     pub(crate) fn next_hand_over(&self) -> Option<MessageHandedOver> {
-        if !self.agent_ready || self.stopping || self.over.is_some() {
+        if !self.agent_ready || self.stopping || self.limited || self.over.is_some() {
             return None;
         }
         let offer = self.mail.next(self.turn, &self.ways)?;
@@ -262,6 +306,7 @@ impl DefaultRun {
         Some(MessageHandedOver {
             message: offer.id.to_string(),
             way: Way::try_from(offer.way.to_wire()).unwrap_or(Way::Wake),
+            following: Vec::new(),
         })
     }
 
@@ -316,10 +361,17 @@ impl DefaultRun {
         if self.mail.clone().accept(id, seat_rules::Way::Wake, false) == Accepted::Known {
             return Ok(Vec::new());
         }
-        Ok(self.then_hand_over(vec![MessagePosted {
+        // What waits is not decided on here: the runner says when it can take a hand-over (`ready_for_hand_over`), and the most
+        // urgent of everything that waits by then goes first. A message that came later and is more urgent passes one that waits.
+        Ok(vec![MessagePosted {
             text: cmd.text.clone(),
         }
-        .into()]))
+        .into()])
+    }
+
+    /// The runner can take a hand-over: every message that may be given now, in the mailbox's order. Nothing when none may.
+    pub fn ready_for_hand_over(&self) -> Vec<RunEvent> {
+        self.then_hand_over(Vec::new())
     }
 
     /// A permission ask: kept once for each call. A repeat of a call is the same ask and records nothing. A run that is over holds
@@ -435,8 +487,29 @@ impl DefaultRun {
             messages: fact.messages.clone(),
             how: fact.how,
             text: fact.text.clone(),
+            turn: self.turns_ended + 1,
+            pieces: self.piece_bytes,
+            goes_on: fact.goes_on,
         };
         self.then_hand_over(vec![ended.into()])
+    }
+
+    /// A piece of the text of the turn that runs: recorded with its turn and offset, unless the run is over or the turn's pieces
+    /// have reached [`PIECE_LIMIT`].
+    pub fn text_written(&self, fact: &RecordText) -> Vec<RunEvent> {
+        let kept = usize::try_from(self.piece_bytes).unwrap_or(usize::MAX);
+        if self.over.is_some()
+            || fact.text.is_empty()
+            || kept.saturating_add(fact.text.len()) > PIECE_LIMIT
+        {
+            return Vec::new();
+        }
+        vec![TextWritten {
+            turn: self.turns_ended + 1,
+            offset: self.piece_bytes,
+            text: fact.text.clone(),
+        }
+        .into()]
     }
 
     pub fn message_refused(&self, fact: &RecordMessageRefused) -> Vec<RunEvent> {
@@ -557,12 +630,7 @@ impl Run for DefaultRun {
         _ctx: &Context,
     ) -> Result<PostMessageEmits<Self>, Failed<RunIsOver>> {
         self.post(cmd)
-            .map(emits!(
-                PostMessageEmits,
-                MessagePosted,
-                MessageHandedOver,
-                PermissionEnded
-            ))
+            .map(emits!(PostMessageEmits, MessagePosted))
             .map_err(Failed::from)
     }
 
@@ -613,6 +681,12 @@ impl Run for DefaultRun {
         )(self.turn_ended(fact)))
     }
 
+    fn record_text(&self, fact: &RecordText, _ctx: &Context) -> Result<RecordTextEmits, Bug> {
+        Ok(emits!(RecordTextEmits, TextWritten)(
+            self.text_written(fact),
+        ))
+    }
+
     fn record_message_refused(
         &self,
         fact: &RecordMessageRefused,
@@ -647,6 +721,18 @@ impl Run for DefaultRun {
         Ok(emits!(RecordLimitWaitingEmits, LimitWaiting)(
             self.limit_waiting(fact),
         ))
+    }
+
+    fn record_ready_for_hand_over(
+        &self,
+        _fact: &RecordReadyForHandOver,
+        _ctx: &Context,
+    ) -> Result<RecordReadyForHandOverEmits, Bug> {
+        Ok(emits!(
+            RecordReadyForHandOverEmits,
+            MessageHandedOver,
+            PermissionEnded
+        )(self.ready_for_hand_over()))
     }
 
     fn record_run_over(
@@ -712,6 +798,9 @@ impl Run for DefaultRun {
         state.fold(&event.clone().into());
     }
     fn apply_turn_ended(state: &mut Self, event: &TurnEnded, _page: &PageContext<'_>) {
+        state.fold(&event.clone().into());
+    }
+    fn apply_text_written(state: &mut Self, event: &TextWritten, _page: &PageContext<'_>) {
         state.fold(&event.clone().into());
     }
     fn apply_message_refused(state: &mut Self, event: &MessageRefused, _page: &PageContext<'_>) {

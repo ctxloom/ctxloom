@@ -109,6 +109,8 @@ const LIMIT_GRACE: Duration = Duration::from_secs(5);
 struct Shared {
     eq: Equipment,
     at: SeatedAt,
+    /// The program is let wait out a usage limit by itself (a child). A one-off request is not: it ends at the limit.
+    waits_out_limit: bool,
     state: Mutex<State>,
     changed: Condvar,
     trouble: Mutex<Vec<Trouble>>,
@@ -123,10 +125,21 @@ pub struct RunnerBody {
 impl RunnerBody {
     /// A body for an agent that sits at `at`: a terminal, or pipes.
     pub fn new(equipment: Equipment, at: SeatedAt) -> RunnerBody {
+        Self::with_waiting(equipment, at, true)
+    }
+
+    /// A body for the agent of a one-off request: nothing is set that makes the program wait out a usage limit, so that the
+    /// limit ends its turn and the request says so.
+    pub fn one_off(equipment: Equipment) -> RunnerBody {
+        Self::with_waiting(equipment, SeatedAt::Pipes, false)
+    }
+
+    fn with_waiting(equipment: Equipment, at: SeatedAt, waits_out_limit: bool) -> RunnerBody {
         RunnerBody {
             shared: Arc::new(Shared {
                 eq: equipment,
                 at,
+                waits_out_limit,
                 state: Mutex::new(State::default()),
                 changed: Condvar::new(),
                 trouble: Mutex::new(Vec::new()),
@@ -177,6 +190,7 @@ impl RunnerBody {
                 }
             }
             ChildObservation::InterruptAnswered { .. }
+            | ChildObservation::Said { .. }
             | ChildObservation::Cleared { .. }
             | ChildObservation::LimitReached { .. }
             | ChildObservation::Exited { .. } => {}
@@ -434,6 +448,11 @@ impl Shared {
         }
         if order.at == SeatedAt::Pipes {
             for (name, value) in variables.defaults {
+                if !self.waits_out_limit {
+                    // Not even what the person's own environment says: a one-off request does not wait.
+                    launch.env.remove(&name);
+                    continue;
+                }
                 // What the runner's own environment says of it stays (the adapter passes on only the names it allows).
                 let own = self.eq.env.vars().get(&name).cloned();
                 launch
@@ -556,6 +575,7 @@ impl Shared {
                     };
                     self.tell(Seen::TurnStarted { messages });
                 }
+                ChildObservation::Said { text } => self.tell(Seen::Wrote { text }),
                 ChildObservation::TurnEnded {
                     message_ids,
                     outcome,
@@ -569,8 +589,15 @@ impl Shared {
                             // unanswered, and the exit that follows is what the seat is told, so that they are given back.
                             continue;
                         }
-                        state.ledger.turn_ended(&message_ids)
+                        let named = state.ledger.turn_ended(&message_ids);
+                        // What the program carried into its next turn (written, and not named by this end) is in a turn that goes on:
+                        // the run is told so, since only the program knows.
+                        (named, state.ledger.turn_goes_on())
                     };
+                    let (messages, goes_on) = messages;
+                    if goes_on {
+                        self.tell(Seen::TurnGoesOn);
+                    }
                     let seen = turn_ended(messages, outcome, true);
                     let at_limit = seen.iter().any(|s| matches!(s, Seen::LimitReached { .. }));
                     for seen in seen {
@@ -774,38 +801,50 @@ impl AgentBody for RunnerBody {
         result
     }
 
+    fn ready_for_hand_over(&self) {
+        // A runner that is held here lets nothing be handed over: nothing is decided either, so what is posted meanwhile waits
+        // in the run and goes by urgency.
+        self.reach_held();
+    }
+
+    fn will_hand_over(&self, messages: &[MessageId]) {
+        let mut state = self.shared.state();
+        let seat = state.seat.clone().unwrap_or_else(|| SeatName::from(""));
+        for message in messages {
+            state.ledger.decide(&program_id(&seat, message), message);
+        }
+    }
+
     fn hand_over(&self, given: HandOver) -> Result<(), NotGiven> {
         let shared = &self.shared;
         let not_taken = |why: &str| NotGiven::NotTaken(NotTaken::new(why));
         // A runner that is held here lets nothing be handed over.
-        let seat = shared
-            .state()
-            .seat
-            .clone()
-            .unwrap_or_else(|| SeatName::from(""));
-        shared
-            .eq
-            .moments
-            .reached(Moment::of_seat(seat.as_str(), "held"));
+        let seat = self.reach_held();
         let (live, uuid) = {
             let mut state = shared.state();
+            let own = state.seat.clone().unwrap_or_else(|| SeatName::from(""));
+            let uuid = program_id(&own, &given.message);
+            // What the run decided on and this call does not begin is given up at once, whatever the reason: a turn that ends
+            // would go on for it for ever, and nothing else forgets it.
             let Some(live) = state.live.clone() else {
+                state.ledger.forget(&uuid);
                 return Err(not_taken("no agent runs"));
             };
             if state.stopping || state.exited {
+                state.ledger.forget(&uuid);
                 return Err(not_taken("the run is ending"));
             }
-            let seat = state.seat.clone().unwrap_or_else(|| SeatName::from(""));
-            let uuid = program_id(&seat, &given.message);
             if let Some(answer) = state.ledger.answer(&uuid) {
                 return answer;
             }
             if !self.ways().contains(&given.way) {
+                state.ledger.forget(&uuid);
                 return Err(not_taken(
                     "the program does not take the message in that way",
                 ));
             }
             if shared.at == SeatedAt::Pipes && given.way == Way::Wake && state.ledger.turn_runs() {
+                state.ledger.forget(&uuid);
                 return Err(not_taken(
                     "a turn runs: a wake is handed over when it has ended",
                 ));
@@ -910,6 +949,21 @@ enum Written {
 }
 
 impl RunnerBody {
+    /// The moment of this seat's own where a held runner waits; the seat's name, for what follows.
+    fn reach_held(&self) -> SeatName {
+        let seat = self
+            .shared
+            .state()
+            .seat
+            .clone()
+            .unwrap_or_else(|| SeatName::from(""));
+        self.shared
+            .eq
+            .moments
+            .reached(Moment::of_seat(seat.as_str(), "held"));
+        seat
+    }
+
     fn forget(&self, uuid: &str) {
         let mut state = self.shared.state();
         // A cut that was asked for and certainly not written was not asked.

@@ -16,13 +16,6 @@ use crate::world::{Run, World};
 const DEFAULT_LONGEST_WAIT: u64 = 300;
 const DEFAULT_GIVE_UP: u64 = 86_400;
 
-fn setting_seconds(world: &World, words: &str, default: u64) -> u64 {
-    time_key(words)
-        .and_then(|k| world.d.settings.get(k))
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(default)
-}
-
 fn secs(n: u64) -> std::time::Duration {
     std::time::Duration::from_secs(n)
 }
@@ -357,6 +350,7 @@ fn holds(t: &mut Vec<Sentence>) {
         |w, _| {
             let all: Vec<u32> = w.d.live().into_iter().map(|p| p.pid).collect();
             World::signal(&all, libc::SIGCONT);
+            let _ = w.d.moments.release("daemon-starting");
             w.cmd("ctxloom seat list")?;
             crate::sentences::when::expect_daemon(w)
         },
@@ -713,6 +707,12 @@ fn looks(t: &mut Vec<Sentence>) {
         t,
         r#"a new run of @Q was started in the same conversation, once"#,
         |w, a| {
+            // The new run follows the time that was to pass, and its agent starts a moment later: it is waited for, and then a second
+            // one that would be a repeat is given the time it takes to come ("once" is a claim about the end of it).
+            let _ = w.agent(a.get(1)).wait("a new run's start", |events| {
+                crate::world::runs_from(events).len() >= 2
+            });
+            w.settle();
             let runs = w.runs_of(a.get(1));
             expect(
                 runs.len() == 2 && runs[1].args.iter().any(|x| x == "--resume"),
@@ -804,21 +804,34 @@ fn crashes(t: &mut Vec<Sentence>) {
         r#"@Q was given up while it crashed on @Q, and would not crash now"#,
         |w, a| {
             w.cur = a.get(1).to_string();
-            let give_up = setting_seconds(
-                w,
-                "the time after which a child that keeps crashing is given up",
-                DEFAULT_GIVE_UP,
-            );
-            let wait = setting_seconds(
-                w,
-                "the longest wait before a new start",
-                DEFAULT_LONGEST_WAIT,
-            );
-            let mut passed = 0;
-            while passed <= give_up {
-                w.pass(secs(wait))?;
-                passed += wait;
+            // The scenario names no times; short ones keep the passing of them short. [inferred]
+            let give_up = 1200;
+            for (words, seconds) in [
+                (
+                    "the time after which a child that keeps crashing is given up",
+                    give_up,
+                ),
+                ("the longest wait before a new start", 60),
+            ] {
+                let key =
+                    time_key(words).ok_or_else(|| wrong(format!("no setting for: {words}")))?;
+                w.set_setting(key, seconds);
             }
+            // It crashes in every turn on the task, is sent the task, and is tried after each of its waits until it is given up.
+            let (seat, task) = (a.get(1).to_string(), a.get(2).to_string());
+            w.plan(&seat)["crashes_in_turn"] = json!(true);
+            w.agent(&seat)
+                .configure(&w.plan(&seat).clone())
+                .map_err(|e| wrong(e.to_string()))?;
+            // The agent that runs was started before, with its plan as it was: it is ended, and the next run's agent is the one that
+            // crashes. An idle child is not started again by its end (SEAT-LOST), but by the message that follows.
+            if let Some(run) = w.runs_of(&seat).last() {
+                let pid = u32::try_from(run.pid).unwrap_or(0);
+                World::signal(&[run.pid.try_into().unwrap_or(0)], libc::SIGKILL);
+                let _ = w.d.wait_gone(pid, w.exit_wait);
+            }
+            w.cmd(&format!("ctxloom seat send {seat} wake \"{task}\""))?;
+            w.pass_each_wait(&seat, secs(give_up + 1))?;
             w.plan(a.get(1))["crashes_in_turn"] = json!(false);
             w.agent(a.get(1))
                 .configure(&w.plan(a.get(1)).clone())
@@ -833,17 +846,8 @@ fn crashes(t: &mut Vec<Sentence>) {
                 .ok_or_else(|| wrong("not a time"))?
                 .as_secs()
                 .saturating_sub(1);
-            let wait = setting_seconds(
-                w,
-                "the longest wait before a new start",
-                DEFAULT_LONGEST_WAIT,
-            );
-            let mut passed = 0;
-            while passed < total {
-                let step = wait.min(total - passed);
-                w.pass(secs(step))?;
-                passed += step;
-            }
+            let name = w.cur.clone();
+            w.pass_each_wait(&name, secs(total))?;
             Ok(())
         },
     );

@@ -2,7 +2,7 @@
 //! person or an agent does or sees; the means (the commands of the program, the stand-in agent, the processes) are here.
 
 use std::collections::BTreeMap;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
@@ -78,6 +78,8 @@ pub struct World {
     pub start_held: bool,
     /// The seat whose agent sent a message that claims another's name.
     pub forger: Option<String>,
+    /// The request of the one-off request that was started last, as its command line gave it.
+    pub one_off_request: Option<String>,
 }
 
 impl World {
@@ -102,6 +104,7 @@ impl World {
             limit_lifts_at: None,
             start_held: false,
             forger: None,
+            one_off_request: None,
             last_launch: None,
             folders: BTreeMap::new(),
             limit_waits: Vec::new(),
@@ -186,8 +189,14 @@ impl World {
             .chain(terminals.filter_map(Terminal::peek))
             .chain(unread)
             .find(|ran| {
-                ran.code
-                    .is_some_and(|c| c != 0 && c != crate::said::CODE_UNANSWERED_ASK)
+                ran.code.is_some_and(|c| {
+                    ![
+                        0,
+                        crate::said::CODE_UNANSWERED_ASK,
+                        crate::said::CODE_USAGE_LIMIT,
+                    ]
+                    .contains(&c)
+                })
             })
     }
 
@@ -475,6 +484,12 @@ impl World {
             Some((first, rest)) if first == "ctxloom" => rest.to_vec(),
             _ => return Err(wrong(format!("not a command of ctxloom: {line}"))),
         };
+        // A stop of the daemon is what makes the daemon that serves now a daemon that was seen: what has exited is the one that did.
+        if args.starts_with(&["daemon".to_owned(), "stop".to_owned()])
+            && self.daemon_pids.is_empty()
+        {
+            self.daemon_pids = self.d.daemons().into_iter().map(|p| p.pid).collect();
+        }
         let ran = self.d.run(&with_text(args))?;
         self.last = Some(ran);
         self.last_read.set(false);
@@ -487,6 +502,14 @@ impl World {
         let started = self.d.start(&with_text(args))?;
         self.started.push(started);
         Ok(())
+    }
+
+    /// Until the command that was started last has ended, or `within` has passed.
+    pub fn wait_last_started_ended(&self, within: Duration) {
+        let began = Instant::now();
+        while began.elapsed() < within && self.started.last().is_some_and(|s| s.peek().is_none()) {
+            std::thread::sleep(Duration::from_millis(50));
+        }
     }
 
     pub fn last(&self) -> Result<&Ran, Failure> {
@@ -546,23 +569,76 @@ impl World {
             .map_err(|e| wrong(e.to_string()))
     }
 
+    /// Time passes on ctxloom's clock to each moment that something waits for, one after the other, until `total` has passed: the
+    /// waits of a program that is tried again are then its own, and not the size of a step of the scenario. After each, a restart that
+    /// it was the moment of is waited for (the agent is started again), and its crash and the next wait given a moment to be recorded.
+    pub fn pass_each_wait(&self, seat: &str, total: Duration) -> Check {
+        use seat_ports::Clock;
+        self.d
+            .assert_something_runs(&format!("a sleeper on the clock to pass {total:?}"))?;
+        let end = self
+            .d
+            .clock
+            .now()
+            .checked_add(total)
+            .ok_or_else(|| wrong("the time overflows"))?;
+        // The first crash and its wait are given a moment to be recorded: the clock does not move before the program has said when it will
+        // try again. [inferred] There is no event to wait for here; it is the one time of this step.
+        self.settle();
+        loop {
+            let now = self.d.clock.now();
+            if now >= end {
+                return Ok(());
+            }
+            let Some(due) = self.d.clock.next_due() else {
+                // Nothing waits for a moment yet: the program is between two waits. A look again, and then the time that is left.
+                std::thread::sleep(Duration::from_millis(100));
+                if self.d.clock.next_due().is_none() {
+                    return self.pass(end.since_epoch().saturating_sub(now.since_epoch()));
+                }
+                continue;
+            };
+            let to = if due < end { due } else { end };
+            let before = self.agent(seat).events_of("start").len();
+            self.d.clock.set(to).map_err(|e| wrong(e.to_string()))?;
+            if to == due {
+                // A moment that is not a restart's brings no start: the wait for one is short, and the program's crash and its
+                // next wait are given a moment to be recorded.
+                let started = Instant::now();
+                while self.agent(seat).events_of("start").len() <= before
+                    && started.elapsed() < Duration::from_millis(400)
+                {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                std::thread::sleep(Duration::from_millis(150));
+            }
+        }
+    }
+
     /// The processes of the seat's runner: `ctxloom-next runner <seat> ...`.
     pub fn runner_of(&self, seat: &str) -> Vec<u32> {
-        let mut pids: Vec<u32> = self
+        let named: Vec<u32> = self
             .d
             .runs("runner")
             .into_iter()
             .filter(|p| p.argv.iter().any(|a| a == seat))
             .map(|p| p.pid)
             .collect();
-        // The runner of a seat that a person types into is her own process on her terminal: `ctxloom run ROLE` is the runner.
-        if let Some(terminal) = self.seats.get(seat).and_then(|s| s.terminal.as_ref()) {
-            let own = terminal.child.id();
-            if crate::driver::is_running(own) && !pids.contains(&own) {
-                pids.push(own);
+        if named.is_empty() {
+            // A seat that Alice types into has its runner in the process of her terminal, which names no seat: it is the one that
+            // holds the seat's lock; failing that, her own terminal's process.
+            let held = lock_holders(&self.d.data.join("seats").join(seat).join("runner.lock"));
+            if !held.is_empty() {
+                return held;
+            }
+            if let Some(terminal) = self.seats.get(seat).and_then(|s| s.terminal.as_ref()) {
+                let own = terminal.child.id();
+                if crate::driver::is_running(own) {
+                    return vec![own];
+                }
             }
         }
-        pids
+        named
     }
 
     pub fn signal(pids: &[u32], signal: i32) {
@@ -715,4 +791,19 @@ fn with_text(mut args: Vec<String>) -> Vec<String> {
         args.extend(["--format".into(), "text".into()]);
     }
     args
+}
+
+/// The processes that hold a lock on `file`, by the system's own list of locks.
+fn lock_holders(file: &std::path::Path) -> Vec<u32> {
+    use std::os::unix::fs::MetadataExt as _;
+    let Ok(inode) = std::fs::metadata(file).map(|m| m.ino()) else {
+        return Vec::new();
+    };
+    let wanted = format!(":{inode} ");
+    std::fs::read_to_string("/proc/locks")
+        .unwrap_or_default()
+        .lines()
+        .filter(|line| line.contains(&wanted))
+        .filter_map(|line| line.split_whitespace().nth(4)?.parse::<u32>().ok())
+        .collect()
 }

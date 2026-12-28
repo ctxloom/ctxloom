@@ -38,12 +38,29 @@ pub fn own_supervisor(places: &Places, nats_server: Option<&Path>) -> Result<Com
     Ok(command)
 }
 
-/// Starts `supervisor` apart from this process: its own session, no input, its output appended to `log`.
-fn detach(
-    fs: &dyn Fs,
-    places: &Places,
-    mut supervisor: Command,
-) -> Result<std::process::Child, Failure> {
+/// A supervisor that was started apart: the process between that ended at once, and the pipe on which its status is told.
+struct Detached {
+    between: std::process::Child,
+    status: std::fs::File,
+}
+
+impl Detached {
+    /// Waits for the supervisor to end and says how: none when it cannot be told.
+    fn wait(mut self) -> Option<ExitStatus> {
+        use std::io::Read as _;
+        use std::os::unix::process::ExitStatusExt as _;
+        let _ = self.between.wait();
+        let mut told = [0u8; 4];
+        self.status.read_exact(&mut told).ok()?;
+        Some(ExitStatus::from_raw(i32::from_ne_bytes(told)))
+    }
+}
+
+/// Starts `supervisor` apart from this process: its own session, no input, its output appended to `log`, and no descendant of this
+/// process or of whatever tree this process belongs to (a stop of the command that started it, or of an agent whose command it
+/// was, ends that tree and must not end the daemon). It is started by a process between that ends at once; a second one, also
+/// apart, waits for it and tells its status on a pipe, so that its early end is heard.
+fn detach(fs: &dyn Fs, places: &Places, mut supervisor: Command) -> Result<Detached, Failure> {
     let log = places.supervisor_log();
     let program = supervisor.get_program().to_string_lossy().into_owned();
     let cannot = |why: String| {
@@ -64,14 +81,55 @@ fn detach(
         .stdin(Stdio::null())
         .stdout(Stdio::from(out))
         .stderr(Stdio::from(err));
-    // SAFETY: setsid is async-signal-safe and touches no memory of ours; it runs in the child between fork and exec.
+    let mut ends = [0 as libc::c_int; 2];
+    // SAFETY: `ends` has room for the two descriptors that pipe2 writes.
+    if unsafe { libc::pipe2(ends.as_mut_ptr(), libc::O_CLOEXEC) } == -1 {
+        return Err(cannot(std::io::Error::last_os_error().to_string()));
+    }
+    let (read, write) = (ends[0], ends[1]);
+    // SAFETY: only async-signal-safe calls (setsid, fork, waitpid, write, _exit) run in the child between fork and exec, and none
+    // touches memory of ours. The process that spawn made ends at once; the supervisor is its grandchild, and a third process,
+    // the waiter, tells the supervisor's status on the pipe. The pipe's ends are close-on-exec, so the supervisor holds neither.
     unsafe {
-        std::os::unix::process::CommandExt::pre_exec(&mut supervisor, || match libc::setsid() {
-            -1 => Err(std::io::Error::last_os_error()),
-            _ => Ok(()),
+        std::os::unix::process::CommandExt::pre_exec(&mut supervisor, move || {
+            if libc::setsid() == -1 {
+                return Err(std::io::Error::last_os_error());
+            }
+            match libc::fork() {
+                -1 => Err(std::io::Error::last_os_error()),
+                0 => match libc::fork() {
+                    -1 => libc::_exit(1),
+                    // The supervisor: a session of its own (its leader), and then on to exec.
+                    0 => match libc::setsid() {
+                        -1 => Err(std::io::Error::last_os_error()),
+                        _ => Ok(()),
+                    },
+                    supervisor => {
+                        // The pipe on which spawn learns that the exec went well is held by this process too, and spawn would wait
+                        // for it to close: every descriptor but the status pipe is let go.
+                        for fd in 3..1024 {
+                            if fd != write {
+                                libc::close(fd);
+                            }
+                        }
+                        let mut status: libc::c_int = 0;
+                        libc::waitpid(supervisor, &mut status, 0);
+                        let told = status.to_ne_bytes();
+                        libc::write(write, told.as_ptr().cast(), told.len());
+                        libc::_exit(0)
+                    }
+                },
+                _ => libc::_exit(0),
+            }
         });
     }
-    supervisor.spawn().map_err(|e| cannot(e.to_string()))
+    let spawned = supervisor.spawn();
+    // SAFETY: `write` was made above, and is closed here once, by the parent that does not use it.
+    unsafe { libc::close(write) };
+    // SAFETY: `read` was made above and is owned from here on by the file.
+    let status = unsafe { std::os::fd::FromRawFd::from_raw_fd(read) };
+    let between = spawned.map_err(|e| cannot(e.to_string()))?;
+    Ok(Detached { between, status })
 }
 
 /// The daemon of `places`, served: found if it serves, else started by `supervisor` and waited for up to `limit`.
@@ -91,7 +149,7 @@ pub async fn ensure(
     if let Some(daemon) = serving(fs, places).await {
         return Ok(daemon);
     }
-    let mut child = detach(fs, places, supervisor)?;
+    let child = detach(fs, places, supervisor)?;
     let ended: Arc<Mutex<Option<ExitStatus>>> = Arc::default();
     let ring = wake.ring().map_err(|e| {
         boxed(NextError::WatchFailed {
@@ -101,7 +159,7 @@ pub async fn ensure(
     let told = Arc::clone(&ended);
     // The one thread that waits for the supervisor, so that it is not left a zombie and its end is heard.
     std::thread::spawn(move || {
-        let status = child.wait().ok();
+        let status = child.wait();
         *told.lock().unwrap_or_else(|e| e.into_inner()) = status;
         ring();
     });

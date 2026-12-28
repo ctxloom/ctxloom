@@ -10,3 +10,4 @@ seat-ports-lock-taken = another runner holds the seat { $seat }
 seat-ports-lock-unreadable = the lock of the seat { $seat } could not be examined: { $ext_err_txt }
 seat-ports-cannot-end = the agent process { $pid } could not be ended: { $ext_err_txt }
 seat-ports-cannot-identify = the process { $pid } could not be identified by its start: { $ext_err_txt }
+seat-ports-record-unreadable = the kept record of a run could not be read: { $why }

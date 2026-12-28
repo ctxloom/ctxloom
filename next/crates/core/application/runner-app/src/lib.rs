@@ -17,9 +17,11 @@ pub mod ids;
 mod desk;
 mod door;
 mod facts;
+mod gather;
 mod handling;
 mod say;
 mod tag;
+pub mod tail;
 
 pub mod domain {
     include!(concat!(env!("OUT_DIR"), "/angzarr-policies.domain.rs"));
@@ -45,10 +47,12 @@ pub use default_to_seat::Names;
 pub use default_to_seat::NO_ANSWER;
 pub use desk::{Desk, Settled, Unasked};
 pub use door::{HookCell, HookSink, RunnerDoor};
-pub use facts::RunFacts;
+pub use facts::{tried_until_recorded, RunFacts, LIMIT_UNTIL};
+pub use gather::{Flushes, Gathering, Recording, GATHER_BYTES, GATHER_FOR};
 pub use handling::{Handling, Wiring};
 pub use say::say;
 pub use tag::{as_given, ids_in, AGAIN};
+pub use tail::{Held, Tail};
 
 /// The most of a finished turn's text that the seat's copy holds, which is the limit of any text that crosses the bus
 /// (`runner_wire::limits`). The run's own record holds it whole.

@@ -12,21 +12,29 @@ use seat::domain::{
     SeatEvent, SendToSeatRefuses, StopSeatRefuses,
 };
 use seat::words::Way as WordsWay;
-use seat_list::{entries, list, mark_entry, row_named, runs_of, turns_of, Marks};
+use seat_list::{
+    ended_after, entries, list, mark_entry, messages_of, row_named, runs_of, turn_has_ended,
+    turns_of, Marks,
+};
 use seat_ports::{
     At, CallId, Closed, DaemonStopped, DoorError, Entry, EntryDetail, EntryDone, EntryKind,
     OpenSeat, PersonFailure, PersonKeeper, Refusal, Reply, ResumeSeat, SeatDetail, SeatName,
-    SeatRow, SendTo, Sent, Setting, Started, Stopped, TerminalOrder, Turn, Way,
+    SeatRow, SendTo, Sent, Setting, Started, Stopped, TerminalOrder, Turn, WatchCursor, Watched,
+    Way,
 };
 use seat_rules::{seat_root, MessageId};
 
 use crate::core::{command_id, person_call, text_of, times_of, Core, Denied, Opened, Opening};
 use crate::default_close_tree::site_of;
 use crate::shop::{root, LIMIT};
+use crate::watching::{next, Known, Recorded};
 use crate::work::stamp;
 
 /// How long a person's answer waits, on ctxloom's clock, to hear how the run took it, before the call says that it waits. [inferred]
 const ANSWER_WAIT: Duration = Duration::from_secs(5);
+
+/// Reached when the seat has taken a person's message and its sender has not been told: a scenario holds or kills the daemon here.
+pub const TOOK_MESSAGE: seat_ports::Moment = seat_ports::Moment::new("daemon-took-message");
 
 /// How long a stop whose time is over on the clock is given, in real time, for an end that is on its way.
 const END_ON_ITS_WAY: std::time::Duration = std::time::Duration::from_secs(3);
@@ -80,6 +88,14 @@ fn person() -> Caller {
     }
 }
 
+/// The daemon's own: it stops every agent, a one-off request's among them, which nobody else may name.
+fn daemon() -> Caller {
+    Caller {
+        origin: Origin::Daemon,
+        seat: String::new(),
+    }
+}
+
 fn at_of(moment: angzarr_embedded::Timestamp) -> At {
     At::from_unix(Duration::from_secs(
         u64::try_from(moment.as_second()).unwrap_or(0),
@@ -125,13 +141,24 @@ impl Keeper {
     }
 
     async fn do_open(&self, call: CallId, asked: OpenSeat) -> Reply<Started> {
-        let opening = Opening::Terminal {
-            directory: asked.directory.clone(),
-            title: asked.title.unwrap_or_default(),
+        let (opening, task) = match asked.one_off {
+            Some(text) => (
+                Opening::OneOff {
+                    directory: asked.directory.clone(),
+                },
+                Some(text_of(call.as_str(), &text, WordsWay::Wake, "you")),
+            ),
+            None => (
+                Opening::Terminal {
+                    directory: asked.directory.clone(),
+                    title: asked.title.unwrap_or_default(),
+                },
+                None,
+            ),
         };
         let opened = self
             .core
-            .open(call.as_str(), &asked.role, opening, None)
+            .open(call.as_str(), &asked.role, opening, task)
             .await
             .map_err(denied)?;
         Ok(Started {
@@ -209,10 +236,14 @@ impl Keeper {
             .await
             .map_err(unavailable)?;
         match answer {
-            Answer::Accepted(accepted) => Ok(Sent {
-                message: MessageId::from(call.as_str()),
-                resumed: crate::core::woke(&accepted.events().map_err(unavailable)?),
-            }),
+            Answer::Accepted(accepted) => {
+                // The seat has the message, and the sender has not been told: a scenario holds or kills the daemon here.
+                self.core.work.outside.moments.reached(TOOK_MESSAGE);
+                Ok(Sent {
+                    message: MessageId::from(call.as_str()),
+                    resumed: crate::core::woke(&accepted.events().map_err(unavailable)?),
+                })
+            }
             Answer::Refused(SendToSeatRefuses::NoSuchSeat(_)) => Err(no_seat(asked.seat.as_str())),
             Answer::Refused(SendToSeatRefuses::IsClosed(_)) => Err(is_closed(asked.seat.as_str())),
         }
@@ -232,10 +263,14 @@ impl Keeper {
     }
 
     async fn do_stop(&self, call: CallId, seat: SeatName) -> Reply<Stopped> {
+        self.stop_as(call, seat, person()).await
+    }
+
+    async fn stop_as(&self, call: CallId, seat: SeatName, caller: Caller) -> Reply<Stopped> {
         let shop = self.core.shop().ok_or_else(|| unavailable("not started"))?;
         let answer = SeatClient::new(shop)
             .stop_seat(root(seat.as_str()))
-            .caller(person())
+            .caller(caller)
             .stop_by(self.stop_by())
             .send(
                 command_id(call.as_str(), &format!("stop/{}", seat.as_str())),
@@ -315,6 +350,178 @@ impl Keeper {
         }
     }
 
+    /// The turns the transcript holds, and those that only a kept record of a run whose runner is gone holds: a turn that was told to
+    /// no daemon, and the turn that the runner was cut off in. Read only then, and only what the transcript does not hold.
+    async fn do_transcript(&self, seat: SeatName) -> Reply<Vec<Turn>> {
+        let name = seat.as_str();
+        // A one-off request is no seat, and is named by its run: its record is on record, and is read by the run's name.
+        let of_run = crate::work::seat_of(name);
+        let row = match row_named(self.pool(), name).await.map_err(unavailable)? {
+            Some(row) if !row.one_off => Some(row),
+            _ if of_run != name => row_named(self.pool(), of_run)
+                .await
+                .map_err(unavailable)?
+                .filter(|r| r.one_off),
+            _ => None,
+        };
+        let row = row.ok_or_else(|| no_seat(name))?;
+        if row.one_off {
+            return turns_of(self.pool(), &row.root).await.map_err(unavailable);
+        }
+        let root = seat_root(name);
+        let turns = turns_of(self.pool(), &root).await.map_err(unavailable)?;
+        let (held, _) = ended_after(self.pool(), &root, 0)
+            .await
+            .map_err(unavailable)?;
+        let facts = self.core.facts(name).await.map_err(unavailable)?;
+        let lock_held = self.core.work.outside.locks.is_held(&seat).unwrap_or(true);
+        let number = |run: &str| {
+            run.rsplit_once('.')
+                .and_then(|(_, n)| n.parse::<u64>().ok())
+                .unwrap_or(0)
+        };
+        let mut all: Vec<(u64, u32, Turn)> = turns
+            .into_iter()
+            .zip(&held)
+            .map(|(turn, key)| (number(&key.run), key.turn, turn))
+            .collect();
+        let last = facts.wished.last().cloned();
+        for run in &facts.wished {
+            // The runner of a run that a later one followed is gone; that of the latest is gone when nobody holds the seat's lock.
+            if lock_held && Some(run) == last.as_ref() {
+                continue;
+            }
+            let Some(record) = self.core.work.recorded(run).await else {
+                continue;
+            };
+            let told = |turn: u32| held.iter().any(|k| &k.run == run && k.turn == turn);
+            for done in record.finished.iter().filter(|f| !told(f.turn)) {
+                let messages = messages_of(self.pool(), &root, &done.messages)
+                    .await
+                    .map_err(unavailable)?;
+                let how = match done.how {
+                    run::words::TurnEnd::Answered => seat_ports::TurnHow::Answered,
+                    run::words::TurnEnd::Failed => seat_ports::TurnHow::Failed,
+                    run::words::TurnEnd::Cut => seat_ports::TurnHow::Cut,
+                    run::words::TurnEnd::Limit => seat_ports::TurnHow::Limit,
+                };
+                all.push((
+                    number(run),
+                    done.turn,
+                    Turn {
+                        messages,
+                        text: done.text.clone(),
+                        how,
+                        cut: how == seat_ports::TurnHow::Cut,
+                    },
+                ));
+            }
+            if let Some(cut) = record
+                .cut
+                .filter(|c| !told(c.turn) && !record.finished.iter().any(|f| f.turn == c.turn))
+            {
+                let messages = messages_of(self.pool(), &root, &cut.messages)
+                    .await
+                    .map_err(unavailable)?;
+                all.push((
+                    number(run),
+                    cut.turn,
+                    Turn {
+                        messages,
+                        text: cut.text,
+                        how: seat_ports::TurnHow::Cut,
+                        cut: true,
+                    },
+                ));
+            }
+        }
+        all.sort_by_key(|(run, turn, _)| (*run, *turn));
+        Ok(all.into_iter().map(|(_, _, turn)| turn).collect())
+    }
+
+    /// What a watcher is shown next, waiting until there is something. Subscribed first, looked at second, waited for third: a turn
+    /// that ends or a piece that comes in between is not missed.
+    async fn do_watch(&self, seat: SeatName, mut cursor: WatchCursor) -> Reply<Watched> {
+        let name = seat.as_str();
+        let work = &self.core.work;
+        let mut news = work.texts.changes();
+        let mut ends = work.ends();
+        loop {
+            news.borrow_and_update();
+            ends.borrow_and_update();
+            let facts = self.core.facts(name).await.map_err(unavailable)?;
+            if !facts.opened {
+                return Err(no_seat(name));
+            }
+            let root = seat_root(name);
+            let (ended, last) = ended_after(self.pool(), &root, cursor.after)
+                .await
+                .map_err(unavailable)?;
+            let open = work.texts.of(name);
+            let open_ended = match &open {
+                Some(o) => turn_has_ended(self.pool(), &root, &o.run, o.turn)
+                    .await
+                    .map_err(unavailable)?,
+                None => false,
+            };
+            let recorded = if facts.live().is_none() {
+                self.recorded_turns(&ended, open.as_ref()).await
+            } else {
+                Vec::new()
+            };
+            let known = Known {
+                ended: if cursor.begun { &ended } else { &[] },
+                last,
+                open: open.as_ref(),
+                open_ended,
+                live: facts.live().is_some(),
+                closed: facts.closed,
+                recorded: &recorded,
+            };
+            let (items, next_cursor) = next(&cursor, &known);
+            if !items.is_empty() {
+                return Ok(Watched {
+                    items,
+                    cursor: next_cursor,
+                });
+            }
+            cursor = next_cursor;
+            // A watch that has nothing to show waits: a test that must have a watcher in place before anything happens waits for this.
+            work.outside
+                .moments
+                .reached(seat_ports::Moment::of_seat(name, "watching"));
+            tokio::select! {
+                changed = news.changed() => if changed.is_err() { return Err(unavailable("the daemon is ending")) },
+                changed = ends.changed() => if changed.is_err() { return Err(unavailable("the daemon is ending")) },
+            }
+        }
+    }
+
+    /// The record's text of the ended turns whose text the daemon let go, where the runner of their run is gone: read only then.
+    async fn recorded_turns(
+        &self,
+        ended: &[seat_list::Ended],
+        open: Option<&crate::open_text::Open>,
+    ) -> Vec<Recorded> {
+        let mut recorded = Vec::new();
+        for turn in ended
+            .iter()
+            .filter(|e| e.pieces > 0 && open.is_none_or(|o| o.run != e.run || o.turn != e.turn))
+        {
+            let Some(read) = self.core.work.recorded(&turn.run).await else {
+                continue;
+            };
+            if let Some(done) = read.finished.iter().find(|f| f.turn == turn.turn) {
+                recorded.push(Recorded {
+                    run: turn.run.clone(),
+                    turn: turn.turn,
+                    text: done.text.clone(),
+                });
+            }
+        }
+        recorded
+    }
+
     async fn do_close(&self, call: CallId, seat: SeatName) -> Reply<Closed> {
         let shop = self.core.shop().ok_or_else(|| unavailable("not started"))?;
         let answer = SeatClient::new(shop)
@@ -335,6 +542,7 @@ impl Keeper {
                 return Err(unavailable("a person may close any seat"))
             }
         }
+        self.core.work.texts.forget(seat.as_str());
         // The seat is closed when its run is over; its worktree is given back by the reactor, and asked again here it says
         // what became of it, never both at once.
         self.wait_end(seat.as_str(), false).await?;
@@ -558,6 +766,7 @@ impl Keeper {
         let (mut ended, mut running) = (0_u32, 0_u32);
         let mut asked: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
         let mut rows = rows;
+        self.core.work.outside.moments.reached(STOP_LISTED);
         for _ in 0..MOST_PASSES {
             let to_stop: Vec<(String, bool)> = rows
                 .iter()
@@ -572,8 +781,12 @@ impl Keeper {
             for (seat, live) in &to_stop {
                 asked.insert(seat.clone());
                 let id = CallId::from(format!("{}/{seat}", call.as_str()));
-                match self.do_stop(id, SeatName::from(seat.as_str())).await {
-                    Ok(_) => waiting.push((seat, *live)),
+                match self
+                    .stop_as(id, SeatName::from(seat.as_str()), daemon())
+                    .await
+                {
+                    // The list may be older than the seat: a restart that fell due since is a run that lives now, and the seat says so.
+                    Ok(stopped) => waiting.push((seat, *live || stopped.had_run)),
                     // Closed or gone meanwhile: nothing is left of it to stop.
                     Err(PersonFailure::Refused(_)) => {}
                     Err(other) => return Err(other),
@@ -591,6 +804,9 @@ impl Keeper {
         Ok(DaemonStopped { ended, running })
     }
 }
+
+/// The stop of the daemon has read the list and has stopped none of its seats yet: a test holds here to let a restart fall due.
+pub const STOP_LISTED: seat_ports::Moment = seat_ports::Moment::new("daemon-stop-listed");
 
 /// How many times the list is read again for seats that were opened while the daemon was stopping the others.
 const MOST_PASSES: usize = 8;
@@ -631,7 +847,11 @@ impl PersonKeeper for Keeper {
     fn list_seats(&self) -> BoxFuture<'_, Reply<Vec<SeatRow>>> {
         async move {
             let rows = list(self.pool()).await.map_err(unavailable)?;
-            Ok(rows.iter().map(seat_list::ListRow::row).collect())
+            Ok(rows
+                .iter()
+                .filter(|r| !r.one_off)
+                .map(seat_list::ListRow::row)
+                .collect())
         }
         .boxed()
     }
@@ -641,6 +861,7 @@ impl PersonKeeper for Keeper {
             let row = row_named(self.pool(), seat.as_str())
                 .await
                 .map_err(unavailable)?
+                .filter(|r| !r.one_off)
                 .ok_or_else(|| no_seat(seat.as_str()))?;
             let runs = runs_of(self.pool(), &row.root).await.map_err(unavailable)?;
             Ok(row.detail(&runs))
@@ -649,20 +870,24 @@ impl PersonKeeper for Keeper {
     }
 
     fn transcript(&self, seat: SeatName) -> BoxFuture<'_, Reply<Vec<Turn>>> {
-        async move {
-            row_named(self.pool(), seat.as_str())
-                .await
-                .map_err(unavailable)?
-                .ok_or_else(|| no_seat(seat.as_str()))?;
-            turns_of(self.pool(), &seat_root(seat.as_str()))
-                .await
-                .map_err(unavailable)
-        }
-        .boxed()
+        self.do_transcript(seat).boxed()
+    }
+
+    fn watch(&self, seat: SeatName, cursor: WatchCursor) -> BoxFuture<'_, Reply<Watched>> {
+        self.do_watch(seat, cursor).boxed()
     }
 
     fn wait_stopped(&self, seat: SeatName) -> BoxFuture<'_, Reply<bool>> {
-        async move { self.wait_end(seat.as_str(), true).await }.boxed()
+        async move {
+            let row = row_named(self.pool(), seat.as_str())
+                .await
+                .map_err(unavailable)?;
+            if row.is_some_and(|r| r.one_off) {
+                return Err(no_seat(seat.as_str()));
+            }
+            self.wait_end(seat.as_str(), true).await
+        }
+        .boxed()
     }
 
     fn list_inbox(&self, ended: bool) -> BoxFuture<'_, Reply<Vec<Entry>>> {

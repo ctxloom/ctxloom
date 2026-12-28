@@ -38,6 +38,7 @@ async fn a_child_is_told_that_it_is_one_and_the_person_s_seat_is_told_nothing_ne
                         role: "planner".to_owned(),
                         title: None,
                         directory: "/work/project".into(),
+                        one_off: None,
                     },
                 )
                 .await
@@ -99,6 +100,8 @@ async fn a_childs_plain_answer_reaches_nobody_by_itself() {
         .messages(vec![task.clone()])
         .how(seat::words::TurnEnd::Answered)
         .text("all green, boss")
+        .turn(1)
+        .pieces(0)
         .send("t", LIMIT)
         .await
         .expect("turn done");

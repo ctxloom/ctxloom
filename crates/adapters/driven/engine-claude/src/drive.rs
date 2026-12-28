@@ -83,6 +83,22 @@ pub fn mcp_tool_timeout(approval_timeout: std::time::Duration) -> Option<String>
     })
 }
 
+/// The variable claude reads the idle window of its MCP tool calls from, in milliseconds: a call that gets no answer and no progress
+/// for this long is given up, whatever `MCP_TOOL_TIMEOUT` says (Claude Code documentation, environment variables; 2.1.203 and later
+/// apply it to stdio servers too, with 30 minutes by default). It covers every MCP server of the agent, not ctxloom's alone.
+pub const MCP_TOOL_IDLE_TIMEOUT: &str = "CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT";
+
+/// The idle window that claude gives a stdio server's call when none is set.
+pub const MCP_IDLE_DEFAULT: std::time::Duration = std::time::Duration::from_secs(30 * 60);
+
+/// The [`MCP_TOOL_IDLE_TIMEOUT`] for asks that wait `approval_timeout`: only when the ask may wait past claude's own idle window, so
+/// that no other server of the agent is given a shorter one than it has; the ask's time plus [`MCP_TOOL_TIMEOUT_MARGIN`], in
+/// milliseconds.
+pub fn mcp_tool_idle_timeout(approval_timeout: std::time::Duration) -> Option<String> {
+    let limit = approval_timeout + MCP_TOOL_TIMEOUT_MARGIN;
+    (limit > MCP_IDLE_DEFAULT).then(|| limit.as_millis().to_string())
+}
+
 /// The context file's name in the session home.
 pub const CONTEXT_PROMPT_FILE: &str = "ctxloom-context.md";
 
@@ -852,6 +868,9 @@ pub(crate) fn environment(
     if !interactive {
         if let Some(limit) = mcp_tool_timeout(settings.approval_timeout) {
             env.insert(MCP_TOOL_TIMEOUT.to_string(), limit);
+        }
+        if let Some(limit) = mcp_tool_idle_timeout(settings.approval_timeout) {
+            env.insert(MCP_TOOL_IDLE_TIMEOUT.to_string(), limit);
         }
     }
     Ok(env)

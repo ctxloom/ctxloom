@@ -938,6 +938,7 @@ fn wire_handling(
     desk: Arc<Desk>,
     args: &Args,
     door: DoorAddress,
+    ask_wait: Duration,
 ) {
     handling.wire(Wiring {
         body: body.clone(),
@@ -948,6 +949,7 @@ fn wire_handling(
         at: args.at,
         door,
         grace: GRACE,
+        ask_wait,
         runtime: tokio::runtime::Handle::current(),
     });
 }
@@ -1247,7 +1249,15 @@ async fn go(args: Args, host: Host<'_>) -> Result<Ended, Failure> {
         Arc::clone(&asks),
         args.run.clone(),
     );
-    wire_handling(&handling, &body, &facts, Arc::clone(&desk), &args, address);
+    wire_handling(
+        &handling,
+        &body,
+        &facts,
+        Arc::clone(&desk),
+        &args,
+        address,
+        Duration::from_secs(order.ask_wait_seconds),
+    );
     catch_up(&app).await;
     report_itself(&app, &args, &host, &mut hearing).await;
 

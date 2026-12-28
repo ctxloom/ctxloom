@@ -43,9 +43,10 @@ pub use advice::{ClaudeNotice, EN_US};
 pub use child::transcripts_of;
 pub use codec::Codec;
 pub use drive::{
-    mcp_tool_timeout, APPROVAL_PROMPT_TOOL, CHILD_CREDENTIAL_ENV, CONTEXT_PROMPT_FILE,
-    COPY_IN_ALLOWLIST, ENV_ALLOWLIST, INTERACTIVE_ENV_ALLOWLIST, MCP_CONFIG_FILE, MCP_TOOL_TIMEOUT,
-    MCP_TOOL_TIMEOUT_FLOOR, MCP_TOOL_TIMEOUT_MARGIN,
+    mcp_tool_idle_timeout, mcp_tool_timeout, APPROVAL_PROMPT_TOOL, CHILD_CREDENTIAL_ENV,
+    CONTEXT_PROMPT_FILE, COPY_IN_ALLOWLIST, ENV_ALLOWLIST, INTERACTIVE_ENV_ALLOWLIST,
+    MCP_CONFIG_FILE, MCP_TOOL_IDLE_TIMEOUT, MCP_TOOL_TIMEOUT, MCP_TOOL_TIMEOUT_FLOOR,
+    MCP_TOOL_TIMEOUT_MARGIN,
 };
 pub use held::{
     conversation_holds, go_on_variables, system_prompt_of, transcript_file, Holds, Looked,

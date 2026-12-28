@@ -60,15 +60,12 @@ async fn a_child_is_told_that_it_is_one_and_the_person_s_seat_is_told_nothing_ne
     for part in [child.as_str(), boss.as_str(), "message_send"] {
         assert!(told.contains(part), "{part} is missing: {told}");
     }
-    assert!(
-        told.contains("a git worktree of your own, on the branch"),
-        "{told}"
-    );
+    assert!(told.contains("your own git worktree, on branch"), "{told}");
     // A child whose role says "same folder" is told so, and not that it has a tree of its own.
     let shared = open_child(&world, &boss, "c2", "shared").await;
     let told = guidance_of(&world, &shared, &format!("{shared}.1")).await;
-    assert!(told.contains("same folder"), "{told}");
-    assert!(!told.contains("worktree of your own, on"), "{told}");
+    assert!(told.contains("which you share with"), "{told}");
+    assert!(!told.contains("your own git worktree"), "{told}");
     node.shutdown().await;
 }
 

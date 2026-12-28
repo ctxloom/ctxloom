@@ -46,8 +46,10 @@ use agent_feed_port::{ChildMessage, MessageDelivery, Queued};
 use engine_ports::{ChildObservation, Exit, FailureClass, TurnOutcome};
 use surface_ports::Json;
 
-/// The words that claude's `result` holds for a prompt that a hook blocked, whichever hook and whatever way it blocked.
-const BLOCKED_BY_HOOK: &str = "operation blocked by hook";
+/// The words that claude's `result` holds for a prompt that a hook blocked, measured on 2.1.358 (28 December, Haiku, a throwaway home):
+/// a hook that exits 2 and one that answers `decision: block` say "UserPromptSubmit operation blocked by hook: ..."; one that answers
+/// `continue: false` says "Operation stopped by hook: ...". No echo comes in any of the three `[inferred]`.
+const BLOCKED_BY_HOOK: [&str; 2] = ["operation blocked by hook", "operation stopped by hook"];
 
 /// What claude's `/clear` is, sent as a user message.
 const CLEAR: &str = "/clear";
@@ -427,7 +429,10 @@ impl Conversation {
             && result
                 .get("result")
                 .and_then(Json::as_str)
-                .is_some_and(|said| said.contains(BLOCKED_BY_HOOK));
+                .is_some_and(|said| {
+                    let said = said.to_lowercase();
+                    BLOCKED_BY_HOOK.iter().any(|words| said.contains(words))
+                });
         if let Some(InFlight::Turn { echoed: false, .. }) = &self.in_flight {
             if !failed && !blocked {
                 return None;

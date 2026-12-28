@@ -1089,3 +1089,29 @@ fn a_result_before_the_echo_that_is_no_block_ends_no_turn_even_when_the_program_
         ended.observations
     );
 }
+
+/// Measured on claude 2.1.358: a hook that answers `continue: false` blocks the prompt with other words, and no echo.
+#[test]
+fn a_result_for_a_prompt_that_a_hook_stopped_with_continue_false_ends_the_turn_as_refused() {
+    let mut conversation = Conversation {
+        refuses_blocked: true,
+        ..Conversation::default()
+    };
+    conversation
+        .send(message("m-1", "real"), MessageDelivery::Wake)
+        .unwrap();
+    let stopped = conversation.read(
+        r#"{"type":"result","subtype":"success","is_error":false,"result":"Operation stopped by hook: no","session_id":"s"}"#,
+    );
+    assert!(
+        matches!(
+            stopped.observations.as_slice(),
+            [ChildObservation::TurnEnded {
+                outcome: TurnOutcome::Failed { .. },
+                ..
+            }]
+        ),
+        "{:?}",
+        stopped.observations
+    );
+}

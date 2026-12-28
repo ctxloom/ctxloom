@@ -627,6 +627,21 @@ impl World {
         // The first crash and its wait are given a moment to be recorded: the clock does not move before the program has said when it will
         // try again. [inferred] There is no event to wait for here; it is the one time of this step.
         self.settle();
+        // The alarm of the first restart is set by the daemon a moment after the crash is recorded, and what sleeps on the clock until
+        // then is only the alarm clock's own pause (a minute): the time is not moved to that before the restart is there to be moved to.
+        // `[inferred]` At most twelve seconds (the alarm clock gives an alarm ten to be answered), once.
+        {
+            let began = Instant::now();
+            let near = |w: &World| {
+                let now = w.d.clock.now().since_epoch();
+                w.d.clock.next_due().is_some_and(|due| {
+                    due.since_epoch().saturating_sub(now) <= Duration::from_secs(10)
+                })
+            };
+            while !near(self) && began.elapsed() < Duration::from_secs(12) {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        }
         loop {
             let now = self.d.clock.now();
             if now >= end {
@@ -642,6 +657,7 @@ impl World {
             };
             let to = if due < end { due } else { end };
             let before = self.agent(seat).events_of("start").len();
+            runs_within_bounds(seat, before)?;
             self.d.clock.set(to).map_err(|e| wrong(e.to_string()))?;
             if to == due {
                 // A moment that is not a restart's brings no start: the wait for one is short, and the program's crash and its
@@ -720,6 +736,16 @@ impl Default for World {
 }
 
 /// The lives of an agent from its events: a `start` begins one, each later event of that process belongs to it.
+/// The most runs of one seat that a scenario that moves the clock may see: a seat that is started over and over while time passes
+/// (688 once; the rows that give a seat up after growing waits start 21) is a program that crashes in a loop, and the scenario ends instead of waiting out every wait.
+const MOST_RUNS: usize = 40;
+
+fn runs_within_bounds(seat: &str, runs: usize) -> Check {
+    expect(runs <= MOST_RUNS, || {
+        format!("{runs} runs of {seat} were started while time passed, more than the {MOST_RUNS} that a scenario may see: its agent is started over and over")
+    })
+}
+
 pub fn runs_from(events: &[Value]) -> Vec<Run> {
     let mut runs: Vec<Run> = Vec::new();
     for event in events {

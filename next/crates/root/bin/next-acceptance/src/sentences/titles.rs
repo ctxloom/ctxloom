@@ -63,8 +63,9 @@ pub(super) fn add(t: &mut Vec<Sentence>) {
     sentence(t, r#"@Q is cleared, and is then asked to @Q"#, |w, a| {
         let (seat, text) = (a.get(1).to_owned(), a.get(2).to_owned());
         w.cmd(&format!("ctxloom seat clear {seat}"))?;
-        // The next conversation is an agent of its own: waited for until it is ready, and then asked.
-        w.wait_event(&seat, "ready", 2)?;
+        // The next conversation is an agent of its own: waited for until it runs (it has nothing to be given, and Claude's stream is
+        // silent until it is written to), and then asked.
+        w.wait_event(&seat, "start", 2)?;
         w.cmd(&format!("ctxloom seat send {seat} wake \"{text}\""))?;
         w.wait_event(QUESTION_ID, "question", 2).map(|_| ())
     });

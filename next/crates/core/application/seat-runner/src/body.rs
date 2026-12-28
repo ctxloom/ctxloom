@@ -292,6 +292,16 @@ pub fn program_id(seat: &SeatName, message: &MessageId) -> String {
     .to_string()
 }
 
+/// The conversation that a new run of a program that does not name its own session is started in: a function of the run, so that a
+/// start that was lost before its agent had any word has the same one again (the program has made no conversation of it yet).
+fn session_of(run: &seat_ports::RunId) -> String {
+    uuid::Uuid::new_v5(
+        &uuid::Uuid::NAMESPACE_URL,
+        format!("ctxloom-next:session:{run}").as_bytes(),
+    )
+    .to_string()
+}
+
 /// Whether a turn runs, for the one question of whether a message that cuts it cuts something. On a pipe the body knows: the agent's own
 /// turn, or a message given and not answered. On a terminal only the hooks say: a steer that Claude read inside a running tool may have
 /// no hook, and its message stays written for good, so a written message is no turn there; an urgent on an idle terminal asks no cut.
@@ -427,7 +437,10 @@ impl Shared {
             effort: order.role.effort.clone(),
             settings: settings.clone(),
             resume: resume.clone(),
-            session_id: None,
+            // A program whose stream is silent until it is written to is told the conversation it starts in: that is known from the
+            // start, and not from its stream.
+            session_id: (resume.is_none() && self.eq.program.silent_until_written())
+                .then(|| session_of(&order.run)),
             permissions: ChildPermissions::Refuse,
         };
         let engine = self.eq.program.name().to_string();
@@ -559,7 +572,22 @@ impl Shared {
         });
         let shared = Arc::clone(self);
         let observations = started.observations;
+        // The conversation it was started in, when the program does not name its own.
+        let known = self
+            .eq
+            .program
+            .silent_until_written()
+            .then(|| {
+                plan.spec
+                    .resume
+                    .clone()
+                    .or_else(|| plan.spec.session_id.clone())
+            })
+            .flatten();
         spawn_thread("seat-runner-watch", move || {
+            if let Some(native_id) = known {
+                shared.started(native_id, &process);
+            }
             shared.watch(&shared, observations, &process);
         })
     }
@@ -603,6 +631,18 @@ impl Shared {
         spawn_thread("seat-runner-watch", move || shared.wait_terminal(running))
     }
 
+    /// The agent has started, once: told when the run knows its conversation (a program that is silent until it is first written
+    /// to cannot be waited for), and not again when the program says it.
+    fn started(&self, native_id: String, process: &Process) {
+        if std::mem::replace(&mut self.state().started_told, true) {
+            return;
+        }
+        self.tell(Seen::AgentStarted {
+            conversation: ConversationId::from(native_id),
+            process: process.clone(),
+        });
+    }
+
     /// Reads what the program says, in order, until its process is over.
     fn watch(
         &self,
@@ -612,10 +652,7 @@ impl Shared {
     ) {
         for observation in observations {
             match observation {
-                ChildObservation::Started { native_id } => self.tell(Seen::AgentStarted {
-                    conversation: ConversationId::from(native_id),
-                    process: process.clone(),
-                }),
+                ChildObservation::Started { native_id } => self.started(native_id, process),
                 ChildObservation::TurnStarted { message_ids } => {
                     let messages = {
                         let mut state = self.state();

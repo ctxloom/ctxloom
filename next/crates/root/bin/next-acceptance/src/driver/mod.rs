@@ -162,6 +162,9 @@ pub struct Driver {
     commands: u32,
     started_pids: Vec<u32>,
     project_ready: bool,
+    /// The environment of the programs carries the login that the machine's own environment holds, by the name a child is allowed
+    /// (for the one probe that runs a real agent). Never read back, logged or written.
+    pub pass_login: bool,
 }
 
 /// The built program that sits beside this one (`target/debug/<name>`, from `target/debug/deps/<test>` too).
@@ -227,6 +230,7 @@ impl Driver {
             commands: 0,
             started_pids: Vec::new(),
             project_ready: false,
+            pass_login: false,
         }
     }
 
@@ -430,6 +434,13 @@ impl Driver {
             ("LANG".into(), "C.UTF-8".into()),
             ("NO_COLOR".into(), "1".into()),
         ];
+        if self.pass_login {
+            let login = std::env::var("CLAUDE_CODE_OAUTH_TOKEN")
+                .or_else(|_| std::env::var("CTXLOOM_CHILD_CLAUDE_CODE_OAUTH_TOKEN"));
+            if let Ok(login) = login {
+                env.push(("CLAUDE_CODE_OAUTH_TOKEN".into(), login));
+            }
+        }
         if let Some(nats) = nats_server() {
             env.push((
                 seat_test_support::NATS_SERVER_VARIABLE.into(),

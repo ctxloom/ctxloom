@@ -85,7 +85,9 @@ pub fn resume(world: &mut World, name: &str) -> Check {
         )
     })?;
     world.extra_terminals.push(terminal);
-    world.wait_event(name, "ready", runs + 1).map(|_| ())
+    // A child that is resumed has no message to take until one is given, and Claude's stream says nothing before it is written to:
+    // its start is what is waited for.
+    world.wait_event(name, "start", runs + 1).map(|_| ())
 }
 
 /// A resume that meets a record that cannot be opened: the agent is never started, and the command (which is the runner itself, on

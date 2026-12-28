@@ -25,8 +25,7 @@ use engine_ports::{
     Running, TurnCommand, SCRIPTED_PID,
 };
 use seat_ports::{
-    AgentBody, ConversationId, HandOver, MessageId, NotGiven, SeatName, SeatedAt, Seen, TurnEnd,
-    Way,
+    AgentBody, HandOver, MessageId, NotGiven, SeatName, SeatedAt, Seen, TurnEnd, Way,
 };
 use seat_runner::{program_id, RunnerBody, HAND_OVER_BEFORE_WRITE, START_BEFORE_LAUNCH};
 use seat_test_support::TestMoments;
@@ -209,23 +208,36 @@ fn leaves_when_input_ends(mut peer: Peer) -> std::thread::JoinHandle<()> {
     })
 }
 
-/// "Launched" is when the process runs, "ready" when the agent says so, and not before.
+/// Claude's stream says nothing, not even `init`, before it is first written to, so the agent is told as started when its process
+/// runs, in the conversation the run started it in; its own `init` later tells nothing more.
 #[test]
-fn ready_is_told_when_the_agent_says_so_and_not_when_it_is_launched() {
+fn the_agent_is_told_as_started_when_it_runs_in_the_conversation_the_run_gave_it_and_init_tells_nothing_more(
+) {
     let mut rig = Rig::new();
     let body = rig.wiring.body(SeatedAt::Pipes);
     rig.start(&body);
     assert_eq!(rig.launches.load(Ordering::SeqCst), 1);
-    assert_eq!(rig.record.all(), []);
-    let peer = rig.peer.take().unwrap();
+    let mut peer = rig.peer.take().unwrap();
+    let seen = rig.record.wait("the agent runs", |s| !s.is_empty());
+    let [Seen::AgentStarted {
+        conversation,
+        process,
+    }] = seen.as_slice()
+    else {
+        panic!("{seen:?}")
+    };
+    assert_eq!(*process, rig.ending.process);
+    let line_for_the_first = {
+        body.hand_over(wake("m1", "check the tests")).unwrap();
+        heard(&mut peer)
+    };
+    assert_eq!(line_for_the_first["message"]["content"], "check the tests");
     init(&peer);
-    let seen = rig.record.wait("the agent is ready", |s| !s.is_empty());
-    assert_eq!(
-        seen,
-        [Seen::AgentStarted {
-            conversation: ConversationId::from("S1"),
-            process: rig.ending.process.clone()
-        }]
+    echo(&peer, "m1");
+    let seen = rig.record.wait("the turn began", |s| s.len() >= 2);
+    assert!(
+        matches!(seen.as_slice(), [Seen::AgentStarted { conversation: c, .. }, Seen::TurnStarted { .. }] if c == conversation),
+        "{seen:?}"
     );
     drop(peer);
 }
@@ -549,11 +561,12 @@ fn an_exit_in_a_turn_that_nobody_asked_for_ends_no_turn_and_is_only_the_exit() {
             Seen::TurnStarted { .. } => "started",
             Seen::TurnEnded { .. } => "ended",
             Seen::AgentExited { .. } => "exit",
+            Seen::AgentStarted { .. } => "up",
             _ => "other",
         })
         .collect();
     // The agent died in the turn: that is no end of it. Its messages stay unanswered, for the run's loss to give back.
-    assert_eq!(kinds, ["started", "exit"]);
+    assert_eq!(kinds, ["up", "started", "exit"]);
 }
 
 /// A cut that the runner asked for (an interrupt or an urgent message to a turn that runs) is a cut even when the agent then dies:
@@ -691,7 +704,8 @@ fn a_stop_does_not_wait_for_a_hand_over_that_hangs() {
     ender.join().unwrap();
 }
 
-/// An agent that never says it is ready is ended all the same, and nothing is told as ready.
+/// An agent that never says a word is ended all the same. Claude's stream says nothing before it is written to, so what is told is
+/// that it runs, as soon as it does.
 #[test]
 fn a_stop_ends_an_agent_that_never_said_it_was_ready() {
     let mut rig = Rig::new();
@@ -702,7 +716,10 @@ fn a_stop_ends_an_agent_that_never_said_it_was_ready() {
     ender.join().unwrap();
     assert!(matches!(
         rig.record.all().as_slice(),
-        [Seen::AgentExited { code: Some(0), .. }]
+        [
+            Seen::AgentStarted { .. },
+            Seen::AgentExited { code: Some(0), .. }
+        ]
     ));
     // What is stopped takes nothing more.
     assert!(matches!(
@@ -836,6 +853,7 @@ fn a_stop_does_not_wait_for_a_write_that_hangs_and_the_hand_over_is_perhaps_give
         matches!(
             seen.as_slice(),
             [
+                Seen::AgentStarted { .. },
                 Seen::TurnEnded {
                     how: TurnEnd::Cut,
                     ..
@@ -1077,15 +1095,20 @@ fn a_cut_kills_the_agent_and_asks_it_nothing() {
     let body = rig.wiring.body(SeatedAt::Pipes);
     rig.start(&body);
     body.cut();
-    let seen = rig.record.wait("the exit", |s| !s.is_empty());
+    let seen = rig.record.wait("the exit", |s| {
+        s.iter().any(|x| matches!(x, Seen::AgentExited { .. }))
+    });
     assert!(
         matches!(
             seen.as_slice(),
-            [Seen::AgentExited {
-                code: None,
-                signal: Some(9),
-                ..
-            }]
+            [
+                Seen::AgentStarted { .. },
+                Seen::AgentExited {
+                    code: None,
+                    signal: Some(9),
+                    ..
+                }
+            ]
         ),
         "{seen:?}"
     );

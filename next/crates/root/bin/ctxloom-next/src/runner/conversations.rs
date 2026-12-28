@@ -62,6 +62,19 @@ impl Conversations for ClaudeConversations {
     }
 }
 
+impl ClaudeConversations {
+    /// Whether the conversation `at` names is there to be resumed: a program that went before anything was written to it (no login, a
+    /// wrong option) made none, and `--resume` of it would fail at every start.
+    pub fn is_there(&self, at: &ConversationAt) -> bool {
+        engine_claude::transcript_file(
+            &at.home,
+            &at.directory.display().to_string(),
+            at.conversation.as_str(),
+        )
+        .is_none_or(|path| self.fs.open(&path, file_system::Open::Read).is_ok())
+    }
+}
+
 /// The folder of a run, as the program names its conversations by it: the working directory without a trailing separator. A folder
 /// that ends in one (the daemon's tree path does) is named by the program as the one without, and its conversation is not found.
 pub fn program_folder(folder: &str) -> std::path::PathBuf {

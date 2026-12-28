@@ -276,6 +276,14 @@ impl Agent {
             let text = std::fs::read_to_string(file).unwrap_or_default();
             self.event(json!({"ev":"guidance","text":text}));
         }
+        // As Claude: a conversation that was never written to is not there to be resumed, and it says so and ends at once.
+        if let (Some(id), Form::Pipes) = (arg_after(args, "--resume"), self.form) {
+            if self.transcript.path().is_some_and(|p| !p.exists()) {
+                eprintln!("No conversation found with session ID: {id}");
+                self.event(json!({"ev":"no-conversation","session":id}));
+                return 1;
+            }
+        }
         self.write_process_file(env, "idle");
         self.spawn_orders();
         self.spawn_inputs();

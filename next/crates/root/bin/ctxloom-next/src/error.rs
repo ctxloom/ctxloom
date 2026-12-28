@@ -22,6 +22,13 @@ pub enum NextError {
     ThisProgram { ext_err_txt: String },
     /// The supervisor ended in failure.
     SupervisorFailed { why: String },
+    /// A daemon runs and does not serve within the time a stop waits for it: a plain stop ends it all the same and says that it could not
+    /// ask how many agents run.
+    DaemonNotAsked { seconds: u64 },
+    /// As above, for a stop that is to end the agents too: refused, and nothing is stopped.
+    AgentsNotStopped { seconds: u64 },
+    /// No daemon runs, and a stop was to end the agents too: agents can outlive a daemon, so this is no success.
+    NoDaemonToEndAgents,
     /// The stop did not come to an end.
     StopFailed { why: String },
     /// The daemon ended in failure.
@@ -78,6 +85,9 @@ impl Diagnostic for NextError {
             Self::WorkingDirectory { .. } => code!("working-directory"),
             Self::ThisProgram { .. } => code!("this-program"),
             Self::SupervisorFailed { .. } => code!("supervisor-failed"),
+            Self::DaemonNotAsked { .. } => code!("daemon-not-asked"),
+            Self::AgentsNotStopped { .. } => code!("agents-not-stopped"),
+            Self::NoDaemonToEndAgents => code!("no-daemon-to-end-agents"),
             Self::StopFailed { .. } => code!("stop-failed"),
             Self::DaemonFailed { .. } => code!("daemon-failed"),
             Self::CannotStartSupervisor { .. } => code!("cannot-start-supervisor"),
@@ -149,6 +159,10 @@ impl Diagnostic for NextError {
             | Self::RunEndedForUpgrade { seat } => {
                 vec![("seat", seat.as_str().into())]
             }
+            Self::DaemonNotAsked { seconds } | Self::AgentsNotStopped { seconds } => {
+                vec![("seconds", Arg::Uint(*seconds))]
+            }
+            Self::NoDaemonToEndAgents => Vec::new(),
             Self::TestHome { path, ext_err_txt } => vec![
                 ("path", path.as_str().into()),
                 ("ext_err_txt", ext_err_txt.as_str().into()),
@@ -230,6 +244,9 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(NextError::RunEndedForUpgrade {
             seat: some("amber-quiet-heron"),
         }),
+        Box::new(NextError::DaemonNotAsked { seconds: 15 }),
+        Box::new(NextError::AgentsNotStopped { seconds: 15 }),
+        Box::new(NextError::NoDaemonToEndAgents),
         Box::new(NextError::HookInputCut {
             why: some("it did not end within 5 s"),
         }),

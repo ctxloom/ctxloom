@@ -320,7 +320,7 @@ impl Project {
                     .map(|document| crate::json::document_text(&document.value));
                 // What the engine says of the plan, said as the runtime's
                 // notice is (owner ruling 168): never a refusal.
-                let planned = run_ports::Planned {
+                let planned = engine_ports::Planned {
                     agent: agent.name.clone(),
                     model: effective
                         .model
@@ -334,7 +334,7 @@ impl Project {
                         .unwrap_or_default(),
                     permissions: permissions.clone(),
                     command: effective.command.value.clone(),
-                    ..run_ports::Planned::default()
+                    ..engine_ports::Planned::default()
                 };
                 self.notices
                     .extend(advice_of(&self.engines, &effective.engine.value, &planned));
@@ -387,9 +387,9 @@ impl Project {
     /// file is not opened); else the entries of the file those templates name
     /// (the rest of the file never leaves the plan). An unreadable line is
     /// said by its number, never its text.
-    fn dotenv_of(&mut self, entries: &[env_template::Entry]) -> run_ports::ProjectDotenv {
+    fn dotenv_of(&mut self, entries: &[env_template::Entry]) -> engine_ports::ProjectDotenv {
         if !entries.iter().any(|e| e.template.reads_dotenv()) {
-            return run_ports::ProjectDotenv::Absent;
+            return engine_ports::ProjectDotenv::Absent;
         }
         // An `env:` reference the caller's own environment satisfies reads
         // nothing of the file: only a name it does not hold needs it.
@@ -413,7 +413,7 @@ impl Project {
             })
             .collect();
         if wanted.is_empty() {
-            return run_ports::ProjectDotenv::Absent;
+            return engine_ports::ProjectDotenv::Absent;
         }
         // Untrusted, the file is not opened: only whether there is one is
         // asked, so a run with none says its reference is unset and not that
@@ -421,13 +421,13 @@ impl Project {
         if !self.flags.trusted {
             return match self.files.project_dotenv(false) {
                 ctxloom_ports::ProjectDotenvText::Withheld => {
-                    run_ports::ProjectDotenv::HeldBack(Default::default())
+                    engine_ports::ProjectDotenv::HeldBack(Default::default())
                 }
-                _ => run_ports::ProjectDotenv::Absent,
+                _ => engine_ports::ProjectDotenv::Absent,
             };
         }
         let ctxloom_ports::ProjectDotenvText::Text(text) = self.files.project_dotenv(true) else {
-            return run_ports::ProjectDotenv::Absent;
+            return engine_ports::ProjectDotenv::Absent;
         };
         let parsed = env_template::dotenv::parse(&text);
         if !parsed.skipped.is_empty() {
@@ -444,7 +444,7 @@ impl Project {
             .into_iter()
             .filter(|(name, _)| wanted.contains(name))
             .collect();
-        run_ports::ProjectDotenv::Read(read)
+        engine_ports::ProjectDotenv::Read(read)
     }
 
     /// The text of each secret file the templates of `entries` name
@@ -562,7 +562,7 @@ impl Project {
             .map(|a| a.name.clone())
             .unwrap_or_default();
         let untrusted = read_by_launch(&self.config.held_back, &engine, &settings_agent);
-        let dotenv = run_ports::ProjectDotenv::of(
+        let dotenv = engine_ports::ProjectDotenv::of(
             self.dotenv_of(&drive.env),
             self.secret_files_of(&drive.env)?,
         );
@@ -799,9 +799,9 @@ fn refuse_empty(selection: &Selection, package: &Package) -> Result<(), AppError
 /// What the engine named `engine`, of `engines`, says of `planned`, as
 /// notices; an engine not among them says nothing.
 fn advice_of(
-    engines: &[std::sync::Arc<dyn run_ports::Engine>],
+    engines: &[std::sync::Arc<dyn engine_ports::Engine>],
     engine: &str,
-    planned: &run_ports::Planned,
+    planned: &engine_ports::Planned,
 ) -> Vec<Notice> {
     engines
         .iter()

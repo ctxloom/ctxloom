@@ -455,7 +455,7 @@ pub enum Notice {
     Finding { text: String, remedy: String },
     /// What an engine says of a run's plan (owner ruling 168), in the
     /// engine's own words: its code, args and catalog.
-    Engine(run_ports::Advice),
+    Engine(engine_ports::Advice),
     /// A bundle that was skipped, and why.
     BundleSkipped {
         manifest: String,

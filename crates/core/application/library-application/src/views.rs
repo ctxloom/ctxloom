@@ -696,7 +696,7 @@ pub struct DryRun {
     /// nothing where no template reads it or there is no file (owner rulings
     /// 2026-11-27, task threefold-canyon). Names alone ever render.
     #[serde(skip)]
-    pub dotenv: run_ports::ProjectDotenv,
+    pub dotenv: engine_ports::ProjectDotenv,
 }
 
 /// What `context assemble` answers (Go's `assemble_context` result).

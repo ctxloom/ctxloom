@@ -94,6 +94,7 @@ fn names(events: &[RunEvent]) -> Vec<&'static str> {
             RunEvent::LimitWaiting(_) => "LimitWaiting",
             RunEvent::ClearAsked(_) => "ClearAsked",
             RunEvent::ClearDue(_) => "ClearDue",
+            RunEvent::TextWritten(_) => "TextWritten",
         })
         .collect()
 }
@@ -226,6 +227,7 @@ async fn the_run_goes_on(app: &Arc<Shop>) {
         .messages(vec!["m1".to_owned()])
         .how(TurnEnd::Answered)
         .text("done")
+        .goes_on(false)
         .send("ended-m1", LIMIT)
         .await
         .expect("recorded");

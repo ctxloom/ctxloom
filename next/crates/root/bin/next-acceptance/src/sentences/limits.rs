@@ -131,21 +131,47 @@ fn started(w: &World, seat: &str) -> usize {
     w.agent(seat).events_of("start").len()
 }
 
-/// Passes ctxloom's clock a second at a time until another agent of `seat` has been started, and says how long it took. A second
-/// is the finest the scenarios count in, so a wait that grows is seen to grow.
+/// Passes ctxloom's clock to each moment that a sleeper waits for (`SharedClock::next_due`) until another agent of `seat` has been
+/// started, and says how long that was on the clock: the wait is the program's own, and not the size of a step of the scenario that
+/// could see a start late.
 fn until_started_again(w: &mut World, seat: &str) -> Result<u64, crate::reasons::Failure> {
+    use seat_ports::Clock;
     let before = started(w, seat);
-    let mut passed = 0;
-    while started(w, seat) == before {
-        if passed >= LONGEST_TO_WAIT {
+    let began = w.d.clock.now();
+    loop {
+        if started(w, seat) != before {
+            return Ok(w
+                .d
+                .clock
+                .now()
+                .since_epoch()
+                .saturating_sub(began.since_epoch())
+                .as_secs());
+        }
+        let passed =
+            w.d.clock
+                .now()
+                .since_epoch()
+                .saturating_sub(began.since_epoch());
+        if passed.as_secs() >= LONGEST_TO_WAIT {
             return Err(wrong(format!(
                 "no new agent of {seat} was started in {LONGEST_TO_WAIT} seconds on ctxloom's clock"
             )));
         }
-        w.pass(std::time::Duration::from_secs(1))?;
-        passed += 1;
+        // Something sleeps on the clock: the program has said when it will try again.
+        w.pass(std::time::Duration::ZERO)?;
+        let Some(due) = w.d.clock.next_due() else {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            continue;
+        };
+        w.d.clock.set(due).map_err(|e| wrong(e.to_string()))?;
+        // A moment that is not the restart's brings no start: the wait for one is short. [inferred] No event says it.
+        let looked = std::time::Instant::now();
+        while started(w, seat) == before && looked.elapsed() < std::time::Duration::from_millis(400)
+        {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
     }
-    Ok(passed)
 }
 
 /// A backstop for one wait: a day.

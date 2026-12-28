@@ -171,3 +171,61 @@ fn a_clear_while_a_restart_is_due_makes_the_restart_begin_empty() {
         ""
     );
 }
+
+#[test]
+fn an_upgrade_that_ends_the_run_while_a_clear_waits_for_the_turn_lets_the_clear_be_done() {
+    let mut w = World::working();
+    w.cmd(clear(person())).expect("cleared");
+    let events = w.fact(ended(RUN1, Ending::Upgrade, 100));
+    assert_eq!(
+        names(&events),
+        ["RunEnded", "RunWished"],
+        "the new run is the upgrade's and the clear's at once"
+    );
+    let next = wished(&events).expect("wished");
+    assert_eq!(
+        (next.resume.as_str(), next.why),
+        ("", Wish::Cleared),
+        "begins empty"
+    );
+    let SeatEvent::RunEnded(e) = &events[0] else {
+        panic!()
+    };
+    assert_eq!(
+        e.cause,
+        Cause::Upgrade,
+        "it is said to have ended for the upgrade"
+    );
+}
+
+#[test]
+fn a_damaged_record_of_the_run_that_was_cleared_starts_nothing_and_the_seat_resumes_empty() {
+    let mut w = World::working();
+    w.cmd(clear(person())).expect("cleared");
+    let events = w.fact(ended(RUN1, Ending::RecordDamaged, 100));
+    assert_eq!(
+        names(&events),
+        ["RunEnded"],
+        "nothing starts until the person has it set aside"
+    );
+    assert!(wished(&events).is_none());
+    assert_eq!(w.state().conversation, "");
+    let resumed = w.cmd(ResumeSeat { times: times() }).expect("resumed");
+    assert_eq!(
+        wished(&resumed).expect("wished").resume,
+        "",
+        "the old conversation does not come back"
+    );
+}
+
+#[test]
+fn an_old_agent_that_runs_where_it_cannot_be_ended_waits_for_the_try_and_the_try_begins_empty() {
+    let mut w = World::working();
+    w.cmd(clear(person())).expect("cleared");
+    let events = w.fact(ended(RUN1, Ending::OldAgentRuns, 100));
+    assert_eq!(names(&events), ["RunEnded", "RestartDue"]);
+    assert_eq!(
+        wished(&w.fact(alarm("restart", 160))).map(|r| r.resume),
+        Some(String::new())
+    );
+}

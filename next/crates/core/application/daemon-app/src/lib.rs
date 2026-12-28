@@ -29,9 +29,12 @@ pub mod default_stop_to_run;
 pub mod default_watch_runner;
 mod facts;
 pub mod keeper;
+pub mod open_text;
 pub mod ports;
+pub mod recorded;
 pub mod recover;
 pub mod shop;
+pub mod watching;
 pub mod work;
 
 pub use facts::SeatFacts;
@@ -76,6 +79,7 @@ pub fn register_all(
     work: &Work,
     pool: &SqlitePool,
 ) -> Result<(), Misconfigured> {
+    let work_texts = std::sync::Arc::clone(&work.texts);
     let work = || Some(work.clone());
     seat::register_seat(registry, seat::default_seat::DefaultSeat::default)?;
     seat_alarms::register_seat_alarms(
@@ -98,7 +102,13 @@ pub fn register_all(
     )?;
     seat_list::register_transcript(
         registry,
-        seat_list::default_transcript::DefaultTranscript { pool: pool.clone() },
+        seat_list::default_transcript::DefaultTranscript {
+            pool: pool.clone(),
+            news: Some(seat_list::default_transcript::News({
+                let texts = std::sync::Arc::clone(&work_texts);
+                std::sync::Arc::new(move || texts.news())
+            })),
+        },
     )?;
     seat_list::register_inbox(registry, seat_list::default_inbox::DefaultInbox { pool })?;
     Ok(())

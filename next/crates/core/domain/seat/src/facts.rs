@@ -147,6 +147,8 @@ impl DefaultSeat {
                 messages: fact.messages.clone(),
                 how: fact.how,
                 text: fact.text.clone(),
+                turn: fact.turn,
+                pieces: fact.pieces,
             }
             .into(),
             false => RecordTurnDoneEmits::none(),
@@ -193,6 +195,9 @@ impl DefaultSeat {
             (true, _) => Cause::OnPurpose,
             (false, _) if cleared => Cause::Cleared,
             (false, Ending::Limit) => Cause::Limit,
+            (false, Ending::RecordDamaged) => Cause::RecordDamaged,
+            (false, Ending::Upgrade) => Cause::Upgrade,
+            (false, Ending::OldAgentRuns) => Cause::OldAgentRuns,
             (false, _) => Cause::Crash,
         };
         let unanswered = self.mail.unanswered();
@@ -204,10 +209,20 @@ impl DefaultSeat {
             Cause::Limit => Cut::Limit {
                 until: end.limit_until.map(at_of),
             },
+            Cause::RecordDamaged => Cut::RecordDamaged,
+            Cause::Upgrade => Cut::Upgrade { at: at_of(end.at) },
+            // The next try is a longest wait from now: the old agent is looked for again then, and not at each short wait.
+            Cause::OldAgentRuns => Cut::OldAgentRuns {
+                at: at_of(end.at)
+                    .checked_add(self.patience.longest)
+                    .unwrap_or_else(|| at_of(end.at)),
+            },
             _ => Cut::Crash,
         };
-        let maybe_lost = match (cause, child) {
-            (Cause::OnPurpose, _) | (_, true) => Vec::new(),
+        let maybe_lost = match (cause, child || kind == Kind::OneOff) {
+            (Cause::OnPurpose | Cause::RecordDamaged | Cause::OldAgentRuns, _) | (_, true) => {
+                Vec::new()
+            }
             (_, false) => ids(&unanswered),
         };
         // A runner that is ended because it did not confirm a stop has not lost its run: the run was stopped.
@@ -231,12 +246,18 @@ impl DefaultSeat {
                 .into_iter()
                 .map(Said::AskClosed),
         );
-        let seat_kind = if child {
-            SeatKind::Child
-        } else {
-            SeatKind::Person
+        let seat_kind = match kind {
+            Kind::Child => SeatKind::Child,
+            Kind::OneOff => SeatKind::OneOff,
+            _ => SeatKind::Person,
         };
-        match (clearing && cause != Cause::OnPurpose, self.closing) {
+        // A run whose record is damaged, or whose seat has an old agent that cannot be ended, is not started again at once, clear or not:
+        // the clear is done all the same, for the seat's conversation is forgotten (a try resumes none).
+        let at_once = !matches!(
+            cause,
+            Cause::OnPurpose | Cause::RecordDamaged | Cause::OldAgentRuns
+        );
+        match (clearing && at_once, self.closing) {
             // The next conversation begins at once, empty; what waited goes into it. A run that was lost on its way to the clear
             // (its end is no clear) has the clear done all the same: what it was given and did not answer goes again, as a retry.
             (true, false) => said.push(Said::Wished(RunWished {

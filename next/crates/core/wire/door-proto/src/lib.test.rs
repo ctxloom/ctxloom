@@ -101,7 +101,8 @@ fn the_person_service_offers_these_calls() {
             "StopDaemon",
             "StopSeat",
             "Transcript",
-            "WaitStopped"
+            "WaitStopped",
+            "WatchSeat"
         ]
     );
 }

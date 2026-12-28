@@ -50,6 +50,8 @@ enum Kind {
   KIND_UNSPECIFIED = 0;
   KIND_TERMINAL = 1;
   KIND_CHILD = 2;
+  // A one-off request: a run of a role with no seat of its own to the person (in no list), whose process is its runner.
+  KIND_ONE_OFF = 3;
 }
 
 // Where a command comes from; the daemon sets it from the connection, never from the message.
@@ -57,6 +59,8 @@ enum Origin {
   ORIGIN_UNSPECIFIED = 0;
   ORIGIN_PERSON = 1;
   ORIGIN_AGENT = 2;
+  // The daemon's own: what it does for all its agents (a stop of every agent), and so also for a one-off request that no person or agent may name.
+  ORIGIN_DAEMON = 3;
 }
 
 message Caller {
@@ -126,6 +130,12 @@ enum Cause {
   CAUSE_LIMIT = 3;
   // The run's conversation was cleared: the seat goes on in a new one at once.
   CAUSE_CLEARED = 40;
+  // A run's record could not be opened: nothing is due, the person is told.
+  CAUSE_RECORD_DAMAGED = 60;
+  // The daemon speaks another protocol than the run's runner: the run was ended for it, and goes on in a new one.
+  CAUSE_UPGRADE = 61;
+  // An earlier agent of the seat runs where ctxloom cannot end it: nothing started, and the next try comes after a wait.
+  CAUSE_OLD_AGENT_RUNS = 62;
 }
 
 message OpenSeat {
@@ -284,6 +294,10 @@ message RecordTurnDone {
   repeated string messages = 2;
   ctxloom.next.words.v1.TurnEnd how = 3;
   string text = 4;
+  // The turn's ordinal in its run, from 1 (none, 0, for a turn that was over before the run began), and how many bytes of its text
+  // the run recorded as pieces: what a watcher that followed it has been shown.
+  uint32 turn = 5;
+  uint64 pieces = 6;
 }
 
 // The run's program is at the provider's usage limit and waits it out. `until`: seconds since the epoch, 0 when unknown.
@@ -416,6 +430,8 @@ message TurnDone {
   repeated string messages = 2;
   ctxloom.next.words.v1.TurnEnd how = 3;
   string text = 4;
+  uint32 turn = 5;
+  uint64 pieces = 6;
 }
 
 message LimitWaiting {

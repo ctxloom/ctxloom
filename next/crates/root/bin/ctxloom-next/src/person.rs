@@ -52,12 +52,17 @@ impl TerminalRunner {
 }
 
 impl Runner for TerminalRunner {
+    fn run_one_off(&self, order: TerminalOrder) -> Result<seat_cli::OneOffEnd, CliError> {
+        self.one_off(order)
+    }
+
     fn run(&self, order: TerminalOrder) -> Result<i32, CliError> {
         let seat = SeatName::from(order.seat.as_str());
         let args = runner::Args {
             run: RunId::from(order.run.as_str()),
             seat: seat.clone(),
             at: SeatedAt::Terminal,
+            one_off: false,
         };
         let host = runner::Host {
             env: &self.env,
@@ -69,6 +74,36 @@ impl Runner for TerminalRunner {
         let ended = tokio::task::block_in_place(|| self.runtime.block_on(runner::run(args, host)));
         match ended {
             Ok(code) => Ok(i32::from(code)),
+            Err(failure) => Err(CliError::RunnerFailed {
+                seat: order.seat,
+                ext_err_txt: format!("{} [{}]", crate::messages::say(&*failure), failure.code()),
+            }),
+        }
+    }
+}
+
+impl TerminalRunner {
+    /// The one-off request of `order`: this process is its runner, on pipes, until its first turn ends.
+    fn one_off(&self, order: TerminalOrder) -> Result<seat_cli::OneOffEnd, CliError> {
+        let seat = SeatName::from(order.seat.as_str());
+        let args = runner::Args {
+            run: RunId::from(order.run.as_str()),
+            seat: seat.clone(),
+            at: SeatedAt::Pipes,
+            one_off: true,
+        };
+        let host = runner::Host {
+            env: &self.env,
+            fs: Arc::clone(&self.fs),
+            places: &self.places,
+            seams: &self.seams,
+            // A test names its stand-in agent: a one-off request has no seat to name it by, so it is `one-off`.
+            agent_env: runner::agent_env(&self.seams, &SeatName::from("one-off")),
+        };
+        let ended =
+            tokio::task::block_in_place(|| self.runtime.block_on(runner::one_off(args, host)));
+        match ended {
+            Ok(ended) => Ok(runner::end_of(&order.run, &ended)),
             Err(failure) => Err(CliError::RunnerFailed {
                 seat: order.seat,
                 ext_err_txt: format!("{} [{}]", crate::messages::say(&*failure), failure.code()),
@@ -132,6 +167,8 @@ pub async fn execute(
     let terminal = std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
     // Refused before a daemon is started for it: only `run` and `seat resume` need a terminal.
     let wants_terminal = match &command {
+        // A one-off request is a script's too: it needs no terminal.
+        Command::Run(args) if args.one_shot.is_some() => None,
         Command::Run(_) => Some("run"),
         Command::Seat(seat_cli::SeatCommand::Resume { .. }) => Some("seat resume"),
         _ => None,
@@ -162,6 +199,59 @@ pub async fn execute(
         directory,
         new_id: &new_call_id,
     };
+    if let Command::Seat(seat_cli::SeatCommand::Transcript {
+        how: Some(seat_cli::TranscriptCommand::Watch { name }),
+        ..
+    }) = &command
+    {
+        // Followed as it comes: each thing is written and flushed when the daemon says it, and the command ends with the seat or with
+        // the person's Ctrl-C, which ends this program and nothing else. A daemon that was gone and serves again is another
+        // connection (its record is read again, and one is started if none serves), asked with the cursor that was kept.
+        let mut out = |text: &str| {
+            use std::io::Write as _;
+            let mut out = std::io::stdout().lock();
+            let _ = out.write_all(text.as_bytes());
+            let _ = out.flush();
+        };
+        let mut following = match seat_cli::Following::of(&ctx, name).await {
+            Ok(following) => following,
+            Err(error) => return Ok(show(&Outcome::refused(&error))),
+        };
+        let mut first = true;
+        loop {
+            // The desk of the daemon that serves now: the first is the one made above, the next are made when the daemon was gone.
+            let fresh = if first {
+                None
+            } else {
+                Some(
+                    self::desk(fs, places, seams, true)
+                        .await?
+                        .expect("a desk of a daemon that was started"),
+                )
+            };
+            let again = Context {
+                desk: fresh
+                    .as_ref()
+                    .map_or(ctx.desk, |d| d as &dyn seat_cli::Desk),
+                runner: ctx.runner,
+                stdin: ctx.stdin,
+                now: ctx.now,
+                zone: ctx.zone,
+                json: ctx.json,
+                terminal: ctx.terminal,
+                directory: ctx.directory.clone(),
+                new_id: ctx.new_id,
+            };
+            first = false;
+            match seat_cli::watch_on(&again, &mut following, &mut out).await {
+                Ok(()) => return Ok(ExitCode::SUCCESS),
+                Err(CliError::DaemonGone { .. }) => {
+                    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+                }
+                Err(error) => return Ok(show(&Outcome::refused(&error))),
+            }
+        }
+    }
     let outcome = match command {
         Command::Run(args) => seat_cli::run(&ctx, args).await,
         Command::Seat(command) => seat_cli::seat(&ctx, command).await,

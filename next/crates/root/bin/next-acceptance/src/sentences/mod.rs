@@ -8,9 +8,12 @@ mod facts;
 mod given;
 mod limits;
 mod more;
+mod one_off;
 mod seats;
 mod shown;
 mod then;
+mod upgrades;
+mod watch;
 mod when;
 
 use std::sync::OnceLock;
@@ -81,10 +84,13 @@ fn table() -> &'static [Sentence] {
         let mut table = Vec::new();
         // The specific first: what looks at (then), what does (when), and last what sets up, whose "its agent ..." takes the rest.
         clear::add(&mut table);
+        upgrades::add(&mut table);
         shown::add(&mut table);
         asks::add(&mut table);
         limits::add(&mut table);
+        one_off::add(&mut table);
         seats::add(&mut table);
+        watch::add(&mut table);
         then::add(&mut table);
         more::add(&mut table);
         when::add(&mut table);
@@ -125,7 +131,14 @@ pub fn dispatch(world: &mut World, text: &str) -> Check {
                     })
                     .collect(),
             );
-            return (sentence.run)(world, &args);
+            let began = std::time::Instant::now();
+            let done = (sentence.run)(world, &args);
+            // [inferred] `NEXT_ACCEPTANCE_TIMES` also names each step that took two seconds or more, so that a slow group shows where.
+            if std::env::var_os("NEXT_ACCEPTANCE_TIMES").is_some() && began.elapsed().as_secs() >= 2
+            {
+                eprintln!("  {:>6.1}s step: {text}", began.elapsed().as_secs_f32());
+            }
+            return done;
         }
     }
     use crate::groups::Group;

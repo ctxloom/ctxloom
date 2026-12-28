@@ -22,9 +22,10 @@ use local_record::Record;
 use local_serve::{DigestVerifier, LocalServer};
 use local_tls::CertNames;
 use process_env::EnvSnapshot;
+use runner_wire::spoken;
 use seat_bus::{client_options, endpoint_in, os_entropy, KeyFile, Keys};
 use seat_host::Places;
-use seat_ports::{Moment, PersonKeeper, PROTOCOL};
+use seat_ports::{Moment, PersonKeeper};
 use tokio::signal::unix::{signal, SignalKind};
 
 use crate::error::{boxed, Failure, NextError};
@@ -50,7 +51,7 @@ const GRACE: Duration = Duration::from_secs(5);
 
 /// What the daemon says: that it serves, and the protocol it speaks.
 pub fn serving_text() -> String {
-    format!("serving, protocol {PROTOCOL}")
+    format!("serving, protocol {}", spoken())
 }
 
 /// How often a daemon whose bus has not been started yet looks for its address.
@@ -132,8 +133,9 @@ async fn serve_local(
     Ok(server)
 }
 
-/// How old a dead letter is when the application puts it back by itself. [inferred] Half a minute.
-const PUT_BACK_AFTER: Duration = Duration::from_secs(30);
+/// How often what was set aside for a runner is put back and caught up by the daemon's own task, for a runner that comes back with
+/// no notice (one that was frozen). [inferred] Five seconds: a person waits for a message that a thawed runner has not received.
+const PUT_BACK_AFTER: Duration = Duration::from_secs(5);
 
 /// Serves until told to end by a signal, and ends cleanly.
 pub async fn serve(

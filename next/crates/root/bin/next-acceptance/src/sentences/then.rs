@@ -18,6 +18,9 @@ fn which(world: &World, seat: &str, wording: &str) -> Result<Run, Failure> {
         "the new run" | "a new run" | "the next run" | "the new one"
     );
     if new && runs.len() == 1 {
+        // A scenario that names no wait still has one: the clock stands still, and a child's restart is due after its first wait.
+        // [inferred] What can pass does; where nothing sleeps there is nothing to pass.
+        let _ = world.pass(std::time::Duration::from_secs(600));
         let _ = world.wait_agent(seat, "a new run's start", |events| {
             crate::world::runs_from(events).len() >= 2
         });
@@ -197,11 +200,13 @@ fn received(t: &mut Vec<Sentence>) {
     );
     sentence(t, r#"the agent of @Q received (.*)"#, |w, a| {
         w.cur = a.get(1).to_string();
-        let run = which(w, a.get(1), "the new run")?;
+        // The agent that there is: no new one is waited for (the wait runs to its backstop where none comes). A scenario that means
+        // a run after a restart says "the agent of a new run".
+        let run = which(w, a.get(1), "the last run")?;
         words_received(w, a.get(1), &run, a.get(2))
     });
     sentence(t, r#"its agent received (.*)"#, |w, a| {
-        let run = which(w, &w.cur.clone(), "the new run")?;
+        let run = which(w, &w.cur.clone(), "the last run")?;
         let seat = w.cur.clone();
         words_received(w, &seat, &run, a.get(1))
     });

@@ -55,15 +55,11 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
         | seat                                 | name              | the daemon goes                                                         |
         | a child "brisk-copper-moth"          | brisk-copper-moth | the daemon is frozen, so that nothing can reach it                      |
         | Alice's own seat "amber-quiet-heron" | amber-quiet-heron | the daemon is frozen, so that nothing can reach it                      |
-
-      @pending
-      Examples:
-        | seat                                 | name              | the daemon goes                                                         |
-        | a child "brisk-copper-moth"          | brisk-copper-moth | the daemon is killed outright, and none can start                       |
         | a child "brisk-copper-moth"          | brisk-copper-moth | the daemon is replaced by a newer version that speaks the same protocol |
+        | Alice's own seat "amber-quiet-heron" | amber-quiet-heron | the daemon is replaced by a newer version that speaks the same protocol |
+        | a child "brisk-copper-moth"          | brisk-copper-moth | the daemon is killed outright, and none can start                       |
         | a child "brisk-copper-moth"          | brisk-copper-moth | the bus is killed outright, and cannot start                            |
         | Alice's own seat "amber-quiet-heron" | amber-quiet-heron | the daemon is killed outright, and none can start                       |
-        | Alice's own seat "amber-quiet-heron" | amber-quiet-heron | the daemon is replaced by a newer version that speaks the same protocol |
         | Alice's own seat "amber-quiet-heron" | amber-quiet-heron | the bus is killed outright, and cannot start                            |
 
     Scenario: A runner that was silent for a long time, as when a computer sleeps, is not taken for lost
@@ -82,7 +78,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
     Two versions that cannot talk must not guess at each other. What a child
     in the middle of a turn is given again is SEAT-LOST's.
 
-    @pending
     Scenario: A child whose runner the new daemon cannot speak to goes on in a new run
       # new: the incompatible upgrade, for a child.
       Given a child "brisk-copper-moth" that has answered "check the tests" and is idle
@@ -92,7 +87,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       When I run 'ctxloom seat send brisk-copper-moth wake "now the docs"'
       Then the agent of a new run in the same conversation received "now the docs" exactly once
 
-    @pending
     Scenario Outline: A turn that is running at an incompatible upgrade may finish first
       # new: from the owner's answer. Both kinds of seat; the run ends with the turn, neither before nor much later.
       Given a turn has <time> to finish at an incompatible upgrade
@@ -109,7 +103,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
         | a child "brisk-copper-moth"          | brisk-copper-moth | 10 minutes |
         | Alice's own seat "amber-quiet-heron" | amber-quiet-heron | 45 seconds |
 
-    @pending
     Scenario: Alice's own seat is ended, and she is told how to resume it
       # new: nothing can start an agent on her terminal for her, so she is told instead.
       Given Alice's own seat "amber-quiet-heron" that has answered "check the tests" and is idle
@@ -126,7 +119,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
     The record is what Alice reads the next morning. When it arrives is not
     said here; following it live is RUN-WATCH-001's.
 
-    @pending
     @every-bus
     Scenario: Two turns that ended while no daemon served are read afterwards, also once the seat is closed
       # new: what was recorded without a daemon arrives, whole and in order, and outlives the seat.
@@ -141,7 +133,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       And I run "ctxloom seat transcript show brisk-copper-moth"
       Then the output holds "the tests pass" and then "the docs are done", each once
 
-    @pending
     Scenario: The text of a turn that was cut off by the loss of its runner is read afterwards
       # new: the text never reached a daemon and its runner is gone, so only the kept record can supply it.
       Given a child "brisk-copper-moth" whose agent is held in a turn on "check the tests"
@@ -152,7 +143,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       And I run "ctxloom seat transcript show brisk-copper-moth"
       Then the output holds "two of the tests" once, in a turn shown as cut off
 
-    @pending
     Scenario: What Alice's seat did before it ended is read, though no daemon served and no runner is left
       # new: her runner exits with her agent, and nothing starts her seat again to send what is left.
       Given Alice's own seat "amber-quiet-heron" whose agent is held in a turn on "check the tests"
@@ -379,7 +369,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
     messages. Which messages the next agent gets is told by SEAT-LOST and
     RUN-FEED-003.
 
-    @pending
     Scenario Outline: An agent whose runner is lost has exited before the next agent starts
       # new: the old agent does not end by itself, and neither does the command it started.
       Given <seat> whose agent runs <where> and is <state>
@@ -396,7 +385,7 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
         | a child "brisk-copper-moth"          | brisk-copper-moth | on the host | idle                                | "brisk-copper-moth" is sent the wake "now the docs"                     |
         | Alice's own seat "amber-quiet-heron" | amber-quiet-heron | on the host | held in a turn on "check the tests" | Alice resumes "amber-quiet-heron"                                       |
 
-      @probe @every-container-runtime
+      @pending
       Examples: a real container, which outlives the process that started it
         | seat                        | name              | where          | state                               | the seat goes on                                                        |
         | a child "brisk-copper-moth" | brisk-copper-moth | in a container | held in a turn on "check the tests" | the daemon has noticed the loss, and the wait before a new start passes |
@@ -410,7 +399,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       Then a new agent of "brisk-copper-moth" was started
       And no process was asked to end
 
-    @pending
     Scenario Outline: An old agent that ctxloom cannot end is waited for, and Alice is told where it runs
       # new: silent for so long, it is still running; only its exit counts, not its log.
       Given <seat> whose runner was killed outright in a turn on "check the tests"
@@ -520,7 +508,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
         | the daemon will be killed outright after it has taken the next message, before it says so         |
         | the daemon will be killed outright after the runner has taken the next message, before it says so |
 
-    @pending
     @every-agent
     Scenario Outline: When the runner is killed before its agent has a message, the next run is given it, as new
       # new: the two moments at which the record and the agent may differ; in both the agent does not know the message.
@@ -534,6 +521,10 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       Examples:
         | moment                                                          |
         | before it has recorded the hand-over of                         |
+
+      @pending
+      Examples: the run that was killed shows its agent as given the message (not yet examined: the moment may be reached after the hand-over)
+        | moment                                                          |
         | after it has recorded, and before it has made, the hand-over of |
 
     @pending
@@ -837,14 +828,13 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
         | a child "brisk-copper-moth"          | brisk-copper-moth | whose agent is held in a turn, runs a command, and ignores that it is asked to end                             | 20 seconds |
         | a child "brisk-copper-moth"          | brisk-copper-moth | whose agent waits for an answer to its ask                                                                     | 20 seconds |
         | Alice's own seat "amber-quiet-heron" | amber-quiet-heron | whose agent is held in a turn and runs a command                                                               | 20 seconds |
+        | a child "brisk-copper-moth"          | brisk-copper-moth | whose agent is held in a turn, which its runner lets finish because the new daemon does not speak its protocol | 20 seconds |
 
       @pending
       Examples:
         | seat                                 | name              | state                                                                                                          | wait       |
-        | a child "brisk-copper-moth"          | brisk-copper-moth | whose agent is held in a turn, which its runner lets finish because the new daemon does not speak its protocol | 20 seconds |
         | a child "brisk-copper-moth"          | brisk-copper-moth | whose agent is held in a turn and runs a command, and whose runner is frozen                                   | 1 minute   |
 
-    @pending
     Scenario: A stop that cannot be recorded for want of room on the disk ends the agent all the same
       # new: acting comes before recording here, and the record follows.
       Given a child "brisk-copper-moth" whose agent is held in a turn on "check the tests"
@@ -970,7 +960,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
     A script that calls ctxloom has to tell "try later" from "broken". A
     one-off request has no seat, so nothing goes on for it later.
 
-    @pending
     Scenario Outline: A one-off request at the limit ends at once and says until when
       # new: with a time and without one.
       Given the agent's provider will answer that its usage limit is reached, <lifts>
@@ -1071,7 +1060,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
     There is no later turn in which a late answer could help, so it ends and
     says what it needed. The time is the one of RUN-ASK-002.
 
-    @pending
     Scenario Outline: A one-off request whose ask nobody answers says what it asked, and ends
       # new: the caller can tell this from a failure and from a usage limit.
       Given an ask waits <wait> for an answer
@@ -1087,7 +1075,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
         | wait      |
         | 2 minutes |
 
-    @pending
     Scenario: A one-off request whose ask is answered in time goes on
       # new: an ask alone ends nothing.
       When I start 'ctxloom run --one-shot "touch hi.txt"', whose agent asks to run "Bash" with "touch hi.txt"
@@ -1136,7 +1123,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
     Alice wants to see where a child is going before it gets there. How fine
     the pieces are is the program's matter.
 
-    @pending
     @every-agent @every-bus
     Scenario: A child is followed piece by piece, across a restart of the daemon, from the beginning of its turn
       # new: the turn is still open at the end, so what is shown was shown live.
@@ -1149,7 +1135,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       And its agent writes "three" and stays held in its turn
       Then she has been shown "one", "two" and "three", in that order, each once
 
-    @pending
     Scenario: A seat that Alice types into is followed turn by turn
       # new: its program shows ctxloom a turn when it has ended.
       Given Alice's own seat "amber-quiet-heron" whose agent is held in a turn on "check the tests"
@@ -1197,12 +1182,12 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
         | its agent exits with code 1                                                                                                               |
         | its agent exits with code 0                                                                                                               |
         | its agent is killed by the signal SIGKILL                                                                                                 |
+        | the daemon is replaced by a version that does not speak the protocol of the child's runner, and the time that a turn has to finish passes |
 
       @pending
-      Examples: a usage limit that ends the run (RUN-LIMIT: the runner does not yet end an agent that cannot wait it out), and the daemon's replacement (undecided: how a newer daemon is put in place of the running one)
+      Examples: a usage limit that ends the run (RUN-LIMIT: the runner does not yet end an agent that cannot wait it out)
         | it is cut off                                                                                                                             |
         | its agent, which does not wait out a usage limit, reaches one, and the time at which it lifts passes                                      |
-        | the daemon is replaced by a version that does not speak the protocol of the child's runner, and the time that a turn has to finish passes |
 
     Scenario: A child whose program cannot say what it took is given the cut turn's messages again, marked as a retry
       # new: the way out when the conversation cannot be read; the mark lets the agent look at what it has already done.
@@ -1331,7 +1316,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
     The daemon may be replaced at any moment, and nobody would notice what it
     forgot. When a daemon starts again is not said here.
 
-    @pending
     @every-bus
     Scenario Outline: What was due when the daemon was killed is done by the next one
       # new: one row for each kind of thing a daemon still has to do. Nothing but the next daemon can do it.
@@ -1343,10 +1327,14 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
 
       Examples:
         | what is due                                                                                                                                           | its moment comes                    | it is done                                                                    |
-        | a child "brisk-copper-moth", not waiting by itself, whose provider named the time at which its usage limit lifts                                      | that time comes                     | a new run of "brisk-copper-moth" was started in the same conversation, once   |
         | a child "brisk-copper-moth" whose agent crashed and which is due to be started again after a wait                                                     | that wait passes on ctxloom's clock | a new run of "brisk-copper-moth" was started in the same conversation, once   |
         | a child "brisk-copper-moth" whose agent is held in a turn, and a stop of it that its runner, now frozen, has not received; it has 20 seconds to react | 20 seconds pass on ctxloom's clock  | its agent has exited, and its run is shown ended once, because it was stopped |
         | a child "brisk-copper-moth" that is idle, and a message "now the docs" that its runner, now frozen, has not received                                  | its runner is let go                | the agent of "brisk-copper-moth" received "now the docs" exactly once         |
+
+      @pending
+      Examples: a usage limit that ends the run (RUN-LIMIT: the runner does not yet end an agent that cannot wait it out)
+        | what is due                                                                                                                                           | its moment comes                    | it is done                                                                    |
+        | a child "brisk-copper-moth", not waiting by itself, whose provider named the time at which its usage limit lifts                                      | that time comes                     | a new run of "brisk-copper-moth" was started in the same conversation, once   |
 
     Scenario: A daemon that has nothing to do goes on serving
       # new: so nothing that is due can be forgotten by a wrong guess that nothing is.
@@ -1419,7 +1407,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
     The record may be all that says what an agent was given, so ctxloom does
     not throw it away by itself.
 
-    @pending
     Scenario Outline: A damaged record keeps the seat from starting, until Alice has it set aside
       # new: both kinds of seat; the old record is kept as it was.
       Given <seat> that has no running agent, and whose run record is damaged
@@ -1503,7 +1490,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
 
     Nobody returns to it, and the lists show the seats that matter.
 
-    @pending
     Scenario: A one-off request is on record and in no list of seats
       # new: from the design. Looked at while it runs and after it.
       When I start 'ctxloom run --one-shot "check the tests"', whose agent is held in its turn

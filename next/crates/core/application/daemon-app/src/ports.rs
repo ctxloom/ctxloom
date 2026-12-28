@@ -38,6 +38,9 @@ pub struct Times {
     pub stop_wait: Duration,
     /// How long an ask of an agent waits for an answer before its run declines it.
     pub ask_wait: Duration,
+    /// How long a turn that runs has to finish when the daemon and its runner speak versions that cannot talk, before the runner ends
+    /// the run.
+    pub turn_wait: Duration,
     pub allow_prompts_off_on_host: bool,
 }
 
@@ -106,4 +109,6 @@ pub struct Outside {
     pub running: Arc<dyn RunningAgents>,
     pub log: Arc<dyn Log>,
     pub names: Arc<dyn SeatNames>,
+    /// The kept records of the runs, read when a run's runner is gone.
+    pub records: Arc<dyn seat_ports::RunRecords>,
 }

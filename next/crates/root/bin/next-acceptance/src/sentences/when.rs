@@ -4,7 +4,7 @@ use cucumber::codegen::Regex;
 use serde_json::json;
 
 use super::{sentence, Sentence};
-use crate::driver::layout::parse_duration;
+use crate::driver::layout::{moments, parse_duration};
 use crate::reasons::{expect, no_daemon, wrong, Check};
 use crate::world::World;
 
@@ -55,8 +55,11 @@ fn sends(world: &mut World, to: &str, text: &str) -> Check {
 
 /// A seat is resumed in a terminal of Alice's, as the command needs one. A seat of her own goes on there; a child goes on in the
 /// background, and the command ends. T1: that a resume ended with a failure is a wrong answer, and not a "next run" that is the old one.
-fn resume(world: &mut World, name: &str) -> Check {
+pub fn resume(world: &mut World, name: &str) -> Check {
     world.cur = name.to_string();
+    if world.damaged.contains_key(name) || world.old_agents.contains(name) {
+        return resume_refused(world, name);
+    }
     let own = world.seats.get(name).is_none_or(|s| s.own);
     let runs = world.runs_of(name).len();
     let terminal = world
@@ -83,6 +86,28 @@ fn resume(world: &mut World, name: &str) -> Check {
     })?;
     world.extra_terminals.push(terminal);
     world.wait_event(name, "ready", runs + 1).map(|_| ())
+}
+
+/// A resume that meets a record that cannot be opened: the agent is never started, and the command (which is the runner itself, on
+/// Alice's terminal, for a seat of her own) ends with what it says.
+fn resume_refused(world: &mut World, name: &str) -> Check {
+    let own = world.seats.get(name).is_none_or(|s| s.own);
+    let terminal = world
+        .d
+        .terminal(&["seat".into(), "resume".into(), name.into()])?;
+    let pid = terminal.child.id();
+    expect(
+        world.d.wait_gone(pid, crate::agent_handle::deadline()),
+        || format!("`ctxloom seat resume {name}` did not end"),
+    )?;
+    if own {
+        if let Some(seat) = world.seats.get_mut(name) {
+            seat.terminal = Some(terminal);
+        }
+    } else {
+        world.extra_terminals.push(terminal);
+    }
+    Ok(())
 }
 
 fn launch_in_role(world: &mut World, role: &str, own: bool) -> Check {
@@ -114,7 +139,15 @@ fn commands(t: &mut Vec<Sentence>) {
         |w, a| w.cmd(a.get(1)),
     );
     sentence(t, r#"(?:I run|Alice runs) '(.*)'"#, |w, a| w.cmd(a.get(1)));
-    sentence(t, r#"I start "(.*)""#, |w, a| w.start_cmd(a.get(1)));
+    sentence(t, r#"I start "(.*)""#, |w, a| {
+        w.start_cmd(a.get(1))?;
+        // A stop that was started is not yet the daemon's: what follows (the clock moved by the wait) must find the seat stopping,
+        // or the stop's own time would be counted from a moment after the clock was moved and never come.
+        match a.get(1).strip_prefix("ctxloom seat stop ") {
+            Some(name) => wait_until_stopping(w, name.trim()),
+            None => Ok(()),
+        }
+    });
     sentence(t, r#"Alice resumes @Q( from another terminal)?"#, |w, a| {
         if a.get(2).is_empty() {
             resume(w, a.get(1))
@@ -122,15 +155,6 @@ fn commands(t: &mut Vec<Sentence>) {
             w.resume_from_another_terminal(a.get(1))
         }
     });
-    sentence(
-        t,
-        r#"Alice has the run record of @Q set aside, and resumes @Q"#,
-        |w, _| {
-            w.undecided(
-                "the command that sets a damaged run record aside (out of the slice: SEAT-STORE)",
-            )
-        },
-    );
     sentence(
         t,
         "an orchestrator launches a child in the role @Q",
@@ -177,6 +201,10 @@ fn commands(t: &mut Vec<Sentence>) {
         t,
         "a ctxloom daemon starts serving for this home",
         |w, _| {
+            // A daemon that was killed is started again by its supervisor after a wait by the machine's time: the scenario's clock is
+            // not moved here, since what is due on it (a restart of an agent) is for the steps that follow to say. One that was
+            // held at its start is let go.
+            let _ = w.d.moments.release(STARTING_MOMENT);
             w.cmd("ctxloom seat list")?;
             expect_daemon(w)
         },
@@ -186,7 +214,16 @@ fn commands(t: &mut Vec<Sentence>) {
 fn messages(t: &mut Vec<Sentence>) {
     sentence(t, r#"@Q is sent (.*)"#, |w, a| {
         w.cur = a.get(1).to_string();
-        sends(w, a.get(1), a.get(2))
+        sends(w, a.get(1), a.get(2))?;
+        // A runner that is held has been told of each message once the run has it (it is held when it is told that a message was
+        // posted): the scenario goes on to let it go only then, so that it is let go with every message at the run.
+        let moment = moments::runner_busy(a.get(1));
+        if w.armed.contains(&moment) {
+            let sent = Regex::new(r#"the (?:wake|steer|urgent|interrupt) ""#)
+                .map_or(1, |re| re.find_iter(a.get(2)).count());
+            w.d.wait_held(&moment, sent)?;
+        }
+        Ok(())
     });
     sentence(t, r#"Alice sends @Q (the wake .*)"#, |w, a| {
         sends(w, a.get(1), a.get(2))
@@ -267,8 +304,15 @@ fn deaths(t: &mut Vec<Sentence>) {
     });
     sentence(
         t,
-        r"the daemon is killed outright(?:, and none can start)?",
-        |w, _| {
+        r"the daemon is killed outright(, and none can start)?",
+        |w, a| {
+            // None can start: the daemon that the supervisor starts in its place is held where it starts, until a step lets it serve.
+            if !a.get(1).is_empty() {
+                w.d.moments
+                    .hold(STARTING_MOMENT)
+                    .map_err(|e| wrong(e.to_string()))?;
+                w.armed.push(STARTING_MOMENT.to_owned());
+            }
             let daemons = w.d.daemons();
             if daemons.is_empty() {
                 return Err(no_daemon(
@@ -418,3 +462,32 @@ fn starts(t: &mut Vec<Sentence>) {
         w.agent(&name).order(&json!({"op":"hook","event":"UserPromptSubmit","payload":{"prompt":"a hook calls"}})).map_err(|e| wrong(e.to_string()))
     });
 }
+
+/// Waits, bounded, until `seat show` says that the seat is stopping (or is stopped, when the stop was quick). The last command of the
+/// world is the one that was started and is not read.
+pub(super) fn wait_until_stopping(world: &mut World, name: &str) -> Check {
+    let began = std::time::Instant::now();
+    loop {
+        let ran = world.d.run(&[
+            "seat".into(),
+            "show".into(),
+            name.into(),
+            "--format".into(),
+            "json".into(),
+        ])?;
+        let said = ran.said();
+        if said.contains("\"stopping\"") || said.contains("\"stopped\"") {
+            return Ok(());
+        }
+        if began.elapsed() > crate::agent_handle::deadline() {
+            return Err(wrong(format!(
+                "the daemon did not have the stop of {name} within {}s: {said}",
+                crate::agent_handle::deadline().as_secs()
+            )));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
+/// Where a daemon that is started is held when none can start.
+const STARTING_MOMENT: &str = "daemon-starting";

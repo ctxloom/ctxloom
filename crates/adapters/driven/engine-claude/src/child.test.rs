@@ -135,12 +135,18 @@ fn message(id: &str, text: &str) -> ChildMessage {
 }
 
 impl Running {
-    /// The next observation.
+    /// The next observation, but for the pieces of text (`Said`), which `the_text_...` tests of the conversation hold.
     fn next(&mut self) -> ChildObservation {
-        self.child
-            .observations
-            .next()
-            .expect("the child says more before it exits")
+        loop {
+            let observation = self
+                .child
+                .observations
+                .next()
+                .expect("the child says more before it exits");
+            if !matches!(observation, ChildObservation::Said { .. }) {
+                return observation;
+            }
+        }
     }
 
     /// The observations up to and including the first `until` accepts.

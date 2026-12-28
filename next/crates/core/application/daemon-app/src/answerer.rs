@@ -7,7 +7,8 @@ use futures::future::BoxFuture;
 use futures::FutureExt as _;
 use runner_wire::wire::{
     ChildCleared, ChildClosed, ChildOpened, ChildStopped, ClearChild, CloseChild, NothingToStart,
-    OpenChild, Order, SeatInfo, Seats, SendMessage, Sent, StopChild, WhatToStart,
+    OpenChild, Order, RecordDamaged, RunEndedUnrecorded, SeatInfo, Seats, SendMessage, Sent,
+    StopChild, Text, TextHeld, Told, WhatToStart,
 };
 use runner_wire::{DaemonAnswers, Refusal, ToStart, Who};
 use seat::domain::{
@@ -153,18 +154,72 @@ impl Answerer {
             .iter()
             .map(crate::default_post_to_run::wire_text)
             .collect();
+        let times = self.core.work.outside.config.times();
         Ok(ToStart::Order(Order {
             loadout: Some(words::wire::Loadout::from(loadout)),
             resume: facts.resume.get(&ask.run).cloned().unwrap_or_default(),
             texts,
-            ask_wait_seconds: self
-                .core
-                .work
-                .outside
-                .config
-                .times()
-                .map_or(300, |t| t.ask_wait.as_secs()),
+            ask_wait_seconds: times.as_ref().map_or(300, |t| t.ask_wait.as_secs()),
+            turn_wait_seconds: times.as_ref().map_or(600, |t| t.turn_wait.as_secs()),
         }))
+    }
+
+    async fn record_damaged(&self, who: Who, ask: RecordDamaged) -> Result<Told, Refusal> {
+        use seat::words::Ending;
+        if who.seat != seat_of(&ask.run) {
+            return Err(no_seat(&who.seat));
+        }
+        // What the person reads: where it is, what was said of it, and what is to be done or waited for.
+        let (ending, why) = match ask.ending {
+            62 => (
+                Ending::OldAgentRuns,
+                format!(
+                    "an agent of an earlier run of {seat} still runs where ctxloom cannot end it ({place}: {problem}); {seat} goes on when it has exited, which is looked for again after a wait",
+                    seat = who.seat,
+                    place = ask.file,
+                    problem = ask.problem
+                ),
+            ),
+            _ => (
+                Ending::RecordDamaged,
+                format!(
+                    "the run record of {seat} cannot be opened ({file}): {problem}; it is left as it is, and nothing starts until it is set aside: ctxloom seat set-aside-record {seat}",
+                    seat = who.seat,
+                    file = ask.file,
+                    problem = ask.problem
+                ),
+            ),
+        };
+        self.core
+            .work
+            .tell_never_began(&ask.run, ending, &why)
+            .await
+            .map_err(unavailable)?;
+        Ok(Told {})
+    }
+
+    async fn run_ended_unrecorded(
+        &self,
+        who: Who,
+        ask: RunEndedUnrecorded,
+    ) -> Result<Told, Refusal> {
+        use seat::words::Ending;
+        if who.seat != seat_of(&ask.run) {
+            return Err(no_seat(&who.seat));
+        }
+        // What a run can end as when it cannot say so itself: only what an agent's exit and a stop are.
+        let ending = match ask.ending {
+            1 => Ending::Exited,
+            2 => Ending::Killed,
+            3 => Ending::Stopped,
+            _ => return Err(unavailable("an end that a run cannot tell by this")),
+        };
+        self.core
+            .work
+            .tell_run_ended_unrecorded(&ask.run, ending, ask.code, ask.signal)
+            .await
+            .map_err(unavailable)?;
+        Ok(Told {})
     }
 
     async fn open_child(&self, who: Who, ask: OpenChild) -> Result<ChildOpened, Refusal> {
@@ -283,6 +338,7 @@ impl Answerer {
         Ok(Seats {
             seats: rows
                 .iter()
+                .filter(|r| !r.one_off)
                 .map(|r| SeatInfo {
                     name: r.name.clone(),
                     role: r.role.clone(),
@@ -329,5 +385,34 @@ impl DaemonAnswers for Answerer {
 
     fn list_seats(&self, _: Who) -> BoxFuture<'_, Result<Seats, Refusal>> {
         self.seats().boxed()
+    }
+
+    fn record_damaged(&self, who: Who, ask: RecordDamaged) -> BoxFuture<'_, Result<Told, Refusal>> {
+        self.record_damaged(who, ask).boxed()
+    }
+
+    fn run_ended_unrecorded(
+        &self,
+        who: Who,
+        ask: RunEndedUnrecorded,
+    ) -> BoxFuture<'_, Result<Told, Refusal>> {
+        self.run_ended_unrecorded(who, ask).boxed()
+    }
+
+    /// The text of the seat's turn, held in memory for watchers. The seat is the one the runner names, and it holds only its own.
+    fn text(&self, who: Who, ask: Text) -> BoxFuture<'_, Result<TextHeld, Refusal>> {
+        async move {
+            let held = self
+                .core
+                .work
+                .texts
+                .tell(&who.seat, &ask.run, ask.turn, ask.offset, &ask.text);
+            Ok(TextHeld {
+                run: held.run,
+                turn: held.turn,
+                have: held.text.len() as u64,
+            })
+        }
+        .boxed()
     }
 }

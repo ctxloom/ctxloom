@@ -25,6 +25,8 @@ pub enum Fact {
     Middle,
     Role(String),
     NoRunningAgent,
+    /// The seat's newest run record is spoilt, so that it cannot be opened.
+    RecordDamaged,
     Refuses(String),
     Crashes(String),
     Nothing,
@@ -36,7 +38,9 @@ pub enum Fact {
     RunnerFrozen,
     Silent,
     StartHeld,
-    /// T3. A runner that a newer daemon cannot speak to: no seam makes one.
+    /// The agent has written this in the turn that it is held in.
+    Wrote(String),
+    /// A runner that a newer daemon cannot speak to: the test home names another protocol for the daemon that follows.
     Protocol,
     Crashed,
     ExitedWith {
@@ -44,6 +48,8 @@ pub enum Fact {
         task: String,
     },
     RunnerKilledNoDaemon,
+    /// The runner of the seat was killed outright in a turn on `task`; its daemon serves, and its agent goes on.
+    RunnerKilled(String),
     Way(String),
     SteerNotUrgent,
     EveryWay,
@@ -95,6 +101,7 @@ fn patterns() -> &'static [Pattern] {
     P.get_or_init(|| {
         let q = r#""([^"]*)""#;
         let table: Vec<Row> = vec![
+            (format!(r", in which it has written {q}"), |g| Fact::Wrote(g[1].clone())),
             (format!(r"(?:whose agent )?(?:is )?held in a turn on {q}, which the steer {q} has joined"), |g| Fact::Held { task: g[1].clone(), joined: Some(g[2].clone()) }),
             (format!(r"(?:whose agent )?(?:is )?held in a turn on {q}"), |g| Fact::Held { task: g[1].clone(), joined: None }),
             (format!(r"whose agent exited with code (\d+) in a turn on {q}"), |g| Fact::ExitedWith { code: g[1].parse().unwrap_or(1), task: g[2].clone() }),
@@ -102,6 +109,7 @@ fn patterns() -> &'static [Pattern] {
             (r"whose start is held before its agent is launched".to_string(), |_| Fact::StartHeld),
             (r"whose agent crashed and which is due to be started again after a wait".to_string(), |_| Fact::Crashed),
             (r"whose runner is killed outright in a turn, while no daemon serves".to_string(), |_| Fact::RunnerKilledNoDaemon),
+            (format!(r"whose runner was killed outright in a turn on {q}"), |g| Fact::RunnerKilled(g[1].clone())),
             (r"whose agent has steer but not urgent".to_string(), |_| Fact::SteerNotUrgent),
             (r"whose agent has every way of delivery".to_string(), |_| Fact::EveryWay),
             (r"whose agent has the way (\w+)(?:, and)?".to_string(), |g| Fact::Way(g[1].clone())),
@@ -143,6 +151,7 @@ fn patterns() -> &'static [Pattern] {
             }),
             (format!(r"that was started in the role {q}"), |g| Fact::Role(g[1].clone())),
             (r"that has no running agent".to_string(), |_| Fact::NoRunningAgent),
+            (r"whose run record is damaged".to_string(), |_| Fact::RecordDamaged),
         ];
         table.into_iter().map(|(p, f)| (Regex::new(&p).unwrap_or_else(|e| panic!("{p}: {e}")), f)).collect()
     })
@@ -210,6 +219,7 @@ fn first_task(facts: &[Fact]) -> Option<String> {
         | Fact::Refuses(task)
         | Fact::Crashes(task)
         | Fact::ExitedWith { task, .. }
+        | Fact::RunnerKilled(task)
         | Fact::LimitInTurn { task, .. } => Some(task.clone()),
         _ => None,
     })
@@ -253,6 +263,7 @@ fn plan_of(world: &mut World, name: &str, facts: &[Fact]) -> Check {
                 | Fact::Refuses(_)
                 | Fact::ExitedWith { .. }
                 | Fact::RunnerKilledNoDaemon
+                | Fact::RunnerKilled(_)
                 | Fact::AsksOnScreen { .. }
         )
     });
@@ -289,11 +300,6 @@ fn plan_of(world: &mut World, name: &str, facts: &[Fact]) -> Check {
         world.plan(name)["ignore"] = json!(["TERM"]);
         world.plan(name)["deaf"] = json!(true);
     }
-    if has(|f| matches!(f, Fact::Protocol)) {
-        return Err(crate::reasons::undecided(
-            "how a runner is made that the new daemon does not speak to: the protocol number is one constant of the program, and no seam of a test home changes it, so the row would repeat a plain stop",
-        ));
-    }
     if has(|f| matches!(f, Fact::StartHeld)) {
         let moment = crate::driver::layout::moments::before_launch(name);
         world
@@ -323,6 +329,7 @@ pub fn realize(world: &mut World, clause: &Clause) -> Check {
                 | Fact::Refuses(_)
                 | Fact::ExitedWith { .. }
                 | Fact::RunnerKilledNoDaemon
+                | Fact::RunnerKilled(_)
                 | Fact::AsksOnScreen { .. }
         )
     });
@@ -400,6 +407,40 @@ fn sender(facts: &[Fact]) -> Option<String> {
     })
 }
 
+/// Waits, bounded, until the daemon's record has every turn that the agent of `name` has ended: the agent's own word that a turn ended
+/// is before the run has recorded it, and a message that is posted in between is decided on by the run at that end (a wake goes to
+/// an agent that was idle) and not by what comes after. The last command of the world is not read.
+fn wait_turns_recorded(world: &mut World, name: &str) -> Check {
+    let ended = world.agent(name).events_of("turn-ended").len();
+    if ended == 0 {
+        return Ok(());
+    }
+    let began = std::time::Instant::now();
+    loop {
+        let ran = world.d.run(&[
+            "seat".into(),
+            "transcript".into(),
+            name.into(),
+            "--format".into(),
+            "json".into(),
+        ])?;
+        let turns = serde_json::from_str::<serde_json::Value>(&ran.said())
+            .ok()
+            .and_then(|v| v.as_array().map(Vec::len))
+            .unwrap_or(0);
+        if turns >= ended {
+            return Ok(());
+        }
+        if began.elapsed() > crate::agent_handle::deadline() {
+            return Err(wrong(format!(
+                "the daemon has {turns} of the {ended} turns of {name} within {}s",
+                crate::agent_handle::deadline().as_secs()
+            )));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
 fn send_and_wait_begun(
     world: &mut World,
     name: &str,
@@ -424,6 +465,7 @@ fn send_and_wait_begun(
             "turn-ended",
             world.agent(name).events_of("turn-ended").len().max(1),
         )?;
+        wait_turns_recorded(world, name)?;
     }
     Ok(())
 }
@@ -445,9 +487,15 @@ fn apply(world: &mut World, name: &str, fact: &Fact, existed: bool) -> Check {
                 world.wait_event(name, "joined", before + 1)?;
             }
         }
+        Fact::Wrote(text) => crate::sentences::agents::run(
+            world,
+            name,
+            &[crate::sentences::agents::Action::Write(text.clone())],
+        )?,
         Fact::Answered(task) if existed => send_and_wait_begun(world, name, task, true, None)?,
         Fact::Answered(_) => {
             world.wait_event(name, "turn-ended", 1)?;
+            wait_turns_recorded(world, name)?;
         }
         Fact::LimitInTurn { task, named } if existed => {
             let at = named.then(|| world.now_secs() + crate::sentences::agents::LIMIT_LIFTS_IN);
@@ -489,6 +537,12 @@ fn apply(world: &mut World, name: &str, fact: &Fact, existed: bool) -> Check {
             world.folders.insert(name.to_string(), (folder, branch));
         }
         Fact::Stopped => world.cmd(&format!("ctxloom seat stop {name}"))?,
+        Fact::RecordDamaged => super::upgrades::spoil(world, name)?,
+        // The daemon is put in place of the running one, by one that speaks another protocol: the runner of the seat has learned of it.
+        Fact::Protocol => {
+            world.cur = name.to_owned();
+            super::upgrades::replaced_by_another_protocol(world)?;
+        }
         Fact::HasChild(child) => {
             world.launch_child(child, Some(name), "developer", "stand by")?;
             world.cur = name.to_string();
@@ -540,6 +594,24 @@ fn apply(world: &mut World, name: &str, fact: &Fact, existed: bool) -> Check {
             World::signal(&daemons, libc::SIGKILL);
             World::signal(&world.require_runner(name)?, libc::SIGKILL);
         }
+        Fact::RunnerKilled(_) => {
+            // The agent goes on though its runner is lost: that is what makes it an old agent that something has to end.
+            order(world, name, json!({"op":"linger","on":true}))?;
+            order(
+                world,
+                name,
+                json!({"op":"ignore","signals":["HUP"],"commands":true}),
+            )?;
+            world.settle();
+            let pids = world.require_runner(name)?;
+            World::signal(&pids, libc::SIGKILL);
+            for pid in pids {
+                crate::reasons::expect(
+                    world.d.wait_gone(pid, crate::agent_handle::deadline()),
+                    || format!("the runner of {name} (process {pid}) was not killed"),
+                )?;
+            }
+        }
         Fact::AsksOnScreen { tool, input } => {
             order(
                 world,
@@ -555,14 +627,28 @@ fn apply(world: &mut World, name: &str, fact: &Fact, existed: bool) -> Check {
         Fact::StopNotReceived => {
             World::signal(&world.require_runner(name)?, libc::SIGSTOP);
             world.start_cmd(&format!("ctxloom seat stop {name}"))?;
+            // The stop is the daemon's once the seat is stopping: a daemon that is killed before has recorded nothing that is due, and
+            // the stop (a command that stays, as its runner does not answer) is lost with it.
+            super::when::wait_until_stopping(world, name)?;
         }
         Fact::MessageNotReceived(text) => {
             World::signal(&world.require_runner(name)?, libc::SIGSTOP);
             world.start_cmd(&format!("ctxloom seat send {name} wake \"{text}\""))?;
+            // The seat has the message once the command that sends it has its answer: a daemon that is killed before it is not
+            // holding anything that is due. A command that stays (nothing answers it) is not waited for for ever.
+            world.wait_last_started_ended(std::time::Duration::from_secs(10));
         }
-        Fact::Idle
-        | Fact::Nothing
-        | Fact::Protocol
+        Fact::Idle => {
+            // An idle child has answered the task that it was launched with: until the run has that on record, a message that is sent
+            // is handed over by the end of that turn and not by what comes after.
+            if world.seats.get(name).is_some_and(|s| !s.own) {
+                world.wait_event(name, "turn-begun", 1)?;
+                let begun = world.agent(name).events_of("turn-begun").len();
+                world.wait_event(name, "turn-ended", begun)?;
+                wait_turns_recorded(world, name)?;
+            }
+        }
+        Fact::Nothing
         | Fact::IgnoresStop
         | Fact::Middle
         | Fact::Role(_)

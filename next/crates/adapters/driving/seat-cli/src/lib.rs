@@ -12,14 +12,16 @@ mod commands;
 mod desk;
 mod error;
 mod names;
+mod one_off;
 mod plain;
 mod render;
 #[cfg(test)]
 mod script;
 
 pub use commands::{
-    config, daemon_stop, inbox, run, seat, ConfigCommand, Context, Format, InboxCommand, Outcome,
-    RunArgs, Runner, SeatCommand, Stdin, WayArg, REFUSED, WRITTEN_WRONGLY,
+    config, daemon_stop, inbox, run, seat, watch, watch_on, ConfigCommand, Context, Following,
+    Format, InboxCommand, OneOffEnd, OneOffHow, Outcome, RunArgs, Runner, SeatCommand, Stdin,
+    TranscriptCommand, WayArg, EXIT_CODES, REFUSED, UNANSWERED_ASK, USAGE_LIMIT, WRITTEN_WRONGLY,
 };
 pub use desk::{new_call_id, Desk, GrpcDesk, Patience};
 pub use door_proto::person::v1::TerminalOrder;
@@ -126,6 +128,20 @@ pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
             entry: s("calm-amber-otter"),
         }),
         Box::new(CliError::NoText),
+        Box::new(CliError::NoRequest),
+        Box::new(CliError::UsageLimit {
+            lifts: s("it lifts at 18:42"),
+        }),
+        Box::new(CliError::AskUnanswered {
+            ask: s("calm-amber-otter"),
+            tool: s("Bash"),
+            input: s("touch hi.txt"),
+        }),
+        Box::new(CliError::OneOffFailed {
+            why: s("its agent ended with code 1"),
+        }),
+        Box::new(CliError::Interrupted { signal: 2 }),
+        Box::new(CliError::NoSeatGiven),
         Box::new(CliError::StdinUnreadable {
             ext_err_txt: s("broken pipe"),
         }),

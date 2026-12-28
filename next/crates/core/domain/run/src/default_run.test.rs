@@ -62,6 +62,7 @@ fn turn_ended(ids: &[&str], how: TurnEnd) -> RecordTurnEnded {
         messages: ids.iter().map(|s| (*s).to_owned()).collect(),
         how,
         text: "said".to_owned(),
+        goes_on: false,
     }
 }
 fn refused(id: &str) -> RecordMessageRefused {
@@ -135,6 +136,13 @@ impl Scene {
     }
     fn turn_ended(&mut self, ids: &[&str], how: TurnEnd) -> Vec<RunEvent> {
         let events = self.0.turn_ended(&turn_ended(ids, how));
+        self.take(events)
+    }
+    /// A turn that ends while the program goes on with a turn of its own for what it did not name.
+    fn turn_ended_going_on(&mut self, ids: &[&str]) -> Vec<RunEvent> {
+        let mut fact = turn_ended(ids, TurnEnd::Answered);
+        fact.goes_on = true;
+        let events = self.0.turn_ended(&fact);
         self.take(events)
     }
     fn refused(&mut self, id: &str) -> Vec<RunEvent> {
@@ -278,6 +286,38 @@ fn what_is_posted_while_the_runner_is_held_goes_by_urgency_when_it_is_ready() {
     assert_eq!(given, ["five", "four", "three", "one", "two"]);
 }
 
+/// RUN-FEED-004: a decision that hands several messages over says, with each, which of them follow, so that whoever acts on the
+/// first knows of the rest at once: the agent may end its turn for the first before the others have been looked at, and the turn
+/// that ends must then be known to go on for them.
+#[test]
+fn each_hand_over_of_one_decision_names_those_that_follow_it() {
+    let mut s = Scene::ready(ALL);
+    for (id, way) in [
+        ("one", Way::Wake),
+        ("three", Way::Steer),
+        ("four", Way::Urgent),
+        ("five", Way::Interrupt),
+    ] {
+        s.post_only(text(id, way));
+    }
+    let events = s.ready_for_hand_over();
+    let after: Vec<(String, Vec<String>)> = handed(&events)
+        .into_iter()
+        .map(|h| (h.message, h.following))
+        .collect();
+    assert_eq!(
+        after,
+        [
+            (
+                "five".to_owned(),
+                vec!["four".to_owned(), "three".to_owned()]
+            ),
+            ("four".to_owned(), vec!["three".to_owned()]),
+            ("three".to_owned(), Vec::new()),
+        ]
+    );
+}
+
 /// A ready fact that comes before the begin (a message was posted to a run that is only wished) hands nothing over: the message is
 /// kept, and given once when the run has begun and its agent is up.
 #[test]
@@ -289,6 +329,56 @@ fn a_ready_runner_before_the_begin_hands_nothing_over() {
     s.take(begun);
     assert_eq!(s.ready_for_hand_over(), []);
     assert_eq!(ids(&s.agent_started()), ["m1"]);
+}
+
+/// RUN-FEED-004, seen in the record: a program that takes each message in a turn of its own ends the first one's turn before it
+/// begins the next, and says so (`goes_on`). What was given with it is still in a turn, so a wake is not handed over between the
+/// two, and the wakes go in the order of their age.
+#[test]
+fn a_turn_goes_on_while_the_program_says_that_it_goes_on_for_what_was_given_with_it() {
+    let mut s = Scene::ready(ALL);
+    for (id, way) in [
+        ("one", Way::Wake),
+        ("three", Way::Steer),
+        ("five", Way::Interrupt),
+    ] {
+        s.post_only(text(id, way));
+    }
+    assert_eq!(ids(&s.ready_for_hand_over()), ["five", "three"]);
+    let events = s.turn_ended_going_on(&["five"]);
+    assert_eq!(ids(&events), [] as [&str; 0], "{events:?}");
+    assert_eq!(s.0.turn(), Turn::Running);
+    s.turn_started(&["three"]);
+    assert_eq!(ids(&s.turn_ended(&["three"], TurnEnd::Answered)), ["one"]);
+}
+
+/// A turn that names some of what was given and says nothing of going on ends: a program that is idle says so, and what it did not
+/// name is not known to be answered (a terminal's steer that was read inside a tool has no hook), which must not keep a turn alive for
+/// ever.
+#[test]
+fn a_turn_that_names_some_of_what_was_given_ends_when_the_program_does_not_go_on() {
+    let mut s = Scene::ready(ALL);
+    for (id, way) in [("three", Way::Steer), ("five", Way::Interrupt)] {
+        s.post_only(text(id, way));
+    }
+    assert_eq!(ids(&s.ready_for_hand_over()), ["five", "three"]);
+    s.turn_ended(&["five"], TurnEnd::Answered);
+    assert_eq!(s.0.turn(), Turn::None);
+    assert_eq!(ids(&s.post(text("one", Way::Wake))), ["one"]);
+}
+
+/// A refusal that is recorded after a turn started or ended (it was told late) is offered again at once: nothing later would
+/// let it go, and an idle agent takes a prompt now.
+#[test]
+fn a_refusal_told_after_the_turn_moved_on_is_offered_again_at_once() {
+    let mut s = Scene::ready(ALL);
+    assert_eq!(ids(&s.post(text("m1", Way::Wake))), ["m1"]);
+    // The agent's own turn ends before the refusal of m1 is told.
+    s.turn_ended(&[], TurnEnd::Answered);
+    assert_eq!(ids(&s.refused("m1")), ["m1"]);
+    // A refusal told at once is held until a turn ends.
+    assert_eq!(ids(&s.refused("m1")), [] as [&str; 0]);
+    assert_eq!(ids(&s.turn_ended(&[], TurnEnd::Answered)), ["m1"]);
 }
 
 /// The runner that is ready with nothing waiting records nothing, and a second try finds nothing left to hand over.
@@ -1118,6 +1208,95 @@ fn the_end_of_a_run_ends_the_turn_it_was_in_and_leaves_its_messages_unanswered()
     assert_eq!(s.0.unanswered(), vec![MessageId::from("m1")]);
 }
 
+// --- the text of a turn while it is written (RUN-WATCH-001, RUN-PLACE-002) ---------------------------------------------------
+
+fn wrote(s: &mut Scene, piece: &str) -> Vec<RunEvent> {
+    let events = s.0.text_written(&RecordText {
+        text: piece.to_owned(),
+    });
+    s.take(events)
+}
+
+/// Each piece is one event that says which turn it is in and where in that turn's text it begins, so that a reader that holds
+/// part of the text knows what it lacks and a repeat is seen to be one.
+#[test]
+fn a_piece_is_recorded_with_its_turn_and_its_offset() {
+    let mut s = Scene::ready(ALL);
+    s.post(text("m1", Way::Wake));
+    s.turn_started(&["m1"]);
+    let first = wrote(&mut s, "two of ");
+    let second = wrote(&mut s, "the tests");
+    assert_eq!(
+        first,
+        vec![TextWritten {
+            turn: 1,
+            offset: 0,
+            text: "two of ".into()
+        }
+        .into()]
+    );
+    assert_eq!(
+        second,
+        vec![TextWritten {
+            turn: 1,
+            offset: 7,
+            text: "the tests".into()
+        }
+        .into()]
+    );
+}
+
+/// The end of a turn says how many bytes of it were recorded as pieces, and the next turn's pieces begin again at nothing.
+#[test]
+fn a_turns_end_counts_its_pieces_and_the_next_turn_begins_at_zero() {
+    let mut s = Scene::ready(ALL);
+    s.post(text("m1", Way::Wake));
+    s.turn_started(&["m1"]);
+    wrote(&mut s, "abc");
+    let ended = s.turn_ended(&["m1"], TurnEnd::Answered);
+    let RunEvent::TurnEnded(ended) = &ended[0] else {
+        panic!("a turn end first, got {ended:?}");
+    };
+    assert_eq!((ended.turn, ended.pieces), (1, 3));
+    s.post(text("m2", Way::Wake));
+    s.turn_started(&["m2"]);
+    let next = wrote(&mut s, "d");
+    assert_eq!(
+        next,
+        vec![TextWritten {
+            turn: 2,
+            offset: 0,
+            text: "d".into()
+        }
+        .into()]
+    );
+}
+
+/// The record does not grow without need: the whole text of a turn comes with its end, so what a turn writes beyond the limit
+/// is no longer kept piece by piece, and the end says how much was.
+#[test]
+fn the_pieces_of_one_turn_stop_at_the_limit_and_the_end_says_how_much_was_kept() {
+    let mut s = Scene::ready(ALL);
+    s.post(text("m1", Way::Wake));
+    s.turn_started(&["m1"]);
+    let big = "x".repeat(PIECE_LIMIT);
+    assert_eq!(wrote(&mut s, &big).len(), 1);
+    assert!(wrote(&mut s, "one more").is_empty());
+    let ended = s.turn_ended(&["m1"], TurnEnd::Answered);
+    let RunEvent::TurnEnded(ended) = &ended[0] else {
+        panic!("a turn end first");
+    };
+    assert_eq!(ended.pieces, PIECE_LIMIT as u64);
+}
+
+/// A run that is over has no turn: a piece that comes after the end is not recorded.
+#[test]
+fn a_piece_after_the_end_of_the_run_is_not_recorded() {
+    let mut s = Scene::ready(ALL);
+    s.over(Ending::Exited);
+    assert!(wrote(&mut s, "late").is_empty());
+}
+
 // ---- permission asks (RUN-ASK-001, -002) ----
 
 fn ask(call: &str) -> AskPermission {
@@ -1533,5 +1712,40 @@ fn a_stop_wins_over_a_clear_and_a_crash_before_it_is_due_is_a_crash() {
     crashed.clear();
     assert!(
         matches!(&crashed.over(Ending::Killed)[..], [RunEvent::RunOver(o)] if o.ending == Ending::Killed)
+    );
+}
+
+/// A run is in a turn from the hand-over to the turn's end, and not before or after: what an end for an upgrade waits for.
+#[test]
+fn a_run_is_in_a_turn_from_the_hand_over_to_the_end_of_the_turn() {
+    let mut s = Scene::ready(ALL);
+    assert!(
+        !s.0.in_a_turn(),
+        "an agent that is ready and has nothing is idle"
+    );
+    s.post(text("m1", Way::Wake));
+    assert!(s.0.in_a_turn(), "given, and no turn has answered it");
+    s.turn_started(&["m1"]);
+    assert!(s.0.in_a_turn());
+    s.turn_ended(&["m1"], TurnEnd::Answered);
+    assert!(!s.0.in_a_turn(), "answered: idle again");
+}
+
+/// An end for an upgrade that comes while a clear waits for the turn is an upgrade, and the clear is the seat's to finish; once the
+/// clear is due, the agent's end is the clear whatever it was.
+#[test]
+fn an_end_for_an_upgrade_while_a_clear_waits_is_an_upgrade_and_after_the_clear_is_due_it_is_the_clear(
+) {
+    let mut waits = Scene::ready(ALL);
+    waits.post(text("m1", Way::Wake));
+    waits.turn_started(&["m1"]);
+    waits.clear();
+    assert!(
+        matches!(&waits.over(Ending::Upgrade)[..], [RunEvent::RunOver(o)] if o.ending == Ending::Upgrade)
+    );
+    let mut due = Scene::ready(ALL);
+    due.clear();
+    assert!(
+        matches!(&due.over(Ending::Upgrade)[..], [RunEvent::RunOver(o)] if o.ending == Ending::Cleared)
     );
 }

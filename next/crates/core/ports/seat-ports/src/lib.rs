@@ -11,6 +11,7 @@ mod ids;
 mod lock;
 mod person;
 mod record;
+mod records;
 mod time;
 
 pub use body::{
@@ -26,9 +27,10 @@ pub use person::{
     Cleared, Closed, DaemonStopped, End, Entry, EntryDetail, EntryDone, EntryKind, OpenSeat,
     PersonFailure, PersonKeeper, Refusal, Reply, ResumeSeat, RunLine, SeatDetail, SeatRow, SendTo,
     Sent, Setting, SettingValue, Started, State, StateKind, Stopped, TerminalOrder, Turn, TurnHow,
-    TurnMessage,
+    TurnMessage, WatchCursor, WatchItem, Watched,
 };
 pub use record::{RecordError, RunRecord, Seen, TurnEnd};
+pub use records::{NoRecords, ReadFailure, RunRecords};
 pub use seat_rules::{At, MessageId, Way};
 pub use time::{Clock, Moment, Moments, NoMoments};
 
@@ -46,6 +48,7 @@ pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
         Box::new(NotTaken::new("the agent had exited")),
         Box::new(MaybeGiven::new("the write began and then failed")),
         Box::new(RecordError::new("the store is closed")),
+        Box::new(ReadFailure::new("the file is damaged")),
         Box::new(DoorError::new("the run is not recorded")),
         Box::new(Taken::ByAnother {
             seat: "brave-otter".into(),

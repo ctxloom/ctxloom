@@ -23,8 +23,8 @@ fn worktree_fits(kind: Kind, worktree: &Worktree) -> bool {
     match (kind, &worktree.record) {
         (Kind::Child, WorktreeRecord::Made(_)) => true,
         (Kind::Child, WorktreeRecord::Without(w)) => w.why != Why::Terminal,
-        (Kind::Terminal, WorktreeRecord::Without(w)) => w.why == Why::Terminal,
-        (Kind::Terminal, WorktreeRecord::Made(_)) => false,
+        (Kind::Terminal | Kind::OneOff, WorktreeRecord::Without(w)) => w.why == Why::Terminal,
+        (Kind::Terminal | Kind::OneOff, WorktreeRecord::Made(_)) => false,
     }
 }
 
@@ -37,10 +37,19 @@ impl DefaultSeat {
         self.closed || self.closing
     }
 
+    /// Whether `caller` has no seat of this name to deal with: none was opened, or it is a one-off request, which is no seat to a
+    /// person or an agent (to the daemon it is, so that all agents can be stopped). The one place that says it; `None` for a
+    /// command that has no caller (a resume: a person's).
+    fn unknown_to(&self, caller: Option<&Caller>) -> bool {
+        !self.opened
+            || (self.kind == Some(Kind::OneOff)
+                && caller.is_none_or(|c| c.origin != Origin::Daemon))
+    }
+
     /// Who is writing, as this seat sees them: its person, its own orchestrator, or anybody else.
     fn sender(&self, caller: &Caller) -> Sender {
         match caller.origin {
-            Origin::Person => Sender::Person,
+            Origin::Person | Origin::Daemon => Sender::Person,
             Origin::Agent if !caller.seat.is_empty() && caller.seat == self.orchestrator => {
                 Sender::Orchestrator
             }
@@ -63,7 +72,7 @@ impl DefaultSeat {
     /// Who asked for a stop, as the record says it: empty for the person, the seat's name for its orchestrator.
     fn who_stops(&self, caller: &Caller) -> String {
         match caller.origin {
-            Origin::Person => String::new(),
+            Origin::Person | Origin::Daemon => String::new(),
             Origin::Agent => caller.seat.clone(),
         }
     }
@@ -149,10 +158,13 @@ impl DefaultSeat {
                 text: cmd.task.clone(),
                 run: String::new(),
             });
-            emits = emits.and(TitleWanted {
-                key: 0,
-                text: cmd.task.text.clone(),
-            });
+            // A one-off request has no seat of its own to title.
+            if cmd.kind != Kind::OneOff {
+                emits = emits.and(TitleWanted {
+                    key: 0,
+                    text: cmd.task.text.clone(),
+                });
+            }
         }
         let wished = RunWished {
             run: run_id(&cmd.name, 1),
@@ -169,7 +181,7 @@ impl DefaultSeat {
         cmd: &ResumeSeat,
         ctx: &Context,
     ) -> Result<ResumeSeatEmits<Self>, Failed<ResumeSeatRefuses>> {
-        if !self.opened {
+        if self.unknown_to(None) {
             return Err(refuse(NoSuchSeat {
                 seat: self.name.clone(),
             }));
@@ -214,7 +226,7 @@ impl DefaultSeat {
         cmd: &SendToSeat,
         ctx: &Context,
     ) -> Result<SendToSeatEmits<Self>, Failed<SendToSeatRefuses>> {
-        if !self.opened {
+        if self.unknown_to(Some(&cmd.caller)) {
             return Err(refuse(NoSuchSeat {
                 seat: self.name.clone(),
             }));
@@ -243,7 +255,7 @@ impl DefaultSeat {
             run: posted,
         });
         // The first message of a conversation is what its title is made of, asked for once for the conversation.
-        if !self.title_asked.contains(&self.cleared) {
+        if !self.title_asked.contains(&self.cleared) && self.kind != Some(Kind::OneOff) {
             emits = emits.and(TitleWanted {
                 key: self.cleared,
                 text: cmd.text.text.clone(),
@@ -334,7 +346,7 @@ impl DefaultSeat {
         }
         self.may_end(&cmd.caller)
             .map_err(refuse::<ClearSeatRefuses, _>)?;
-        if self.kind == Some(Kind::Terminal) {
+        if matches!(self.kind, Some(Kind::Terminal | Kind::OneOff)) {
             return Err(refuse(NotClearable {
                 seat: self.name.clone(),
             }));
@@ -361,7 +373,7 @@ impl DefaultSeat {
         &self,
         cmd: &StopSeat,
     ) -> Result<StopSeatEmits<Self>, Failed<StopSeatRefuses>> {
-        if !self.opened {
+        if self.unknown_to(Some(&cmd.caller)) {
             return Err(refuse(NoSuchSeat {
                 seat: self.name.clone(),
             }));
@@ -391,7 +403,7 @@ impl DefaultSeat {
         &self,
         cmd: &CloseSeat,
     ) -> Result<CloseSeatEmits<Self>, Failed<CloseSeatRefuses>> {
-        if !self.opened {
+        if self.unknown_to(Some(&cmd.caller)) {
             return Err(refuse(NoSuchSeat {
                 seat: self.name.clone(),
             }));

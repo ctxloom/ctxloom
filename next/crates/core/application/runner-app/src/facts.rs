@@ -39,8 +39,12 @@ struct State {
     next: u64,
     /// What the record refused, with the id it was told under: a repeat of it is the same fact.
     refused: Vec<(Told, String)>,
+    /// The turn that ends next goes on for what it did not name (told just before its end).
+    goes_on: bool,
     /// The hang-up of a closed terminal was seen: the end that follows is the stop's, whether or not the stop is recorded yet.
     hung_up: bool,
+    /// The runner ended the agent because the daemon speaks a protocol it cannot talk to: the exit that follows is the upgrade's.
+    upgrading: bool,
     /// The run's end was recorded: nothing is told again to be recorded.
     over: bool,
     /// A limit that the program does not wait out, seen and not yet followed by the program's exit.
@@ -90,6 +94,42 @@ impl RunFacts {
     /// is the agent's own and stands (what is true then: the agent ended first).
     pub fn hung_up(&self) {
         self.state().hung_up = true;
+    }
+
+    /// A stop was asked, and the agent is being ended whether or not the record of the asking could be made: an exit that is told
+    /// from now on is the stop's. The same as a hang-up of the terminal, which is a stop too.
+    pub fn stop_asked(&self) {
+        self.hung_up();
+    }
+
+    /// The end of the run that the record refused and has not taken since, as it is to be told to the seat by another way: how it ended
+    /// (the words' number), its code and its signal.
+    pub fn unrecorded_end(&self) -> Option<(i32, i32, i32)> {
+        let state = self.state();
+        state.refused.iter().find_map(|(told, _)| match told {
+            Told::Over {
+                ending,
+                code,
+                signal,
+                ..
+            } => Some((
+                match ending {
+                    Ending::Exited => 1,
+                    Ending::Killed => 2,
+                    Ending::Stopped => 3,
+                    _ => return None,
+                },
+                code.unwrap_or_default(),
+                signal.unwrap_or_default(),
+            )),
+            _ => None,
+        })
+    }
+
+    /// The agent is ended now because the daemon speaks another protocol: an exit that is told from now on is the upgrade's, unless a
+    /// stop was asked (the run itself makes that one a stop) or the program was at a usage limit.
+    pub fn upgrading(&self) {
+        self.state().upgrading = true;
     }
 
     /// The number of tellings that have come to an end. It only grows.
@@ -227,15 +267,24 @@ impl RunFacts {
                     seat_ports::TurnEnd::Cut => (TurnEnd::Cut, text.clone()),
                     seat_ports::TurnEnd::Limit => (TurnEnd::Limit, text.clone()),
                 };
+                let goes_on = std::mem::take(&mut self.state().goes_on);
                 self.client
                     .record_turn_ended(root)
                     .messages(messages.iter().map(ToString::to_string).collect::<Vec<_>>())
                     .how(how)
                     .text(text)
+                    .goes_on(goes_on)
                     .send(id, WITHIN)
                     .await
                     .map(drop)
             }
+            Seen::Wrote { text } => self
+                .client
+                .record_text(root)
+                .text(text.as_str())
+                .send(id, WITHIN)
+                .await
+                .map(drop),
             Seen::MessageRefused { message, why } => self
                 .client
                 .record_message_refused(root)
@@ -258,9 +307,10 @@ impl RunFacts {
                 .await
                 .map(drop),
             // Not recorded by itself, and the end is told as `Told::Over`.
-            Seen::LimitReached { .. } | Seen::CouldNotStart { .. } | Seen::AgentExited { .. } => {
-                Ok(())
-            }
+            Seen::TurnGoesOn
+            | Seen::LimitReached { .. }
+            | Seen::CouldNotStart { .. }
+            | Seen::AgentExited { .. } => Ok(()),
         }
     }
 
@@ -310,8 +360,9 @@ fn kind(told: &Told) -> &'static str {
         Told::Seen(Seen::AgentStarted { .. }) => "agent-started",
         Told::Seen(Seen::TurnStarted { .. }) => "turn-started",
         Told::Seen(Seen::TurnEnded { .. }) => "turn-ended",
+        Told::Seen(Seen::Wrote { .. }) => "text",
         Told::Seen(Seen::MessageRefused { .. }) => "message-refused",
-        Told::Seen(Seen::LimitReached { .. }) => "limit-waiting",
+        Told::Seen(Seen::LimitReached { .. } | Seen::TurnGoesOn) => "limit-waiting",
         Told::Seen(Seen::CouldNotStart { .. } | Seen::AgentExited { .. }) | Told::Over { .. } => {
             "run-over"
         }
@@ -322,6 +373,10 @@ impl RunRecord for RunFacts {
     fn tell(&self, seen: Seen) -> BoxFuture<'_, Result<(), RecordError>> {
         Box::pin(async move {
             let told = match seen {
+                Seen::TurnGoesOn => {
+                    self.state().goes_on = true;
+                    return Ok(());
+                }
                 Seen::LimitReached {
                     until,
                     waits_by_itself,
@@ -354,13 +409,14 @@ impl RunRecord for RunFacts {
                     signal,
                     detail,
                 } => {
-                    let (limit, hung_up) = {
+                    let (limit, hung_up, upgrading) = {
                         let mut state = self.state();
-                        (state.limit.take(), state.hung_up)
+                        (state.limit.take(), state.hung_up, state.upgrading)
                     };
                     let (ending, detail) = match (limit, signal) {
                         (None, _) if hung_up => (Ending::Stopped, detail),
                         (Some(until), _) => (Ending::Limit, limit_detail(until, &detail)),
+                        (None, _) if upgrading => (Ending::Upgrade, detail),
                         (None, Some(_)) => (Ending::Killed, detail),
                         (None, None) => (Ending::Exited, detail),
                     };

@@ -182,7 +182,9 @@ pub fn fact_of(observation: ChildObservation) -> Option<Fact> {
             message_ids,
             outcome,
         }),
-        ChildObservation::InterruptAnswered { .. } | ChildObservation::LimitReached { .. } => None,
+        ChildObservation::InterruptAnswered { .. }
+        | ChildObservation::LimitReached { .. }
+        | ChildObservation::Said { .. } => None,
         ChildObservation::Exited { exit, detail } => Some(Fact::RunExited { exit, detail }),
     }
 }

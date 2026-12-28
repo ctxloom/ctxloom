@@ -273,3 +273,31 @@ fn messages_taken_up_at_the_start_are_answered_by_the_first_turn_that_ends() {
         assert!(ledger.turn_ended(&[]).is_empty());
     }
 }
+
+/// RUN-FEED-004: a message that the run decided to hand over and no call has begun yet is a turn that goes on, though it is no
+/// turn that runs (a wake is not refused for it, an interrupt cuts nothing for it). It never undoes what is further on.
+#[test]
+fn a_message_decided_on_keeps_a_turn_going_until_it_is_begun_or_given_up() {
+    let mut ledger = Ledger::default();
+    let m = MessageId::from("m1");
+    assert!(!ledger.turn_goes_on());
+    ledger.decide(&uuid(1), &m);
+    assert!(ledger.turn_goes_on(), "decided on, and not begun");
+    assert!(!ledger.turn_runs(), "but no turn runs for it");
+    assert!(
+        ledger.answer(&uuid(1)).is_none(),
+        "it is new to the call that begins it"
+    );
+    ledger.begin(&uuid(1), &m);
+    ledger.written(&uuid(1));
+    ledger.decide(&uuid(1), &m);
+    assert!(
+        ledger.answer(&uuid(1)).is_some(),
+        "deciding again changes what is written"
+    );
+    ledger.turn_ended(&[uuid(1)]);
+    assert!(!ledger.turn_goes_on());
+    ledger.decide(&uuid(2), &MessageId::from("m2"));
+    ledger.forget(&uuid(2));
+    assert!(!ledger.turn_goes_on(), "given up before it was begun");
+}

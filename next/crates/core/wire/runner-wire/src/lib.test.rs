@@ -130,6 +130,7 @@ mod pure {
             Box::pin(async move {
                 Ok(ToStart::Order(wire::Order {
                     ask_wait_seconds: 300,
+                    turn_wait_seconds: 600,
                     resume: format!("{}:{}", who.seat, ask.run),
                     ..wire::Order::default()
                 }))
@@ -174,6 +175,42 @@ mod pure {
         fn list_seats(&self, _: Who) -> BoxFuture<'_, Result<wire::Seats, Refusal>> {
             Box::pin(async { Ok(wire::Seats::default()) })
         }
+        fn text(
+            &self,
+            who: Who,
+            ask: wire::Text,
+        ) -> BoxFuture<'_, Result<wire::TextHeld, Refusal>> {
+            Box::pin(async move {
+                Ok(wire::TextHeld {
+                    run: format!("{}:{}", who.seat, ask.run),
+                    turn: ask.turn,
+                    have: ask.offset + ask.text.len() as u64,
+                })
+            })
+        }
+    }
+
+    /// The text of a turn is told as the seat's, and what the daemon says it holds comes back; a daemon that has no such answer refuses.
+    #[tokio::test]
+    async fn the_text_of_a_turn_is_told_and_what_is_held_comes_back() {
+        let asks = Direct::new(Arc::new(Counting::default()), "brave-otter");
+        let held = asks
+            .text(wire::Text {
+                run: "r1".into(),
+                turn: 2,
+                offset: 3,
+                text: "abcd".into(),
+            })
+            .await
+            .expect("held");
+        assert_eq!(
+            held,
+            wire::TextHeld {
+                run: "brave-otter:r1".into(),
+                turn: 2,
+                have: 7
+            }
+        );
     }
 
     /// The seat that the runner names and the call's id reach the daemon as they were said.
@@ -189,6 +226,7 @@ mod pure {
             order,
             ToStart::Order(wire::Order {
                 ask_wait_seconds: 300,
+                turn_wait_seconds: 600,
                 resume: "brave-otter:r1".into(),
                 ..wire::Order::default()
             })

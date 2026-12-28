@@ -104,6 +104,7 @@ impl DaemonAnswers for Scripted {
             let (resume, retry) = self.resume.lock().unwrap().clone();
             Ok(ToStart::Order(wire::Order {
                 ask_wait_seconds: 300,
+                turn_wait_seconds: 600,
                 loadout: Some(words::wire::Loadout {
                     role: "worker".into(),
                     program: self.program.display().to_string(),

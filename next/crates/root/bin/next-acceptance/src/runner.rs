@@ -252,6 +252,15 @@ fn run_file(
                         return false;
                     }
                 }
+                // [inferred] `NEXT_ACCEPTANCE_LINE=N,...` keeps the scenarios (the rows of an outline) that stand on those lines of the file.
+                if let Ok(lines) = std::env::var("NEXT_ACCEPTANCE_LINE") {
+                    if !lines
+                        .split(',')
+                        .any(|l| l.trim() == scenario.position.line.to_string())
+                    {
+                        return false;
+                    }
+                }
                 let wanted = std::env::var("NEXT_ACCEPTANCE_ONLY")
                     .ok()
                     .filter(|w| !w.is_empty());

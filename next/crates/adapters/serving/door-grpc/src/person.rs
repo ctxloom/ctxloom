@@ -379,6 +379,7 @@ impl PersonDoor for PersonService {
             role: required(r.role, "role")?,
             title: Some(r.title).filter(|t| !t.is_empty()),
             directory: PathBuf::from(required(r.directory, "directory")?),
+            one_off: r.one_off.then_some(r.text),
         };
         let reply = self.keeper.open_seat(call, asked).await;
         let answer = answered(reply, |s| Answer::Started(started(s)), Answer::Refused)?;
@@ -599,6 +600,67 @@ impl PersonDoor for PersonService {
             Answer::Refused,
         )?;
         Ok(Response::new(wire::TranscriptAnswer {
+            answer: Some(answer),
+        }))
+    }
+
+    async fn watch_seat(
+        &self,
+        request: Request<wire::WatchRequest>,
+    ) -> Result<Response<wire::WatchAnswer>, Status> {
+        use seat_ports::{WatchCursor, WatchItem};
+        use wire::watch_answer::{Answer, Watched};
+        let request = request.into_inner();
+        let cursor = request.cursor.unwrap_or_default();
+        let cursor = WatchCursor {
+            begun: cursor.begun,
+            after: cursor.after,
+            run: cursor.run,
+            turn: cursor.turn,
+            offset: cursor.offset,
+            check: cursor.check,
+        };
+        let reply = self.keeper.watch(seat(request.seat)?, cursor).await;
+        let answer = answered(
+            reply,
+            |watched| {
+                Answer::Watched(Watched {
+                    items: watched
+                        .items
+                        .into_iter()
+                        .map(|item| wire::WatchItem {
+                            item: Some(match item {
+                                WatchItem::Piece(text) => wire::watch_item::Item::Piece(text),
+                                WatchItem::Turn { how, text, shown } => {
+                                    wire::watch_item::Item::Turn(wire::WatchedTurn {
+                                        how: match how {
+                                            TurnHow::Answered => wire::TurnHow::TurnAnswered,
+                                            TurnHow::Failed => wire::TurnHow::TurnFailed,
+                                            TurnHow::Cut => wire::TurnHow::TurnCut,
+                                            TurnHow::Limit => wire::TurnHow::TurnLimit,
+                                        } as i32,
+                                        text,
+                                        shown,
+                                    })
+                                }
+                                WatchItem::Left => wire::watch_item::Item::Left(true),
+                                WatchItem::Closed => wire::watch_item::Item::Closed(true),
+                            }),
+                        })
+                        .collect(),
+                    cursor: Some(wire::WatchCursor {
+                        begun: watched.cursor.begun,
+                        after: watched.cursor.after,
+                        run: watched.cursor.run,
+                        turn: watched.cursor.turn,
+                        offset: watched.cursor.offset,
+                        check: watched.cursor.check,
+                    }),
+                })
+            },
+            Answer::Refused,
+        )?;
+        Ok(Response::new(wire::WatchAnswer {
             answer: Some(answer),
         }))
     }

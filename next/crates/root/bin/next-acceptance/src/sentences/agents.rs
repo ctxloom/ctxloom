@@ -9,6 +9,8 @@ use crate::world::World;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
     Write(String),
+    /// The seat is sent this text (a wake), and its agent takes it up.
+    Given(String),
     End,
     Answer {
         to: String,
@@ -42,6 +44,7 @@ fn patterns() -> &'static [Pattern] {
     P.get_or_init(|| {
         let q = r#""([^"]*)""#;
         let table: Vec<Row> = vec![
+            (format!(r"is given {q}"), |g| Action::Given(g[1].clone())),
             (format!(r"answers {q} with {q}"), |g| Action::Answer {
                 to: g[1].clone(),
                 with: g[2].clone(),
@@ -162,6 +165,11 @@ pub fn run(world: &mut World, seat: &str, actions: &[Action]) -> Check {
                 let wrote = agent.events_of("wrote").len();
                 order(json!({"op":"write","text":text}))?;
                 world.wait_event(seat, "wrote", wrote + 1)?;
+            }
+            Action::Given(text) => {
+                let begun = agent.events_of("turn-begun").len();
+                world.cmd(&format!("ctxloom seat send {seat} wake \"{text}\""))?;
+                world.wait_event(seat, "turn-begun", begun + 1)?;
             }
             Action::End => {
                 world.wait_agent(seat, "be in a turn", |ev| turns(ev).0 > turns(ev).1)?;

@@ -156,6 +156,8 @@ pub struct OpenSeat {
     pub title: Option<String>,
     /// The folder the command ran in.
     pub directory: PathBuf,
+    /// A one-off request, with the text its agent is given: it has no seat in any list, and this process is its runner.
+    pub one_off: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -324,6 +326,47 @@ pub struct Turn {
     pub cut: bool,
 }
 
+// --- watching ---------------------------------------------------------------------------------------------------------------
+
+/// What a watcher has been shown, which it keeps and tells again with each call: so that a repeated call repeats nothing and a daemon
+/// that was away and is back, asked with the same cursor, leaves nothing out. Whole turns up to `after` (the sequence of the last
+/// finished turn shown) and, of the turn `turn` of `run`, `offset` bytes of its text as pieces.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct WatchCursor {
+    /// False for the first call: the watcher begins at the start of the turn that runs, and the answer says where that is.
+    pub begun: bool,
+    pub after: i64,
+    pub run: String,
+    pub turn: u32,
+    pub offset: u64,
+    /// A fingerprint of the bytes of that turn that were shown, so that the rest of a turn whose text was let go is made up only from the
+    /// same words.
+    pub check: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WatchItem {
+    /// What the agent wrote in the turn that runs, in order.
+    Piece(String),
+    /// A turn has ended. `text` is the turn's whole answer, which the watcher shows only when `shown` is false: it was not shown as pieces.
+    Turn {
+        how: TurnHow,
+        text: String,
+        shown: bool,
+    },
+    /// A part of the turn that ended could not be made up from what the daemon holds or the run's record: it was left out here, and the
+    /// transcript has it.
+    Left,
+    /// The seat is closed: nothing more comes.
+    Closed,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Watched {
+    pub items: Vec<WatchItem>,
+    pub cursor: WatchCursor,
+}
+
 // --- the inbox ------------------------------------------------------------------------------------------------------------------
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -407,6 +450,15 @@ pub trait PersonKeeper: Send + Sync {
     fn list_seats(&self) -> BoxFuture<'_, Reply<Vec<SeatRow>>>;
     fn show_seat(&self, seat: SeatName) -> BoxFuture<'_, Reply<SeatDetail>>;
     fn transcript(&self, seat: SeatName) -> BoxFuture<'_, Reply<Vec<Turn>>>;
+    /// What came after `cursor`, waiting until there is something: the pieces of the turn that runs and the turns that ended. The answer
+    /// holds the cursor that goes with the next call.
+    fn watch(&self, _seat: SeatName, _cursor: WatchCursor) -> BoxFuture<'_, Reply<Watched>> {
+        Box::pin(async {
+            Err(PersonFailure::NotBuilt(DoorError::new(
+                "this daemon does not serve a watch",
+            )))
+        })
+    }
     /// `true` when the stop is over, `false` when the time for it passed first.
     fn wait_stopped(&self, seat: SeatName) -> BoxFuture<'_, Reply<bool>>;
     /// What is open, oldest first; with `ended` also what has ended, each with how.

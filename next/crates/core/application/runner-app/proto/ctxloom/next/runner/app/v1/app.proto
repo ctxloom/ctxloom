@@ -101,6 +101,7 @@ message ToSeat {
     ctxloom.next.run.v1.LimitWaiting limit_waiting = 8;
     ctxloom.next.run.v1.PermissionAsked permission_asked = 6;
     ctxloom.next.run.v1.PermissionEnded permission_ended = 7;
+    ctxloom.next.run.v1.TextWritten text_written = 9;
   }
   message Sends {
     ctxloom.next.seat.v1.RecordLimitWaiting record_limit_waiting = 7;

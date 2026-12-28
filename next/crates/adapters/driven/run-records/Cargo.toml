@@ -1,0 +1,22 @@
+[package]
+name = "run-records"
+version = "0.1.0"
+description = "The file adapter of RunRecords: a run's kept record, opened read-only by the daemon when the run's runner is gone."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+angzarr-store-sqlite.workspace = true
+file-system.workspace = true
+futures.workspace = true
+os.workspace = true
+seat-ports.workspace = true
+
+[dev-dependencies]
+test-dir.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+
+[lints]
+workspace = true

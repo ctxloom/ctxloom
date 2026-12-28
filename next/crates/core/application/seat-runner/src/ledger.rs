@@ -19,6 +19,8 @@ use seat_ports::{MaybeGiven, MessageId, NotGiven};
 /// How far one message has got.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Handed {
+    /// The run decided to hand it over, and no call has begun: the turn that ends meanwhile goes on for it.
+    Decided,
     /// A call is writing it now.
     Giving,
     /// The program has it, and no turn has answered it.
@@ -46,6 +48,7 @@ impl Ledger {
     /// What a message handed over before is answered, or none for a message that is new.
     pub(crate) fn answer(&self, uuid: &str) -> Option<Result<(), NotGiven>> {
         Some(match self.handed.get(uuid)? {
+            Handed::Decided => return None,
             Handed::Written | Handed::Done => Ok(()),
             Handed::Maybe(why) => Err(NotGiven::MaybeGiven(MaybeGiven::new(why.clone()))),
             Handed::Giving => Err(NotGiven::MaybeGiven(MaybeGiven::new(
@@ -66,6 +69,11 @@ impl Ledger {
                 .handed
                 .values()
                 .any(|h| matches!(h, Handed::Giving | Handed::Written))
+    }
+
+    /// Whether the turn that ends goes on: one runs or is about to, or a message is decided on and not yet begun.
+    pub(crate) fn turn_goes_on(&self) -> bool {
+        self.turn_runs() || self.handed.values().any(|h| matches!(h, Handed::Decided))
     }
 
     /// The agent holds the message already: it was given in a turn that was cut, and the agent goes on with that turn. It is
@@ -100,9 +108,23 @@ impl Ledger {
         }
     }
 
+    /// The run decided to hand the message over: it is noted before any call begins it, so that a turn that ends in between is known
+    /// to go on for it. A message that is known already, in whatever state, stays as it is.
+    pub(crate) fn decide(&mut self, uuid: &str, message: &MessageId) {
+        self.handed
+            .entry(uuid.to_string())
+            .or_insert(Handed::Decided);
+        self.names
+            .entry(uuid.to_string())
+            .or_insert_with(|| message.clone());
+    }
+
     /// The message was certainly not written: it is as if it was never handed over.
     pub(crate) fn forget(&mut self, uuid: &str) {
-        if self.handed.get(uuid) == Some(&Handed::Giving) {
+        if matches!(
+            self.handed.get(uuid),
+            Some(Handed::Giving | Handed::Decided)
+        ) {
             self.handed.remove(uuid);
             self.names.remove(uuid);
         }

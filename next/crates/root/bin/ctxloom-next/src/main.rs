@@ -73,10 +73,10 @@ enum Command {
     },
     /// Starts a seat of a role on this terminal. The first word is the role, and no longer the prompt.
     Run(seat_cli::RunArgs),
-    /// The seats: list, show, resume, send, stop, close, transcript.
+    /// The seats: list, show, resume, send, stop, close, transcript, set-aside-record.
     Seat {
         #[command(subcommand)]
-        command: seat_cli::SeatCommand,
+        command: SeatCommand,
     },
     /// What needs you: list, show, answer, resend, dismiss. Without a command, the list.
     Inbox {
@@ -107,6 +107,16 @@ enum Command {
         #[command(subcommand)]
         engine: HookEngine,
     },
+}
+
+/// The seat commands of the daemon's door, and the one that is the person's own and needs no daemon.
+#[derive(Subcommand)]
+enum SeatCommand {
+    #[command(flatten)]
+    Door(seat_cli::SeatCommand),
+    /// Moves a run record that cannot be opened aside, unchanged, and says where it went; the seat then starts with a new one.
+    /// [inferred] The name of the command. Only the person's command does this: the agent's tools have no such call.
+    SetAsideRecord { name: String },
 }
 
 #[derive(Subcommand)]
@@ -225,6 +235,41 @@ async fn person(
     person::execute(command, json, fs, places, seams, env).await
 }
 
+/// `seat set-aside-record NAME`: what lies where the records of the seat's runs are, as the person's own program does it.
+async fn set_aside_record(
+    fs: &Arc<dyn Fs>,
+    places: &Places,
+    name: &str,
+    json: bool,
+) -> Result<ExitCode, Failure> {
+    let seat = seat_ports::SeatName::from(name);
+    let moved = runner::set_aside(fs, places, &seat).await?;
+    if json {
+        let moved: Vec<serde_json::Value> = moved
+            .iter()
+            .map(|m| {
+                serde_json::json!({
+                    "from": m.from.display().to_string(),
+                    "to": m.to.display().to_string(),
+                })
+            })
+            .collect();
+        println!(
+            "{}",
+            serde_json::json!({ "seat": name, "set_aside": moved })
+        );
+    } else {
+        for m in &moved {
+            println!(
+                "the run record {} of {name} is set aside, unchanged, as {}; the next run of {name} is recorded in a new one",
+                m.from.display(),
+                m.to.display()
+            );
+        }
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
 /// `daemon stop`: the daemon's side first, when one serves: its agents, if they are to end, and how many run still. A daemon
 /// that cannot end its agents when asked to is not stopped.
 async fn stop(
@@ -253,10 +298,16 @@ async fn stop(
 /// The commands that the daemon and the supervisor are, which wait on a runtime of their own making.
 async fn dispatch(cli: Cli, env: &EnvSnapshot, fs: Arc<dyn Fs>) -> Result<ExitCode, Failure> {
     let places = Places::resolve(cli.data.as_deref(), env).map_err(boxed)?;
-    let json = seat_cli::Format::choose(
-        cli.format,
-        std::io::IsTerminal::is_terminal(&std::io::stdout()),
-    ) == seat_cli::Format::Json;
+    // A one-off request prints its answer alone, also to a pipe: json is only for whoever asks for it.
+    let one_shot = matches!(&cli.command, Command::Run(args) if args.one_shot.is_some());
+    let json = if one_shot {
+        cli.format == Some(seat_cli::Format::Json)
+    } else {
+        seat_cli::Format::choose(
+            cli.format,
+            std::io::IsTerminal::is_terminal(&std::io::stdout()),
+        ) == seat_cli::Format::Json
+    };
     let seams = Seams::of(env)?;
     match cli.command {
         Command::Supervise {
@@ -301,7 +352,12 @@ async fn dispatch(cli: Cli, env: &EnvSnapshot, fs: Arc<dyn Fs>) -> Result<ExitCo
         Command::Run(args) => {
             person(person::Command::Run(args), json, &fs, &places, &seams, env).await
         }
-        Command::Seat { command } => {
+        Command::Seat {
+            command: SeatCommand::SetAsideRecord { name },
+        } => set_aside_record(&fs, &places, &name, json).await,
+        Command::Seat {
+            command: SeatCommand::Door(command),
+        } => {
             person(
                 person::Command::Seat(command),
                 json,
@@ -390,6 +446,7 @@ fn run() -> Result<ExitCode, Failure> {
             } else {
                 seat_ports::SeatedAt::Pipes
             },
+            one_off: false,
         };
         let host = runner::Host {
             env: &env,

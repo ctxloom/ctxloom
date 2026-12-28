@@ -19,6 +19,9 @@ pub struct Script {
     pub turns: Mutex<Vec<wire::Turn>>,
     pub sent: Mutex<Option<wire::send_answer::Answer>>,
     pub not_over: Mutex<bool>,
+    /// What a watch is answered, one for each call, oldest first; when none is left the seat is closed. The cursors that were asked with
+    /// are noted in the log.
+    pub watches: Mutex<std::collections::VecDeque<Result<wire::WatchAnswer, CliError>>>,
     /// The seat answers a stop that it had no run to stop.
     pub no_run: Mutex<bool>,
     pub closed: Mutex<Option<wire::close_seat_answer::Answer>>,
@@ -92,8 +95,13 @@ impl Desk for Script {
         &self,
         request: wire::OpenSeatRequest,
     ) -> BoxFuture<'_, Result<wire::OpenSeatAnswer, CliError>> {
+        let one_off = if request.one_off {
+            format!(" one-off text={}", request.text)
+        } else {
+            String::new()
+        };
         self.note(format!(
-            "open_seat id={} role={} title={} dir={}",
+            "open_seat id={} role={} title={} dir={}{one_off}",
             request.call_id, request.role, request.title, request.directory
         ));
         let answer = self.open.lock().unwrap().clone().unwrap_or_else(|| {
@@ -246,6 +254,32 @@ impl Desk for Script {
                 answer: Some(wire::transcript_answer::Answer::Transcribed(
                     wire::transcript_answer::Transcribed { turns },
                 )),
+            })
+        })
+    }
+
+    fn watch_seat(
+        &self,
+        request: wire::WatchRequest,
+    ) -> BoxFuture<'_, Result<wire::WatchAnswer, CliError>> {
+        let cursor = request.cursor.unwrap_or_default();
+        self.note(format!(
+            "watch seat={} begun={} after={} run={} turn={} offset={}",
+            request.seat, cursor.begun, cursor.after, cursor.run, cursor.turn, cursor.offset
+        ));
+        let next = self.watches.lock().unwrap().pop_front();
+        Box::pin(async move {
+            next.unwrap_or_else(|| {
+                Ok(wire::WatchAnswer {
+                    answer: Some(wire::watch_answer::Answer::Watched(
+                        wire::watch_answer::Watched {
+                            items: vec![wire::WatchItem {
+                                item: Some(wire::watch_item::Item::Closed(true)),
+                            }],
+                            cursor: Some(cursor),
+                        },
+                    )),
+                })
             })
         })
     }

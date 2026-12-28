@@ -508,7 +508,7 @@ impl Agent {
             .iter()
             .map(|msg| self.hook("UserPromptSubmit", None, &json!({"prompt": msg.text})))
             .collect();
-        if answers.iter().any(|a| a.status == Some(2)) {
+        if self.config.blocks_prompts || answers.iter().any(|a| a.status == Some(2)) {
             self.event(json!({"ev":"prompt-blocked","texts":msgs.iter().map(|m| m.text.as_str()).collect::<Vec<_>>()}));
             self.emit(&wire::result_success(
                 &self.session,
@@ -869,6 +869,10 @@ impl Agent {
                 let on = order.get("on").and_then(Value::as_bool).unwrap_or(true);
                 self.refusing.store(on, Ordering::SeqCst);
                 self.event(json!({"ev":"refusing","on":on}));
+            }
+            "block" => {
+                self.config.blocks_prompts =
+                    order.get("on").and_then(Value::as_bool).unwrap_or(true);
             }
             "hold" => self.config.held = order.get("on").and_then(Value::as_bool).unwrap_or(true),
             "deaf" => self.config.deaf = order.get("on").and_then(Value::as_bool).unwrap_or(true),

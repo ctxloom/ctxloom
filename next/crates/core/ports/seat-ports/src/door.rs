@@ -45,6 +45,16 @@ pub struct SeatInfo {
     pub state: String,
 }
 
+/// A worktree that a close left where it was, for the agent that closed the seat: where, which small ignored files keep it (none when
+/// it is unsaved work), and why git could not remove it when that is the reason.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KeptTree {
+    pub seat: SeatName,
+    pub folder: String,
+    pub ignored: Vec<String>,
+    pub not_removed_why: Option<String>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ToolAnswer {
     Launched {
@@ -57,10 +67,11 @@ pub enum ToolAnswer {
     Stopped {
         seat: SeatName,
     },
-    /// `children` are the seats that were closed first, the deepest first.
+    /// `children` are the seats that were closed first, the deepest first; `kept` the worktrees that were left where they are.
     Closed {
         seat: SeatName,
         children: Vec<SeatName>,
+        kept: Vec<KeptTree>,
     },
     Cleared {
         seat: SeatName,

@@ -100,9 +100,22 @@ fn answer(done: ToolAnswer) -> wire::ToolAnswer {
         ToolAnswer::Cleared { seat } => Answer::Cleared(Cleared {
             seat: seat.to_string(),
         }),
-        ToolAnswer::Closed { seat, children } => Answer::Closed(Closed {
+        ToolAnswer::Closed {
+            seat,
+            children,
+            kept,
+        } => Answer::Closed(Closed {
             seat: seat.to_string(),
             children: children.iter().map(ToString::to_string).collect(),
+            kept: kept
+                .into_iter()
+                .map(|k| wire::tool_answer::KeptTree {
+                    seat: k.seat.to_string(),
+                    folder: k.folder,
+                    ignored: k.ignored,
+                    not_removed_why: k.not_removed_why.unwrap_or_default(),
+                })
+                .collect(),
         }),
     };
     wire::ToolAnswer {

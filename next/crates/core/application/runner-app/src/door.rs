@@ -258,9 +258,22 @@ impl DoorKeeper for RunnerDoor {
                         )
                         .await,
                 )? {
-                    Ok(ChildClosed { seat, children }) => ToolAnswer::Closed {
+                    Ok(ChildClosed {
+                        seat,
+                        children,
+                        kept,
+                    }) => ToolAnswer::Closed {
                         seat: SeatName::from(seat),
                         children: children.into_iter().map(SeatName::from).collect(),
+                        kept: kept
+                            .into_iter()
+                            .map(|k| seat_ports::KeptTree {
+                                seat: SeatName::from(k.seat),
+                                folder: k.folder,
+                                ignored: k.ignored,
+                                not_removed_why: Some(k.not_removed_why).filter(|w| !w.is_empty()),
+                            })
+                            .collect(),
                     },
                     Err(refusal) => refusal,
                 },

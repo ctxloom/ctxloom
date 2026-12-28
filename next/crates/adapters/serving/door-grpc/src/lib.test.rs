@@ -315,10 +315,22 @@ async fn the_other_answers_of_a_tool_are_told_as_they_are() {
             ToolAnswer::Closed {
                 seat: SeatName::from("brave-otter"),
                 children: vec![SeatName::from("quiet-silver-fern")],
+                kept: vec![seat_ports::KeptTree {
+                    seat: SeatName::from("quiet-silver-fern"),
+                    folder: "/trees/quiet-silver-fern".into(),
+                    ignored: vec!["deploy.key".into()],
+                    not_removed_why: Some("a lock holds it".into()),
+                }],
             },
             wire::tool_answer::Answer::Closed(wire::tool_answer::Closed {
                 seat: "brave-otter".into(),
                 children: vec!["quiet-silver-fern".into()],
+                kept: vec![wire::tool_answer::KeptTree {
+                    seat: "quiet-silver-fern".into(),
+                    folder: "/trees/quiet-silver-fern".into(),
+                    ignored: vec!["deploy.key".into()],
+                    not_removed_why: "a lock holds it".into(),
+                }],
             }),
         ),
     ] {

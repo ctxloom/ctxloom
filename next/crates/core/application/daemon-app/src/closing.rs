@@ -12,6 +12,7 @@
 //! open and closes them, then the seat; each close is made under the call's own id, so what was done is not done twice.
 
 use angzarr_embedded::Answer;
+use angzarr_store_sqlite::sqlx;
 use futures::future::BoxFuture;
 use futures::FutureExt as _;
 use seat::domain::{Caller, CloseSeatRefuses, Origin, SeatClient};
@@ -30,6 +31,15 @@ pub const CHILD_RUN_WAITED: Moment = Moment::new("close-waits-for-child");
 
 /// How long the end of a run that is already on its way is given after the time of its stop, in real time `[inferred]`.
 const END_ON_ITS_WAY: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// What a close kept of a seat's worktree: where, and the small ignored files that are the reason (none when it is unsaved work).
+#[derive(Default)]
+pub struct Kept {
+    pub folder: Option<std::path::PathBuf>,
+    pub ignored: Vec<String>,
+    /// The folder could not be taken back, and why.
+    pub not_removed: Option<seat_ports::NotRemoved>,
+}
 
 /// Why a seat was not closed.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -69,12 +79,61 @@ impl Core {
     /// Closes the seat, and with `with_children` the seats under it first, each seat's own children before it. Nothing is closed
     /// unless the seat itself may be: a refusal of the seat comes before any child is touched. The answer is the seats closed, in the
     /// order they were closed: the deepest first, the seat last. Asked again under the same call it closes nothing twice.
-    pub fn close_family<'a>(
+    pub async fn close_family(
+        &self,
+        seat: &str,
+        caller: Caller,
+        call: &str,
+        with_children: bool,
+    ) -> Result<Vec<String>, Unclosable> {
+        self.close_family_of(seat, caller, call, with_children, seat)
+            .await?;
+        // The family of this call, as it was recorded: also what an earlier try of the same call closed before its connection was lost
+        // or its daemon was killed, so that the answer of a repeat names them all.
+        sqlx::query_scalar(
+            "SELECT seat FROM close_family WHERE call = ? AND root = ? ORDER BY ordinal",
+        )
+        .bind(call)
+        .bind(seat)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)
+    }
+
+    /// Makes the table of the families that calls closed, if there is none.
+    pub async fn create_families(pool: &sqlx::SqlitePool) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            "CREATE TABLE IF NOT EXISTS close_family (call TEXT NOT NULL, root TEXT NOT NULL, seat TEXT NOT NULL, ordinal INTEGER NOT NULL, PRIMARY KEY (call, root, seat))",
+        )
+        .execute(pool)
+        .await
+        .map(|_| ())
+    }
+
+    /// Notes that `seat` is closed under the call that closes `root`, before it is: the next try of the call finds it listed, whether or
+    /// not the close got as far as the seat.
+    async fn note_family(&self, call: &str, root: &str, seat: &str) -> Result<(), Unclosable> {
+        sqlx::query(
+            "INSERT OR IGNORE INTO close_family (call, root, seat, ordinal) VALUES (?, ?, ?, (SELECT COALESCE(MAX(ordinal), 0) + 1 FROM close_family WHERE call = ? AND root = ?))",
+        )
+        .bind(call)
+        .bind(root)
+        .bind(seat)
+        .bind(call)
+        .bind(root)
+        .execute(&self.pool)
+        .await
+        .map(|_| ())
+        .map_err(unavailable)
+    }
+
+    fn close_family_of<'a>(
         &'a self,
         seat: &'a str,
         caller: Caller,
         call: &'a str,
         with_children: bool,
+        family: &'a str,
     ) -> BoxFuture<'a, Result<Vec<String>, Unclosable>> {
         async move {
             let gate = self.work.family(seat);
@@ -104,7 +163,10 @@ impl Core {
                     seat: seat.to_owned(),
                 };
                 for child in &children {
-                    match self.close_family(child, mother.clone(), call, true).await {
+                    match self
+                        .close_family_of(child, mother.clone(), call, true, family)
+                        .await
+                    {
                         Ok(mut done) => {
                             order.append(&mut done);
                             self.work.outside.moments.reached(CHILD_CLOSED);
@@ -119,6 +181,7 @@ impl Core {
             if !children.is_empty() {
                 self.await_children_over(seat, &children).await?;
             }
+            self.note_family(call, family, seat).await?;
             let shop = self
                 .shop()
                 .ok_or_else(|| unavailable("the daemon has not started"))?;
@@ -214,5 +277,64 @@ impl Core {
             }
         }
         Ok(())
+    }
+}
+
+impl Core {
+    /// What became of the worktree of a closed seat (`facts` are its own): given back by the reactor, and asked again here it says what
+    /// became of it, the first answer standing.
+    pub async fn kept_tree(&self, seat: &str, facts: &crate::facts::SeatFacts) -> Kept {
+        use seat_ports::NotRemoved;
+        match facts.worktree.as_ref() {
+            Some(w) if matches!(w.record, seat::domain::WorktreeRecord::Made(_)) => {
+                let closed = self
+                    .work
+                    .end_tree(crate::default_close_tree::site_of(&self.work, seat))
+                    .await;
+                match closed {
+                    Ok(tree_ports::Closed::Kept {
+                        folder, because, ..
+                    }) => match because {
+                        tree_ports::KeptBecause::SmallIgnored { files } => Kept {
+                            folder: Some(folder),
+                            ignored: files,
+                            not_removed: None,
+                        },
+                        // What git would not remove: the folder stays, and not for unsaved work.
+                        tree_ports::KeptBecause::GitRefused { why } => Kept {
+                            not_removed: Some(NotRemoved {
+                                folder: folder.clone(),
+                                why,
+                            }),
+                            folder: Some(folder),
+                            ignored: Vec::new(),
+                        },
+                        _ => Kept {
+                            folder: Some(folder),
+                            ..Kept::default()
+                        },
+                    },
+                    // The close itself failed (git, a lock, no right): the seat is closed, and the folder may still be there.
+                    Err(error) => Kept {
+                        not_removed: Some(NotRemoved {
+                            folder: facts
+                                .worktree
+                                .as_ref()
+                                .and_then(|w| match &w.record {
+                                    seat::domain::WorktreeRecord::Made(made) => {
+                                        Some(std::path::PathBuf::from(&made.folder))
+                                    }
+                                    _ => None,
+                                })
+                                .unwrap_or_default(),
+                            why: error.to_string(),
+                        }),
+                        ..Kept::default()
+                    },
+                    _ => Kept::default(),
+                }
+            }
+            _ => Kept::default(),
+        }
     }
 }

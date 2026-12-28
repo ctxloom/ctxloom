@@ -17,8 +17,8 @@ use seat_list::{
 };
 use seat_ports::{
     At, CallId, Cleared, Closed, ClosedChild, DaemonStopped, DoorError, Entry, EntryDetail,
-    EntryDone, EntryKind, NotRemoved, OpenSeat, PersonFailure, PersonKeeper, Refusal, Reply,
-    ResumeSeat, Retitled, SeatDetail, SeatName, SeatRow, SendTo, Sent, Setting, Started, Stopped,
+    EntryDone, EntryKind, OpenSeat, PersonFailure, PersonKeeper, Refusal, Reply, ResumeSeat,
+    Retitled, SeatDetail, SeatName, SeatRow, SendTo, Sent, Setting, Started, Stopped,
     TerminalOrder, Transcript, Turn, WatchCursor, Watched, Way,
 };
 use seat_rules::{seat_root, MessageId};
@@ -40,14 +40,7 @@ pub const TOOK_MESSAGE: seat_ports::Moment = seat_ports::Moment::new("daemon-too
 /// How long a stop whose time is over on the clock is given, in real time, for an end that is on its way.
 const END_ON_ITS_WAY: std::time::Duration = std::time::Duration::from_secs(3);
 
-/// What a close kept of a seat's worktree: where, and the small ignored files that are the reason (none when it is unsaved work).
-#[derive(Default)]
-struct Kept {
-    folder: Option<std::path::PathBuf>,
-    ignored: Vec<String>,
-    /// The folder could not be taken back, and why.
-    not_removed: Option<NotRemoved>,
-}
+use crate::closing::Kept;
 
 /// The person's door to the daemon.
 #[derive(Clone)]
@@ -643,58 +636,7 @@ impl Keeper {
         self.core.work.texts.forget(seat);
         self.wait_end(seat, false).await?;
         let facts = self.core.facts(seat).await.map_err(unavailable)?;
-        Ok(match facts.worktree.as_ref() {
-            Some(w) if matches!(w.record, seat::domain::WorktreeRecord::Made(_)) => {
-                let closed = self
-                    .core
-                    .work
-                    .end_tree(site_of(&self.core.work, seat))
-                    .await;
-                match closed {
-                    Ok(tree_ports::Closed::Kept {
-                        folder, because, ..
-                    }) => match because {
-                        tree_ports::KeptBecause::SmallIgnored { files } => Kept {
-                            folder: Some(folder),
-                            ignored: files,
-                            not_removed: None,
-                        },
-                        // What git would not remove: the folder stays, and not for unsaved work.
-                        tree_ports::KeptBecause::GitRefused { why } => Kept {
-                            not_removed: Some(NotRemoved {
-                                folder: folder.clone(),
-                                why,
-                            }),
-                            folder: Some(folder),
-                            ignored: Vec::new(),
-                        },
-                        _ => Kept {
-                            folder: Some(folder),
-                            ..Kept::default()
-                        },
-                    },
-                    // The close itself failed (git, a lock, no right): the seat is closed, and the folder may still be there.
-                    Err(error) => Kept {
-                        not_removed: Some(NotRemoved {
-                            folder: facts
-                                .worktree
-                                .as_ref()
-                                .and_then(|w| match &w.record {
-                                    seat::domain::WorktreeRecord::Made(made) => {
-                                        Some(std::path::PathBuf::from(&made.folder))
-                                    }
-                                    _ => None,
-                                })
-                                .unwrap_or_default(),
-                            why: error.to_string(),
-                        }),
-                        ..Kept::default()
-                    },
-                    _ => Kept::default(),
-                }
-            }
-            _ => Kept::default(),
-        })
+        Ok(self.core.kept_tree(seat, &facts).await)
     }
 
     async fn do_close(&self, call: CallId, seat: SeatName, with_children: bool) -> Reply<Closed> {

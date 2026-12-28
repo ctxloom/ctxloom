@@ -954,6 +954,42 @@ async fn an_agent_stops_and_closes_its_own_children_and_nobody_elses() {
     node.shutdown().await;
 }
 
+/// Review of 28 December (second round), finding 8: the agent that closes a child with an uncommitted worktree is told where it is kept.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_that_closes_a_child_is_told_where_its_worktree_is_kept() {
+    let world = World::new("close-tells-kept");
+    world
+        .trees
+        .unsaved
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    let node = world.start().await;
+    let (boss, _) = open_terminal(&node, "boss", "planner").await;
+    let child = open_child(&world, &boss, "c1", "dev").await;
+    let app = std::sync::Arc::clone(&node.daemon().app);
+    node.on(async move { app.quiet().await }).await;
+    // No run lives: its runner never connected and exits, so that the close is final at once.
+    world.runners.exit(&format!("{child}.1"));
+    wait_for_event(&node, &child, "RunEnded", 1).await;
+    let mine = NatsAsks::new(world.nats().client().await, &boss);
+    let closed = mine
+        .close_child(
+            "close-1".to_owned(),
+            CloseChild {
+                seat: child.clone(),
+                with_children: false,
+            },
+        )
+        .await
+        .expect("closed");
+    assert_eq!(closed.kept.len(), 1, "{closed:?}");
+    assert_eq!(closed.kept[0].seat, child);
+    assert!(
+        closed.kept[0].folder.ends_with(&child),
+        "the folder is named: {closed:?}"
+    );
+    node.shutdown().await;
+}
+
 /// A child whose seat is refused after its worktree was made leaves no worktree behind, and the repeat of the request makes no
 /// second.
 #[tokio::test(flavor = "multi_thread")]

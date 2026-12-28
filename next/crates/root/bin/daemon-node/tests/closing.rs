@@ -274,8 +274,8 @@ async fn a_daemon_that_dies_in_a_close_with_children_is_followed_by_one_that_fin
     let order: Vec<String> = done.children.iter().map(|c| c.seat.to_string()).collect();
     assert_eq!(
         order,
-        vec![mid.clone(), other.clone()],
-        "the leaf is not closed twice"
+        vec![leaf.clone(), mid.clone(), other.clone()],
+        "the answer names the leaf that the first try closed, which is not closed twice"
     );
     quiet(&node).await;
     for seat in [&boss, &mid, &other, &leaf] {

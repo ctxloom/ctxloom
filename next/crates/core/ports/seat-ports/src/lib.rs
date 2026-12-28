@@ -20,7 +20,7 @@ pub use body::{
     StartOrder, PROTOCOL,
 };
 pub use conversation::{ConversationAt, Conversations, Holding, LaunchVariables, Looked};
-pub use door::{AskAnswer, DoorError, DoorKeeper, SeatInfo, Tool, ToolAnswer};
+pub use door::{AskAnswer, DoorError, DoorKeeper, KeptTree, SeatInfo, Tool, ToolAnswer};
 pub use ending::{CannotEnd, CannotIdentify, Ended, Ending, GONE_START};
 pub use ids::{CallId, ConversationId, DoorAddress, Process, RunId, SeatName};
 pub use lock::{Held, RunnerLock, Taken};

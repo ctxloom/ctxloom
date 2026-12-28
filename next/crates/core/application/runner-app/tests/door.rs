@@ -92,6 +92,7 @@ impl RunnerAsks for Daemon {
             Ok(ChildClosed {
                 seat: ask.seat,
                 children: Vec::new(),
+                kept: Vec::new(),
             })
         })
     }

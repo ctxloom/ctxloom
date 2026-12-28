@@ -108,6 +108,14 @@ message ToolAnswer {
     string seat = 1;
     // The seats that were closed first, the deepest first.
     repeated string children = 120;
+    // The worktrees that the close kept or could not remove, of the seat and of those whose run is over.
+    repeated KeptTree kept = 121;
+  }
+  message KeptTree {
+    string seat = 1;
+    string folder = 2;
+    repeated string ignored = 3;
+    string not_removed_why = 4;
   }
   message Cleared { string seat = 1; }
   message Refused {

@@ -175,8 +175,8 @@ impl Core {
             "CREATE TABLE IF NOT EXISTS calls (call TEXT PRIMARY KEY, seat TEXT NOT NULL UNIQUE, attempt INTEGER NOT NULL)",
         )
         .execute(pool)
-        .await
-        .map(|_| ())
+        .await?;
+        Self::create_families(pool).await
     }
 
     /// The name a call opens a seat under: the one it had, or a new one made from the call that no seat has. A name is never

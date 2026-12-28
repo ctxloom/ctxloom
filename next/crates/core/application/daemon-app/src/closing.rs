@@ -12,7 +12,6 @@
 //! open and closes them, then the seat; each close is made under the call's own id, so what was done is not done twice.
 
 use angzarr_embedded::Answer;
-use angzarr_store_sqlite::sqlx;
 use futures::future::BoxFuture;
 use futures::FutureExt as _;
 use seat::domain::{Caller, CloseSeatRefuses, Origin, SeatClient};
@@ -88,43 +87,38 @@ impl Core {
     ) -> Result<Vec<String>, Unclosable> {
         self.close_family_of(seat, caller, call, with_children, seat)
             .await?;
-        // The family of this call, as it was recorded: also what an earlier try of the same call closed before its connection was lost
-        // or its daemon was killed, so that the answer of a repeat names them all.
-        sqlx::query_scalar(
-            "SELECT seat FROM close_family WHERE call = ? AND root = ? ORDER BY ordinal",
-        )
-        .bind(call)
-        .bind(seat)
-        .fetch_all(&self.pool)
-        .await
-        .map_err(unavailable)
+        self.family_of_call(call, seat).await
     }
 
-    /// Makes the table of the families that calls closed, if there is none.
-    pub async fn create_families(pool: &sqlx::SqlitePool) -> Result<(), sqlx::Error> {
-        sqlx::query(
-            "CREATE TABLE IF NOT EXISTS close_family (call TEXT NOT NULL, root TEXT NOT NULL, seat TEXT NOT NULL, ordinal INTEGER NOT NULL, PRIMARY KEY (call, root, seat))",
-        )
-        .execute(pool)
-        .await
-        .map(|_| ())
-    }
-
-    /// Notes that `seat` is closed under the call that closes `root`, before it is: the next try of the call finds it listed, whether or
-    /// not the close got as far as the seat.
-    async fn note_family(&self, call: &str, root: &str, seat: &str) -> Result<(), Unclosable> {
-        sqlx::query(
-            "INSERT OR IGNORE INTO close_family (call, root, seat, ordinal) VALUES (?, ?, ?, (SELECT COALESCE(MAX(ordinal), 0) + 1 FROM close_family WHERE call = ? AND root = ?))",
-        )
-        .bind(call)
-        .bind(root)
-        .bind(seat)
-        .bind(call)
-        .bind(root)
-        .execute(&self.pool)
-        .await
-        .map(|_| ())
-        .map_err(unavailable)
+    /// The seats that the call closed under `root`, the deepest first, as the seats' own closes say it: each close carries its call and
+    /// the seat the call closes. Read from the events, so a repeat of the call names all of them, also those that an earlier try closed
+    /// before its connection was lost or its daemon was killed.
+    async fn family_of_call(&self, call: &str, root: &str) -> Result<Vec<String>, Unclosable> {
+        let rows = seat_list::list(&self.pool).await.map_err(unavailable)?;
+        let mut order = Vec::new();
+        let mut visit: Vec<(String, bool)> = vec![(root.to_owned(), false)];
+        // Post-order: a seat's children, in the order they were opened, then the seat.
+        while let Some((seat, seen)) = visit.pop() {
+            if seen {
+                let facts = self.facts(&seat).await.map_err(unavailable)?;
+                if facts
+                    .closed_under
+                    .is_some_and(|(by, family)| by == call && family == root)
+                {
+                    order.push(seat);
+                }
+                continue;
+            }
+            visit.push((seat.clone(), true));
+            let children = rows
+                .iter()
+                .filter(|r| r.child && !r.one_off && r.orchestrator == seat)
+                .map(|r| r.name.clone());
+            for child in children.collect::<Vec<_>>().into_iter().rev() {
+                visit.push((child, false));
+            }
+        }
+        Ok(order)
     }
 
     fn close_family_of<'a>(
@@ -181,7 +175,6 @@ impl Core {
             if !children.is_empty() {
                 self.await_children_over(seat, &children).await?;
             }
-            self.note_family(call, family, seat).await?;
             let shop = self
                 .shop()
                 .ok_or_else(|| unavailable("the daemon has not started"))?;
@@ -191,6 +184,8 @@ impl Core {
                 .close_seat(root(seat))
                 .caller(caller)
                 .stop_by(by)
+                .call(call)
+                .family(family)
                 .send(command_id(call, &format!("close/{seat}")), LIMIT)
                 .await
                 .map_err(unavailable)?;
@@ -284,57 +279,43 @@ impl Core {
     /// What became of the worktree of a closed seat (`facts` are its own): given back by the reactor, and asked again here it says what
     /// became of it, the first answer standing.
     pub async fn kept_tree(&self, seat: &str, facts: &crate::facts::SeatFacts) -> Kept {
+        use seat::domain::TreeEnd;
         use seat_ports::NotRemoved;
-        match facts.worktree.as_ref() {
-            Some(w) if matches!(w.record, seat::domain::WorktreeRecord::Made(_)) => {
-                let closed = self
-                    .work
-                    .end_tree(crate::default_close_tree::site_of(&self.work, seat))
-                    .await;
-                match closed {
-                    Ok(tree_ports::Closed::Kept {
-                        folder, because, ..
-                    }) => match because {
-                        tree_ports::KeptBecause::SmallIgnored { files } => Kept {
-                            folder: Some(folder),
-                            ignored: files,
-                            not_removed: None,
-                        },
-                        // What git would not remove: the folder stays, and not for unsaved work.
-                        tree_ports::KeptBecause::GitRefused { why } => Kept {
-                            not_removed: Some(NotRemoved {
-                                folder: folder.clone(),
-                                why,
-                            }),
-                            folder: Some(folder),
-                            ignored: Vec::new(),
-                        },
-                        _ => Kept {
-                            folder: Some(folder),
-                            ..Kept::default()
-                        },
-                    },
-                    // The close itself failed (git, a lock, no right): the seat is closed, and the folder may still be there.
-                    Err(error) => Kept {
-                        not_removed: Some(NotRemoved {
-                            folder: facts
-                                .worktree
-                                .as_ref()
-                                .and_then(|w| match &w.record {
-                                    seat::domain::WorktreeRecord::Made(made) => {
-                                        Some(std::path::PathBuf::from(&made.folder))
-                                    }
-                                    _ => None,
-                                })
-                                .unwrap_or_default(),
-                            why: error.to_string(),
-                        }),
-                        ..Kept::default()
-                    },
-                    _ => Kept::default(),
-                }
-            }
-            _ => Kept::default(),
+        if !matches!(
+            facts.worktree.as_ref().map(|w| &w.record),
+            Some(seat::domain::WorktreeRecord::Made(_))
+        ) {
+            return Kept::default();
+        }
+        let site = crate::default_close_tree::site_of(&self.work, seat);
+        // The answer is the record's: git is asked only while there is none, and then once.
+        let Ok(record) = self.work.end_tree(site).await else {
+            return Kept::default();
+        };
+        let folder = std::path::PathBuf::from(&record.folder);
+        match record.end {
+            TreeEnd::Removed | TreeEnd::AlreadyGone => Kept::default(),
+            TreeEnd::Kept if !record.why.is_empty() => Kept {
+                not_removed: Some(NotRemoved {
+                    folder: folder.clone(),
+                    why: record.why,
+                }),
+                folder: Some(folder),
+                ignored: Vec::new(),
+            },
+            TreeEnd::Kept => Kept {
+                folder: Some(folder),
+                ignored: record.ignored,
+                not_removed: None,
+            },
+            // The close itself failed (git, a lock, no right): the seat is closed, and the folder may still be there.
+            TreeEnd::Failed => Kept {
+                not_removed: Some(NotRemoved {
+                    folder,
+                    why: record.why,
+                }),
+                ..Kept::default()
+            },
         }
     }
 }

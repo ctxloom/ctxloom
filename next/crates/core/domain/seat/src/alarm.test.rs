@@ -61,6 +61,8 @@ fn a_closed_seat_is_not_started_by_an_alarm() {
     w.cmd(CloseSeat {
         caller: person(),
         stop_by: at(1_000),
+        call: String::new(),
+        family: String::new(),
     })
     .expect("closed");
     assert!(w.fact(alarm("restart", 105)).is_empty());

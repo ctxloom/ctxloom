@@ -47,9 +47,6 @@ pub struct Work {
     /// Only one worktree is made or given back at a time: the reactor that gives it back and the command that asks what became
     /// of it never run git on one folder together.
     trees: Arc<tokio::sync::Mutex<()>>,
-    /// What the first close of each closed seat's tree answered: asked again, git may find the folder half removed and say another
-    /// thing, and the true reason would be lost. In memory: a daemon that was killed asks git again, as it must.
-    tree_answers: Arc<Mutex<std::collections::BTreeMap<String, TreeClosed>>>,
     /// Counts the runs that ended, so that a wait for one is told.
     ended: Arc<tokio::sync::watch::Sender<u64>>,
     watched: Arc<Mutex<BTreeSet<String>>>,
@@ -84,7 +81,6 @@ impl Work {
             outside,
             started: Arc::default(),
             trees: Arc::default(),
-            tree_answers: Arc::default(),
             ended: Arc::new(tokio::sync::watch::channel(0).0),
             watched: Arc::default(),
             families: Arc::default(),
@@ -443,39 +439,52 @@ impl Work {
             })
     }
 
-    /// Gives the worktree of a closed seat back, or keeps it, and records how that ended: the first answer stands, and the start does
-    /// not close a tree again whose close has ended (a kept folder is the person's, and may hold what she put there since). A
-    /// record that could not be made is told in the log and changes nothing: the close is then made again at the next start.
-    pub async fn end_tree(&self, site: tree_ports::SeatSite) -> TreeClosed {
+    /// Gives the worktree of a closed seat back, or keeps it, and records how that ended, with what the answer to the person needs. The
+    /// record is the answer: with an end on record nobody asks git again, the reactor and the keeper alike (a kept folder is the
+    /// person's, and may hold what she put there since; a removal that failed half way would answer something else the second time).
+    /// When both come at once, one closes and records while the other waits, and finds the record. A record that could not be made is
+    /// told in the log: the close is then made again at the next start.
+    pub async fn end_tree(
+        &self,
+        site: tree_ports::SeatSite,
+    ) -> Result<crate::facts::TreeRecord, String> {
+        use crate::facts::TreeRecord;
+        use seat::domain::TreeEnd;
         let seat = site.seat.clone();
-        let one = self.trees.lock().await;
-        let first = self
-            .tree_answers
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get(&seat)
-            .cloned();
-        // The first answer stands for every later ask (the reactor's and the keeper's): git, asked again, may find a folder that its
-        // first try half removed, and say that it is no worktree.
-        if let Some(first) = first {
-            return first;
+        let _one = self.trees.lock().await;
+        let facts = self.facts(&seat).await.map_err(|e| e.to_string())?;
+        if let Some(recorded) = facts.tree_ended {
+            return Ok(recorded);
         }
-        let closed = self.close_tree_locked(site).await;
-        self.tree_answers
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(seat.clone(), closed.clone());
-        drop(one);
-        let end = match &closed {
-            Ok(tree_ports::Closed::Removed { .. }) => seat::domain::TreeEnd::Removed,
-            Ok(tree_ports::Closed::AlreadyGone { .. }) => seat::domain::TreeEnd::AlreadyGone,
-            Ok(tree_ports::Closed::Kept { .. }) => seat::domain::TreeEnd::Kept,
-            Err(_) => seat::domain::TreeEnd::Failed,
+        let folder = site.folder().display().to_string();
+        let record = match self.close_tree_locked(site).await {
+            Ok(tree_ports::Closed::Removed { .. }) => TreeRecord::of(TreeEnd::Removed),
+            Ok(tree_ports::Closed::AlreadyGone { .. }) => TreeRecord::of(TreeEnd::AlreadyGone),
+            Ok(tree_ports::Closed::Kept {
+                folder, because, ..
+            }) => {
+                let mut kept = TreeRecord::of(TreeEnd::Kept);
+                kept.folder = folder.display().to_string();
+                match because {
+                    tree_ports::KeptBecause::SmallIgnored { files } => kept.ignored = files,
+                    tree_ports::KeptBecause::GitRefused { why } => kept.why = why,
+                    _ => {}
+                }
+                kept
+            }
+            Err(error) => TreeRecord {
+                folder,
+                why: error.to_string(),
+                ..TreeRecord::of(TreeEnd::Failed)
+            },
         };
         if let Some(shop) = self.handle.shop() {
             let told = SeatClient::new(shop)
                 .record_tree_ended(crate::shop::root(&seat))
-                .end(end)
+                .end(record.end)
+                .folder(record.folder.clone())
+                .ignored(record.ignored.clone())
+                .why(record.why.clone())
                 .send(&format!("tree-ended-{seat}"), LIMIT)
                 .await;
             if let Err(why) = told {
@@ -485,7 +494,7 @@ impl Work {
                 );
             }
         }
-        closed
+        Ok(record)
     }
 
     pub fn name(seat: &str) -> SeatName {

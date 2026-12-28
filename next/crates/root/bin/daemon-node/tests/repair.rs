@@ -292,25 +292,86 @@ async fn a_worktree_whose_close_ended_is_not_closed_again_at_the_next_start() {
     }
 }
 
-/// Review of 28 December (second round), finding 7: a removal that failed half way is answered once. The reactor and the keeper both close
-/// the tree; the second asks git again, finds a folder that is no worktree any more, and its answer would hide the true reason.
+/// Review of 28 December (second round), finding 7: the reactor and the keeper both close the tree, and git is asked once; the second
+/// finds the record and answers from it (a removal that failed half way would answer something else the second time).
 #[tokio::test(flavor = "multi_thread")]
-async fn the_first_answer_of_a_close_of_a_tree_is_the_answer_of_every_later_ask() {
+async fn the_record_of_the_end_of_a_close_is_the_answer_of_every_later_ask() {
     let world = World::new("first-answer");
     world.trees.close_fails_once.store(true, Ordering::SeqCst);
     let node = world.start().await;
+    let (planner, _) = open_terminal(&node, "orchestrator", "planner").await;
+    let child = open_child(&world, &planner, "c1", "dev").await;
+    quiet(&node).await;
+    world.runners.exit(&format!("{child}.1"));
+    wait_for_event(&node, &child, "RunEnded", 1).await;
+    let keeper = node.daemon().keeper();
+    let seat = child.clone();
+    node.on(async move {
+        keeper
+            .close_seat(CallId::from("close"), seat.as_str().into())
+            .await
+    })
+    .await
+    .expect("closed");
+    quiet(&node).await;
     let work = node.daemon().work.clone();
-    let site = daemon_app::default_close_tree::site_of(&work, "brisk-copper-moth");
-    let first = node
-        .on({
-            let (work, site) = (work.clone(), site.clone());
-            async move { work.end_tree(site).await }
-        })
-        .await;
-    let second = node.on(async move { work.end_tree(site).await }).await;
-    assert!(first.is_err(), "git could not remove it: {first:?}");
-    assert_eq!(second, first, "the true reason stands for the second ask");
+    let site = daemon_app::default_close_tree::site_of(&work, &child);
+    let again = node.on(async move { work.end_tree(site).await }).await;
+    let again = again.expect("the record");
+    assert_eq!(again.end, seat::domain::TreeEnd::Failed, "{again:?}");
+    assert!(again.why.contains("no right to remove it"), "{again:?}");
     assert_eq!(world.trees.closed().len(), 1, "git was asked once");
+    node.shutdown().await;
+}
+
+async fn ask_close(
+    node: &Node,
+    child: &str,
+) -> Result<seat_ports::Closed, seat_ports::PersonFailure> {
+    let keeper = node.daemon().keeper();
+    let seat = child.to_owned();
+    node.on(async move {
+        keeper
+            .close_seat(CallId::from("close"), seat.as_str().into())
+            .await
+    })
+    .await
+}
+
+/// The loss of data the review of 28 December named in the narrow door: a tree that a close kept is never closed again by ctxloom, not
+/// by a start and not by the same call given again after a restart, though what is in the folder has changed (a large ignored file
+/// added, the size lowered): the answer is the record's.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_kept_tree_stays_when_the_same_close_is_asked_again_after_a_restart() {
+    let world = World::new("kept-asked-again");
+    world.trees.unsaved.store(true, Ordering::SeqCst);
+    let node = world.start().await;
+    let (planner, _) = open_terminal(&node, "orchestrator", "planner").await;
+    let child = open_child(&world, &planner, "c1", "dev").await;
+    quiet(&node).await;
+    world.runners.exit(&format!("{child}.1"));
+    wait_for_event(&node, &child, "RunEnded", 1).await;
+    let first = ask_close(&node, &child).await.expect("closed");
+    assert!(first.kept_worktree.is_some(), "{first:?}");
+    quiet(&node).await;
+    let closes = world.trees.closed().len();
+    node.kill();
+    // The folder now holds nothing that keeps it: asked again, git would remove it.
+    world.trees.unsaved.store(false, Ordering::SeqCst);
+    let node = world.start().await;
+    quiet(&node).await;
+    let again = ask_close(&node, &child)
+        .await
+        .expect("the same call, asked again");
+    assert_eq!(
+        again.kept_worktree, first.kept_worktree,
+        "the answer is the record's: kept, at that folder"
+    );
+    assert_eq!(
+        world.trees.closed().len(),
+        closes,
+        "nobody asked git to remove it again"
+    );
     node.shutdown().await;
 }
 

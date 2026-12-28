@@ -7,6 +7,29 @@ use std::collections::{BTreeMap, BTreeSet};
 use seat::domain::{Kind, SeatEvent, Worktree, WorktreeRecord};
 use words::domain::{Loadout, Text};
 
+/// How the close of a seat's worktree ended, as the seat's event records it: the answer to the person is read from it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TreeRecord {
+    pub end: seat::domain::TreeEnd,
+    /// The folder that stays (kept, or failed to remove).
+    pub folder: String,
+    /// The small ignored files that keep it.
+    pub ignored: Vec<String>,
+    /// Why git could not remove it, when that is the reason.
+    pub why: String,
+}
+
+impl TreeRecord {
+    pub fn of(end: seat::domain::TreeEnd) -> TreeRecord {
+        TreeRecord {
+            end,
+            folder: String::new(),
+            ignored: Vec::new(),
+            why: String::new(),
+        }
+    }
+}
+
 /// What the events of one seat say.
 #[derive(Clone, Debug, Default)]
 pub struct SeatFacts {
@@ -48,7 +71,9 @@ pub struct SeatFacts {
     /// The tries of a title whose call was recorded: conversation and try.
     pub title_called: BTreeSet<(u32, u32)>,
     /// How the close of the worktree ended, once it has: ctxloom does not close it again.
-    pub tree_ended: Option<seat::domain::TreeEnd>,
+    pub tree_ended: Option<TreeRecord>,
+    /// The call that closed the seat, and the seat that call closes, when the seat's own close says so.
+    pub closed_under: Option<(String, String)>,
     /// The turns that the seat has been told of, by run and ordinal (the ordinal 0 is a turn of no ordinal, and is not counted).
     pub turns_told: BTreeSet<(String, u32)>,
 }
@@ -171,13 +196,30 @@ impl SeatFacts {
             }
             SeatEvent::StopWished(e) => self.stop_by = Some(e.stop_by),
             SeatEvent::SeatStopped(_) => self.stopped = true,
-            SeatEvent::CloseAsked(_) => self.closing = true,
-            SeatEvent::SeatClosed(_) => self.closed = true,
+            SeatEvent::CloseAsked(e) => {
+                self.closing = true;
+                if !e.call.is_empty() {
+                    self.closed_under
+                        .get_or_insert_with(|| (e.call.clone(), e.family.clone()));
+                }
+            }
+            SeatEvent::SeatClosed(e) => {
+                self.closed = true;
+                if !e.call.is_empty() {
+                    self.closed_under
+                        .get_or_insert_with(|| (e.call.clone(), e.family.clone()));
+                }
+            }
             SeatEvent::TurnDone(e) if e.turn > 0 => {
                 self.turns_told.insert((e.run.clone(), e.turn));
             }
             SeatEvent::TreeEnded(e) => {
-                self.tree_ended.get_or_insert(e.end);
+                self.tree_ended.get_or_insert_with(|| TreeRecord {
+                    end: e.end,
+                    folder: e.folder.clone(),
+                    ignored: e.ignored.clone(),
+                    why: e.why.clone(),
+                });
             }
             SeatEvent::AskEnded(e) => {
                 self.ask_ends.entry(e.call.clone()).or_insert(e.how);

@@ -145,6 +145,8 @@ fn a_closed_seat_takes_no_message_and_no_resume() {
     w.cmd(CloseSeat {
         caller: person(),
         stop_by: at(1_000),
+        call: String::new(),
+        family: String::new(),
     })
     .expect("closed");
     let shut: IsClosed = refusal(w.cmd(send("m1", Way::Wake, person())));

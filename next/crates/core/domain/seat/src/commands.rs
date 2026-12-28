@@ -397,9 +397,14 @@ impl DefaultSeat {
             emits = emits.and(SeatStopped {});
         }
         Ok(match self.live() {
-            Some(_) => emits.and(CloseAsked {}),
+            Some(_) => emits.and(CloseAsked {
+                call: cmd.call.clone(),
+                family: cmd.family.clone(),
+            }),
             None => emits.and(SeatClosed {
                 worktree: self.worktree_record(),
+                call: cmd.call.clone(),
+                family: cmd.family.clone(),
             }),
         })
     }
@@ -414,7 +419,13 @@ impl DefaultSeat {
             Some(WorktreeRecord::Made(_))
         );
         match self.closed && made && self.tree_ended.is_none() {
-            true => TreeEnded { end: fact.end }.into(),
+            true => TreeEnded {
+                end: fact.end,
+                folder: fact.folder.clone(),
+                ignored: fact.ignored.clone(),
+                why: fact.why.clone(),
+            }
+            .into(),
             false => RecordTreeEndedEmits::none(),
         }
     }

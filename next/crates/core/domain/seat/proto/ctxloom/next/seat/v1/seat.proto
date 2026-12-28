@@ -236,6 +236,10 @@ message CloseSeat {
   }
   Caller caller = 1;
   google.protobuf.Timestamp stop_by = 2;
+  // The call that closes this seat, and the seat that call closes (this one, or the one above it that is closed with its children):
+  // a repeat of the call reads its family from what the seats' own events say. Empty: not said.
+  string call = 160;
+  string family = 161;
 }
 
 // A clear of the seat's conversation: its run (if one lives) waits for the turn that runs, then ends as cleared, and the seat's next
@@ -411,12 +415,18 @@ message StopOverdue {
 // Cancels a restart that was due, and starts nothing.
 message SeatStopped {}
 
-// A close that waits for the run to end; `SeatClosed` follows when it has.
-message CloseAsked {}
+// A close that waits for the run to end; `SeatClosed` follows when it has. `call` and `family` are those of `CloseSeat`.
+message CloseAsked {
+  string call = 160;
+  string family = 161;
+}
 
 // No run lives and none will: the worktree goes if everything in it is committed.
 message SeatClosed {
   Worktree worktree = 1;
+  // As in `CloseAsked`, when this event is the close's own (the seat had no run); empty after a `CloseAsked`.
+  string call = 160;
+  string family = 161;
 }
 
 // How the close of a closed seat's worktree ended. Recorded once, the first answer: what ctxloom did with the folder is not done
@@ -440,10 +450,18 @@ message RecordTreeEnded {
     TreeEnded tree_ended = 160;
   }
   TreeEnd end = 1;
+  // What the answer to the person needs and the end alone does not say: the folder that stays, the small ignored files that keep it,
+  // and why git could not remove it (empty when that is not the reason).
+  string folder = 160;
+  repeated string ignored = 161;
+  string why = 162;
 }
 
 message TreeEnded {
   TreeEnd end = 1;
+  string folder = 160;
+  repeated string ignored = 161;
+  string why = 162;
 }
 
 message RunnerConnected {

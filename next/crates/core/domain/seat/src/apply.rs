@@ -16,6 +16,13 @@ impl DefaultSeat {
     pub(crate) fn fold_clear_wished(&mut self, event: &ClearWished) {
         self.conversation.clear();
         self.cleared += 1;
+        // A message whose turn a stop cut on purpose is not given to the conversation that comes: the person stopped it, and a clear
+        // forgets what the conversation held, the turn with it. What waited besides is given.
+        for id in std::mem::take(&mut self.cut) {
+            self.again.retain(|again| *again != id);
+            self.mail.given(&id);
+            self.mail.answered(&[id]);
+        }
         if !event.run.is_empty() {
             self.clearing = Some(event.run.clone());
         }
@@ -169,9 +176,9 @@ impl DefaultSeat {
         self.early.clear();
         self.fresh.clear();
         self.named.clear();
-        let gave = message_ids(&event.again);
-        self.again.retain(|id| !gave.contains(id));
-        self.cut.retain(|id| !gave.contains(id));
+        self.offered = message_ids(&event.again);
+        // The marks "this is a retry" and "its turn was cut on purpose" end when the message is handed over or answered in a run, not
+        // when a run is wished: a run that ends before it begins hands over nothing, and the next one must be told the same.
         if event.why == Wish::Cleared {
             // A new conversation holds nothing of the old.
             self.cut.clear();
@@ -206,7 +213,14 @@ impl DefaultSeat {
             return;
         }
         for id in message_ids(&event.messages) {
-            if let Some(at) = self.again.iter().position(|again| *again == id) {
+            // Not while a wished run holds it in its order: that run may have it already, and it stays given again.
+            let unoffered = !self.offered.contains(&id);
+            if let Some(at) = self
+                .again
+                .iter()
+                .position(|again| *again == id)
+                .filter(|_| unoffered)
+            {
                 self.again.remove(at);
                 self.cut.retain(|cut| *cut != id);
                 self.mail.given(&id);
@@ -229,6 +243,7 @@ impl DefaultSeat {
         self.handed_by
             .insert(event.message.clone(), event.run.clone());
         let handed = self.mail.given(&id);
+        self.unmark(&id);
         if let Some(at) = self.early.iter().position(|early| *early == id) {
             self.early.remove(at);
             self.mail.answered(&[id]);
@@ -237,6 +252,12 @@ impl DefaultSeat {
             // reported before it (the first message of a run has none before it).
             self.fresh.push(id);
         }
+    }
+
+    /// A message that a run took or answered is no retry and no cut turn any more.
+    fn unmark(&mut self, id: &MessageId) {
+        self.again.retain(|again| again != id);
+        self.cut.retain(|cut| cut != id);
     }
 
     /// A hand-over told after its run ended: what was waiting is given and done (the person decides what becomes of it), what the next
@@ -249,6 +270,7 @@ impl DefaultSeat {
             return;
         }
         let id = MessageId::from(event.message.as_str());
+        self.unmark(&id);
         self.mail.given(&id);
         self.mail.answered(&[id]);
     }
@@ -256,6 +278,9 @@ impl DefaultSeat {
     /// A turn answered these: what the agent has is answered now, what it has not been handed yet is answered when
     /// that is known.
     fn answered(&mut self, answered: Vec<MessageId>) {
+        for id in &answered {
+            self.unmark(id);
+        }
         let given = self.mail.unanswered();
         let (now, later): (Vec<_>, Vec<_>) =
             answered.into_iter().partition(|id| given.contains(id));
@@ -280,6 +305,7 @@ impl DefaultSeat {
         }
         // What a turn of this run answered and whose hand-over never came is answered all the same.
         for id in std::mem::take(&mut self.early) {
+            self.unmark(&id);
             self.mail.given(&id);
             self.mail.answered(&[id]);
         }
@@ -288,7 +314,7 @@ impl DefaultSeat {
         match event.cause {
             Cause::Crash | Cause::Limit | Cause::Upgrade if child => {
                 let back = self.mail.crashed();
-                self.again.extend(back);
+                self.mark_again(back);
             }
             // A cut on purpose is in the conversation, and is not given again; what was handed over after the last turn, to an agent that
             // was going, and was never in a turn, is not.
@@ -297,11 +323,27 @@ impl DefaultSeat {
             Cause::OnPurpose | Cause::Cleared if child => {
                 let fresh = std::mem::take(&mut self.fresh);
                 let back = self.mail.give_back(&fresh);
-                self.cut.extend(back.iter().cloned());
-                self.again.extend(back);
+                // A stop cut them on purpose; a clear is the new conversation's to begin, and it is given what waited.
+                if event.cause == Cause::OnPurpose {
+                    for id in &back {
+                        if !self.cut.contains(id) {
+                            self.cut.push(id.clone());
+                        }
+                    }
+                }
+                self.mark_again(back);
                 self.mail.turn_cut();
             }
             _ => self.mail.turn_cut(),
+        }
+    }
+
+    /// What is given again, each once: the marks stay while the message is not handed over, and a second end must not double them.
+    fn mark_again(&mut self, back: Vec<MessageId>) {
+        for id in back {
+            if !self.again.contains(&id) {
+                self.again.push(id);
+            }
         }
     }
 

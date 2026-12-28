@@ -93,12 +93,28 @@ fn a_crash_gives_back_what_was_given_and_not_answered_marked_as_a_retry() {
     assert_eq!(wished.again, ["m1"]);
     assert_eq!(wished.why, Wish::Restart);
     assert_eq!(wished.resume, "conv-1");
-    // Wished, it is given to that run once and not again.
-    w.fact(ended(RUN2, Ending::Killed, 110));
-    assert!(
-        w.state().again.is_empty(),
-        "the new run was given nothing yet"
+    // Wished, it is given to that run: the mark ends when the run hands it over, not when the run is wished (a run that ends before
+    // it begins hands over nothing, and the run after it is told the same).
+    let events = w.fact(ended(RUN2, Ending::Killed, 110));
+    let SeatEvent::RestartDue(due) = &events[1] else {
+        panic!("{events:?}")
+    };
+    let due = due.at.as_second();
+    assert_eq!(
+        w.state()
+            .again
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>(),
+        ["m1"],
+        "the run that ended before it began took nothing"
     );
+    let wished = w.fact(alarm("restart", due));
+    assert_eq!(names(&wished), ["RunWished"], "{wished:?}");
+    w.fact(connected(RUN3));
+    let taken = w.fact(handed(RUN3, "m1"));
+    assert_eq!(names(&taken), ["HandedOver"], "{taken:?}");
+    assert!(w.state().again.is_empty(), "handed over: no longer a retry");
 }
 
 fn send_done() -> RecordTurnDone {
@@ -513,4 +529,46 @@ fn a_hand_over_that_the_end_already_counted_is_not_told_as_perhaps_lost_again() 
     assert_eq!(end.maybe_lost, ["m1"], "told as perhaps lost by the end");
     w.cmd(ResumeSeat { times: times() }).expect("resumed");
     assert!(w.fact(handed(RUN1, "m1")).is_empty(), "not a second time");
+}
+
+/// Review of 28 December (second round), finding 4: a run that fails to begin hands over and answers nothing, so what the stop cut
+/// is still cut for the run after it. Its conversation holds the turn, and the agent must not go on with it.
+#[test]
+fn a_message_cut_on_purpose_stays_cut_when_the_run_that_was_given_it_ends_before_it_begins() {
+    let mut w = World::working();
+    w.cmd(stop(person())).expect("stopped");
+    w.fact(ended(RUN1, Ending::Stopped, 100));
+    let events = w.cmd(ResumeSeat { times: times() }).expect("resumed");
+    let SeatEvent::RunWished(wished) = &events[0] else {
+        panic!()
+    };
+    assert_eq!(wished.again, ["t1"]);
+    assert_eq!(wished.cut, ["t1"]);
+    // Run 2 could not begin: it handed over and answered nothing.
+    let events = w.fact(ended(RUN2, Ending::Killed, 200));
+    assert_eq!(names(&events), ["RunEnded", "RestartDue"]);
+    let events = w.fact(alarm("restart", 205));
+    let SeatEvent::RunWished(wished) = &events[0] else {
+        panic!("{events:?}")
+    };
+    assert_eq!(wished.run, RUN3);
+    assert_eq!(wished.again, ["t1"], "still a retry");
+    assert_eq!(wished.cut, ["t1"], "and still cut on purpose, not lost");
+}
+
+/// The marks end when the message is handed over: a run that took it and crashed has the conversation ask for it as for any other.
+#[test]
+fn the_marks_of_a_message_end_when_a_run_hands_it_over() {
+    let mut w = World::working();
+    w.cmd(stop(person())).expect("stopped");
+    w.fact(ended(RUN1, Ending::Stopped, 100));
+    w.cmd(ResumeSeat { times: times() }).expect("resumed");
+    w.fact(connected(RUN2));
+    w.fact(handed(RUN2, "t1"));
+    w.fact(ended(RUN2, Ending::Killed, 200));
+    let events = w.fact(alarm("restart", 205));
+    let SeatEvent::RunWished(wished) = &events[0] else {
+        panic!("{events:?}")
+    };
+    assert!(wished.cut.is_empty(), "handed over in run 2: no longer cut");
 }

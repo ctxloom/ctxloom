@@ -56,6 +56,8 @@ pub struct DefaultSeat {
     pub(crate) again: Vec<MessageId>,
     /// Those of `again` that an end on purpose gave back.
     pub(crate) cut: Vec<MessageId>,
+    /// What the order of the run that was wished last carries as given again.
+    pub(crate) offered: Vec<MessageId>,
     pub(crate) stopped: bool,
     /// The run whose conversation is being cleared: it ends when its turn has, and what is sent meanwhile waits for the next one.
     pub(crate) clearing: Option<String>,

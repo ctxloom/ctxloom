@@ -298,6 +298,14 @@ impl Keeper {
 
     async fn do_retitle(&self, call: CallId, seat: SeatName, title: String) -> Reply<Retitled> {
         let shop = self.core.shop().ok_or_else(|| unavailable("not started"))?;
+        // A title that is not given is asked of the model: with none named, nobody would be asked, and the answer must not say so.
+        // [inferred] Refused as "not built" (the daemon does not do it as it is set), which the client does not repeat.
+        if title.trim().is_empty() && self.core.work.outside.config.title_model().is_empty() {
+            return Err(PersonFailure::NotBuilt(DoorError::new(format!(
+                "no title is made without a model: the setting `{}` names none. Name one, or give the title as text",
+                crate::ports::TITLE_MODEL
+            ))));
+        }
         let answer = SeatClient::new(shop)
             .retitle_seat(root(seat.as_str()))
             .title(title)
@@ -340,11 +348,23 @@ impl Keeper {
             .await
             .map_err(unavailable)?;
         match answer {
-            Answer::Accepted(accepted) => Ok(Cleared {
-                had_run: accepted.events().map_err(unavailable)?.iter().any(
+            Answer::Accepted(accepted) => {
+                let wished = accepted.events().map_err(unavailable)?.iter().any(
                     |e| matches!(e, seat::domain::SeatEvent::ClearWished(c) if !c.run.is_empty()),
-                ),
-            }),
+                );
+                // A second clear of a run that is being cleared records nothing, and the run is still there: it is not "no run".
+                let under_way = !wished
+                    && self
+                        .core
+                        .facts(seat.as_str())
+                        .await
+                        .map_err(unavailable)?
+                        .clearing
+                        .is_some();
+                Ok(Cleared {
+                    had_run: wished || under_way,
+                })
+            }
             Answer::Refused(ClearSeatRefuses::NoSuchSeat(_)) => Err(no_seat(seat.as_str())),
             Answer::Refused(ClearSeatRefuses::IsClosed(_)) => Err(is_closed(seat.as_str())),
             Answer::Refused(ClearSeatRefuses::NotClearable(_)) => Err(Refusal::NotClearable {
@@ -740,7 +760,7 @@ impl Keeper {
         }
     }
 
-    async fn do_resend(&self, call: CallId, name: String) -> Reply<EntryDone> {
+    async fn do_resend(&self, _call: CallId, name: String) -> Reply<EntryDone> {
         let row = self.do_entry(&name).await?;
         if let Some((how, since)) = row.mark {
             return Err(Refusal::EntryEnded {
@@ -764,14 +784,19 @@ impl Keeper {
         } else {
             sender.as_str()
         };
-        let text = text_of(call.as_str(), &row.entry.what, WordsWay::Wake, from);
+        // Named by the entry, not by the call: a resend that is repeated (the daemon died after it sent and before it marked the entry) is
+        // a new call with a new id, and is the same message to the seat, which holds it once.
+        let id = format!("resend/{name}");
+        let text = text_of(&id, &row.entry.what, WordsWay::Wake, from);
         let answer = self
             .core
-            .send(call.as_str(), &row.seat, text, person())
+            .send(&id, &row.seat, text, person())
             .await
             .map_err(unavailable)?;
-        if let Answer::Refused(_) = answer {
-            return Err(no_seat(&row.seat));
+        match answer {
+            Answer::Refused(SendToSeatRefuses::NoSuchSeat(_)) => return Err(no_seat(&row.seat)),
+            Answer::Refused(SendToSeatRefuses::IsClosed(_)) => return Err(is_closed(&row.seat)),
+            Answer::Accepted(_) => {}
         }
         self.mark(&name, Marks::Resent).await?;
         Ok(EntryDone {
@@ -837,10 +862,22 @@ impl Keeper {
                 .filter(|r| !asked.contains(&r.name))
                 .map(|r| (r.name.clone(), r.live))
                 .collect();
-            if to_stop.is_empty() {
+            // A seat that is stopping or closing already, and whose agent lives yet, is not stopped again: it is waited for and
+            // counted, as the others are (the list shows it as stopped as soon as the stop is recorded, while the run takes its grace).
+            let to_wait: Vec<String> = rows
+                .iter()
+                .filter(|r| (r.closed || r.stopped) && r.live)
+                .filter(|r| !asked.contains(&r.name))
+                .map(|r| r.name.clone())
+                .collect();
+            if to_stop.is_empty() && to_wait.is_empty() {
                 break;
             }
             let mut waiting = Vec::new();
+            for seat in &to_wait {
+                asked.insert(seat.clone());
+                waiting.push((seat, true));
+            }
             for (seat, live) in &to_stop {
                 asked.insert(seat.clone());
                 let id = CallId::from(format!("{}/{seat}", call.as_str()));

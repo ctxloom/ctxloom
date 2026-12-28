@@ -109,6 +109,9 @@ pub(crate) struct Conversation {
     /// The ids of every message it took, so one sent again (a partial feed
     /// resent) is dropped, never fed to the LLM twice.
     taken: BTreeSet<String>,
+    /// A `result` that is no failure, for a turn that was not echoed, is the refusal of a prompt that a hook blocked: it ends that
+    /// turn, as failed. Off: it ends nothing.
+    pub(crate) refuses_blocked: bool,
 }
 
 impl Conversation {
@@ -121,6 +124,14 @@ impl Conversation {
                 echoed: true,
             }),
             ..Conversation::default()
+        }
+    }
+
+    /// Whether a prompt that a hook blocked ends its turn, as failed (see `refuses_blocked`).
+    pub(crate) fn refusing_blocked(self, on: bool) -> Conversation {
+        Conversation {
+            refuses_blocked: on,
+            ..self
         }
     }
 
@@ -406,8 +417,30 @@ impl Conversation {
     fn result(&mut self, result: &Json) -> Option<ChildObservation> {
         let failed = matches!(result.get("is_error"), Some(Json::Bool(true)));
         if let Some(InFlight::Turn { echoed: false, .. }) = &self.in_flight {
-            if !failed {
+            if !failed && !self.refuses_blocked {
                 return None;
+            }
+        }
+        // A prompt that a hook blocked: claude never submitted it, and says why in its `result`. Nothing else is in flight (one turn
+        // is in claude at a time), so this is the turn's end, and the message was not taken.
+        if let Some(InFlight::Turn { echoed: false, .. }) = &self.in_flight {
+            if !failed {
+                if let Some(InFlight::Turn { ids, .. }) = self.in_flight.take() {
+                    let (answered, carried) = split_answered(ids, result);
+                    self.carried = carried;
+                    let said = result
+                        .get("result")
+                        .and_then(Json::as_str)
+                        .unwrap_or_default();
+                    return Some(ChildObservation::TurnEnded {
+                        message_ids: answered,
+                        outcome: TurnOutcome::Failed {
+                            class: FailureClass::EngineError,
+                            detail: format!("the message was refused, and not taken: {said}"),
+                            native_id: self.native_id.clone(),
+                        },
+                    });
+                }
             }
         }
         match self.in_flight.take()? {

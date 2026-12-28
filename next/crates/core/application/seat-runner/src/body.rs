@@ -421,10 +421,14 @@ impl Shared {
         let made = self.eq.surroundings.make(order)?;
         let home = made.home.display().to_string();
         let context_path = made.context_path.display().to_string();
-        let settings = EngineSettings {
+        let mut settings = EngineSettings {
             command: order.role.program.clone(),
             ..EngineSettings::default()
         };
+        // An ask may wait as long as ctxloom's setting says: the program is told, so that it does not give up its call before.
+        if !order.ask_wait.is_zero() {
+            settings.approval_timeout = order.ask_wait;
+        }
         let cwd = Some(order.directory.display().to_string());
         let resume = order.resume.as_ref().map(ToString::to_string);
         let spec = ChildSpec {

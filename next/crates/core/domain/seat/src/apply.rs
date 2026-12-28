@@ -162,10 +162,14 @@ impl DefaultSeat {
         self.clearing = None;
         self.early.clear();
         self.fresh.clear();
-        self.turn_reported = false;
         self.named.clear();
         let gave = message_ids(&event.again);
         self.again.retain(|id| !gave.contains(id));
+        self.cut.retain(|id| !gave.contains(id));
+        if event.why == Wish::Cleared {
+            // A new conversation holds nothing of the old.
+            self.cut.clear();
+        }
         if event.why != Wish::Restart {
             self.streak = Streak::default();
         }
@@ -175,7 +179,6 @@ impl DefaultSeat {
         if self.live().is_none_or(|live| live.id != event.run) {
             return self.fold_late_turn(event);
         }
-        self.turn_reported = true;
         let named = message_ids(&event.messages);
         self.fresh.retain(|id| !named.contains(id));
         self.named.extend(named.iter().cloned());
@@ -199,6 +202,7 @@ impl DefaultSeat {
         for id in message_ids(&event.messages) {
             if let Some(at) = self.again.iter().position(|again| *again == id) {
                 self.again.remove(at);
+                self.cut.retain(|cut| *cut != id);
                 self.mail.given(&id);
                 self.mail.answered(&[id]);
             } else if self.mail.waiting().contains(&id)
@@ -220,7 +224,9 @@ impl DefaultSeat {
         if let Some(at) = self.early.iter().position(|early| *early == id) {
             self.early.remove(at);
             self.mail.answered(&[id]);
-        } else if handed && self.turn_reported && !self.named.contains(&id) {
+        } else if handed && !self.named.contains(&id) {
+            // Not named by any turn that was reported: not known to be in the agent's conversation, whether or not a turn was
+            // reported before it (the first message of a run has none before it).
             self.fresh.push(id);
         }
     }
@@ -269,6 +275,7 @@ impl DefaultSeat {
             Cause::OnPurpose | Cause::Cleared if child => {
                 let fresh = std::mem::take(&mut self.fresh);
                 let back = self.mail.give_back(&fresh);
+                self.cut.extend(back.iter().cloned());
                 self.again.extend(back);
                 self.mail.turn_cut();
             }

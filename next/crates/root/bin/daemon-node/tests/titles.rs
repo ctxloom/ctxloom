@@ -172,3 +172,42 @@ async fn a_title_set_by_hand_stays_and_a_retitle_without_a_text_asks_the_model_u
     );
     node.shutdown().await;
 }
+
+/// Review of 28 December, finding 7. With no title model named, a retitle without a text asks nobody: it is refused and the setting is
+/// named, not answered as "a new title is asked of the model". A title set by hand needs no model.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_retitle_without_a_text_is_refused_when_no_model_is_named_and_names_the_setting() {
+    use seat_ports::{CallId, PersonFailure, PersonKeeper as _};
+    let world = World::new("title-retitle-none");
+    let node = world.start().await;
+    let seat = child(&world, &node).await;
+    let keeper = node.daemon().keeper();
+    let refused = {
+        let (keeper, seat) = (keeper.clone(), seat.clone());
+        node.on(async move {
+            keeper
+                .retitle_seat(CallId::from("r1"), seat.as_str().into(), String::new())
+                .await
+        })
+        .await
+        .expect_err("refused")
+    };
+    match refused {
+        PersonFailure::NotBuilt(why) => assert!(why.to_string().contains("title.model"), "{why}"),
+        other => panic!("{other:?}"),
+    }
+    let by_hand = node
+        .on(async move {
+            keeper
+                .retitle_seat(
+                    CallId::from("r2"),
+                    seat.as_str().into(),
+                    "Night work".into(),
+                )
+                .await
+        })
+        .await
+        .expect("set");
+    assert_eq!((by_hand.set, by_hand.asked), (true, false));
+    node.shutdown().await;
+}

@@ -78,6 +78,7 @@ fn a_stop_that_finds_no_run_still_counts_and_makes_a_due_restart_void() {
 #[test]
 fn a_run_that_ends_after_a_stop_is_not_started_again() {
     let mut w = World::working();
+    w.fact(turn_done(RUN1, &["t1"], TurnEnd::Answered));
     w.cmd(stop(person())).expect("stopped");
     let events = w.fact(ended(RUN1, Ending::Killed, 100));
     assert_eq!(names(&events), ["RunEnded"]);

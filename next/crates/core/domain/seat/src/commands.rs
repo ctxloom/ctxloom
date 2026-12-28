@@ -89,6 +89,7 @@ impl DefaultSeat {
             resume: self.conversation.clone(),
             again: ids(&self.again),
             since: ctx.recorded_at(),
+            cut: ids(&self.cut),
         }
     }
 
@@ -174,6 +175,7 @@ impl DefaultSeat {
             resume: String::new(),
             again: Vec::new(),
             since: ctx.recorded_at(),
+            cut: Vec::new(),
         };
         Ok(emits.and(wished))
     }

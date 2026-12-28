@@ -40,6 +40,7 @@ jiff.workspace = true
 seat-bus.workspace = true
 seat-cli.workspace = true
 run-records.workspace = true
+sha2.workspace = true
 seat-config.workspace = true
 seat-host.workspace = true
 seat-ports.workspace = true

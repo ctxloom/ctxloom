@@ -25,6 +25,8 @@ pub struct Wiring {
     pub door: DoorAddress,
     /// What a stop gives the agent to go before it is ended by force.
     pub grace: Duration,
+    /// How long an ask may wait for the person.
+    pub ask_wait: Duration,
     /// Runs what the reactors start: the body's calls wait on I/O and are not made on the reactor's own task.
     pub runtime: Handle,
 }

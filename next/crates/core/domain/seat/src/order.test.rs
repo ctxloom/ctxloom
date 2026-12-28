@@ -160,10 +160,8 @@ struct Model {
     given: Vec<String>,
     answered: Vec<String>,
     cut: Vec<String>,
-    /// A turn of the live run was reported; what the turns of it named; what was handed over after a turn and named by none.
-    turn_seen: bool,
+    /// What the turns of the live run that were reported named.
     named: Vec<String>,
-    between: Vec<String>,
 }
 
 impl Model {
@@ -172,9 +170,7 @@ impl Model {
         for event in events {
             match event {
                 SeatEvent::RunWished(wished) => {
-                    self.turn_seen = false;
                     self.named.clear();
-                    self.between.clear();
                     assert!(
                         self.live.is_none(),
                         "{ops}: a second run while {:?} lives",
@@ -211,15 +207,10 @@ impl Model {
                     assert!(!self.handed.contains(&key), "{ops}: {key:?} handed twice");
                     self.handed.push(key);
                     self.given.push(handed.message.clone());
-                    if self.turn_seen && !self.named.contains(&handed.message) {
-                        self.between.push(handed.message.clone());
-                    }
                 }
                 SeatEvent::TurnDone(done) => {
                     if self.live.as_deref() == Some(done.run.as_str()) {
-                        self.turn_seen = true;
                         self.named.extend(done.messages.iter().cloned());
-                        self.between.retain(|m| !done.messages.contains(m));
                     }
                     if self.live.as_deref() == Some(done.run.as_str())
                         && matches!(done.how, TurnEnd::Answered | TurnEnd::Failed)
@@ -235,10 +226,11 @@ impl Model {
                         "{ops}: the end of a run that is not the present one"
                     );
                     if end.cause == Cause::OnPurpose {
-                        // What was handed over after the last turn and was never in one is not in the conversation: it is given again.
-                        let between = std::mem::take(&mut self.between);
+                        // What no reported turn named is not known to be in the conversation: it is given again (RUN-FEED-002), whether
+                        // or not a turn was reported before it. What a turn named was cut on purpose and is not.
+                        let named = &self.named;
                         self.cut
-                            .extend(self.given.iter().filter(|g| !between.contains(g)).cloned());
+                            .extend(self.given.iter().filter(|g| named.contains(g)).cloned());
                     }
                     self.live = None;
                     self.given.clear();

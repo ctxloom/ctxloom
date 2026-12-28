@@ -105,8 +105,12 @@ fn send_done() -> RecordTurnDone {
     turn_done(RUN1, &["t1"], TurnEnd::Answered)
 }
 
+/// RUN-FEED-002 (not taken: goes to the seat's next run). A message that the agent did not take is not in its conversation: a stop
+/// before any turn of the run was reported does not make it done. It goes to the next run as a retry, marked as cut on purpose, so
+/// that the next run asks the conversation: held means taken (and the turn that was cut is not gone on with), not held means given.
+/// [Review of 28 December, finding 2. This test said that t1, handed over and no turn reported, "is in the conversation".]
 #[test]
-fn a_message_that_was_cut_on_purpose_is_not_given_again() {
+fn a_message_handed_over_and_never_in_a_reported_turn_goes_to_the_next_run_after_a_stop() {
     let mut w = World::working();
     w.cmd(stop(person())).expect("stopped");
     w.fact(ended(RUN1, Ending::Stopped, 100));
@@ -114,8 +118,37 @@ fn a_message_that_was_cut_on_purpose_is_not_given_again() {
     let SeatEvent::RunWished(wished) = &events[0] else {
         panic!()
     };
-    assert!(wished.again.is_empty(), "t1 is in the conversation");
+    assert_eq!(wished.again, ["t1"], "the agent may never have taken t1");
+    assert_eq!(wished.cut, ["t1"], "and it was cut on purpose, not lost");
     assert_eq!(wished.resume, "conv-1");
+}
+
+/// "A message whose turn was cut on purpose is not given again": the turn that a report named is in the conversation.
+#[test]
+fn a_message_that_a_reported_turn_named_and_was_cut_on_purpose_is_not_given_again() {
+    let mut w = World::working();
+    w.fact(turn_done(RUN1, &["t1"], TurnEnd::Cut));
+    w.cmd(stop(person())).expect("stopped");
+    w.fact(ended(RUN1, Ending::Stopped, 100));
+    let events = w.cmd(ResumeSeat { times: times() }).expect("resumed");
+    let SeatEvent::RunWished(wished) = &events[0] else {
+        panic!()
+    };
+    assert!(wished.again.is_empty(), "t1 is in the conversation");
+    assert!(wished.cut.is_empty());
+}
+
+/// What a crash gave back is not marked as cut: its turn is gone on with.
+#[test]
+fn what_a_crash_gives_back_is_not_marked_as_cut() {
+    let mut w = World::working();
+    w.fact(ended(RUN1, Ending::Killed, 100));
+    let events = w.fact(alarm("restart", 105));
+    let SeatEvent::RunWished(wished) = &events[0] else {
+        panic!()
+    };
+    assert_eq!(wished.again, ["t1"]);
+    assert!(wished.cut.is_empty());
 }
 
 #[test]

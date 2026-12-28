@@ -922,6 +922,33 @@ fn a_child_is_launched_to_go_on_only_with_a_turn_it_holds() {
     }
 }
 
+/// An ask may wait as long as ctxloom's setting says (`ask.wait`): an agent that is started with an ask time over claude's own limits is
+/// told so, by the tool timeout and by the idle window, and one with the default time is told neither.
+#[test]
+fn an_agent_is_launched_to_wait_for_an_ask_as_long_as_the_setting_says() {
+    for (wait, expected) in [(3600, Some("3660000")), (300, None), (0, None)] {
+        let mut rig = Rig::new();
+        let body = rig.wiring.body(SeatedAt::Pipes);
+        let mut order = order(rig.home.path(), SeatedAt::Pipes, "claude");
+        order.ask_wait = Duration::from_secs(wait);
+        body.start(order).unwrap();
+        let env = rig.envs.lock().unwrap().last().cloned().unwrap();
+        assert_eq!(
+            env.get("CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT")
+                .map(String::as_str),
+            expected,
+            "idle window, ask wait {wait}"
+        );
+        assert_eq!(
+            env.get("MCP_TOOL_TIMEOUT").map(String::as_str),
+            expected,
+            "tool timeout, ask wait {wait}"
+        );
+        drop(rig.peer.take());
+        body.stop(Duration::from_millis(300));
+    }
+}
+
 /// The agent of a one-off request is launched without the variable that makes the program wait out a usage limit: not as a
 /// default, and not when the person's own environment has it. It ends at the limit, and the request says so.
 #[test]

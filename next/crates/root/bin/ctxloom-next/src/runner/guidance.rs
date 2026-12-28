@@ -36,36 +36,40 @@ pub(super) fn held_in(prompt: &str, items: &[String]) -> Vec<String> {
         .collect()
 }
 
+/// The digest of one item, as a run's record keeps it: SHA-256 of its text, in hex, with the prefix `sha256:`.
+pub(super) fn digest(item: &str) -> String {
+    use sha2::{Digest as _, Sha256};
+    let hash = Sha256::digest(item.as_bytes());
+    let hex: String = hash.iter().map(|byte| format!("{byte:02x}")).collect();
+    format!("sha256:{hex}")
+}
+
 impl Had {
+    /// What the agent's conversation holds from hooks, as an earlier run of it recorded (`recorded`, by digest): the items of the library
+    /// that are among them are not given again, those that changed since are due, once for that change.
+    pub fn after_earlier_runs(mut self, now: &[String], recorded: &[String]) -> Had {
+        for item in now {
+            if !self.launched.contains(item)
+                && !self.hooked.contains(item)
+                && recorded.contains(&digest(item))
+            {
+                self.hooked.push(item.clone());
+            }
+        }
+        self
+    }
+
+    /// The digests of what hooks gave and the conversation holds: what a run records of it.
+    pub fn held_digests(&self) -> Vec<String> {
+        self.hooked.iter().map(|item| digest(item)).collect()
+    }
+
     pub fn launched_with(items: Vec<String>) -> Had {
         Had {
             launched: items,
             hooked: Vec::new(),
             queue: std::collections::VecDeque::new(),
         }
-    }
-
-    /// What is to be given now, given the items the library has: those that the agent does not have, once for each change; and when
-    /// the conversation was cleared or compacted (`lost`), also those that hooks gave and the conversation lost, if the library still has them.
-    #[cfg(test)]
-    pub fn due(&mut self, now: &[String], lost: bool) -> Vec<String> {
-        let due: Vec<String> = now
-            .iter()
-            .filter(|item| {
-                let held = self.launched.contains(item) || self.hooked.contains(item);
-                !held || (lost && self.hooked.contains(item))
-            })
-            .cloned()
-            .collect();
-        if lost {
-            self.hooked.clear();
-        }
-        for item in &due {
-            if !self.hooked.contains(item) {
-                self.hooked.push(item.clone());
-            }
-        }
-        due
     }
 }
 
@@ -282,36 +286,94 @@ mod tests {
     #[test]
     fn nothing_changed_is_nothing_to_give() {
         let mut had = Had::launched_with(items(&["be kind", "write tests"]));
-        assert!(had
-            .due(&items(&["be kind", "write tests"]), false)
-            .is_empty());
+        assert_eq!(
+            had.give(&items(&["be kind", "write tests"]), false, HOOK_LIMIT),
+            None
+        );
     }
 
     #[test]
     fn a_changed_item_is_given_once_and_the_rest_is_not_repeated() {
         let mut had = Had::launched_with(items(&["be kind", "write tests"]));
         let now = items(&["be brief", "write tests"]);
-        assert_eq!(had.due(&now, false), ["be brief"]);
-        assert!(had.due(&now, false).is_empty(), "once for the change");
+        assert_eq!(
+            had.give(&now, false, HOOK_LIMIT).as_deref(),
+            Some("be brief")
+        );
+        assert_eq!(
+            had.give(&now, false, HOOK_LIMIT),
+            None,
+            "once for the change"
+        );
     }
 
     #[test]
     fn a_clear_takes_what_hooks_gave_and_not_the_programs_own_prompt() {
         let mut had = Had::launched_with(items(&["be kind", "write tests"]));
         let now = items(&["be brief", "write tests"]);
-        had.due(&now, false);
+        had.give(&now, false, HOOK_LIMIT);
         assert_eq!(
-            had.due(&now, true),
-            ["be brief"],
+            had.give(&now, true, HOOK_LIMIT).as_deref(),
+            Some("be brief"),
             "given again, and only that"
         );
-        assert!(had.due(&now, false).is_empty());
+        assert_eq!(had.give(&now, false, HOOK_LIMIT), None);
     }
 
     #[test]
     fn what_the_library_no_longer_has_is_not_given_again_after_a_clear() {
         let mut had = Had::launched_with(items(&["be kind"]));
-        had.due(&items(&["be kind", "be brief"]), false);
-        assert!(had.due(&items(&["be kind"]), true).is_empty());
+        had.give(&items(&["be kind", "be brief"]), false, HOOK_LIMIT);
+        assert_eq!(had.give(&items(&["be kind"]), true, HOOK_LIMIT), None);
+    }
+}
+
+#[cfg(test)]
+mod digest_tests {
+    use super::*;
+
+    fn items(of: &[&str]) -> Vec<String> {
+        of.iter().map(|s| (*s).to_owned()).collect()
+    }
+
+    /// The digest is a fixed function: a record written by one program is read by another.
+    #[test]
+    fn a_digest_is_fixed_and_tells_a_changed_text() {
+        assert_eq!(
+            digest(""),
+            "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        );
+        assert_eq!(digest("be kind"), digest("be kind"));
+        assert_ne!(digest("be kind"), digest("be brief"));
+    }
+
+    /// RUN-FEED-011: once for that change, over runs. The guidance a hook gave in a run is not given again in the next run of the same
+    /// conversation, and what changed after is.
+    #[test]
+    fn what_an_earlier_run_gave_is_not_given_again_and_what_changed_since_is() {
+        let now = items(&["be brief", "write tests"]);
+        let mut first = Had::launched_with(Vec::new());
+        assert!(first.give(&now, false, HOOK_LIMIT).is_some());
+        let recorded = first.held_digests();
+        // The next run of the conversation reads what was recorded.
+        let mut next = Had::launched_with(Vec::new()).after_earlier_runs(&now, &recorded);
+        assert_eq!(next.give(&now, false, HOOK_LIMIT), None, "given in full");
+        // The library changes one item: only that one is due.
+        let changed = items(&["be brief", "write more tests"]);
+        let mut later = Had::launched_with(Vec::new()).after_earlier_runs(&changed, &recorded);
+        let text = later.give(&changed, false, HOOK_LIMIT).expect("due");
+        assert!(text.contains("write more tests") && !text.contains("be brief"));
+    }
+
+    /// A clear or a compaction forgets what hooks gave: what is held is empty, and the next run gives it all again.
+    #[test]
+    fn a_clear_forgets_what_hooks_gave() {
+        let now = items(&["be brief"]);
+        let mut had = Had::launched_with(Vec::new());
+        had.give(&now, false, HOOK_LIMIT);
+        assert_eq!(had.held_digests().len(), 1);
+        // Lost, and the library has nothing: what is held is empty.
+        had.give(&[], true, HOOK_LIMIT);
+        assert!(had.held_digests().is_empty());
     }
 }

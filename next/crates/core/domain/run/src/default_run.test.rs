@@ -1749,3 +1749,82 @@ fn an_end_for_an_upgrade_while_a_clear_waits_is_an_upgrade_and_after_the_clear_i
         matches!(&due.over(Ending::Upgrade)[..], [RunEvent::RunOver(o)] if o.ending == Ending::Cleared)
     );
 }
+
+// ---- commands that reach a run between its opening and its begin (review of 28 December, finding 1) ----
+
+/// A clear that reaches a run before `RunBegun` is asked (recorded) but not due: nothing is begun, so the clear would be handled for
+/// good with no agent to end, and the agent that the begin starts would never be given anything. It is due with the begin.
+#[test]
+fn a_clear_before_the_begin_is_due_with_the_begin_and_not_before() {
+    let mut s = Scene::new();
+    assert_eq!(kinds(&s.clear()), ["ClearAsked"]);
+    let begun = s.0.begin(&begin(vec![], ALL)).expect("begins");
+    assert!(matches!(begun[0], RunEvent::RunBegun(_)));
+    assert_eq!(kinds(&begun), ["other", "ClearDue"]);
+    s.take(begun);
+    // The agent that ends for it ends as cleared.
+    let over = s.over(Ending::Killed);
+    assert!(matches!(&over[..], [RunEvent::RunOver(o)] if o.ending == Ending::Cleared));
+}
+
+/// A clear and then a stop before the begin: the stop wins, the run begins over as stopped and no clear is due for an agent that
+/// is never started.
+#[test]
+fn a_clear_and_a_stop_before_the_begin_end_as_a_stop() {
+    let mut s = Scene::new();
+    s.clear();
+    s.stop();
+    let begun = s.0.begin(&begin(vec![], ALL)).expect("begins");
+    assert_eq!(kinds(&begun), ["other", "RunOver"]);
+    assert!(matches!(&begun[1], RunEvent::RunOver(o) if o.ending == Ending::Stopped));
+}
+
+/// An interrupt that reaches a run before its begin waits: nothing is handed over to an agent that is not there, and it is given
+/// once, when the agent has started.
+#[test]
+fn an_interrupt_before_the_begin_is_given_once_when_the_agent_is_up() {
+    let mut s = Scene::new();
+    assert_eq!(
+        ids(&s.post(text("i1", Way::Interrupt))),
+        Vec::<String>::new()
+    );
+    let begun = s.0.begin(&begin(vec![], ALL)).expect("begins");
+    assert_eq!(kinds(&begun), ["other"]);
+    s.take(begun);
+    assert_eq!(ids(&s.agent_started()), ["i1"]);
+    assert_eq!(ids(&s.ready_for_hand_over()), Vec::<String>::new());
+}
+
+/// An ask that reaches a run before its begin is kept, and the person's answer to it is decided by the run as at any time.
+#[test]
+fn an_ask_and_its_answer_before_the_begin_are_decided_by_the_run() {
+    let mut s = Scene::new();
+    s.ask("c1");
+    let answered = s.answer("c1", "allow-once").expect("answered");
+    assert_eq!(ended_of(&answered).len(), 1);
+    let begun = s.0.begin(&begin(vec![], ALL)).expect("begins");
+    s.take(begun);
+    assert!(s.answer("c1", "allow-once").expect("again").is_empty());
+}
+
+// ---- the guidance that hooks gave (review of 28 December, finding 4) ----
+
+/// What hooks gave is recorded as the whole that the conversation holds from them; the same again records nothing, and a run that is over
+/// takes none.
+#[test]
+fn what_hooks_gave_is_recorded_once_for_each_change_and_not_after_the_end() {
+    let mut s = Scene::ready(ALL);
+    let given = |held: &[&str]| RecordGuidanceGiven {
+        held: held.iter().map(|h| (*h).to_owned()).collect(),
+    };
+    let events = s.0.guidance_given(&given(&["a"]));
+    assert!(matches!(&events[..], [RunEvent::GuidanceGiven(g)] if g.held == ["a"]));
+    s.take(events);
+    assert!(s.0.guidance_given(&given(&["a"])).is_empty());
+    // A clear or a compaction took it all: recorded as empty.
+    let events = s.0.guidance_given(&given(&[]));
+    assert!(matches!(&events[..], [RunEvent::GuidanceGiven(g)] if g.held.is_empty()));
+    s.take(events);
+    s.over(Ending::Exited);
+    assert!(s.0.guidance_given(&given(&["b"])).is_empty());
+}

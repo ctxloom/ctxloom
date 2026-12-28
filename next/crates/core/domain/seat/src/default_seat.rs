@@ -46,14 +46,14 @@ pub struct DefaultSeat {
     pub(crate) mail: Mailbox,
     /// Answered by a turn that was reported before its hand-over: answered, once that comes.
     pub(crate) early: Vec<MessageId>,
-    /// Handed over since the last turn that was reported and not named by one: not known to be in any turn.
+    /// Handed over in the run that lives and not named by any turn that was reported: not known to be in the agent's conversation.
     pub(crate) fresh: Vec<MessageId>,
-    /// A turn of the run that lives was reported: what is handed over after it is between turns, until one names it.
-    pub(crate) turn_reported: bool,
     /// What the turns of the run that lives have named, whether or not it was handed over by then: in the conversation.
     pub(crate) named: Vec<MessageId>,
     /// What a crash gave back, until a run is wished that is given it.
     pub(crate) again: Vec<MessageId>,
+    /// Those of `again` that an end on purpose gave back.
+    pub(crate) cut: Vec<MessageId>,
     pub(crate) stopped: bool,
     /// The run whose conversation is being cleared: it ends when its turn has, and what is sent meanwhile waits for the next one.
     pub(crate) clearing: Option<String>,

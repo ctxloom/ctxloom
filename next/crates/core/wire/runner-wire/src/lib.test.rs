@@ -130,6 +130,7 @@ mod pure {
             Box::pin(async move {
                 Ok(ToStart::Order(wire::Order {
                     ask_wait_seconds: 300,
+                    cut: Vec::new(),
                     turn_wait_seconds: 600,
                     resume: format!("{}:{}", who.seat, ask.run),
                     ..wire::Order::default()
@@ -226,6 +227,7 @@ mod pure {
             order,
             ToStart::Order(wire::Order {
                 ask_wait_seconds: 300,
+                cut: Vec::new(),
                 turn_wait_seconds: 600,
                 resume: "brave-otter:r1".into(),
                 ..wire::Order::default()

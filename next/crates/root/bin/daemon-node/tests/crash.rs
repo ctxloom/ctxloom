@@ -155,3 +155,41 @@ async fn a_run_wished_while_the_lock_of_the_run_before_is_held_is_started_when_t
     runner.shutdown().await;
     node.shutdown().await;
 }
+
+/// Review of 28 December, suspicion 12. The wait for the lock of the run before is a task in the daemon's memory: a daemon that dies
+/// while it waits must be replaced by one that starts the run when the lock is free, not leave the seat "starting" for ever.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_that_waited_for_the_lock_when_the_daemon_died_is_made_by_the_next_daemon() {
+    let world = World::new("wish-lock-killed");
+    let node = world.start().await;
+    let (planner, _) = open_terminal(&node, "orchestrator", "planner").await;
+    let child = open_child(&world, &planner, "c1", "dev").await;
+    let run = format!("{child}.1");
+    let runner = Runner::start(&world, "runner.db").await;
+    let lock = world.take(&child);
+    runner.connected(&child, &run, pid()).await;
+    runner
+        .ends(&child, &run, seat::words::Ending::Killed, 1_000_001)
+        .await;
+    wait_for_event(&node, &child, "RunEnded", 1).await;
+    quiet(&node).await;
+    world.advance(FIRST_WAIT + Duration::from_secs(1));
+    wait_for_event(&node, &child, "RunWished", 2).await;
+    quiet(&node).await;
+    let second = format!("{child}.2");
+    assert_eq!(world.runners.count(&second), 0, "held");
+    node.kill();
+    let node = world.start().await;
+    quiet(&node).await;
+    assert_eq!(world.runners.count(&second), 0, "still held");
+    drop(lock);
+    tokio::time::timeout(Duration::from_secs(20), async {
+        while world.runners.count(&second) == 0 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("the next daemon starts the run once the lock is free");
+    runner.shutdown().await;
+    node.shutdown().await;
+}

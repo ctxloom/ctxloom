@@ -177,35 +177,43 @@ pub async fn open(seat: &SeatName, file: &Path, parts: &Parts<'_>) -> Result<Arc
 /// The type of the command that stops a run.
 const STOP_RUN: &str = "ctxloom.next.run.v1.StopRun";
 
-/// The run's own App as the command bus sees it, except that a stop is acted on before it is handed to the App: what a stop is to do
-/// to the agent does not wait for the record of the asking, which a disk with no room cannot make. The App then decides and records as
-/// it always did.
-struct ActsOnStop {
-    inner: Arc<Shop>,
+/// The run's own App as the command bus sees it, with one addition: a stop that the record cannot take (a disk with no room) is
+/// acted on all the same, once the record has said so. A stop that is recorded is acted on by the run's own reactor, after it is on
+/// record: the record knows of the stop before the agent does, so that nothing that waits is handed to an agent that is going.
+struct ActsOnStop<C> {
+    inner: C,
     act: Arc<dyn Fn() + Send + Sync>,
 }
 
-impl ActsOnStop {
-    fn looks_at(&self, book: &CommandBook) {
-        let stops = book
-            .page
-            .as_ref()
-            .and_then(|page| page.payload.as_ref())
-            .is_some_and(|any| any.type_url.ends_with(STOP_RUN));
-        if stops {
-            (self.act)();
-        }
+impl<C> ActsOnStop<C> {
+    fn over(inner: C, act: Arc<dyn Fn() + Send + Sync>) -> ActsOnStop<C> {
+        ActsOnStop { inner, act }
     }
 }
 
-impl CommandHandlerCoordinatorService for ActsOnStop {
+/// Whether the book is the command that stops a run.
+fn stops(book: &CommandBook) -> bool {
+    book.page
+        .as_ref()
+        .and_then(|page| page.payload.as_ref())
+        .is_some_and(|any| any.type_url.ends_with(STOP_RUN))
+}
+
+impl<C: CommandHandlerCoordinatorService> CommandHandlerCoordinatorService for ActsOnStop<C> {
     fn handle<'a>(
         &'a self,
         book: &'a CommandBook,
         deadline: Deadline,
     ) -> BoxFuture<'a, Result<CommandResult, CodedError>> {
-        self.looks_at(book);
-        CommandHandlerCoordinatorService::handle(&self.inner, book, deadline)
+        let asked = self.inner.handle(book, deadline);
+        let stop = stops(book);
+        Box::pin(async move {
+            let answered = asked.await;
+            if stop && answered.is_err() {
+                (self.act)();
+            }
+            answered
+        })
     }
 
     fn handle_sync<'a>(
@@ -213,10 +221,15 @@ impl CommandHandlerCoordinatorService for ActsOnStop {
         request: &'a HandleSyncRequest,
         deadline: Deadline,
     ) -> BoxFuture<'a, Result<CommandSyncResult, CodedError>> {
-        if let Some(book) = &request.command {
-            self.looks_at(book);
-        }
-        CommandHandlerCoordinatorService::handle_sync(&self.inner, request, deadline)
+        let asked = self.inner.handle_sync(request, deadline);
+        let stop = request.command.as_ref().is_some_and(stops);
+        Box::pin(async move {
+            let answered = asked.await;
+            if stop && answered.is_err() {
+                (self.act)();
+            }
+            answered
+        })
     }
 
     fn record<'a>(
@@ -224,7 +237,7 @@ impl CommandHandlerCoordinatorService for ActsOnStop {
         book: &'a ReferenceBook,
         deadline: Deadline,
     ) -> BoxFuture<'a, Result<Accepted, CodedError>> {
-        CommandHandlerCoordinatorService::record(&self.inner, book, deadline)
+        self.inner.record(book, deadline)
     }
 
     fn record_sync<'a>(
@@ -232,7 +245,7 @@ impl CommandHandlerCoordinatorService for ActsOnStop {
         request: &'a RecordSyncRequest,
         deadline: Deadline,
     ) -> BoxFuture<'a, Result<AcceptedSync, CodedError>> {
-        CommandHandlerCoordinatorService::record_sync(&self.inner, request, deadline)
+        self.inner.record_sync(request, deadline)
     }
 }
 
@@ -246,10 +259,7 @@ pub async fn receive(
     on_stop: Arc<dyn Fn() + Send + Sync>,
     mut hearing: Listener,
 ) -> Result<JoinHandle<()>, Failure> {
-    let acting = ActsOnStop {
-        inner: Arc::clone(app),
-        act: on_stop,
-    };
+    let acting = ActsOnStop::over(Arc::clone(app), on_stop);
     let commands = CommandReceiver::new(nats.clone(), acting)
         .stream(cover)
         .await

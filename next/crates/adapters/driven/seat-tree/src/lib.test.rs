@@ -626,6 +626,10 @@ fn a_file_under_the_size_in_an_untracked_folder_is_not_counted_more_than_once() 
 }
 
 #[test]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "a test takes the right to read a folder of its own away, and gives it back"
+)]
 fn ignored_files_that_cannot_be_read_keep_the_folder() {
     use std::os::unix::fs::PermissionsExt;
     let w = world();

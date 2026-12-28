@@ -184,6 +184,48 @@ impl GitSeatTrees {
         Ok(changed)
     }
 
+    /// Why the files in `folder` keep it, if they do: changes git shows, changes that git was told not to look at, and the small
+    /// files that version control ignores. Nothing here is removed.
+    fn kept_for_its_files(
+        &self,
+        git: &Git<'_>,
+        folder: &Path,
+        ignored: &IgnoredRule,
+    ) -> Result<Option<KeptBecause>, TreeError> {
+        let files = git.unsaved(folder)?;
+        if !files.is_empty() {
+            return Ok(Some(KeptBecause::Unsaved { files }));
+        }
+        // `git status` is silent on a file that was told not to be looked at.
+        let files = self.changed_but_not_looked_at(git, folder)?;
+        if !files.is_empty() {
+            return Ok(Some(KeptBecause::Unsaved { files }));
+        }
+        if ignored.settings_unreadable {
+            let some = git.ignored(folder)?;
+            if !some.is_empty() {
+                let named: Vec<&str> = some.iter().take(5).map(String::as_str).collect();
+                return Ok(Some(KeptBecause::GitRefused {
+                    why: format!(
+                        "the settings could not be read, so what version control ignores here is kept ({}{})",
+                        named.join(", "),
+                        if some.len() > named.len() { ", ..." } else { "" }
+                    ),
+                }));
+            }
+        }
+        // What cannot be read cannot be judged: the folder stays `[inferred]`.
+        let files = match self.small_ignored(git, folder, ignored) {
+            Ok(files) => files,
+            Err(e) => {
+                return Ok(Some(KeptBecause::GitRefused {
+                    why: format!("the ignored files could not be read: {e}"),
+                }))
+            }
+        };
+        Ok((!files.is_empty()).then_some(KeptBecause::SmallIgnored { files }))
+    }
+
     /// The trees' folder, made, real, and outside every repository.
     fn trees_dir(&self, site: &SeatSite) -> Result<PathBuf, TreeError> {
         let near = self.existing_ancestor(&site.trees_dir)?;
@@ -388,39 +430,8 @@ impl SeatTrees for GitSeatTrees {
                 why: "it is not the root of a git worktree".into(),
             });
         }
-        let files = git.unsaved(&folder)?;
-        if !files.is_empty() {
-            return kept(KeptBecause::Unsaved { files });
-        }
-        if ignored.settings_unreadable {
-            let some = git.ignored(&folder)?;
-            if !some.is_empty() {
-                let named: Vec<&str> = some.iter().take(5).map(String::as_str).collect();
-                return kept(KeptBecause::GitRefused {
-                    why: format!(
-                        "the settings could not be read, so what version control ignores here is kept ({}{})",
-                        named.join(", "),
-                        if some.len() > named.len() { ", ..." } else { "" }
-                    ),
-                });
-            }
-        }
-        // `git status` is silent on a file that was told not to be looked at.
-        let files = self.changed_but_not_looked_at(&git, &folder)?;
-        if !files.is_empty() {
-            return kept(KeptBecause::Unsaved { files });
-        }
-        // What cannot be read cannot be judged: the folder stays `[inferred]`.
-        let files = match self.small_ignored(&git, &folder, ignored) {
-            Ok(files) => files,
-            Err(e) => {
-                return kept(KeptBecause::GitRefused {
-                    why: format!("the ignored files could not be read: {e}"),
-                })
-            }
-        };
-        if !files.is_empty() {
-            return kept(KeptBecause::SmallIgnored { files });
+        if let Some(because) = self.kept_for_its_files(&git, &folder, ignored)? {
+            return kept(because);
         }
         if !git.yes(
             "read the branch of the tree",

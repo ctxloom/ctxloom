@@ -1380,3 +1380,79 @@ async fn behind_is_told(
     let again = keeper.transcript(seat.into()).await.expect("a transcript");
     assert!(!again.behind);
 }
+
+/// A seat of the role "bold" (its prompts are off) that was opened while the setting allowed that, and whose run has ended: what a
+/// resume is asked of. The role file and the setting may then change, which the stored loadout does not follow.
+async fn an_ended_bold_seat(world: &World, node: &Node) -> (String, Runner, impl Sized) {
+    world
+        .config
+        .allow_prompts_off
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    let (seat, run) = open_terminal(node, "own", "bold").await;
+    let runner = Runner::start(world, "runner.db").await;
+    let lock = world.take(&seat);
+    runner.connected(&seat, &run, pid()).await;
+    quiet(node).await;
+    runner
+        .ends(&seat, &run, words::domain::Ending::Killed, 1_000_000)
+        .await;
+    quiet(node).await;
+    (seat, runner, lock)
+}
+
+async fn resumed(node: &Node, seat: &str) -> seat_ports::Reply<seat_ports::Started> {
+    let keeper = node.daemon().keeper();
+    let seat = seat.to_owned();
+    node.on(async move {
+        keeper
+            .resume_seat(
+                CallId::from("resume"),
+                ResumeSeat {
+                    seat: seat.as_str().into(),
+                    directory: PathBuf::from("/work"),
+                },
+            )
+            .await
+    })
+    .await
+}
+
+/// A seat that was opened with its prompts off runs its stored settings when it is resumed, so a setting that has been turned off since
+/// refuses the resume as it refuses an opening, whatever the role file says now.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_seat_stored_with_its_prompts_off_is_not_resumed_when_the_setting_is_off_now() {
+    let world = World::new("resume-off-setting");
+    let node = world.start().await;
+    let (seat, runner, _lock) = an_ended_bold_seat(&world, &node).await;
+    world
+        .config
+        .allow_prompts_off
+        .store(false, std::sync::atomic::Ordering::SeqCst);
+    let refused = resumed(&node, &seat).await;
+    assert!(
+        matches!(refused, Err(PersonFailure::Refused(seat_ports::Refusal::PromptsOff { ref role })) if role == "bold"),
+        "{refused:?}"
+    );
+    runner.shutdown().await;
+    node.shutdown().await;
+}
+
+/// The role was edited to ask after the seat was opened: what runs on a resume is the stored loadout, so the answer says that its prompts
+/// are off, as the order does.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_resume_speaks_of_the_stored_settings_that_will_run_and_not_of_the_edited_role() {
+    let world = World::new("resume-edited-role");
+    let node = world.start().await;
+    let (seat, runner, _lock) = an_ended_bold_seat(&world, &node).await;
+    world
+        .config
+        .claim_prompts_on
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    let started = resumed(&node, &seat).await.expect("resumed");
+    assert!(
+        started.prompts_off,
+        "the stored settings leave the prompts off"
+    );
+    runner.shutdown().await;
+    node.shutdown().await;
+}

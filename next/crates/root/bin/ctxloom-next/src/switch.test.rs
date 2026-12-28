@@ -70,7 +70,7 @@ impl PersonKeeper for Answering {
         close_seat(c: CallId, s: SeatName) -> Closed;
         close_seat_with_children(c: CallId, s: SeatName) -> Closed;
         show_seat(s: SeatName) -> SeatDetail;
-        transcript(s: SeatName) -> Vec<Turn>;
+        transcript(s: SeatName) -> Transcript;
         wait_stopped(s: SeatName) -> bool;
         list_inbox(e: bool) -> Vec<Entry>;
         show_entry(n: String) -> EntryDetail;

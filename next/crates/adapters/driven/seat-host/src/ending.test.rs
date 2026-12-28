@@ -276,7 +276,12 @@ fn a_process_is_identified_by_number_and_start() {
     let world = World::with(&[(10, fake(stat("100", 1, 10)))]);
     let ending = Machine::over(world);
     assert_eq!(ending.identify(10), Ok(process(10, "100")));
-    assert_eq!(ending.identify(11).unwrap_err().pid, 11);
+    let unknown = ending.identify(11).unwrap_err();
+    assert_eq!(unknown.pid, 11);
+    assert!(
+        unknown.gone,
+        "no such process is a process that is gone, not one that cannot be told"
+    );
 }
 
 /// What `/proc/<pid>/stat` says is read from the last `)`, since the name may hold anything.
@@ -320,6 +325,17 @@ fn a_process_that_is_just_being_cleared_away_is_no_longer_there() {
 
 #[cfg(target_os = "linux")]
 mod linux {
+    /// With the real host: a program that was started, has exited and was reaped (what the program's own wait does) before it is identified is
+    /// gone, which is told apart from a process that cannot be read.
+    #[test]
+    fn a_real_process_that_exited_and_was_reaped_before_it_is_identified_is_gone() {
+        let mut child = std::process::Command::new("true").spawn().unwrap();
+        let pid = child.id();
+        child.wait().unwrap();
+        let error = HostEnding::new(real_fs()).identify(pid).unwrap_err();
+        assert!(error.gone, "{error:?}");
+    }
+
     use std::io::{BufRead, BufReader};
     use std::os::unix::process::{CommandExt, ExitStatusExt};
     use std::process::{Child, Command, Stdio};

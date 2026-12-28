@@ -247,9 +247,10 @@ impl<K: Kernel> Machine<K> {
 
 impl<K: Kernel> Ending for Machine<K> {
     fn identify(&self, pid: u32) -> Result<Process, CannotIdentify> {
-        let cannot = |why: String| CannotIdentify {
+        let cannot = |why: String, gone: bool| CannotIdentify {
             pid,
             ext_err_txt: why,
+            gone,
         };
         match self.kernel.stat(pid) {
             Ok(Some(stat)) => Ok(Process {
@@ -257,8 +258,8 @@ impl<K: Kernel> Ending for Machine<K> {
                 started: stat.started,
                 place: String::new(),
             }),
-            Ok(None) => Err(cannot("no such process".to_string())),
-            Err(e) => Err(cannot(e.to_string())),
+            Ok(None) => Err(cannot("no such process".to_string(), true)),
+            Err(e) => Err(cannot(e.to_string(), false)),
         }
     }
 

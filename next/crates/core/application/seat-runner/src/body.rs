@@ -559,6 +559,9 @@ impl Shared {
         let control: Arc<dyn ChildControl> = Arc::from(started.control);
         let process = match self.eq.ending.identify(control.pid()) {
             Ok(process) => process,
+            // Gone already (it exited, and was reaped by the program's own wait, before it was looked at): it did start. The watch reads
+            // what the program said and its exit; the run ends as exited with its code. The start that stands is no process's.
+            Err(error) if error.gone => gone_process(error.pid),
             Err(error) => {
                 // Launched and not known: it must not run on, unseen.
                 if let Some(tree) = &tree {
@@ -613,6 +616,8 @@ impl Shared {
             .map_err(|failure| StartError::new(failure.detail))?;
         let process = match self.eq.ending.identify(running.pid()) {
             Ok(process) => process,
+            // Gone already: the watch below waits for it and tells its exit.
+            Err(error) if error.gone => gone_process(error.pid),
             Err(error) => {
                 // Launched and not known: it must not run on, unseen (review 10). It is ended by its number, which this runner holds as
                 // its parent, and reaped on a thread of its own; the start says why it failed, and a process that could not be ended
@@ -784,6 +789,15 @@ impl Shared {
             .wait_timeout_while(state, within, |s| !s.exited)
             .unwrap_or_else(PoisonError::into_inner);
         state.exited
+    }
+}
+
+/// A process of ours that was gone before it was identified: told by its number, with a start that no process has.
+fn gone_process(pid: u32) -> Process {
+    Process {
+        pid,
+        started: seat_ports::GONE_START.to_owned(),
+        place: String::new(),
     }
 }
 

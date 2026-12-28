@@ -19,7 +19,9 @@ use std::sync::mpsc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use common::{agent_env, order, runtime, surroundings, Recorder, Scripted, Wiring, BACKSTOP};
+use common::{
+    agent_env, order, runtime, surroundings, AlreadyGone, Recorder, Scripted, Wiring, BACKSTOP,
+};
 use engine_ports::{
     scripted_process, Exit, Handing, LaunchFailure, Limits, Peer, PipedProcess, RunnerLauncher,
     Running, TurnCommand, SCRIPTED_PID,
@@ -1267,4 +1269,38 @@ fn the_pieces_a_turn_writes_are_told_in_order_before_its_end() {
         told,
         ["started", "wrote two of ", "wrote the tests", "ended"]
     );
+}
+
+/// Review of 28 December (the exit-at-once flake): an agent that is gone before it is identified did start. The start goes on, the watch
+/// reads what the program said and its exit, and what stands as its start is no process's, so that a later run that finds the number
+/// finds nobody (`Gone`) or another process (`Another`), never a living agent.
+#[test]
+fn an_agent_that_is_gone_before_it_is_identified_has_started_and_its_exit_is_read() {
+    let mut rig = Rig::new();
+    rig.wiring.ending = Arc::new(AlreadyGone);
+    let body = rig.wiring.body(SeatedAt::Pipes);
+    rig.start(&body);
+    let peer = rig.peer.take().unwrap();
+    init(&peer);
+    rig.record.wait("the agent is ready", |s| {
+        s.iter().any(|x| matches!(x, Seen::AgentStarted { .. }))
+    });
+    peer.exit(Exit {
+        code: Some(3),
+        signal: None,
+    });
+    let seen = rig.record.wait("the exit", |s| {
+        s.iter().any(|x| matches!(x, Seen::AgentExited { .. }))
+    });
+    let started = seen
+        .iter()
+        .find_map(|x| match x {
+            Seen::AgentStarted { process, .. } => Some(process.clone()),
+            _ => None,
+        })
+        .expect("told as started");
+    assert_eq!(started.started, seat_ports::GONE_START);
+    assert!(seen
+        .iter()
+        .any(|x| matches!(x, Seen::AgentExited { code: Some(3), .. })));
 }

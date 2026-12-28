@@ -135,6 +135,7 @@ fn an_agent_that_cannot_be_ended_is_an_error_with_its_number_and_the_others_are_
             Err(seat_ports::CannotIdentify {
                 pid,
                 ext_err_txt: String::new(),
+                gone: false,
             })
         }
         fn end(&self, left: &Process, _: Duration) -> Result<Ended, CannotEnd> {

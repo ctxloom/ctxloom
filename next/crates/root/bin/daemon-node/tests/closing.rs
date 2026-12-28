@@ -175,3 +175,54 @@ async fn a_child_that_is_started_after_the_close_is_refused() {
     );
     node.shutdown().await;
 }
+
+/// A worktree that cannot be taken back does not make the close fail: the seat is closed, and the answer says where the folder is,
+/// and why it is not removed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worktree_that_cannot_be_removed_is_said_with_the_folder_and_the_reason() {
+    for refused in [false, true] {
+        let world = World::new(if refused {
+            "close-refused-tree"
+        } else {
+            "close-failed-tree"
+        });
+        no_agent_starts(&world);
+        let flag = if refused {
+            &world.trees.close_refused
+        } else {
+            &world.trees.close_fails
+        };
+        flag.store(true, std::sync::atomic::Ordering::SeqCst);
+        let node = world.start().await;
+        let (person, _) = open_terminal(&node, "boss", "planner").await;
+        let child = open_child(&world, &person, "c1", "dev").await;
+        let leaf = open_child(&world, &child, "c2", "dev").await;
+        quiet(&node).await;
+        let keeper = node.daemon().keeper();
+        let seat = child.clone();
+        let done = node
+            .on(async move {
+                keeper
+                    .close_seat_with_children(CallId::from("close"), seat.as_str().into())
+                    .await
+            })
+            .await
+            .expect("the seat is closed all the same");
+        let top = done.not_removed.expect("the top says its worktree stays");
+        assert!(top.folder.ends_with(&child), "{top:?}");
+        assert!(
+            top.why.contains(if refused {
+                "a lock holds it"
+            } else {
+                "no right to remove it"
+            }),
+            "{}",
+            top.why
+        );
+        let below = &done.children[0];
+        assert_eq!(below.seat.as_str(), leaf);
+        assert!(below.not_removed.is_some(), "each child says it too");
+        assert!(closed(&seat_events(&node, &child).await));
+        node.shutdown().await;
+    }
+}

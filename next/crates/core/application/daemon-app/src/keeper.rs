@@ -18,8 +18,8 @@ use seat_list::{
 };
 use seat_ports::{
     At, CallId, Cleared, Closed, ClosedChild, DaemonStopped, DoorError, Entry, EntryDetail,
-    EntryDone, EntryKind, OpenSeat, PersonFailure, PersonKeeper, Refusal, Reply, ResumeSeat,
-    Retitled, SeatDetail, SeatName, SeatRow, SendTo, Sent, Setting, Started, Stopped,
+    EntryDone, EntryKind, NotRemoved, OpenSeat, PersonFailure, PersonKeeper, Refusal, Reply,
+    ResumeSeat, Retitled, SeatDetail, SeatName, SeatRow, SendTo, Sent, Setting, Started, Stopped,
     TerminalOrder, Turn, WatchCursor, Watched, Way,
 };
 use seat_rules::{seat_root, MessageId};
@@ -45,6 +45,8 @@ const END_ON_ITS_WAY: std::time::Duration = std::time::Duration::from_secs(3);
 struct Kept {
     folder: Option<std::path::PathBuf>,
     ignored: Vec<String>,
+    /// The folder could not be taken back, and why.
+    not_removed: Option<NotRemoved>,
 }
 
 /// The person's door to the daemon.
@@ -609,12 +611,42 @@ impl Keeper {
                 match closed {
                     Ok(tree_ports::Closed::Kept {
                         folder, because, ..
-                    }) => Kept {
-                        folder: Some(folder),
-                        ignored: match because {
-                            tree_ports::KeptBecause::SmallIgnored { files } => files,
-                            _ => Vec::new(),
+                    }) => match because {
+                        tree_ports::KeptBecause::SmallIgnored { files } => Kept {
+                            folder: Some(folder),
+                            ignored: files,
+                            not_removed: None,
                         },
+                        // What git would not remove: the folder stays, and not for unsaved work.
+                        tree_ports::KeptBecause::GitRefused { why } => Kept {
+                            not_removed: Some(NotRemoved {
+                                folder: folder.clone(),
+                                why,
+                            }),
+                            folder: Some(folder),
+                            ignored: Vec::new(),
+                        },
+                        _ => Kept {
+                            folder: Some(folder),
+                            ..Kept::default()
+                        },
+                    },
+                    // The close itself failed (git, a lock, no right): the seat is closed, and the folder may still be there.
+                    Err(error) => Kept {
+                        not_removed: Some(NotRemoved {
+                            folder: facts
+                                .worktree
+                                .as_ref()
+                                .and_then(|w| match &w.record {
+                                    seat::domain::WorktreeRecord::Made(made) => {
+                                        Some(std::path::PathBuf::from(&made.folder))
+                                    }
+                                    _ => None,
+                                })
+                                .unwrap_or_default(),
+                            why: error.to_string(),
+                        }),
+                        ..Kept::default()
                     },
                     _ => Kept::default(),
                 }
@@ -648,6 +680,7 @@ impl Keeper {
                     seat: SeatName::from(closed.as_str()),
                     kept_worktree: kept.folder,
                     kept_ignored: kept.ignored,
+                    not_removed: kept.not_removed,
                 });
             }
         }
@@ -655,6 +688,7 @@ impl Keeper {
             seat,
             kept_worktree: kept_here.folder,
             kept_ignored: kept_here.ignored,
+            not_removed: kept_here.not_removed,
             children,
         })
     }

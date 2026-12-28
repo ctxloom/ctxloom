@@ -234,6 +234,7 @@ impl Desk for Script {
                 seat: request.seat.clone(),
                 kept_worktree: String::new(),
                 kept_ignored: Vec::new(),
+                not_removed: None,
                 children: Vec::new(),
             })
         });

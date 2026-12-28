@@ -735,6 +735,7 @@ async fn close_names_a_worktree_that_is_kept() {
             seat: "x-y".into(),
             kept_worktree: "/trees/x-y".into(),
             kept_ignored: Vec::new(),
+            not_removed: None,
             children: Vec::new(),
         },
     ));
@@ -758,16 +759,19 @@ async fn close_with_children_asks_for_it_and_names_each_closed_seat_deepest_firs
             seat: "x-y".into(),
             kept_worktree: String::new(),
             kept_ignored: Vec::new(),
+            not_removed: None,
             children: vec![
                 wire::close_seat_answer::ClosedChild {
                     seat: "leaf-one".into(),
                     kept_worktree: "/trees/leaf-one".into(),
                     kept_ignored: vec!["deploy.key".into(), "secrets/one.key".into()],
+                    not_removed: None,
                 },
                 wire::close_seat_answer::ClosedChild {
                     seat: "mid-two".into(),
                     kept_worktree: String::new(),
                     kept_ignored: Vec::new(),
+                    not_removed: None,
                 },
             ],
         },
@@ -798,6 +802,65 @@ async fn close_with_children_asks_for_it_and_names_each_closed_seat_deepest_firs
         ),
         "{said}"
     );
+}
+
+#[tokio::test]
+async fn a_close_whose_worktree_could_not_be_removed_says_where_it_is_and_why_in_text_and_in_json()
+{
+    let not_removed = || wire::close_seat_answer::NotRemoved {
+        folder: "/trees/x-y".into(),
+        why: "no right to remove it".into(),
+    };
+    for json in [false, true] {
+        let r = Run::new();
+        *r.desk.closed.lock().unwrap() = Some(wire::close_seat_answer::Answer::Closed(
+            wire::close_seat_answer::Closed {
+                seat: "x-y".into(),
+                kept_worktree: String::new(),
+                kept_ignored: Vec::new(),
+                not_removed: Some(not_removed()),
+                children: vec![wire::close_seat_answer::ClosedChild {
+                    seat: "leaf-one".into(),
+                    kept_worktree: String::new(),
+                    kept_ignored: Vec::new(),
+                    not_removed: Some(not_removed()),
+                }],
+            },
+        ));
+        let mut context = r.context();
+        context.json = json;
+        let out = seat(
+            &context,
+            SeatCommand::Close {
+                name: "x-y".into(),
+                with_children: true,
+            },
+        )
+        .await;
+        assert_eq!(out.code, 0, "the seat is closed all the same");
+        if json {
+            let said: serde_json::Value = serde_json::from_str(&out.stdout).unwrap();
+            assert_eq!(said["worktree_not_removed"]["why"], "no right to remove it");
+            assert_eq!(
+                said["children"][0]["worktree_not_removed"]["folder"],
+                "/trees/x-y"
+            );
+        } else {
+            assert_eq!(
+                out.stdout
+                    .matches("could not be removed: no right to remove it")
+                    .count(),
+                2,
+                "{}",
+                out.stdout
+            );
+            assert!(
+                out.stdout.contains("git worktree remove /trees/x-y"),
+                "{}",
+                out.stdout
+            );
+        }
+    }
 }
 
 #[tokio::test]

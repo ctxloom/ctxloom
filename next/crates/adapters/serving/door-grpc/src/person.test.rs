@@ -138,6 +138,7 @@ impl PersonKeeper for Keeper {
                 seat,
                 kept_worktree: Some("/trees/x".into()),
                 kept_ignored: vec!["deploy.key".into()],
+                not_removed: None,
                 children: Vec::new(),
             })
         })
@@ -149,10 +150,12 @@ impl PersonKeeper for Keeper {
                 seat,
                 kept_worktree: None,
                 kept_ignored: Vec::new(),
+                not_removed: None,
                 children: vec![seat_ports::ClosedChild {
                     seat: "brisk-copper-moth".into(),
                     kept_worktree: Some("/trees/c".into()),
                     kept_ignored: vec!["a.key".into(), "b.key".into()],
+                    not_removed: None,
                 }],
             })
         })

@@ -125,6 +125,9 @@ pub struct FakeTrees {
     pub closed: Mutex<Vec<String>>,
     pub left_out: Mutex<Vec<String>>,
     pub unsaved: AtomicBool,
+    /// A close that git could not do: the tree cannot be removed (`Err`), or git refuses and keeps it (`Kept`).
+    pub close_fails: AtomicBool,
+    pub close_refused: AtomicBool,
     pub make_calls: AtomicU32,
     /// The first `close` never returns: a daemon that is killed in the middle of giving a tree back.
     pub hang_first_close: AtomicBool,
@@ -203,6 +206,21 @@ impl SeatTrees for FakeTrees {
             .unwrap_or_else(PoisonError::into_inner)
             .push(site.seat.clone());
         let (folder, branch) = (site.folder(), site.branch());
+        if self.close_fails.load(Ordering::SeqCst) {
+            return Err(TreeError::Git {
+                operation: "remove the worktree".to_owned(),
+                why: "no right to remove it".to_owned(),
+            });
+        }
+        if self.close_refused.load(Ordering::SeqCst) {
+            return Ok(Closed::Kept {
+                folder,
+                branch,
+                because: KeptBecause::GitRefused {
+                    why: "a lock holds it".to_owned(),
+                },
+            });
+        }
         Ok(match self.unsaved.load(Ordering::SeqCst) {
             true => Closed::Kept {
                 folder,

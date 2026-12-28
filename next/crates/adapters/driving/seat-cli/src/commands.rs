@@ -849,10 +849,12 @@ fn closed_text(closed: &wire::close_seat_answer::Closed, json: bool) -> String {
             "seat": closed.seat,
             "kept_worktree": (!closed.kept_worktree.is_empty()).then_some(&closed.kept_worktree),
             "kept_ignored": closed.kept_ignored,
+            "worktree_not_removed": closed.not_removed.as_ref().map(not_removed_json),
             "children": closed.children.iter().map(|c| serde_json::json!({
                 "seat": c.seat,
                 "kept_worktree": (!c.kept_worktree.is_empty()).then_some(&c.kept_worktree),
                 "kept_ignored": c.kept_ignored,
+                "worktree_not_removed": c.not_removed.as_ref().map(not_removed_json),
             })).collect::<Vec<_>>(),
         }));
     }
@@ -863,19 +865,39 @@ fn closed_text(closed: &wire::close_seat_answer::Closed, json: bool) -> String {
             &child.seat,
             &child.kept_worktree,
             &child.kept_ignored,
+            child.not_removed.as_ref(),
         ));
     }
     out.push_str(&closed_line(
         &closed.seat,
         &closed.kept_worktree,
         &closed.kept_ignored,
+        closed.not_removed.as_ref(),
     ));
     out
 }
 
+fn not_removed_json(n: &wire::close_seat_answer::NotRemoved) -> serde_json::Value {
+    serde_json::json!({"folder": n.folder, "why": n.why})
+}
+
 /// One closed seat, and where its worktree is kept if it is, with the small ignored files that keep it when they do.
-fn closed_line(seat: &str, kept_worktree: &str, kept_ignored: &[String]) -> String {
+fn closed_line(
+    seat: &str,
+    kept_worktree: &str,
+    kept_ignored: &[String],
+    not_removed: Option<&wire::close_seat_answer::NotRemoved>,
+) -> String {
     let mut out = format!("closed {}\n", plain::line(seat));
+    if let Some(n) = not_removed {
+        out.push_str(&format!(
+            "its worktree {} could not be removed: {}. The seat is closed all the same; look at the reason, and remove the folder by hand with \"git worktree remove {}\" when it is mended\n",
+            plain::line(&n.folder),
+            plain::line(&n.why),
+            plain::line(&n.folder)
+        ));
+        return out;
+    }
     if kept_worktree.is_empty() {
         return out;
     }

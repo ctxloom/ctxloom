@@ -209,12 +209,20 @@ message CloseSeatAnswer {
     repeated ClosedChild children = 120;
     // The small files that version control ignores, which are why the worktree is kept; empty when something is not saved instead.
     repeated string kept_ignored = 121;
+    // The seat is closed, and its worktree could not be taken back.
+    NotRemoved not_removed = 122;
   }
   message ClosedChild {
     string seat = 1;
     // Its worktree, kept for what is in it; empty when it is gone or there was none.
     string kept_worktree = 2;
     repeated string kept_ignored = 3;
+    NotRemoved not_removed = 4;
+  }
+  message NotRemoved {
+    string folder = 1;
+    // What git or the file system said.
+    string why = 2;
   }
 }
 

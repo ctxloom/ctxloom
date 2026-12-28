@@ -217,6 +217,8 @@ pub struct Closed {
     pub kept_worktree: Option<PathBuf>,
     /// The small files that version control ignores, which are the reason it is kept; none when something is not saved, or nothing is kept.
     pub kept_ignored: Vec<String>,
+    /// The seat is closed, and its worktree could not be taken back: where it is, and why.
+    pub not_removed: Option<NotRemoved>,
     /// The seats that a close with children closed first, the deepest first, each with its worktree if one is kept; none otherwise.
     pub children: Vec<ClosedChild>,
 }
@@ -227,6 +229,14 @@ pub struct ClosedChild {
     pub seat: SeatName,
     pub kept_worktree: Option<PathBuf>,
     pub kept_ignored: Vec<String>,
+    pub not_removed: Option<NotRemoved>,
+}
+
+/// A worktree that a close could not remove: the folder, and what git or the file system said.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NotRemoved {
+    pub folder: PathBuf,
+    pub why: String,
 }
 
 // --- the list -----------------------------------------------------------------------------------------------------------------

@@ -27,9 +27,9 @@ pub use lock::{Held, RunnerLock, Taken};
 pub use model::{Model, ModelFailure};
 pub use person::{
     Cleared, Closed, ClosedChild, DaemonStopped, End, Entry, EntryDetail, EntryDone, EntryKind,
-    OpenSeat, PersonFailure, PersonKeeper, Refusal, Reply, ResumeSeat, Retitled, RunLine,
-    SeatDetail, SeatRow, SendTo, Sent, Setting, SettingValue, Started, State, StateKind, Stopped,
-    TerminalOrder, Turn, TurnHow, TurnMessage, WatchCursor, WatchItem, Watched,
+    NotRemoved, OpenSeat, PersonFailure, PersonKeeper, Refusal, Reply, ResumeSeat, Retitled,
+    RunLine, SeatDetail, SeatRow, SendTo, Sent, Setting, SettingValue, Started, State, StateKind,
+    Stopped, TerminalOrder, Turn, TurnHow, TurnMessage, WatchCursor, WatchItem, Watched,
 };
 pub use record::{RecordError, RunRecord, Seen, TurnEnd};
 pub use records::{NoRecords, ReadFailure, RunRecords};

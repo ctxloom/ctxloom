@@ -212,6 +212,13 @@ fn refused(refusal: Refusal) -> wire::Refused {
     out
 }
 
+fn not_removed(n: seat_ports::NotRemoved) -> wire::close_seat_answer::NotRemoved {
+    wire::close_seat_answer::NotRemoved {
+        folder: path(&n.folder),
+        why: n.why,
+    }
+}
+
 fn place(place: Place) -> wire::Place {
     match place {
         Place::Host => wire::Place::Host,
@@ -534,6 +541,7 @@ impl PersonDoor for PersonService {
                     seat: c.seat.to_string(),
                     kept_worktree: c.kept_worktree.map(|p| path(&p)).unwrap_or_default(),
                     kept_ignored: c.kept_ignored,
+                    not_removed: c.not_removed.map(not_removed),
                     children: c
                         .children
                         .into_iter()
@@ -541,6 +549,7 @@ impl PersonDoor for PersonService {
                             seat: c.seat.to_string(),
                             kept_worktree: c.kept_worktree.map(|p| path(&p)).unwrap_or_default(),
                             kept_ignored: c.kept_ignored,
+                            not_removed: c.not_removed.map(not_removed),
                         })
                         .collect(),
                 })

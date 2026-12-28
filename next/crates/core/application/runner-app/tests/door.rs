@@ -7,10 +7,10 @@ use futures::future::BoxFuture;
 use runner_app::{HookSink, RunnerDoor};
 use runner_wire::wire::{
     ChildCleared, ChildClosed, ChildOpened, ChildStopped, ClearChild, CloseChild, OpenChild,
-    SeatInfo, Seats, SendMessage, Sent, StopChild, WhatToStart,
+    SendMessage, Sent, StopChild, WhatToStart, WorkerInfo, Workers,
 };
 use runner_wire::{AskError, Refusal, RunnerAsks, ToStart};
-use seat_ports::{CallId, DoorKeeper, SeatName, Tool, ToolAnswer, Way};
+use worker_ports::{CallId, DoorKeeper, Tool, ToolAnswer, Way, WorkerName};
 
 #[derive(Default)]
 struct Daemon {
@@ -46,7 +46,7 @@ impl RunnerAsks for Daemon {
                 &format!("open {} {} {}", ask.role, ask.task, ask.directory),
             )?;
             Ok(ChildOpened {
-                seat: "quiet-fox".into(),
+                worker: "quiet-fox".into(),
             })
         })
     }
@@ -68,8 +68,8 @@ impl RunnerAsks for Daemon {
         ask: StopChild,
     ) -> BoxFuture<'_, Result<ChildStopped, AskError>> {
         Box::pin(async move {
-            self.noted(&call, &format!("stop {}", ask.seat))?;
-            Ok(ChildStopped { seat: ask.seat })
+            self.noted(&call, &format!("stop {}", ask.worker))?;
+            Ok(ChildStopped { worker: ask.worker })
         })
     }
     fn clear_child(
@@ -78,9 +78,9 @@ impl RunnerAsks for Daemon {
         ask: ClearChild,
     ) -> BoxFuture<'_, Result<ChildCleared, AskError>> {
         Box::pin(async move {
-            self.noted(&call, &format!("clear {}", ask.seat))?;
+            self.noted(&call, &format!("clear {}", ask.worker))?;
             Ok(ChildCleared {
-                seat: ask.seat,
+                worker: ask.worker,
                 waits: false,
             })
         })
@@ -91,19 +91,19 @@ impl RunnerAsks for Daemon {
         ask: CloseChild,
     ) -> BoxFuture<'_, Result<ChildClosed, AskError>> {
         Box::pin(async move {
-            self.noted(&call, &format!("close {}", ask.seat))?;
+            self.noted(&call, &format!("close {}", ask.worker))?;
             Ok(ChildClosed {
-                seat: ask.seat,
+                worker: ask.worker,
                 children: Vec::new(),
                 kept: Vec::new(),
             })
         })
     }
-    fn list_seats(&self) -> BoxFuture<'_, Result<Seats, AskError>> {
+    fn list_workers(&self) -> BoxFuture<'_, Result<Workers, AskError>> {
         Box::pin(async move {
             self.noted("", "list")?;
-            Ok(Seats {
-                seats: vec![SeatInfo {
+            Ok(Workers {
+                workers: vec![WorkerInfo {
                     name: "quiet-fox".into(),
                     role: "worker".into(),
                     orchestrator: "amber-quiet-heron".into(),
@@ -137,13 +137,13 @@ async fn each_tool_is_a_request_to_the_daemon_under_the_calls_id() {
     assert_eq!(
         launched,
         ToolAnswer::Launched {
-            seat: SeatName::from("quiet-fox")
+            worker: WorkerName::from("quiet-fox")
         }
     );
     door.tool(
         CallId::from("c2"),
         Tool::SendMessage {
-            to: SeatName::from("quiet-fox"),
+            to: WorkerName::from("quiet-fox"),
             text: "hi".into(),
             way: Way::Steer,
         },
@@ -153,7 +153,7 @@ async fn each_tool_is_a_request_to_the_daemon_under_the_calls_id() {
     door.tool(
         CallId::from("c3"),
         Tool::StopChild {
-            seat: SeatName::from("quiet-fox"),
+            worker: WorkerName::from("quiet-fox"),
         },
     )
     .await
@@ -161,20 +161,20 @@ async fn each_tool_is_a_request_to_the_daemon_under_the_calls_id() {
     door.tool(
         CallId::from("c4"),
         Tool::CloseChild {
-            seat: SeatName::from("quiet-fox"),
+            worker: WorkerName::from("quiet-fox"),
             with_children: false,
         },
     )
     .await
     .expect("answered");
-    let seats = door
-        .tool(CallId::from("c5"), Tool::ListSeats)
+    let workers = door
+        .tool(CallId::from("c5"), Tool::ListWorkers)
         .await
         .expect("answered");
-    let ToolAnswer::Seats(seats) = seats else {
-        panic!("seats")
+    let ToolAnswer::Workers(workers) = workers else {
+        panic!("workers")
     };
-    assert_eq!(seats[0].name.as_str(), "quiet-fox");
+    assert_eq!(workers[0].name.as_str(), "quiet-fox");
     let calls = daemon.calls.lock().unwrap().clone();
     assert_eq!(
         calls,
@@ -200,7 +200,7 @@ async fn a_repeated_call_is_the_same_request() {
         door.tool(
             CallId::from("same"),
             Tool::StopChild {
-                seat: SeatName::from("quiet-fox"),
+                worker: WorkerName::from("quiet-fox"),
             },
         )
         .await
@@ -211,18 +211,18 @@ async fn a_repeated_call_is_the_same_request() {
     assert_eq!(calls[0], calls[1]);
 }
 
-/// A seat that is not the caller's child is a refusal that the agent reads, with what to do: not a failure of the door.
+/// A worker that is not the caller's child is a refusal that the agent reads, with what to do: not a failure of the door.
 #[tokio::test]
 async fn a_refusal_of_the_daemon_is_an_answer_with_the_reason_and_what_to_do() {
     let (door, daemon) = door();
     *daemon.refuses.lock().unwrap() = Some(AskError::Refused(Refusal::NotYourChild {
-        seat: "quiet-fox".into(),
+        worker: "quiet-fox".into(),
     }));
     let answer = door
         .tool(
             CallId::from("c1"),
             Tool::StopChild {
-                seat: SeatName::from("quiet-fox"),
+                worker: WorkerName::from("quiet-fox"),
             },
         )
         .await
@@ -268,7 +268,7 @@ async fn a_hook_is_answered_by_the_runner_and_a_permission_is_denied() {
         .ask(CallId::from("a"), "Bash".into(), b"{}".to_vec(), vec![])
         .await
         .expect("answered");
-    assert!(matches!(asked, seat_ports::AskAnswer::Denied { .. }));
+    assert!(matches!(asked, worker_ports::AskAnswer::Denied { .. }));
     assert!(daemon.calls.lock().unwrap().is_empty());
 }
 

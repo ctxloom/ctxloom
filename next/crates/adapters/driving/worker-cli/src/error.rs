@@ -10,18 +10,18 @@ pub enum CliError {
     NeedsTerminal {
         command: String,
     },
-    SeatInUse {
-        seat: String,
+    WorkerInUse {
+        worker: String,
         since: String,
     },
     /// In use, and a child of an orchestrator.
-    SeatInUseByOrchestrator {
-        seat: String,
+    WorkerInUseByOrchestrator {
+        worker: String,
         since: String,
         orchestrator: String,
     },
-    NoSuchSeat {
-        seat: String,
+    NoSuchWorker {
+        worker: String,
     },
     NoSuchRole {
         role: String,
@@ -67,19 +67,19 @@ pub enum CliError {
         options: String,
     },
     NotRunning {
-        seat: String,
+        worker: String,
     },
     IsClosed {
-        seat: String,
+        worker: String,
     },
-    /// The seat has children that are not closed; `children` are their names.
+    /// The worker has children that are not closed; `children` are their names.
     HasOpenChildren {
-        seat: String,
+        worker: String,
         children: String,
     },
-    /// A seat of a person's own program is cleared by typing, in its terminal.
+    /// A worker of a person's own program is cleared by typing, in its terminal.
     NotClearable {
-        seat: String,
+        worker: String,
     },
     /// A text that cannot arrive: what it is, and its size and the limit in bytes.
     TooLarge {
@@ -98,7 +98,7 @@ pub enum CliError {
         allowed: String,
         problem: String,
     },
-    AmbiguousSeat {
+    AmbiguousWorker {
         given: String,
         matches: String,
     },
@@ -106,18 +106,18 @@ pub enum CliError {
         given: String,
         matches: String,
     },
-    /// A stop was asked for, and the time for it passed with the seat not stopped.
+    /// A stop was asked for, and the time for it passed with the worker not stopped.
     StopNotOver {
-        seat: String,
+        worker: String,
     },
     /// The answer was recorded, and the run had declined the ask by then.
     AnswerLate {
         entry: String,
     },
-    /// `seat send` was given no text, and none comes on standard input.
+    /// `worker send` was given no text, and none comes on standard input.
     NoText,
-    /// `seat transcript` was given no seat.
-    NoSeatGiven,
+    /// `worker transcript` was given no worker.
+    NoWorkerGiven,
     StdinUnreadable {
         ext_err_txt: String,
     },
@@ -148,7 +148,7 @@ pub enum CliError {
     },
     /// The agent could not be run on this terminal.
     RunnerFailed {
-        seat: String,
+        worker: String,
         ext_err_txt: String,
     },
     /// The daemon could not be reached, or did not answer, within the tries given.
@@ -176,14 +176,14 @@ impl CliError {
     pub fn written_wrongly(&self) -> bool {
         matches!(
             self,
-            Self::NoText | Self::NoRequest | Self::NoSeatGiven | Self::StdinUnreadable { .. }
+            Self::NoText | Self::NoRequest | Self::NoWorkerGiven | Self::StdinUnreadable { .. }
         )
     }
 
     /// The exit code of the command that ends in this error: the one table of the program's codes (see `EXIT_CODES`).
     pub fn exit_code(&self) -> u8 {
         match self {
-            Self::NoText | Self::NoRequest | Self::NoSeatGiven | Self::StdinUnreadable { .. } => {
+            Self::NoText | Self::NoRequest | Self::NoWorkerGiven | Self::StdinUnreadable { .. } => {
                 crate::commands::WRITTEN_WRONGLY
             }
             Self::AskUnanswered { .. } => crate::commands::UNANSWERED_ASK,
@@ -201,9 +201,9 @@ impl Diagnostic for CliError {
         use coded_diagnostic::code;
         match self {
             Self::NeedsTerminal { .. } => code!("needs-terminal"),
-            Self::SeatInUse { .. } => code!("seat-in-use"),
-            Self::SeatInUseByOrchestrator { .. } => code!("seat-in-use-by-orchestrator"),
-            Self::NoSuchSeat { .. } => code!("no-such-seat"),
+            Self::WorkerInUse { .. } => code!("worker-in-use"),
+            Self::WorkerInUseByOrchestrator { .. } => code!("worker-in-use-by-orchestrator"),
+            Self::NoSuchWorker { .. } => code!("no-such-worker"),
             Self::NoSuchRole { .. } => code!("no-such-role"),
             Self::NoRoles { .. } => code!("no-roles"),
             Self::NoContainer { .. } => code!("no-container"),
@@ -221,7 +221,7 @@ impl Diagnostic for CliError {
             Self::TooLarge { .. } => code!("too-large"),
             Self::IdUsed { .. } => code!("id-used"),
             Self::ConfigInvalid { .. } => code!("config-invalid"),
-            Self::AmbiguousSeat { .. } => code!("ambiguous-seat"),
+            Self::AmbiguousWorker { .. } => code!("ambiguous-worker"),
             Self::AmbiguousEntry { .. } => code!("ambiguous-entry"),
             Self::StopNotOver { .. } => code!("stop-not-over"),
             Self::AnswerLate { .. } => code!("answer-late"),
@@ -231,7 +231,7 @@ impl Diagnostic for CliError {
             Self::AskUnanswered { .. } => code!("ask-unanswered"),
             Self::OneOffFailed { .. } => code!("one-off-failed"),
             Self::Interrupted { .. } => code!("interrupted"),
-            Self::NoSeatGiven => code!("no-seat-given"),
+            Self::NoWorkerGiven => code!("no-worker-given"),
             Self::StdinUnreadable { .. } => code!("stdin-unreadable"),
             Self::UnknownRefusal { .. } => code!("unknown-refusal"),
             Self::RunnerFailed { .. } => code!("runner-failed"),
@@ -247,13 +247,13 @@ impl Diagnostic for CliError {
         let s = |name, value: &str| -> (&str, Arg) { (name, value.into()) };
         match self {
             Self::NeedsTerminal { command } => vec![s("command", command)],
-            Self::SeatInUse { seat, since } => vec![s("seat", seat), s("since", since)],
-            Self::SeatInUseByOrchestrator {
-                seat,
+            Self::WorkerInUse { worker, since } => vec![s("worker", worker), s("since", since)],
+            Self::WorkerInUseByOrchestrator {
+                worker,
                 since,
                 orchestrator,
             } => vec![
-                s("seat", seat),
+                s("worker", worker),
                 s("since", since),
                 s("orchestrator", orchestrator),
             ],
@@ -269,15 +269,15 @@ impl Diagnostic for CliError {
                 s("problem", problem),
             ],
             Self::IdUsed { id } => vec![s("id", id)],
-            Self::NoSuchSeat { seat }
-            | Self::NotRunning { seat }
-            | Self::IsClosed { seat }
-            | Self::NotClearable { seat }
-            | Self::StopNotOver { seat } => {
-                vec![s("seat", seat)]
+            Self::NoSuchWorker { worker }
+            | Self::NotRunning { worker }
+            | Self::IsClosed { worker }
+            | Self::NotClearable { worker }
+            | Self::StopNotOver { worker } => {
+                vec![s("worker", worker)]
             }
-            Self::HasOpenChildren { seat, children } => {
-                vec![s("seat", seat), s("children", children)]
+            Self::HasOpenChildren { worker, children } => {
+                vec![s("worker", worker), s("children", children)]
             }
             Self::TooLarge { what, size, limit } => vec![
                 s("what", what),
@@ -308,10 +308,10 @@ impl Diagnostic for CliError {
                 s("allowed", allowed),
                 s("problem", problem),
             ],
-            Self::AmbiguousSeat { given, matches } | Self::AmbiguousEntry { given, matches } => {
+            Self::AmbiguousWorker { given, matches } | Self::AmbiguousEntry { given, matches } => {
                 vec![s("given", given), s("matches", matches)]
             }
-            Self::NoText | Self::NoRequest | Self::NoSeatGiven | Self::KeyRefused => Vec::new(),
+            Self::NoText | Self::NoRequest | Self::NoWorkerGiven | Self::KeyRefused => Vec::new(),
             Self::UsageLimit { lifts } => vec![s("lifts", lifts)],
             Self::AskUnanswered { ask, tool, input } => {
                 vec![s("ask", ask), s("tool", tool), s("input", input)]
@@ -320,8 +320,11 @@ impl Diagnostic for CliError {
             Self::Interrupted { signal } => vec![("signal", Arg::Int(i64::from(*signal)))],
             Self::StdinUnreadable { ext_err_txt } => vec![s("ext_err_txt", ext_err_txt)],
             Self::UnknownRefusal { reason } => vec![("reason", Arg::Int(i64::from(*reason)))],
-            Self::RunnerFailed { seat, ext_err_txt } => {
-                vec![s("seat", seat), s("ext_err_txt", ext_err_txt)]
+            Self::RunnerFailed {
+                worker,
+                ext_err_txt,
+            } => {
+                vec![s("worker", worker), s("ext_err_txt", ext_err_txt)]
             }
             Self::DaemonGone {
                 attempts,

@@ -1,7 +1,7 @@
 syntax = "proto3";
 
-// The spike's program: a seat (the daemon's side) and a run (the runner's side).
-// A seat that is opened sends the run its first message and sets an alarm; the run
+// The spike's program: a worker (the daemon's side) and a run (the runner's side).
+// A worker that is opened sends the run its first message and sets an alarm; the run
 // hands a message over, and a list keeps what it saw.
 package pinproof.v1;
 
@@ -9,10 +9,10 @@ import "google/protobuf/timestamp.proto";
 import "io/angzarr/scheduler/v1/scheduler.proto";
 import "io/angzarr/v1/options.proto";
 
-message Seat {
+message Worker {
   option (io.angzarr.v1.component) = {
-    component_name: "seat"
-    aggregate: {aggregate: "seat"}
+    component_name: "worker"
+    aggregate: {aggregate: "worker"}
   };
   message Takes {
     Open open = 1;
@@ -45,7 +45,7 @@ message Stop {
 
 message StopDue {}
 
-// What the run told its seat, in another process.
+// What the run told its worker, in another process.
 message RecordHeard {
   option (io.angzarr.v1.fact) = {};
   message Emits {
@@ -93,7 +93,7 @@ message HandedOver {
   string text = 1;
 }
 
-// A seat that is opened posts its first message to the run, which is in another process.
+// A worker that is opened posts its first message to the run, which is in another process.
 message ToRun {
   option (io.angzarr.v1.component) = {
     component_name: "policy-to-run"
@@ -133,10 +133,10 @@ message RunList {
   }
 }
 
-// What the run posted is told to its seat, which is in another process, as a fact.
-message RunToSeat {
+// What the run posted is told to its worker, which is in another process, as a fact.
+message RunToWorker {
   option (io.angzarr.v1.component) = {
-    component_name: "policy-run-to-seat"
+    component_name: "policy-run-to-worker"
     policy: {}
   };
   message Follows {

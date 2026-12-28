@@ -1,4 +1,4 @@
-//! The person's answer to an ask: recorded by the seat, then passed on to the run by the daemon itself, from the record. What cannot
+//! The person's answer to an ask: recorded by the worker, then passed on to the run by the daemon itself, from the record. What cannot
 //! be sent (the runner is away) is set aside and put back; a daemon that died between the record and the sending sends it when it
 //! is back; a repeat changes nothing. The person's call waits for how the run took it, a short time of ctxloom's clock, and then
 //! says that the answer waits. Each race is forced by what a test does, not waited for.
@@ -13,8 +13,8 @@ use angzarr_embedded::markup::AggregateRoot as _;
 use angzarr_embedded::v1::Uuid;
 use common::*;
 use run::domain::RunRoot;
-use seat_ports::{CallId, EntryDone, PersonFailure, PersonKeeper as _, Reply};
-use seat_rules::run_root;
+use worker_ports::{CallId, EntryDone, PersonFailure, PersonKeeper as _, Reply};
+use worker_rules::run_root;
 
 async fn quiet(node: &Node) {
     let app = std::sync::Arc::clone(&node.daemon().app);
@@ -25,8 +25,8 @@ fn root_of(run: &str) -> RunRoot {
     RunRoot::of(Uuid::from_bytes(run_root(run)))
 }
 
-/// An ask of the agent of a run: raised in the run (the runner's own store) and told to the seat as a fact, keyed by the call.
-async fn raised(runner: &Runner, seat: &str, run: &str, call: &str) {
+/// An ask of the agent of a run: raised in the run (the runner's own store) and told to the worker as a fact, keyed by the call.
+async fn raised(runner: &Runner, worker: &str, run: &str, call: &str) {
     let options = vec!["allow-once".to_owned(), "deny".to_owned()];
     let at = angzarr_embedded::Timestamp::UNIX_EPOCH + Duration::from_secs(1_000_000);
     let until = angzarr_embedded::Timestamp::UNIX_EPOCH + Duration::from_secs(1_000_300);
@@ -43,8 +43,8 @@ async fn raised(runner: &Runner, seat: &str, run: &str, call: &str) {
         .await;
     assert!(asked.is_ok(), "{asked:?}");
     let told = runner
-        .seat()
-        .record_asked(daemon_app::shop::root(seat))
+        .worker()
+        .record_asked(daemon_app::shop::root(worker))
         .run(run)
         .call(call)
         .tool("Bash")
@@ -57,15 +57,21 @@ async fn raised(runner: &Runner, seat: &str, run: &str, call: &str) {
     assert!(told.is_ok(), "{told:?}");
 }
 
-/// What the run's policy tells the seat when the run has ended the ask.
-async fn told_ended(runner: &Runner, seat: &str, run: &str, call: &str, how: seat::domain::AskHow) {
+/// What the run's policy tells the worker when the run has ended the ask.
+async fn told_ended(
+    runner: &Runner,
+    worker: &str,
+    run: &str,
+    call: &str,
+    how: worker::domain::AskHow,
+) {
     let ended = runner
-        .seat()
-        .record_ask_ended(daemon_app::shop::root(seat))
+        .worker()
+        .record_ask_ended(daemon_app::shop::root(worker))
         .run(run)
         .call(call)
         .how(how)
-        .option(if how == seat::domain::AskHow::Answered {
+        .option(if how == worker::domain::AskHow::Answered {
             "allow-once"
         } else {
             ""
@@ -99,10 +105,10 @@ async fn answering(
     heard
 }
 
-/// Until the seat has recorded the answer: the record is what is waited for, never the clock.
-async fn recorded(node: &Node, seat: &str) {
+/// Until the worker has recorded the answer: the record is what is waited for, never the clock.
+async fn recorded(node: &Node, worker: &str) {
     for _ in 0..2000 {
-        if names(&seat_events(node, seat).await).contains(&"AskAnswered".to_owned()) {
+        if names(&worker_events(node, worker).await).contains(&"AskAnswered".to_owned()) {
             return;
         }
         tokio::task::yield_now().await;
@@ -136,23 +142,23 @@ async fn the_name(node: &Node) -> String {
     .await
 }
 
-/// A seat of a person whose runner lives (its run begun in a scripted runner) and whose agent has asked once.
+/// A worker of a person whose runner lives (its run begun in a scripted runner) and whose agent has asked once.
 async fn asking(
     world: &World,
     node: &Node,
     runner: &mut Runner,
     listen: bool,
-) -> (String, String, seat_ports::Held) {
-    let (seat, run) = open_terminal(node, "own", "planner").await;
-    let lock = world.take(&seat);
-    runner.connected(&seat, &run, pid()).await;
-    runner.begin(&seat, &run).await;
+) -> (String, String, worker_ports::Held) {
+    let (worker, run) = open_terminal(node, "own", "planner").await;
+    let lock = world.take(&worker);
+    runner.connected(&worker, &run, pid()).await;
+    runner.begin(&worker, &run).await;
     if listen {
         runner.listen(&run).await;
     }
-    raised(runner, &seat, &run, "ask-1").await;
+    raised(runner, &worker, &run, "ask-1").await;
     quiet(node).await;
-    (seat, run, lock)
+    (worker, run, lock)
 }
 
 /// RUN-ASK-001: the answer is recorded, passed on by the daemon from the record, and the call says how the run took it.
@@ -161,7 +167,7 @@ async fn a_recorded_answer_reaches_the_run_by_itself_and_the_call_hears_how_it_w
     let world = World::new("answer-reaches");
     let node = world.start().await;
     let mut runner = Runner::start(&world, "runner.db").await;
-    let (seat, run, _lock) = asking(&world, &node, &mut runner, true).await;
+    let (worker, run, _lock) = asking(&world, &node, &mut runner, true).await;
     let name = the_name(&node).await;
     let keeper = node.daemon().keeper();
     let wrong = keeper
@@ -171,20 +177,20 @@ async fn a_recorded_answer_reaches_the_run_by_itself_and_the_call_hears_how_it_w
         matches!(
             wrong,
             Err(PersonFailure::Refused(
-                seat_ports::Refusal::NotAnOption { .. }
+                worker_ports::Refusal::NotAnOption { .. }
             ))
         ),
         "{wrong:?}"
     );
     let call = answering(&node, "a1", &name).await;
     run_ended_the_ask(&runner, &node, &run).await;
-    // The run tells the seat how it ended the ask, as its policy does; then the call has its answer.
+    // The run tells the worker how it ended the ask, as its policy does; then the call has its answer.
     told_ended(
         &runner,
-        &seat,
+        &worker,
         &run,
         "ask-1",
-        seat::domain::AskHow::Answered,
+        worker::domain::AskHow::Answered,
     )
     .await;
     let done = call.await.expect("the call ends").expect("answered");
@@ -195,7 +201,7 @@ async fn a_recorded_answer_reaches_the_run_by_itself_and_the_call_hears_how_it_w
         .answer_entry(CallId::from("a3"), name.clone(), "deny".into())
         .await;
     match ended {
-        Err(PersonFailure::Refused(seat_ports::Refusal::EntryEnded { how, .. })) => {
+        Err(PersonFailure::Refused(worker_ports::Refusal::EntryEnded { how, .. })) => {
             assert_eq!(how, "answered");
         }
         other => panic!("{other:?}"),
@@ -216,13 +222,13 @@ async fn a_recorded_answer_reaches_the_run_by_itself_and_the_call_hears_how_it_w
     runner.shutdown().await;
 }
 
-/// RUN-ASK-002: a yes after the run declined is refused by the run; the call says that it came too late once the run has told the seat.
+/// RUN-ASK-002: a yes after the run declined is refused by the run; the call says that it came too late once the run has told the worker.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_answer_after_the_run_declined_is_told_it_came_too_late() {
     let world = World::new("answer-late");
     let node = world.start().await;
     let mut runner = Runner::start(&world, "runner.db").await;
-    let (seat, run, _lock) = asking(&world, &node, &mut runner, true).await;
+    let (worker, run, _lock) = asking(&world, &node, &mut runner, true).await;
     let declined = runner
         .run()
         .decline_permission(root_of(&run))
@@ -232,14 +238,14 @@ async fn an_answer_after_the_run_declined_is_told_it_came_too_late() {
     assert!(declined.is_ok(), "{declined:?}");
     let name = the_name(&node).await;
     let call = answering(&node, "a1", &name).await;
-    recorded(&node, &seat).await;
+    recorded(&node, &worker).await;
     quiet(&node).await;
     told_ended(
         &runner,
-        &seat,
+        &worker,
         &run,
         "ask-1",
-        seat::domain::AskHow::Declined,
+        worker::domain::AskHow::Declined,
     )
     .await;
     let done = call.await.expect("the call ends").expect("recorded");
@@ -254,10 +260,10 @@ async fn an_answer_waits_while_the_runner_is_away_and_is_passed_on_when_it_is_ba
     let world = World::new("answer-away");
     let node = world.start().await;
     let mut runner = Runner::start(&world, "runner.db").await;
-    let (seat, run, _lock) = asking(&world, &node, &mut runner, false).await;
+    let (worker, run, _lock) = asking(&world, &node, &mut runner, false).await;
     let name = the_name(&node).await;
     let call = answering(&node, "a1", &name).await;
-    recorded(&node, &seat).await;
+    recorded(&node, &worker).await;
     quiet(&node).await;
     world.advance(Duration::from_secs(6));
     let done = call.await.expect("the call ends").expect("recorded");
@@ -268,8 +274,8 @@ async fn an_answer_waits_while_the_runner_is_away_and_is_passed_on_when_it_is_ba
         .contains(&"PermissionEnded".to_owned()));
     // The runner is there again, and the daemon learns it as it does: what was set aside is put back.
     runner.listen(&run).await;
-    let (work, back) = (node.daemon().work.clone(), seat.clone());
-    node.on(async move { daemon_app::default_watch_runner::put_back_seat(&work, &back).await })
+    let (work, back) = (node.daemon().work.clone(), worker.clone());
+    node.on(async move { daemon_app::default_watch_runner::put_back_worker(&work, &back).await })
         .await;
     run_ended_the_ask(&runner, &node, &run).await;
     runner.shutdown().await;
@@ -281,10 +287,10 @@ async fn a_daemon_killed_between_the_record_and_the_sending_has_its_successor_pa
     let world = World::new("answer-killed");
     let node = world.start().await;
     let mut runner = Runner::start(&world, "runner.db").await;
-    let (seat, run, _lock) = asking(&world, &node, &mut runner, false).await;
+    let (worker, run, _lock) = asking(&world, &node, &mut runner, false).await;
     let name = the_name(&node).await;
     let _call = answering(&node, "a1", &name).await;
-    recorded(&node, &seat).await;
+    recorded(&node, &worker).await;
     quiet(&node).await;
     assert!(!runner
         .run_events(&run)
@@ -294,7 +300,7 @@ async fn a_daemon_killed_between_the_record_and_the_sending_has_its_successor_pa
     runner.listen(&run).await;
     let node = world.start().await;
     run_ended_the_ask(&runner, &node, &run).await;
-    let all = names(&seat_events(&node, &seat).await);
+    let all = names(&worker_events(&node, &worker).await);
     assert_eq!(
         all.iter().filter(|n| *n == "AskAnswered").count(),
         1,
@@ -310,7 +316,7 @@ async fn an_answer_that_is_passed_twice_ends_the_ask_once() {
     let world = World::new("answer-twice");
     let node = world.start().await;
     let mut runner = Runner::start(&world, "runner.db").await;
-    let (seat, run, _lock) = asking(&world, &node, &mut runner, true).await;
+    let (worker, run, _lock) = asking(&world, &node, &mut runner, true).await;
     let name = the_name(&node).await;
     let _call = answering(&node, "a1", &name).await;
     run_ended_the_ask(&runner, &node, &run).await;
@@ -325,8 +331,8 @@ async fn an_answer_that_is_passed_twice_ends_the_ask_once() {
         .expect("the kernel answers");
     assert!(again.accepted().is_some());
     // And the daemon, put back and caught up, sends nothing that changes the record.
-    let (work, back) = (node.daemon().work.clone(), seat.clone());
-    node.on(async move { daemon_app::default_watch_runner::put_back_seat(&work, &back).await })
+    let (work, back) = (node.daemon().work.clone(), worker.clone());
+    node.on(async move { daemon_app::default_watch_runner::put_back_worker(&work, &back).await })
         .await;
     quiet(&node).await;
     let ended = runner

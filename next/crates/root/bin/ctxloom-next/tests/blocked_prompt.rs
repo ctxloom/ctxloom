@@ -1,5 +1,5 @@
 //! A prompt that a hook of the agent blocks (review of 28 December, suspicion 9): the child's turn ends, as failed and not taken, with
-//! what the hook said; the seat is idle and takes its next message; and the person can read that the message was refused. Real program,
+//! what the hook said; the worker is idle and takes its next message; and the person can read that the message was refused. Real program,
 //! bus and stand-in agent, which blocks as the real Claude does (measured: no echo, and a `result` that is no error).
 #![cfg(feature = "test-support")]
 #![allow(
@@ -36,7 +36,7 @@ fn shown(world: &mut World, line: &str) -> String {
 }
 
 #[test]
-fn a_blocked_prompt_ends_the_turn_the_seat_is_idle_and_takes_the_next_message() {
+fn a_blocked_prompt_ends_the_turn_the_worker_is_idle_and_takes_the_next_message() {
     let mut world = World::new();
     step(
         &mut world,
@@ -48,16 +48,16 @@ fn a_blocked_prompt_ends_the_turn_the_seat_is_idle_and_takes_the_next_message() 
         .expect("order");
     step(
         &mut world,
-        r#"I run 'ctxloom seat send brisk-copper-moth wake "now the docs"'"#,
+        r#"I run 'ctxloom worker send brisk-copper-moth wake "now the docs"'"#,
     );
     // The agent never took it: nothing of it begins a turn, and its refusal is what the person reads.
     until(&mut world, "the refusal is in the transcript", |world| {
-        shown(world, &format!("ctxloom seat transcript {CHILD}"))
+        shown(world, &format!("ctxloom worker transcript {CHILD}"))
             .contains("the message was refused, and not taken")
     });
-    until(&mut world, "the seat is idle", |world| {
+    until(&mut world, "the worker is idle", |world| {
         world
-            .seat_row(CHILD)
+            .worker_row(CHILD)
             .is_ok_and(|row| row.state.starts_with("idle"))
     });
     assert!(
@@ -75,7 +75,7 @@ fn a_blocked_prompt_ends_the_turn_the_seat_is_idle_and_takes_the_next_message() 
         .expect("order");
     step(
         &mut world,
-        r#"I run 'ctxloom seat send brisk-copper-moth wake "then the notes"'"#,
+        r#"I run 'ctxloom worker send brisk-copper-moth wake "then the notes"'"#,
     );
     until(&mut world, "the next message is taken", |world| {
         world
@@ -84,9 +84,9 @@ fn a_blocked_prompt_ends_the_turn_the_seat_is_idle_and_takes_the_next_message() 
             .iter()
             .any(|e| e["texts"].to_string().contains("then the notes"))
     });
-    until(&mut world, "the seat is idle again", |world| {
+    until(&mut world, "the worker is idle again", |world| {
         world
-            .seat_row(CHILD)
+            .worker_row(CHILD)
             .is_ok_and(|row| row.state.starts_with("idle"))
     });
 }

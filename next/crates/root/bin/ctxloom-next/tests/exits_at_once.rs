@@ -1,5 +1,5 @@
 //! An agent that is told as started when its process runs must still be told as failed when it exits at once: no login, a wrong
-//! option, a `--resume` of a conversation that is gone. What the person then reads, and that the seat starts again afterwards.
+//! option, a `--resume` of a conversation that is gone. What the person then reads, and that the worker starts again afterwards.
 #![cfg(feature = "test-support")]
 #![allow(
     clippy::disallowed_methods,
@@ -28,10 +28,10 @@ fn say(world: &mut World, line: &str) -> String {
     format!("{}{}", ran.stdout, ran.stderr)
 }
 
-/// A child of a role whose program is `program`, launched by an orchestrator; what `seat show` says once its run has ended.
+/// A child of a role whose program is `program`, launched by an orchestrator; what `worker show` says once its run has ended.
 fn launched_and_gone(world: &mut World) -> String {
     let orchestrator = world.some_orchestrator().expect("an orchestrator");
-    world.name_seat(CHILD);
+    world.name_worker(CHILD);
     let order = json!({"op":"mcp","server":"","tool":"child_launch","args":{"role":"quick","task":"check the tests"},"label":"launch"});
     world.agent(&orchestrator).order(&order).expect("order");
     let end = Instant::now() + Duration::from_secs(20);
@@ -47,7 +47,7 @@ fn launched_and_gone(world: &mut World) -> String {
     let mut shown = String::new();
     let end = Instant::now() + Duration::from_secs(12);
     while Instant::now() < end {
-        shown = say(world, &format!("ctxloom seat show {CHILD}"));
+        shown = say(world, &format!("ctxloom worker show {CHILD}"));
         if shown.contains("exited") || shown.contains("could not") {
             break;
         }
@@ -79,7 +79,7 @@ fn an_agent_that_exits_at_once_is_a_run_that_failed_and_the_person_reads_how() {
 }
 
 #[test]
-fn a_conversation_no_message_reached_is_not_resumed_and_the_seat_starts_in_a_new_one() {
+fn a_conversation_no_message_reached_is_not_resumed_and_the_worker_starts_in_a_new_one() {
     let mut world = World::new();
     let gone = program(&world, "fails-at-once", "echo 'Not logged in' >&2; exit 1");
     world.role("quick").program = Some(gone.clone());
@@ -96,5 +96,5 @@ fn a_conversation_no_message_reached_is_not_resumed_and_the_seat_starts_in_a_new
         .expect("the wait passes");
     world
         .wait_event(CHILD, "ready", 1)
-        .expect("the seat's agent came up in a new conversation, and was not asked to resume the one that is not there");
+        .expect("the worker's agent came up in a new conversation, and was not asked to resume the one that is not there");
 }

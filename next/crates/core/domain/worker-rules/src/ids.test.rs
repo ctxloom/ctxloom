@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn a_run_is_named_by_its_seat_and_its_number() {
+fn a_run_is_named_by_its_worker_and_its_number() {
     assert_eq!(run_id("amber-quiet-heron", 2), "amber-quiet-heron.2");
 }
 
@@ -14,7 +14,7 @@ fn a_run_id_is_read_back_and_nothing_else_is() {
     assert_eq!(
         run_number("amber-quiet-heron", "brisk-copper-moth.2"),
         None,
-        "another seat's run"
+        "another worker's run"
     );
     assert_eq!(
         run_number("amber-quiet-heron", "amber-quiet-heron.0"),
@@ -32,7 +32,7 @@ fn a_run_id_is_read_back_and_nothing_else_is() {
 
 #[test]
 fn a_name_that_would_make_an_id_ambiguous_is_refused() {
-    for good in ["amber-quiet-heron", "a", "seat-9"] {
+    for good in ["amber-quiet-heron", "a", "worker-9"] {
         assert_eq!(check_name(good), Ok(()), "{good}");
     }
     for bad in [
@@ -52,20 +52,20 @@ fn a_name_that_would_make_an_id_ambiguous_is_refused() {
 #[test]
 fn a_stream_root_is_one_function_of_the_name_and_of_the_run_id() {
     assert_eq!(
-        seat_root("amber-quiet-heron"),
-        seat_root("amber-quiet-heron")
+        worker_root("amber-quiet-heron"),
+        worker_root("amber-quiet-heron")
     );
     assert_ne!(
-        seat_root("amber-quiet-heron"),
-        seat_root("brisk-copper-moth")
+        worker_root("amber-quiet-heron"),
+        worker_root("brisk-copper-moth")
     );
     assert_ne!(
         run_root("amber-quiet-heron.1"),
         run_root("brisk-copper-moth.1")
     );
     assert_ne!(
-        seat_root("amber-quiet-heron"),
+        worker_root("amber-quiet-heron"),
         run_root("amber-quiet-heron"),
-        "a seat and a run never share a root"
+        "a worker and a run never share a root"
     );
 }

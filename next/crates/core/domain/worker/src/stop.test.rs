@@ -12,11 +12,11 @@ fn refusal<R: std::any::Any + Clone>(told: Told) -> R {
 }
 
 #[test]
-fn a_person_stops_a_seat_that_lives() {
+fn a_person_stops_a_worker_that_lives() {
     let mut w = World::working();
     let events = w.cmd(stop(person())).expect("stopped");
-    assert_eq!(names(&events), ["StopWished", "SeatStopped"]);
-    let SeatEvent::StopWished(wished) = &events[0] else {
+    assert_eq!(names(&events), ["StopWished", "WorkerStopped"]);
+    let WorkerEvent::StopWished(wished) = &events[0] else {
         panic!()
     };
     assert_eq!((wished.run.as_str(), wished.stop_by), (RUN1, at(1_000)));
@@ -28,26 +28,26 @@ fn an_orchestrator_stops_its_own_children_and_nobody_elses() {
     let not: NotYourChild = refusal(w.cmd(stop(agent("someone-else"))));
     assert_eq!(
         (
-            not.seat.as_str(),
+            not.worker.as_str(),
             not.orchestrator.as_str(),
             not.caller.as_str()
         ),
-        (SEAT, BOSS, "someone-else")
+        (WORKER, BOSS, "someone-else")
     );
     let mut mine = World::working();
     assert_eq!(
         names(&mine.cmd(stop(agent(BOSS))).expect("its own child")),
-        ["StopWished", "SeatStopped"]
+        ["StopWished", "WorkerStopped"]
     );
 }
 
 #[test]
-fn no_agent_stops_the_seat_of_a_person() {
+fn no_agent_stops_the_worker_of_a_person() {
     let mut w = World::new();
     w.cmd(open_terminal()).expect("opened");
     let not: NotYourChild = refusal(w.cmd(stop(agent(""))));
-    assert_eq!(not.seat, SEAT);
-    let not: NotYourChild = refusal(w.cmd(CloseSeat {
+    assert_eq!(not.worker, WORKER);
+    let not: NotYourChild = refusal(w.cmd(CloseWorker {
         caller: agent(BOSS),
         stop_by: at(1_000),
         call: String::new(),
@@ -69,7 +69,11 @@ fn a_stop_that_finds_no_run_still_counts_and_makes_a_due_restart_void() {
     w.fact(ended(RUN1, Ending::Killed, 100));
     assert!(w.state().due.is_some());
     let events = w.cmd(stop(person())).expect("stopped");
-    assert_eq!(names(&events), ["SeatStopped"], "no run to wish a stop to");
+    assert_eq!(
+        names(&events),
+        ["WorkerStopped"],
+        "no run to wish a stop to"
+    );
     assert!(w.state().due.is_none());
     assert!(
         w.fact(alarm("restart", 105)).is_empty(),
@@ -84,7 +88,7 @@ fn a_run_that_ends_after_a_stop_is_not_started_again() {
     w.cmd(stop(person())).expect("stopped");
     let events = w.fact(ended(RUN1, Ending::Killed, 100));
     assert_eq!(names(&events), ["RunEnded"]);
-    let SeatEvent::RunEnded(end) = &events[0] else {
+    let WorkerEvent::RunEnded(end) = &events[0] else {
         panic!()
     };
     assert_eq!(end.cause, Cause::OnPurpose);
@@ -95,17 +99,20 @@ fn a_run_that_ends_after_a_stop_is_not_started_again() {
 fn closing_a_run_that_lives_waits_for_its_end() {
     let mut w = World::working();
     let events = w
-        .cmd(CloseSeat {
+        .cmd(CloseWorker {
             caller: person(),
             stop_by: at(1_000),
             call: String::new(),
             family: String::new(),
         })
         .expect("closing");
-    assert_eq!(names(&events), ["StopWished", "SeatStopped", "CloseAsked"]);
+    assert_eq!(
+        names(&events),
+        ["StopWished", "WorkerStopped", "CloseAsked"]
+    );
     let events = w.fact(ended(RUN1, Ending::Stopped, 100));
-    assert_eq!(names(&events), ["RunEnded", "SeatClosed"]);
-    let SeatEvent::SeatClosed(closed) = &events[1] else {
+    assert_eq!(names(&events), ["RunEnded", "WorkerClosed"]);
+    let WorkerEvent::WorkerClosed(closed) = &events[1] else {
         panic!()
     };
     assert_eq!(
@@ -116,30 +123,30 @@ fn closing_a_run_that_lives_waits_for_its_end() {
 }
 
 #[test]
-fn closing_a_seat_without_a_run_closes_it_at_once() {
+fn closing_a_worker_without_a_run_closes_it_at_once() {
     let mut w = World::working();
     w.fact(ended(RUN1, Ending::Stopped, 100));
     let events = w
-        .cmd(CloseSeat {
+        .cmd(CloseWorker {
             caller: agent(BOSS),
             stop_by: at(1_000),
             call: String::new(),
             family: String::new(),
         })
         .expect("closed");
-    assert_eq!(names(&events), ["SeatStopped", "SeatClosed"]);
+    assert_eq!(names(&events), ["WorkerStopped", "WorkerClosed"]);
     let again = w
-        .cmd(CloseSeat {
+        .cmd(CloseWorker {
             caller: person(),
             stop_by: at(1_000),
             call: String::new(),
             family: String::new(),
         })
-        .expect_err("a closed seat is closed");
+        .expect_err("a closed worker is closed");
     assert!(again.rejection::<IsClosed>().is_some());
     let stop_again = w
         .cmd(stop(person()))
-        .expect_err("a closed seat is not stopped");
+        .expect_err("a closed worker is not stopped");
     assert!(stop_again.rejection::<IsClosed>().is_some());
 }
 
@@ -164,31 +171,31 @@ fn the_moment_a_run_has_lived_since_is_the_moment_its_runner_reported() {
 }
 
 #[test]
-fn a_seat_that_is_in_use_says_since_when_its_runner_reported() {
+fn a_worker_that_is_in_use_says_since_when_its_runner_reported() {
     let mut w = World::new();
     w.cmd(open_child()).expect("opened");
     w.fact(RecordRunnerConnected {
         at: at(700),
         ..connected(RUN1)
     });
-    let in_use: SeatInUse = refusal(w.cmd(ResumeSeat { times: times() }));
+    let in_use: WorkerInUse = refusal(w.cmd(ResumeWorker { times: times() }));
     assert_eq!(in_use.since, at(700));
 }
 
 #[test]
-fn a_stopped_seat_that_is_closed_needs_no_second_stop() {
+fn a_stopped_worker_that_is_closed_needs_no_second_stop() {
     let mut w = World::working();
     w.cmd(stop(person())).expect("stopped");
     w.fact(ended(RUN1, Ending::Stopped, 100));
     let events = w
-        .cmd(CloseSeat {
+        .cmd(CloseWorker {
             caller: person(),
             stop_by: at(1_000),
             call: String::new(),
             family: String::new(),
         })
         .expect("closed");
-    assert_eq!(names(&events), ["SeatClosed"]);
+    assert_eq!(names(&events), ["WorkerClosed"]);
 }
 
 #[test]
@@ -197,37 +204,38 @@ fn a_runner_that_is_ended_for_a_stop_it_did_not_confirm_ends_the_run_as_stopped(
     w.cmd(stop(person())).expect("stopped");
     let events = w.fact(gone(RUN1, 100));
     assert_eq!(names(&events), ["RunEnded"], "a stop is not started again");
-    let SeatEvent::RunEnded(end) = &events[0] else {
+    let WorkerEvent::RunEnded(end) = &events[0] else {
         panic!()
     };
     assert_eq!(end.ending, Ending::Stopped);
     assert_eq!(end.cause, Cause::OnPurpose);
 }
 
-/// Nobody outside names a one-off request: to a person or an agent it is no seat, and the daemon alone may stop it.
+/// Nobody outside names a one-off request: to a person or an agent it is no worker, and the daemon alone may stop it.
 #[test]
-fn a_one_off_request_is_no_seat_to_a_person_or_an_agent_and_the_daemon_alone_may_stop_it() {
+fn a_one_off_request_is_no_worker_to_a_person_or_an_agent_and_the_daemon_alone_may_stop_it() {
     let mut w = World::new();
     w.cmd(open_one_off()).expect("opened");
     w.fact(connected(RUN1));
     for caller in [person(), agent("amber-quiet-heron")] {
-        let sent: NoSuchSeat = refusal(w.cmd(send("m1", words::domain::Way::Wake, caller.clone())));
-        assert_eq!(sent.seat, SEAT);
-        let _: NoSuchSeat = refusal(w.cmd(stop(caller.clone())));
-        let _: NoSuchSeat = refusal(w.cmd(CloseSeat {
+        let sent: NoSuchWorker =
+            refusal(w.cmd(send("m1", words::domain::Way::Wake, caller.clone())));
+        assert_eq!(sent.worker, WORKER);
+        let _: NoSuchWorker = refusal(w.cmd(stop(caller.clone())));
+        let _: NoSuchWorker = refusal(w.cmd(CloseWorker {
             caller,
             stop_by: at(1_000),
             call: String::new(),
             family: String::new(),
         }));
     }
-    let _: NoSuchSeat = refusal(w.cmd(ResumeSeat { times: times() }));
+    let _: NoSuchWorker = refusal(w.cmd(ResumeWorker { times: times() }));
     let daemon = Caller {
         origin: Origin::Daemon,
-        seat: String::new(),
+        worker: String::new(),
     };
     let events = w.cmd(stop(daemon)).expect("the daemon stops it");
-    assert_eq!(names(&events), ["StopWished", "SeatStopped"]);
+    assert_eq!(names(&events), ["StopWished", "WorkerStopped"]);
 }
 
 /// A message that waited, was handed to an agent that was going (its turn had ended, the stop was not on record yet) and was never in a
@@ -266,7 +274,7 @@ fn a_message_that_joined_the_turn_that_was_cut_is_not_given_again() {
 fn closed_world() -> World {
     let mut w = World::working();
     w.fact(ended(RUN1, Ending::Stopped, 100));
-    w.cmd(CloseSeat {
+    w.cmd(CloseWorker {
         caller: person(),
         stop_by: at(1_000),
         call: String::new(),
@@ -296,7 +304,7 @@ fn how_the_close_of_the_tree_ended_is_recorded_once_and_the_first_answer_stands(
 }
 
 #[test]
-fn the_end_of_a_tree_is_not_recorded_for_a_seat_that_is_open_or_has_no_tree() {
+fn the_end_of_a_tree_is_not_recorded_for_a_worker_that_is_open_or_has_no_tree() {
     let mut w = World::working();
     let open = w.fact(RecordTreeEnded {
         end: TreeEnd::Kept,
@@ -304,10 +312,13 @@ fn the_end_of_a_tree_is_not_recorded_for_a_seat_that_is_open_or_has_no_tree() {
         ignored: Vec::new(),
         why: String::new(),
     });
-    assert!(open.is_empty(), "an open seat has no closed tree: {open:?}");
+    assert!(
+        open.is_empty(),
+        "an open worker has no closed tree: {open:?}"
+    );
     let mut w = World::new();
     w.cmd(open_terminal()).expect("opened");
-    w.cmd(CloseSeat {
+    w.cmd(CloseWorker {
         caller: person(),
         stop_by: at(1_000),
         call: String::new(),
@@ -320,5 +331,8 @@ fn the_end_of_a_tree_is_not_recorded_for_a_seat_that_is_open_or_has_no_tree() {
         ignored: Vec::new(),
         why: String::new(),
     });
-    assert!(none.is_empty(), "a seat with no tree of its own: {none:?}");
+    assert!(
+        none.is_empty(),
+        "a worker with no tree of its own: {none:?}"
+    );
 }

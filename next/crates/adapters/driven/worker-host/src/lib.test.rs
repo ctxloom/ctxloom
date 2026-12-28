@@ -16,10 +16,10 @@ pub(crate) fn real_fs() -> std::sync::Arc<dyn file_system::Fs> {
 
 /// What a second real process of a test says to the test, after this tag: the test binary prints more of
 /// its own on the same output.
-const TAG: &str = "SEAT-HOST-TEST: ";
+const TAG: &str = "WORKER-HOST-TEST: ";
 
 /// Set for the second process, and names what it is to do.
-const ROLE_VARIABLE: &str = "SEAT_HOST_TEST_ROLE";
+const ROLE_VARIABLE: &str = "WORKER_HOST_TEST_ROLE";
 
 pub(crate) fn say(line: &str) {
     use std::io::Write;
@@ -99,13 +99,13 @@ fn a_second_process() {
     let Some(role) = env.utf8(ROLE_VARIABLE) else {
         return;
     };
-    let places = Places::at(env.utf8("SEAT_HOST_TEST_DATA").unwrap()).unwrap();
-    let seat = seat_ports::SeatName::from(env.utf8("SEAT_HOST_TEST_SEAT").unwrap());
+    let places = Places::at(env.utf8("WORKER_HOST_TEST_DATA").unwrap()).unwrap();
+    let worker = worker_ports::WorkerName::from(env.utf8("WORKER_HOST_TEST_WORKER").unwrap());
     match role {
         // Takes the lock and says whether it did; holds it until it is let go.
         "holder" => {
             let locks = FileLocks::new(places, real_fs());
-            match seat_ports::RunnerLock::take(&locks, &seat) {
+            match worker_ports::RunnerLock::take(&locks, &worker) {
                 Ok(held) => {
                     say("won");
                     wait_for_release();
@@ -117,8 +117,8 @@ fn a_second_process() {
         // Takes the lock, starts a runner that is to outlive it, and says its number.
         "starter" => {
             let locks = FileLocks::new(places.clone(), real_fs());
-            let held = seat_ports::RunnerLock::take(&locks, &seat).unwrap();
-            let program = std::path::PathBuf::from(env.utf8("SEAT_HOST_TEST_PROGRAM").unwrap());
+            let held = worker_ports::RunnerLock::take(&locks, &worker).unwrap();
+            let program = std::path::PathBuf::from(env.utf8("WORKER_HOST_TEST_PROGRAM").unwrap());
             let spawner = RunnerSpawner::new(
                 places,
                 real_fs(),
@@ -130,7 +130,7 @@ fn a_second_process() {
                 process_env::EnvSnapshot::from_process(),
             );
             let spawned = spawner
-                .spawn(&seat, &seat_ports::RunId::from("run-1"))
+                .spawn(&worker, &worker_ports::RunId::from("run-1"))
                 .unwrap();
             say(&format!("pid {}", spawned.pid()));
             wait_for_release();

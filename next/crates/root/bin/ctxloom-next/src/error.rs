@@ -50,26 +50,26 @@ pub enum NextError {
     /// A run's record cannot be opened, because it is damaged: a lock, a missing right or a full disk is told apart from it. Nothing
     /// starts, and nothing is deleted; the person has the record set aside.
     RunRecordDamaged {
-        seat: String,
+        worker: String,
         file: String,
         problem: String,
     },
-    /// An agent of an earlier run of the seat still runs where ctxloom cannot end it: nothing is started beside it, and it is waited
+    /// An agent of an earlier run of the worker still runs where ctxloom cannot end it: nothing is started beside it, and it is waited
     /// for by its exit.
     OldAgentRuns {
-        seat: String,
+        worker: String,
         place: String,
         why: String,
     },
     /// A record could not be set aside.
-    SetAsideFailed { seat: String, why: String },
-    /// A record is not set aside while its seat has a runner: what is running holds it.
-    SetAsideInUse { seat: String },
-    /// The seat has no damaged run record to set aside.
-    NothingDamaged { seat: String },
-    /// The seat's run was ended because the daemon was replaced by a version that this runner cannot talk to. Said to the person whose
+    SetAsideFailed { worker: String, why: String },
+    /// A record is not set aside while its worker has a runner: what is running holds it.
+    SetAsideInUse { worker: String },
+    /// The worker has no damaged run record to set aside.
+    NothingDamaged { worker: String },
+    /// The worker's run was ended because the daemon was replaced by a version that this runner cannot talk to. Said to the person whose
     /// terminal it was; nothing failed.
-    RunEndedForUpgrade { seat: String },
+    RunEndedForUpgrade { worker: String },
     /// The hook could not be run at all.
     HookFailed { why: String },
     /// The hook's input was cut short; what was read was passed on.
@@ -138,26 +138,29 @@ impl Diagnostic for NextError {
                 ("log", log.as_str().into()),
             ],
             Self::RunRecordDamaged {
-                seat,
+                worker,
                 file,
                 problem,
             } => vec![
-                ("seat", seat.as_str().into()),
+                ("worker", worker.as_str().into()),
                 ("file", file.as_str().into()),
                 ("problem", problem.as_str().into()),
             ],
-            Self::OldAgentRuns { seat, place, why } => vec![
-                ("seat", seat.as_str().into()),
+            Self::OldAgentRuns { worker, place, why } => vec![
+                ("worker", worker.as_str().into()),
                 ("place", place.as_str().into()),
                 ("why", why.as_str().into()),
             ],
-            Self::SetAsideFailed { seat, why } => {
-                vec![("seat", seat.as_str().into()), ("why", why.as_str().into())]
+            Self::SetAsideFailed { worker, why } => {
+                vec![
+                    ("worker", worker.as_str().into()),
+                    ("why", why.as_str().into()),
+                ]
             }
-            Self::SetAsideInUse { seat }
-            | Self::NothingDamaged { seat }
-            | Self::RunEndedForUpgrade { seat } => {
-                vec![("seat", seat.as_str().into())]
+            Self::SetAsideInUse { worker }
+            | Self::NothingDamaged { worker }
+            | Self::RunEndedForUpgrade { worker } => {
+                vec![("worker", worker.as_str().into())]
             }
             Self::DaemonNotAsked { why } => vec![("why", why.as_str().into())],
             Self::AgentsNotStopped { seconds } => vec![("seconds", Arg::Uint(*seconds))],
@@ -221,27 +224,27 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
             why: some("the bus: it has not been started"),
         }),
         Box::new(NextError::RunRecordDamaged {
-            seat: some("brisk-copper-moth"),
-            file: some("/d/seats/brisk-copper-moth/runs/brisk-copper-moth.1.db"),
+            worker: some("brisk-copper-moth"),
+            file: some("/d/workers/brisk-copper-moth/runs/brisk-copper-moth.1.db"),
             problem: some("file is not a database"),
         }),
         Box::new(NextError::OldAgentRuns {
-            seat: some("brisk-copper-moth"),
+            worker: some("brisk-copper-moth"),
             place: some("process 4242 on this machine"),
             why: some("it runs where ctxloom cannot reach it"),
         }),
         Box::new(NextError::SetAsideFailed {
-            seat: some("brisk-copper-moth"),
+            worker: some("brisk-copper-moth"),
             why: some("permission denied"),
         }),
         Box::new(NextError::SetAsideInUse {
-            seat: some("brisk-copper-moth"),
+            worker: some("brisk-copper-moth"),
         }),
         Box::new(NextError::NothingDamaged {
-            seat: some("brisk-copper-moth"),
+            worker: some("brisk-copper-moth"),
         }),
         Box::new(NextError::RunEndedForUpgrade {
-            seat: some("amber-quiet-heron"),
+            worker: some("amber-quiet-heron"),
         }),
         Box::new(NextError::DaemonNotAsked {
             why: some("it did not serve within 15 seconds"),

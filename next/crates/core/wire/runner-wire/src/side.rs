@@ -7,20 +7,20 @@ use futures::future::BoxFuture;
 
 use crate::wire::{
     self, request::Ask, ChildCleared, ChildClosed, ChildOpened, ChildStopped, ClearChild,
-    CloseChild, ListSeats, NothingToStart, OpenChild, Order, RecordDamaged, RunEndedUnrecorded,
-    Seats, SendMessage, Sent, StopChild, Text, TextHeld, Told, WhatToStart,
+    CloseChild, ListWorkers, NothingToStart, OpenChild, Order, RecordDamaged, RunEndedUnrecorded,
+    SendMessage, Sent, StopChild, Text, TextHeld, Told, WhatToStart, Workers,
 };
 use crate::{compatible, spoken, AskError, Refusal};
 
-/// Who asks, as the daemon is told: the seat that the runner names, and the call's id (empty for a question).
-/// Behind the one shared key the daemon can only believe the seat; the seam for a key for each runner stays.
+/// Who asks, as the daemon is told: the worker that the runner names, and the call's id (empty for a question).
+/// Behind the one shared key the daemon can only believe the worker; the seam for a key for each runner stays.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Who {
-    pub seat: String,
+    pub worker: String,
     pub call: String,
 }
 
-/// What a seat wants started.
+/// What a worker wants started.
 #[expect(
     clippy::large_enum_variant,
     reason = "an order is made once for each run and handed on at once; a box would only be unwrapped again"
@@ -32,7 +32,7 @@ pub enum ToStart {
 }
 
 /// What the daemon is: it answers each request, and says no with a typed [`Refusal`]. It sets who sends from the
-/// connection and the seat that is named, never from the words of the request. A request that changes something is
+/// connection and the worker that is named, never from the words of the request. A request that changes something is
 /// the command that has `who.call` for its id, so that the same call, repeated, changes nothing twice.
 pub trait DaemonAnswers: Send + Sync {
     fn what_to_start(&self, who: Who, ask: WhatToStart) -> BoxFuture<'_, Result<ToStart, Refusal>>;
@@ -46,7 +46,7 @@ pub trait DaemonAnswers: Send + Sync {
     ) -> BoxFuture<'_, Result<ChildCleared, Refusal>>;
     fn close_child(&self, who: Who, ask: CloseChild)
         -> BoxFuture<'_, Result<ChildClosed, Refusal>>;
-    fn list_seats(&self, who: Who) -> BoxFuture<'_, Result<Seats, Refusal>>;
+    fn list_workers(&self, who: Who) -> BoxFuture<'_, Result<Workers, Refusal>>;
     /// A runner could not open its run's record: the run ends, never begun. A daemon that does not know it says so.
     fn run_ended_unrecorded(
         &self,
@@ -68,7 +68,7 @@ pub trait DaemonAnswers: Send + Sync {
             })
         })
     }
-    /// The text of the seat's turn that runs, told by its runner. A daemon that holds none refuses.
+    /// The text of the worker's turn that runs, told by its runner. A daemon that holds none refuses.
     fn text(&self, _who: Who, _ask: Text) -> BoxFuture<'_, Result<TextHeld, Refusal>> {
         Box::pin(async {
             Err(Refusal::Unavailable {
@@ -78,7 +78,7 @@ pub trait DaemonAnswers: Send + Sync {
     }
 }
 
-/// What the runner asks, as its seat's: the seat is named by the asker itself. A change carries the call's id, made once by
+/// What the runner asks, as its worker's: the worker is named by the asker itself. A change carries the call's id, made once by
 /// the caller and kept while it repeats.
 pub trait RunnerAsks: Send + Sync {
     fn what_to_start(&self, ask: WhatToStart) -> BoxFuture<'_, Result<ToStart, AskError>>;
@@ -104,7 +104,7 @@ pub trait RunnerAsks: Send + Sync {
         call: String,
         ask: CloseChild,
     ) -> BoxFuture<'_, Result<ChildClosed, AskError>>;
-    fn list_seats(&self) -> BoxFuture<'_, Result<Seats, AskError>>;
+    fn list_workers(&self) -> BoxFuture<'_, Result<Workers, AskError>>;
     /// The protocol version that the daemon speaks, as it says in any answer: asked without asking it anything, so that a runner finds
     /// out that its daemon was replaced also when it missed the notice. A side that cannot ask says so.
     fn daemon_protocol(&self) -> BoxFuture<'_, Result<u32, AskError>> {
@@ -114,7 +114,7 @@ pub trait RunnerAsks: Send + Sync {
             })
         })
     }
-    /// Says that the run has ended and its record could not say so (no room for it): the seat records the end. Once for a call id.
+    /// Says that the run has ended and its record could not say so (no room for it): the worker records the end. Once for a call id.
     fn run_ended_unrecorded(
         &self,
         _call: String,
@@ -126,7 +126,7 @@ pub trait RunnerAsks: Send + Sync {
             })
         })
     }
-    /// Says that the run's record cannot be opened, so that the seat records the run's end. Once for a call id.
+    /// Says that the run's record cannot be opened, so that the worker records the run's end. Once for a call id.
     fn record_damaged(
         &self,
         _call: String,
@@ -173,7 +173,7 @@ async fn serve(
 ) -> Result<wire::answer::Outcome, Refusal> {
     use wire::answer::Outcome;
     let who = Who {
-        seat: request.seat,
+        worker: request.worker,
         call: request.call,
     };
     Ok(match request.ask {
@@ -186,7 +186,7 @@ async fn serve(
         Some(Ask::StopChild(ask)) => Outcome::ChildStopped(daemon.stop_child(who, ask).await?),
         Some(Ask::ClearChild(ask)) => Outcome::ChildCleared(daemon.clear_child(who, ask).await?),
         Some(Ask::CloseChild(ask)) => Outcome::ChildClosed(daemon.close_child(who, ask).await?),
-        Some(Ask::ListSeats(ListSeats {})) => Outcome::Seats(daemon.list_seats(who).await?),
+        Some(Ask::ListWorkers(ListWorkers {})) => Outcome::Workers(daemon.list_workers(who).await?),
         Some(Ask::RecordDamaged(ask)) => Outcome::Told(daemon.record_damaged(who, ask).await?),
         Some(Ask::RunEndedUnrecorded(ask)) => {
             Outcome::Told(daemon.run_ended_unrecorded(who, ask).await?)
@@ -202,18 +202,18 @@ async fn serve(
 }
 
 /// The runner's end of a request and its answer, with the daemon called in the same process: for a test, and for a
-/// daemon that serves its own seats. The bytes of the wire do not exist; the protocol check and the routing are the same.
+/// daemon that serves its own workers. The bytes of the wire do not exist; the protocol check and the routing are the same.
 pub struct Direct {
     daemon: Arc<dyn DaemonAnswers>,
-    seat: String,
+    worker: String,
     protocol: u32,
 }
 
 impl Direct {
-    pub fn new(daemon: Arc<dyn DaemonAnswers>, seat: impl Into<String>) -> Self {
+    pub fn new(daemon: Arc<dyn DaemonAnswers>, worker: impl Into<String>) -> Self {
         Self {
             daemon,
-            seat: seat.into(),
+            worker: worker.into(),
             protocol: spoken(),
         }
     }
@@ -228,7 +228,7 @@ impl Direct {
     async fn ask(&self, call: String, ask: Ask) -> Result<wire::answer::Outcome, AskError> {
         let request = wire::Request {
             protocol: self.protocol,
-            seat: self.seat.clone(),
+            worker: self.worker.clone(),
             call,
             ask: Some(ask),
         };
@@ -259,11 +259,11 @@ fn unexpected(asked: &str) -> AskError {
     }
 }
 
-/// The request that asks for `ask` as the runner of `seat`, speaking [`spoken`].
-pub fn request(seat: &str, call: String, ask: Ask) -> wire::Request {
+/// The request that asks for `ask` as the runner of `worker`, speaking [`spoken`].
+pub fn request(worker: &str, call: String, ask: Ask) -> wire::Request {
     wire::Request {
         protocol: spoken(),
-        seat: seat.to_owned(),
+        worker: worker.to_owned(),
         call,
         ask: Some(ask),
     }
@@ -273,7 +273,7 @@ pub fn request(seat: &str, call: String, ask: Ask) -> wire::Request {
 pub mod expect {
     use super::{unexpected, AskError, ToStart};
     use crate::wire::{
-        answer::Outcome, ChildCleared, ChildClosed, ChildOpened, ChildStopped, Seats, Sent, Told,
+        answer::Outcome, ChildCleared, ChildClosed, ChildOpened, ChildStopped, Sent, Told, Workers,
     };
 
     pub fn to_start(outcome: Outcome) -> Result<ToStart, AskError> {
@@ -325,10 +325,10 @@ pub mod expect {
             _ => Err(unexpected("tell a text")),
         }
     }
-    pub fn seats(outcome: Outcome) -> Result<Seats, AskError> {
+    pub fn workers(outcome: Outcome) -> Result<Workers, AskError> {
         match outcome {
-            Outcome::Seats(a) => Ok(a),
-            _ => Err(unexpected("list the seats")),
+            Outcome::Workers(a) => Ok(a),
+            _ => Err(unexpected("list the workers")),
         }
     }
 }
@@ -374,10 +374,10 @@ impl RunnerAsks for Direct {
     ) -> BoxFuture<'_, Result<ChildClosed, AskError>> {
         Box::pin(async move { expect::child_closed(self.ask(call, Ask::CloseChild(ask)).await?) })
     }
-    fn list_seats(&self) -> BoxFuture<'_, Result<Seats, AskError>> {
+    fn list_workers(&self) -> BoxFuture<'_, Result<Workers, AskError>> {
         Box::pin(async move {
-            expect::seats(
-                self.ask(String::new(), Ask::ListSeats(ListSeats {}))
+            expect::workers(
+                self.ask(String::new(), Ask::ListWorkers(ListWorkers {}))
                     .await?,
             )
         })

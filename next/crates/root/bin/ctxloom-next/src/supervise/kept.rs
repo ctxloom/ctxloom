@@ -25,10 +25,10 @@ use std::time::Duration;
 use file_system::{Fs, Open};
 use futures::future::BoxFuture;
 use os::{LockKind, Mode};
-use seat_host::{KeptFiles, Pinned};
-use seat_ports::{Moment, Moments, NoMoments};
 use supervisor::{Program, Running};
 use tokio::sync::oneshot;
+use worker_host::{KeptFiles, Pinned};
+use worker_ports::{Moment, Moments, NoMoments};
 
 use super::process::{hold, identity_of, read_record, write_record};
 

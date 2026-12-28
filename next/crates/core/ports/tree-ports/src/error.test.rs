@@ -1,7 +1,7 @@
 //! The diagnostics: each says its code and args, and its message uses exactly them.
 
 use super::{diagnostic_samples, EN_US};
-use crate::{branch_for, valid_seat};
+use crate::{branch_for, valid_worker};
 
 #[test]
 fn every_sample_displays_its_code_and_its_message_uses_exactly_its_args() {
@@ -33,16 +33,16 @@ fn every_sample_displays_its_code_and_its_message_uses_exactly_its_args() {
 }
 
 #[test]
-fn a_seat_name_that_could_leave_the_trees_folder_is_not_valid() {
+fn a_worker_name_that_could_leave_the_trees_folder_is_not_valid() {
     for good in ["amber-quiet-heron", "a", "S_1"] {
-        assert!(valid_seat(good), "{good}");
+        assert!(valid_worker(good), "{good}");
     }
     for bad in ["", "-x", "a/b", "..", "a b", "a.b", "\u{e9}"] {
-        assert!(!valid_seat(bad), "{bad}");
+        assert!(!valid_worker(bad), "{bad}");
     }
 }
 
 #[test]
-fn the_branch_of_a_seat_is_under_ctxloom() {
+fn the_branch_of_a_worker_is_under_ctxloom() {
     assert_eq!(branch_for("amber-quiet-heron"), "ctxloom/amber-quiet-heron");
 }

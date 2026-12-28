@@ -28,7 +28,7 @@ pub const CODE_USAGE_LIMIT: i32 = 4;
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Given {
     pub id: String,
-    /// A seat's name, or `you` for the person; `None` where the text has no tag.
+    /// A worker's name, or `you` for the person; `None` where the text has no tag.
     pub from: Option<String>,
     pub way: String,
     /// Given again after a crash.
@@ -76,7 +76,7 @@ pub fn given(text: &str) -> Vec<Given> {
 
 // --- refusals ---------------------------------------------------------------------------------------------------------------
 
-/// The stable code a refusal ends with: `... (seat-in-use)`.
+/// The stable code a refusal ends with: `... (worker-in-use)`.
 pub fn refusal_code(ran: &Ran) -> Option<String> {
     let re = Regex::new(r"\(([a-z][a-z0-9-]*)\)\s*$").expect("regex");
     ran.stderr
@@ -118,23 +118,23 @@ pub fn refused(ran: &Ran, named: &[&str]) -> Check {
 pub const SETTING_NAMES: [(&str, &str); 5] = [
     (
         "the time that an ask waits for an answer",
-        seat_config::ASK_WAIT,
+        worker_config::ASK_WAIT,
     ),
     (
         "the time after which a child that keeps crashing is given up",
-        seat_config::GIVE_UP_AFTER,
+        worker_config::GIVE_UP_AFTER,
     ),
     (
         "the longest wait before a new start",
-        seat_config::LONGEST_WAIT,
+        worker_config::LONGEST_WAIT,
     ),
     (
         "the time that an agent and its runner have to react to a stop",
-        seat_config::STOP_WAIT,
+        worker_config::STOP_WAIT,
     ),
     (
         "the time that a turn has to finish at an incompatible upgrade",
-        seat_config::TURN_WAIT,
+        worker_config::TURN_WAIT,
     ),
 ];
 
@@ -169,10 +169,10 @@ pub fn settings(ran: &Ran) -> Result<Vec<Setting>, Failure> {
         // The flag that lets a role with its prompts off run on the host is a line too, `name on|off source`: no time.
         .filter(|l| {
             !l.trim().is_empty()
-                && !l.starts_with(seat_config::ALLOW_PROMPTS_OFF_ON_HOST)
-                && !l.starts_with(seat_config::TITLE_MODEL)
-                && !l.starts_with(seat_config::BUILD_FOLDERS)
-                && !l.starts_with(seat_config::IGNORED_SIZE)
+                && !l.starts_with(worker_config::ALLOW_PROMPTS_OFF_ON_HOST)
+                && !l.starts_with(worker_config::TITLE_MODEL)
+                && !l.starts_with(worker_config::BUILD_FOLDERS)
+                && !l.starts_with(worker_config::IGNORED_SIZE)
         })
         .map(|line| {
             let words: Vec<&str> = line.split_whitespace().collect();
@@ -218,11 +218,11 @@ pub fn time_is_default(ran: &Ran, words: &str, seconds: u64) -> Check {
     })
 }
 
-// --- the seat list and seat show --------------------------------------------------------------------------------------------
+// --- the worker list and worker show --------------------------------------------------------------------------------------------
 
-/// A row of `seat list`.
+/// A row of `worker list`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct SeatRow {
+pub struct WorkerRow {
     pub name: String,
     pub role: String,
     pub state: String,
@@ -236,7 +236,7 @@ pub struct SeatRow {
     pub tries: u64,
 }
 
-/// One run of a seat, as `seat show` lists it.
+/// One run of a worker, as `worker show` lists it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RunLine {
     pub number: u64,
@@ -253,8 +253,8 @@ impl RunLine {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct SeatInfo {
-    pub row: SeatRow,
+pub struct WorkerInfo {
+    pub row: WorkerRow,
     pub folder: String,
     pub branch: String,
     pub program: String,
@@ -274,8 +274,8 @@ fn option_of(value: &Value, key: &str) -> Option<String> {
         .map(String::from)
 }
 
-fn row(value: &Value) -> SeatRow {
-    SeatRow {
+fn row(value: &Value) -> WorkerRow {
+    WorkerRow {
         name: text_of(value, "name"),
         role: text_of(value, "role"),
         state: text_of(value, "state"),
@@ -335,24 +335,24 @@ impl World {
         json_of(&ran)
     }
 
-    pub fn seat_rows(&mut self) -> Result<Vec<SeatRow>, Failure> {
-        let value = self.json("seat list")?;
+    pub fn worker_rows(&mut self) -> Result<Vec<WorkerRow>, Failure> {
+        let value = self.json("worker list")?;
         let rows = value
             .as_array()
-            .ok_or_else(|| wrong("`seat list --format json` did not print an array"))?;
+            .ok_or_else(|| wrong("`worker list --format json` did not print an array"))?;
         Ok(rows.iter().map(row).collect())
     }
 
-    /// The row of a seat in the list: a seat the list does not have is a wrong answer.
-    pub fn seat_row(&mut self, name: &str) -> Result<SeatRow, Failure> {
-        self.seat_rows()?
+    /// The row of a worker in the list: a worker the list does not have is a wrong answer.
+    pub fn worker_row(&mut self, name: &str) -> Result<WorkerRow, Failure> {
+        self.worker_rows()?
             .into_iter()
             .find(|r| r.name == name)
-            .ok_or_else(|| wrong(format!("the seat list has no seat {name}")))
+            .ok_or_else(|| wrong(format!("the worker list has no worker {name}")))
     }
 
-    pub fn seat_info(&mut self, name: &str) -> Result<SeatInfo, Failure> {
-        let value = self.json(&format!("seat show {name}"))?;
+    pub fn worker_info(&mut self, name: &str) -> Result<WorkerInfo, Failure> {
+        let value = self.json(&format!("worker show {name}"))?;
         let runs = value["runs"]
             .as_array()
             .map(|a| {
@@ -366,7 +366,7 @@ impl World {
                     .collect()
             })
             .unwrap_or_default();
-        Ok(SeatInfo {
+        Ok(WorkerInfo {
             row: row(&value),
             folder: text_of(&value, "folder"),
             branch: text_of(&value, "branch"),
@@ -388,13 +388,13 @@ fn signal_number(name: &str) -> Option<i32> {
     })
 }
 
-/// Whether a run's end, as `seat show` words it, is the `because` of a scenario ("its agent exited with code 3", "it was stopped",
+/// Whether a run's end, as `worker show` words it, is the `because` of a scenario ("its agent exited with code 3", "it was stopped",
 /// "of a usage limit", ...). `Err` where the words are none this module knows.
 pub fn end_matches(how: &str, because: &str) -> Result<bool, Failure> {
     let because = because.trim().trim_start_matches("because ").trim();
     let exit = Regex::new(r"^its agent exited(?: with code (\d+))?$").expect("regex");
     if let Some(found) = exit.captures(because) {
-        // An exit in a turn that nobody asked for is a crash (SEAT-LOST), and the proposal names both.
+        // An exit in a turn that nobody asked for is a crash (WORKER-LOST), and the proposal names both.
         return Ok(match found.get(1).map(|m| m.as_str()) {
             Some(n) => {
                 how == format!("exited (code {n})")

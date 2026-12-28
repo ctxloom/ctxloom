@@ -8,17 +8,17 @@ use crate::reasons::{expect, Check, Failure};
 use crate::stand_in::QUESTION_ID;
 use crate::world::World;
 
-/// The title that the seat list shows for `seat`, waited for until `ok` says it is the one: the daemon records a title a moment
+/// The title that the worker list shows for `worker`, waited for until `ok` says it is the one: the daemon records a title a moment
 /// after the model has answered, and there is nothing of it to be told but the list. `[inferred]` This is a bounded look at the list,
 /// every fifty milliseconds, for the time of the harness's deadline.
 pub fn title_when(
     w: &mut World,
-    seat: &str,
+    worker: &str,
     ok: impl Fn(&Option<String>) -> bool,
 ) -> Result<Option<String>, Failure> {
     let until = std::time::Instant::now() + crate::agent_handle::deadline();
     loop {
-        let title = w.seat_row(seat)?.title;
+        let title = w.worker_row(worker)?.title;
         if ok(&title) || std::time::Instant::now() >= until {
             return Ok(title);
         }
@@ -36,14 +36,14 @@ pub(super) fn add(t: &mut Vec<Sentence>) {
         t,
         r#"a child @Q that was first asked to @Q, and whose title @Q was made from that"#,
         |w, a| {
-            let (seat, task, title) = (a.get(1).to_owned(), a.get(2).to_owned(), a.get(3));
+            let (worker, task, title) = (a.get(1).to_owned(), a.get(2).to_owned(), a.get(3));
             answers(w, &[title])?;
-            w.cur.clone_from(&seat);
-            w.launch_child(&seat, None, "developer", &task)?;
+            w.cur.clone_from(&worker);
+            w.launch_child(&worker, None, "developer", &task)?;
             w.wait_event(QUESTION_ID, "question", 1)?;
-            let shown = title_when(w, &seat, |t| t.as_deref() == Some(title))?;
+            let shown = title_when(w, &worker, |t| t.as_deref() == Some(title))?;
             expect(shown.as_deref() == Some(title), || {
-                format!("{seat} has the title {shown:?}, not {title:?}")
+                format!("{worker} has the title {shown:?}, not {title:?}")
             })
         },
     );
@@ -51,35 +51,35 @@ pub(super) fn add(t: &mut Vec<Sentence>) {
         t,
         r#"a child @Q that was first asked to @Q, and whose title Alice has then set by hand to @Q"#,
         |w, a| {
-            let (seat, task, hand) = (a.get(1).to_owned(), a.get(2).to_owned(), a.get(3));
+            let (worker, task, hand) = (a.get(1).to_owned(), a.get(2).to_owned(), a.get(3));
             answers(w, &["Checking tests"])?;
-            w.cur.clone_from(&seat);
-            w.launch_child(&seat, None, "developer", &task)?;
+            w.cur.clone_from(&worker);
+            w.launch_child(&worker, None, "developer", &task)?;
             w.wait_event(QUESTION_ID, "question", 1)?;
-            title_when(w, &seat, |t| t.as_deref() == Some("Checking tests"))?;
-            w.cmd(&format!("ctxloom seat retitle {seat} \"{hand}\""))
+            title_when(w, &worker, |t| t.as_deref() == Some("Checking tests"))?;
+            w.cmd(&format!("ctxloom worker retitle {worker} \"{hand}\""))
         },
     );
     sentence(t, r#"@Q is cleared, and is then asked to @Q"#, |w, a| {
-        let (seat, text) = (a.get(1).to_owned(), a.get(2).to_owned());
-        w.cmd(&format!("ctxloom seat clear {seat}"))?;
+        let (worker, text) = (a.get(1).to_owned(), a.get(2).to_owned());
+        w.cmd(&format!("ctxloom worker clear {worker}"))?;
         // The next conversation is an agent of its own: waited for until it runs (it has nothing to be given, and Claude's stream is
         // silent until it is written to), and then asked.
-        w.wait_event(&seat, "start", 2)?;
-        w.cmd(&format!("ctxloom seat send {seat} wake \"{text}\""))?;
+        w.wait_event(&worker, "start", 2)?;
+        w.cmd(&format!("ctxloom worker send {worker} wake \"{text}\""))?;
         w.wait_event(QUESTION_ID, "question", 2).map(|_| ())
     });
     sentence(t, r#"a child @Q is due to be given a title"#, |w, a| {
-        let seat = a.get(1).to_owned();
-        w.cur.clone_from(&seat);
-        w.launch_child(&seat, None, "developer", "check the tests")?;
+        let worker = a.get(1).to_owned();
+        w.cur.clone_from(&worker);
+        w.launch_child(&worker, None, "developer", "check the tests")?;
         w.wait_event(QUESTION_ID, "question", 1).map(|_| ())
     });
     sentence(
         t,
-        r#"the seat list shows @Q without a title of its own making"#,
+        r#"the worker list shows @Q without a title of its own making"#,
         |w, a| {
-            let row = w.seat_row(a.get(1))?;
+            let row = w.worker_row(a.get(1))?;
             expect(
                 row.title.as_deref().is_none_or(|t| !t.starts_with("re: ")),
                 || {
@@ -94,17 +94,17 @@ pub(super) fn add(t: &mut Vec<Sentence>) {
     );
     sentence(
         t,
-        r#"the seat list shows @Q with the title that the model made"#,
+        r#"the worker list shows @Q with the title that the model made"#,
         |w, a| {
             // The second call of the stand-in is the one that its usage limit let through.
             w.wait_event(QUESTION_ID, "question", 2)?;
-            let seat = a.get(1).to_owned();
-            let title = title_when(w, &seat, |t| {
+            let worker = a.get(1).to_owned();
+            let title = title_when(w, &worker, |t| {
                 t.as_deref().is_some_and(|t| t.starts_with("re: "))
             })?;
             expect(
                 title.as_deref().is_some_and(|t| t.starts_with("re: ")),
-                || format!("{seat} has the title {title:?}, which the model did not make"),
+                || format!("{worker} has the title {title:?}, which the model did not make"),
             )
         },
     );

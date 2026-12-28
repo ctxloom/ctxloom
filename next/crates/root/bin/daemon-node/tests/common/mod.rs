@@ -1,5 +1,5 @@
 //! A daemon on the real `nats-server`, with a scripted runner on the other side: its own App on its own file, the real `run`
-//! aggregate, and the facts that a real runner would send the seat. Each race is forced by a named moment or a scripted process
+//! aggregate, and the facts that a real runner would send the worker. Each race is forced by a named moment or a scripted process
 //! (a lock that a test holds and lets go, a runner that exits when told), never waited for. A daemon is killed by dropping its
 //! runtime, which is what a crash of a process does to everything in it; its file is as it was.
 
@@ -35,18 +35,18 @@ use run::domain::{RunClient, RunEvent, RunRoot};
 use runner_wire::wire::{OpenChild, WhatToStart};
 use runner_wire::RunnerAsks as _;
 use runner_wire_nats::NatsAsks;
-use seat::domain::{SeatClient, SeatEvent};
-use seat_host::{FileLocks, Places};
-use seat_ports::{
-    CannotEnd, CannotIdentify, Ended, Ending, Held, Process, Refusal, Role, RunnerLock, SeatName,
-    Setting,
-};
-use seat_rules::{run_root, seat_root};
-use seat_test_support::{SharedClock, TestMoments};
 use test_dir::TestDir;
 use tree_ports::{
-    Closed, KeptBecause, Placement, SeatSite, SeatTree, SeatTrees, TreeAnswer, TreeError,
+    Closed, KeptBecause, Placement, TreeAnswer, TreeError, WorkerSite, WorkerTree, WorkerTrees,
 };
+use worker::domain::{WorkerClient, WorkerEvent};
+use worker_host::{FileLocks, Places};
+use worker_ports::{
+    CannotEnd, CannotIdentify, Ended, Ending, Held, Process, Refusal, Role, RunnerLock, Setting,
+    WorkerName,
+};
+use worker_rules::{run_root, worker_root};
+use worker_test_support::{SharedClock, TestMoments};
 
 pub const LIMIT: Duration = Duration::from_secs(10);
 pub const FIRST_WAIT: Duration = Duration::from_secs(5);
@@ -55,7 +55,7 @@ pub const STOP_WAIT: Duration = Duration::from_secs(10);
 /// Names in a given order, passing over those in use.
 pub struct ScriptedNames(pub Vec<&'static str>);
 
-impl daemon_app::ports::SeatNames for ScriptedNames {
+impl daemon_app::ports::WorkerNames for ScriptedNames {
     fn make(&self, _: &[u8], taken: &dyn Fn(&str) -> bool) -> Option<String> {
         self.0.iter().find(|n| !taken(n)).map(|n| (*n).to_owned())
     }
@@ -97,7 +97,11 @@ impl FakeRunners {
 }
 
 impl Runners for FakeRunners {
-    fn start(&self, seat: &SeatName, run: &seat_ports::RunId) -> Result<Exited, CouldNotStart> {
+    fn start(
+        &self,
+        worker: &WorkerName,
+        run: &worker_ports::RunId,
+    ) -> Result<Exited, CouldNotStart> {
         if self.fail.load(Ordering::SeqCst) {
             return Err(CouldNotStart {
                 why: "no such program".to_owned(),
@@ -106,7 +110,7 @@ impl Runners for FakeRunners {
         self.started
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .push((seat.to_string(), run.to_string()));
+            .push((worker.to_string(), run.to_string()));
         let (tx, rx) = tokio::sync::oneshot::channel();
         self.exits
             .lock()
@@ -168,17 +172,17 @@ impl FakeTrees {
     }
 }
 
-impl SeatTrees for FakeTrees {
-    fn make(&self, site: &SeatSite, placement: Placement) -> Result<TreeAnswer, TreeError> {
+impl WorkerTrees for FakeTrees {
+    fn make(&self, site: &WorkerSite, placement: Placement) -> Result<TreeAnswer, TreeError> {
         self.make_calls.fetch_add(1, Ordering::SeqCst);
         if placement == Placement::SameFolder {
             return Ok(TreeAnswer::NoTree(tree_ports::NoTree::RoleSaysSameFolder));
         }
         let mut made = self.made.lock().unwrap_or_else(PoisonError::into_inner);
-        if !made.contains(&site.seat) {
-            made.push(site.seat.clone());
+        if !made.contains(&site.worker) {
+            made.push(site.worker.clone());
         }
-        Ok(TreeAnswer::Tree(SeatTree {
+        Ok(TreeAnswer::Tree(WorkerTree {
             folder: site.folder(),
             work_dir: site.folder(),
             branch: site.branch(),
@@ -191,7 +195,7 @@ impl SeatTrees for FakeTrees {
         }))
     }
 
-    fn close(&self, site: &SeatSite) -> Result<Closed, TreeError> {
+    fn close(&self, site: &WorkerSite) -> Result<Closed, TreeError> {
         if self.hang_first_close.swap(false, Ordering::SeqCst) {
             *self
                 .parked_close
@@ -206,7 +210,7 @@ impl SeatTrees for FakeTrees {
         self.closed
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .push(site.seat.clone());
+            .push(site.worker.clone());
         let (folder, branch) = (site.folder(), site.branch());
         if self.close_fails_once.swap(false, Ordering::SeqCst)
             || self.close_fails.load(Ordering::SeqCst)
@@ -256,7 +260,7 @@ impl FakeConfig {
             effort: String::new(),
             settings: None,
             same_folder: name == "shared",
-            place: seat_ports::Place::Host,
+            place: worker_ports::Place::Host,
         }
     }
 }
@@ -277,7 +281,7 @@ impl Config for FakeConfig {
     fn listing(&self) -> Result<Vec<Setting>, Refusal> {
         Ok(vec![Setting {
             name: "title.model".to_owned(),
-            value: seat_ports::SettingValue::Text(self.title_model.lock().unwrap().clone()),
+            value: worker_ports::SettingValue::Text(self.title_model.lock().unwrap().clone()),
             file: None,
         }])
     }
@@ -315,8 +319,8 @@ impl Layout for FakeLayout {
         self.0.join("trees")
     }
 
-    fn seat_home(&self, seat: &SeatName) -> PathBuf {
-        self.0.join("seats").join(seat.as_str()).join("home")
+    fn worker_home(&self, worker: &WorkerName) -> PathBuf {
+        self.0.join("workers").join(worker.as_str()).join("home")
     }
 
     fn tree_folders(&self) -> Vec<String> {
@@ -424,7 +428,7 @@ impl daemon_app::ports::Log for FakeLog {
     }
 }
 
-/// The agents that a seat's files claim.
+/// The agents that a worker's files claim.
 #[derive(Default)]
 pub struct FakeRunning(pub Mutex<Vec<Leftover>>);
 
@@ -442,14 +446,14 @@ impl RunningAgents for FakeRunning {
 #[derive(Default)]
 pub struct FakeModel {
     pub asked: Mutex<Vec<(String, String)>>,
-    pub answers: Mutex<std::collections::VecDeque<Result<String, seat_ports::ModelFailure>>>,
+    pub answers: Mutex<std::collections::VecDeque<Result<String, worker_ports::ModelFailure>>>,
     /// While set, a question waits: a daemon that is killed in the middle of one.
     pub hold: Mutex<bool>,
     pub held: std::sync::Condvar,
 }
 
 impl FakeModel {
-    pub fn answers(&self, answer: Result<String, seat_ports::ModelFailure>) {
+    pub fn answers(&self, answer: Result<String, worker_ports::ModelFailure>) {
         self.answers
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -469,8 +473,8 @@ impl FakeModel {
     }
 }
 
-impl seat_ports::Model for FakeModel {
-    fn ask(&self, model: &str, request: &str) -> Result<String, seat_ports::ModelFailure> {
+impl worker_ports::Model for FakeModel {
+    fn ask(&self, model: &str, request: &str) -> Result<String, worker_ports::ModelFailure> {
         self.asked
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -484,7 +488,7 @@ impl seat_ports::Model for FakeModel {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .pop_front()
-            .unwrap_or(Err(seat_ports::ModelFailure::Failed {
+            .unwrap_or(Err(worker_ports::ModelFailure::Failed {
                 why: "no answer was scripted".to_owned(),
             }))
     }
@@ -497,7 +501,7 @@ pub struct FakeRecords(
     pub Mutex<bool>,
     pub Mutex<bool>,
     /// Every read, with how its runner was taken.
-    pub Mutex<Vec<(String, seat_ports::Runner)>>,
+    pub Mutex<Vec<(String, worker_ports::Runner)>>,
 );
 
 impl FakeRecords {
@@ -513,7 +517,7 @@ impl FakeRecords {
     }
 
     /// How the records of each run were asked for, in order.
-    pub fn asked(&self) -> Vec<(String, seat_ports::Runner)> {
+    pub fn asked(&self) -> Vec<(String, worker_ports::Runner)> {
         self.3
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -525,13 +529,13 @@ impl FakeRecords {
     }
 }
 
-impl seat_ports::RunRecords for FakeRecords {
+impl worker_ports::RunRecords for FakeRecords {
     fn pages(
         &self,
-        _: &SeatName,
+        _: &WorkerName,
         run: &str,
-        runner: seat_ports::Runner,
-    ) -> BoxFuture<'_, Result<seat_ports::Record, seat_ports::ReadFailure>> {
+        runner: worker_ports::Runner,
+    ) -> BoxFuture<'_, Result<worker_ports::Record, worker_ports::ReadFailure>> {
         use prost::Message as _;
         self.3
             .lock()
@@ -539,12 +543,12 @@ impl seat_ports::RunRecords for FakeRecords {
             .push((run.to_owned(), runner));
         if *self.2.lock().unwrap_or_else(PoisonError::into_inner) {
             return Box::pin(async {
-                Err(seat_ports::ReadFailure::new("the file cannot be read"))
+                Err(worker_ports::ReadFailure::new("the file cannot be read"))
             });
         }
         let behind = *self.1.lock().unwrap_or_else(PoisonError::into_inner);
-        if behind && runner == seat_ports::Runner::Lives {
-            return Box::pin(async { Ok(seat_ports::Record::Behind) });
+        if behind && runner == worker_ports::Runner::Lives {
+            return Box::pin(async { Ok(worker_ports::Record::Behind) });
         }
         let events = self
             .0
@@ -565,8 +569,8 @@ impl seat_ports::RunRecords for FakeRecords {
             .collect::<Vec<_>>();
         Box::pin(async move {
             Ok(match pages.is_empty() {
-                true => seat_ports::Record::Absent,
-                false => seat_ports::Record::Pages(pages),
+                true => worker_ports::Record::Absent,
+                false => worker_ports::Record::Pages(pages),
             })
         })
     }
@@ -588,7 +592,7 @@ pub struct World {
     pub running: Arc<FakeRunning>,
     pub log: Arc<FakeLog>,
     pub model: Arc<FakeModel>,
-    pub names: Arc<dyn daemon_app::ports::SeatNames>,
+    pub names: Arc<dyn daemon_app::ports::WorkerNames>,
     pub records: Arc<FakeRecords>,
     pub places: Places,
 }
@@ -601,7 +605,7 @@ impl World {
         std::fs::create_dir_all(&home).expect("a test home");
         let clock = SharedClock::open(&home).expect("a clock");
         clock
-            .set(seat_ports::At::from_unix(Duration::from_secs(1_000_000)))
+            .set(worker_ports::At::from_unix(Duration::from_secs(1_000_000)))
             .expect("a time");
         let moments = Arc::new(TestMoments::open(&home).expect("moments"));
         let places = Places::at(dir.path().join("data")).expect("a data directory");
@@ -691,15 +695,15 @@ impl World {
         .expect("a task")
     }
 
-    /// Takes the lock of a seat, as its runner does, and holds it until the value is dropped.
+    /// Takes the lock of a worker, as its runner does, and holds it until the value is dropped.
     /// The one before may just have let go: a process that another test is starting at that moment has a copy of every open file
     /// until its program runs, and the lock is held for as long as a copy is. So the system is asked first when it is free.
-    pub fn take(&self, seat: &str) -> Held {
-        let seat = SeatName::from(seat);
+    pub fn take(&self, worker: &str) -> Held {
+        let worker = WorkerName::from(worker);
         self.locks
-            .wait_until_free(&seat)
+            .wait_until_free(&worker)
             .expect("the lock can be looked at");
-        self.locks.take(&seat).expect("the lock is free")
+        self.locks.take(&worker).expect("the lock is free")
     }
 }
 
@@ -755,7 +759,7 @@ impl Drop for Node {
 
 // --- the scripted runner ------------------------------------------------------------------------------------------------------
 
-/// The runners' side, as a test plays it: an App of its own with the real `run`, the bus, and the facts a runner sends its seat.
+/// The runners' side, as a test plays it: an App of its own with the real `run`, the bus, and the facts a runner sends its worker.
 pub struct Runner {
     pub app: Arc<App<Arc<SqliteStore>>>,
     pub nats: async_nats::Client,
@@ -772,10 +776,10 @@ pub fn run_cover(run: &str) -> Cover {
     }
 }
 
-pub fn seat_cover(name: &str) -> Cover {
+pub fn worker_cover(name: &str) -> Cover {
     Cover {
-        aggregate: "seat".to_owned(),
-        root: Some(Uuid::from_bytes(seat_root(name))),
+        aggregate: "worker".to_owned(),
+        root: Some(Uuid::from_bytes(worker_root(name))),
         edition: None,
     }
 }
@@ -796,8 +800,8 @@ impl Runner {
         run::register_run(&mut registry, run::default_run::DefaultRun::default).expect("the run");
         let sender = CommandSender::new(nats.clone(), Arc::new(TokioTime::new()));
         registry
-            .remote("seat", Remote::new(sender).limit(Duration::from_secs(30)))
-            .expect("the seat is remote");
+            .remote("worker", Remote::new(sender).limit(Duration::from_secs(30)))
+            .expect("the worker is remote");
         let app = Arc::new(
             App::builder(store, registry, TokioTime::new())
                 .spawn_on(Arc::new(TokioSpawn::current()))
@@ -829,8 +833,8 @@ impl Runner {
         ping(&self.nats).await;
     }
 
-    pub fn seat(&self) -> SeatClient {
-        SeatClient::new(Arc::clone(&self.app))
+    pub fn worker(&self) -> WorkerClient {
+        WorkerClient::new(Arc::clone(&self.app))
     }
 
     pub fn run(&self) -> RunClient {
@@ -838,10 +842,10 @@ impl Runner {
     }
 
     /// The runner has taken its lock and says so.
-    pub async fn connected(&self, seat: &str, run: &str, pid: u32) {
+    pub async fn connected(&self, worker: &str, run: &str, pid: u32) {
         let sent = self
-            .seat()
-            .record_runner_connected(daemon_app::shop::root(seat))
+            .worker()
+            .record_runner_connected(daemon_app::shop::root(worker))
             .run(run)
             .protocol(1)
             .pid(pid)
@@ -852,8 +856,8 @@ impl Runner {
     }
 
     /// What the daemon says to start for this run, over the bus, and the run begun with it in this runner's own store.
-    pub async fn begin(&self, seat: &str, run: &str) {
-        let asks = NatsAsks::new(self.nats.clone(), seat);
+    pub async fn begin(&self, worker: &str, run: &str) {
+        let asks = NatsAsks::new(self.nats.clone(), worker);
         let runner_wire::ToStart::Order(order) = asks
             .what_to_start(WhatToStart {
                 run: run.to_owned(),
@@ -873,7 +877,7 @@ impl Runner {
         let sent = self
             .run()
             .begin_run(RunRoot::of(Uuid::from_bytes(run_root(run))))
-            .seat(seat)
+            .worker(worker)
             .loadout(loadout)
             .resume(order.resume)
             .texts(texts)
@@ -883,11 +887,11 @@ impl Runner {
         assert!(sent.is_ok(), "{sent:?}");
     }
 
-    /// The run is over in this runner's store, and the seat is told it ended.
-    pub async fn ends(&self, seat: &str, run: &str, ending: words::domain::Ending, at: u64) {
+    /// The run is over in this runner's store, and the worker is told it ended.
+    pub async fn ends(&self, worker: &str, run: &str, ending: words::domain::Ending, at: u64) {
         let told = self
-            .seat()
-            .record_run_ended(daemon_app::shop::root(seat))
+            .worker()
+            .record_run_ended(daemon_app::shop::root(worker))
             .run(run)
             .ending(ending)
             .code(0)
@@ -944,16 +948,16 @@ pub async fn ping(nats: &async_nats::Client) {
 
 // --- reading the daemon's own stream -----------------------------------------------------------------------------------------
 
-/// The names of the events of a seat's stream, in order, as the daemon recorded them.
-pub async fn seat_events(node: &Node, seat: &str) -> Vec<SeatEvent> {
+/// The names of the events of a worker's stream, in order, as the daemon recorded them.
+pub async fn worker_events(node: &Node, worker: &str) -> Vec<WorkerEvent> {
     let app = Arc::clone(&node.daemon().app);
-    let cover = seat_cover(seat);
+    let cover = worker_cover(worker);
     node.on(async move { daemon_app::shop::events(&app, &cover).await })
         .await
         .expect("a record that reads")
 }
 
-pub fn names(events: &[SeatEvent]) -> Vec<String> {
+pub fn names(events: &[WorkerEvent]) -> Vec<String> {
     events
         .iter()
         .map(|e| {
@@ -966,17 +970,17 @@ pub fn names(events: &[SeatEvent]) -> Vec<String> {
         .collect()
 }
 
-/// Opens a seat of a person for `role` and answers its name and first run.
+/// Opens a worker of a person for `role` and answers its name and first run.
 pub async fn open_terminal(node: &Node, call: &str, role: &str) -> (String, String) {
-    use seat_ports::{CallId, OpenSeat, PersonKeeper as _};
+    use worker_ports::{CallId, OpenWorker, PersonKeeper as _};
     let keeper = node.daemon().keeper();
     let (call, role) = (call.to_owned(), role.to_owned());
     let started = node
         .on(async move {
             keeper
-                .open_seat(
+                .open_worker(
                     CallId::from(call),
-                    OpenSeat {
+                    OpenWorker {
                         role,
                         title: None,
                         directory: PathBuf::from("/work/project"),
@@ -986,8 +990,8 @@ pub async fn open_terminal(node: &Node, call: &str, role: &str) -> (String, Stri
                 .await
         })
         .await
-        .expect("the seat opens");
-    (started.seat.to_string(), started.run.to_string())
+        .expect("the worker opens");
+    (started.worker.to_string(), started.run.to_string())
 }
 
 /// A child that its orchestrator opens over the bus, as its runner asks for it.
@@ -1003,7 +1007,7 @@ pub async fn open_child(world: &World, orchestrator: &str, call: &str, role: &st
     )
     .await
     .expect("the child opens")
-    .seat
+    .worker
 }
 
 pub static NEXT: AtomicU32 = AtomicU32::new(1);
@@ -1015,10 +1019,10 @@ pub fn pid() -> u32 {
 
 pub const _UNUSED: Option<BoxFuture<'static, ()>> = None;
 
-/// Until the seat's stream holds `count` events named `name`: the stream is told when it changes, not looked at on a timer.
-pub async fn wait_for_event(node: &Node, seat: &str, name: &str, count: usize) {
+/// Until the worker's stream holds `count` events named `name`: the stream is told when it changes, not looked at on a timer.
+pub async fn wait_for_event(node: &Node, worker: &str, name: &str, count: usize) {
     let app = Arc::clone(&node.daemon().app);
-    let cover = seat_cover(seat);
+    let cover = worker_cover(worker);
     let name = name.to_owned();
     node.on(async move {
         // The application is quiet when no handler owes anything; the alarm clock's next look comes from the clock, which a test
@@ -1048,8 +1052,8 @@ pub async fn wait_for_event(node: &Node, seat: &str, name: &str, count: usize) {
 }
 
 /// The words of the texts that the daemon would have a run begin with.
-pub async fn ask_texts(world: &World, seat: &str, run: &str) -> Vec<String> {
-    let asks = NatsAsks::new(world.nats().client().await, seat);
+pub async fn ask_texts(world: &World, worker: &str, run: &str) -> Vec<String> {
+    let asks = NatsAsks::new(world.nats().client().await, worker);
     match asks
         .what_to_start(WhatToStart {
             run: run.to_owned(),

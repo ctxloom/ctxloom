@@ -6,9 +6,9 @@ use std::time::Duration;
 
 use angzarr_store_sqlite::sqlx::sqlite::SqliteRow;
 use angzarr_store_sqlite::sqlx::{self, Row as _, SqlitePool};
-use seat_ports::{
-    At, End, Entry, EntryKind, MessageId, RunLine, SeatDetail, SeatName, SeatRow, State, StateKind,
-    Turn, TurnHow, TurnMessage, Way,
+use worker_ports::{
+    At, End, Entry, EntryKind, MessageId, RunLine, State, StateKind, Turn, TurnHow, TurnMessage,
+    Way, WorkerDetail, WorkerName, WorkerRow,
 };
 
 use crate::default_inbox::{GIVEN_UP, MAY_BE_LOST, PERMISSION};
@@ -22,7 +22,7 @@ pub struct ListRow {
     pub root: Vec<u8>,
     pub name: String,
     pub child: bool,
-    /// A one-off request: its run is on record, and it is in no list of seats.
+    /// A one-off request: its run is on record, and it is in no list of workers.
     pub one_off: bool,
     pub orchestrator: String,
     pub role: String,
@@ -93,7 +93,7 @@ impl ListRow {
         }
     }
 
-    /// What the seat is doing, in the words of the list.
+    /// What the worker is doing, in the words of the list.
     pub fn state(&self) -> State {
         let mut state = State::of(StateKind::Idle);
         match () {
@@ -136,19 +136,19 @@ impl ListRow {
         state
     }
 
-    pub fn row(&self) -> SeatRow {
-        SeatRow {
-            name: SeatName::from(self.name.as_str()),
+    pub fn row(&self) -> WorkerRow {
+        WorkerRow {
+            name: WorkerName::from(self.name.as_str()),
             role: self.role.clone(),
             state: self.state(),
             orchestrator: (!self.orchestrator.is_empty())
-                .then(|| SeatName::from(self.orchestrator.as_str())),
+                .then(|| WorkerName::from(self.orchestrator.as_str())),
             title: (!self.title.is_empty()).then(|| self.title.clone()),
         }
     }
 }
 
-/// One run of a seat.
+/// One run of a worker.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RunRow {
     pub run: String,
@@ -177,14 +177,14 @@ impl RunRow {
         const RECORD_DAMAGED: i32 = 60;
         const UPGRADE: i32 = 61;
         const OLD_AGENT_RUNS: i32 = 62;
-        // Seat's `Cause::Crash`: an end that nobody asked for.
+        // Worker's `Cause::Crash`: an end that nobody asked for.
         const CRASH: i32 = 2;
         if !self.ended {
             return End::Running;
         }
         match self.ending {
             STOPPED => End::StoppedBy {
-                seat: (!self.by.is_empty()).then(|| SeatName::from(self.by.as_str())),
+                worker: (!self.by.is_empty()).then(|| WorkerName::from(self.by.as_str())),
             },
             COULD_NOT_START | RECORD_DAMAGED | OLD_AGENT_RUNS => End::CouldNotStart {
                 detail: self.detail.clone(),
@@ -211,26 +211,26 @@ impl RunRow {
     }
 }
 
-/// Every seat, in the order they were opened.
+/// Every worker, in the order they were opened.
 pub async fn list(pool: &SqlitePool) -> Result<Vec<ListRow>, sqlx::Error> {
-    let rows = sqlx::query("SELECT * FROM seat_list ORDER BY rowid")
+    let rows = sqlx::query("SELECT * FROM worker_list ORDER BY rowid")
         .fetch_all(pool)
         .await?;
     Ok(rows.iter().map(ListRow::of).collect())
 }
 
-/// The seat that has this name.
+/// The worker that has this name.
 pub async fn row_named(pool: &SqlitePool, name: &str) -> Result<Option<ListRow>, sqlx::Error> {
-    let row = sqlx::query("SELECT * FROM seat_list WHERE name = ?")
+    let row = sqlx::query("SELECT * FROM worker_list WHERE name = ?")
         .bind(name)
         .fetch_optional(pool)
         .await?;
     Ok(row.as_ref().map(ListRow::of))
 }
 
-/// The runs of a seat, newest first.
+/// The runs of a worker, newest first.
 pub async fn runs_of(pool: &SqlitePool, root: &[u8]) -> Result<Vec<RunRow>, sqlx::Error> {
-    let rows = sqlx::query("SELECT * FROM seat_runs WHERE root = ? ORDER BY number DESC")
+    let rows = sqlx::query("SELECT * FROM worker_runs WHERE root = ? ORDER BY number DESC")
         .bind(root)
         .fetch_all(pool)
         .await?;
@@ -253,9 +253,9 @@ pub async fn runs_of(pool: &SqlitePool, root: &[u8]) -> Result<Vec<RunRow>, sqlx
 }
 
 impl ListRow {
-    /// What `show` says of the seat, given its runs.
-    pub fn detail(&self, runs: &[RunRow]) -> SeatDetail {
-        SeatDetail {
+    /// What `show` says of the worker, given its runs.
+    pub fn detail(&self, runs: &[RunRow]) -> WorkerDetail {
+        WorkerDetail {
             row: self.row(),
             folder: PathBuf::from(&self.folder),
             branch: self.branch.clone(),
@@ -285,8 +285,8 @@ fn how_of(how: i64) -> TurnHow {
     }
 }
 
-/// The finished turns of a seat in the order they finished, each with the messages it answered. [inferred] A turn that was cut
-/// says so; a cut at the seat's size limit is the runner's and is not told here.
+/// The finished turns of a worker in the order they finished, each with the messages it answered. [inferred] A turn that was cut
+/// says so; a cut at the worker's size limit is the runner's and is not told here.
 pub async fn turns_of(pool: &SqlitePool, root: &[u8]) -> Result<Vec<Turn>, sqlx::Error> {
     let turns = sqlx::query("SELECT * FROM tr_turns WHERE root = ? ORDER BY sequence")
         .bind(root)
@@ -345,8 +345,8 @@ pub type MarkAt = (Marks, At);
 pub struct EntryRow {
     pub entry: Entry,
     pub message: String,
-    pub seat: String,
-    /// Who wrote what the entry is about, as the seat's own record has it; the seat's own name when the person wrote it.
+    pub worker: String,
+    /// Who wrote what the entry is about, as the worker's own record has it; the worker's own name when the person wrote it.
     pub sender: String,
     pub mark: Option<MarkAt>,
     /// For a permission: the options of the program, in its words, and the run whose agent asked.
@@ -367,7 +367,7 @@ fn kind_of(kind: i64) -> EntryKind {
 pub async fn entries(pool: &SqlitePool) -> Result<Vec<EntryRow>, sqlx::Error> {
     let rows = sqlx::query(
         "SELECT e.*, m.how AS how, m.at AS marked_at, a.until AS until, a.options AS options, a.run AS run,
-                (SELECT kind FROM seat_list s WHERE s.root = e.root) AS seat_kind
+                (SELECT kind FROM worker_list s WHERE s.root = e.root) AS worker_kind
          FROM inbox_entries e LEFT JOIN inbox_marks m ON m.name = e.name LEFT JOIN inbox_asks a ON a.name = e.name
          ORDER BY e.rowid",
     )
@@ -381,25 +381,25 @@ pub async fn entries(pool: &SqlitePool) -> Result<Vec<EntryRow>, sqlx::Error> {
             let until: Option<i64> = row.get("until");
             let options: Option<String> = row.get("options");
             let run: String = row.get::<Option<String>, _>("run").unwrap_or_default();
-            // An entry of a one-off request names its run: the request has no seat that a person knows.
+            // An entry of a one-off request names its run: the request has no worker that a person knows.
             let one_off =
-                row.get::<Option<i64>, _>("seat_kind") == Some(ONE_OFF) && !run.is_empty();
+                row.get::<Option<i64>, _>("worker_kind") == Some(ONE_OFF) && !run.is_empty();
             EntryRow {
                 entry: Entry {
                     name: row.get("name"),
                     kind: kind_of(row.get("kind")),
-                    // An entry is for a seat, whoever wrote what it is about.
-                    from: SeatName::from(if one_off {
+                    // An entry is for a worker, whoever wrote what it is about.
+                    from: WorkerName::from(if one_off {
                         run.clone()
                     } else {
-                        row.get::<String, _>("seat")
+                        row.get::<String, _>("worker")
                     }),
                     until: until.map(at),
                     what: row.get("what"),
                     how: row.get::<Option<String>, _>("how"),
                 },
                 message: row.get("message"),
-                seat: row.get("seat"),
+                worker: row.get("worker"),
                 sender: row.get("sender"),
                 mark: how.map(|how| (mark_of(&how), at(marked.unwrap_or(0)))),
                 options: options
@@ -438,7 +438,7 @@ pub async fn mark_entry(
         .map(|_| ())
 }
 
-/// The messages with these ids, as the seat accepted them, in the order of `ids`; one that the seat never accepted is left out.
+/// The messages with these ids, as the worker accepted them, in the order of `ids`; one that the worker never accepted is left out.
 pub async fn messages_of(
     pool: &SqlitePool,
     root: &[u8],
@@ -456,7 +456,7 @@ pub async fn messages_of(
             messages.push(TurnMessage {
                 id: MessageId::from(id.as_str()),
                 from: (sender != "you" && !sender.is_empty())
-                    .then(|| SeatName::from(sender.as_str())),
+                    .then(|| WorkerName::from(sender.as_str())),
                 way: way_of(row.get("way")),
                 text: row.get("text"),
                 again: flag(&row, "retry"),
@@ -466,8 +466,8 @@ pub async fn messages_of(
     Ok(messages)
 }
 
-/// A turn that ended, as a watcher needs it: where it came in the seat's stream, which turn of which run it was, how many bytes of its
-/// text were recorded as pieces, and the seat's copy of its whole text.
+/// A turn that ended, as a watcher needs it: where it came in the worker's stream, which turn of which run it was, how many bytes of its
+/// text were recorded as pieces, and the worker's copy of its whole text.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Ended {
     pub sequence: i64,
@@ -478,7 +478,7 @@ pub struct Ended {
     pub text: String,
 }
 
-/// The turns of a seat that ended after `after`, oldest first, and the sequence of the last turn that ended (none: 0).
+/// The turns of a worker that ended after `after`, oldest first, and the sequence of the last turn that ended (none: 0).
 pub async fn ended_after(
     pool: &SqlitePool,
     root: &[u8],

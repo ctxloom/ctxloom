@@ -1,16 +1,16 @@
-//! The permission asks of a seat: what the run told it (the ask, how it ended) and what the person decided (the answer, recorded
-//! before it is passed on). The run holds the turn, so it decides how an ask ends; the seat only keeps that, once. The seat reads
+//! The permission asks of a worker: what the run told it (the ask, how it ended) and what the person decided (the answer, recorded
+//! before it is passed on). The run holds the turn, so it decides how an ask ends; the worker only keeps that, once. The worker reads
 //! no clock: every moment is the sender's.
 
 use angzarr_embedded::markup::Failed;
 use angzarr_embedded::Timestamp;
 
-use crate::default_seat::DefaultSeat;
+use crate::default_worker::DefaultWorker;
 use crate::domain::*;
 
-/// One ask of the seat. What the program sent is in the events; only what a decision needs is kept here.
+/// One ask of the worker. What the program sent is in the events; only what a decision needs is kept here.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct SeatAsk {
+pub(crate) struct WorkerAsk {
     run: String,
     options: Vec<String>,
     /// The person's answer, recorded; the run has not necessarily taken it.
@@ -22,7 +22,7 @@ fn refuse<R: From<E>, E>(refusal: E) -> Failed<R> {
     Failed::from(R::from(refusal))
 }
 
-impl DefaultSeat {
+impl DefaultWorker {
     fn run_lives(&self, run: &str) -> bool {
         self.live().is_some_and(|live| live.id == run)
     }
@@ -47,7 +47,7 @@ impl DefaultSeat {
     /// The end of an ask as its run says it: once. A run that ended meanwhile does not take it back, so any run counts.
     pub(crate) fn decide_ask_ended(&self, fact: &RecordAskEnded) -> RecordAskEndedEmits {
         match self.asks.get(&fact.call) {
-            Some(SeatAsk { ended: None, .. }) => AskEnded {
+            Some(WorkerAsk { ended: None, .. }) => AskEnded {
                 run: fact.run.clone(),
                 call: fact.call.clone(),
                 how: fact.how,
@@ -124,7 +124,7 @@ impl DefaultSeat {
     pub(crate) fn fold_ask_raised(&mut self, event: &AskRaised) {
         self.asks
             .entry(event.call.clone())
-            .or_insert_with(|| SeatAsk {
+            .or_insert_with(|| WorkerAsk {
                 run: event.run.clone(),
                 options: event.options.clone(),
                 answered: None,

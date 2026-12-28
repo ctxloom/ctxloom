@@ -18,7 +18,7 @@ fn counting() -> Entropy {
 /// The first use makes the key, 0600, and every later use reads the same one.
 #[test]
 fn the_key_is_made_at_first_use_and_read_after() {
-    let dir = TestDir::new("seat-bus-key");
+    let dir = TestDir::new("worker-bus-key");
     let path = dir.path().join("bus").join("key");
     let keys = KeyFile::with_entropy(real_fs(), &path, counting());
     let first = keys.shared().unwrap();
@@ -37,7 +37,7 @@ fn the_key_is_made_at_first_use_and_read_after() {
 /// Two that make the key at once agree on one: the loser reads what the winner wrote.
 #[test]
 fn two_makers_end_with_one_key() {
-    let dir = TestDir::new("seat-bus-key");
+    let dir = TestDir::new("worker-bus-key");
     let path = dir.path().join("key");
     let a = KeyFile::with_entropy(real_fs(), &path, Box::new(|| Ok([7; 32])));
     let b = KeyFile::with_entropy(real_fs(), &path, Box::new(|| Ok([9; 32])));
@@ -50,7 +50,7 @@ fn two_makers_end_with_one_key() {
 /// A key file others can read is refused, and the refusal names the file and the mode and not the key.
 #[test]
 fn a_key_that_others_can_read_is_refused_without_telling_it() {
-    let dir = TestDir::new("seat-bus-key");
+    let dir = TestDir::new("worker-bus-key");
     let path = dir.path().join("key");
     let fs = real_fs();
     let text = Token::from_bytes([5; 32]).to_text();
@@ -76,7 +76,7 @@ fn a_key_that_others_can_read_is_refused_without_telling_it() {
 /// A file that is no key is refused, and neither the error nor the key's Debug holds what was in it.
 #[test]
 fn a_file_that_is_no_key_is_refused_without_telling_what_it_held() {
-    let dir = TestDir::new("seat-bus-key");
+    let dir = TestDir::new("worker-bus-key");
     let path = dir.path().join("key");
     let fs = real_fs();
     fs.write_atomic(
@@ -97,7 +97,7 @@ fn a_file_that_is_no_key_is_refused_without_telling_what_it_held() {
 /// An entropy that fails is told, with no key made.
 #[test]
 fn a_failing_entropy_makes_no_key() {
-    let dir = TestDir::new("seat-bus-key");
+    let dir = TestDir::new("worker-bus-key");
     let path = dir.path().join("key");
     let keys = KeyFile::with_entropy(
         real_fs(),

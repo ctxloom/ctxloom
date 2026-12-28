@@ -1,14 +1,14 @@
-//! The seat names its runs, learns its conversation from the agent, and takes a finished turn of any of its runs.
+//! The worker names its runs, learns its conversation from the agent, and takes a finished turn of any of its runs.
 
 use crate::domain::*;
 use crate::testing::*;
 use words::domain::{Ending, TurnEnd, Way};
 
-fn wished(events: &[SeatEvent]) -> RunWished {
+fn wished(events: &[WorkerEvent]) -> RunWished {
     events
         .iter()
         .find_map(|e| match e {
-            SeatEvent::RunWished(w) => Some(w.clone()),
+            WorkerEvent::RunWished(w) => Some(w.clone()),
             _ => None,
         })
         .expect("a run is wished")
@@ -19,7 +19,7 @@ fn again(w: &World) -> Vec<String> {
 }
 
 #[test]
-fn the_seat_names_every_run_by_its_own_name_and_a_count_whoever_wishes_it() {
+fn the_worker_names_every_run_by_its_own_name_and_a_count_whoever_wishes_it() {
     let mut w = World::new();
     assert_eq!(wished(&w.cmd(open_child()).expect("opened")).run, RUN1);
     w.fact(connected(RUN1));
@@ -31,7 +31,7 @@ fn the_seat_names_every_run_by_its_own_name_and_a_count_whoever_wishes_it() {
     );
     w.fact(ended(RUN2, Ending::Stopped, 200));
     assert_eq!(
-        wished(&w.cmd(ResumeSeat { times: times() }).expect("resumed")).run,
+        wished(&w.cmd(ResumeWorker { times: times() }).expect("resumed")).run,
         RUN3,
         "by a resume"
     );
@@ -41,10 +41,10 @@ fn the_seat_names_every_run_by_its_own_name_and_a_count_whoever_wishes_it() {
 }
 
 #[test]
-fn two_seats_never_name_the_same_run() {
+fn two_workers_never_name_the_same_run() {
     let mut a = World::new();
     let mut b = World::new();
-    let other = OpenSeat {
+    let other = OpenWorker {
         name: "amber-quiet-heron".to_string(),
         ..open_child()
     };
@@ -56,7 +56,7 @@ fn two_seats_never_name_the_same_run() {
 #[test]
 fn a_name_that_would_make_an_id_ambiguous_is_refused() {
     for bad in ["", "amber.2", "Amber Quiet"] {
-        let told = World::new().cmd(OpenSeat {
+        let told = World::new().cmd(OpenWorker {
             name: bad.to_string(),
             ..open_child()
         });
@@ -105,7 +105,7 @@ fn a_conversation_that_changed_after_a_clear_is_the_one_that_stands() {
 fn an_agent_that_started_in_a_run_that_is_not_the_present_one_says_nothing() {
     let mut w = World::working();
     assert!(w.fact(started("brisk-copper-moth.9", "conv-9")).is_empty());
-    assert!(w.fact(started("other-seat.1", "conv-9")).is_empty());
+    assert!(w.fact(started("other-worker.1", "conv-9")).is_empty());
     w.fact(ended(RUN1, Ending::Killed, 100));
     assert!(w.fact(started(RUN1, "conv-9")).is_empty(), "after its end");
 }
@@ -146,10 +146,10 @@ fn a_turn_that_comes_after_the_message_was_given_again_leaves_it_so() {
 }
 
 #[test]
-fn a_turn_of_a_run_that_is_not_this_seats_is_nothing() {
+fn a_turn_of_a_run_that_is_not_this_workers_is_nothing() {
     let mut w = crashed_with_m1();
     assert!(w
-        .fact(turn_done("other-seat.1", &["m1"], TurnEnd::Answered))
+        .fact(turn_done("other-worker.1", &["m1"], TurnEnd::Answered))
         .is_empty());
     assert!(
         w.fact(turn_done(&run(7), &["m1"], TurnEnd::Answered))
@@ -166,13 +166,13 @@ fn a_turn_of_a_run_that_is_not_this_seats_is_nothing() {
 fn a_message_says_in_its_acceptance_which_run_it_is_posted_to() {
     let mut w = World::working();
     let events = w.cmd(send("m1", Way::Wake, person())).expect("accepted");
-    let SeatEvent::MessageAccepted(accepted) = &events[0] else {
+    let WorkerEvent::MessageAccepted(accepted) = &events[0] else {
         panic!()
     };
     assert_eq!(accepted.run, RUN1);
     w.cmd(stop(person())).expect("stopped");
     let events = w.cmd(send("m2", Way::Wake, person())).expect("accepted");
-    let SeatEvent::MessageAccepted(accepted) = &events[0] else {
+    let WorkerEvent::MessageAccepted(accepted) = &events[0] else {
         panic!()
     };
     assert_eq!(
@@ -183,16 +183,16 @@ fn a_message_says_in_its_acceptance_which_run_it_is_posted_to() {
     let events = w
         .cmd(send("m3", Way::Wake, agent("other")))
         .expect("accepted");
-    let SeatEvent::MessageAccepted(accepted) = &events[0] else {
+    let WorkerEvent::MessageAccepted(accepted) = &events[0] else {
         panic!()
     };
     assert_eq!(accepted.run, "", "it waits for the run that fetches it");
 }
 
 #[test]
-fn the_task_of_a_new_seat_waits_for_its_first_run() {
+fn the_task_of_a_new_worker_waits_for_its_first_run() {
     let events = World::new().cmd(open_child()).expect("opened");
-    let SeatEvent::MessageAccepted(accepted) = &events[1] else {
+    let WorkerEvent::MessageAccepted(accepted) = &events[1] else {
         panic!()
     };
     assert_eq!(accepted.run, "");
@@ -203,7 +203,7 @@ fn a_message_accepted_before_the_runner_has_started_is_posted_to_the_run_that_wa
     let mut w = World::new();
     w.cmd(open_child()).expect("opened");
     let events = w.cmd(send("m1", Way::Wake, person())).expect("accepted");
-    let SeatEvent::MessageAccepted(accepted) = &events[0] else {
+    let WorkerEvent::MessageAccepted(accepted) = &events[0] else {
         panic!()
     };
     assert_eq!(

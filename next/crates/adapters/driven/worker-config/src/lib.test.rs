@@ -4,8 +4,8 @@ use std::time::Duration;
 use coded_diagnostic::catalog::check;
 use coded_diagnostic::Diagnostic;
 use file_system::{Fs, Perms};
-use seat_ports::{Mode, Place, SettingValue};
 use test_dir::TestDir;
+use worker_ports::{Mode, Place, SettingValue};
 
 use super::*;
 
@@ -47,7 +47,7 @@ fn the_catalog_has_a_message_for_every_error_and_no_other() {
 
 #[test]
 fn a_role_is_read_with_every_key_of_the_plan() {
-    let dir = TestDir::new("seat-config-role");
+    let dir = TestDir::new("worker-config-role");
     write(
         &dir,
         "roles/developer.json",
@@ -70,7 +70,7 @@ fn a_role_is_read_with_every_key_of_the_plan() {
 
 #[test]
 fn a_role_without_a_file_is_none_and_the_names_are_those_of_the_files() {
-    let dir = TestDir::new("seat-config-names");
+    let dir = TestDir::new("worker-config-names");
     assert_eq!(
         read_role(&fs(), dir.path(), "nobody", reading).unwrap(),
         None
@@ -84,7 +84,7 @@ fn a_role_without_a_file_is_none_and_the_names_are_those_of_the_files() {
 
 #[test]
 fn a_role_that_leaves_its_prompts_off_says_so() {
-    let dir = TestDir::new("seat-config-off");
+    let dir = TestDir::new("worker-config-off");
     write(
         &dir,
         "roles/free.json",
@@ -99,14 +99,14 @@ fn a_role_that_leaves_its_prompts_off_says_so() {
 /// An unknown key is an error that names the file, the key and the keys it may have.
 #[test]
 fn an_unknown_key_names_the_file_the_key_and_the_keys_there_are() {
-    let dir = TestDir::new("seat-config-key");
+    let dir = TestDir::new("worker-config-key");
     write(
         &dir,
         "roles/dev.json",
         r#"{"program":"p","place":"host","modle":"x"}"#,
     );
     let error = read_role(&fs(), dir.path(), "dev", reading).unwrap_err();
-    assert_eq!(error.code(), "seat-config-bad-key");
+    assert_eq!(error.code(), "worker-config-bad-key");
     let (file, key, allowed) = error.parts();
     assert!(file.ends_with("roles/dev.json"));
     assert_eq!(key, "modle");
@@ -116,10 +116,10 @@ fn an_unknown_key_names_the_file_the_key_and_the_keys_there_are() {
 
 #[test]
 fn a_wrong_value_names_the_file_the_key_and_what_it_may_be() {
-    let dir = TestDir::new("seat-config-value");
+    let dir = TestDir::new("worker-config-value");
     write(&dir, "roles/dev.json", r#"{"program":"p","place":"moon"}"#);
     let error = read_role(&fs(), dir.path(), "dev", reading).unwrap_err();
-    assert_eq!(error.code(), "seat-config-bad-value");
+    assert_eq!(error.code(), "worker-config-bad-value");
     let (_, key, allowed) = error.parts();
     assert_eq!(key, "place");
     assert_eq!(allowed, vec!["host", "container"]);
@@ -147,29 +147,29 @@ fn a_wrong_value_names_the_file_the_key_and_what_it_may_be() {
 
 #[test]
 fn a_role_needs_a_program_and_is_json() {
-    let dir = TestDir::new("seat-config-program");
+    let dir = TestDir::new("worker-config-program");
     write(&dir, "roles/dev.json", r#"{"model":"m"}"#);
     let error = read_role(&fs(), dir.path(), "dev", reading).unwrap_err();
-    assert_eq!(error.code(), "seat-config-missing-key");
+    assert_eq!(error.code(), "worker-config-missing-key");
     write(&dir, "roles/dev.json", "not json");
     assert_eq!(
         read_role(&fs(), dir.path(), "dev", reading)
             .unwrap_err()
             .code(),
-        "seat-config-not-json"
+        "worker-config-not-json"
     );
     write(&dir, "roles/dev.json", "[1]");
     assert_eq!(
         read_role(&fs(), dir.path(), "dev", reading)
             .unwrap_err()
             .code(),
-        "seat-config-not-json"
+        "worker-config-not-json"
     );
 }
 
 #[test]
 fn a_name_in_the_file_must_be_the_name_of_the_file() {
-    let dir = TestDir::new("seat-config-name");
+    let dir = TestDir::new("worker-config-name");
     write(
         &dir,
         "roles/dev.json",
@@ -184,7 +184,7 @@ fn a_name_in_the_file_must_be_the_name_of_the_file() {
         r#"{"name":"other","program":"p","place":"host"}"#,
     );
     let error = read_role(&fs(), dir.path(), "dev", reading).unwrap_err();
-    assert_eq!(error.code(), "seat-config-bad-value");
+    assert_eq!(error.code(), "worker-config-bad-value");
     assert_eq!(error.parts().1, "name");
 }
 
@@ -192,7 +192,7 @@ fn a_name_in_the_file_must_be_the_name_of_the_file() {
 
 #[test]
 fn without_a_file_every_setting_is_ctxlooms_own_choice() {
-    let dir = TestDir::new("seat-config-defaults");
+    let dir = TestDir::new("worker-config-defaults");
     let settings = read_settings(&fs(), dir.path()).unwrap();
     let listed = settings.listing();
     let times: Vec<(String, Duration)> = listed
@@ -238,7 +238,7 @@ fn without_a_file_every_setting_is_ctxlooms_own_choice() {
 
 #[test]
 fn an_empty_title_model_is_listed_as_none_made() {
-    let dir = TestDir::new("seat-config-title-model");
+    let dir = TestDir::new("worker-config-title-model");
     write(&dir, "config.json", r#"{"title.model":""}"#);
     let settings = read_settings(&fs(), dir.path()).unwrap();
     let listed = settings.listing();
@@ -249,7 +249,7 @@ fn an_empty_title_model_is_listed_as_none_made() {
 
 #[test]
 fn what_a_close_does_with_ignored_files_is_set_by_two_settings_with_ctxlooms_own_defaults() {
-    let dir = TestDir::new("seat-config-ignored-defaults");
+    let dir = TestDir::new("worker-config-ignored-defaults");
     let settings = read_settings(&fs(), dir.path()).unwrap();
     let listed = settings.listing();
     let find = |name: &str| {
@@ -283,7 +283,7 @@ fn what_a_close_does_with_ignored_files_is_set_by_two_settings_with_ctxlooms_own
 
 #[test]
 fn the_build_folders_and_the_size_are_read_from_the_file_and_name_it() {
-    let dir = TestDir::new("seat-config-ignored-set");
+    let dir = TestDir::new("worker-config-ignored-set");
     write(
         &dir,
         "config.json",
@@ -302,7 +302,7 @@ fn the_build_folders_and_the_size_are_read_from_the_file_and_name_it() {
 
 #[test]
 fn a_build_folder_that_is_no_name_and_a_size_that_is_no_number_are_errors_naming_the_key() {
-    let dir = TestDir::new("seat-config-ignored-bad");
+    let dir = TestDir::new("worker-config-ignored-bad");
     for (text, key) in [
         (r#"{"tree.build-folders":"target"}"#, "tree.build-folders"),
         (r#"{"tree.build-folders":["a/b"]}"#, "tree.build-folders"),
@@ -313,14 +313,14 @@ fn a_build_folder_that_is_no_name_and_a_size_that_is_no_number_are_errors_naming
     ] {
         write(&dir, "config.json", text);
         let error = read_settings(&fs(), dir.path()).unwrap_err();
-        assert_eq!(error.code(), "seat-config-bad-value", "{text}");
+        assert_eq!(error.code(), "worker-config-bad-value", "{text}");
         assert_eq!(error.parts().1, key, "{text}");
     }
 }
 
 #[test]
 fn a_setting_in_the_file_is_read_as_ctxloom_writes_a_time_and_names_its_file() {
-    let dir = TestDir::new("seat-config-set");
+    let dir = TestDir::new("worker-config-set");
     write(
         &dir,
         "config.json",
@@ -343,16 +343,16 @@ fn a_setting_in_the_file_is_read_as_ctxloom_writes_a_time_and_names_its_file() {
 
 #[test]
 fn an_unknown_setting_and_a_wrong_value_are_errors_that_name_the_file_and_the_key() {
-    let dir = TestDir::new("seat-config-bad");
+    let dir = TestDir::new("worker-config-bad");
     write(&dir, "config.json", r#"{"ask.waitt":"1m"}"#);
     let error = read_settings(&fs(), dir.path()).unwrap_err();
-    assert_eq!(error.code(), "seat-config-bad-key");
+    assert_eq!(error.code(), "worker-config-bad-key");
     assert_eq!(error.parts().1, "ask.waitt");
     assert!(error.parts().2.iter().any(|a| a == "ask.wait"));
 
     write(&dir, "config.json", r#"{"ask.wait":"soon"}"#);
     let error = read_settings(&fs(), dir.path()).unwrap_err();
-    assert_eq!(error.code(), "seat-config-bad-value");
+    assert_eq!(error.code(), "worker-config-bad-value");
     assert_eq!(error.parts().1, "ask.wait");
     assert!(error.parts().0.ends_with("config.json"));
 
@@ -370,20 +370,20 @@ fn an_unknown_setting_and_a_wrong_value_are_errors_that_name_the_file_and_the_ke
 
 #[test]
 fn an_unreadable_file_is_said_and_a_missing_one_is_not_an_error() {
-    let dir = TestDir::new("seat-config-unreadable");
+    let dir = TestDir::new("worker-config-unreadable");
     // A directory where the file should be cannot be read as a file.
     fs().create_dir_all(&dir.path().join("config.json"), os::Mode::DIR)
         .unwrap();
     assert_eq!(
         read_settings(&fs(), dir.path()).unwrap_err().code(),
-        "seat-config-unreadable"
+        "worker-config-unreadable"
     );
     let _ = fs().exists(dir.path());
 }
 
 // --- what a role may be opened as -----------------------------------------------------------------------------------------------
 
-use seat_ports::Refusal;
+use worker_ports::Refusal;
 
 fn settings_with(dir: &TestDir, text: Option<&str>) -> Settings {
     if let Some(text) = text {
@@ -394,7 +394,7 @@ fn settings_with(dir: &TestDir, text: Option<&str>) -> Settings {
 
 #[test]
 fn a_role_that_there_is_not_is_refused_and_the_roles_that_there_are_are_named() {
-    let dir = TestDir::new("seat-config-admit-none");
+    let dir = TestDir::new("worker-config-admit-none");
     write(
         &dir,
         "roles/developer.json",
@@ -417,7 +417,7 @@ fn a_role_that_there_is_not_is_refused_and_the_roles_that_there_are_are_named() 
 
 #[test]
 fn a_role_with_a_fault_in_its_file_is_refused_with_the_file_the_key_and_what_it_may_be() {
-    let dir = TestDir::new("seat-config-admit-invalid");
+    let dir = TestDir::new("worker-config-admit-invalid");
     write(&dir, "roles/dev.json", r#"{"program":"p","place":"moon"}"#);
     let settings = settings_with(&dir, None);
     let Refusal::RoleInvalid {
@@ -433,12 +433,12 @@ fn a_role_with_a_fault_in_its_file_is_refused_with_the_file_the_key_and_what_it_
     assert_eq!((role.as_str(), key.as_str()), ("dev", "place"));
     assert!(file.ends_with("roles/dev.json"));
     assert_eq!(allowed, vec!["host", "container"]);
-    assert_eq!(problem, "seat-config-bad-value");
+    assert_eq!(problem, "worker-config-bad-value");
 }
 
 #[test]
 fn a_role_that_says_container_is_refused() {
-    let dir = TestDir::new("seat-config-admit-container");
+    let dir = TestDir::new("worker-config-admit-container");
     write(
         &dir,
         "roles/box.json",
@@ -454,7 +454,7 @@ fn a_role_that_says_container_is_refused() {
 /// RUN-LIFE-006: a role that does not say where its agent runs is refused, and the refusal names both places.
 #[test]
 fn a_role_that_names_no_place_is_refused() {
-    let dir = TestDir::new("seat-config-role");
+    let dir = TestDir::new("worker-config-role");
     write(&dir, "roles/dev.json", r#"{"program":"p"}"#);
     let error = read_role(&fs(), dir.path(), "dev", reading).unwrap_err();
     let (_, key, allowed) = error.parts();
@@ -465,7 +465,7 @@ fn a_role_that_names_no_place_is_refused() {
 /// RUN-PLACE: prompts off is refused on the host unless the setting allows it, and then the opening says so.
 #[test]
 fn a_role_with_its_prompts_off_is_refused_unless_the_setting_allows_it_and_then_says_so() {
-    let dir = TestDir::new("seat-config-admit-off");
+    let dir = TestDir::new("worker-config-admit-off");
     write(
         &dir,
         "roles/free.json",
@@ -504,7 +504,7 @@ fn with_mode(dir: &TestDir, mode: &str) -> Result<Option<RoleFile>, ConfigError>
 /// A mode that the reading calls prompts-off makes the role prompts-off; the modes that ask are let through, and a mode that is not known is refused, not let through.
 #[test]
 fn every_mode_that_does_not_ask_is_prompts_off_and_a_mode_not_known_is_an_error() {
-    let dir = TestDir::new("seat-config-modes");
+    let dir = TestDir::new("worker-config-modes");
     assert!(with_mode(&dir, "bypassPermissions")
         .unwrap()
         .unwrap()
@@ -516,7 +516,7 @@ fn every_mode_that_does_not_ask_is_prompts_off_and_a_mode_not_known_is_an_error(
         );
     }
     let error = with_mode(&dir, "yolo").unwrap_err();
-    assert_eq!(error.code(), "seat-config-bad-value");
+    assert_eq!(error.code(), "worker-config-bad-value");
     let (_, key, allowed) = error.parts();
     assert_eq!(key, "settings.defaultMode");
     assert!(allowed.iter().any(|a| a == "bypassPermissions"));
@@ -532,7 +532,7 @@ fn every_mode_that_does_not_ask_is_prompts_off_and_a_mode_not_known_is_an_error(
 /// `dontAsk` denies instead of asking: it is no prompts-off mode, and the host does not support it yet, whatever the setting.
 #[test]
 fn dont_ask_is_refused_as_not_supported_and_not_as_prompts_off() {
-    let dir = TestDir::new("seat-config-dontask");
+    let dir = TestDir::new("worker-config-dontask");
     write(
         &dir,
         "roles/d.json",
@@ -555,14 +555,14 @@ fn dont_ask_is_refused_as_not_supported_and_not_as_prompts_off() {
 /// never admitted as a role that asks.
 #[test]
 fn a_mode_written_inside_a_permissions_key_is_refused_naming_the_right_form() {
-    let dir = TestDir::new("seat-config-nested");
+    let dir = TestDir::new("worker-config-nested");
     write(
         &dir,
         "roles/n.json",
         r#"{"program":"p","place":"host","settings":{"permissions":{"defaultMode":"bypassPermissions"}}}"#,
     );
     let error = read_role(&fs(), dir.path(), "n", reading).unwrap_err();
-    assert_eq!(error.code(), "seat-config-bad-value");
+    assert_eq!(error.code(), "worker-config-bad-value");
     let (_, key, allowed) = error.parts();
     assert_eq!(key, "settings.permissions");
     assert!(
@@ -580,7 +580,7 @@ fn a_mode_written_inside_a_permissions_key_is_refused_naming_the_right_form() {
 
 #[test]
 fn the_model_that_makes_titles_is_a_setting_and_an_empty_one_makes_none() {
-    let dir = TestDir::new("seat-config-title");
+    let dir = TestDir::new("worker-config-title");
     write(&dir, "config.json", r#"{"title.model":"sonnet"}"#);
     assert_eq!(
         read_settings(&fs(), dir.path()).expect("read").title_model,

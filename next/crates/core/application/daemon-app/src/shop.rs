@@ -1,5 +1,5 @@
 //! The daemon's application, as the parts of it reach it: through a cell that is filled once the application has started
-//! (the registry is built before the application exists), and the seat's commands and facts through its typed client.
+//! (the registry is built before the application exists), and the worker's commands and facts through its typed client.
 
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
@@ -9,8 +9,8 @@ use angzarr_embedded::v1::{Cover, Uuid};
 use angzarr_embedded::Payload as _;
 use angzarr_embedded_host::App;
 use angzarr_store_sqlite::SqliteStore;
-use seat::domain::{SeatEvent, SeatRoot};
-use seat_rules::seat_root;
+use worker::domain::{WorkerEvent, WorkerRoot};
+use worker_rules::worker_root;
 
 use crate::domain::Bug;
 
@@ -42,16 +42,16 @@ impl Handle {
     }
 }
 
-/// The root of a seat's stream, as the application names it.
-pub fn root(name: &str) -> SeatRoot {
-    SeatRoot::of(Uuid::from_bytes(seat_root(name)))
+/// The root of a worker's stream, as the application names it.
+pub fn root(name: &str) -> WorkerRoot {
+    WorkerRoot::of(Uuid::from_bytes(worker_root(name)))
 }
 
-/// The cover of a seat's stream.
+/// The cover of a worker's stream.
 pub fn cover(name: &str) -> Cover {
     Cover {
-        aggregate: "seat".to_owned(),
-        root: Some(Uuid::from_bytes(seat_root(name))),
+        aggregate: "worker".to_owned(),
+        root: Some(Uuid::from_bytes(worker_root(name))),
         edition: None,
     }
 }
@@ -59,14 +59,14 @@ pub fn cover(name: &str) -> Cover {
 /// The cover of the stream with this root.
 pub fn cover_of(root: &Uuid) -> Cover {
     Cover {
-        aggregate: "seat".to_owned(),
+        aggregate: "worker".to_owned(),
         root: Some(root.clone()),
         edition: None,
     }
 }
 
 /// A record that cannot be read: the store failed, or an event of it does not decode. Never an empty record, which is a record that
-/// has nothing in it: a reader that took the one for the other would decide on a seat that is not there.
+/// has nothing in it: a reader that took the one for the other would decide on a worker that is not there.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Unreadable {
     pub why: String,
@@ -89,9 +89,9 @@ impl From<Unreadable> for Bug {
     }
 }
 
-/// Every event of a seat's stream, in order, as the seat's own type. A stream with no event is empty; one that cannot be read, or
+/// Every event of a worker's stream, in order, as the worker's own type. A stream with no event is empty; one that cannot be read, or
 /// holds an event that does not decode, is [`Unreadable`].
-pub async fn events(shop: &Shop, cover: &Cover) -> Result<Vec<SeatEvent>, Unreadable> {
+pub async fn events(shop: &Shop, cover: &Cover) -> Result<Vec<WorkerEvent>, Unreadable> {
     let pages = shop
         .events(cover)
         .await
@@ -101,7 +101,7 @@ pub async fn events(shop: &Shop, cover: &Cover) -> Result<Vec<SeatEvent>, Unread
         .iter()
         .filter_map(angzarr_embedded::angzarr_router::page_event)
     {
-        events.push(SeatEvent::from_any(any).map_err(|e| Unreadable {
+        events.push(WorkerEvent::from_any(any).map_err(|e| Unreadable {
             why: format!("an event does not decode: {e}"),
         })?);
     }

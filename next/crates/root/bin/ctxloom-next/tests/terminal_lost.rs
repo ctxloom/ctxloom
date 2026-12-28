@@ -1,4 +1,4 @@
-//! A seat of a person whose terminal runner cannot start its agent tells its seat so, and the seat is free: a resume that follows is
+//! A worker of a person whose terminal runner cannot start its agent tells its worker so, and the worker is free: a resume that follows is
 //! not refused as "in use" by a run that never began its agent. Real program, bus and stand-in agent.
 #![cfg(feature = "test-support")]
 #![allow(
@@ -8,17 +8,17 @@
 
 use next_acceptance::world::World;
 
-const SEAT: &str = "amber-quiet-heron";
+const WORKER: &str = "amber-quiet-heron";
 
 #[test]
 fn a_resume_after_a_start_whose_agent_could_not_be_started_is_not_refused_as_in_use() {
     let mut world = World::new();
-    // The program of the role is not there yet: the runner of the terminal cannot start its agent. The seat keeps the program it was
+    // The program of the role is not there yet: the runner of the terminal cannot start its agent. The worker keeps the program it was
     // opened with, so what is found later is found at the same place.
     let later = world.d.bin.join("claude-later");
     world.role("developer").program = Some(later.clone());
-    world.name_seat(SEAT);
-    world.flush_plan(SEAT).expect("planned");
+    world.name_worker(WORKER);
+    world.flush_plan(WORKER).expect("planned");
     let terminal = world
         .d
         .terminal(&["run".into(), "developer".into()])
@@ -29,22 +29,22 @@ fn a_resume_after_a_start_whose_agent_could_not_be_started_is_not_refused_as_in_
         world
             .d
             .wait_gone(pid, next_acceptance::agent_handle::deadline()),
-        "the command of a seat whose agent cannot start did not end"
+        "the command of a worker whose agent cannot start did not end"
     );
     assert!(
-        world.agent(SEAT).events_of("start").is_empty(),
+        world.agent(WORKER).events_of("start").is_empty(),
         "no agent was started"
     );
-    // The program is found now: the seat resumes, in a terminal of its own, and is not taken to be in use by the run that failed.
+    // The program is found now: the worker resumes, in a terminal of its own, and is not taken to be in use by the run that failed.
     std::fs::copy(world.d.agent_program_for("developer"), &later).expect("the program appears");
     world
-        .resume_from_another_terminal(SEAT)
+        .resume_from_another_terminal(WORKER)
         .expect("the resume is asked for");
     let said = world.last().expect("a command ran").stderr.clone();
-    let came = world.wait_event(SEAT, "ready", 1);
+    let came = world.wait_event(WORKER, "ready", 1);
     assert!(
         came.is_ok(),
-        "the seat's agent did not come up in the terminal that resumed it; the resume said: {said:?}"
+        "the worker's agent did not come up in the terminal that resumed it; the resume said: {said:?}"
     );
     assert!(
         !said.to_lowercase().contains("in use"),

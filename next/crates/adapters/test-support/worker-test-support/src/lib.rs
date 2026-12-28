@@ -33,10 +33,10 @@ pub const NATS_SERVER_VARIABLE: &str = "CTXLOOM_NEXT_NATS_SERVER";
 #[path = "lib.test.rs"]
 mod tests;
 
-/// Whether the stand-in agent of `seat` in the test home at `home` poses as a program that waits out a usage limit: its config
+/// Whether the stand-in agent of `worker` in the test home at `home` poses as a program that waits out a usage limit: its config
 /// there says so. A test names the kind of program, since the stand-in is told by the same variable as the real one.
-pub fn stand_in_waits_out_limit(home: &std::path::Path, seat: &str) -> bool {
-    std::fs::read_to_string(home.join("agents").join(seat).join("config.json"))
+pub fn stand_in_waits_out_limit(home: &std::path::Path, worker: &str) -> bool {
+    std::fs::read_to_string(home.join("agents").join(worker).join("config.json"))
         .is_ok_and(|text| text.replace(' ', "").contains("\"waits_out_limit\":true"))
 }
 

@@ -12,9 +12,9 @@ use std::time::Duration;
 
 use bearer_token::Token;
 use file_system::Fs;
-use seat_bus::{answers, Bus, Expected, KeyFile, Keys, Launch, Pings};
 use test_dir::TestDir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use worker_bus::{answers, Bus, Expected, KeyFile, Keys, Launch, Pings};
 
 fn fs() -> Arc<dyn Fs> {
     Arc::new(file_system::Os::new(os::host(), Path::new("/")).unwrap())
@@ -106,7 +106,7 @@ fn bus(dir: &Path, pings: Pings) -> (Bus, Arc<KeyFile>) {
 /// The bus takes the shared key and no other, answers JetStream, and keeps its store in the data directory.
 #[tokio::test]
 async fn the_bus_takes_the_shared_key_only_and_keeps_jetstream_in_the_data_directory() {
-    let dir = TestDir::new("seat-bus-real");
+    let dir = TestDir::new("worker-bus-real");
     let (bus, keys) = bus(dir.path(), Pings::default());
     let launch = bus.prepare().unwrap();
     let mut server = start(&launch);
@@ -124,7 +124,7 @@ async fn the_bus_takes_the_shared_key_only_and_keeps_jetstream_in_the_data_direc
 /// A bus that was killed comes back on the same address with the same key, and its clients find it where they had it.
 #[tokio::test]
 async fn a_killed_bus_comes_back_on_the_same_address() {
-    let dir = TestDir::new("seat-bus-real");
+    let dir = TestDir::new("worker-bus-real");
     let (bus, keys) = bus(dir.path(), Pings::default());
     let key = keys.shared().unwrap();
     let first = bus.prepare().unwrap();
@@ -141,7 +141,7 @@ async fn a_killed_bus_comes_back_on_the_same_address() {
 /// dropped by the server on its own, within the time the pings say.
 #[tokio::test]
 async fn a_client_that_stops_answering_is_dropped() {
-    let dir = TestDir::new("seat-bus-real");
+    let dir = TestDir::new("worker-bus-real");
     let pings = Pings {
         interval: Duration::from_secs(1),
         max_outstanding: 1,

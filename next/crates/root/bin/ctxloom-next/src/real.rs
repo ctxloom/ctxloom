@@ -11,10 +11,10 @@ use engine_claude::{Processes, CHILD_CREDENTIAL_ENV};
 use file_system::Fs;
 use process_env::EnvSnapshot;
 use scope_systemd::settings::Settings as ScopeSettings;
-use seat_config::{admit_role, read_settings, ConfigError};
-use seat_host::{FileLocks, HostEnding, Places, RunnerSpawner};
-use seat_ports::{Refusal, RunId, SeatName, Setting};
-use tree_ports::SeatTrees;
+use tree_ports::WorkerTrees;
+use worker_config::{admit_role, read_settings, ConfigError};
+use worker_host::{FileLocks, HostEnding, Places, RunnerSpawner};
+use worker_ports::{Refusal, RunId, Setting, WorkerName};
 
 use crate::claude_mode::claude_mode;
 use crate::seams::Seams;
@@ -46,7 +46,7 @@ impl FileConfig {
         FileConfig { fs, data }
     }
 
-    fn settings(&self) -> Result<seat_config::Settings, Refusal> {
+    fn settings(&self) -> Result<worker_config::Settings, Refusal> {
         read_settings(self.fs.as_ref(), &self.data).map_err(|e| refused(&e))
     }
 
@@ -75,7 +75,7 @@ impl FileConfig {
                     file: path.display().to_string(),
                     key: "guidance".to_owned(),
                     allowed: vec!["a file that can be read".to_owned()],
-                    problem: format!("seat-config-unreadable: {e}"),
+                    problem: format!("worker-config-unreadable: {e}"),
                 })?;
             parts.push(text);
         }
@@ -132,10 +132,10 @@ impl Layout for RealLayout {
         self.0.trees_dir()
     }
 
-    fn seat_home(&self, seat: &SeatName) -> PathBuf {
+    fn worker_home(&self, worker: &WorkerName) -> PathBuf {
         self.0
-            .seat_home(seat)
-            .unwrap_or_else(|_| self.0.seats_dir().join("unnamed"))
+            .worker_home(worker)
+            .unwrap_or_else(|_| self.0.workers_dir().join("unnamed"))
     }
 
     fn tree_folders(&self) -> Vec<String> {
@@ -152,7 +152,7 @@ impl Layout for RealLayout {
     }
 }
 
-/// A runner is `ctxloom-next runner SEAT RUN` in a process of its own. The login of a child comes from the daemon's own environment,
+/// A runner is `ctxloom-next runner WORKER RUN` in a process of its own. The login of a child comes from the daemon's own environment,
 /// by the names that Claude's adapter allows (`CHILD_CREDENTIAL_ENV`), and goes into the runner's environment and nowhere else:
 /// no event, no message on the bus, no log line and no argument holds one.
 pub struct RealRunners {
@@ -173,17 +173,17 @@ impl RealRunners {
         // A runner of a test home runs on the home's clock and moments, as the daemon does: the variable that names the home is passed.
         #[cfg(feature = "test-support")]
         {
-            spawner = spawner.pass(seat_test_support::TEST_HOME_VARIABLE);
+            spawner = spawner.pass(worker_test_support::TEST_HOME_VARIABLE);
         }
         RealRunners { spawner }
     }
 }
 
 impl Runners for RealRunners {
-    fn start(&self, seat: &SeatName, run: &RunId) -> Result<Exited, CouldNotStart> {
+    fn start(&self, worker: &WorkerName, run: &RunId) -> Result<Exited, CouldNotStart> {
         let spawned = self
             .spawner
-            .spawn(seat, run)
+            .spawn(worker, run)
             .map_err(|e| CouldNotStart { why: e.to_string() })?;
         // The process is this one's child until it exits: a thread of the host waits for it, and this task waits for the thread.
         let waiting = tokio::task::spawn_blocking(move || {
@@ -231,10 +231,10 @@ pub fn outside(
     let git = git_cli::Runner::new(
         "git",
         GIT_LIMIT,
-        Arc::new(seat_tree::clean_environment(env)),
+        Arc::new(worker_tree::clean_environment(env)),
     );
-    let trees: Arc<dyn SeatTrees + Send + Sync> =
-        Arc::new(seat_tree::GitSeatTrees::new(git, Arc::clone(fs)));
+    let trees: Arc<dyn WorkerTrees + Send + Sync> =
+        Arc::new(worker_tree::GitWorkerTrees::new(git, Arc::clone(fs)));
     Ok(Outside {
         clock: Arc::clone(&seams.clock),
         moments: Arc::clone(&seams.moments),
@@ -264,7 +264,7 @@ pub fn outside(
         records: {
             let places = places.clone();
             Arc::new(run_records::FileRunRecords::new(Box::new(
-                move |seat, run| places.run_store(seat, run).ok(),
+                move |worker, run| places.run_store(worker, run).ok(),
             )))
         },
     })

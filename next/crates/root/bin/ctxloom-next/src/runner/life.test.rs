@@ -81,9 +81,17 @@ fn given_before(ids: &[&str]) -> Taking {
     }
 }
 
-fn settled(held: &[&str], lacking: &[&str], turn: seat_runner::TurnAfter) -> seat_runner::Settled {
-    let ids = |l: &[&str]| l.iter().map(|m| seat_ports::MessageId::from(*m)).collect();
-    seat_runner::Settled {
+fn settled(
+    held: &[&str],
+    lacking: &[&str],
+    turn: worker_runner::TurnAfter,
+) -> worker_runner::Settled {
+    let ids = |l: &[&str]| {
+        l.iter()
+            .map(|m| worker_ports::MessageId::from(*m))
+            .collect()
+    };
+    worker_runner::Settled {
         held: ids(held),
         lacking: ids(lacking),
         turn,
@@ -98,7 +106,7 @@ fn a_held_message_that_a_stop_cut_is_done_and_one_that_a_crash_lost_is_gone_on_w
     let cut = ["m1".to_owned()];
     let mut stop = given_before(&["m1", "m2"]);
     stop.settle_with(
-        settled(&["m1"], &["m2"], seat_runner::TurnAfter::GoesOn),
+        settled(&["m1"], &["m2"], worker_runner::TurnAfter::GoesOn),
         &cut,
     );
     assert!(
@@ -116,7 +124,7 @@ fn a_held_message_that_a_stop_cut_is_done_and_one_that_a_crash_lost_is_gone_on_w
     assert!(stop.texts[0].retry);
 
     let mut crash = given_before(&["m1"]);
-    crash.settle_with(settled(&["m1"], &[], seat_runner::TurnAfter::GoesOn), &[]);
+    crash.settle_with(settled(&["m1"], &[], worker_runner::TurnAfter::GoesOn), &[]);
     assert_eq!(crash.taken, ["m1"]);
     assert!(crash.answered.is_empty());
 }
@@ -182,7 +190,7 @@ fn the_runner_looks_behind_on_every_component_of_its_own_but_the_asker() {
     assert_eq!(
         named,
         [
-            "policy-to-seat",
+            "policy-to-worker",
             "reactor-clearer",
             "reactor-feeder",
             "reactor-starter",
@@ -213,7 +221,7 @@ fn a_conversation_that_was_never_written_is_not_given_its_guidance_twice() {
         ),
     )
     .expect("a role");
-    let places = seat_host::Places::at(&data).expect("places");
+    let places = worker_host::Places::at(&data).expect("places");
     let fs: Arc<dyn file_system::Fs> =
         Arc::new(file_system::Os::new(os::host(), std::path::Path::new("/")).expect("fs"));
     let env = process_env::EnvSnapshot::of([("PATH", "/usr/bin:/bin"), ("HOME", "/nonexistent")]);
@@ -226,9 +234,9 @@ fn a_conversation_that_was_never_written_is_not_given_its_guidance_twice() {
         agent_env: std::collections::BTreeMap::new(),
     };
     let args = super::Args {
-        seat: seat_ports::SeatName::from("brisk-copper-moth"),
-        run: seat_ports::RunId::from("brisk-copper-moth.2"),
-        at: seat_ports::SeatedAt::Pipes,
+        worker: worker_ports::WorkerName::from("brisk-copper-moth"),
+        run: worker_ports::RunId::from("brisk-copper-moth.2"),
+        at: worker_ports::WorkerAt::Pipes,
         one_off: false,
     };
     let order = runner_wire::wire::Order {

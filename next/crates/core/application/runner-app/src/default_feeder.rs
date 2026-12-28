@@ -8,7 +8,7 @@
 use std::sync::Arc;
 
 use run::domain::{MessageHandedOver, MessagePosted, RunBegun};
-use seat_ports::{HandOver, MessageId, NotGiven, Seen, Way};
+use worker_ports::{HandOver, MessageId, NotGiven, Seen, Way};
 
 use crate::domain::*;
 use crate::Handling;
@@ -78,7 +78,7 @@ impl Feeder for DefaultFeeder {
             // the run offers it again when the agent next takes a prompt, instead of failing the stream.
             let facts = Arc::clone(&wiring.facts);
             drop(wiring.runtime.spawn(async move {
-                let _ = seat_ports::RunRecord::tell(
+                let _ = worker_ports::RunRecord::tell(
                     facts.as_ref(),
                     Seen::MessageRefused {
                         message,
@@ -111,7 +111,7 @@ impl Feeder for DefaultFeeder {
                     // Certainly not given, and the run offers it again: that offer is a hand-over of its own, not a second
                     // try of this one.
                     handling.untry(message.as_str());
-                    runtime.block_on(seat_ports::RunRecord::tell(
+                    runtime.block_on(worker_ports::RunRecord::tell(
                         facts.as_ref(),
                         Seen::MessageRefused {
                             message,

@@ -35,7 +35,7 @@ fn runs_all_red(program: &Path) -> Result<String, String> {
         "G0 tonight",
         "G5 limits",
         "out of the slice",
-        "seats.feature",
+        "workers.feature",
     ];
     if let Some(missing) = groups.iter().find(|g| !said.contains(*g)) {
         return Err(format!(

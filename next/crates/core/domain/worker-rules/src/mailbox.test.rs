@@ -113,7 +113,7 @@ fn a_refused_message_is_offered_again_when_the_next_turn_is_taken() {
     assert_eq!(mail.next(Turn::None, &ALL).map(|o| o.id), Some(id("docs")));
 }
 
-/// RUN-FEED-002 and SEAT-LOST: a crash gives again what was given and not answered, in the order given, marked as a retry, and not what a finished turn answered.
+/// RUN-FEED-002 and WORKER-LOST: a crash gives again what was given and not answered, in the order given, marked as a retry, and not what a finished turn answered.
 #[test]
 fn a_crash_gives_again_what_no_turn_answered() {
     let mut mail = Mailbox::default();

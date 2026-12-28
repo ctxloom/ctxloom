@@ -1,10 +1,10 @@
-//! The seat's moments and durations as the rules read them: the rules hold no clock and name no `SystemTime`, so
+//! The worker's moments and durations as the rules read them: the rules hold no clock and name no `SystemTime`, so
 //! a moment is the time since the epoch, and the generated types hold jiff's.
 
 use std::time::Duration;
 
 use angzarr_embedded::{SignedDuration, Timestamp};
-use seat_rules::{At, MessageId, Patience, Way as RuleWay};
+use worker_rules::{At, MessageId, Patience, Way as RuleWay};
 
 use crate::domain::Times;
 use words::domain::Way;
@@ -28,7 +28,7 @@ fn unsigned(of: SignedDuration) -> Duration {
     Duration::try_from(of).unwrap_or_default()
 }
 
-/// The patience that `times` set; none when they were not given, which a zero time of giving up is: a seat
+/// The patience that `times` set; none when they were not given, which a zero time of giving up is: a worker
 /// would be given up at its first crash.
 pub(crate) fn patience_of(times: &Times) -> Option<Patience> {
     let give_up_after = unsigned(times.give_up_after);

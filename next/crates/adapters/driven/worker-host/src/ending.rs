@@ -20,7 +20,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use file_system::Fs;
-use seat_ports::{CannotEnd, CannotIdentify, Ended, Ending, Moment, Moments, NoMoments, Process};
+use worker_ports::{CannotEnd, CannotIdentify, Ended, Ending, Moment, Moments, NoMoments, Process};
 
 /// Reached after the identity of the agent was checked and before the first signal: a test holds it here and lets the
 /// process die, or another take its number.

@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use file_system::Fs;
-use seat_ports::{CannotEnd, Process};
+use worker_ports::{CannotEnd, Process};
 
 use super::{real, Bound, Kernel, Machine, Member, Signal};
 

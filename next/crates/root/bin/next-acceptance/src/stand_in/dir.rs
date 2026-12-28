@@ -2,7 +2,7 @@
 //!
 //! `agents/<id>/config.json`  what the agent is at its start (the test writes it before the program runs).
 //! `agents/<id>/orders.jsonl` what the test tells it while it lives, one JSON object a line; `cursor` counts the lines taken, so
-//!                            a later agent of the same seat does not take them again.
+//!                            a later agent of the same worker does not take them again.
 //! `agents/<id>/events.jsonl` what the agent did and saw, one JSON object a line, in the order it happened.
 //! `agents/<id>/bells/`       the agent's bells (rung when an order is written); `watchers/` the test's (rung on each event).
 //! `agents/<id>/commands/`    the commands the agent started: `<name>.release` is the pipe that lets one finish.

@@ -54,8 +54,8 @@ impl Entry {
     }
 }
 
-/// The messages of one seat, and where each is: waiting, given in the turn that runs, or finished. It remembers every id it
-/// has accepted, so that a send repeated under its id is known. A holder of the seat's state keeps one and calls one method
+/// The messages of one worker, and where each is: waiting, given in the turn that runs, or finished. It remembers every id it
+/// has accepted, so that a send repeated under its id is known. A holder of the worker's state keeps one and calls one method
 /// from each `apply_*`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Mailbox {

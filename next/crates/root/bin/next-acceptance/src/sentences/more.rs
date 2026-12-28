@@ -21,13 +21,13 @@ fn secs(n: u64) -> std::time::Duration {
 }
 
 fn send(world: &mut World, to: &str, way: &str, text: &str) -> Check {
-    world.cmd(&format!("ctxloom seat send {to} {way} \"{text}\""))
+    world.cmd(&format!("ctxloom worker send {to} {way} \"{text}\""))
 }
 
-/// A seat of Alice's that is not the orchestrator of `of`, whose agent sends a message to `to`.
+/// A worker of Alice's that is not the orchestrator of `of`, whose agent sends a message to `to`.
 fn send_by_other(world: &mut World, to: &str, text: &str) -> Check {
     let other = "plain-copper-owl".to_string();
-    if !world.seats.contains_key(&other) {
+    if !world.workers.contains_key(&other) {
         world.start_own(&other, "developer")?;
     }
     world.agent(&other).order(&json!({"op":"mcp","server":"","tool":"message_send","args":{"to":to,"text":text,"way":"wake"},"label":"other"})).map_err(|e| wrong(e.to_string()))?;
@@ -40,7 +40,7 @@ fn send_by_other(world: &mut World, to: &str, text: &str) -> Check {
 }
 
 /// What the last agent did not take, as the scenario says it in a chain: "x" is sent and waits, the child is stopped, ...
-/// One piece of a chain: its words, and what it does to the seat with the text it names.
+/// One piece of a chain: its words, and what it does to the worker with the text it names.
 type Part = (&'static str, fn(&mut World, &str, &str) -> Check);
 
 fn not_taken(world: &mut World, text: &str) -> Check {
@@ -50,7 +50,7 @@ fn not_taken(world: &mut World, text: &str) -> Check {
             send(w, n, "wake", t)
         }),
         (r"^the child is stopped$", |w, n, _| {
-            w.cmd(&format!("ctxloom seat stop {n}"))
+            w.cmd(&format!("ctxloom worker stop {n}"))
         }),
         (r"^its agent exits by itself$", |w, n, _| {
             crate::sentences::agents::run(w, n, &[crate::sentences::agents::Action::Exit(0)])
@@ -67,7 +67,7 @@ fn not_taken(world: &mut World, text: &str) -> Check {
             w.wait_event(n, "refused", before + 1).map(|_| ())
         }),
         (
-            r#"^"([^"]*)" is sent by a seat that is not its orchestrator$"#,
+            r#"^"([^"]*)" is sent by a worker that is not its orchestrator$"#,
             |w, n, t| send_by_other(w, n, t),
         ),
         (
@@ -121,14 +121,14 @@ fn release_everything(world: &mut World) -> Check {
     for moment in world.armed.clone() {
         let _ = world.d.moments.release(&moment);
     }
-    for seat in world.seats.keys().cloned().collect::<Vec<_>>() {
-        World::signal(&world.runner_of(&seat), libc::SIGCONT);
+    for worker in world.workers.keys().cloned().collect::<Vec<_>>() {
+        World::signal(&world.runner_of(&worker), libc::SIGCONT);
     }
     Ok(())
 }
 
-/// What the orchestrator of the seat that claimed another's name was given from `claimed`: nothing. The check proves that the channel
-/// works first: the same seat sends one message honestly afterwards, and it arrives with its own name on it. A message that was
+/// What the orchestrator of the worker that claimed another's name was given from `claimed`: nothing. The check proves that the channel
+/// works first: the same worker sends one message honestly afterwards, and it arrives with its own name on it. A message that was
 /// lost, or that arrives with no sender, would make "none from `claimed`" true of any program.
 fn no_message_from(world: &mut World, claimed: &str) -> Check {
     let forger = world
@@ -136,7 +136,7 @@ fn no_message_from(world: &mut World, claimed: &str) -> Check {
         .clone()
         .ok_or_else(|| wrong("no agent claimed to be another"))?;
     let orchestrator = world
-        .seats
+        .workers
         .get(&forger)
         .and_then(|s| s.orchestrator.clone())
         .ok_or_else(|| wrong("a child with an orchestrator is meant"))?;
@@ -172,9 +172,9 @@ fn no_message_from(world: &mut World, claimed: &str) -> Check {
     )
 }
 
-/// The newest agent of the seat in question was started with everything its role decides, and with nothing of another role: the
+/// The newest agent of the worker in question was started with everything its role decides, and with nothing of another role: the
 /// program, the model, the permissions and the guidance. Each is compared to the role's own and refused for another's, so that a
-/// seat started in the wrong role (the default) is told from one in the right.
+/// worker started in the wrong role (the default) is told from one in the right.
 fn runs_as_role(world: &World, name: &str) -> Check {
     let role = world
         .d
@@ -323,7 +323,7 @@ fn holds(t: &mut Vec<Sentence>) {
             w.armed.push(moment.clone());
             for _ in 0..2 {
                 let terminal =
-                    w.d.terminal(&["seat".into(), "resume".into(), a.get(1).into()])?;
+                    w.d.terminal(&["worker".into(), "resume".into(), a.get(1).into()])?;
                 w.extra_terminals.push(terminal);
             }
             w.d.assert_something_runs("two resumes to reach their moment")?;
@@ -351,7 +351,7 @@ fn holds(t: &mut Vec<Sentence>) {
             let all: Vec<u32> = w.d.live().into_iter().map(|p| p.pid).collect();
             World::signal(&all, libc::SIGCONT);
             let _ = w.d.moments.release("daemon-starting");
-            w.cmd("ctxloom seat list")?;
+            w.cmd("ctxloom worker list")?;
             crate::sentences::when::expect_daemon(w)
         },
     );
@@ -402,14 +402,14 @@ fn chains(t: &mut Vec<Sentence>) {
     );
     sentence(
         t,
-        r#"(?:another seat, not its orchestrator, sends it the wake @Q)"#,
+        r#"(?:another worker, not its orchestrator, sends it the wake @Q)"#,
         |w, a| {
             let name = w.cur.clone();
             send_by_other(w, &name, a.get(1))
         },
     );
     sentence(t, r#""([^"]*)" waits for @Q"#, |w, a| {
-        // Waiting is not a thing to see, but a thing that has not happened: the seat's agent has not received it.
+        // Waiting is not a thing to see, but a thing that has not happened: the worker's agent has not received it.
         let run = w.runs_of(a.get(2)).last().cloned();
         expect(
             run.is_none_or(|r| !r.received.iter().any(|m| m == a.get(1))),
@@ -427,12 +427,12 @@ fn chains(t: &mut Vec<Sentence>) {
 fn stops(t: &mut Vec<Sentence>) {
     sentence(t, r#"Alice has stopped @Q"#, |w, a| {
         w.cur = a.get(1).to_string();
-        w.cmd(&format!("ctxloom seat stop {}", a.get(1)))
+        w.cmd(&format!("ctxloom worker stop {}", a.get(1)))
     });
     sentence(t, r#"Alice stops @Q, and its runner is let go"#, |w, a| {
-        // The stop is started and not waited for: the runner that is held has recorded an end that the seat does not know, and the stop
+        // The stop is started and not waited for: the runner that is held has recorded an end that the worker does not know, and the stop
         // ends when the runner is let go.
-        w.start_cmd(&format!("ctxloom seat stop {}", a.get(1)))?;
+        w.start_cmd(&format!("ctxloom worker stop {}", a.get(1)))?;
         release_everything(w)
     });
     sentence(
@@ -465,7 +465,7 @@ fn stops(t: &mut Vec<Sentence>) {
             w.resume_from_another_terminal(&name)?;
             let ran = w.last()?.clone();
             expect(!ran.succeeded(), || {
-                "the resume of a seat in use was not refused".into()
+                "the resume of a worker in use was not refused".into()
             })
         },
     );
@@ -490,12 +490,12 @@ fn stops(t: &mut Vec<Sentence>) {
         r#"the agents of @Q and @Q (?:are running, and nothing asked them to end|have exited)"#,
         |w, a| {
             let running = a.get(0).contains("are running");
-            for seat in [a.get(1), a.get(2)] {
+            for worker in [a.get(1), a.get(2)] {
                 let run = w
-                    .runs_of(seat)
+                    .runs_of(worker)
                     .last()
                     .cloned()
-                    .ok_or_else(|| wrong(format!("no agent of {seat} was started")))?;
+                    .ok_or_else(|| wrong(format!("no agent of {worker} was started")))?;
                 let pid = u32::try_from(run.pid).unwrap_or(0);
                 let gone = w.d.wait_gone(
                     pid,
@@ -507,7 +507,7 @@ fn stops(t: &mut Vec<Sentence>) {
                 );
                 expect(gone != running, || {
                     format!(
-                        "the agent of {seat} {}",
+                        "the agent of {worker} {}",
                         if running { "has exited" } else { "still runs" }
                     )
                 })?;
@@ -555,7 +555,7 @@ fn roles(t: &mut Vec<Sentence>) {
         |w, _| {
             let name = w.cur.clone();
             crate::sentences::agents::run(w, &name, &[crate::sentences::agents::Action::Exit(0)])?;
-            w.cmd(&format!("ctxloom seat resume {name}"))
+            w.cmd(&format!("ctxloom worker resume {name}"))
         },
     );
     sentence(
@@ -563,8 +563,8 @@ fn roles(t: &mut Vec<Sentence>) {
         r#"it has been stopped, and Alice resumes it without naming a role"#,
         |w, _| {
             let name = w.cur.clone();
-            w.cmd(&format!("ctxloom seat stop {name}"))?;
-            w.cmd(&format!("ctxloom seat resume {name}"))
+            w.cmd(&format!("ctxloom worker stop {name}"))?;
+            w.cmd(&format!("ctxloom worker resume {name}"))
         },
     );
     sentence(
@@ -818,20 +818,20 @@ fn crashes(t: &mut Vec<Sentence>) {
                 w.set_setting(key, seconds);
             }
             // It crashes in every turn on the task, is sent the task, and is tried after each of its waits until it is given up.
-            let (seat, task) = (a.get(1).to_string(), a.get(2).to_string());
-            w.plan(&seat)["crashes_in_turn"] = json!(true);
-            w.agent(&seat)
-                .configure(&w.plan(&seat).clone())
+            let (worker, task) = (a.get(1).to_string(), a.get(2).to_string());
+            w.plan(&worker)["crashes_in_turn"] = json!(true);
+            w.agent(&worker)
+                .configure(&w.plan(&worker).clone())
                 .map_err(|e| wrong(e.to_string()))?;
             // The agent that runs was started before, with its plan as it was: it is ended, and the next run's agent is the one that
-            // crashes. An idle child is not started again by its end (SEAT-LOST), but by the message that follows.
-            if let Some(run) = w.runs_of(&seat).last() {
+            // crashes. An idle child is not started again by its end (WORKER-LOST), but by the message that follows.
+            if let Some(run) = w.runs_of(&worker).last() {
                 let pid = u32::try_from(run.pid).unwrap_or(0);
                 World::signal(&[run.pid.try_into().unwrap_or(0)], libc::SIGKILL);
                 let _ = w.d.wait_gone(pid, w.exit_wait);
             }
-            w.cmd(&format!("ctxloom seat send {seat} wake \"{task}\""))?;
-            w.pass_each_wait(&seat, secs(give_up + 1))?;
+            w.cmd(&format!("ctxloom worker send {worker} wake \"{task}\""))?;
+            w.pass_each_wait(&worker, secs(give_up + 1))?;
             w.plan(a.get(1))["crashes_in_turn"] = json!(false);
             w.agent(a.get(1))
                 .configure(&w.plan(a.get(1)).clone())
@@ -913,7 +913,7 @@ fn said_at_refusal(w: &mut World) -> String {
             .collect::<Vec<_>>()
             .join("\n");
     }
-    if let Some(terminal) = w.seats.values().find_map(|s| s.terminal.as_ref()) {
+    if let Some(terminal) = w.workers.values().find_map(|s| s.terminal.as_ref()) {
         terminal.screen()
     } else {
         let answered = w.agent(&w.cur.clone()).events_of("mcp-answered");
@@ -956,7 +956,7 @@ fn refusals(t: &mut Vec<Sentence>) {
         },
     );
     sentence(t, r#"no agent was started"#, |w, _| {
-        let started: usize = w.seats.keys().map(|s| w.runs_of(s).len()).sum();
+        let started: usize = w.workers.keys().map(|s| w.runs_of(s).len()).sum();
         expect(started == w.runs_before, || {
             format!("{} agents were started", started - w.runs_before)
         })
@@ -968,7 +968,7 @@ fn refusals(t: &mut Vec<Sentence>) {
     );
     sentence(t, r#"no (new )?run of @Q was started"#, |w, a| {
         let n = w.runs_of(a.get(2)).len();
-        // "no new run" has the first run behind it: a seat that never started proves nothing.
+        // "no new run" has the first run behind it: a worker that never started proves nothing.
         expect(n == usize::from(!a.get(1).is_empty()), || {
             format!("{n} runs of {} were started", a.get(2))
         })

@@ -15,7 +15,7 @@ pub fn role_file(data: &Path, name: &str) -> PathBuf {
     data.join("roles").join(format!("{name}.json"))
 }
 
-/// The settings file of the home: `<data>/config.json`, the keys and shapes of `seat-config`, which reads it.
+/// The settings file of the home: `<data>/config.json`, the keys and shapes of `worker-config`, which reads it.
 pub fn settings_file(data: &Path) -> PathBuf {
     data.join("config.json")
 }
@@ -96,33 +96,33 @@ impl RoleSpec {
     }
 }
 
-/// The times a scenario names, each by the words of the scenario and the key it is set under: the names are `seat-config`'s, which
+/// The times a scenario names, each by the words of the scenario and the key it is set under: the names are `worker-config`'s, which
 /// reads the file, and nowhere written again.
 pub const TIMES: [(&str, &str); 5] = [
     (
         "the time that an ask waits for an answer",
-        seat_config::ASK_WAIT,
+        worker_config::ASK_WAIT,
     ),
     (
         "the time after which a child that keeps crashing is given up",
-        seat_config::GIVE_UP_AFTER,
+        worker_config::GIVE_UP_AFTER,
     ),
     (
         "the longest wait before a new start",
-        seat_config::LONGEST_WAIT,
+        worker_config::LONGEST_WAIT,
     ),
     (
         "the time that an agent and its runner have to react to a stop",
-        seat_config::STOP_WAIT,
+        worker_config::STOP_WAIT,
     ),
     (
         "the time that a turn has to finish at an incompatible upgrade",
-        seat_config::TURN_WAIT,
+        worker_config::TURN_WAIT,
     ),
 ];
 
 /// The setting that lets a role with its prompts off run on the host.
-pub const PROMPTS_OFF_ON_HOST: &str = seat_config::ALLOW_PROMPTS_OFF_ON_HOST;
+pub const PROMPTS_OFF_ON_HOST: &str = worker_config::ALLOW_PROMPTS_OFF_ON_HOST;
 
 /// What the file holds for a setting the test set: a time (kept as seconds) as text in the way ctxloom writes one, the flag as a flag.
 pub fn setting_json(key: &str, value: &str) -> Value {
@@ -153,35 +153,35 @@ pub fn parse_duration(text: &str) -> Option<Duration> {
 }
 
 /// The moments of the program, by name: where a scenario holds or kills a process. `[inferred]` (A7 and the daemon's units take
-/// these names or say theirs). A moment of one seat's runner has the seat's name in it, so two seats do not meet at one.
+/// these names or say theirs). A moment of one worker's runner has the worker's name in it, so two workers do not meet at one.
 pub mod moments {
     /// The runner has recorded that it will hand a message over, and has not handed it.
-    pub fn handover_recorded(seat: &str) -> String {
-        format!("runner-{seat}-handover-recorded")
+    pub fn handover_recorded(worker: &str) -> String {
+        format!("runner-{worker}-handover-recorded")
     }
     /// The runner has handed the message to its agent, and has recorded nothing more.
-    pub fn handover_made(seat: &str) -> String {
-        format!("runner-{seat}-handover-made")
+    pub fn handover_made(worker: &str) -> String {
+        format!("runner-{worker}-handover-made")
     }
     /// The runner is about to give its agent the guidance, the message or a hook's answer; `what` is `guidance`, `message`, `hook-answer`.
-    pub fn agent_receives(seat: &str, what: &str) -> String {
-        format!("runner-{seat}-agent-receives-{what}")
+    pub fn agent_receives(worker: &str, what: &str) -> String {
+        format!("runner-{worker}-agent-receives-{what}")
     }
     /// Both ends of a conversation's end and the next one's beginning (a clear).
-    pub fn conversation_ended(seat: &str) -> String {
-        format!("runner-{seat}-conversation-ended")
+    pub fn conversation_ended(worker: &str) -> String {
+        format!("runner-{worker}-conversation-ended")
     }
     /// The runner is held where it lets nothing be handed over.
-    pub fn runner_busy(seat: &str) -> String {
-        format!("runner-{seat}-held")
+    pub fn runner_busy(worker: &str) -> String {
+        format!("runner-{worker}-held")
     }
     /// The runner has recorded an exit or a stop, and has not told the daemon.
-    pub fn end_recorded(seat: &str) -> String {
-        format!("runner-{seat}-end-recorded")
+    pub fn end_recorded(worker: &str) -> String {
+        format!("runner-{worker}-end-recorded")
     }
-    /// A resume has found the seat free and is about to start its agent.
-    pub fn resume_before_start(seat: &str) -> String {
-        format!("resume-{seat}-before-start")
+    /// A resume has found the worker free and is about to start its agent.
+    pub fn resume_before_start(worker: &str) -> String {
+        format!("resume-{worker}-before-start")
     }
     /// The daemon has taken a message and has not said so; or the runner has.
     pub fn daemon_took_message() -> &'static str {
@@ -191,16 +191,16 @@ pub mod moments {
         "runner-took-message"
     }
     /// A runner has declined an ask and has not told the daemon.
-    pub fn ask_declined(seat: &str) -> String {
-        format!("runner-{seat}-ask-declined")
+    pub fn ask_declined(worker: &str) -> String {
+        format!("runner-{worker}-ask-declined")
     }
-    /// The start of a seat's agent is held before the agent is launched.
+    /// The start of a worker's agent is held before the agent is launched.
     /// The runner has learned that its daemon speaks a protocol it cannot talk to, and its run is due to end.
-    pub fn upgrade_learned(seat: &str) -> String {
-        format!("runner-{seat}-upgrade-learned")
+    pub fn upgrade_learned(worker: &str) -> String {
+        format!("runner-{worker}-upgrade-learned")
     }
 
-    pub fn before_launch(seat: &str) -> String {
-        format!("runner-{seat}-before-launch")
+    pub fn before_launch(worker: &str) -> String {
+        format!("runner-{worker}-before-launch")
     }
 }

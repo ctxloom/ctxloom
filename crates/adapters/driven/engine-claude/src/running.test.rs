@@ -1,4 +1,4 @@
-//! What claude's own files in a seat's home say about the processes it runs: a claim for each file, and "I cannot
+//! What claude's own files in a worker's home say about the processes it runs: a claim for each file, and "I cannot
 //! tell" for a file that is damaged or that this adapter does not know, never "none".
 
 use std::path::Path;
@@ -10,7 +10,7 @@ use os::Mode;
 
 use crate::Processes;
 
-const HOME: &str = "/seat/home";
+const HOME: &str = "/worker/home";
 
 fn rig() -> (Arc<Rooted>, Processes) {
     let fs = Arc::new(Rooted::temp().unwrap());
@@ -33,7 +33,7 @@ fn file(pid: u32, proc_start: &str) -> String {
     )
 }
 
-/// A seat whose program never ran has no folder of its own: nothing is left, and that is known.
+/// A worker whose program never ran has no folder of its own: nothing is left, and that is known.
 #[test]
 fn a_home_that_claude_never_ran_in_has_no_claims() {
     let (_fs, processes) = rig();
@@ -65,7 +65,7 @@ fn each_file_is_a_claim_by_number_and_start() {
 
 /// A file that does not parse is a file whose agent might still run: the answer is an error naming it.
 #[test]
-fn a_damaged_file_is_not_a_seat_with_nothing_left() {
+fn a_damaged_file_is_not_a_worker_with_nothing_left() {
     let (fs, processes) = rig();
     put(&fs, "sessions/4242.json", "{\"pid\":4242,");
     let error = processes.running(Path::new(HOME)).unwrap_err();

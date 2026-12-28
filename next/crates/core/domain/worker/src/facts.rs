@@ -1,12 +1,12 @@
-//! What the facts of a run decide. What a run reports counts only while it is the seat's present run, and only
+//! What the facts of a run decide. What a run reports counts only while it is the worker's present run, and only
 //! once: a report that is late, doubled or for another run records nothing, so the state stays what the first
 //! one made it. The moment of a fact is the sender's (`at`); the aggregate reads no clock.
 
 use angzarr_embedded::Timestamp;
-use seat_rules::{follows, run_number, Cut, Follow, MessageId, Next, SeatKind};
+use worker_rules::{follows, run_number, Cut, Follow, MessageId, Next, WorkerKind};
 
 use crate::convert::{at_of, ids, signed, stamp};
-use crate::default_seat::{DefaultSeat, Due};
+use crate::default_worker::{DefaultWorker, Due};
 use crate::domain::*;
 use words::domain::Ending;
 
@@ -22,8 +22,8 @@ pub(crate) enum Said {
     Ended(RunEnded),
     Restart(RestartDue),
     GiveUp(GiveUpDue),
-    GivenUp(SeatGivenUp),
-    Closed(SeatClosed),
+    GivenUp(WorkerGivenUp),
+    Closed(WorkerClosed),
     AskClosed(AskEnded),
     Wished(RunWished),
 }
@@ -54,8 +54,8 @@ struct End<'a> {
     detail: &'a str,
 }
 
-impl DefaultSeat {
-    /// The record of the worktree that closing the seat leaves to its reactor.
+impl DefaultWorker {
+    /// The record of the worktree that closing the worker leaves to its reactor.
     pub(crate) fn worktree_record(&self) -> Worktree {
         self.worktree.clone().unwrap_or_else(|| Worktree {
             record: WorktreeRecord::Without(Without {
@@ -116,7 +116,7 @@ impl DefaultSeat {
                 false => RecordHandedOverEmits::none(),
             };
         }
-        // A person's seat, a hand-over of a run before the one that lives, told late: nobody is to give it again without her.
+        // A person's worker, a hand-over of a run before the one that lives, told late: nobody is to give it again without her.
         let earlier = run_number(&self.name, &fact.run).is_some_and(|n| n <= self.runs);
         if !earlier || self.kind != Some(Kind::Terminal) {
             return RecordHandedOverEmits::none();
@@ -154,7 +154,7 @@ impl DefaultSeat {
     }
 
     /// A turn that finished is the daemon's copy, also when its run's end came first and when a later runner sends what
-    /// its dead predecessor could not: any run of this seat counts, the number in its id says so.
+    /// its dead predecessor could not: any run of this worker counts, the number in its id says so.
     pub(crate) fn decide_turn_done(&self, fact: &RecordTurnDone) -> RecordTurnDoneEmits {
         match run_number(&self.name, &fact.run).is_some_and(|n| n <= self.runs) {
             true => TurnDone {
@@ -261,13 +261,13 @@ impl DefaultSeat {
                 .into_iter()
                 .map(Said::AskClosed),
         );
-        let seat_kind = match kind {
-            Kind::Child => SeatKind::Child,
-            Kind::OneOff => SeatKind::OneOff,
-            _ => SeatKind::Person,
+        let worker_kind = match kind {
+            Kind::Child => WorkerKind::Child,
+            Kind::OneOff => WorkerKind::OneOff,
+            _ => WorkerKind::Person,
         };
-        // A run whose record is damaged, or whose seat has an old agent that cannot be ended, is not started again at once, clear or not:
-        // the clear is done all the same, for the seat's conversation is forgotten (a try resumes none).
+        // A run whose record is damaged, or whose worker has an old agent that cannot be ended, is not started again at once, clear or not:
+        // the clear is done all the same, for the worker's conversation is forgotten (a try resumes none).
         let at_once = !matches!(
             cause,
             Cause::OnPurpose | Cause::RecordDamaged | Cause::OldAgentRuns
@@ -286,10 +286,10 @@ impl DefaultSeat {
                 since: end.at,
                 cut: Vec::new(),
             })),
-            _ => said.extend(self.after(follows(seat_kind, cut, busy), end.at)),
+            _ => said.extend(self.after(follows(worker_kind, cut, busy), end.at)),
         }
         if self.closing {
-            said.push(Said::Closed(SeatClosed {
+            said.push(Said::Closed(WorkerClosed {
                 call: String::new(),
                 family: String::new(),
                 worktree: self.worktree_record(),
@@ -313,7 +313,7 @@ impl DefaultSeat {
                         at: stamp(at),
                         tries,
                     }),
-                    Next::GiveUp { at } if at_of(now) >= at => Said::GivenUp(SeatGivenUp {
+                    Next::GiveUp { at } if at_of(now) >= at => Said::GivenUp(WorkerGivenUp {
                         after: signed(self.patience.give_up_after),
                         tries,
                     }),
@@ -327,16 +327,16 @@ impl DefaultSeat {
         }
     }
 
-    /// An alarm says only that its time came. [inferred] The run that a restart wishes is named by the seat as any other
-    /// is, since an alarm brings no id of its own. It counts when the seat still waits for exactly that, by name and
+    /// An alarm says only that its time came. [inferred] The run that a restart wishes is named by the worker as any other
+    /// is, since an alarm brings no id of its own. It counts when the worker still waits for exactly that, by name and
     /// by instant: a stop, a resume or a later crash can have crossed it.
-    pub(crate) fn decide_alarm(&self, fact: &RecordAlarm, ctx: &Context) -> SeatRecordAlarmEmits {
-        let none = SeatRecordAlarmEmits::none;
+    pub(crate) fn decide_alarm(&self, fact: &RecordAlarm, ctx: &Context) -> WorkerRecordAlarmEmits {
+        let none = WorkerRecordAlarmEmits::none;
         match (fact.alarm_id.as_str(), &self.due, &self.stop_by) {
             (RESTART, Some(Due::Restart { at }), _)
                 if *at == fact.at && !self.stopped && !self.shut() =>
             {
-                SeatRecordAlarmEmits::from(RunWished {
+                WorkerRecordAlarmEmits::from(RunWished {
                     run: self.next_run(),
                     why: Wish::Restart,
                     resume: self.conversation.clone(),
@@ -346,16 +346,16 @@ impl DefaultSeat {
                 })
             }
             (GIVE_UP, Some(Due::GiveUp { at }), _) if *at == fact.at => {
-                SeatRecordAlarmEmits::from(SeatGivenUp {
+                WorkerRecordAlarmEmits::from(WorkerGivenUp {
                     after: signed(self.patience.give_up_after),
                     tries: self.streak.tries,
                 })
             }
             (STOP, _, Some((run, at))) if *at == fact.at && self.lives(run) => {
-                SeatRecordAlarmEmits::from(StopOverdue { run: run.clone() })
+                WorkerRecordAlarmEmits::from(StopOverdue { run: run.clone() })
             }
             (crate::titles::TITLE_RETRY, _, _) => match self.decide_title_retry(fact.at) {
-                Some(wanted) => SeatRecordAlarmEmits::from(wanted),
+                Some(wanted) => WorkerRecordAlarmEmits::from(wanted),
                 None => none(),
             },
             _ => none(),

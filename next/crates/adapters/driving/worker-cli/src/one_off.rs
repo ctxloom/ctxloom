@@ -1,4 +1,4 @@
-//! `ctxloom run --one-shot TEXT`: a role runs once on one request, with no seat. This process is its runner; the daemon opens it
+//! `ctxloom run --one-shot TEXT`: a role runs once on one request, with no worker. This process is its runner; the daemon opens it
 //! for the run's sake, keeps it in no list, and records the run. What the command prints is the answer alone on standard output;
 //! how it ended, and everything else, is on standard error, and its exit code is one of the table of `EXIT_CODES`.
 //!
@@ -46,7 +46,7 @@ pub(crate) async fn run(
     let text = request(ctx, text)?;
     let answer = ctx
         .desk
-        .open_seat(wire::OpenSeatRequest {
+        .open_worker(wire::OpenWorkerRequest {
             call_id: (ctx.new_id)(),
             role,
             title: String::new(),
@@ -56,8 +56,8 @@ pub(crate) async fn run(
         })
         .await?;
     let started = match answer.answer {
-        Some(wire::open_seat_answer::Answer::Started(started)) => started,
-        Some(wire::open_seat_answer::Answer::Refused(refused)) => {
+        Some(wire::open_worker_answer::Answer::Started(started)) => started,
+        Some(wire::open_worker_answer::Answer::Refused(refused)) => {
             let error = refusal(refused, ctx.zone);
             // A request that is too large is a request written wrongly: nothing was started, and another text is the remedy.
             if matches!(error, CliError::TooLarge { .. }) {
@@ -69,13 +69,13 @@ pub(crate) async fn run(
         }
         None => {
             return Err(CliError::EmptyAnswer {
-                call: "open_seat_answer".to_owned(),
+                call: "open_worker_answer".to_owned(),
             })
         }
     };
     let Some(order) = started.order else {
         return Err(CliError::EmptyAnswer {
-            call: "open_seat_answer".to_owned(),
+            call: "open_worker_answer".to_owned(),
         });
     };
     let mut notes = String::new();

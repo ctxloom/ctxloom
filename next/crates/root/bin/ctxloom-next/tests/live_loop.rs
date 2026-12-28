@@ -1,7 +1,7 @@
 //! The whole loop with real Claude (Haiku) through the built program, a throwaway home and data directory, and the login handed on by
 //! its name: a real orchestrator in a terminal launches a real child with `child_launch`; the child works in its worktree and reports
 //! with `message_send`; a permission that the child asks for goes to the person's inbox and its answer comes back; a stop and a resume
-//! of the child go on in the same conversation; and the seat list says idle in the end, also after an interrupt.
+//! of the child go on in the same conversation; and the worker list says idle in the end, also after an interrupt.
 //!
 //! It spends real model turns, so it runs only when asked: `NEXT_REAL_CLAUDE=1 just next-test -p ctxloom-next --features test-support
 //! --run-ignored only --no-capture live_loop`. Nothing is printed of the login.
@@ -110,8 +110,8 @@ fn a_real_orchestrator_and_a_real_child_do_the_whole_loop() {
         role.model = MODEL.into();
         role.prompts_off = prompts_off;
     }
-    world.name_seat(ORCHESTRATOR);
-    world.name_seat(CHILD);
+    world.name_worker(ORCHESTRATOR);
+    world.name_worker(CHILD);
     world.d.write_files();
     let mut terminal = world
         .d
@@ -135,10 +135,10 @@ fn a_real_orchestrator_and_a_real_child_do_the_whole_loop() {
         &|| terminal.screen(),
         "the child is listed",
         120,
-        "ctxloom seat list",
+        "ctxloom worker list",
         |s| s.contains(CHILD),
     );
-    println!("== list\n{}", say(&mut world, "ctxloom seat list"));
+    println!("== list\n{}", say(&mut world, "ctxloom worker list"));
     // The child asks for the permission to run its command: that goes to the person's inbox.
     let inbox = until(
         &mut world,
@@ -181,7 +181,7 @@ fn a_real_orchestrator_and_a_real_child_do_the_whole_loop() {
         &|| terminal.screen(),
         "the orchestrator has the report",
         120,
-        &format!("ctxloom seat transcript {ORCHESTRATOR}"),
+        &format!("ctxloom worker transcript {ORCHESTRATOR}"),
         |s| s.contains(&format!("{CHILD} ->")) && s.contains("DONE"),
     );
     println!("== the orchestrator's transcript\n{reported}");
@@ -190,20 +190,20 @@ fn a_real_orchestrator_and_a_real_child_do_the_whole_loop() {
         &|| terminal.screen(),
         "the child is idle",
         60,
-        "ctxloom seat list",
+        "ctxloom worker list",
         |s| {
             s.lines()
                 .any(|l| l.starts_with(CHILD) && l.contains("idle"))
         },
     );
     // A stop and a resume go on in the same conversation.
-    say(&mut world, &format!("ctxloom seat stop {CHILD}"));
+    say(&mut world, &format!("ctxloom worker stop {CHILD}"));
     until(
         &mut world,
         &|| terminal.screen(),
         "the child is stopped",
         60,
-        "ctxloom seat list",
+        "ctxloom worker list",
         |s| {
             s.lines()
                 .any(|l| l.starts_with(CHILD) && l.contains("stopped"))
@@ -212,14 +212,14 @@ fn a_real_orchestrator_and_a_real_child_do_the_whole_loop() {
     world.resume_from_another_terminal(CHILD).expect("a resume");
     say(
         &mut world,
-        &format!("ctxloom seat send {CHILD} wake \"Reply only AGAIN.\""),
+        &format!("ctxloom worker send {CHILD} wake \"Reply only AGAIN.\""),
     );
     let again = until(
         &mut world,
         &|| terminal.screen(),
         "the resumed child answers",
         120,
-        &format!("ctxloom seat transcript {CHILD}"),
+        &format!("ctxloom worker transcript {CHILD}"),
         |s| s.contains("AGAIN"),
     );
     println!("== the child's transcript after the resume\n{again}");
@@ -227,7 +227,7 @@ fn a_real_orchestrator_and_a_real_child_do_the_whole_loop() {
         world
             .d
             .data
-            .join("seats")
+            .join("workers")
             .join(CHILD)
             .join("home/projects")
             .read_dir()
@@ -251,20 +251,20 @@ fn a_real_orchestrator_and_a_real_child_do_the_whole_loop() {
     say(
         &mut world,
         &format!(
-            "ctxloom seat send {CHILD} wake \"Count from 1 to 300, one number to a line, slowly.\""
+            "ctxloom worker send {CHILD} wake \"Count from 1 to 300, one number to a line, slowly.\""
         ),
     );
     std::thread::sleep(Duration::from_secs(5));
     say(
         &mut world,
-        &format!("ctxloom seat send {CHILD} interrupt \"Reply only STOPPED.\""),
+        &format!("ctxloom worker send {CHILD} interrupt \"Reply only STOPPED.\""),
     );
     until(
         &mut world,
         &|| terminal.screen(),
         "the interrupted child answers",
         120,
-        &format!("ctxloom seat transcript {CHILD}"),
+        &format!("ctxloom worker transcript {CHILD}"),
         |s| s.contains("STOPPED"),
     );
     let _after_interrupt = until(
@@ -272,20 +272,20 @@ fn a_real_orchestrator_and_a_real_child_do_the_whole_loop() {
         &|| terminal.screen(),
         "the child is idle after the interrupt",
         60,
-        "ctxloom seat list",
+        "ctxloom worker list",
         |s| {
             s.lines()
                 .any(|l| l.starts_with(CHILD) && l.contains("idle"))
         },
     );
     // A clear: the new conversation begins with nothing to be given, is shown idle, and answers the next message.
-    say(&mut world, &format!("ctxloom seat clear {CHILD}"));
+    say(&mut world, &format!("ctxloom worker clear {CHILD}"));
     until(
         &mut world,
         &|| terminal.screen(),
         "the cleared child is idle",
         60,
-        "ctxloom seat list",
+        "ctxloom worker list",
         |s| {
             s.lines()
                 .any(|l| l.starts_with(CHILD) && l.contains("idle"))
@@ -293,14 +293,14 @@ fn a_real_orchestrator_and_a_real_child_do_the_whole_loop() {
     );
     say(
         &mut world,
-        &format!("ctxloom seat send {CHILD} wake \"Reply only CLEARED.\""),
+        &format!("ctxloom worker send {CHILD} wake \"Reply only CLEARED.\""),
     );
     let cleared = until(
         &mut world,
         &|| terminal.screen(),
         "the cleared child answers",
         120,
-        &format!("ctxloom seat transcript {CHILD}"),
+        &format!("ctxloom worker transcript {CHILD}"),
         |s| s.contains("CLEARED"),
     );
     println!("== the child after the clear\n{cleared}");
@@ -309,7 +309,7 @@ fn a_real_orchestrator_and_a_real_child_do_the_whole_loop() {
         &|| terminal.screen(),
         "the child is idle after the clear",
         60,
-        "ctxloom seat list",
+        "ctxloom worker list",
         |s| {
             s.lines()
                 .any(|l| l.starts_with(CHILD) && l.contains("idle"))
@@ -336,8 +336,8 @@ fn a_real_child_told_only_the_approved_text_reports_with_message_send() {
         role.model = MODEL.into();
         role.prompts_off = prompts_off;
     }
-    world.name_seat(ORCHESTRATOR);
-    world.name_seat(CHILD);
+    world.name_worker(ORCHESTRATOR);
+    world.name_worker(CHILD);
     world.d.write_files();
     let mut terminal = world
         .d
@@ -356,7 +356,7 @@ fn a_real_child_told_only_the_approved_text_reports_with_message_send() {
         &|| terminal.screen(),
         "the child is listed",
         120,
-        "ctxloom seat list",
+        "ctxloom worker list",
         |s| s.contains(CHILD),
     );
     // What the child was told is the file its program was started with, and holds the approved words and nothing else.
@@ -364,7 +364,7 @@ fn a_real_child_told_only_the_approved_text_reports_with_message_send() {
         world
             .d
             .data
-            .join("seats")
+            .join("workers")
             .join(CHILD)
             .join("home/ctxloom-context.md"),
     )
@@ -381,7 +381,7 @@ fn a_real_child_told_only_the_approved_text_reports_with_message_send() {
         &|| terminal.screen(),
         "the orchestrator has the report",
         150,
-        &format!("ctxloom seat transcript {ORCHESTRATOR}"),
+        &format!("ctxloom worker transcript {ORCHESTRATOR}"),
         |s| s.contains(&format!("{CHILD} ->")) && s.contains("PELICAN"),
     );
     println!("== the orchestrator's transcript\n{reported}");

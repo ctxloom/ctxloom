@@ -24,7 +24,7 @@ async fn a_runner_is_given_the_login_by_its_allowed_names_and_nothing_else_of_th
     let dir = TestDir::new("real-runners");
     let data = dir.path().join("data");
     let program = dir.path().join("fake-ctxloom-next");
-    // The program writes what it was given to a file of the seat's folder, its working directory.
+    // The program writes what it was given to a file of the worker's folder, its working directory.
     std::fs::write(
         &program,
         "#!/bin/sh\nprintf '%s|%s|%s|%s' \"$ANTHROPIC_API_KEY\" \"$CLAUDE_CODE_OAUTH_TOKEN\" \"$SECRET_OF_THE_PERSON\" \"$1 $2 $3\" > given.txt\n",
@@ -41,12 +41,12 @@ async fn a_runner_is_given_the_login_by_its_allowed_names_and_nothing_else_of_th
         ("SECRET_OF_THE_PERSON", "test-not-for-the-runner"),
     ]);
     let runners = RealRunners::new(places.clone(), fs, program, env);
-    let seat = SeatName::from("brisk-copper-moth");
+    let worker = WorkerName::from("brisk-copper-moth");
     let exited = runners
-        .start(&seat, &RunId::from("brisk-copper-moth.1"))
+        .start(&worker, &RunId::from("brisk-copper-moth.1"))
         .expect("started");
     exited.await;
-    let given = std::fs::read_to_string(places.seat_dir(&seat).expect("dir").join("given.txt"))
+    let given = std::fs::read_to_string(places.worker_dir(&worker).expect("dir").join("given.txt"))
         .expect("what it was given");
     assert_eq!(
         given,

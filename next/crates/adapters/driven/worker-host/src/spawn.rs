@@ -12,7 +12,7 @@ use os::Mode;
 use process_env::EnvSnapshot;
 use scope_systemd::scope::{said, unit_name, Reach, RUNTIME_DIR_VARIABLE};
 use scope_systemd::settings::Settings;
-use seat_ports::{RunId, SeatName};
+use worker_ports::{RunId, WorkerName};
 
 use crate::{HostError, Places};
 
@@ -29,8 +29,8 @@ const KEPT: &[&str] = [
 ]
 .as_slice();
 
-/// Starts `ctxloom-next runner <seat> <run>` as a process that outlives whoever started it: in a session of
-/// its own, with no descriptor of the starter's but its output, which is a file of the seat's folder (`runner.log`,
+/// Starts `ctxloom-next runner <worker> <run>` as a process that outlives whoever started it: in a session of
+/// its own, with no descriptor of the starter's but its output, which is a file of the worker's folder (`runner.log`,
 /// appended to). In a systemd user scope of its own where a user manager answers and the settings allow, so that
 /// ending the daemon's scope ends no runner; as it is where none does, and the log says why.
 ///
@@ -92,10 +92,10 @@ impl RunnerSpawner {
         self
     }
 
-    pub fn spawn(&self, seat: &SeatName, run: &RunId) -> Result<Spawned, HostError> {
-        let dir = self.places.seat_dir(seat)?;
+    pub fn spawn(&self, worker: &WorkerName, run: &RunId) -> Result<Spawned, HostError> {
+        let dir = self.places.worker_dir(worker)?;
         self.places.make_dir(&*self.fs, &dir)?;
-        let log = self.places.runner_log(seat)?;
+        let log = self.places.runner_log(worker)?;
         let mut out = self
             .fs
             .open(&log, Open::Append(Mode::PRIVATE_FILE))
@@ -103,7 +103,7 @@ impl RunnerSpawner {
         let err = out.try_clone().map_err(|e| HostError::files(&log, &e))?;
 
         let program = self.program.display().to_string();
-        let args = ["runner", seat.as_str(), run.as_str()].map(String::from);
+        let args = ["runner", worker.as_str(), run.as_str()].map(String::from);
         let mut env: Vec<(OsString, OsString)> = KEPT
             .iter()
             .map(|name| name.to_string())

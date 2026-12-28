@@ -52,7 +52,7 @@ message ToolRequest {
   oneof tool {
     LaunchChild launch_child = 2;
     SendMessage send_message = 3;
-    ListSeats list_seats = 4;
+    ListWorkers list_workers = 4;
     StopChild stop_child = 5;
     CloseChild close_child = 6;
     ClearChild clear_child = 40;
@@ -70,18 +70,18 @@ message SendMessage {
   string text = 2;
   Way way = 3;
 }
-message ListSeats {}
-// `seat` is the child to stop. Only the caller's own children may be stopped;
+message ListWorkers {}
+// `worker` is the child to stop. Only the caller's own children may be stopped;
 // the daemon judges that, and a refusal comes as `ToolAnswer.refused`.
-message StopChild { string seat = 1; }
-// `seat` is the child to close, under the same judgement.
+message StopChild { string worker = 1; }
+// `worker` is the child to close, under the same judgement.
 message CloseChild {
-  string seat = 1;
+  string worker = 1;
   // Close the child's own children first, and theirs before them, the deepest first.
   bool with_children = 120;
 }
-// `seat` is the child whose conversation is to be cleared, under the same judgement. Its turn that runs is not cut.
-message ClearChild { string seat = 1; }
+// `worker` is the child whose conversation is to be cleared, under the same judgement. Its turn that runs is not cut.
+message ClearChild { string worker = 1; }
 
 enum Way {
   WAY_UNSPECIFIED = 0;
@@ -95,36 +95,36 @@ message ToolAnswer {
   oneof answer {
     Launched launched = 1;
     Sent sent = 2;
-    Seats seats = 3;
+    Workers workers = 3;
     Refused refused = 4;
     Stopped stopped = 5;
     Closed closed = 6;
     Cleared cleared = 40;
   }
-  message Launched { string seat = 1; }
+  message Launched { string worker = 1; }
   message Sent { string message_id = 1; }
-  message Stopped { string seat = 1; }
+  message Stopped { string worker = 1; }
   message Closed {
-    string seat = 1;
-    // The seats that were closed first, the deepest first.
+    string worker = 1;
+    // The workers that were closed first, the deepest first.
     repeated string children = 120;
-    // The worktrees that the close kept or could not remove, of the seat and of those whose run is over.
+    // The worktrees that the close kept or could not remove, of the worker and of those whose run is over.
     repeated KeptTree kept = 121;
   }
   message KeptTree {
-    string seat = 1;
+    string worker = 1;
     string folder = 2;
     repeated string ignored = 3;
     string not_removed_why = 4;
   }
-  message Cleared { string seat = 1; /* The run had not taken the clear when the wait for it ended: it is recorded and will be carried out. */ bool waits = 2; }
+  message Cleared { string worker = 1; /* The run had not taken the clear when the wait for it ended: it is recorded and will be carried out. */ bool waits = 2; }
   message Refused {
     string why = 1;
     string what_to_do = 2;
   }
 }
-message Seats { repeated Seat seats = 1; }
-message Seat {
+message Workers { repeated Worker workers = 1; }
+message Worker {
   string name = 1;
   string role = 2;
   string orchestrator = 3;

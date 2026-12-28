@@ -8,12 +8,13 @@ use std::sync::{Arc, OnceLock};
 use futures::future::BoxFuture;
 use run::domain::AskEnd;
 use runner_wire::wire::{
-    ChildCleared, ChildClosed, ChildOpened, ChildStopped, ClearChild, CloseChild, OpenChild, Seats,
-    SendMessage, Sent, StopChild,
+    ChildCleared, ChildClosed, ChildOpened, ChildStopped, ClearChild, CloseChild, OpenChild,
+    SendMessage, Sent, StopChild, Workers,
 };
 use runner_wire::{AskError, RunnerAsks};
-use seat_ports::{
-    AskAnswer, CallId, DoorError, DoorKeeper, MessageId, SeatInfo, SeatName, Tool, ToolAnswer, Way,
+use worker_ports::{
+    AskAnswer, CallId, DoorError, DoorKeeper, MessageId, Tool, ToolAnswer, Way, WorkerInfo,
+    WorkerName,
 };
 
 use crate::{say, Desk, Settled, Unasked};
@@ -50,20 +51,20 @@ const DENY: &str = "deny";
 
 impl RunnerDoor {
     /// A child's conversation is cleared, if the daemon says it is the caller's own.
-    async fn cleared(&self, call: String, seat: SeatName) -> Result<ToolAnswer, DoorError> {
+    async fn cleared(&self, call: String, worker: WorkerName) -> Result<ToolAnswer, DoorError> {
         Ok(
             match refused(
                 self.asks
                     .clear_child(
                         call,
                         ClearChild {
-                            seat: seat.to_string(),
+                            worker: worker.to_string(),
                         },
                     )
                     .await,
             )? {
-                Ok(ChildCleared { seat, waits }) => ToolAnswer::Cleared {
-                    seat: SeatName::from(seat),
+                Ok(ChildCleared { worker, waits }) => ToolAnswer::Cleared {
+                    worker: WorkerName::from(worker),
                     waits,
                 },
                 Err(refusal) => refusal,
@@ -193,8 +194,8 @@ impl DoorKeeper for RunnerDoor {
                         )
                         .await,
                 )? {
-                    Ok(ChildOpened { seat }) => ToolAnswer::Launched {
-                        seat: SeatName::from(seat),
+                    Ok(ChildOpened { worker }) => ToolAnswer::Launched {
+                        worker: WorkerName::from(worker),
                     },
                     Err(refusal) => refusal,
                 },
@@ -215,12 +216,12 @@ impl DoorKeeper for RunnerDoor {
                     },
                     Err(refusal) => refusal,
                 },
-                Tool::ListSeats => match refused(self.asks.list_seats().await)? {
-                    Ok(Seats { seats }) => ToolAnswer::Seats(
-                        seats
+                Tool::ListWorkers => match refused(self.asks.list_workers().await)? {
+                    Ok(Workers { workers }) => ToolAnswer::Workers(
+                        workers
                             .into_iter()
-                            .map(|s| SeatInfo {
-                                name: SeatName::from(s.name),
+                            .map(|s| WorkerInfo {
+                                name: WorkerName::from(s.name),
                                 role: s.role,
                                 orchestrator: s.orchestrator,
                                 state: s.state,
@@ -229,31 +230,31 @@ impl DoorKeeper for RunnerDoor {
                     ),
                     Err(refusal) => refusal,
                 },
-                Tool::StopChild { seat } => match refused(
+                Tool::StopChild { worker } => match refused(
                     self.asks
                         .stop_child(
                             call,
                             StopChild {
-                                seat: seat.to_string(),
+                                worker: worker.to_string(),
                             },
                         )
                         .await,
                 )? {
-                    Ok(ChildStopped { seat }) => ToolAnswer::Stopped {
-                        seat: SeatName::from(seat),
+                    Ok(ChildStopped { worker }) => ToolAnswer::Stopped {
+                        worker: WorkerName::from(worker),
                     },
                     Err(refusal) => refusal,
                 },
-                Tool::ClearChild { seat } => self.cleared(call, seat).await?,
+                Tool::ClearChild { worker } => self.cleared(call, worker).await?,
                 Tool::CloseChild {
-                    seat,
+                    worker,
                     with_children,
                 } => match refused(
                     self.asks
                         .close_child(
                             call,
                             CloseChild {
-                                seat: seat.to_string(),
+                                worker: worker.to_string(),
                                 with_children,
                             },
                         )
@@ -267,16 +268,16 @@ impl DoorKeeper for RunnerDoor {
     }
 }
 
-/// What the agent is told of a close: the seat, those closed before it, and the worktrees that were left where they are.
+/// What the agent is told of a close: the worker, those closed before it, and the worktrees that were left where they are.
 fn closed_answer(closed: ChildClosed) -> ToolAnswer {
     ToolAnswer::Closed {
-        seat: SeatName::from(closed.seat),
-        children: closed.children.into_iter().map(SeatName::from).collect(),
+        worker: WorkerName::from(closed.worker),
+        children: closed.children.into_iter().map(WorkerName::from).collect(),
         kept: closed
             .kept
             .into_iter()
-            .map(|k| seat_ports::KeptTree {
-                seat: SeatName::from(k.seat),
+            .map(|k| worker_ports::KeptTree {
+                worker: WorkerName::from(k.worker),
                 folder: k.folder,
                 ignored: k.ignored,
                 not_removed_why: Some(k.not_removed_why).filter(|w| !w.is_empty()),

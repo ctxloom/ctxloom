@@ -1,11 +1,11 @@
-//! Clearing: who may, what the seat records, and what the next conversation begins with.
+//! Clearing: who may, what the worker records, and what the next conversation begins with.
 
 use crate::domain::*;
 use crate::testing::*;
 use words::domain::{Ending, TurnEnd, Way};
 
-fn clear(caller: Caller) -> ClearSeat {
-    ClearSeat { caller }
+fn clear(caller: Caller) -> ClearWorker {
+    ClearWorker { caller }
 }
 
 fn refusal<R: std::any::Any + Clone>(told: Told) -> R {
@@ -15,9 +15,9 @@ fn refusal<R: std::any::Any + Clone>(told: Told) -> R {
         .clone()
 }
 
-fn wished(events: &[SeatEvent]) -> Option<RunWished> {
+fn wished(events: &[WorkerEvent]) -> Option<RunWished> {
     events.iter().find_map(|e| match e {
-        SeatEvent::RunWished(w) => Some(w.clone()),
+        WorkerEvent::RunWished(w) => Some(w.clone()),
         _ => None,
     })
 }
@@ -43,7 +43,7 @@ fn a_clear_names_the_run_it_ends_and_forgets_the_conversation_at_once() {
     let mut w = World::working();
     assert_eq!(w.state().conversation, "conv-1");
     let events = w.cmd(clear(agent(BOSS))).expect("cleared");
-    let SeatEvent::ClearWished(c) = &events[0] else {
+    let WorkerEvent::ClearWished(c) = &events[0] else {
         panic!()
     };
     assert_eq!((c.run.as_str(), c.by.as_str()), (RUN1, BOSS));
@@ -59,15 +59,15 @@ fn a_clear_names_the_run_it_ends_and_forgets_the_conversation_at_once() {
 }
 
 #[test]
-fn a_seat_of_a_person_is_cleared_by_typing() {
+fn a_worker_of_a_person_is_cleared_by_typing() {
     let mut w = World::new();
     w.cmd(open_terminal()).expect("opened");
     let not: NotClearable = refusal(w.cmd(clear(person())));
-    assert_eq!(not.seat, SEAT);
+    assert_eq!(not.worker, WORKER);
 }
 
 #[test]
-fn a_clear_of_a_seat_that_has_no_run_forgets_the_conversation_and_starts_nothing() {
+fn a_clear_of_a_worker_that_has_no_run_forgets_the_conversation_and_starts_nothing() {
     let mut w = World::working();
     w.fact(ended(RUN1, Ending::Stopped, 100));
     w.cmd(stop(person())).expect("stopped");
@@ -86,7 +86,7 @@ fn what_is_sent_after_a_clear_waits_for_the_next_conversation() {
     let events = w
         .cmd(send("m2", Way::Interrupt, person()))
         .expect("accepted");
-    let SeatEvent::MessageAccepted(a) = &events[0] else {
+    let WorkerEvent::MessageAccepted(a) = &events[0] else {
         panic!()
     };
     assert_eq!(a.run, "", "not posted to the run that is being cleared");
@@ -100,7 +100,7 @@ fn the_end_of_a_cleared_run_wishes_the_next_one_empty() {
     w.cmd(send("m2", Way::Wake, person())).expect("accepted");
     let events = w.fact(ended(RUN1, Ending::Cleared, 100));
     assert_eq!(names(&events), ["RunEnded", "RunWished"]);
-    let SeatEvent::RunEnded(e) = &events[0] else {
+    let WorkerEvent::RunEnded(e) = &events[0] else {
         panic!()
     };
     assert_eq!(e.cause, Cause::Cleared);
@@ -189,7 +189,7 @@ fn an_upgrade_that_ends_the_run_while_a_clear_waits_for_the_turn_lets_the_clear_
         ("", Wish::Cleared),
         "begins empty"
     );
-    let SeatEvent::RunEnded(e) = &events[0] else {
+    let WorkerEvent::RunEnded(e) = &events[0] else {
         panic!()
     };
     assert_eq!(
@@ -200,7 +200,7 @@ fn an_upgrade_that_ends_the_run_while_a_clear_waits_for_the_turn_lets_the_clear_
 }
 
 #[test]
-fn a_damaged_record_of_the_run_that_was_cleared_starts_nothing_and_the_seat_resumes_empty() {
+fn a_damaged_record_of_the_run_that_was_cleared_starts_nothing_and_the_worker_resumes_empty() {
     let mut w = World::working();
     w.cmd(clear(person())).expect("cleared");
     let events = w.fact(ended(RUN1, Ending::RecordDamaged, 100));
@@ -211,7 +211,7 @@ fn a_damaged_record_of_the_run_that_was_cleared_starts_nothing_and_the_seat_resu
     );
     assert!(wished(&events).is_none());
     assert_eq!(w.state().conversation, "");
-    let resumed = w.cmd(ResumeSeat { times: times() }).expect("resumed");
+    let resumed = w.cmd(ResumeWorker { times: times() }).expect("resumed");
     assert_eq!(
         wished(&resumed).expect("wished").resume,
         "",
@@ -279,7 +279,7 @@ fn a_message_whose_turn_a_stop_cut_on_purpose_is_not_given_to_the_conversation_t
     w.cmd(stop(person())).expect("stopped");
     w.fact(ended(RUN1, Ending::Stopped, 100));
     w.cmd(clear(person())).expect("cleared");
-    let events = w.cmd(ResumeSeat { times: times() }).expect("resumed");
+    let events = w.cmd(ResumeWorker { times: times() }).expect("resumed");
     let wished = wished(&events).expect("a run");
     assert!(
         wished.cut.is_empty(),
@@ -299,7 +299,7 @@ fn a_clear_after_a_stop_gives_the_new_conversation_what_the_clear_cut_and_not_wh
     let mut w = World::working();
     w.cmd(stop(person())).expect("stopped");
     w.fact(ended(RUN1, Ending::Stopped, 100));
-    w.cmd(ResumeSeat { times: times() }).expect("resumed");
+    w.cmd(ResumeWorker { times: times() }).expect("resumed");
     w.fact(connected(RUN2));
     w.cmd(send("m2", Way::Wake, person())).expect("accepted");
     w.fact(handed(RUN2, "m2"));
@@ -308,7 +308,7 @@ fn a_clear_after_a_stop_gives_the_new_conversation_what_the_clear_cut_and_not_wh
     let wished = events
         .iter()
         .find_map(|e| match e {
-            SeatEvent::RunWished(r) => Some(r.clone()),
+            WorkerEvent::RunWished(r) => Some(r.clone()),
             _ => None,
         })
         .expect("the new conversation begins");

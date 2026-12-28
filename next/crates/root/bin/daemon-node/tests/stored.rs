@@ -36,19 +36,20 @@ async fn killed_with_the_wish_pending(file: &Path) {
     use angzarr_store_sqlite::sqlx::{
         sqlite::SqliteConnectOptions, Connection as _, SqliteConnection,
     };
-    let root = seat_rules::seat_root(CHILD).to_vec();
+    let root = worker_rules::worker_root(CHILD).to_vec();
     let mut pool = SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(file))
         .await
         .expect("the store opens");
-    let cut = sqlx::query("DELETE FROM events WHERE domain = 'seat' AND root = ? AND sequence > 3")
-        .bind(root.clone())
-        .execute(&mut pool)
-        .await
-        .expect("the stream is cut");
+    let cut =
+        sqlx::query("DELETE FROM events WHERE domain = 'worker' AND root = ? AND sequence > 3")
+            .bind(root.clone())
+            .execute(&mut pool)
+            .await
+            .expect("the stream is cut");
     assert_eq!(cut.rows_affected(), 15);
     for (handler, next) in [("%", 4), ("reactor-start-runner", 3)] {
         sqlx::query(
-            "UPDATE positions SET next = ? WHERE handler LIKE ? AND domain = 'seat' AND root = ?",
+            "UPDATE positions SET next = ? WHERE handler LIKE ? AND domain = 'worker' AND root = ?",
         )
         .bind(next)
         .bind(handler)
@@ -66,18 +67,18 @@ async fn the_store_of_the_build_before_the_move_is_read_and_gone_on_with_and_not
     let world = world_over_the_older_store("stored-goes-on");
     let node = world.start().await;
     quiet(&node).await;
-    let before = names(&seat_events(&node, CHILD).await);
+    let before = names(&worker_events(&node, CHILD).await);
     assert_eq!(before.len(), 19, "{before:?}");
     assert!(
         world.runners.started().is_empty() && world.model.asked().is_empty(),
         "what was handled is not handled again: {:?}",
         world.runners.started()
     );
-    // Going on: a new seat is opened in the same store, and the old stream is what it was.
-    let (_, run) = open_terminal(&node, "new-seat", "planner").await;
+    // Going on: a new worker is opened in the same store, and the old stream is what it was.
+    let (_, run) = open_terminal(&node, "new-worker", "planner").await;
     assert!(!run.is_empty());
     quiet(&node).await;
-    assert_eq!(names(&seat_events(&node, CHILD).await), before);
+    assert_eq!(names(&worker_events(&node, CHILD).await), before);
     node.shutdown().await;
 }
 

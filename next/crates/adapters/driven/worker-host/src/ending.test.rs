@@ -169,7 +169,7 @@ fn a_command_whose_parent_is_gone_is_found_by_the_group_of_the_agent() {
     assert_eq!(sent(&world), [(10, Signal::Stop), (13, Signal::Stop)]);
 }
 
-/// A process of a group that the agent does not lead is not the agent's: a terminal seat's agent shares its group with the
+/// A process of a group that the agent does not lead is not the agent's: a terminal worker's agent shares its group with the
 /// runner and the person's shell, and only what descends from it is its own.
 #[test]
 fn the_group_of_an_agent_that_does_not_lead_it_is_left_alone() {
@@ -340,8 +340,8 @@ mod linux {
     use std::os::unix::process::{CommandExt, ExitStatusExt};
     use std::process::{Child, Command, Stdio};
 
-    use seat_test_support::TestMoments;
     use test_dir::TestDir;
+    use worker_test_support::TestMoments;
 
     use super::*;
     use crate::tests::real_fs;
@@ -481,7 +481,7 @@ mod linux {
     /// that is not an error, and the signal goes to nobody.
     #[test]
     fn a_real_agent_that_dies_between_the_look_and_the_kill_is_no_error() {
-        let home = TestDir::new("seat-host-ending");
+        let home = TestDir::new("worker-host-ending");
         let moments = TestMoments::open(home.path()).unwrap();
         moments.hold(VERIFIED.name()).unwrap();
         let mut tree = Tree::start("");

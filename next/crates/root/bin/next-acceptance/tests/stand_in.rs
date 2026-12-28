@@ -527,7 +527,7 @@ done
         &json!({"held": true}),
         &["--mcp-config", config.to_str().expect("utf8")],
     );
-    agent.handle.order(&json!({"op":"mcp","server":"ctxloom","tool":"seat_list","args":{"all":true},"label":"l1"})).expect("order");
+    agent.handle.order(&json!({"op":"mcp","server":"ctxloom","tool":"worker_list","args":{"all":true},"label":"l1"})).expect("order");
     let events = agent.handle.wait_for("mcp-answered", 1).expect("answered");
     let answered = events
         .iter()
@@ -563,9 +563,9 @@ fn a_usage_limit_ends_a_turn_with_the_providers_refusal_unless_the_program_waits
 
 #[test]
 fn a_program_that_waits_out_its_limit_goes_on_when_the_shared_clock_reaches_the_time() {
-    use seat_ports::Clock;
+    use worker_ports::Clock;
     let mut agent = start("a14", &json!({"held": true, "waits_out_limit": true}), &[]);
-    let clock = seat_test_support::SharedClock::open(&agent.home).expect("clock");
+    let clock = worker_test_support::SharedClock::open(&agent.home).expect("clock");
     let resets = clock.now().since_epoch().as_secs() + 3600;
     agent.user("m1", "check the tests", None);
     agent.handle.wait_for("turn-begun", 1).expect("begins");

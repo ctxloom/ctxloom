@@ -7,13 +7,14 @@ use door_proto::agent::v1::agent_door_client::AgentDoorClient;
 use futures::future::BoxFuture;
 use local_dial::pinned_channel;
 use local_record::{Keepalive, Record};
-use seat_ports::{
-    AskAnswer, CallId, DoorError, DoorKeeper, MessageId, SeatInfo, SeatName, Tool, ToolAnswer, Way,
-};
 use tonic::metadata::{Ascii, MetadataValue};
 use tonic::service::interceptor::InterceptedService;
 use tonic::transport::Channel;
 use tonic::{Code, Request, Status};
+use worker_ports::{
+    AskAnswer, CallId, DoorError, DoorKeeper, MessageId, Tool, ToolAnswer, Way, WorkerInfo,
+    WorkerName,
+};
 
 use super::*;
 
@@ -74,7 +75,7 @@ impl DoorKeeper for Keeper {
         let answer = self.answer.lock().unwrap().clone();
         Box::pin(async move {
             noted.map(|()| {
-                answer.unwrap_or(ToolAnswer::Seats(vec![SeatInfo {
+                answer.unwrap_or(ToolAnswer::Workers(vec![WorkerInfo {
                     name: "brave-otter".into(),
                     role: "developer".into(),
                     orchestrator: "amber-quiet-heron".into(),
@@ -202,12 +203,12 @@ async fn each_tool_reaches_the_keeper_as_the_ports_type() {
             text: "hi".into(),
             way: wire::Way::Unspecified as i32,
         }),
-        T::ListSeats(wire::ListSeats {}),
+        T::ListWorkers(wire::ListWorkers {}),
         T::StopChild(wire::StopChild {
-            seat: "brave-otter".into(),
+            worker: "brave-otter".into(),
         }),
         T::CloseChild(wire::CloseChild {
-            seat: "brave-otter".into(),
+            worker: "brave-otter".into(),
             with_children: true,
         }),
     ];
@@ -233,12 +234,12 @@ async fn each_tool_reaches_the_keeper_as_the_ports_type() {
             text: "hi".into(),
             way: Way::Wake,
         },
-        Tool::ListSeats,
+        Tool::ListWorkers,
         Tool::StopChild {
-            seat: "brave-otter".into(),
+            worker: "brave-otter".into(),
         },
         Tool::CloseChild {
-            seat: "brave-otter".into(),
+            worker: "brave-otter".into(),
             with_children: true,
         },
     ];
@@ -264,7 +265,7 @@ async fn a_refusal_of_a_stop_comes_through_the_answer_with_what_to_do() {
         .use_tool(tool_call(
             "t-1",
             wire::tool_request::Tool::StopChild(wire::StopChild {
-                seat: "quiet-silver-fern".into(),
+                worker: "quiet-silver-fern".into(),
             }),
         ))
         .await
@@ -289,10 +290,10 @@ async fn the_other_answers_of_a_tool_are_told_as_they_are() {
     for (given, expected) in [
         (
             ToolAnswer::Launched {
-                seat: "brave-otter".into(),
+                worker: "brave-otter".into(),
             },
             wire::tool_answer::Answer::Launched(wire::tool_answer::Launched {
-                seat: "brave-otter".into(),
+                worker: "brave-otter".into(),
             }),
         ),
         (
@@ -305,28 +306,28 @@ async fn the_other_answers_of_a_tool_are_told_as_they_are() {
         ),
         (
             ToolAnswer::Stopped {
-                seat: SeatName::from("brave-otter"),
+                worker: WorkerName::from("brave-otter"),
             },
             wire::tool_answer::Answer::Stopped(wire::tool_answer::Stopped {
-                seat: "brave-otter".into(),
+                worker: "brave-otter".into(),
             }),
         ),
         (
             ToolAnswer::Closed {
-                seat: SeatName::from("brave-otter"),
-                children: vec![SeatName::from("quiet-silver-fern")],
-                kept: vec![seat_ports::KeptTree {
-                    seat: SeatName::from("quiet-silver-fern"),
+                worker: WorkerName::from("brave-otter"),
+                children: vec![WorkerName::from("quiet-silver-fern")],
+                kept: vec![worker_ports::KeptTree {
+                    worker: WorkerName::from("quiet-silver-fern"),
                     folder: "/trees/quiet-silver-fern".into(),
                     ignored: vec!["deploy.key".into()],
                     not_removed_why: Some("a lock holds it".into()),
                 }],
             },
             wire::tool_answer::Answer::Closed(wire::tool_answer::Closed {
-                seat: "brave-otter".into(),
+                worker: "brave-otter".into(),
                 children: vec!["quiet-silver-fern".into()],
                 kept: vec![wire::tool_answer::KeptTree {
-                    seat: "quiet-silver-fern".into(),
+                    worker: "quiet-silver-fern".into(),
                     folder: "/trees/quiet-silver-fern".into(),
                     ignored: vec!["deploy.key".into()],
                     not_removed_why: "a lock holds it".into(),
@@ -338,7 +339,7 @@ async fn the_other_answers_of_a_tool_are_told_as_they_are() {
         let answered = client
             .use_tool(tool_call(
                 "t",
-                wire::tool_request::Tool::ListSeats(wire::ListSeats {}),
+                wire::tool_request::Tool::ListWorkers(wire::ListWorkers {}),
             ))
             .await
             .unwrap()
@@ -369,7 +370,7 @@ async fn every_key_but_the_runs_own_gets_the_same_answer_before_anything_is_read
         let status = client
             .use_tool(tool_call(
                 "t",
-                wire::tool_request::Tool::StopChild(wire::StopChild { seat: "x".into() }),
+                wire::tool_request::Tool::StopChild(wire::StopChild { worker: "x".into() }),
             ))
             .await
             .unwrap_err();
@@ -408,11 +409,11 @@ async fn a_call_without_an_id_or_a_name_is_refused_and_not_passed_on() {
         })
         .await
         .unwrap_err();
-    let no_seat = client
+    let no_worker = client
         .use_tool(tool_call(
             "t",
             wire::tool_request::Tool::StopChild(wire::StopChild {
-                seat: String::new(),
+                worker: String::new(),
             }),
         ))
         .await
@@ -435,11 +436,11 @@ async fn a_call_without_an_id_or_a_name_is_refused_and_not_passed_on() {
         ))
         .await
         .unwrap_err();
-    for status in [&no_id, &no_seat, &no_tool, &bad_way] {
+    for status in [&no_id, &no_worker, &no_tool, &bad_way] {
         assert_eq!(status.code(), Code::InvalidArgument);
     }
     assert_eq!(no_id.message(), "door-grpc-missing-call-id");
-    assert_eq!(no_seat.message(), "door-grpc-missing-field field=seat");
+    assert_eq!(no_worker.message(), "door-grpc-missing-field field=worker");
     assert_eq!(bad_way.message(), "door-grpc-unknown-way value=42");
     assert_eq!(keeper.asked(), Vec::<String>::new());
 }

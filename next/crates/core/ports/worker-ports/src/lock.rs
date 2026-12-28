@@ -4,7 +4,7 @@ use std::io;
 
 use coded_diagnostic::{Arg, Diagnostic};
 
-use crate::ids::SeatName;
+use crate::ids::WorkerName;
 
 /// The lock, held: dropping it lets go. The agent does not inherit it, so the lock is free the moment its holder dies, though the agent lives.
 pub struct Held {
@@ -29,9 +29,12 @@ impl fmt::Debug for Held {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Taken {
     /// Another runner holds it.
-    ByAnother { seat: SeatName },
+    ByAnother { worker: WorkerName },
     /// The lock could not be examined.
-    Unreadable { seat: SeatName, ext_err_txt: String },
+    Unreadable {
+        worker: WorkerName,
+        ext_err_txt: String,
+    },
 }
 
 impl Diagnostic for Taken {
@@ -43,10 +46,13 @@ impl Diagnostic for Taken {
     }
     fn args(&self) -> Vec<(&str, Arg)> {
         match self {
-            Taken::ByAnother { seat } => vec![("seat", seat.into())],
-            Taken::Unreadable { seat, ext_err_txt } => {
+            Taken::ByAnother { worker } => vec![("worker", worker.into())],
+            Taken::Unreadable {
+                worker,
+                ext_err_txt,
+            } => {
                 vec![
-                    ("seat", seat.into()),
+                    ("worker", worker.into()),
                     ("ext_err_txt", ext_err_txt.as_str().into()),
                 ]
             }
@@ -63,8 +69,8 @@ impl std::error::Error for Taken {}
 
 /// The lock that says a runner lives.
 pub trait RunnerLock: Send + Sync {
-    fn take(&self, seat: &SeatName) -> Result<Held, Taken>;
-    fn is_held(&self, seat: &SeatName) -> io::Result<bool>;
-    /// Blocks until nobody holds it: one thread for each seat watched.
-    fn wait_until_free(&self, seat: &SeatName) -> io::Result<()>;
+    fn take(&self, worker: &WorkerName) -> Result<Held, Taken>;
+    fn is_held(&self, worker: &WorkerName) -> io::Result<bool>;
+    /// Blocks until nobody holds it: one thread for each worker watched.
+    fn wait_until_free(&self, worker: &WorkerName) -> io::Result<()>;
 }

@@ -49,24 +49,24 @@ fn a_relative_data_directory_is_refused() {
     );
 }
 
-/// Every path of a seat lies in its own folder, and a name that is a way out of it is refused.
+/// Every path of a worker lies in its own folder, and a name that is a way out of it is refused.
 #[test]
-fn a_seat_has_one_folder_and_no_name_leaves_it() {
+fn a_worker_has_one_folder_and_no_name_leaves_it() {
     let places = Places::at("/d").unwrap();
-    let seat = SeatName::from("brave-otter");
+    let worker = WorkerName::from("brave-otter");
     assert_eq!(
-        places.seat_dir(&seat).unwrap(),
-        Path::new("/d/seats/brave-otter")
+        places.worker_dir(&worker).unwrap(),
+        Path::new("/d/workers/brave-otter")
     );
     for path in [
-        places.runner_lock(&seat).unwrap(),
-        places.runner_log(&seat).unwrap(),
-        places.seat_home(&seat).unwrap(),
+        places.runner_lock(&worker).unwrap(),
+        places.runner_log(&worker).unwrap(),
+        places.worker_home(&worker).unwrap(),
     ] {
-        assert!(path.starts_with("/d/seats/brave-otter"), "{path:?}");
+        assert!(path.starts_with("/d/workers/brave-otter"), "{path:?}");
     }
     for bad in ["../x", "a/b", "", "-x", "a b"] {
-        let err = places.seat_dir(&SeatName::from(bad)).unwrap_err();
+        let err = places.worker_dir(&WorkerName::from(bad)).unwrap_err();
         assert_eq!(err, HostError::BadName { name: bad.into() });
     }
     assert!(places.role_file("../etc").is_err());
@@ -134,21 +134,21 @@ fn the_supervisor_and_what_it_keeps_have_their_places() {
     assert_eq!(places.daemon_record(), Path::new("/d/daemon/daemon.door"));
 }
 
-/// One file for each run, in the seat's folder, named by the run's id, which has a dot in it; an id that could leave the
+/// One file for each run, in the worker's folder, named by the run's id, which has a dot in it; an id that could leave the
 /// folder is refused.
 #[test]
-fn a_run_has_a_store_of_its_own_in_the_seats_folder() {
+fn a_run_has_a_store_of_its_own_in_the_workers_folder() {
     let places = Places::at("/data").unwrap();
-    let seat = SeatName::from("amber-quiet-heron");
+    let worker = WorkerName::from("amber-quiet-heron");
     assert_eq!(
-        places.run_store(&seat, "amber-quiet-heron.2").unwrap(),
-        Path::new("/data/seats/amber-quiet-heron/runs/amber-quiet-heron.2.db")
+        places.run_store(&worker, "amber-quiet-heron.2").unwrap(),
+        Path::new("/data/workers/amber-quiet-heron/runs/amber-quiet-heron.2.db")
     );
     assert_eq!(
-        places.run_reported(&seat, "amber-quiet-heron.2").unwrap(),
-        Path::new("/data/seats/amber-quiet-heron/runs/amber-quiet-heron.2.reported")
+        places.run_reported(&worker, "amber-quiet-heron.2").unwrap(),
+        Path::new("/data/workers/amber-quiet-heron/runs/amber-quiet-heron.2.reported")
     );
     for bad in ["", "..", "a/b", "a..b", ".a", "a."] {
-        assert!(places.run_store(&seat, bad).is_err(), "{bad:?}");
+        assert!(places.run_store(&worker, bad).is_err(), "{bad:?}");
     }
 }

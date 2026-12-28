@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-use seat_ports::{LaunchVariables, Looked};
+use worker_ports::{LaunchVariables, Looked};
 
 use super::*;
 
@@ -51,8 +51,8 @@ fn ids(names: &[&str]) -> Vec<MessageId> {
     names.iter().map(|n| MessageId::from(*n)).collect()
 }
 
-fn seat() -> SeatName {
-    SeatName::from("brave-otter")
+fn worker() -> WorkerName {
+    WorkerName::from("brave-otter")
 }
 
 /// Each message is sorted by what the conversation says, and the question is put in the program's own ids.
@@ -62,8 +62,8 @@ fn what_is_held_is_taken_what_is_lacking_is_new_and_what_cannot_be_said_stays_as
     let settled = settle(
         &conversation,
         &at(),
-        &seat(),
-        SeatedAt::Pipes,
+        &worker(),
+        WorkerAt::Pipes,
         &ids(&["m1", "m2", "m3"]),
     );
     assert_eq!(settled.held, ids(&["m1"]));
@@ -73,7 +73,7 @@ fn what_is_held_is_taken_what_is_lacking_is_new_and_what_cannot_be_said_stays_as
     assert_eq!(
         asked,
         [["m1", "m2", "m3"]
-            .map(|m| program_id(&seat(), &MessageId::from(m)))
+            .map(|m| program_id(&worker(), &MessageId::from(m)))
             .to_vec()]
     );
 }
@@ -82,12 +82,12 @@ fn what_is_held_is_taken_what_is_lacking_is_new_and_what_cannot_be_said_stays_as
 #[test]
 fn nothing_is_asked_when_nothing_was_given_before() {
     let conversation = holds(&[], false);
-    let settled = settle(&conversation, &at(), &seat(), SeatedAt::Pipes, &[]);
+    let settled = settle(&conversation, &at(), &worker(), WorkerAt::Pipes, &[]);
     assert!(settled.held.is_empty() && settled.lacking.is_empty());
     assert!(conversation.asked.lock().unwrap().is_empty());
 }
 
-/// A person's seat is fed through a hook, and the texts carry no id of ours: what its conversation lacks says nothing. It is never
+/// A person's worker is fed through a hook, and the texts carry no id of ours: what its conversation lacks says nothing. It is never
 /// asked, and every message stays as the run before left it.
 #[test]
 fn a_terminal_is_never_asked_and_nothing_is_said_of_its_messages() {
@@ -95,8 +95,8 @@ fn a_terminal_is_never_asked_and_nothing_is_said_of_its_messages() {
     let settled = settle(
         &conversation,
         &at(),
-        &seat(),
-        SeatedAt::Terminal,
+        &worker(),
+        WorkerAt::Terminal,
         &ids(&["m1", "m2"]),
     );
     assert!(settled.held.is_empty() && settled.lacking.is_empty());
@@ -111,8 +111,8 @@ fn the_turn_that_took_the_held_messages_is_over_or_goes_on() {
         let settled = settle(
             &conversation,
             &at(),
-            &seat(),
-            SeatedAt::Pipes,
+            &worker(),
+            WorkerAt::Pipes,
             &ids(&["m1"]),
         );
         assert_eq!(settled.turn, turn, "over {over}");

@@ -5,14 +5,14 @@ mod common;
 use std::time::Duration;
 
 use common::*;
-use seat_ports::{CallId, PersonKeeper as _};
+use worker_ports::{CallId, PersonKeeper as _};
 
 async fn quiet(node: &Node) {
     let app = std::sync::Arc::clone(&node.daemon().app);
     node.on(async move { app.quiet().await }).await;
 }
 
-fn count(events: &[seat::domain::SeatEvent], name: &str) -> usize {
+fn count(events: &[worker::domain::WorkerEvent], name: &str) -> usize {
     names(events).iter().filter(|n| *n == name).count()
 }
 
@@ -34,7 +34,7 @@ async fn a_restart_that_fell_due_while_the_daemon_was_dead_is_wished_once_when_i
     let node = world.start().await;
     wait_for_event(&node, &child, "RunWished", 2).await;
     quiet(&node).await;
-    let events = seat_events(&node, &child).await;
+    let events = worker_events(&node, &child).await;
     assert_eq!(count(&events, "RunWished"), 2, "{:?}", names(&events));
     assert_eq!(world.runners.count(&format!("{child}.2")), 1);
     runner.shutdown().await;
@@ -56,10 +56,10 @@ async fn a_stop_that_fell_overdue_while_the_daemon_was_dead_is_ended_by_force_on
     runner.begin(&child, &run).await;
     quiet(&node).await;
     let keeper = node.daemon().keeper();
-    let seat = child.clone();
+    let worker = child.clone();
     node.on(async move {
         keeper
-            .stop_seat(CallId::from("stop"), seat.as_str().into())
+            .stop_worker(CallId::from("stop"), worker.as_str().into())
             .await
     })
     .await
@@ -72,7 +72,7 @@ async fn a_stop_that_fell_overdue_while_the_daemon_was_dead_is_ended_by_force_on
     wait_for_event(&node, &child, "RunEnded", 1).await;
     quiet(&node).await;
     assert_eq!(world.ending.ended(), [runner_pid], "ended once");
-    let events = seat_events(&node, &child).await;
+    let events = worker_events(&node, &child).await;
     assert_eq!(count(&events, "StopOverdue"), 1);
     assert_eq!(count(&events, "RunEnded"), 1);
     runner.shutdown().await;
@@ -113,7 +113,7 @@ async fn a_runner_that_lives_through_the_death_of_the_daemon_is_watched_again_an
     node.kill();
     let node = world.start().await;
     quiet(&node).await;
-    let events = seat_events(&node, &child).await;
+    let events = worker_events(&node, &child).await;
     assert_eq!(count(&events, "RunEnded"), 0, "{:?}", names(&events));
     drop(lock);
     wait_for_event(&node, &child, "RunEnded", 1).await;
@@ -121,7 +121,7 @@ async fn a_runner_that_lives_through_the_death_of_the_daemon_is_watched_again_an
     node.shutdown().await;
 }
 
-/// A run that ended while its runner still held the seat's lock (the runner has a moment more to end): the run wished after it
+/// A run that ended while its runner still held the worker's lock (the runner has a moment more to end): the run wished after it
 /// waits for the lock and is started when it is free. The wish is never dropped for a lock that is held.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_run_wished_while_the_lock_of_the_run_before_is_held_is_started_when_the_lock_is_free() {
@@ -157,7 +157,7 @@ async fn a_run_wished_while_the_lock_of_the_run_before_is_held_is_started_when_t
 }
 
 /// Review of 28 December, suspicion 12. The wait for the lock of the run before is a task in the daemon's memory: a daemon that dies
-/// while it waits must be replaced by one that starts the run when the lock is free, not leave the seat "starting" for ever.
+/// while it waits must be replaced by one that starts the run when the lock is free, not leave the worker "starting" for ever.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_start_that_waited_for_the_lock_when_the_daemon_died_is_made_by_the_next_daemon() {
     let world = World::new("wish-lock-killed");

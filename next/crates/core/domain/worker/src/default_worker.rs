@@ -1,12 +1,12 @@
-//! DefaultSeat: the state of a seat and its generated interface, which only delegates. The decisions are in
+//! DefaultWorker: the state of a worker and its generated interface, which only delegates. The decisions are in
 //! `commands.rs` and `facts.rs`, the folds in `apply.rs`.
 
 use angzarr_embedded::Timestamp;
-use seat_rules::{Mailbox, MessageId, Patience};
+use worker_rules::{Mailbox, MessageId, Patience};
 
 use crate::domain::*;
 
-/// The run that the seat wished last: the only one whose reports count.
+/// The run that the worker wished last: the only one whose reports count.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Live {
     pub id: String,
@@ -16,7 +16,7 @@ pub(crate) struct Live {
     pub ended: bool,
 }
 
-/// What the seat waits for in order to do the next thing by itself.
+/// What the worker waits for in order to do the next thing by itself.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Due {
     /// A new run, at this moment.
@@ -33,7 +33,7 @@ pub(crate) struct Streak {
 }
 
 #[derive(Clone, Debug, Default)]
-pub struct DefaultSeat {
+pub struct DefaultWorker {
     pub(crate) opened: bool,
     pub(crate) name: String,
     pub(crate) kind: Option<Kind>,
@@ -63,7 +63,7 @@ pub struct DefaultSeat {
     pub(crate) stopped: bool,
     /// The run whose conversation is being cleared: it ends when its turn has, and what is sent meanwhile waits for the next one.
     pub(crate) clearing: Option<String>,
-    /// The conversations of the seat so far, counted from none: the number of the present one, which a title is made for.
+    /// The conversations of the worker so far, counted from none: the number of the present one, which a title is made for.
     pub(crate) cleared: u32,
     /// The conversations whose title was asked for, and those whose call is over; the one that the person set by hand.
     pub(crate) title_asked: std::collections::BTreeSet<u32>,
@@ -90,50 +90,50 @@ pub struct DefaultSeat {
     pub(crate) given_up: bool,
     pub(crate) patience: Patience,
     /// The permission asks, by the call that raised each.
-    pub(crate) asks: std::collections::BTreeMap<String, crate::asks::SeatAsk>,
+    pub(crate) asks: std::collections::BTreeMap<String, crate::asks::WorkerAsk>,
 }
 
-impl Seat for DefaultSeat {
-    fn open_seat(
+impl Worker for DefaultWorker {
+    fn open_worker(
         &self,
-        cmd: &OpenSeat,
+        cmd: &OpenWorker,
         ctx: &Context,
-    ) -> Result<OpenSeatEmits<Self>, Failed<OpenSeatRefuses>> {
+    ) -> Result<OpenWorkerEmits<Self>, Failed<OpenWorkerRefuses>> {
         self.decide_open(cmd, ctx)
     }
-    fn resume_seat(
+    fn resume_worker(
         &self,
-        cmd: &ResumeSeat,
+        cmd: &ResumeWorker,
         ctx: &Context,
-    ) -> Result<ResumeSeatEmits<Self>, Failed<ResumeSeatRefuses>> {
+    ) -> Result<ResumeWorkerEmits<Self>, Failed<ResumeWorkerRefuses>> {
         self.decide_resume(cmd, ctx)
     }
-    fn send_to_seat(
+    fn send_to_worker(
         &self,
-        cmd: &SendToSeat,
+        cmd: &SendToWorker,
         ctx: &Context,
-    ) -> Result<SendToSeatEmits<Self>, Failed<SendToSeatRefuses>> {
+    ) -> Result<SendToWorkerEmits<Self>, Failed<SendToWorkerRefuses>> {
         self.decide_send(cmd, ctx)
     }
-    fn stop_seat(
+    fn stop_worker(
         &self,
-        cmd: &StopSeat,
+        cmd: &StopWorker,
         _: &Context,
-    ) -> Result<StopSeatEmits<Self>, Failed<StopSeatRefuses>> {
+    ) -> Result<StopWorkerEmits<Self>, Failed<StopWorkerRefuses>> {
         self.decide_stop(cmd)
     }
-    fn close_seat(
+    fn close_worker(
         &self,
-        cmd: &CloseSeat,
+        cmd: &CloseWorker,
         _: &Context,
-    ) -> Result<CloseSeatEmits<Self>, Failed<CloseSeatRefuses>> {
+    ) -> Result<CloseWorkerEmits<Self>, Failed<CloseWorkerRefuses>> {
         self.decide_close(cmd)
     }
-    fn clear_seat(
+    fn clear_worker(
         &self,
-        cmd: &ClearSeat,
+        cmd: &ClearWorker,
         _: &Context,
-    ) -> Result<ClearSeatEmits<Self>, Failed<ClearSeatRefuses>> {
+    ) -> Result<ClearWorkerEmits<Self>, Failed<ClearWorkerRefuses>> {
         self.decide_clear(cmd)
     }
     fn record_title(&self, fact: &RecordTitle, _: &Context) -> Result<RecordTitleEmits, Bug> {
@@ -160,11 +160,11 @@ impl Seat for DefaultSeat {
     ) -> Result<RecordTitleFailedEmits, Bug> {
         Ok(self.decide_title_failed(fact))
     }
-    fn retitle_seat(
+    fn retitle_worker(
         &self,
-        cmd: &RetitleSeat,
+        cmd: &RetitleWorker,
         _: &Context,
-    ) -> Result<RetitleSeatEmits<Self>, Failed<RetitleSeatRefuses>> {
+    ) -> Result<RetitleWorkerEmits<Self>, Failed<RetitleWorkerRefuses>> {
         self.decide_retitle(cmd)
     }
     fn record_runner_connected(
@@ -224,7 +224,11 @@ impl Seat for DefaultSeat {
             .map(RecordRunEndedEmits::from)
             .collect())
     }
-    fn record_alarm(&self, fact: &RecordAlarm, ctx: &Context) -> Result<SeatRecordAlarmEmits, Bug> {
+    fn record_alarm(
+        &self,
+        fact: &RecordAlarm,
+        ctx: &Context,
+    ) -> Result<WorkerRecordAlarmEmits, Bug> {
         Ok(self.decide_alarm(fact, ctx))
     }
     fn record_asked(&self, fact: &RecordAsked, _: &Context) -> Result<RecordAskedEmits, Bug> {
@@ -245,7 +249,7 @@ impl Seat for DefaultSeat {
         self.decide_answer(cmd)
     }
 
-    fn apply_seat_opened(state: &mut Self, event: &SeatOpened, _: &PageContext<'_>) {
+    fn apply_worker_opened(state: &mut Self, event: &WorkerOpened, _: &PageContext<'_>) {
         state.fold_opened(event);
     }
     fn apply_message_accepted(state: &mut Self, event: &MessageAccepted, _: &PageContext<'_>) {
@@ -284,13 +288,13 @@ impl Seat for DefaultSeat {
     fn apply_stop_overdue(state: &mut Self, _: &StopOverdue, _: &PageContext<'_>) {
         state.stop_by = None;
     }
-    fn apply_seat_stopped(state: &mut Self, _: &SeatStopped, _: &PageContext<'_>) {
+    fn apply_worker_stopped(state: &mut Self, _: &WorkerStopped, _: &PageContext<'_>) {
         state.fold_stopped();
     }
     fn apply_close_asked(state: &mut Self, _: &CloseAsked, _: &PageContext<'_>) {
         state.closing = true;
     }
-    fn apply_seat_closed(state: &mut Self, _: &SeatClosed, _: &PageContext<'_>) {
+    fn apply_worker_closed(state: &mut Self, _: &WorkerClosed, _: &PageContext<'_>) {
         state.fold_closed();
     }
     fn apply_runner_connected(state: &mut Self, event: &RunnerConnected, _: &PageContext<'_>) {
@@ -309,7 +313,7 @@ impl Seat for DefaultSeat {
         state.fold_turn_done(event);
     }
     fn apply_limit_waiting(_: &mut Self, _: &LimitWaiting, _: &PageContext<'_>) {
-        // What the seat is at is the list's to show: the seat decides nothing from it.
+        // What the worker is at is the list's to show: the worker decides nothing from it.
     }
     fn apply_run_ended(state: &mut Self, event: &RunEnded, _: &PageContext<'_>) {
         state.fold_ended(event);
@@ -329,7 +333,7 @@ impl Seat for DefaultSeat {
     fn apply_ask_ended(state: &mut Self, event: &AskEnded, _: &PageContext<'_>) {
         state.fold_ask_ended(event);
     }
-    fn apply_seat_given_up(state: &mut Self, event: &SeatGivenUp, _: &PageContext<'_>) {
+    fn apply_worker_given_up(state: &mut Self, event: &WorkerGivenUp, _: &PageContext<'_>) {
         state.fold_given_up(event);
     }
 }

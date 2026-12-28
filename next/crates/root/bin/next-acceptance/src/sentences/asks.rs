@@ -17,32 +17,32 @@ pub fn add(t: &mut Vec<Sentence>) {
     key(t);
 }
 
-fn events_of(w: &World, seat: &str, ev: &str) -> Vec<Value> {
-    w.agent(seat).events_of(ev)
+fn events_of(w: &World, worker: &str, ev: &str) -> Vec<Value> {
+    w.agent(worker).events_of(ev)
 }
 
-/// The turns of the newest agent of `seat`: begun and ended.
-fn in_turn(w: &World, seat: &str) -> bool {
-    let all = w.agent(seat).events();
+/// The turns of the newest agent of `worker`: begun and ended.
+fn in_turn(w: &World, worker: &str) -> bool {
+    let all = w.agent(worker).events();
     let count = |ev: &str| all.iter().filter(|e| e["ev"] == ev).count();
     count("turn-begun") > count("turn-ended")
 }
 
-/// The one open ask of `seat` in the inbox.
+/// The one open ask of `worker` in the inbox.
 ///
 /// The ask reaches the daemon from the runner on its own way (a fact, then a projection), and nothing a command can ask tells when it
 /// has: it is looked for again, for a bounded time, before it is said to be missing.
-fn the_ask(w: &mut World, seat: &str) -> Result<Entry, Failure> {
-    let mut asks = w.inbox_of(KIND_ASK, seat)?;
+fn the_ask(w: &mut World, worker: &str) -> Result<Entry, Failure> {
+    let mut asks = w.inbox_of(KIND_ASK, worker)?;
     for _ in 0..100 {
         if !asks.is_empty() {
             break;
         }
         std::thread::sleep(std::time::Duration::from_millis(100));
-        asks = w.inbox_of(KIND_ASK, seat)?;
+        asks = w.inbox_of(KIND_ASK, worker)?;
     }
     expect(asks.len() == 1, || {
-        format!("the inbox has {} asks of {seat}, not one", asks.len())
+        format!("the inbox has {} asks of {worker}, not one", asks.len())
     })?;
     Ok(asks.remove(0))
 }
@@ -57,17 +57,17 @@ fn told(t: &mut Vec<Sentence>) {
         t,
         "the child's agent has been told nothing, and its turn has not ended",
         |w, _| {
-            let seat = w.cur.clone();
-            let ev = w.agent(&seat).events();
+            let worker = w.cur.clone();
+            let ev = w.agent(&worker).events();
             expect(ev.iter().any(|e| e["ev"] == "asking"), || {
-                format!("the agent of {seat} never asked")
+                format!("the agent of {worker} never asked")
             })?;
             expect(
                 !answered(&ev) && !ev.iter().any(|e| e["ev"] == "ask-answered"),
                 || "the agent was told something".into(),
             )?;
             expect(
-                in_turn(w, &seat) && w.d.is_alive(last_pid(w, &seat)),
+                in_turn(w, &worker) && w.d.is_alive(last_pid(w, &worker)),
                 || "its turn has ended".into(),
             )
         },
@@ -76,10 +76,10 @@ fn told(t: &mut Vec<Sentence>) {
         t,
         "the child's agent was told (to run the tool|not to run it)",
         |w, a| {
-            let seat = w.cur.clone();
+            let worker = w.cur.clone();
             let allowed = a.get(1) == "to run the tool";
             let want = if allowed { "tool-ran" } else { "tool-denied" };
-            let ev = w.wait_agent(&seat, "be told what to do with its ask", answered)?;
+            let ev = w.wait_agent(&worker, "be told what to do with its ask", answered)?;
             expect(ev.iter().any(|e| e["ev"] == want), || {
                 format!("the agent was not told {}", a.get(1))
             })?;
@@ -90,15 +90,15 @@ fn told(t: &mut Vec<Sentence>) {
         },
     );
     sentence(t, "its turn went on", |w, _| {
-        let seat = w.cur.clone();
-        let ev = w.agent(&seat).events();
+        let worker = w.cur.clone();
+        let ev = w.agent(&worker).events();
         expect(answered(&ev), || "the ask was not answered".into())?;
         expect(
             !ev.iter()
                 .any(|e| e["ev"] == "turn-ended" && e["how"] == "interrupted"),
             || "its turn was cut".into(),
         )?;
-        expect(w.d.is_alive(last_pid(w, &seat)), || {
+        expect(w.d.is_alive(last_pid(w, &worker)), || {
             "its agent is gone".into()
         })
     });
@@ -106,10 +106,10 @@ fn told(t: &mut Vec<Sentence>) {
         t,
         "the child's agent was not told to run the tool",
         |w, _| {
-            let seat = w.cur.clone();
+            let worker = w.cur.clone();
             expect(
-                events_of(w, &seat, "tool-ran").is_empty()
-                    && !events_of(w, &seat, "asking").is_empty(),
+                events_of(w, &worker, "tool-ran").is_empty()
+                    && !events_of(w, &worker, "asking").is_empty(),
                 || "the agent was told to run the tool, or never asked".into(),
             )
         },
@@ -118,9 +118,9 @@ fn told(t: &mut Vec<Sentence>) {
         t,
         "the child's turn in flight was interrupted, and its next turn was @Q",
         |w, a| {
-            let seat = w.cur.clone();
+            let worker = w.cur.clone();
             let next = a.get(1).to_string();
-            w.wait_agent(&seat, "begin the next turn", move |ev| {
+            w.wait_agent(&worker, "begin the next turn", move |ev| {
                 let cut = ev
                     .iter()
                     .position(|e| e["ev"] == "turn-ended" && e["how"] == "interrupted");
@@ -141,8 +141,8 @@ fn nobody_answered(t: &mut Vec<Sentence>) {
         t,
         r#"the child's agent was told once that nobody has answered(?: and to go on with something else|, and was not told to run the tool)"#,
         |w, a| {
-            let seat = w.cur.clone();
-            let ev = w.wait_agent(&seat, "be told that nobody answered", answered)?;
+            let worker = w.cur.clone();
+            let ev = w.wait_agent(&worker, "be told that nobody answered", answered)?;
             let denied: Vec<&Value> = ev.iter().filter(|e| e["ev"] == "tool-denied").collect();
             expect(denied.len() == 1, || {
                 format!("the agent was told {} times", denied.len())
@@ -166,20 +166,20 @@ fn nobody_answered(t: &mut Vec<Sentence>) {
         },
     );
     sentence(t, "its turn went on, and the tool was not run", |w, _| {
-        let seat = w.cur.clone();
-        let ev = w.agent(&seat).events();
+        let worker = w.cur.clone();
+        let ev = w.agent(&worker).events();
         expect(answered(&ev), || "the ask was not answered".into())?;
         expect(!ev.iter().any(|e| e["ev"] == "tool-ran"), || {
             "the tool was run".into()
         })?;
-        expect(w.d.is_alive(last_pid(w, &seat)), || {
+        expect(w.d.is_alive(last_pid(w, &worker)), || {
             "its agent is gone".into()
         })
     });
 }
 
-fn last_pid(w: &World, seat: &str) -> u32 {
-    w.runs_of(seat)
+fn last_pid(w: &World, worker: &str) -> u32 {
+    w.runs_of(worker)
         .last()
         .map_or(0, |r| u32::try_from(r.pid).unwrap_or(0))
 }
@@ -190,14 +190,14 @@ fn person(t: &mut Vec<Sentence>) {
         t,
         r#"Alice answers that ask with "ctxloom inbox answer", the ask's name and (allow-once|deny)"#,
         |w, a| {
-            let seat = w.cur.clone();
-            let ask = the_ask(w, &seat)?;
+            let worker = w.cur.clone();
+            let ask = the_ask(w, &worker)?;
             w.cmd(&format!("ctxloom inbox answer {} {}", ask.name, a.get(1)))
         },
     );
     sentence(t, r#"Alice answers that ask with @Q"#, |w, a| {
-        let seat = w.cur.clone();
-        let ask = the_ask(w, &seat)?;
+        let worker = w.cur.clone();
+        let ask = the_ask(w, &worker)?;
         w.cmd(&format!(
             "ctxloom inbox answer {} \"{}\"",
             ask.name,
@@ -205,8 +205,8 @@ fn person(t: &mut Vec<Sentence>) {
         ))
     });
     sentence(t, r#"the child's program was told @Q"#, |w, a| {
-        let seat = w.cur.clone();
-        let ev = w.wait_agent(&seat, "be told the answer", answered)?;
+        let worker = w.cur.clone();
+        let ev = w.wait_agent(&worker, "be told the answer", answered)?;
         let told = ev
             .iter()
             .rev()
@@ -233,16 +233,16 @@ fn person(t: &mut Vec<Sentence>) {
         r#"its program forgets that answer, and its agent asks for the same again"#,
         |w, _| {
             // A stand-in keeps no answer: what it asked before, it asks again, as another call.
-            let seat = w.cur.clone();
-            let asked = events_of(w, &seat, "asking");
+            let worker = w.cur.clone();
+            let asked = events_of(w, &worker, "asking");
             let last = asked
                 .last()
                 .cloned()
                 .ok_or_else(|| wrong("the agent never asked"))?;
-            w.agent(&seat)
+            w.agent(&worker)
                 .order(&json!({"op":"ask","tool":last["tool"],"input":last["input"]}))
                 .map_err(|e| wrong(e.to_string()))?;
-            w.wait_event(&seat, "asking", asked.len() + 1).map(|_| ())
+            w.wait_event(&worker, "asking", asked.len() + 1).map(|_| ())
         },
     );
     sentence(t, r#"Alice has @Q sent again"#, |w, a| {
@@ -348,8 +348,8 @@ fn declined(t: &mut Vec<Sentence>) {
         t,
         r#"its runner has declined the ask and is held before it tells the daemon"#,
         |w, _| {
-            let seat = w.cur.clone();
-            let moment = moments::ask_declined(&seat);
+            let worker = w.cur.clone();
+            let moment = moments::ask_declined(&worker);
             w.d.moments
                 .hold(&moment)
                 .map_err(|e| wrong(e.to_string()))?;
@@ -363,8 +363,8 @@ fn declined(t: &mut Vec<Sentence>) {
         t,
         r#"Alice starts "ctxloom inbox answer" with the ask's name and allow-once"#,
         |w, _| {
-            let seat = w.cur.clone();
-            let ask = the_ask(w, &seat)?;
+            let worker = w.cur.clone();
+            let ask = the_ask(w, &worker)?;
             w.start_cmd(&format!("ctxloom inbox answer {} allow-once", ask.name))
         },
     );
@@ -385,12 +385,12 @@ fn declined(t: &mut Vec<Sentence>) {
         },
     );
     sentence(t, r#"its agent asks to run @Q with @Q again"#, |w, a| {
-        let seat = w.cur.clone();
-        let before = events_of(w, &seat, "asking").len();
-        w.agent(&seat)
+        let worker = w.cur.clone();
+        let before = events_of(w, &worker, "asking").len();
+        w.agent(&worker)
             .order(&json!({"op":"ask","tool":a.get(1),"input":{"command":a.get(2)}}))
             .map_err(|e| wrong(e.to_string()))?;
-        w.wait_event(&seat, "asking", before + 1).map(|_| ())
+        w.wait_event(&worker, "asking", before + 1).map(|_| ())
     });
     sentence(t, r#"a new ask of @Q waits for an answer"#, |w, a| {
         the_ask(w, a.get(1)).map(|_| ())
@@ -400,7 +400,7 @@ fn declined(t: &mut Vec<Sentence>) {
 /// What the daemon says of the asks under an orchestrator once its children have decided them.
 fn waiting_under(t: &mut Vec<Sentence>) {
     sentence(t, r#"no ask is waiting under @Q"#, |w, a| {
-        let rows = w.seat_rows()?;
+        let rows = w.worker_rows()?;
         let children: Vec<String> = rows
             .iter()
             .filter(|r| r.orchestrator.as_deref() == Some(a.get(1)))
@@ -461,8 +461,8 @@ fn key(t: &mut Vec<Sentence>) {
         },
     );
     sentence(t, r#"it is refused"#, |w, _| {
-        let seat = w.cur.clone();
-        let ev = w.wait_agent(&seat, "have the answer to the call", |ev| {
+        let worker = w.cur.clone();
+        let ev = w.wait_agent(&worker, "have the answer to the call", |ev| {
             ev.iter()
                 .any(|e| e["ev"] == "mcp-answered" && e["label"] == "key")
         })?;
@@ -481,16 +481,16 @@ fn key(t: &mut Vec<Sentence>) {
         t,
         r#"the runs of @Q and @Q go on, and both asks still wait"#,
         |w, a| {
-            for seat in [a.get(1), a.get(2)] {
-                expect(w.d.is_alive(last_pid(w, seat)), || {
-                    format!("the run of {seat} has ended")
+            for worker in [a.get(1), a.get(2)] {
+                expect(w.d.is_alive(last_pid(w, worker)), || {
+                    format!("the run of {worker} has ended")
                 })?;
-                let ev = w.agent(seat).events();
+                let ev = w.agent(worker).events();
                 expect(
                     !answered(&ev) && !ev.iter().any(|e| e["ev"] == "ask-answered"),
-                    || format!("the ask of {seat} was answered"),
+                    || format!("the ask of {worker} was answered"),
                 )?;
-                the_ask(w, seat)?;
+                the_ask(w, worker)?;
             }
             Ok(())
         },

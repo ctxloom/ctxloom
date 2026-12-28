@@ -21,14 +21,14 @@ pub struct Telling {
 }
 
 impl Telling {
-    /// Starts telling as `seat`.
+    /// Starts telling as `worker`.
     pub async fn start(
         nats: &async_nats::Client,
-        seat: &str,
+        worker: &str,
         tail: Arc<Tail>,
         mut hearing: Listener,
     ) -> Option<Telling> {
-        let asks = NatsAsks::new(nats.clone(), seat.to_owned());
+        let asks = NatsAsks::new(nats.clone(), worker.to_owned());
         let stop = Arc::new(Notify::new());
         let ending = Arc::clone(&stop);
         let mut changes = tail.changes();

@@ -95,13 +95,13 @@ fn request(name: &str, args: &JsonObject) -> Result<wire::tool_request::Tool, To
             directory: string(args, "directory"),
         }),
         "child_stop" => Tool::StopChild(wire::StopChild {
-            seat: string(args, "child"),
+            worker: string(args, "child"),
         }),
         "child_clear" => Tool::ClearChild(wire::ClearChild {
-            seat: string(args, "child"),
+            worker: string(args, "child"),
         }),
         "child_close" => Tool::CloseChild(wire::CloseChild {
-            seat: string(args, "child"),
+            worker: string(args, "child"),
             with_children: boolean(args, "with_children"),
         }),
         "message_send" => Tool::SendMessage(wire::SendMessage {
@@ -109,7 +109,7 @@ fn request(name: &str, args: &JsonObject) -> Result<wire::tool_request::Tool, To
             text: string(args, "text"),
             way: way(&string(args, "way"))? as i32,
         }),
-        "seat_list" => Tool::ListSeats(wire::ListSeats {}),
+        "worker_list" => Tool::ListWorkers(wire::ListWorkers {}),
         other => {
             return Err(ToolsError::UnknownTool {
                 tool: other.to_owned(),
@@ -121,27 +121,27 @@ fn request(name: &str, args: &JsonObject) -> Result<wire::tool_request::Tool, To
 /// The tool's answer as the text the engine reads; a refusal is an error, with why and what to do.
 fn rendered(answer: wire::tool_answer::Answer) -> Result<String, ToolsError> {
     use wire::tool_answer::Answer;
-    let seat = |s: wire::Seat| json!({"name": s.name, "role": s.role, "orchestrator": s.orchestrator, "state": s.state});
+    let worker = |s: wire::Worker| json!({"name": s.name, "role": s.role, "orchestrator": s.orchestrator, "state": s.state});
     Ok(match answer {
-        Answer::Launched(l) => json!({"launched": l.seat}),
+        Answer::Launched(l) => json!({"launched": l.worker}),
         Answer::Sent(s) => json!({"sent": s.message_id}),
-        Answer::Stopped(s) => json!({"stopped": s.seat}),
+        Answer::Stopped(s) => json!({"stopped": s.worker}),
         Answer::Cleared(c) => match c.waits {
-            false => json!({"cleared": c.seat}),
-            true => json!({"cleared": c.seat, "confirmed": false, "note": "the clear is recorded and will be carried out, but the run has not confirmed it yet"}),
+            false => json!({"cleared": c.worker}),
+            true => json!({"cleared": c.worker, "confirmed": false, "note": "the clear is recorded and will be carried out, but the run has not confirmed it yet"}),
         },
         Answer::Closed(c) => {
-            let mut said = json!({"closed": c.seat});
+            let mut said = json!({"closed": c.worker});
             if !c.children.is_empty() {
                 said["children_closed"] = json!(c.children);
             }
-            // A worktree that the close left where it is is told, with why: the agent that closed the seat is the one to see to it.
+            // A worktree that the close left where it is is told, with why: the agent that closed the worker is the one to see to it.
             if !c.kept.is_empty() {
                 said["worktrees_kept"] = c
                     .kept
                     .into_iter()
                     .map(|k| {
-                        let mut tree = json!({"seat": k.seat, "folder": k.folder});
+                        let mut tree = json!({"worker": k.worker, "folder": k.folder});
                         if !k.ignored.is_empty() {
                             tree["small_ignored_files"] = json!(k.ignored);
                         }
@@ -155,8 +155,8 @@ fn rendered(answer: wire::tool_answer::Answer) -> Result<String, ToolsError> {
             }
             said
         }
-        Answer::Seats(seats) => {
-            json!({"seats": seats.seats.into_iter().map(seat).collect::<Vec<_>>()})
+        Answer::Workers(workers) => {
+            json!({"workers": workers.workers.into_iter().map(worker).collect::<Vec<_>>()})
         }
         Answer::Refused(r) => {
             return Err(ToolsError::Refused {

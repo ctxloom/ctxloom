@@ -1,7 +1,7 @@
 //! Starts, feeds and stops one agent, answers its calls, ends a leftover agent; knows no angzarr.
 //!
 //! [`RunnerBody`] is the `AgentBody` that the runner's reactors drive, over the ports of `engine-ports` (the program's
-//! adapter, the launcher, the terminal feed) and the host's [`seat_ports::Ending`]. [`Leftovers`] finds, by the program's
+//! adapter, the launcher, the terminal feed) and the host's [`worker_ports::Ending`]. [`Leftovers`] finds, by the program's
 //! own files, an agent that a dead runner left behind, and ends it with what it started.
 
 mod body;

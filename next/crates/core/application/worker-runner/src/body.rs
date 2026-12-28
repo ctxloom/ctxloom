@@ -35,10 +35,10 @@ use engine_ports::{
     EngineSettings, Exit, FailureClass, Launch, LaunchFailure, LaunchKind, Limits, PipedProcess,
     ProcessControl, RunnerLauncher, Running, Stdio, TurnCommand, TurnOutcome, TurnRequest,
 };
-use seat_ports::{
+use worker_ports::{
     AgentBody, At, CannotEnd, ConversationId, HandOver, MaybeGiven, MessageId, Moment, NotGiven,
-    NotTaken, Place, Process, RecordError, Role, SeatName, SeatedAt, Seen, StartError, StartOrder,
-    TurnEnd, Way,
+    NotTaken, Place, Process, RecordError, Role, Seen, StartError, StartOrder, TurnEnd, Way,
+    WorkerAt, WorkerName,
 };
 
 use crate::equipment::{Equipment, Surrounded};
@@ -82,7 +82,7 @@ struct Live {
 
 #[derive(Default)]
 struct State {
-    seat: Option<SeatName>,
+    worker: Option<WorkerName>,
     starting: bool,
     stopping: bool,
     live: Option<Live>,
@@ -108,7 +108,7 @@ const LIMIT_GRACE: Duration = Duration::from_secs(5);
 
 struct Shared {
     eq: Equipment,
-    at: SeatedAt,
+    at: WorkerAt,
     /// The program is let wait out a usage limit by itself (a child). A one-off request is not: it ends at the limit.
     waits_out_limit: bool,
     state: Mutex<State>,
@@ -124,17 +124,17 @@ pub struct RunnerBody {
 
 impl RunnerBody {
     /// A body for an agent that sits at `at`: a terminal, or pipes.
-    pub fn new(equipment: Equipment, at: SeatedAt) -> RunnerBody {
+    pub fn new(equipment: Equipment, at: WorkerAt) -> RunnerBody {
         Self::with_waiting(equipment, at, true)
     }
 
     /// A body for the agent of a one-off request: nothing is set that makes the program wait out a usage limit, so that the
     /// limit ends its turn and the request says so.
     pub fn one_off(equipment: Equipment) -> RunnerBody {
-        Self::with_waiting(equipment, SeatedAt::Pipes, false)
+        Self::with_waiting(equipment, WorkerAt::Pipes, false)
     }
 
-    fn with_waiting(equipment: Equipment, at: SeatedAt, waits_out_limit: bool) -> RunnerBody {
+    fn with_waiting(equipment: Equipment, at: WorkerAt, waits_out_limit: bool) -> RunnerBody {
         RunnerBody {
             shared: Arc::new(Shared {
                 eq: equipment,
@@ -154,7 +154,7 @@ impl RunnerBody {
     /// launch to be done, which holds the state.
     pub fn observe(&self, observation: ChildObservation) {
         let shared = &self.shared;
-        if shared.at != SeatedAt::Terminal {
+        if shared.at != WorkerAt::Terminal {
             return;
         }
         match observation {
@@ -224,7 +224,7 @@ impl RunnerBody {
         let live = shared.state().live.clone();
         let Some(live) = live else { return };
         match shared.at {
-            SeatedAt::Pipes => {
+            WorkerAt::Pipes => {
                 if let Some(tree) = &live.tree {
                     if let Err(error) = tree.kill() {
                         shared.note(Trouble::CannotEnd(CannotEnd {
@@ -241,7 +241,7 @@ impl RunnerBody {
                 }
             }
             // Through the host, by number and start, with no time for the program to answer: what it started goes with it.
-            SeatedAt::Terminal => stop_terminal(shared, &live, Duration::ZERO),
+            WorkerAt::Terminal => stop_terminal(shared, &live, Duration::ZERO),
         }
         shared.wait_answered(KILL_WAIT);
     }
@@ -282,19 +282,19 @@ fn lock_of<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// The id the program knows a message by: a function of the seat and the id, the same in the next run of the seat (the
+/// The id the program knows a message by: a function of the worker and the id, the same in the next run of the worker (the
 /// program takes an id that is a UUID, and the person's `--id m1` is not one).
-pub fn program_id(seat: &SeatName, message: &MessageId) -> String {
+pub fn program_id(worker: &WorkerName, message: &MessageId) -> String {
     uuid::Uuid::new_v5(
         &uuid::Uuid::NAMESPACE_URL,
-        format!("ctxloom-next:{seat}:{message}").as_bytes(),
+        format!("ctxloom-next:{worker}:{message}").as_bytes(),
     )
     .to_string()
 }
 
 /// The conversation that a new run of a program that does not name its own session is started in: a function of the run, so that a
 /// start that was lost before its agent had any word has the same one again (the program has made no conversation of it yet).
-fn session_of(run: &seat_ports::RunId) -> String {
+fn session_of(run: &worker_ports::RunId) -> String {
     uuid::Uuid::new_v5(
         &uuid::Uuid::NAMESPACE_URL,
         format!("ctxloom-next:session:{run}").as_bytes(),
@@ -305,10 +305,10 @@ fn session_of(run: &seat_ports::RunId) -> String {
 /// Whether a turn runs, for the one question of whether a message that cuts it cuts something. On a pipe the body knows: the agent's own
 /// turn, or a message given and not answered. On a terminal only the hooks say: a steer that Claude read inside a running tool may have
 /// no hook, and its message stays written for good, so a written message is no turn there; an urgent on an idle terminal asks no cut.
-fn a_turn_runs(at: SeatedAt, ledger: &Ledger) -> bool {
+fn a_turn_runs(at: WorkerAt, ledger: &Ledger) -> bool {
     match at {
-        SeatedAt::Pipes => ledger.turn_runs(),
-        SeatedAt::Terminal => ledger.agent_turn(),
+        WorkerAt::Pipes => ledger.turn_runs(),
+        WorkerAt::Terminal => ledger.agent_turn(),
     }
 }
 
@@ -365,7 +365,7 @@ struct Plan {
     launch: Launch,
     spec: ChildSpec,
     made: Surrounded,
-    seat: SeatName,
+    worker: WorkerName,
 }
 
 impl Shared {
@@ -405,7 +405,7 @@ impl Shared {
     fn check(&self, order: &StartOrder) -> Result<(), StartError> {
         if order.at != self.at {
             return Err(StartError::new(
-                "the order is for a seat of another kind than this body serves",
+                "the order is for a worker of another kind than this body serves",
             ));
         }
         if order.role.place == Place::Container {
@@ -449,7 +449,7 @@ impl Shared {
         };
         let engine = self.eq.program.name().to_string();
         let launch = match order.at {
-            SeatedAt::Pipes => {
+            WorkerAt::Pipes => {
                 let command = self
                     .eq
                     .program
@@ -462,7 +462,7 @@ impl Shared {
                     command,
                 )
             }
-            SeatedAt::Terminal => {
+            WorkerAt::Terminal => {
                 let request = TurnRequest {
                     prompt: String::new(),
                     home,
@@ -497,14 +497,14 @@ impl Shared {
             launch,
             spec,
             made,
-            seat: order.seat.clone(),
+            worker: order.worker.clone(),
         })
     }
 
     /// What the program's adapter says to its launch: go on with the turn that was cut (by itself), or not; and, for a child,
     /// wait out a usage limit unattended. Never after a cut on purpose: then the variable is taken out.
     fn apply_go_on(&self, launch: &mut Launch, order: &StartOrder) {
-        let go_on = order.at == SeatedAt::Pipes && !order.continues.is_empty();
+        let go_on = order.at == WorkerAt::Pipes && !order.continues.is_empty();
         let variables = self.eq.conversations.launch_variables(go_on);
         for name in variables.unset {
             launch.env.remove(&name);
@@ -512,7 +512,7 @@ impl Shared {
         for (name, value) in variables.set {
             launch.env.insert(name, value);
         }
-        if order.at == SeatedAt::Pipes {
+        if order.at == WorkerAt::Pipes {
             for (name, value) in variables.defaults {
                 if !self.waits_out_limit {
                     // Not even what the person's own environment says: a one-off request does not wait.
@@ -537,11 +537,11 @@ impl Shared {
                 "the run was stopped before its agent was launched",
             ));
         }
-        state.seat = Some(plan.seat.clone());
+        state.worker = Some(plan.worker.clone());
         state.waits_out = self.eq.conversations.waits_out_limit(&plan.launch.env);
         match self.at {
-            SeatedAt::Pipes => self.launch_pipes(&mut state, &plan),
-            SeatedAt::Terminal => self.launch_terminal(&mut state, plan),
+            WorkerAt::Pipes => self.launch_pipes(&mut state, &plan),
+            WorkerAt::Terminal => self.launch_terminal(&mut state, plan),
         }
     }
 
@@ -591,7 +591,7 @@ impl Shared {
                     .or_else(|| plan.spec.session_id.clone())
             })
             .flatten();
-        spawn_thread("seat-runner-watch", move || {
+        spawn_thread("worker-runner-watch", move || {
             if let Some(native_id) = known {
                 shared.started(native_id, &process);
             }
@@ -626,7 +626,7 @@ impl Shared {
                 if let Err(cannot) = self.eq.ending.end_started(running.pid()) {
                     why = format!("{why}; and it could not be ended: {cannot}");
                 }
-                let _ = spawn_thread("seat-runner-reap", move || drop(running.finish()));
+                let _ = spawn_thread("worker-runner-reap", move || drop(running.finish()));
                 return Err(StartError::new(why));
             }
         };
@@ -637,7 +637,7 @@ impl Shared {
             tree: None,
         });
         let shared = Arc::clone(self);
-        spawn_thread("seat-runner-watch", move || shared.wait_terminal(running))
+        spawn_thread("worker-runner-watch", move || shared.wait_terminal(running))
     }
 
     /// The agent has started, once: told when the run knows its conversation (a program that is silent until it is first written
@@ -681,7 +681,7 @@ impl Shared {
                         let asked = std::mem::take(&mut state.cut_asked) || state.stopping;
                         if dead && !asked {
                             // The agent died in its turn and nobody asked it to: that is no end of the turn. Its messages stay given and
-                            // unanswered, and the exit that follows is what the seat is told, so that they are given back.
+                            // unanswered, and the exit that follows is what the worker is told, so that they are given back.
                             continue;
                         }
                         let named = state.ledger.turn_ended(&message_ids);
@@ -731,7 +731,7 @@ impl Shared {
         let Some(live) = live else { return };
         let shared = Arc::clone(this);
         // Its failure to start is the kill's to make good: the exit is awaited by the watcher, whatever this does.
-        let _ = spawn_thread("seat-runner-limit", move || {
+        let _ = spawn_thread("worker-runner-limit", move || {
             stop_pipes(&shared, &live, LIMIT_GRACE);
         });
     }
@@ -796,7 +796,7 @@ impl Shared {
 fn gone_process(pid: u32) -> Process {
     Process {
         pid,
-        started: seat_ports::GONE_START.to_owned(),
+        started: worker_ports::GONE_START.to_owned(),
         place: String::new(),
     }
 }
@@ -845,8 +845,8 @@ fn spawn_thread(name: &str, work: impl FnOnce() + Send + 'static) -> Result<(), 
 impl AgentBody for RunnerBody {
     fn ways(&self) -> &'static [Way] {
         match self.shared.at {
-            SeatedAt::Pipes => ways_of(ChildEngine::deliveries(&*self.shared.eq.program)),
-            SeatedAt::Terminal => ways_of(self.shared.eq.wake.deliveries()),
+            WorkerAt::Pipes => ways_of(ChildEngine::deliveries(&*self.shared.eq.program)),
+            WorkerAt::Terminal => ways_of(self.shared.eq.wake.deliveries()),
         }
     }
 
@@ -872,12 +872,12 @@ impl AgentBody for RunnerBody {
         let result = (|| {
             shared.check(&order)?;
             shared.eq.moments.reached(START_BEFORE_LAUNCH);
-            // The moments of this seat's own: the agent is about to be given its guidance with its launch.
+            // The moments of this worker's own: the agent is about to be given its guidance with its launch.
             for what in ["agent-receives-guidance", "before-launch"] {
                 shared
                     .eq
                     .moments
-                    .reached(Moment::of_seat(order.seat.as_str(), what));
+                    .reached(Moment::of_worker(order.worker.as_str(), what));
             }
             if shared.state().stopping {
                 return Err(StartError::new(
@@ -891,7 +891,7 @@ impl AgentBody for RunnerBody {
                 for message in &order.continues {
                     state
                         .ledger
-                        .took(&program_id(&order.seat, message), message);
+                        .took(&program_id(&order.worker, message), message);
                 }
             }
             shared.launch(plan)
@@ -913,9 +913,9 @@ impl AgentBody for RunnerBody {
 
     fn will_hand_over(&self, messages: &[MessageId]) {
         let mut state = self.shared.state();
-        let seat = state.seat.clone().unwrap_or_else(|| SeatName::from(""));
+        let worker = state.worker.clone().unwrap_or_else(|| WorkerName::from(""));
         for message in messages {
-            state.ledger.decide(&program_id(&seat, message), message);
+            state.ledger.decide(&program_id(&worker, message), message);
         }
     }
 
@@ -923,10 +923,10 @@ impl AgentBody for RunnerBody {
         let shared = &self.shared;
         let not_taken = |why: &str| NotGiven::NotTaken(NotTaken::new(why));
         // A runner that is held here lets nothing be handed over.
-        let seat = self.reach_held();
+        let worker = self.reach_held();
         let (live, uuid) = {
             let mut state = shared.state();
-            let own = state.seat.clone().unwrap_or_else(|| SeatName::from(""));
+            let own = state.worker.clone().unwrap_or_else(|| WorkerName::from(""));
             let uuid = program_id(&own, &given.message);
             // What the run decided on and this call does not begin is given up at once, whatever the reason: a turn that ends
             // would go on for it for ever, and nothing else forgets it.
@@ -947,7 +947,7 @@ impl AgentBody for RunnerBody {
                     "the program does not take the message in that way",
                 ));
             }
-            if shared.at == SeatedAt::Pipes && given.way == Way::Wake && state.ledger.turn_runs() {
+            if shared.at == WorkerAt::Pipes && given.way == Way::Wake && state.ledger.turn_runs() {
                 state.ledger.forget(&uuid);
                 return Err(not_taken(
                     "a turn runs: a wake is handed over when it has ended",
@@ -966,7 +966,7 @@ impl AgentBody for RunnerBody {
             shared
                 .eq
                 .moments
-                .reached(Moment::of_seat(seat.as_str(), what));
+                .reached(Moment::of_worker(worker.as_str(), what));
         }
         if shared.state().stopping {
             self.forget(&uuid);
@@ -979,7 +979,7 @@ impl AgentBody for RunnerBody {
         shared
             .eq
             .moments
-            .reached(Moment::of_seat(seat.as_str(), "handover-made"));
+            .reached(Moment::of_worker(worker.as_str(), "handover-made"));
         self.settle(&uuid, &given, answer)
     }
 
@@ -992,8 +992,8 @@ impl AgentBody for RunnerBody {
         };
         let Some(live) = live else { return };
         match shared.at {
-            SeatedAt::Pipes => stop_pipes(shared, &live, grace),
-            SeatedAt::Terminal => stop_terminal(shared, &live, grace),
+            WorkerAt::Pipes => stop_pipes(shared, &live, grace),
+            WorkerAt::Terminal => stop_terminal(shared, &live, grace),
         }
         shared.wait_answered(grace.min(KILL_WAIT));
     }
@@ -1006,7 +1006,7 @@ impl Shared {
             return Written::NotTaken("no right to feed was minted".to_string());
         };
         match self.at {
-            SeatedAt::Pipes => {
+            WorkerAt::Pipes => {
                 let message = ChildMessage::new(uuid, given.text.clone());
                 match live.feed.send(
                     recorded,
@@ -1026,7 +1026,7 @@ impl Shared {
                     },
                 }
             }
-            SeatedAt::Terminal => {
+            WorkerAt::Terminal => {
                 match live
                     .feed
                     .post_wake(recorded, delivery_of(given.way), &given.text)
@@ -1053,19 +1053,19 @@ enum Written {
 }
 
 impl RunnerBody {
-    /// The moment of this seat's own where a held runner waits; the seat's name, for what follows.
-    fn reach_held(&self) -> SeatName {
-        let seat = self
+    /// The moment of this worker's own where a held runner waits; the worker's name, for what follows.
+    fn reach_held(&self) -> WorkerName {
+        let worker = self
             .shared
             .state()
-            .seat
+            .worker
             .clone()
-            .unwrap_or_else(|| SeatName::from(""));
+            .unwrap_or_else(|| WorkerName::from(""));
         self.shared
             .eq
             .moments
-            .reached(Moment::of_seat(seat.as_str(), "held"));
-        seat
+            .reached(Moment::of_worker(worker.as_str(), "held"));
+        worker
     }
 
     fn forget(&self, uuid: &str) {
@@ -1109,7 +1109,7 @@ fn stop_pipes(shared: &Arc<Shared>, live: &Live, grace: Duration) {
         let control = Arc::clone(control);
         let half = grace / 2;
         // Its result is the exit, which the watcher tells; a failure of the end is the kill's to make good.
-        let _ = spawn_thread("seat-runner-end", move || {
+        let _ = spawn_thread("worker-runner-end", move || {
             let _ = control.end(half, None);
         });
     }

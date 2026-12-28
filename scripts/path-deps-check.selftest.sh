@@ -128,7 +128,7 @@ members = ["crates/*/*/*"]'
 nextlock_clean='version = 4
 
 [[package]]
-name = "seat-rules"
+name = "worker-rules"
 version = "0.1.0"
 
 [[package]]
@@ -136,11 +136,11 @@ name = "rust-support-thing"
 version = "0.1.0"
 source = "git+https://github.com/benjaminabbitt/rust-support?rev=0123456789abcdef0123456789abcdef01234567#0123456789abcdef0123456789abcdef01234567"'
 member='[package]
-name = "seat-rules"
+name = "worker-rules"
 version = "0.1.0"'
 base() { # name, then extra pairs: a clean next/ plus the given files
   local n=$1; shift
-  fixture "$n" next/Cargo.toml "$nextpkg" next/crates/core/domain/seat-rules/Cargo.toml "$member" \
+  fixture "$n" next/Cargo.toml "$nextpkg" next/crates/core/domain/worker-rules/Cargo.toml "$member" \
     next/Cargo.lock "$nextlock_clean" next/old-crates.allow "# none" "$@"
 }
 nexpect 0 "$(base next-clean)" "a clean next/"
@@ -196,7 +196,7 @@ run-ports = { path = \"../crates/core/ports/run-ports\" }")" "a manifest dependi
 nexpect 0 "$(base dep-listed next/Cargo.toml "$nextpkg
 [workspace.dependencies]
 pty-unix = { path = \"../crates/adapters/driven/pty-unix\" }" next/old-crates.allow "pty-unix")" "a manifest depending by path on a listed old crate"
-nexpect 1 "$(base dep-renamed next/crates/core/domain/seat-rules/Cargo.toml "$member
+nexpect 1 "$(base dep-renamed next/crates/core/domain/worker-rules/Cargo.toml "$member
 [dependencies]
 alias = { path = \"../../../../../crates/core/ports/run-ports\", package = \"run-ports\" }")" "a renamed path dependency is judged by its package"
 

@@ -1,19 +1,19 @@
-//! The one place that makes a stream's root from a name: the seat's shared function (`seat-rules`), so that the daemon, the
-//! runner and every test make the same root from the same name. A run's id (`NAME.N`) is made by the seat and arrives in the
+//! The one place that makes a stream's root from a name: the worker's shared function (`worker-rules`), so that the daemon, the
+//! runner and every test make the same root from the same name. A run's id (`NAME.N`) is made by the worker and arrives in the
 //! daemon's order or on the command line: the runner never makes one.
 
 use angzarr_embedded::v1::Uuid;
 use run::domain::RunRoot;
-use seat_ports::{RunId, SeatName};
+use worker_ports::{RunId, WorkerName};
 
-/// The root of the seat's stream, in the daemon's store.
-pub fn seat_root(seat: &SeatName) -> Uuid {
-    Uuid::from_bytes(seat_rules::seat_root(seat.as_str()))
+/// The root of the worker's stream, in the daemon's store.
+pub fn worker_root(worker: &WorkerName) -> Uuid {
+    Uuid::from_bytes(worker_rules::worker_root(worker.as_str()))
 }
 
 /// The root of the run's stream, in the run's own store.
 pub fn run_uuid(run: &RunId) -> Uuid {
-    Uuid::from_bytes(seat_rules::run_root(run.as_str()))
+    Uuid::from_bytes(worker_rules::run_root(run.as_str()))
 }
 
 pub fn run_root(run: &RunId) -> RunRoot {

@@ -6,15 +6,15 @@ use crate::domain::*;
 use crate::testing::*;
 use words::domain::{Ending, Way};
 
-fn clear(caller: Caller) -> ClearSeat {
-    ClearSeat { caller }
+fn clear(caller: Caller) -> ClearWorker {
+    ClearWorker { caller }
 }
 
-fn wanted(events: &[SeatEvent]) -> Vec<(u32, String)> {
+fn wanted(events: &[WorkerEvent]) -> Vec<(u32, String)> {
     events
         .iter()
         .filter_map(|e| match e {
-            SeatEvent::TitleWanted(w) => Some((w.key, w.text.clone())),
+            WorkerEvent::TitleWanted(w) => Some((w.key, w.text.clone())),
             _ => None,
         })
         .collect()
@@ -39,8 +39,8 @@ fn called(key: u32, attempt: u32) -> RecordTitleCalled {
     RecordTitleCalled { key, attempt }
 }
 
-fn retitle(title: &str, caller: Caller) -> RetitleSeat {
-    RetitleSeat {
+fn retitle(title: &str, caller: Caller) -> RetitleWorker {
+    RetitleWorker {
         title: title.to_owned(),
         caller,
     }
@@ -59,7 +59,7 @@ fn the_task_is_the_first_message_and_a_title_is_wanted_of_it_once() {
 fn the_answer_is_taken_once_and_made_safe() {
     let mut w = World::working();
     let events = w.fact(title(0, "\u{1b}[31m\"Checking tests\"\nmore"));
-    let [SeatEvent::TitleSet(set)] = events.as_slice() else {
+    let [WorkerEvent::TitleSet(set)] = events.as_slice() else {
         panic!("{events:?}")
     };
     assert_eq!((set.title.as_str(), set.by_hand), ("Checking tests", false));
@@ -102,7 +102,7 @@ fn a_clear_begins_the_next_conversation_whose_first_message_is_asked_of_again() 
     assert_eq!(wanted(&events), [(1, "text of m3".to_owned())]);
     w.fact(ended(RUN1, Ending::Cleared, 100));
     let events = w.fact(title(1, "Writing docs"));
-    let [SeatEvent::TitleSet(set)] = events.as_slice() else {
+    let [WorkerEvent::TitleSet(set)] = events.as_slice() else {
         panic!()
     };
     assert_eq!(set.key, 1);
@@ -112,7 +112,7 @@ fn a_clear_begins_the_next_conversation_whose_first_message_is_asked_of_again() 
 fn the_title_that_the_person_set_stays_and_the_model_does_not_replace_it() {
     let mut w = World::working();
     let events = w.cmd(retitle("Night work", person())).expect("set");
-    let [SeatEvent::TitleSet(set)] = events.as_slice() else {
+    let [WorkerEvent::TitleSet(set)] = events.as_slice() else {
         panic!()
     };
     assert_eq!(
@@ -186,7 +186,7 @@ fn a_call_that_met_a_usage_limit_is_tried_again_once_when_the_limit_has_lifted()
     // The alarm at another moment is no alarm of this retry.
     assert!(w.fact(alarm("title-retry", 4999)).is_empty());
     let events = w.fact(alarm("title-retry", 5000));
-    let [SeatEvent::TitleWanted(wanted)] = events.as_slice() else {
+    let [WorkerEvent::TitleWanted(wanted)] = events.as_slice() else {
         panic!("{events:?}")
     };
     assert_eq!(
@@ -235,7 +235,7 @@ fn a_retitle_without_a_title_asks_the_model_anew_under_a_new_try_and_gives_way_t
     w.fact(title(0, "First"));
     w.cmd(retitle("Night work", person())).expect("set by hand");
     let events = w.cmd(retitle("", person())).expect("asked anew");
-    let [SeatEvent::TitleWanted(wanted)] = events.as_slice() else {
+    let [WorkerEvent::TitleWanted(wanted)] = events.as_slice() else {
         panic!("{events:?}")
     };
     assert_eq!(
@@ -245,7 +245,7 @@ fn a_retitle_without_a_title_asks_the_model_anew_under_a_new_try_and_gives_way_t
     );
     assert_eq!(names(&w.fact(called(0, 1))), ["TitleCalled"]);
     let events = w.fact(title(0, "Second"));
-    let [SeatEvent::TitleSet(set)] = events.as_slice() else {
+    let [WorkerEvent::TitleSet(set)] = events.as_slice() else {
         panic!("{events:?}")
     };
     assert_eq!((set.title.as_str(), set.by_hand), ("Second", false));
@@ -282,7 +282,7 @@ fn a_notice_of_ctxloom_is_no_first_message_to_make_a_title_of() {
 }
 
 /// Review of 28 December (second round), finding 13: the conversation that a resume asked for was never written, so the run begins
-/// another. That is no clear of the person's: the title of the conversation stays the seat's one, and is not dropped and paid for again.
+/// another. That is no clear of the person's: the title of the conversation stays the worker's one, and is not dropped and paid for again.
 #[test]
 fn a_new_conversation_in_place_of_one_that_was_never_written_is_no_clear() {
     let mut w = World::working();
@@ -290,7 +290,7 @@ fn a_new_conversation_in_place_of_one_that_was_never_written_is_no_clear() {
     assert_eq!(w.state().cleared, 0);
     w.cmd(stop(person())).expect("stopped");
     w.fact(ended(RUN1, Ending::Stopped, 100));
-    w.cmd(ResumeSeat { times: times() }).expect("resumed");
+    w.cmd(ResumeWorker { times: times() }).expect("resumed");
     // The run asked to resume conv-1, whose file was never written: its agent begins conv-2.
     let events = w.fact(started(RUN2, "conv-2"));
     assert_eq!(names(&events), ["AgentStarted"]);

@@ -11,10 +11,10 @@
 mod support;
 
 use runner_app::{tried_until_recorded, RunFacts};
-use seat_ports::{MaybeGiven, NotGiven, NotTaken, Process, RunRecord as _, Seen};
 use support::{command, names, open, root, text, Rig, LIMIT};
 use test_dir::TestDir;
 use words::domain::{Ending, Way};
+use worker_ports::{MaybeGiven, NotGiven, NotTaken, Process, RunRecord as _, Seen};
 
 fn conversation() -> Seen {
     Seen::AgentStarted {
@@ -114,7 +114,7 @@ async fn a_message_posted_to_a_ready_agent_is_given_in_its_way() {
         .wait("the hand-over", |b| !b.handed.lock().unwrap().is_empty());
     let handed = rig.body.handed.lock().unwrap().clone();
     assert_eq!(handed[0].message.to_string(), "m2");
-    assert_eq!(handed[0].way, seat_ports::Way::Steer);
+    assert_eq!(handed[0].way, worker_ports::Way::Steer);
 }
 
 /// RUN-FEED-004: what one decision hands over is known to the body, all of it, before any of it is handed over: the agent can end its
@@ -240,7 +240,7 @@ async fn a_message_that_was_refused_is_given_again_when_the_run_offers_it_again(
     rig.facts
         .tell(Seen::TurnEnded {
             messages: vec![],
-            how: seat_ports::TurnEnd::Answered,
+            how: worker_ports::TurnEnd::Answered,
             text: String::new(),
         })
         .await
@@ -393,7 +393,7 @@ async fn a_write_that_is_refused_is_tried_until_it_is_recorded_or_the_run_is_ove
             let n = tries.fetch_add(1, Ordering::SeqCst);
             async move {
                 if n < 2 {
-                    Err(seat_ports::RecordError::new("the disk is full"))
+                    Err(worker_ports::RecordError::new("the disk is full"))
                 } else {
                     Ok(())
                 }
@@ -414,7 +414,7 @@ async fn a_write_that_is_refused_is_tried_until_it_is_recorded_or_the_run_is_ove
         || {
             tries.fetch_add(1, Ordering::SeqCst);
             over.store(true, Ordering::SeqCst);
-            async { Err(seat_ports::RecordError::new("the store is gone")) }
+            async { Err(worker_ports::RecordError::new("the store is gone")) }
         },
         || over.load(Ordering::SeqCst),
         std::time::Duration::from_millis(1),
@@ -459,7 +459,7 @@ async fn a_limit_that_is_waited_out_is_recorded_and_ends_nothing() {
     rig.begin(vec![]).await;
     ready(&rig).await;
     let limit = |at: u64| Seen::LimitReached {
-        until: Some(seat_ports::At::from_unix(std::time::Duration::from_secs(
+        until: Some(worker_ports::At::from_unix(std::time::Duration::from_secs(
             at,
         ))),
         waits_by_itself: true,
@@ -473,7 +473,7 @@ async fn a_limit_that_is_waited_out_is_recorded_and_ends_nothing() {
 }
 
 /// A limit that the program does not wait out is told twice (the stream's notice names the time, the turn's end none): the end
-/// of the run carries the time that was named, in the words that the seat reads it by.
+/// of the run carries the time that was named, in the words that the worker reads it by.
 #[tokio::test]
 async fn a_limit_told_twice_ends_the_run_with_the_time_that_was_named() {
     let dir = TestDir::new("runner-app");
@@ -481,7 +481,7 @@ async fn a_limit_told_twice_ends_the_run_with_the_time_that_was_named() {
     rig.begin(vec![]).await;
     ready(&rig).await;
     let told = |until: Option<u64>| Seen::LimitReached {
-        until: until.map(|at| seat_ports::At::from_unix(std::time::Duration::from_secs(at))),
+        until: until.map(|at| worker_ports::At::from_unix(std::time::Duration::from_secs(at))),
         waits_by_itself: false,
     };
     rig.facts.tell(told(Some(900))).await.expect("noted");
@@ -557,7 +557,7 @@ async fn an_agent_that_goes_on_with_a_cut_turn_is_not_given_what_it_holds() {
     rig.facts
         .tell(Seen::TurnEnded {
             messages: vec!["m1".into(), "m2".into()],
-            how: seat_ports::TurnEnd::Answered,
+            how: worker_ports::TurnEnd::Answered,
             text: "done".into(),
         })
         .await
@@ -658,7 +658,7 @@ async fn a_message_posted_before_the_begin_is_given_to_the_agent_once() {
 }
 
 /// A stop that acts first: the agent is ended whether or not the stop could be recorded, and its exit is the stop's. Nothing that was
-/// recorded is left to tell the seat by another way.
+/// recorded is left to tell the worker by another way.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_exit_after_a_stop_was_acted_on_is_a_stop_though_it_was_never_recorded() {
     let dir = TestDir::new("runner-app");

@@ -10,9 +10,9 @@ use std::time::Duration;
 
 use run::domain::AskEnd;
 use runner_app::{Desk, Settled, Unasked};
-use seat_ports::{Process, RunRecord as _, Seen};
 use support::{names, open, root, text, Rig, ASK_WAIT, BACKSTOP};
 use test_dir::TestDir;
+use worker_ports::{Process, RunRecord as _, Seen};
 
 const OPTIONS: [&str; 2] = ["allow-once", "deny"];
 
@@ -212,7 +212,7 @@ async fn an_ask_is_closed_with_its_turn() {
     rig.facts
         .tell(Seen::TurnEnded {
             messages: vec!["m1".into()],
-            how: seat_ports::TurnEnd::Cut,
+            how: worker_ports::TurnEnd::Cut,
             text: String::new(),
         })
         .await

@@ -1,8 +1,8 @@
-//! DefaultStopToRun: a stop that the seat wished is asked of the run, in a reactor of its own so that it is never behind a message
+//! DefaultStopToRun: a stop that the worker wished is asked of the run, in a reactor of its own so that it is never behind a message
 //! that cannot be delivered. A run that has ended needs no stop: the verdict says so, and the event is handled with nothing.
 
 use run::domain::{RunRoot, StopRun};
-use seat::domain::StopWished;
+use worker::domain::StopWished;
 
 use crate::default_post_to_run::over;
 use crate::domain::*;

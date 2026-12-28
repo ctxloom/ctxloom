@@ -5,8 +5,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use file_system::Fs;
-use seat_host::Places;
 use test_dir::TestDir;
+use worker_host::Places;
 
 use super::*;
 

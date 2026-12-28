@@ -363,7 +363,7 @@ fn a_missing_nats_server_is_named_and_the_daemon_goes_on() {
 /// the daemon says "serving, protocol 1" on it; a killed bus comes back where it was, and the daemon is still there.
 #[test]
 fn the_real_bus_is_kept_and_the_daemon_says_it_serves_on_it() {
-    use seat_bus::{client_options, KeyFile, Keys};
+    use worker_bus::{client_options, KeyFile, Keys};
     let mut home = Home::new();
     home.start_supervisor(&real_nats(), "a.log");
     until("a daemon serves", || daemon_serves(&home).is_some());
@@ -425,7 +425,7 @@ fn the_real_bus_is_kept_and_the_daemon_says_it_serves_on_it() {
 /// the bus is started again, so that no race is waited for.
 #[test]
 fn the_daemon_follows_a_bus_that_comes_back_on_another_port() {
-    use seat_bus::{client_options, KeyFile, Keys};
+    use worker_bus::{client_options, KeyFile, Keys};
     let mut home = Home::new();
     // The bus is started again after a wait that leaves the test time to take its port.
     let child = home
@@ -483,7 +483,7 @@ fn the_daemon_follows_a_bus_that_comes_back_on_another_port() {
 /// there, one of another version, and one of the pinned version that is not the pinned file.
 #[test]
 fn a_nats_server_that_is_missing_other_or_altered_is_named_with_what_to_do() {
-    let pinned = seat_bus::Expected::pinned().version;
+    let pinned = worker_bus::Expected::pinned().version;
     for (kind, version, words) in [
         ("missing", None, "nats-server is not at"),
         ("other", Some("v1.0.0".to_string()), "says v1.0.0"),

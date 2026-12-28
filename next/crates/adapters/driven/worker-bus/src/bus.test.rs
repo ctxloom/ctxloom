@@ -36,7 +36,7 @@ const ANSWERS: &str = "echo 'nats-server: v2.14.10'";
 /// A `nats-server` that is not there is named by its path, with what to do about it.
 #[test]
 fn a_missing_nats_server_is_named_with_what_to_do() {
-    let dir = TestDir::new("seat-bus");
+    let dir = TestDir::new("worker-bus");
     let missing = dir.path().join("nats-server");
     let err = bus_with(dir.path(), &missing).prepare().unwrap_err();
     assert_eq!(
@@ -49,7 +49,7 @@ fn a_missing_nats_server_is_named_with_what_to_do() {
     let message = EN_US
         .1
         .lines()
-        .find(|l| l.starts_with("seat-bus-binary-missing"))
+        .find(|l| l.starts_with("worker-bus-binary-missing"))
         .unwrap();
     assert!(message.contains("{ $path }") && message.contains("install ctxloom again"));
 }
@@ -57,7 +57,7 @@ fn a_missing_nats_server_is_named_with_what_to_do() {
 /// A file that cannot be run, and one that says no version, are named as unusable.
 #[test]
 fn a_nats_server_that_cannot_be_run_or_says_no_version_is_unusable() {
-    let dir = TestDir::new("seat-bus");
+    let dir = TestDir::new("worker-bus");
     let plain = dir.path().join("plain");
     real_fs()
         .write_atomic(
@@ -78,7 +78,7 @@ fn a_nats_server_that_cannot_be_run_or_says_no_version_is_unusable() {
 /// A nats-server of another version is named with the version it says and the one wanted, and with what to do.
 #[test]
 fn a_nats_server_of_another_version_is_named_with_both_versions() {
-    let dir = TestDir::new("seat-bus");
+    let dir = TestDir::new("worker-bus");
     let other = program(dir.path(), "other", "echo hello");
     let err = bus_with(dir.path(), &other).prepare().unwrap_err();
     assert_eq!(
@@ -92,7 +92,7 @@ fn a_nats_server_of_another_version_is_named_with_both_versions() {
     let message = EN_US
         .1
         .lines()
-        .find(|l| l.starts_with("seat-bus-binary-version"))
+        .find(|l| l.starts_with("worker-bus-binary-version"))
         .unwrap();
     assert!(message.contains("{ $found }") && message.contains("{ $expected }"));
     assert!(message.contains("install ctxloom again"), "{message}");
@@ -102,7 +102,7 @@ fn a_nats_server_of_another_version_is_named_with_both_versions() {
 /// what to do; the file that is the wanted one is let through.
 #[test]
 fn a_nats_server_that_is_not_the_wanted_file_is_altered() {
-    let dir = TestDir::new("seat-bus");
+    let dir = TestDir::new("worker-bus");
     let nats = program(dir.path(), "nats-server", ANSWERS);
     let wanted = "0".repeat(64);
     let err = bus_expecting(dir.path(), &nats, Some(wanted.clone()))
@@ -123,7 +123,7 @@ fn a_nats_server_that_is_not_the_wanted_file_is_altered() {
     let message = EN_US
         .1
         .lines()
-        .find(|l| l.starts_with("seat-bus-binary-altered"))
+        .find(|l| l.starts_with("worker-bus-binary-altered"))
         .unwrap();
     assert!(message.contains("{ $found }") && message.contains("install ctxloom again"));
     bus_expecting(dir.path(), &nats, Some(actual.clone()))
@@ -149,7 +149,7 @@ fn the_wanted_nats_server_is_the_pinned_one() {
 /// Prepared: the key is made, the config holds it and is 0600, the command line has no key and the url is the loopback's.
 #[test]
 fn prepare_writes_the_config_with_the_key_and_the_command_holds_none() {
-    let dir = TestDir::new("seat-bus");
+    let dir = TestDir::new("worker-bus");
     let nats = program(dir.path(), "nats-server", ANSWERS);
     let bus = bus_with(dir.path(), &nats);
     let launch = bus.prepare().unwrap();
@@ -172,7 +172,7 @@ fn prepare_writes_the_config_with_the_key_and_the_command_holds_none() {
 /// A bus started again comes back where it was, when that port is free: its clients reconnect to the address they have.
 #[test]
 fn a_bus_started_again_keeps_its_port_while_it_is_free() {
-    let dir = TestDir::new("seat-bus");
+    let dir = TestDir::new("worker-bus");
     let nats = program(dir.path(), "nats-server", ANSWERS);
     let bus = bus_with(dir.path(), &nats);
     let first = bus.prepare().unwrap();
@@ -182,7 +182,7 @@ fn a_bus_started_again_keeps_its_port_while_it_is_free() {
 /// When another has taken the port, the bus takes another and the record says so.
 #[test]
 fn a_bus_whose_port_was_taken_takes_another() {
-    let dir = TestDir::new("seat-bus");
+    let dir = TestDir::new("worker-bus");
     let nats = program(dir.path(), "nats-server", ANSWERS);
     let bus = bus_with(dir.path(), &nats);
     let first = bus.prepare().unwrap();
@@ -196,7 +196,7 @@ fn a_bus_whose_port_was_taken_takes_another() {
 /// A key file that others can read stops the start, naming the file.
 #[test]
 fn an_exposed_key_stops_the_start() {
-    let dir = TestDir::new("seat-bus");
+    let dir = TestDir::new("worker-bus");
     let nats = program(dir.path(), "nats-server", ANSWERS);
     let bus = bus_with(dir.path(), &nats);
     bus.prepare().unwrap();

@@ -1,5 +1,5 @@
 use process_env::EnvSnapshot;
-use seat_test_support::{NATS_SERVER_VARIABLE, TEST_HOME_VARIABLE};
+use worker_test_support::{NATS_SERVER_VARIABLE, TEST_HOME_VARIABLE};
 
 use super::*;
 
@@ -26,10 +26,10 @@ fn a_test_home_names_the_bus_program_it_runs_and_the_real_program_names_none() {
 #[test]
 fn a_test_home_can_tell_a_process_another_protocol_and_the_default_is_the_programs_own() {
     let dir = test_dir::TestDir::new("seams-protocol");
-    assert_eq!(seat_test_support::protocol_of(dir.path()), None);
+    assert_eq!(worker_test_support::protocol_of(dir.path()), None);
     assert_eq!(runner_wire::spoken(), runner_wire::PROTOCOL);
-    std::fs::write(dir.path().join(seat_test_support::PROTOCOL_FILE), "7\n").unwrap();
-    assert_eq!(seat_test_support::protocol_of(dir.path()), Some(7));
+    std::fs::write(dir.path().join(worker_test_support::PROTOCOL_FILE), "7\n").unwrap();
+    assert_eq!(worker_test_support::protocol_of(dir.path()), Some(7));
     runner_wire::speak(7);
     assert_eq!(runner_wire::spoken(), 7);
     assert!(!runner_wire::compatible(runner_wire::PROTOCOL, 7));
@@ -40,20 +40,23 @@ fn a_test_home_can_tell_a_process_another_protocol_and_the_default_is_the_progra
 #[test]
 fn an_ending_in_a_test_home_cannot_end_what_the_home_names_and_ends_the_rest() {
     struct Real;
-    impl seat_ports::Ending for Real {
-        fn identify(&self, pid: u32) -> Result<seat_ports::Process, seat_ports::CannotIdentify> {
+    impl worker_ports::Ending for Real {
+        fn identify(
+            &self,
+            pid: u32,
+        ) -> Result<worker_ports::Process, worker_ports::CannotIdentify> {
             Ok(process(pid))
         }
         fn end(
             &self,
-            _: &seat_ports::Process,
+            _: &worker_ports::Process,
             _: std::time::Duration,
-        ) -> Result<seat_ports::Ended, seat_ports::CannotEnd> {
-            Ok(seat_ports::Ended::Gone)
+        ) -> Result<worker_ports::Ended, worker_ports::CannotEnd> {
+            Ok(worker_ports::Ended::Gone)
         }
     }
-    fn process(pid: u32) -> seat_ports::Process {
-        seat_ports::Process {
+    fn process(pid: u32) -> worker_ports::Process {
+        worker_ports::Process {
             pid,
             started: "1".into(),
             place: String::new(),

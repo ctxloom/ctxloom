@@ -33,7 +33,7 @@ const ALL: &[Way] = &[Way::Wake, Way::Steer, Way::Urgent, Way::Interrupt];
 
 fn begin(texts: Vec<Text>, ways: &[Way]) -> BeginRun {
     BeginRun {
-        seat: "amber-quiet-heron".to_owned(),
+        worker: "amber-quiet-heron".to_owned(),
         loadout: loadout(ways),
         resume: String::new(),
         texts,
@@ -194,7 +194,7 @@ fn a_run_records_what_it_was_launched_with_first() {
         panic!("one RunBegun, not {events:?}");
     };
     assert_eq!(begun.loadout, cmd.loadout);
-    assert_eq!(begun.seat, "amber-quiet-heron");
+    assert_eq!(begun.worker, "amber-quiet-heron");
     assert_eq!(begun.protocol, 1);
 }
 
@@ -466,7 +466,7 @@ fn an_interrupt_cuts_the_turn_and_its_late_end_does_not_end_the_new_one() {
     assert_eq!(ids(&s.turn_ended(&["m2"], TurnEnd::Answered)), ["m3"]);
 }
 
-/// Nothing is handed over after a stop was asked: it waits, and goes to the seat's next run.
+/// Nothing is handed over after a stop was asked: it waits, and goes to the worker's next run.
 #[test]
 fn nothing_is_handed_over_after_a_stop_was_asked() {
     let mut s = Scene::begun(ALL);
@@ -522,7 +522,7 @@ fn a_refusal_that_leaves_no_turn_lets_the_next_message_begin_one() {
 }
 
 /// After a run's end only what somebody still needs is recorded: a late turn end (its text is the transcript's), a late
-/// refusal or doubt (the seat must not take the message for lost), and a late start (it names the conversation). A late
+/// refusal or doubt (the worker must not take the message for lost), and a late start (it names the conversation). A late
 /// turn start tells nobody anything.
 #[test]
 fn after_the_end_only_what_is_still_needed_is_recorded() {
@@ -745,7 +745,7 @@ fn what_was_recorded_first_stands_when_a_stop_and_an_exit_cross() {
     assert_eq!(stop_first.0.ending(), Some(Ending::Stopped));
 }
 
-/// A second stop of a run that is stopping records nothing, nor does a stop of an ended run: the seat has the end.
+/// A second stop of a run that is stopping records nothing, nor does a stop of an ended run: the worker has the end.
 #[test]
 fn a_stop_is_asked_once_and_one_of_an_ended_run_records_nothing() {
     let mut s = Scene::ready(ALL);
@@ -979,9 +979,9 @@ fn no_message_has_a_field_for_a_secret() {
     }
 }
 
-// ---- a message accepted between the seat's wish and the run's start ----
+// ---- a message accepted between the worker's wish and the run's start ----
 
-/// The seat posts a message to a run that is wished and has not begun; the runner began it with the texts it fetched, which
+/// The worker posts a message to a run that is wished and has not begun; the runner began it with the texts it fetched, which
 /// may or may not hold that message, in whichever order the two reached the run: the agent has it once.
 #[test]
 fn a_message_posted_to_a_run_that_has_not_begun_reaches_the_agent_once_in_any_order() {
@@ -1124,7 +1124,7 @@ fn a_taken_message_sent_again_is_known() {
     assert!(s.0.post(&post(text("m1", Way::Wake))).unwrap().is_empty());
 }
 
-/// The conversation shows the turn over, or a person's seat leaves it behind: the messages are answered by the begin itself, and
+/// The conversation shows the turn over, or a person's worker leaves it behind: the messages are answered by the begin itself, and
 /// no turn runs; what is new goes to the agent as soon as it is up, and not before.
 #[test]
 fn a_turn_that_is_over_answers_the_messages_the_conversation_holds_at_the_begin() {
@@ -1196,7 +1196,7 @@ fn the_events_of_a_begin_that_took_messages_fold_the_same_way_replayed() {
 }
 
 /// An agent that dies in its turn records no end of it: the run's end is what ends the turn, and what was given in it stays
-/// unanswered, for the seat to give back.
+/// unanswered, for the worker to give back.
 #[test]
 fn the_end_of_a_run_ends_the_turn_it_was_in_and_leaves_its_messages_unanswered() {
     let mut s = Scene::ready(ALL);
@@ -1677,7 +1677,7 @@ fn nothing_is_handed_over_once_a_clear_is_asked() {
     assert_eq!(
         s.0.waiting().len(),
         1,
-        "it waits, to be told to the seat's next run"
+        "it waits, to be told to the worker's next run"
     );
 }
 
@@ -1731,7 +1731,7 @@ fn a_run_is_in_a_turn_from_the_hand_over_to_the_end_of_the_turn() {
     assert!(!s.0.in_a_turn(), "answered: idle again");
 }
 
-/// An end for an upgrade that comes while a clear waits for the turn is an upgrade, and the clear is the seat's to finish; once the
+/// An end for an upgrade that comes while a clear waits for the turn is an upgrade, and the clear is the worker's to finish; once the
 /// clear is due, the agent's end is the clear whatever it was.
 #[test]
 fn an_end_for_an_upgrade_while_a_clear_waits_is_an_upgrade_and_after_the_clear_is_due_it_is_the_clear(

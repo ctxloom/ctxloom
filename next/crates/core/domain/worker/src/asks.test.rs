@@ -1,4 +1,4 @@
-//! The permission asks of a seat: told once by the run, answered once by the person (recorded before it is passed on), ended
+//! The permission asks of a worker: told once by the run, answered once by the person (recorded before it is passed on), ended
 //! once however, and none left open by the end of its run.
 
 use crate::domain::*;
@@ -92,7 +92,7 @@ fn an_answer_is_for_an_offered_option_of_a_known_ask() {
 fn no_agent_answers_an_ask_not_its_own_and_not_another() {
     let mut w = World::working();
     w.fact(asked(RUN1, "c1"));
-    let not: NotThePerson = refusal(w.cmd(answer("c1", "allow-once", agent(SEAT))));
+    let not: NotThePerson = refusal(w.cmd(answer("c1", "allow-once", agent(WORKER))));
     assert_eq!(not.call, "c1");
     let not: NotThePerson = refusal(w.cmd(answer("c1", "allow-once", agent(BOSS))));
     assert_eq!(not.call, "c1");
@@ -126,7 +126,7 @@ fn an_answer_that_the_run_refused_as_too_late_leaves_the_ask_to_end_as_the_run_s
     w.cmd(answer("c1", "allow-once", person()))
         .expect("recorded");
     let ended = w.fact(ended_by_run(RUN1, "c1", AskHow::Declined, ""));
-    let [SeatEvent::AskEnded(e)] = ended.as_slice() else {
+    let [WorkerEvent::AskEnded(e)] = ended.as_slice() else {
         panic!("one end, not {ended:?}")
     };
     assert_eq!(e.how, AskHow::Declined);
@@ -142,7 +142,7 @@ fn the_end_of_a_run_ends_its_open_asks_and_only_those() {
     let closed: Vec<_> = events
         .iter()
         .filter_map(|e| match e {
-            SeatEvent::AskEnded(e) => Some((e.call.as_str(), e.how)),
+            WorkerEvent::AskEnded(e) => Some((e.call.as_str(), e.how)),
             _ => None,
         })
         .collect();
@@ -150,10 +150,10 @@ fn the_end_of_a_run_ends_its_open_asks_and_only_those() {
     assert!(
         events
             .iter()
-            .position(|e| matches!(e, SeatEvent::AskEnded(_)))
+            .position(|e| matches!(e, WorkerEvent::AskEnded(_)))
             > events
                 .iter()
-                .position(|e| matches!(e, SeatEvent::RunEnded(_))),
+                .position(|e| matches!(e, WorkerEvent::RunEnded(_))),
         "after the end that closes it"
     );
 }
@@ -163,7 +163,7 @@ fn a_runner_that_is_gone_leaves_no_ask_open() {
     let mut w = World::working();
     w.fact(asked(RUN1, "c1"));
     let events = w.fact(gone(RUN1, 300));
-    assert!(events
-        .iter()
-        .any(|e| matches!(e, SeatEvent::AskEnded(e) if e.call == "c1" && e.how == AskHow::Closed)));
+    assert!(events.iter().any(
+        |e| matches!(e, WorkerEvent::AskEnded(e) if e.call == "c1" && e.how == AskHow::Closed)
+    ));
 }

@@ -1,7 +1,7 @@
-//! Traits and types between a seat's parts: the agent body, the run record, the door keeper, the runner lock, clock and named moments.
+//! Traits and types between a worker's parts: the agent body, the run record, the door keeper, the runner lock, clock and named moments.
 //!
 //! Only traits and types: no clock is read, no thread started and no file touched here. The clock
-//! and the moments of the tests are in the crate `seat-test-support`.
+//! and the moments of the tests are in the crate `worker-test-support`.
 
 mod body;
 mod conversation;
@@ -17,27 +17,27 @@ mod records;
 mod time;
 
 pub use body::{
-    AgentBody, HandOver, MaybeGiven, NotGiven, NotTaken, Place, Role, SeatedAt, StartError,
-    StartOrder, PROTOCOL,
+    AgentBody, HandOver, MaybeGiven, NotGiven, NotTaken, Place, Role, StartError, StartOrder,
+    WorkerAt, PROTOCOL,
 };
 pub use conversation::{ConversationAt, Conversations, Holding, LaunchVariables, Looked};
-pub use door::{AskAnswer, DoorError, DoorKeeper, KeptTree, SeatInfo, Tool, ToolAnswer};
+pub use door::{AskAnswer, DoorError, DoorKeeper, KeptTree, Tool, ToolAnswer, WorkerInfo};
 pub use ending::{CannotEnd, CannotIdentify, Ended, Ending, GONE_START};
-pub use ids::{CallId, ConversationId, DoorAddress, Process, RunId, SeatName};
+pub use ids::{CallId, ConversationId, DoorAddress, Process, RunId, WorkerName};
 pub use lock::{Held, RunnerLock, Taken};
 pub use mode::{Mode, ModeReader};
 pub use model::{Model, ModelFailure};
 pub use person::{
     Cleared, Closed, ClosedChild, DaemonStopped, End, Entry, EntryDetail, EntryDone, EntryKind,
-    NotRemoved, OpenSeat, PersonFailure, PersonKeeper, Refusal, Reply, ResumeSeat, Retitled,
-    RunLine, SeatDetail, SeatRow, SendTo, Sent, Setting, SettingValue, Started, State, StateKind,
-    Stopped, TerminalOrder, Transcript, Turn, TurnHow, TurnMessage, WatchCursor, WatchItem,
-    Watched,
+    NotRemoved, OpenWorker, PersonFailure, PersonKeeper, Refusal, Reply, ResumeWorker, Retitled,
+    RunLine, SendTo, Sent, Setting, SettingValue, Started, State, StateKind, Stopped,
+    TerminalOrder, Transcript, Turn, TurnHow, TurnMessage, WatchCursor, WatchItem, Watched,
+    WorkerDetail, WorkerRow,
 };
 pub use record::{RecordError, RunRecord, Seen, TurnEnd};
 pub use records::{NoRecords, ReadFailure, Record, RunRecords, Runner};
-pub use seat_rules::{run_root, At, MessageId, Way};
 pub use time::{Clock, Moment, Moments, NoMoments};
+pub use worker_rules::{run_root, At, MessageId, Way};
 
 /// This crate's en-US messages, its name first.
 pub const EN_US: (&str, &str) = (
@@ -56,10 +56,10 @@ pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
         Box::new(ReadFailure::new("the file is damaged")),
         Box::new(DoorError::new("the run is not recorded")),
         Box::new(Taken::ByAnother {
-            seat: "brave-otter".into(),
+            worker: "brave-otter".into(),
         }),
         Box::new(Taken::Unreadable {
-            seat: "brave-otter".into(),
+            worker: "brave-otter".into(),
             ext_err_txt: "permission denied".into(),
         }),
         Box::new(CannotIdentify {

@@ -1,7 +1,7 @@
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use futures::future::BoxFuture;
-use seat_ports::{At, Clock};
+use worker_ports::{At, Clock};
 
 /// The real clock: the wall clock of the machine.
 ///

@@ -10,7 +10,7 @@ use test_dir::TestDir;
 use super::*;
 use crate::tests::{real_fs, Second};
 use crate::FileLocks;
-use seat_ports::RunnerLock;
+use worker_ports::RunnerLock;
 
 /// What a runner of the tests does: says what it was given on its output (the log), tells the test through a
 /// pipe by name that it has, and goes on living.
@@ -23,7 +23,7 @@ echo "descriptors:"
 readlink /proc/$$/fd/*
 echo "session $(cut -d' ' -f6 /proc/$$/stat) is-pid $$"
 echo "data $CTXLOOM_DATA_DIR passed $PASSED_VAR secret $SECRET_VAR"
-echo ready > "$SEAT_HOST_TEST_FIFO"
+echo ready > "$WORKER_HOST_TEST_FIFO"
 exec sleep 100
 "#;
 
@@ -48,18 +48,18 @@ struct Rig {
     tmp: TestDir,
     places: Places,
     fs: Arc<dyn Fs>,
-    seat: SeatName,
+    worker: WorkerName,
     run: RunId,
 }
 
 fn rig() -> Rig {
-    let tmp = TestDir::new("seat-host-spawn");
+    let tmp = TestDir::new("worker-host-spawn");
     let places = Places::at(tmp.path().join("data")).unwrap();
     Rig {
         tmp,
         places,
         fs: real_fs(),
-        seat: SeatName::from("brave-otter"),
+        worker: WorkerName::from("brave-otter"),
         run: RunId::from("run-1"),
     }
 }
@@ -94,7 +94,7 @@ impl Rig {
 
     fn log(&self) -> String {
         self.fs
-            .read_to_string(&self.places.runner_log(&self.seat).unwrap())
+            .read_to_string(&self.places.runner_log(&self.worker).unwrap())
             .unwrap()
     }
 
@@ -135,12 +135,12 @@ fn the_runner_is_started_alone_in_a_session_of_its_own() {
                 ("PATH", "/usr/bin:/bin".as_ref()),
                 ("SECRET_VAR", "do-not-pass".as_ref()),
                 ("PASSED_VAR", "pass-me".as_ref()),
-                ("SEAT_HOST_TEST_FIFO", fifo.as_os_str()),
+                ("WORKER_HOST_TEST_FIFO", fifo.as_os_str()),
             ]),
         )
         .pass("PASSED_VAR")
-        .pass("SEAT_HOST_TEST_FIFO");
-    let spawned = spawner.spawn(&rig.seat, &rig.run).unwrap();
+        .pass("WORKER_HOST_TEST_FIFO");
+    let spawned = spawner.spawn(&rig.worker, &rig.run).unwrap();
     let _ends = Alive(spawned.pid());
     rig.ready(&fifo);
     // SAFETY: closing what was opened above.
@@ -149,17 +149,17 @@ fn the_runner_is_started_alone_in_a_session_of_its_own() {
         libc::close(ends[1]);
     }
     let log = rig.log();
-    let seat_dir = rig.places.seat_dir(&rig.seat).unwrap();
+    let worker_dir = rig.places.worker_dir(&rig.worker).unwrap();
     assert!(log.contains("args runner brave-otter run-1\n"), "{log}");
     assert!(
-        log.contains(&format!("pwd {}\n", seat_dir.display())),
+        log.contains(&format!("pwd {}\n", worker_dir.display())),
         "{log}"
     );
     assert!(log.contains("stdin /dev/null\n"), "{log}");
     assert!(
         log.contains(&format!(
             "stdout {}\n",
-            seat_dir.join("runner.log").display()
+            worker_dir.join("runner.log").display()
         )),
         "{log}"
     );
@@ -188,7 +188,7 @@ fn an_exited_runner_is_reaped_and_leaves_no_zombie() {
         false,
         env(&[("PATH", "/usr/bin:/bin".as_ref())]),
     );
-    let spawned = spawner.spawn(&rig.seat, &rig.run).unwrap();
+    let spawned = spawner.spawn(&rig.worker, &rig.run).unwrap();
     let pid = spawned.pid();
     assert_eq!(spawned.wait().unwrap().code(), Some(3));
     assert!(!rig.fs.exists(Path::new(&format!("/proc/{pid}"))).unwrap());
@@ -203,20 +203,20 @@ fn the_runner_outlives_its_starter_and_does_not_hold_its_lock() {
     let mut starter = Second::start(
         "starter",
         &[
-            ("SEAT_HOST_TEST_DATA", rig.places.root().as_os_str()),
-            ("SEAT_HOST_TEST_SEAT", rig.seat.as_str().as_ref()),
-            ("SEAT_HOST_TEST_PROGRAM", program.as_os_str()),
+            ("WORKER_HOST_TEST_DATA", rig.places.root().as_os_str()),
+            ("WORKER_HOST_TEST_WORKER", rig.worker.as_str().as_ref()),
+            ("WORKER_HOST_TEST_PROGRAM", program.as_os_str()),
         ],
     );
     let said = starter.hear();
     let pid: u32 = said.strip_prefix("pid ").unwrap().parse().unwrap();
     let _runner = Alive(pid);
     let locks = FileLocks::new(rig.places.clone(), rig.fs.clone());
-    assert!(locks.is_held(&rig.seat).unwrap());
+    assert!(locks.is_held(&rig.worker).unwrap());
     starter.kill();
     assert!(alive(pid));
-    assert!(!locks.is_held(&rig.seat).unwrap());
-    drop(locks.take(&rig.seat).unwrap());
+    assert!(!locks.is_held(&rig.worker).unwrap());
+    drop(locks.take(&rig.worker).unwrap());
 }
 
 /// RUN-LIFE-004's start of it: a starter that ends by itself leaves the runner living too.
@@ -227,9 +227,9 @@ fn the_runner_lives_on_when_its_starter_exits() {
     let mut starter = Second::start(
         "starter",
         &[
-            ("SEAT_HOST_TEST_DATA", rig.places.root().as_os_str()),
-            ("SEAT_HOST_TEST_SEAT", rig.seat.as_str().as_ref()),
-            ("SEAT_HOST_TEST_PROGRAM", program.as_os_str()),
+            ("WORKER_HOST_TEST_DATA", rig.places.root().as_os_str()),
+            ("WORKER_HOST_TEST_WORKER", rig.worker.as_str().as_ref()),
+            ("WORKER_HOST_TEST_PROGRAM", program.as_os_str()),
         ],
     );
     let pid: u32 = starter
@@ -275,11 +275,11 @@ fn the_runner_is_started_in_a_scope_where_systemd_answers() {
             env(&[
                 ("PATH", format!("{}:/usr/bin:/bin", bin.display()).as_ref()),
                 ("XDG_RUNTIME_DIR", runtime.as_os_str()),
-                ("SEAT_HOST_TEST_FIFO", fifo.as_os_str()),
+                ("WORKER_HOST_TEST_FIFO", fifo.as_os_str()),
             ]),
         )
-        .pass("SEAT_HOST_TEST_FIFO");
-    let spawned = spawner.spawn(&rig.seat, &rig.run).unwrap();
+        .pass("WORKER_HOST_TEST_FIFO");
+    let spawned = spawner.spawn(&rig.worker, &rig.run).unwrap();
     let _runner = Alive(spawned.pid());
     rig.ready(&fifo);
     let said = rig.fs.read_to_string(&asked).unwrap();
@@ -300,11 +300,11 @@ fn without_systemd_the_runner_starts_as_it_is_and_the_log_says_why() {
             true,
             env(&[
                 ("PATH", "/nonexistent".as_ref()),
-                ("SEAT_HOST_TEST_FIFO", fifo.as_os_str()),
+                ("WORKER_HOST_TEST_FIFO", fifo.as_os_str()),
             ]),
         )
-        .pass("SEAT_HOST_TEST_FIFO");
-    let spawned = spawner.spawn(&rig.seat, &rig.run).unwrap();
+        .pass("WORKER_HOST_TEST_FIFO");
+    let spawned = spawner.spawn(&rig.worker, &rig.run).unwrap();
     let _runner = Alive(spawned.pid());
     rig.ready(&fifo);
     let log = rig.log();
@@ -321,6 +321,6 @@ fn a_program_that_is_not_there_is_refused() {
         false,
         env(&[("PATH", "/usr/bin".as_ref())]),
     );
-    let err = spawner.spawn(&rig.seat, &rig.run).unwrap_err();
+    let err = spawner.spawn(&rig.worker, &rig.run).unwrap_err();
     assert!(matches!(err, HostError::Spawn { .. }), "{err:?}");
 }

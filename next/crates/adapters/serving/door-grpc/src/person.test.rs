@@ -10,15 +10,15 @@ use local_dial::pinned_channel;
 use local_record::{Keepalive, PublicCert};
 use local_serve::{DigestVerifier, LocalServer};
 use local_tls::CertNames;
-use seat_ports::{
-    At, Cleared, Closed, DaemonStopped, DoorKeeper, Entry, EntryDetail, EntryDone, EntryKind,
-    OpenSeat, Place, Role, RunId, SeatDetail, SeatRow, SendTo, Sent, Setting, Started, State,
-    StateKind, Stopped, TerminalOrder,
-};
 use tonic::metadata::{Ascii, MetadataValue};
 use tonic::service::interceptor::InterceptedService;
 use tonic::transport::Channel;
 use tonic::{Code, Request, Status};
+use worker_ports::{
+    At, Cleared, Closed, DaemonStopped, DoorKeeper, Entry, EntryDetail, EntryDone, EntryKind,
+    OpenWorker, Place, Role, RunId, SendTo, Sent, Setting, Started, State, StateKind, Stopped,
+    TerminalOrder, WorkerDetail, WorkerRow,
+};
 
 use super::*;
 
@@ -61,10 +61,10 @@ fn role() -> Role {
 
 fn started() -> Started {
     Started {
-        seat: "amber-quiet-heron".into(),
+        worker: "amber-quiet-heron".into(),
         run: RunId::from("run-1"),
         order: Some(TerminalOrder {
-            seat: "amber-quiet-heron".into(),
+            worker: "amber-quiet-heron".into(),
             run: RunId::from("run-1"),
             role: role(),
             guidance: "be brief".into(),
@@ -75,8 +75,8 @@ fn started() -> Started {
     }
 }
 
-fn row() -> SeatRow {
-    SeatRow {
+fn row() -> WorkerRow {
+    WorkerRow {
         name: "amber-quiet-heron".into(),
         role: "developer".into(),
         state: State {
@@ -89,10 +89,10 @@ fn row() -> SeatRow {
     }
 }
 
-type Reply<T> = BoxFuture<'static, seat_ports::Reply<T>>;
+type Reply<T> = BoxFuture<'static, worker_ports::Reply<T>>;
 
 impl PersonKeeper for Keeper {
-    fn open_seat(&self, call: CallId, asked: OpenSeat) -> Reply<Started> {
+    fn open_worker(&self, call: CallId, asked: OpenWorker) -> Reply<Started> {
         let one_off = asked
             .one_off
             .as_ref()
@@ -107,28 +107,28 @@ impl PersonKeeper for Keeper {
             refusal.map_or(Ok(started()), |r| Err(r.into()))
         })
     }
-    fn resume_seat(&self, call: CallId, asked: seat_ports::ResumeSeat) -> Reply<Started> {
-        let noted = self.note(format!("resume {call} {}", asked.seat));
+    fn resume_worker(&self, call: CallId, asked: worker_ports::ResumeWorker) -> Reply<Started> {
+        let noted = self.note(format!("resume {call} {}", asked.worker));
         Box::pin(async move { noted.map(|()| started()) })
     }
     fn send(&self, call: CallId, asked: SendTo) -> Reply<Sent> {
         let noted = self.note(format!(
             "send {call} {} {:?} {}",
-            asked.seat, asked.way, asked.text
+            asked.worker, asked.way, asked.text
         ));
         Box::pin(async move {
             noted.map(|()| Sent {
-                message: seat_ports::MessageId::from("m1"),
+                message: worker_ports::MessageId::from("m1"),
                 resumed: true,
             })
         })
     }
-    fn stop_seat(&self, call: CallId, seat: SeatName) -> Reply<Stopped> {
-        let noted = self.note(format!("stop {call} {seat}"));
+    fn stop_worker(&self, call: CallId, worker: WorkerName) -> Reply<Stopped> {
+        let noted = self.note(format!("stop {call} {worker}"));
         Box::pin(async move { noted.map(|()| Stopped { had_run: true }) })
     }
-    fn clear_seat(&self, call: CallId, seat: SeatName) -> Reply<Cleared> {
-        let noted = self.note(format!("clear {call} {seat}"));
+    fn clear_worker(&self, call: CallId, worker: WorkerName) -> Reply<Cleared> {
+        let noted = self.note(format!("clear {call} {worker}"));
         Box::pin(async move {
             noted.map(|()| Cleared {
                 had_run: true,
@@ -136,11 +136,11 @@ impl PersonKeeper for Keeper {
             })
         })
     }
-    fn close_seat(&self, call: CallId, seat: SeatName) -> Reply<Closed> {
-        let noted = self.note(format!("close {call} {seat}"));
+    fn close_worker(&self, call: CallId, worker: WorkerName) -> Reply<Closed> {
+        let noted = self.note(format!("close {call} {worker}"));
         Box::pin(async move {
             noted.map(|()| Closed {
-                seat,
+                worker,
                 kept_worktree: Some("/trees/x".into()),
                 kept_ignored: vec!["deploy.key".into()],
                 not_removed: None,
@@ -148,16 +148,16 @@ impl PersonKeeper for Keeper {
             })
         })
     }
-    fn close_seat_with_children(&self, call: CallId, seat: SeatName) -> Reply<Closed> {
-        let noted = self.note(format!("close-with-children {call} {seat}"));
+    fn close_worker_with_children(&self, call: CallId, worker: WorkerName) -> Reply<Closed> {
+        let noted = self.note(format!("close-with-children {call} {worker}"));
         Box::pin(async move {
             noted.map(|()| Closed {
-                seat,
+                worker,
                 kept_worktree: None,
                 kept_ignored: Vec::new(),
                 not_removed: None,
-                children: vec![seat_ports::ClosedChild {
-                    seat: "brisk-copper-moth".into(),
+                children: vec![worker_ports::ClosedChild {
+                    worker: "brisk-copper-moth".into(),
                     kept_worktree: Some("/trees/c".into()),
                     kept_ignored: vec!["a.key".into(), "b.key".into()],
                     not_removed: None,
@@ -165,42 +165,46 @@ impl PersonKeeper for Keeper {
             })
         })
     }
-    fn list_seats(&self) -> Reply<Vec<SeatRow>> {
+    fn list_workers(&self) -> Reply<Vec<WorkerRow>> {
         let noted = self.note("list".into());
         Box::pin(async move { noted.map(|()| vec![row()]) })
     }
-    fn show_seat(&self, seat: SeatName) -> Reply<SeatDetail> {
-        let noted = self.note(format!("show {seat}"));
+    fn show_worker(&self, worker: WorkerName) -> Reply<WorkerDetail> {
+        let noted = self.note(format!("show {worker}"));
         Box::pin(async move {
             noted?;
-            Err(Refusal::NoSuchSeat {
-                seat: seat.to_string(),
+            Err(Refusal::NoSuchWorker {
+                worker: worker.to_string(),
             }
             .into())
         })
     }
-    fn transcript(&self, seat: SeatName) -> Reply<seat_ports::Transcript> {
-        let noted = self.note(format!("transcript {seat}"));
-        Box::pin(async move { noted.map(|()| seat_ports::Transcript::default()) })
+    fn transcript(&self, worker: WorkerName) -> Reply<worker_ports::Transcript> {
+        let noted = self.note(format!("transcript {worker}"));
+        Box::pin(async move { noted.map(|()| worker_ports::Transcript::default()) })
     }
-    fn watch(&self, seat: SeatName, cursor: seat_ports::WatchCursor) -> Reply<seat_ports::Watched> {
+    fn watch(
+        &self,
+        worker: WorkerName,
+        cursor: worker_ports::WatchCursor,
+    ) -> Reply<worker_ports::Watched> {
         let noted = self.note(format!(
-            "watch {seat} {} {} {} {}",
+            "watch {worker} {} {} {} {}",
             cursor.begun, cursor.after, cursor.turn, cursor.offset
         ));
         Box::pin(async move {
             noted?;
-            Ok(seat_ports::Watched {
+            Ok(worker_ports::Watched {
                 items: vec![
-                    seat_ports::WatchItem::Piece("one".into()),
-                    seat_ports::WatchItem::Turn {
-                        how: seat_ports::TurnHow::Cut,
+                    worker_ports::WatchItem::Piece("one".into()),
+                    worker_ports::WatchItem::Turn {
+                        how: worker_ports::TurnHow::Cut,
                         text: "one".into(),
                         shown: true,
                     },
-                    seat_ports::WatchItem::Closed,
+                    worker_ports::WatchItem::Closed,
                 ],
-                cursor: seat_ports::WatchCursor {
+                cursor: worker_ports::WatchCursor {
                     begun: true,
                     after: 4,
                     run: "r.1".into(),
@@ -211,8 +215,8 @@ impl PersonKeeper for Keeper {
             })
         })
     }
-    fn wait_stopped(&self, seat: SeatName) -> Reply<bool> {
-        let noted = self.note(format!("wait {seat}"));
+    fn wait_stopped(&self, worker: WorkerName) -> Reply<bool> {
+        let noted = self.note(format!("wait {worker}"));
         Box::pin(async move { noted.map(|()| true) })
     }
     fn list_inbox(&self, _: bool) -> Reply<Vec<Entry>> {
@@ -307,14 +311,14 @@ impl DoorKeeper for Silent {
         _: String,
         _: Vec<u8>,
         _: Vec<String>,
-    ) -> BoxFuture<'_, Result<seat_ports::AskAnswer, DoorError>> {
+    ) -> BoxFuture<'_, Result<worker_ports::AskAnswer, DoorError>> {
         Box::pin(async { Err(DoorError::new("none")) })
     }
     fn tool(
         &self,
         _: CallId,
-        _: seat_ports::Tool,
-    ) -> BoxFuture<'_, Result<seat_ports::ToolAnswer, DoorError>> {
+        _: worker_ports::Tool,
+    ) -> BoxFuture<'_, Result<worker_ports::ToolAnswer, DoorError>> {
         Box::pin(async { Err(DoorError::new("none")) })
     }
 }
@@ -381,8 +385,8 @@ fn key(byte: u8) -> Token {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_one_off_request_reaches_the_keeper_with_its_text_and_a_seat_that_is_no_one_off_has_none()
-{
+async fn a_one_off_request_reaches_the_keeper_with_its_text_and_a_worker_that_is_no_one_off_has_none(
+) {
     let keeper = Arc::new(Keeper::default());
     let served = serve(&keeper, &key(1)).await;
     let mut client = person(&served, &key(1)).await;
@@ -391,13 +395,13 @@ async fn a_one_off_request_reaches_the_keeper_with_its_text_and_a_seat_that_is_n
         (false, "ignored without the flag"),
     ] {
         client
-            .open_seat(wire::OpenSeatRequest {
+            .open_worker(wire::OpenWorkerRequest {
                 call_id: "c-1".into(),
                 role: "developer".into(),
                 directory: "/work".into(),
                 one_off,
                 text: text.into(),
-                ..wire::OpenSeatRequest::default()
+                ..wire::OpenWorkerRequest::default()
             })
             .await
             .unwrap();
@@ -417,28 +421,28 @@ async fn a_call_that_changes_something_reaches_the_keeper_with_the_id_the_client
     let served = serve(&keeper, &key(1)).await;
     let mut client = person(&served, &key(1)).await;
     client
-        .open_seat(wire::OpenSeatRequest {
+        .open_worker(wire::OpenWorkerRequest {
             call_id: "c-1".into(),
             role: "developer".into(),
             title: "lid conversion".into(),
             directory: "/work".into(),
-            ..wire::OpenSeatRequest::default()
+            ..wire::OpenWorkerRequest::default()
         })
         .await
         .unwrap();
     client
-        .send_to_seat(wire::SendRequest {
+        .send_to_worker(wire::SendRequest {
             call_id: "m1".into(),
-            seat: "amber-quiet-heron".into(),
+            worker: "amber-quiet-heron".into(),
             way: agent::Way::Steer as i32,
             text: "check".into(),
         })
         .await
         .unwrap();
     client
-        .stop_seat(wire::StopSeatRequest {
+        .stop_worker(wire::StopWorkerRequest {
             call_id: "c-3".into(),
-            seat: "amber-quiet-heron".into(),
+            worker: "amber-quiet-heron".into(),
         })
         .await
         .unwrap();
@@ -475,22 +479,22 @@ async fn the_answer_to_an_opening_holds_all_the_runner_needs() {
     let served = serve(&keeper, &key(1)).await;
     let mut client = person(&served, &key(1)).await;
     let answer = client
-        .open_seat(wire::OpenSeatRequest {
+        .open_worker(wire::OpenWorkerRequest {
             call_id: "c-1".into(),
             role: "developer".into(),
             title: String::new(),
             directory: "/work".into(),
-            ..wire::OpenSeatRequest::default()
+            ..wire::OpenWorkerRequest::default()
         })
         .await
         .unwrap()
         .into_inner();
-    let Some(wire::open_seat_answer::Answer::Started(started)) = answer.answer else {
+    let Some(wire::open_worker_answer::Answer::Started(started)) = answer.answer else {
         panic!("no opening: {answer:?}");
     };
     assert!(started.prompts_off);
     assert_eq!(
-        (started.seat.as_str(), started.run.as_str()),
+        (started.worker.as_str(), started.run.as_str()),
         ("amber-quiet-heron", "run-1")
     );
     let order = started.order.unwrap();
@@ -523,17 +527,17 @@ async fn a_refusal_is_a_typed_answer_with_the_names_a_sentence_needs() {
     let served = serve(&keeper, &key(1)).await;
     let mut client = person(&served, &key(1)).await;
     let answer = client
-        .open_seat(wire::OpenSeatRequest {
+        .open_worker(wire::OpenWorkerRequest {
             call_id: "c-1".into(),
             role: "plan".into(),
             title: String::new(),
             directory: "/work".into(),
-            ..wire::OpenSeatRequest::default()
+            ..wire::OpenWorkerRequest::default()
         })
         .await
         .unwrap()
         .into_inner();
-    let Some(wire::open_seat_answer::Answer::Refused(refused)) = answer.answer else {
+    let Some(wire::open_worker_answer::Answer::Refused(refused)) = answer.answer else {
         panic!("not refused: {answer:?}");
     };
     assert_eq!(refused.reason, wire::Reason::NoSuchRole as i32);
@@ -541,35 +545,37 @@ async fn a_refusal_is_a_typed_answer_with_the_names_a_sentence_needs() {
     assert_eq!(refused.roles, vec!["developer", "planner"]);
 
     let shown = client
-        .show_seat(wire::ShowSeatRequest { seat: "x-y".into() })
+        .show_worker(wire::ShowWorkerRequest {
+            worker: "x-y".into(),
+        })
         .await
         .unwrap()
         .into_inner();
-    let Some(wire::show_seat_answer::Answer::Refused(refused)) = shown.answer else {
+    let Some(wire::show_worker_answer::Answer::Refused(refused)) = shown.answer else {
         panic!("not refused");
     };
     assert_eq!(
-        (refused.reason, refused.seat.as_str()),
-        (wire::Reason::NoSuchSeat as i32, "x-y")
+        (refused.reason, refused.worker.as_str()),
+        (wire::Reason::NoSuchWorker as i32, "x-y")
     );
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn lists_settings_and_the_state_of_a_seat_are_typed_and_carry_times() {
+async fn lists_settings_and_the_state_of_a_worker_are_typed_and_carry_times() {
     let keeper = Arc::new(Keeper::default());
     let served = serve(&keeper, &key(1)).await;
     let mut client = person(&served, &key(1)).await;
-    let seats = client
-        .list_seats(wire::ListSeatsRequest {})
+    let workers = client
+        .list_workers(wire::ListWorkersRequest {})
         .await
         .unwrap()
         .into_inner()
-        .seats;
-    let state = seats[0].state.unwrap();
+        .workers;
+    let state = workers[0].state.unwrap();
     assert_eq!(state.kind, wire::StateKind::StateUsageLimit as i32);
     assert_eq!(state.until.unwrap().seconds, 65_520);
-    assert_eq!(seats[0].title, "lid conversion");
-    assert_eq!(seats[0].orchestrator, "");
+    assert_eq!(workers[0].title, "lid conversion");
+    assert_eq!(workers[0].orchestrator, "");
 
     let settings = client
         .show_settings(wire::ShowSettingsRequest {})
@@ -602,16 +608,16 @@ async fn a_call_the_keeper_cannot_answer_now_is_unavailable_and_repeats_under_it
     *keeper.fail.lock().unwrap() = 1;
     let served = serve(&keeper, &key(1)).await;
     let mut client = person(&served, &key(1)).await;
-    let request = wire::CloseSeatRequest {
+    let request = wire::CloseWorkerRequest {
         call_id: "c-9".into(),
-        seat: "amber-quiet-heron".into(),
+        worker: "amber-quiet-heron".into(),
         with_children: false,
     };
-    let first = client.close_seat(request.clone()).await.unwrap_err();
+    let first = client.close_worker(request.clone()).await.unwrap_err();
     assert_eq!(first.code(), Code::Unavailable);
-    let second = client.close_seat(request).await.unwrap().into_inner();
+    let second = client.close_worker(request).await.unwrap().into_inner();
     assert!(
-        matches!(second.answer, Some(wire::close_seat_answer::Answer::Closed(c)) if c.kept_worktree == "/trees/x" && c.kept_ignored == ["deploy.key"])
+        matches!(second.answer, Some(wire::close_worker_answer::Answer::Closed(c)) if c.kept_worktree == "/trees/x" && c.kept_ignored == ["deploy.key"])
     );
     assert_eq!(
         keeper.asked(),
@@ -626,19 +632,19 @@ async fn a_close_with_children_reaches_the_keepers_close_with_children_and_names
     let served = serve(&keeper, &key(1)).await;
     let mut client = person(&served, &key(1)).await;
     let answer = client
-        .close_seat(wire::CloseSeatRequest {
+        .close_worker(wire::CloseWorkerRequest {
             call_id: "c-1".into(),
-            seat: "amber-quiet-heron".into(),
+            worker: "amber-quiet-heron".into(),
             with_children: true,
         })
         .await
         .unwrap()
         .into_inner();
-    let Some(wire::close_seat_answer::Answer::Closed(closed)) = answer.answer else {
+    let Some(wire::close_worker_answer::Answer::Closed(closed)) = answer.answer else {
         panic!("{answer:?}")
     };
     assert_eq!(closed.children.len(), 1);
-    assert_eq!(closed.children[0].seat, "brisk-copper-moth");
+    assert_eq!(closed.children[0].worker, "brisk-copper-moth");
     assert_eq!(closed.children[0].kept_worktree, "/trees/c");
     assert_eq!(closed.children[0].kept_ignored, ["a.key", "b.key"]);
     assert_eq!(
@@ -651,11 +657,11 @@ async fn a_close_with_children_reaches_the_keepers_close_with_children_and_names
 #[tokio::test(flavor = "multi_thread")]
 async fn a_refusal_for_open_children_carries_their_names() {
     let refused = refused(Refusal::HasOpenChildren {
-        seat: "amber-quiet-heron".into(),
+        worker: "amber-quiet-heron".into(),
         children: vec!["brisk-copper-moth".into(), "quiet-silver-fern".into()],
     });
     assert_eq!(refused.reason, wire::Reason::HasOpenChildren as i32);
-    assert_eq!(refused.seat, "amber-quiet-heron");
+    assert_eq!(refused.worker, "amber-quiet-heron");
     assert_eq!(refused.children, ["brisk-copper-moth", "quiet-silver-fern"]);
 }
 
@@ -666,17 +672,17 @@ async fn a_call_that_changes_something_without_an_id_is_refused_before_the_keepe
     let served = serve(&keeper, &key(1)).await;
     let mut client = person(&served, &key(1)).await;
     let status = client
-        .stop_seat(wire::StopSeatRequest {
+        .stop_worker(wire::StopWorkerRequest {
             call_id: String::new(),
-            seat: "a-b".into(),
+            worker: "a-b".into(),
         })
         .await
         .unwrap_err();
     assert_eq!(status.code(), Code::InvalidArgument);
     let status = client
-        .send_to_seat(wire::SendRequest {
+        .send_to_worker(wire::SendRequest {
             call_id: "m".into(),
-            seat: "a-b".into(),
+            worker: "a-b".into(),
             way: 99,
             text: "x".into(),
         })
@@ -697,13 +703,13 @@ async fn no_call_of_the_person_is_reachable_with_the_agents_key() {
     let mut client = person(&served, &agents_key).await;
     let refused = [
         client
-            .list_seats(wire::ListSeatsRequest {})
+            .list_workers(wire::ListWorkersRequest {})
             .await
             .unwrap_err(),
         client
-            .stop_seat(wire::StopSeatRequest {
+            .stop_worker(wire::StopWorkerRequest {
                 call_id: "c".into(),
-                seat: "a-b".into(),
+                worker: "a-b".into(),
             })
             .await
             .unwrap_err(),
@@ -807,8 +813,8 @@ async fn a_watch_carries_the_cursor_and_brings_back_items_and_the_next_cursor() 
     let served = serve(&keeper, &key(1)).await;
     let mut client = person(&served, &key(1)).await;
     let answer = client
-        .watch_seat(wire::WatchRequest {
-            seat: "amber-quiet-heron".into(),
+        .watch_worker(wire::WatchRequest {
+            worker: "amber-quiet-heron".into(),
             cursor: Some(wire::WatchCursor {
                 begun: true,
                 after: 1,

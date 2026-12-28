@@ -1,4 +1,4 @@
-//! What the seat's tests share: a stream on the kernel in memory, commands and facts told to it as the
+//! What the worker's tests share: a stream on the kernel in memory, commands and facts told to it as the
 //! daemon tells them, and the builders of what they say. Test code only.
 
 use std::sync::Arc;
@@ -11,19 +11,19 @@ use angzarr_embedded::{
     Answer, Kernel, Payload as _, Registry, Rejected, Settings, SignedDuration, Timestamp,
 };
 
-use crate::adapters::Seat as Adapter;
-use crate::default_seat::DefaultSeat;
+use crate::adapters::Worker as Adapter;
+use crate::default_worker::DefaultWorker;
 use crate::domain::*;
 use words::domain::{Ending, Loadout, Text, TurnEnd, Way};
 
-pub const SEAT: &str = "brisk-copper-moth";
+pub const WORKER: &str = "brisk-copper-moth";
 pub const RUN1: &str = "brisk-copper-moth.1";
 pub const RUN2: &str = "brisk-copper-moth.2";
 pub const RUN3: &str = "brisk-copper-moth.3";
 
-/// The id of the `n`th run of the seat.
+/// The id of the `n`th run of the worker.
 pub fn run(n: u32) -> String {
-    format!("{SEAT}.{n}")
+    format!("{WORKER}.{n}")
 }
 
 pub const BOSS: &str = "amber-quiet-heron";
@@ -70,7 +70,7 @@ pub fn made() -> Worktree {
     Worktree {
         record: WorktreeRecord::Made(Made {
             folder: "/work/brisk-copper-moth".to_string(),
-            branch: "seat/brisk-copper-moth".to_string(),
+            branch: "worker/brisk-copper-moth".to_string(),
             first_commit: "abc123".to_string(),
             left_out: vec![],
         }),
@@ -87,9 +87,9 @@ pub fn without(why: Why) -> Worktree {
 }
 
 /// A child of `BOSS` in the role "developer", given the task "t1", its first run `RUN1`.
-pub fn open_child() -> OpenSeat {
-    OpenSeat {
-        name: SEAT.to_string(),
+pub fn open_child() -> OpenWorker {
+    OpenWorker {
+        name: WORKER.to_string(),
         kind: Kind::Child,
         orchestrator: BOSS.to_string(),
         loadout: loadout("developer"),
@@ -102,10 +102,10 @@ pub fn open_child() -> OpenSeat {
     }
 }
 
-/// A seat that a person types into, with no task.
-pub fn open_terminal() -> OpenSeat {
-    OpenSeat {
-        name: SEAT.to_string(),
+/// A worker that a person types into, with no task.
+pub fn open_terminal() -> OpenWorker {
+    OpenWorker {
+        name: WORKER.to_string(),
         kind: Kind::Terminal,
         orchestrator: String::new(),
         task: text("", Way::Wake),
@@ -115,8 +115,8 @@ pub fn open_terminal() -> OpenSeat {
 }
 
 /// A one-off request in the role "developer", given the task "t1": its first run `RUN1`, in no list, and no worktree.
-pub fn open_one_off() -> OpenSeat {
-    OpenSeat {
+pub fn open_one_off() -> OpenWorker {
+    OpenWorker {
         kind: Kind::OneOff,
         orchestrator: String::new(),
         worktree: without(Why::Terminal),
@@ -127,27 +127,27 @@ pub fn open_one_off() -> OpenSeat {
 pub fn person() -> Caller {
     Caller {
         origin: Origin::Person,
-        seat: String::new(),
+        worker: String::new(),
     }
 }
 
-pub fn agent(seat: &str) -> Caller {
+pub fn agent(worker: &str) -> Caller {
     Caller {
         origin: Origin::Agent,
-        seat: seat.to_string(),
+        worker: worker.to_string(),
     }
 }
 
-pub fn send(id: &str, way: Way, caller: Caller) -> SendToSeat {
-    SendToSeat {
+pub fn send(id: &str, way: Way, caller: Caller) -> SendToWorker {
+    SendToWorker {
         text: text(id, way),
         caller,
         times: times(),
     }
 }
 
-pub fn stop(caller: Caller) -> StopSeat {
-    StopSeat {
+pub fn stop(caller: Caller) -> StopWorker {
+    StopWorker {
         caller,
         stop_by: at(1_000),
     }
@@ -214,7 +214,7 @@ pub fn alarm(name: &str, when: i64) -> RecordAlarm {
 }
 
 /// The name of an event, as Debug says it.
-pub fn name(event: &SeatEvent) -> String {
+pub fn name(event: &WorkerEvent) -> String {
     let said = format!("{event:?}");
     said.split(['(', ' ', '{'])
         .next()
@@ -222,16 +222,16 @@ pub fn name(event: &SeatEvent) -> String {
         .to_string()
 }
 
-pub fn names(events: &[SeatEvent]) -> Vec<String> {
+pub fn names(events: &[WorkerEvent]) -> Vec<String> {
     events.iter().map(name).collect()
 }
 
 /// What a decision answered: the events it recorded, or its refusal.
-pub type Told = Result<Vec<SeatEvent>, Rejected>;
+pub type Told = Result<Vec<WorkerEvent>, Rejected>;
 
-/// One seat's stream, on the kernel over an in-memory store.
+/// One worker's stream, on the kernel over an in-memory store.
 pub struct World {
-    h: Harness<Adapter<DefaultSeat>>,
+    h: Harness<Adapter<DefaultWorker>>,
     facts: u32,
 }
 
@@ -240,7 +240,7 @@ impl World {
         let mut registry = Registry::new();
         crate::register(&mut registry).expect("registered");
         let cover = Cover {
-            aggregate: "seat".to_string(),
+            aggregate: "worker".to_string(),
             root: Some(Uuid::from_bytes([0x5e; 16])),
             edition: None,
         };
@@ -250,7 +250,7 @@ impl World {
         }
     }
 
-    /// A seat opened as a child, its first run `run-1` connected and handed the task "t1".
+    /// A worker opened as a child, its first run `run-1` connected and handed the task "t1".
     pub fn working() -> World {
         let mut w = World::new();
         w.cmd(open_child()).expect("opened");
@@ -260,18 +260,18 @@ impl World {
         w
     }
 
-    fn since(&self, before: usize) -> Vec<SeatEvent> {
+    fn since(&self, before: usize) -> Vec<WorkerEvent> {
         self.h
             .pages()
             .split_off(before)
             .iter()
             .filter_map(angzarr_embedded::angzarr_router::page_event)
-            .map(|any| SeatEvent::from_any(any).expect("a recorded event decodes"))
+            .map(|any| WorkerEvent::from_any(any).expect("a recorded event decodes"))
             .collect()
     }
 
     /// A command, as a client sends it.
-    pub fn cmd(&mut self, command: impl Into<SeatCommand>) -> Told {
+    pub fn cmd(&mut self, command: impl Into<WorkerCommand>) -> Told {
         let before = self.h.pages().len();
         match self.h.when(command).handled().expect("the kernel answers") {
             Answer::Refused(rejected) => Err(rejected),
@@ -280,7 +280,7 @@ impl World {
     }
 
     /// A fact, as a policy sends it; each is another fact (another origin).
-    pub fn fact(&mut self, fact: impl DomainMessage) -> Vec<SeatEvent> {
+    pub fn fact(&mut self, fact: impl DomainMessage) -> Vec<WorkerEvent> {
         self.facts += 1;
         let before = self.h.pages().len();
         let origin = FactOrigin {
@@ -300,18 +300,18 @@ impl World {
         )]
         let kernel = Attended::new(Kernel::new(Settings::new(Arc::new(registry))));
         kernel
-            .record::<Adapter<DefaultSeat>, _>(self.h.store(), book, at(1_000_000))
+            .record::<Adapter<DefaultWorker>, _>(self.h.store(), book, at(1_000_000))
             .ready()
             .expect("a fact is recorded");
         self.since(before)
     }
 
-    pub fn state(&self) -> DefaultSeat {
+    pub fn state(&self) -> DefaultWorker {
         self.h.state().0
     }
 
     /// Every event of the stream, oldest first.
-    pub fn events(&self) -> Vec<SeatEvent> {
+    pub fn events(&self) -> Vec<WorkerEvent> {
         self.since(0)
     }
 }

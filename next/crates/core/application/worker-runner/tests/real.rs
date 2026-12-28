@@ -2,7 +2,7 @@
 //! processes, real signals, real pipes. Every test gets a home and a data folder of its own and ends what it started.
 //!
 //! Rules: RUN-LIFE-002 (the exit as it was), RUN-LIFE-004 and RUN-STOP-001 (a stop ends the agent and everything it started,
-//! also one that ignores it, also one whose write hangs), RUN-FEED-001/002 (a terminal seat is fed through the socket and a
+//! also one that ignores it, also one whose write hangs), RUN-FEED-001/002 (a terminal worker is fed through the socket and a
 //! refusal is told), and the credentials a child is given.
 
 #![allow(
@@ -28,25 +28,25 @@ use engine_ports::{
 use host_launcher::HostLauncher;
 use next_acceptance::agent_handle::AgentHandle;
 use next_acceptance::stand_in::proc_start;
-use seat_host::HostEnding;
-use seat_ports::{AgentBody, HandOver, MessageId, NotGiven, Process, SeatedAt, Seen, Way};
-use seat_runner::RunnerBody;
 use serde_json::{json, Value};
 use test_dir::TestDir;
+use worker_host::HostEnding;
+use worker_ports::{AgentBody, HandOver, MessageId, NotGiven, Process, Seen, Way, WorkerAt};
+use worker_runner::RunnerBody;
 
 fn real_fs() -> Arc<dyn file_system::Fs> {
     Arc::new(file_system::Os::new(os::host(), std::path::Path::new("/")).unwrap())
 }
 
 /// A terminal that a person sits at: the program runs on pipes that the test holds, in the group of whoever started it, as a
-/// seat on a terminal does.
+/// worker on a terminal does.
 struct Sitting {
     keyboard: Mutex<Option<ChildStdin>>,
 }
 
-struct Seated(Child);
+struct Working(Child);
 
-impl Running for Seated {
+impl Running for Working {
     fn pid(&self) -> u32 {
         self.0.id()
     }
@@ -94,11 +94,11 @@ impl RunnerLauncher for Sitting {
             let mut sink = [0u8; 1024];
             while screen.read(&mut sink).is_ok_and(|n| n > 0) {}
         });
-        Ok(Box::new(Seated(child)))
+        Ok(Box::new(Working(child)))
     }
 
     fn launch_piped(&self, _: &TurnCommand) -> Result<PipedProcess, LaunchFailure> {
-        unreachable!("a terminal seat is not on pipes")
+        unreachable!("a terminal worker is not on pipes")
     }
 }
 
@@ -112,18 +112,18 @@ struct Rig {
 }
 
 impl Rig {
-    fn new(config: &Value, at: SeatedAt, env: &[(&str, &str)]) -> Rig {
-        let home = TestDir::new("seat-runner-real");
+    fn new(config: &Value, at: WorkerAt, env: &[(&str, &str)]) -> Rig {
+        let home = TestDir::new("worker-runner-real");
         let runtime = runtime();
         let record = Arc::new(Recorder::default());
-        let agent = AgentHandle::new(home.path(), "seat1");
+        let agent = AgentHandle::new(home.path(), "worker1");
         agent.configure(config).unwrap();
         let sitting = Arc::new(Sitting {
             keyboard: Mutex::new(None),
         });
         let launcher: Arc<dyn RunnerLauncher> = match at {
-            SeatedAt::Pipes => Arc::new(HostLauncher::default()),
-            SeatedAt::Terminal => sitting.clone(),
+            WorkerAt::Pipes => Arc::new(HostLauncher::default()),
+            WorkerAt::Terminal => sitting.clone(),
         };
         let wiring = Wiring {
             record: record.clone(),
@@ -148,10 +148,10 @@ impl Rig {
     }
 
     fn pipes(config: &Value) -> Rig {
-        Rig::new(config, SeatedAt::Pipes, &[])
+        Rig::new(config, WorkerAt::Pipes, &[])
     }
 
-    fn start(&self, body: &RunnerBody, at: SeatedAt) {
+    fn start(&self, body: &RunnerBody, at: WorkerAt) {
         let program = stand_in_exe();
         body.start(order(self.home.path(), at, program.to_str().unwrap()))
             .unwrap();
@@ -237,8 +237,8 @@ fn an_exit_is_told_as_it_was() {
         (json!({"op":"exit","code":0}), Some(0), None),
     ] {
         let rig = Rig::pipes(&json!({}));
-        let body = rig.wiring.body(SeatedAt::Pipes);
-        rig.start(&body, SeatedAt::Pipes);
+        let body = rig.wiring.body(WorkerAt::Pipes);
+        rig.start(&body, WorkerAt::Pipes);
         rig.started();
         rig.agent.order(&order_).unwrap();
         let seen = rig.record.wait("the exit", |s| {
@@ -263,8 +263,8 @@ fn an_exit_is_told_as_it_was() {
 #[test]
 fn the_agent_is_told_with_the_number_and_the_start_of_its_process() {
     let rig = Rig::pipes(&json!({}));
-    let body = rig.wiring.body(SeatedAt::Pipes);
-    rig.start(&body, SeatedAt::Pipes);
+    let body = rig.wiring.body(WorkerAt::Pipes);
+    rig.start(&body, WorkerAt::Pipes);
     let process = rig.started();
     assert_eq!(process.started, proc_start(process.pid));
     let pid = rig.agent.wait_for("start", 1).unwrap()[0]["pid"]
@@ -280,15 +280,15 @@ fn the_agent_is_told_with_the_number_and_the_start_of_its_process() {
 fn a_child_is_given_the_credentials_of_the_map_and_none_is_in_a_debug() {
     let rig = Rig::new(
         &json!({}),
-        SeatedAt::Pipes,
+        WorkerAt::Pipes,
         &[
             ("ANTHROPIC_API_KEY", "test-child-credential"),
             ("ANTHROPIC_AUTH_TOKEN", "the-primary-credential"),
             ("UNRELATED_SECRET", "the-unrelated-value"),
         ],
     );
-    let body = rig.wiring.body(SeatedAt::Pipes);
-    rig.start(&body, SeatedAt::Pipes);
+    let body = rig.wiring.body(WorkerAt::Pipes);
+    rig.start(&body, WorkerAt::Pipes);
     rig.started();
     let env = rig.agent.wait_for("start", 1).unwrap()[0]["env"].clone();
     assert_eq!(env["ANTHROPIC_API_KEY"], "test-child-credential");
@@ -319,8 +319,8 @@ fn a_child_is_given_the_credentials_of_the_map_and_none_is_in_a_debug() {
 #[test]
 fn a_stop_ends_an_agent_that_ignores_it_and_the_command_it_started() {
     let rig = Rig::pipes(&json!({"held": true, "deaf": true, "ignore": ["TERM"]}));
-    let body = rig.wiring.body(SeatedAt::Pipes);
-    rig.start(&body, SeatedAt::Pipes);
+    let body = rig.wiring.body(WorkerAt::Pipes);
+    rig.start(&body, WorkerAt::Pipes);
     let agent = rig.started();
     body.hand_over(wake("m1", "check the tests")).unwrap();
     rig.agent.wait_for("turn-begun", 1).unwrap();
@@ -360,8 +360,8 @@ fn a_stop_ends_an_agent_that_ignores_it_and_the_command_it_started() {
 #[test]
 fn a_stop_of_an_agent_that_obeys_does_not_wait_for_the_grace() {
     let rig = Rig::pipes(&json!({"held": true}));
-    let body = rig.wiring.body(SeatedAt::Pipes);
-    rig.start(&body, SeatedAt::Pipes);
+    let body = rig.wiring.body(WorkerAt::Pipes);
+    rig.start(&body, WorkerAt::Pipes);
     rig.started();
     body.hand_over(wake("m1", "check the tests")).unwrap();
     rig.agent.wait_for("turn-begun", 1).unwrap();
@@ -378,7 +378,7 @@ fn a_stop_of_an_agent_that_obeys_does_not_wait_for_the_grace() {
     assert!(seen.iter().any(|s| matches!(
         s,
         Seen::TurnEnded {
-            how: seat_ports::TurnEnd::Cut,
+            how: worker_ports::TurnEnd::Cut,
             ..
         }
     )));
@@ -388,8 +388,8 @@ fn a_stop_of_an_agent_that_obeys_does_not_wait_for_the_grace() {
 #[test]
 fn a_stop_ends_an_agent_that_never_says_it_is_ready() {
     let rig = Rig::pipes(&json!({"silent": true, "ignore": ["TERM"], "deaf": true}));
-    let body = rig.wiring.body(SeatedAt::Pipes);
-    rig.start(&body, SeatedAt::Pipes);
+    let body = rig.wiring.body(WorkerAt::Pipes);
+    rig.start(&body, WorkerAt::Pipes);
     let pid = rig.agent.wait_for("start", 1).unwrap()[0]["pid"]
         .as_u64()
         .unwrap();
@@ -409,8 +409,8 @@ fn a_stop_ends_an_agent_that_never_says_it_is_ready() {
 #[test]
 fn a_stop_does_not_wait_for_a_write_that_hangs_in_the_program() {
     let rig = Rig::pipes(&json!({}));
-    let body = Arc::new(rig.wiring.body(SeatedAt::Pipes));
-    rig.start(&body, SeatedAt::Pipes);
+    let body = Arc::new(rig.wiring.body(WorkerAt::Pipes));
+    rig.start(&body, WorkerAt::Pipes);
     let agent = rig.started();
     let fd = watch(agent.pid);
     // SAFETY: a signal to the process this test started.
@@ -440,14 +440,14 @@ fn a_stop_does_not_wait_for_a_write_that_hangs_in_the_program() {
     );
 }
 
-/// A terminal seat is fed through the program's messaging socket; the ways say that it cannot interrupt; the message arrives
+/// A terminal worker is fed through the program's messaging socket; the ways say that it cannot interrupt; the message arrives
 /// once.
 #[test]
-fn a_terminal_seat_is_fed_through_the_messaging_socket() {
-    let rig = Rig::new(&json!({}), SeatedAt::Terminal, &[]);
-    let body = rig.wiring.body(SeatedAt::Terminal);
+fn a_terminal_worker_is_fed_through_the_messaging_socket() {
+    let rig = Rig::new(&json!({}), WorkerAt::Terminal, &[]);
+    let body = rig.wiring.body(WorkerAt::Terminal);
     assert!(!body.ways().contains(&Way::Interrupt));
-    rig.start(&body, SeatedAt::Terminal);
+    rig.start(&body, WorkerAt::Terminal);
     rig.agent.wait_for("ready", 1).unwrap();
     body.hand_over(wake("m1", "check the tests")).unwrap();
     let events = rig.agent.wait_for("turn-begun", 1).unwrap();
@@ -473,10 +473,10 @@ fn a_terminal_seat_is_fed_through_the_messaging_socket() {
 #[test]
 fn a_clear_typed_to_a_terminal_tells_the_record_of_the_new_conversation() {
     use engine_ports::ChildObservation;
-    use seat_ports::ConversationId;
-    let rig = Rig::new(&json!({}), SeatedAt::Terminal, &[]);
-    let body = rig.wiring.body(SeatedAt::Terminal);
-    rig.start(&body, SeatedAt::Terminal);
+    use worker_ports::ConversationId;
+    let rig = Rig::new(&json!({}), WorkerAt::Terminal, &[]);
+    let body = rig.wiring.body(WorkerAt::Terminal);
+    rig.start(&body, WorkerAt::Terminal);
     rig.agent.wait_for("ready", 1).unwrap();
     body.observe(ChildObservation::Started {
         native_id: "S1".to_string(),
@@ -504,10 +504,10 @@ fn a_clear_typed_to_a_terminal_tells_the_record_of_the_new_conversation() {
 #[test]
 fn what_a_terminals_hooks_say_is_what_the_run_learns_of_its_agent() {
     use engine_ports::{ChildObservation, TurnOutcome};
-    use seat_ports::{ConversationId, TurnEnd};
-    let rig = Rig::new(&json!({}), SeatedAt::Terminal, &[]);
-    let body = rig.wiring.body(SeatedAt::Terminal);
-    rig.start(&body, SeatedAt::Terminal);
+    use worker_ports::{ConversationId, TurnEnd};
+    let rig = Rig::new(&json!({}), WorkerAt::Terminal, &[]);
+    let body = rig.wiring.body(WorkerAt::Terminal);
+    rig.start(&body, WorkerAt::Terminal);
     rig.agent.wait_for("ready", 1).unwrap();
     body.observe(ChildObservation::Started {
         native_id: "S1".to_string(),
@@ -552,7 +552,7 @@ fn what_a_terminals_hooks_say_is_what_the_run_learns_of_its_agent() {
         "{seen:?}"
     );
     // A child's turns come from its stream: what its hooks say is no news.
-    let child = rig.wiring.body(SeatedAt::Pipes);
+    let child = rig.wiring.body(WorkerAt::Pipes);
     child.observe(ChildObservation::Started {
         native_id: "S3".to_string(),
     });
@@ -566,20 +566,24 @@ fn what_a_terminals_hooks_say_is_what_the_run_learns_of_its_agent() {
 /// An ending that cannot say who a process is: it ends only what it is told to end by its number.
 struct Nobody(HostEnding);
 
-impl seat_ports::Ending for Nobody {
-    fn identify(&self, pid: u32) -> Result<Process, seat_ports::CannotIdentify> {
-        Err(seat_ports::CannotIdentify {
+impl worker_ports::Ending for Nobody {
+    fn identify(&self, pid: u32) -> Result<Process, worker_ports::CannotIdentify> {
+        Err(worker_ports::CannotIdentify {
             pid,
             ext_err_txt: "no identity".to_owned(),
             gone: false,
         })
     }
 
-    fn end(&self, _: &Process, _: Duration) -> Result<seat_ports::Ended, seat_ports::CannotEnd> {
-        Ok(seat_ports::Ended::Ended)
+    fn end(
+        &self,
+        _: &Process,
+        _: Duration,
+    ) -> Result<worker_ports::Ended, worker_ports::CannotEnd> {
+        Ok(worker_ports::Ended::Ended)
     }
 
-    fn end_started(&self, pid: u32) -> Result<seat_ports::Ended, seat_ports::CannotEnd> {
+    fn end_started(&self, pid: u32) -> Result<worker_ports::Ended, worker_ports::CannotEnd> {
         self.0.end_started(pid)
     }
 }
@@ -588,13 +592,13 @@ impl seat_ports::Ending for Nobody {
 /// program that was started is ended, and the start says why it failed.
 #[test]
 fn a_terminal_launch_that_cannot_identify_its_process_ends_the_process_it_started() {
-    let mut rig = Rig::new(&json!({}), SeatedAt::Terminal, &[]);
+    let mut rig = Rig::new(&json!({}), WorkerAt::Terminal, &[]);
     rig.wiring.ending = Arc::new(Nobody(HostEnding::new(real_fs())));
-    let body = rig.wiring.body(SeatedAt::Terminal);
+    let body = rig.wiring.body(WorkerAt::Terminal);
     let program = stand_in_exe();
     let failed = body.start(order(
         rig.home.path(),
-        SeatedAt::Terminal,
+        WorkerAt::Terminal,
         program.to_str().unwrap(),
     ));
     assert!(failed.is_err(), "the start says that it failed");
@@ -626,15 +630,15 @@ fn a_terminal_launch_that_cannot_identify_its_process_ends_the_process_it_starte
     );
 }
 
-/// A terminal seat has a message refused when the program takes none now (nobody listens at its socket): the message is told as
+/// A terminal worker has a message refused when the program takes none now (nobody listens at its socket): the message is told as
 /// refused, and the answer is "certainly not given".
 #[test]
 fn a_message_a_terminal_program_cannot_take_is_told_as_refused() {
-    let rig = Rig::new(&json!({}), SeatedAt::Terminal, &[]);
+    let rig = Rig::new(&json!({}), WorkerAt::Terminal, &[]);
     let dir = rig.home.path().to_path_buf();
     let nowhere = dir.join("nowhere").join("messaging.sock");
     let wiring = Wiring {
-        surroundings: Arc::new(move |order: &seat_ports::StartOrder| {
+        surroundings: Arc::new(move |order: &worker_ports::StartOrder| {
             let mut made = common::surroundings(&dir, agent_env(&dir)).make(order)?;
             made.rendezvous = nowhere.clone();
             Ok(made)
@@ -646,8 +650,8 @@ fn a_message_a_terminal_program_cannot_take_is_told_as_refused() {
         env: BTreeMap::new(),
         handle: rig.wiring.handle.clone(),
     };
-    let body = wiring.body(SeatedAt::Terminal);
-    rig.start(&body, SeatedAt::Terminal);
+    let body = wiring.body(WorkerAt::Terminal);
+    rig.start(&body, WorkerAt::Terminal);
     rig.agent.wait_for("ready", 1).unwrap();
     let answer = body.hand_over(wake("m1", "check the tests")).unwrap_err();
     assert!(matches!(answer, NotGiven::NotTaken(_)), "{answer:?}");
@@ -661,13 +665,13 @@ fn a_message_a_terminal_program_cannot_take_is_told_as_refused() {
     body.stop(Duration::from_secs(5));
 }
 
-/// A stop of a terminal seat ends the agent and the command it started, though both ignore the stop: the host finds them by
+/// A stop of a terminal worker ends the agent and the command it started, though both ignore the stop: the host finds them by
 /// number and start time, and what the agent started by its descent.
 #[test]
-fn a_stop_of_a_terminal_seat_ends_the_agent_and_its_command() {
-    let rig = Rig::new(&json!({"ignore": ["TERM"]}), SeatedAt::Terminal, &[]);
-    let body = rig.wiring.body(SeatedAt::Terminal);
-    rig.start(&body, SeatedAt::Terminal);
+fn a_stop_of_a_terminal_worker_ends_the_agent_and_its_command() {
+    let rig = Rig::new(&json!({"ignore": ["TERM"]}), WorkerAt::Terminal, &[]);
+    let body = rig.wiring.body(WorkerAt::Terminal);
+    rig.start(&body, WorkerAt::Terminal);
     rig.agent.wait_for("ready", 1).unwrap();
     let pid = u32::try_from(rig.agent.events_of("start")[0]["pid"].as_u64().unwrap()).unwrap();
     rig.agent
@@ -693,13 +697,13 @@ fn a_stop_of_a_terminal_seat_ends_the_agent_and_its_command() {
 /// A terminal agent that is gone before it is identified did start: the start goes on, and the watch reads its exit.
 #[test]
 fn a_terminal_agent_that_is_gone_before_it_is_identified_has_started_and_its_exit_is_told() {
-    let mut rig = Rig::new(&json!({"exits_at_start": 3}), SeatedAt::Terminal, &[]);
+    let mut rig = Rig::new(&json!({"exits_at_start": 3}), WorkerAt::Terminal, &[]);
     rig.wiring.ending = Arc::new(common::AlreadyGone);
-    let body = rig.wiring.body(SeatedAt::Terminal);
+    let body = rig.wiring.body(WorkerAt::Terminal);
     let program = stand_in_exe();
     body.start(order(
         rig.home.path(),
-        SeatedAt::Terminal,
+        WorkerAt::Terminal,
         program.to_str().unwrap(),
     ))
     .expect("the start goes on: the agent did start");

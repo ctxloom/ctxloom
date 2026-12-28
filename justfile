@@ -886,7 +886,7 @@ next-guard:
 next-build: next-guard
     @just --justfile {{TOP}}/justfile _run next-build next cargo cargo build -q --message-format=short --manifest-path {{TOP}}/next/Cargo.toml --workspace
 
-# The cargo selection of next-test is cargo's own: `just next-test -p seat-rules -p supervisor`,
+# The cargo selection of next-test is cargo's own: `just next-test -p worker-rules -p supervisor`,
 # every crate when none is given.
 [group('next')]
 [doc("next/: tests of the given cargo selection (-p crate ...), every crate when none (nextest)")]

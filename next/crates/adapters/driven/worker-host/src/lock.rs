@@ -5,11 +5,11 @@ use std::sync::Arc;
 use file_lock::LockError;
 use file_system::{Fs, Open};
 use os::LockKind;
-use seat_ports::{Held, Moment, Moments, NoMoments, RunnerLock, SeatName, Taken};
+use worker_ports::{Held, Moment, Moments, NoMoments, RunnerLock, Taken, WorkerName};
 
 use crate::{HostError, Places};
 
-/// The runner lock as an operating system lock on a file of the seat's folder (`flock`): whoever holds it
+/// The runner lock as an operating system lock on a file of the worker's folder (`flock`): whoever holds it
 /// lives, and the system lets go of it the moment its holder is gone, however it went. The agent that the
 /// holder started does not inherit it: no descriptor crosses a start (`spawn`, and the files std opens, are
 /// close-on-exec), so the agent living on keeps nothing locked.
@@ -47,20 +47,20 @@ impl FileLocks {
         self
     }
 
-    fn unreadable(seat: &SeatName, e: impl ToString) -> Taken {
+    fn unreadable(worker: &WorkerName, e: impl ToString) -> Taken {
         Taken::Unreadable {
-            seat: seat.clone(),
+            worker: worker.clone(),
             ext_err_txt: e.to_string(),
         }
     }
 
-    fn path(&self, seat: &SeatName) -> Result<std::path::PathBuf, HostError> {
-        self.places.runner_lock(seat)
+    fn path(&self, worker: &WorkerName) -> Result<std::path::PathBuf, HostError> {
+        self.places.runner_lock(worker)
     }
 
-    /// The lock file, opened to look at; none when the seat never had a runner.
-    fn look(&self, seat: &SeatName) -> io::Result<Option<File>> {
-        let path = self.path(seat).map_err(io::Error::other)?;
+    /// The lock file, opened to look at; none when the worker never had a runner.
+    fn look(&self, worker: &WorkerName) -> io::Result<Option<File>> {
+        let path = self.path(worker).map_err(io::Error::other)?;
         match self.fs.open(&path, Open::Read) {
             Ok(file) => Ok(Some(file)),
             Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
@@ -70,15 +70,15 @@ impl FileLocks {
 }
 
 impl RunnerLock for FileLocks {
-    fn take(&self, seat: &SeatName) -> Result<Held, Taken> {
-        let path = self.path(seat).map_err(|e| Self::unreadable(seat, e))?;
+    fn take(&self, worker: &WorkerName) -> Result<Held, Taken> {
+        let path = self.path(worker).map_err(|e| Self::unreadable(worker, e))?;
         let dir = self
             .places
-            .seat_dir(seat)
-            .map_err(|e| Self::unreadable(seat, e))?;
+            .worker_dir(worker)
+            .map_err(|e| Self::unreadable(worker, e))?;
         self.places
             .make_dir(&*self.fs, &dir)
-            .map_err(|e| Self::unreadable(seat, e))?;
+            .map_err(|e| Self::unreadable(worker, e))?;
         let held = |path: &std::path::Path| LockError::Timeout {
             path: path.display().to_string(),
             waited_ms: 0,
@@ -89,7 +89,7 @@ impl RunnerLock for FileLocks {
         let mut pause = || {
             self.moments.reached(RETRY);
             let file = self
-                .look(seat)
+                .look(worker)
                 .map_err(|e| LockError::Io {
                     path: path.display().to_string(),
                     detail: e.to_string(),
@@ -106,21 +106,23 @@ impl RunnerLock for FileLocks {
         };
         match file_lock::lock(&*self.fs, &path, &mut pause) {
             Ok(locked) => Ok(Held::new(locked)),
-            Err(LockError::Timeout { .. }) => Err(Taken::ByAnother { seat: seat.clone() }),
-            Err(e) => Err(Self::unreadable(seat, e)),
+            Err(LockError::Timeout { .. }) => Err(Taken::ByAnother {
+                worker: worker.clone(),
+            }),
+            Err(e) => Err(Self::unreadable(worker, e)),
         }
     }
 
-    fn is_held(&self, seat: &SeatName) -> io::Result<bool> {
-        let Some(file) = self.look(seat)? else {
+    fn is_held(&self, worker: &WorkerName) -> io::Result<bool> {
+        let Some(file) = self.look(worker)? else {
             return Ok(false);
         };
         // Shared: held only for the look, and refused only by an exclusive holder.
         Ok(!self.fs.os().try_lock(&file, LockKind::Shared)?)
     }
 
-    fn wait_until_free(&self, seat: &SeatName) -> io::Result<()> {
-        match self.look(seat)? {
+    fn wait_until_free(&self, worker: &WorkerName) -> io::Result<()> {
+        match self.look(worker)? {
             Some(file) => block_until_shared(&file),
             None => Ok(()),
         }

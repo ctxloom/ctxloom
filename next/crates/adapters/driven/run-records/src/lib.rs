@@ -4,7 +4,7 @@
 //!
 //! - **Gone:** angzarr's open (`connect::to_read`) brings a record in an older form forward first, backed up, behind `BEGIN IMMEDIATE`: the
 //!   migrators take turns, and each after the first finds nothing to do, so a runner that opens the record at that moment (the next one of
-//!   the seat) and this read do not undo each other. Otherwise nothing is written.
+//!   the worker) and this read do not undo each other. Otherwise nothing is written.
 //! - **Lives:** the record is never brought forward, whatever its form: a runner has it open as its one writer, and a store changed under a
 //!   program that has it open is refused by that program at its next opening. A record already in this build's form is read as it
 //!   stands (it is in WAL, so the read waits on no writer and holds none up: the pages of the transactions that ended, whole, and nothing of
@@ -19,11 +19,11 @@ use angzarr_store_sqlite::connect::{self, Settings};
 use angzarr_store_sqlite::SqliteStore;
 use futures::future::BoxFuture;
 use prost::Message as _;
-use seat_ports::{ReadFailure, Record, RunRecords, Runner, SeatName};
 use uuid::Uuid;
+use worker_ports::{ReadFailure, Record, RunRecords, Runner, WorkerName};
 
 /// Where the record of a run lies, if the host keeps one for it.
-pub type Where = Box<dyn Fn(&SeatName, &str) -> Option<PathBuf> + Send + Sync>;
+pub type Where = Box<dyn Fn(&WorkerName, &str) -> Option<PathBuf> + Send + Sync>;
 
 /// The records of the runs, as files.
 pub struct FileRunRecords {
@@ -52,12 +52,12 @@ fn pending(ledger: &[angzarr_ports::AppliedMigration]) -> bool {
 impl RunRecords for FileRunRecords {
     fn pages(
         &self,
-        seat: &SeatName,
+        worker: &WorkerName,
         run: &str,
         runner: Runner,
     ) -> BoxFuture<'_, Result<Record, ReadFailure>> {
-        let file = (self.at)(seat, run);
-        let root = Uuid::from_bytes(seat_ports::run_root(run));
+        let file = (self.at)(worker, run);
+        let root = Uuid::from_bytes(worker_ports::run_root(run));
         Box::pin(async move {
             let Some(file) = file else {
                 return Ok(Record::Absent);

@@ -1,9 +1,9 @@
-//! The runner's request and the daemon's answer on the NATS connection that `seat-bus` makes (the caller connects; this
+//! The runner's request and the daemon's answer on the NATS connection that `worker-bus` makes (the caller connects; this
 //! crate takes a client and never a key).
 //!
 //! - [`NatsAsks`] is the runner's end: one request, one answer on an inbox of its own, bounded by a limit.
 //! - [`serve`] is the daemon's: it answers each request in a task of its own, so that a slow answer holds no other, and it
-//!   answers a request it has answered (same seat, same call id) from what it made, or from the work still in flight, so
+//!   answers a request it has answered (same worker, same call id) from what it made, or from the work still in flight, so
 //!   that a repeat changes nothing twice.
 //! - An answer above the bus' limit is sent in numbered chunks ([`runner_wire::frame`]); a request above it is refused.
 //! - [`announce`] and [`hear`]: the daemon's notice "I serve, protocol N".
@@ -40,19 +40,19 @@ fn max_payload(client: &Client) -> usize {
     }
 }
 
-/// The runner's end: asks as one seat.
+/// The runner's end: asks as one worker.
 pub struct NatsAsks {
     client: Client,
-    seat: String,
+    worker: String,
     within: Duration,
 }
 
 impl NatsAsks {
-    /// Asks as `seat`, waiting [`ANSWER_WITHIN`] for each answer.
-    pub fn new(client: Client, seat: impl Into<String>) -> NatsAsks {
+    /// Asks as `worker`, waiting [`ANSWER_WITHIN`] for each answer.
+    pub fn new(client: Client, worker: impl Into<String>) -> NatsAsks {
         NatsAsks {
             client,
-            seat: seat.into(),
+            worker: worker.into(),
             within: ANSWER_WITHIN,
         }
     }
@@ -65,7 +65,7 @@ impl NatsAsks {
     }
 
     async fn ask(&self, call: String, ask: Ask) -> Result<wire::answer::Outcome, AskError> {
-        let bytes = request(&self.seat, call, ask).encode_to_vec();
+        let bytes = request(&self.worker, call, ask).encode_to_vec();
         outcome_of(self.exchange(bytes).await?)
     }
 
@@ -182,7 +182,7 @@ impl RunnerAsks for NatsAsks {
             // as another version, and either answer says which version the daemon speaks.
             let bytes = wire::Request {
                 protocol: spoken(),
-                seat: self.seat.clone(),
+                worker: self.worker.clone(),
                 call: String::new(),
                 ask: None,
             }
@@ -204,10 +204,10 @@ impl RunnerAsks for NatsAsks {
     ) -> BoxFuture<'_, Result<wire::Told, AskError>> {
         Box::pin(async move { expect::told(self.ask(call, Ask::RecordDamaged(ask)).await?) })
     }
-    fn list_seats(&self) -> BoxFuture<'_, Result<wire::Seats, AskError>> {
+    fn list_workers(&self) -> BoxFuture<'_, Result<wire::Workers, AskError>> {
         Box::pin(async move {
-            expect::seats(
-                self.ask(String::new(), Ask::ListSeats(wire::ListSeats {}))
+            expect::workers(
+                self.ask(String::new(), Ask::ListWorkers(wire::ListWorkers {}))
                     .await?,
             )
         })
@@ -217,10 +217,10 @@ impl RunnerAsks for NatsAsks {
     }
 }
 
-/// A request that changes something: its seat, its call id and a digest of all its words, so that the same call with other words
+/// A request that changes something: its worker, its call id and a digest of all its words, so that the same call with other words
 /// is another request, which the daemon then answers (and may refuse for the id). [inferred] The digest is std's SipHash with its
 /// fixed keys: no request is kept whole (a text is up to half a megabyte, and 4096 are remembered), and a clash needs a sender to
-/// craft one against its own id only, since the seat is part of the key.
+/// craft one against its own id only, since the worker is part of the key.
 type Key = (String, String, u64);
 
 fn digest(bytes: &[u8]) -> u64 {
@@ -308,7 +308,7 @@ async fn answer_one(
         }),
         Ok(request) => {
             let key = (
-                request.seat.clone(),
+                request.worker.clone(),
                 request.call.clone(),
                 digest(message.payload.as_ref()),
             );

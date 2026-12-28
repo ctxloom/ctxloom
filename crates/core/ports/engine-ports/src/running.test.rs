@@ -8,7 +8,7 @@ use crate::CannotTell;
 #[test]
 fn not_being_able_to_tell_names_the_file_under_its_own_code() {
     let error = CannotTell {
-        path: "/home/seat/sessions/4242.json".to_string(),
+        path: "/home/worker/sessions/4242.json".to_string(),
         ext_err_txt: "expected value".to_string(),
     };
     assert_eq!(error.code(), "run-ports-cannot-tell-running");

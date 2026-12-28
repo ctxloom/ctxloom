@@ -1,4 +1,4 @@
-//! DefaultSeat: a seat that is opened waits for its stop, which an alarm brings.
+//! DefaultWorker: a worker that is opened waits for its stop, which an alarm brings.
 
 use angzarr_embedded::Timestamp;
 
@@ -6,12 +6,12 @@ use crate::domain::*;
 use crate::STOP;
 
 #[derive(Clone, Debug, Default)]
-pub struct DefaultSeat {
+pub struct DefaultWorker {
     /// When it is to be stopped, while it waits for that.
     stop_by: Option<Timestamp>,
 }
 
-impl Seat for DefaultSeat {
+impl Worker for DefaultWorker {
     fn open(&self, cmd: &Open, _ctx: &Context) -> Result<OpenEmits<Self>, Failed<Unrefusable>> {
         Ok(Opened {
             name: cmd.name.clone(),
@@ -28,12 +28,12 @@ impl Seat for DefaultSeat {
         &self,
         fact: &RecordAlarm,
         _ctx: &Context,
-    ) -> Result<SeatRecordAlarmEmits, Bug> {
+    ) -> Result<WorkerRecordAlarmEmits, Bug> {
         // An alarm that was cancelled or moved crosses this one: compare it with the state.
         let due = fact.alarm_id == STOP && self.stop_by == Some(fact.at);
         Ok(match due {
             true => StopDue {}.into(),
-            false => SeatRecordAlarmEmits::none(),
+            false => WorkerRecordAlarmEmits::none(),
         })
     }
 

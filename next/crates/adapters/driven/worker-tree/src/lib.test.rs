@@ -11,16 +11,17 @@ use os::Mode;
 use process_env::EnvSnapshot;
 use test_dir::TestDir;
 use tree_ports::{
-    Closed, IgnoredRule, KeptBecause, NoTree, Placement, SeatSite, SeatTrees, TreeAnswer, TreeError,
+    Closed, IgnoredRule, KeptBecause, NoTree, Placement, TreeAnswer, TreeError, WorkerSite,
+    WorkerTrees,
 };
 
-use super::GitSeatTrees;
+use super::GitWorkerTrees;
 
 struct World {
     root: TestDir,
     git: Runner,
     fs: Arc<dyn Fs>,
-    trees: GitSeatTrees,
+    trees: GitWorkerTrees,
 }
 
 fn world() -> World {
@@ -29,7 +30,7 @@ fn world() -> World {
 
 /// A world whose git is run with `more` in its environment, as the daemon's is with its logins.
 fn world_with(more: &[(&str, &str)]) -> World {
-    let root = TestDir::new("seat-tree");
+    let root = TestDir::new("worker-tree");
     let os = os::host();
     let fs: Arc<dyn Fs> =
         Arc::new(file_system::Os::new(os, Path::new(os::host().flavor().top())).unwrap());
@@ -60,7 +61,7 @@ fn world_with(more: &[(&str, &str)]) -> World {
         vars,
     ));
     let git = Runner::new("git", Duration::from_secs(30), env);
-    let trees = GitSeatTrees::new(git.clone(), fs.clone());
+    let trees = GitWorkerTrees::new(git.clone(), fs.clone());
     World {
         root,
         git,
@@ -123,15 +124,15 @@ impl World {
         p
     }
 
-    fn site(&self, seat: &str, orchestrator: &Path) -> SeatSite {
-        SeatSite {
-            seat: seat.to_string(),
+    fn site(&self, worker: &str, orchestrator: &Path) -> WorkerSite {
+        WorkerSite {
+            worker: worker.to_string(),
             orchestrator_dir: orchestrator.to_path_buf(),
             trees_dir: self.root.path().join("data").join("trees"),
         }
     }
 
-    fn tree(&self, site: &SeatSite) -> tree_ports::SeatTree {
+    fn tree(&self, site: &WorkerSite) -> tree_ports::WorkerTree {
         match self.trees.make(site, Placement::OwnTree).unwrap() {
             TreeAnswer::Tree(t) => t,
             other => panic!("expected a tree, got {other:?}"),
@@ -150,7 +151,7 @@ impl World {
 
 const AMBER: &str = "amber-quiet-heron";
 
-// SEAT-TREE-001: two children that write the same file do not meet.
+// WORKER-TREE-001: two children that write the same file do not meet.
 #[test]
 fn two_children_get_two_folders_on_two_new_branches_at_the_orchestrators_commit() {
     let w = world();
@@ -265,7 +266,7 @@ fn an_orchestrator_in_a_subfolder_has_its_child_start_in_the_same_subfolder() {
 fn an_orchestrator_that_is_itself_in_a_worktree_gets_a_tree_outside_both() {
     let w = world();
     let proj = w.project();
-    let mine = w.site("mine-parent-seat", &proj);
+    let mine = w.site("mine-parent-worker", &proj);
     let parent = w.tree(&mine);
     w.put(&parent.folder.join("p.txt"), "p\n");
     w.commit_all(&parent.folder, "p");
@@ -294,7 +295,7 @@ fn an_orchestrator_on_a_detached_head_gives_its_commit_as_base() {
 }
 
 #[test]
-fn making_a_tree_again_for_the_same_seat_answers_the_same_tree() {
+fn making_a_tree_again_for_the_same_worker_answers_the_same_tree() {
     let w = world();
     let proj = w.project();
     let site = w.site(AMBER, &proj);
@@ -327,7 +328,7 @@ fn a_folder_deleted_by_hand_is_made_again_on_the_same_branch_with_its_commits() 
 }
 
 #[test]
-fn a_folder_that_is_not_the_seats_tree_is_refused_and_left_alone() {
+fn a_folder_that_is_not_the_workers_tree_is_refused_and_left_alone() {
     let w = world();
     let proj = w.project();
     let site = w.site(AMBER, &proj);
@@ -353,7 +354,7 @@ fn trees_kept_inside_a_repository_are_refused() {
 }
 
 #[test]
-fn a_seat_name_that_is_not_a_folder_name_is_refused_before_git_runs() {
+fn a_worker_name_that_is_not_a_folder_name_is_refused_before_git_runs() {
     let w = world();
     let proj = w.project();
     for bad in ["../x", "a/b", "-x", ""] {
@@ -362,18 +363,18 @@ fn a_seat_name_that_is_not_a_folder_name_is_refused_before_git_runs() {
             .make(&w.site(bad, &proj), Placement::OwnTree)
             .unwrap_err();
         assert!(
-            matches!(err, TreeError::InvalidSeat { .. }),
+            matches!(err, TreeError::InvalidWorker { .. }),
             "{bad}: {err:?}"
         );
         let err = w.trees.close(&w.site(bad, &proj)).unwrap_err();
         assert!(
-            matches!(err, TreeError::InvalidSeat { .. }),
+            matches!(err, TreeError::InvalidWorker { .. }),
             "{bad}: {err:?}"
         );
     }
 }
 
-// SEAT-TREE-002
+// WORKER-TREE-002
 #[test]
 fn a_child_that_committed_everything_leaves_its_branch_and_loses_its_folder() {
     let w = world();
@@ -457,7 +458,7 @@ fn ignored_build_output_does_not_keep_the_folder() {
 }
 
 /// A tree of "brisk-copper-moth" whose repository ignores keys, local settings and the usual build folders, with all committed.
-fn tree_that_ignores(w: &World, patterns: &str) -> (SeatSite, tree_ports::SeatTree) {
+fn tree_that_ignores(w: &World, patterns: &str) -> (WorkerSite, tree_ports::WorkerTree) {
     let proj = w.project();
     w.put(&proj.join(".gitignore"), patterns);
     w.commit_all(&proj, "ignore");
@@ -882,7 +883,7 @@ fn closing_a_folder_that_somebody_deleted_clears_only_its_own_registration() {
 }
 
 #[test]
-fn a_seat_whose_tree_was_closed_gets_the_same_branch_again() {
+fn a_worker_whose_tree_was_closed_gets_the_same_branch_again() {
     let w = world();
     let proj = w.project();
     let site = w.site(AMBER, &proj);

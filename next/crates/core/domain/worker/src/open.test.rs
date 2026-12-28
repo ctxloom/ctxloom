@@ -1,4 +1,4 @@
-//! Opening a seat: what is refused and why, and what an opening records.
+//! Opening a worker: what is refused and why, and what an opening records.
 
 use crate::domain::*;
 use crate::testing::*;
@@ -17,17 +17,22 @@ fn a_child_is_opened_with_its_task_and_its_first_run() {
     let events = w.cmd(open_child()).expect("opened");
     assert_eq!(
         names(&events),
-        ["SeatOpened", "MessageAccepted", "TitleWanted", "RunWished"]
+        [
+            "WorkerOpened",
+            "MessageAccepted",
+            "TitleWanted",
+            "RunWished"
+        ]
     );
-    let SeatEvent::SeatOpened(opened) = &events[0] else {
+    let WorkerEvent::WorkerOpened(opened) = &events[0] else {
         panic!()
     };
-    assert_eq!(opened.name, SEAT);
+    assert_eq!(opened.name, WORKER);
     assert_eq!(opened.orchestrator, BOSS);
     assert_eq!(opened.title, "check the tests");
     assert_eq!(opened.worktree, made());
     assert!(!opened.prompts_off_on_host);
-    let SeatEvent::RunWished(wished) = &events[3] else {
+    let WorkerEvent::RunWished(wished) = &events[3] else {
         panic!()
     };
     assert_eq!(
@@ -38,10 +43,10 @@ fn a_child_is_opened_with_its_task_and_its_first_run() {
 }
 
 #[test]
-fn a_seat_that_a_person_types_into_has_no_task_to_accept() {
+fn a_worker_that_a_person_types_into_has_no_task_to_accept() {
     let mut w = World::new();
     let events = w.cmd(open_terminal()).expect("opened");
-    assert_eq!(names(&events), ["SeatOpened", "RunWished"]);
+    assert_eq!(names(&events), ["WorkerOpened", "RunWished"]);
 }
 
 #[test]
@@ -49,14 +54,14 @@ fn a_name_is_never_used_twice() {
     let mut w = World::new();
     w.cmd(open_child()).expect("opened");
     let taken: NameTaken = refusal(w.cmd(open_child()));
-    assert_eq!(taken.name, SEAT);
+    assert_eq!(taken.name, WORKER);
     assert_eq!(w.events().len(), 4, "the refusal recorded nothing");
 }
 
 #[test]
 fn a_role_that_has_no_file_is_refused_naming_it() {
     let mut w = World::new();
-    let cmd = OpenSeat {
+    let cmd = OpenWorker {
         role_found: false,
         ..open_child()
     };
@@ -83,12 +88,12 @@ fn prompts_off_on_the_host_are_refused_unless_the_setting_allows_them() {
         ("developer", "allow_prompts_off_on_host")
     );
 
-    let allowed = OpenSeat {
+    let allowed = OpenWorker {
         prompts_off_allowed: true,
         ..off
     };
     let events = World::new().cmd(allowed).expect("allowed by the setting");
-    let SeatEvent::SeatOpened(opened) = &events[0] else {
+    let WorkerEvent::WorkerOpened(opened) = &events[0] else {
         panic!()
     };
     assert!(opened.prompts_off_on_host, "the opening says so");
@@ -96,37 +101,37 @@ fn prompts_off_on_the_host_are_refused_unless_the_setting_allows_them() {
 
 #[test]
 fn a_child_has_an_orchestrator_and_a_worktree_or_a_reason_for_none() {
-    let none = OpenSeat {
+    let none = OpenWorker {
         orchestrator: String::new(),
         ..open_child()
     };
     let no: NoOrchestrator = refusal(World::new().cmd(none));
-    assert_eq!(no.name, SEAT);
+    assert_eq!(no.name, WORKER);
 
-    let tree = OpenSeat {
+    let tree = OpenWorker {
         worktree: without(Why::Terminal),
         ..open_child()
     };
     let no: NoWorktree = refusal(World::new().cmd(tree));
-    assert_eq!(no.name, SEAT);
+    assert_eq!(no.name, WORKER);
 
     for why in [Why::RoleSaysSameFolder, Why::NoVersionControl] {
-        let same = OpenSeat {
+        let same = OpenWorker {
             worktree: without(why),
             ..open_child()
         };
         World::new().cmd(same).expect("a reason is a record");
     }
-    let terminal = OpenSeat {
+    let terminal = OpenWorker {
         worktree: made(),
         ..open_terminal()
     };
     let no: NoWorktree = refusal(World::new().cmd(terminal));
-    assert_eq!(no.name, SEAT);
+    assert_eq!(no.name, WORKER);
 }
 
 #[test]
-fn the_task_is_a_message_of_the_seat() {
+fn the_task_is_a_message_of_the_worker() {
     let mut w = World::new();
     w.cmd(open_child()).expect("opened");
     assert_eq!(

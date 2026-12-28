@@ -35,10 +35,10 @@ impl Looked {
     }
 }
 
-/// Where a seat's conversation is, as its program's adapter finds it.
+/// Where a worker's conversation is, as its program's adapter finds it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ConversationAt {
-    /// The program's configuration folder of the seat.
+    /// The program's configuration folder of the worker.
     pub home: PathBuf,
     /// The folder the agent works in.
     pub directory: PathBuf,

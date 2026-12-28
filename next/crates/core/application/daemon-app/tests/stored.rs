@@ -1,6 +1,6 @@
 //! The daemon's store as the program before the move to angzarr 878a546 wrote it, read by the program after it. The file was written
-//! by `mvp` at 9dc54160b (angzarr aee34fbc) in the acceptance scenario RUN-PLACE-002, checkpointed to one file: the stream of a seat
-//! (`seat`) and the scheduler's.
+//! by `mvp` at 9dc54160b (angzarr aee34fbc) in the acceptance scenario RUN-PLACE-002, checkpointed to one file: the stream of a worker
+//! (`worker`) and the scheduler's.
 
 use std::path::Path;
 
@@ -10,9 +10,9 @@ use angzarr_ports::{EventStore as _, ReadStore as _, ReadUnit as _, StreamRef};
 use angzarr_store_sqlite::connect::{self, Settings};
 use angzarr_store_sqlite::SqliteStore;
 use file_system::{Fs as _, Perms};
-use seat::domain::SeatEvent;
 use test_dir::TestDir;
 use uuid::Uuid;
+use worker::domain::WorkerEvent;
 
 fn fs() -> file_system::Os {
     file_system::Os::new(os::host(), Path::new(os::host().flavor().top())).expect("a file system")
@@ -47,9 +47,9 @@ fn newest_of_build() -> u64 {
         .expect("a migration")
 }
 
-/// Every event of every seat that the old program recorded is opened by the new store and decoded by the new domain.
+/// Every event of every worker that the old program recorded is opened by the new store and decoded by the new domain.
 #[tokio::test]
-async fn the_seat_stream_written_before_the_move_opens_and_decodes_after_it() {
+async fn the_worker_stream_written_before_the_move_opens_and_decodes_after_it() {
     let dir = TestDir::new("daemon-stored");
     let file = dir.path().join("store.db");
     let kept =
@@ -65,20 +65,20 @@ async fn the_seat_stream_written_before_the_move_opens_and_decodes_after_it() {
         .begin_read()
         .await
         .expect("a read")
-        .covers("seat")
+        .covers("worker")
         .await
-        .expect("the seats");
-    assert!(!covers.is_empty(), "the fixture has a seat");
+        .expect("the workers");
+    assert!(!covers.is_empty(), "the fixture has a worker");
     let mut decoded = 0;
     for cover in covers {
         let root = Uuid::try_from(cover.root.as_ref().expect("a root")).expect("a uuid");
         let slice = store
-            .read(StreamRef::main("seat", root), 0, None)
+            .read(StreamRef::main("worker", root), 0, None)
             .await
             .expect("the stream");
         for page in &slice.pages {
             let any = page_event(page).expect("an event");
-            SeatEvent::from_any(any).expect("an event of the seat that the new domain decodes");
+            WorkerEvent::from_any(any).expect("an event of the worker that the new domain decodes");
             decoded += 1;
         }
     }
@@ -86,7 +86,7 @@ async fn the_seat_stream_written_before_the_move_opens_and_decodes_after_it() {
 }
 
 /// The daemon's store of the build before the move to angzarr aa12756 has the newest ledger of this build: the move brings no
-/// migration to a store, and the seats in it decode.
+/// migration to a store, and the workers in it decode.
 #[tokio::test]
 async fn the_store_of_the_build_before_the_move_needs_no_migration_and_decodes() {
     let dir = TestDir::new("daemon-stored-same-ledger");
@@ -105,18 +105,18 @@ async fn the_store_of_the_build_before_the_move_needs_no_migration_and_decodes()
         .begin_read()
         .await
         .expect("a read")
-        .covers("seat")
+        .covers("worker")
         .await
-        .expect("the seats");
+        .expect("the workers");
     let mut decoded = 0;
     for cover in covers {
         let root = Uuid::try_from(cover.root.as_ref().expect("a root")).expect("a uuid");
         let slice = store
-            .read(StreamRef::main("seat", root), 0, None)
+            .read(StreamRef::main("worker", root), 0, None)
             .await
             .expect("the stream");
         for page in &slice.pages {
-            SeatEvent::from_any(page_event(page).expect("an event")).expect("decodes");
+            WorkerEvent::from_any(page_event(page).expect("an event")).expect("decodes");
             decoded += 1;
         }
     }

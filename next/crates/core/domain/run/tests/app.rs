@@ -116,7 +116,7 @@ async fn before_the_restart(file: &Path) -> Vec<RunEvent> {
     };
     let begun = c
         .begin_run(root())
-        .seat("amber-quiet-heron")
+        .worker("amber-quiet-heron")
         .loadout(loadout.clone())
         .resume("")
         .protocol(1)

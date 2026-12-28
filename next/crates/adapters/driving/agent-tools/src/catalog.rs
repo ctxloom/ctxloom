@@ -18,7 +18,7 @@ pub const TOOL_NAMES: [&str; 7] = [
     "child_clear",
     "child_close",
     "message_send",
-    "seat_list",
+    "worker_list",
     APPROVAL_PROMPT,
 ];
 
@@ -83,7 +83,7 @@ pub(crate) const DEFS: [Def; 7] = [
         params: &[text(
             "child",
             true,
-            "The child's name, as seat_list gives it",
+            "The child's name, as worker_list gives it",
         )],
     },
     Def {
@@ -93,7 +93,7 @@ pub(crate) const DEFS: [Def; 7] = [
         params: &[text(
             "child",
             true,
-            "The child's name, as seat_list gives it",
+            "The child's name, as worker_list gives it",
         )],
     },
     Def {
@@ -101,7 +101,7 @@ pub(crate) const DEFS: [Def; 7] = [
         call: Some("close_child"),
         description: include_str!("../tools/child_close.md"),
         params: &[
-            text("child", true, "The child's name, as seat_list gives it"),
+            text("child", true, "The child's name, as worker_list gives it"),
             Param {
                 name: "with_children",
                 kind: "boolean",
@@ -119,22 +119,22 @@ pub(crate) const DEFS: [Def; 7] = [
             text(
                 "to",
                 true,
-                "The seat that gets it: one of your children, or your owner",
+                "The worker that gets it: one of your children, or your owner",
             ),
             text("text", true, "The message"),
             Param {
                 name: "way",
                 kind: "string",
                 required: false,
-                description: "How it reaches the seat. Default wake",
+                description: "How it reaches the worker. Default wake",
                 one_of: &WAYS,
             },
         ],
     },
     Def {
-        name: "seat_list",
-        call: Some("list_seats"),
-        description: include_str!("../tools/seat_list.md"),
+        name: "worker_list",
+        call: Some("list_workers"),
+        description: include_str!("../tools/worker_list.md"),
         params: &[],
     },
     Def {

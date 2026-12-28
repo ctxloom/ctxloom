@@ -16,14 +16,14 @@ use std::time::Duration;
 use engine_claude::{Claude, TerminalWake};
 use engine_ports::RunnerLauncher;
 use futures::future::BoxFuture;
-use seat_ports::{
+use test_dir::TestDir;
+use worker_ports::{
     CannotEnd, CannotIdentify, ConversationAt, Conversations, DoorAddress, Ended, Ending,
     LaunchVariables, Looked, Moments, NoMoments, Place, Process, RecordError, Role, RunId,
-    RunRecord, SeatName, SeatedAt, Seen, StartError, StartOrder,
+    RunRecord, Seen, StartError, StartOrder, WorkerAt, WorkerName,
 };
-use seat_runner::{ChildEnv, Equipment, RunnerBody, Surrounded, Surroundings};
-use seat_test_support::TEST_HOME_VARIABLE;
-use test_dir::TestDir;
+use worker_runner::{ChildEnv, Equipment, RunnerBody, Surrounded, Surroundings};
+use worker_test_support::TEST_HOME_VARIABLE;
 
 /// How long a test waits for what it expects before it says it did not come. A backstop, never a wait by the clock.
 pub const BACKSTOP: Duration = Duration::from_secs(20);
@@ -133,8 +133,8 @@ pub fn surroundings(dir: &Path, agent_env: BTreeMap<String, String>) -> Arc<dyn 
     let dir = dir.to_path_buf();
     Arc::new(
         move |order: &StartOrder| -> Result<Surrounded, StartError> {
-            let seat = dir.join("seat").join(order.seat.as_str());
-            let home = seat.join("home");
+            let worker = dir.join("worker").join(order.worker.as_str());
+            let home = worker.join("home");
             std::fs::create_dir_all(&home).map_err(|e| StartError::new(e.to_string()))?;
             let context_path = home.join("CTXLOOM.md");
             std::fs::write(&context_path, &order.guidance)
@@ -142,7 +142,7 @@ pub fn surroundings(dir: &Path, agent_env: BTreeMap<String, String>) -> Arc<dyn 
             Ok(Surrounded {
                 home,
                 context_path,
-                rendezvous: seat.join("messaging.sock"),
+                rendezvous: worker.join("messaging.sock"),
                 agent_env: agent_env.clone(),
             })
         },
@@ -186,7 +186,7 @@ impl Wiring {
         }
     }
 
-    pub fn body(&self, at: SeatedAt) -> RunnerBody {
+    pub fn body(&self, at: WorkerAt) -> RunnerBody {
         RunnerBody::new(self.equipment(), at)
     }
 }
@@ -195,10 +195,10 @@ pub fn no_moments() -> Arc<dyn Moments> {
     Arc::new(NoMoments)
 }
 
-pub fn order(dir: &Path, at: SeatedAt, program: &str) -> StartOrder {
+pub fn order(dir: &Path, at: WorkerAt, program: &str) -> StartOrder {
     StartOrder {
         run: RunId::from("run-1"),
-        seat: SeatName::from("brave-otter"),
+        worker: WorkerName::from("brave-otter"),
         role: Role {
             name: "worker".to_string(),
             program: program.to_string(),
@@ -218,7 +218,7 @@ pub fn order(dir: &Path, at: SeatedAt, program: &str) -> StartOrder {
     }
 }
 
-/// The stand-in agent's program, found beside the test's own in the target folder; built when a narrow run (`-p seat-runner`)
+/// The stand-in agent's program, found beside the test's own in the target folder; built when a narrow run (`-p worker-runner`)
 /// did not.
 pub fn stand_in_exe() -> PathBuf {
     static EXE: OnceLock<PathBuf> = OnceLock::new();
@@ -261,16 +261,16 @@ pub fn test_home(name: &str) -> TestDir {
 pub fn agent_env(home: &Path) -> BTreeMap<String, String> {
     BTreeMap::from([
         (TEST_HOME_VARIABLE.to_string(), home.display().to_string()),
-        ("STAND_IN_ID".to_string(), "seat1".to_string()),
+        ("STAND_IN_ID".to_string(), "worker1".to_string()),
     ])
 }
 
 /// An ending that says of every process that it is gone: it exited, and was reaped, before it was looked at.
 pub struct AlreadyGone;
 
-impl seat_ports::Ending for AlreadyGone {
-    fn identify(&self, pid: u32) -> Result<seat_ports::Process, seat_ports::CannotIdentify> {
-        Err(seat_ports::CannotIdentify {
+impl worker_ports::Ending for AlreadyGone {
+    fn identify(&self, pid: u32) -> Result<worker_ports::Process, worker_ports::CannotIdentify> {
+        Err(worker_ports::CannotIdentify {
             pid,
             ext_err_txt: "no such process".to_owned(),
             gone: true,
@@ -279,9 +279,9 @@ impl seat_ports::Ending for AlreadyGone {
 
     fn end(
         &self,
-        _: &seat_ports::Process,
+        _: &worker_ports::Process,
         _: Duration,
-    ) -> Result<seat_ports::Ended, seat_ports::CannotEnd> {
-        Ok(seat_ports::Ended::Gone)
+    ) -> Result<worker_ports::Ended, worker_ports::CannotEnd> {
+        Ok(worker_ports::Ended::Gone)
     }
 }

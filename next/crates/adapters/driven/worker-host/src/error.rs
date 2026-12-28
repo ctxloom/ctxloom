@@ -11,7 +11,7 @@ pub enum HostError {
     RelativeDataDir {
         path: String,
     },
-    /// A seat, role or run name that cannot name a folder.
+    /// A worker, role or run name that cannot name a folder.
     BadName {
         name: String,
     },

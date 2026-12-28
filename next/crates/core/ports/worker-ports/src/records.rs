@@ -5,7 +5,7 @@ use std::fmt;
 use coded_diagnostic::{Arg, Diagnostic};
 use futures::future::BoxFuture;
 
-use crate::ids::{failure, SeatName};
+use crate::ids::{failure, WorkerName};
 
 failure!(
     /// A run's record could not be read.
@@ -13,7 +13,7 @@ failure!(
     "record-unreadable"
 );
 
-/// Whether the runner of the run whose record is read lives: the caller has it from the seat's lock.
+/// Whether the runner of the run whose record is read lives: the caller has it from the worker's lock.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Runner {
     /// Gone: nobody writes the record, and a read may bring it forward to this build's form first, as an open of angzarr's store does.
@@ -37,12 +37,12 @@ pub enum Record {
 
 /// The pages of a run's record, as stored. What they mean is the run's domain's, decoded where it is known.
 pub trait RunRecords: Send + Sync {
-    /// The record of `run` of `seat`, pages in order, each as the store keeps it. Opens the record for reading only; of a runner that
+    /// The record of `run` of `worker`, pages in order, each as the store keeps it. Opens the record for reading only; of a runner that
     /// is gone it is brought forward first when it is older (as angzarr does at an open, behind its own lock, so that a runner that
     /// starts meanwhile and the read take turns); of one that lives never ([`Record::Behind`]).
     fn pages(
         &self,
-        seat: &SeatName,
+        worker: &WorkerName,
         run: &str,
         runner: Runner,
     ) -> BoxFuture<'_, Result<Record, ReadFailure>>;
@@ -54,7 +54,7 @@ pub struct NoRecords;
 impl RunRecords for NoRecords {
     fn pages(
         &self,
-        _: &SeatName,
+        _: &WorkerName,
         _: &str,
         _: Runner,
     ) -> BoxFuture<'_, Result<Record, ReadFailure>> {

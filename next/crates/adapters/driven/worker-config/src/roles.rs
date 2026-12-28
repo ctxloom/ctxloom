@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 
 use coded_diagnostic::Diagnostic;
 use file_system::{Fs, Kind};
-use seat_ports::{Mode, ModeReader, Place, Refusal, Role};
 use serde_json::{Map, Value};
+use worker_ports::{Mode, ModeReader, Place, Refusal, Role};
 
 use crate::error::ConfigError;
 use crate::settings::Settings;

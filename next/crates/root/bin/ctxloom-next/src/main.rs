@@ -2,7 +2,7 @@
 //!
 //! Tonight's commands: `daemon status|stop`, `mcp serve`, `hook claude-code execute <event>`, and the two that the
 //! program starts itself, `supervise` and `daemon serve`. The data directory is the setting `--data`, else
-//! `CTXLOOM_DATA_DIR`, else `~/.ctxloom-next` (`seat_host::Places::resolve`).
+//! `CTXLOOM_DATA_DIR`, else `~/.ctxloom-next` (`worker_host::Places::resolve`).
 
 mod agent;
 mod claude_mode;
@@ -31,7 +31,7 @@ use std::sync::Arc;
 use clap::{Parser, Subcommand};
 use file_system::Fs;
 use process_env::EnvSnapshot;
-use seat_host::Places;
+use worker_host::Places;
 
 use crate::error::{boxed, Failure, NextError};
 use crate::seams::Seams;
@@ -45,7 +45,7 @@ struct Cli {
     /// The output format: json or text (json when stdout is not a terminal). Under json a list or a show is one JSON value,
     /// an object for each entry with the names of the columns.
     #[arg(long, global = true, value_enum)]
-    format: Option<seat_cli::Format>,
+    format: Option<worker_cli::Format>,
     #[command(subcommand)]
     command: Command,
 }
@@ -73,27 +73,27 @@ enum Command {
         #[command(subcommand)]
         command: DaemonCommand,
     },
-    /// Starts a seat of a role on this terminal. The first word is the role, and no longer the prompt.
-    Run(seat_cli::RunArgs),
-    /// The seats: list, show, resume, send, stop, close, transcript, set-aside-record.
-    Seat {
+    /// Starts a worker of a role on this terminal. The first word is the role, and no longer the prompt.
+    Run(worker_cli::RunArgs),
+    /// The workers: list, show, resume, send, stop, close, transcript, set-aside-record.
+    Worker {
         #[command(subcommand)]
-        command: SeatCommand,
+        command: WorkerCommand,
     },
     /// What needs you: list, show, answer, resend, dismiss. Without a command, the list.
     Inbox {
         #[command(subcommand)]
-        command: Option<seat_cli::InboxCommand>,
+        command: Option<worker_cli::InboxCommand>,
     },
     /// The settings.
     Config {
         #[command(subcommand)]
-        command: seat_cli::ConfigCommand,
+        command: worker_cli::ConfigCommand,
     },
-    /// The runner of one run of a seat: started by the daemon, or by the person's own program for a terminal.
+    /// The runner of one run of a worker: started by the daemon, or by the person's own program for a terminal.
     #[command(hide = true)]
     Runner {
-        seat: String,
+        worker: String,
         run: String,
         /// The agent sits at the person's terminal, and this program's end code is its own.
         #[arg(long)]
@@ -111,12 +111,12 @@ enum Command {
     },
 }
 
-/// The seat commands of the daemon's door, and the one that is the person's own and needs no daemon.
+/// The worker commands of the daemon's door, and the one that is the person's own and needs no daemon.
 #[derive(Subcommand)]
-enum SeatCommand {
+enum WorkerCommand {
     #[command(flatten)]
-    Door(seat_cli::SeatCommand),
-    /// Moves a run record that cannot be opened aside, unchanged, and says where it went; the seat then starts with a new one.
+    Door(worker_cli::WorkerCommand),
+    /// Moves a run record that cannot be opened aside, unchanged, and says where it went; the worker then starts with a new one.
     /// [inferred] The name of the command. Only the person's command does this: the agent's tools have no such call.
     SetAsideRecord { name: String },
 }
@@ -240,15 +240,15 @@ async fn person(
     person::execute(command, json, fs, places, seams, env).await
 }
 
-/// `seat set-aside-record NAME`: what lies where the records of the seat's runs are, as the person's own program does it.
+/// `worker set-aside-record NAME`: what lies where the records of the worker's runs are, as the person's own program does it.
 async fn set_aside_record(
     fs: &Arc<dyn Fs>,
     places: &Places,
     name: &str,
     json: bool,
 ) -> Result<ExitCode, Failure> {
-    let seat = seat_ports::SeatName::from(name);
-    let moved = runner::set_aside(fs, places, &seat).await?;
+    let worker = worker_ports::WorkerName::from(name);
+    let moved = runner::set_aside(fs, places, &worker).await?;
     if json {
         let moved: Vec<serde_json::Value> = moved
             .iter()
@@ -261,7 +261,7 @@ async fn set_aside_record(
             .collect();
         println!(
             "{}",
-            serde_json::json!({ "seat": name, "set_aside": moved })
+            serde_json::json!({ "worker": name, "set_aside": moved })
         );
     } else {
         for m in &moved {
@@ -377,12 +377,12 @@ async fn dispatch(cli: Cli, env: &EnvSnapshot, fs: Arc<dyn Fs>) -> Result<ExitCo
     // A one-off request prints its answer alone, also to a pipe: json is only for whoever asks for it.
     let one_shot = matches!(&cli.command, Command::Run(args) if args.one_shot.is_some());
     let json = if one_shot {
-        cli.format == Some(seat_cli::Format::Json)
+        cli.format == Some(worker_cli::Format::Json)
     } else {
-        seat_cli::Format::choose(
+        worker_cli::Format::choose(
             cli.format,
             std::io::IsTerminal::is_terminal(&std::io::stdout()),
-        ) == seat_cli::Format::Json
+        ) == worker_cli::Format::Json
     };
     let seams = Seams::of(env)?;
     match cli.command {
@@ -426,14 +426,14 @@ async fn dispatch(cli: Cli, env: &EnvSnapshot, fs: Arc<dyn Fs>) -> Result<ExitCo
         Command::Run(args) => {
             person(person::Command::Run(args), json, &fs, &places, &seams, env).await
         }
-        Command::Seat {
-            command: SeatCommand::SetAsideRecord { name },
+        Command::Worker {
+            command: WorkerCommand::SetAsideRecord { name },
         } => set_aside_record(&fs, &places, &name, json).await,
-        Command::Seat {
-            command: SeatCommand::Door(command),
+        Command::Worker {
+            command: WorkerCommand::Door(command),
         } => {
             person(
-                person::Command::Seat(command),
+                person::Command::Worker(command),
                 json,
                 &fs,
                 &places,
@@ -502,23 +502,23 @@ fn run() -> Result<ExitCode, Failure> {
             })
         })?;
     if let Command::Runner {
-        seat,
+        worker,
         run,
         terminal,
     } = &cli.command
     {
         let places = Places::resolve(cli.data.as_deref(), &env).map_err(boxed)?;
         let seams = Seams::of(&env)?;
-        let seat = seat_ports::SeatName::from(seat.as_str());
-        // A test names its stand-in agent by the seat; the real program has nothing to add.
-        let agent_env = runner::agent_env(&seams, &seat);
+        let worker = worker_ports::WorkerName::from(worker.as_str());
+        // A test names its stand-in agent by the worker; the real program has nothing to add.
+        let agent_env = runner::agent_env(&seams, &worker);
         let args = runner::Args {
-            seat,
-            run: seat_ports::RunId::from(run.as_str()),
+            worker,
+            run: worker_ports::RunId::from(run.as_str()),
             at: if *terminal {
-                seat_ports::SeatedAt::Terminal
+                worker_ports::WorkerAt::Terminal
             } else {
-                seat_ports::SeatedAt::Pipes
+                worker_ports::WorkerAt::Pipes
             },
             one_off: false,
         };

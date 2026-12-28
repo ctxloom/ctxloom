@@ -22,9 +22,9 @@ pub fn add(t: &mut Vec<Sentence>) {
     prompts(t);
 }
 
-/// What the agent of `seat` was told by a tool or by a message, in its own words.
-fn told_to(w: &World, seat: &str) -> String {
-    told_in(&w.agent(seat).events())
+/// What the agent of `worker` was told by a tool or by a message, in its own words.
+fn told_to(w: &World, worker: &str) -> String {
+    told_in(&w.agent(worker).events())
 }
 
 /// What the agent was told, by a tool's answer or a message: all of it, in order.
@@ -91,7 +91,7 @@ fn launches(t: &mut Vec<Sentence>) {
     );
 }
 
-/// The words a child is told: the Seats design, "What a child is told".
+/// The words a child is told: the Workers design, "What a child is told".
 fn child_told(t: &mut Vec<Sentence>) {
     sentence(
         t,
@@ -250,10 +250,10 @@ fn told(t: &mut Vec<Sentence>) {
         // The notice is a message to the orchestrator, which its agent takes when it next takes a prompt: no moment is promised, and
         // the answer to the launch (`{"launched":NAME}`) carries no reason. It is waited for.
         let said = |ev: &[Value]| told_in(ev).to_lowercase().contains(reason);
-        let seat = a.get(1).to_string();
-        let heard = w.wait_agent(&seat, "be told why the child works in its folder", said);
-        let told = told_in(&heard.unwrap_or_else(|_| w.agent(&seat).events())).to_lowercase();
-        expect(said(&w.agent(&seat).events()), || {
+        let worker = a.get(1).to_string();
+        let heard = w.wait_agent(&worker, "be told why the child works in its folder", said);
+        let told = told_in(&heard.unwrap_or_else(|_| w.agent(&worker).events())).to_lowercase();
+        expect(said(&w.agent(&worker).events()), || {
             format!("it was not told why ({reason:?}): {told}")
         })
     });
@@ -367,7 +367,7 @@ fn prompts(t: &mut Vec<Sentence>) {
             expect(!refused, || format!("the launch was refused: {text}"))?;
             // The file that the program was given says what the role says: its prompts are off there, so the notice is true of it.
             let child = w
-                .seats
+                .workers
                 .iter()
                 .find(|(_, s)| s.orchestrator.is_some() && s.role == "developer")
                 .map(|(name, _)| name.clone())
@@ -396,7 +396,7 @@ fn prompts(t: &mut Vec<Sentence>) {
     );
 }
 
-/// Closing a seat with the seats under it.
+/// Closing a worker with the workers under it.
 fn ignored_files(t: &mut Vec<Sentence>) {
     sentence(
         t,
@@ -472,7 +472,7 @@ fn closing_families(t: &mut Vec<Sentence>) {
                 format!("`{}` ended with {:?}: {}", ran.line, ran.code, ran.said())
             })?;
             let said = ran.said();
-            let at = |seat: &str| said.find(&format!("closed {seat}"));
+            let at = |worker: &str| said.find(&format!("closed {worker}"));
             match (at(a.get(1)), at(a.get(2))) {
                 (Some(first), Some(second)) => expect(first < second, || {
                     format!("{} is not named before {}: {said}", a.get(1), a.get(2))
@@ -507,7 +507,7 @@ fn given_up(t: &mut Vec<Sentence>) {
         |w, a| {
             let (told, child) = (a.get(1), a.get(2).to_owned());
             let said = child.clone();
-            // The seat gives up by its own alarm and tells the orchestrator after: it is waited for.
+            // The worker gives up by its own alarm and tells the orchestrator after: it is waited for.
             w.wait_agent(told, "be told that the child was given up", move |events| {
                 events.iter().any(|e| {
                     e["ev"] == "received"

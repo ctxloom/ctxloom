@@ -1,4 +1,4 @@
-//! A name's beginning is enough where it is unique (seats and entries alike).
+//! A name's beginning is enough where it is unique (workers and entries alike).
 
 /// What a given name is of the names there are.
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -10,11 +10,11 @@
 //!   comes whole; the daemon's text is an accelerator and is never what ends a turn.
 //! - A watcher that comes late begins at the start of the turn that runs: what ended before is not shown.
 
-use seat_ports::{WatchCursor, WatchItem};
+use worker_ports::{WatchCursor, WatchItem};
 
 use crate::open_text::Open;
 
-pub use seat_list::Ended;
+pub use worker_list::Ended;
 
 /// The whole text of a turn as the run's own record holds it, read when its runner is gone.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -31,18 +31,18 @@ pub struct Known<'a> {
     pub ended: &'a [Ended],
     /// The sequence of the last turn that ended, for a first call.
     pub last: i64,
-    /// What the seat's runner told of its latest turn.
+    /// What the worker's runner told of its latest turn.
     pub open: Option<&'a Open>,
     /// Whether that turn has ended too (the transcript holds it).
     pub open_ended: bool,
-    /// Whether a run of the seat lives: its runner will tell what is missing.
+    /// Whether a run of the worker lives: its runner will tell what is missing.
     pub live: bool,
     pub closed: bool,
     /// The record's text of the ended turns that lack their text in the daemon, for runs whose runner is gone.
     pub recorded: &'a [Recorded],
 }
 
-/// The marker that the seat's copy of a long text carries where it was cut (`runner-app`'s `seat_copy`).
+/// The marker that the worker's copy of a long text carries where it was cut (`runner-app`'s `worker_copy`).
 const CUT_AT: &str = "\n[cut here:";
 
 const BASIS: u64 = 0xcbf2_9ce4_8422_2325;
@@ -135,7 +135,7 @@ pub fn next(cursor: &WatchCursor, known: &Known<'_>) -> (Vec<WatchItem>, WatchCu
 
 /// What a watcher lacks of an ended turn whose text the daemon no longer holds, from `from` on up to the turn's pieces: the turn's own text
 /// in the transcript, then the run's record if its runner is gone, each only where it is the same words (the fingerprint of what was
-/// shown is that of its start) and falls on characters, and where the seat's copy was not cut short. What neither supplies is said to be
+/// shown is that of its start) and falls on characters, and where the worker's copy was not cut short. What neither supplies is said to be
 /// left out. Returns how far the turn is shown.
 fn made_up(
     items: &mut Vec<WatchItem>,

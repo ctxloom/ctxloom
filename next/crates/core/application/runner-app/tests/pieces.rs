@@ -13,10 +13,10 @@ mod support;
 use std::sync::Arc;
 use std::time::Instant;
 
-use seat_ports::{Process, RunRecord, Seen, TurnEnd};
 use support::{command, open, root, text, LIMIT};
 use test_dir::TestDir;
 use words::domain::Way;
+use worker_ports::{Process, RunRecord, Seen, TurnEnd};
 
 /// The numbers go to a file as well, since a run that nextest ends prints nothing.
 fn say(line: &str) {

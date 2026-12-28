@@ -1,5 +1,5 @@
-//! The daemon on angzarr: the policies that carry the seat's wishes to its run, the reactors that start the work of the outside
-//! world, and the doors to the seat (the person's and the runner's).
+//! The daemon on angzarr: the policies that carry the worker's wishes to its run, the reactors that start the work of the outside
+//! world, and the doors to the worker (the person's and the runner's).
 
 angzarr_embedded::include_generated!();
 
@@ -27,7 +27,7 @@ pub mod shop;
 pub mod watching;
 pub mod work;
 
-pub use facts::SeatFacts;
+pub use facts::WorkerFacts;
 
 use angzarr_embedded::{Misconfigured, Registry};
 use angzarr_store_sqlite::sqlx::SqlitePool;
@@ -50,12 +50,12 @@ use crate::work::Work;
 pub fn components() -> Vec<&'static str> {
     let named = |set: &'static [(&'static str, &'static [u8])]| set.iter().map(|(name, _)| *name);
     named(descriptors::DESCRIPTORS)
-        .chain(named(seat_alarms::descriptors::DESCRIPTORS))
-        .chain(named(seat_list::descriptors::DESCRIPTORS))
+        .chain(named(worker_alarms::descriptors::DESCRIPTORS))
+        .chain(named(worker_list::descriptors::DESCRIPTORS))
         .collect()
 }
 
-/// Registers the seat, its alarms' policy, the daemon's policies and reactors and the projectors, with what each needs of the host
+/// Registers the worker, its alarms' policy, the daemon's policies and reactors and the projectors, with what each needs of the host
 /// (`work` for the reactors, the `pool` of the daemon's own file for the projectors). The scheduler and the remote run are the
 /// composition's own.
 pub fn register_all(
@@ -65,10 +65,10 @@ pub fn register_all(
 ) -> Result<(), Misconfigured> {
     let work_texts = std::sync::Arc::clone(&work.texts);
     let work = || Some(work.clone());
-    seat::register_seat(registry, seat::default_seat::DefaultSeat::default)?;
-    seat_alarms::register_seat_alarms(
+    worker::register_worker(registry, worker::default_worker::DefaultWorker::default)?;
+    worker_alarms::register_worker_alarms(
         registry,
-        seat_alarms::default_seat_alarms::DefaultSeatAlarms,
+        worker_alarms::default_worker_alarms::DefaultWorkerAlarms,
     )?;
     register_post_to_run(registry, DefaultPostToRun { work: work() })?;
     register_stop_to_run(registry, DefaultStopToRun { work: work() })?;
@@ -81,20 +81,20 @@ pub fn register_all(
     register_note_end(registry, DefaultNoteEnd { work: work() })?;
     register_title(registry, DefaultTitle { work: work() })?;
     let pool = Some(pool.clone());
-    seat_list::register_seat_list(
+    worker_list::register_worker_list(
         registry,
-        seat_list::default_seat_list::DefaultSeatList { pool: pool.clone() },
+        worker_list::default_worker_list::DefaultWorkerList { pool: pool.clone() },
     )?;
-    seat_list::register_transcript(
+    worker_list::register_transcript(
         registry,
-        seat_list::default_transcript::DefaultTranscript {
+        worker_list::default_transcript::DefaultTranscript {
             pool: pool.clone(),
-            news: Some(seat_list::default_transcript::News({
+            news: Some(worker_list::default_transcript::News({
                 let texts = std::sync::Arc::clone(&work_texts);
                 std::sync::Arc::new(move || texts.news())
             })),
         },
     )?;
-    seat_list::register_inbox(registry, seat_list::default_inbox::DefaultInbox { pool })?;
+    worker_list::register_inbox(registry, worker_list::default_inbox::DefaultInbox { pool })?;
     Ok(())
 }

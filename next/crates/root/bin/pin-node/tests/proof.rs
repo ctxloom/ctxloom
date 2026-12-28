@@ -1,5 +1,5 @@
 //! What the pin carries, proved on the real thing: two or three processes of one program on angzarr, their
-//! stores on SQLite files of a temporary directory, the real nats-server that `seat-bus` prepares with its one
+//! stores on SQLite files of a temporary directory, the real nats-server that `worker-bus` prepares with its one
 //! shared key. A process is killed (SIGKILL) where a test says it is.
 //!
 //! Waiting in these tests is for a thing that happens in another process on its own (a clock task, a timer, a
@@ -20,12 +20,12 @@ use std::time::Duration;
 use bearer_token::Token;
 use file_system::{Fs, Os};
 use futures::StreamExt as _;
-use seat_bus::{answers, client_options, Bus, Expected, KeyFile, Keys as _, Pings};
-use seat_ports::Clock as _;
-use seat_test_support::SharedClock;
 use test_dir::TestDir;
 use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader, Lines};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
+use worker_bus::{answers, client_options, Bus, Expected, KeyFile, Keys as _, Pings};
+use worker_ports::Clock as _;
+use worker_test_support::SharedClock;
 
 const SAFETY_NET: Duration = Duration::from_secs(30);
 const DAY: Duration = Duration::from_secs(86_400);
@@ -306,8 +306,8 @@ async fn test_send_twice_under_one_id_crosses_and_is_recorded_once() {
     runner.quit().await;
 }
 
-/// A policy of the runner tells the seat in the daemon what its run posted, as a FACT, over the same bus: the
-/// fact is recorded once on the seat's stream, with the id of the event it came of.
+/// A policy of the runner tells the worker in the daemon what its run posted, as a FACT, over the same bus: the
+/// fact is recorded once on the worker's stream, with the id of the event it came of.
 #[tokio::test(flavor = "multi_thread")]
 async fn test_a_policy_sends_a_fact_across_to_an_aggregate_in_the_other_process() {
     let dir = TestDir::new("pin-proof-fact");
@@ -316,17 +316,17 @@ async fn test_a_policy_sends_a_fact_across_to_an_aggregate_in_the_other_process(
 
     assert_eq!(daemon.ask("post run1 c1 hello").await, "answer post c1: ok");
     runner.ask("quiet").await;
-    daemon.until_events("seat", "run1", "Heard").await;
+    daemon.until_events("worker", "run1", "Heard").await;
     daemon.ask("quiet").await;
     assert_eq!(
-        daemon.ask("events seat run1").await,
-        "events seat run1: Heard"
+        daemon.ask("events worker run1").await,
+        "events worker run1: Heard"
     );
     daemon.quit().await;
     runner.quit().await;
 }
 
-/// A policy of the daemon sends its command to the run in the other process: the seat's event, the run's, the
+/// A policy of the daemon sends its command to the run in the other process: the worker's event, the run's, the
 /// reactor's fact and the projector's rows follow, once each.
 #[tokio::test(flavor = "multi_thread")]
 async fn test_a_policy_sends_across_and_the_reactor_and_projector_follow() {
@@ -553,7 +553,10 @@ async fn test_an_alarm_fires_on_the_given_clock_also_when_the_process_was_dead()
     );
     first.ask("quiet").await;
     assert_eq!(first.ask("alarms").await, "alarms: stop");
-    assert_eq!(first.ask("events seat s4").await, "events seat s4: Opened");
+    assert_eq!(
+        first.ask("events worker s4").await,
+        "events worker s4: Opened"
+    );
     first.kill().await;
 
     // Two days pass while nothing runs.
@@ -567,7 +570,7 @@ async fn test_an_alarm_fires_on_the_given_clock_also_when_the_process_was_dead()
         },
     )
     .await;
-    again.until_events("seat", "s4", "Opened,StopDue").await;
+    again.until_events("worker", "s4", "Opened,StopDue").await;
     again.quit().await;
 }
 
@@ -616,11 +619,11 @@ async fn test_an_alarm_that_no_policy_set_before_a_crash_needs_a_catch_up_of_tha
         "no alarm was set, and a start sets none"
     );
     assert_eq!(
-        daemon.ask("catch-up policy-seat-alarm").await,
-        "catch-up policy-seat-alarm: CaughtUp"
+        daemon.ask("catch-up policy-worker-alarm").await,
+        "catch-up policy-worker-alarm: CaughtUp"
     );
     daemon.ask("quiet").await;
-    daemon.until_events("seat", "s5", "Opened,StopDue").await;
+    daemon.until_events("worker", "s5", "Opened,StopDue").await;
     daemon.quit().await;
 }
 

@@ -1,5 +1,5 @@
 use futures::future::BoxFuture;
-use seat_rules::At;
+use worker_rules::At;
 
 /// Time, given in by the program.
 pub trait Clock: Send + Sync {
@@ -17,9 +17,9 @@ impl Moment {
         Moment(std::borrow::Cow::Borrowed(name))
     }
 
-    /// A moment of one seat's own: the name has the seat in it (`runner-SEAT-end-recorded`), so that two seats do not meet at one.
-    pub fn of_seat(seat: &str, what: &str) -> Moment {
-        Moment(std::borrow::Cow::Owned(format!("runner-{seat}-{what}")))
+    /// A moment of one worker's own: the name has the worker in it (`runner-WORKER-end-recorded`), so that two workers do not meet at one.
+    pub fn of_worker(worker: &str, what: &str) -> Moment {
+        Moment(std::borrow::Cow::Owned(format!("runner-{worker}-{what}")))
     }
 
     pub fn name(&self) -> &str {

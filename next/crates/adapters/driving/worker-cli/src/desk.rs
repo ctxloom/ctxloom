@@ -39,17 +39,17 @@ macro_rules! desk {
 }
 
 desk! {
-    open_seat(OpenSeatRequest) -> OpenSeatAnswer;
-    resume_seat(ResumeSeatRequest) -> ResumeSeatAnswer;
-    send_to_seat(SendRequest) -> SendAnswer;
-    stop_seat(StopSeatRequest) -> StopSeatAnswer;
-    clear_seat(ClearSeatRequest) -> ClearSeatAnswer;
-    retitle_seat(RetitleSeatRequest) -> RetitleSeatAnswer;
-    close_seat(CloseSeatRequest) -> CloseSeatAnswer;
-    list_seats(ListSeatsRequest) -> ListSeatsAnswer;
-    show_seat(ShowSeatRequest) -> ShowSeatAnswer;
+    open_worker(OpenWorkerRequest) -> OpenWorkerAnswer;
+    resume_worker(ResumeWorkerRequest) -> ResumeWorkerAnswer;
+    send_to_worker(SendRequest) -> SendAnswer;
+    stop_worker(StopWorkerRequest) -> StopWorkerAnswer;
+    clear_worker(ClearWorkerRequest) -> ClearWorkerAnswer;
+    retitle_worker(RetitleWorkerRequest) -> RetitleWorkerAnswer;
+    close_worker(CloseWorkerRequest) -> CloseWorkerAnswer;
+    list_workers(ListWorkersRequest) -> ListWorkersAnswer;
+    show_worker(ShowWorkerRequest) -> ShowWorkerAnswer;
     transcript(TranscriptRequest) -> TranscriptAnswer;
-    watch_seat(WatchRequest) -> WatchAnswer;
+    watch_worker(WatchRequest) -> WatchAnswer;
     wait_stopped(WaitStoppedRequest) -> WaitStoppedAnswer;
     list_inbox(ListInboxRequest) -> ListInboxAnswer;
     show_entry(ShowEntryRequest) -> ShowEntryAnswer;

@@ -1,13 +1,13 @@
 syntax = "proto3";
 
-// The seat: the daemon's side of a name that outlives its runs. One stream for each seat, its root the v5 UUID of
+// The worker: the daemon's side of a name that outlives its runs. One stream for each worker, its root the v5 UUID of
 // the name, so that a taken name is refused by the aggregate itself.
 //
 // Whatever a decision needs beyond the stream's own state comes in the command or the fact: the times of the
 // settings (`Times`), what the role's file says (`role_found`, `prompts_off`, the setting), who sends (`Caller`,
 // which the daemon sets from the connection), and the moment of a fact (`at`, from the clock of the sender: the
 // aggregate reads no clock). No refusal holds a sentence, no event holds a secret.
-package ctxloom.next.seat.v1;
+package ctxloom.next.worker.v1;
 
 import "ctxloom/next/words/v1/words.proto";
 import "google/protobuf/duration.proto";
@@ -15,17 +15,17 @@ import "google/protobuf/timestamp.proto";
 import "io/angzarr/scheduler/v1/scheduler.proto";
 import "io/angzarr/v1/options.proto";
 
-message Seat {
+message Worker {
   option (io.angzarr.v1.component) = {
-    component_name: "seat"
-    aggregate: {aggregate: "seat"}
+    component_name: "worker"
+    aggregate: {aggregate: "worker"}
   };
   message Takes {
-    OpenSeat open_seat = 1;
-    ResumeSeat resume_seat = 2;
-    SendToSeat send_to_seat = 3;
-    StopSeat stop_seat = 4;
-    CloseSeat close_seat = 5;
+    OpenWorker open_worker = 1;
+    ResumeWorker resume_worker = 2;
+    SendToWorker send_to_worker = 3;
+    StopWorker stop_worker = 4;
+    CloseWorker close_worker = 5;
     RecordRunnerConnected record_runner_connected = 6;
     RecordAgentStarted record_agent_started = 13;
     RecordHandedOver record_handed_over = 7;
@@ -39,10 +39,10 @@ message Seat {
     RecordAsked record_asked = 14;
     RecordAskEnded record_ask_ended = 15;
     AnswerAsk answer_ask = 16;
-    ClearSeat clear_seat = 40;
+    ClearWorker clear_worker = 40;
     RecordTitle record_title = 41;
     RecordTitleFailed record_title_failed = 42;
-    RetitleSeat retitle_seat = 43;
+    RetitleWorker retitle_worker = 43;
     RecordTitleCalled record_title_called = 44;
     RecordTreeEnded record_tree_ended = 160;
   }
@@ -52,7 +52,7 @@ enum Kind {
   KIND_UNSPECIFIED = 0;
   KIND_TERMINAL = 1;
   KIND_CHILD = 2;
-  // A one-off request: a run of a role with no seat of its own to the person (in no list), whose process is its runner.
+  // A one-off request: a run of a role with no worker of its own to the person (in no list), whose process is its runner.
   KIND_ONE_OFF = 3;
 }
 
@@ -67,8 +67,8 @@ enum Origin {
 
 message Caller {
   Origin origin = 1;
-  // For an agent: the seat whose agent it is. Compared with the orchestrator of the seat it writes to.
-  string seat = 2;
+  // For an agent: the worker whose agent it is. Compared with the orchestrator of the worker it writes to.
+  string worker = 2;
 }
 
 // The settings' times, as read by the daemon when it sent the command.
@@ -78,7 +78,7 @@ message Times {
   google.protobuf.Duration give_up_after = 3;
 }
 
-// What a child's worktree is, or why it has none (SEAT-TREE-001).
+// What a child's worktree is, or why it has none (WORKER-TREE-001).
 message Worktree {
   oneof record {
     Made made = 1;
@@ -96,7 +96,7 @@ message Made {
 
 message Without {
   Why why = 1;
-  // The folder the seat works in instead.
+  // The folder the worker works in instead.
   string folder = 2;
 }
 
@@ -104,7 +104,7 @@ enum Why {
   WHY_UNSPECIFIED = 0;
   WHY_ROLE_SAYS_SAME_FOLDER = 1;
   WHY_NO_VERSION_CONTROL = 2;
-  // A seat of a person works where the person started it.
+  // A worker of a person works where the person started it.
   WHY_TERMINAL = 3;
 }
 
@@ -113,7 +113,7 @@ enum Wish {
   WISH_UNSPECIFIED = 0;
   WISH_OPENED = 1;
   WISH_RESUMED = 2;
-  // A message came for a seat with no run, and that seat starts for it.
+  // A message came for a worker with no run, and that worker starts for it.
   WISH_MESSAGE = 3;
   // The alarm of a restart that was due.
   WISH_RESTART = 4;
@@ -121,7 +121,7 @@ enum Wish {
   WISH_CLEARED = 40;
 }
 
-// Why a run ended, as far as the seat is concerned.
+// Why a run ended, as far as the worker is concerned.
 enum Cause {
   CAUSE_UNSPECIFIED = 0;
   // Somebody stopped it, or the terminal was closed: nothing is due, and what was given is not given again.
@@ -130,20 +130,20 @@ enum Cause {
   CAUSE_CRASH = 2;
   // The agent reached a usage limit that it does not wait out.
   CAUSE_LIMIT = 3;
-  // The run's conversation was cleared: the seat goes on in a new one at once.
+  // The run's conversation was cleared: the worker goes on in a new one at once.
   CAUSE_CLEARED = 40;
   // A run's record could not be opened: nothing is due, the person is told.
   CAUSE_RECORD_DAMAGED = 60;
   // The daemon speaks another protocol than the run's runner: the run was ended for it, and goes on in a new one.
   CAUSE_UPGRADE = 61;
-  // An earlier agent of the seat runs where ctxloom cannot end it: nothing started, and the next try comes after a wait.
+  // An earlier agent of the worker runs where ctxloom cannot end it: nothing started, and the next try comes after a wait.
   CAUSE_OLD_AGENT_RUNS = 62;
 }
 
-message OpenSeat {
+message OpenWorker {
   option (io.angzarr.v1.command) = {};
   message Emits {
-    SeatOpened seat_opened = 1;
+    WorkerOpened worker_opened = 1;
     MessageAccepted message_accepted = 2;
     RunWished run_wished = 3;
     TitleWanted title_wanted = 41;
@@ -161,7 +161,7 @@ message OpenSeat {
   Kind kind = 2;
   string orchestrator = 3;
   ctxloom.next.words.v1.Loadout loadout = 4;
-  // What the seat is first given; none for a seat that a person types into.
+  // What the worker is first given; none for a worker that a person types into.
   ctxloom.next.words.v1.Text task = 5;
   string title = 7;
   Worktree worktree = 8;
@@ -172,21 +172,21 @@ message OpenSeat {
   Times times = 11;
 }
 
-message ResumeSeat {
+message ResumeWorker {
   option (io.angzarr.v1.command) = {};
   message Emits {
     RunWished run_wished = 1;
     TimesSet times_set = 2;
   }
   message Refuses {
-    NoSuchSeat no_such_seat = 1;
-    SeatInUse seat_in_use = 2;
+    NoSuchWorker no_such_worker = 1;
+    WorkerInUse worker_in_use = 2;
     IsClosed is_closed = 3;
   }
   Times times = 2;
 }
 
-message SendToSeat {
+message SendToWorker {
   option (io.angzarr.v1.command) = {};
   message Emits {
     MessageAccepted message_accepted = 1;
@@ -195,7 +195,7 @@ message SendToSeat {
     TitleWanted title_wanted = 41;
   }
   message Refuses {
-    NoSuchSeat no_such_seat = 1;
+    NoSuchWorker no_such_worker = 1;
     IsClosed is_closed = 2;
   }
   ctxloom.next.words.v1.Text text = 1;
@@ -203,16 +203,16 @@ message SendToSeat {
   Times times = 4;
 }
 
-message StopSeat {
+message StopWorker {
   option (io.angzarr.v1.command) = {};
   message Emits {
     StopWished stop_wished = 1;
-    SeatStopped seat_stopped = 2;
+    WorkerStopped worker_stopped = 2;
     // Decided from the alarm of the stop (`RecordAlarm`), which has no Emits of its own.
     StopOverdue stop_overdue = 3;
   }
   message Refuses {
-    NoSuchSeat no_such_seat = 1;
+    NoSuchWorker no_such_worker = 1;
     NotYourChild not_your_child = 2;
     IsClosed is_closed = 3;
   }
@@ -221,37 +221,37 @@ message StopSeat {
   google.protobuf.Timestamp stop_by = 2;
 }
 
-message CloseSeat {
+message CloseWorker {
   option (io.angzarr.v1.command) = {};
   message Emits {
     StopWished stop_wished = 1;
-    SeatStopped seat_stopped = 2;
+    WorkerStopped worker_stopped = 2;
     CloseAsked close_asked = 3;
-    SeatClosed seat_closed = 4;
+    WorkerClosed worker_closed = 4;
   }
   message Refuses {
-    NoSuchSeat no_such_seat = 1;
+    NoSuchWorker no_such_worker = 1;
     NotYourChild not_your_child = 2;
     IsClosed is_closed = 3;
   }
   Caller caller = 1;
   google.protobuf.Timestamp stop_by = 2;
-  // The call that closes this seat, and the seat that call closes (this one, or the one above it that is closed with its children):
-  // a repeat of the call reads its family from what the seats' own events say. Empty: not said.
+  // The call that closes this worker, and the worker that call closes (this one, or the one above it that is closed with its children):
+  // a repeat of the call reads its family from what the workers' own events say. Empty: not said.
   string call = 160;
   string family = 161;
 }
 
-// A clear of the seat's conversation: its run (if one lives) waits for the turn that runs, then ends as cleared, and the seat's next
-// run begins empty, with the guidance as it is then. Only a person, or the orchestrator of a child, clears; a seat that a person types
+// A clear of the worker's conversation: its run (if one lives) waits for the turn that runs, then ends as cleared, and the worker's next
+// run begins empty, with the guidance as it is then. Only a person, or the orchestrator of a child, clears; a worker that a person types
 // into is cleared by typing, which its runner sees.
-message ClearSeat {
+message ClearWorker {
   option (io.angzarr.v1.command) = {};
   message Emits {
     ClearWished clear_wished = 1;
   }
   message Refuses {
-    NoSuchSeat no_such_seat = 1;
+    NoSuchWorker no_such_worker = 1;
     NotYourChild not_your_child = 2;
     IsClosed is_closed = 3;
     NotClearable not_clearable = 4;
@@ -323,8 +323,8 @@ message RecordRunEnded {
     RunEnded run_ended = 1;
     RestartDue restart_due = 2;
     GiveUpDue give_up_due = 3;
-    SeatGivenUp seat_given_up = 4;
-    SeatClosed seat_closed = 5;
+    WorkerGivenUp worker_given_up = 4;
+    WorkerClosed worker_closed = 5;
     AskEnded ask_ended = 6;
     RunWished run_wished = 40;
   }
@@ -348,8 +348,8 @@ message RecordRunnerGone {
     RunEnded run_ended = 1;
     RestartDue restart_due = 2;
     GiveUpDue give_up_due = 3;
-    SeatGivenUp seat_given_up = 4;
-    SeatClosed seat_closed = 5;
+    WorkerGivenUp worker_given_up = 4;
+    WorkerClosed worker_closed = 5;
     AskEnded ask_ended = 6;
     RunWished run_wished = 40;
   }
@@ -357,7 +357,7 @@ message RecordRunnerGone {
   google.protobuf.Timestamp at = 2;
 }
 
-message SeatOpened {
+message WorkerOpened {
   string name = 1;
   Kind kind = 2;
   string orchestrator = 3;
@@ -374,7 +374,7 @@ message TimesSet {
   Times times = 1;
 }
 
-// The message is the seat's. `run` is the run that lives, to which it is posted (the policy to the run follows
+// The message is the worker's. `run` is the run that lives, to which it is posted (the policy to the run follows
 // this event), and empty when the message waits for a run that is wished later and fetches it.
 message MessageAccepted {
   ctxloom.next.words.v1.Text text = 1;
@@ -393,7 +393,7 @@ message RunWished {
   string resume = 3;
   // What was given before and not answered, to be given again as a retry.
   repeated string again = 4;
-  // When this run was wished, by the recording of the event [inferred]: a seat in use says since when.
+  // When this run was wished, by the recording of the event [inferred]: a worker in use says since when.
   google.protobuf.Timestamp since = 5;
   // Those of `again` whose run ended on purpose (a stop), not in a crash: the agent may not have taken them, and what it did take was
   // cut and is not gone on with. Empty in older records.
@@ -403,7 +403,7 @@ message RunWished {
 message StopWished {
   string run = 1;
   google.protobuf.Timestamp stop_by = 2;
-  // Who asked: empty for the person, else the orchestrator's seat name.
+  // Who asked: empty for the person, else the orchestrator's worker name.
   string by = 3;
 }
 
@@ -413,23 +413,23 @@ message StopOverdue {
 }
 
 // Cancels a restart that was due, and starts nothing.
-message SeatStopped {}
+message WorkerStopped {}
 
-// A close that waits for the run to end; `SeatClosed` follows when it has. `call` and `family` are those of `CloseSeat`.
+// A close that waits for the run to end; `WorkerClosed` follows when it has. `call` and `family` are those of `CloseWorker`.
 message CloseAsked {
   string call = 160;
   string family = 161;
 }
 
 // No run lives and none will: the worktree goes if everything in it is committed.
-message SeatClosed {
+message WorkerClosed {
   Worktree worktree = 1;
-  // As in `CloseAsked`, when this event is the close's own (the seat had no run); empty after a `CloseAsked`.
+  // As in `CloseAsked`, when this event is the close's own (the worker had no run); empty after a `CloseAsked`.
   string call = 160;
   string family = 161;
 }
 
-// How the close of a closed seat's worktree ended. Recorded once, the first answer: what ctxloom did with the folder is not done
+// How the close of a closed worker's worktree ended. Recorded once, the first answer: what ctxloom did with the folder is not done
 // again at a later start, because by then the folder may hold what the person has put there since (a kept worktree is hers).
 enum TreeEnd {
   TREE_END_UNSPECIFIED = 0;
@@ -443,7 +443,7 @@ enum TreeEnd {
   TREE_END_FAILED = 4;
 }
 
-// The close of the worktree of a closed seat has ended as `end` says: only the first record of a closed seat that made a tree counts.
+// The close of the worktree of a closed worker has ended as `end` says: only the first record of a closed worker that made a tree counts.
 message RecordTreeEnded {
   option (io.angzarr.v1.fact) = {};
   message Emits {
@@ -471,7 +471,7 @@ message RunnerConnected {
   google.protobuf.Timestamp at = 4;
 }
 
-// A person's seat: the hand-over of a run that had ended was told late (the daemon was away), and the seat had no word of it when the run
+// A person's worker: the hand-over of a run that had ended was told late (the daemon was away), and the worker had no word of it when the run
 // ended. The message was in the agent's hands and may be lost: the person decides (RUN-FEED-003), and it is not given again by itself. With
 // `given_twice`, the next run was given it already, and the person is told that too.
 message MessageMaybeLost {
@@ -506,7 +506,7 @@ message RunEnded {
   int32 signal = 4;
   google.protobuf.Timestamp at = 6;
   Cause cause = 7;
-  // A person's seat: given before and not answered, perhaps lost; the person decides.
+  // A person's worker: given before and not answered, perhaps lost; the person decides.
   repeated string maybe_lost = 9;
   string detail = 10;
 }
@@ -522,12 +522,12 @@ message GiveUpDue {
   uint32 tries = 2;
 }
 
-message SeatGivenUp {
+message WorkerGivenUp {
   google.protobuf.Duration after = 1;
   uint32 tries = 2;
 }
 
-// A child's agent asked for a permission and waits; its run has recorded the ask and tells the seat, keyed by the call that raised
+// A child's agent asked for a permission and waits; its run has recorded the ask and tells the worker, keyed by the call that raised
 // it (a repeated call is the same ask). `input` is what the program asked to do, as it sent it: it may hold a secret and appears in
 // no log and no error. `options` are the answers the program offers, in its words.
 message RecordAsked {
@@ -629,9 +629,9 @@ message NoSuchRole {
   string role = 1;
 }
 
-// The name is empty: a seat that was never opened does not know it; the daemon knows it from the root.
-message NoSuchSeat {
-  string seat = 1;
+// The name is empty: a worker that was never opened does not know it; the daemon knows it from the root.
+message NoSuchWorker {
+  string worker = 1;
 }
 
 message NoContainer {
@@ -658,34 +658,34 @@ message NoWorktree {
 }
 
 message IsClosed {
-  string seat = 1;
+  string worker = 1;
 }
 
-message SeatInUse {
-  string seat = 1;
+message WorkerInUse {
+  string worker = 1;
   google.protobuf.Timestamp since = 2;
   Kind kind = 3;
   string orchestrator = 4;
 }
 
 message NotYourChild {
-  string seat = 1;
+  string worker = 1;
   string orchestrator = 2;
   string caller = 3;
 }
 
-// The conversation is over, and so is the one the seat would resume. `run` is the run that lives and ends with it; empty when none lives.
+// The conversation is over, and so is the one the worker would resume. `run` is the run that lives and ends with it; empty when none lives.
 message ClearWished {
   string run = 1;
-  // Who asked: empty for the person, else the orchestrator's seat name.
+  // Who asked: empty for the person, else the orchestrator's worker name.
   string by = 2;
 }
 
-// A seat that a person types into is cleared in its terminal.
-message NotClearable { string seat = 1; }
+// A worker that a person types into is cleared in its terminal.
+message NotClearable { string worker = 1; }
 
 // --- titles -----------------------------------------------------------------------------------------------------------------
-// A title describes the conversation. Its number is `key`: the conversation's count in the seat (a clear begins the next). The call
+// A title describes the conversation. Its number is `key`: the conversation's count in the worker (a clear begins the next). The call
 // that makes a title is a side effect of the daemon's, asked for by `TitleWanted` once for each key, and answered by a fact that is
 // taken once for each key, so that a restart or a replay never asks again.
 
@@ -701,7 +701,7 @@ message TitleWanted {
 }
 
 // The daemon is about to call the model for the try `attempt` of the title of `key`: recorded BEFORE the call, so that a daemon
-// that died in between asks no more (the seat then goes without a title, as for a failed call). A second record of the same try,
+// that died in between asks no more (the worker then goes without a title, as for a failed call). A second record of the same try,
 // or one for a conversation that is over or whose title is set, is nothing: its call is not made.
 message RecordTitleCalled {
   option (io.angzarr.v1.fact) = {};
@@ -717,7 +717,7 @@ message TitleCalled {
   uint32 attempt = 2;
 }
 
-// The next try of a title, once a usage limit has lifted: the alarm `title-retry` at `at` makes the seat want the title again.
+// The next try of a title, once a usage limit has lifted: the alarm `title-retry` at `at` makes the worker want the title again.
 message TitleRetryDue {
   uint32 key = 1;
   uint32 attempt = 2;
@@ -734,7 +734,7 @@ message RecordTitle {
   string title = 2;
 }
 
-// The call for the title of `key` did not come to a title (it failed, was switched off, or made nothing): the seat goes without one.
+// The call for the title of `key` did not come to a title (it failed, was switched off, or made nothing): the worker goes without one.
 message RecordTitleFailed {
   option (io.angzarr.v1.fact) = {};
   message Emits {
@@ -749,14 +749,14 @@ message RecordTitleFailed {
 
 // A title that the person sets by hand; it stays until the next clear. With no title, a new one is asked of the model for the
 // present conversation, from its first message (a new try).
-message RetitleSeat {
+message RetitleWorker {
   option (io.angzarr.v1.command) = {};
   message Emits {
     TitleSet title_set = 1;
     TitleWanted title_wanted = 2;
   }
   message Refuses {
-    NoSuchSeat no_such_seat = 1;
+    NoSuchWorker no_such_worker = 1;
     IsClosed is_closed = 2;
     NotThePerson not_the_person = 3;
   }

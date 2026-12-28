@@ -2,49 +2,49 @@
 
 use std::path::{Path, PathBuf};
 
-/// The start of every seat branch.
+/// The start of every worker branch.
 pub const BRANCH_PREFIX: &str = "ctxloom/";
 
-/// Where a seat's tree is made from and kept. `trees_dir` must be under the
-/// data directory and outside every repository; the seat's folder is
-/// `trees_dir/<seat>`.
+/// Where a worker's tree is made from and kept. `trees_dir` must be under the
+/// data directory and outside every repository; the worker's folder is
+/// `trees_dir/<worker>`.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SeatSite {
-    pub seat: String,
+pub struct WorkerSite {
+    pub worker: String,
     /// The folder the orchestrator works in, in a repository or not (it may
     /// itself be a worktree, or a subfolder of one).
     pub orchestrator_dir: PathBuf,
     pub trees_dir: PathBuf,
 }
 
-impl SeatSite {
-    /// The folder of the seat's tree.
+impl WorkerSite {
+    /// The folder of the worker's tree.
     pub fn folder(&self) -> PathBuf {
-        self.trees_dir.join(&self.seat)
+        self.trees_dir.join(&self.worker)
     }
 
-    /// The seat's branch.
+    /// The worker's branch.
     pub fn branch(&self) -> String {
-        branch_for(&self.seat)
+        branch_for(&self.worker)
     }
 }
 
-/// The branch of a seat: `ctxloom/<seat>` `[inferred]`.
-pub fn branch_for(seat: &str) -> String {
-    format!("{BRANCH_PREFIX}{seat}")
+/// The branch of a worker: `ctxloom/<worker>` `[inferred]`.
+pub fn branch_for(worker: &str) -> String {
+    format!("{BRANCH_PREFIX}{worker}")
 }
 
-/// Whether `seat` can name a folder and a branch: letters, digits, `-` and
+/// Whether `worker` can name a folder and a branch: letters, digits, `-` and
 /// `_`, not starting with `-`. (A harp name, adjective-noun, always can.)
-pub fn valid_seat(seat: &str) -> bool {
-    !seat.is_empty()
-        && !seat.starts_with('-')
-        && seat
+pub fn valid_worker(worker: &str) -> bool {
+    !worker.is_empty()
+        && !worker.starts_with('-')
+        && worker
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
-/// What the seat's role says about its folder.
+/// What the worker's role says about its folder.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Placement {
     /// A tree of its own, unless the project has no version control.
@@ -53,10 +53,10 @@ pub enum Placement {
     SameFolder,
 }
 
-/// A tree that was made (or that the seat already had).
+/// A tree that was made (or that the worker already had).
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SeatTree {
-    /// The root of the tree, `trees_dir/<seat>`.
+pub struct WorkerTree {
+    /// The root of the tree, `trees_dir/<worker>`.
     pub folder: PathBuf,
     /// Where the child starts: the tree's own folder that matches the
     /// folder the orchestrator is in, a subfolder when the orchestrator is in
@@ -89,7 +89,7 @@ pub enum NoTree {
 /// The answer to a request for a tree.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TreeAnswer {
-    Tree(SeatTree),
+    Tree(WorkerTree),
     NoTree(NoTree),
 }
 

@@ -26,13 +26,13 @@ use engine_ports::{
     scripted_process, Exit, Handing, LaunchFailure, Limits, Peer, PipedProcess, RunnerLauncher,
     Running, TurnCommand, SCRIPTED_PID,
 };
-use seat_ports::{
-    AgentBody, HandOver, MessageId, NotGiven, SeatName, SeatedAt, Seen, TurnEnd, Way,
-};
-use seat_runner::{program_id, RunnerBody, HAND_OVER_BEFORE_WRITE, START_BEFORE_LAUNCH};
-use seat_test_support::TestMoments;
 use serde_json::{json, Value};
 use test_dir::TestDir;
+use worker_ports::{
+    AgentBody, HandOver, MessageId, NotGiven, Seen, TurnEnd, Way, WorkerAt, WorkerName,
+};
+use worker_runner::{program_id, RunnerBody, HAND_OVER_BEFORE_WRITE, START_BEFORE_LAUNCH};
+use worker_test_support::TestMoments;
 
 /// What the far end says to end a turn.
 type Ends = Box<dyn Fn(&Peer, &str)>;
@@ -78,9 +78,9 @@ impl Rig {
     /// `adapt` changes the pipes before they are handed over; `moments` is what the body names its moments to.
     fn with(
         adapt: impl FnOnce(PipedProcess) -> PipedProcess,
-        moments: Arc<dyn seat_ports::Moments>,
+        moments: Arc<dyn worker_ports::Moments>,
     ) -> Rig {
-        let home = TestDir::new("seat-runner-scripted");
+        let home = TestDir::new("worker-runner-scripted");
         let runtime = runtime();
         let (process, peer) = scripted_process();
         let launches = Arc::new(AtomicUsize::new(0));
@@ -113,13 +113,13 @@ impl Rig {
     }
 
     fn start(&self, body: &RunnerBody) {
-        body.start(order(self.home.path(), SeatedAt::Pipes, "claude"))
+        body.start(order(self.home.path(), WorkerAt::Pipes, "claude"))
             .unwrap();
     }
 }
 
-fn seat() -> SeatName {
-    SeatName::from("brave-otter")
+fn worker() -> WorkerName {
+    WorkerName::from("brave-otter")
 }
 
 fn mid(text: &str) -> MessageId {
@@ -140,7 +140,7 @@ fn hand(id: &str, text: &str, way: Way) -> HandOver {
 }
 
 fn uuid(id: &str) -> String {
-    program_id(&seat(), &mid(id))
+    program_id(&worker(), &mid(id))
 }
 
 // ---- what the far end says, as the program says it ----
@@ -216,7 +216,7 @@ fn leaves_when_input_ends(mut peer: Peer) -> std::thread::JoinHandle<()> {
 fn the_agent_is_told_as_started_when_it_runs_in_the_conversation_the_run_gave_it_and_init_tells_nothing_more(
 ) {
     let mut rig = Rig::new();
-    let body = rig.wiring.body(SeatedAt::Pipes);
+    let body = rig.wiring.body(WorkerAt::Pipes);
     rig.start(&body);
     assert_eq!(rig.launches.load(Ordering::SeqCst), 1);
     let mut peer = rig.peer.take().unwrap();
@@ -248,7 +248,7 @@ fn the_agent_is_told_as_started_when_it_runs_in_the_conversation_the_run_gave_it
 #[test]
 fn a_message_is_written_once_and_not_again_when_handed_over_again() {
     let mut rig = Rig::new();
-    let body = rig.wiring.body(SeatedAt::Pipes);
+    let body = rig.wiring.body(WorkerAt::Pipes);
     rig.start(&body);
     let mut peer = rig.peer.take().unwrap();
     body.hand_over(wake("m1", "check the tests")).unwrap();
@@ -269,7 +269,7 @@ fn a_message_is_written_once_and_not_again_when_handed_over_again() {
 #[test]
 fn the_same_words_with_two_ids_are_two_messages() {
     let mut rig = Rig::new();
-    let body = rig.wiring.body(SeatedAt::Pipes);
+    let body = rig.wiring.body(WorkerAt::Pipes);
     rig.start(&body);
     let mut peer = rig.peer.take().unwrap();
     body.hand_over(wake("m1", "check the tests")).unwrap();
@@ -286,7 +286,7 @@ fn the_same_words_with_two_ids_are_two_messages() {
 #[test]
 fn a_wake_is_not_handed_over_while_a_turn_runs() {
     let mut rig = Rig::new();
-    let body = rig.wiring.body(SeatedAt::Pipes);
+    let body = rig.wiring.body(WorkerAt::Pipes);
     rig.start(&body);
     let mut peer = rig.peer.take().unwrap();
     body.hand_over(wake("m1", "one")).unwrap();
@@ -305,7 +305,7 @@ fn a_wake_is_not_handed_over_while_a_turn_runs() {
 #[test]
 fn a_steer_joins_the_turn_that_runs() {
     let mut rig = Rig::new();
-    let body = rig.wiring.body(SeatedAt::Pipes);
+    let body = rig.wiring.body(WorkerAt::Pipes);
     rig.start(&body);
     let mut peer = rig.peer.take().unwrap();
     body.hand_over(wake("m1", "one")).unwrap();
@@ -324,9 +324,9 @@ fn a_steer_joins_the_turn_that_runs() {
 #[test]
 fn a_way_the_program_lacks_is_not_taken() {
     let rig = Rig::new();
-    let body = rig.wiring.body(SeatedAt::Terminal);
+    let body = rig.wiring.body(WorkerAt::Terminal);
     assert_eq!(body.ways(), [Way::Wake, Way::Steer, Way::Urgent]);
-    let pipes = rig.wiring.body(SeatedAt::Pipes);
+    let pipes = rig.wiring.body(WorkerAt::Pipes);
     assert_eq!(
         pipes.ways(),
         [Way::Wake, Way::Steer, Way::Urgent, Way::Interrupt]
@@ -338,7 +338,7 @@ fn a_way_the_program_lacks_is_not_taken() {
 #[test]
 fn a_wake_waits_for_the_turn_the_program_starts_on_a_message_it_carried() {
     let mut rig = Rig::new();
-    let body = rig.wiring.body(SeatedAt::Pipes);
+    let body = rig.wiring.body(WorkerAt::Pipes);
     rig.start(&body);
     let mut peer = rig.peer.take().unwrap();
     body.hand_over(wake("m1", "one")).unwrap();
@@ -363,7 +363,7 @@ fn a_wake_waits_for_the_turn_the_program_starts_on_a_message_it_carried() {
 #[test]
 fn a_wake_waits_for_the_turn_that_an_interrupt_begins() {
     let mut rig = Rig::new();
-    let body = rig.wiring.body(SeatedAt::Pipes);
+    let body = rig.wiring.body(WorkerAt::Pipes);
     rig.start(&body);
     let mut peer = rig.peer.take().unwrap();
     body.hand_over(wake("m1", "one")).unwrap();
@@ -413,7 +413,7 @@ fn a_write_that_failed_may_have_been_given() {
         },
         common::no_moments(),
     );
-    let body = rig.wiring.body(SeatedAt::Pipes);
+    let body = rig.wiring.body(WorkerAt::Pipes);
     rig.start(&body);
     let first = body.hand_over(wake("m1", "one")).unwrap_err();
     assert!(matches!(first, NotGiven::MaybeGiven(_)), "{first:?}");
@@ -425,7 +425,7 @@ fn a_write_that_failed_may_have_been_given() {
 #[test]
 fn a_turns_end_is_told_apart() {
     let mut rig = Rig::new();
-    let body = rig.wiring.body(SeatedAt::Pipes);
+    let body = rig.wiring.body(WorkerAt::Pipes);
     rig.start(&body);
     let mut peer = rig.peer.take().unwrap();
     // The limit is last: an agent that reaches one that it does not wait out is ended, and takes no turn after.
@@ -509,7 +509,7 @@ fn an_exit_is_told_once_from_the_process_as_it_was() {
         },
     ] {
         let mut rig = Rig::new();
-        let body = rig.wiring.body(SeatedAt::Pipes);
+        let body = rig.wiring.body(WorkerAt::Pipes);
         rig.start(&body);
         let peer = rig.peer.take().unwrap();
         init(&peer);
@@ -544,7 +544,7 @@ fn an_exit_is_told_once_from_the_process_as_it_was() {
 #[test]
 fn an_exit_in_a_turn_that_nobody_asked_for_ends_no_turn_and_is_only_the_exit() {
     let mut rig = Rig::new();
-    let body = rig.wiring.body(SeatedAt::Pipes);
+    let body = rig.wiring.body(WorkerAt::Pipes);
     rig.start(&body);
     let mut peer = rig.peer.take().unwrap();
     body.hand_over(wake("m1", "one")).unwrap();
@@ -577,7 +577,7 @@ fn an_exit_in_a_turn_that_nobody_asked_for_ends_no_turn_and_is_only_the_exit() {
 fn an_exit_after_the_runner_asked_to_cut_the_turn_is_the_cut_it_asked_for() {
     for way in [Way::Interrupt, Way::Urgent] {
         let mut rig = Rig::new();
-        let body = rig.wiring.body(SeatedAt::Pipes);
+        let body = rig.wiring.body(WorkerAt::Pipes);
         rig.start(&body);
         let mut peer = rig.peer.take().unwrap();
         body.hand_over(wake("m1", "one")).unwrap();
@@ -610,7 +610,7 @@ fn an_exit_after_the_runner_asked_to_cut_the_turn_is_the_cut_it_asked_for() {
 #[test]
 fn a_death_in_the_turn_after_a_cut_that_was_asked_for_is_the_agents_own() {
     let mut rig = Rig::new();
-    let body = rig.wiring.body(SeatedAt::Pipes);
+    let body = rig.wiring.body(WorkerAt::Pipes);
     rig.start(&body);
     let mut peer = rig.peer.take().unwrap();
     body.hand_over(wake("m1", "one")).unwrap();
@@ -643,15 +643,15 @@ fn a_death_in_the_turn_after_a_cut_that_was_asked_for_is_the_agents_own() {
 /// A stop that finds the start held before the agent is launched returns at once, and the start, let go, launches nothing.
 #[test]
 fn a_stop_does_not_wait_for_a_start_that_hangs_and_the_start_launches_nothing_after() {
-    let home = TestDir::new("seat-runner-moments");
+    let home = TestDir::new("worker-runner-moments");
     let moments = TestMoments::open(home.path()).unwrap();
     moments.hold(START_BEFORE_LAUNCH.name()).unwrap();
     let rig = Rig::with(|p| p, Arc::new(moments.clone()));
-    let body = Arc::new(rig.wiring.body(SeatedAt::Pipes));
+    let body = Arc::new(rig.wiring.body(WorkerAt::Pipes));
     let starter = {
         let (body, order) = (
             Arc::clone(&body),
-            order(rig.home.path(), SeatedAt::Pipes, "claude"),
+            order(rig.home.path(), WorkerAt::Pipes, "claude"),
         );
         std::thread::spawn(move || body.start(order))
     };
@@ -677,7 +677,7 @@ fn a_stop_does_not_wait_for_a_start_that_hangs_and_the_start_launches_nothing_af
     ));
     // A start after a stop launches nothing either.
     assert!(body
-        .start(order(rig.home.path(), SeatedAt::Pipes, "claude"))
+        .start(order(rig.home.path(), WorkerAt::Pipes, "claude"))
         .is_err());
     assert_eq!(rig.launches.load(Ordering::SeqCst), 0);
 }
@@ -686,11 +686,11 @@ fn a_stop_does_not_wait_for_a_start_that_hangs_and_the_start_launches_nothing_af
 /// hand-over, let go, writes nothing and says it was certainly not given.
 #[test]
 fn a_stop_does_not_wait_for_a_hand_over_that_hangs() {
-    let home = TestDir::new("seat-runner-moments");
+    let home = TestDir::new("worker-runner-moments");
     let moments = TestMoments::open(home.path()).unwrap();
     moments.hold(HAND_OVER_BEFORE_WRITE.name()).unwrap();
     let mut rig = Rig::with(|p| p, Arc::new(moments.clone()));
-    let body = Arc::new(rig.wiring.body(SeatedAt::Pipes));
+    let body = Arc::new(rig.wiring.body(WorkerAt::Pipes));
     rig.start(&body);
     let ender = leaves_when_input_ends(rig.peer.take().unwrap());
     let giver = {
@@ -711,7 +711,7 @@ fn a_stop_does_not_wait_for_a_hand_over_that_hangs() {
 #[test]
 fn a_stop_ends_an_agent_that_never_said_it_was_ready() {
     let mut rig = Rig::new();
-    let body = rig.wiring.body(SeatedAt::Pipes);
+    let body = rig.wiring.body(WorkerAt::Pipes);
     rig.start(&body);
     let ender = leaves_when_input_ends(rig.peer.take().unwrap());
     body.stop(Duration::from_secs(10));
@@ -734,7 +734,7 @@ fn a_stop_ends_an_agent_that_never_said_it_was_ready() {
 #[test]
 fn a_hand_over_before_the_start_is_certainly_not_given() {
     let rig = Rig::new();
-    let body = rig.wiring.body(SeatedAt::Pipes);
+    let body = rig.wiring.body(WorkerAt::Pipes);
     assert!(matches!(
         body.hand_over(wake("m1", "one")),
         Err(NotGiven::NotTaken(_))
@@ -745,10 +745,10 @@ fn a_hand_over_before_the_start_is_certainly_not_given() {
 #[test]
 fn a_body_starts_one_agent() {
     let mut rig = Rig::new();
-    let body = rig.wiring.body(SeatedAt::Pipes);
+    let body = rig.wiring.body(WorkerAt::Pipes);
     rig.start(&body);
     assert!(body
-        .start(order(rig.home.path(), SeatedAt::Pipes, "claude"))
+        .start(order(rig.home.path(), WorkerAt::Pipes, "claude"))
         .is_err());
     assert_eq!(rig.launches.load(Ordering::SeqCst), 1);
     let ender = leaves_when_input_ends(rig.peer.take().unwrap());
@@ -760,9 +760,9 @@ fn a_body_starts_one_agent() {
 #[test]
 fn a_container_is_refused() {
     let rig = Rig::new();
-    let body = rig.wiring.body(SeatedAt::Pipes);
-    let mut refused = order(rig.home.path(), SeatedAt::Pipes, "claude");
-    refused.role.place = seat_ports::Place::Container;
+    let body = rig.wiring.body(WorkerAt::Pipes);
+    let mut refused = order(rig.home.path(), WorkerAt::Pipes, "claude");
+    refused.role.place = worker_ports::Place::Container;
     assert!(body.start(refused).is_err());
     assert_eq!(rig.launches.load(Ordering::SeqCst), 0);
 }
@@ -839,7 +839,7 @@ fn a_stop_does_not_wait_for_a_write_that_hangs_and_the_hand_over_is_perhaps_give
         gate,
     });
     let rig = Rig::with(move |_| piped, common::no_moments());
-    let body = Arc::new(rig.wiring.body(SeatedAt::Pipes));
+    let body = Arc::new(rig.wiring.body(WorkerAt::Pipes));
     rig.start(&body);
     let giver = {
         let body = Arc::clone(&body);
@@ -877,14 +877,14 @@ fn a_stop_does_not_wait_for_a_write_that_hangs_and_the_hand_over_is_perhaps_give
 #[test]
 fn a_roles_prompts_are_off_as_the_adapter_reads_its_settings() {
     let rig = Rig::new();
-    let body = rig.wiring.body(SeatedAt::Pipes);
-    let mut role = order(rig.home.path(), SeatedAt::Pipes, "claude").role;
+    let body = rig.wiring.body(WorkerAt::Pipes);
+    let mut role = order(rig.home.path(), WorkerAt::Pipes, "claude").role;
     assert!(!body.prompts_off(&role));
     role.settings = Some(r#"{"defaultMode":"bypassPermissions"}"#.to_string());
     assert!(body.prompts_off(&role));
 }
 
-// ---- going on with a turn that was cut (RUN-FEED-001, SEAT-LOST) ----
+// ---- going on with a turn that was cut (RUN-FEED-001, WORKER-LOST) ----
 
 const GO_ON: &str = "CLAUDE_CODE_RESUME_INTERRUPTED_TURN";
 const WATCHDOG: &str = "CLAUDE_CODE_RETRY_WATCHDOG";
@@ -902,8 +902,8 @@ fn a_child_is_launched_to_go_on_only_with_a_turn_it_holds() {
         if env_has {
             rig.wiring.env.insert(GO_ON.to_owned(), "1".to_owned());
         }
-        let body = rig.wiring.body(SeatedAt::Pipes);
-        let mut order = order(rig.home.path(), SeatedAt::Pipes, "claude");
+        let body = rig.wiring.body(WorkerAt::Pipes);
+        let mut order = order(rig.home.path(), WorkerAt::Pipes, "claude");
         if held {
             order.continues = vec![mid("m1")];
         }
@@ -930,8 +930,8 @@ fn a_child_is_launched_to_go_on_only_with_a_turn_it_holds() {
 fn an_agent_is_launched_to_wait_for_an_ask_as_long_as_the_setting_says() {
     for (wait, expected) in [(3600, Some("3660000")), (300, None), (0, None)] {
         let mut rig = Rig::new();
-        let body = rig.wiring.body(SeatedAt::Pipes);
-        let mut order = order(rig.home.path(), SeatedAt::Pipes, "claude");
+        let body = rig.wiring.body(WorkerAt::Pipes);
+        let mut order = order(rig.home.path(), WorkerAt::Pipes, "claude");
         order.ask_wait = Duration::from_secs(wait);
         body.start(order).unwrap();
         let env = rig.envs.lock().unwrap().last().cloned().unwrap();
@@ -973,7 +973,7 @@ fn the_agent_of_a_one_off_request_is_never_launched_to_wait_out_a_limit() {
 fn a_watchdog_the_environment_set_is_left_as_it_is() {
     let mut rig = Rig::new();
     rig.wiring.env.insert(WATCHDOG.to_owned(), "0".to_owned());
-    let body = rig.wiring.body(SeatedAt::Pipes);
+    let body = rig.wiring.body(WorkerAt::Pipes);
     rig.start(&body);
     let env = rig.envs.lock().unwrap().last().cloned().unwrap();
     assert_eq!(env.get(WATCHDOG).map(String::as_str), Some("0"));
@@ -985,8 +985,8 @@ fn a_watchdog_the_environment_set_is_left_as_it_is() {
 #[test]
 fn the_turn_that_an_agent_goes_on_with_answers_the_messages_it_holds() {
     let mut rig = Rig::new();
-    let body = rig.wiring.body(SeatedAt::Pipes);
-    let mut start = order(rig.home.path(), SeatedAt::Pipes, "claude");
+    let body = rig.wiring.body(WorkerAt::Pipes);
+    let mut start = order(rig.home.path(), WorkerAt::Pipes, "claude");
     start.continues = vec![mid("m1"), mid("m2")];
     body.start(start).unwrap();
     let mut peer = rig.peer.take().unwrap();
@@ -1056,7 +1056,7 @@ fn limits_told(seen: &[Seen]) -> Vec<(Option<u64>, bool)> {
 #[test]
 fn a_program_that_waits_out_its_limit_is_not_ended_and_the_limit_is_told_as_waited_out() {
     let mut rig = Rig::new();
-    let body = rig.wiring.body(SeatedAt::Pipes);
+    let body = rig.wiring.body(WorkerAt::Pipes);
     rig.start(&body);
     let mut peer = rig.peer.take().unwrap();
     body.hand_over(wake("m1", "x")).unwrap();
@@ -1080,7 +1080,7 @@ fn a_program_that_waits_out_its_limit_is_not_ended_and_the_limit_is_told_as_wait
 fn a_program_that_does_not_wait_is_ended_at_the_end_of_its_turn_at_the_limit() {
     let mut rig = Rig::new();
     rig.wiring.env.insert(WATCHDOG.to_owned(), "0".to_owned());
-    let body = rig.wiring.body(SeatedAt::Pipes);
+    let body = rig.wiring.body(WorkerAt::Pipes);
     rig.start(&body);
     let mut peer = rig.peer.take().unwrap();
     body.hand_over(wake("m1", "x")).unwrap();
@@ -1121,7 +1121,7 @@ fn a_cut_kills_the_agent_and_asks_it_nothing() {
         gate,
     });
     let rig = Rig::with(move |_| piped, common::no_moments());
-    let body = rig.wiring.body(SeatedAt::Pipes);
+    let body = rig.wiring.body(WorkerAt::Pipes);
     rig.start(&body);
     body.cut();
     let seen = rig.record.wait("the exit", |s| {
@@ -1148,7 +1148,7 @@ fn a_cut_kills_the_agent_and_asks_it_nothing() {
 #[test]
 fn a_turn_end_that_leaves_a_message_the_program_carried_says_that_a_turn_goes_on() {
     let mut rig = Rig::new();
-    let body = rig.wiring.body(SeatedAt::Pipes);
+    let body = rig.wiring.body(WorkerAt::Pipes);
     rig.start(&body);
     let mut peer = rig.peer.take().unwrap();
     body.hand_over(wake("m1", "x")).unwrap();
@@ -1179,12 +1179,12 @@ fn a_turn_end_that_leaves_a_message_the_program_carried_says_that_a_turn_goes_on
 #[test]
 fn a_turn_that_ends_before_a_message_that_was_decided_with_it_is_begun_says_that_a_turn_goes_on() {
     let mut rig = Rig::new();
-    let body = rig.wiring.body(SeatedAt::Pipes);
+    let body = rig.wiring.body(WorkerAt::Pipes);
     rig.start(&body);
     let mut peer = rig.peer.take().unwrap();
     body.will_hand_over(&[
-        seat_ports::MessageId::from("m1"),
-        seat_ports::MessageId::from("m2"),
+        worker_ports::MessageId::from("m1"),
+        worker_ports::MessageId::from("m2"),
     ]);
     body.hand_over(hand("m1", "x", Way::Steer)).unwrap();
     heard(&mut peer);
@@ -1213,13 +1213,13 @@ fn a_turn_that_ends_before_a_message_that_was_decided_with_it_is_begun_says_that
 #[test]
 fn a_message_that_was_decided_on_and_refused_keeps_no_turn_going() {
     let mut rig = Rig::new();
-    let body = rig.wiring.body(SeatedAt::Pipes);
+    let body = rig.wiring.body(WorkerAt::Pipes);
     rig.start(&body);
     let mut peer = rig.peer.take().unwrap();
     body.hand_over(wake("m1", "x")).unwrap();
     heard(&mut peer);
     echo(&peer, "m1");
-    body.will_hand_over(&[seat_ports::MessageId::from("m2")]);
+    body.will_hand_over(&[worker_ports::MessageId::from("m2")]);
     assert!(
         body.hand_over(wake("m2", "y")).is_err(),
         "a turn runs: a wake is refused"
@@ -1239,7 +1239,7 @@ fn a_message_that_was_decided_on_and_refused_keeps_no_turn_going() {
 #[test]
 fn the_pieces_a_turn_writes_are_told_in_order_before_its_end() {
     let mut rig = Rig::new();
-    let body = rig.wiring.body(SeatedAt::Pipes);
+    let body = rig.wiring.body(WorkerAt::Pipes);
     rig.start(&body);
     let mut peer = rig.peer.take().unwrap();
     body.hand_over(wake("m1", "x")).unwrap();
@@ -1278,7 +1278,7 @@ fn the_pieces_a_turn_writes_are_told_in_order_before_its_end() {
 fn an_agent_that_is_gone_before_it_is_identified_has_started_and_its_exit_is_read() {
     let mut rig = Rig::new();
     rig.wiring.ending = Arc::new(AlreadyGone);
-    let body = rig.wiring.body(SeatedAt::Pipes);
+    let body = rig.wiring.body(WorkerAt::Pipes);
     rig.start(&body);
     let peer = rig.peer.take().unwrap();
     init(&peer);
@@ -1299,7 +1299,7 @@ fn an_agent_that_is_gone_before_it_is_identified_has_started_and_its_exit_is_rea
             _ => None,
         })
         .expect("told as started");
-    assert_eq!(started.started, seat_ports::GONE_START);
+    assert_eq!(started.started, worker_ports::GONE_START);
     assert!(seen
         .iter()
         .any(|x| matches!(x, Seen::AgentExited { code: Some(3), .. })));

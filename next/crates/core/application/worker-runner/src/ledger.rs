@@ -14,7 +14,7 @@
 
 use std::collections::BTreeMap;
 
-use seat_ports::{MaybeGiven, MessageId, NotGiven};
+use worker_ports::{MaybeGiven, MessageId, NotGiven};
 
 /// How far one message has got.
 #[derive(Clone, Debug, PartialEq, Eq)]

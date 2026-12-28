@@ -1,4 +1,4 @@
-//! The person's commands: `run ROLE`, `seat list|show|resume|send|stop|close|transcript`, `inbox list|show|answer|resend|dismiss`,
+//! The person's commands: `run ROLE`, `worker list|show|resume|send|stop|close|transcript`, `inbox list|show|answer|resend|dismiss`,
 //! `config show`, and the daemon's side of `daemon stop`. A client of the person's door: it sees the wire types and nothing of
 //! the daemon.
 //!
@@ -19,9 +19,9 @@ mod render;
 mod script;
 
 pub use commands::{
-    config, daemon_stop, inbox, run, seat, watch, watch_on, ConfigCommand, Context, Following,
-    Format, InboxCommand, OneOffEnd, OneOffHow, Outcome, RunArgs, Runner, SeatCommand, Stdin,
-    TranscriptCommand, WayArg, EXIT_CODES, REFUSED, UNANSWERED_ASK, USAGE_LIMIT, WRITTEN_WRONGLY,
+    config, daemon_stop, inbox, run, watch, watch_on, worker, ConfigCommand, Context, Following,
+    Format, InboxCommand, OneOffEnd, OneOffHow, Outcome, RunArgs, Runner, Stdin, TranscriptCommand,
+    WayArg, WorkerCommand, EXIT_CODES, REFUSED, UNANSWERED_ASK, USAGE_LIMIT, WRITTEN_WRONGLY,
 };
 pub use desk::{new_call_id, Desk, GrpcDesk, Patience};
 pub use door_proto::person::v1::TerminalOrder;
@@ -46,17 +46,17 @@ pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
     let s = |text: &str| text.to_owned();
     vec![
         Box::new(CliError::NeedsTerminal { command: s("run") }),
-        Box::new(CliError::SeatInUse {
-            seat: s("brisk-copper-moth"),
+        Box::new(CliError::WorkerInUse {
+            worker: s("brisk-copper-moth"),
             since: s("17:02"),
         }),
-        Box::new(CliError::SeatInUseByOrchestrator {
-            seat: s("brisk-copper-moth"),
+        Box::new(CliError::WorkerInUseByOrchestrator {
+            worker: s("brisk-copper-moth"),
             since: s("17:02"),
             orchestrator: s("amber-quiet-heron"),
         }),
-        Box::new(CliError::NoSuchSeat {
-            seat: s("brisk-copper-moth"),
+        Box::new(CliError::NoSuchWorker {
+            worker: s("brisk-copper-moth"),
         }),
         Box::new(CliError::NoSuchRole {
             role: s("plan"),
@@ -86,20 +86,20 @@ pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
             file: s("/d/roles/dev.json"),
             key: s("place"),
             allowed: s("host, container"),
-            problem: s("seat-config-bad-value"),
+            problem: s("worker-config-bad-value"),
         }),
         Box::new(CliError::NotRunning {
-            seat: s("brisk-copper-moth"),
+            worker: s("brisk-copper-moth"),
         }),
         Box::new(CliError::IsClosed {
-            seat: s("brisk-copper-moth"),
+            worker: s("brisk-copper-moth"),
         }),
         Box::new(CliError::HasOpenChildren {
-            seat: s("amber-quiet-heron"),
+            worker: s("amber-quiet-heron"),
             children: s("brisk-copper-moth, quiet-silver-fern"),
         }),
         Box::new(CliError::NotClearable {
-            seat: s("brisk-copper-moth"),
+            worker: s("brisk-copper-moth"),
         }),
         Box::new(CliError::TooLarge {
             what: s("message"),
@@ -111,9 +111,9 @@ pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
             file: s("/d/config.json"),
             key: s("ask.wait"),
             allowed: s("a time such as 5m"),
-            problem: s("seat-config-bad-value"),
+            problem: s("worker-config-bad-value"),
         }),
-        Box::new(CliError::AmbiguousSeat {
+        Box::new(CliError::AmbiguousWorker {
             given: s("b"),
             matches: s("brisk-copper-moth, bold-otter"),
         }),
@@ -122,7 +122,7 @@ pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
             matches: s("calm-amber-otter, calm-red-fox"),
         }),
         Box::new(CliError::StopNotOver {
-            seat: s("brisk-copper-moth"),
+            worker: s("brisk-copper-moth"),
         }),
         Box::new(CliError::NotAnOption {
             entry: s("calm-amber-otter"),
@@ -145,13 +145,13 @@ pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
             why: s("its agent ended with code 1"),
         }),
         Box::new(CliError::Interrupted { signal: 2 }),
-        Box::new(CliError::NoSeatGiven),
+        Box::new(CliError::NoWorkerGiven),
         Box::new(CliError::StdinUnreadable {
             ext_err_txt: s("broken pipe"),
         }),
         Box::new(CliError::UnknownRefusal { reason: 99 }),
         Box::new(CliError::RunnerFailed {
-            seat: s("brisk-copper-moth"),
+            worker: s("brisk-copper-moth"),
             ext_err_txt: s("no terminal"),
         }),
         Box::new(CliError::DaemonGone {

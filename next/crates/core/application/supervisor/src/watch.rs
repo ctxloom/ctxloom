@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use seat_rules::{At, Patience};
+use worker_rules::{At, Patience};
 
 /// What a watched program is waiting for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

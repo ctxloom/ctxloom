@@ -1,4 +1,4 @@
-//! The names a scenario says the program is to give the seats it makes, in the order of the scenario: one to a line in `names` of
+//! The names a scenario says the program is to give the workers it makes, in the order of the scenario: one to a line in `names` of
 //! the test home. A name that the program has already used is passed over.
 
 use std::path::{Path, PathBuf};

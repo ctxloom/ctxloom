@@ -1,4 +1,4 @@
-//! What a record that cannot be read, a kill at the wrong moment, a call that is repeated and a closed seat each must not do. Each
+//! What a record that cannot be read, a kill at the wrong moment, a call that is repeated and a closed worker each must not do. Each
 //! race is forced by a fake that parks, a lock that a test holds, or a clock that a test moves; none is waited for.
 
 mod common;
@@ -15,27 +15,27 @@ use daemon_app::work::Work;
 use runner_wire::wire::OpenChild;
 use runner_wire::RunnerAsks as _;
 use runner_wire_nats::NatsAsks;
-use seat_ports::{
-    CallId, End, PersonFailure, PersonKeeper as _, Refusal, ResumeSeat, SendTo, StateKind, Way,
-};
 use std::path::PathBuf;
+use worker_ports::{
+    CallId, End, PersonFailure, PersonKeeper as _, Refusal, ResumeWorker, SendTo, StateKind, Way,
+};
 
 async fn quiet(node: &Node) {
     let app = std::sync::Arc::clone(&node.daemon().app);
     node.on(async move { app.quiet().await }).await;
 }
 
-fn count(events: &[seat::domain::SeatEvent], name: &str) -> usize {
+fn count(events: &[worker::domain::WorkerEvent], name: &str) -> usize {
     names(events).iter().filter(|n| *n == name).count()
 }
 
 // --- 1: a record that cannot be read is not an empty one ---------------------------------------------------------------------
 
-/// The first event of a seat's stream is spoiled in the file.
-async fn spoil(node: &Node, seat: &str) {
+/// The first event of a worker's stream is spoiled in the file.
+async fn spoil(node: &Node, worker: &str) {
     let pool = node.daemon().pool.clone();
-    let root = seat_rules::seat_root(seat).to_vec();
-    let spoiled = sqlx::query("UPDATE events SET page = X'FFFFFFFFFFFF' WHERE domain = 'seat' AND root = ? AND sequence = 0")
+    let root = worker_rules::worker_root(worker).to_vec();
+    let spoiled = sqlx::query("UPDATE events SET page = X'FFFFFFFFFFFF' WHERE domain = 'worker' AND root = ? AND sequence = 0")
         .bind(root)
         .execute(&pool)
         .await
@@ -44,7 +44,7 @@ async fn spoil(node: &Node, seat: &str) {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_record_that_cannot_be_read_is_not_a_seat_of_a_person_and_the_runner_is_not_skipped() {
+async fn a_record_that_cannot_be_read_is_not_a_worker_of_a_person_and_the_runner_is_not_skipped() {
     let world = World::new("unreadable-reactor");
     let node = world.start().await;
     let (planner, _) = open_terminal(&node, "orchestrator", "planner").await;
@@ -54,9 +54,9 @@ async fn a_record_that_cannot_be_read_is_not_a_seat_of_a_person_and_the_runner_i
     let reactor = DefaultStartRunner {
         work: Some(node.daemon().work.clone()),
     };
-    let wished = seat::domain::RunWished {
+    let wished = worker::domain::RunWished {
         run: format!("{child}.1"),
-        why: seat::domain::Wish::Opened,
+        why: worker::domain::Wish::Opened,
         resume: String::new(),
         again: Vec::new(),
         since: angzarr_embedded::Timestamp::UNIX_EPOCH,
@@ -86,7 +86,7 @@ async fn a_record_that_cannot_be_read_is_not_a_seat_of_a_person_and_the_runner_i
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn at_a_door_a_record_that_cannot_be_read_is_unavailable_never_no_such_seat() {
+async fn at_a_door_a_record_that_cannot_be_read_is_unavailable_never_no_such_worker() {
     let world = World::new("unreadable-door");
     let node = world.start().await;
     let (planner, _) = open_terminal(&node, "orchestrator", "planner").await;
@@ -96,13 +96,13 @@ async fn at_a_door_a_record_that_cannot_be_read_is_unavailable_never_no_such_sea
     let keeper = node.daemon().keeper();
     let resumed = node
         .on({
-            let seat = child.clone();
+            let worker = child.clone();
             async move {
                 keeper
-                    .resume_seat(
+                    .resume_worker(
                         CallId::from("r"),
-                        ResumeSeat {
-                            seat: seat.as_str().into(),
+                        ResumeWorker {
+                            worker: worker.as_str().into(),
                             directory: PathBuf::from("/w"),
                         },
                     )
@@ -138,10 +138,10 @@ async fn a_runner_that_was_being_ended_when_the_daemon_was_killed_is_ended_when_
     runner.begin(&child, &run).await;
     quiet(&node).await;
     let keeper = node.daemon().keeper();
-    let seat = child.clone();
+    let worker = child.clone();
     node.on(async move {
         keeper
-            .stop_seat(CallId::from("stop"), seat.as_str().into())
+            .stop_worker(CallId::from("stop"), worker.as_str().into())
             .await
     })
     .await
@@ -185,10 +185,10 @@ async fn a_forced_stop_that_could_not_end_the_runner_does_not_say_the_run_is_ove
     runner.begin(&child, &run).await;
     quiet(&node).await;
     let keeper = node.daemon().keeper();
-    let seat = child.clone();
+    let worker = child.clone();
     node.on(async move {
         keeper
-            .stop_seat(CallId::from("stop"), seat.as_str().into())
+            .stop_worker(CallId::from("stop"), worker.as_str().into())
             .await
     })
     .await
@@ -202,7 +202,7 @@ async fn a_forced_stop_that_could_not_end_the_runner_does_not_say_the_run_is_ove
         .expect("a task")
         .expect("sleepers");
     quiet(&node).await;
-    assert_eq!(count(&seat_events(&node, &child).await, "RunEnded"), 0);
+    assert_eq!(count(&worker_events(&node, &child).await, "RunEnded"), 0);
     world.ending.fail_end.store(false, Ordering::SeqCst);
     world.advance(Duration::from_secs(2));
     wait_for_event(&node, &child, "RunEnded", 1).await;
@@ -221,19 +221,19 @@ async fn a_worktree_that_was_being_given_back_when_the_daemon_was_killed_is_give
     let child = open_child(&world, &planner, "c1", "dev").await;
     quiet(&node).await;
     let keeper = node.daemon().keeper();
-    let seat = child.clone();
+    let worker = child.clone();
     // The close waits for the run to end; it is in the daemon's runtime, which is killed with it.
     node.on(async move {
         drop(tokio::spawn(async move {
             keeper
-                .close_seat(CallId::from("close"), seat.as_str().into())
+                .close_worker(CallId::from("close"), worker.as_str().into())
                 .await
         }));
     })
     .await;
     wait_for_event(&node, &child, "CloseAsked", 1).await;
     world.runners.exit(&format!("{child}.1"));
-    wait_for_event(&node, &child, "SeatClosed", 1).await;
+    wait_for_event(&node, &child, "WorkerClosed", 1).await;
     let trees = world.trees.clone();
     tokio::task::spawn_blocking(move || trees.wait_parked())
         .await
@@ -245,13 +245,13 @@ async fn a_worktree_that_was_being_given_back_when_the_daemon_was_killed_is_give
     // tree's port answers the same and changes nothing.
     let closed = world.trees.closed();
     assert!(
-        !closed.is_empty() && closed.iter().all(|seat| *seat == child),
-        "given back by the start, and no other seat's: {closed:?}"
+        !closed.is_empty() && closed.iter().all(|worker| *worker == child),
+        "given back by the start, and no other worker's: {closed:?}"
     );
     node.shutdown().await;
 }
 
-/// What ctxloom did with a closed seat's folder, and told the person, is not done again at a later start: she may have put
+/// What ctxloom did with a closed worker's folder, and told the person, is not done again at a later start: she may have put
 /// something there since (finding 1 of the review of 28 December).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_worktree_whose_close_ended_is_not_closed_again_at_the_next_start() {
@@ -269,11 +269,11 @@ async fn a_worktree_whose_close_ended_is_not_closed_again_at_the_next_start() {
         quiet(&node).await;
         world.runners.exit(&format!("{child}.1"));
         let keeper = node.daemon().keeper();
-        let seat = child.clone();
+        let worker = child.clone();
         let _ = node
             .on(async move {
                 keeper
-                    .close_seat(CallId::from("close"), seat.as_str().into())
+                    .close_worker(CallId::from("close"), worker.as_str().into())
                     .await
             })
             .await;
@@ -305,10 +305,10 @@ async fn the_record_of_the_end_of_a_close_is_the_answer_of_every_later_ask() {
     world.runners.exit(&format!("{child}.1"));
     wait_for_event(&node, &child, "RunEnded", 1).await;
     let keeper = node.daemon().keeper();
-    let seat = child.clone();
+    let worker = child.clone();
     node.on(async move {
         keeper
-            .close_seat(CallId::from("close"), seat.as_str().into())
+            .close_worker(CallId::from("close"), worker.as_str().into())
             .await
     })
     .await
@@ -318,7 +318,7 @@ async fn the_record_of_the_end_of_a_close_is_the_answer_of_every_later_ask() {
     let site = daemon_app::default_close_tree::site_of(&work, &child);
     let again = node.on(async move { work.end_tree(site).await }).await;
     let again = again.expect("the record");
-    assert_eq!(again.end, seat::domain::TreeEnd::Failed, "{again:?}");
+    assert_eq!(again.end, worker::domain::TreeEnd::Failed, "{again:?}");
     assert!(again.why.contains("no right to remove it"), "{again:?}");
     assert_eq!(world.trees.closed().len(), 1, "git was asked once");
     node.shutdown().await;
@@ -327,12 +327,12 @@ async fn the_record_of_the_end_of_a_close_is_the_answer_of_every_later_ask() {
 async fn ask_close(
     node: &Node,
     child: &str,
-) -> Result<seat_ports::Closed, seat_ports::PersonFailure> {
+) -> Result<worker_ports::Closed, worker_ports::PersonFailure> {
     let keeper = node.daemon().keeper();
-    let seat = child.to_owned();
+    let worker = child.to_owned();
     node.on(async move {
         keeper
-            .close_seat(CallId::from("close"), seat.as_str().into())
+            .close_worker(CallId::from("close"), worker.as_str().into())
             .await
     })
     .await
@@ -387,7 +387,7 @@ async fn a_runner_that_died_before_it_connected_is_gone_when_the_daemon_is_back(
     assert_eq!(world.runners.count(&format!("{child}.1")), 1);
     node.kill();
     let node = world.start().await;
-    assert_eq!(count(&seat_events(&node, &child).await, "RunEnded"), 1);
+    assert_eq!(count(&worker_events(&node, &child).await, "RunEnded"), 1);
     node.shutdown().await;
 }
 
@@ -401,16 +401,16 @@ async fn a_second_runner_that_exits_because_the_first_holds_the_lock_does_not_en
     let _first = world.take(&child);
     world.runners.exit(&format!("{child}.1"));
     quiet(&node).await;
-    assert_eq!(count(&seat_events(&node, &child).await, "RunEnded"), 0);
+    assert_eq!(count(&worker_events(&node, &child).await, "RunEnded"), 0);
     node.shutdown().await;
 }
 
-// --- 4: opening hurts no other seat, and happens once ---------------------------------------------------------------------------
+// --- 4: opening hurts no other worker, and happens once ---------------------------------------------------------------------------
 
-/// The name is on record before the seat is asked for, so a daemon that was killed right after the seat was opened, and before
-/// its answer went out, knows the seat again: a second child for the same work would be the worst kind of repeat.
+/// The name is on record before the worker is asked for, so a daemon that was killed right after the worker was opened, and before
+/// its answer went out, knows the worker again: a second child for the same work would be the worst kind of repeat.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_call_whose_answer_was_lost_in_a_crash_finds_its_seat_and_opens_no_second() {
+async fn a_call_whose_answer_was_lost_in_a_crash_finds_its_worker_and_opens_no_second() {
     let world = World::new("answer-lost");
     let node = world.start().await;
     let (planner, _) = open_terminal(&node, "orchestrator", "planner").await;
@@ -423,7 +423,7 @@ async fn a_call_whose_answer_was_lost_in_a_crash_finds_its_seat_and_opens_no_sec
     assert_eq!(world.trees.make_calls.load(Ordering::SeqCst), makes);
     let other = open_child(&world, &planner, "c2", "dev").await;
     assert_ne!(first, other);
-    let taken = sqlx::query("UPDATE calls SET seat = ? WHERE call = ?")
+    let taken = sqlx::query("UPDATE calls SET worker = ? WHERE call = ?")
         .bind(&first)
         .bind(daemon_app::core::agent_call(&planner, "c2"))
         .execute(&node.daemon().pool)
@@ -433,7 +433,7 @@ async fn a_call_whose_answer_was_lost_in_a_crash_finds_its_seat_and_opens_no_sec
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_call_that_is_repeated_after_the_seat_was_opened_and_closed_makes_no_tree_and_sends_no_command(
+async fn a_call_that_is_repeated_after_the_worker_was_opened_and_closed_makes_no_tree_and_sends_no_command(
 ) {
     let world = World::new("repeat-call");
     let node = world.start().await;
@@ -441,12 +441,12 @@ async fn a_call_that_is_repeated_after_the_seat_was_opened_and_closed_makes_no_t
     let child = open_child(&world, &planner, "c1", "dev").await;
     quiet(&node).await;
     let keeper = node.daemon().keeper();
-    let seat = child.clone();
+    let worker = child.clone();
     let closing = tokio::spawn({
         let keeper = keeper.clone();
         async move {
             keeper
-                .close_seat(CallId::from("close"), seat.as_str().into())
+                .close_worker(CallId::from("close"), worker.as_str().into())
                 .await
         }
     });
@@ -454,10 +454,10 @@ async fn a_call_that_is_repeated_after_the_seat_was_opened_and_closed_makes_no_t
     world.runners.exit(&format!("{child}.1"));
     closing.await.expect("a task").expect("closed");
     quiet(&node).await;
-    let before = names(&seat_events(&node, &child).await);
+    let before = names(&worker_events(&node, &child).await);
     let makes = world.trees.make_calls.load(Ordering::SeqCst);
     let again = open_child(&world, &planner, "c1", "dev").await;
-    assert_eq!(again, child, "the same call is the same seat");
+    assert_eq!(again, child, "the same call is the same worker");
     assert_eq!(
         world.trees.make_calls.load(Ordering::SeqCst),
         makes,
@@ -465,7 +465,7 @@ async fn a_call_that_is_repeated_after_the_seat_was_opened_and_closed_makes_no_t
     );
     quiet(&node).await;
     assert_eq!(
-        names(&seat_events(&node, &child).await),
+        names(&worker_events(&node, &child).await),
         before,
         "nothing is sent"
     );
@@ -475,7 +475,7 @@ async fn a_call_that_is_repeated_after_the_seat_was_opened_and_closed_makes_no_t
 // --- 5: failures that are told ------------------------------------------------------------------------------------------------
 
 #[tokio::test(flavor = "multi_thread")]
-async fn why_a_run_could_not_start_is_in_the_seat_show() {
+async fn why_a_run_could_not_start_is_in_the_worker_show() {
     let world = World::new("could-not-start-why");
     world.runners.fail.store(true, Ordering::SeqCst);
     let node = world.start().await;
@@ -484,7 +484,7 @@ async fn why_a_run_could_not_start_is_in_the_seat_show() {
     quiet(&node).await;
     let keeper = node.daemon().keeper();
     let shown = node
-        .on(async move { keeper.show_seat(child.as_str().into()).await })
+        .on(async move { keeper.show_worker(child.as_str().into()).await })
         .await
         .expect("shown");
     assert_eq!(
@@ -497,7 +497,7 @@ async fn why_a_run_could_not_start_is_in_the_seat_show() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_runner_that_is_gone_is_told_to_the_seat_again_until_the_seat_has_it() {
+async fn a_runner_that_is_gone_is_told_to_the_worker_again_until_the_worker_has_it() {
     let world = World::new("gone-retried");
     let node = world.start().await;
     let (planner, _) = open_terminal(&node, "orchestrator", "planner").await;
@@ -528,11 +528,11 @@ async fn a_runner_that_is_gone_is_told_to_the_seat_again_until_the_seat_has_it()
     world.advance(Duration::from_secs(2));
     telling.await.expect("told in the end");
     quiet(&node).await;
-    assert_eq!(count(&seat_events(&node, &child).await, "RunEnded"), 1);
+    assert_eq!(count(&worker_events(&node, &child).await, "RunEnded"), 1);
     node.shutdown().await;
 }
 
-// --- 7, 8, 9: resume of a child, since, a closed seat -----------------------------------------------------------------------
+// --- 7, 8, 9: resume of a child, since, a closed worker -----------------------------------------------------------------------
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_child_that_is_resumed_goes_on_in_the_background_and_its_terminal_is_given_no_order() {
@@ -547,10 +547,10 @@ async fn a_child_that_is_resumed_goes_on_in_the_background_and_its_terminal_is_g
     quiet(&node).await;
     let keeper = node.daemon().keeper();
     node.on({
-        let (keeper, seat) = (keeper.clone(), child.clone());
+        let (keeper, worker) = (keeper.clone(), child.clone());
         async move {
             keeper
-                .stop_seat(CallId::from("stop"), seat.as_str().into())
+                .stop_worker(CallId::from("stop"), worker.as_str().into())
                 .await
         }
     })
@@ -563,13 +563,13 @@ async fn a_child_that_is_resumed_goes_on_in_the_background_and_its_terminal_is_g
     quiet(&node).await;
     let started = node
         .on({
-            let (keeper, seat) = (keeper.clone(), child.clone());
+            let (keeper, worker) = (keeper.clone(), child.clone());
             async move {
                 keeper
-                    .resume_seat(
+                    .resume_worker(
                         CallId::from("resume"),
-                        ResumeSeat {
-                            seat: seat.as_str().into(),
+                        ResumeWorker {
+                            worker: worker.as_str().into(),
                             directory: PathBuf::from("/w"),
                         },
                     )
@@ -602,23 +602,23 @@ async fn a_run_has_lived_since_its_runner_reported_in_the_list_and_in_the_refusa
     runner.connected(&child, &run, pid()).await;
     quiet(&node).await;
     let keeper = node.daemon().keeper();
-    let rows = keeper.list_seats().await.expect("listed");
+    let rows = keeper.list_workers().await.expect("listed");
     let row = rows
         .iter()
         .find(|r| r.name.as_str() == child)
-        .expect("the seat");
+        .expect("the worker");
     assert_eq!(row.state.since, Some(crate::at(1_000_000)));
     let refused = keeper
-        .resume_seat(
+        .resume_worker(
             CallId::from("r"),
-            ResumeSeat {
-                seat: child.as_str().into(),
+            ResumeWorker {
+                worker: child.as_str().into(),
                 directory: PathBuf::from("/w"),
             },
         )
         .await;
     match refused {
-        Err(PersonFailure::Refused(Refusal::SeatInUse { since, .. })) => {
+        Err(PersonFailure::Refused(Refusal::WorkerInUse { since, .. })) => {
             assert_eq!(since, crate::at(1_000_000));
         }
         other => panic!("{other:?}"),
@@ -628,12 +628,12 @@ async fn a_run_has_lived_since_its_runner_reported_in_the_list_and_in_the_refusa
     node.shutdown().await;
 }
 
-fn at(seconds: u64) -> seat_ports::At {
+fn at(seconds: u64) -> worker_ports::At {
     daemon_node::at(seconds)
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_closed_seat_is_refused_by_resume_send_stop_and_close_alike() {
+async fn a_closed_worker_is_refused_by_resume_send_stop_and_close_alike() {
     let world = World::new("closed");
     let node = world.start().await;
     let (planner, _) = open_terminal(&node, "orchestrator", "planner").await;
@@ -641,10 +641,10 @@ async fn a_closed_seat_is_refused_by_resume_send_stop_and_close_alike() {
     quiet(&node).await;
     let keeper = node.daemon().keeper();
     let closing = tokio::spawn({
-        let (keeper, seat) = (keeper.clone(), child.clone());
+        let (keeper, worker) = (keeper.clone(), child.clone());
         async move {
             keeper
-                .close_seat(CallId::from("close"), seat.as_str().into())
+                .close_worker(CallId::from("close"), worker.as_str().into())
                 .await
         }
     });
@@ -652,16 +652,16 @@ async fn a_closed_seat_is_refused_by_resume_send_stop_and_close_alike() {
     world.runners.exit(&format!("{child}.1"));
     closing.await.expect("a task").expect("closed");
     let closed = |r: Result<_, PersonFailure>| match r {
-        Err(PersonFailure::Refused(Refusal::IsClosed { seat })) => assert_eq!(seat, child),
+        Err(PersonFailure::Refused(Refusal::IsClosed { worker })) => assert_eq!(worker, child),
         Err(other) => panic!("{other:?}"),
         Ok(_) => panic!("accepted"),
     };
     closed(
         keeper
-            .resume_seat(
+            .resume_worker(
                 CallId::from("r"),
-                ResumeSeat {
-                    seat: child.as_str().into(),
+                ResumeWorker {
+                    worker: child.as_str().into(),
                     directory: PathBuf::from("/w"),
                 },
             )
@@ -673,7 +673,7 @@ async fn a_closed_seat_is_refused_by_resume_send_stop_and_close_alike() {
             .send(
                 CallId::from("s"),
                 SendTo {
-                    seat: child.as_str().into(),
+                    worker: child.as_str().into(),
                     way: Way::Wake,
                     text: "hi".into(),
                 },
@@ -683,13 +683,13 @@ async fn a_closed_seat_is_refused_by_resume_send_stop_and_close_alike() {
     );
     closed(
         keeper
-            .stop_seat(CallId::from("st"), child.as_str().into())
+            .stop_worker(CallId::from("st"), child.as_str().into())
             .await
             .map(|_| ()),
     );
     closed(
         keeper
-            .close_seat(CallId::from("cl"), child.as_str().into())
+            .close_worker(CallId::from("cl"), child.as_str().into())
             .await
             .map(|_| ()),
     );
@@ -725,13 +725,13 @@ async fn what_was_set_aside_for_a_run_that_has_ended_is_handled_with_nothing_whe
     // Nobody serves the run's stream: the message finds nobody and is set aside, and the stream is blocked.
     let keeper = node.daemon().keeper();
     node.on({
-        let (keeper, seat) = (keeper.clone(), child.clone());
+        let (keeper, worker) = (keeper.clone(), child.clone());
         async move {
             keeper
                 .send(
                     CallId::from("lost"),
                     SendTo {
-                        seat: seat.as_str().into(),
+                        worker: worker.as_str().into(),
                         way: Way::Wake,
                         text: "hello".into(),
                     },

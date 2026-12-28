@@ -1,4 +1,4 @@
-//! What a row says the seat is doing, for a seat at its provider's usage limit.
+//! What a row says the worker is doing, for a worker at its provider's usage limit.
 
 use super::*;
 
@@ -35,7 +35,7 @@ fn row() -> ListRow {
 
 /// A program that waits out its limit is live, and is shown at it with the time it named, or without one.
 #[test]
-fn a_live_seat_whose_program_waits_out_its_limit_is_shown_at_it() {
+fn a_live_worker_whose_program_waits_out_its_limit_is_shown_at_it() {
     let mut waiting = row();
     waiting.limit_hit = true;
     waiting.due_at = 900;
@@ -48,7 +48,7 @@ fn a_live_seat_whose_program_waits_out_its_limit_is_shown_at_it() {
     assert_eq!(state.until, None, "the provider named no time");
 }
 
-/// A stop is told before the limit: a seat that is being stopped is stopping, whatever it waited for.
+/// A stop is told before the limit: a worker that is being stopped is stopping, whatever it waited for.
 #[test]
 fn a_stop_outweighs_the_limit_in_what_is_shown() {
     let mut waiting = row();
@@ -58,9 +58,9 @@ fn a_stop_outweighs_the_limit_in_what_is_shown() {
     assert_eq!(waiting.state().kind, StateKind::Stopping);
 }
 
-/// A seat that ended at the limit and is to start again is shown at it until then, as before; one that went on is not at it.
+/// A worker that ended at the limit and is to start again is shown at it until then, as before; one that went on is not at it.
 #[test]
-fn a_seat_that_ended_at_its_limit_waits_for_its_time_and_one_that_went_on_is_not_at_it() {
+fn a_worker_that_ended_at_its_limit_waits_for_its_time_and_one_that_went_on_is_not_at_it() {
     let mut ended = row();
     ended.live = false;
     ended.connected = false;

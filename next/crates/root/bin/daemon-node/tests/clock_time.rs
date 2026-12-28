@@ -8,8 +8,8 @@ use std::time::Duration;
 use angzarr_embedded::angzarr_ports::BoxFuture;
 use angzarr_embedded::Time as _;
 use daemon_node::ClockTime;
-use seat_ports::Clock;
-use seat_rules::At;
+use worker_ports::Clock;
+use worker_rules::At;
 
 /// A clock that is moved by hand and says what it was asked to sleep until.
 #[derive(Default)]

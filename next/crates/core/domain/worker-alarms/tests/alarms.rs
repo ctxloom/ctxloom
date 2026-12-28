@@ -1,5 +1,5 @@
-//! The seat's alarms through a real `App` on SQLite files: a restart that is due while the process was dead
-//! comes after it is back, a stop cancels it, and the window between the seat's event and its alarm policy is
+//! The worker's alarms through a real `App` on SQLite files: a restart that is due while the process was dead
+//! comes after it is back, a stop cancels it, and the window between the worker's event and its alarm policy is
 //! closed by `catch_up`. The time is the test's: it passes when a test says so, and a day takes no longer than a second.
 
 #![allow(
@@ -24,14 +24,14 @@ use angzarr_scheduler::domain::SchedulerAggregateClient;
 use angzarr_store_sqlite::sqlx::sqlite::SqliteConnectOptions;
 use angzarr_store_sqlite::sqlx::{self, SqlitePool};
 use angzarr_store_sqlite::{connect, SqliteStore};
-use seat::default_seat::DefaultSeat;
-use seat::domain::{
-    Caller, Kind, Made, Origin, SeatClient, SeatRoot, Times, Worktree, WorktreeRecord,
-};
-use seat_alarms::default_seat_alarms::DefaultSeatAlarms;
 use test_dir::TestDir;
 use tokio::sync::watch;
 use words::domain::{Ending, Loadout, Text, Way};
+use worker::default_worker::DefaultWorker;
+use worker::domain::{
+    Caller, Kind, Made, Origin, Times, WorkerClient, WorkerRoot, Worktree, WorktreeRecord,
+};
+use worker_alarms::default_worker_alarms::DefaultWorkerAlarms;
 
 const NAME: &str = "brisk-copper-moth";
 const RUN1: &str = "brisk-copper-moth.1";
@@ -108,7 +108,7 @@ impl Time for Passing {
     }
 }
 
-/// One daemon: the seat, its alarm policy (unless the test leaves it out) and the scheduler, on one SQLite file,
+/// One daemon: the worker, its alarm policy (unless the test leaves it out) and the scheduler, on one SQLite file,
 /// and the clock of the alarms on the test's time.
 struct Node {
     app: Arc<App<Arc<SqliteStore>>>,
@@ -128,9 +128,9 @@ impl Node {
             .await
             .expect("a pool");
         let mut registry = Registry::new();
-        seat::register_seat(&mut registry, DefaultSeat::default).expect("the seat");
+        worker::register_worker(&mut registry, DefaultWorker::default).expect("the worker");
         if policy {
-            seat_alarms::register_seat_alarms(&mut registry, DefaultSeatAlarms)
+            worker_alarms::register_worker_alarms(&mut registry, DefaultWorkerAlarms)
                 .expect("the policy");
         }
         let alarms = angzarr_scheduler::register(&mut registry, pool.clone())
@@ -167,8 +167,8 @@ impl Node {
         self.app.shutdown(Duration::ZERO).await;
     }
 
-    fn client(&self) -> SeatClient {
-        SeatClient::new(Arc::clone(&self.app))
+    fn client(&self) -> WorkerClient {
+        WorkerClient::new(Arc::clone(&self.app))
     }
 
     async fn events(&self) -> Vec<String> {
@@ -192,15 +192,15 @@ impl Node {
     }
 }
 
-fn root() -> SeatRoot {
-    SeatRoot::of(Uuid::from_bytes(
+fn root() -> WorkerRoot {
+    WorkerRoot::of(Uuid::from_bytes(
         *uuid::Uuid::new_v5(&uuid::Uuid::NAMESPACE_OID, NAME.as_bytes()).as_bytes(),
     ))
 }
 
 fn cover() -> Cover {
     Cover {
-        aggregate: "seat".to_string(),
+        aggregate: "worker".to_string(),
         root: Some(root().uuid().clone()),
         edition: None,
     }
@@ -242,7 +242,7 @@ async fn working(node: &Node) {
         }),
     };
     node.client()
-        .open_seat(root())
+        .open_worker(root())
         .name(NAME)
         .kind(Kind::Child)
         .orchestrator("amber-quiet-heron")
@@ -256,7 +256,7 @@ async fn working(node: &Node) {
         .send(id("open"), LIMIT)
         .await
         .expect("opened");
-    let c = SeatClient::new(Arc::clone(&node.app));
+    let c = WorkerClient::new(Arc::clone(&node.app));
     c.record_runner_connected(root())
         .run(RUN1)
         .protocol(1)
@@ -292,10 +292,10 @@ async fn crash(node: &Node, run: &str, fact: &str, at: Timestamp) {
 async fn stop_it(node: &Node) {
     let caller = Caller {
         origin: Origin::Person,
-        seat: String::new(),
+        worker: String::new(),
     };
     node.client()
-        .stop_seat(root())
+        .stop_worker(root())
         .caller(caller)
         .stop_by(Timestamp::constant(2_000_000, 0))
         .send(id("stop"), LIMIT)
@@ -309,7 +309,7 @@ fn count(events: &[String], name: &str) -> usize {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_restart_that_is_due_while_the_process_was_dead_comes_after_it_is_back() {
-    let dir = TestDir::new("seat-alarms-dead");
+    let dir = TestDir::new("worker-alarms-dead");
     let time = Passing::new();
     let node = Node::start(dir.path(), &time, true).await;
     working(&node).await;
@@ -339,7 +339,7 @@ async fn a_restart_that_is_due_while_the_process_was_dead_comes_after_it_is_back
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_title_that_met_a_usage_limit_is_wanted_again_when_it_has_lifted_also_after_a_death() {
-    let dir = TestDir::new("seat-alarms-title");
+    let dir = TestDir::new("worker-alarms-title");
     let time = Passing::new();
     let node = Node::start(dir.path(), &time, true).await;
     working(&node).await;
@@ -379,7 +379,7 @@ async fn a_title_that_met_a_usage_limit_is_wanted_again_when_it_has_lifted_also_
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_stop_cancels_the_restart_that_was_due() {
-    let dir = TestDir::new("seat-alarms-stop");
+    let dir = TestDir::new("worker-alarms-stop");
     let time = Passing::new();
     let node = Node::start(dir.path(), &time, true).await;
     working(&node).await;
@@ -405,10 +405,10 @@ async fn a_stop_cancels_the_restart_that_was_due() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn the_window_between_the_seats_event_and_its_policy_is_closed_by_catch_up() {
-    let dir = TestDir::new("seat-alarms-window");
+async fn the_window_between_the_workers_event_and_its_policy_is_closed_by_catch_up() {
+    let dir = TestDir::new("worker-alarms-window");
     let time = Passing::new();
-    // The seat decided and recorded, and the process died before its policy ran: the policy is not even registered.
+    // The worker decided and recorded, and the process died before its policy ran: the policy is not even registered.
     let node = Node::start(dir.path(), &time, false).await;
     working(&node).await;
     crash(&node, RUN1, "ended", time.now()).await;
@@ -427,7 +427,7 @@ async fn the_window_between_the_seats_event_and_its_policy_is_closed_by_catch_up
     let behind = Scope::Behind(CatchUpBehind { aggregate: None });
     let mut caught = back
         .app
-        .catch_up(&(), "policy-seat-alarms", behind)
+        .catch_up(&(), "policy-worker-alarms", behind)
         .await
         .expect("a catch-up");
     while let Some(one) = caught.next().await {

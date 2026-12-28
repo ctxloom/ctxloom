@@ -34,8 +34,8 @@ fn a_perhaps_given_message_is_not_a_not_taken_one() {
     let sure: NotGiven = NotTaken::new("the agent had exited").into();
     let unsure: NotGiven = MaybeGiven::new("the write began and then failed").into();
     assert_ne!(sure, unsure);
-    assert_eq!(sure.code(), "seat-ports-not-taken");
-    assert_eq!(unsure.code(), "seat-ports-maybe-given");
+    assert_eq!(sure.code(), "worker-ports-not-taken");
+    assert_eq!(unsure.code(), "worker-ports-maybe-given");
 }
 
 /// A turn that a usage limit ended is not one that failed, and neither is one that was cut on purpose.

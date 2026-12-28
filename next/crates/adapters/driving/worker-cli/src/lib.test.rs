@@ -60,10 +60,10 @@ struct Daemon {
 
 #[tonic::async_trait]
 impl PersonDoor for Daemon {
-    async fn stop_seat(
+    async fn stop_worker(
         &self,
-        request: Request<wire::StopSeatRequest>,
-    ) -> Result<Response<wire::StopSeatAnswer>, Status> {
+        request: Request<wire::StopWorkerRequest>,
+    ) -> Result<Response<wire::StopWorkerAnswer>, Status> {
         let r = request.into_inner();
         self.stops.lock().unwrap().push(r.call_id);
         let mut fail = self.fail.lock().unwrap();
@@ -71,25 +71,25 @@ impl PersonDoor for Daemon {
             *fail -= 1;
             return Err(Status::unavailable("the answer is lost"));
         }
-        Ok(Response::new(wire::StopSeatAnswer {
-            answer: Some(wire::stop_seat_answer::Answer::Asked(
-                wire::stop_seat_answer::Asked {
-                    seat: r.seat,
+        Ok(Response::new(wire::StopWorkerAnswer {
+            answer: Some(wire::stop_worker_answer::Answer::Asked(
+                wire::stop_worker_answer::Asked {
+                    worker: r.worker,
                     had_run: true,
                 },
             )),
         }))
     }
 
-    async fn clear_seat(
+    async fn clear_worker(
         &self,
-        request: Request<wire::ClearSeatRequest>,
-    ) -> Result<Response<wire::ClearSeatAnswer>, Status> {
+        request: Request<wire::ClearWorkerRequest>,
+    ) -> Result<Response<wire::ClearWorkerAnswer>, Status> {
         let r = request.into_inner();
-        Ok(Response::new(wire::ClearSeatAnswer {
-            answer: Some(wire::clear_seat_answer::Answer::Asked(
-                wire::clear_seat_answer::Asked {
-                    seat: r.seat,
+        Ok(Response::new(wire::ClearWorkerAnswer {
+            answer: Some(wire::clear_worker_answer::Answer::Asked(
+                wire::clear_worker_answer::Asked {
+                    worker: r.worker,
                     had_run: true,
                     waits: false,
                 },
@@ -97,47 +97,47 @@ impl PersonDoor for Daemon {
         }))
     }
 
-    async fn retitle_seat(
+    async fn retitle_worker(
         &self,
-        _: Request<wire::RetitleSeatRequest>,
-    ) -> Result<Response<wire::RetitleSeatAnswer>, Status> {
+        _: Request<wire::RetitleWorkerRequest>,
+    ) -> Result<Response<wire::RetitleWorkerAnswer>, Status> {
         Err(Status::unimplemented("not scripted"))
     }
 
-    async fn open_seat(
+    async fn open_worker(
         &self,
-        _: Request<wire::OpenSeatRequest>,
-    ) -> Result<Response<wire::OpenSeatAnswer>, Status> {
+        _: Request<wire::OpenWorkerRequest>,
+    ) -> Result<Response<wire::OpenWorkerAnswer>, Status> {
         Err(Status::unimplemented("not in this test"))
     }
-    async fn resume_seat(
+    async fn resume_worker(
         &self,
-        _: Request<wire::ResumeSeatRequest>,
-    ) -> Result<Response<wire::ResumeSeatAnswer>, Status> {
+        _: Request<wire::ResumeWorkerRequest>,
+    ) -> Result<Response<wire::ResumeWorkerAnswer>, Status> {
         Err(Status::unimplemented("not in this test"))
     }
-    async fn send_to_seat(
+    async fn send_to_worker(
         &self,
         _: Request<wire::SendRequest>,
     ) -> Result<Response<wire::SendAnswer>, Status> {
         Err(Status::unimplemented("not in this test"))
     }
-    async fn close_seat(
+    async fn close_worker(
         &self,
-        _: Request<wire::CloseSeatRequest>,
-    ) -> Result<Response<wire::CloseSeatAnswer>, Status> {
+        _: Request<wire::CloseWorkerRequest>,
+    ) -> Result<Response<wire::CloseWorkerAnswer>, Status> {
         Err(Status::unimplemented("not in this test"))
     }
-    async fn list_seats(
+    async fn list_workers(
         &self,
-        _: Request<wire::ListSeatsRequest>,
-    ) -> Result<Response<wire::ListSeatsAnswer>, Status> {
+        _: Request<wire::ListWorkersRequest>,
+    ) -> Result<Response<wire::ListWorkersAnswer>, Status> {
         Err(Status::unimplemented("not in this test"))
     }
-    async fn show_seat(
+    async fn show_worker(
         &self,
-        _: Request<wire::ShowSeatRequest>,
-    ) -> Result<Response<wire::ShowSeatAnswer>, Status> {
+        _: Request<wire::ShowWorkerRequest>,
+    ) -> Result<Response<wire::ShowWorkerAnswer>, Status> {
         Err(Status::unimplemented("not in this test"))
     }
     async fn transcript(
@@ -146,7 +146,7 @@ impl PersonDoor for Daemon {
     ) -> Result<Response<wire::TranscriptAnswer>, Status> {
         Err(Status::unimplemented("not in this test"))
     }
-    async fn watch_seat(
+    async fn watch_worker(
         &self,
         _: Request<wire::WatchRequest>,
     ) -> Result<Response<wire::WatchAnswer>, Status> {
@@ -252,14 +252,14 @@ async fn a_call_whose_answer_is_lost_is_repeated_under_the_same_id() {
     let (server, record) = serve(daemon, &key).await;
     let desk = GrpcDesk::new(record, quick());
     let answer = desk
-        .stop_seat(wire::StopSeatRequest {
+        .stop_worker(wire::StopWorkerRequest {
             call_id: "id-1".into(),
-            seat: "x-y".into(),
+            worker: "x-y".into(),
         })
         .await
         .unwrap();
     assert!(
-        matches!(answer.answer, Some(wire::stop_seat_answer::Answer::Asked(a)) if a.seat == "x-y")
+        matches!(answer.answer, Some(wire::stop_worker_answer::Answer::Asked(a)) if a.worker == "x-y")
     );
     // The server was reached three times, and always under the one id.
     drop(server);
@@ -275,9 +275,9 @@ async fn a_daemon_that_never_answers_is_gone_after_the_tries_and_a_wrong_key_is_
     let (server, record) = serve(daemon, &key).await;
     let desk = GrpcDesk::new(record.clone(), quick());
     let error = desk
-        .stop_seat(wire::StopSeatRequest {
+        .stop_worker(wire::StopWorkerRequest {
             call_id: "id-1".into(),
-            seat: "x-y".into(),
+            worker: "x-y".into(),
         })
         .await
         .unwrap_err();
@@ -292,9 +292,9 @@ async fn a_daemon_that_never_answers_is_gone_after_the_tries_and_a_wrong_key_is_
     };
     let desk = GrpcDesk::new(wrong, quick());
     let error = desk
-        .stop_seat(wire::StopSeatRequest {
+        .stop_worker(wire::StopWorkerRequest {
             call_id: "id-2".into(),
-            seat: "x-y".into(),
+            worker: "x-y".into(),
         })
         .await
         .unwrap_err();
@@ -321,23 +321,23 @@ async fn a_call_that_is_repeated_goes_to_the_daemon_that_serves_by_then() {
     let (_new, new_record) = serve(now, &Token::from_bytes([9; 32])).await;
     let desk = GrpcDesk::new(old_record.clone(), quick());
     let error = desk
-        .stop_seat(wire::StopSeatRequest {
+        .stop_worker(wire::StopWorkerRequest {
             call_id: "id-1".into(),
-            seat: "x-y".into(),
+            worker: "x-y".into(),
         })
         .await
         .unwrap_err();
     assert!(matches!(error, CliError::DaemonGone { .. }), "{error:?}");
     let desk = GrpcDesk::new(old_record, quick()).renewing(move || Some(new_record.clone()));
     let answer = desk
-        .stop_seat(wire::StopSeatRequest {
+        .stop_worker(wire::StopWorkerRequest {
             call_id: "id-2".into(),
-            seat: "x-y".into(),
+            worker: "x-y".into(),
         })
         .await
         .unwrap();
     assert!(
-        matches!(answer.answer, Some(wire::stop_seat_answer::Answer::Asked(a)) if a.seat == "x-y")
+        matches!(answer.answer, Some(wire::stop_worker_answer::Answer::Asked(a)) if a.worker == "x-y")
     );
 }
 
@@ -358,6 +358,6 @@ fn a_daemon_without_a_bus_is_a_failure_with_a_code_and_words_that_say_what_to_do
     let error = CliError::NoBus {
         ext_err_txt: "the daemon has no bus yet".into(),
     };
-    assert_eq!(error.code(), "seat-cli-no-bus");
+    assert_eq!(error.code(), "worker-cli-no-bus");
     assert_ne!(error.exit_code(), 0);
 }

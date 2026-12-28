@@ -6,13 +6,13 @@ mod common;
 use std::time::Duration;
 
 use common::*;
-use seat_ports::ModelFailure;
+use worker_ports::ModelFailure;
 
-fn titled(events: &[seat::domain::SeatEvent]) -> Vec<String> {
+fn titled(events: &[worker::domain::WorkerEvent]) -> Vec<String> {
     events
         .iter()
         .filter_map(|e| match e {
-            seat::domain::SeatEvent::TitleSet(set) => Some(set.title.clone()),
+            worker::domain::WorkerEvent::TitleSet(set) => Some(set.title.clone()),
             _ => None,
         })
         .collect()
@@ -35,9 +35,9 @@ async fn the_model_is_asked_once_for_the_first_message_of_a_conversation_and_its
     let world = world("title-made");
     world.model.answers(Ok("Checking the tests".to_owned()));
     let node = world.start().await;
-    let seat = child(&world, &node).await;
-    wait_for_event(&node, &seat, "TitleSet", 1).await;
-    let events = seat_events(&node, &seat).await;
+    let worker = child(&world, &node).await;
+    wait_for_event(&node, &worker, "TitleSet", 1).await;
+    let events = worker_events(&node, &worker).await;
     assert_eq!(titled(&events), ["Checking the tests"]);
     let asked = world.model.asked();
     assert_eq!(asked.len(), 1, "one question: {asked:?}");
@@ -59,30 +59,30 @@ async fn the_model_is_asked_once_for_the_first_message_of_a_conversation_and_its
 async fn no_model_named_means_no_question_and_no_title() {
     let world = World::new("title-none");
     let node = world.start().await;
-    let seat = child(&world, &node).await;
-    wait_for_event(&node, &seat, "TitleWanted", 1).await;
+    let worker = child(&world, &node).await;
+    wait_for_event(&node, &worker, "TitleWanted", 1).await;
     let app = std::sync::Arc::clone(&node.daemon().app);
     node.on(async move { app.quiet().await }).await;
     assert!(world.model.asked().is_empty());
-    assert!(!names(&seat_events(&node, &seat).await).contains(&"TitleCalled".to_owned()));
+    assert!(!names(&worker_events(&node, &worker).await).contains(&"TitleCalled".to_owned()));
     node.shutdown().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_daemon_that_dies_between_the_record_and_the_answer_asks_no_more_and_the_seat_has_no_title(
+async fn a_daemon_that_dies_between_the_record_and_the_answer_asks_no_more_and_the_worker_has_no_title(
 ) {
     let world = world("title-killed");
     world.model.hold(true);
     let node = world.start().await;
-    let seat = child(&world, &node).await;
-    wait_for_event(&node, &seat, "TitleCalled", 1).await;
+    let worker = child(&world, &node).await;
+    wait_for_event(&node, &worker, "TitleCalled", 1).await;
     // The question is on its way and is held; the daemon is killed.
     node.kill();
     world.model.hold(false);
     let node = world.start().await;
     let app = std::sync::Arc::clone(&node.daemon().app);
     node.on(async move { app.quiet().await }).await;
-    let events = seat_events(&node, &seat).await;
+    let events = worker_events(&node, &worker).await;
     assert_eq!(
         world.model.asked().len(),
         1,
@@ -105,19 +105,19 @@ async fn a_usage_limit_is_waited_out_and_the_title_is_asked_again_once_when_it_h
     let world = world("title-limit");
     // The limit lifts 10 minutes after the clock's present moment (1_000_000).
     world.model.answers(Err(ModelFailure::UsageLimit {
-        lifts_at: Some(seat_ports::At::from_unix(Duration::from_secs(1_000_600))),
+        lifts_at: Some(worker_ports::At::from_unix(Duration::from_secs(1_000_600))),
     }));
     world.model.answers(Ok("Checking the tests".to_owned()));
     let node = world.start().await;
-    let seat = child(&world, &node).await;
-    wait_for_event(&node, &seat, "TitleFailed", 1).await;
-    let events = seat_events(&node, &seat).await;
+    let worker = child(&world, &node).await;
+    wait_for_event(&node, &worker, "TitleFailed", 1).await;
+    let events = worker_events(&node, &worker).await;
     assert!(titled(&events).is_empty(), "no title yet");
     assert!(names(&events).contains(&"TitleRetryDue".to_owned()));
     assert_eq!(world.model.asked().len(), 1);
     world.advance(Duration::from_secs(601));
-    wait_for_event(&node, &seat, "TitleSet", 1).await;
-    let events = seat_events(&node, &seat).await;
+    wait_for_event(&node, &worker, "TitleSet", 1).await;
+    let events = worker_events(&node, &worker).await;
     assert_eq!(titled(&events), ["Checking the tests"]);
     assert_eq!(world.model.asked().len(), 2, "one try more, and no more");
     node.shutdown().await;
@@ -125,21 +125,21 @@ async fn a_usage_limit_is_waited_out_and_the_title_is_asked_again_once_when_it_h
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_title_set_by_hand_stays_and_a_retitle_without_a_text_asks_the_model_under_a_new_try() {
-    use seat_ports::{CallId, PersonKeeper as _};
+    use worker_ports::{CallId, PersonKeeper as _};
     let world = world("title-retitle");
     world.model.answers(Ok("Checking the tests".to_owned()));
     world.model.answers(Ok("Testing again".to_owned()));
     let node = world.start().await;
-    let seat = child(&world, &node).await;
-    wait_for_event(&node, &seat, "TitleSet", 1).await;
+    let worker = child(&world, &node).await;
+    wait_for_event(&node, &worker, "TitleSet", 1).await;
     let keeper = node.daemon().keeper();
     let by_hand = {
-        let (keeper, seat) = (keeper.clone(), seat.clone());
+        let (keeper, worker) = (keeper.clone(), worker.clone());
         node.on(async move {
             keeper
-                .retitle_seat(
+                .retitle_worker(
                     CallId::from("r1"),
-                    seat.as_str().into(),
+                    worker.as_str().into(),
                     "Night work".into(),
                 )
                 .await
@@ -149,18 +149,18 @@ async fn a_title_set_by_hand_stays_and_a_retitle_without_a_text_asks_the_model_u
     };
     assert_eq!((by_hand.set, by_hand.asked), (true, false));
     let anew = {
-        let seat = seat.clone();
+        let worker = worker.clone();
         node.on(async move {
             keeper
-                .retitle_seat(CallId::from("r2"), seat.as_str().into(), String::new())
+                .retitle_worker(CallId::from("r2"), worker.as_str().into(), String::new())
                 .await
         })
         .await
         .expect("asked")
     };
     assert_eq!((anew.set, anew.asked), (false, true));
-    wait_for_event(&node, &seat, "TitleSet", 3).await;
-    let events = seat_events(&node, &seat).await;
+    wait_for_event(&node, &worker, "TitleSet", 3).await;
+    let events = worker_events(&node, &worker).await;
     assert_eq!(
         titled(&events),
         ["Checking the tests", "Night work", "Testing again"]
@@ -177,16 +177,16 @@ async fn a_title_set_by_hand_stays_and_a_retitle_without_a_text_asks_the_model_u
 /// named, not answered as "a new title is asked of the model". A title set by hand needs no model.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_retitle_without_a_text_is_refused_when_no_model_is_named_and_names_the_setting() {
-    use seat_ports::{CallId, PersonFailure, PersonKeeper as _};
+    use worker_ports::{CallId, PersonFailure, PersonKeeper as _};
     let world = World::new("title-retitle-none");
     let node = world.start().await;
-    let seat = child(&world, &node).await;
+    let worker = child(&world, &node).await;
     let keeper = node.daemon().keeper();
     let refused = {
-        let (keeper, seat) = (keeper.clone(), seat.clone());
+        let (keeper, worker) = (keeper.clone(), worker.clone());
         node.on(async move {
             keeper
-                .retitle_seat(CallId::from("r1"), seat.as_str().into(), String::new())
+                .retitle_worker(CallId::from("r1"), worker.as_str().into(), String::new())
                 .await
         })
         .await
@@ -199,9 +199,9 @@ async fn a_retitle_without_a_text_is_refused_when_no_model_is_named_and_names_th
     let by_hand = node
         .on(async move {
             keeper
-                .retitle_seat(
+                .retitle_worker(
                     CallId::from("r2"),
-                    seat.as_str().into(),
+                    worker.as_str().into(),
                     "Night work".into(),
                 )
                 .await

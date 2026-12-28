@@ -1,8 +1,8 @@
-//! The transcript: every message the seat accepted, once by its id, and every finished turn with the ids it answered. A turn is
+//! The transcript: every message the worker accepted, once by its id, and every finished turn with the ids it answered. A turn is
 //! read with its messages when it is asked for.
 
 use angzarr_store_sqlite::sqlx::{self, SqlitePool};
-use seat::domain::{MessageAccepted, TurnDone};
+use worker::domain::{MessageAccepted, TurnDone};
 
 use crate::domain::*;
 use crate::table::{failed, pool_of, root_of, sequence_of};
@@ -20,7 +20,7 @@ impl std::fmt::Debug for News {
 #[derive(Clone, Debug, Default)]
 pub struct DefaultTranscript {
     pub pool: Option<SqlitePool>,
-    /// Told when a turn is recorded, so that whoever watches the seat looks again.
+    /// Told when a turn is recorded, so that whoever watches the worker looks again.
     pub news: Option<News>,
 }
 
@@ -43,11 +43,11 @@ impl Transcript for DefaultTranscript {
         .execute(pool_of(self.pool.as_ref())?)
         .await
         .map(|_| ())
-        .map_err(|why| failed("seat-list-write", &why))
+        .map_err(|why| failed("worker-list-write", &why))
     }
 
     async fn turn_done(&mut self, e: &TurnDone, ctx: &ProjectionContext) -> Result<(), Bug> {
-        let ids = serde_json::to_string(&e.messages).map_err(|_| Bug::new("seat-list-ids"))?;
+        let ids = serde_json::to_string(&e.messages).map_err(|_| Bug::new("worker-list-ids"))?;
         sqlx::query(
             "INSERT OR IGNORE INTO tr_turns (root, sequence, run, how, text, messages, turn, pieces) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         )
@@ -61,7 +61,7 @@ impl Transcript for DefaultTranscript {
         .bind(i64::try_from(e.pieces).unwrap_or(i64::MAX))
         .execute(pool_of(self.pool.as_ref())?)
         .await
-        .map_err(|why| failed("seat-list-write", &why))?;
+        .map_err(|why| failed("worker-list-write", &why))?;
         if let Some(news) = &self.news {
             (news.0)();
         }

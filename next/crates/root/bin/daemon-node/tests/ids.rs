@@ -7,11 +7,11 @@ use common::*;
 use runner_wire::wire::{OpenChild, SendMessage};
 use runner_wire::{AskError, Refusal, RunnerAsks as _};
 use runner_wire_nats::NatsAsks;
-use seat_ports::{CallId, PersonFailure, PersonKeeper as _, Refusal as Said, SendTo, Way};
+use worker_ports::{CallId, PersonFailure, PersonKeeper as _, Refusal as Said, SendTo, Way};
 
-fn sending(seat: &str, text: &str) -> SendTo {
+fn sending(worker: &str, text: &str) -> SendTo {
     SendTo {
-        seat: seat.into(),
+        worker: worker.into(),
         way: Way::Wake,
         text: text.to_owned(),
     }
@@ -24,11 +24,11 @@ async fn person_sends(node: &Node, id: &str, to: &str, text: &str) -> Result<(),
         .await
 }
 
-fn texts_of(events: &[seat::domain::SeatEvent]) -> Vec<String> {
+fn texts_of(events: &[worker::domain::WorkerEvent]) -> Vec<String> {
     events
         .iter()
         .filter_map(|e| match e {
-            seat::domain::SeatEvent::MessageAccepted(m) => Some(m.text.text.clone()),
+            worker::domain::WorkerEvent::MessageAccepted(m) => Some(m.text.text.clone()),
             _ => None,
         })
         .collect()
@@ -53,22 +53,22 @@ async fn two_senders_with_one_id_are_two_messages() {
     person_sends(&node, "same", &child, "from the person")
         .await
         .expect("sent");
-    for (seat, text) in [(&boss, "from the boss"), (&other, "from the other")] {
-        NatsAsks::new(world.nats().client().await, seat)
+    for (worker, text) in [(&boss, "from the boss"), (&other, "from the other")] {
+        NatsAsks::new(world.nats().client().await, worker)
             .send_message("same".to_owned(), send_message(&child, text))
             .await
             .expect("sent");
     }
-    let texts = texts_of(&seat_events(&node, &child).await);
+    let texts = texts_of(&worker_events(&node, &child).await);
     for want in ["from the person", "from the boss", "from the other"] {
         assert!(texts.iter().any(|t| t == want), "{want} is lost: {texts:?}");
     }
-    // The same message to another seat under the same id is a message there too.
+    // The same message to another worker under the same id is a message there too.
     let (second, _) = open_terminal(&node, "second", "planner").await;
     person_sends(&node, "same", &second, "from the person")
         .await
-        .expect("sent to the second seat as well");
-    assert!(texts_of(&seat_events(&node, &second).await).contains(&"from the person".to_owned()));
+        .expect("sent to the second worker as well");
+    assert!(texts_of(&worker_events(&node, &second).await).contains(&"from the person".to_owned()));
     node.shutdown().await;
 }
 
@@ -90,7 +90,7 @@ async fn the_same_id_with_the_same_words_is_one_message_and_with_other_words_is_
         matches!(&refused, Err(PersonFailure::Refused(Said::IdUsed { id })) if id == "m1"),
         "{refused:?}"
     );
-    let texts = texts_of(&seat_events(&node, &child).await);
+    let texts = texts_of(&worker_events(&node, &child).await);
     assert_eq!(texts.iter().filter(|t| *t == "first").count(), 1);
     assert!(!texts.iter().any(|t| t == "other words"), "{texts:?}");
     // An agent too.
@@ -111,7 +111,7 @@ async fn the_same_id_with_the_same_words_is_one_message_and_with_other_words_is_
 /// An agent that repeats another's launch id gets a child of its own, not the other's; the same agent with the same id and another
 /// task is refused, and nothing is made for it.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_launch_id_is_the_launching_seats_own() {
+async fn a_launch_id_is_the_launching_workers_own() {
     let world = World::new("ids-launch");
     let node = world.start().await;
     let (boss, _) = open_terminal(&node, "boss", "planner").await;
@@ -127,12 +127,12 @@ async fn a_launch_id_is_the_launching_seats_own() {
         .open_child("launch".to_owned(), ask("a task"))
         .await
         .expect("opened")
-        .seat;
+        .worker;
     let again = mine
         .open_child("launch".to_owned(), ask("a task"))
         .await
         .expect("a repeat")
-        .seat;
+        .worker;
     assert_eq!(
         first, again,
         "the same sender, the same words: the same child"
@@ -141,7 +141,7 @@ async fn a_launch_id_is_the_launching_seats_own() {
         .open_child("launch".to_owned(), ask("another task"))
         .await
         .expect("opened")
-        .seat;
+        .worker;
     assert_ne!(first, stolen, "another sender's id is another launch");
     let made = world.trees.made().len();
     let refused = mine

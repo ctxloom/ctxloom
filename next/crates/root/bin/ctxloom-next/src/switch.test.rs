@@ -2,7 +2,7 @@ use std::path::Path;
 
 use futures::poll;
 
-use seat_ports::PersonFailure;
+use worker_ports::PersonFailure;
 
 use super::*;
 
@@ -40,13 +40,13 @@ async fn a_daemon_that_does_not_come_leaves_the_interim_answer() {
     let switch = Switch::waiting(interim(), Duration::from_millis(1));
     assert!(switch.daemon().await.is_none());
     // A bus that never comes: no call is answered with something that is not true.
-    let reply = switch.list_seats().await;
+    let reply = switch.list_workers().await;
     assert!(matches!(reply, Err(PersonFailure::NoBus(_))), "{reply:?}");
     let reply = switch.stop_daemon(CallId::from("x"), false).await;
     assert!(matches!(reply, Err(PersonFailure::NoBus(_))), "{reply:?}");
 }
 
-/// A daemon whose bus answers, with no seat: the list is empty, which is then true.
+/// A daemon whose bus answers, with no worker: the list is empty, which is then true.
 struct Answering(InterimKeeper);
 
 macro_rules! like_interim {
@@ -58,20 +58,20 @@ macro_rules! like_interim {
 }
 
 impl PersonKeeper for Answering {
-    fn list_seats(&self) -> BoxFuture<'_, Reply<Vec<SeatRow>>> {
+    fn list_workers(&self) -> BoxFuture<'_, Reply<Vec<WorkerRow>>> {
         Box::pin(std::future::ready(Ok(Vec::new())))
     }
     like_interim! {
-        open_seat(c: CallId, a: OpenSeat) -> Started;
-        resume_seat(c: CallId, a: ResumeSeat) -> Started;
+        open_worker(c: CallId, a: OpenWorker) -> Started;
+        resume_worker(c: CallId, a: ResumeWorker) -> Started;
         send(c: CallId, a: SendTo) -> Sent;
-        stop_seat(c: CallId, s: SeatName) -> Stopped;
-        clear_seat(c: CallId, s: SeatName) -> Cleared;
-        close_seat(c: CallId, s: SeatName) -> Closed;
-        close_seat_with_children(c: CallId, s: SeatName) -> Closed;
-        show_seat(s: SeatName) -> SeatDetail;
-        transcript(s: SeatName) -> Transcript;
-        wait_stopped(s: SeatName) -> bool;
+        stop_worker(c: CallId, s: WorkerName) -> Stopped;
+        clear_worker(c: CallId, s: WorkerName) -> Cleared;
+        close_worker(c: CallId, s: WorkerName) -> Closed;
+        close_worker_with_children(c: CallId, s: WorkerName) -> Closed;
+        show_worker(s: WorkerName) -> WorkerDetail;
+        transcript(s: WorkerName) -> Transcript;
+        wait_stopped(s: WorkerName) -> bool;
         list_inbox(e: bool) -> Vec<Entry>;
         show_entry(n: String) -> EntryDetail;
         answer_entry(c: CallId, n: String, a: String) -> EntryDone;
@@ -82,7 +82,7 @@ impl PersonKeeper for Answering {
     }
 }
 
-/// A bus that is held for a moment: the call that comes meanwhile waits for the daemon and is answered by it, in truth ("no seats" of a
+/// A bus that is held for a moment: the call that comes meanwhile waits for the daemon and is answered by it, in truth ("no workers" of a
 /// new home), and meets no `NoBus` in a normal start. Only a bus that is away for the whole patience is met with it.
 #[tokio::test]
 async fn a_call_that_comes_while_the_bus_is_held_for_a_moment_gets_the_answer_of_the_daemon_not_no_bus(
@@ -90,7 +90,7 @@ async fn a_call_that_comes_while_the_bus_is_held_for_a_moment_gets_the_answer_of
     let switch = Arc::new(Switch::waiting(interim(), Duration::from_secs(60)));
     let asking = tokio::spawn({
         let switch = Arc::clone(&switch);
-        async move { switch.list_seats().await }
+        async move { switch.list_workers().await }
     });
     // The call is in its wait; the bus comes after a moment, and the daemon with it.
     tokio::time::sleep(Duration::from_millis(100)).await;

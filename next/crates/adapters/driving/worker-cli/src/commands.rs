@@ -30,7 +30,7 @@ pub const USAGE_LIMIT: u8 = 4;
 pub const SIGNALLED: u8 = 128;
 
 /// The one table of the program's exit codes, as the help of `run` prints it. No number is used twice: the codes from 128 are a
-/// signal's, and the program of a terminal seat ends with its agent's own code, which is the agent's and not the program's.
+/// signal's, and the program of a terminal worker ends with its agent's own code, which is the agent's and not the program's.
 pub const EXIT_CODES: &str = "Exit codes:
   0    done, also for \"nothing to do\"; for --one-shot, the request was answered
   1    refused or failed, with the reason and what to do on standard error
@@ -87,7 +87,7 @@ pub trait Runner: Send + Sync {
     /// and what it answered. [inferred] A runner that cannot says so.
     fn run_one_off(&self, order: wire::TerminalOrder) -> Result<OneOffEnd, CliError> {
         Err(CliError::RunnerFailed {
-            seat: order.seat,
+            worker: order.worker,
             ext_err_txt: "this runner has no one-off requests".to_owned(),
         })
     }
@@ -163,14 +163,14 @@ impl Format {
 #[derive(Args, Debug, Clone)]
 #[command(after_help = EXIT_CODES)]
 pub struct RunArgs {
-    /// The role of the seat. The first word is the role, and no longer the prompt. With --one-shot it may be left out: the
+    /// The role of the worker. The first word is the role, and no longer the prompt. With --one-shot it may be left out: the
     /// role is then `developer`.
     #[arg(required_unless_present = "one_shot")]
     pub role: Option<String>,
-    /// What the seat is called in lists.
+    /// What the worker is called in lists.
     #[arg(long, conflicts_with = "one_shot")]
     pub title: Option<String>,
-    /// Runs the role once on this request, with no seat: only the run is recorded. The answer is printed alone on standard output
+    /// Runs the role once on this request, with no worker: only the run is recorded. The answer is printed alone on standard output
     /// (with --format json, an object with the answer, how it ended and the exit code), everything else on standard error. `-`
     /// reads the request from standard input. It does not wait for a usage limit to lift, and ends when an ask is not answered.
     #[arg(long, value_name = "TEXT", allow_hyphen_values = true)]
@@ -200,14 +200,14 @@ impl From<WayArg> for Way {
 }
 
 #[derive(Subcommand, Debug, Clone)]
-pub enum SeatCommand {
-    /// The seats, with their states.
+pub enum WorkerCommand {
+    /// The workers, with their states.
     List,
-    /// One seat: where it works, what it runs, and its runs.
+    /// One worker: where it works, what it runs, and its runs.
     Show { name: String },
-    /// Brings a stopped or ended seat back, in its conversation, on this terminal.
+    /// Brings a stopped or ended worker back, in its conversation, on this terminal.
     Resume { name: String },
-    /// Sends a message to a seat. The text is the last word, or standard input.
+    /// Sends a message to a worker. The text is the last word, or standard input.
     Send {
         name: String,
         /// How it is delivered: `wake` waits for the end of a turn, `interrupt` cuts it.
@@ -217,21 +217,21 @@ pub enum SeatCommand {
         #[arg(long)]
         id: Option<String>,
     },
-    /// Stops a seat, and its agent with everything it started.
+    /// Stops a worker, and its agent with everything it started.
     Stop { name: String },
     /// Clears the conversation of a child: its turn that runs is let end, and its next conversation begins empty, with the guidance as it is then.
     Clear { name: String },
-    /// Sets the title of a seat's present conversation, which stays until its next clear. Without a TEXT, asks the model for a new one.
+    /// Sets the title of a worker's present conversation, which stays until its next clear. Without a TEXT, asks the model for a new one.
     Retitle { name: String, text: Option<String> },
-    /// Ends a seat for good. Its worktree goes if all in it is committed and no small ignored file is in it. A seat with open children
+    /// Ends a worker for good. Its worktree goes if all in it is committed and no small ignored file is in it. A worker with open children
     /// is refused, and they are named; `--with-children` closes them first, the deepest first.
     Close {
         name: String,
-        /// Close the children of the seat first, and theirs before them.
+        /// Close the children of the worker first, and theirs before them.
         #[arg(long)]
         with_children: bool,
     },
-    /// What a seat did: `transcript NAME` and `transcript show NAME` print its finished turns, each with the messages it answered;
+    /// What a worker did: `transcript NAME` and `transcript show NAME` print its finished turns, each with the messages it answered;
     /// `transcript watch NAME` follows it while it works.
     #[command(args_conflicts_with_subcommands = true)]
     Transcript {
@@ -243,9 +243,9 @@ pub enum SeatCommand {
 
 #[derive(Subcommand, Debug, Clone)]
 pub enum TranscriptCommand {
-    /// The finished turns of a seat, each with the messages it answered.
+    /// The finished turns of a worker, each with the messages it answered.
     Show { name: String },
-    /// Follows a seat: what its agent writes, as it comes, from the start of the turn that runs, until the seat is closed or you end it
+    /// Follows a worker: what its agent writes, as it comes, from the start of the turn that runs, until the worker is closed or you end it
     /// with Ctrl-C, which ends only the watch.
     Watch { name: String },
 }
@@ -306,16 +306,18 @@ pub fn refusal(refused: wire::Refused, zone: &dyn Zone) -> CliError {
         R::Unspecified => CliError::UnknownRefusal {
             reason: refused.reason,
         },
-        R::SeatInUse if refused.orchestrator.is_empty() => CliError::SeatInUse {
-            seat: refused.seat,
+        R::WorkerInUse if refused.orchestrator.is_empty() => CliError::WorkerInUse {
+            worker: refused.worker,
             since: time(refused.since.as_ref(), zone),
         },
-        R::SeatInUse => CliError::SeatInUseByOrchestrator {
-            seat: refused.seat,
+        R::WorkerInUse => CliError::WorkerInUseByOrchestrator {
+            worker: refused.worker,
             since: time(refused.since.as_ref(), zone),
             orchestrator: refused.orchestrator,
         },
-        R::NoSuchSeat => CliError::NoSuchSeat { seat: refused.seat },
+        R::NoSuchWorker => CliError::NoSuchWorker {
+            worker: refused.worker,
+        },
         R::NoSuchRole if refused.roles.is_empty() => CliError::NoRoles { role: refused.role },
         R::NoSuchRole => CliError::NoSuchRole {
             role: refused.role,
@@ -350,13 +352,19 @@ pub fn refusal(refused: wire::Refused, zone: &dyn Zone) -> CliError {
             entry: refused.entry,
             options: refused.allowed.join(", "),
         },
-        R::NotRunning => CliError::NotRunning { seat: refused.seat },
-        R::IsClosed => CliError::IsClosed { seat: refused.seat },
+        R::NotRunning => CliError::NotRunning {
+            worker: refused.worker,
+        },
+        R::IsClosed => CliError::IsClosed {
+            worker: refused.worker,
+        },
         R::HasOpenChildren => CliError::HasOpenChildren {
-            seat: refused.seat,
+            worker: refused.worker,
             children: refused.children.join(", "),
         },
-        R::NotClearable => CliError::NotClearable { seat: refused.seat },
+        R::NotClearable => CliError::NotClearable {
+            worker: refused.worker,
+        },
         R::TooLarge => CliError::TooLarge {
             what: refused.what,
             size: refused.size,
@@ -391,22 +399,22 @@ fn finished(result: Result<Outcome, CliError>) -> Outcome {
 
 // --- naming ---------------------------------------------------------------------------------------------------------------------
 
-/// The seat that a name's beginning is, among the seats there are: a name that begins none goes on as written, and the daemon
-/// says there is no such seat.
-async fn seat_named(ctx: &Context<'_>, given: &str) -> Result<String, CliError> {
-    seat_row(ctx, given).await.map(|(name, _)| name)
+/// The worker that a name's beginning is, among the workers there are: a name that begins none goes on as written, and the daemon
+/// says there is no such worker.
+async fn worker_named(ctx: &Context<'_>, given: &str) -> Result<String, CliError> {
+    worker_row(ctx, given).await.map(|(name, _)| name)
 }
 
-/// The seat that `given` names, and how the list shows its state, when it shows it.
-async fn seat_row(
+/// The worker that `given` names, and how the list shows its state, when it shows it.
+async fn worker_row(
     ctx: &Context<'_>,
     given: &str,
 ) -> Result<(String, Option<wire::StateKind>), CliError> {
-    let listed = ctx.desk.list_seats(wire::ListSeatsRequest {}).await?;
-    match resolve(listed.seats.iter().map(|s| s.name.as_str()), given) {
+    let listed = ctx.desk.list_workers(wire::ListWorkersRequest {}).await?;
+    match resolve(listed.workers.iter().map(|s| s.name.as_str()), given) {
         Resolved::One(name) => {
             let state = listed
-                .seats
+                .workers
                 .iter()
                 .find(|s| s.name == name)
                 .and_then(|s| s.state.as_ref())
@@ -414,7 +422,7 @@ async fn seat_row(
             Ok((name, state))
         }
         Resolved::None => Ok((given.to_owned(), None)),
-        Resolved::Many(matches) => Err(CliError::AmbiguousSeat {
+        Resolved::Many(matches) => Err(CliError::AmbiguousWorker {
             given: given.to_owned(),
             matches: matches.join(", "),
         }),
@@ -438,7 +446,7 @@ async fn entry_named(ctx: &Context<'_>, given: &str) -> Result<String, CliError>
 
 // --- run and resume -------------------------------------------------------------------------------------------------------------
 
-/// `ctxloom run ROLE [--title T]`: opens a seat for this terminal and hands over to the runner.
+/// `ctxloom run ROLE [--title T]`: opens a worker for this terminal and hands over to the runner.
 pub async fn run(ctx: &Context<'_>, args: RunArgs) -> Outcome {
     finished(run_inner(ctx, args).await)
 }
@@ -451,7 +459,7 @@ async fn run_inner(ctx: &Context<'_>, args: RunArgs) -> Result<Outcome, CliError
     needs_terminal(ctx, "run")?;
     let answer = ctx
         .desk
-        .open_seat(wire::OpenSeatRequest {
+        .open_worker(wire::OpenWorkerRequest {
             call_id: (ctx.new_id)(),
             role: args.role.unwrap_or_default(),
             title: args.title.unwrap_or_default(),
@@ -462,25 +470,25 @@ async fn run_inner(ctx: &Context<'_>, args: RunArgs) -> Result<Outcome, CliError
         .await?;
     hand_over(
         ctx,
-        unwrap_answer!(ctx.zone, answer, open_seat_answer, Started)?,
+        unwrap_answer!(ctx.zone, answer, open_worker_answer, Started)?,
     )
 }
 
-/// `ctxloom seat resume NAME`.
+/// `ctxloom worker resume NAME`.
 async fn resume(ctx: &Context<'_>, name: &str) -> Result<Outcome, CliError> {
-    needs_terminal(ctx, "seat resume")?;
-    let seat = seat_named(ctx, name).await?;
+    needs_terminal(ctx, "worker resume")?;
+    let worker = worker_named(ctx, name).await?;
     let answer = ctx
         .desk
-        .resume_seat(wire::ResumeSeatRequest {
+        .resume_worker(wire::ResumeWorkerRequest {
             call_id: (ctx.new_id)(),
-            seat,
+            worker,
             directory: ctx.directory.display().to_string(),
         })
         .await?;
     hand_over(
         ctx,
-        unwrap_answer!(ctx.zone, answer, resume_seat_answer, Started)?,
+        unwrap_answer!(ctx.zone, answer, resume_worker_answer, Started)?,
     )
 }
 
@@ -514,8 +522,8 @@ fn hand_over(ctx: &Context<'_>, started: wire::Started) -> Result<Outcome, CliEr
         return Ok(Outcome {
             code: 0,
             stdout: format!(
-                "{seat} goes on in the background, as a child. Write to it with \"ctxloom seat send {seat}\".\n",
-                seat = plain::line(&started.seat)
+                "{worker} goes on in the background, as a child. Write to it with \"ctxloom worker send {worker}\".\n",
+                worker = plain::line(&started.worker)
             ),
             stderr,
         });
@@ -528,59 +536,62 @@ fn hand_over(ctx: &Context<'_>, started: wire::Started) -> Result<Outcome, CliEr
     })
 }
 
-// --- seat ------------------------------------------------------------------------------------------------------------------------
+// --- worker ------------------------------------------------------------------------------------------------------------------------
 
-/// `ctxloom seat ...`
-pub async fn seat(ctx: &Context<'_>, command: SeatCommand) -> Outcome {
-    finished(seat_inner(ctx, command).await)
+/// `ctxloom worker ...`
+pub async fn worker(ctx: &Context<'_>, command: WorkerCommand) -> Outcome {
+    finished(worker_inner(ctx, command).await)
 }
 
-async fn seat_inner(ctx: &Context<'_>, command: SeatCommand) -> Result<Outcome, CliError> {
+async fn worker_inner(ctx: &Context<'_>, command: WorkerCommand) -> Result<Outcome, CliError> {
     match command {
-        SeatCommand::List => {
-            let listed = ctx.desk.list_seats(wire::ListSeatsRequest {}).await?;
-            Ok(Outcome::done(render::seat_list(
-                &listed.seats,
+        WorkerCommand::List => {
+            let listed = ctx.desk.list_workers(wire::ListWorkersRequest {}).await?;
+            Ok(Outcome::done(render::worker_list(
+                &listed.workers,
                 ctx.now,
                 ctx.zone,
                 ctx.json,
             )))
         }
-        SeatCommand::Show { name } => {
-            let seat = seat_named(ctx, &name).await?;
-            let answer = ctx.desk.show_seat(wire::ShowSeatRequest { seat }).await?;
-            let shown = unwrap_answer!(ctx.zone, answer, show_seat_answer, Shown)?;
-            Ok(Outcome::done(render::seat_show(
+        WorkerCommand::Show { name } => {
+            let worker = worker_named(ctx, &name).await?;
+            let answer = ctx
+                .desk
+                .show_worker(wire::ShowWorkerRequest { worker })
+                .await?;
+            let shown = unwrap_answer!(ctx.zone, answer, show_worker_answer, Shown)?;
+            Ok(Outcome::done(render::worker_show(
                 &shown, ctx.now, ctx.zone, ctx.json,
             )))
         }
-        SeatCommand::Resume { name } => resume(ctx, &name).await,
-        SeatCommand::Send {
+        WorkerCommand::Resume { name } => resume(ctx, &name).await,
+        WorkerCommand::Send {
             name,
             way,
             text,
             id,
         } => send(ctx, &name, way.into(), text, id).await,
-        SeatCommand::Stop { name } => stop(ctx, &name).await,
-        SeatCommand::Clear { name } => clear(ctx, &name).await,
-        SeatCommand::Retitle { name, text } => retitle(ctx, &name, text).await,
-        SeatCommand::Close {
+        WorkerCommand::Stop { name } => stop(ctx, &name).await,
+        WorkerCommand::Clear { name } => clear(ctx, &name).await,
+        WorkerCommand::Retitle { name, text } => retitle(ctx, &name, text).await,
+        WorkerCommand::Close {
             name,
             with_children,
         } => {
-            let seat = seat_named(ctx, &name).await?;
+            let worker = worker_named(ctx, &name).await?;
             let answer = ctx
                 .desk
-                .close_seat(wire::CloseSeatRequest {
+                .close_worker(wire::CloseWorkerRequest {
                     call_id: (ctx.new_id)(),
-                    seat,
+                    worker,
                     with_children,
                 })
                 .await?;
-            let closed = unwrap_answer!(ctx.zone, answer, close_seat_answer, Closed)?;
+            let closed = unwrap_answer!(ctx.zone, answer, close_worker_answer, Closed)?;
             Ok(Outcome::done(closed_text(&closed, ctx.json)))
         }
-        SeatCommand::Transcript {
+        WorkerCommand::Transcript {
             how: Some(TranscriptCommand::Watch { name }),
             ..
         } => {
@@ -588,42 +599,42 @@ async fn seat_inner(ctx: &Context<'_>, command: SeatCommand) -> Result<Outcome, 
             watch(ctx, &name, &mut |text| shown.push_str(text)).await?;
             Ok(Outcome::done(shown))
         }
-        SeatCommand::Transcript {
+        WorkerCommand::Transcript {
             name,
             how: Some(TranscriptCommand::Show { name: shown }),
         } => show_transcript(ctx, name.unwrap_or(shown)).await,
-        SeatCommand::Transcript {
+        WorkerCommand::Transcript {
             name: Some(name), ..
         } => show_transcript(ctx, name).await,
-        SeatCommand::Transcript {
+        WorkerCommand::Transcript {
             name: None,
             how: None,
-        } => Err(CliError::NoSeatGiven),
+        } => Err(CliError::NoWorkerGiven),
     }
 }
 
-/// What a watch holds between its calls: the seat, what was shown (the daemon's cursor) and whether the output is at the start of a
+/// What a watch holds between its calls: the worker, what was shown (the daemon's cursor) and whether the output is at the start of a
 /// line. Kept by whoever calls again, also with another desk: a daemon that came back is another connection.
 #[derive(Clone, Debug, Default)]
 pub struct Following {
-    seat: String,
+    worker: String,
     cursor: wire::WatchCursor,
     at_start: bool,
 }
 
 impl Following {
-    /// A watch of the seat that `name` names, from the start of the turn that runs.
+    /// A watch of the worker that `name` names, from the start of the turn that runs.
     pub async fn of(ctx: &Context<'_>, name: &str) -> Result<Following, CliError> {
         Ok(Following {
-            seat: seat_named(ctx, name).await?,
+            worker: worker_named(ctx, name).await?,
             cursor: wire::WatchCursor::default(),
             at_start: true,
         })
     }
 }
 
-/// `ctxloom seat transcript watch NAME`, shown as it comes: each thing the daemon says follows is given to `out` and nothing is kept.
-/// It asks with the cursor of the last answer, and with the same one again when the daemon is gone; it ends when the seat is closed.
+/// `ctxloom worker transcript watch NAME`, shown as it comes: each thing the daemon says follows is given to `out` and nothing is kept.
+/// It asks with the cursor of the last answer, and with the same one again when the daemon is gone; it ends when the worker is closed.
 pub async fn watch(
     ctx: &Context<'_>,
     name: &str,
@@ -641,7 +652,7 @@ pub async fn watch(
     }
 }
 
-/// Follows on `ctx`'s desk until the seat is closed. When the desk gives up on a daemon that is gone it says so and leaves `following`
+/// Follows on `ctx`'s desk until the worker is closed. When the desk gives up on a daemon that is gone it says so and leaves `following`
 /// where it was, so that the caller asks again, on a desk of the daemon that serves then.
 pub async fn watch_on(
     ctx: &Context<'_>,
@@ -651,8 +662,8 @@ pub async fn watch_on(
     loop {
         let answer = ctx
             .desk
-            .watch_seat(wire::WatchRequest {
-                seat: following.seat.clone(),
+            .watch_worker(wire::WatchRequest {
+                worker: following.worker.clone(),
                 cursor: Some(following.cursor.clone()),
             })
             .await?;
@@ -669,7 +680,7 @@ pub async fn watch_on(
                 }
                 Some(wire::watch_item::Item::Left(_)) => {
                     out(&render::watched_left(
-                        &following.seat,
+                        &following.worker,
                         following.at_start,
                         ctx.json,
                     ));
@@ -692,10 +703,10 @@ pub async fn watch_on(
 const WATCH_PAUSE: std::time::Duration = std::time::Duration::from_millis(200);
 
 async fn show_transcript(ctx: &Context<'_>, name: String) -> Result<Outcome, CliError> {
-    let seat = seat_named(ctx, &name).await?;
+    let worker = worker_named(ctx, &name).await?;
     let answer = ctx
         .desk
-        .transcript(wire::TranscriptRequest { seat })
+        .transcript(wire::TranscriptRequest { worker })
         .await?;
     let done = unwrap_answer!(ctx.zone, answer, transcript_answer, Transcribed)?;
     Ok(Outcome::done(render::transcript(
@@ -730,12 +741,12 @@ async fn send(
             trimmed
         }
     };
-    let seat = seat_named(ctx, name).await?;
+    let worker = worker_named(ctx, name).await?;
     let answer = ctx
         .desk
-        .send_to_seat(wire::SendRequest {
+        .send_to_worker(wire::SendRequest {
             call_id: id.unwrap_or_else(|| (ctx.new_id)()),
-            seat: seat.clone(),
+            worker: worker.clone(),
             way: way as i32,
             text,
         })
@@ -743,7 +754,7 @@ async fn send(
     let sent = unwrap_answer!(ctx.zone, answer, send_answer, Sent)?;
     if ctx.json {
         return Ok(Outcome::done(render::pretty(&serde_json::json!({
-            "seat": seat, "message": sent.message_id, "resumed": sent.resumed,
+            "worker": worker, "message": sent.message_id, "resumed": sent.resumed,
         }))));
     }
     let resumed = if sent.resumed {
@@ -754,61 +765,63 @@ async fn send(
     Ok(Outcome::done(format!(
         "sent {} to {}{resumed}\n",
         plain::line(&sent.message_id),
-        plain::line(&seat)
+        plain::line(&worker)
     )))
 }
 
 async fn stop(ctx: &Context<'_>, name: &str) -> Result<Outcome, CliError> {
-    let seat = seat_named(ctx, name).await?;
+    let worker = worker_named(ctx, name).await?;
     let answer = ctx
         .desk
-        .stop_seat(wire::StopSeatRequest {
+        .stop_worker(wire::StopWorkerRequest {
             call_id: (ctx.new_id)(),
-            seat: seat.clone(),
+            worker: worker.clone(),
         })
         .await?;
-    let asked = unwrap_answer!(ctx.zone, answer, stop_seat_answer, Asked)?;
-    // What was wanted is already so: the seat said it had no run to stop. What the list shows is a projection that may be behind,
-    // and is not what decides; this only says what the seat answered.
+    let asked = unwrap_answer!(ctx.zone, answer, stop_worker_answer, Asked)?;
+    // What was wanted is already so: the worker said it had no run to stop. What the list shows is a projection that may be behind,
+    // and is not what decides; this only says what the worker answered.
     if !asked.had_run {
         if ctx.json {
             return Ok(Outcome::done(render::pretty(
-                &serde_json::json!({"seat": seat, "stopped": false, "run": "none"}),
+                &serde_json::json!({"worker": worker, "stopped": false, "run": "none"}),
             )));
         }
         return Ok(Outcome::done(format!(
             "{} has no run of it to stop\n",
-            plain::line(&seat)
+            plain::line(&worker)
         )));
     }
     let waited = ctx
         .desk
-        .wait_stopped(wire::WaitStoppedRequest { seat: seat.clone() })
+        .wait_stopped(wire::WaitStoppedRequest {
+            worker: worker.clone(),
+        })
         .await?;
     let waited = unwrap_answer!(ctx.zone, waited, wait_stopped_answer, Waited)?;
     if !waited.over {
-        return Err(CliError::StopNotOver { seat });
+        return Err(CliError::StopNotOver { worker });
     }
     if ctx.json {
         return Ok(Outcome::done(render::pretty(
-            &serde_json::json!({"seat": seat, "stopped": true}),
+            &serde_json::json!({"worker": worker, "stopped": true}),
         )));
     }
-    Ok(Outcome::done(format!("stopped {}\n", plain::line(&seat))))
+    Ok(Outcome::done(format!("stopped {}\n", plain::line(&worker))))
 }
 
 async fn clear(ctx: &Context<'_>, name: &str) -> Result<Outcome, CliError> {
-    let seat = seat_named(ctx, name).await?;
+    let worker = worker_named(ctx, name).await?;
     let answer = ctx
         .desk
-        .clear_seat(wire::ClearSeatRequest {
+        .clear_worker(wire::ClearWorkerRequest {
             call_id: (ctx.new_id)(),
-            seat: seat.clone(),
+            worker: worker.clone(),
         })
         .await?;
-    let asked = unwrap_answer!(ctx.zone, answer, clear_seat_answer, Asked)?;
+    let asked = unwrap_answer!(ctx.zone, answer, clear_worker_answer, Asked)?;
     if ctx.json {
-        let mut said = serde_json::json!({"seat": seat, "cleared": true, "run": if asked.had_run { "ends with its turn" } else { "none" }});
+        let mut said = serde_json::json!({"worker": worker, "cleared": true, "run": if asked.had_run { "ends with its turn" } else { "none" }});
         if asked.waits {
             said["confirmed"] = serde_json::json!(false);
         }
@@ -826,24 +839,24 @@ async fn clear(ctx: &Context<'_>, name: &str) -> Result<Outcome, CliError> {
     };
     Ok(Outcome::done(format!(
         "clearing {}: {then}{not_yet}\n",
-        plain::line(&seat)
+        plain::line(&worker)
     )))
 }
 
 async fn retitle(ctx: &Context<'_>, name: &str, text: Option<String>) -> Result<Outcome, CliError> {
-    let seat = seat_named(ctx, name).await?;
+    let worker = worker_named(ctx, name).await?;
     let answer = ctx
         .desk
-        .retitle_seat(wire::RetitleSeatRequest {
+        .retitle_worker(wire::RetitleWorkerRequest {
             call_id: (ctx.new_id)(),
-            seat: seat.clone(),
+            worker: worker.clone(),
             title: text.unwrap_or_default(),
         })
         .await?;
-    let done = unwrap_answer!(ctx.zone, answer, retitle_seat_answer, Done)?;
+    let done = unwrap_answer!(ctx.zone, answer, retitle_worker_answer, Done)?;
     if ctx.json {
         return Ok(Outcome::done(render::pretty(
-            &serde_json::json!({"seat": seat, "set": done.set, "asked": done.asked}),
+            &serde_json::json!({"worker": worker, "set": done.set, "asked": done.asked}),
         )));
     }
     let said = match (done.set, done.asked) {
@@ -851,18 +864,18 @@ async fn retitle(ctx: &Context<'_>, name: &str, text: Option<String>) -> Result<
         (_, true) => "a new title is asked of the model",
         _ => "nothing was changed: the text said nothing, or the conversation has no first message to make a title from",
     };
-    Ok(Outcome::done(format!("{}: {said}\n", plain::line(&seat))))
+    Ok(Outcome::done(format!("{}: {said}\n", plain::line(&worker))))
 }
 
-fn closed_text(closed: &wire::close_seat_answer::Closed, json: bool) -> String {
+fn closed_text(closed: &wire::close_worker_answer::Closed, json: bool) -> String {
     if json {
         return render::pretty(&serde_json::json!({
-            "seat": closed.seat,
+            "worker": closed.worker,
             "kept_worktree": (!closed.kept_worktree.is_empty()).then_some(&closed.kept_worktree),
             "kept_ignored": closed.kept_ignored,
             "worktree_not_removed": closed.not_removed.as_ref().map(not_removed_json),
             "children": closed.children.iter().map(|c| serde_json::json!({
-                "seat": c.seat,
+                "worker": c.worker,
                 "kept_worktree": (!c.kept_worktree.is_empty()).then_some(&c.kept_worktree),
                 "kept_ignored": c.kept_ignored,
                 "worktree_not_removed": c.not_removed.as_ref().map(not_removed_json),
@@ -873,14 +886,14 @@ fn closed_text(closed: &wire::close_seat_answer::Closed, json: bool) -> String {
     // The children come first, as they were closed: the deepest first.
     for child in &closed.children {
         out.push_str(&closed_line(
-            &child.seat,
+            &child.worker,
             &child.kept_worktree,
             &child.kept_ignored,
             child.not_removed.as_ref(),
         ));
     }
     out.push_str(&closed_line(
-        &closed.seat,
+        &closed.worker,
         &closed.kept_worktree,
         &closed.kept_ignored,
         closed.not_removed.as_ref(),
@@ -888,21 +901,21 @@ fn closed_text(closed: &wire::close_seat_answer::Closed, json: bool) -> String {
     out
 }
 
-fn not_removed_json(n: &wire::close_seat_answer::NotRemoved) -> serde_json::Value {
+fn not_removed_json(n: &wire::close_worker_answer::NotRemoved) -> serde_json::Value {
     serde_json::json!({"folder": n.folder, "why": n.why})
 }
 
-/// One closed seat, and where its worktree is kept if it is, with the small ignored files that keep it when they do.
+/// One closed worker, and where its worktree is kept if it is, with the small ignored files that keep it when they do.
 fn closed_line(
-    seat: &str,
+    worker: &str,
     kept_worktree: &str,
     kept_ignored: &[String],
-    not_removed: Option<&wire::close_seat_answer::NotRemoved>,
+    not_removed: Option<&wire::close_worker_answer::NotRemoved>,
 ) -> String {
-    let mut out = format!("closed {}\n", plain::line(seat));
+    let mut out = format!("closed {}\n", plain::line(worker));
     if let Some(n) = not_removed {
         out.push_str(&format!(
-            "its worktree {} could not be removed: {}. The seat is closed all the same; look at the reason, and when it is mended remove the folder itself, {} (git may have given up its entry for it already; \"git worktree prune\" clears one that is left)\n",
+            "its worktree {} could not be removed: {}. The worker is closed all the same; look at the reason, and when it is mended remove the folder itself, {} (git may have given up its entry for it already; \"git worktree prune\" clears one that is left)\n",
             plain::line(&n.folder),
             plain::line(&n.why),
             plain::line(&n.folder)

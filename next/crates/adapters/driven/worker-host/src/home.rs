@@ -6,11 +6,11 @@ use engine_ports::{
 };
 use file_system::{Fs, Kind, Perms};
 use os::Mode;
-use seat_ports::{SeatedAt, StartOrder};
+use worker_ports::{StartOrder, WorkerAt};
 
 use crate::{HostError, Places};
 
-/// What became of the program's login in the seat's home. Its content is never read, written, logged or tested.
+/// What became of the program's login in the worker's home. Its content is never read, written, logged or tested.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Login {
     /// The home's login file is now a link to the person's own.
@@ -19,7 +19,7 @@ pub enum Login {
     AlreadyThere,
     /// The person has no login file where the program keeps it.
     NoSource,
-    /// Not shared by design: a seat without a terminal is given no file (its credentials come by variable), the
+    /// Not shared by design: a worker without a terminal is given no file (its credentials come by variable), the
     /// program has no login file, or the system cannot link it.
     NotShared,
 }
@@ -35,23 +35,23 @@ pub struct Made {
     pub left_out: Vec<LeftOut>,
 }
 
-/// Makes the seat's own configuration folder for its agent program: the files that the program's adapter says a
+/// Makes the worker's own configuration folder for its agent program: the files that the program's adapter says a
 /// home holds (settings with ctxloom's hooks, the MCP entry of ctxloom's tools, the role's own permission
-/// settings as the role gave them, the guidance) and, for a seat with a terminal, a link to the person's login.
+/// settings as the role gave them, the guidance) and, for a worker with a terminal, a link to the person's login.
 ///
 /// The adapter (`engine-claude`) decides what the files are, so the join is at the composition root, which gives
 /// this the adapter as an [`Engine`]: an adapter may not depend on another. Nothing here knows Claude.
-pub struct SeatHomes {
+pub struct WorkerHomes {
     places: Places,
     fs: Arc<dyn Fs>,
 }
 
-impl SeatHomes {
-    pub fn new(places: Places, fs: Arc<dyn Fs>) -> SeatHomes {
-        SeatHomes { places, fs }
+impl WorkerHomes {
+    pub fn new(places: Places, fs: Arc<dyn Fs>) -> WorkerHomes {
+        WorkerHomes { places, fs }
     }
 
-    /// Makes (again) the home of `order`'s seat, for the person whose home is `user_home`. Files that the
+    /// Makes (again) the home of `order`'s worker, for the person whose home is `user_home`. Files that the
     /// adapter writes each time are written whole each time; what the program keeps of its own (its state, its
     /// sessions) is merged or left, as the adapter says.
     pub fn make(
@@ -60,13 +60,13 @@ impl SeatHomes {
         order: &StartOrder,
         user_home: &Path,
     ) -> Result<Made, HostError> {
-        let home = self.places.seat_home(&order.seat)?;
+        let home = self.places.worker_home(&order.worker)?;
         self.places.make_dir(&*self.fs, &home)?;
-        let interactive = order.at == SeatedAt::Terminal;
+        let interactive = order.at == WorkerAt::Terminal;
         let request = PrepareRequest {
             home: home.display().to_string(),
             context: order.guidance.clone(),
-            // Nothing of the person's own configuration crosses into a seat's home.
+            // Nothing of the person's own configuration crosses into a worker's home.
             offered: Vec::new(),
             interactive,
             cwd: Some(order.directory.display().to_string()),

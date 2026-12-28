@@ -6,9 +6,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
-use seat_ports::{AgentBody, DoorAddress, RunId, SeatName, SeatedAt};
 use tokio::runtime::Handle;
 use words::domain::Text;
+use worker_ports::{AgentBody, DoorAddress, RunId, WorkerAt, WorkerName};
 
 use crate::{Desk, RunFacts};
 
@@ -19,9 +19,9 @@ pub struct Wiring {
     pub facts: Arc<RunFacts>,
     /// The permission asks that the agent's calls wait on.
     pub desk: Arc<Desk>,
-    pub seat: SeatName,
+    pub worker: WorkerName,
     pub run: RunId,
-    pub at: SeatedAt,
+    pub at: WorkerAt,
     pub door: DoorAddress,
     /// What a stop gives the agent to go before it is ended by force.
     pub grace: Duration,

@@ -1,8 +1,8 @@
-//! Claude's reading of a role's settings, as the seat crates take it: the adapter reads, this names the answer in the words of the
-//! port (`seat_ports::Mode`). The one list of modes is the adapter's; the list that an unknown mode is refused with is made from it.
+//! Claude's reading of a role's settings, as the worker crates take it: the adapter reads, this names the answer in the words of the
+//! port (`worker_ports::Mode`). The one list of modes is the adapter's; the list that an unknown mode is refused with is made from it.
 //! This file is included by the acceptance crate's tests as well, so it uses nothing of this program.
 
-use seat_ports::Mode;
+use worker_ports::Mode;
 
 /// What the settings of a role say of claude's permission mode.
 pub fn claude_mode(settings: Option<&str>) -> Mode {

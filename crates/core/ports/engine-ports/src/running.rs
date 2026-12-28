@@ -1,8 +1,8 @@
-//! Finding an agent that a dead runner left behind: what the program's own files, in a seat's home, say about the
+//! Finding an agent that a dead runner left behind: what the program's own files, in a worker's home, say about the
 //! processes it runs.
 //!
 //! A runner that is killed leaves its agent running. The next runner has to end that agent before it starts another
-//! (a seat never has two), and the only thing that names it is what the program wrote itself: a file for each process, in
+//! (a worker never has two), and the only thing that names it is what the program wrote itself: a file for each process, in
 //! the folder it keeps as its configuration. The adapter of the program knows which file, which words in it, and what
 //! the program calls the start of its process; this crate only gives the shape.
 //!
@@ -56,7 +56,7 @@ impl Diagnostic for CannotTell {
     }
 }
 
-/// The processes the program's own files in a seat's home claim to run.
+/// The processes the program's own files in a worker's home claim to run.
 pub trait RunningAgents: Send + Sync {
     /// The claims of the files in `home`, one for each file; empty when the program has left none. A claim may be
     /// stale: its process may be gone, or its number taken by another process, which is for the caller to check by the
@@ -68,7 +68,7 @@ pub trait RunningAgents: Send + Sync {
 #[cfg(any(test, feature = "test-support"))]
 pub(crate) fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
     vec![Box::new(CannotTell {
-        path: "/home/seat/sessions/4242.json".to_string(),
+        path: "/home/worker/sessions/4242.json".to_string(),
         ext_err_txt: "expected value at line 1".to_string(),
     })]
 }

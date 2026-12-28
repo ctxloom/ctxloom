@@ -1,4 +1,4 @@
-//! Messages to a seat: whom they start, what waits, and what is posted to a run that lives.
+//! Messages to a worker: whom they start, what waits, and what is posted to a run that lives.
 
 use crate::domain::*;
 use crate::testing::*;
@@ -33,7 +33,7 @@ fn a_message_to_a_run_that_lives_is_posted_to_it() {
     let mut w = World::working();
     let events = w.cmd(send("m1", Way::Steer, person())).expect("accepted");
     assert_eq!(names(&events), ["MessageAccepted"]);
-    let SeatEvent::MessageAccepted(accepted) = &events[0] else {
+    let WorkerEvent::MessageAccepted(accepted) = &events[0] else {
         panic!()
     };
     assert_eq!(accepted.run, RUN1, "posted to the run that lives");
@@ -56,7 +56,7 @@ fn an_idle_child_starts_again_with_its_next_message() {
         .cmd(send("m1", Way::Wake, agent("someone-else")))
         .expect("accepted");
     assert_eq!(names(&events), ["MessageAccepted", "RunWished"]);
-    let SeatEvent::RunWished(wished) = &events[1] else {
+    let WorkerEvent::RunWished(wished) = &events[1] else {
         panic!()
     };
     assert_eq!(
@@ -91,7 +91,7 @@ fn what_waits_for_a_stopped_child_is_given_when_it_is_resumed() {
     w.cmd(send("m1", Way::Wake, agent("someone-else")))
         .expect("accepted");
     assert_eq!(w.state().mail.waiting().len(), 1);
-    let events = w.cmd(ResumeSeat { times: times() }).expect("resumed");
+    let events = w.cmd(ResumeWorker { times: times() }).expect("resumed");
     assert_eq!(names(&events), ["RunWished"]);
     assert_eq!(
         w.state().mail.waiting().len(),
@@ -101,7 +101,7 @@ fn what_waits_for_a_stopped_child_is_given_when_it_is_resumed() {
 }
 
 #[test]
-fn a_seat_that_a_person_types_into_is_started_by_a_resume_alone() {
+fn a_worker_that_a_person_types_into_is_started_by_a_resume_alone() {
     let mut w = World::new();
     w.cmd(open_terminal()).expect("opened");
     w.fact(connected(RUN1));
@@ -109,7 +109,7 @@ fn a_seat_that_a_person_types_into_is_started_by_a_resume_alone() {
     w.fact(ended(RUN1, Ending::Stopped, 100));
     let events = w.cmd(send("m1", Way::Wake, person())).expect("accepted");
     assert_eq!(names(&events), ["MessageAccepted", "TitleWanted"]);
-    let events = w.cmd(ResumeSeat { times: times() }).expect("resumed");
+    let events = w.cmd(ResumeWorker { times: times() }).expect("resumed");
     assert_eq!(names(&events), ["RunWished"]);
 }
 
@@ -123,7 +123,7 @@ fn a_message_that_comes_while_a_restart_is_due_waits_for_it() {
 }
 
 #[test]
-fn a_seat_that_was_given_up_starts_as_a_stopped_one_does() {
+fn a_worker_that_was_given_up_starts_as_a_stopped_one_does() {
     let mut w = World::working();
     // The first crash is long ago: the next one is past the time of giving up.
     w.fact(ended(RUN1, Ending::Killed, 100));
@@ -140,9 +140,9 @@ fn a_seat_that_was_given_up_starts_as_a_stopped_one_does() {
 }
 
 #[test]
-fn a_closed_seat_takes_no_message_and_no_resume() {
+fn a_closed_worker_takes_no_message_and_no_resume() {
     let mut w = idle();
-    w.cmd(CloseSeat {
+    w.cmd(CloseWorker {
         caller: person(),
         stop_by: at(1_000),
         call: String::new(),
@@ -150,31 +150,31 @@ fn a_closed_seat_takes_no_message_and_no_resume() {
     })
     .expect("closed");
     let shut: IsClosed = refusal(w.cmd(send("m1", Way::Wake, person())));
-    assert_eq!(shut.seat, SEAT);
-    let shut: IsClosed = refusal(w.cmd(ResumeSeat { times: times() }));
-    assert_eq!(shut.seat, SEAT);
+    assert_eq!(shut.worker, WORKER);
+    let shut: IsClosed = refusal(w.cmd(ResumeWorker { times: times() }));
+    assert_eq!(shut.worker, WORKER);
 }
 
 #[test]
-fn a_seat_that_was_never_opened_is_refused_by_name() {
+fn a_worker_that_was_never_opened_is_refused_by_name() {
     let mut w = World::new();
-    let no: NoSuchSeat = refusal(w.cmd(send("m1", Way::Wake, person())));
-    assert_eq!(no.seat, "");
-    let _: NoSuchSeat = refusal(w.cmd(ResumeSeat { times: times() }));
-    let _: NoSuchSeat = refusal(w.cmd(stop(person())));
+    let no: NoSuchWorker = refusal(w.cmd(send("m1", Way::Wake, person())));
+    assert_eq!(no.worker, "");
+    let _: NoSuchWorker = refusal(w.cmd(ResumeWorker { times: times() }));
+    let _: NoSuchWorker = refusal(w.cmd(stop(person())));
 }
 
 #[test]
-fn a_resume_of_a_seat_in_use_says_since_when_and_how() {
+fn a_resume_of_a_worker_in_use_says_since_when_and_how() {
     let mut w = World::working();
-    let in_use: SeatInUse = refusal(w.cmd(ResumeSeat { times: times() }));
+    let in_use: WorkerInUse = refusal(w.cmd(ResumeWorker { times: times() }));
     assert_eq!(
         (
-            in_use.seat.as_str(),
+            in_use.worker.as_str(),
             in_use.kind,
             in_use.orchestrator.as_str()
         ),
-        (SEAT, Kind::Child, BOSS)
+        (WORKER, Kind::Child, BOSS)
     );
     assert_ne!(in_use.since, angzarr_embedded::Timestamp::UNIX_EPOCH);
 }
@@ -183,8 +183,8 @@ fn a_resume_of_a_seat_in_use_says_since_when_and_how() {
 fn a_resume_goes_on_in_the_conversation_and_gives_the_crashed_messages_again() {
     let mut w = World::working();
     w.fact(ended(RUN1, Ending::Killed, 100));
-    let events = w.cmd(ResumeSeat { times: times() }).expect("resumed");
-    let SeatEvent::RunWished(wished) = &events[0] else {
+    let events = w.cmd(ResumeWorker { times: times() }).expect("resumed");
+    let WorkerEvent::RunWished(wished) = &events[0] else {
         panic!()
     };
     assert_eq!(
@@ -217,8 +217,8 @@ fn the_times_of_a_command_are_kept_when_they_changed() {
 }
 
 /// A message that was posted to a run that then ended is refused by that run (it is over), and the refusal is answered with
-/// nothing: the seat never hears of it. The message waits all the same, and the next run is given it, whichever of the two,
-/// the run's end and the refusal, the seat learns of first (the refusal leaves nothing to learn).
+/// nothing: the worker never hears of it. The message waits all the same, and the next run is given it, whichever of the two,
+/// the run's end and the refusal, the worker learns of first (the refusal leaves nothing to learn).
 #[test]
 fn a_message_posted_to_a_run_that_ended_waits_for_the_next_run() {
     let mut w = World::working();
@@ -238,7 +238,7 @@ fn a_message_posted_to_a_run_that_ended_waits_for_the_next_run() {
         .into_iter()
         .rev()
         .find_map(|e| match e {
-            SeatEvent::RunWished(w) => Some(w),
+            WorkerEvent::RunWished(w) => Some(w),
             _ => None,
         })
         .expect("a run was wished");

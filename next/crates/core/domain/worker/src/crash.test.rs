@@ -4,11 +4,11 @@ use crate::domain::*;
 use crate::testing::*;
 use words::domain::{Ending, TurnEnd, Way};
 
-fn restart_due(events: &[SeatEvent]) -> RestartDue {
+fn restart_due(events: &[WorkerEvent]) -> RestartDue {
     events
         .iter()
         .find_map(|e| {
-            if let SeatEvent::RestartDue(d) = e {
+            if let WorkerEvent::RestartDue(d) = e {
                 Some(d.clone())
             } else {
                 None
@@ -35,7 +35,7 @@ fn an_agent_that_ends_in_a_turn_has_crashed_whatever_its_code() {
             ["RunEnded", "RestartDue"],
             "{ending:?} {code}"
         );
-        let SeatEvent::RunEnded(end) = &events[0] else {
+        let WorkerEvent::RunEnded(end) = &events[0] else {
             panic!()
         };
         assert_eq!(end.cause, Cause::Crash);
@@ -87,7 +87,7 @@ fn a_crash_gives_back_what_was_given_and_not_answered_marked_as_a_retry() {
     let events = w.fact(ended(RUN1, Ending::Killed, 100));
     assert_eq!(names(&events), ["RunEnded", "RestartDue"]);
     let events = w.fact(alarm("restart", 105));
-    let SeatEvent::RunWished(wished) = &events[0] else {
+    let WorkerEvent::RunWished(wished) = &events[0] else {
         panic!()
     };
     assert_eq!(wished.again, ["m1"]);
@@ -96,7 +96,7 @@ fn a_crash_gives_back_what_was_given_and_not_answered_marked_as_a_retry() {
     // Wished, it is given to that run: the mark ends when the run hands it over, not when the run is wished (a run that ends before
     // it begins hands over nothing, and the run after it is told the same).
     let events = w.fact(ended(RUN2, Ending::Killed, 110));
-    let SeatEvent::RestartDue(due) = &events[1] else {
+    let WorkerEvent::RestartDue(due) = &events[1] else {
         panic!("{events:?}")
     };
     let due = due.at.as_second();
@@ -121,7 +121,7 @@ fn send_done() -> RecordTurnDone {
     turn_done(RUN1, &["t1"], TurnEnd::Answered)
 }
 
-/// RUN-FEED-002 (not taken: goes to the seat's next run). A message that the agent did not take is not in its conversation: a stop
+/// RUN-FEED-002 (not taken: goes to the worker's next run). A message that the agent did not take is not in its conversation: a stop
 /// before any turn of the run was reported does not make it done. It goes to the next run as a retry, marked as cut on purpose, so
 /// that the next run asks the conversation: held means taken (and the turn that was cut is not gone on with), not held means given.
 /// [Review of 28 December, finding 2. This test said that t1, handed over and no turn reported, "is in the conversation".]
@@ -130,8 +130,8 @@ fn a_message_handed_over_and_never_in_a_reported_turn_goes_to_the_next_run_after
     let mut w = World::working();
     w.cmd(stop(person())).expect("stopped");
     w.fact(ended(RUN1, Ending::Stopped, 100));
-    let events = w.cmd(ResumeSeat { times: times() }).expect("resumed");
-    let SeatEvent::RunWished(wished) = &events[0] else {
+    let events = w.cmd(ResumeWorker { times: times() }).expect("resumed");
+    let WorkerEvent::RunWished(wished) = &events[0] else {
         panic!()
     };
     assert_eq!(wished.again, ["t1"], "the agent may never have taken t1");
@@ -146,8 +146,8 @@ fn a_message_that_a_reported_turn_named_and_was_cut_on_purpose_is_not_given_agai
     w.fact(turn_done(RUN1, &["t1"], TurnEnd::Cut));
     w.cmd(stop(person())).expect("stopped");
     w.fact(ended(RUN1, Ending::Stopped, 100));
-    let events = w.cmd(ResumeSeat { times: times() }).expect("resumed");
-    let SeatEvent::RunWished(wished) = &events[0] else {
+    let events = w.cmd(ResumeWorker { times: times() }).expect("resumed");
+    let WorkerEvent::RunWished(wished) = &events[0] else {
         panic!()
     };
     assert!(wished.again.is_empty(), "t1 is in the conversation");
@@ -160,7 +160,7 @@ fn what_a_crash_gives_back_is_not_marked_as_cut() {
     let mut w = World::working();
     w.fact(ended(RUN1, Ending::Killed, 100));
     let events = w.fact(alarm("restart", 105));
-    let SeatEvent::RunWished(wished) = &events[0] else {
+    let WorkerEvent::RunWished(wished) = &events[0] else {
         panic!()
     };
     assert_eq!(wished.again, ["t1"]);
@@ -195,12 +195,12 @@ fn a_person_whose_agent_crashed_in_a_turn_is_asked_and_nothing_is_started() {
     w.fact(handed(RUN1, "m1"));
     let events = w.fact(ended(RUN1, Ending::Killed, 100));
     assert_eq!(names(&events), ["RunEnded"]);
-    let SeatEvent::RunEnded(end) = &events[0] else {
+    let WorkerEvent::RunEnded(end) = &events[0] else {
         panic!()
     };
     assert_eq!(end.maybe_lost, ["m1"]);
-    let events = w.cmd(ResumeSeat { times: times() }).expect("resumed");
-    let SeatEvent::RunWished(wished) = &events[0] else {
+    let events = w.cmd(ResumeWorker { times: times() }).expect("resumed");
+    let WorkerEvent::RunWished(wished) = &events[0] else {
         panic!()
     };
     assert!(
@@ -216,7 +216,7 @@ fn a_one_off_request_whose_agent_crashed_in_its_turn_leaves_nothing_due_and_noth
     let opened = w.cmd(open_one_off()).expect("opened");
     assert_eq!(
         names(&opened),
-        ["SeatOpened", "MessageAccepted", "RunWished"]
+        ["WorkerOpened", "MessageAccepted", "RunWished"]
     );
     w.fact(connected(RUN1));
     w.fact(handed(RUN1, "t1"));
@@ -226,7 +226,7 @@ fn a_one_off_request_whose_agent_crashed_in_its_turn_leaves_nothing_due_and_noth
         ["RunEnded"],
         "no restart, no entry for the person"
     );
-    let SeatEvent::RunEnded(end) = &events[0] else {
+    let WorkerEvent::RunEnded(end) = &events[0] else {
         panic!()
     };
     assert!(end.maybe_lost.is_empty());
@@ -255,14 +255,14 @@ fn giving_up_is_due_when_the_next_try_would_fall_after_it_and_is_recorded_when_i
     w.fact(handed(RUN2, "t1"));
     let events = w.fact(ended(RUN2, Ending::Killed, 3598));
     assert_eq!(names(&events), ["RunEnded", "GiveUpDue"]);
-    let SeatEvent::GiveUpDue(due) = &events[1] else {
+    let WorkerEvent::GiveUpDue(due) = &events[1] else {
         panic!()
     };
     assert_eq!((due.at, due.tries), (at(3600), 2));
     assert!(!w.state().given_up, "not before the time");
     let events = w.fact(alarm("give-up", 3600));
-    assert_eq!(names(&events), ["SeatGivenUp"]);
-    let SeatEvent::SeatGivenUp(up) = &events[0] else {
+    assert_eq!(names(&events), ["WorkerGivenUp"]);
+    let WorkerEvent::WorkerGivenUp(up) = &events[0] else {
         panic!()
     };
     assert_eq!(up.after, secs(3600));
@@ -276,7 +276,7 @@ fn a_crash_after_the_time_gives_up_at_once() {
     w.fact(alarm("restart", 5));
     w.fact(handed(RUN2, "t1"));
     let events = w.fact(ended(RUN2, Ending::Killed, 4000));
-    assert_eq!(names(&events), ["RunEnded", "SeatGivenUp"]);
+    assert_eq!(names(&events), ["RunEnded", "WorkerGivenUp"]);
     assert!(w.fact(alarm("restart", 4005)).is_empty());
 }
 
@@ -294,7 +294,7 @@ fn a_usage_limit_that_names_its_time_restarts_then_and_is_no_crash() {
             tries: 0
         }
     );
-    let SeatEvent::RunEnded(end) = &events[0] else {
+    let WorkerEvent::RunEnded(end) = &events[0] else {
         panic!()
     };
     assert_eq!(end.cause, Cause::Limit);
@@ -305,7 +305,7 @@ fn a_runner_that_is_gone_is_a_loss_like_any_other_end() {
     let mut w = World::working();
     let events = w.fact(gone(RUN1, 100));
     assert_eq!(names(&events), ["RunEnded", "RestartDue"]);
-    let SeatEvent::RunEnded(end) = &events[0] else {
+    let WorkerEvent::RunEnded(end) = &events[0] else {
         panic!()
     };
     assert_eq!(end.ending, Ending::Lost);
@@ -336,7 +336,7 @@ fn a_limit_that_is_waited_out_is_told_for_the_live_run_only() {
     );
 }
 
-/// A stop of a seat at its limit leaves nothing due: the restart that the limit planned is void when its time comes.
+/// A stop of a worker at its limit leaves nothing due: the restart that the limit planned is void when its time comes.
 #[test]
 fn a_stop_at_the_limit_voids_the_restart_that_it_planned() {
     let mut w = World::working();
@@ -350,14 +350,14 @@ fn a_stop_at_the_limit_voids_the_restart_that_it_planned() {
     );
 }
 
-/// A resume of a seat at its limit starts at once, and the restart that the limit planned finds a run that lives.
+/// A resume of a worker at its limit starts at once, and the restart that the limit planned finds a run that lives.
 #[test]
 fn a_resume_at_the_limit_starts_at_once_and_the_planned_restart_starts_nothing_more() {
     let mut w = World::working();
     let mut fact = ended(RUN1, Ending::Limit, 100);
     fact.limit_until = at(900);
     w.fact(fact);
-    let events = w.cmd(ResumeSeat { times: times() }).expect("resumed");
+    let events = w.cmd(ResumeWorker { times: times() }).expect("resumed");
     assert_eq!(names(&events), ["RunWished"]);
     assert!(
         w.fact(alarm("restart", 900)).is_empty(),
@@ -381,9 +381,9 @@ fn a_limit_that_lifts_in_the_past_is_due_at_that_time_and_starts_one_run() {
     );
 }
 
-/// A message for a seat at its limit waits: it is accepted and starts nothing, since the restart is due at the time told.
+/// A message for a worker at its limit waits: it is accepted and starts nothing, since the restart is due at the time told.
 #[test]
-fn a_message_for_a_seat_at_its_limit_waits_for_the_restart() {
+fn a_message_for_a_worker_at_its_limit_waits_for_the_restart() {
     let mut w = World::working();
     let mut fact = ended(RUN1, Ending::Limit, 100);
     fact.limit_until = at(900);
@@ -400,7 +400,7 @@ fn a_run_whose_record_cannot_be_opened_is_no_crash_and_leaves_nothing_due() {
     fact.detail = "run record cannot be opened".to_owned();
     let events = w.fact(fact);
     assert_eq!(names(&events), ["RunEnded"], "no restart, no giving up");
-    let SeatEvent::RunEnded(end) = &events[0] else {
+    let WorkerEvent::RunEnded(end) = &events[0] else {
         panic!()
     };
     assert_eq!(end.cause, Cause::RecordDamaged);
@@ -412,13 +412,13 @@ fn a_run_whose_record_cannot_be_opened_is_no_crash_and_leaves_nothing_due() {
 }
 
 /// An upgrade is no crash: a child that was in a turn goes on at once, with what it was given given again (what its conversation holds
-/// is not), and nothing counts toward giving up; an idle child waits for its next message; a person's seat is left to its person.
+/// is not), and nothing counts toward giving up; an idle child waits for its next message; a person's worker is left to its person.
 #[test]
 fn a_run_ended_for_an_upgrade_is_restarted_at_once_and_counts_no_try() {
     let mut w = World::working();
     let events = w.fact(ended(RUN1, Ending::Upgrade, 100));
     assert_eq!(names(&events), ["RunEnded", "RestartDue"]);
-    let SeatEvent::RunEnded(end) = &events[0] else {
+    let WorkerEvent::RunEnded(end) = &events[0] else {
         panic!()
     };
     assert_eq!(end.cause, Cause::Upgrade);
@@ -446,7 +446,7 @@ fn a_run_that_found_an_old_agent_it_cannot_end_is_tried_again_after_the_longest_
     let mut w = World::working();
     let events = w.fact(ended(RUN1, Ending::OldAgentRuns, 100));
     assert_eq!(names(&events), ["RunEnded", "RestartDue"]);
-    let SeatEvent::RunEnded(end) = &events[0] else {
+    let WorkerEvent::RunEnded(end) = &events[0] else {
         panic!()
     };
     assert_eq!(end.cause, Cause::OldAgentRuns);
@@ -455,13 +455,13 @@ fn a_run_that_found_an_old_agent_it_cannot_end_is_tried_again_after_the_longest_
     assert_eq!(
         due.at,
         at(100 + 60),
-        "the longest wait that the times of the seat say (60 seconds in these tests)"
+        "the longest wait that the times of the worker say (60 seconds in these tests)"
     );
 }
 
 // ---- a late hand-over of a run that has ended (review of 28 December, suspicion 11; RUN-FEED-003) ----
 
-/// A person's seat: m1 was posted to run 1, which ended; run 2 is wished. The hand-over of run 1 is told late (the daemon was away): m1
+/// A person's worker: m1 was posted to run 1, which ended; run 2 is wished. The hand-over of run 1 is told late (the daemon was away): m1
 /// is not given to run 2 by itself, and it is told as perhaps lost, so that the person decides (RUN-FEED-003).
 #[test]
 fn a_late_hand_over_of_an_ended_run_of_a_person_is_perhaps_lost_and_not_given_again() {
@@ -470,9 +470,9 @@ fn a_late_hand_over_of_an_ended_run_of_a_person_is_perhaps_lost_and_not_given_ag
     w.fact(connected(RUN1));
     w.cmd(send("m1", Way::Wake, person())).expect("posted");
     w.fact(ended(RUN1, Ending::Killed, 100));
-    w.cmd(ResumeSeat { times: times() }).expect("resumed");
+    w.cmd(ResumeWorker { times: times() }).expect("resumed");
     let events = w.fact(handed(RUN1, "m1"));
-    let [SeatEvent::MessageMaybeLost(lost)] = &events[..] else {
+    let [WorkerEvent::MessageMaybeLost(lost)] = &events[..] else {
         panic!("{:?}", names(&events))
     };
     assert_eq!((lost.run.as_str(), lost.message.as_str()), (RUN1, "m1"));
@@ -490,11 +490,11 @@ fn a_late_hand_over_of_a_message_that_the_next_run_was_given_says_that_it_was_gi
     w.fact(connected(RUN1));
     w.cmd(send("m1", Way::Wake, person())).expect("posted");
     w.fact(ended(RUN1, Ending::Killed, 100));
-    w.cmd(ResumeSeat { times: times() }).expect("resumed");
+    w.cmd(ResumeWorker { times: times() }).expect("resumed");
     w.fact(connected(RUN2));
     w.fact(handed(RUN2, "m1"));
     let events = w.fact(handed(RUN1, "m1"));
-    let [SeatEvent::MessageMaybeLost(lost)] = &events[..] else {
+    let [WorkerEvent::MessageMaybeLost(lost)] = &events[..] else {
         panic!("{:?}", names(&events))
     };
     assert!(lost.given_twice);
@@ -504,7 +504,7 @@ fn a_late_hand_over_of_a_message_that_the_next_run_was_given_says_that_it_was_gi
     );
 }
 
-/// A child is not a person: what its run lost is gone on with by itself (SEAT-LOST), and a late hand-over of an ended run says nothing.
+/// A child is not a person: what its run lost is gone on with by itself (WORKER-LOST), and a late hand-over of an ended run says nothing.
 #[test]
 fn a_late_hand_over_of_an_ended_run_of_a_child_says_nothing() {
     let mut w = World::working();
@@ -513,7 +513,7 @@ fn a_late_hand_over_of_an_ended_run_of_a_child_says_nothing() {
     assert!(w.fact(handed(RUN1, "t1")).is_empty());
 }
 
-/// The record of a lost runner tells the seat its hand-overs before its end (`runner_gone`), and the runner's own dead letters may tell
+/// The record of a lost runner tells the worker its hand-overs before its end (`runner_gone`), and the runner's own dead letters may tell
 /// the same ones later: a message that the end already counted as perhaps lost is not told as lost a second time.
 #[test]
 fn a_hand_over_that_the_end_already_counted_is_not_told_as_perhaps_lost_again() {
@@ -523,11 +523,11 @@ fn a_hand_over_that_the_end_already_counted_is_not_told_as_perhaps_lost_again() 
     w.cmd(send("m1", Way::Wake, person())).expect("posted");
     w.fact(handed(RUN1, "m1"));
     let ended = w.fact(ended(RUN1, Ending::Killed, 100));
-    let SeatEvent::RunEnded(end) = &ended[0] else {
+    let WorkerEvent::RunEnded(end) = &ended[0] else {
         panic!()
     };
     assert_eq!(end.maybe_lost, ["m1"], "told as perhaps lost by the end");
-    w.cmd(ResumeSeat { times: times() }).expect("resumed");
+    w.cmd(ResumeWorker { times: times() }).expect("resumed");
     assert!(w.fact(handed(RUN1, "m1")).is_empty(), "not a second time");
 }
 
@@ -538,8 +538,8 @@ fn a_message_cut_on_purpose_stays_cut_when_the_run_that_was_given_it_ends_before
     let mut w = World::working();
     w.cmd(stop(person())).expect("stopped");
     w.fact(ended(RUN1, Ending::Stopped, 100));
-    let events = w.cmd(ResumeSeat { times: times() }).expect("resumed");
-    let SeatEvent::RunWished(wished) = &events[0] else {
+    let events = w.cmd(ResumeWorker { times: times() }).expect("resumed");
+    let WorkerEvent::RunWished(wished) = &events[0] else {
         panic!()
     };
     assert_eq!(wished.again, ["t1"]);
@@ -548,7 +548,7 @@ fn a_message_cut_on_purpose_stays_cut_when_the_run_that_was_given_it_ends_before
     let events = w.fact(ended(RUN2, Ending::Killed, 200));
     assert_eq!(names(&events), ["RunEnded", "RestartDue"]);
     let events = w.fact(alarm("restart", 205));
-    let SeatEvent::RunWished(wished) = &events[0] else {
+    let WorkerEvent::RunWished(wished) = &events[0] else {
         panic!("{events:?}")
     };
     assert_eq!(wished.run, RUN3);
@@ -562,12 +562,12 @@ fn the_marks_of_a_message_end_when_a_run_hands_it_over() {
     let mut w = World::working();
     w.cmd(stop(person())).expect("stopped");
     w.fact(ended(RUN1, Ending::Stopped, 100));
-    w.cmd(ResumeSeat { times: times() }).expect("resumed");
+    w.cmd(ResumeWorker { times: times() }).expect("resumed");
     w.fact(connected(RUN2));
     w.fact(handed(RUN2, "t1"));
     w.fact(ended(RUN2, Ending::Killed, 200));
     let events = w.fact(alarm("restart", 205));
-    let SeatEvent::RunWished(wished) = &events[0] else {
+    let WorkerEvent::RunWished(wished) = &events[0] else {
         panic!("{events:?}")
     };
     assert!(wished.cut.is_empty(), "handed over in run 2: no longer cut");

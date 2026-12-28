@@ -1,11 +1,11 @@
-//! Titles: what the seat decides about the call that makes one. The call is the daemon's, a side effect: it is wanted once for each
+//! Titles: what the worker decides about the call that makes one. The call is the daemon's, a side effect: it is wanted once for each
 //! try (`TitleWanted`), recorded as made BEFORE it is (`TitleCalled`), so that a daemon that died in between asks no more, and it
 //! is answered by a title or by its failure. A call that met a usage limit is wanted once more when the limit has lifted (an alarm).
 
 use angzarr_embedded::markup::Failed;
 use angzarr_embedded::Timestamp;
 
-use crate::default_seat::DefaultSeat;
+use crate::default_worker::DefaultWorker;
 use crate::domain::*;
 
 /// The alarm that says the limit that a title's call met has lifted.
@@ -15,7 +15,7 @@ fn refuse<R: From<E>, E>(refusal: E) -> Failed<R> {
     Failed::from(R::from(refusal))
 }
 
-impl DefaultSeat {
+impl DefaultWorker {
     pub(crate) fn fold_title_wanted(&mut self, event: &TitleWanted) {
         self.title_asked.insert(event.key);
         self.title_text
@@ -62,7 +62,7 @@ impl DefaultSeat {
         }
     }
 
-    /// A call that came to no title ends the asking for its conversation, once; the seat goes without a title of its own making. A call
+    /// A call that came to no title ends the asking for its conversation, once; the worker goes without a title of its own making. A call
     /// that met a usage limit that lifts is tried once more then.
     pub(crate) fn decide_title_failed(&self, fact: &RecordTitleFailed) -> RecordTitleFailedEmits {
         if !self.title_asked.contains(&fact.key) || self.title_over.contains(&fact.key) {
@@ -83,7 +83,7 @@ impl DefaultSeat {
         }
     }
 
-    /// The alarm of a retry: it counts when the seat still waits for exactly that, by moment, for the present conversation, and the
+    /// The alarm of a retry: it counts when the worker still waits for exactly that, by moment, for the present conversation, and the
     /// title is neither made nor set by hand meanwhile.
     pub(crate) fn decide_title_retry(&self, at: Timestamp) -> Option<TitleWanted> {
         let (key, attempt, due) = self.title_retry?;
@@ -102,16 +102,16 @@ impl DefaultSeat {
     /// as a try of its own.
     pub(crate) fn decide_retitle(
         &self,
-        cmd: &RetitleSeat,
-    ) -> Result<RetitleSeatEmits<Self>, Failed<RetitleSeatRefuses>> {
+        cmd: &RetitleWorker,
+    ) -> Result<RetitleWorkerEmits<Self>, Failed<RetitleWorkerRefuses>> {
         if !self.opened {
-            return Err(refuse(NoSuchSeat {
-                seat: self.name.clone(),
+            return Err(refuse(NoSuchWorker {
+                worker: self.name.clone(),
             }));
         }
         if self.shut() {
             return Err(refuse(IsClosed {
-                seat: self.name.clone(),
+                worker: self.name.clone(),
             }));
         }
         if cmd.caller.origin != Origin::Person {
@@ -128,17 +128,17 @@ impl DefaultSeat {
                     by_person: true,
                 }
                 .into(),
-                None => RetitleSeatEmits::none(),
+                None => RetitleWorkerEmits::none(),
             });
         }
-        Ok(match seat_rules::title_made_of(&cmd.title) {
+        Ok(match worker_rules::title_made_of(&cmd.title) {
             Some(title) => TitleSet {
                 key: self.cleared,
                 title,
                 by_hand: true,
             }
             .into(),
-            None => RetitleSeatEmits::none(),
+            None => RetitleWorkerEmits::none(),
         })
     }
 }

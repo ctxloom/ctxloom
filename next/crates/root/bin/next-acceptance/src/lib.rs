@@ -1,6 +1,6 @@
 //! The scenarios of the new daemon and runner, and the stand-in agent program.
 //!
-//! Test code only: it reads files, starts processes and reads the environment, as `seat-test-support` does, and is in no
+//! Test code only: it reads files, starts processes and reads the environment, as `worker-test-support` does, and is in no
 //! program's normal build.
 
 #![allow(

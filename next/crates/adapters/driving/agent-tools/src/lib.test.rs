@@ -452,17 +452,17 @@ async fn a_close_that_kept_a_worktree_tells_the_agent_where_and_why() {
     let mut wire = Wire::start(&fake, quick(1)).await;
     *fake.state.tool_answer.lock().unwrap() = Some(wire::tool_answer::Answer::Closed(
         wire::tool_answer::Closed {
-            seat: "brave-otter".into(),
+            worker: "brave-otter".into(),
             children: vec!["quiet-silver-fern".into()],
             kept: vec![
                 wire::tool_answer::KeptTree {
-                    seat: "quiet-silver-fern".into(),
+                    worker: "quiet-silver-fern".into(),
                     folder: "/trees/quiet-silver-fern".into(),
                     ignored: vec!["deploy.key".into()],
                     not_removed_why: String::new(),
                 },
                 wire::tool_answer::KeptTree {
-                    seat: "brave-otter".into(),
+                    worker: "brave-otter".into(),
                     folder: "/trees/brave-otter".into(),
                     ignored: Vec::new(),
                     not_removed_why: "a lock holds it".into(),
@@ -482,8 +482,8 @@ async fn a_close_that_kept_a_worktree_tells_the_agent_where_and_why() {
             "closed": "brave-otter",
             "children_closed": ["quiet-silver-fern"],
             "worktrees_kept": [
-                {"seat": "quiet-silver-fern", "folder": "/trees/quiet-silver-fern", "small_ignored_files": ["deploy.key"]},
-                {"seat": "brave-otter", "folder": "/trees/brave-otter", "not_removed_because": "a lock holds it"},
+                {"worker": "quiet-silver-fern", "folder": "/trees/quiet-silver-fern", "small_ignored_files": ["deploy.key"]},
+                {"worker": "brave-otter", "folder": "/trees/brave-otter", "not_removed_because": "a lock holds it"},
             ]
         })
     );
@@ -495,7 +495,7 @@ async fn each_tool_is_the_one_call_of_the_door_it_names() {
     let mut wire = Wire::start(&fake, quick(1)).await;
     *fake.state.tool_answer.lock().unwrap() = Some(wire::tool_answer::Answer::Launched(
         wire::tool_answer::Launched {
-            seat: "brave-otter".into(),
+            worker: "brave-otter".into(),
         },
     ));
     let launched = wire
@@ -525,7 +525,7 @@ async fn each_tool_is_the_one_call_of_the_door_it_names() {
     .await;
     wire.tool("message_send", json!({"to": "brave-otter", "text": "hi"}))
         .await;
-    wire.tool("seat_list", json!({})).await;
+    wire.tool("worker_list", json!({})).await;
     use wire::tool_request::Tool;
     let tools: Vec<Tool> = fake
         .state
@@ -545,14 +545,14 @@ async fn each_tool_is_the_one_call_of_the_door_it_names() {
                 directory: String::new()
             }),
             Tool::StopChild(wire::StopChild {
-                seat: "brave-otter".into()
+                worker: "brave-otter".into()
             }),
             Tool::CloseChild(wire::CloseChild {
-                seat: "brave-otter".into(),
+                worker: "brave-otter".into(),
                 with_children: false,
             }),
             Tool::CloseChild(wire::CloseChild {
-                seat: "brave-otter".into(),
+                worker: "brave-otter".into(),
                 with_children: true,
             }),
             Tool::SendMessage(wire::SendMessage {
@@ -565,7 +565,7 @@ async fn each_tool_is_the_one_call_of_the_door_it_names() {
                 text: "hi".into(),
                 way: wire::Way::Wake as i32
             }),
-            Tool::ListSeats(wire::ListSeats {}),
+            Tool::ListWorkers(wire::ListWorkers {}),
         ]
     );
 }

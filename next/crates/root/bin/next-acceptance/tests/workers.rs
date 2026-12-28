@@ -16,9 +16,9 @@ const ORCHESTRATOR: &str = "amber-quiet-heron";
 const CHILDREN: [&str; 2] = ["brisk-copper-moth", "quiet-silver-fern"];
 const TWO_FILES: &str = r#"the two files are in two folders, on two new branches that start at the commit "amber-quiet-heron" is on"#;
 
-/// The agent of `seat` said that it works in `folder`.
-fn works_in(world: &World, seat: &str, folder: &std::path::Path) {
-    let dir = AgentDir::of(&world.d.test, seat);
+/// The agent of `worker` said that it works in `folder`.
+fn works_in(world: &World, worker: &str, folder: &std::path::Path) {
+    let dir = AgentDir::of(&world.d.test, worker);
     dir.create().expect("folder");
     let mut begun = start(0);
     begun["cwd"] = json!(folder.display().to_string());
@@ -78,8 +78,8 @@ fn a_child_on_its_orchestrators_own_folder_is_no_worktree() {
     world.d.with_uncommitted_change();
     let project = world.d.project.clone();
     std::fs::write(project.join("notes.md"), "notes").expect("file");
-    for seat in [ORCHESTRATOR, CHILDREN[0], CHILDREN[1]] {
-        works_in(&world, seat, &project);
+    for worker in [ORCHESTRATOR, CHILDREN[0], CHILDREN[1]] {
+        works_in(&world, worker, &project);
     }
     fails_as_wrong(&mut world, TWO_FILES);
 }
@@ -103,9 +103,9 @@ fn child_given(world: &mut World, mode: &str) {
     let mut begun = start(0);
     begun["home_settings"] = json!({"permissions": {"defaultMode": mode}});
     dir.event(5, begun);
-    world.seats.insert(
+    world.workers.insert(
         child.into(),
-        next_acceptance::world::Seat {
+        next_acceptance::world::Worker {
             own: false,
             orchestrator: Some(ORCHESTRATOR.into()),
             role: "developer".into(),

@@ -1,5 +1,5 @@
-//! DefaultToSeat: reports the run to its seat, which is another process, as facts: what was handed over, what a turn ended
-//! with, how the run ended. The seat's copy of a finished turn's text is cut at [`SEAT_TEXT_LIMIT`] and says so; the run's
+//! DefaultToWorker: reports the run to its worker, which is another process, as facts: what was handed over, what a turn ended
+//! with, how the run ended. The worker's copy of a finished turn's text is cut at [`WORKER_TEXT_LIMIT`] and says so; the run's
 //! own record is whole.
 //!
 //! A failed event of a policy blocks only its own stream (a run's), never another's: the runner holds one stream, or two while
@@ -14,19 +14,19 @@ use run::domain::{
     AgentStarted, AskEnd, LimitWaiting, MessageHandedOver, PermissionAsked, PermissionEnded,
     RunBegun, RunOver, TextWritten, TurnEnded,
 };
-use seat::domain::{
+use worker::domain::{
     AskHow, RecordAgentStarted, RecordAskEnded, RecordAsked, RecordHandedOver, RecordLimitWaiting,
-    RecordRunEnded, RecordTurnDone, SeatRoot,
+    RecordRunEnded, RecordTurnDone, WorkerRoot,
 };
-use seat_ports::{RunId, SeatName};
+use worker_ports::{RunId, WorkerName};
 
 use crate::domain::*;
 use crate::facts::LIMIT_UNTIL;
-use crate::{ids, SEAT_TEXT_LIMIT};
+use crate::{ids, WORKER_TEXT_LIMIT};
 
 /// The moments of the process, which have no `Debug` of their own.
 #[derive(Clone)]
-struct Held(Arc<dyn seat_ports::Moments>);
+struct Held(Arc<dyn worker_ports::Moments>);
 
 impl std::fmt::Debug for Held {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -34,13 +34,13 @@ impl std::fmt::Debug for Held {
     }
 }
 
-/// Which seat and which run a stream of this process is: the events say neither. Built by the life of the process, for the run
+/// Which worker and which run a stream of this process is: the events say neither. Built by the life of the process, for the run
 /// it began and for the run before it while that one's reports are not through.
 #[derive(Default)]
 pub struct Names {
-    named: Mutex<BTreeMap<Vec<u8>, (SeatName, RunId)>>,
+    named: Mutex<BTreeMap<Vec<u8>, (WorkerName, RunId)>>,
     moments: Mutex<Option<Held>>,
-    clock: Mutex<Option<Arc<dyn seat_ports::Clock>>>,
+    clock: Mutex<Option<Arc<dyn worker_ports::Clock>>>,
     /// Where the text of the turn that runs is kept for the daemon.
     tail: Mutex<Option<Arc<crate::Tail>>>,
 }
@@ -52,23 +52,23 @@ impl std::fmt::Debug for Names {
 }
 
 impl Names {
-    pub fn add(&self, seat: SeatName, run: RunId) {
+    pub fn add(&self, worker: WorkerName, run: RunId) {
         let root = ids::run_uuid(&run);
         self.named
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .insert(root.value.to_vec(), (seat, run));
+            .insert(root.value.to_vec(), (worker, run));
     }
 
-    /// The moments this process reaches where it tells the seat what it recorded: a scenario holds or kills it there.
-    pub fn with_moments(self, moments: Arc<dyn seat_ports::Moments>) -> Names {
+    /// The moments this process reaches where it tells the worker what it recorded: a scenario holds or kills it there.
+    pub fn with_moments(self, moments: Arc<dyn worker_ports::Moments>) -> Names {
         *self.moments.lock().unwrap_or_else(PoisonError::into_inner) = Some(Held(moments));
         self
     }
 
-    /// The clock that stamps what this process tells the seat: ctxloom's, which a scenario moves, since the restarts that follow a
+    /// The clock that stamps what this process tells the worker: ctxloom's, which a scenario moves, since the restarts that follow a
     /// run's end are planned on it. The machine's clock is not compared with it.
-    pub fn with_clock(self, clock: Arc<dyn seat_ports::Clock>) -> Names {
+    pub fn with_clock(self, clock: Arc<dyn worker_ports::Clock>) -> Names {
         *self.clock.lock().unwrap_or_else(PoisonError::into_inner) = Some(clock);
         self
     }
@@ -93,18 +93,18 @@ impl Names {
         self
     }
 
-    fn reached(&self, seat: &SeatName, what: &str) {
+    fn reached(&self, worker: &WorkerName, what: &str) {
         let held = self
             .moments
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone();
         if let Some(Held(moments)) = held {
-            moments.reached(seat_ports::Moment::of_seat(seat.as_str(), what));
+            moments.reached(worker_ports::Moment::of_worker(worker.as_str(), what));
         }
     }
 
-    fn of(&self, root: &Uuid) -> Option<(SeatName, RunId)> {
+    fn of(&self, root: &Uuid) -> Option<(WorkerName, RunId)> {
         self.named
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -114,13 +114,13 @@ impl Names {
 }
 
 #[derive(Clone, Debug, Default)]
-pub struct DefaultToSeat {
+pub struct DefaultToWorker {
     pub names: Arc<Names>,
 }
 
-type Said = Result<Outputs<ToSeatSends>, Bug>;
+type Said = Result<Outputs<ToWorkerSends>, Bug>;
 
-/// What the seat is told of the answer of a turn that was over when the run began: the conversation's words, and where it had none
+/// What the worker is told of the answer of a turn that was over when the run began: the conversation's words, and where it had none
 /// a line that says so, so that the orchestrator is not told of an empty answer.
 pub const NO_ANSWER: &str =
     "[the answer of this turn could not be read from the agent's conversation]";
@@ -129,13 +129,13 @@ fn taken_answer(answer: &str) -> String {
     if answer.is_empty() {
         NO_ANSWER.to_owned()
     } else {
-        seat_copy(answer)
+        worker_copy(answer)
     }
 }
 
-/// `text` as the seat's copy holds it.
-fn seat_copy(text: &str) -> String {
-    runner_wire::limits::seat_copy(text)
+/// `text` as the worker's copy holds it.
+fn worker_copy(text: &str) -> String {
+    runner_wire::limits::worker_copy(text)
 }
 
 fn turn_end(how: words::domain::TurnEnd) -> words::domain::TurnEnd {
@@ -166,13 +166,13 @@ fn ending(ending: words::domain::Ending) -> words::domain::Ending {
     }
 }
 
-/// What an ask would do, as the seat's copy holds it: whole up to the limit of one text, and above it cut at a character with a line
+/// What an ask would do, as the worker's copy holds it: whole up to the limit of one text, and above it cut at a character with a line
 /// that says so, never refused (the run's own record is whole). The program sent it as it did; only its length is changed.
 pub(crate) fn ask_copy(input: &[u8]) -> Vec<u8> {
-    if input.len() <= SEAT_TEXT_LIMIT {
+    if input.len() <= WORKER_TEXT_LIMIT {
         return input.to_vec();
     }
-    seat_copy(&String::from_utf8_lossy(input)).into_bytes()
+    worker_copy(&String::from_utf8_lossy(input)).into_bytes()
 }
 
 /// The seconds in `limit-until:N ...` at the head of an end's detail.
@@ -182,14 +182,14 @@ fn limit_until(detail: &str) -> Option<angzarr_embedded::Timestamp> {
     Some(angzarr_embedded::Timestamp::constant(seconds, 0))
 }
 
-impl ToSeat for DefaultToSeat {
-    /// The agent has started in a conversation, which is the seat's to know even when this runner is killed in the first run.
+impl ToWorker for DefaultToWorker {
+    /// The agent has started in a conversation, which is the worker's to know even when this runner is killed in the first run.
     fn agent_started(&self, event: &AgentStarted, ctx: &PolicyContext) -> Said {
-        let Some((seat, run)) = self.names.of(ctx.source_root()) else {
+        let Some((worker, run)) = self.names.of(ctx.source_root()) else {
             return Ok(Outputs::new());
         };
         Ok(Outputs::new().send_to(
-            SeatRoot::of(ids::seat_root(&seat)),
+            WorkerRoot::of(ids::worker_root(&worker)),
             RecordAgentStarted {
                 run: run.to_string(),
                 conversation: event.conversation.clone(),
@@ -197,13 +197,13 @@ impl ToSeat for DefaultToSeat {
         ))
     }
 
-    /// What the agent's conversation held at the start was given in the run before, and the seat knows it so: it is told that it
+    /// What the agent's conversation held at the start was given in the run before, and the worker knows it so: it is told that it
     /// is handed over in this run (so that nothing offers it again), and, when the turn that took it is over, answered.
     fn run_begun(&self, event: &RunBegun, ctx: &PolicyContext) -> Said {
-        let Some((seat, run)) = self.names.of(ctx.source_root()) else {
+        let Some((worker, run)) = self.names.of(ctx.source_root()) else {
             return Ok(Outputs::new());
         };
-        let root = || SeatRoot::of(ids::seat_root(&seat));
+        let root = || WorkerRoot::of(ids::worker_root(&worker));
         let mut out = Outputs::new();
         let answered = event.answered.iter().flat_map(|a| &a.messages);
         for message in event.taken.iter().chain(answered) {
@@ -231,7 +231,7 @@ impl ToSeat for DefaultToSeat {
         Ok(out)
     }
 
-    /// A piece of the turn's text is the run's record, and the seat is told nothing of it: it is kept in this process's tail, and
+    /// A piece of the turn's text is the run's record, and the worker is told nothing of it: it is kept in this process's tail, and
     /// the daemon is told it over the wire (`tail::tell`).
     fn text_written(&self, event: &TextWritten, ctx: &PolicyContext) -> Said {
         if let Some((_, run)) = self.names.of(ctx.source_root()) {
@@ -249,11 +249,11 @@ impl ToSeat for DefaultToSeat {
     }
 
     fn message_handed_over(&self, event: &MessageHandedOver, ctx: &PolicyContext) -> Said {
-        let Some((seat, run)) = self.names.of(ctx.source_root()) else {
+        let Some((worker, run)) = self.names.of(ctx.source_root()) else {
             return Ok(Outputs::new());
         };
         Ok(Outputs::new().send_to(
-            SeatRoot::of(ids::seat_root(&seat)),
+            WorkerRoot::of(ids::worker_root(&worker)),
             RecordHandedOver {
                 run: run.to_string(),
                 message: event.message.clone(),
@@ -261,13 +261,13 @@ impl ToSeat for DefaultToSeat {
         ))
     }
 
-    /// An ask is the seat's to know: it makes the person's entry. The seat is told once for each call (a repeat records nothing there).
+    /// An ask is the worker's to know: it makes the person's entry. The worker is told once for each call (a repeat records nothing there).
     fn permission_asked(&self, event: &PermissionAsked, ctx: &PolicyContext) -> Said {
-        let Some((seat, run)) = self.names.of(ctx.source_root()) else {
+        let Some((worker, run)) = self.names.of(ctx.source_root()) else {
             return Ok(Outputs::new());
         };
         Ok(Outputs::new().send_to(
-            SeatRoot::of(ids::seat_root(&seat)),
+            WorkerRoot::of(ids::worker_root(&worker)),
             RecordAsked {
                 run: run.to_string(),
                 call: event.call.clone(),
@@ -280,10 +280,10 @@ impl ToSeat for DefaultToSeat {
         ))
     }
 
-    /// How the run ended an ask. An ask that nobody answered is declined here, and a scenario may hold the runner before the seat is
+    /// How the run ended an ask. An ask that nobody answered is declined here, and a scenario may hold the runner before the worker is
     /// told: the agent has been told by then, the person has not.
     fn permission_ended(&self, event: &PermissionEnded, ctx: &PolicyContext) -> Said {
-        let Some((seat, run)) = self.names.of(ctx.source_root()) else {
+        let Some((worker, run)) = self.names.of(ctx.source_root()) else {
             return Ok(Outputs::new());
         };
         let how = match event.how {
@@ -292,10 +292,10 @@ impl ToSeat for DefaultToSeat {
             AskEnd::Closed => AskHow::Closed,
         };
         if how == AskHow::Declined {
-            self.names.reached(&seat, "ask-declined");
+            self.names.reached(&worker, "ask-declined");
         }
         Ok(Outputs::new().send_to(
-            SeatRoot::of(ids::seat_root(&seat)),
+            WorkerRoot::of(ids::worker_root(&worker)),
             RecordAskEnded {
                 run: run.to_string(),
                 call: event.call.clone(),
@@ -307,16 +307,16 @@ impl ToSeat for DefaultToSeat {
     }
 
     fn turn_ended(&self, event: &TurnEnded, ctx: &PolicyContext) -> Said {
-        let Some((seat, run)) = self.names.of(ctx.source_root()) else {
+        let Some((worker, run)) = self.names.of(ctx.source_root()) else {
             return Ok(Outputs::new());
         };
         Ok(Outputs::new().send_to(
-            SeatRoot::of(ids::seat_root(&seat)),
+            WorkerRoot::of(ids::worker_root(&worker)),
             RecordTurnDone {
                 run: run.to_string(),
                 messages: event.messages.clone(),
                 how: turn_end(event.how),
-                text: seat_copy(&event.text),
+                text: worker_copy(&event.text),
                 turn: event.turn,
                 pieces: event.pieces,
             },
@@ -324,13 +324,13 @@ impl ToSeat for DefaultToSeat {
     }
 
     fn run_over(&self, event: &RunOver, ctx: &PolicyContext) -> Said {
-        let Some((seat, run)) = self.names.of(ctx.source_root()) else {
+        let Some((worker, run)) = self.names.of(ctx.source_root()) else {
             return Ok(Outputs::new());
         };
-        // The run's end is recorded here and the seat is not told yet.
-        self.names.reached(&seat, "end-recorded");
+        // The run's end is recorded here and the worker is not told yet.
+        self.names.reached(&worker, "end-recorded");
         Ok(Outputs::new().send_to(
-            SeatRoot::of(ids::seat_root(&seat)),
+            WorkerRoot::of(ids::worker_root(&worker)),
             RecordRunEnded {
                 run: run.to_string(),
                 ending: ending(event.ending),
@@ -339,7 +339,7 @@ impl ToSeat for DefaultToSeat {
                 at: self.names.stamp(ctx.recorded_at()),
                 limit_until: limit_until(&event.detail)
                     .unwrap_or(angzarr_embedded::Timestamp::UNIX_EPOCH),
-                // Why a run could not start is what the host said; for no other end is the detail the seat's to keep.
+                // Why a run could not start is what the host said; for no other end is the detail the worker's to keep.
                 detail: match event.ending {
                     words::domain::Ending::CouldNotStart | words::domain::Ending::RecordDamaged => {
                         event.detail.clone()
@@ -350,13 +350,13 @@ impl ToSeat for DefaultToSeat {
         ))
     }
 
-    /// The run's program is at its usage limit and waits it out: the seat shows it, and ends nothing.
+    /// The run's program is at its usage limit and waits it out: the worker shows it, and ends nothing.
     fn limit_waiting(&self, event: &LimitWaiting, ctx: &PolicyContext) -> Said {
-        let Some((seat, run)) = self.names.of(ctx.source_root()) else {
+        let Some((worker, run)) = self.names.of(ctx.source_root()) else {
             return Ok(Outputs::new());
         };
         Ok(Outputs::new().send_to(
-            SeatRoot::of(ids::seat_root(&seat)),
+            WorkerRoot::of(ids::worker_root(&worker)),
             RecordLimitWaiting {
                 run: run.to_string(),
                 until: event.until,
@@ -373,9 +373,9 @@ impl ToSeat for DefaultToSeat {
     }
 }
 
-/// How long a report waits for the seat's answer before it is a dead letter to put back. The runner's own limit, not angzarr's.
+/// How long a report waits for the worker's answer before it is a dead letter to put back. The runner's own limit, not angzarr's.
 pub const REPORT_WITHIN: Duration = Duration::from_secs(10);
 
 #[cfg(test)]
-#[path = "default_to_seat.test.rs"]
+#[path = "default_to_worker.test.rs"]
 mod tests;

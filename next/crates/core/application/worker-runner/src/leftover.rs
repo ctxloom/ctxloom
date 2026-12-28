@@ -1,6 +1,6 @@
 //! Finding an agent that a dead runner left behind, and ending it, before another is started.
 //!
-//! The program's own files in the seat's home say which processes it ran ([`RunningAgents`]), each by number and the start
+//! The program's own files in the worker's home say which processes it ran ([`RunningAgents`]), each by number and the start
 //! of its process. The host ends each one only if the number **and** the start still say the same process; a process that
 //! merely has the number is left alone ([`Ended::Another`]), and one that is gone needs nothing ([`Ended::Gone`]).
 //!
@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use coded_diagnostic::{Arg, Diagnostic};
 use engine_ports::{CannotTell, RunningAgents};
-use seat_ports::{CannotEnd, Ended, Ending, Process};
+use worker_ports::{CannotEnd, Ended, Ending, Process};
 
 /// What was done to one process that the program's files named.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -24,7 +24,7 @@ pub struct Left {
     pub what: Ended,
 }
 
-/// Why a seat's leftovers are not known to be gone.
+/// Why a worker's leftovers are not known to be gone.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Leftover {
     /// The files are damaged or unknown: whether an agent runs cannot be told.
@@ -54,7 +54,7 @@ impl fmt::Display for Leftover {
 }
 impl std::error::Error for Leftover {}
 
-/// Finds and ends the agents of a seat that its dead runner left.
+/// Finds and ends the agents of a worker that its dead runner left.
 pub struct Leftovers {
     running: Arc<dyn RunningAgents>,
     ending: Arc<dyn Ending>,
@@ -66,7 +66,7 @@ impl Leftovers {
     }
 
     /// Ends every agent that the files in `home` name and that still runs, each given `grace` to go, and answers what was
-    /// found of each. Call it before a new agent is started in the seat.
+    /// found of each. Call it before a new agent is started in the worker.
     pub fn end_all(&self, home: &Path, grace: Duration) -> Result<Vec<Left>, Leftover> {
         let claims = self.running.running(home).map_err(Leftover::CannotTell)?;
         let mut done = Vec::new();

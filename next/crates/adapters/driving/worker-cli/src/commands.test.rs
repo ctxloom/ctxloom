@@ -127,14 +127,14 @@ async fn run_without_a_terminal_is_refused_and_says_what_to_do_before_the_daemon
     )
     .await;
     assert_eq!(out.code, REFUSED);
-    assert_eq!(code_of(&out), "seat-cli-needs-terminal");
+    assert_eq!(code_of(&out), "worker-cli-needs-terminal");
     assert!(out.stderr.contains("Run it in a terminal"));
     assert_eq!(r.desk.logged(), Vec::<String>::new());
     assert!(r.runner.orders.lock().unwrap().is_empty());
 }
 
 #[tokio::test]
-async fn run_opens_a_seat_where_the_command_ran_and_hands_its_order_to_the_runner() {
+async fn run_opens_a_worker_where_the_command_ran_and_hands_its_order_to_the_runner() {
     let mut r = Run::new();
     r.runner = Seam {
         code: 3,
@@ -151,11 +151,11 @@ async fn run_opens_a_seat_where_the_command_ran_and_hands_its_order_to_the_runne
     .await;
     assert_eq!(
         r.desk.logged(),
-        vec!["open_seat id=id-1 role=developer title=lid dir=/work/project"]
+        vec!["open_worker id=id-1 role=developer title=lid dir=/work/project"]
     );
     let orders = r.runner.orders.lock().unwrap().clone();
     assert_eq!(orders.len(), 1);
-    assert_eq!(orders[0].seat, "amber-quiet-heron");
+    assert_eq!(orders[0].worker, "amber-quiet-heron");
     // The runner's code is the command's.
     assert_eq!(out.code, 3);
 }
@@ -163,7 +163,7 @@ async fn run_opens_a_seat_where_the_command_ran_and_hands_its_order_to_the_runne
 #[tokio::test]
 async fn run_says_when_the_role_has_its_prompts_off() {
     let r = Run::new();
-    *r.desk.open.lock().unwrap() = Some(wire::open_seat_answer::Answer::Started(started(
+    *r.desk.open.lock().unwrap() = Some(wire::open_worker_answer::Answer::Started(started(
         "amber-quiet-heron",
         "free",
         true,
@@ -185,7 +185,7 @@ async fn run_says_when_the_role_has_its_prompts_off() {
 #[tokio::test]
 async fn a_first_word_that_is_no_role_lists_the_roles_and_says_it_is_not_the_prompt() {
     let r = Run::new();
-    *r.desk.open.lock().unwrap() = Some(wire::open_seat_answer::Answer::Refused(wire::Refused {
+    *r.desk.open.lock().unwrap() = Some(wire::open_worker_answer::Answer::Refused(wire::Refused {
         role: "fix".into(),
         roles: vec!["developer".into(), "planner".into()],
         ..refused(wire::Reason::NoSuchRole)
@@ -200,7 +200,7 @@ async fn a_first_word_that_is_no_role_lists_the_roles_and_says_it_is_not_the_pro
     )
     .await;
     assert_eq!(out.code, REFUSED);
-    assert_eq!(code_of(&out), "seat-cli-no-such-role");
+    assert_eq!(code_of(&out), "worker-cli-no-such-role");
     for word in [
         "fix",
         "developer, planner",
@@ -213,23 +213,23 @@ async fn a_first_word_that_is_no_role_lists_the_roles_and_says_it_is_not_the_pro
 }
 
 #[tokio::test]
-async fn resume_of_a_seat_in_use_names_the_seat_the_time_and_the_orchestrator() {
+async fn resume_of_a_worker_in_use_names_the_worker_the_time_and_the_orchestrator() {
     let r = Run::new();
-    *r.desk.seats.lock().unwrap() = vec![row(
+    *r.desk.workers.lock().unwrap() = vec![row(
         "brisk-copper-moth",
         "developer",
         wire::StateKind::StateWorking,
     )];
     *r.desk.resume.lock().unwrap() =
-        Some(wire::resume_seat_answer::Answer::Refused(wire::Refused {
-            seat: "brisk-copper-moth".into(),
+        Some(wire::resume_worker_answer::Answer::Refused(wire::Refused {
+            worker: "brisk-copper-moth".into(),
             orchestrator: "amber-quiet-heron".into(),
             since: stamp(17 * 3600 + 120),
-            ..refused(wire::Reason::SeatInUse)
+            ..refused(wire::Reason::WorkerInUse)
         }));
-    let out = seat(
+    let out = worker(
         &r.context(),
-        SeatCommand::Resume {
+        WorkerCommand::Resume {
             name: "brisk".into(),
         },
     )
@@ -237,7 +237,7 @@ async fn resume_of_a_seat_in_use_names_the_seat_the_time_and_the_orchestrator() 
     assert_eq!(out.code, REFUSED);
     assert_eq!(
         out.stderr,
-        "brisk-copper-moth is in use since 17:02, as a child of amber-quiet-heron. Write to it with \"ctxloom seat send\", or stop it first with \"ctxloom seat stop brisk-copper-moth\". (seat-cli-seat-in-use-by-orchestrator)\n"
+        "brisk-copper-moth is in use since 17:02, as a child of amber-quiet-heron. Write to it with \"ctxloom worker send\", or stop it first with \"ctxloom worker stop brisk-copper-moth\". (worker-cli-worker-in-use-by-orchestrator)\n"
     );
 }
 
@@ -245,15 +245,15 @@ async fn resume_of_a_seat_in_use_names_the_seat_the_time_and_the_orchestrator() 
 async fn resume_needs_a_terminal_too() {
     let mut r = Run::new();
     r.terminal = false;
-    let out = seat(&r.context(), SeatCommand::Resume { name: "x".into() }).await;
-    assert_eq!(code_of(&out), "seat-cli-needs-terminal");
+    let out = worker(&r.context(), WorkerCommand::Resume { name: "x".into() }).await;
+    assert_eq!(code_of(&out), "worker-cli-needs-terminal");
     assert_eq!(r.desk.logged(), Vec::<String>::new());
 }
 
 // --- naming -----------------------------------------------------------------------------------------------------------------
 
-fn two_seats(r: &Run) {
-    *r.desk.seats.lock().unwrap() = vec![
+fn two_workers(r: &Run) {
+    *r.desk.workers.lock().unwrap() = vec![
         row(
             "brisk-copper-moth",
             "developer",
@@ -271,10 +271,10 @@ fn two_seats(r: &Run) {
 #[tokio::test]
 async fn a_names_beginning_is_enough_where_it_is_unique() {
     let r = Run::new();
-    two_seats(&r);
-    seat(
+    two_workers(&r);
+    worker(
         &r.context(),
-        SeatCommand::Close {
+        WorkerCommand::Close {
             name: "calm".into(),
             with_children: false,
         },
@@ -282,35 +282,38 @@ async fn a_names_beginning_is_enough_where_it_is_unique() {
     .await;
     assert_eq!(
         r.desk.logged(),
-        vec!["list_seats", "close id=id-1 seat=calm-silver-newt"]
+        vec!["list_workers", "close id=id-1 worker=calm-silver-newt"]
     );
 }
 
 #[tokio::test]
 async fn a_beginning_that_is_not_unique_names_the_matches_and_changes_nothing() {
     let r = Run::new();
-    two_seats(&r);
-    let out = seat(
+    two_workers(&r);
+    let out = worker(
         &r.context(),
-        SeatCommand::Close {
+        WorkerCommand::Close {
             name: "b".into(),
             with_children: false,
         },
     )
     .await;
     assert_eq!(out.code, REFUSED);
-    assert_eq!(code_of(&out), "seat-cli-ambiguous-seat");
+    assert_eq!(code_of(&out), "worker-cli-ambiguous-worker");
     assert!(out.stderr.contains("bold-otter, brisk-copper-moth"));
-    assert_eq!(r.desk.logged(), vec!["list_seats"]);
+    assert_eq!(r.desk.logged(), vec!["list_workers"]);
 }
 
 #[tokio::test]
-async fn a_name_that_begins_no_seat_goes_to_the_daemon_as_written() {
+async fn a_name_that_begins_no_worker_goes_to_the_daemon_as_written() {
     let r = Run::new();
-    two_seats(&r);
-    let out = seat(&r.context(), SeatCommand::Show { name: "zed".into() }).await;
-    assert_eq!(r.desk.logged(), vec!["list_seats", "show_seat seat=zed"]);
-    assert_eq!(code_of(&out), "seat-cli-no-such-seat");
+    two_workers(&r);
+    let out = worker(&r.context(), WorkerCommand::Show { name: "zed".into() }).await;
+    assert_eq!(
+        r.desk.logged(),
+        vec!["list_workers", "show_worker worker=zed"]
+    );
+    assert_eq!(code_of(&out), "worker-cli-no-such-worker");
     assert!(out.stderr.contains("zed"));
 }
 
@@ -342,14 +345,14 @@ fn listed(r: &Run) {
         wire::StateKind::StateUsageLimit,
     );
     limit.state.as_mut().unwrap().until = stamp(18 * 3600 + 42 * 60);
-    *r.desk.seats.lock().unwrap() = vec![working, again, limit];
+    *r.desk.workers.lock().unwrap() = vec![working, again, limit];
 }
 
 #[tokio::test]
 async fn the_list_has_the_columns_of_the_proposal() {
     let r = Run::new();
     listed(&r);
-    let out = seat(&r.context(), SeatCommand::List).await;
+    let out = worker(&r.context(), WorkerCommand::List).await;
     assert_eq!(out.code, 0);
     let lines: Vec<&str> = out.stdout.lines().collect();
     assert_eq!(
@@ -368,11 +371,11 @@ async fn the_list_has_the_columns_of_the_proposal() {
 }
 
 #[tokio::test]
-async fn the_json_of_the_list_has_one_object_for_each_seat_with_the_names_of_the_columns() {
+async fn the_json_of_the_list_has_one_object_for_each_worker_with_the_names_of_the_columns() {
     let mut r = Run::new();
     r.json = true;
     listed(&r);
-    let out = seat(&r.context(), SeatCommand::List).await;
+    let out = worker(&r.context(), WorkerCommand::List).await;
     let value: serde_json::Value = serde_json::from_str(&out.stdout).unwrap();
     let rows = value.as_array().unwrap();
     assert_eq!(rows.len(), 3);
@@ -389,11 +392,11 @@ async fn the_json_of_the_list_has_one_object_for_each_seat_with_the_names_of_the
 #[tokio::test]
 async fn an_empty_list_is_done_and_says_so() {
     let r = Run::new();
-    let out = seat(&r.context(), SeatCommand::List).await;
-    assert_eq!((out.code, out.stdout.as_str()), (0, "no seats\n"));
+    let out = worker(&r.context(), WorkerCommand::List).await;
+    assert_eq!((out.code, out.stdout.as_str()), (0, "no workers\n"));
 }
 
-fn shown() -> wire::show_seat_answer::Shown {
+fn shown() -> wire::show_worker_answer::Shown {
     let end = |kind: wire::EndKind, code: i32, signal: i32, who: &str| {
         Some(wire::End {
             kind: kind as i32,
@@ -403,7 +406,7 @@ fn shown() -> wire::show_seat_answer::Shown {
             detail: String::new(),
         })
     };
-    wire::show_seat_answer::Shown {
+    wire::show_worker_answer::Shown {
         row: Some(row(
             "brisk-copper-moth",
             "developer",
@@ -441,9 +444,9 @@ fn shown() -> wire::show_seat_answer::Shown {
 async fn show_lists_the_runs_newest_first_and_says_how_each_ended_in_the_words_of_the_proposal() {
     let r = Run::new();
     *r.desk.shown.lock().unwrap() = Some(shown());
-    let out = seat(
+    let out = worker(
         &r.context(),
-        SeatCommand::Show {
+        WorkerCommand::Show {
             name: "brisk-copper-moth".into(),
         },
     )
@@ -469,9 +472,9 @@ async fn the_json_of_show_has_the_runs_with_their_numbers_times_and_ends() {
     let mut r = Run::new();
     r.json = true;
     *r.desk.shown.lock().unwrap() = Some(shown());
-    let out = seat(
+    let out = worker(
         &r.context(),
-        SeatCommand::Show {
+        WorkerCommand::Show {
             name: "brisk-copper-moth".into(),
         },
     )
@@ -496,10 +499,10 @@ async fn the_json_of_show_has_the_runs_with_their_numbers_times_and_ends() {
 #[tokio::test]
 async fn send_gives_the_way_and_the_text_and_a_call_id_made_once() {
     let r = Run::new();
-    two_seats(&r);
-    let out = seat(
+    two_workers(&r);
+    let out = worker(
         &r.context(),
-        SeatCommand::Send {
+        WorkerCommand::Send {
             name: "brisk".into(),
             way: WayArg::Steer,
             text: Some("check the tests".into()),
@@ -511,9 +514,9 @@ async fn send_gives_the_way_and_the_text_and_a_call_id_made_once() {
     assert_eq!(
         r.desk.logged(),
         vec![
-            "list_seats",
+            "list_workers",
             &format!(
-                "send id=id-1 seat=brisk-copper-moth way={} text=check the tests",
+                "send id=id-1 worker=brisk-copper-moth way={} text=check the tests",
                 wire_way(door_proto::agent::v1::Way::Steer)
             )
         ]
@@ -528,9 +531,9 @@ fn wire_way(way: door_proto::agent::v1::Way) -> i32 {
 #[tokio::test]
 async fn the_id_of_the_person_is_the_id_of_the_call_so_a_repeat_sends_once() {
     let r = Run::new();
-    let out = seat(
+    let out = worker(
         &r.context(),
-        SeatCommand::Send {
+        WorkerCommand::Send {
             name: "x-y".into(),
             way: WayArg::Wake,
             text: Some("hi".into()),
@@ -549,9 +552,9 @@ async fn the_text_of_a_send_may_come_on_standard_input() {
         false,
         Mutex::new("a long task\nover two lines\n".into()),
     ));
-    seat(
+    worker(
         &r.context(),
-        SeatCommand::Send {
+        WorkerCommand::Send {
             name: "x-y".into(),
             way: WayArg::Wake,
             text: None,
@@ -566,9 +569,9 @@ async fn the_text_of_a_send_may_come_on_standard_input() {
 async fn a_send_with_no_text_and_no_input_is_written_wrongly() {
     let mut r = Run::new();
     r.stdin = Box::new(Terminal(true, Mutex::new(String::new())));
-    let out = seat(
+    let out = worker(
         &r.context(),
-        SeatCommand::Send {
+        WorkerCommand::Send {
             name: "x-y".into(),
             way: WayArg::Wake,
             text: None,
@@ -577,20 +580,20 @@ async fn a_send_with_no_text_and_no_input_is_written_wrongly() {
     )
     .await;
     assert_eq!(out.code, WRITTEN_WRONGLY);
-    assert_eq!(code_of(&out), "seat-cli-no-text");
+    assert_eq!(code_of(&out), "worker-cli-no-text");
     assert_eq!(r.desk.logged(), Vec::<String>::new());
 }
 
 #[tokio::test]
-async fn a_message_that_brings_a_stopped_seat_back_says_so() {
+async fn a_message_that_brings_a_stopped_worker_back_says_so() {
     let r = Run::new();
     *r.desk.sent.lock().unwrap() = Some(wire::send_answer::Answer::Sent(wire::send_answer::Sent {
         message_id: "m9".into(),
         resumed: true,
     }));
-    let out = seat(
+    let out = worker(
         &r.context(),
-        SeatCommand::Send {
+        WorkerCommand::Send {
             name: "x-y".into(),
             way: WayArg::Wake,
             text: Some("up".into()),
@@ -604,35 +607,36 @@ async fn a_message_that_brings_a_stopped_seat_back_says_so() {
 #[tokio::test]
 async fn stop_asks_then_waits_and_says_when_it_is_over() {
     let r = Run::new();
-    let out = seat(&r.context(), SeatCommand::Stop { name: "x-y".into() }).await;
+    let out = worker(&r.context(), WorkerCommand::Stop { name: "x-y".into() }).await;
     assert_eq!(
         r.desk.logged(),
         vec![
-            "list_seats",
-            "stop id=id-1 seat=x-y",
-            "wait_stopped seat=x-y"
+            "list_workers",
+            "stop id=id-1 worker=x-y",
+            "wait_stopped worker=x-y"
         ]
     );
     assert_eq!((out.code, out.stdout.as_str()), (0, "stopped x-y\n"));
 }
 
-/// The seat decides whether there was a run to stop, and the command only says it: a list that still shows the seat as stopped
+/// The worker decides whether there was a run to stop, and the command only says it: a list that still shows the worker as stopped
 /// (it is a projection, and may be behind a resume or a wake) does not keep the stop from being asked.
 #[tokio::test]
-async fn a_stop_is_asked_though_the_list_still_says_stopped_and_the_seats_answer_is_what_is_said() {
+async fn a_stop_is_asked_though_the_list_still_says_stopped_and_the_workers_answer_is_what_is_said()
+{
     let r = Run::new();
     r.desk
-        .seats
+        .workers
         .lock()
         .unwrap()
         .push(row("x-y", "developer", wire::StateKind::StateStopped));
-    let out = seat(&r.context(), SeatCommand::Stop { name: "x-y".into() }).await;
+    let out = worker(&r.context(), WorkerCommand::Stop { name: "x-y".into() }).await;
     assert_eq!(
         r.desk.logged(),
         vec![
-            "list_seats",
-            "stop id=id-1 seat=x-y",
-            "wait_stopped seat=x-y"
+            "list_workers",
+            "stop id=id-1 worker=x-y",
+            "wait_stopped worker=x-y"
         ]
     );
     assert_eq!((out.code, out.stdout.as_str()), (0, "stopped x-y\n"));
@@ -641,10 +645,10 @@ async fn a_stop_is_asked_though_the_list_still_says_stopped_and_the_seats_answer
 #[tokio::test]
 async fn clear_asks_and_does_not_wait_for_the_turn_that_runs() {
     let r = Run::new();
-    let out = seat(&r.context(), SeatCommand::Clear { name: "x-y".into() }).await;
+    let out = worker(&r.context(), WorkerCommand::Clear { name: "x-y".into() }).await;
     assert_eq!(
         r.desk.logged(),
-        vec!["list_seats", "clear id=id-1 seat=x-y"]
+        vec!["list_workers", "clear id=id-1 worker=x-y"]
     );
     assert_eq!(
         (out.code, out.stdout.as_str()),
@@ -655,16 +659,16 @@ async fn clear_asks_and_does_not_wait_for_the_turn_that_runs() {
     );
     let none = Run::new();
     *none.desk.no_run.lock().unwrap() = true;
-    let out = seat(&none.context(), SeatCommand::Clear { name: "x-y".into() }).await;
+    let out = worker(&none.context(), WorkerCommand::Clear { name: "x-y".into() }).await;
     assert!(out.stdout.contains("it has no run"), "{}", out.stdout);
 }
 
 #[tokio::test]
 async fn a_retitle_with_a_text_sets_it_by_hand_and_without_one_asks_the_model_anew() {
     let r = Run::new();
-    let out = seat(
+    let out = worker(
         &r.context(),
-        SeatCommand::Retitle {
+        WorkerCommand::Retitle {
             name: "x-y".into(),
             text: Some("Night work".into()),
         },
@@ -672,16 +676,19 @@ async fn a_retitle_with_a_text_sets_it_by_hand_and_without_one_asks_the_model_an
     .await;
     assert_eq!(
         r.desk.logged(),
-        vec!["list_seats", "retitle id=id-1 seat=x-y title=Night work"]
+        vec![
+            "list_workers",
+            "retitle id=id-1 worker=x-y title=Night work"
+        ]
     );
     assert_eq!(
         (out.code, out.stdout.as_str()),
         (0, "x-y: its title is set, and stays until its next clear\n")
     );
     let anew = Run::new();
-    let out = seat(
+    let out = worker(
         &anew.context(),
-        SeatCommand::Retitle {
+        WorkerCommand::Retitle {
             name: "x-y".into(),
             text: None,
         },
@@ -689,17 +696,20 @@ async fn a_retitle_with_a_text_sets_it_by_hand_and_without_one_asks_the_model_an
     .await;
     assert_eq!(
         anew.desk.logged(),
-        vec!["list_seats", "retitle id=id-1 seat=x-y title="]
+        vec!["list_workers", "retitle id=id-1 worker=x-y title="]
     );
     assert_eq!(out.stdout, "x-y: a new title is asked of the model\n");
 }
 
 #[tokio::test]
-async fn a_stop_of_a_seat_that_had_no_run_says_so_and_waits_for_nothing() {
+async fn a_stop_of_a_worker_that_had_no_run_says_so_and_waits_for_nothing() {
     let r = Run::new();
     *r.desk.no_run.lock().unwrap() = true;
-    let out = seat(&r.context(), SeatCommand::Stop { name: "x-y".into() }).await;
-    assert_eq!(r.desk.logged(), vec!["list_seats", "stop id=id-1 seat=x-y"]);
+    let out = worker(&r.context(), WorkerCommand::Stop { name: "x-y".into() }).await;
+    assert_eq!(
+        r.desk.logged(),
+        vec!["list_workers", "stop id=id-1 worker=x-y"]
+    );
     assert_eq!(
         (out.code, out.stdout.as_str()),
         (0, "x-y has no run of it to stop\n")
@@ -710,11 +720,11 @@ async fn a_stop_of_a_seat_that_had_no_run_says_so_and_waits_for_nothing() {
         json: true,
         ..json.context()
     };
-    let out = seat(&ctx, SeatCommand::Stop { name: "x-y".into() }).await;
+    let out = worker(&ctx, WorkerCommand::Stop { name: "x-y".into() }).await;
     let value: serde_json::Value = serde_json::from_str(&out.stdout).unwrap();
     assert_eq!(
         value,
-        serde_json::json!({"seat": "x-y", "stopped": false, "run": "none"})
+        serde_json::json!({"worker": "x-y", "stopped": false, "run": "none"})
     );
 }
 
@@ -722,26 +732,26 @@ async fn a_stop_of_a_seat_that_had_no_run_says_so_and_waits_for_nothing() {
 async fn a_stop_that_is_not_over_in_time_is_a_failure_and_says_it_is_stopping_still() {
     let r = Run::new();
     *r.desk.not_over.lock().unwrap() = true;
-    let out = seat(&r.context(), SeatCommand::Stop { name: "x-y".into() }).await;
+    let out = worker(&r.context(), WorkerCommand::Stop { name: "x-y".into() }).await;
     assert_eq!(out.code, REFUSED);
-    assert_eq!(code_of(&out), "seat-cli-stop-not-over");
+    assert_eq!(code_of(&out), "worker-cli-stop-not-over");
 }
 
 #[tokio::test]
 async fn close_names_a_worktree_that_is_kept() {
     let r = Run::new();
-    *r.desk.closed.lock().unwrap() = Some(wire::close_seat_answer::Answer::Closed(
-        wire::close_seat_answer::Closed {
-            seat: "x-y".into(),
+    *r.desk.closed.lock().unwrap() = Some(wire::close_worker_answer::Answer::Closed(
+        wire::close_worker_answer::Closed {
+            worker: "x-y".into(),
             kept_worktree: "/trees/x-y".into(),
             kept_ignored: Vec::new(),
             not_removed: None,
             children: Vec::new(),
         },
     ));
-    let out = seat(
+    let out = worker(
         &r.context(),
-        SeatCommand::Close {
+        WorkerCommand::Close {
             name: "x-y".into(),
             with_children: false,
         },
@@ -752,23 +762,23 @@ async fn close_names_a_worktree_that_is_kept() {
 }
 
 #[tokio::test]
-async fn close_with_children_asks_for_it_and_names_each_closed_seat_deepest_first() {
+async fn close_with_children_asks_for_it_and_names_each_closed_worker_deepest_first() {
     let r = Run::new();
-    *r.desk.closed.lock().unwrap() = Some(wire::close_seat_answer::Answer::Closed(
-        wire::close_seat_answer::Closed {
-            seat: "x-y".into(),
+    *r.desk.closed.lock().unwrap() = Some(wire::close_worker_answer::Answer::Closed(
+        wire::close_worker_answer::Closed {
+            worker: "x-y".into(),
             kept_worktree: String::new(),
             kept_ignored: Vec::new(),
             not_removed: None,
             children: vec![
-                wire::close_seat_answer::ClosedChild {
-                    seat: "leaf-one".into(),
+                wire::close_worker_answer::ClosedChild {
+                    worker: "leaf-one".into(),
                     kept_worktree: "/trees/leaf-one".into(),
                     kept_ignored: vec!["deploy.key".into(), "secrets/one.key".into()],
                     not_removed: None,
                 },
-                wire::close_seat_answer::ClosedChild {
-                    seat: "mid-two".into(),
+                wire::close_worker_answer::ClosedChild {
+                    worker: "mid-two".into(),
                     kept_worktree: String::new(),
                     kept_ignored: Vec::new(),
                     not_removed: None,
@@ -776,9 +786,9 @@ async fn close_with_children_asks_for_it_and_names_each_closed_seat_deepest_firs
             ],
         },
     ));
-    let out = seat(
+    let out = worker(
         &r.context(),
-        SeatCommand::Close {
+        WorkerCommand::Close {
             name: "x-y".into(),
             with_children: true,
         },
@@ -786,7 +796,7 @@ async fn close_with_children_asks_for_it_and_names_each_closed_seat_deepest_firs
     .await;
     assert_eq!(
         r.desk.logged().last().unwrap(),
-        "close id=id-1 seat=x-y with-children"
+        "close id=id-1 worker=x-y with-children"
     );
     let said = out.stdout;
     let (leaf, mid, top) = (
@@ -807,20 +817,20 @@ async fn close_with_children_asks_for_it_and_names_each_closed_seat_deepest_firs
 #[tokio::test]
 async fn a_close_whose_worktree_could_not_be_removed_says_where_it_is_and_why_in_text_and_in_json()
 {
-    let not_removed = || wire::close_seat_answer::NotRemoved {
+    let not_removed = || wire::close_worker_answer::NotRemoved {
         folder: "/trees/x-y".into(),
         why: "no right to remove it".into(),
     };
     for json in [false, true] {
         let r = Run::new();
-        *r.desk.closed.lock().unwrap() = Some(wire::close_seat_answer::Answer::Closed(
-            wire::close_seat_answer::Closed {
-                seat: "x-y".into(),
+        *r.desk.closed.lock().unwrap() = Some(wire::close_worker_answer::Answer::Closed(
+            wire::close_worker_answer::Closed {
+                worker: "x-y".into(),
                 kept_worktree: String::new(),
                 kept_ignored: Vec::new(),
                 not_removed: Some(not_removed()),
-                children: vec![wire::close_seat_answer::ClosedChild {
-                    seat: "leaf-one".into(),
+                children: vec![wire::close_worker_answer::ClosedChild {
+                    worker: "leaf-one".into(),
                     kept_worktree: String::new(),
                     kept_ignored: Vec::new(),
                     not_removed: Some(not_removed()),
@@ -829,15 +839,15 @@ async fn a_close_whose_worktree_could_not_be_removed_says_where_it_is_and_why_in
         ));
         let mut context = r.context();
         context.json = json;
-        let out = seat(
+        let out = worker(
             &context,
-            SeatCommand::Close {
+            WorkerCommand::Close {
                 name: "x-y".into(),
                 with_children: true,
             },
         )
         .await;
-        assert_eq!(out.code, 0, "the seat is closed all the same");
+        assert_eq!(out.code, 0, "the worker is closed all the same");
         if json {
             let said: serde_json::Value = serde_json::from_str(&out.stdout).unwrap();
             assert_eq!(said["worktree_not_removed"]["why"], "no right to remove it");
@@ -867,22 +877,22 @@ async fn a_close_whose_worktree_could_not_be_removed_says_where_it_is_and_why_in
 async fn a_close_that_is_refused_for_open_children_names_them_and_the_flag() {
     let r = Run::new();
     *r.desk.closed.lock().unwrap() =
-        Some(wire::close_seat_answer::Answer::Refused(wire::Refused {
+        Some(wire::close_worker_answer::Answer::Refused(wire::Refused {
             reason: wire::Reason::HasOpenChildren as i32,
-            seat: "x-y".into(),
+            worker: "x-y".into(),
             children: vec!["brisk-copper-moth".into(), "quiet-silver-fern".into()],
             ..Default::default()
         }));
-    let out = seat(
+    let out = worker(
         &r.context(),
-        SeatCommand::Close {
+        WorkerCommand::Close {
             name: "x-y".into(),
             with_children: false,
         },
     )
     .await;
     assert_eq!(out.code, REFUSED);
-    assert_eq!(code_of(&out), "seat-cli-has-open-children");
+    assert_eq!(code_of(&out), "worker-cli-has-open-children");
     assert!(
         out.stderr.contains("brisk-copper-moth, quiet-silver-fern"),
         "{}",
@@ -912,9 +922,9 @@ fn turn(text: &str, cut: bool) -> wire::Turn {
 async fn the_transcript_shows_each_turn_with_the_messages_it_answered_and_says_a_cut_turn_is_cut() {
     let r = Run::new();
     *r.desk.turns.lock().unwrap() = vec![turn("all green", false), turn("half", true)];
-    let out = seat(
+    let out = worker(
         &r.context(),
-        SeatCommand::Transcript {
+        WorkerCommand::Transcript {
             name: Some("x-y".into()),
             how: None,
         },
@@ -923,7 +933,7 @@ async fn the_transcript_shows_each_turn_with_the_messages_it_answered_and_says_a
     assert!(out.stdout.contains("turn 1 (answered)"));
     assert!(out.stdout.contains("you -> m1 (wake): check the tests"));
     assert!(out.stdout.contains("answer: all green"));
-    assert_eq!(out.stdout.matches("cut in the seat's copy").count(), 1);
+    assert_eq!(out.stdout.matches("cut in the worker's copy").count(), 1);
 }
 
 /// A transcript that the daemon could not make whole says so, in the words and in the JSON; one that is whole says nothing of it in
@@ -932,14 +942,14 @@ async fn the_transcript_shows_each_turn_with_the_messages_it_answered_and_says_a
 async fn a_transcript_that_is_not_whole_says_so_in_the_words_and_in_the_json() {
     let mut r = Run::new();
     *r.desk.turns.lock().unwrap() = vec![turn("all green", false)];
-    let command = || SeatCommand::Transcript {
+    let command = || WorkerCommand::Transcript {
         name: Some("x-y".into()),
         how: None,
     };
-    let whole = seat(&r.context(), command()).await;
+    let whole = worker(&r.context(), command()).await;
     assert!(!whole.stdout.contains("told later"), "{}", whole.stdout);
     *r.desk.behind.lock().unwrap() = true;
-    let behind = seat(&r.context(), command()).await;
+    let behind = worker(&r.context(), command()).await;
     assert!(
         behind.stdout.contains(crate::render::BEHIND),
         "{}",
@@ -947,12 +957,12 @@ async fn a_transcript_that_is_not_whole_says_so_in_the_words_and_in_the_json() {
     );
     assert!(behind.stdout.contains("answer: all green"));
     r.json = true;
-    let told = seat(&r.context(), command()).await;
+    let told = worker(&r.context(), command()).await;
     let json: serde_json::Value = serde_json::from_str(&told.stdout).expect("JSON");
     assert_eq!(json["behind"], true);
     assert_eq!(json["turns"][0]["text"], "all green");
     *r.desk.behind.lock().unwrap() = false;
-    let told = seat(&r.context(), command()).await;
+    let told = worker(&r.context(), command()).await;
     let json: serde_json::Value = serde_json::from_str(&told.stdout).expect("JSON");
     assert_eq!(json["behind"], false);
 }
@@ -965,7 +975,7 @@ async fn control_characters_of_what_an_agent_wrote_never_reach_the_terminal() {
     *r.desk.turns.lock().unwrap() = vec![turn(evil, false)];
     let mut titled = row("amber-quiet-heron", "planner", wire::StateKind::StateIdle);
     titled.title = evil.into();
-    *r.desk.seats.lock().unwrap() = vec![titled];
+    *r.desk.workers.lock().unwrap() = vec![titled];
     *r.desk.entries.lock().unwrap() = vec![wire::Entry {
         name: "calm-amber-otter".into(),
         kind: wire::EntryKind::EntryPermission as i32,
@@ -975,13 +985,13 @@ async fn control_characters_of_what_an_agent_wrote_never_reach_the_terminal() {
         ..wire::Entry::default()
     }];
     for command in [
-        SeatCommand::List,
-        SeatCommand::Transcript {
+        WorkerCommand::List,
+        WorkerCommand::Transcript {
             name: Some("amber-quiet-heron".into()),
             how: None,
         },
     ] {
-        let out = seat(&r.context(), command).await;
+        let out = worker(&r.context(), command).await;
         assert!(
             !out.stdout.chars().any(|c| c.is_control() && c != '\n'),
             "{:?}",
@@ -995,7 +1005,7 @@ async fn control_characters_of_what_an_agent_wrote_never_reach_the_terminal() {
         out.stdout
     );
     r.json = true;
-    let out = seat(&r.context(), SeatCommand::List).await;
+    let out = worker(&r.context(), WorkerCommand::List).await;
     assert!(!out.stdout.chars().any(|c| c.is_control() && c != '\n'));
 }
 
@@ -1198,7 +1208,7 @@ async fn an_answer_that_waits_for_the_runner_says_so_and_one_that_came_too_late_
     )
     .await;
     assert_eq!(out.code, REFUSED);
-    assert_eq!(code_of(&out), "seat-cli-answer-late");
+    assert_eq!(code_of(&out), "worker-cli-answer-late");
 }
 
 #[tokio::test]
@@ -1216,7 +1226,7 @@ async fn an_entry_that_ended_and_a_command_that_does_not_fit_the_kind_are_refuse
         Some(InboxCommand::Dismiss { name: "c-a".into() }),
     )
     .await;
-    assert_eq!(code_of(&out), "seat-cli-entry-ended");
+    assert_eq!(code_of(&out), "worker-cli-entry-ended");
     assert!(out.stderr.contains("c-a") && out.stderr.contains("18:47"));
     assert!(
         out.stderr
@@ -1234,7 +1244,7 @@ async fn an_entry_that_ended_and_a_command_that_does_not_fit_the_kind_are_refuse
         Some(InboxCommand::Resend { name: "c-a".into() }),
     )
     .await;
-    assert_eq!(code_of(&out), "seat-cli-wrong-kind");
+    assert_eq!(code_of(&out), "worker-cli-wrong-kind");
     assert!(out.stderr.contains("may be lost"));
 }
 
@@ -1258,7 +1268,7 @@ async fn an_entry_beginning_that_is_not_unique_names_the_matches() {
         }),
     )
     .await;
-    assert_eq!(code_of(&out), "seat-cli-ambiguous-entry");
+    assert_eq!(code_of(&out), "worker-cli-ambiguous-entry");
     assert!(out.stderr.contains("calm-amber-otter, calm-red-fox"));
     assert_eq!(r.desk.logged(), vec!["list_inbox"]);
 }
@@ -1395,7 +1405,7 @@ fn a_refusal_of_a_reason_that_is_not_known_is_said_so() {
         },
         &crate::FixedZone(0),
     );
-    assert_eq!(error.code(), "seat-cli-unknown-refusal");
+    assert_eq!(error.code(), "worker-cli-unknown-refusal");
 }
 
 #[tokio::test]
@@ -1406,12 +1416,12 @@ async fn a_fault_in_the_settings_file_is_said_with_the_file_the_key_and_what_it_
         file: "/d/config.json".into(),
         key: "ask.wait".into(),
         allowed: vec!["a time such as 5m".into()],
-        problem: "seat-config-bad-value".into(),
+        problem: "worker-config-bad-value".into(),
         ..refused(wire::Reason::ConfigInvalid)
     });
     let out = config(&r.context(), ConfigCommand::Show).await;
     assert_eq!(out.code, REFUSED);
-    assert_eq!(code_of(&out), "seat-cli-config-invalid");
+    assert_eq!(code_of(&out), "worker-cli-config-invalid");
     assert!(out.stderr.contains("/d/config.json") && out.stderr.contains("ask.wait"));
 }
 
@@ -1424,7 +1434,7 @@ async fn the_lists_tell_times_in_the_zone_handed_in_and_json_in_utc() {
         zone: &zone,
         ..r.context()
     };
-    let out = seat(&ctx, SeatCommand::List).await;
+    let out = worker(&ctx, WorkerCommand::List).await;
     assert!(
         out.stdout.contains("starts again at 20:42 (3)"),
         "{}",
@@ -1432,10 +1442,10 @@ async fn the_lists_tell_times_in_the_zone_handed_in_and_json_in_utc() {
     );
     assert!(out.stdout.contains("usage limit until 20:42"));
     *r.desk.shown.lock().unwrap() = Some(shown());
-    let out = seat(&ctx, SeatCommand::Show { name: "x-y".into() }).await;
+    let out = worker(&ctx, WorkerCommand::Show { name: "x-y".into() }).await;
     assert!(out.stdout.contains("since 20:20"), "{}", out.stdout);
     let json = Context { json: true, ..ctx };
-    let out = seat(&json, SeatCommand::Show { name: "x-y".into() }).await;
+    let out = worker(&json, WorkerCommand::Show { name: "x-y".into() }).await;
     let value: serde_json::Value = serde_json::from_str(&out.stdout).unwrap();
     assert_eq!(value["runs"][1]["since"], "1970-01-01T17:02:00+00:00");
     assert_eq!(value["runs"][0]["until"], serde_json::Value::Null);
@@ -1467,7 +1477,7 @@ fn ending(end: OneOffEnd) -> Run {
 }
 
 #[tokio::test]
-async fn a_one_off_request_needs_no_terminal_opens_no_seat_for_a_person_and_prints_its_answer_alone(
+async fn a_one_off_request_needs_no_terminal_opens_no_worker_for_a_person_and_prints_its_answer_alone(
 ) {
     let mut r = ending(ends(OneOffHow::Answered, "the tests pass"));
     r.terminal = false;
@@ -1479,7 +1489,7 @@ async fn a_one_off_request_needs_no_terminal_opens_no_seat_for_a_person_and_prin
     assert_eq!(
         r.desk.logged(),
         vec![
-            "open_seat id=id-1 role=default title= dir=/work/project one-off text=check the tests"
+            "open_worker id=id-1 role=default title= dir=/work/project one-off text=check the tests"
         ]
     );
     assert_eq!(r.runner.orders.lock().unwrap().len(), 1);
@@ -1511,7 +1521,7 @@ async fn a_request_with_no_words_is_written_wrongly_and_the_daemon_is_not_asked(
         r.stdin = Box::new(Terminal(false, Mutex::new("\n".into())));
         let out = run(&r.context(), one_shot(given)).await;
         assert_eq!(out.code, WRITTEN_WRONGLY, "{given:?}");
-        assert_eq!(code_of(&out), "seat-cli-no-request");
+        assert_eq!(code_of(&out), "worker-cli-no-request");
         assert_eq!(r.desk.logged(), Vec::<String>::new());
     }
 }
@@ -1521,7 +1531,7 @@ async fn a_dash_on_a_terminal_is_no_request() {
     let mut r = ending(ends(OneOffHow::Answered, "ok"));
     r.stdin = Box::new(Terminal(true, Mutex::new("typed".into())));
     let out = run(&r.context(), one_shot("-")).await;
-    assert_eq!(code_of(&out), "seat-cli-no-request");
+    assert_eq!(code_of(&out), "worker-cli-no-request");
 }
 
 #[tokio::test]
@@ -1552,7 +1562,7 @@ async fn at_the_usage_limit_it_ends_with_the_code_of_a_limit_and_says_when_it_li
     assert_eq!(out.stdout, "");
     assert!(out.stderr.contains("usage limit is reached"));
     assert!(out.stderr.contains("it lifts at 18:42"));
-    assert_eq!(code_of(&out), "seat-cli-usage-limit");
+    assert_eq!(code_of(&out), "worker-cli-usage-limit");
 }
 
 #[tokio::test]
@@ -1592,7 +1602,7 @@ async fn a_signal_ends_it_with_the_shells_code_for_it() {
         let r = ending(ends(OneOffHow::Signalled { signal }, ""));
         let out = run(&r.context(), one_shot("x")).await;
         assert_eq!(out.code, code);
-        assert_eq!(code_of(&out), "seat-cli-interrupted");
+        assert_eq!(code_of(&out), "worker-cli-interrupted");
     }
 }
 
@@ -1639,7 +1649,7 @@ async fn with_json_standard_output_holds_one_object_with_the_answer_how_it_ended
 #[tokio::test]
 async fn a_refusal_of_the_daemon_is_a_refusal() {
     let r = ending(ends(OneOffHow::Answered, "x"));
-    *r.desk.open.lock().unwrap() = Some(wire::open_seat_answer::Answer::Refused(wire::Refused {
+    *r.desk.open.lock().unwrap() = Some(wire::open_worker_answer::Answer::Refused(wire::Refused {
         role: "developer".into(),
         ..refused(wire::Reason::NoSuchRole)
     }));
@@ -1680,7 +1690,7 @@ fn the_exit_codes_are_one_table_with_no_number_used_twice_and_the_help_of_run_pr
     let parsed = Cli::try_parse_from(["run", "--one-shot", "-fix this"]).unwrap();
     assert_eq!(parsed.run.one_shot.as_deref(), Some("-fix this"));
     assert!(parsed.run.role.is_none());
-    // A seat needs its role, and a title is not for a request.
+    // A worker needs its role, and a title is not for a request.
     assert!(Cli::try_parse_from(["run"]).is_err());
     assert!(Cli::try_parse_from(["run", "--one-shot", "x", "--title", "t"]).is_err());
 }
@@ -1692,7 +1702,7 @@ async fn a_closed_standard_input_is_a_request_written_wrongly_with_a_sentence_an
     r.stdin = Box::new(Closed);
     let out = run(&r.context(), one_shot("-")).await;
     assert_eq!(out.code, WRITTEN_WRONGLY);
-    assert_eq!(code_of(&out), "seat-cli-stdin-unreadable");
+    assert_eq!(code_of(&out), "worker-cli-stdin-unreadable");
     assert!(out.stderr.contains("could not be read"));
     assert_eq!(r.desk.logged(), Vec::<String>::new());
     assert!(r.runner.orders.lock().unwrap().is_empty());
@@ -1701,7 +1711,7 @@ async fn a_closed_standard_input_is_a_request_written_wrongly_with_a_sentence_an
 #[tokio::test]
 async fn a_request_over_the_limit_is_refused_by_the_daemon_with_code_2_and_no_agent_is_run() {
     let r = ending(ends(OneOffHow::Answered, "x"));
-    *r.desk.open.lock().unwrap() = Some(wire::open_seat_answer::Answer::Refused(wire::Refused {
+    *r.desk.open.lock().unwrap() = Some(wire::open_worker_answer::Answer::Refused(wire::Refused {
         what: "task".into(),
         size: 600_000,
         limit: 524_288,
@@ -1709,12 +1719,12 @@ async fn a_request_over_the_limit_is_refused_by_the_daemon_with_code_2_and_no_ag
     }));
     let out = run(&r.context(), one_shot("x")).await;
     assert_eq!(out.code, WRITTEN_WRONGLY);
-    assert_eq!(code_of(&out), "seat-cli-too-large");
+    assert_eq!(code_of(&out), "worker-cli-too-large");
     assert!(out.stderr.contains("524288"));
     assert!(r.runner.orders.lock().unwrap().is_empty());
 }
 
-// --- following a seat: `seat transcript watch` ---------------------------------------------------------------------------------------
+// --- following a worker: `worker transcript watch` ---------------------------------------------------------------------------------------
 
 fn watched(
     items: Vec<wire::watch_item::Item>,
@@ -1754,9 +1764,9 @@ fn gone() -> Result<wire::WatchAnswer, CliError> {
 }
 
 async fn watch_x(r: &Run) -> Outcome {
-    seat(
+    worker(
         &r.context(),
-        SeatCommand::Transcript {
+        WorkerCommand::Transcript {
             name: None,
             how: Some(TranscriptCommand::Watch { name: "x-y".into() }),
         },

@@ -1,9 +1,9 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use seat_rules::{MessageId, Way};
+use worker_rules::{MessageId, Way};
 
-use crate::ids::{failure, ConversationId, DoorAddress, RunId, SeatName};
+use crate::ids::{failure, ConversationId, DoorAddress, RunId, WorkerName};
 use coded_diagnostic::{Arg, Diagnostic};
 use std::fmt;
 
@@ -12,7 +12,7 @@ pub use runner_wire::PROTOCOL;
 
 /// Where the person sits: in the terminal, or at pipes (a child).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SeatedAt {
+pub enum WorkerAt {
     Terminal,
     Pipes,
 }
@@ -42,14 +42,14 @@ pub struct Role {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StartOrder {
     pub run: RunId,
-    pub seat: SeatName,
+    pub worker: WorkerName,
     pub role: Role,
     pub guidance: String,
     /// Resume this conversation; `None` starts a new one.
     pub resume: Option<ConversationId>,
-    /// The folder the seat works in: its worktree, or the starter's own when the role says `same_folder`.
+    /// The folder the worker works in: its worktree, or the starter's own when the role says `same_folder`.
     pub directory: PathBuf,
-    pub at: SeatedAt,
+    pub at: WorkerAt,
     pub door: DoorAddress,
     /// The messages of a cut turn that the conversation holds and that its agent goes on with by itself, once started: not
     /// given to it again, and the end of that turn answers them. Empty for every other start.
@@ -81,7 +81,7 @@ failure!(
 failure!(
     /// Not certain that nothing of the message left us: the agent may have it, now or later. The caller must neither
     /// give it again as new (the agent might do it twice) nor take it for answered: it keeps the message recorded as
-    /// given, and what it does about one that may be lost is the seat's (marked as a retry for the next run, or put
+    /// given, and what it does about one that may be lost is the worker's (marked as a retry for the next run, or put
     /// in the person's inbox as perhaps lost).
     MaybeGiven,
     "maybe-given"
@@ -129,7 +129,7 @@ impl From<MaybeGiven> for NotGiven {
 
 /// One agent, driven by the runner. Each call may run beside the others: a stop never waits for a start or a hand-over.
 pub trait AgentBody: Send + Sync {
-    /// The ways this program can take a message; a way it lacks is lowered by `seat_rules::lowered`.
+    /// The ways this program can take a message; a way it lacks is lowered by `worker_rules::lowered`.
     fn ways(&self) -> &'static [Way];
     /// Whether the settings of `role` leave the program's own prompts off, as the program's adapter reads them.
     fn prompts_off(&self, role: &Role) -> bool;

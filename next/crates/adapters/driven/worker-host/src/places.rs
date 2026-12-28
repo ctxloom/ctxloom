@@ -4,8 +4,8 @@ use engine_ports::DATA_DIR_VARIABLE;
 use file_system::{Fs, Perms};
 use os::Mode;
 use process_env::EnvSnapshot;
-use seat_ports::SeatName;
-use tree_ports::valid_seat;
+use tree_ports::valid_worker;
+use worker_ports::WorkerName;
 
 use crate::HostError;
 
@@ -129,50 +129,52 @@ impl Places {
         Ok(self.roles_dir().join(format!("{}.json", name(role)?)))
     }
 
-    /// The worktrees of child seats: outside every repository.
+    /// The worktrees of child workers: outside every repository.
     pub fn trees_dir(&self) -> PathBuf {
         self.root.join("trees")
     }
 
-    pub fn seats_dir(&self) -> PathBuf {
-        self.root.join("seats")
+    pub fn workers_dir(&self) -> PathBuf {
+        self.root.join("workers")
     }
 
-    /// Everything of one seat: its lock, its log, its home.
-    pub fn seat_dir(&self, seat: &SeatName) -> Result<PathBuf, HostError> {
-        Ok(self.seats_dir().join(name(seat.as_str())?))
+    /// Everything of one worker: its lock, its log, its home.
+    pub fn worker_dir(&self, worker: &WorkerName) -> Result<PathBuf, HostError> {
+        Ok(self.workers_dir().join(name(worker.as_str())?))
     }
 
-    /// The file that is locked while the seat's runner lives.
-    pub fn runner_lock(&self, seat: &SeatName) -> Result<PathBuf, HostError> {
-        Ok(self.seat_dir(seat)?.join("runner.lock"))
+    /// The file that is locked while the worker's runner lives.
+    pub fn runner_lock(&self, worker: &WorkerName) -> Result<PathBuf, HostError> {
+        Ok(self.worker_dir(worker)?.join("runner.lock"))
     }
 
-    /// What the seat's runner says on its output and its error output: appended to over its runs.
-    pub fn runner_log(&self, seat: &SeatName) -> Result<PathBuf, HostError> {
-        Ok(self.seat_dir(seat)?.join("runner.log"))
+    /// What the worker's runner says on its output and its error output: appended to over its runs.
+    pub fn runner_log(&self, worker: &WorkerName) -> Result<PathBuf, HostError> {
+        Ok(self.worker_dir(worker)?.join("runner.log"))
     }
 
-    /// The run stores of the seat: one file for each run, kept until the seat is removed.
-    pub fn runs_dir(&self, seat: &SeatName) -> Result<PathBuf, HostError> {
-        Ok(self.seat_dir(seat)?.join("runs"))
+    /// The run stores of the worker: one file for each run, kept until the worker is removed.
+    pub fn runs_dir(&self, worker: &WorkerName) -> Result<PathBuf, HostError> {
+        Ok(self.worker_dir(worker)?.join("runs"))
     }
 
-    /// The store of one run of the seat: its stream alone, in a file of its own. The run's id is a name that can be a file's.
-    pub fn run_store(&self, seat: &SeatName, run: &str) -> Result<PathBuf, HostError> {
-        Ok(self.runs_dir(seat)?.join(format!("{}.db", run_name(run)?)))
-    }
-
-    /// Exists once everything that the run's runner was to tell its seat is told: the run's store is not opened again.
-    pub fn run_reported(&self, seat: &SeatName, run: &str) -> Result<PathBuf, HostError> {
+    /// The store of one run of the worker: its stream alone, in a file of its own. The run's id is a name that can be a file's.
+    pub fn run_store(&self, worker: &WorkerName, run: &str) -> Result<PathBuf, HostError> {
         Ok(self
-            .runs_dir(seat)?
+            .runs_dir(worker)?
+            .join(format!("{}.db", run_name(run)?)))
+    }
+
+    /// Exists once everything that the run's runner was to tell its worker is told: the run's store is not opened again.
+    pub fn run_reported(&self, worker: &WorkerName, run: &str) -> Result<PathBuf, HostError> {
+        Ok(self
+            .runs_dir(worker)?
             .join(format!("{}.reported", run_name(run)?)))
     }
 
-    /// The configuration folder of the seat's agent program (Claude's `CLAUDE_CONFIG_DIR`).
-    pub fn seat_home(&self, seat: &SeatName) -> Result<PathBuf, HostError> {
-        Ok(self.seat_dir(seat)?.join("home"))
+    /// The configuration folder of the worker's agent program (Claude's `CLAUDE_CONFIG_DIR`).
+    pub fn worker_home(&self, worker: &WorkerName) -> Result<PathBuf, HostError> {
+        Ok(self.worker_dir(worker)?.join("home"))
     }
 
     /// Makes `dir` and every folder above it that is not there, each `0700`. Only under the data directory.
@@ -208,7 +210,7 @@ impl Places {
 
 /// A run's id (`NAME.N`) as a file name: the parts are names, and no part is empty, so it is never a way out of its folder.
 fn run_name(run: &str) -> Result<&str, HostError> {
-    match !run.is_empty() && run.split('.').all(valid_seat) {
+    match !run.is_empty() && run.split('.').all(valid_worker) {
         true => Ok(run),
         false => Err(HostError::BadName {
             name: run.to_owned(),
@@ -218,7 +220,7 @@ fn run_name(run: &str) -> Result<&str, HostError> {
 
 /// A name that can be one folder or file name: never a way out of its folder.
 fn name(name: &str) -> Result<&str, HostError> {
-    match valid_seat(name) {
+    match valid_worker(name) {
         true => Ok(name),
         false => Err(HostError::BadName {
             name: name.to_owned(),

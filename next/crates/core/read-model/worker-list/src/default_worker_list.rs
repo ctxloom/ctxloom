@@ -1,28 +1,28 @@
-//! The list of the seats: one row for each seat, and one for each of its runs. A row changes only when its sequence is behind the
+//! The list of the workers: one row for each worker, and one for each of its runs. A row changes only when its sequence is behind the
 //! event's, so an event told again changes nothing.
 
 use angzarr_store_sqlite::sqlx::{self, SqlitePool};
-use seat_rules::run_number;
+use worker_rules::run_number;
 
-use seat::domain::{
-    AgentStarted, ClearWished, CloseAsked, HandedOver, LimitWaiting, RestartDue, RunEnded,
-    RunWished, RunnerConnected, SeatClosed, SeatGivenUp, SeatOpened, SeatStopped, StopWished,
-    TitleSet, TurnDone, WorktreeRecord,
-};
 use words::domain::{Ending, TurnEnd};
+use worker::domain::{
+    AgentStarted, ClearWished, CloseAsked, HandedOver, LimitWaiting, RestartDue, RunEnded,
+    RunWished, RunnerConnected, StopWished, TitleSet, TurnDone, WorkerClosed, WorkerGivenUp,
+    WorkerOpened, WorkerStopped, WorktreeRecord,
+};
 
 use crate::domain::*;
 use crate::table::{failed, pool_of, root_of, sequence_of, Change, V};
 
 /// `Default` is what the generated `register()` asks of every projector; a list with no pool fails each event as a bug.
 #[derive(Clone, Debug, Default)]
-pub struct DefaultSeatList {
+pub struct DefaultWorkerList {
     pub pool: Option<SqlitePool>,
 }
 
 fn change<'a>(sets: Vec<(&'static str, V)>, root_key: &'a str) -> Change<'a> {
     Change {
-        table: "seat_list",
+        table: "worker_list",
         sets,
         raw: Vec::new(),
         only: None,
@@ -30,12 +30,12 @@ fn change<'a>(sets: Vec<(&'static str, V)>, root_key: &'a str) -> Change<'a> {
     }
 }
 
-/// The seat's name from the id of one of its runs: what comes before the number.
-fn seat_of(run: &str) -> &str {
-    run.rsplit_once('.').map_or(run, |(seat, _)| seat)
+/// The worker's name from the id of one of its runs: what comes before the number.
+fn worker_of(run: &str) -> &str {
+    run.rsplit_once('.').map_or(run, |(worker, _)| worker)
 }
 
-impl DefaultSeatList {
+impl DefaultWorkerList {
     async fn row(
         &self,
         ctx: &ProjectionContext,
@@ -46,19 +46,23 @@ impl DefaultSeatList {
         let mut c = change(sets, "root");
         c.raw = raw;
         c.only = only;
-        c.apply(pool_of(self.pool.as_ref())?, ctx, "seat-list-write")
+        c.apply(pool_of(self.pool.as_ref())?, ctx, "worker-list-write")
             .await
     }
 }
 
-impl SeatList for DefaultSeatList {
-    async fn seat_opened(&mut self, e: &SeatOpened, ctx: &ProjectionContext) -> Result<(), Bug> {
+impl WorkerList for DefaultWorkerList {
+    async fn worker_opened(
+        &mut self,
+        e: &WorkerOpened,
+        ctx: &ProjectionContext,
+    ) -> Result<(), Bug> {
         let (folder, branch) = match &e.worktree.record {
             WorktreeRecord::Made(made) => (made.folder.clone(), made.branch.clone()),
             WorktreeRecord::Without(without) => (without.folder.clone(), String::new()),
         };
         sqlx::query(
-            "INSERT OR IGNORE INTO seat_list (root, sequence, name, kind, orchestrator, role, program, model, folder, branch, title, prompts_off)
+            "INSERT OR IGNORE INTO worker_list (root, sequence, name, kind, orchestrator, role, program, model, folder, branch, title, prompts_off)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(root_of(ctx))
@@ -76,13 +80,13 @@ impl SeatList for DefaultSeatList {
         .execute(pool_of(self.pool.as_ref())?)
         .await
         .map(|_| ())
-        .map_err(|why| failed("seat-list-write", &why))
+        .map_err(|why| failed("worker-list-write", &why))
     }
 
     async fn run_wished(&mut self, e: &RunWished, ctx: &ProjectionContext) -> Result<(), Bug> {
-        let number = run_number(seat_of(&e.run), &e.run).map_or(0, i64::from);
+        let number = run_number(worker_of(&e.run), &e.run).map_or(0, i64::from);
         sqlx::query(
-            "INSERT OR IGNORE INTO seat_runs (root, run, number, since, sequence) VALUES (?, ?, ?, ?, ?)",
+            "INSERT OR IGNORE INTO worker_runs (root, run, number, since, sequence) VALUES (?, ?, ?, ?, ?)",
         )
         .bind(root_of(ctx))
         .bind(&e.run)
@@ -91,7 +95,7 @@ impl SeatList for DefaultSeatList {
         .bind(sequence_of(ctx))
         .execute(pool_of(self.pool.as_ref())?)
         .await
-        .map_err(|why| failed("seat-list-write", &why))?;
+        .map_err(|why| failed("worker-list-write", &why))?;
         self.row(
             ctx,
             vec![
@@ -121,13 +125,13 @@ impl SeatList for DefaultSeatList {
         let epoch = angzarr_embedded::Timestamp::UNIX_EPOCH;
         // From the moment its runner reported, by the runner's clock; a fact that names none leaves the wish's.
         if e.at != epoch {
-            sqlx::query("UPDATE seat_runs SET since = ? WHERE root = ? AND run = ?")
+            sqlx::query("UPDATE worker_runs SET since = ? WHERE root = ? AND run = ?")
                 .bind(e.at.as_second())
                 .bind(root_of(ctx))
                 .bind(&e.run)
                 .execute(pool_of(self.pool.as_ref())?)
                 .await
-                .map_err(|why| failed("seat-list-write", &why))?;
+                .map_err(|why| failed("worker-list-write", &why))?;
         }
         let mut sets = vec![("connected", true.into())];
         if e.at != epoch {
@@ -163,7 +167,7 @@ impl SeatList for DefaultSeatList {
 
     async fn turn_done(&mut self, e: &TurnDone, ctx: &ProjectionContext) -> Result<(), Bug> {
         let n = e.messages.len();
-        // A turn that was cut on purpose is done, as the seat's own mailbox has it: what it held is not waited for, and the seat that
+        // A turn that was cut on purpose is done, as the worker's own mailbox has it: what it held is not waited for, and the worker that
         // has nothing else is idle. A usage limit answers nothing.
         if e.how == TurnEnd::Cut {
             return self
@@ -192,7 +196,7 @@ impl SeatList for DefaultSeatList {
         .await
     }
 
-    /// The program waits out its limit: shown as at it, until when it said (the restart's own columns, which a live seat has none of).
+    /// The program waits out its limit: shown as at it, until when it said (the restart's own columns, which a live worker has none of).
     async fn limit_waiting(
         &mut self,
         e: &LimitWaiting,
@@ -210,7 +214,7 @@ impl SeatList for DefaultSeatList {
     async fn run_ended(&mut self, e: &RunEnded, ctx: &ProjectionContext) -> Result<(), Bug> {
         let pool = pool_of(self.pool.as_ref())?;
         sqlx::query(
-            "UPDATE seat_runs SET until = ?, ended = 1, ending = ?, code = ?, signal = ?, cause = ?, detail = ?
+            "UPDATE worker_runs SET until = ?, ended = 1, ending = ?, code = ?, signal = ?, cause = ?, detail = ?
              WHERE root = ? AND run = ? AND ended = 0",
         )
         .bind(e.at.as_second())
@@ -223,7 +227,7 @@ impl SeatList for DefaultSeatList {
         .bind(&e.run)
         .execute(pool)
         .await
-        .map_err(|why| failed("seat-list-write", &why))?;
+        .map_err(|why| failed("worker-list-write", &why))?;
         self.row(
             ctx,
             vec![
@@ -271,7 +275,11 @@ impl SeatList for DefaultSeatList {
         .await
     }
 
-    async fn seat_given_up(&mut self, e: &SeatGivenUp, ctx: &ProjectionContext) -> Result<(), Bug> {
+    async fn worker_given_up(
+        &mut self,
+        e: &WorkerGivenUp,
+        ctx: &ProjectionContext,
+    ) -> Result<(), Bug> {
         self.row(
             ctx,
             vec![
@@ -286,13 +294,13 @@ impl SeatList for DefaultSeatList {
     }
 
     async fn stop_wished(&mut self, e: &StopWished, ctx: &ProjectionContext) -> Result<(), Bug> {
-        sqlx::query("UPDATE seat_runs SET by = ? WHERE root = ? AND run = ?")
+        sqlx::query("UPDATE worker_runs SET by = ? WHERE root = ? AND run = ?")
             .bind(&e.by)
             .bind(root_of(ctx))
             .bind(&e.run)
             .execute(pool_of(self.pool.as_ref())?)
             .await
-            .map_err(|why| failed("seat-list-write", &why))?;
+            .map_err(|why| failed("worker-list-write", &why))?;
         self.row(
             ctx,
             vec![("stopping", true.into())],
@@ -302,7 +310,11 @@ impl SeatList for DefaultSeatList {
         .await
     }
 
-    async fn seat_stopped(&mut self, _: &SeatStopped, ctx: &ProjectionContext) -> Result<(), Bug> {
+    async fn worker_stopped(
+        &mut self,
+        _: &WorkerStopped,
+        ctx: &ProjectionContext,
+    ) -> Result<(), Bug> {
         self.row(
             ctx,
             vec![("stopped", true.into()), ("due_at", 0.into())],
@@ -317,7 +329,11 @@ impl SeatList for DefaultSeatList {
             .await
     }
 
-    async fn seat_closed(&mut self, _: &SeatClosed, ctx: &ProjectionContext) -> Result<(), Bug> {
+    async fn worker_closed(
+        &mut self,
+        _: &WorkerClosed,
+        ctx: &ProjectionContext,
+    ) -> Result<(), Bug> {
         self.row(
             ctx,
             vec![

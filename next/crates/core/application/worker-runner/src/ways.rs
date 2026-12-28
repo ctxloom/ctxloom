@@ -1,7 +1,7 @@
 //! The ways a program takes a message, as the program's adapter lists its deliveries.
 
 use agent_feed_port::MessageDelivery;
-use seat_rules::Way;
+use worker_rules::Way;
 
 /// The ways of `deliveries`, as a static list: a wake is always taken, and a list of the adapter's that leaves out the
 /// wake still has one.

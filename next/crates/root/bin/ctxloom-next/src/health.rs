@@ -7,10 +7,10 @@ use std::time::{Duration, SystemTime};
 
 use file_system::Fs;
 use local_record::{Keepalive, Record};
-use seat_host::Places;
 use tonic_health::pb::health_check_response::ServingStatus;
 use tonic_health::pb::health_client::HealthClient;
 use tonic_health::pb::HealthCheckRequest;
+use worker_host::Places;
 
 /// How long a look at the daemon waits for its answer.
 const LOOK: Duration = Duration::from_secs(2);

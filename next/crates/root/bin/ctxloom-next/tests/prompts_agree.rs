@@ -12,9 +12,9 @@ mod claude_mode;
 use claude_mode::claude_mode;
 use engine_claude::Claude;
 use engine_ports::{Engine, LaunchSurfaces, PrepareRequest, SessionHome};
-use seat_config::{admit_role, read_settings};
-use seat_ports::Refusal;
 use test_dir::TestDir;
+use worker_config::{admit_role, read_settings};
+use worker_ports::Refusal;
 
 fn fs() -> file_system::Os {
     file_system::Os::new(os::host(), Path::new("/")).unwrap()

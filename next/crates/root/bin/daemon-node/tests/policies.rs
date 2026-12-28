@@ -1,4 +1,4 @@
-//! The policies to the run: a message that the seat accepted for a run that lives is posted to it, and a stop is asked of it, in a
+//! The policies to the run: a message that the worker accepted for a run that lives is posted to it, and a stop is asked of it, in a
 //! policy of its own so that it is never behind a message that cannot be delivered. A post that the run refuses is answered with
 //! nothing, and the next run is given the message.
 
@@ -9,11 +9,11 @@ use std::time::Duration;
 use angzarr_embedded::markup::AggregateRoot as _;
 use common::*;
 use daemon_app::work::Work;
-use seat_ports::{CallId, PersonKeeper as _, SendTo, Way};
+use worker_ports::{CallId, PersonKeeper as _, SendTo, Way};
 
-fn sending(seat: &str, text: &str) -> SendTo {
+fn sending(worker: &str, text: &str) -> SendTo {
     SendTo {
-        seat: seat.into(),
+        worker: worker.into(),
         way: Way::Wake,
         text: text.to_owned(),
     }
@@ -30,7 +30,7 @@ async fn working_child(
     node: &Node,
     runner: &mut Runner,
     call: &str,
-) -> (String, String, seat_ports::Held) {
+) -> (String, String, worker_ports::Held) {
     let (orchestrator, _) = open_terminal(node, &format!("{call}-orchestrator"), "planner").await;
     let child = open_child(world, &orchestrator, call, "dev").await;
     let run = format!("{child}.1");
@@ -43,7 +43,7 @@ async fn working_child(
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_message_that_the_seat_accepted_for_a_run_that_lives_is_posted_to_it() {
+async fn a_message_that_the_worker_accepted_for_a_run_that_lives_is_posted_to_it() {
     let world = World::new("post-to-run");
     let node = world.start().await;
     let mut runner = Runner::start(&world, "runner.db").await;
@@ -72,7 +72,7 @@ async fn a_message_that_the_seat_accepted_for_a_run_that_lives_is_posted_to_it()
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_stop_is_not_behind_a_message_that_cannot_be_delivered_and_no_other_seat_is_blocked() {
+async fn a_stop_is_not_behind_a_message_that_cannot_be_delivered_and_no_other_worker_is_blocked() {
     let world = World::new("stop-not-behind");
     let node = world.start().await;
     let mut runner = Runner::start(&world, "runner.db").await;
@@ -102,7 +102,7 @@ async fn a_stop_is_not_behind_a_message_that_cannot_be_delivered_and_no_other_se
             keeper
                 .send(CallId::from("to-b"), sending(&to_b, "lost on the way"))
                 .await
-                .expect("accepted by the seat");
+                .expect("accepted by the worker");
         }
     })
     .await;
@@ -121,7 +121,7 @@ async fn a_stop_is_not_behind_a_message_that_cannot_be_delivered_and_no_other_se
         .await;
     assert_eq!(dead, 1, "one message set aside");
 
-    // A message to `a` goes through: no other seat is blocked.
+    // A message to `a` goes through: no other worker is blocked.
     node.on({
         let keeper = keeper.clone();
         async move {
@@ -143,7 +143,7 @@ async fn a_stop_is_not_behind_a_message_that_cannot_be_delivered_and_no_other_se
     back.listen(&run_b).await;
     node.on(async move {
         keeper
-            .stop_seat(CallId::from("stop-b"), stop_b.as_str().into())
+            .stop_worker(CallId::from("stop-b"), stop_b.as_str().into())
             .await
     })
     .await
@@ -156,7 +156,7 @@ async fn a_stop_is_not_behind_a_message_that_cannot_be_delivered_and_no_other_se
     node.shutdown().await;
 }
 
-/// A run that is over refuses a post. The seat hears of the end by the runner's fact either before or after: both orders leave the
+/// A run that is over refuses a post. The worker hears of the end by the runner's fact either before or after: both orders leave the
 /// message waiting, and the next run is given it.
 async fn refused_and_given_by_the_next(end_first: bool) {
     let world = World::new(if end_first {
@@ -169,11 +169,11 @@ async fn refused_and_given_by_the_next(end_first: bool) {
     let (child, run, _lock) = working_child(&world, &node, &mut runner, "c1").await;
     let keeper = node.daemon().keeper();
 
-    // The run is over in the runner's store, and the seat does not know yet.
+    // The run is over in the runner's store, and the worker does not know yet.
     let over = runner
         .run()
         .record_run_over(run::domain::RunRoot::of(
-            angzarr_embedded::v1::Uuid::from_bytes(seat_rules::run_root(&run)),
+            angzarr_embedded::v1::Uuid::from_bytes(worker_rules::run_root(&run)),
         ))
         .ending(words::domain::Ending::Killed)
         .code(0)
@@ -207,7 +207,7 @@ async fn refused_and_given_by_the_next(end_first: bool) {
     }
     quiet(&node).await;
 
-    // The refusal was answered with nothing: no dead letter, and the seat carries on. The restart is due after the first wait.
+    // The refusal was answered with nothing: no dead letter, and the worker carries on. The restart is due after the first wait.
     let letters = node
         .on({
             let app = std::sync::Arc::clone(&node.daemon().app);
@@ -221,7 +221,7 @@ async fn refused_and_given_by_the_next(end_first: bool) {
         .await;
     assert_eq!(letters, 0, "a refused post leaves nothing set aside");
     world.advance(FIRST_WAIT + Duration::from_secs(1));
-    // The alarm clock looks when the clock moved, and the seat wishes the next run.
+    // The alarm clock looks when the clock moved, and the worker wishes the next run.
     let second = format!("{child}.2");
     wait_for_event(&node, &child, "RunWished", 2).await;
     runner.listen(&second).await;
@@ -244,7 +244,7 @@ async fn a_post_refused_by_an_ended_run_is_given_by_the_next_when_the_post_was_m
 
 /// Two messages to a run that nobody serves: the first is set aside, the second is recorded behind it and waits there. Neither is
 /// handled again by itself; the stream stays quiet from here on.
-async fn two_set_aside(world: &World, node: &Node) -> (String, String, seat_ports::Held) {
+async fn two_set_aside(world: &World, node: &Node) -> (String, String, worker_ports::Held) {
     let (planner, _) = open_terminal(node, "orchestrator", "planner").await;
     let child = open_child(world, &planner, "c1", "dev").await;
     let run = format!("{child}.1");
@@ -257,12 +257,12 @@ async fn two_set_aside(world: &World, node: &Node) -> (String, String, seat_port
     gone.shutdown().await;
     let keeper = node.daemon().keeper();
     for (call, text) in [("m1", "first"), ("m2", "second")] {
-        let (keeper, seat) = (keeper.clone(), child.clone());
+        let (keeper, worker) = (keeper.clone(), child.clone());
         node.on(async move {
             keeper
-                .send(CallId::from(call), sending(&seat, text))
+                .send(CallId::from(call), sending(&worker, text))
                 .await
-                .expect("accepted by the seat")
+                .expect("accepted by the worker")
         })
         .await;
         quiet(node).await;
@@ -275,7 +275,7 @@ fn posted(events: &[String]) -> usize {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_put_back_of_a_seat_leaves_no_message_waiting_behind_the_one_that_was_set_aside() {
+async fn a_put_back_of_a_worker_leaves_no_message_waiting_behind_the_one_that_was_set_aside() {
     let world = World::new("put-back-behind");
     let node = world.start().await;
     let (child, run, _lock) = two_set_aside(&world, &node).await;
@@ -283,7 +283,7 @@ async fn a_put_back_of_a_seat_leaves_no_message_waiting_behind_the_one_that_was_
     back.listen(&run).await;
     let work = Work::new(daemon_app::shop::Handle::default(), world.outside());
     work.handle.fill(std::sync::Arc::clone(&node.daemon().app));
-    daemon_app::default_watch_runner::put_back_seat(&work, &child).await;
+    daemon_app::default_watch_runner::put_back_worker(&work, &child).await;
     // angzarr goes on with the stream by itself, as the bus's ordinary work and not part of the call: the App's quiet is its end.
     let app = std::sync::Arc::clone(&node.daemon().app);
     node.on(async move { app.quiet().await }).await;

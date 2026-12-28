@@ -78,7 +78,7 @@ impl Tail {
     }
 }
 
-/// What the daemon said it holds of the seat's latest turn.
+/// What the daemon said it holds of the worker's latest turn.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Held(Option<TextHeld>);
 

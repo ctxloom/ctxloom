@@ -1,4 +1,4 @@
-//! Damaged run records and set-aside (SEAT-STORE), and what an upgrade does to a runner (RUN-PLACE-005).
+//! Damaged run records and set-aside (WORKER-STORE), and what an upgrade does to a runner (RUN-PLACE-005).
 
 use serde_json::json;
 
@@ -15,7 +15,7 @@ pub fn add(t: &mut Vec<Sentence>) {
     old_agent(t);
 }
 
-/// What a file of a process of the seat's runner may grow to. A disk with no room is made for that process alone, by a limit on the
+/// What a file of a process of the worker's runner may grow to. A disk with no room is made for that process alone, by a limit on the
 /// size of a file (`RLIMIT_FSIZE`), since a small file system cannot be had without rights. It shows what a write that is refused
 /// does to the runner, and not what a real disk does besides (a medium that is full for everybody, a file that is cut short half
 /// way): a write that begins beyond the limit is refused whole, and ends with an error and no signal (the signal is ignored there).
@@ -50,14 +50,14 @@ fn disk(t: &mut Vec<Sentence>) {
         t,
         r#"the disk has no room left for the run's record"#,
         |w, _| {
-            let seat = w.cur.clone();
-            let pids = w.require_runner(&seat)?;
+            let worker = w.cur.clone();
+            let pids = w.require_runner(&worker)?;
             limit_files(&pids, NO_ROOM)
         },
     );
     sentence(t, r#"the disk has room again"#, |w, _| {
-        let seat = w.cur.clone();
-        let pids = w.runner_of(&seat);
+        let worker = w.cur.clone();
+        let pids = w.runner_of(&worker);
         limit_files(&pids, libc::RLIM_INFINITY)
     });
 }
@@ -65,20 +65,20 @@ fn disk(t: &mut Vec<Sentence>) {
 /// What a daemon of another protocol is, in a test home: the home names the version, a daemon is stopped and the next command starts
 /// one, which speaks that version, as do the runners it starts. A runner that runs goes on with the version it began with.
 pub fn replaced_by_another_protocol(w: &mut World) -> Check {
-    let seat = w.cur.clone();
-    let learned = crate::driver::layout::moments::upgrade_learned(&seat);
+    let worker = w.cur.clone();
+    let learned = crate::driver::layout::moments::upgrade_learned(&worker);
     // Held where the runner has learned that its daemon cannot be talked to, so that the step ends when it has, and not before.
     w.d.moments
         .hold(&learned)
         .map_err(|e| wrong(e.to_string()))?;
     w.armed.push(learned.clone());
     std::fs::write(
-        w.d.test.join(seat_test_support::PROTOCOL_FILE),
-        format!("{}\n", seat_ports::PROTOCOL + 1),
+        w.d.test.join(worker_test_support::PROTOCOL_FILE),
+        format!("{}\n", worker_ports::PROTOCOL + 1),
     )
     .map_err(|e| wrong(e.to_string()))?;
     w.cmd("ctxloom daemon stop")?;
-    w.cmd("ctxloom seat list")?;
+    w.cmd("ctxloom worker list")?;
     super::when::expect_daemon(w)?;
     w.d.moments
         .wait_held(&learned, 1)
@@ -92,7 +92,7 @@ pub fn replaced_by_another_protocol(w: &mut World) -> Check {
 fn daemon(t: &mut Vec<Sentence>) {
     sentence(
         t,
-        r#"the daemon is replaced by a version that does not speak the protocol of (?:the child's|the seat's) runner"#,
+        r#"the daemon is replaced by a version that does not speak the protocol of (?:the child's|the worker's) runner"#,
         |w, _| replaced_by_another_protocol(w),
     );
     sentence(
@@ -128,30 +128,30 @@ fn daemon(t: &mut Vec<Sentence>) {
     );
     sentence(
         t,
-        r#"@Q is not given again when the seat goes on"#,
+        r#"@Q is not given again when the worker goes on"#,
         |w, a| {
-            let seat = w.cur.clone();
-            let before = w.runs_of(&seat).len();
-            if w.seats.get(&seat).is_none_or(|s| s.own) {
-                super::when::resume(w, &seat)?;
+            let worker = w.cur.clone();
+            let before = w.runs_of(&worker).len();
+            if w.workers.get(&worker).is_none_or(|s| s.own) {
+                super::when::resume(w, &worker)?;
             } else {
                 // A child that was ended for an upgrade, with nothing waiting, goes on with the next message.
-                w.cmd(&format!("ctxloom seat send {seat} wake \"carry on\""))?;
-                w.wait_agent(&seat, "a new run's start", |ev| {
+                w.cmd(&format!("ctxloom worker send {worker} wake \"carry on\""))?;
+                w.wait_agent(&worker, "a new run's start", |ev| {
                     crate::world::runs_from(ev).len() > before
                 })?;
             }
-            w.wait_agent(&seat, "the new run to be ready", |ev| {
+            w.wait_agent(&worker, "the new run to be ready", |ev| {
                 crate::world::runs_from(ev).len() > before
             })?;
             let run = w
-                .runs_of(&seat)
+                .runs_of(&worker)
                 .last()
                 .cloned()
                 .ok_or_else(|| wrong("no agent was started"))?;
             // What the new agent has been given is looked at after what it is to be given is there: a repeat is on its way, if any.
             w.settle();
-            let run = w.runs_of(&seat).last().cloned().unwrap_or(run);
+            let run = w.runs_of(&worker).last().cloned().unwrap_or(run);
             expect(!run.received.iter().any(|r| r == a.get(1)), || {
                 format!(
                     "the new agent was given {:?} again: {:?}",
@@ -163,7 +163,7 @@ fn daemon(t: &mut Vec<Sentence>) {
     );
     sentence(
         t,
-        r#"Alice runs "ctxloom seat resume ([^"]*)" in that terminal"#,
+        r#"Alice runs "ctxloom worker resume ([^"]*)" in that terminal"#,
         |w, a| super::when::resume(w, a.get(1)),
     );
 }
@@ -172,17 +172,17 @@ fn daemon(t: &mut Vec<Sentence>) {
 const GARBAGE: &[u8] =
     b"this is not a database, and it is long enough to be taken for the header of one";
 
-fn runs_dir(w: &World, seat: &str) -> std::path::PathBuf {
-    w.d.data.join("seats").join(seat).join("runs")
+fn runs_dir(w: &World, worker: &str) -> std::path::PathBuf {
+    w.d.data.join("workers").join(worker).join("runs")
 }
 
-/// The seat has no agent that runs and its newest record is spoilt: stopped, waited for until its runner has gone (which is
+/// The worker has no agent that runs and its newest record is spoilt: stopped, waited for until its runner has gone (which is
 /// when its record is let go of), and then overwritten with bytes that are no database.
-pub fn spoil(w: &mut World, seat: &str) -> Check {
-    w.cmd(&format!("ctxloom seat stop {seat}"))?;
-    let run = w.runs_of(seat).last().cloned().ok_or_else(|| {
+pub fn spoil(w: &mut World, worker: &str) -> Check {
+    w.cmd(&format!("ctxloom worker stop {worker}"))?;
+    let run = w.runs_of(worker).last().cloned().ok_or_else(|| {
         wrong(format!(
-            "no agent of {seat} was started, so there is no record"
+            "no agent of {worker} was started, so there is no record"
         ))
     })?;
     expect(
@@ -190,14 +190,14 @@ pub fn spoil(w: &mut World, seat: &str) -> Check {
             u32::try_from(run.pid).unwrap_or(0),
             crate::agent_handle::deadline(),
         ),
-        || format!("the agent of {seat} still runs"),
+        || format!("the agent of {worker} still runs"),
     )?;
-    for pid in w.runner_of(seat) {
+    for pid in w.runner_of(worker) {
         expect(w.d.wait_gone(pid, crate::agent_handle::deadline()), || {
-            format!("the runner of {seat} still runs")
+            format!("the runner of {worker} still runs")
         })?;
     }
-    let dir = runs_dir(w, seat);
+    let dir = runs_dir(w, worker);
     let mut files: Vec<std::path::PathBuf> = std::fs::read_dir(&dir)
         .map_err(|e| wrong(format!("{}: {e}", dir.display())))?
         .flatten()
@@ -207,7 +207,7 @@ pub fn spoil(w: &mut World, seat: &str) -> Check {
     files.sort();
     let file = files
         .pop()
-        .ok_or_else(|| wrong(format!("{seat} has no run record in {}", dir.display())))?;
+        .ok_or_else(|| wrong(format!("{worker} has no run record in {}", dir.display())))?;
     for extra in ["-wal", "-shm"] {
         let mut beside = file.clone().into_os_string();
         beside.push(extra);
@@ -215,7 +215,7 @@ pub fn spoil(w: &mut World, seat: &str) -> Check {
     }
     std::fs::write(&file, GARBAGE).map_err(|e| wrong(e.to_string()))?;
     w.damaged.insert(
-        seat.to_owned(),
+        worker.to_owned(),
         Damaged {
             file,
             bytes: GARBAGE.to_vec(),
@@ -224,23 +224,23 @@ pub fn spoil(w: &mut World, seat: &str) -> Check {
     Ok(())
 }
 
-fn damaged_of<'a>(w: &'a World, seat: &str) -> Result<&'a Damaged, crate::reasons::Failure> {
+fn damaged_of<'a>(w: &'a World, worker: &str) -> Result<&'a Damaged, crate::reasons::Failure> {
     w.damaged
-        .get(seat)
-        .ok_or_else(|| wrong(format!("no run record of {seat} was spoilt")))
+        .get(worker)
+        .ok_or_else(|| wrong(format!("no run record of {worker} was spoilt")))
 }
 
 fn records(t: &mut Vec<Sentence>) {
     sentence(t, r#"its orchestrator sends @Q a wake"#, |w, a| {
-        let seat = a.get(1);
+        let worker = a.get(1);
         let boss = w
-            .seats
-            .get(seat)
+            .workers
+            .get(worker)
             .and_then(|s| s.orchestrator.clone())
-            .ok_or_else(|| wrong(format!("{seat} has no orchestrator")))?;
-        w.cur = seat.to_owned();
+            .ok_or_else(|| wrong(format!("{worker} has no orchestrator")))?;
+        w.cur = worker.to_owned();
         w.agent(&boss)
-            .order(&json!({"op":"mcp","server":"","tool":"message_send","args":{"to":seat,"text":"now the docs","way":"wake"},"label":"wake-damaged"}))
+            .order(&json!({"op":"mcp","server":"","tool":"message_send","args":{"to":worker,"text":"now the docs","way":"wake"},"label":"wake-damaged"}))
             .map_err(|e| wrong(e.to_string()))?;
         w.wait_agent(&boss, "have the answer to message_send", |ev| {
             ev.iter()
@@ -252,11 +252,11 @@ fn records(t: &mut Vec<Sentence>) {
         t,
         r#"Alice is told that the run record of @Q cannot be opened"#,
         |w, a| {
-            let seat = a.get(1);
+            let worker = a.get(1);
             let until = std::time::Instant::now() + w.list_wait;
             let mut entries;
             loop {
-                entries = w.inbox_of(KIND_NOTICE, seat)?;
+                entries = w.inbox_of(KIND_NOTICE, worker)?;
                 let told = entries.iter().any(|e| e.what.contains("cannot be opened"));
                 if told || std::time::Instant::now() >= until {
                     break;
@@ -266,21 +266,21 @@ fn records(t: &mut Vec<Sentence>) {
             let told = entries
                 .iter()
                 .find(|e| e.what.contains("cannot be opened"))
-                .ok_or_else(|| wrong(format!("the inbox does not say that the record of {seat} cannot be opened: {entries:?}")))?;
+                .ok_or_else(|| wrong(format!("the inbox does not say that the record of {worker} cannot be opened: {entries:?}")))?;
             // The list cuts a long line; `inbox show` has the whole: where the record lies, and what to do.
             let whole = w.json(&format!("inbox show {}", told.name))?;
             let detail = whole["detail"].as_str().unwrap_or_default().to_owned();
-            let file = damaged_of(w, seat)
+            let file = damaged_of(w, worker)
                 .map_or_else(|_| String::new(), |d| d.file.display().to_string());
             expect(
                 detail.contains(&file) && detail.contains("set-aside-record"),
                 || format!("the entry does not say where the record is, and what to do: {detail}"),
             )?;
-            // A seat of her own is resumed on her terminal, which says it too.
-            if w.seats.get(seat).is_some_and(|s| s.own) {
+            // A worker of her own is resumed on her terminal, which says it too.
+            if w.workers.get(worker).is_some_and(|s| s.own) {
                 let screen = w
-                    .seats
-                    .get(seat)
+                    .workers
+                    .get(worker)
                     .and_then(|s| s.terminal.as_ref())
                     .map(crate::driver::Terminal::screen)
                     .unwrap_or_default();
@@ -298,8 +298,8 @@ fn set_aside(t: &mut Vec<Sentence>) {
         t,
         r#"the damaged record is unchanged and in its place"#,
         |w, _| {
-            let seat = w.cur.clone();
-            let d = damaged_of(w, &seat)?;
+            let worker = w.cur.clone();
+            let d = damaged_of(w, &worker)?;
             let now =
                 std::fs::read(&d.file).map_err(|e| wrong(format!("{}: {e}", d.file.display())))?;
             expect(now == d.bytes, || {
@@ -311,26 +311,26 @@ fn set_aside(t: &mut Vec<Sentence>) {
         t,
         r#"Alice has the run record of @Q set aside, and resumes @Q"#,
         |w, a| {
-            let seat = a.get(1).to_owned();
-            w.cmd(&format!("ctxloom seat set-aside-record {seat}"))?;
+            let worker = a.get(1).to_owned();
+            w.cmd(&format!("ctxloom worker set-aside-record {worker}"))?;
             let ran = w.last()?.clone();
             expect(ran.succeeded(), || {
                 format!("`{}` failed: {}", ran.line, ran.said())
             })?;
             w.aside_said = ran.stdout.clone();
-            let kept = w.damaged.get(&seat).cloned();
+            let kept = w.damaged.get(&worker).cloned();
             // The record is aside now: a resume goes on as any other.
-            w.damaged.remove(&seat);
+            w.damaged.remove(&worker);
             if let Some(d) = kept {
-                w.damaged.insert(format!("{seat} (set aside)"), d);
+                w.damaged.insert(format!("{worker} (set aside)"), d);
             }
-            super::when::resume(w, &seat)
+            super::when::resume(w, &worker)
         },
     );
     sentence(t, r#"its run is on record in a new record"#, |w, _| {
-        let seat = w.cur.clone();
-        let old = damaged_of_aside(w, &seat)?;
-        let files: Vec<String> = std::fs::read_dir(runs_dir(w, &seat))
+        let worker = w.cur.clone();
+        let old = damaged_of_aside(w, &worker)?;
+        let files: Vec<String> = std::fs::read_dir(runs_dir(w, &worker))
             .map_err(|e| wrong(e.to_string()))?
             .flatten()
             .map(|e| e.file_name().to_string_lossy().into_owned())
@@ -348,9 +348,9 @@ fn set_aside(t: &mut Vec<Sentence>) {
         t,
         r#"the damaged record is unchanged, and Alice was told where it is"#,
         |w, _| {
-            let seat = w.cur.clone();
-            let old = damaged_of_aside(w, &seat)?;
-            let dir = runs_dir(w, &seat);
+            let worker = w.cur.clone();
+            let old = damaged_of_aside(w, &worker)?;
+            let dir = runs_dir(w, &worker);
             let name = old
                 .file
                 .file_name()
@@ -382,19 +382,22 @@ fn set_aside(t: &mut Vec<Sentence>) {
     );
 }
 
-fn damaged_of_aside<'a>(w: &'a World, seat: &str) -> Result<&'a Damaged, crate::reasons::Failure> {
+fn damaged_of_aside<'a>(
+    w: &'a World,
+    worker: &str,
+) -> Result<&'a Damaged, crate::reasons::Failure> {
     w.damaged
-        .get(&format!("{seat} (set aside)"))
-        .ok_or_else(|| wrong(format!("no run record of {seat} was set aside")))
+        .get(&format!("{worker} (set aside)"))
+        .ok_or_else(|| wrong(format!("no run record of {worker} was set aside")))
 }
 
-/// The agent of the seat's newest run, as a process: the one that its runner left behind.
-fn old_agent_pid(w: &World, seat: &str) -> Result<u32, crate::reasons::Failure> {
+/// The agent of the worker's newest run, as a process: the one that its runner left behind.
+fn old_agent_pid(w: &World, worker: &str) -> Result<u32, crate::reasons::Failure> {
     let run = w
-        .runs_of(seat)
+        .runs_of(worker)
         .last()
         .cloned()
-        .ok_or_else(|| wrong(format!("no agent of {seat} was started")))?;
+        .ok_or_else(|| wrong(format!("no agent of {worker} was started")))?;
     u32::try_from(run.pid).map_err(|_| wrong("the agent's number is none"))
 }
 
@@ -403,18 +406,18 @@ fn old_agent(t: &mut Vec<Sentence>) {
         t,
         r#"its old agent runs where ctxloom cannot end it, and has written nothing for 3 hours"#,
         |w, _| {
-            let seat = w.cur.clone();
-            let pid = old_agent_pid(w, &seat)?;
+            let worker = w.cur.clone();
+            let pid = old_agent_pid(w, &worker)?;
             let dir = w.d.test.join("cannot-end");
             std::fs::create_dir_all(&dir).map_err(|e| wrong(e.to_string()))?;
             std::fs::write(dir.join(pid.to_string()), "").map_err(|e| wrong(e.to_string()))?;
-            w.old_agents.insert(seat.clone());
+            w.old_agents.insert(worker.clone());
             expect(w.d.is_alive(pid), || {
-                format!("the old agent of {seat} does not run")
+                format!("the old agent of {worker} does not run")
             })?;
             // It is silent (held), and three hours go by on ctxloom's clock: what is waited for is its exit, and its silence says
-            // nothing. A seat of a person has nothing that sleeps on the clock, and no time can be waited out there.
-            if w.seats.get(&seat).is_some_and(|s| !s.own) {
+            // nothing. A worker of a person has nothing that sleeps on the clock, and no time can be waited out there.
+            if w.workers.get(&worker).is_some_and(|s| !s.own) {
                 w.pass(std::time::Duration::from_secs(3 * 3600))?;
             }
             Ok(())
@@ -422,15 +425,15 @@ fn old_agent(t: &mut Vec<Sentence>) {
     );
     sentence(t, r#"the daemon has noticed the loss"#, |w, _| {
         // The run's end is on record: the loss was seen by the lock, and not by any silence.
-        let seat = w.cur.clone();
+        let worker = w.cur.clone();
         let until = std::time::Instant::now() + w.list_wait;
         loop {
             let ended = w
-                .seat_info(&seat)
+                .worker_info(&worker)
                 .map(|i| i.runs.first().is_some_and(|r| r.ended()))
                 .unwrap_or(false);
             if ended || std::time::Instant::now() >= until {
-                return expect(ended, || format!("the run of {seat} is not shown ended"));
+                return expect(ended, || format!("the run of {worker} is not shown ended"));
             }
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
@@ -439,13 +442,13 @@ fn old_agent(t: &mut Vec<Sentence>) {
         t,
         r#"Alice is told that the old agent of @Q is still running, and where"#,
         |w, a| {
-            let seat = a.get(1);
-            let pid = old_agent_pid(w, seat)?;
+            let worker = a.get(1);
+            let pid = old_agent_pid(w, worker)?;
             let until = std::time::Instant::now() + w.list_wait;
             let mut told;
             loop {
                 told = w
-                    .inbox_of(KIND_NOTICE, seat)?
+                    .inbox_of(KIND_NOTICE, worker)?
                     .into_iter()
                     .find(|e| e.what.contains("still runs"));
                 if told.is_some() || std::time::Instant::now() >= until {
@@ -455,7 +458,7 @@ fn old_agent(t: &mut Vec<Sentence>) {
             }
             let told = told.ok_or_else(|| {
                 wrong(format!(
-                    "the inbox does not say that the old agent of {seat} still runs"
+                    "the inbox does not say that the old agent of {worker} still runs"
                 ))
             })?;
             let whole = w.json(&format!("inbox show {}", told.name))?;
@@ -463,10 +466,10 @@ fn old_agent(t: &mut Vec<Sentence>) {
             expect(detail.contains(&format!("process {pid}")), || {
                 format!("the entry does not say where the old agent runs (process {pid}): {detail}")
             })?;
-            if w.seats.get(seat).is_some_and(|s| s.own) {
+            if w.workers.get(worker).is_some_and(|s| s.own) {
                 let screen = w
-                    .seats
-                    .get(seat)
+                    .workers
+                    .get(worker)
                     .and_then(|s| s.terminal.as_ref())
                     .map(crate::driver::Terminal::screen)
                     .unwrap_or_default();
@@ -478,13 +481,13 @@ fn old_agent(t: &mut Vec<Sentence>) {
         },
     );
     sentence(t, r#"the old agent exits"#, |w, _| {
-        let seat = w.cur.clone();
-        let pid = old_agent_pid(w, &seat)?;
+        let worker = w.cur.clone();
+        let pid = old_agent_pid(w, &worker)?;
         World::signal(&[pid], libc::SIGKILL);
         expect(w.d.wait_gone(pid, crate::agent_handle::deadline()), || {
-            format!("the old agent of {seat} did not exit")
+            format!("the old agent of {worker} did not exit")
         })?;
-        w.old_agents.remove(&seat);
+        w.old_agents.remove(&worker);
         // It is gone, and no longer out of anybody's reach.
         let _ = std::fs::remove_file(w.d.test.join("cannot-end").join(pid.to_string()));
         Ok(())

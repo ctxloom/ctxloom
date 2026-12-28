@@ -5,12 +5,12 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use seat::domain::StopOverdue;
-use seat_ports::SeatName;
-use seat_runner::Leftovers;
+use worker::domain::StopOverdue;
+use worker_ports::WorkerName;
+use worker_runner::Leftovers;
 
 use crate::domain::*;
-use crate::work::{seat_of, Work};
+use crate::work::{worker_of, Work};
 
 #[derive(Clone, Default)]
 pub struct DefaultEndByForce {
@@ -38,9 +38,9 @@ const TRY_AGAIN: Duration = Duration::from_secs(1);
 pub fn end(work: Work, run: String, pid: Option<u32>) {
     let grace = work.stop_wait();
     tokio::spawn(async move {
-        let seat = Work::name(seat_of(&run));
+        let worker = Work::name(worker_of(&run));
         loop {
-            let (blocking, name) = (work.clone(), seat.clone());
+            let (blocking, name) = (work.clone(), worker.clone());
             let went_well =
                 tokio::task::spawn_blocking(move || end_once(&blocking, &name, pid, grace))
                     .await
@@ -49,7 +49,7 @@ pub fn end(work: Work, run: String, pid: Option<u32>) {
                 work.runner_gone(&run).await;
                 return;
             }
-            match work.facts(seat_of(&run)).await {
+            match work.facts(worker_of(&run)).await {
                 Ok(facts) if facts.ended.contains(&run) => return,
                 _ => {}
             }
@@ -63,11 +63,11 @@ pub fn end(work: Work, run: String, pid: Option<u32>) {
 }
 
 /// One try at ending the runner and what it left; whether all of it was ended.
-fn end_once(work: &Work, seat: &SeatName, pid: Option<u32>, grace: Duration) -> bool {
+fn end_once(work: &Work, worker: &WorkerName, pid: Option<u32>, grace: Duration) -> bool {
     let outside = &work.outside;
     let mut well = true;
     // A lock that is free says that no runner is there to end, whatever number the record has.
-    let lives = outside.locks.is_held(seat).unwrap_or(false);
+    let lives = outside.locks.is_held(worker).unwrap_or(false);
     if let (true, Some(pid)) = (lives, pid) {
         match outside.ending.identify(pid) {
             Ok(process) => {
@@ -83,7 +83,7 @@ fn end_once(work: &Work, seat: &SeatName, pid: Option<u32>, grace: Duration) -> 
         }
     }
     let leftovers = Leftovers::new(outside.running.clone(), outside.ending.clone());
-    if let Err(why) = leftovers.end_all(&outside.layout.seat_home(seat), grace) {
+    if let Err(why) = leftovers.end_all(&outside.layout.worker_home(worker), grace) {
         work.log("an agent that a runner left could not be ended", why);
         well = false;
     }
@@ -98,7 +98,7 @@ impl EndByForce for DefaultEndByForce {
     ) -> Result<Verdict<Outputs<EndByForceSends>>, Bug> {
         let work = self.work()?;
         let lives = !work
-            .facts(seat_of(&event.run))
+            .facts(worker_of(&event.run))
             .await?
             .ended
             .contains(&event.run);
@@ -115,7 +115,7 @@ impl EndByForce for DefaultEndByForce {
     ) -> Result<Outputs<EndByForceSends>, Bug> {
         let work = self.work()?;
         let pid = work
-            .facts(seat_of(&event.run))
+            .facts(worker_of(&event.run))
             .await?
             .connected
             .get(&event.run)

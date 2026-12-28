@@ -44,7 +44,7 @@ fn sends(world: &mut World, to: &str, text: &str) -> Check {
         any = true;
         let way = found.get(1).map_or("wake", |m| m.as_str());
         let words = found.get(2).map_or("", |m| m.as_str());
-        world.cmd(&format!("ctxloom seat send {to} {way} \"{words}\""))?;
+        world.cmd(&format!("ctxloom worker send {to} {way} \"{words}\""))?;
     }
     if any {
         Ok(())
@@ -53,21 +53,21 @@ fn sends(world: &mut World, to: &str, text: &str) -> Check {
     }
 }
 
-/// A seat is resumed in a terminal of Alice's, as the command needs one. A seat of her own goes on there; a child goes on in the
+/// A worker is resumed in a terminal of Alice's, as the command needs one. A worker of her own goes on there; a child goes on in the
 /// background, and the command ends. T1: that a resume ended with a failure is a wrong answer, and not a "next run" that is the old one.
 pub fn resume(world: &mut World, name: &str) -> Check {
     world.cur = name.to_string();
     if world.damaged.contains_key(name) || world.old_agents.contains(name) {
         return resume_refused(world, name);
     }
-    let own = world.seats.get(name).is_none_or(|s| s.own);
+    let own = world.workers.get(name).is_none_or(|s| s.own);
     let runs = world.runs_of(name).len();
     let terminal = world
         .d
-        .terminal(&["seat".into(), "resume".into(), name.into()])?;
+        .terminal(&["worker".into(), "resume".into(), name.into()])?;
     if own {
-        if let Some(seat) = world.seats.get_mut(name) {
-            seat.terminal = Some(terminal);
+        if let Some(worker) = world.workers.get_mut(name) {
+            worker.terminal = Some(terminal);
         }
         return world.wait_event(name, "ready", runs + 1).map(|_| ());
     }
@@ -75,12 +75,12 @@ pub fn resume(world: &mut World, name: &str) -> Check {
     let pid = terminal.child.id();
     expect(
         world.d.wait_gone(pid, crate::agent_handle::deadline()),
-        || format!("`ctxloom seat resume {name}` did not end"),
+        || format!("`ctxloom worker resume {name}` did not end"),
     )?;
     let ran = terminal.peek();
     expect(ran.as_ref().is_some_and(|r| r.succeeded()), || {
         format!(
-            "`ctxloom seat resume {name}` failed: {}",
+            "`ctxloom worker resume {name}` failed: {}",
             ran.map_or_else(String::new, |r| r.said())
         )
     })?;
@@ -91,20 +91,20 @@ pub fn resume(world: &mut World, name: &str) -> Check {
 }
 
 /// A resume that meets a record that cannot be opened: the agent is never started, and the command (which is the runner itself, on
-/// Alice's terminal, for a seat of her own) ends with what it says.
+/// Alice's terminal, for a worker of her own) ends with what it says.
 fn resume_refused(world: &mut World, name: &str) -> Check {
-    let own = world.seats.get(name).is_none_or(|s| s.own);
+    let own = world.workers.get(name).is_none_or(|s| s.own);
     let terminal = world
         .d
-        .terminal(&["seat".into(), "resume".into(), name.into()])?;
+        .terminal(&["worker".into(), "resume".into(), name.into()])?;
     let pid = terminal.child.id();
     expect(
         world.d.wait_gone(pid, crate::agent_handle::deadline()),
-        || format!("`ctxloom seat resume {name}` did not end"),
+        || format!("`ctxloom worker resume {name}` did not end"),
     )?;
     if own {
-        if let Some(seat) = world.seats.get_mut(name) {
-            seat.terminal = Some(terminal);
+        if let Some(worker) = world.workers.get_mut(name) {
+            worker.terminal = Some(terminal);
         }
     } else {
         world.extra_terminals.push(terminal);
@@ -143,9 +143,9 @@ fn commands(t: &mut Vec<Sentence>) {
     sentence(t, r#"(?:I run|Alice runs) '(.*)'"#, |w, a| w.cmd(a.get(1)));
     sentence(t, r#"I start "(.*)""#, |w, a| {
         w.start_cmd(a.get(1))?;
-        // A stop that was started is not yet the daemon's: what follows (the clock moved by the wait) must find the seat stopping,
+        // A stop that was started is not yet the daemon's: what follows (the clock moved by the wait) must find the worker stopping,
         // or the stop's own time would be counted from a moment after the clock was moved and never come.
-        match a.get(1).strip_prefix("ctxloom seat stop ") {
+        match a.get(1).strip_prefix("ctxloom worker stop ") {
             Some(name) => wait_until_stopping(w, name.trim()),
             None => Ok(()),
         }
@@ -164,26 +164,26 @@ fn commands(t: &mut Vec<Sentence>) {
     );
     sentence(
         t,
-        "Alice starts a seat of her own in the role @Q",
+        "Alice starts a worker of her own in the role @Q",
         |w, a| launch_in_role(w, a.get(1), true),
     );
     sentence(
         t,
-        r#"Alice resumes a seat of her own in the role @Q"#,
+        r#"Alice resumes a worker of her own in the role @Q"#,
         |w, a| {
             let role = a.get(1).to_string();
             launch_in_role(w, &role, true)?;
-            w.cmd("ctxloom seat stop amber-quiet-heron")?;
+            w.cmd("ctxloom worker stop amber-quiet-heron")?;
             resume(w, "amber-quiet-heron")
         },
     );
     sentence(t, "Alice's terminal is closed", |w, _| {
         let name = w.cur.clone();
-        let seat = w
-            .seats
+        let worker = w
+            .workers
             .get_mut(&name)
-            .ok_or_else(|| wrong(format!("{name} is not a seat of the scenario")))?;
-        let terminal = seat
+            .ok_or_else(|| wrong(format!("{name} is not a worker of the scenario")))?;
+        let terminal = worker
             .terminal
             .as_mut()
             .ok_or_else(|| wrong(format!("{name} has no terminal of Alice's")))?;
@@ -207,7 +207,7 @@ fn commands(t: &mut Vec<Sentence>) {
             // not moved here, since what is due on it (a restart of an agent) is for the steps that follow to say. One that was
             // held at its start is let go.
             let _ = w.d.moments.release(STARTING_MOMENT);
-            w.cmd("ctxloom seat list")?;
+            w.cmd("ctxloom worker list")?;
             expect_daemon(w)
         },
     );
@@ -242,7 +242,7 @@ fn messages(t: &mut Vec<Sentence>) {
     });
     sentence(t, r#"@Q reports @Q"#, |w, a| {
         let to = w
-            .seats
+            .workers
             .get(a.get(1))
             .and_then(|s| s.orchestrator.clone())
             .ok_or_else(|| wrong("a child with an orchestrator is meant"))?;
@@ -260,7 +260,7 @@ fn messages(t: &mut Vec<Sentence>) {
         r#"the agent of @Q sends their orchestrator a message that claims to come from @Q"#,
         |w, a| {
             let to = w
-                .seats
+                .workers
                 .get(a.get(1))
                 .and_then(|s| s.orchestrator.clone())
                 .ok_or_else(|| wrong("a child with an orchestrator is meant"))?;
@@ -381,16 +381,16 @@ fn time(t: &mut Vec<Sentence>) {
 
 fn agent_acts(_t: &mut Vec<Sentence>) {}
 
-/// The runner of `seat` has been killed at the moment the scenario named: a process reached it and was killed there.
-fn killed_at(world: &World, seat: &str) -> Check {
+/// The runner of `worker` has been killed at the moment the scenario named: a process reached it and was killed there.
+fn killed_at(world: &World, worker: &str) -> Check {
     let standing = match world.armed_runners.is_empty() {
-        true => world.runner_of(seat),
+        true => world.runner_of(worker),
         false => world.armed_runners.clone(),
     };
     for pid in standing {
         if !world.d.wait_gone(pid, crate::agent_handle::deadline()) {
             return Err(wrong(format!(
-                "the runner of {seat} (process {pid}) was not killed"
+                "the runner of {worker} (process {pid}) was not killed"
             )));
         }
     }
@@ -465,13 +465,13 @@ fn starts(t: &mut Vec<Sentence>) {
     });
 }
 
-/// Waits, bounded, until `seat show` says that the seat is stopping (or is stopped, when the stop was quick). The last command of the
+/// Waits, bounded, until `worker show` says that the worker is stopping (or is stopped, when the stop was quick). The last command of the
 /// world is the one that was started and is not read.
 pub(super) fn wait_until_stopping(world: &mut World, name: &str) -> Check {
     let began = std::time::Instant::now();
     loop {
         let ran = world.d.run(&[
-            "seat".into(),
+            "worker".into(),
             "show".into(),
             name.into(),
             "--format".into(),

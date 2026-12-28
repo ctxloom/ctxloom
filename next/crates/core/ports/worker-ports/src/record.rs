@@ -2,7 +2,7 @@ use std::fmt;
 
 use coded_diagnostic::{Arg, Diagnostic};
 use futures::future::BoxFuture;
-use seat_rules::{At, MessageId};
+use worker_rules::{At, MessageId};
 
 use crate::ids::{failure, ConversationId, Process};
 

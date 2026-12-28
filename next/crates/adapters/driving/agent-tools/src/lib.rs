@@ -6,7 +6,7 @@
 //! no log, error or `Debug` of this crate.
 //!
 //! - [`run_mcp`] serves ctxloom's tools over stdio ([`tools`] lists them): `child_launch`,
-//!   `child_stop`, `child_clear`, `child_close`, `message_send`, `seat_list` and `approval_prompt`, the permission
+//!   `child_stop`, `child_clear`, `child_close`, `message_send`, `worker_list` and `approval_prompt`, the permission
 //!   tool that Claude calls.
 //! - [`run_hook`] passes Claude's own JSON to the runner unread and prints the runner's answer as it
 //!   came. It never blocks or breaks its agent: when the runner is gone it warns on stderr, prints

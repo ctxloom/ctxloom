@@ -28,7 +28,7 @@ const GO_ON_VARIABLE: &str = "CLAUDE_CODE_RESUME_INTERRUPTED_TURN";
 /// The first argument of the program when it is the long-lived command that an agent started, not an agent.
 pub const COMMAND_MODE: &str = "__command";
 
-/// How the program was started: on pipes, as a child, or in a terminal, as a person's seat.
+/// How the program was started: on pipes, as a child, or in a terminal, as a person's worker.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Form {
     Pipes,
@@ -129,7 +129,7 @@ fn read_json(path: Option<&str>) -> Value {
         .unwrap_or(Value::Null)
 }
 
-/// The id by which the agent finds its folder: what ctxloom exports for the seat, or the test's own word; failing both, a seat
+/// The id by which the agent finds its folder: what ctxloom exports for the worker, or the test's own word; failing both, a worker
 /// name of the test's `names` list that is in a path the program was given (its settings, its working folder, its home).
 fn identity(
     env: &dyn Fn(&str) -> Option<String>,
@@ -137,7 +137,7 @@ fn identity(
     test_home: &Path,
     cwd: &str,
 ) -> String {
-    for name in ["STAND_IN_ID", "CTXLOOM_SEAT", "CTXLOOM_SESSION"] {
+    for name in ["STAND_IN_ID", "CTXLOOM_WORKER", "CTXLOOM_SESSION"] {
         if let Some(value) = env(name).filter(|v| !v.is_empty()) {
             return value.rsplit('/').next().unwrap_or(&value).to_string();
         }
@@ -182,10 +182,10 @@ pub fn main(args: Vec<String>, env: &dyn Fn(&str) -> Option<String>) -> i32 {
     if args.first().map(String::as_str) == Some(COMMAND_MODE) {
         return command(&args[1..]);
     }
-    let Some(test_home) = env(seat_test_support::TEST_HOME_VARIABLE).map(PathBuf::from) else {
+    let Some(test_home) = env(worker_test_support::TEST_HOME_VARIABLE).map(PathBuf::from) else {
         eprintln!(
             "stand-in-agent: {} is not set",
-            seat_test_support::TEST_HOME_VARIABLE
+            worker_test_support::TEST_HOME_VARIABLE
         );
         return 2;
     };
@@ -244,8 +244,8 @@ pub fn main(args: Vec<String>, env: &dyn Fn(&str) -> Option<String>) -> i32 {
 impl Agent {
     /// The time of ctxloom's clock in the test home, in milliseconds: when a life of an agent began, as the scenarios measure waits.
     fn clock_millis(&self) -> Option<u128> {
-        use seat_ports::Clock;
-        seat_test_support::SharedClock::open(&self.test_home)
+        use worker_ports::Clock;
+        worker_test_support::SharedClock::open(&self.test_home)
             .ok()
             .map(|c| c.now().since_epoch().as_millis())
     }
@@ -1070,11 +1070,11 @@ impl Agent {
                 turn.limit_waiting = true;
             }
             let (tx, home) = (self.tx.clone(), self.test_home.clone());
-            match (resets_at, seat_test_support::SharedClock::open(&home)) {
+            match (resets_at, worker_test_support::SharedClock::open(&home)) {
                 (Some(at), Ok(clock)) => {
                     thread::spawn(move || {
-                        use seat_ports::Clock;
-                        let to = seat_ports::At::from_unix(std::time::Duration::from_secs(at));
+                        use worker_ports::Clock;
+                        let to = worker_ports::At::from_unix(std::time::Duration::from_secs(at));
                         futures::executor::block_on(clock.sleep_until(to));
                         let _ = tx.send(Input::LimitLifted);
                     });

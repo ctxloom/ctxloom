@@ -1,15 +1,15 @@
 //! DefaultTitle: a title is wanted of a conversation, and the model is asked once. The work is on a task (a reaction that waits
-//! for a model would be given up by angzarr after thirty seconds); what came of it is a fact of the seat.
+//! for a model would be given up by angzarr after thirty seconds); what came of it is a fact of the worker.
 //!
-//! What stops a second call: the seat records the call BEFORE it is made (`RecordTitleCalled`), and says nothing for a try that
+//! What stops a second call: the worker records the call BEFORE it is made (`RecordTitleCalled`), and says nothing for a try that
 //! was recorded, is stale or is over; this process also asks for each try once. So a daemon that dies between the record and the
 //! answer leaves a conversation with no title that nothing asks for again: the call's process dies with the daemon.
 
-use seat::domain::{SeatClient, TitleWanted};
-use seat_ports::{ModelFailure, Moment};
+use worker::domain::{TitleWanted, WorkerClient};
+use worker_ports::{ModelFailure, Moment};
 
 use crate::domain::*;
-use crate::facts::SeatFacts;
+use crate::facts::WorkerFacts;
 use crate::shop::{cover_of, events, root, LIMIT};
 use crate::work::{stamp, Work};
 
@@ -25,10 +25,10 @@ fn nothing() -> Outputs<TitleSends> {
     Outputs::new()
 }
 
-/// The facts of the seat whose event this follows (its name is in them): the reactor sees the root of the stream and no name.
-async fn facts_of_source(work: &Work, ctx: &ReactorContext) -> Result<SeatFacts, Bug> {
+/// The facts of the worker whose event this follows (its name is in them): the reactor sees the root of the stream and no name.
+async fn facts_of_source(work: &Work, ctx: &ReactorContext) -> Result<WorkerFacts, Bug> {
     let shop = work.handle.need()?;
-    Ok(SeatFacts::of(
+    Ok(WorkerFacts::of(
         &events(&shop, &cover_of(ctx.source_root())).await?,
     ))
 }
@@ -41,9 +41,9 @@ impl DefaultTitle {
     }
 }
 
-/// One try of a title: recorded, asked, and answered as a fact. Nothing here is told to a person; a failure is the seat's own
+/// One try of a title: recorded, asked, and answered as a fact. Nothing here is told to a person; a failure is the worker's own
 /// record, without a title.
-async fn make(work: Work, seat: String, wanted: TitleWanted) {
+async fn make(work: Work, worker: String, wanted: TitleWanted) {
     let model = work.outside.config.title_model();
     if model.is_empty() {
         return;
@@ -51,10 +51,10 @@ async fn make(work: Work, seat: String, wanted: TitleWanted) {
     let Some(shop) = work.handle.shop() else {
         return;
     };
-    let client = || SeatClient::new(shop.clone());
-    let called = |facts: &SeatFacts| facts.title_called.contains(&(wanted.key, wanted.attempt));
+    let client = || WorkerClient::new(shop.clone());
+    let called = |facts: &WorkerFacts| facts.title_called.contains(&(wanted.key, wanted.attempt));
     // A try that was recorded before (by a daemon that died, or a reaction told twice) is not made again.
-    match work.facts(&seat).await {
+    match work.facts(&worker).await {
         Ok(facts) if called(&facts) => return,
         Ok(_) => {}
         Err(why) => {
@@ -62,9 +62,9 @@ async fn make(work: Work, seat: String, wanted: TitleWanted) {
             return;
         }
     }
-    let id = format!("title-{seat}-{}-{}", wanted.key, wanted.attempt);
+    let id = format!("title-{worker}-{}-{}", wanted.key, wanted.attempt);
     let told = client()
-        .record_title_called(root(&seat))
+        .record_title_called(root(&worker))
         .key(wanted.key)
         .attempt(wanted.attempt)
         .send(&format!("{id}-called"), LIMIT)
@@ -76,8 +76,8 @@ async fn make(work: Work, seat: String, wanted: TitleWanted) {
         );
         return;
     }
-    // Whether it was this try that the seat took: a stale or a repeated one is nothing, and no call is made for it.
-    match work.facts(&seat).await {
+    // Whether it was this try that the worker took: a stale or a repeated one is nothing, and no call is made for it.
+    match work.facts(&worker).await {
         Ok(facts) if called(&facts) => {}
         Ok(_) => return,
         Err(why) => {
@@ -86,7 +86,7 @@ async fn make(work: Work, seat: String, wanted: TitleWanted) {
         }
     }
     work.outside.moments.reached(TITLE_CALLED);
-    let request = seat_rules::title_request(&wanted.text);
+    let request = worker_rules::title_request(&wanted.text);
     let asked = {
         let model_port = work.outside.model.clone();
         tokio::task::spawn_blocking(move || model_port.ask(&model, &request))
@@ -95,7 +95,7 @@ async fn make(work: Work, seat: String, wanted: TitleWanted) {
     };
     let told = match asked {
         Ok(answer) => client()
-            .record_title(root(&seat))
+            .record_title(root(&worker))
             .key(wanted.key)
             .title(answer)
             .send(&format!("{id}-answer"), LIMIT)
@@ -107,7 +107,7 @@ async fn make(work: Work, seat: String, wanted: TitleWanted) {
                 _ => None,
             };
             client()
-                .record_title_failed(root(&seat))
+                .record_title_failed(root(&worker))
                 .key(wanted.key)
                 .why(failure.to_string())
                 .retry_at(retry_at.unwrap_or(angzarr_embedded::Timestamp::UNIX_EPOCH))
@@ -144,9 +144,9 @@ impl Title for DefaultTitle {
         ctx: &ReactorContext,
     ) -> Result<Outputs<TitleSends>, Bug> {
         let work = self.work()?;
-        let seat = facts_of_source(work, ctx).await?.name;
-        if work.first_title(&seat, event.key, event.attempt) {
-            tokio::spawn(make(work.clone(), seat, event.clone()));
+        let worker = facts_of_source(work, ctx).await?.name;
+        if work.first_title(&worker, event.key, event.attempt) {
+            tokio::spawn(make(work.clone(), worker, event.clone()));
         }
         Ok(nothing())
     }

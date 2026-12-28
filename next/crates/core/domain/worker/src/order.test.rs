@@ -1,7 +1,7 @@
-//! What a run reports counts only while it is the seat's present run, and late, doubled and crossed facts leave
+//! What a run reports counts only while it is the worker's present run, and late, doubled and crossed facts leave
 //! a state that is sound: first by name, then over generated sequences.
 
-use crate::default_seat::{DefaultSeat, Due};
+use crate::default_worker::{DefaultWorker, Due};
 use crate::domain::*;
 use crate::testing::*;
 use words::domain::{Ending, TurnEnd, Way};
@@ -31,7 +31,7 @@ fn what_an_earlier_run_reports_late_counts_for_nothing_either() {
     assert_eq!(
         names(&w.fact(turn_done(RUN1, &["t1"], TurnEnd::Answered))),
         ["TurnDone"],
-        "a finished turn of any run of this seat is the transcript's"
+        "a finished turn of any run of this worker is the transcript's"
     );
     assert!(w.fact(ended(RUN1, Ending::Killed, 110)).is_empty());
     assert!(w.fact(gone(RUN1, 110)).is_empty());
@@ -92,7 +92,7 @@ fn an_exit_that_comes_with_a_stop_is_the_stop() {
     let mut w = World::working();
     w.cmd(stop(person())).expect("stopped");
     let events = w.fact(ended(RUN1, Ending::Exited, 100));
-    let SeatEvent::RunEnded(end) = &events[0] else {
+    let WorkerEvent::RunEnded(end) = &events[0] else {
         panic!()
     };
     assert_eq!(
@@ -106,14 +106,14 @@ fn an_exit_that_comes_with_a_stop_is_the_stop() {
 fn a_resume_after_a_stop_that_was_never_confirmed_is_refused_while_the_run_lives() {
     let mut w = World::working();
     w.cmd(stop(person())).expect("stopped");
-    assert!(w.cmd(ResumeSeat { times: times() }).is_err());
+    assert!(w.cmd(ResumeWorker { times: times() }).is_err());
     w.fact(alarm("stop", 1_000));
     assert!(
-        w.cmd(ResumeSeat { times: times() }).is_err(),
+        w.cmd(ResumeWorker { times: times() }).is_err(),
         "still in use until it ends"
     );
     w.fact(ended(RUN1, Ending::Lost, 1_001));
-    w.cmd(ResumeSeat { times: times() }).expect("now it may");
+    w.cmd(ResumeWorker { times: times() }).expect("now it may");
 }
 
 #[test]
@@ -166,17 +166,17 @@ struct Model {
 
 impl Model {
     #[track_caller]
-    fn check(&mut self, ops: &str, events: &[SeatEvent]) {
+    fn check(&mut self, ops: &str, events: &[WorkerEvent]) {
         for event in events {
             match event {
-                SeatEvent::RunWished(wished) => {
+                WorkerEvent::RunWished(wished) => {
                     self.named.clear();
                     assert!(
                         self.live.is_none(),
                         "{ops}: a second run while {:?} lives",
                         self.live
                     );
-                    assert!(!self.closed, "{ops}: a run for a closed seat");
+                    assert!(!self.closed, "{ops}: a run for a closed worker");
                     assert!(
                         wished.why != Wish::Restart || !self.stopped,
                         "{ops}: a restart after a stop that nobody lifted"
@@ -195,9 +195,9 @@ impl Model {
                     self.stopped = false;
                     self.given.clear();
                 }
-                SeatEvent::SeatStopped(_) => self.stopped = true,
-                SeatEvent::SeatClosed(_) => self.closed = true,
-                SeatEvent::HandedOver(handed) => {
+                WorkerEvent::WorkerStopped(_) => self.stopped = true,
+                WorkerEvent::WorkerClosed(_) => self.closed = true,
+                WorkerEvent::HandedOver(handed) => {
                     let key = (handed.run.clone(), handed.message.clone());
                     assert_eq!(
                         self.live.as_deref(),
@@ -208,7 +208,7 @@ impl Model {
                     self.handed.push(key);
                     self.given.push(handed.message.clone());
                 }
-                SeatEvent::TurnDone(done) => {
+                WorkerEvent::TurnDone(done) => {
                     if self.live.as_deref() == Some(done.run.as_str()) {
                         self.named.extend(done.messages.iter().cloned());
                     }
@@ -219,7 +219,7 @@ impl Model {
                         self.given.retain(|g| !done.messages.contains(g));
                     }
                 }
-                SeatEvent::RunEnded(end) => {
+                WorkerEvent::RunEnded(end) => {
                     assert_eq!(
                         self.live.as_deref(),
                         Some(end.run.as_str()),
@@ -235,7 +235,7 @@ impl Model {
                     self.live = None;
                     self.given.clear();
                 }
-                SeatEvent::MessageAccepted(accepted) if !accepted.run.is_empty() => {
+                WorkerEvent::MessageAccepted(accepted) if !accepted.run.is_empty() => {
                     assert_eq!(
                         self.live.as_deref(),
                         Some(accepted.run.as_str()),
@@ -252,11 +252,11 @@ impl Model {
     }
 }
 
-/// The seat, a clock and a generator: what a step chooses from.
+/// The worker, a clock and a generator: what a step chooses from.
 struct Pick<'a> {
     rng: &'a mut Lcg,
     clock: i64,
-    state: crate::default_seat::DefaultSeat,
+    state: crate::default_worker::DefaultWorker,
 }
 
 impl Pick<'_> {
@@ -264,7 +264,7 @@ impl Pick<'_> {
         among[usize::try_from(self.rng.next(among.len() as u64)).unwrap_or(0)]
     }
 
-    /// A message that the seat knows, or one that it does not.
+    /// A message that the worker knows, or one that it does not.
     fn message(&mut self) -> String {
         let known: Vec<String> = self
             .state
@@ -296,8 +296,8 @@ impl Pick<'_> {
     }
 }
 
-/// A command of a generated sequence, from a person, the orchestrator or another seat.
-fn command(w: &mut World, pick: &mut Pick<'_>, n: u32) -> (String, Vec<SeatEvent>) {
+/// A command of a generated sequence, from a person, the orchestrator or another worker.
+fn command(w: &mut World, pick: &mut Pick<'_>, n: u32) -> (String, Vec<WorkerEvent>) {
     let caller = pick.of(&[0, 1, 2]);
     let caller = [person(), agent(BOSS), agent("other")][caller].clone();
     let by = at(pick.clock + 10);
@@ -312,7 +312,7 @@ fn command(w: &mut World, pick: &mut Pick<'_>, n: u32) -> (String, Vec<SeatEvent
         2 | 3 => ("stop".to_string(), w.cmd(stop(caller)).unwrap_or_default()),
         4 if pick.rng.next(6) == 0 => (
             "close".to_string(),
-            w.cmd(CloseSeat {
+            w.cmd(CloseWorker {
                 caller,
                 stop_by: by,
                 call: String::new(),
@@ -322,13 +322,13 @@ fn command(w: &mut World, pick: &mut Pick<'_>, n: u32) -> (String, Vec<SeatEvent
         ),
         _ => (
             "resume".to_string(),
-            w.cmd(ResumeSeat { times: times() }).unwrap_or_default(),
+            w.cmd(ResumeWorker { times: times() }).unwrap_or_default(),
         ),
     }
 }
 
 /// A fact of a generated sequence, about the present run or an old one.
-fn fact(w: &mut World, pick: &mut Pick<'_>) -> (String, Vec<SeatEvent>) {
+fn fact(w: &mut World, pick: &mut Pick<'_>) -> (String, Vec<WorkerEvent>) {
     let present = pick
         .state
         .run
@@ -379,8 +379,8 @@ fn fact(w: &mut World, pick: &mut Pick<'_>) -> (String, Vec<SeatEvent>) {
     }
 }
 
-/// One step of a generated sequence: what is told, chosen from what the seat is in.
-fn step(w: &mut World, rng: &mut Lcg, clock: &mut i64, n: u32) -> (String, Vec<SeatEvent>) {
+/// One step of a generated sequence: what is told, chosen from what the worker is in.
+fn step(w: &mut World, rng: &mut Lcg, clock: &mut i64, n: u32) -> (String, Vec<WorkerEvent>) {
     *clock += 1 + i64::try_from(rng.next(30)).unwrap_or(0);
     let mut pick = Pick {
         rng,
@@ -402,7 +402,7 @@ const GIVE_UP_ID: &str = crate::GIVE_UP;
 const STOP_ID: &str = crate::STOP;
 
 #[test]
-fn any_order_of_commands_and_facts_leaves_a_sound_seat() {
+fn any_order_of_commands_and_facts_leaves_a_sound_worker() {
     for seed in 0..300_u64 {
         let mut rng = Lcg(seed);
         let mut world = World::working();
@@ -418,7 +418,7 @@ fn any_order_of_commands_and_facts_leaves_a_sound_seat() {
             let (op, events) = step(&mut world, &mut rng, &mut clock, n);
             done.push_str(&format!(" | {op}"));
             model.check(&done, &events);
-            // What a reader of the whole stream works out of the mail is what the seat itself holds.
+            // What a reader of the whole stream works out of the mail is what the worker itself holds.
             let all = world.events();
             let own: Vec<String> = world
                 .state()
@@ -427,7 +427,7 @@ fn any_order_of_commands_and_facts_leaves_a_sound_seat() {
                 .iter()
                 .map(ToString::to_string)
                 .collect();
-            assert_eq!(DefaultSeat::waiting_after(&all), own, "{done}");
+            assert_eq!(DefaultWorker::waiting_after(&all), own, "{done}");
         }
     }
 }

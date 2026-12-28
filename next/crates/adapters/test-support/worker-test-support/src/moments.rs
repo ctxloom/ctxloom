@@ -3,7 +3,7 @@ use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 
 use crate::pipes::{ring_all, wait_for_listeners, Pipe};
-use seat_ports::{Moment, Moments};
+use worker_ports::{Moment, Moments};
 
 /// The moments of a test home. A scenario names a moment and says what happens to a process that reaches it: it is
 /// killed (the first to come, once), or held until the scenario lets it go. A process that reaches a moment nobody named

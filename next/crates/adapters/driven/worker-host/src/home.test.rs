@@ -5,8 +5,8 @@ use engine_ports::{
     Credentials, EngineError, HomeFile, TurnCommand, TurnOutcome, TurnOutput, TurnRequest,
 };
 use file_system::Fs;
-use seat_ports::{DoorAddress, Place, Role, RunId, SeatName};
 use test_dir::TestDir;
+use worker_ports::{DoorAddress, Place, Role, RunId, WorkerName};
 
 use super::*;
 use crate::tests::real_fs;
@@ -80,19 +80,19 @@ fn file(rel: &str, text: &str) -> HomeFile {
 
 struct Rig {
     tmp: TestDir,
-    homes: SeatHomes,
+    homes: WorkerHomes,
     places: Places,
     fs: Arc<dyn Fs>,
     user: PathBuf,
 }
 
 fn rig() -> Rig {
-    let tmp = TestDir::new("seat-host-home");
+    let tmp = TestDir::new("worker-host-home");
     let fs = real_fs();
     let places = Places::at(tmp.path().join("data")).unwrap();
     let user = tmp.path().join("user");
     Rig {
-        homes: SeatHomes::new(places.clone(), fs.clone()),
+        homes: WorkerHomes::new(places.clone(), fs.clone()),
         places,
         fs,
         user,
@@ -100,10 +100,10 @@ fn rig() -> Rig {
     }
 }
 
-fn order(at: SeatedAt, directory: &Path) -> StartOrder {
+fn order(at: WorkerAt, directory: &Path) -> StartOrder {
     StartOrder {
         run: RunId::from("run-1"),
-        seat: SeatName::from("brave-otter"),
+        worker: WorkerName::from("brave-otter"),
         role: Role {
             name: "reviewer".into(),
             program: "claude".into(),
@@ -142,21 +142,21 @@ impl Rig {
 
     fn home(&self) -> PathBuf {
         self.places
-            .seat_home(&SeatName::from("brave-otter"))
+            .worker_home(&WorkerName::from("brave-otter"))
             .unwrap()
     }
 }
 
-/// The adapter is asked for this seat's home with this seat's words: the guidance, the role's own permission
+/// The adapter is asked for this worker's home with this worker's words: the guidance, the role's own permission
 /// settings as the role gave them, the folder it works in, a program that has a terminal; nothing of the
 /// person's own configuration is offered.
 #[test]
-fn the_adapter_is_asked_for_this_seats_home() {
+fn the_adapter_is_asked_for_this_workers_home() {
     let rig = rig();
     let adapter = Adapter::saying(vec![]);
     let work = rig.tmp.path().join("work");
     rig.homes
-        .make(&adapter, &order(SeatedAt::Terminal, &work), &rig.user)
+        .make(&adapter, &order(WorkerAt::Terminal, &work), &rig.user)
         .unwrap();
     let asked = adapter.asked();
     assert_eq!(asked.home, rig.home().display().to_string());
@@ -166,10 +166,10 @@ fn the_adapter_is_asked_for_this_seats_home() {
     assert!(asked.interactive);
     assert!(asked.offered.is_empty());
     assert_eq!(asked.session_home, SessionHome::Session);
-    // A seat at pipes has no terminal of its own.
+    // A worker at pipes has no terminal of its own.
     adapter.asked.lock().unwrap().clear();
     rig.homes
-        .make(&adapter, &order(SeatedAt::Pipes, &work), &rig.user)
+        .make(&adapter, &order(WorkerAt::Pipes, &work), &rig.user)
         .unwrap();
     assert!(!adapter.asked().interactive);
 }
@@ -183,7 +183,7 @@ fn the_files_are_written_under_the_home_and_private() {
     let adapter = Adapter::saying(vec![file("settings.json", "{}"), script]);
     let made = rig
         .homes
-        .make(&adapter, &order(SeatedAt::Pipes, rig.tmp.path()), &rig.user)
+        .make(&adapter, &order(WorkerAt::Pipes, rig.tmp.path()), &rig.user)
         .unwrap();
     assert_eq!(made.home, rig.home());
     assert_eq!(made.context_path, PathBuf::from("/ctx"));
@@ -212,7 +212,7 @@ fn what_the_adapter_merges_into_is_given_what_the_home_holds() {
     let mut adapter = Adapter::saying(vec![]);
     adapter.merges = &[".claude.json"];
     rig.homes
-        .make(&adapter, &order(SeatedAt::Pipes, rig.tmp.path()), &rig.user)
+        .make(&adapter, &order(WorkerAt::Pipes, rig.tmp.path()), &rig.user)
         .unwrap();
     assert_eq!(adapter.asked().existing, BTreeMap::new());
     rig.fs
@@ -223,7 +223,7 @@ fn what_the_adapter_merges_into_is_given_what_the_home_holds() {
         )
         .unwrap();
     rig.homes
-        .make(&adapter, &order(SeatedAt::Pipes, rig.tmp.path()), &rig.user)
+        .make(&adapter, &order(WorkerAt::Pipes, rig.tmp.path()), &rig.user)
         .unwrap();
     assert_eq!(
         adapter.asked().existing.get(".claude.json").unwrap(),
@@ -239,7 +239,7 @@ fn a_seed_is_written_only_where_there_is_none() {
     adapter.prepared.seeds = vec![file(".gitconfig", "seed")];
     let make = || {
         rig.homes
-            .make(&adapter, &order(SeatedAt::Pipes, rig.tmp.path()), &rig.user)
+            .make(&adapter, &order(WorkerAt::Pipes, rig.tmp.path()), &rig.user)
             .unwrap()
     };
     make();
@@ -264,7 +264,7 @@ fn a_file_that_would_leave_the_home_is_refused() {
         let adapter = Adapter::saying(vec![file(rel, "x")]);
         let err = rig
             .homes
-            .make(&adapter, &order(SeatedAt::Pipes, rig.tmp.path()), &rig.user)
+            .make(&adapter, &order(WorkerAt::Pipes, rig.tmp.path()), &rig.user)
             .unwrap_err();
         assert_eq!(err, HostError::Outside { path: rel.into() });
     }
@@ -274,9 +274,9 @@ fn a_file_that_would_leave_the_home_is_refused() {
         .unwrap());
 }
 
-/// A seat with a terminal is given a link to the person's login, which is never read: this one's mode lets nobody.
+/// A worker with a terminal is given a link to the person's login, which is never read: this one's mode lets nobody.
 #[test]
-fn a_terminal_seat_is_linked_to_the_login_which_is_never_read() {
+fn a_terminal_worker_is_linked_to_the_login_which_is_never_read() {
     let rig = rig();
     let source = rig.login();
     let adapter = Adapter::saying(vec![]);
@@ -284,7 +284,7 @@ fn a_terminal_seat_is_linked_to_the_login_which_is_never_read() {
         .homes
         .make(
             &adapter,
-            &order(SeatedAt::Terminal, rig.tmp.path()),
+            &order(WorkerAt::Terminal, rig.tmp.path()),
             &rig.user,
         )
         .unwrap();
@@ -295,14 +295,14 @@ fn a_terminal_seat_is_linked_to_the_login_which_is_never_read() {
         .homes
         .make(
             &adapter,
-            &order(SeatedAt::Terminal, rig.tmp.path()),
+            &order(WorkerAt::Terminal, rig.tmp.path()),
             &rig.user,
         )
         .unwrap();
     assert_eq!(again.login, Login::AlreadyThere);
 }
 
-/// A seat without a terminal is given no login: its credentials come another way. A person without a login is told so.
+/// A worker without a terminal is given no login: its credentials come another way. A person without a login is told so.
 #[test]
 fn no_login_is_given_where_none_is_to_be() {
     let rig = rig();
@@ -311,7 +311,7 @@ fn no_login_is_given_where_none_is_to_be() {
         .homes
         .make(
             &adapter,
-            &order(SeatedAt::Terminal, rig.tmp.path()),
+            &order(WorkerAt::Terminal, rig.tmp.path()),
             &rig.user,
         )
         .unwrap();
@@ -319,7 +319,7 @@ fn no_login_is_given_where_none_is_to_be() {
     rig.login();
     let pipes = rig
         .homes
-        .make(&adapter, &order(SeatedAt::Pipes, rig.tmp.path()), &rig.user)
+        .make(&adapter, &order(WorkerAt::Pipes, rig.tmp.path()), &rig.user)
         .unwrap();
     assert_eq!(pipes.login, Login::NotShared);
     assert!(rig.fs.symlink_metadata(&rig.home().join(LOGIN)).is_err());

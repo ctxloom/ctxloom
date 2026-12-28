@@ -1,8 +1,8 @@
 use crate::At;
 
-/// Who sits at a seat: a child has nobody beside it, a person's own seat has that person.
+/// Who sits at a worker: a child has nobody beside it, a person's own worker has that person.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SeatKind {
+pub enum WorkerKind {
     Child,
     Person,
     /// A one-off request: it has no next run, and nothing is asked of the person; its own process says how it ended.
@@ -43,42 +43,42 @@ pub enum Follow {
     Nothing,
 }
 
-/// Who sent a message to a stopped seat.
+/// Who sent a message to a stopped worker.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Sender {
     Person,
-    /// The orchestrator that started the seat.
+    /// The orchestrator that started the worker.
     Orchestrator,
     Other,
 }
 
-/// What follows a cut of a run, for each kind of seat (SEAT-LOST, SEAT-STOP, RUN-FEED-003). `was_busy`: it was in a turn.
-/// A cut on purpose leaves nothing due, and so cancels a restart that was due. [inferred] An idle person's seat that crashed
+/// What follows a cut of a run, for each kind of worker (WORKER-LOST, WORKER-STOP, RUN-FEED-003). `was_busy`: it was in a turn.
+/// A cut on purpose leaves nothing due, and so cancels a restart that was due. [inferred] An idle person's worker that crashed
 /// has lost nothing, so nothing is asked.
-pub fn follows(kind: SeatKind, cut: Cut, was_busy: bool) -> Follow {
+pub fn follows(kind: WorkerKind, cut: Cut, was_busy: bool) -> Follow {
     match (kind, cut, was_busy) {
-        (_, Cut::OnPurpose, _) | (SeatKind::OneOff, _, _) => Follow::Nothing,
-        (SeatKind::Child, Cut::RecordDamaged, _) => Follow::WaitForMessage,
-        (SeatKind::Person, Cut::RecordDamaged, _) => Follow::Nothing,
+        (_, Cut::OnPurpose, _) | (WorkerKind::OneOff, _, _) => Follow::Nothing,
+        (WorkerKind::Child, Cut::RecordDamaged, _) => Follow::WaitForMessage,
+        (WorkerKind::Person, Cut::RecordDamaged, _) => Follow::Nothing,
         // An upgrade is no crash: a child that was busy goes on at once (no wait that grows, and no giving up), an idle one with its
         // next message, and a person is told instead, since nothing can start an agent on her terminal for her.
-        (SeatKind::Child, Cut::Upgrade { at }, true) => Follow::RestartAt(at),
+        (WorkerKind::Child, Cut::Upgrade { at }, true) => Follow::RestartAt(at),
         // The old agent is waited for by its exit, which a try after a wait finds out: a child that has work goes on trying, and one that
         // has none waits for its next message; a person starts it again by resuming.
-        (SeatKind::Child, Cut::OldAgentRuns { at }, true) => Follow::RestartAt(at),
-        (SeatKind::Person, Cut::OldAgentRuns { .. }, _) => Follow::Nothing,
-        (SeatKind::Child, _, false) => Follow::WaitForMessage,
-        (SeatKind::Child, Cut::Limit { until: Some(at) }, true) => Follow::RestartAt(at),
-        (SeatKind::Child, _, true) => Follow::Restart,
-        (SeatKind::Person, _, true) => Follow::AskPerson,
-        (SeatKind::Person, _, false) => Follow::Nothing,
+        (WorkerKind::Child, Cut::OldAgentRuns { at }, true) => Follow::RestartAt(at),
+        (WorkerKind::Person, Cut::OldAgentRuns { .. }, _) => Follow::Nothing,
+        (WorkerKind::Child, _, false) => Follow::WaitForMessage,
+        (WorkerKind::Child, Cut::Limit { until: Some(at) }, true) => Follow::RestartAt(at),
+        (WorkerKind::Child, _, true) => Follow::Restart,
+        (WorkerKind::Person, _, true) => Follow::AskPerson,
+        (WorkerKind::Person, _, false) => Follow::Nothing,
     }
 }
 
-/// Whether a message from `from` starts a stopped (or given-up) seat. A child starts for its person and its own orchestrator;
-/// a person's own seat has no terminal to start on, so only a resume starts it. What does not start it waits.
-pub fn wakes_stopped(kind: SeatKind, from: Sender) -> bool {
-    kind == SeatKind::Child && matches!(from, Sender::Person | Sender::Orchestrator)
+/// Whether a message from `from` starts a stopped (or given-up) worker. A child starts for its person and its own orchestrator;
+/// a person's own worker has no terminal to start on, so only a resume starts it. What does not start it waits.
+pub fn wakes_stopped(kind: WorkerKind, from: Sender) -> bool {
+    kind == WorkerKind::Child && matches!(from, Sender::Person | Sender::Orchestrator)
 }
 
 #[cfg(test)]

@@ -1,7 +1,7 @@
 //! A runner whose daemon speaks a protocol that it cannot talk to. The daemon cannot speak to it from then on (what it would
 //! send could be misread), so the runner ends its own run: at once when no turn runs, else when the turn has ended or the time that
 //! the order gave it is over, whichever is first. The time is the runner's own, on ctxloom's clock, from the moment that it
-//! learned: nothing of the daemon's is needed to keep it, which is the case. An upgrade is no crash: the run's end says so, the seat
+//! learned: nothing of the daemon's is needed to keep it, which is the case. An upgrade is no crash: the run's end says so, the worker
 //! goes on in a new run of the same conversation, and a person at a terminal is told how to resume.
 //!
 //! [inferred] The time is counted from the first moment the runner learned, and a second daemon of another version does not move it.
@@ -14,8 +14,8 @@ use futures::future::BoxFuture;
 use run::default_run::DefaultRun;
 use run::domain::RunEvent;
 use runner_wire::{compatible, spoken, RunnerAsks};
-use seat_ports::{At, Clock, RunId};
 use tokio::sync::{watch, Notify};
+use worker_ports::{At, Clock, RunId};
 
 use super::store::Shop;
 

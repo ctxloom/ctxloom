@@ -8,17 +8,17 @@ fn on_a_terminal_a_written_message_is_no_turn_and_only_the_hooks_say_one_runs() 
     ledger.begin("u1", &MessageId::from("m1"));
     ledger.written("u1");
     assert!(ledger.turn_runs(), "the ledger counts a written message");
-    assert!(!a_turn_runs(SeatedAt::Terminal, &ledger));
+    assert!(!a_turn_runs(WorkerAt::Terminal, &ledger));
     assert!(
-        a_turn_runs(SeatedAt::Pipes, &ledger),
+        a_turn_runs(WorkerAt::Pipes, &ledger),
         "a pipe knows its messages"
     );
     let (first, _) = ledger.prompted(&[MessageId::from("m1")]);
     assert!(first);
     assert!(
-        a_turn_runs(SeatedAt::Terminal, &ledger),
+        a_turn_runs(WorkerAt::Terminal, &ledger),
         "the hook said a turn began"
     );
     ledger.stopped();
-    assert!(!a_turn_runs(SeatedAt::Terminal, &ledger));
+    assert!(!a_turn_runs(WorkerAt::Terminal, &ledger));
 }

@@ -1,4 +1,4 @@
-//! Pure rules of a seat: the queue of waiting messages, what a cut turn leaves unanswered, growing waits, give-up; no I/O, no clock.
+//! Pure rules of a worker: the queue of waiting messages, what a cut turn leaves unanswered, growing waits, give-up; no I/O, no clock.
 //!
 //! Every decision here is a function of what it is given, so the aggregates of the
 //! next step call it from their `apply_*` and their handlers, and a test calls it
@@ -14,8 +14,8 @@ mod way;
 mod wire;
 
 pub use at::At;
-pub use follow::{follows, wakes_stopped, Cut, Follow, SeatKind, Sender};
-pub use ids::{check_name, run_id, run_number, run_root, seat_root, BadName};
+pub use follow::{follows, wakes_stopped, Cut, Follow, Sender, WorkerKind};
+pub use ids::{check_name, run_id, run_number, run_root, worker_root, BadName};
 pub use mailbox::{Accepted, Mailbox, Offer, Turn};
 pub use patience::{Next, Patience};
 pub use title::{made_of as title_made_of, request as title_request, TITLE_LIMIT};

@@ -1,12 +1,12 @@
 //! The daemon's side of the person's commands, as far as the daemon is built: the settings it reads, the roles it admits, and the
 //! answers that are true without the bus. `[inferred]` It is the placeholder of the keeper that the daemon on angzarr
-//! fills (`seat_ports::PersonKeeper`); every call that needs the bus fails as `NoBus`: the client does not repeat it.
+//! fills (`worker_ports::PersonKeeper`); every call that needs the bus fails as `NoBus`: the client does not repeat it.
 //!
-//! - `settings` reads `config.json` of the data directory, strictly (`seat-config`), and names value and source.
-//! - `open_seat` judges the role as the real one will: no such role (naming the roles there are), a fault in its file, a
+//! - `settings` reads `config.json` of the data directory, strictly (`worker-config`), and names value and source.
+//! - `open_worker` judges the role as the real one will: no such role (naming the roles there are), a fault in its file, a
 //!   container, prompts off. A role that passes cannot be opened yet.
-//! - What the bus holds (seats, their messages, the inbox, the agents that run) cannot be told without it: every such call fails, saying
-//!   that the daemon has no bus yet (`PersonFailure::NoBus`), and never answers "no seats" for seats that may exist.
+//! - What the bus holds (workers, their messages, the inbox, the agents that run) cannot be told without it: every such call fails, saying
+//!   that the daemon has no bus yet (`PersonFailure::NoBus`), and never answers "no workers" for workers that may exist.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -15,11 +15,11 @@ use crate::claude_mode::claude_mode;
 use coded_diagnostic::Diagnostic;
 use file_system::Fs;
 use futures::future::BoxFuture;
-use seat_config::{admit_role, read_settings, Settings};
-use seat_ports::{
-    CallId, Cleared, Closed, DaemonStopped, DoorError, Entry, EntryDetail, EntryDone, OpenSeat,
-    PersonFailure, PersonKeeper, Refusal, Reply, ResumeSeat, SeatDetail, SeatName, SeatRow, SendTo,
-    Sent, Setting, Started, Stopped, Transcript,
+use worker_config::{admit_role, read_settings, Settings};
+use worker_ports::{
+    CallId, Cleared, Closed, DaemonStopped, DoorError, Entry, EntryDetail, EntryDone, OpenWorker,
+    PersonFailure, PersonKeeper, Refusal, Reply, ResumeWorker, SendTo, Sent, Setting, Started,
+    Stopped, Transcript, WorkerDetail, WorkerName, WorkerRow,
 };
 
 pub struct InterimKeeper {
@@ -51,7 +51,7 @@ impl InterimKeeper {
 /// The one answer that is true of everything the bus holds, while the bus has not answered.
 fn no_bus() -> PersonFailure {
     PersonFailure::NoBus(DoorError::new(
-        "the daemon has no bus yet: the seats, their messages and their inbox are kept through it, so nothing of them can be told or done now",
+        "the daemon has no bus yet: the workers, their messages and their inbox are kept through it, so nothing of them can be told or done now",
     ))
 }
 
@@ -60,7 +60,7 @@ fn ready<T: Send + 'static>(reply: Reply<T>) -> BoxFuture<'static, Reply<T>> {
 }
 
 impl PersonKeeper for InterimKeeper {
-    fn open_seat(&self, _: CallId, asked: OpenSeat) -> BoxFuture<'_, Reply<Started>> {
+    fn open_worker(&self, _: CallId, asked: OpenWorker) -> BoxFuture<'_, Reply<Started>> {
         // What is true without the bus is told: the role is judged as the real daemon will. A role that passes cannot be opened yet.
         let reply = self
             .settings_now()
@@ -78,7 +78,7 @@ impl PersonKeeper for InterimKeeper {
         ready(reply)
     }
 
-    fn resume_seat(&self, _: CallId, _: ResumeSeat) -> BoxFuture<'_, Reply<Started>> {
+    fn resume_worker(&self, _: CallId, _: ResumeWorker) -> BoxFuture<'_, Reply<Started>> {
         ready(Err(no_bus()))
     }
 
@@ -86,35 +86,35 @@ impl PersonKeeper for InterimKeeper {
         ready(Err(no_bus()))
     }
 
-    fn stop_seat(&self, _: CallId, _: SeatName) -> BoxFuture<'_, Reply<Stopped>> {
+    fn stop_worker(&self, _: CallId, _: WorkerName) -> BoxFuture<'_, Reply<Stopped>> {
         ready(Err(no_bus()))
     }
 
-    fn clear_seat(&self, _: CallId, _: SeatName) -> BoxFuture<'_, Reply<Cleared>> {
+    fn clear_worker(&self, _: CallId, _: WorkerName) -> BoxFuture<'_, Reply<Cleared>> {
         ready(Err(no_bus()))
     }
 
-    fn close_seat(&self, _: CallId, _: SeatName) -> BoxFuture<'_, Reply<Closed>> {
+    fn close_worker(&self, _: CallId, _: WorkerName) -> BoxFuture<'_, Reply<Closed>> {
         ready(Err(no_bus()))
     }
 
-    fn close_seat_with_children(&self, _: CallId, _: SeatName) -> BoxFuture<'_, Reply<Closed>> {
+    fn close_worker_with_children(&self, _: CallId, _: WorkerName) -> BoxFuture<'_, Reply<Closed>> {
         ready(Err(no_bus()))
     }
 
-    fn list_seats(&self) -> BoxFuture<'_, Reply<Vec<SeatRow>>> {
+    fn list_workers(&self) -> BoxFuture<'_, Reply<Vec<WorkerRow>>> {
         ready(Err(no_bus()))
     }
 
-    fn show_seat(&self, _: SeatName) -> BoxFuture<'_, Reply<SeatDetail>> {
+    fn show_worker(&self, _: WorkerName) -> BoxFuture<'_, Reply<WorkerDetail>> {
         ready(Err(no_bus()))
     }
 
-    fn transcript(&self, _: SeatName) -> BoxFuture<'_, Reply<Transcript>> {
+    fn transcript(&self, _: WorkerName) -> BoxFuture<'_, Reply<Transcript>> {
         ready(Err(no_bus()))
     }
 
-    fn wait_stopped(&self, _: SeatName) -> BoxFuture<'_, Reply<bool>> {
+    fn wait_stopped(&self, _: WorkerName) -> BoxFuture<'_, Reply<bool>> {
         ready(Err(no_bus()))
     }
 

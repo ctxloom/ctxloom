@@ -15,8 +15,8 @@ fn fs() -> Arc<dyn Fs> {
     Arc::new(file_system::Os::new(os::host(), Path::new("/")).unwrap())
 }
 
-fn seat() -> SeatName {
-    SeatName::from("brisk-copper-moth")
+fn worker() -> WorkerName {
+    WorkerName::from("brisk-copper-moth")
 }
 
 const GARBAGE: &[u8] = b"this is not a database, and it is long enough to be a header of one";
@@ -24,7 +24,7 @@ const GARBAGE: &[u8] = b"this is not a database, and it is long enough to be a h
 fn home(name: &str) -> (TestDir, Places, PathBuf) {
     let dir = TestDir::new(name);
     let places = Places::at(dir.path().join("data")).unwrap();
-    let runs = places.runs_dir(&seat()).unwrap();
+    let runs = places.runs_dir(&worker()).unwrap();
     std::fs::create_dir_all(&runs).unwrap();
     (dir, places, runs)
 }
@@ -47,7 +47,7 @@ async fn a_damaged_record_is_moved_unchanged_and_a_sound_one_stays() {
     std::fs::write(&damaged, GARBAGE).unwrap();
     let kept = runs.join("brisk-copper-moth.1.db");
     sound(&kept).await;
-    let moved = set_aside(&fs(), &places, &seat()).await.unwrap();
+    let moved = set_aside(&fs(), &places, &worker()).await.unwrap();
     assert_eq!(moved.len(), 1);
     assert_eq!(moved[0].from, damaged);
     assert!(!damaged.exists(), "it is no longer in its place");
@@ -65,10 +65,16 @@ async fn a_second_record_set_aside_never_overwrites_an_earlier_one() {
     let (_dir, places, runs) = home("aside-twice");
     let file = runs.join("brisk-copper-moth.1.db");
     std::fs::write(&file, GARBAGE).unwrap();
-    let first = set_aside(&fs(), &places, &seat()).await.unwrap().remove(0);
+    let first = set_aside(&fs(), &places, &worker())
+        .await
+        .unwrap()
+        .remove(0);
     let other: &[u8] = b"another damaged file, of another content, which is no database either";
     std::fs::write(&file, other).unwrap();
-    let second = set_aside(&fs(), &places, &seat()).await.unwrap().remove(0);
+    let second = set_aside(&fs(), &places, &worker())
+        .await
+        .unwrap()
+        .remove(0);
     assert_ne!(first.to, second.to);
     assert_eq!(std::fs::read(&first.to).unwrap(), GARBAGE);
     assert_eq!(std::fs::read(&second.to).unwrap(), other);
@@ -80,7 +86,7 @@ async fn with_nothing_damaged_nothing_is_moved_and_it_is_said() {
     let (_dir, places, runs) = home("aside-nothing");
     let kept = runs.join("brisk-copper-moth.1.db");
     sound(&kept).await;
-    let told = set_aside(&fs(), &places, &seat()).await.unwrap_err();
+    let told = set_aside(&fs(), &places, &worker()).await.unwrap_err();
     assert_eq!(told.code(), "ctxloom-next-nothing-damaged");
     assert!(kept.exists());
 }
@@ -92,7 +98,10 @@ async fn what_lies_beside_a_damaged_record_goes_with_it() {
     let file = runs.join("brisk-copper-moth.1.db");
     std::fs::write(&file, GARBAGE).unwrap();
     std::fs::write(runs.join("brisk-copper-moth.1.db-wal"), b"log").unwrap();
-    let moved = set_aside(&fs(), &places, &seat()).await.unwrap().remove(0);
+    let moved = set_aside(&fs(), &places, &worker())
+        .await
+        .unwrap()
+        .remove(0);
     let mut wal = moved.to.clone().into_os_string();
     wal.push("-wal");
     assert_eq!(std::fs::read(PathBuf::from(wal)).unwrap(), b"log");
@@ -111,7 +120,7 @@ async fn an_older_sound_record_is_looked_at_and_not_migrated() {
     )
     .unwrap();
     let before = std::fs::read(&file).unwrap();
-    let told = set_aside(&fs(), &places, &seat()).await.unwrap_err();
+    let told = set_aside(&fs(), &places, &worker()).await.unwrap_err();
     assert_eq!(told.code(), "ctxloom-next-nothing-damaged");
     assert_eq!(
         std::fs::read(&file).unwrap(),
@@ -121,22 +130,22 @@ async fn an_older_sound_record_is_looked_at_and_not_migrated() {
     drop(dir);
 }
 
-/// What runs holds its record, and the lock of the seat is taken for the move: while another holds it nothing is moved, and a run that
+/// What runs holds its record, and the lock of the worker is taken for the move: while another holds it nothing is moved, and a run that
 /// starts while the move is made finds it held (review of 28 December, second round, S4).
 #[tokio::test]
-async fn a_seat_whose_lock_is_held_is_refused_and_nothing_is_moved() {
+async fn a_worker_whose_lock_is_held_is_refused_and_nothing_is_moved() {
     let (_dir, places, runs) = home("aside-held");
     let damaged = runs.join("brisk-copper-moth.2.db");
     std::fs::write(&damaged, GARBAGE).unwrap();
     let locks = FileLocks::new(places.clone(), fs());
-    let held = locks.take(&seat()).expect("the lock is free");
-    let refused = set_aside(&fs(), &places, &seat()).await.unwrap_err();
+    let held = locks.take(&worker()).expect("the lock is free");
+    let refused = set_aside(&fs(), &places, &worker()).await.unwrap_err();
     assert_eq!(refused.code(), coded_diagnostic::code!("set-aside-in-use"));
     assert!(damaged.exists(), "nothing was moved");
     drop(held);
-    set_aside(&fs(), &places, &seat())
+    set_aside(&fs(), &places, &worker())
         .await
         .expect("the lock is free again, and the lock is let go after the move");
-    let again = locks.take(&seat());
+    let again = locks.take(&worker());
     assert!(again.is_ok(), "the move let the lock go");
 }

@@ -1,4 +1,4 @@
-//! A process, told by number and start time, never by number alone (what seat-host's ending says, held by its descriptor),
+//! A process, told by number and start time, never by number alone (what worker-host's ending says, held by its descriptor),
 //! and the file that says which one a program is.
 
 use std::io;
@@ -7,10 +7,10 @@ use std::sync::Arc;
 
 use file_system::{Fs, Perms};
 use os::Mode;
-use seat_host::{HostEnding, Pinned};
-use seat_ports::{Ending, Process};
+use worker_host::{HostEnding, Pinned};
+use worker_ports::{Ending, Process};
 
-/// Who the process with this number is now, if there is one: told by seat-host's ending, the one place that reads it.
+/// Who the process with this number is now, if there is one: told by worker-host's ending, the one place that reads it.
 pub fn identity_of(fs: &Arc<dyn Fs>, pid: u32) -> Option<Process> {
     HostEnding::new(Arc::clone(fs)).identify(pid).ok()
 }

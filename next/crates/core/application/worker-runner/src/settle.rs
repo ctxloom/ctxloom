@@ -1,15 +1,15 @@
-//! What a seat's next run is told of the messages that the run before gave and had no answer for: which of them the agent's own
+//! What a worker's next run is told of the messages that the run before gave and had no answer for: which of them the agent's own
 //! conversation holds. The runner asks this once, before it gives the new run anything, and records the answer in the run's
 //! first event, so that a runner killed in between asks again of the same conversation and comes to the same result.
 
-use seat_ports::{ConversationAt, Conversations, Holding, MessageId, SeatName, SeatedAt};
+use worker_ports::{ConversationAt, Conversations, Holding, MessageId, WorkerAt, WorkerName};
 
 use crate::program_id;
 
 /// What came of the turn that took the messages that are held.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TurnAfter {
-    /// The agent goes on with it by itself. Only a child can: a person's seat waits for the person.
+    /// The agent goes on with it by itself. Only a child can: a person's worker waits for the person.
     GoesOn,
     /// The conversation shows that the turn ended: what it took is answered.
     Over,
@@ -34,8 +34,8 @@ pub struct Settled {
 pub fn settle(
     conversations: &dyn Conversations,
     at: &ConversationAt,
-    seat: &SeatName,
-    seated: SeatedAt,
+    worker: &WorkerName,
+    placed: WorkerAt,
     given_before: &[MessageId],
 ) -> Settled {
     let mut settled = Settled {
@@ -44,12 +44,12 @@ pub fn settle(
         turn: TurnAfter::GoesOn,
         answer: None,
     };
-    // A person's seat is fed by a hook, and what it is given carries no id of ours: that a message is not in its conversation says
+    // A person's worker is fed by a hook, and what it is given carries no id of ours: that a message is not in its conversation says
     // nothing, so nothing is asked and nothing is said.
-    if given_before.is_empty() || seated == SeatedAt::Terminal {
+    if given_before.is_empty() || placed == WorkerAt::Terminal {
         return settled;
     }
-    let ids: Vec<String> = given_before.iter().map(|m| program_id(seat, m)).collect();
+    let ids: Vec<String> = given_before.iter().map(|m| program_id(worker, m)).collect();
     let looked = conversations.holds(at, &ids);
     for (message, holding) in given_before.iter().zip(looked.holding) {
         match holding {

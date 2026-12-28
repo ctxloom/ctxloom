@@ -11,8 +11,8 @@ use futures::future::BoxFuture;
 
 use crate::body::Role;
 use crate::door::DoorError;
-use crate::ids::{CallId, ConversationId, RunId, SeatName};
-use seat_rules::{At, MessageId, Way};
+use crate::ids::{CallId, ConversationId, RunId, WorkerName};
+use worker_rules::{At, MessageId, Way};
 
 /// Why a call of the person's did not go through.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -23,7 +23,7 @@ pub enum PersonFailure {
     Unavailable(DoorError),
     /// This daemon does not do what was asked yet: a placeholder keeper says so, and the client does not repeat the call.
     NotBuilt(DoorError),
-    /// The daemon serves, and its bus has not answered: what it holds of seats cannot be told in truth, and the call is not repeated by
+    /// The daemon serves, and its bus has not answered: what it holds of workers cannot be told in truth, and the call is not repeated by
     /// the client. It says so, what it means, and what to do.
     NoBus(DoorError),
 }
@@ -46,14 +46,14 @@ pub type Reply<T> = Result<T, PersonFailure>;
 /// A refusal: the reason and the names that a sentence of it needs.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Refusal {
-    SeatInUse {
-        seat: SeatName,
+    WorkerInUse {
+        worker: WorkerName,
         since: At,
-        /// Set when the seat is a child of an orchestrator.
-        orchestrator: Option<SeatName>,
+        /// Set when the worker is a child of an orchestrator.
+        orchestrator: Option<WorkerName>,
     },
-    NoSuchSeat {
-        seat: String,
+    NoSuchWorker {
+        worker: String,
     },
     /// `roles` are the roles there are.
     NoSuchRole {
@@ -94,20 +94,20 @@ pub enum Refusal {
         problem: String,
     },
     NotRunning {
-        seat: String,
+        worker: String,
     },
-    /// The seat was closed for good: nothing is sent to it, it is not resumed, stopped or closed again.
+    /// The worker was closed for good: nothing is sent to it, it is not resumed, stopped or closed again.
     IsClosed {
-        seat: String,
+        worker: String,
     },
-    /// The seat has children that are not closed: they are named, and a close with its children closes them all, the deepest first.
+    /// The worker has children that are not closed: they are named, and a close with its children closes them all, the deepest first.
     HasOpenChildren {
-        seat: String,
+        worker: String,
         children: Vec<String>,
     },
-    /// A seat of a person's own program is cleared by typing the program's clear in its terminal, not by ctxloom.
+    /// A worker of a person's own program is cleared by typing the program's clear in its terminal, not by ctxloom.
     NotClearable {
-        seat: String,
+        worker: String,
     },
     /// A text that cannot arrive: `what` is the message, task, guidance or the messages that wait together; sizes are in bytes.
     TooLarge {
@@ -138,7 +138,7 @@ pub enum Refusal {
 /// All that the runner needs to start an agent on the person's terminal.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TerminalOrder {
-    pub seat: SeatName,
+    pub worker: WorkerName,
     pub run: RunId,
     pub role: Role,
     /// The role's guidance, as text.
@@ -150,7 +150,7 @@ pub struct TerminalOrder {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Started {
-    pub seat: SeatName,
+    pub worker: WorkerName,
     pub run: RunId,
     /// `None`: a child, which goes on in the background as a child (started by the daemon, not on this terminal). [inferred]
     pub order: Option<TerminalOrder>,
@@ -159,18 +159,18 @@ pub struct Started {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct OpenSeat {
+pub struct OpenWorker {
     pub role: String,
     pub title: Option<String>,
     /// The folder the command ran in.
     pub directory: PathBuf,
-    /// A one-off request, with the text its agent is given: it has no seat in any list, and this process is its runner.
+    /// A one-off request, with the text its agent is given: it has no worker in any list, and this process is its runner.
     pub one_off: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ResumeSeat {
-    pub seat: SeatName,
+pub struct ResumeWorker {
+    pub worker: WorkerName,
     pub directory: PathBuf,
 }
 
@@ -179,7 +179,7 @@ pub struct ResumeSeat {
 /// The message's own id is the call's.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SendTo {
-    pub seat: SeatName,
+    pub worker: WorkerName,
     pub way: Way,
     pub text: String,
 }
@@ -187,18 +187,18 @@ pub struct SendTo {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Sent {
     pub message: MessageId,
-    /// The seat was stopped, and this message has brought it back.
+    /// The worker was stopped, and this message has brought it back.
     pub resumed: bool,
 }
 
-/// What a stop came to, as the seat decided it.
+/// What a stop came to, as the worker decided it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Stopped {
-    /// The seat had a run that lives, and its stop was asked for: false when there was none, which is no failure.
+    /// The worker had a run that lives, and its stop was asked for: false when there was none, which is no failure.
     pub had_run: bool,
 }
 
-/// What a retitle came to, as the seat decided it: the title was set by hand, or the model is asked for a new one, or neither (a title
+/// What a retitle came to, as the worker decided it: the title was set by hand, or the model is asked for a new one, or neither (a title
 /// that said nothing, or a conversation with no first message to make a title from).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Retitled {
@@ -206,10 +206,10 @@ pub struct Retitled {
     pub asked: bool,
 }
 
-/// What a clear came to, as the seat decided it.
+/// What a clear came to, as the worker decided it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Cleared {
-    /// The seat had a run that lives, which ends when its turn has: false when there was none, which is no failure.
+    /// The worker had a run that lives, which ends when its turn has: false when there was none, which is no failure.
     pub had_run: bool,
     /// The run had not taken the clear when the wait for it ended: it is recorded, and carried out all the same, but not confirmed.
     pub waits: bool,
@@ -217,21 +217,21 @@ pub struct Cleared {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Closed {
-    pub seat: SeatName,
+    pub worker: WorkerName,
     /// Its worktree, kept because something in it is not committed, or because small files that version control ignores are in it.
     pub kept_worktree: Option<PathBuf>,
     /// The small files that version control ignores, which are the reason it is kept; none when something is not saved, or nothing is kept.
     pub kept_ignored: Vec<String>,
-    /// The seat is closed, and its worktree could not be taken back: where it is, and why.
+    /// The worker is closed, and its worktree could not be taken back: where it is, and why.
     pub not_removed: Option<NotRemoved>,
-    /// The seats that a close with children closed first, the deepest first, each with its worktree if one is kept; none otherwise.
+    /// The workers that a close with children closed first, the deepest first, each with its worktree if one is kept; none otherwise.
     pub children: Vec<ClosedChild>,
 }
 
 /// A child that a close with children closed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ClosedChild {
-    pub seat: SeatName,
+    pub worker: WorkerName,
     pub kept_worktree: Option<PathBuf>,
     pub kept_ignored: Vec<String>,
     pub not_removed: Option<NotRemoved>,
@@ -260,7 +260,7 @@ pub enum StateKind {
     NotReachable,
 }
 
-/// A seat's state, with the times that go with it: `since` for a state that lasts, `at` and `tries` for a start that is due,
+/// A worker's state, with the times that go with it: `since` for a state that lasts, `at` and `tries` for a start that is due,
 /// `until` for a limit whose end the provider named.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct State {
@@ -284,11 +284,11 @@ impl State {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SeatRow {
-    pub name: SeatName,
+pub struct WorkerRow {
+    pub name: WorkerName,
     pub role: String,
     pub state: State,
-    pub orchestrator: Option<SeatName>,
+    pub orchestrator: Option<WorkerName>,
     pub title: Option<String>,
 }
 
@@ -307,7 +307,7 @@ pub enum End {
     },
     /// `None`: the person.
     StoppedBy {
-        seat: Option<SeatName>,
+        worker: Option<WorkerName>,
     },
     CouldNotStart {
         detail: String,
@@ -327,14 +327,14 @@ pub struct RunLine {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SeatDetail {
-    pub row: SeatRow,
+pub struct WorkerDetail {
+    pub row: WorkerRow,
     pub folder: PathBuf,
     pub branch: String,
     pub program: String,
     pub model: String,
-    /// The seats whose orchestrator it is, in the order they were opened.
-    pub children: Vec<SeatName>,
+    /// The workers whose orchestrator it is, in the order they were opened.
+    pub children: Vec<WorkerName>,
     /// Newest first.
     pub runs: Vec<RunLine>,
 }
@@ -343,7 +343,7 @@ pub struct SeatDetail {
 pub struct TurnMessage {
     pub id: MessageId,
     /// `None`: the person.
-    pub from: Option<SeatName>,
+    pub from: Option<WorkerName>,
     pub way: Way,
     pub text: String,
     pub again: bool,
@@ -357,11 +357,11 @@ pub enum TurnHow {
     Limit,
 }
 
-/// What the daemon has of a seat's turns.
+/// What the daemon has of a worker's turns.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Transcript {
     pub turns: Vec<Turn>,
-    /// The seat's running agent keeps its record in an older form than this daemon reads without changing it, and the daemon does not
+    /// The worker's running agent keeps its record in an older form than this daemon reads without changing it, and the daemon does not
     /// open it while the agent lives: the newest turns of that run are told by its runner later.
     pub behind: bool,
 }
@@ -371,7 +371,7 @@ pub struct Turn {
     pub messages: Vec<TurnMessage>,
     pub text: String,
     pub how: TurnHow,
-    /// The seat's copy of the turn lacks what came after the cut.
+    /// The worker's copy of the turn lacks what came after the cut.
     pub cut: bool,
 }
 
@@ -406,7 +406,7 @@ pub enum WatchItem {
     /// A part of the turn that ended could not be made up from what the daemon holds or the run's record: it was left out here, and the
     /// transcript has it.
     Left,
-    /// The seat is closed: nothing more comes.
+    /// The worker is closed: nothing more comes.
     Closed,
 }
 
@@ -433,7 +433,7 @@ pub enum EntryKind {
 pub struct Entry {
     pub name: String,
     pub kind: EntryKind,
-    pub from: SeatName,
+    pub from: WorkerName,
     pub until: Option<At>,
     pub what: String,
     /// How it ended, when it has.
@@ -489,23 +489,23 @@ pub struct Setting {
 }
 
 /// The daemon's side of the person's commands, which `door-grpc` serves. In the daemon's real shape the answers come from
-/// the seat list's tables and the seat's commands; a test passes a scripted one.
+/// the worker list's tables and the worker's commands; a test passes a scripted one.
 ///
 /// Each call that changes something is given the client's [`CallId`], and a call repeated under one changes nothing twice.
 pub trait PersonKeeper: Send + Sync {
-    fn open_seat(&self, call: CallId, asked: OpenSeat) -> BoxFuture<'_, Reply<Started>>;
-    fn resume_seat(&self, call: CallId, asked: ResumeSeat) -> BoxFuture<'_, Reply<Started>>;
+    fn open_worker(&self, call: CallId, asked: OpenWorker) -> BoxFuture<'_, Reply<Started>>;
+    fn resume_worker(&self, call: CallId, asked: ResumeWorker) -> BoxFuture<'_, Reply<Started>>;
     /// The message's id is `call`.
     fn send(&self, call: CallId, asked: SendTo) -> BoxFuture<'_, Reply<Sent>>;
     /// Asks for the stop; [`PersonKeeper::wait_stopped`] waits for it to be over.
-    fn stop_seat(&self, call: CallId, seat: SeatName) -> BoxFuture<'_, Reply<Stopped>>;
+    fn stop_worker(&self, call: CallId, worker: WorkerName) -> BoxFuture<'_, Reply<Stopped>>;
     /// Asks for the clear: the run ends when its turn has, and does not wait for it here.
-    fn clear_seat(&self, call: CallId, seat: SeatName) -> BoxFuture<'_, Reply<Cleared>>;
+    fn clear_worker(&self, call: CallId, worker: WorkerName) -> BoxFuture<'_, Reply<Cleared>>;
     /// Sets the title of the present conversation by hand (it stays until the next clear); an empty `title` asks the model for a new one.
-    fn retitle_seat(
+    fn retitle_worker(
         &self,
         _call: CallId,
-        _seat: SeatName,
+        _worker: WorkerName,
         _title: String,
     ) -> BoxFuture<'_, Reply<Retitled>> {
         Box::pin(async {
@@ -514,20 +514,20 @@ pub trait PersonKeeper: Send + Sync {
             )))
         })
     }
-    /// Closes the seat; refused, naming them, while it has children that are not closed.
-    fn close_seat(&self, call: CallId, seat: SeatName) -> BoxFuture<'_, Reply<Closed>>;
-    /// Closes the seat and all its children, the deepest first.
-    fn close_seat_with_children(
+    /// Closes the worker; refused, naming them, while it has children that are not closed.
+    fn close_worker(&self, call: CallId, worker: WorkerName) -> BoxFuture<'_, Reply<Closed>>;
+    /// Closes the worker and all its children, the deepest first.
+    fn close_worker_with_children(
         &self,
         call: CallId,
-        seat: SeatName,
+        worker: WorkerName,
     ) -> BoxFuture<'_, Reply<Closed>>;
-    fn list_seats(&self) -> BoxFuture<'_, Reply<Vec<SeatRow>>>;
-    fn show_seat(&self, seat: SeatName) -> BoxFuture<'_, Reply<SeatDetail>>;
-    fn transcript(&self, seat: SeatName) -> BoxFuture<'_, Reply<Transcript>>;
+    fn list_workers(&self) -> BoxFuture<'_, Reply<Vec<WorkerRow>>>;
+    fn show_worker(&self, worker: WorkerName) -> BoxFuture<'_, Reply<WorkerDetail>>;
+    fn transcript(&self, worker: WorkerName) -> BoxFuture<'_, Reply<Transcript>>;
     /// What came after `cursor`, waiting until there is something: the pieces of the turn that runs and the turns that ended. The answer
     /// holds the cursor that goes with the next call.
-    fn watch(&self, _seat: SeatName, _cursor: WatchCursor) -> BoxFuture<'_, Reply<Watched>> {
+    fn watch(&self, _worker: WorkerName, _cursor: WatchCursor) -> BoxFuture<'_, Reply<Watched>> {
         Box::pin(async {
             Err(PersonFailure::NotBuilt(DoorError::new(
                 "this daemon does not serve a watch",
@@ -535,7 +535,7 @@ pub trait PersonKeeper: Send + Sync {
         })
     }
     /// `true` when the stop is over, `false` when the time for it passed first.
-    fn wait_stopped(&self, seat: SeatName) -> BoxFuture<'_, Reply<bool>>;
+    fn wait_stopped(&self, worker: WorkerName) -> BoxFuture<'_, Reply<bool>>;
     /// What is open, oldest first; with `ended` also what has ended, each with how.
     fn list_inbox(&self, ended: bool) -> BoxFuture<'_, Reply<Vec<Entry>>>;
     fn show_entry(&self, name: String) -> BoxFuture<'_, Reply<EntryDetail>>;

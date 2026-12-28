@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use engine_ports::{ChildEngine, Engine, RedactedEnv, RunnerLauncher, TerminalWake};
-use seat_ports::{Conversations, Ending, Moments, RunRecord, StartError, StartOrder};
+use worker_ports::{Conversations, Ending, Moments, RunRecord, StartError, StartOrder};
 
 /// The environment the runner was given for its agent: where the agent's credentials come from. The program's adapter passes
 /// on the names it allows (for a child, `CHILD_CREDENTIAL_ENV` of Claude's adapter) and nothing else of it.
@@ -38,18 +38,18 @@ impl fmt::Debug for ChildEnv {
 /// runner needs of it and of the rest).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Surrounded {
-    /// The seat's home: the folder the program takes as its configuration.
+    /// The worker's home: the folder the program takes as its configuration.
     pub home: PathBuf,
     /// Where the program was given its guidance.
     pub context_path: PathBuf,
-    /// For a terminal seat: the path where the program listens for a message fed from outside, which it creates.
+    /// For a terminal worker: the path where the program listens for a message fed from outside, which it creates.
     pub rendezvous: PathBuf,
     /// The variables the agent is given beyond what the program's adapter passes: where its door is, and the like.
     /// Not secrets by themselves (a key stays in the file they name); they are not logged all the same.
     pub agent_env: BTreeMap<String, String>,
 }
 
-/// Done by the host: the seat's home (the adapter says its files), the record of the agent's door, the rendezvous.
+/// Done by the host: the worker's home (the adapter says its files), the record of the agent's door, the rendezvous.
 pub trait Surroundings: Send + Sync {
     fn make(&self, order: &StartOrder) -> Result<Surrounded, StartError>;
 }

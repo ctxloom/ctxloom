@@ -2,8 +2,8 @@
 //! was recorded first.
 
 use run::domain::{RunEvent, RunOver, TurnEnded};
-use seat_cli::OneOffHow;
 use words::domain::{Ending, TurnEnd};
+use worker_cli::OneOffHow;
 
 use super::super::life::Ended;
 use super::{end_of, why};

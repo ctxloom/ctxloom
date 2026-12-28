@@ -1,11 +1,11 @@
-//! The inbox: what needs the person. A message that a person's seat was given and no turn answered when its run ended may have been
-//! lost; a seat that was given up is the person's to look at. Each entry has a name of its own, made from where it came from, so
+//! The inbox: what needs the person. A message that a person's worker was given and no turn answered when its run ended may have been
+//! lost; a worker that was given up is the person's to look at. Each entry has a name of its own, made from where it came from, so
 //! that an event told again makes the same entry and no other.
 
 use angzarr_store_sqlite::sqlx::{self, Row as _, SqlitePool};
-use seat::domain::{
+use worker::domain::{
     AskEnded, AskHow, AskRaised, MessageAccepted, MessageMaybeLost, RunEnded, RunWished,
-    SeatClosed, SeatGivenUp, SeatOpened,
+    WorkerClosed, WorkerGivenUp, WorkerOpened,
 };
 
 use crate::domain::*;
@@ -24,7 +24,7 @@ pub struct DefaultInbox {
 }
 
 impl DefaultInbox {
-    /// What a person's seat may have lost, each as an entry the person decides: its sender, and what it said. A message that the next run
+    /// What a person's worker may have lost, each as an entry the person decides: its sender, and what it said. A message that the next run
     /// was given as well says so (`twice`).
     async fn perhaps_lost(
         &self,
@@ -40,7 +40,7 @@ impl DefaultInbox {
                     .bind(id)
                     .fetch_optional(pool)
                     .await
-                    .map_err(|why| failed("seat-list-write", &why))?;
+                    .map_err(|why| failed("worker-list-write", &why))?;
             let (sender, text): (String, String) =
                 found.map_or_else(Default::default, |row| (row.get(0), row.get(1)));
             // The person's own messages are the person's to know of; the orchestrator's are told of.
@@ -58,7 +58,7 @@ impl DefaultInbox {
         Ok(())
     }
 
-    /// One entry, named from its place in the seat's stream and what it is about.
+    /// One entry, named from its place in the worker's stream and what it is about.
     async fn entry(
         &self,
         ctx: &ProjectionContext,
@@ -71,11 +71,11 @@ impl DefaultInbox {
         let pool = pool_of(self.pool.as_ref())?;
         let root = root_of(ctx);
         let sequence = sequence_of(ctx);
-        let seat: String = sqlx::query("SELECT name FROM inbox_seats WHERE root = ?")
+        let worker: String = sqlx::query("SELECT name FROM inbox_workers WHERE root = ?")
             .bind(&root)
             .fetch_optional(pool)
             .await
-            .map_err(|why| failed("seat-list-write", &why))?
+            .map_err(|why| failed("worker-list-write", &why))?
             .map(|row| row.get(0))
             .unwrap_or_default();
         let exists = sqlx::query(
@@ -86,7 +86,7 @@ impl DefaultInbox {
         .bind(message)
         .fetch_optional(pool)
         .await
-        .map_err(|why| failed("seat-list-write", &why))?
+        .map_err(|why| failed("worker-list-write", &why))?
         .is_some();
         if exists {
             return Ok(None);
@@ -98,14 +98,14 @@ impl DefaultInbox {
         for row in sqlx::query("SELECT name FROM inbox_entries")
             .fetch_all(pool)
             .await
-            .map_err(|why| failed("seat-list-write", &why))?
+            .map_err(|why| failed("worker-list-write", &why))?
         {
             names.push(row.get(0));
         }
         let name = entry_name(&input, |candidate| names.iter().any(|n| n == candidate))
-            .ok_or_else(|| Bug::new("seat-list-entry-name"))?;
+            .ok_or_else(|| Bug::new("worker-list-entry-name"))?;
         sqlx::query(
-            "INSERT OR IGNORE INTO inbox_entries (name, root, sequence, message, kind, seat, sender, what, detail)
+            "INSERT OR IGNORE INTO inbox_entries (name, root, sequence, message, kind, worker, sender, what, detail)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(&name)
@@ -113,18 +113,18 @@ impl DefaultInbox {
         .bind(sequence)
         .bind(message)
         .bind(kind)
-        .bind(&seat)
-        .bind(sender.unwrap_or(seat.clone()))
+        .bind(&worker)
+        .bind(sender.unwrap_or(worker.clone()))
         .bind(what)
         .bind(detail)
         .execute(pool)
         .await
         .map(|_| Some(name))
-        .map_err(|why| failed("seat-list-write", &why))
+        .map_err(|why| failed("worker-list-write", &why))
     }
 }
 
-/// What was said of a seat that was given up is over when a run is wished for it again (it was resumed, or written to) or when
+/// What was said of a worker that was given up is over when a run is wished for it again (it was resumed, or written to) or when
 /// it is closed: the entry ends, once, as the first end stands.
 async fn end_given_up(pool: &SqlitePool, ctx: &ProjectionContext, how: &str) -> Result<(), Bug> {
     sqlx::query(
@@ -138,7 +138,7 @@ async fn end_given_up(pool: &SqlitePool, ctx: &ProjectionContext, how: &str) -> 
     .execute(pool)
     .await
     .map(|_| ())
-    .map_err(|why| failed("seat-list-write", &why))
+    .map_err(|why| failed("worker-list-write", &why))
 }
 
 /// A span in the largest whole unit it fills (`2d`, `90m`, `45s`), as the settings are written.
@@ -162,14 +162,18 @@ fn ask_text(tool: &str, input: &[u8]) -> String {
 }
 
 impl Inbox for DefaultInbox {
-    async fn seat_opened(&mut self, e: &SeatOpened, ctx: &ProjectionContext) -> Result<(), Bug> {
-        sqlx::query("INSERT OR IGNORE INTO inbox_seats (root, name) VALUES (?, ?)")
+    async fn worker_opened(
+        &mut self,
+        e: &WorkerOpened,
+        ctx: &ProjectionContext,
+    ) -> Result<(), Bug> {
+        sqlx::query("INSERT OR IGNORE INTO inbox_workers (root, name) VALUES (?, ?)")
             .bind(root_of(ctx))
             .bind(&e.name)
             .execute(pool_of(self.pool.as_ref())?)
             .await
             .map(|_| ())
-            .map_err(|why| failed("seat-list-write", &why))
+            .map_err(|why| failed("worker-list-write", &why))
     }
 
     async fn message_accepted(
@@ -187,12 +191,12 @@ impl Inbox for DefaultInbox {
         .execute(pool_of(self.pool.as_ref())?)
         .await
         .map(|_| ())
-        .map_err(|why| failed("seat-list-write", &why))
+        .map_err(|why| failed("worker-list-write", &why))
     }
 
     async fn run_ended(&mut self, e: &RunEnded, ctx: &ProjectionContext) -> Result<(), Bug> {
         if matches!(e.ending, Ending::RecordDamaged | Ending::OldAgentRuns) {
-            // A notice, which ends when a run is wished for the seat again (what the person did about it, or a wake).
+            // A notice, which ends when a run is wished for the worker again (what the person did about it, or a wake).
             let what = e.detail.clone();
             self.entry(ctx, &e.run, NOTICE, None, what.clone(), what)
                 .await
@@ -211,7 +215,11 @@ impl Inbox for DefaultInbox {
             .await
     }
 
-    async fn seat_given_up(&mut self, e: &SeatGivenUp, ctx: &ProjectionContext) -> Result<(), Bug> {
+    async fn worker_given_up(
+        &mut self,
+        e: &WorkerGivenUp,
+        ctx: &ProjectionContext,
+    ) -> Result<(), Bug> {
         let what = format!(
             "given up after {} ({} tries): it kept crashing; resume it, write to it or close it",
             span(e.after.as_secs()),
@@ -243,7 +251,7 @@ impl Inbox for DefaultInbox {
         .execute(pool_of(self.pool.as_ref())?)
         .await
         .map(|_| ())
-        .map_err(|why| failed("seat-list-write", &why))
+        .map_err(|why| failed("worker-list-write", &why))
     }
 
     /// The ask ended once, as its run says: its entry is marked so, and is not open any more.
@@ -265,14 +273,18 @@ impl Inbox for DefaultInbox {
         .execute(pool_of(self.pool.as_ref())?)
         .await
         .map(|_| ())
-        .map_err(|why| failed("seat-list-write", &why))
+        .map_err(|why| failed("worker-list-write", &why))
     }
 
     async fn run_wished(&mut self, _: &RunWished, ctx: &ProjectionContext) -> Result<(), Bug> {
         end_given_up(pool_of(self.pool.as_ref())?, ctx, "resumed").await
     }
 
-    async fn seat_closed(&mut self, _: &SeatClosed, ctx: &ProjectionContext) -> Result<(), Bug> {
+    async fn worker_closed(
+        &mut self,
+        _: &WorkerClosed,
+        ctx: &ProjectionContext,
+    ) -> Result<(), Bug> {
         end_given_up(pool_of(self.pool.as_ref())?, ctx, "closed").await
     }
 

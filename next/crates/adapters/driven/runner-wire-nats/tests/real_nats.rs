@@ -76,7 +76,7 @@ impl DaemonAnswers for Scripted {
                 cut: Vec::new(),
                 turn_wait_seconds: 600,
                 loadout: Some(words::wire::Loadout {
-                    role: format!("{}:{}", who.seat, ask.run),
+                    role: format!("{}:{}", who.worker, ask.run),
                     guidance: "g".repeat(self.guidance_bytes),
                     ..words::wire::Loadout::default()
                 }),
@@ -91,7 +91,7 @@ impl DaemonAnswers for Scripted {
     ) -> BoxFuture<'_, Result<wire::ChildOpened, Refusal>> {
         Box::pin(async move {
             self.pass().await;
-            Ok(wire::ChildOpened { seat: who.call })
+            Ok(wire::ChildOpened { worker: who.call })
         })
     }
     fn send_message(
@@ -102,7 +102,7 @@ impl DaemonAnswers for Scripted {
         Box::pin(async {
             self.pass().await;
             Err(Refusal::NotYourChild {
-                seat: "quiet-fox".into(),
+                worker: "quiet-fox".into(),
             })
         })
     }
@@ -127,8 +127,8 @@ impl DaemonAnswers for Scripted {
     ) -> BoxFuture<'_, Result<wire::ChildClosed, Refusal>> {
         Box::pin(async { Ok(wire::ChildClosed::default()) })
     }
-    fn list_seats(&self, _: Who) -> BoxFuture<'_, Result<wire::Seats, Refusal>> {
-        Box::pin(async { Ok(wire::Seats::default()) })
+    fn list_workers(&self, _: Who) -> BoxFuture<'_, Result<wire::Workers, Refusal>> {
+        Box::pin(async { Ok(wire::Workers::default()) })
     }
 }
 
@@ -143,9 +143,9 @@ fn role_of(answer: ToStart) -> String {
     }
 }
 
-/// A question reaches the daemon with the seat that the runner named, and its answer comes back typed.
+/// A question reaches the daemon with the worker that the runner named, and its answer comes back typed.
 #[tokio::test]
-async fn a_question_is_answered_with_the_seat_that_asked() {
+async fn a_question_is_answered_with_the_worker_that_asked() {
     let dir = TestDir::new("wire-nats");
     let server = nats_test_support::NatsServer::start(dir.path());
     let daemon = Scripted::new();
@@ -191,7 +191,7 @@ async fn a_late_answer_is_dropped_and_the_repeat_gets_it_without_the_work_done_t
         .open_child("call-1".into(), wire::OpenChild::default())
         .await
         .expect("the repeat is answered");
-    assert_eq!(again.seat, "call-1");
+    assert_eq!(again.worker, "call-1");
     assert_eq!(daemon.served(), 1, "one call id, one piece of work");
     serving.stop().await;
 }
@@ -227,8 +227,8 @@ async fn a_doubled_request_is_one_piece_of_work_and_both_get_the_answer() {
     tokio::task::yield_now().await;
     open.send(()).expect("the daemon waits");
     let (first, second) = (first.await.unwrap(), second.await.unwrap());
-    assert_eq!(first.expect("first").seat, "call-2");
-    assert_eq!(second.expect("second").seat, "call-2");
+    assert_eq!(first.expect("first").worker, "call-2");
+    assert_eq!(second.expect("second").worker, "call-2");
     assert_eq!(daemon.served(), 1);
     serving.stop().await;
 }
@@ -287,7 +287,7 @@ async fn a_request_above_the_limit_is_refused_at_the_asker_and_nothing_is_sent()
         .stop_child(
             "call-4".into(),
             wire::StopChild {
-                seat: "s".repeat(2 * 1024 * 1024),
+                worker: "s".repeat(2 * 1024 * 1024),
             },
         )
         .await;
@@ -311,7 +311,7 @@ async fn a_refusal_crosses_the_bus_typed() {
     assert_eq!(
         said.unwrap_err(),
         AskError::Refused(Refusal::NotYourChild {
-            seat: "quiet-fox".into()
+            worker: "quiet-fox".into()
         })
     );
     serving.stop().await;
@@ -329,7 +329,7 @@ async fn a_request_of_another_protocol_is_refused_and_not_served() {
     let client = server.client().await;
     let request = wire::Request {
         protocol: PROTOCOL + 1,
-        seat: "brave-otter".into(),
+        worker: "brave-otter".into(),
         call: String::new(),
         ask: Some(Ask::WhatToStart(run("r1"))),
     };
@@ -370,7 +370,7 @@ async fn an_answer_of_another_protocol_is_refused_by_the_asker() {
         let request = requests.next().await.expect("a request");
         let answer = wire::Answer {
             protocol: PROTOCOL + 1,
-            outcome: Some(Outcome::Seats(wire::Seats::default())),
+            outcome: Some(Outcome::Workers(wire::Workers::default())),
         };
         answering
             .publish(
@@ -382,7 +382,7 @@ async fn an_answer_of_another_protocol_is_refused_by_the_asker() {
         answering.flush().await.expect("flushed");
     });
     let asks = NatsAsks::new(server.client().await, "brave-otter");
-    let said = asks.list_seats().await;
+    let said = asks.list_workers().await;
     assert_eq!(
         said.unwrap_err(),
         AskError::Refused(Refusal::ProtocolUnequal {
@@ -418,7 +418,7 @@ async fn an_answer_that_is_not_an_answer_is_garbled() {
         answering.flush().await.expect("flushed");
     });
     let asks = NatsAsks::new(server.client().await, "brave-otter");
-    let said = asks.list_seats().await;
+    let said = asks.list_workers().await;
     assert!(matches!(said, Err(AskError::Garbled { .. })), "{said:?}");
     stand_in.await.unwrap();
 }

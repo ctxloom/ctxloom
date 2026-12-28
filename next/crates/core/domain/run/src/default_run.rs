@@ -1,10 +1,10 @@
 //! DefaultRun: the state of one run and what it decides. Every decision here is a pure function of the state and the
 //! input, returning the events it records; every `apply_*` only calls the one fold that the same events go through in a
-//! test. Which message goes next is `seat_rules::Mailbox`'s, never decided a second time here.
+//! test. Which message goes next is `worker_rules::Mailbox`'s, never decided a second time here.
 
 use std::collections::BTreeMap;
 
-use seat_rules::{Accepted, Mailbox, MessageId, Turn};
+use worker_rules::{Accepted, Mailbox, MessageId, Turn};
 
 use crate::domain::*;
 use words::domain::{Ending, Text, TurnEnd, Way};
@@ -13,7 +13,7 @@ use words::domain::{Ending, Text, TurnEnd, Way};
 #[derive(Clone, Debug, PartialEq)]
 pub struct DefaultRun {
     begun: bool,
-    ways: Vec<seat_rules::Way>,
+    ways: Vec<worker_rules::Way>,
     agent_ready: bool,
     turn: Turn,
     /// Given in the turn that runs, in the order given.
@@ -96,7 +96,7 @@ impl DefaultRun {
                     .loadout
                     .ways
                     .iter()
-                    .map(|w| seat_rules::Way::from_wire(i32::from(*w)))
+                    .map(|w| worker_rules::Way::from_wire(i32::from(*w)))
                     .collect();
                 for text in &e.texts {
                     self.accept(text);
@@ -214,7 +214,7 @@ impl DefaultRun {
         let id = MessageId::from(text.id.as_str());
         self.mail.accept(
             id,
-            seat_rules::Way::from_wire(i32::from(text.way)),
+            worker_rules::Way::from_wire(i32::from(text.way)),
             text.retry,
         );
     }
@@ -329,7 +329,9 @@ impl DefaultRun {
             return None;
         }
         let offer = self.mail.next(self.turn, &self.ways)?;
-        if offer.way == seat_rules::Way::Interrupt && self.turn == Turn::Running && self.unconfirmed
+        if offer.way == worker_rules::Way::Interrupt
+            && self.turn == Turn::Running
+            && self.unconfirmed
         {
             return None;
         }
@@ -349,7 +351,7 @@ impl DefaultRun {
         }
         let begun = RunBegun {
             stopped: self.stopping,
-            seat: cmd.seat.clone(),
+            worker: cmd.worker.clone(),
             loadout: cmd.loadout.clone(),
             resume: cmd.resume.clone(),
             protocol: cmd.protocol,
@@ -388,7 +390,7 @@ impl DefaultRun {
         }
         // The mailbox remembers every id it took in, so it knows a repeat; a copy of it is asked, so that this stays a question.
         let id = MessageId::from(cmd.text.id.as_str());
-        if self.mail.clone().accept(id, seat_rules::Way::Wake, false) == Accepted::Known {
+        if self.mail.clone().accept(id, worker_rules::Way::Wake, false) == Accepted::Known {
             return Ok(Vec::new());
         }
         // What waits is not decided on here: the runner says when it can take a hand-over (`ready_for_hand_over`), and the most
@@ -509,7 +511,7 @@ impl DefaultRun {
         self.then_hand_over(vec![started.into()])
     }
 
-    /// After the end a turn's start tells nobody anything (the seat's busy mark is over with the run): nothing is recorded.
+    /// After the end a turn's start tells nobody anything (the worker's busy mark is over with the run): nothing is recorded.
     pub fn turn_started(&self, fact: &RecordTurnStarted) -> Vec<RunEvent> {
         if self.over.is_some() {
             return Vec::new();

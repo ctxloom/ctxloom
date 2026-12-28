@@ -14,16 +14,16 @@ use std::sync::Arc;
 
 use common::{agent_env, order, runtime, surroundings, Recorder, Scripted, Wiring};
 use engine_ports::{scripted_process, Handing, SCRIPTED_PID};
-use seat_ports::{
-    AgentBody, HandOver, MessageId, RecordError, RunRecord, SeatName, SeatedAt, Seen, Way,
-};
-use seat_runner::{program_id, RunnerBody, Trouble, HAND_OVER_AFTER_WRITE, START_BEFORE_LAUNCH};
-use seat_test_support::TestMoments;
 use serde_json::json;
 use test_dir::TestDir;
+use worker_ports::{
+    AgentBody, HandOver, MessageId, RecordError, RunRecord, Seen, Way, WorkerAt, WorkerName,
+};
+use worker_runner::{program_id, RunnerBody, Trouble, HAND_OVER_AFTER_WRITE, START_BEFORE_LAUNCH};
+use worker_test_support::TestMoments;
 
 fn uuid(id: &str) -> String {
-    program_id(&SeatName::from("brave-otter"), &MessageId::from(id))
+    program_id(&WorkerName::from("brave-otter"), &MessageId::from(id))
 }
 
 fn hand(id: &str, way: Way) -> HandOver {
@@ -43,8 +43,8 @@ struct Rig {
     peer: Option<engine_ports::Peer>,
 }
 
-fn rig(moments: Arc<dyn seat_ports::Moments>) -> Rig {
-    let home = TestDir::new("seat-runner-review");
+fn rig(moments: Arc<dyn worker_ports::Moments>) -> Rig {
+    let home = TestDir::new("worker-runner-review");
     let rt = runtime();
     let (process, peer) = scripted_process();
     let record = Arc::new(Recorder::default());
@@ -91,12 +91,12 @@ fn ended(n: usize) -> impl Fn(&[Seen]) -> bool {
 /// A turn that begins and ends between the write and the hand-over's own note of it leaves nothing that blocks a wake.
 #[test]
 fn a_turn_that_ends_before_the_hand_over_settles_does_not_block_wakes_for_ever() {
-    let home = TestDir::new("seat-runner-review-m");
+    let home = TestDir::new("worker-runner-review-m");
     let moments = TestMoments::open(home.path()).unwrap();
     moments.hold(HAND_OVER_AFTER_WRITE.name()).unwrap();
     let mut r = rig(Arc::new(moments.clone()));
-    let body = Arc::new(r.wiring.body(SeatedAt::Pipes));
-    body.start(order(r.home.path(), SeatedAt::Pipes, "claude"))
+    let body = Arc::new(r.wiring.body(WorkerAt::Pipes));
+    body.start(order(r.home.path(), WorkerAt::Pipes, "claude"))
         .unwrap();
     let mut peer = r.peer.take().unwrap();
     let giver = {
@@ -116,11 +116,11 @@ fn a_turn_that_ends_before_the_hand_over_settles_does_not_block_wakes_for_ever()
 /// The same with an interrupt: its turn begins and ends before the hand-over has noted the write.
 #[test]
 fn an_interrupts_turn_that_begins_before_the_hand_over_settles_does_not_block_wakes_for_ever() {
-    let home = TestDir::new("seat-runner-review-i");
+    let home = TestDir::new("worker-runner-review-i");
     let moments = TestMoments::open(home.path()).unwrap();
     let mut r = rig(Arc::new(moments.clone()));
-    let body = Arc::new(r.wiring.body(SeatedAt::Pipes));
-    body.start(order(r.home.path(), SeatedAt::Pipes, "claude"))
+    let body = Arc::new(r.wiring.body(WorkerAt::Pipes));
+    body.start(order(r.home.path(), WorkerAt::Pipes, "claude"))
         .unwrap();
     let mut peer = r.peer.take().unwrap();
     body.hand_over(hand("m1", Way::Wake)).unwrap();
@@ -158,7 +158,7 @@ impl<R: std::io::Read> std::io::Read for Garbled<R> {
 /// One line that is not UTF-8 is an unknown line: the agent's later lines are read.
 #[test]
 fn a_garbled_line_does_not_make_the_agent_deaf() {
-    let home = TestDir::new("seat-runner-review-g");
+    let home = TestDir::new("worker-runner-review-g");
     let rt = runtime();
     let (mut process, peer) = scripted_process();
     let original = std::mem::replace(&mut process.stdout, Box::new(std::io::empty()));
@@ -173,8 +173,8 @@ fn a_garbled_line_does_not_make_the_agent_deaf() {
         env: Default::default(),
         handle: rt.handle().clone(),
     };
-    let body = wiring.body(SeatedAt::Pipes);
-    body.start(order(home.path(), SeatedAt::Pipes, "claude"))
+    let body = wiring.body(WorkerAt::Pipes);
+    body.start(order(home.path(), WorkerAt::Pipes, "claude"))
         .unwrap();
     peer.say(
         &json!({"type":"system","subtype":"init","session_id":"S1","cwd":"/work","tools":[]})
@@ -189,15 +189,15 @@ fn a_garbled_line_does_not_make_the_agent_deaf() {
 /// A second start is refused while the first is in flight and changes nothing: a third is refused at the gate as well, and the record is told of no start that did not happen.
 #[test]
 fn a_refused_start_changes_nothing() {
-    let home = TestDir::new("seat-runner-review-s");
+    let home = TestDir::new("worker-runner-review-s");
     let moments = TestMoments::open(home.path()).unwrap();
     moments.hold(START_BEFORE_LAUNCH.name()).unwrap();
     let r = rig(Arc::new(moments.clone()));
-    let body = Arc::new(r.wiring.body(SeatedAt::Pipes));
+    let body = Arc::new(r.wiring.body(WorkerAt::Pipes));
     let first = {
         let (body, order) = (
             Arc::clone(&body),
-            order(r.home.path(), SeatedAt::Pipes, "claude"),
+            order(r.home.path(), WorkerAt::Pipes, "claude"),
         );
         std::thread::spawn(move || body.start(order))
     };
@@ -207,7 +207,7 @@ fn a_refused_start_changes_nothing() {
     for _ in 0..2 {
         let (body, order, done) = (
             Arc::clone(&body),
-            order(r.home.path(), SeatedAt::Pipes, "claude"),
+            order(r.home.path(), WorkerAt::Pipes, "claude"),
             done.clone(),
         );
         std::thread::spawn(move || done.send(body.start(order)));
@@ -222,7 +222,7 @@ fn a_refused_start_changes_nothing() {
     first.join().unwrap().unwrap();
     // The agent runs, and a start after it is refused too, saying nothing.
     assert!(body
-        .start(order(r.home.path(), SeatedAt::Pipes, "claude"))
+        .start(order(r.home.path(), WorkerAt::Pipes, "claude"))
         .is_err());
     r.record
         .wait("the agent that runs is told", |s| !s.is_empty());
@@ -278,7 +278,7 @@ fn body_telling(
     RunnerBody,
     std::thread::JoinHandle<()>,
 ) {
-    let home = TestDir::new("seat-runner-exit-record");
+    let home = TestDir::new("worker-runner-exit-record");
     let rt = runtime();
     let (process, mut peer) = scripted_process();
     let wiring = Wiring {
@@ -292,8 +292,8 @@ fn body_telling(
     };
     let mut equipment = wiring.equipment();
     equipment.record = Arc::new(record);
-    let body = RunnerBody::new(equipment, SeatedAt::Pipes);
-    body.start(order(home.path(), SeatedAt::Pipes, "claude"))
+    let body = RunnerBody::new(equipment, WorkerAt::Pipes);
+    body.start(order(home.path(), WorkerAt::Pipes, "claude"))
         .unwrap();
     let ender = std::thread::spawn(move || {
         while peer.heard().is_some() {}

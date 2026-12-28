@@ -1,26 +1,30 @@
-//! DefaultRunToSeat: what the run posted is told to its seat, in another process, as a fact.
+//! DefaultRunToWorker: what the run posted is told to its worker, in another process, as a fact.
 
 use crate::domain::*;
 
 #[derive(Clone, Debug, Default)]
-pub struct DefaultRunToSeat;
+pub struct DefaultRunToWorker;
 
-impl RunToSeat for DefaultRunToSeat {
-    fn posted(&self, event: &Posted, ctx: &PolicyContext) -> Result<Outputs<RunToSeatSends>, Bug> {
-        let seat = SeatRoot::of(ctx.source_root().clone());
+impl RunToWorker for DefaultRunToWorker {
+    fn posted(
+        &self,
+        event: &Posted,
+        ctx: &PolicyContext,
+    ) -> Result<Outputs<RunToWorkerSends>, Bug> {
+        let worker = WorkerRoot::of(ctx.source_root().clone());
         Ok(Outputs::new().send_to(
-            seat,
+            worker,
             RecordHeard {
                 text: event.text.clone(),
             },
         ))
     }
 
-    fn stream_deleted(&self, _ctx: &PolicyContext) -> Result<Outputs<RunToSeatSends>, Bug> {
+    fn stream_deleted(&self, _ctx: &PolicyContext) -> Result<Outputs<RunToWorkerSends>, Bug> {
         Ok(Outputs::new())
     }
 
-    fn stream_ended(&self, _ctx: &PolicyContext) -> Result<Outputs<RunToSeatSends>, Bug> {
+    fn stream_ended(&self, _ctx: &PolicyContext) -> Result<Outputs<RunToWorkerSends>, Bug> {
         Ok(Outputs::new())
     }
 }

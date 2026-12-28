@@ -6,10 +6,10 @@ use std::time::Duration;
 use test_dir::TestDir;
 
 use super::{SharedClock, TestMoments};
-use seat_ports::{At, Clock, Moment, Moments};
+use worker_ports::{At, Clock, Moment, Moments};
 
-const HOME: &str = "SEAT_PORTS_SEAM_HOME";
-const JOB: &str = "SEAT_PORTS_SEAM_JOB";
+const HOME: &str = "WORKER_PORTS_SEAM_HOME";
+const JOB: &str = "WORKER_PORTS_SEAM_JOB";
 
 /// The other process of these tests: the test binary run again on the one test below, which does what `JOB` says.
 /// Run on its own, with no job, it does nothing.

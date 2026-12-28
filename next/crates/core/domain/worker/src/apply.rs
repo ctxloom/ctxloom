@@ -1,13 +1,13 @@
 //! What the events do to the state: assignments, and one call into the mailbox each.
 
-use seat_rules::MessageId;
+use worker_rules::MessageId;
 
 use crate::convert::{message_ids, patience_of, rule_way};
-use crate::default_seat::{DefaultSeat, Due, Live, Streak};
+use crate::default_worker::{DefaultWorker, Due, Live, Streak};
 use crate::domain::*;
 use words::domain::TurnEnd;
 
-impl DefaultSeat {
+impl DefaultWorker {
     pub(crate) fn fold_stop_wished(&mut self, event: &StopWished) {
         self.stop_by = Some((event.run.clone(), event.stop_by));
     }
@@ -84,66 +84,67 @@ impl DefaultSeat {
         self.count_crashes(event.tries);
     }
 
-    pub(crate) fn fold_given_up(&mut self, event: &SeatGivenUp) {
+    pub(crate) fn fold_given_up(&mut self, event: &WorkerGivenUp) {
         self.given_up = true;
         self.due = None;
         self.count_crashes(event.tries);
     }
 
-    /// One recorded event, folded as the generated `apply_*` fold it. For whoever reads a seat's whole stream and needs what the
-    /// seat itself works out (its mail), so that the two cannot drift apart.
-    pub fn fold_event(&mut self, event: &SeatEvent) {
+    /// One recorded event, folded as the generated `apply_*` fold it. For whoever reads a worker's whole stream and needs what the
+    /// worker itself works out (its mail), so that the two cannot drift apart.
+    pub fn fold_event(&mut self, event: &WorkerEvent) {
         match event {
-            SeatEvent::SeatOpened(e) => self.fold_opened(e),
-            SeatEvent::MessageAccepted(e) => self.fold_accepted(e),
-            SeatEvent::RunWished(e) => self.fold_wished(e),
-            SeatEvent::TimesSet(e) => self.fold_times(e),
-            SeatEvent::StopWished(e) => self.fold_stop_wished(e),
-            SeatEvent::ClearWished(e) => self.fold_clear_wished(e),
-            SeatEvent::StopOverdue(_) => self.stop_by = None,
-            SeatEvent::SeatStopped(_) => self.fold_stopped(),
-            SeatEvent::CloseAsked(_) => self.closing = true,
-            SeatEvent::SeatClosed(_) => self.fold_closed(),
-            SeatEvent::TreeEnded(e) => self.fold_tree_ended(e),
-            SeatEvent::RunnerConnected(e) => self.fold_connected(e),
-            SeatEvent::AgentStarted(e) => self.fold_agent_started(e),
-            SeatEvent::TitleWanted(e) => self.fold_title_wanted(e),
-            SeatEvent::TitleCalled(e) => {
+            WorkerEvent::WorkerOpened(e) => self.fold_opened(e),
+            WorkerEvent::MessageAccepted(e) => self.fold_accepted(e),
+            WorkerEvent::RunWished(e) => self.fold_wished(e),
+            WorkerEvent::TimesSet(e) => self.fold_times(e),
+            WorkerEvent::StopWished(e) => self.fold_stop_wished(e),
+            WorkerEvent::ClearWished(e) => self.fold_clear_wished(e),
+            WorkerEvent::StopOverdue(_) => self.stop_by = None,
+            WorkerEvent::WorkerStopped(_) => self.fold_stopped(),
+            WorkerEvent::CloseAsked(_) => self.closing = true,
+            WorkerEvent::WorkerClosed(_) => self.fold_closed(),
+            WorkerEvent::TreeEnded(e) => self.fold_tree_ended(e),
+            WorkerEvent::RunnerConnected(e) => self.fold_connected(e),
+            WorkerEvent::AgentStarted(e) => self.fold_agent_started(e),
+            WorkerEvent::TitleWanted(e) => self.fold_title_wanted(e),
+            WorkerEvent::TitleCalled(e) => {
                 self.title_called.insert((e.key, e.attempt));
             }
-            SeatEvent::TitleRetryDue(e) => self.fold_title_retry_due(e),
-            SeatEvent::TitleSet(e) => self.fold_title_set(e),
-            SeatEvent::TitleFailed(e) => {
+            WorkerEvent::TitleRetryDue(e) => self.fold_title_retry_due(e),
+            WorkerEvent::TitleSet(e) => self.fold_title_set(e),
+            WorkerEvent::TitleFailed(e) => {
                 self.title_over.insert(e.key);
             }
-            SeatEvent::HandedOver(e) => self.fold_handed(e),
-            SeatEvent::MessageMaybeLost(e) => self.fold_maybe_lost(e),
-            SeatEvent::TurnDone(e) => self.fold_turn_done(e),
-            SeatEvent::RunEnded(e) => self.fold_ended(e),
-            SeatEvent::RestartDue(e) => self.fold_restart_due(e),
-            // The list shows it; the seat decides nothing from it.
-            SeatEvent::LimitWaiting(_) => {}
-            SeatEvent::GiveUpDue(e) => self.fold_give_up_due(e),
-            SeatEvent::SeatGivenUp(e) => self.fold_given_up(e),
-            SeatEvent::AskRaised(e) => self.fold_ask_raised(e),
-            SeatEvent::AskAnswered(e) => self.fold_ask_answered(e),
-            SeatEvent::AskEnded(e) => self.fold_ask_ended(e),
+            WorkerEvent::HandedOver(e) => self.fold_handed(e),
+            WorkerEvent::MessageMaybeLost(e) => self.fold_maybe_lost(e),
+            WorkerEvent::TurnDone(e) => self.fold_turn_done(e),
+            WorkerEvent::RunEnded(e) => self.fold_ended(e),
+            WorkerEvent::RestartDue(e) => self.fold_restart_due(e),
+            // The list shows it; the worker decides nothing from it.
+            WorkerEvent::LimitWaiting(_) => {}
+            WorkerEvent::GiveUpDue(e) => self.fold_give_up_due(e),
+            WorkerEvent::WorkerGivenUp(e) => self.fold_given_up(e),
+            WorkerEvent::AskRaised(e) => self.fold_ask_raised(e),
+            WorkerEvent::AskAnswered(e) => self.fold_ask_answered(e),
+            WorkerEvent::AskEnded(e) => self.fold_ask_ended(e),
         }
     }
 
     /// The ids that wait for a run, in the mailbox's own order, after these events.
-    pub fn waiting_after(events: &[SeatEvent]) -> Vec<String> {
-        let mut seat = DefaultSeat::default();
+    pub fn waiting_after(events: &[WorkerEvent]) -> Vec<String> {
+        let mut worker = DefaultWorker::default();
         for event in events {
-            seat.fold_event(event);
+            worker.fold_event(event);
         }
-        seat.mail
+        worker
+            .mail
             .waiting()
             .iter()
             .map(ToString::to_string)
             .collect()
     }
-    pub(crate) fn fold_opened(&mut self, event: &SeatOpened) {
+    pub(crate) fn fold_opened(&mut self, event: &WorkerOpened) {
         self.opened = true;
         self.name.clone_from(&event.name);
         self.kind = Some(event.kind);
@@ -301,7 +302,7 @@ impl DefaultSeat {
     }
 
     /// A run ended. What it was given and did not answer is given back to a child that crashed, and left to the
-    /// person of a seat that a person types into; a cut on purpose is in the conversation and is not given again.
+    /// person of a worker that a person types into; a cut on purpose is in the conversation and is not given again.
     pub(crate) fn fold_ended(&mut self, event: &RunEnded) {
         if let Some(run) = self.run.as_mut().filter(|run| run.id == event.run) {
             run.ended = true;

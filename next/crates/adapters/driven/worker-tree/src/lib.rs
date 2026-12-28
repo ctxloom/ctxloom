@@ -1,14 +1,14 @@
-//! The git adapter of `tree-ports`: a worktree of its own for a child seat, on
+//! The git adapter of `tree-ports`: a worktree of its own for a child worker, on
 //! a branch of its own, and its removal that never loses unsaved work.
 //!
-//! The tree of seat `S` is the folder `<trees_dir>/S`, on the branch
+//! The tree of worker `S` is the folder `<trees_dir>/S`, on the branch
 //! `ctxloom/S`, started at the commit the orchestrator is on. The commit is
 //! also written to `<trees_dir>/S.base`, before the tree is made: a branch
 //! that has moved on, a close that kept it, and a crash between the making
 //! and the answer all answer the same base `[inferred]`.
 //!
 //! Never forced: no `--force`, no `branch -D`, no `worktree prune` (it would
-//! clear the entries of worktrees that are not this seat's). Only this seat's
+//! clear the entries of worktrees that are not this worker's). Only this worker's
 //! own entry is removed, by `git worktree remove` on its path.
 //!
 //! What is "unsaved" is what `git status` shows: changed, staged and new
@@ -21,7 +21,7 @@
 //! not filled in a new tree (git does not), and one that is filled in keeps
 //! its folder, because git refuses to remove a worktree that holds one.
 //!
-//! One caller at a time per seat: the supervisor that launches a child
+//! One caller at a time per worker: the supervisor that launches a child
 //! serialises its own makes and closes.
 
 mod git;
@@ -34,8 +34,8 @@ use file_system::{Fs, Perms};
 use git_cli::{Failure, Runner};
 use os::Mode;
 use tree_ports::{
-    valid_seat, Closed, IgnoredRule, KeptBecause, NoTree, Placement, SeatSite, SeatTree, SeatTrees,
-    TreeAnswer, TreeError,
+    valid_worker, Closed, IgnoredRule, KeptBecause, NoTree, Placement, TreeAnswer, TreeError,
+    WorkerSite, WorkerTree, WorkerTrees,
 };
 
 use git::{fail, registered, Git, Probe};
@@ -71,17 +71,17 @@ pub fn clean_environment(env: &process_env::EnvSnapshot) -> process_env::EnvSnap
     )
 }
 
-/// Makes and closes seat trees with the git command line.
-pub struct GitSeatTrees {
+/// Makes and closes worker trees with the git command line.
+pub struct GitWorkerTrees {
     git: Runner,
     fs: Arc<dyn Fs>,
 }
 
-impl GitSeatTrees {
+impl GitWorkerTrees {
     /// `git` is the runner every command goes through (its environment and
     /// time limit are the caller's); `fs` reads and writes the base records.
-    pub fn new(git: Runner, fs: Arc<dyn Fs>) -> GitSeatTrees {
-        GitSeatTrees { git, fs }
+    pub fn new(git: Runner, fs: Arc<dyn Fs>) -> GitWorkerTrees {
+        GitWorkerTrees { git, fs }
     }
 
     fn git(&self) -> Git<'_> {
@@ -227,7 +227,7 @@ impl GitSeatTrees {
     }
 
     /// The trees' folder, made, real, and outside every repository.
-    fn trees_dir(&self, site: &SeatSite) -> Result<PathBuf, TreeError> {
+    fn trees_dir(&self, site: &WorkerSite) -> Result<PathBuf, TreeError> {
         let near = self.existing_ancestor(&site.trees_dir)?;
         if let Probe::Inside { top, .. } = self.git().probe(&near)? {
             return Err(TreeError::TreesInRepository {
@@ -242,8 +242,8 @@ impl GitSeatTrees {
         self.files(&site.trees_dir, self.fs.canonicalize(&site.trees_dir))
     }
 
-    fn record_of(trees_dir: &Path, seat: &str) -> PathBuf {
-        trees_dir.join(format!("{seat}.base"))
+    fn record_of(trees_dir: &Path, worker: &str) -> PathBuf {
+        trees_dir.join(format!("{worker}.base"))
     }
 
     fn read_base(&self, record: &Path) -> Result<Option<String>, TreeError> {
@@ -263,7 +263,7 @@ impl GitSeatTrees {
         )
     }
 
-    /// The commit the seat's branch started at: the record if it names a
+    /// The commit the worker's branch started at: the record if it names a
     /// commit the repository has, else where the branch and `head` part.
     fn base_of(
         &self,
@@ -289,11 +289,11 @@ impl GitSeatTrees {
     }
 }
 
-impl SeatTrees for GitSeatTrees {
-    fn make(&self, site: &SeatSite, placement: Placement) -> Result<TreeAnswer, TreeError> {
-        if !valid_seat(&site.seat) {
-            return Err(TreeError::InvalidSeat {
-                seat: site.seat.clone(),
+impl WorkerTrees for GitWorkerTrees {
+    fn make(&self, site: &WorkerSite, placement: Placement) -> Result<TreeAnswer, TreeError> {
+        if !valid_worker(&site.worker) {
+            return Err(TreeError::InvalidWorker {
+                worker: site.worker.clone(),
             });
         }
         if placement == Placement::SameFolder {
@@ -311,9 +311,9 @@ impl SeatTrees for GitSeatTrees {
             Err(f) => return Err(fail("read HEAD", f)),
         };
         let trees_dir = self.trees_dir(site)?;
-        let folder = trees_dir.join(&site.seat);
+        let folder = trees_dir.join(&site.worker);
         let branch = site.branch();
-        let record = Self::record_of(&trees_dir, &site.seat);
+        let record = Self::record_of(&trees_dir, &site.worker);
         let left_out = git.unsaved(&top)?;
 
         let listing = git
@@ -332,13 +332,13 @@ impl SeatTrees for GitSeatTrees {
             self.base_of(&top, &record, &branch, &head)?
         } else {
             if is_registered {
-                // Deleted by hand: only this seat's own entry goes.
+                // Deleted by hand: only this worker's own entry goes.
                 git.run(&top, &["worktree", "remove", &folder.to_string_lossy()])
                     .map_err(|f| fail("clear the entry of the deleted folder", f))?;
             } else if present {
                 return Err(TreeError::Occupied {
                     folder: folder.display().to_string(),
-                    seat: site.seat.clone(),
+                    worker: site.worker.clone(),
                     branch,
                     why: "it is not a worktree of this repository".into(),
                 });
@@ -368,7 +368,7 @@ impl SeatTrees for GitSeatTrees {
             }
         };
         let work_dir = folder.join(prefix.trim_end_matches('/'));
-        Ok(TreeAnswer::Tree(SeatTree {
+        Ok(TreeAnswer::Tree(WorkerTree {
             folder,
             work_dir,
             branch: site.branch(),
@@ -377,14 +377,14 @@ impl SeatTrees for GitSeatTrees {
         }))
     }
 
-    fn close(&self, site: &SeatSite) -> Result<Closed, TreeError> {
+    fn close(&self, site: &WorkerSite) -> Result<Closed, TreeError> {
         self.close_with(site, &IgnoredRule::default())
     }
 
-    fn close_with(&self, site: &SeatSite, ignored: &IgnoredRule) -> Result<Closed, TreeError> {
-        if !valid_seat(&site.seat) {
-            return Err(TreeError::InvalidSeat {
-                seat: site.seat.clone(),
+    fn close_with(&self, site: &WorkerSite, ignored: &IgnoredRule) -> Result<Closed, TreeError> {
+        if !valid_worker(&site.worker) {
+            return Err(TreeError::InvalidWorker {
+                worker: site.worker.clone(),
             });
         }
         let git = self.git();
@@ -397,7 +397,7 @@ impl SeatTrees for GitSeatTrees {
                 Ok(site.trees_dir.clone())
             },
         )?;
-        let folder = trees_dir.join(&site.seat);
+        let folder = trees_dir.join(&site.worker);
         let kept = |because| {
             Ok(Closed::Kept {
                 folder: folder.clone(),

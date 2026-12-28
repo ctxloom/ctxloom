@@ -1,7 +1,7 @@
-//! The seat: the daemon's side of a name that outlives its runs, as an aggregate over the generated interface.
+//! The worker: the daemon's side of a name that outlives its runs, as an aggregate over the generated interface.
 //!
 //! The decisions are pure. Whatever one needs beyond the stream's state comes in the command or the fact
-//! (see `seat.proto`); nothing reads a setting, a file or a clock.
+//! (see `worker.proto`); nothing reads a setting, a file or a clock.
 
 angzarr_embedded::include_generated!();
 
@@ -9,7 +9,7 @@ mod apply;
 mod asks;
 mod commands;
 mod convert;
-pub mod default_seat;
+pub mod default_worker;
 mod facts;
 mod titles;
 

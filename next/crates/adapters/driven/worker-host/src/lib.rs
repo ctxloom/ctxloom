@@ -15,7 +15,7 @@ mod spawn;
 pub use clock::SystemClock;
 pub use ending::{HostEnding, Pinned, VERIFIED as ENDING_VERIFIED};
 pub use error::HostError;
-pub use home::{Login, Made, SeatHomes};
+pub use home::{Login, Made, WorkerHomes};
 pub use lock::FileLocks;
 pub use places::{KeptFiles, Places, DEFAULT_DIR};
 pub use spawn::{RunnerSpawner, Spawned};
@@ -41,7 +41,7 @@ pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
             path: "/etc".into(),
         }),
         Box::new(HostError::Files {
-            path: "/data/seats".into(),
+            path: "/data/workers".into(),
             ext_err_txt: "permission denied".into(),
         }),
         Box::new(HostError::Prepare {

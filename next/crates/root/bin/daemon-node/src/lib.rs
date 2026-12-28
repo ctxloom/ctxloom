@@ -1,11 +1,11 @@
 //! The daemon's composition. Start-up, in the order of `next/ANGZARR.md`: the store (one file, which only the daemon opens) and a
-//! pool of the same file, the registry (the seat, its alarms, the daemon's policies and reactors, the projectors, the scheduler, and
+//! pool of the same file, the registry (the worker, its alarms, the daemon's policies and reactors, the projectors, the scheduler, and
 //! the run that lives in the runners' processes), the application, the alarm clock, the receiver of the runners' facts, one request
 //! and its answer on the connection (a flush proves nothing), what is behind caught up, and then the notice "I serve".
 //! Shutdown, the other way: the clock and the receiver and the answers end, then the application, then the pool.
 //!
 //! angzarr's own time is the real one (a call's limit is over the moment a test's clock moves); the alarm clock runs on ctxloom's
-//! (`seat_ports::Clock`), which is the machine's, or a test home's that a scenario moves.
+//! (`worker_ports::Clock`), which is the machine's, or a test home's that a scenario moves.
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -33,8 +33,8 @@ use daemon_app::shop::{Handle, Shop, LIMIT};
 use daemon_app::work::Work;
 use daemon_app::{components, register_all};
 use futures::StreamExt as _;
-use seat_ports::{At, Clock};
 use tokio::task::JoinHandle;
+use worker_ports::{At, Clock};
 
 pub type Failure = Box<dyn std::error::Error + Send + Sync>;
 
@@ -43,7 +43,7 @@ pub type Failure = Box<dyn std::error::Error + Send + Sync>;
 pub struct Settings {
     /// The daemon's one file: its events, its alarms and its projections.
     pub file: PathBuf,
-    /// The connection to the bus, made by `seat-bus` with the one key.
+    /// The connection to the bus, made by `worker-bus` with the one key.
     pub nats: async_nats::Client,
     pub outside: Outside,
     /// How old a dead letter is when it is put back by itself, the App's own repeated look. [inferred] A runner that was frozen
@@ -135,7 +135,7 @@ impl Daemon {
         let store = Arc::new(SqliteStore::over(connections));
         let pool =
             SqlitePool::connect_with(SqliteConnectOptions::new().filename(&settings.file)).await?;
-        seat_list::create(&pool).await?;
+        worker_list::create(&pool).await?;
         Core::create(&pool).await?;
         let handle = Handle::default();
         let work = Work::new(handle.clone(), settings.outside.clone());
@@ -182,7 +182,7 @@ impl Daemon {
         ping(&settings.nats).await?;
 
         catch_up(&app, &work).await;
-        for row in seat_list::list(&pool).await? {
+        for row in worker_list::list(&pool).await? {
             // A runner that was there when the daemon was killed: its lock is waited for again.
             if row.live && row.connected {
                 watch(&work, row.run.clone());
@@ -250,14 +250,14 @@ impl Daemon {
     }
 }
 
-/// The receiver of the facts that the runners send to the seats of this daemon.
+/// The receiver of the facts that the runners send to the workers of this daemon.
 async fn receive(
     nats: &async_nats::Client,
     app: &Arc<Shop>,
     stopped: &Stop,
 ) -> Result<JoinHandle<()>, Failure> {
     let commands = CommandReceiver::new(nats.clone(), Arc::clone(app))
-        .aggregate("seat")
+        .aggregate("worker")
         .await?;
     let stopped = stopped.clone();
     Ok(tokio::spawn(async move {
@@ -283,7 +283,7 @@ async fn catch_up(app: &Arc<Shop>, work: &Work) {
     }
 }
 
-/// What was set aside for a runner that was away is put back now, for every seat. On tasks: the runners may be away
+/// What was set aside for a runner that was away is put back now, for every worker. On tasks: the runners may be away
 /// still, and a put-back that finds none ends with the call's limit.
 fn put_back_all(app: &Arc<Shop>, work: &Work) -> Vec<JoinHandle<()>> {
     to_run()

@@ -37,12 +37,12 @@ macro_rules! name {
 }
 
 name!(
-    /// One run of a seat's agent: a seat has one run at a time, and a new run for each start and each resume.
+    /// One run of a worker's agent: a worker has one run at a time, and a new run for each start and each resume.
     RunId
 );
 name!(
-    /// A seat's harp name (adjective-noun).
-    SeatName
+    /// A worker's harp name (adjective-noun).
+    WorkerName
 );
 name!(
     /// The program's own id of its conversation, as the adapter reads it from the program.

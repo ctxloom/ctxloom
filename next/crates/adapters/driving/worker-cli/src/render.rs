@@ -235,13 +235,13 @@ pub fn table(header: &[&str], rows: &[Vec<String>]) -> String {
     out
 }
 
-// --- seats ------------------------------------------------------------------------------------------------------------------
+// --- workers ------------------------------------------------------------------------------------------------------------------
 
-fn state_of(row: &wire::SeatRow) -> wire::State {
+fn state_of(row: &wire::WorkerRow) -> wire::State {
     row.state.unwrap_or_default()
 }
 
-pub fn seat_row_json(row: &wire::SeatRow, zone: &dyn Zone) -> Value {
+pub fn worker_row_json(row: &wire::WorkerRow, zone: &dyn Zone) -> Value {
     let state = state_of(row);
     json!({
         "name": row.name,
@@ -257,14 +257,19 @@ pub fn seat_row_json(row: &wire::SeatRow, zone: &dyn Zone) -> Value {
     })
 }
 
-pub fn seat_list(rows: &[wire::SeatRow], now: SystemTime, zone: &dyn Zone, json: bool) -> String {
+pub fn worker_list(
+    rows: &[wire::WorkerRow],
+    now: SystemTime,
+    zone: &dyn Zone,
+    json: bool,
+) -> String {
     if json {
         return pretty(&Value::Array(
-            rows.iter().map(|r| seat_row_json(r, zone)).collect(),
+            rows.iter().map(|r| worker_row_json(r, zone)).collect(),
         ));
     }
     if rows.is_empty() {
-        return "no seats\n".to_owned();
+        return "no workers\n".to_owned();
     }
     let cells: Vec<Vec<String>> = rows
         .iter()
@@ -281,16 +286,16 @@ pub fn seat_list(rows: &[wire::SeatRow], now: SystemTime, zone: &dyn Zone, json:
     table(&["NAME", "ROLE", "STATE", "ORCHESTRATOR", "TITLE"], &cells)
 }
 
-pub fn seat_show(
-    shown: &wire::show_seat_answer::Shown,
+pub fn worker_show(
+    shown: &wire::show_worker_answer::Shown,
     now: SystemTime,
     zone: &dyn Zone,
     json: bool,
 ) -> String {
-    let default = wire::SeatRow::default();
+    let default = wire::WorkerRow::default();
     let row = shown.row.as_ref().unwrap_or(&default);
     if json {
-        let mut value = seat_row_json(row, zone);
+        let mut value = worker_row_json(row, zone);
         let runs: Vec<Value> = shown
             .runs
             .iter()
@@ -429,7 +434,7 @@ pub fn transcript(turns: &[wire::Turn], behind: bool, json: bool) -> String {
         out.push_str(&format!("  answer: {}\n", plain::block(&turn.text)));
         if turn.cut {
             out.push_str(
-                "  this turn is cut in the seat's copy: what came after the cut is not here\n",
+                "  this turn is cut in the worker's copy: what came after the cut is not here\n",
             );
         }
     }
@@ -630,7 +635,7 @@ pub fn watched_turn(turn: &wire::WatchedTurn, at_line_start: bool, json: bool) -
     out
 }
 
-/// What is shown when the seat is closed.
+/// What is shown when the worker is closed.
 pub fn watched_closed(at_line_start: bool, json: bool) -> String {
     if json {
         return format!("{}\n", json!({ "closed": true }));
@@ -643,13 +648,13 @@ pub fn watched_closed(at_line_start: bool, json: bool) -> String {
 }
 
 /// What is shown where a part of a turn could not be made up: that it was left out, and where it is.
-pub fn watched_left(seat: &str, at_line_start: bool, json: bool) -> String {
+pub fn watched_left(worker: &str, at_line_start: bool, json: bool) -> String {
     if json {
         return format!("{}\n", json!({ "left": true }));
     }
     format!(
-        "{}[a part of this turn is not shown here: \"ctxloom seat transcript show {}\" has it]\n",
+        "{}[a part of this turn is not shown here: \"ctxloom worker transcript show {}\" has it]\n",
         if at_line_start { "" } else { "\n" },
-        plain::line(seat)
+        plain::line(worker)
     )
 }

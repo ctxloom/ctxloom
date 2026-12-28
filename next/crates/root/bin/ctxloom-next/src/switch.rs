@@ -5,12 +5,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures::future::BoxFuture;
-use seat_ports::{
-    CallId, Cleared, Closed, DaemonStopped, Entry, EntryDetail, EntryDone, OpenSeat, PersonKeeper,
-    Reply, ResumeSeat, Retitled, SeatDetail, SeatName, SeatRow, SendTo, Sent, Setting, Started,
-    Stopped, Transcript, WatchCursor, Watched,
-};
 use tokio::sync::watch;
+use worker_ports::{
+    CallId, Cleared, Closed, DaemonStopped, Entry, EntryDetail, EntryDone, OpenWorker,
+    PersonKeeper, Reply, ResumeWorker, Retitled, SendTo, Sent, Setting, Started, Stopped,
+    Transcript, WatchCursor, Watched, WorkerDetail, WorkerName, WorkerRow,
+};
 
 use crate::keeper::InterimKeeper;
 
@@ -80,65 +80,65 @@ macro_rules! of_daemon {
 }
 
 impl PersonKeeper for Switch {
-    fn open_seat(&self, call: CallId, asked: OpenSeat) -> BoxFuture<'_, Reply<Started>> {
-        of_daemon!(self, open_seat(call, asked))
+    fn open_worker(&self, call: CallId, asked: OpenWorker) -> BoxFuture<'_, Reply<Started>> {
+        of_daemon!(self, open_worker(call, asked))
     }
 
-    fn resume_seat(&self, call: CallId, asked: ResumeSeat) -> BoxFuture<'_, Reply<Started>> {
-        of_daemon!(self, resume_seat(call, asked))
+    fn resume_worker(&self, call: CallId, asked: ResumeWorker) -> BoxFuture<'_, Reply<Started>> {
+        of_daemon!(self, resume_worker(call, asked))
     }
 
     fn send(&self, call: CallId, asked: SendTo) -> BoxFuture<'_, Reply<Sent>> {
         of_daemon!(self, send(call, asked))
     }
 
-    fn stop_seat(&self, call: CallId, seat: SeatName) -> BoxFuture<'_, Reply<Stopped>> {
-        of_daemon!(self, stop_seat(call, seat))
+    fn stop_worker(&self, call: CallId, worker: WorkerName) -> BoxFuture<'_, Reply<Stopped>> {
+        of_daemon!(self, stop_worker(call, worker))
     }
 
-    fn clear_seat(&self, call: CallId, seat: SeatName) -> BoxFuture<'_, Reply<Cleared>> {
-        of_daemon!(self, clear_seat(call, seat))
+    fn clear_worker(&self, call: CallId, worker: WorkerName) -> BoxFuture<'_, Reply<Cleared>> {
+        of_daemon!(self, clear_worker(call, worker))
     }
 
-    fn retitle_seat(
+    fn retitle_worker(
         &self,
         call: CallId,
-        seat: SeatName,
+        worker: WorkerName,
         title: String,
     ) -> BoxFuture<'_, Reply<Retitled>> {
-        of_daemon!(self, retitle_seat(call, seat, title))
+        of_daemon!(self, retitle_worker(call, worker, title))
     }
 
-    fn close_seat(&self, call: CallId, seat: SeatName) -> BoxFuture<'_, Reply<Closed>> {
-        of_daemon!(self, close_seat(call, seat))
+    fn close_worker(&self, call: CallId, worker: WorkerName) -> BoxFuture<'_, Reply<Closed>> {
+        of_daemon!(self, close_worker(call, worker))
     }
 
-    fn close_seat_with_children(
+    fn close_worker_with_children(
         &self,
         call: CallId,
-        seat: SeatName,
+        worker: WorkerName,
     ) -> BoxFuture<'_, Reply<Closed>> {
-        of_daemon!(self, close_seat_with_children(call, seat))
+        of_daemon!(self, close_worker_with_children(call, worker))
     }
 
-    fn list_seats(&self) -> BoxFuture<'_, Reply<Vec<SeatRow>>> {
-        of_daemon!(self, list_seats())
+    fn list_workers(&self) -> BoxFuture<'_, Reply<Vec<WorkerRow>>> {
+        of_daemon!(self, list_workers())
     }
 
-    fn show_seat(&self, seat: SeatName) -> BoxFuture<'_, Reply<SeatDetail>> {
-        of_daemon!(self, show_seat(seat))
+    fn show_worker(&self, worker: WorkerName) -> BoxFuture<'_, Reply<WorkerDetail>> {
+        of_daemon!(self, show_worker(worker))
     }
 
-    fn transcript(&self, seat: SeatName) -> BoxFuture<'_, Reply<Transcript>> {
-        of_daemon!(self, transcript(seat))
+    fn transcript(&self, worker: WorkerName) -> BoxFuture<'_, Reply<Transcript>> {
+        of_daemon!(self, transcript(worker))
     }
 
-    fn watch(&self, seat: SeatName, cursor: WatchCursor) -> BoxFuture<'_, Reply<Watched>> {
-        of_daemon!(self, watch(seat, cursor))
+    fn watch(&self, worker: WorkerName, cursor: WatchCursor) -> BoxFuture<'_, Reply<Watched>> {
+        of_daemon!(self, watch(worker, cursor))
     }
 
-    fn wait_stopped(&self, seat: SeatName) -> BoxFuture<'_, Reply<bool>> {
-        of_daemon!(self, wait_stopped(seat))
+    fn wait_stopped(&self, worker: WorkerName) -> BoxFuture<'_, Reply<bool>> {
+        of_daemon!(self, wait_stopped(worker))
     }
 
     fn list_inbox(&self, ended: bool) -> BoxFuture<'_, Reply<Vec<Entry>>> {

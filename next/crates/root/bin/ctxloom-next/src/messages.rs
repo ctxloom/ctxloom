@@ -17,13 +17,13 @@ pub const EN_US: (&str, &str) = (
 pub fn sources() -> Vec<(&'static str, &'static str)> {
     vec![
         EN_US,
-        seat_host::EN_US,
-        seat_bus::EN_US,
-        seat_ports::EN_US,
+        worker_host::EN_US,
+        worker_bus::EN_US,
+        worker_ports::EN_US,
         runner_wire::EN_US,
         door_grpc::EN_US,
-        seat_cli::EN_US,
-        seat_config::EN_US,
+        worker_cli::EN_US,
+        worker_config::EN_US,
         agent_tools::EN_US,
         engine_ports::EN_US,
         engine_claude::EN_US,

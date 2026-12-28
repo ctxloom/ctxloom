@@ -5,8 +5,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use run::domain::RunBegun;
-use seat_ports::{ConversationId, MessageId, Place, Role, StartOrder};
 use words::domain::Loadout;
+use worker_ports::{ConversationId, MessageId, Place, Role, StartOrder};
 
 use crate::domain::*;
 use crate::handling::Wiring;
@@ -39,7 +39,7 @@ pub(crate) fn role_of(loadout: &Loadout) -> Role {
 fn order(wiring: &Wiring, event: &RunBegun) -> StartOrder {
     StartOrder {
         run: wiring.run.clone(),
-        seat: wiring.seat.clone(),
+        worker: wiring.worker.clone(),
         role: role_of(&event.loadout),
         guidance: event.loadout.guidance.clone(),
         resume: Some(event.resume.clone())

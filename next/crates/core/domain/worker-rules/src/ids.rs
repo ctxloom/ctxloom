@@ -1,5 +1,5 @@
-//! The names of a seat's runs and the roots of the streams of both, in one place, so that `seat`, `run`, the runner and
-//! the daemon cannot disagree: a seat's name is never used twice, so the id of each run it names is unique among all.
+//! The names of a worker's runs and the roots of the streams of both, in one place, so that `worker`, `run`, the runner and
+//! the daemon cannot disagree: a worker's name is never used twice, so the id of each run it names is unique among all.
 
 use uuid::Uuid;
 
@@ -21,14 +21,14 @@ pub fn check_name(name: &str) -> Result<(), BadName> {
     }
 }
 
-/// The id of the `n`th run of a seat, `n` counted from 1 by the seat, whoever wished it.
-pub fn run_id(seat: &str, n: u32) -> String {
-    format!("{seat}.{n}")
+/// The id of the `n`th run of a worker, `n` counted from 1 by the worker, whoever wished it.
+pub fn run_id(worker: &str, n: u32) -> String {
+    format!("{worker}.{n}")
 }
 
-/// Which run of `seat` `run` is, if it is one of its runs.
-pub fn run_number(seat: &str, run: &str) -> Option<u32> {
-    let number = run.strip_prefix(seat)?.strip_prefix('.')?;
+/// Which run of `worker` `run` is, if it is one of its runs.
+pub fn run_number(worker: &str, run: &str) -> Option<u32> {
+    let number = run.strip_prefix(worker)?.strip_prefix('.')?;
     number
         .parse::<u32>()
         .ok()
@@ -40,9 +40,9 @@ const NAMESPACE: Uuid = Uuid::from_bytes([
     0x63, 0x74, 0x78, 0x6c, 0x6f, 0x6f, 0x6d, 0x2d, 0x6e, 0x65, 0x78, 0x74, 0x2d, 0x69, 0x64, 0x73,
 ]);
 
-/// The root of the stream of a seat.
-pub fn seat_root(name: &str) -> [u8; 16] {
-    *Uuid::new_v5(&NAMESPACE, format!("seat:{name}").as_bytes()).as_bytes()
+/// The root of the stream of a worker.
+pub fn worker_root(name: &str) -> [u8; 16] {
+    *Uuid::new_v5(&NAMESPACE, format!("worker:{name}").as_bytes()).as_bytes()
 }
 
 /// The root of the stream of a run, by its id.

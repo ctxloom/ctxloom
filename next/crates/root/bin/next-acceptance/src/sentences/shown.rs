@@ -14,14 +14,14 @@ pub fn add(t: &mut Vec<Sentence>) {
     lists(t);
 }
 
-/// The time at which the newest agent of `seat` began, as a list shows a time.
-fn started_at(w: &World, seat: &str) -> Result<String, Failure> {
+/// The time at which the newest agent of `worker` began, as a list shows a time.
+fn started_at(w: &World, worker: &str) -> Result<String, Failure> {
     let at = w
-        .agent(seat)
+        .agent(worker)
         .events_of("start")
         .last()
         .and_then(|e| e["at"].as_u64())
-        .ok_or_else(|| wrong(format!("no agent of {seat} was started")))?;
+        .ok_or_else(|| wrong(format!("no agent of {worker} was started")))?;
     Ok(said::clock_time(at / 1000))
 }
 
@@ -46,9 +46,9 @@ fn refusals(t: &mut Vec<Sentence>) {
         t,
         r#"the output says since when its agent has been running, as its record has it, and that it was started (.*)"#,
         |w, a| {
-            let seat = w.cur.clone();
+            let worker = w.cur.clone();
             let ran = w.said()?.clone();
-            let since = started_at(w, &seat)?;
+            let since = started_at(w, &worker)?;
             expect(ran.said().contains(&format!("since {since}")), || {
                 format!(
                     "it does not say since {since}, when the agent began: {}",
@@ -70,7 +70,7 @@ fn refusals(t: &mut Vec<Sentence>) {
                 // `in a terminal`
                 None => expect(ran.said().contains("terminal"), || {
                     format!(
-                        "it does not say that the seat is Alice's own, in a terminal: {}",
+                        "it does not say that the worker is Alice's own, in a terminal: {}",
                         ran.said()
                     )
                 }),
@@ -87,7 +87,7 @@ fn refusals(t: &mut Vec<Sentence>) {
     });
 }
 
-/// `seat show` of the last command names the orchestrator and the child; the list says that they are what they are called.
+/// `worker show` of the last command names the orchestrator and the child; the list says that they are what they are called.
 fn names_family(w: &mut World, orchestrator: &str, child: &str) -> Check {
     let ran = w.said()?.clone();
     let shown = ran.said();
@@ -96,29 +96,29 @@ fn names_family(w: &mut World, orchestrator: &str, child: &str) -> Check {
             format!("`{}` does not name {name:?}: {shown}", ran.line)
         })?;
     }
-    // The seat that was shown: its orchestrator is the one named, and the child's is it.
-    let seat = ran
+    // The worker that was shown: its orchestrator is the one named, and the child's is it.
+    let worker = ran
         .line
         .split_whitespace()
         .skip_while(|word| *word != "show")
         .nth(1)
         .unwrap_or_default()
         .to_string();
-    let child_row = w.seat_row(child)?;
+    let child_row = w.worker_row(child)?;
     expect(
-        child_row.orchestrator.as_deref() == Some(seat.as_str()),
+        child_row.orchestrator.as_deref() == Some(worker.as_str()),
         || {
             format!(
-                "the list has {child} under {:?}, not {seat}",
+                "the list has {child} under {:?}, not {worker}",
                 child_row.orchestrator
             )
         },
     )?;
     if !orchestrator.is_empty() {
-        let row = w.seat_row(&seat)?;
+        let row = w.worker_row(&worker)?;
         expect(row.orchestrator.as_deref() == Some(orchestrator), || {
             format!(
-                "the list has {seat} under {:?}, not {orchestrator}",
+                "the list has {worker} under {:?}, not {orchestrator}",
                 row.orchestrator
             )
         })?;
@@ -127,31 +127,31 @@ fn names_family(w: &mut World, orchestrator: &str, child: &str) -> Check {
 }
 
 /// The line of the run that `number` names, or why there is none.
-fn run_line(w: &mut World, seat: &str, number: u64) -> Result<said::RunLine, Failure> {
-    let info = w.seat_info(seat)?;
+fn run_line(w: &mut World, worker: &str, number: u64) -> Result<said::RunLine, Failure> {
+    let info = w.worker_info(worker)?;
     info.runs
         .into_iter()
         .find(|r| r.number == number)
-        .ok_or_else(|| wrong(format!("`seat show {seat}` has no run {number}")))
+        .ok_or_else(|| wrong(format!("`worker show {worker}` has no run {number}")))
 }
 
-fn shown_ended(w: &mut World, seat: &str, number: u64, because: &str, once: bool) -> Check {
+fn shown_ended(w: &mut World, worker: &str, number: u64, because: &str, once: bool) -> Check {
     // The lists are read from projections, which may be behind the record by a moment: an end that is on its way is waited for,
     // and one that does not come is the check's to say.
     let until = std::time::Instant::now() + crate::driver::deadline();
-    let mut line = run_line(w, seat, number)?;
+    let mut line = run_line(w, worker, number)?;
     while !line.ended() && std::time::Instant::now() < until {
         std::thread::sleep(std::time::Duration::from_millis(50));
-        line = run_line(w, seat, number)?;
+        line = run_line(w, worker, number)?;
     }
     expect(line.ended(), || {
-        format!("the run {number} of {seat} is not shown ended: {line:?}")
+        format!("the run {number} of {worker} is not shown ended: {line:?}")
     })?;
     if !because.is_empty() {
         let fits = said::end_matches(&line.how, because)?;
         expect(fits, || {
             format!(
-                "the run {number} of {seat} ended as {:?}, not {because:?}",
+                "the run {number} of {worker} ended as {:?}, not {because:?}",
                 line.how
             )
         })?;
@@ -159,24 +159,24 @@ fn shown_ended(w: &mut World, seat: &str, number: u64, because: &str, once: bool
     if once {
         // T4. The end is read again after the time a repeat takes to come: it is the same end, how and when, and the run is on the list once.
         w.settle();
-        let again = run_line(w, seat, number)?;
+        let again = run_line(w, worker, number)?;
         expect(again == line, || {
-            format!("the run {number} of {seat} was ended again: {line:?}, then {again:?}")
+            format!("the run {number} of {worker} was ended again: {line:?}, then {again:?}")
         })?;
-        // A seat that goes on after an end has a next run on record before its agent is started: only this run's end is counted.
-        let info = w.seat_info(seat)?;
+        // A worker that goes on after an end has a next run on record before its agent is started: only this run's end is counted.
+        let info = w.worker_info(worker)?;
         expect(
             info.runs.iter().filter(|r| r.number == number).count() == 1,
-            || format!("the run {number} of {seat} is on record more than once"),
+            || format!("the run {number} of {worker} is on record more than once"),
         )?;
     }
     Ok(())
 }
 
-/// The newest agent of `seat` is gone from the machine, as the sentence "its agent has exited" says.
-fn agent_has_exited(w: &World, seat: &str) -> Check {
+/// The newest agent of `worker` is gone from the machine, as the sentence "its agent has exited" says.
+fn agent_has_exited(w: &World, worker: &str) -> Check {
     let run = w
-        .runs_of(seat)
+        .runs_of(worker)
         .last()
         .cloned()
         .ok_or_else(|| wrong("no agent was started"))?;
@@ -185,15 +185,15 @@ fn agent_has_exited(w: &World, seat: &str) -> Check {
             u32::try_from(run.pid).unwrap_or(0),
             crate::agent_handle::deadline(),
         ),
-        || format!("the agent of {seat} still runs"),
+        || format!("the agent of {worker} still runs"),
     )
 }
 
-fn not_ended(w: &mut World, seat: &str) -> Check {
-    let number = w.runs_of(seat).len().max(1) as u64;
-    let line = run_line(w, seat, number)?;
+fn not_ended(w: &mut World, worker: &str) -> Check {
+    let number = w.runs_of(worker).len().max(1) as u64;
+    let line = run_line(w, worker, number)?;
     expect(!line.ended(), || {
-        format!("the run {number} of {seat} is shown ended: {line:?}")
+        format!("the run {number} of {worker} is shown ended: {line:?}")
     })
 }
 
@@ -202,21 +202,21 @@ fn runs(t: &mut Vec<Sentence>) {
         t,
         r#"(its agent has exited, and )?the run of @Q is shown ended( once)?(?:, (.*))?"#,
         |w, a| {
-            let seat = a.get(2).to_string();
+            let worker = a.get(2).to_string();
             if !a.get(1).is_empty() {
-                agent_has_exited(w, &seat)?;
+                agent_has_exited(w, &worker)?;
             }
-            let number = w.runs_of(&seat).len().max(1) as u64;
-            shown_ended(w, &seat, number, a.get(4), !a.get(3).is_empty())
+            let number = w.runs_of(&worker).len().max(1) as u64;
+            shown_ended(w, &worker, number, a.get(4), !a.get(3).is_empty())
         },
     );
     sentence(
         t,
         r#"the runs of @Q and @Q are shown ended, (because they were stopped)"#,
         |w, a| {
-            for seat in [a.get(1), a.get(2)] {
-                let number = w.runs_of(seat).len().max(1) as u64;
-                shown_ended(w, seat, number, a.get(3), false)?;
+            for worker in [a.get(1), a.get(2)] {
+                let number = w.runs_of(worker).len().max(1) as u64;
+                shown_ended(w, worker, number, a.get(3), false)?;
             }
             Ok(())
         },
@@ -225,23 +225,23 @@ fn runs(t: &mut Vec<Sentence>) {
         t,
         r#"its agent has exited, and its run is shown ended once, (because it was stopped)"#,
         |w, a| {
-            let seat = w.cur.clone();
-            agent_has_exited(w, &seat)?;
-            let number = w.runs_of(&seat).len().max(1) as u64;
-            shown_ended(w, &seat, number, a.get(1), true)
+            let worker = w.cur.clone();
+            agent_has_exited(w, &worker)?;
+            let number = w.runs_of(&worker).len().max(1) as u64;
+            shown_ended(w, &worker, number, a.get(1), true)
         },
     );
     sentence(
         t,
         r#"the run that was given @Q is shown ended once, (.*)"#,
         |w, a| {
-            let seat = w.cur.clone();
+            let worker = w.cur.clone();
             let index = w
-                .runs_of(&seat)
+                .runs_of(&worker)
                 .iter()
                 .position(|r| r.received.iter().any(|m| m == a.get(1)))
-                .ok_or_else(|| wrong(format!("no agent of {seat} was given {:?}", a.get(1))))?;
-            shown_ended(w, &seat, index as u64 + 1, a.get(2), true)
+                .ok_or_else(|| wrong(format!("no agent of {worker} was given {:?}", a.get(1))))?;
+            shown_ended(w, &worker, index as u64 + 1, a.get(2), true)
         },
     );
     sentence(t, r#"the (?:new )?run of @Q has not ended"#, |w, a| {
@@ -402,10 +402,10 @@ fn given_up(t: &mut Vec<Sentence>) {
     );
 }
 
-/// What Alice's terminal of the seat the scenario speaks of shows.
+/// What Alice's terminal of the worker the scenario speaks of shows.
 fn screen_of(w: &World) -> Result<String, Failure> {
     let name = w.cur.clone();
-    w.seats
+    w.workers
         .get(&name)
         .and_then(|s| s.terminal.as_ref())
         .map(crate::driver::Terminal::screen)
@@ -415,11 +415,11 @@ fn screen_of(w: &World) -> Result<String, Failure> {
 fn terminal(t: &mut Vec<Sentence>) {
     sentence(
         t,
-        r#"her terminal says that the seat was ended because of an upgrade"#,
+        r#"her terminal says that the worker was ended because of an upgrade"#,
         |w, _| {
             let screen = screen_of(w)?;
             expect(screen.to_lowercase().contains("upgrade"), || {
-                format!("her terminal does not say that the seat ended for an upgrade: {screen}")
+                format!("her terminal does not say that the worker ended for an upgrade: {screen}")
             })
         },
     );
@@ -446,21 +446,21 @@ fn lists(t: &mut Vec<Sentence>) {
     terminal(t);
     sentence(t, r"the record of that run says (.*)", |_, a| {
         Err(undecided(format!(
-            "what a person reads of what a run was given or where it ran ({}): `seat show` lists a run's times and end, `seat transcript` only finished turns; neither has a line for the guidance, a hook's answer, a message before its turn or the place",
+            "what a person reads of what a run was given or where it ran ({}): `worker show` lists a run's times and end, `worker transcript` only finished turns; neither has a line for the guidance, a hook's answer, a message before its turn or the place",
             a.get(1)
         )))
     });
-    sentence(t, r#"the seat list shows no seat for it"#, |w, _| {
-        let rows = w.seat_rows()?;
+    sentence(t, r#"the worker list shows no worker for it"#, |w, _| {
+        let rows = w.worker_rows()?;
         expect(rows.is_empty(), || {
             format!(
-                "the seat list has seats: {:?}",
+                "the worker list has workers: {:?}",
                 rows.iter().map(|r| &r.name).collect::<Vec<_>>()
             )
         })
     });
     sentence(t, r#"@Q is shown in the role @Q"#, |w, a| {
-        let row = w.seat_row(a.get(1))?;
+        let row = w.worker_row(a.get(1))?;
         expect(row.role == a.get(2), || {
             format!(
                 "{} is shown in the role {:?}, not {}",
@@ -470,16 +470,20 @@ fn lists(t: &mut Vec<Sentence>) {
             )
         })
     });
-    sentence(t, r#"the seat list shows @Q with the title @Q"#, |w, a| {
-        let want = a.get(2).to_owned();
-        let title = super::titles::title_when(w, a.get(1), |t| t.as_deref() == Some(&want))?;
-        expect(title.as_deref() == Some(a.get(2)), || {
-            format!("{} has the title {:?}, not {:?}", a.get(1), title, a.get(2))
-        })
-    });
     sentence(
         t,
-        r#"the seat list shows @Q with a title made from @Q"#,
+        r#"the worker list shows @Q with the title @Q"#,
+        |w, a| {
+            let want = a.get(2).to_owned();
+            let title = super::titles::title_when(w, a.get(1), |t| t.as_deref() == Some(&want))?;
+            expect(title.as_deref() == Some(a.get(2)), || {
+                format!("{} has the title {:?}, not {:?}", a.get(1), title, a.get(2))
+            })
+        },
+    );
+    sentence(
+        t,
+        r#"the worker list shows @Q with a title made from @Q"#,
         |w, a| {
             // A title made by a model from a task: the stand-in's title is `re: <task>`, and it must have been made from this one.
             let from = a.get(2).to_owned();

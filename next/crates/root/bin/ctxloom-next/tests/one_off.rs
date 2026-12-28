@@ -14,6 +14,8 @@ const AGENT: &str = "one-off";
 /// A one-off request whose agent is held in its turn.
 fn held() -> World {
     let mut world = World::new();
+    // A request that names no role runs the role `default`.
+    world.role("default");
     world.plan(AGENT)["held"] = json!(true);
     world.flush_plan(AGENT).expect("planned");
     world
@@ -163,6 +165,7 @@ fn with_stdin(world: &mut World, input: &[u8]) -> std::process::Output {
 #[test]
 fn an_empty_standard_input_and_one_over_the_limit_are_refused_with_a_sentence_and_code_2() {
     let mut world = World::new();
+    world.role("default");
     let empty = with_stdin(&mut world, b"\n");
     assert_eq!(empty.status.code(), Some(2), "{empty:?}");
     assert!(String::from_utf8_lossy(&empty.stderr).contains("seat-cli-no-request"));

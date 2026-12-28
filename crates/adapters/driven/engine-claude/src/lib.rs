@@ -47,8 +47,8 @@ pub use drive::{
     MCP_TOOL_TIMEOUT_FLOOR, MCP_TOOL_TIMEOUT_MARGIN,
 };
 pub use held::{
-    conversation_holds, go_on_variables, transcript_file, Holds, Looked, Variables, MAX_ANSWER,
-    MAX_LINE, RESUME_CUT_TURN, RETRY_WATCHDOG,
+    conversation_holds, go_on_variables, system_prompt_of, transcript_file, Holds, Looked,
+    Variables, MAX_ANSWER, MAX_LINE, RESUME_CUT_TURN, RETRY_WATCHDOG,
 };
 pub use messaging::{TerminalWake, SOCKET_VARIABLE, TOKEN_VARIABLE};
 pub use prompts::prompts_off;
@@ -57,7 +57,7 @@ pub use relocate::{
     TRANSCRIPTS_DIR,
 };
 pub use running::{Processes, PROCESS_FILES};
-pub use terminal::terminal_observation;
+pub use terminal::{context_lost, hook_answer_with, terminal_observation};
 
 /// The engine's name.
 pub const NAME: &str = "claude-code";

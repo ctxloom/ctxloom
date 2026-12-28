@@ -21,6 +21,8 @@ pub struct SeatFacts {
     pub ended: BTreeSet<String>,
     /// The runs whose runner reported itself, with its process number.
     pub connected: BTreeMap<String, u32>,
+    /// The protocol version each run's runner reported that it speaks.
+    pub protocols: BTreeMap<String, u32>,
     /// The conversation each run was wished to go on in, and what it was wished to be given again.
     pub resume: BTreeMap<String, String>,
     pub again: BTreeMap<String, Vec<String>>,
@@ -63,6 +65,14 @@ impl SeatFacts {
     /// Whether the runner of this run has reported itself.
     pub fn was_connected(&self, run: &str) -> bool {
         self.connected.contains_key(run)
+    }
+
+    /// Whether the runner of `run` speaks a version that this daemon cannot talk to. A runner that has not said which it speaks is
+    /// not taken for one.
+    pub fn cannot_talk_to(&self, run: &str) -> bool {
+        self.protocols
+            .get(run)
+            .is_some_and(|version| !runner_wire::compatible(*version, runner_wire::spoken()))
     }
 
     pub fn folder(&self) -> String {
@@ -127,6 +137,7 @@ impl SeatFacts {
             }
             SeatEvent::RunnerConnected(e) => {
                 self.connected.insert(e.run.clone(), e.pid);
+                self.protocols.insert(e.run.clone(), e.protocol);
             }
             SeatEvent::RunEnded(e) => {
                 self.ended.insert(e.run.clone());

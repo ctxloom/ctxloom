@@ -174,6 +174,26 @@ impl Desk for Script {
         })
     }
 
+    fn clear_seat(
+        &self,
+        request: wire::ClearSeatRequest,
+    ) -> BoxFuture<'_, Result<wire::ClearSeatAnswer, CliError>> {
+        self.note(format!(
+            "clear id={} seat={}",
+            request.call_id, request.seat
+        ));
+        Box::pin(async move {
+            Ok(wire::ClearSeatAnswer {
+                answer: Some(wire::clear_seat_answer::Answer::Asked(
+                    wire::clear_seat_answer::Asked {
+                        seat: request.seat,
+                        had_run: !*self.no_run.lock().unwrap(),
+                    },
+                )),
+            })
+        })
+    }
+
     fn close_seat(
         &self,
         request: wire::CloseSeatRequest,

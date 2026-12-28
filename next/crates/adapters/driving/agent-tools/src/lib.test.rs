@@ -560,7 +560,7 @@ async fn arguments_that_do_not_fit_are_the_tools_error_and_reach_no_runner() {
             json!({"to": "a", "text": "b", "way": "shout"}),
             "agent-tools-way-invalid",
         ),
-        ("child_clear", json!({}), "agent-tools-unknown-tool"),
+        ("child_wipe", json!({}), "agent-tools-unknown-tool"),
     ] {
         let result = wire.tool(tool, arguments).await;
         assert_eq!(result["isError"], json!(true), "{tool}");

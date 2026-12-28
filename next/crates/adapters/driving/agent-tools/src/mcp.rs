@@ -97,6 +97,9 @@ fn request(name: &str, args: &JsonObject) -> Result<wire::tool_request::Tool, To
         "child_stop" => Tool::StopChild(wire::StopChild {
             seat: string(args, "child"),
         }),
+        "child_clear" => Tool::ClearChild(wire::ClearChild {
+            seat: string(args, "child"),
+        }),
         "child_close" => Tool::CloseChild(wire::CloseChild {
             seat: string(args, "child"),
         }),
@@ -122,6 +125,7 @@ fn rendered(answer: wire::tool_answer::Answer) -> Result<String, ToolsError> {
         Answer::Launched(l) => json!({"launched": l.seat}),
         Answer::Sent(s) => json!({"sent": s.message_id}),
         Answer::Stopped(s) => json!({"stopped": s.seat}),
+        Answer::Cleared(c) => json!({"cleared": c.seat}),
         Answer::Closed(c) => json!({"closed": c.seat}),
         Answer::Seats(seats) => {
             json!({"seats": seats.seats.into_iter().map(seat).collect::<Vec<_>>()})

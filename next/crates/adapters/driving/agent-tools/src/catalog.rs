@@ -12,9 +12,10 @@ use crate::error::ToolsError;
 pub const APPROVAL_PROMPT: &str = "approval_prompt";
 
 /// The tools the agent is offered, in the order listed.
-pub const TOOL_NAMES: [&str; 6] = [
+pub const TOOL_NAMES: [&str; 7] = [
     "child_launch",
     "child_stop",
+    "child_clear",
     "child_close",
     "message_send",
     "seat_list",
@@ -52,7 +53,7 @@ const fn text(name: &'static str, required: bool, description: &'static str) -> 
     }
 }
 
-pub(crate) const DEFS: [Def; 6] = [
+pub(crate) const DEFS: [Def; 7] = [
     Def {
         name: "child_launch",
         call: Some("launch_child"),
@@ -79,6 +80,16 @@ pub(crate) const DEFS: [Def; 6] = [
         name: "child_stop",
         call: Some("stop_child"),
         description: include_str!("../tools/child_stop.md"),
+        params: &[text(
+            "child",
+            true,
+            "The child's name, as seat_list gives it",
+        )],
+    },
+    Def {
+        name: "child_clear",
+        call: Some("clear_child"),
+        description: include_str!("../tools/child_clear.md"),
         params: &[text(
             "child",
             true,

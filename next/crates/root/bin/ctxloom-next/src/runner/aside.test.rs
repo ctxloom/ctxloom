@@ -1,0 +1,100 @@
+//! Setting a damaged record aside: moved whole and unchanged, never over an earlier one, told, and nothing else touched.
+
+#![allow(
+    clippy::disallowed_methods,
+    reason = "a test makes files in its own directory and reads them back, to see what became of them"
+)]
+
+use std::path::Path;
+
+use test_dir::TestDir;
+
+use super::*;
+
+fn fs() -> Arc<dyn Fs> {
+    Arc::new(file_system::Os::new(os::host(), Path::new("/")).unwrap())
+}
+
+fn seat() -> SeatName {
+    SeatName::from("brisk-copper-moth")
+}
+
+const GARBAGE: &[u8] = b"this is not a database, and it is long enough to be a header of one";
+
+fn home(name: &str) -> (TestDir, Places, PathBuf) {
+    let dir = TestDir::new(name);
+    let places = Places::at(dir.path().join("data")).unwrap();
+    let runs = places.runs_dir(&seat()).unwrap();
+    std::fs::create_dir_all(&runs).unwrap();
+    (dir, places, runs)
+}
+
+async fn sound(file: &Path) {
+    let held = angzarr_store_sqlite::connect::to_write(
+        file,
+        &angzarr_store_sqlite::connect::Settings::default(),
+    )
+    .await
+    .unwrap();
+    held.close().await;
+}
+
+/// The damaged record moves, byte for byte, to a name that is no run's, and the sound ones stay.
+#[tokio::test]
+async fn a_damaged_record_is_moved_unchanged_and_a_sound_one_stays() {
+    let (_dir, places, runs) = home("aside-moves");
+    let damaged = runs.join("brisk-copper-moth.2.db");
+    std::fs::write(&damaged, GARBAGE).unwrap();
+    let kept = runs.join("brisk-copper-moth.1.db");
+    sound(&kept).await;
+    let moved = set_aside(&fs(), &places, &seat()).await.unwrap();
+    assert_eq!(moved.len(), 1);
+    assert_eq!(moved[0].from, damaged);
+    assert!(!damaged.exists(), "it is no longer in its place");
+    assert_eq!(std::fs::read(&moved[0].to).unwrap(), GARBAGE);
+    assert!(
+        !moved[0].to.to_string_lossy().ends_with(".db"),
+        "no run is read from it"
+    );
+    assert!(kept.exists(), "a sound record is left");
+}
+
+/// A second time never goes over the first: its name is another, and the first is as it was.
+#[tokio::test]
+async fn a_second_record_set_aside_never_overwrites_an_earlier_one() {
+    let (_dir, places, runs) = home("aside-twice");
+    let file = runs.join("brisk-copper-moth.1.db");
+    std::fs::write(&file, GARBAGE).unwrap();
+    let first = set_aside(&fs(), &places, &seat()).await.unwrap().remove(0);
+    let other: &[u8] = b"another damaged file, of another content, which is no database either";
+    std::fs::write(&file, other).unwrap();
+    let second = set_aside(&fs(), &places, &seat()).await.unwrap().remove(0);
+    assert_ne!(first.to, second.to);
+    assert_eq!(std::fs::read(&first.to).unwrap(), GARBAGE);
+    assert_eq!(std::fs::read(&second.to).unwrap(), other);
+}
+
+/// No damaged record is an answer, not a success with nothing done; and nothing that is not damaged is moved.
+#[tokio::test]
+async fn with_nothing_damaged_nothing_is_moved_and_it_is_said() {
+    let (_dir, places, runs) = home("aside-nothing");
+    let kept = runs.join("brisk-copper-moth.1.db");
+    sound(&kept).await;
+    let told = set_aside(&fs(), &places, &seat()).await.unwrap_err();
+    assert_eq!(told.code(), "ctxloom-next-nothing-damaged");
+    assert!(kept.exists());
+}
+
+/// What SQLite keeps beside a record goes with it.
+#[tokio::test]
+async fn what_lies_beside_a_damaged_record_goes_with_it() {
+    let (_dir, places, runs) = home("aside-companions");
+    let file = runs.join("brisk-copper-moth.1.db");
+    std::fs::write(&file, GARBAGE).unwrap();
+    std::fs::write(runs.join("brisk-copper-moth.1.db-wal"), b"log").unwrap();
+    let moved = set_aside(&fs(), &places, &seat()).await.unwrap().remove(0);
+    let mut wal = moved.to.clone().into_os_string();
+    wal.push("-wal");
+    assert_eq!(std::fs::read(PathBuf::from(wal)).unwrap(), b"log");
+    assert!(!runs.join("brisk-copper-moth.1.db-wal").exists());
+}

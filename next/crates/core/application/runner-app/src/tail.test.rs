@@ -42,6 +42,13 @@ impl RunnerAsks for Daemon {
     ) -> BoxFuture<'_, Result<runner_wire::wire::ChildStopped, AskError>> {
         unreachable!("not asked")
     }
+    fn clear_child(
+        &self,
+        _: String,
+        _: runner_wire::wire::ClearChild,
+    ) -> BoxFuture<'_, Result<runner_wire::wire::ChildCleared, AskError>> {
+        unreachable!("not asked")
+    }
     fn close_child(
         &self,
         _: String,

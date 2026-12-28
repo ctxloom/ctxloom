@@ -22,6 +22,10 @@ pub struct DefaultRun {
     unconfirmed: bool,
     mail: Mailbox,
     stopping: bool,
+    /// A clear was asked: nothing more is handed over, and the run ends as cleared when no turn runs.
+    clearing: bool,
+    /// The agent is to be ended for the clear now.
+    clear_due: bool,
     /// A turn met the provider's usage limit: the agent ends (or waits it out by itself and says so), and is given nothing more.
     limited: bool,
     over: Option<Ending>,
@@ -58,6 +62,8 @@ impl Default for DefaultRun {
             unconfirmed: false,
             mail: Mailbox::default(),
             stopping: false,
+            clearing: false,
+            clear_due: false,
             limited: false,
             over: None,
             limit_waiting: None,
@@ -97,6 +103,8 @@ impl DefaultRun {
             RunEvent::MessagePosted(e) => self.accept(&e.text),
             RunEvent::MessageHandedOver(e) => self.give(e),
             RunEvent::StopAsked(_) => self.stopping = true,
+            RunEvent::ClearAsked(_) => self.clearing = true,
+            RunEvent::ClearDue(_) => self.clear_due = true,
             RunEvent::AgentStarted(_) => self.agent_ready = true,
             RunEvent::TurnStarted(e) => {
                 // A turn is evidence of an agent; and an agent that takes a prompt is offered what it refused.
@@ -254,6 +262,16 @@ impl DefaultRun {
             after.fold(&next);
             events.push(next);
         }
+        // A clear that was asked while a turn ran is due when that turn has ended, and for a run that has none, at once.
+        if after.clearing
+            && !after.clear_due
+            && !after.stopping
+            && after.over.is_none()
+            && after.turn == Turn::None
+            && after.mail.unanswered().is_empty()
+        {
+            events.push(ClearDue {}.into());
+        }
         // Each hand-over of this decision names the ones after it: the acting side knows of all of them from the first.
         let decided: Vec<String> = events
             .iter()
@@ -295,7 +313,12 @@ impl DefaultRun {
     /// the turn that a hand-over began is not confirmed, so that a second interrupt never cuts the first before the agent has
     /// seen it, and the messages behind it wait their turn.
     pub(crate) fn next_hand_over(&self) -> Option<MessageHandedOver> {
-        if !self.agent_ready || self.stopping || self.limited || self.over.is_some() {
+        if !self.agent_ready
+            || self.stopping
+            || self.clearing
+            || self.limited
+            || self.over.is_some()
+        {
             return None;
         }
         let offer = self.mail.next(self.turn, &self.ways)?;
@@ -462,6 +485,14 @@ impl DefaultRun {
         }
     }
 
+    /// A clear, once: a run that ended, is stopping or is being cleared has nothing more to clear.
+    pub fn clear(&self) -> Vec<RunEvent> {
+        if self.over.is_some() || self.stopping || self.clearing {
+            return Vec::new();
+        }
+        self.then_hand_over(vec![ClearAsked {}.into()])
+    }
+
     pub fn agent_started(&self, fact: &RecordAgentStarted) -> Vec<RunEvent> {
         let started = AgentStarted {
             conversation: fact.conversation.clone(),
@@ -542,10 +573,11 @@ impl DefaultRun {
         if self.over.is_some() {
             return Vec::new();
         }
-        let ending = if self.stopping {
-            Ending::Stopped
-        } else {
-            fact.ending
+        // The end of an agent that was ended for a clear is the clear, whatever the program did; a crash before is none.
+        let ending = match (self.stopping, self.clear_due) {
+            (true, _) => Ending::Stopped,
+            (false, true) => Ending::Cleared,
+            (false, false) => fact.ending,
         };
         let mut events = vec![RunOver {
             ending,
@@ -573,6 +605,10 @@ impl DefaultRun {
     /// What waits, in the order it would go.
     pub fn waiting(&self) -> Vec<MessageId> {
         self.mail.waiting()
+    }
+    /// Whether a turn runs, or something was given that no turn has answered: what an end for an upgrade lets finish first.
+    pub fn in_a_turn(&self) -> bool {
+        self.turn == Turn::Running || !self.mail.unanswered().is_empty()
     }
     pub fn turn(&self) -> Turn {
         self.turn
@@ -618,6 +654,7 @@ impl Run for DefaultRun {
                 BeginRunEmits,
                 RunBegun,
                 MessageHandedOver,
+                ClearDue,
                 PermissionEnded,
                 RunOver
             ))
@@ -642,6 +679,14 @@ impl Run for DefaultRun {
         Ok(emits!(StopRunEmits, StopAsked)(self.stop()))
     }
 
+    fn clear_run(
+        &self,
+        _cmd: &ClearRun,
+        _ctx: &Context,
+    ) -> Result<ClearRunEmits<Self>, Failed<Unrefusable>> {
+        Ok(emits!(ClearRunEmits, ClearAsked, ClearDue, PermissionEnded)(self.clear()))
+    }
+
     fn record_agent_started(
         &self,
         fact: &RecordAgentStarted,
@@ -651,6 +696,7 @@ impl Run for DefaultRun {
             RecordAgentStartedEmits,
             AgentStarted,
             MessageHandedOver,
+            ClearDue,
             PermissionEnded
         )(self.agent_started(fact)))
     }
@@ -664,6 +710,7 @@ impl Run for DefaultRun {
             RecordTurnStartedEmits,
             TurnStarted,
             MessageHandedOver,
+            ClearDue,
             PermissionEnded
         )(self.turn_started(fact)))
     }
@@ -677,6 +724,7 @@ impl Run for DefaultRun {
             RecordTurnEndedEmits,
             TurnEnded,
             MessageHandedOver,
+            ClearDue,
             PermissionEnded
         )(self.turn_ended(fact)))
     }
@@ -696,6 +744,7 @@ impl Run for DefaultRun {
             RecordMessageRefusedEmits,
             MessageRefused,
             MessageHandedOver,
+            ClearDue,
             PermissionEnded
         )(self.message_refused(fact)))
     }
@@ -709,6 +758,7 @@ impl Run for DefaultRun {
             RecordMessageMaybeGivenEmits,
             MessageMaybeGiven,
             MessageHandedOver,
+            ClearDue,
             PermissionEnded
         )(self.message_maybe_given(fact)))
     }
@@ -731,6 +781,7 @@ impl Run for DefaultRun {
         Ok(emits!(
             RecordReadyForHandOverEmits,
             MessageHandedOver,
+            ClearDue,
             PermissionEnded
         )(self.ready_for_hand_over()))
     }
@@ -789,6 +840,12 @@ impl Run for DefaultRun {
         state.fold(&event.clone().into());
     }
     fn apply_stop_asked(state: &mut Self, event: &StopAsked, _page: &PageContext<'_>) {
+        state.fold(&event.clone().into());
+    }
+    fn apply_clear_asked(state: &mut Self, event: &ClearAsked, _page: &PageContext<'_>) {
+        state.fold(&event.clone().into());
+    }
+    fn apply_clear_due(state: &mut Self, event: &ClearDue, _page: &PageContext<'_>) {
         state.fold(&event.clone().into());
     }
     fn apply_agent_started(state: &mut Self, event: &AgentStarted, _page: &PageContext<'_>) {

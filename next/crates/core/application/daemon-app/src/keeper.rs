@@ -8,8 +8,8 @@ use angzarr_embedded::Answer;
 use futures::future::BoxFuture;
 use futures::FutureExt as _;
 use seat::domain::{
-    AnswerAskRefuses, AskHow, Caller, CloseSeatRefuses, Origin, ResumeSeatRefuses, SeatClient,
-    SeatEvent, SendToSeatRefuses, StopSeatRefuses,
+    AnswerAskRefuses, AskHow, Caller, ClearSeatRefuses, CloseSeatRefuses, Origin,
+    ResumeSeatRefuses, SeatClient, SeatEvent, SendToSeatRefuses, StopSeatRefuses,
 };
 use seat::words::Way as WordsWay;
 use seat_list::{
@@ -17,10 +17,10 @@ use seat_list::{
     turns_of, Marks,
 };
 use seat_ports::{
-    At, CallId, Closed, DaemonStopped, DoorError, Entry, EntryDetail, EntryDone, EntryKind,
-    OpenSeat, PersonFailure, PersonKeeper, Refusal, Reply, ResumeSeat, SeatDetail, SeatName,
-    SeatRow, SendTo, Sent, Setting, Started, Stopped, TerminalOrder, Turn, WatchCursor, Watched,
-    Way,
+    At, CallId, Cleared, Closed, DaemonStopped, DoorError, Entry, EntryDetail, EntryDone,
+    EntryKind, OpenSeat, PersonFailure, PersonKeeper, Refusal, Reply, ResumeSeat, SeatDetail,
+    SeatName, SeatRow, SendTo, Sent, Setting, Started, Stopped, TerminalOrder, Turn, WatchCursor,
+    Watched, Way,
 };
 use seat_rules::{seat_root, MessageId};
 
@@ -291,6 +291,35 @@ impl Keeper {
             Answer::Refused(StopSeatRefuses::IsClosed(_)) => Err(is_closed(seat.as_str())),
             Answer::Refused(StopSeatRefuses::NotYourChild(_)) => {
                 Err(unavailable("a person may stop any seat"))
+            }
+        }
+    }
+
+    async fn do_clear(&self, call: CallId, seat: SeatName) -> Reply<Cleared> {
+        let shop = self.core.shop().ok_or_else(|| unavailable("not started"))?;
+        let answer = SeatClient::new(shop)
+            .clear_seat(root(seat.as_str()))
+            .caller(person())
+            .send(
+                command_id(call.as_str(), &format!("clear/{}", seat.as_str())),
+                LIMIT,
+            )
+            .await
+            .map_err(unavailable)?;
+        match answer {
+            Answer::Accepted(accepted) => Ok(Cleared {
+                had_run: accepted.events().map_err(unavailable)?.iter().any(
+                    |e| matches!(e, seat::domain::SeatEvent::ClearWished(c) if !c.run.is_empty()),
+                ),
+            }),
+            Answer::Refused(ClearSeatRefuses::NoSuchSeat(_)) => Err(no_seat(seat.as_str())),
+            Answer::Refused(ClearSeatRefuses::IsClosed(_)) => Err(is_closed(seat.as_str())),
+            Answer::Refused(ClearSeatRefuses::NotClearable(_)) => Err(Refusal::NotClearable {
+                seat: seat.to_string(),
+            }
+            .into()),
+            Answer::Refused(ClearSeatRefuses::NotYourChild(_)) => {
+                Err(unavailable("a person may clear any seat that is a child"))
             }
         }
     }
@@ -840,6 +869,10 @@ impl PersonKeeper for Keeper {
         self.do_stop(scoped(call), seat).boxed()
     }
 
+    fn clear_seat(&self, call: CallId, seat: SeatName) -> BoxFuture<'_, Reply<Cleared>> {
+        self.do_clear(scoped(call), seat).boxed()
+    }
+
     fn close_seat(&self, call: CallId, seat: SeatName) -> BoxFuture<'_, Reply<Closed>> {
         self.do_close(scoped(call), seat).boxed()
     }
@@ -864,7 +897,15 @@ impl PersonKeeper for Keeper {
                 .filter(|r| !r.one_off)
                 .ok_or_else(|| no_seat(seat.as_str()))?;
             let runs = runs_of(self.pool(), &row.root).await.map_err(unavailable)?;
-            Ok(row.detail(&runs))
+            let mut detail = row.detail(&runs);
+            detail.children = list(self.pool())
+                .await
+                .map_err(unavailable)?
+                .iter()
+                .filter(|other| other.orchestrator == seat.as_str())
+                .map(|other| SeatName::from(other.name.as_str()))
+                .collect();
+            Ok(detail)
         }
         .boxed()
     }

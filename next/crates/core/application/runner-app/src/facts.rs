@@ -43,6 +43,8 @@ struct State {
     goes_on: bool,
     /// The hang-up of a closed terminal was seen: the end that follows is the stop's, whether or not the stop is recorded yet.
     hung_up: bool,
+    /// The runner ended the agent because the daemon speaks a protocol it cannot talk to: the exit that follows is the upgrade's.
+    upgrading: bool,
     /// The run's end was recorded: nothing is told again to be recorded.
     over: bool,
     /// A limit that the program does not wait out, seen and not yet followed by the program's exit.
@@ -92,6 +94,42 @@ impl RunFacts {
     /// is the agent's own and stands (what is true then: the agent ended first).
     pub fn hung_up(&self) {
         self.state().hung_up = true;
+    }
+
+    /// A stop was asked, and the agent is being ended whether or not the record of the asking could be made: an exit that is told
+    /// from now on is the stop's. The same as a hang-up of the terminal, which is a stop too.
+    pub fn stop_asked(&self) {
+        self.hung_up();
+    }
+
+    /// The end of the run that the record refused and has not taken since, as it is to be told to the seat by another way: how it ended
+    /// (the words' number), its code and its signal.
+    pub fn unrecorded_end(&self) -> Option<(i32, i32, i32)> {
+        let state = self.state();
+        state.refused.iter().find_map(|(told, _)| match told {
+            Told::Over {
+                ending,
+                code,
+                signal,
+                ..
+            } => Some((
+                match ending {
+                    Ending::Exited => 1,
+                    Ending::Killed => 2,
+                    Ending::Stopped => 3,
+                    _ => return None,
+                },
+                code.unwrap_or_default(),
+                signal.unwrap_or_default(),
+            )),
+            _ => None,
+        })
+    }
+
+    /// The agent is ended now because the daemon speaks another protocol: an exit that is told from now on is the upgrade's, unless a
+    /// stop was asked (the run itself makes that one a stop) or the program was at a usage limit.
+    pub fn upgrading(&self) {
+        self.state().upgrading = true;
     }
 
     /// The number of tellings that have come to an end. It only grows.
@@ -371,13 +409,14 @@ impl RunRecord for RunFacts {
                     signal,
                     detail,
                 } => {
-                    let (limit, hung_up) = {
+                    let (limit, hung_up, upgrading) = {
                         let mut state = self.state();
-                        (state.limit.take(), state.hung_up)
+                        (state.limit.take(), state.hung_up, state.upgrading)
                     };
                     let (ending, detail) = match (limit, signal) {
                         (None, _) if hung_up => (Ending::Stopped, detail),
                         (Some(until), _) => (Ending::Limit, limit_detail(until, &detail)),
+                        (None, _) if upgrading => (Ending::Upgrade, detail),
                         (None, Some(_)) => (Ending::Killed, detail),
                         (None, None) => (Ending::Exited, detail),
                     };

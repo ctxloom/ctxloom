@@ -245,6 +245,7 @@ impl Config for FakeConfig {
             give_up_after: Duration::from_secs(3600),
             stop_wait: STOP_WAIT,
             ask_wait: Duration::from_secs(300),
+            turn_wait: Duration::from_secs(600),
             allow_prompts_off_on_host: self.allow_prompts_off.load(Ordering::SeqCst),
         })
     }

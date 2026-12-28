@@ -744,11 +744,12 @@ impl Agent {
         turn.tool = None;
         let joined = std::mem::take(&mut turn.joined);
         let cut = turn.cut_after_tool;
-        let _ = self.hook(
+        let answer = self.hook(
             "PostToolUse",
             Some("Bash"),
             &json!({"tool_name":"Bash","tool_response":"done"}),
         );
+        self.given_by_hook(&answer);
         for msg in joined {
             self.join(msg);
         }
@@ -891,11 +892,12 @@ impl Agent {
             return;
         }
         self.event(json!({"ev":"tool-ran","tool":tool,"input":input}));
-        let _ = self.hook(
+        let answer = self.hook(
             "PostToolUse",
             Some(tool),
             &json!({"tool_name":tool,"tool_input":input,"tool_response":"ok"}),
         );
+        self.given_by_hook(&answer);
     }
 
     fn mcp_server(&self, name: &str) -> Option<mcp::Entry> {

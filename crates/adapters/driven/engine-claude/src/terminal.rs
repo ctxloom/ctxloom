@@ -37,6 +37,10 @@ pub fn terminal_observation(
     let session = text(&doc, "session_id");
     let native_id = Some(session.clone()).filter(|s| !s.is_empty());
     match native {
+        // A clear that the person types: the program goes on, in a new conversation under a new session.
+        "SessionStart" if text(&doc, "source") == "clear" => Some(ChildObservation::Cleared {
+            native_id: native_id.clone(),
+        }),
         "SessionStart" => Some(ChildObservation::Started { native_id: session }),
         // The hook carries the prompt's text, and so which messages stand in it: `ids_in` reads them (the one place that writes the
         // id in a message reads it). A prompt the person typed holds none. One hook for each message, also of messages that are joined
@@ -60,6 +64,49 @@ pub fn terminal_observation(
             },
         }),
         _ => None,
+    }
+}
+
+/// Whether this hook says that the conversation lost what hooks had given it: a session that starts again after a clear that the
+/// person typed, or after a compaction. Claude Code keeps its own system prompt through both; what hooks added to the conversation
+/// is not kept word for word, and the program says so itself by starting the session again with its own `source`.
+///
+/// Measured with the real program, Claude Code 2.1.358 on Linux, model claude-haiku-5-5, in a terminal (a pty), a throwaway home,
+/// hooks that log (five short runs in all; the second round of three was spent on one run):
+/// - `/clear`: `SessionEnd` (old session id), then `SessionStart` with `source` `clear` and a NEW session id; no `PreCompact`. What
+///   that `SessionStart` answered with `additionalContext` was in the next conversation; the user's word of the conversation before
+///   was gone; a word in `--append-system-prompt` was still there.
+/// - `/compact`: `PreCompact`, then `SessionStart` with `source` `compact` and the SAME session id. A hook had given, at the first of
+///   four prompts, 60 lines of rules, each with a code word of its own. In the conversation's own file the rules stand once, as the
+///   hook's attachment BEFORE the compaction's boundary; after the boundary they stand nowhere, and the summary of the compaction
+///   holds the first rule only. Asked for rules 7, 23 and 58 the agent said "I don't have the rule text in my context" and went
+///   to read the old file with a tool. (An earlier measurement with one short code word found it known afterwards: the summary
+///   had carried it, which proves nothing.) What `SessionStart` answered with `additionalContext` for `source` `compact` was in the
+///   file after the boundary, as an attachment, and the agent knew it. So after a compaction what hooks gave is given again, once,
+///   through that answer.
+pub fn context_lost(event: &str, payload: &str) -> bool {
+    let Ok(doc) = Json::parse(payload) else {
+        return false;
+    };
+    let named = text(&doc, "hook_event_name");
+    let native = if named.is_empty() { event } else { &named };
+    native == "SessionStart" && matches!(text(&doc, "source").as_str(), "clear" | "compact")
+}
+
+/// What a hook prints to give the conversation a text, as Claude Code reads it: `additionalContext` of the hook's own output. Only the
+/// hooks that Claude takes it from (a session's start, a prompt) carry it; for another the answer is empty.
+pub fn hook_answer_with(event: &str, context: &str) -> Vec<u8> {
+    match event {
+        "SessionStart" | "UserPromptSubmit" | "PostToolUse" => Json::object([(
+            "hookSpecificOutput",
+            Json::object([
+                ("hookEventName", Json::text(event)),
+                ("additionalContext", Json::text(context)),
+            ]),
+        )])
+        .compact()
+        .into_bytes(),
+        _ => Vec::new(),
     }
 }
 

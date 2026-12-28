@@ -72,6 +72,10 @@ pub enum CliError {
     IsClosed {
         seat: String,
     },
+    /// A seat of a person's own program is cleared by typing, in its terminal.
+    NotClearable {
+        seat: String,
+    },
     /// A text that cannot arrive: what it is, and its size and the limit in bytes.
     TooLarge {
         what: String,
@@ -203,6 +207,7 @@ impl Diagnostic for CliError {
             Self::NotAnOption { .. } => code!("not-an-option"),
             Self::NotRunning { .. } => code!("not-running"),
             Self::IsClosed { .. } => code!("is-closed"),
+            Self::NotClearable { .. } => code!("not-clearable"),
             Self::TooLarge { .. } => code!("too-large"),
             Self::IdUsed { .. } => code!("id-used"),
             Self::ConfigInvalid { .. } => code!("config-invalid"),
@@ -256,6 +261,7 @@ impl Diagnostic for CliError {
             Self::NoSuchSeat { seat }
             | Self::NotRunning { seat }
             | Self::IsClosed { seat }
+            | Self::NotClearable { seat }
             | Self::StopNotOver { seat } => {
                 vec![s("seat", seat)]
             }

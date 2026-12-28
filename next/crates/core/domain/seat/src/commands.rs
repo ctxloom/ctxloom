@@ -158,6 +158,13 @@ impl DefaultSeat {
                 text: cmd.task.clone(),
                 run: String::new(),
             });
+            // A one-off request has no seat of its own to title.
+            if cmd.kind != Kind::OneOff {
+                emits = emits.and(TitleWanted {
+                    key: 0,
+                    text: cmd.task.text.clone(),
+                });
+            }
         }
         let wished = RunWished {
             run: run_id(&cmd.name, 1),
@@ -240,17 +247,122 @@ impl DefaultSeat {
         }
         // Posted to the run that lives, unless it is being stopped: what it was sent then waits for the next run.
         let posted = match self.live() {
-            Some(live) if !self.stopped => live.id.clone(),
+            Some(live) if !self.stopped && self.clearing.is_none() => live.id.clone(),
             _ => String::new(),
         };
         emits = emits.and(MessageAccepted {
             text: cmd.text.clone(),
             run: posted,
         });
+        // The first message of a conversation is what its title is made of, asked for once for the conversation.
+        if !self.title_asked.contains(&self.cleared) && self.kind != Some(Kind::OneOff) {
+            emits = emits.and(TitleWanted {
+                key: self.cleared,
+                text: cmd.text.text.clone(),
+            });
+        }
         if self.live().is_none() && self.starts_for(self.sender(&cmd.caller)) {
             emits = emits.and(self.run_wished(ctx, Wish::Message));
         }
         Ok(emits)
+    }
+
+    /// The title that the model made, taken once for the conversation it was asked for, while that is the present one, and not when
+    /// the person has set one by hand.
+    pub(crate) fn decide_title(&self, fact: &RecordTitle) -> RecordTitleEmits {
+        let fits = fact.key == self.cleared
+            && self.title_asked.contains(&fact.key)
+            && !self.title_over.contains(&fact.key)
+            && self.title_by_hand != Some(fact.key);
+        match (fits, seat_rules::title_made_of(&fact.title)) {
+            (true, Some(title)) => TitleSet {
+                key: fact.key,
+                title,
+                by_hand: false,
+            }
+            .into(),
+            _ => RecordTitleEmits::none(),
+        }
+    }
+
+    /// A call that came to no title ends the asking for its conversation, once; the seat goes without a title of its own making.
+    pub(crate) fn decide_title_failed(&self, fact: &RecordTitleFailed) -> RecordTitleFailedEmits {
+        match self.title_asked.contains(&fact.key) && !self.title_over.contains(&fact.key) {
+            true => TitleFailed {
+                key: fact.key,
+                why: fact.why.chars().take(200).collect(),
+            }
+            .into(),
+            false => RecordTitleFailedEmits::none(),
+        }
+    }
+
+    /// The person's own title, for the present conversation: it stays until the next clear.
+    pub(crate) fn decide_retitle(
+        &self,
+        cmd: &RetitleSeat,
+    ) -> Result<RetitleSeatEmits<Self>, Failed<RetitleSeatRefuses>> {
+        if !self.opened {
+            return Err(refuse(NoSuchSeat {
+                seat: self.name.clone(),
+            }));
+        }
+        if self.shut() {
+            return Err(refuse(IsClosed {
+                seat: self.name.clone(),
+            }));
+        }
+        if cmd.caller.origin != Origin::Person {
+            return Err(refuse(NotThePerson {
+                call: self.name.clone(),
+            }));
+        }
+        Ok(match seat_rules::title_made_of(&cmd.title) {
+            Some(title) => TitleSet {
+                key: self.cleared,
+                title,
+                by_hand: true,
+            }
+            .into(),
+            None => RetitleSeatEmits::none(),
+        })
+    }
+
+    /// A clear: the conversation is forgotten at once, and the run that lives ends as cleared when its turn has ended. A stop
+    /// that is under way wins over the run's end, but not over the forgetting. [inferred] A seat of a person is cleared by typing.
+    pub(crate) fn decide_clear(
+        &self,
+        cmd: &ClearSeat,
+    ) -> Result<ClearSeatEmits<Self>, Failed<ClearSeatRefuses>> {
+        if !self.opened {
+            return Err(refuse(NoSuchSeat {
+                seat: self.name.clone(),
+            }));
+        }
+        if self.shut() {
+            return Err(refuse(IsClosed {
+                seat: self.name.clone(),
+            }));
+        }
+        self.may_end(&cmd.caller)
+            .map_err(refuse::<ClearSeatRefuses, _>)?;
+        if matches!(self.kind, Some(Kind::Terminal | Kind::OneOff)) {
+            return Err(refuse(NotClearable {
+                seat: self.name.clone(),
+            }));
+        }
+        let run = match self.live() {
+            Some(live) if !self.stopped && self.clearing.is_none() => live.id.clone(),
+            _ => String::new(),
+        };
+        if run.is_empty() && self.conversation.is_empty() {
+            return Ok(ClearSeatEmits::none());
+        }
+        Ok(ClearWished {
+            run,
+            by: self.who_stops(&cmd.caller),
+        }
+        .into())
     }
 
     fn already_stopped(&self) -> bool {

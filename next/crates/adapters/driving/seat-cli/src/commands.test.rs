@@ -405,6 +405,7 @@ fn shown() -> wire::show_seat_answer::Shown {
         branch: "brisk-copper-moth".into(),
         program: "claude".into(),
         model: "opus".into(),
+        children: vec![],
         runs: vec![
             wire::RunLine {
                 number: 3,
@@ -627,6 +628,27 @@ async fn a_stop_is_asked_though_the_list_still_says_stopped_and_the_seats_answer
         ]
     );
     assert_eq!((out.code, out.stdout.as_str()), (0, "stopped x-y\n"));
+}
+
+#[tokio::test]
+async fn clear_asks_and_does_not_wait_for_the_turn_that_runs() {
+    let r = Run::new();
+    let out = seat(&r.context(), SeatCommand::Clear { name: "x-y".into() }).await;
+    assert_eq!(
+        r.desk.logged(),
+        vec!["list_seats", "clear id=id-1 seat=x-y"]
+    );
+    assert_eq!(
+        (out.code, out.stdout.as_str()),
+        (
+            0,
+            "clearing x-y: its run ends when its turn has, and its next conversation begins empty\n"
+        )
+    );
+    let none = Run::new();
+    *none.desk.no_run.lock().unwrap() = true;
+    let out = seat(&none.context(), SeatCommand::Clear { name: "x-y".into() }).await;
+    assert!(out.stdout.contains("it has no run"), "{}", out.stdout);
 }
 
 #[tokio::test]

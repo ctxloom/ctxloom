@@ -364,28 +364,26 @@ impl Driver {
         for role in &self.roles {
             self.write_wrapper(&role.name);
             for (i, text) in role.guidance.iter().enumerate() {
-                std::fs::write(
-                    self.guidance_dir.join(format!("{}-{i}.md", role.name)),
+                // Written whole or not at all: the runner reads these files while a step changes them, and a half-written one is no change.
+                write_whole(
+                    &self.guidance_dir.join(format!("{}-{i}.md", role.name)),
                     text,
-                )
-                .expect("guidance");
+                );
             }
-            std::fs::write(
-                layout::role_file(&self.data, &role.name),
-                role.json(&self.guidance_dir).to_string(),
-            )
-            .expect("role");
+            write_whole(
+                &layout::role_file(&self.data, &role.name),
+                &role.json(&self.guidance_dir).to_string(),
+            );
         }
         let settings: serde_json::Map<String, serde_json::Value> = self
             .settings
             .iter()
             .map(|(k, v)| (k.clone(), layout::setting_json(k, v)))
             .collect();
-        std::fs::write(
-            layout::settings_file(&self.data),
-            serde_json::Value::Object(settings).to_string(),
-        )
-        .expect("settings");
+        write_whole(
+            &layout::settings_file(&self.data),
+            &serde_json::Value::Object(settings).to_string(),
+        );
         self.write_names();
     }
 
@@ -789,3 +787,11 @@ pub fn is_no_daemon(failure: &Failure) -> bool {
 #[cfg(test)]
 #[path = "mod.test.rs"]
 mod tests;
+
+/// A file written whole or not at all: the program reads the roles, settings and guidance while a step changes them, and a file that
+/// is half written is read as a fault of the file (found by running a scenario 24 times beside load).
+fn write_whole(file: &std::path::Path, text: &str) {
+    let part = file.with_extension("part");
+    std::fs::write(&part, text).expect("a file of the test home");
+    std::fs::rename(&part, file).expect("a file of the test home");
+}

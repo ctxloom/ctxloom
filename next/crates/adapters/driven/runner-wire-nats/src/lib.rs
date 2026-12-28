@@ -20,8 +20,8 @@ use futures::StreamExt as _;
 use prost::Message as _;
 use runner_wire::wire::{self, request::Ask};
 use runner_wire::{
-    expect, frame, limits, outcome_of, request, AskError, DaemonAnswers, Refusal, RunnerAsks,
-    ToStart, ANSWER_WITHIN, ASK_SUBJECT, NOTICE_SUBJECT, PROTOCOL,
+    compatible, expect, frame, limits, outcome_of, request, spoken, AskError, DaemonAnswers,
+    Refusal, RunnerAsks, ToStart, ANSWER_WITHIN, ASK_SUBJECT, NOTICE_SUBJECT,
 };
 use tokio::sync::OnceCell;
 use tokio::task::JoinHandle;
@@ -66,6 +66,11 @@ impl NatsAsks {
 
     async fn ask(&self, call: String, ask: Ask) -> Result<wire::answer::Outcome, AskError> {
         let bytes = request(&self.seat, call, ask).encode_to_vec();
+        outcome_of(self.exchange(bytes).await?)
+    }
+
+    /// The daemon's answer to the bytes of a request, whole, whatever it says.
+    async fn exchange(&self, bytes: Vec<u8>) -> Result<wire::Answer, AskError> {
         let limit = max_payload(&self.client);
         if bytes.len() > frame::chunk_size(limit) {
             return Err(AskError::TooLarge {
@@ -88,7 +93,7 @@ impl NatsAsks {
             .map_err(|_| AskError::NoAnswer {
                 within: self.within,
             })??;
-        outcome_of(answer)
+        Ok(answer)
     }
 
     /// The answer, put together from its chunks.
@@ -157,12 +162,47 @@ impl RunnerAsks for NatsAsks {
     ) -> BoxFuture<'_, Result<wire::ChildStopped, AskError>> {
         Box::pin(async move { expect::child_stopped(self.ask(call, Ask::StopChild(ask)).await?) })
     }
+    fn clear_child(
+        &self,
+        call: String,
+        ask: wire::ClearChild,
+    ) -> BoxFuture<'_, Result<wire::ChildCleared, AskError>> {
+        Box::pin(async move { expect::child_cleared(self.ask(call, Ask::ClearChild(ask)).await?) })
+    }
     fn close_child(
         &self,
         call: String,
         ask: wire::CloseChild,
     ) -> BoxFuture<'_, Result<wire::ChildClosed, AskError>> {
         Box::pin(async move { expect::child_closed(self.ask(call, Ask::CloseChild(ask)).await?) })
+    }
+    fn daemon_protocol(&self) -> BoxFuture<'_, Result<u32, AskError>> {
+        Box::pin(async move {
+            // A request with no ask in it: a daemon that speaks this one's protocol refuses it as empty, one that does not refuses it
+            // as another version, and either answer says which version the daemon speaks.
+            let bytes = wire::Request {
+                protocol: spoken(),
+                seat: self.seat.clone(),
+                call: String::new(),
+                ask: None,
+            }
+            .encode_to_vec();
+            Ok(self.exchange(bytes).await?.protocol)
+        })
+    }
+    fn run_ended_unrecorded(
+        &self,
+        call: String,
+        ask: wire::RunEndedUnrecorded,
+    ) -> BoxFuture<'_, Result<wire::Told, AskError>> {
+        Box::pin(async move { expect::told(self.ask(call, Ask::RunEndedUnrecorded(ask)).await?) })
+    }
+    fn record_damaged(
+        &self,
+        call: String,
+        ask: wire::RecordDamaged,
+    ) -> BoxFuture<'_, Result<wire::Told, AskError>> {
+        Box::pin(async move { expect::told(self.ask(call, Ask::RecordDamaged(ask)).await?) })
     }
     fn list_seats(&self) -> BoxFuture<'_, Result<wire::Seats, AskError>> {
         Box::pin(async move {
@@ -273,7 +313,7 @@ async fn answer_one(
                 digest(message.payload.as_ref()),
             );
             // Only a request that changes something is remembered, and only an equal protocol is served at all.
-            if request.call.is_empty() || request.protocol != PROTOCOL {
+            if request.call.is_empty() || !compatible(request.protocol, spoken()) {
                 runner_wire::answer(daemon.as_ref(), request).await
             } else {
                 let cell = memory
@@ -307,7 +347,7 @@ fn passes(answer: &wire::Answer) -> bool {
 
 fn refused(refusal: &Refusal) -> wire::Answer {
     wire::Answer {
-        protocol: PROTOCOL,
+        protocol: spoken(),
         outcome: Some(wire::answer::Outcome::Refusal(refusal.to_wire())),
     }
 }
@@ -337,7 +377,7 @@ async fn send(client: &Client, reply: &str, answer: &wire::Answer) {
 
 /// Says "I serve, protocol N" to every runner that is connected.
 pub async fn announce(client: &Client) -> Result<(), AskError> {
-    let notice = wire::Notice { protocol: PROTOCOL };
+    let notice = wire::Notice { protocol: spoken() };
     client
         .publish(NOTICE_SUBJECT, notice.encode_to_vec().into())
         .await

@@ -130,6 +130,7 @@ mod pure {
             Box::pin(async move {
                 Ok(ToStart::Order(wire::Order {
                     ask_wait_seconds: 300,
+                    turn_wait_seconds: 600,
                     resume: format!("{}:{}", who.seat, ask.run),
                     ..wire::Order::default()
                 }))
@@ -156,6 +157,13 @@ mod pure {
             _: wire::StopChild,
         ) -> BoxFuture<'_, Result<wire::ChildStopped, Refusal>> {
             Box::pin(async { Ok(wire::ChildStopped::default()) })
+        }
+        fn clear_child(
+            &self,
+            _: Who,
+            _: wire::ClearChild,
+        ) -> BoxFuture<'_, Result<wire::ChildCleared, Refusal>> {
+            Box::pin(async { Ok(wire::ChildCleared::default()) })
         }
         fn close_child(
             &self,
@@ -218,6 +226,7 @@ mod pure {
             order,
             ToStart::Order(wire::Order {
                 ask_wait_seconds: 300,
+                turn_wait_seconds: 600,
                 resume: "brave-otter:r1".into(),
                 ..wire::Order::default()
             })

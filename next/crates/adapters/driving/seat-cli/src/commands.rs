@@ -219,6 +219,8 @@ pub enum SeatCommand {
     },
     /// Stops a seat, and its agent with everything it started.
     Stop { name: String },
+    /// Clears the conversation of a child: its turn that runs is let end, and its next conversation begins empty, with the guidance as it is then.
+    Clear { name: String },
     /// Ends a seat for good. Its worktree goes if all in it is committed.
     Close { name: String },
     /// What a seat did: `transcript NAME` and `transcript show NAME` print its finished turns, each with the messages it answered;
@@ -342,6 +344,7 @@ pub fn refusal(refused: wire::Refused, zone: &dyn Zone) -> CliError {
         },
         R::NotRunning => CliError::NotRunning { seat: refused.seat },
         R::IsClosed => CliError::IsClosed { seat: refused.seat },
+        R::NotClearable => CliError::NotClearable { seat: refused.seat },
         R::TooLarge => CliError::TooLarge {
             what: refused.what,
             size: refused.size,
@@ -547,6 +550,7 @@ async fn seat_inner(ctx: &Context<'_>, command: SeatCommand) -> Result<Outcome, 
             id,
         } => send(ctx, &name, way.into(), text, id).await,
         SeatCommand::Stop { name } => stop(ctx, &name).await,
+        SeatCommand::Clear { name } => clear(ctx, &name).await,
         SeatCommand::Close { name } => {
             let seat = seat_named(ctx, &name).await?;
             let answer = ctx
@@ -770,6 +774,32 @@ async fn stop(ctx: &Context<'_>, name: &str) -> Result<Outcome, CliError> {
         )));
     }
     Ok(Outcome::done(format!("stopped {}\n", plain::line(&seat))))
+}
+
+async fn clear(ctx: &Context<'_>, name: &str) -> Result<Outcome, CliError> {
+    let seat = seat_named(ctx, name).await?;
+    let answer = ctx
+        .desk
+        .clear_seat(wire::ClearSeatRequest {
+            call_id: (ctx.new_id)(),
+            seat: seat.clone(),
+        })
+        .await?;
+    let asked = unwrap_answer!(ctx.zone, answer, clear_seat_answer, Asked)?;
+    if ctx.json {
+        return Ok(Outcome::done(render::pretty(
+            &serde_json::json!({"seat": seat, "cleared": true, "run": if asked.had_run { "ends with its turn" } else { "none" }}),
+        )));
+    }
+    let then = if asked.had_run {
+        "its run ends when its turn has, and its next conversation begins empty"
+    } else {
+        "it has no run, and its next conversation begins empty"
+    };
+    Ok(Outcome::done(format!(
+        "clearing {}: {then}\n",
+        plain::line(&seat)
+    )))
 }
 
 fn closed_text(closed: &wire::close_seat_answer::Closed, json: bool) -> String {

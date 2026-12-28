@@ -76,6 +76,19 @@ impl Handling {
             .flatten()
     }
 
+    /// A stop has come, and the agent is ended, once, with everything it started: at once, without waiting for the stop to be recorded.
+    /// A disk with no room cannot record it, and never keeps an agent running for that; the exit that follows is a stop's all the same.
+    /// Nothing is done by a process that did not begin the run, or before it has what to act with.
+    pub fn act_on_stop(&self) {
+        let Some(wiring) = self.active() else { return };
+        if !self.first_stop() {
+            return;
+        }
+        wiring.facts.stop_asked();
+        let (body, grace) = (Arc::clone(&wiring.body), wiring.grace);
+        drop(wiring.runtime.spawn_blocking(move || body.stop(grace)));
+    }
+
     /// The start is the first try's. True for the first call only.
     pub(crate) fn first_start(&self) -> bool {
         !self.started.swap(true, Ordering::SeqCst)

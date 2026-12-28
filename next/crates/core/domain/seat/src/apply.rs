@@ -12,6 +12,31 @@ impl DefaultSeat {
         self.stop_by = Some((event.run.clone(), event.stop_by));
     }
 
+    /// The conversation is over: a run that is lost now resumes nothing, and the run named ends as cleared.
+    pub(crate) fn fold_clear_wished(&mut self, event: &ClearWished) {
+        self.conversation.clear();
+        self.cleared += 1;
+        if !event.run.is_empty() {
+            self.clearing = Some(event.run.clone());
+        }
+    }
+
+    /// The agent is in a conversation: another than the one that stood, when there was one, is the next conversation (a clear that
+    /// the person typed).
+    pub(crate) fn fold_agent_started(&mut self, event: &AgentStarted) {
+        if !self.conversation.is_empty() && self.conversation != event.conversation {
+            self.cleared += 1;
+        }
+        self.conversation.clone_from(&event.conversation);
+    }
+
+    pub(crate) fn fold_title_set(&mut self, event: &TitleSet) {
+        self.title_over.insert(event.key);
+        if event.by_hand {
+            self.title_by_hand = Some(event.key);
+        }
+    }
+
     pub(crate) fn fold_stopped(&mut self) {
         self.stopped = true;
         self.due = None;
@@ -58,12 +83,20 @@ impl DefaultSeat {
             SeatEvent::RunWished(e) => self.fold_wished(e),
             SeatEvent::TimesSet(e) => self.fold_times(e),
             SeatEvent::StopWished(e) => self.fold_stop_wished(e),
+            SeatEvent::ClearWished(e) => self.fold_clear_wished(e),
             SeatEvent::StopOverdue(_) => self.stop_by = None,
             SeatEvent::SeatStopped(_) => self.fold_stopped(),
             SeatEvent::CloseAsked(_) => self.closing = true,
             SeatEvent::SeatClosed(_) => self.fold_closed(),
             SeatEvent::RunnerConnected(e) => self.fold_connected(e),
-            SeatEvent::AgentStarted(e) => self.conversation.clone_from(&e.conversation),
+            SeatEvent::AgentStarted(e) => self.fold_agent_started(e),
+            SeatEvent::TitleWanted(e) => {
+                self.title_asked.insert(e.key);
+            }
+            SeatEvent::TitleSet(e) => self.fold_title_set(e),
+            SeatEvent::TitleFailed(e) => {
+                self.title_over.insert(e.key);
+            }
             SeatEvent::HandedOver(e) => self.fold_handed(e),
             SeatEvent::TurnDone(e) => self.fold_turn_done(e),
             SeatEvent::RunEnded(e) => self.fold_ended(e),
@@ -124,6 +157,7 @@ impl DefaultSeat {
         self.given_up = false;
         self.due = None;
         self.stop_by = None;
+        self.clearing = None;
         self.early.clear();
         let gave = message_ids(&event.again);
         self.again.retain(|id| !gave.contains(id));
@@ -202,6 +236,9 @@ impl DefaultSeat {
             run.ended = true;
         }
         self.stop_by = None;
+        if self.clearing.as_deref() == Some(event.run.as_str()) {
+            self.clearing = None;
+        }
         // What a turn of this run answered and whose hand-over never came is answered all the same.
         for id in std::mem::take(&mut self.early) {
             self.mail.given(&id);
@@ -210,7 +247,7 @@ impl DefaultSeat {
         self.ended_at = Some(event.at);
         let child = self.kind == Some(Kind::Child);
         match event.cause {
-            Cause::Crash | Cause::Limit if child => {
+            Cause::Crash | Cause::Limit | Cause::Upgrade if child => {
                 let back = self.mail.crashed();
                 self.again.extend(back);
             }

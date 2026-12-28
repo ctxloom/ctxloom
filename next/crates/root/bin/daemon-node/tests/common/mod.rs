@@ -486,6 +486,44 @@ impl seat_ports::Model for FakeModel {
     }
 }
 
+/// The kept record of a run, as a runner's file would hold it: the events it holds now, which a test sets and changes.
+#[derive(Default)]
+pub struct FakeRecords(pub Mutex<Vec<RunEvent>>);
+
+impl FakeRecords {
+    pub fn hold(&self, events: Vec<RunEvent>) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = events;
+    }
+}
+
+impl seat_ports::RunRecords for FakeRecords {
+    fn pages(
+        &self,
+        _: &SeatName,
+        _: &str,
+    ) -> BoxFuture<'_, Result<Option<Vec<Vec<u8>>>, seat_ports::ReadFailure>> {
+        use prost::Message as _;
+        let events = self
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        let pages = events
+            .into_iter()
+            .map(|event| {
+                angzarr_embedded::v1::EventPage {
+                    body: Some(angzarr_embedded::v1::event_page::Body::Event(
+                        event.into_any(),
+                    )),
+                    ..Default::default()
+                }
+                .encode_to_vec()
+            })
+            .collect::<Vec<_>>();
+        Box::pin(async move { Ok((!pages.is_empty()).then_some(pages)) })
+    }
+}
+
 // --- the world --------------------------------------------------------------------------------------------------------------
 
 /// Everything of a test that survives a kill of the daemon: the bus, the clock, the lock files, the scripted outside.
@@ -503,6 +541,7 @@ pub struct World {
     pub log: Arc<FakeLog>,
     pub model: Arc<FakeModel>,
     pub names: Arc<dyn daemon_app::ports::SeatNames>,
+    pub records: Arc<FakeRecords>,
     pub places: Places,
 }
 
@@ -539,6 +578,7 @@ impl World {
             log: Arc::default(),
             model: Arc::default(),
             names: Arc::new(daemon_app::ports::OwnNames),
+            records: Arc::default(),
             places,
         }
     }
@@ -557,7 +597,7 @@ impl World {
             log: self.log.clone(),
             model: self.model.clone(),
             names: self.names.clone(),
-            records: Arc::new(seat_ports::NoRecords),
+            records: self.records.clone(),
         }
     }
 

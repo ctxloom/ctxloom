@@ -422,8 +422,8 @@ impl Keeper {
         }
     }
 
-    /// The turns the transcript holds, and those that only a kept record of a run whose runner is gone holds: a turn that was told to
-    /// no daemon, and the turn that the runner was cut off in. Read only then, and only what the transcript does not hold.
+    /// The turns the transcript holds, and those that only a kept record holds: a turn that was told to no daemon, and, of a run whose
+    /// runner is gone, the turn that the runner was cut off in. Only what the transcript does not hold.
     async fn do_transcript(&self, seat: SeatName) -> Reply<Vec<Turn>> {
         let name = seat.as_str();
         // A one-off request is no seat, and is named by its run: its record is on record, and is read by the run's name.

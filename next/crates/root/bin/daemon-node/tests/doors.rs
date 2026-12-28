@@ -1310,4 +1310,15 @@ async fn behind_is_told(
     world.records.behind(false);
     let again = keeper.transcript(seat.into()).await.expect("a transcript");
     assert!(!again.behind);
+    // A record that cannot be read is told the same way: it is not a record of nothing (review of 28 December, second round, finding 9).
+    world.records.unreadable(true);
+    let unread = keeper.transcript(seat.into()).await.expect("a transcript");
+    assert!(
+        unread.behind,
+        "the person is told that turns may be missing"
+    );
+    assert_eq!(unread.turns, shown, "what the daemon has is shown");
+    world.records.unreadable(false);
+    let again = keeper.transcript(seat.into()).await.expect("a transcript");
+    assert!(!again.behind);
 }

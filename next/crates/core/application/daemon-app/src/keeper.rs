@@ -492,7 +492,7 @@ impl Keeper {
             };
             let record = match self.core.work.kept(run, runner).await {
                 crate::work::Kept::Read(record) => record,
-                crate::work::Kept::Behind => {
+                crate::work::Kept::Behind | crate::work::Kept::Unreadable => {
                     behind = true;
                     continue;
                 }

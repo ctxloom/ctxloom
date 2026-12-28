@@ -69,8 +69,10 @@ pub type TreeClosed = Result<tree_ports::Closed, tree_ports::TreeError>;
 pub enum Kept {
     /// Read.
     Read(crate::recorded::Recorded),
-    /// There is none, or it could not be read (said in the log).
+    /// There is none.
     None,
+    /// It could not be read (said in the log): not the same as none, and what the person is shown may lack turns.
+    Unreadable,
     /// Its runner lives and it is in an older form than this build's: not opened, and nothing is known of it.
     Behind,
 }
@@ -246,7 +248,7 @@ impl Work {
     pub async fn recorded(&self, run: &str) -> Option<crate::recorded::Recorded> {
         match self.kept(run, seat_ports::Runner::Gone).await {
             Kept::Read(recorded) => Some(recorded),
-            Kept::None | Kept::Behind => None,
+            Kept::None | Kept::Unreadable | Kept::Behind => None,
         }
     }
 
@@ -261,7 +263,7 @@ impl Work {
             Ok(seat_ports::Record::Behind) => Kept::Behind,
             Err(why) => {
                 self.log("the record of a run could not be read", why);
-                Kept::None
+                Kept::Unreadable
             }
         }
     }

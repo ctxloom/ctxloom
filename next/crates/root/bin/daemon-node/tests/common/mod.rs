@@ -492,13 +492,18 @@ impl seat_ports::Model for FakeModel {
 
 /// The kept record of a run, as a runner's file would hold it: the events it holds now, which a test sets and changes.
 #[derive(Default)]
-pub struct FakeRecords(pub Mutex<Vec<RunEvent>>, pub Mutex<bool>);
+pub struct FakeRecords(pub Mutex<Vec<RunEvent>>, pub Mutex<bool>, pub Mutex<bool>);
 
 impl FakeRecords {
     /// The record is in an older form than the build reads without bringing it forward: a runner that lives is not asked, and the
     /// answer says so.
     pub fn behind(&self, behind: bool) {
         *self.1.lock().unwrap_or_else(PoisonError::into_inner) = behind;
+    }
+
+    /// The record cannot be read at all: a file that is damaged, or a read that fails.
+    pub fn unreadable(&self, unreadable: bool) {
+        *self.2.lock().unwrap_or_else(PoisonError::into_inner) = unreadable;
     }
 
     pub fn hold(&self, events: Vec<RunEvent>) {
@@ -514,6 +519,11 @@ impl seat_ports::RunRecords for FakeRecords {
         runner: seat_ports::Runner,
     ) -> BoxFuture<'_, Result<seat_ports::Record, seat_ports::ReadFailure>> {
         use prost::Message as _;
+        if *self.2.lock().unwrap_or_else(PoisonError::into_inner) {
+            return Box::pin(async {
+                Err(seat_ports::ReadFailure::new("the file cannot be read"))
+            });
+        }
         let behind = *self.1.lock().unwrap_or_else(PoisonError::into_inner);
         if behind && runner == seat_ports::Runner::Lives {
             return Box::pin(async { Ok(seat_ports::Record::Behind) });

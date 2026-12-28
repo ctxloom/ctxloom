@@ -17,7 +17,7 @@ raises a permission ask, and how long its turn waits, is the run's matter (Runs)
 | **Question about the work** | an orchestrator, for itself or one of its children | answered; taken back by the orchestrator `[inferred]` |
 | **Request to change `.ctxloom`** | an orchestrator | agreed to or refused |
 | **Agreement to a less contained child** | the start of that child | agreed to, which holds for the worker until somebody stops it; declined when its time is over |
-| **Message that may be lost** | a crash of a worker that a person types into | sent again or dismissed |
+| **Message that may be lost** | a worker that a person types into: a crash, or a message handed over while the daemon was away, of which nobody knows whether it arrived | sent again or dismissed |
 | **Child given up** | a child that kept crashing for the set time; its orchestrator gets one message that says so and why, beside this entry | the child is resumed, written to or closed; dismissed `[inferred]` |
 | **Notice** | unusual spending, very many children | dismissed |
 

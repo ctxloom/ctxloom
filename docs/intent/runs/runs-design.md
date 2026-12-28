@@ -82,7 +82,8 @@ time, and gives up after a set time, which it puts in the person's inbox and tel
 with the turn that was cut, and is given only what its conversation does not hold (see "Handing something over"). So a crash, a limit and an upgrade need no states of their own in the run.
 
 A worker that a person types into waits for the person instead, and shows the same messages in their inbox. At a usage
-limit it is left to its program. The orchestrator that sent such a message is told that it may have been lost.
+limit it is left to its program. A message that was handed over while the daemon was away, and of which nobody knows whether it arrived, is in their inbox
+too, as perhaps lost, and is not sent again. The orchestrator that sent such a message is told that it may have been lost.
 
 A child that was idle had nothing cut off: its old agent is ended, and its next message starts the new run.
 

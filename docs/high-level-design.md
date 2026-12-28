@@ -157,7 +157,8 @@ the daemon and says whose agent is calling, so a container has one opening, and 
 
 ### The parts
 
-A part makes decisions that no other part makes. It need not be an aggregate. The order is the order of design.
+A part makes decisions that no other part makes. It need not be an aggregate. The order is the order of design. Of the two parts that are designed and not
+built, the Library is built first, and Isolation's containers after it.
 
 | Part | Decides | Leaves to others |
 |---|---|---|
@@ -333,7 +334,8 @@ reports and files was the alternative; the person must then hunt for them.
 Until then only what is known to be safe applies: its guidance text, and settings that cannot run a program, reach a
 credential or loosen a protection. Everything else is held back and named: hooks, MCP servers, companions, the editor
 command, which program an agent is, turning prompts off, leaving a container. A new kind of item or setting is held until
-it is known to be safe. The user is shown what the project would run, and agrees once for the project. Letting hooks and
+it is known to be safe. A command of its own, `ctxloom project trust`, shows the user what the project would run; the user agrees once for the project, and the yes
+stands in the user's own settings. Letting hooks and
 servers run without asking was the alternative; opening a stranger's project could then run their code.
 
 The agreement lasts until the user takes it back, whatever those settings say later. Accepted for now: a commit in a
@@ -372,7 +374,11 @@ directly, limits, clearing, the loadout, the role, the run and the runner.
 
 ### Old records are lifted, not migrated
 When a stored shape changes, a small converter reads the old one as the new one. A read model is instead thrown away and
-rebuilt.
+rebuilt. That holds from the first build that is installed; the new version starts with an empty record.
+
+It goes one way only. Going back to an older build is not supported: an older build refuses a record that a newer one wrote, as a whole, and names the
+reason. Going on as far as it can was the alternative; single workers would then fail without a word why. Accepted: after an upgrade there is no way back
+with the same record.
 
 ## Success Metrics
 

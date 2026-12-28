@@ -276,6 +276,7 @@ pub async fn open(file: &Path, reactors: bool) -> Rig {
         at: SeatedAt::Pipes,
         door: DoorAddress::new("http://127.0.0.1:1", "r.not-a-secret"),
         grace: Duration::from_secs(1),
+        ask_wait: ASK_WAIT,
         runtime: tokio::runtime::Handle::current(),
     });
     Rig {

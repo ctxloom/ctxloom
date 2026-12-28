@@ -69,11 +69,11 @@ The agent does the thinking. ctxloom decides what it is told, where it runs and 
 - Being an agent, or a screen in place of an agent's own.
 - Serving several people from one daemon, or running as a hosted service.
 - Protecting the user from an agent that runs directly on their machine. There it runs as them and can do what they can;
-  a checkout or a seat home of its own is a place to work, not a wall.
+  a checkout of its own, or its worker's own home, is a place to work, not a wall.
 - Judging the words a cloned project brings. Its guidance loads without trust, and bad advice in it is met by permissions
   and isolation.
 - Agents that ctxloom did not start, for now: its hooks do nothing there.
-- Exact order between seats. A message that crosses a close may lose the race.
+- Exact order between workers. A message that crosses a close may lose the race.
 
 ## Tenets
 
@@ -84,7 +84,7 @@ The agent does the thinking. ctxloom decides what it is told, where it runs and 
 - **When it cannot be known, lose a message rather than repeat it.** An agent acts on what it is told, and a repeat costs tokens and may do the
   work twice.
 - **Refuse rather than weaken.** Isolation or trust that was asked for and is missing refuses the run. A missing login
-  refuses a child, which nobody could help, and every start in a container; a person's own seat on the machine starts and says so.
+  refuses a child, which nobody could help, and every start in a container; a person's own worker on the machine starts and says so.
 - **The agent's own way first.** ctxloom uses what an agent offers before adding anything of its own.
 - **angzarr's way before ours.** Delivery, order, retry, positions and alarms are angzarr's; ctxloom hands it a clock.
   What it lacks is asked of it before it is built here.
@@ -95,7 +95,7 @@ The agent does the thinking. ctxloom decides what it is told, where it runs and 
 
 | Word | Meaning |
 |---|---|
-| **Agent** | The assistant program ctxloom drives, such as Claude Code or opencode, and that program at work in a seat. |
+| **Agent** | The assistant program ctxloom drives, such as Claude Code or opencode, and that program at work, as a worker's agent. |
 | **Item** | One piece of content: a fragment, command, skill, MCP server or hook. |
 | **Bundle** | A package of items. |
 | **Profile** | A named choice of bundles and items: what an agent is told, and nothing else. |
@@ -103,12 +103,12 @@ The agent does the thinking. ctxloom decides what it is told, where it runs and 
 | **Library** | The bundles, profiles and roles that a directory can use: in a project those of its `.ctxloom`, elsewhere the user's own. Roles are read from both. |
 | **Loadout** | Exactly what one run was given, each item with its version. |
 | **Project** | One body of work, whatever the number of clones and worktrees. Its id is committed with it. |
-| **Seat** | One use of a role, with a name of its own, kept until it is closed, through crashes and clears: its name, which ctxloom makes up, its waiting messages, its orchestrator and children, its worktree. It has one conversation at a time. "Session" is left to the programs and to ACP, where it means one conversation. |
-| **Conversation** | What an agent remembers of its work in a seat. A clear ends it and begins the next, empty, with the current guidance. |
+| **Worker** | One use of a role, with a name of its own, kept until it is closed, through crashes and clears: its name, which ctxloom makes up, its waiting messages, its orchestrator and children, its worktree. It has one conversation at a time. The program that does its work is its agent; the process beside that agent is the runner. "Session" is left to the programs and to ACP, where it means one conversation. |
+| **Conversation** | What a worker's agent remembers of its work. A clear ends it and begins the next, empty, with the current guidance. |
 | **Run** | One life of the agent within a conversation. A resumed conversation has a new run. |
-| **Runner** | The process that starts one seat's agent, speaks to it, and reads and writes files for it. It decides for its run and keeps that run's record. |
-| **Daemon** | The one process per user that keeps the record of everything but a run's own decisions: seats, messages, permission answers. |
-| **Orchestrator** | The agent, in a seat of its own, that started a seat, and that the seat reports to. It is addressed by its seat, so the bond outlasts a clear, a crash and a new run. |
+| **Runner** | The process that starts one worker's agent, speaks to it, and reads and writes files for it. It decides for its run and keeps that run's record. |
+| **Daemon** | The one process per user that keeps the record of everything but a run's own decisions: workers, messages, permission answers. |
+| **Orchestrator** | The agent that started a worker, and that this worker reports to. It is itself the agent of a worker and is addressed by that worker, so the bond outlasts a clear, a crash and a new run. |
 | **Companion** | Another program on the machine that the user registered, and that brings content of its own. Which roles get it is said in the user's own settings of this machine, never in a shared file. |
 
 ### Where one word ends and the next begins
@@ -118,15 +118,15 @@ Each fact has one home. The home is the thing whose end is also the end of the f
 | | Answers | Holds | Does not hold | Lasts until |
 |---|---|---|---|---|
 | **Profile** | What is the agent told? | A choice of bundles, items and other profiles | Program, model, permissions, a name to write to | It is edited in the library |
-| **Role** | What is a seat started with? | Program, model, effort, permissions, profiles, tools, and whether it runs on the host or in a container | Anything about one particular seat | It is edited in the library |
-| **Seat** | Which one, and where? | Its name, waiting messages, orchestrator and children, its worktree, and which role it is a use of | What the agent is told or remembers | It is closed |
+| **Role** | What is a worker started with? | Program, model, effort, permissions, profiles, tools, and whether it runs on the host or in a container | Anything about one particular worker | It is edited in the library |
+| **Worker** | Which one, and where? | Its name, waiting messages, orchestrator and children, its worktree, and which role it is a use of | What the agent is told or remembers | It is closed |
 | **Conversation** | What does the agent remember? | The program's own id for it, the transcript, what was said, its title; and, in the program, any yes given "for this session" | Waiting messages, the name | A clear |
 | **Run** | What is alive now? | The place it set up, the agent's input and output, the process, the loadout it was given, its turns, how it ended | Anything needed after its end, except as record | The program ends, or its conversation does |
 
-A seat is one use of a role: three developers at work are one role and three seats. The role is edited; the seat is written to, stopped,
-resumed and closed. The role stays for the seat's whole life; another role needs another seat. A command takes one kind of name, never both:
-`ctxloom run developer` starts a seat, and `ctxloom seat stop copper-moth` ends its agent. A one-off request has no seat and runs in none: a role runs once, and only the
-run is recorded. Without a role it runs the role `default`, and if there is none it is refused and the roles are listed. A role and a profile are definitions: they can be used many times and know nothing of who uses them. A seat, a conversation and a run
+A worker is one use of a role: three developers at work are one role and three workers. The role is edited; the worker is written to, stopped,
+resumed and closed. A worker has the same role for its whole life; another role needs another worker. A command takes one kind of name, never both:
+`ctxloom run developer` starts a worker, and `ctxloom worker stop copper-moth` ends its agent. A one-off request makes no worker and belongs to none: a role runs once, and only the
+run is recorded. Without a role it runs the role `default`, and if there is none it is refused and the roles are listed. A role and a profile are definitions: they can be used many times and know nothing of who uses them. A worker, a conversation and a run
 are particular: there is one of each at a time, one inside the other, and each keeps its record after its end. A definition that is
 edited changes no run by itself; the run's loadout says what it was really given.
 
@@ -144,14 +144,14 @@ flowchart LR
   daemon[Daemon: aggregates, policies, projectors, on angzarr] <--> store[(Event store)]
   cli <--> files[(Library files)]
   runner <--> files
-  runner <--> runstore[(The seat's run store)]
+  runner <--> runstore[(The worker's run store)]
 ```
 
 The daemon is an application on **angzarr**, embedded. How aggregates, projectors, policies and reactors work, and how
 messages travel between them, is in angzarr's high-level design and is not repeated here. The runner is a small angzarr
 application of its own. Every other process is the daemon's client. An agent calls only its runner: with its
 hooks, its asks for a permission, and the tools with which it starts children and sends messages. The runner passes the last on to
-the daemon and says whose agent is calling, so a container has one opening, and an agent cannot pose as another seat.
+the daemon and says whose agent is calling, so a container has one opening, and an agent cannot pose as another worker's.
 
 ### The parts
 
@@ -161,7 +161,7 @@ A part makes decisions that no other part makes. It need not be an aggregate. Th
 |---|---|---|
 | **Runs** | One life of an agent, in its runner: its turns, what it is fed and when, stopping, the run's store | Whether it may start; what happens when its runner is gone |
 | **Asks** | Everything that needs the person: open, answered, declined, withdrawn; who may answer | Acting on the answer |
-| **Seats** | Names, parents and children, messages, whether a launch may go ahead, ending a run whose runner is gone, starting again, closing; the history and the lists | How an agent is fed |
+| **Workers** | Names, parents and children, messages, whether a launch may go ahead, ending a run whose runner is gone, starting again, closing; the history and the lists | How an agent is fed |
 | **Isolation** | Containers and what they let through; worktrees; where an agent with prompts off may run; keeping the stores out of reach | What the agent is told |
 | **Agents** | What each program's adapter must do: write a loadout in its form, start it, speak to it, tell whether it still runs, read its transcript, and say what it cannot carry | What the agent is told, or when |
 | **Settings and trust** | Where each setting lives and which one wins; roles; a project's identity; what is held back until the user agrees | The content the settings point to |
@@ -185,7 +185,7 @@ conversation does not lose it. When an item the run loaded changes, the run is g
 change, and never the conversation.
 
 ### Nothing is written into the project or the agent's configuration
-Each seat has a home of its own for the agent's files. Writing into the agent's shared configuration was the
+Each worker has a home of its own for the agent's files. Writing into the agent's shared configuration was the
 alternative; it would change the assistant for those who do not use ctxloom, and leaving would mean repairs. A person can
 ask for files in the project instead (materialize).
 
@@ -196,7 +196,7 @@ agent has the message. Its own conversation does: what is in it was taken, and w
 given then. The program's adapter reads that, and has the agent go on with a turn that was cut. ctxloom writes no text for it.
 Recording afterwards was the alternative; after a crash the agent would do the same work
 twice without knowing. A program that cannot say what it took gets the messages of a child's cut turn once
-more, marked as a retry, so that it checks what is done already. After a crash in a seat that a person types into, they go on that
+more, marked as a retry, so that it checks what is done already. After a crash of a worker that a person types into, they go on that
 inbox instead. A turn that was cut on purpose, by a stop or a closed terminal, is not repeated.
 
 ### One daemon, one record
@@ -205,16 +205,16 @@ until it is stopped or the computer shuts down. NATS, which carries what daemon 
 and is restarted after growing waits for as long as it takes; the lists say when it is away. The daemon is event sourced: whatever it
 must still do is in its events, and a new one resumes from them. angzarr
 offers an event again only at its stream's next event, or when it is asked to. So each time a runner connects, the daemon asks for
-that seat to be caught up, and for what was set aside while the runner was away to be sent. Runners connect again after
+that runner's worker to be caught up, and for what was set aside while the runner was away to be sent. Runners connect again after
 the daemon restarts, so that is covered too. At its start it looks only at the runs that its events show
 as running, to see whether their processes still exist.
 
 ### A run is decided and recorded by its runner
-The runner keeps its run in a store of its own, one for each seat, open in one process at a time. The daemon sends it
+The runner keeps its run in a store of its own, one for each worker, open in one process at a time. The daemon sends it
 wishes (stop, post a turn); it sends back what came of them. Each side saves its own decision before it tells the other,
 so neither has to follow the other's events. Both travel over NATS: neither side listens on an address for the other. While NATS
 is away the agent works on and what it did is recorded, but nothing new reaches it. The runner listens only for its own agent: its hooks, its asks for a permission, and its use of ctxloom's tools, which the runner passes on to the daemon. The daemon keeps a copy
-of each finished turn, and watching a run live asks the runner, over NATS, for what was written since a given place. If a runner dies with something unsent, the seat's
+of each finished turn, and watching a run live asks the runner, over NATS, for what was written since a given place. If a runner dies with something unsent, the worker's
 next runner sends it, started for that alone if no new run is wanted. Keeping runs in the daemon was the alternative; the runner then had to be fed from another
 process's store.
 
@@ -233,32 +233,32 @@ ctxloom as a user of its own, were the alternatives; the first is separate work 
 administrator and gets in the way of working on the user's files.
 
 ### Whoever is beside the files does the file work
-The runner reads and writes files for its seat, and the command line for its user. The daemon may not see those files
+The runner reads and writes files for its worker, and the command line for its user. The daemon may not see those files
 at all, if the agent is in a container. What a person
 does by command changes the files at once and is then reported, like an edit by hand.
 
 ### Every agent runs the same way
-A terminal seat, a child and a one-off request are all runs, with a runner beside the agent. The differences between
+A worker at a terminal, a child and a one-off request are all runs, with a runner beside the agent. The differences between
 agents stay in their adapters. Separate paths for each were the alternative, and behaved differently.
 
 ### A runner is alive while its process is
 A runner is lost when
 its process is gone, not when it is only silent; then the run is ended and the reason recorded. Only an end that was reported or asked for counts as proven: nothing that destroys a
-seat's files acts on a guess.
+worker's files acts on a guess.
 
 ### A container is the wall
 An agent in a container has a fresh home, a worktree of the project that it works on, and the directories and ports of the machine that the user's own settings add;
 nothing else of the machine, not ctxloom's record or keys either. Any directory may be added, the whole home too, and the start then warns, naming what it opens. The one exception is a flag for developing ctxloom itself, off unless the person gives it at that start. A companion that keeps data outside the project gets no treatment of its own: its
 documentation says which directory to add. If the container cannot be had, the run is refused, and the reason is named. The wall also holds
 for ctxloom's own part: a child of a contained agent is in a container too, unless the person agrees to that child (it may reach another project that the user trusts), and the project's `.ctxloom` is mounted read-only,
-so it cannot leave a hook, server or setting there for a later seat outside to run. An edit there is refused, and the
+so it cannot leave a hook, server or setting there for a later worker outside to run. An edit there is refused, and the
 refusal says what to do: ask the orchestrator for the change, which asks the person before making it. Letting the agent
 write there and asking the user afterwards was the alternative; it needs tracking, and the mount needs none. Relying on the agent's permission
 prompts was another; people turn those off, because nobody can work while approving every step.
 
 The wall has gates. The agent can change its project, use the network and the agent login it was given, and send
 messages to its orchestrator, its children and whoever wrote to it first. What it leaves in the project is the user's to look at before running it.
-Every agent in a container, orchestrators and the person's own seats too, works in a worktree of its own, on a branch of its own from the last commit. An
+Every agent in a container, orchestrators and the person's own workers too, works in a worktree of its own, on a branch of its own from the last commit. An
 orchestrator merges its children's branches there, and the person takes the result. The worktree is what the agent is there for, so it may do nearly
 anything to it. It sees that worktree and the project's version control, not the folder that the user works in, where there may be secrets that were never
 committed. Version control's own folder is read-only as a whole, but where commits go: inside, deleting a branch or a stash entry, a garbage
@@ -276,7 +276,7 @@ husky and pre-commit: not protected, which is accepted and documented. ctxloom's
 project brings; what the person runs in a repository that an agent made is an accepted cost, also documented.
 
 An agent on the host cannot be contained: a child started there reads the settings in its folder as they stand, and the ask for it says so. The person's yes
-holds for that seat until somebody stops it, and a stop needs a new one. A project without version control or without a commit allows no worktree, so a
+holds for that worker until somebody stops it, and a stop needs a new one. A project without version control or without a commit allows no worktree, so a
 start in a container is refused there, naming the commands that make a repository and a first commit. ctxloom's own requests to a model run without tools, and a transcript is shown
 without control signs.
 
@@ -301,7 +301,7 @@ that needed the permission is not done until the agent asks again.
 ### After a usage limit, work goes on by itself
 When a child reaches its provider's usage limit, the lists show until when, and its work goes on when the limit lifts. How differs from
 program to program, and the adapter says so: one that waits and resumes by itself is left to it, and its run goes on; for another, the
-run ends and a new one goes on, as after a crash. Without a time from the provider it tries again after growing waits. A seat that a person
+run ends and a new one goes on, as after a crash. Without a time from the provider it tries again after growing waits. A worker that a person
 types into is left to its program, which waits and goes on by itself. Waiting for the person was the alternative; one limit
 at night would end the work of every agent on the account. So was a paused run: a second mechanism beside the one for
 crashes. Accepted: what the agent left running in the background ends with its run.
@@ -339,16 +339,16 @@ sealing. Until then launch values are recorded as they are, on the developer's o
 before anything ships. No secret is written to a log, a report, or anything an agent reads as context.
 
 ### One build, and it can destroy history
-Every `ctxloom` can remove a seat with its events, and make one secret unreadable by destroying its key. Two builds, an ordinary one
+Every `ctxloom` can remove a worker with its events, and make one secret unreadable by destroying its key. Two builds, an ordinary one
 without that code and `ctxloom-purge` with it, were the alternative; that is twice the work to build and test, for a program that nobody
-would use. Removing refuses a seat that is running, ended a short time ago, is marked to be kept or holds unsaved work, and does not
-ask who runs the command. ctxloom deletes no record by itself, only on the person's word, by a command for closed seats, by name or age, that shows first what would go; it comes later. An agent on the host can run it, which is the accepted cost of the host. Accepted: an agent that runs directly on the machine can remove an older seat. Until the second build's removal
+would use. Removing refuses a worker that is running, ended a short time ago, is marked to be kept or holds unsaved work, and does not
+ask who runs the command. ctxloom deletes no record by itself, only on the person's word, by a command for closed workers, by name or age, that shows first what would go; it comes later. An agent on the host can run it, which is the accepted cost of the host. Accepted: an agent that runs directly on the machine can remove an older worker. Until the second build's removal
 has been agreed in detail, both exist.
 
 ### The Agent Client Protocol's words and shapes come first
 Where the Agent Client Protocol (ACP, agentclientprotocol.com) has a word or a message for something, ctxloom uses it. The
 protocol itself is spoken where ctxloom meets another program: the agents it runs that offer it, and later the editors
-that show its seats. ctxloom's own processes speak gRPC to each other, and the daemon and its runners NATS. Speaking ACP between them too was the
+that show its workers. ctxloom's own processes speak gRPC to each other, and the daemon and its runners NATS. Speaking ACP between them too was the
 alternative; it is made for driving an agent and not for keeping a record, and would need many additions.
 
 | ACP | In ctxloom |
@@ -356,8 +356,8 @@ alternative; it is made for driving an agent and not for keeping a record, and w
 | agent, prompt, message ID, stop reason | the same |
 | session | a conversation |
 | permission request; elicitation | what needs the person: a permission ask; a question about the work |
-| `running`, `idle`, `requires_action`, `unknown` | the states a seat's agent is shown in |
-| subagent, session message | a child, and the messages between seats |
+| `running`, `idle`, `requires_action`, `unknown` | the states a worker's agent is shown in |
+| subagent, session message | a child, and the messages between workers |
 | `idempotencyKey` | the key that makes a second sending do nothing |
 
 ACP has nothing for these, so they are ctxloom's own: steering a turn that is running, prompting a child
@@ -370,7 +370,7 @@ rebuilt.
 ## Success Metrics
 
 - The same profile gives each agent the same items, and any it cannot carry is named.
-- Starting a seat or a command takes hardly longer after a year of use than on the first day. A read model may grow a little; growth is
+- Starting a worker or a command takes hardly longer after a year of use than on the first day. A read model may grow a little; growth is
   avoided wherever it can be.
 - A daemon killed at any instant is followed by one that goes on, with nothing told twice.
 - Every moving part in the code traces to a rule, and every rule to these documents. One that does not is raised with the

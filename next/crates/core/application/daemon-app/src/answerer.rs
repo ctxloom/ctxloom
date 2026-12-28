@@ -12,8 +12,7 @@ use runner_wire::wire::{
 };
 use runner_wire::{DaemonAnswers, Refusal, ToStart, Who};
 use seat::domain::{
-    Caller, ClearSeatRefuses, CloseSeatRefuses, Origin, SeatClient, SendToSeatRefuses,
-    StopSeatRefuses,
+    Caller, ClearSeatRefuses, Origin, SeatClient, SendToSeatRefuses, StopSeatRefuses,
 };
 use seat::words::Way as WordsWay;
 use seat_list::list;
@@ -21,6 +20,7 @@ use seat_ports::StateKind;
 use words::wire::Way as WireWay;
 
 use crate::child_told::{child_told, Works};
+use crate::closing::Unclosable;
 use crate::core::{agent_call, command_id, text_of, Core, Denied, Opening};
 use crate::shop::{root, LIMIT};
 use crate::work::{seat_of, stamp};
@@ -77,6 +77,7 @@ fn denied(denied: Denied) -> Refusal {
         Denied::NoContainer(role) => Refusal::NoContainer { role },
         Denied::PromptsOff(role) => Refusal::PromptsOff { role },
         Denied::NoOrchestrator(seat) => Refusal::NoOrchestrator { seat },
+        Denied::OrchestratorClosed(seat) => Refusal::SeatClosed { seat },
         Denied::NoWorktree(seat) => Refusal::NoWorktree { seat },
         Denied::TooLarge { what, size, limit } => Refusal::TooLarge { what, size, limit },
         Denied::IdUsed(id) => Refusal::IdUsed { id },
@@ -314,24 +315,25 @@ impl Answerer {
 
     async fn close_child(&self, who: Who, ask: CloseChild) -> Result<ChildClosed, Refusal> {
         let who = scoped(who);
-        let shop = self.core.shop().ok_or_else(|| unavailable("not started"))?;
-        let answer = SeatClient::new(shop)
-            .close_seat(root(&ask.seat))
-            .caller(agent(&who.seat))
-            .stop_by(self.stop_by())
-            .send(command_id(&who.call, &format!("close/{}", ask.seat)), LIMIT)
+        let mut closed = self
+            .core
+            .close_family(&ask.seat, agent(&who.seat), &who.call, ask.with_children)
             .await
-            .map_err(unavailable)?;
-        match answer {
-            Answer::Accepted(_) => Ok(ChildClosed { seat: ask.seat }),
-            Answer::Refused(CloseSeatRefuses::NoSuchSeat(_)) => Err(no_seat(&ask.seat)),
-            Answer::Refused(CloseSeatRefuses::IsClosed(_)) => {
-                Err(Refusal::SeatClosed { seat: ask.seat })
-            }
-            Answer::Refused(CloseSeatRefuses::NotYourChild(_)) => {
-                Err(Refusal::NotYourChild { seat: ask.seat })
-            }
-        }
+            .map_err(|refused| match refused {
+                Unclosable::NoSuchSeat(seat) => no_seat(&seat),
+                Unclosable::IsClosed(seat) => Refusal::SeatClosed { seat },
+                Unclosable::NotYourChild(seat) => Refusal::NotYourChild { seat },
+                Unclosable::OpenChildren { seat, children } => {
+                    Refusal::HasOpenChildren { seat, children }
+                }
+                Unclosable::Unavailable(why) => unavailable(why),
+            })?;
+        // The seat is the last of the seats that were closed; the others were its children, the deepest first.
+        closed.pop();
+        Ok(ChildClosed {
+            seat: ask.seat,
+            children: closed,
+        })
     }
 
     async fn seats(&self) -> Result<Seats, Refusal> {

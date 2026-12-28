@@ -13,8 +13,12 @@ const CHILDREN: [&str; 2] = ["brisk-copper-moth", "quiet-silver-fern"];
 
 pub fn add(t: &mut Vec<Sentence>) {
     launches(t);
+    child_told(t);
     folders(t);
     closing(t);
+    ignored_files(t);
+    closing_families(t);
+    given_up(t);
     prompts(t);
 }
 
@@ -83,6 +87,47 @@ fn launches(t: &mut Vec<Sentence>) {
             w.launch_child("brisk-copper-moth", Some(&orchestrator), role, "stand by")?;
             w.cur = orchestrator;
             Ok(())
+        },
+    );
+}
+
+/// The words a child is told: the Seats design, "What a child is told".
+fn child_told(t: &mut Vec<Sentence>) {
+    sentence(
+        t,
+        r#"the guidance of @Q is the approved text for a child of @Q (with a worktree of its own|that shares its folder)"#,
+        |w, a| {
+            let (child, orchestrator) = (a.get(1), a.get(2));
+            let own = a.get(3).starts_with("with");
+            let runs = w.runs_of(child);
+            let guidance = runs
+                .first()
+                .ok_or_else(|| wrong(format!("the agent of {child} was never started")))?
+                .guidance
+                .join("\n")
+                // The folder is recorded with a closing slash and the agent's own working folder has none: the same place.
+                .replacen("/, ", ", ", 1);
+            let folder = w
+                .folder_of(child)
+                .ok_or_else(|| wrong(format!("the agent of {child} did not say where it works")))?;
+            let first = format!(
+                "You are {child}, a child of {orchestrator}. Only message_send reaches {orchestrator}: send it your results, questions and blockers. Your plain answers reach nobody."
+            );
+            let second = if own {
+                let branch = w.d.git(&folder, &["rev-parse", "--abbrev-ref", "HEAD"])?;
+                format!(
+                    "You work in {}, your own git worktree, on branch {branch}.",
+                    folder.display()
+                )
+            } else {
+                format!(
+                    "You work in {}, which you share with {orchestrator}.",
+                    folder.display()
+                )
+            };
+            expect(guidance.starts_with(&format!("{first}\n{second}")), || {
+                format!("it was given:\n{guidance}\nand not:\n{first}\n{second}")
+            })
         },
     );
 }
@@ -331,6 +376,145 @@ fn prompts(t: &mut Vec<Sentence>) {
             let told = told_in(&heard.unwrap_or_else(|_| w.agent(&orchestrator).events()));
             expect(said(&w.agent(&orchestrator).events()), || {
                 format!("the orchestrator was not told that the prompts are off: {told}")
+            })
+        },
+    );
+}
+
+/// Closing a seat with the seats under it.
+fn ignored_files(t: &mut Vec<Sentence>) {
+    sentence(
+        t,
+        r#"the command succeeds, and says where the folder is and that it holds small ignored files, naming @Q"#,
+        |w, a| {
+            let (folder, _) = w
+                .folders
+                .get("brisk-copper-moth")
+                .cloned()
+                .ok_or_else(|| wrong("the child's folder was not noted"))?;
+            let ran = w.said()?.clone();
+            expect(ran.succeeded(), || {
+                format!("`{}` ended with {:?}: {}", ran.line, ran.code, ran.said())
+            })?;
+            let said = ran.said().to_lowercase();
+            expect(
+                said.contains(&folder.display().to_string().to_lowercase()),
+                || {
+                    format!(
+                        "it does not say where the folder is ({}): {said}",
+                        folder.display()
+                    )
+                },
+            )?;
+            expect(said.contains("ignore"), || {
+                format!("it does not say that ignored files keep it: {said}")
+            })?;
+            expect(said.contains(&a.get(1).to_lowercase()), || {
+                format!("it does not name {}: {said}", a.get(1))
+            })
+        },
+    );
+    sentence(
+        t,
+        r#"the folder and the ignored file @Q are still there"#,
+        |w, a| {
+            let (folder, _) = w
+                .folders
+                .get("brisk-copper-moth")
+                .cloned()
+                .ok_or_else(|| wrong("the child's folder was not noted"))?;
+            expect(folder.join(a.get(1)).exists(), || {
+                format!("{} is gone", folder.join(a.get(1)).display())
+            })
+        },
+    );
+}
+
+fn closing_families(t: &mut Vec<Sentence>) {
+    sentence(
+        t,
+        r#"the command is refused, naming @Q and the option @Q"#,
+        |w, a| {
+            let ran = w.said()?.clone();
+            expect(!ran.succeeded(), || {
+                format!("`{}` was not refused: {}", ran.line, ran.said())
+            })?;
+            let said = ran.said();
+            for part in [a.get(1), a.get(2)] {
+                expect(said.contains(part), || {
+                    format!("the refusal does not name {part}: {said}")
+                })?;
+            }
+            Ok(())
+        },
+    );
+    sentence(
+        t,
+        r#"the command succeeds, and names @Q as closed before @Q"#,
+        |w, a| {
+            let ran = w.said()?.clone();
+            expect(ran.succeeded(), || {
+                format!("`{}` ended with {:?}: {}", ran.line, ran.code, ran.said())
+            })?;
+            let said = ran.said();
+            let at = |seat: &str| said.find(&format!("closed {seat}"));
+            match (at(a.get(1)), at(a.get(2))) {
+                (Some(first), Some(second)) => expect(first < second, || {
+                    format!("{} is not named before {}: {said}", a.get(1), a.get(2))
+                }),
+                _ => Err(wrong(format!(
+                    "the answer does not name both as closed: {said}"
+                ))),
+            }
+        },
+    );
+    sentence(
+        t,
+        r#"the agent of @Q closes @Q and its children with ctxloom's tool"#,
+        |w, a| {
+            w.agent(a.get(1))
+                .order(&json!({"op":"mcp","server":"","tool":"child_close","args":{"child":a.get(2),"with_children":true},"label":"close"}))
+                .map_err(|e| wrong(e.to_string()))?;
+            w.wait_agent(a.get(1), "have the answer to child_close", |ev| {
+                ev.iter()
+                    .any(|e| e["ev"] == "mcp-answered" && e["label"] == "close")
+            })
+            .map(|_| ())
+        },
+    );
+}
+
+/// What the orchestrator of a child that was given up is told.
+fn given_up(t: &mut Vec<Sentence>) {
+    sentence(
+        t,
+        r#"@Q is told once that @Q was given up, because it kept crashing"#,
+        |w, a| {
+            let (told, child) = (a.get(1), a.get(2).to_owned());
+            let said = child.clone();
+            // The seat gives up by its own alarm and tells the orchestrator after: it is waited for.
+            w.wait_agent(told, "be told that the child was given up", move |events| {
+                events.iter().any(|e| {
+                    e["ev"] == "received"
+                        && e["text"]
+                            .as_str()
+                            .is_some_and(|t| t.contains(&said) && t.contains("given up"))
+                })
+            })?;
+            let messages: Vec<_> = w
+                .runs_of(told)
+                .into_iter()
+                .flat_map(|r| r.messages)
+                .filter(|m| m.body.contains(&child) && m.body.contains("given up"))
+                .collect();
+            expect(messages.len() == 1, || {
+                format!(
+                    "{told} was told {} times that {child} was given up",
+                    messages.len()
+                )
+            })?;
+            expect(messages[0].body.contains("crashing"), || {
+                format!("the message does not say why: {:?}", messages[0].body)
             })
         },
     );

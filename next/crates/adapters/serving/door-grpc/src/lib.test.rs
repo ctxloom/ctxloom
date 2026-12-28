@@ -208,6 +208,7 @@ async fn each_tool_reaches_the_keeper_as_the_ports_type() {
         }),
         T::CloseChild(wire::CloseChild {
             seat: "brave-otter".into(),
+            with_children: true,
         }),
     ];
     for (n, call) in calls.into_iter().enumerate() {
@@ -238,6 +239,7 @@ async fn each_tool_reaches_the_keeper_as_the_ports_type() {
         },
         Tool::CloseChild {
             seat: "brave-otter".into(),
+            with_children: true,
         },
     ];
     let wanted: Vec<String> = expected
@@ -312,9 +314,11 @@ async fn the_other_answers_of_a_tool_are_told_as_they_are() {
         (
             ToolAnswer::Closed {
                 seat: SeatName::from("brave-otter"),
+                children: vec![SeatName::from("quiet-silver-fern")],
             },
             wire::tool_answer::Answer::Closed(wire::tool_answer::Closed {
                 seat: "brave-otter".into(),
+                children: vec!["quiet-silver-fern".into()],
             }),
         ),
     ] {

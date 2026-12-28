@@ -17,6 +17,7 @@ include!(concat!(env!("OUT_DIR"), "/angzarr-register.rs"));
 
 pub mod answerer;
 pub mod child_told;
+pub mod closing;
 pub mod core;
 pub mod default_answer_to_run;
 pub mod default_clear_to_run;

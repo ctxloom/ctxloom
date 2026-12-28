@@ -89,7 +89,10 @@ impl RunnerAsks for Daemon {
     ) -> BoxFuture<'_, Result<ChildClosed, AskError>> {
         Box::pin(async move {
             self.noted(&call, &format!("close {}", ask.seat))?;
-            Ok(ChildClosed { seat: ask.seat })
+            Ok(ChildClosed {
+                seat: ask.seat,
+                children: Vec::new(),
+            })
         })
     }
     fn list_seats(&self) -> BoxFuture<'_, Result<Seats, AskError>> {
@@ -155,6 +158,7 @@ async fn each_tool_is_a_request_to_the_daemon_under_the_calls_id() {
         CallId::from("c4"),
         Tool::CloseChild {
             seat: SeatName::from("quiet-fox"),
+            with_children: false,
         },
     )
     .await

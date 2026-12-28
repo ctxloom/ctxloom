@@ -1,6 +1,7 @@
-//! A run's kept record, read by the daemon when the run's runner is gone. The record is the SQLite file that the runner wrote its run's
+//! A run's kept record, read by the daemon: of a run whose runner is gone, and of one whose runner lives and writes. The record is the SQLite file that the runner wrote its run's
 //! stream to, alone in it. It is opened for reading only, on one connection made for the call and ended with it: nothing is written, no
-//! migration is run and no lock of the runner's is taken. Never called while a runner holds the record (the caller has seen it gone).
+//! migration is run and no lock of the runner's is taken. The record is in WAL, so a read waits on no writer and holds none up: a runner that
+//! lives reads as it stands, the pages of the transactions that ended, whole, and nothing of one that is open.
 
 use std::path::PathBuf;
 use std::sync::Arc;

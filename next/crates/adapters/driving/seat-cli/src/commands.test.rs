@@ -276,6 +276,7 @@ async fn a_names_beginning_is_enough_where_it_is_unique() {
         &r.context(),
         SeatCommand::Close {
             name: "calm".into(),
+            with_children: false,
         },
     )
     .await;
@@ -289,7 +290,14 @@ async fn a_names_beginning_is_enough_where_it_is_unique() {
 async fn a_beginning_that_is_not_unique_names_the_matches_and_changes_nothing() {
     let r = Run::new();
     two_seats(&r);
-    let out = seat(&r.context(), SeatCommand::Close { name: "b".into() }).await;
+    let out = seat(
+        &r.context(),
+        SeatCommand::Close {
+            name: "b".into(),
+            with_children: false,
+        },
+    )
+    .await;
     assert_eq!(out.code, REFUSED);
     assert_eq!(code_of(&out), "seat-cli-ambiguous-seat");
     assert!(out.stderr.contains("bold-otter, brisk-copper-moth"));
@@ -726,11 +734,161 @@ async fn close_names_a_worktree_that_is_kept() {
         wire::close_seat_answer::Closed {
             seat: "x-y".into(),
             kept_worktree: "/trees/x-y".into(),
+            kept_ignored: Vec::new(),
+            not_removed: None,
+            children: Vec::new(),
         },
     ));
-    let out = seat(&r.context(), SeatCommand::Close { name: "x-y".into() }).await;
+    let out = seat(
+        &r.context(),
+        SeatCommand::Close {
+            name: "x-y".into(),
+            with_children: false,
+        },
+    )
+    .await;
     assert!(out.stdout.starts_with("closed x-y\n"));
     assert!(out.stdout.contains("/trees/x-y is kept"));
+}
+
+#[tokio::test]
+async fn close_with_children_asks_for_it_and_names_each_closed_seat_deepest_first() {
+    let r = Run::new();
+    *r.desk.closed.lock().unwrap() = Some(wire::close_seat_answer::Answer::Closed(
+        wire::close_seat_answer::Closed {
+            seat: "x-y".into(),
+            kept_worktree: String::new(),
+            kept_ignored: Vec::new(),
+            not_removed: None,
+            children: vec![
+                wire::close_seat_answer::ClosedChild {
+                    seat: "leaf-one".into(),
+                    kept_worktree: "/trees/leaf-one".into(),
+                    kept_ignored: vec!["deploy.key".into(), "secrets/one.key".into()],
+                    not_removed: None,
+                },
+                wire::close_seat_answer::ClosedChild {
+                    seat: "mid-two".into(),
+                    kept_worktree: String::new(),
+                    kept_ignored: Vec::new(),
+                    not_removed: None,
+                },
+            ],
+        },
+    ));
+    let out = seat(
+        &r.context(),
+        SeatCommand::Close {
+            name: "x-y".into(),
+            with_children: true,
+        },
+    )
+    .await;
+    assert_eq!(
+        r.desk.logged().last().unwrap(),
+        "close id=id-1 seat=x-y with-children"
+    );
+    let said = out.stdout;
+    let (leaf, mid, top) = (
+        said.find("closed leaf-one").unwrap(),
+        said.find("closed mid-two").unwrap(),
+        said.find("closed x-y").unwrap(),
+    );
+    assert!(leaf < mid && mid < top, "{said}");
+    assert!(said.contains("/trees/leaf-one is kept"), "{said}");
+    assert!(
+        said.contains(
+            "small files that version control ignores are in it: deploy.key, secrets/one.key"
+        ),
+        "{said}"
+    );
+}
+
+#[tokio::test]
+async fn a_close_whose_worktree_could_not_be_removed_says_where_it_is_and_why_in_text_and_in_json()
+{
+    let not_removed = || wire::close_seat_answer::NotRemoved {
+        folder: "/trees/x-y".into(),
+        why: "no right to remove it".into(),
+    };
+    for json in [false, true] {
+        let r = Run::new();
+        *r.desk.closed.lock().unwrap() = Some(wire::close_seat_answer::Answer::Closed(
+            wire::close_seat_answer::Closed {
+                seat: "x-y".into(),
+                kept_worktree: String::new(),
+                kept_ignored: Vec::new(),
+                not_removed: Some(not_removed()),
+                children: vec![wire::close_seat_answer::ClosedChild {
+                    seat: "leaf-one".into(),
+                    kept_worktree: String::new(),
+                    kept_ignored: Vec::new(),
+                    not_removed: Some(not_removed()),
+                }],
+            },
+        ));
+        let mut context = r.context();
+        context.json = json;
+        let out = seat(
+            &context,
+            SeatCommand::Close {
+                name: "x-y".into(),
+                with_children: true,
+            },
+        )
+        .await;
+        assert_eq!(out.code, 0, "the seat is closed all the same");
+        if json {
+            let said: serde_json::Value = serde_json::from_str(&out.stdout).unwrap();
+            assert_eq!(said["worktree_not_removed"]["why"], "no right to remove it");
+            assert_eq!(
+                said["children"][0]["worktree_not_removed"]["folder"],
+                "/trees/x-y"
+            );
+        } else {
+            assert_eq!(
+                out.stdout
+                    .matches("could not be removed: no right to remove it")
+                    .count(),
+                2,
+                "{}",
+                out.stdout
+            );
+            assert!(
+                out.stdout.contains("git worktree remove /trees/x-y"),
+                "{}",
+                out.stdout
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_close_that_is_refused_for_open_children_names_them_and_the_flag() {
+    let r = Run::new();
+    *r.desk.closed.lock().unwrap() =
+        Some(wire::close_seat_answer::Answer::Refused(wire::Refused {
+            reason: wire::Reason::HasOpenChildren as i32,
+            seat: "x-y".into(),
+            children: vec!["brisk-copper-moth".into(), "quiet-silver-fern".into()],
+            ..Default::default()
+        }));
+    let out = seat(
+        &r.context(),
+        SeatCommand::Close {
+            name: "x-y".into(),
+            with_children: false,
+        },
+    )
+    .await;
+    assert_eq!(out.code, REFUSED);
+    assert_eq!(code_of(&out), "seat-cli-has-open-children");
+    assert!(
+        out.stderr.contains("brisk-copper-moth, quiet-silver-fern"),
+        "{}",
+        out.stderr
+    );
+    assert!(out.stderr.contains("--with-children"), "{}", out.stderr);
 }
 
 // --- the transcript and what an agent wrote --------------------------------------------------------------------------------------------

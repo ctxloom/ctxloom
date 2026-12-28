@@ -67,6 +67,8 @@ pub enum Fact {
     /// A child in a worktree of its own, with everything committed or with a change that is not.
     Worktree {
         committed: bool,
+        /// A file that version control ignores is in it as well: a small one, a key, or build output.
+        ignored: Option<Ignored>,
     },
     /// The program offers an answer for more than one call ("for this session", "always").
     ProgramOffers(String),
@@ -79,6 +81,15 @@ pub enum Fact {
         task: String,
         named: bool,
     },
+}
+
+/// What version control ignores that a worktree holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ignored {
+    /// A small key outside the build folders.
+    SmallKey,
+    /// Output in the folder `target`.
+    BuildOutput,
 }
 
 #[derive(Clone, Debug)]
@@ -141,7 +152,8 @@ fn patterns() -> &'static [Pattern] {
             (format!(r"(?:, and )?whose program offers the answer {q}"), |g| Fact::ProgramOffers(g[1].clone())),
             (r"in a project (under|without) version control".to_string(), |g| Fact::Vcs(g[1] == "under")),
             (r"whose folder has a change that is not committed".to_string(), |_| Fact::Dirty),
-            (r"in a worktree of its own, with (everything committed|a change that is not committed)".to_string(), |g| Fact::Worktree { committed: g[1] == "everything committed" }),
+            (r"in a worktree of its own, with everything committed and (a small file|build output) that version control ignores".to_string(), |g| Fact::Worktree { committed: true, ignored: Some(if g[1] == "a small file" { Ignored::SmallKey } else { Ignored::BuildOutput }) }),
+            (r"in a worktree of its own, with (everything committed|a change that is not committed)".to_string(), |g| Fact::Worktree { committed: g[1] == "everything committed", ignored: None }),
             (r"whose agent waits out a usage limit by itself".to_string(), |_| Fact::WaitsOut(true)),
             (r"whose agent does not wait out a usage limit".to_string(), |_| Fact::WaitsOut(false)),
             (format!(r", sent by {q}"), |g| Fact::SentBy(g[1].clone())),
@@ -513,7 +525,7 @@ fn apply(world: &mut World, name: &str, fact: &Fact, existed: bool) -> Check {
             send_and_wait_begun(world, name, task, false, None)?;
             world.wait_event(name, "limit-reached", reached + 1)?;
         }
-        Fact::Worktree { committed } => {
+        Fact::Worktree { committed, ignored } => {
             let folder = world
                 .folder_of(name)
                 .ok_or_else(|| wrong(format!("the agent of {name} did not say where it works")))?;
@@ -532,6 +544,21 @@ fn apply(world: &mut World, name: &str, fact: &Fact, existed: bool) -> Check {
                     folder.join("README.md"),
                     "a project\nchanged, not committed\n",
                 )
+                .map_err(|e| wrong(e.to_string()))?;
+            }
+            if let Some(ignored) = ignored {
+                // The rule is the project's own and uncommitted, in the repository's common folder, so that every worktree has it.
+                let project = world.d.project.clone();
+                std::fs::write(
+                    project.join(".git").join("info").join("exclude"),
+                    "*.key\ntarget/\n",
+                )
+                .map_err(|e| wrong(e.to_string()))?;
+                match ignored {
+                    Ignored::SmallKey => std::fs::write(folder.join("deploy.key"), "secret\n"),
+                    Ignored::BuildOutput => std::fs::create_dir_all(folder.join("target"))
+                        .and_then(|()| std::fs::write(folder.join("target").join("out.o"), "o\n")),
+                }
                 .map_err(|e| wrong(e.to_string()))?;
             }
             world.folders.insert(name.to_string(), (folder, branch));

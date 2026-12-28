@@ -496,3 +496,21 @@ fn a_late_hand_over_of_an_ended_run_of_a_child_says_nothing() {
     w.fact(alarm("restart", 105));
     assert!(w.fact(handed(RUN1, "t1")).is_empty());
 }
+
+/// The record of a lost runner tells the seat its hand-overs before its end (`runner_gone`), and the runner's own dead letters may tell
+/// the same ones later: a message that the end already counted as perhaps lost is not told as lost a second time.
+#[test]
+fn a_hand_over_that_the_end_already_counted_is_not_told_as_perhaps_lost_again() {
+    let mut w = World::new();
+    w.cmd(open_terminal()).expect("opened");
+    w.fact(connected(RUN1));
+    w.cmd(send("m1", Way::Wake, person())).expect("posted");
+    w.fact(handed(RUN1, "m1"));
+    let ended = w.fact(ended(RUN1, Ending::Killed, 100));
+    let SeatEvent::RunEnded(end) = &ended[0] else {
+        panic!()
+    };
+    assert_eq!(end.maybe_lost, ["m1"], "told as perhaps lost by the end");
+    w.cmd(ResumeSeat { times: times() }).expect("resumed");
+    assert!(w.fact(handed(RUN1, "m1")).is_empty(), "not a second time");
+}

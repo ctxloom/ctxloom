@@ -106,6 +106,32 @@ impl Git<'_> {
     }
 }
 
+impl Git<'_> {
+    /// What version control ignores under `dir`, untracked: a folder that is ignored whole is one entry with a closing slash, any
+    /// other ignored path is a file. Relative to `dir`.
+    pub fn ignored(&self, dir: &Path) -> Result<Vec<String>, TreeError> {
+        let ran = self
+            .run(
+                dir,
+                &[
+                    "ls-files",
+                    "-z",
+                    "--others",
+                    "--ignored",
+                    "--exclude-standard",
+                    "--directory",
+                ],
+            )
+            .map_err(|f| fail("list the ignored files", f))?;
+        Ok(ran
+            .stdout
+            .split(|b| *b == 0)
+            .filter(|f| !f.is_empty())
+            .map(|f| String::from_utf8_lossy(f).into_owned())
+            .collect())
+    }
+}
+
 /// The paths of `git status --porcelain=v1 -z`: `XY path`, and after a rename
 /// or a copy the path it came from, which is not named.
 pub(crate) fn paths_of_status(out: &[u8]) -> Vec<String> {

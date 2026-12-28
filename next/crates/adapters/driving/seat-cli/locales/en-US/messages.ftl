@@ -18,6 +18,7 @@ seat-cli-role-invalid = the role { $role } cannot be read: the file { $file } ha
 seat-cli-not-running = { $seat } has no run to stop. Start it again with "ctxloom seat resume { $seat }" or write to it with "ctxloom seat send".
 seat-cli-not-clearable = { $seat } is a seat that you type into: clear it by typing the clear of its program in its terminal. ctxloom clears the seats of agents.
 seat-cli-is-closed = { $seat } was closed and is gone for good: it is not started, written to, stopped or closed again. Start a new seat with "ctxloom run".
+seat-cli-has-open-children = { $seat } has children that are not closed: { $children }. Nothing was closed. Close them first, or close all of them with "ctxloom seat close { $seat } --with-children".
 seat-cli-too-large = the { $what } is { $size } bytes, and at most { $limit } can be sent. Nothing was sent. Write the text to a file and send the file's path instead, so that whoever reads it opens the file.
 seat-cli-id-used = you used the id { $id } before, for other words, so nothing was sent. The same words under the same id are the same message; send these words under an id of their own.
 seat-cli-config-invalid = the settings cannot be read: the file { $file } has a fault at { $key } ({ $problem }); it may be { $allowed }. Mend the file and try again.

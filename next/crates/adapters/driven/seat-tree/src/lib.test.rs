@@ -11,7 +11,7 @@ use os::Mode;
 use process_env::EnvSnapshot;
 use test_dir::TestDir;
 use tree_ports::{
-    Closed, KeptBecause, NoTree, Placement, SeatSite, SeatTrees, TreeAnswer, TreeError,
+    Closed, IgnoredRule, KeptBecause, NoTree, Placement, SeatSite, SeatTrees, TreeAnswer, TreeError,
 };
 
 use super::GitSeatTrees;
@@ -452,6 +452,142 @@ fn ignored_build_output_does_not_keep_the_folder() {
     assert!(!w.exists(&t.folder));
 }
 
+/// A tree of "brisk-copper-moth" whose repository ignores keys, local settings and the usual build folders, with all committed.
+fn tree_that_ignores(w: &World, patterns: &str) -> (SeatSite, tree_ports::SeatTree) {
+    let proj = w.project();
+    w.put(&proj.join(".gitignore"), patterns);
+    w.commit_all(&proj, "ignore");
+    let site = w.site("brisk-copper-moth", &proj);
+    let t = w.tree(&site);
+    (site, t)
+}
+
+fn small_ignored(closed: Closed) -> Vec<String> {
+    match closed {
+        Closed::Kept {
+            because: KeptBecause::SmallIgnored { mut files },
+            ..
+        } => {
+            files.sort();
+            files
+        }
+        other => panic!("expected kept for small ignored files, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_small_ignored_file_outside_the_build_folders_keeps_the_folder_and_is_named() {
+    let w = world();
+    let (site, t) = tree_that_ignores(&w, "*.key\ntarget/\n");
+    w.put(&t.folder.join("deploy.key"), "secret\n");
+    w.mkdir(&t.folder.join("target"));
+    w.put(&t.folder.join("target/out.o"), "o\n");
+    let closed = w.trees.close(&site).unwrap();
+    assert_eq!(closed.folder(), t.folder);
+    assert_eq!(small_ignored(closed), ["deploy.key"]);
+    assert_eq!(w.read(&t.folder.join("deploy.key")), "secret\n");
+}
+
+#[test]
+fn what_is_ignored_in_a_build_folder_at_any_depth_goes_with_the_folder() {
+    let w = world();
+    let (site, t) = tree_that_ignores(
+        &w,
+        "target/\nnode_modules/\ndist/\nbuild/\n.venv/\n__pycache__/\n",
+    );
+    for dir in [
+        "a/b/target",
+        "node_modules",
+        "dist",
+        "build",
+        ".venv",
+        "x/__pycache__",
+    ] {
+        w.mkdir(&t.folder.join(dir));
+        w.put(&t.folder.join(dir).join("f.bin"), "x\n");
+    }
+    assert!(matches!(
+        w.trees.close(&site).unwrap(),
+        Closed::Removed { .. }
+    ));
+    assert!(!w.exists(&t.folder));
+}
+
+#[test]
+fn the_files_of_an_ignored_folder_that_is_no_build_folder_are_named_one_by_one() {
+    let w = world();
+    let (site, t) = tree_that_ignores(&w, "secrets/\n");
+    w.mkdir(&t.folder.join("secrets/deep"));
+    w.put(&t.folder.join("secrets/one.key"), "1\n");
+    w.put(&t.folder.join("secrets/deep/two.key"), "2\n");
+    assert_eq!(
+        small_ignored(w.trees.close(&site).unwrap()),
+        ["secrets/deep/two.key", "secrets/one.key"]
+    );
+}
+
+#[test]
+fn ignored_files_that_are_together_larger_than_the_size_go_with_the_folder() {
+    let w = world();
+    let (site, t) = tree_that_ignores(&w, "*.dat\n");
+    // Each is small, and all together are one byte more than the rule allows.
+    w.put(&t.folder.join("one.dat"), &"x".repeat(6));
+    w.put(&t.folder.join("two.dat"), &"x".repeat(5));
+    let rule = IgnoredRule {
+        max_bytes: 10,
+        ..IgnoredRule::default()
+    };
+    assert!(matches!(
+        w.trees.close_with(&site, &rule).unwrap(),
+        Closed::Removed { .. }
+    ));
+    assert!(!w.exists(&t.folder));
+}
+
+#[test]
+fn ignored_files_that_are_together_exactly_the_size_keep_the_folder() {
+    let w = world();
+    let (site, t) = tree_that_ignores(&w, "*.dat\n");
+    w.put(&t.folder.join("one.dat"), &"x".repeat(6));
+    w.put(&t.folder.join("two.dat"), &"x".repeat(4));
+    let rule = IgnoredRule {
+        max_bytes: 10,
+        ..IgnoredRule::default()
+    };
+    assert_eq!(
+        small_ignored(w.trees.close_with(&site, &rule).unwrap()),
+        ["one.dat", "two.dat"]
+    );
+}
+
+#[test]
+fn the_build_folders_are_the_rules_own() {
+    let w = world();
+    let (site, t) = tree_that_ignores(&w, "cache/\ntarget/\n");
+    w.mkdir(&t.folder.join("cache"));
+    w.put(&t.folder.join("cache/f"), "x\n");
+    w.mkdir(&t.folder.join("target"));
+    w.put(&t.folder.join("target/g"), "x\n");
+    let rule = IgnoredRule {
+        build_folders: vec!["cache".to_owned()],
+        ..IgnoredRule::default()
+    };
+    // `cache` is build output now, and `target` is not.
+    assert_eq!(
+        small_ignored(w.trees.close_with(&site, &rule).unwrap()),
+        ["target/g"]
+    );
+}
+
+#[test]
+fn a_file_that_is_changed_keeps_the_folder_as_unsaved_before_ignored_ones_are_looked_at() {
+    let w = world();
+    let (site, t) = tree_that_ignores(&w, "*.key\n");
+    w.put(&t.folder.join("deploy.key"), "secret\n");
+    w.put(&t.folder.join("new.txt"), "n\n");
+    assert_eq!(kept_files(w.trees.close(&site).unwrap()), ["new.txt"]);
+}
+
 #[test]
 fn a_nested_repository_keeps_the_folder() {
     let w = world();
@@ -623,6 +759,12 @@ fn the_hooks_and_the_commands_of_a_repository_never_run() {
     w.put(&t.folder.join("done.md"), "done\n");
     assert!(matches!(w.trees.close(&site).unwrap(), Closed::Kept { .. }));
     let kept = ran();
+    // The look at what version control ignores is a git call like the others: no hook, no monitor.
+    assert!(matches!(
+        w.trees.close_with(&site, &IgnoredRule::default()).unwrap(),
+        Closed::Kept { .. }
+    ));
+    let kept_by_the_ignored_look = ran();
     // The test's own commit goes without hooks: only the daemon's calls are looked at.
     w.run(&t.folder, &["add", "-A"]);
     w.run(
@@ -643,8 +785,11 @@ fn the_hooks_and_the_commands_of_a_repository_never_run() {
     ));
     let removed = ran();
     assert!(
-        made.is_empty() && kept.is_empty() && removed.is_empty(),
-        "these ran in the daemon's git: making {made:?}, a close that keeps {kept:?}, a close that removes {removed:?}"
+        made.is_empty()
+            && kept.is_empty()
+            && kept_by_the_ignored_look.is_empty()
+            && removed.is_empty(),
+        "these ran in the daemon's git: making {made:?}, a close that keeps {kept:?}, a close that looks at ignored files {kept_by_the_ignored_look:?}, a close that removes {removed:?}"
     );
 }
 

@@ -142,10 +142,12 @@ message NoteEnd {
     ctxloom.next.seat.v1.AskEnded ask_ended = 2;
     // A hand-over of an ended run, told late: its sender is told that the message may have been lost.
     ctxloom.next.seat.v1.MessageMaybeLost message_maybe_lost = 140;
+    // A child was given up: its orchestrator is told once, beside the person's inbox entry.
+    ctxloom.next.seat.v1.SeatGivenUp seat_given_up = 3;
   }
   message Sends {
     ctxloom.next.seat.v1.RecordRunnerGone record_runner_gone = 1;
-    // To the orchestrator whose message may have been lost with the run.
+    // To the orchestrator whose message may have been lost with the run, or whose child was given up.
     ctxloom.next.seat.v1.SendToSeat send_to_seat = 2;
   }
 }

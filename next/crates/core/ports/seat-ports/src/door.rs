@@ -32,6 +32,8 @@ pub enum Tool {
     /// Close a child of the caller's, under the same judgement.
     CloseChild {
         seat: SeatName,
+        /// Close the child's own children first, and theirs before them, the deepest first.
+        with_children: bool,
     },
 }
 
@@ -45,13 +47,28 @@ pub struct SeatInfo {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ToolAnswer {
-    Launched { seat: SeatName },
-    Sent { message: MessageId },
+    Launched {
+        seat: SeatName,
+    },
+    Sent {
+        message: MessageId,
+    },
     Seats(Vec<SeatInfo>),
-    Stopped { seat: SeatName },
-    Closed { seat: SeatName },
-    Cleared { seat: SeatName },
-    Refused { why: String, what_to_do: String },
+    Stopped {
+        seat: SeatName,
+    },
+    /// `children` are the seats that were closed first, the deepest first.
+    Closed {
+        seat: SeatName,
+        children: Vec<SeatName>,
+    },
+    Cleared {
+        seat: SeatName,
+    },
+    Refused {
+        why: String,
+        what_to_do: String,
+    },
 }
 
 /// What a person (or the setting) answered to a request for permission.

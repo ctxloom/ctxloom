@@ -25,6 +25,8 @@ pub enum Fact {
     Middle,
     Role(String),
     NoRunningAgent,
+    /// The seat's newest run record is spoilt, so that it cannot be opened.
+    RecordDamaged,
     Refuses(String),
     Crashes(String),
     Nothing,
@@ -38,7 +40,7 @@ pub enum Fact {
     StartHeld,
     /// The agent has written this in the turn that it is held in.
     Wrote(String),
-    /// T3. A runner that a newer daemon cannot speak to: no seam makes one.
+    /// A runner that a newer daemon cannot speak to: the test home names another protocol for the daemon that follows.
     Protocol,
     Crashed,
     ExitedWith {
@@ -46,6 +48,8 @@ pub enum Fact {
         task: String,
     },
     RunnerKilledNoDaemon,
+    /// The runner of the seat was killed outright in a turn on `task`; its daemon serves, and its agent goes on.
+    RunnerKilled(String),
     Way(String),
     SteerNotUrgent,
     EveryWay,
@@ -105,6 +109,7 @@ fn patterns() -> &'static [Pattern] {
             (r"whose start is held before its agent is launched".to_string(), |_| Fact::StartHeld),
             (r"whose agent crashed and which is due to be started again after a wait".to_string(), |_| Fact::Crashed),
             (r"whose runner is killed outright in a turn, while no daemon serves".to_string(), |_| Fact::RunnerKilledNoDaemon),
+            (format!(r"whose runner was killed outright in a turn on {q}"), |g| Fact::RunnerKilled(g[1].clone())),
             (r"whose agent has steer but not urgent".to_string(), |_| Fact::SteerNotUrgent),
             (r"whose agent has every way of delivery".to_string(), |_| Fact::EveryWay),
             (r"whose agent has the way (\w+)(?:, and)?".to_string(), |g| Fact::Way(g[1].clone())),
@@ -146,6 +151,7 @@ fn patterns() -> &'static [Pattern] {
             }),
             (format!(r"that was started in the role {q}"), |g| Fact::Role(g[1].clone())),
             (r"that has no running agent".to_string(), |_| Fact::NoRunningAgent),
+            (r"whose run record is damaged".to_string(), |_| Fact::RecordDamaged),
         ];
         table.into_iter().map(|(p, f)| (Regex::new(&p).unwrap_or_else(|e| panic!("{p}: {e}")), f)).collect()
     })
@@ -213,6 +219,7 @@ fn first_task(facts: &[Fact]) -> Option<String> {
         | Fact::Refuses(task)
         | Fact::Crashes(task)
         | Fact::ExitedWith { task, .. }
+        | Fact::RunnerKilled(task)
         | Fact::LimitInTurn { task, .. } => Some(task.clone()),
         _ => None,
     })
@@ -256,6 +263,7 @@ fn plan_of(world: &mut World, name: &str, facts: &[Fact]) -> Check {
                 | Fact::Refuses(_)
                 | Fact::ExitedWith { .. }
                 | Fact::RunnerKilledNoDaemon
+                | Fact::RunnerKilled(_)
                 | Fact::AsksOnScreen { .. }
         )
     });
@@ -292,11 +300,6 @@ fn plan_of(world: &mut World, name: &str, facts: &[Fact]) -> Check {
         world.plan(name)["ignore"] = json!(["TERM"]);
         world.plan(name)["deaf"] = json!(true);
     }
-    if has(|f| matches!(f, Fact::Protocol)) {
-        return Err(crate::reasons::undecided(
-            "how a runner is made that the new daemon does not speak to: the protocol number is one constant of the program, and no seam of a test home changes it, so the row would repeat a plain stop",
-        ));
-    }
     if has(|f| matches!(f, Fact::StartHeld)) {
         let moment = crate::driver::layout::moments::before_launch(name);
         world
@@ -326,6 +329,7 @@ pub fn realize(world: &mut World, clause: &Clause) -> Check {
                 | Fact::Refuses(_)
                 | Fact::ExitedWith { .. }
                 | Fact::RunnerKilledNoDaemon
+                | Fact::RunnerKilled(_)
                 | Fact::AsksOnScreen { .. }
         )
     });
@@ -533,6 +537,12 @@ fn apply(world: &mut World, name: &str, fact: &Fact, existed: bool) -> Check {
             world.folders.insert(name.to_string(), (folder, branch));
         }
         Fact::Stopped => world.cmd(&format!("ctxloom seat stop {name}"))?,
+        Fact::RecordDamaged => super::upgrades::spoil(world, name)?,
+        // The daemon is put in place of the running one, by one that speaks another protocol: the runner of the seat has learned of it.
+        Fact::Protocol => {
+            world.cur = name.to_owned();
+            super::upgrades::replaced_by_another_protocol(world)?;
+        }
         Fact::HasChild(child) => {
             world.launch_child(child, Some(name), "developer", "stand by")?;
             world.cur = name.to_string();
@@ -584,6 +594,24 @@ fn apply(world: &mut World, name: &str, fact: &Fact, existed: bool) -> Check {
             World::signal(&daemons, libc::SIGKILL);
             World::signal(&world.require_runner(name)?, libc::SIGKILL);
         }
+        Fact::RunnerKilled(_) => {
+            // The agent goes on though its runner is lost: that is what makes it an old agent that something has to end.
+            order(world, name, json!({"op":"linger","on":true}))?;
+            order(
+                world,
+                name,
+                json!({"op":"ignore","signals":["HUP"],"commands":true}),
+            )?;
+            world.settle();
+            let pids = world.require_runner(name)?;
+            World::signal(&pids, libc::SIGKILL);
+            for pid in pids {
+                crate::reasons::expect(
+                    world.d.wait_gone(pid, crate::agent_handle::deadline()),
+                    || format!("the runner of {name} (process {pid}) was not killed"),
+                )?;
+            }
+        }
         Fact::AsksOnScreen { tool, input } => {
             order(
                 world,
@@ -621,7 +649,6 @@ fn apply(world: &mut World, name: &str, fact: &Fact, existed: bool) -> Check {
             }
         }
         Fact::Nothing
-        | Fact::Protocol
         | Fact::IgnoresStop
         | Fact::Middle
         | Fact::Role(_)

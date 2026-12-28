@@ -45,12 +45,11 @@ fn the_plans_counts_hold_for_the_scenarios_it_names() {
         ),
         Group::G3
     );
-    assert_eq!(group_of("RUN-STOP-001", "A stop that cannot be recorded for want of room on the disk ends the agent all the same"), Group::Out);
+    assert_eq!(group_of("RUN-STOP-001", "A stop that cannot be recorded for want of room on the disk ends the agent all the same"), Group::Upgrades);
 }
 
 #[test]
 fn a_rule_the_plan_left_out_is_out() {
-    assert_eq!(group_of("RUN-PLACE-005", "anything"), Group::Out);
     assert_eq!(group_of("RUN-WATCH-001", "anything"), Group::Out);
 }
 
@@ -59,4 +58,17 @@ fn the_scenarios_the_plan_does_not_list_are_placed_with_their_rule_and_named() {
     for (rule, name, group) in PLACED_BY_US {
         assert_eq!(group_of(rule, name), group, "{rule}: {name}");
     }
+}
+
+#[test]
+fn the_upgrades_and_the_damaged_records_are_their_own_group() {
+    assert_eq!(group_of("RUN-PLACE-005", "anything"), Group::Upgrades);
+    assert_eq!(group_of("SEAT-STORE", "anything"), Group::Upgrades);
+    assert_eq!(
+        group_of(
+            "RUN-LIFE-005",
+            "An old agent that ctxloom cannot end is waited for, and Alice is told where it runs"
+        ),
+        Group::Upgrades
+    );
 }

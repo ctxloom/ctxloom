@@ -1613,3 +1613,19 @@ fn an_ask_that_is_open_while_the_program_waits_out_its_limit_stays_open_and_is_d
         [("c1".to_owned(), AskEnd::Declined, String::new())]
     );
 }
+
+/// A run is in a turn from the hand-over to the turn's end, and not before or after: what an end for an upgrade waits for.
+#[test]
+fn a_run_is_in_a_turn_from_the_hand_over_to_the_end_of_the_turn() {
+    let mut s = Scene::ready(ALL);
+    assert!(
+        !s.0.in_a_turn(),
+        "an agent that is ready and has nothing is idle"
+    );
+    s.post(text("m1", Way::Wake));
+    assert!(s.0.in_a_turn(), "given, and no turn has answered it");
+    s.turn_started(&["m1"]);
+    assert!(s.0.in_a_turn());
+    s.turn_ended(&["m1"], TurnEnd::Answered);
+    assert!(!s.0.in_a_turn(), "answered: idle again");
+}

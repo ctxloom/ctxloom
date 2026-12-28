@@ -52,6 +52,14 @@ enum Ending {
   ENDING_COULD_NOT_START = 4;
   ENDING_LIMIT = 5;
   ENDING_LOST = 6;
+  // The run's record could not be opened, so the run never began: nothing starts until the person has it set aside.
+  ENDING_RECORD_DAMAGED = 60;
+  // The runner and the daemon speak versions that cannot talk: the runner ended the run after the turn that was running, or when the
+  // time it was given for that was over.
+  ENDING_UPGRADE = 61;
+  // The run's runner found the agent of an earlier run of the seat still running where ctxloom cannot end it, and started nothing: it is
+  // waited for by its exit, and the person is told where it runs.
+  ENDING_OLD_AGENT_RUNS = 62;
 }
 
 // How a turn ended.

@@ -25,14 +25,7 @@ impl Stopper for DefaultStopper {
     }
 
     async fn stop_asked(&self, _: &StopAsked, _: &ReactorContext) -> Said {
-        let Some(wiring) = self.handling.active() else {
-            return Ok(Outputs::new());
-        };
-        if !self.handling.first_stop() {
-            return Ok(Outputs::new());
-        }
-        let (body, grace) = (Arc::clone(&wiring.body), wiring.grace);
-        drop(wiring.runtime.spawn_blocking(move || body.stop(grace)));
+        self.handling.act_on_stop();
         Ok(Outputs::new())
     }
 

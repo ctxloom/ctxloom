@@ -22,6 +22,13 @@ pub enum NextError {
     ThisProgram { ext_err_txt: String },
     /// The supervisor ended in failure.
     SupervisorFailed { why: String },
+    /// A daemon runs and does not serve within the time a stop waits for it: a plain stop ends it all the same and says that it could not
+    /// ask how many agents run.
+    DaemonNotAsked { seconds: u64 },
+    /// As above, for a stop that is to end the agents too: refused, and nothing is stopped.
+    AgentsNotStopped { seconds: u64 },
+    /// No daemon runs, and a stop was to end the agents too: agents can outlive a daemon, so this is no success.
+    NoDaemonToEndAgents,
     /// The stop did not come to an end.
     StopFailed { why: String },
     /// The daemon ended in failure.
@@ -40,6 +47,29 @@ pub enum NextError {
     WatchFailed { ext_err_txt: String },
     /// The runner could not do what it is for, and says what it was doing.
     RunnerFailed { why: String },
+    /// A run's record cannot be opened, because it is damaged: a lock, a missing right or a full disk is told apart from it. Nothing
+    /// starts, and nothing is deleted; the person has the record set aside.
+    RunRecordDamaged {
+        seat: String,
+        file: String,
+        problem: String,
+    },
+    /// An agent of an earlier run of the seat still runs where ctxloom cannot end it: nothing is started beside it, and it is waited
+    /// for by its exit.
+    OldAgentRuns {
+        seat: String,
+        place: String,
+        why: String,
+    },
+    /// A record could not be set aside.
+    SetAsideFailed { seat: String, why: String },
+    /// A record is not set aside while its seat has a runner: what is running holds it.
+    SetAsideInUse { seat: String },
+    /// The seat has no damaged run record to set aside.
+    NothingDamaged { seat: String },
+    /// The seat's run was ended because the daemon was replaced by a version that this runner cannot talk to. Said to the person whose
+    /// terminal it was; nothing failed.
+    RunEndedForUpgrade { seat: String },
     /// The hook could not be run at all.
     HookFailed { why: String },
     /// The hook's input was cut short; what was read was passed on.
@@ -55,6 +85,9 @@ impl Diagnostic for NextError {
             Self::WorkingDirectory { .. } => code!("working-directory"),
             Self::ThisProgram { .. } => code!("this-program"),
             Self::SupervisorFailed { .. } => code!("supervisor-failed"),
+            Self::DaemonNotAsked { .. } => code!("daemon-not-asked"),
+            Self::AgentsNotStopped { .. } => code!("agents-not-stopped"),
+            Self::NoDaemonToEndAgents => code!("no-daemon-to-end-agents"),
             Self::StopFailed { .. } => code!("stop-failed"),
             Self::DaemonFailed { .. } => code!("daemon-failed"),
             Self::CannotStartSupervisor { .. } => code!("cannot-start-supervisor"),
@@ -62,6 +95,12 @@ impl Diagnostic for NextError {
             Self::DaemonNotServing { .. } => code!("daemon-not-serving"),
             Self::WatchFailed { .. } => code!("watch-failed"),
             Self::RunnerFailed { .. } => code!("runner-failed"),
+            Self::RunRecordDamaged { .. } => code!("run-record-damaged"),
+            Self::OldAgentRuns { .. } => code!("old-agent-runs"),
+            Self::SetAsideFailed { .. } => code!("set-aside-failed"),
+            Self::SetAsideInUse { .. } => code!("set-aside-in-use"),
+            Self::NothingDamaged { .. } => code!("nothing-damaged"),
+            Self::RunEndedForUpgrade { .. } => code!("run-ended-for-upgrade"),
             Self::HookFailed { .. } => code!("hook-failed"),
             Self::HookInputCut { .. } => code!("hook-input-cut"),
             Self::TestHome { .. } => code!("test-home"),
@@ -98,6 +137,32 @@ impl Diagnostic for NextError {
                 ("seconds", Arg::Uint(*seconds)),
                 ("log", log.as_str().into()),
             ],
+            Self::RunRecordDamaged {
+                seat,
+                file,
+                problem,
+            } => vec![
+                ("seat", seat.as_str().into()),
+                ("file", file.as_str().into()),
+                ("problem", problem.as_str().into()),
+            ],
+            Self::OldAgentRuns { seat, place, why } => vec![
+                ("seat", seat.as_str().into()),
+                ("place", place.as_str().into()),
+                ("why", why.as_str().into()),
+            ],
+            Self::SetAsideFailed { seat, why } => {
+                vec![("seat", seat.as_str().into()), ("why", why.as_str().into())]
+            }
+            Self::SetAsideInUse { seat }
+            | Self::NothingDamaged { seat }
+            | Self::RunEndedForUpgrade { seat } => {
+                vec![("seat", seat.as_str().into())]
+            }
+            Self::DaemonNotAsked { seconds } | Self::AgentsNotStopped { seconds } => {
+                vec![("seconds", Arg::Uint(*seconds))]
+            }
+            Self::NoDaemonToEndAgents => Vec::new(),
             Self::TestHome { path, ext_err_txt } => vec![
                 ("path", path.as_str().into()),
                 ("ext_err_txt", ext_err_txt.as_str().into()),
@@ -156,6 +221,32 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(NextError::RunnerFailed {
             why: some("the bus: it has not been started"),
         }),
+        Box::new(NextError::RunRecordDamaged {
+            seat: some("brisk-copper-moth"),
+            file: some("/d/seats/brisk-copper-moth/runs/brisk-copper-moth.1.db"),
+            problem: some("file is not a database"),
+        }),
+        Box::new(NextError::OldAgentRuns {
+            seat: some("brisk-copper-moth"),
+            place: some("process 4242 on this machine"),
+            why: some("it runs where ctxloom cannot reach it"),
+        }),
+        Box::new(NextError::SetAsideFailed {
+            seat: some("brisk-copper-moth"),
+            why: some("permission denied"),
+        }),
+        Box::new(NextError::SetAsideInUse {
+            seat: some("brisk-copper-moth"),
+        }),
+        Box::new(NextError::NothingDamaged {
+            seat: some("brisk-copper-moth"),
+        }),
+        Box::new(NextError::RunEndedForUpgrade {
+            seat: some("amber-quiet-heron"),
+        }),
+        Box::new(NextError::DaemonNotAsked { seconds: 15 }),
+        Box::new(NextError::AgentsNotStopped { seconds: 15 }),
+        Box::new(NextError::NoDaemonToEndAgents),
         Box::new(NextError::HookInputCut {
             why: some("it did not end within 5 s"),
         }),

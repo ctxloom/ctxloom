@@ -78,8 +78,21 @@ pub struct World {
     pub start_held: bool,
     /// The seat whose agent sent a message that claims another's name.
     pub forger: Option<String>,
+    /// The run records the scenario made unreadable, by seat: where each lay, and its bytes, which must come back as they were.
+    pub damaged: BTreeMap<String, Damaged>,
+    /// The seats whose old agent runs where ctxloom cannot end it, until it exits.
+    pub old_agents: std::collections::BTreeSet<String>,
+    /// What `seat set-aside-record` said, which is where Alice is told the record went.
+    pub aside_said: String,
     /// The request of the one-off request that was started last, as its command line gave it.
     pub one_off_request: Option<String>,
+}
+
+/// A run record that the scenario spoilt.
+#[derive(Clone, Debug)]
+pub struct Damaged {
+    pub file: std::path::PathBuf,
+    pub bytes: Vec<u8>,
 }
 
 impl World {
@@ -104,6 +117,9 @@ impl World {
             limit_lifts_at: None,
             start_held: false,
             forger: None,
+            damaged: BTreeMap::new(),
+            old_agents: std::collections::BTreeSet::new(),
+            aside_said: String::new(),
             one_off_request: None,
             last_launch: None,
             folders: BTreeMap::new(),

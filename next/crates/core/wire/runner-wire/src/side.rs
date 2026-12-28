@@ -7,10 +7,10 @@ use futures::future::BoxFuture;
 
 use crate::wire::{
     self, request::Ask, ChildClosed, ChildOpened, ChildStopped, CloseChild, ListSeats,
-    NothingToStart, OpenChild, Order, Seats, SendMessage, Sent, StopChild, Text, TextHeld,
-    WhatToStart,
+    NothingToStart, OpenChild, Order, RecordDamaged, RunEndedUnrecorded, Seats, SendMessage, Sent,
+    StopChild, Text, TextHeld, Told, WhatToStart,
 };
-use crate::{AskError, Refusal, PROTOCOL};
+use crate::{compatible, spoken, AskError, Refusal};
 
 /// Who asks, as the daemon is told: the seat that the runner names, and the call's id (empty for a question).
 /// Behind the one shared key the daemon can only believe the seat; the seam for a key for each runner stays.
@@ -42,6 +42,27 @@ pub trait DaemonAnswers: Send + Sync {
     fn close_child(&self, who: Who, ask: CloseChild)
         -> BoxFuture<'_, Result<ChildClosed, Refusal>>;
     fn list_seats(&self, who: Who) -> BoxFuture<'_, Result<Seats, Refusal>>;
+    /// A runner could not open its run's record: the run ends, never begun. A daemon that does not know it says so.
+    fn run_ended_unrecorded(
+        &self,
+        _: Who,
+        _: RunEndedUnrecorded,
+    ) -> BoxFuture<'_, Result<Told, Refusal>> {
+        Box::pin(async {
+            Err(Refusal::Unknown {
+                name: "run_ended_unrecorded".to_owned(),
+                args: std::collections::BTreeMap::new(),
+            })
+        })
+    }
+    fn record_damaged(&self, _: Who, _: RecordDamaged) -> BoxFuture<'_, Result<Told, Refusal>> {
+        Box::pin(async {
+            Err(Refusal::Unknown {
+                name: "record_damaged".to_owned(),
+                args: std::collections::BTreeMap::new(),
+            })
+        })
+    }
     /// The text of the seat's turn that runs, told by its runner. A daemon that holds none refuses.
     fn text(&self, _who: Who, _ask: Text) -> BoxFuture<'_, Result<TextHeld, Refusal>> {
         Box::pin(async {
@@ -74,6 +95,39 @@ pub trait RunnerAsks: Send + Sync {
         ask: CloseChild,
     ) -> BoxFuture<'_, Result<ChildClosed, AskError>>;
     fn list_seats(&self) -> BoxFuture<'_, Result<Seats, AskError>>;
+    /// The protocol version that the daemon speaks, as it says in any answer: asked without asking it anything, so that a runner finds
+    /// out that its daemon was replaced also when it missed the notice. A side that cannot ask says so.
+    fn daemon_protocol(&self) -> BoxFuture<'_, Result<u32, AskError>> {
+        Box::pin(async {
+            Err(AskError::Garbled {
+                why: "this side cannot ask the daemon's protocol".to_owned(),
+            })
+        })
+    }
+    /// Says that the run has ended and its record could not say so (no room for it): the seat records the end. Once for a call id.
+    fn run_ended_unrecorded(
+        &self,
+        _call: String,
+        _ask: RunEndedUnrecorded,
+    ) -> BoxFuture<'_, Result<Told, AskError>> {
+        Box::pin(async {
+            Err(AskError::Garbled {
+                why: "this side cannot tell an end that was not recorded".to_owned(),
+            })
+        })
+    }
+    /// Says that the run's record cannot be opened, so that the seat records the run's end. Once for a call id.
+    fn record_damaged(
+        &self,
+        _call: String,
+        _ask: RecordDamaged,
+    ) -> BoxFuture<'_, Result<Told, AskError>> {
+        Box::pin(async {
+            Err(AskError::Garbled {
+                why: "this side cannot tell a damaged record".to_owned(),
+            })
+        })
+    }
     /// Tells the daemon the text of the turn that runs, and learns what it holds.
     fn text(&self, _ask: Text) -> BoxFuture<'_, Result<TextHeld, AskError>> {
         Box::pin(async {
@@ -88,17 +142,17 @@ pub trait RunnerAsks: Send + Sync {
 /// refused before anything is served; an empty request is a refusal that says so.
 pub async fn answer(daemon: &dyn DaemonAnswers, request: wire::Request) -> wire::Answer {
     use wire::answer::Outcome;
-    let outcome = if request.protocol == PROTOCOL {
+    let outcome = if compatible(request.protocol, spoken()) {
         serve(daemon, request).await
     } else {
         Err(Refusal::ProtocolUnequal {
             runner: request.protocol,
-            daemon: PROTOCOL,
+            daemon: spoken(),
         })
     };
     let outcome = outcome.unwrap_or_else(|refusal| Outcome::Refusal(refusal.to_wire()));
     wire::Answer {
-        protocol: PROTOCOL,
+        protocol: spoken(),
         outcome: Some(outcome),
     }
 }
@@ -122,6 +176,10 @@ async fn serve(
         Some(Ask::StopChild(ask)) => Outcome::ChildStopped(daemon.stop_child(who, ask).await?),
         Some(Ask::CloseChild(ask)) => Outcome::ChildClosed(daemon.close_child(who, ask).await?),
         Some(Ask::ListSeats(ListSeats {})) => Outcome::Seats(daemon.list_seats(who).await?),
+        Some(Ask::RecordDamaged(ask)) => Outcome::Told(daemon.record_damaged(who, ask).await?),
+        Some(Ask::RunEndedUnrecorded(ask)) => {
+            Outcome::Told(daemon.run_ended_unrecorded(who, ask).await?)
+        }
         Some(Ask::Text(ask)) => Outcome::TextHeld(daemon.text(who, ask).await?),
         None => {
             return Err(Refusal::Unknown {
@@ -145,7 +203,7 @@ impl Direct {
         Self {
             daemon,
             seat: seat.into(),
-            protocol: PROTOCOL,
+            protocol: spoken(),
         }
     }
 
@@ -169,9 +227,9 @@ impl Direct {
 
 /// The outcome of an answer, or why there is none: a refusal, or an answer of another protocol, or none at all.
 pub fn outcome_of(answer: wire::Answer) -> Result<wire::answer::Outcome, AskError> {
-    if answer.protocol != PROTOCOL {
+    if !compatible(spoken(), answer.protocol) {
         return Err(AskError::Refused(Refusal::ProtocolUnequal {
-            runner: PROTOCOL,
+            runner: spoken(),
             daemon: answer.protocol,
         }));
     }
@@ -190,10 +248,10 @@ fn unexpected(asked: &str) -> AskError {
     }
 }
 
-/// The request that asks for `ask` as the runner of `seat`, speaking [`PROTOCOL`].
+/// The request that asks for `ask` as the runner of `seat`, speaking [`spoken`].
 pub fn request(seat: &str, call: String, ask: Ask) -> wire::Request {
     wire::Request {
-        protocol: PROTOCOL,
+        protocol: spoken(),
         seat: seat.to_owned(),
         call,
         ask: Some(ask),
@@ -203,13 +261,19 @@ pub fn request(seat: &str, call: String, ask: Ask) -> wire::Request {
 /// The typed answer to each kind of request, from an outcome; the one that is not the kind asked for is garbled.
 pub mod expect {
     use super::{unexpected, AskError, ToStart};
-    use crate::wire::{answer::Outcome, ChildClosed, ChildOpened, ChildStopped, Seats, Sent};
+    use crate::wire::{answer::Outcome, ChildClosed, ChildOpened, ChildStopped, Seats, Sent, Told};
 
     pub fn to_start(outcome: Outcome) -> Result<ToStart, AskError> {
         match outcome {
             Outcome::Order(order) => Ok(ToStart::Order(order)),
             Outcome::NothingToStart(nothing) => Ok(ToStart::Nothing(nothing)),
             _ => Err(unexpected("what to start")),
+        }
+    }
+    pub fn told(outcome: Outcome) -> Result<Told, AskError> {
+        match outcome {
+            Outcome::Told(a) => Ok(a),
+            _ => Err(unexpected("tell a damaged record")),
         }
     }
     pub fn child_opened(outcome: Outcome) -> Result<ChildOpened, AskError> {
@@ -291,6 +355,20 @@ impl RunnerAsks for Direct {
                     .await?,
             )
         })
+    }
+    fn record_damaged(
+        &self,
+        call: String,
+        ask: RecordDamaged,
+    ) -> BoxFuture<'_, Result<Told, AskError>> {
+        Box::pin(async move { expect::told(self.ask(call, Ask::RecordDamaged(ask)).await?) })
+    }
+    fn run_ended_unrecorded(
+        &self,
+        call: String,
+        ask: RunEndedUnrecorded,
+    ) -> BoxFuture<'_, Result<Told, AskError>> {
+        Box::pin(async move { expect::told(self.ask(call, Ask::RunEndedUnrecorded(ask)).await?) })
     }
     fn text(&self, ask: Text) -> BoxFuture<'_, Result<TextHeld, AskError>> {
         Box::pin(async move { expect::text_held(self.ask(String::new(), Ask::Text(ask)).await?) })

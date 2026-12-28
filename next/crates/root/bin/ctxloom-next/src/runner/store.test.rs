@@ -1,0 +1,173 @@
+//! Which record cannot be opened for being damaged, and which for something that setting it aside would not mend.
+
+#![allow(
+    clippy::disallowed_methods,
+    reason = "a test makes files in its own directory and reads them back, to see what became of them"
+)]
+
+use std::os::unix::fs::PermissionsExt as _;
+use std::path::Path;
+
+use test_dir::TestDir;
+
+use super::*;
+
+fn fs() -> file_system::Os {
+    file_system::Os::new(os::host(), Path::new("/")).unwrap()
+}
+
+fn seat() -> SeatName {
+    SeatName::from("brisk-copper-moth")
+}
+
+/// A record that is no database is told as damaged, with the file and what the store said.
+#[tokio::test]
+async fn a_file_that_is_no_database_is_damaged() {
+    let dir = TestDir::new("store-damaged");
+    let file = dir.path().join("brisk-copper-moth.1.db");
+    std::fs::write(
+        &file,
+        b"this is not a database, and not even the size of a header",
+    )
+    .unwrap();
+    let told = check(&fs(), &seat(), &file).await.unwrap_err();
+    assert_eq!(told.code(), "ctxloom-next-run-record-damaged");
+    let args: std::collections::BTreeMap<_, _> = told
+        .args()
+        .into_iter()
+        .map(|(k, v)| (k.to_owned(), format!("{v:?}")))
+        .collect();
+    assert!(args["file"].contains("brisk-copper-moth.1.db"), "{args:?}");
+    assert!(args["seat"].contains("brisk-copper-moth"), "{args:?}");
+}
+
+/// No file is no fault, and a store that was made and closed opens.
+#[tokio::test]
+async fn a_missing_file_and_a_sound_store_open() {
+    let dir = TestDir::new("store-sound");
+    let missing = dir.path().join("gone.db");
+    check(&fs(), &seat(), &missing).await.unwrap();
+    let sound = dir.path().join("sound.db");
+    let held = connect::to_write(&sound, &connect::Settings::default())
+        .await
+        .unwrap();
+    held.close().await;
+    check(&fs(), &seat(), &sound).await.unwrap();
+}
+
+/// A file that cannot be read for want of a right is no damage: moving it away would mend nothing, and the person is not offered it.
+#[tokio::test]
+async fn a_file_without_the_right_to_read_it_is_not_damaged() {
+    let dir = TestDir::new("store-denied");
+    let file = dir.path().join("sound.db");
+    let held = connect::to_write(&file, &connect::Settings::default())
+        .await
+        .unwrap();
+    held.close().await;
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let readable = std::fs::File::open(&file).is_ok();
+    let told = check(&fs(), &seat(), &file).await;
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
+    if readable {
+        // Whoever may read it all the same (a superuser) cannot show the difference.
+        return;
+    }
+    let told = told.unwrap_err();
+    assert_ne!(told.code(), "ctxloom-next-run-record-damaged");
+}
+
+mod stop_first {
+    use std::sync::Mutex;
+
+    use angzarr_embedded::angzarr_proto::google::rpc::Code;
+    use angzarr_embedded::angzarr_proto::Any;
+    use angzarr_embedded::v1::CommandPage;
+
+    use super::super::*;
+
+    /// A coordinator that says in what order things were done: what it recorded, and what was acted on.
+    struct Said {
+        order: Arc<Mutex<Vec<&'static str>>>,
+        fails: bool,
+    }
+
+    impl CommandHandlerCoordinatorService for Said {
+        fn handle<'a>(
+            &'a self,
+            _: &'a CommandBook,
+            _: Deadline,
+        ) -> BoxFuture<'a, Result<CommandResult, CodedError>> {
+            Box::pin(async move {
+                if self.fails {
+                    self.order.lock().unwrap().push("could not record");
+                    Err(CodedError::new(Code::Internal, "disk-full", []))
+                } else {
+                    self.order.lock().unwrap().push("recorded");
+                    Ok(CommandResult::default())
+                }
+            })
+        }
+        fn handle_sync<'a>(
+            &'a self,
+            _: &'a HandleSyncRequest,
+            _: Deadline,
+        ) -> BoxFuture<'a, Result<CommandSyncResult, CodedError>> {
+            unreachable!("not used")
+        }
+        fn record<'a>(
+            &'a self,
+            _: &'a ReferenceBook,
+            _: Deadline,
+        ) -> BoxFuture<'a, Result<Accepted, CodedError>> {
+            unreachable!("not used")
+        }
+        fn record_sync<'a>(
+            &'a self,
+            _: &'a RecordSyncRequest,
+            _: Deadline,
+        ) -> BoxFuture<'a, Result<AcceptedSync, CodedError>> {
+            unreachable!("not used")
+        }
+    }
+
+    fn stop() -> CommandBook {
+        CommandBook {
+            cover: None,
+            page: Some(CommandPage {
+                payload: Some(Any {
+                    type_url: format!("/{STOP_RUN}"),
+                    value: Vec::new().into(),
+                }),
+                ..CommandPage::default()
+            }),
+        }
+    }
+
+    async fn order_of(fails: bool) -> Vec<&'static str> {
+        let order = Arc::new(Mutex::new(Vec::new()));
+        let acting = Arc::clone(&order);
+        let wrapped = ActsOnStop::over(
+            Said {
+                order: Arc::clone(&order),
+                fails,
+            },
+            Arc::new(move || acting.lock().unwrap().push("acted")),
+        );
+        let _ = wrapped.handle(&stop(), Deadline::NONE).await;
+        let done = order.lock().unwrap().clone();
+        done
+    }
+
+    /// The record knows of a stop before the agent does: what is recorded is acted on after, by the run's own reactor, and the stop
+    /// that comes first is the one that stops the hand-over of what waits.
+    #[tokio::test]
+    async fn a_stop_that_can_be_recorded_is_recorded_before_the_agent_is_touched() {
+        assert_eq!(order_of(false).await, ["recorded"]);
+    }
+
+    /// A stop that cannot be recorded (no room on the disk) is acted on all the same, after the record has said so.
+    #[tokio::test]
+    async fn a_stop_that_cannot_be_recorded_is_acted_on_after_the_refusal() {
+        assert_eq!(order_of(true).await, ["could not record", "acted"]);
+    }
+}

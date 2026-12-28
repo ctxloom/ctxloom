@@ -343,3 +343,69 @@ fn a_message_for_a_seat_at_its_limit_waits_for_the_restart() {
     assert_eq!(names(&events), ["MessageAccepted"], "no run is wished");
     assert_eq!(names(&w.fact(alarm("restart", 900))), ["RunWished"]);
 }
+
+#[test]
+fn a_run_whose_record_cannot_be_opened_is_no_crash_and_leaves_nothing_due() {
+    let mut w = World::working();
+    let mut fact = ended(RUN1, Ending::RecordDamaged, 100);
+    fact.detail = "run record cannot be opened".to_owned();
+    let events = w.fact(fact);
+    assert_eq!(names(&events), ["RunEnded"], "no restart, no giving up");
+    let SeatEvent::RunEnded(end) = &events[0] else {
+        panic!()
+    };
+    assert_eq!(end.cause, Cause::RecordDamaged);
+    assert_eq!(end.detail, "run record cannot be opened");
+    assert!(
+        w.state().again.is_empty(),
+        "nothing was given, so nothing is to be given again"
+    );
+}
+
+/// An upgrade is no crash: a child that was in a turn goes on at once, with what it was given given again (what its conversation holds
+/// is not), and nothing counts toward giving up; an idle child waits for its next message; a person's seat is left to its person.
+#[test]
+fn a_run_ended_for_an_upgrade_is_restarted_at_once_and_counts_no_try() {
+    let mut w = World::working();
+    let events = w.fact(ended(RUN1, Ending::Upgrade, 100));
+    assert_eq!(names(&events), ["RunEnded", "RestartDue"]);
+    let SeatEvent::RunEnded(end) = &events[0] else {
+        panic!()
+    };
+    assert_eq!(end.cause, Cause::Upgrade);
+    assert_eq!(
+        restart_due(&events),
+        RestartDue {
+            at: at(100),
+            tries: 0
+        },
+        "now, and no wait that grows"
+    );
+    assert_eq!(
+        w.state()
+            .again
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>(),
+        ["t1"]
+    );
+}
+
+/// An old agent that cannot be ended: the run never began, and is tried again a longest wait after, counting no try toward giving up.
+#[test]
+fn a_run_that_found_an_old_agent_it_cannot_end_is_tried_again_after_the_longest_wait() {
+    let mut w = World::working();
+    let events = w.fact(ended(RUN1, Ending::OldAgentRuns, 100));
+    assert_eq!(names(&events), ["RunEnded", "RestartDue"]);
+    let SeatEvent::RunEnded(end) = &events[0] else {
+        panic!()
+    };
+    assert_eq!(end.cause, Cause::OldAgentRuns);
+    let due = restart_due(&events);
+    assert_eq!(due.tries, 0, "no try counts toward giving up");
+    assert_eq!(
+        due.at,
+        at(100 + 60),
+        "the longest wait that the times of the seat say (60 seconds in these tests)"
+    );
+}

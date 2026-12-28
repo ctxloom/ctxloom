@@ -10,11 +10,13 @@ use seat::domain::{
 
 use crate::domain::*;
 use crate::table::{entry_name, failed, pool_of, root_of, sequence_of};
+use seat::words::Ending;
 
 /// The kinds of entry that this projector makes, as the column holds them.
 pub const PERMISSION: i64 = 1;
 pub const MAY_BE_LOST: i64 = 5;
 pub const GIVEN_UP: i64 = 6;
+pub const NOTICE: i64 = 7;
 
 #[derive(Clone, Debug, Default)]
 pub struct DefaultInbox {
@@ -93,11 +95,12 @@ impl DefaultInbox {
 async fn end_given_up(pool: &SqlitePool, ctx: &ProjectionContext, how: &str) -> Result<(), Bug> {
     sqlx::query(
         "INSERT OR IGNORE INTO inbox_marks (name, how, at)
-         SELECT name, ?, 0 FROM inbox_entries WHERE root = ? AND kind = ?",
+         SELECT name, ?, 0 FROM inbox_entries WHERE root = ? AND kind IN (?, ?)",
     )
     .bind(how)
     .bind(root_of(ctx))
     .bind(GIVEN_UP)
+    .bind(NOTICE)
     .execute(pool)
     .await
     .map(|_| ())
@@ -155,6 +158,13 @@ impl Inbox for DefaultInbox {
 
     async fn run_ended(&mut self, e: &RunEnded, ctx: &ProjectionContext) -> Result<(), Bug> {
         let pool = pool_of(self.pool.as_ref())?;
+        if matches!(e.ending, Ending::RecordDamaged | Ending::OldAgentRuns) {
+            // A notice, which ends when a run is wished for the seat again (what the person did about it, or a wake).
+            let what = e.detail.clone();
+            self.entry(ctx, &e.run, NOTICE, None, what.clone(), what)
+                .await
+                .map(drop)?;
+        }
         for id in &e.maybe_lost {
             let found =
                 sqlx::query("SELECT sender, text FROM inbox_texts WHERE root = ? AND id = ?")

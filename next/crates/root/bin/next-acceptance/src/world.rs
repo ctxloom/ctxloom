@@ -658,8 +658,16 @@ impl World {
                     }
                     // A run's end and the restart that follows it are written one after the other: lists that show every run ended and
                     // no start due may be between the two. What says that none is due is the program's alarm for giving the worker up,
-                    // which is on the clock at or after the end of the time. [inferred]
-                    if self.d.clock.dues().iter().any(|due| *due >= end) {
+                    // which is on the clock within a second of the end of the time (the scenarios end the time just before it, or just
+                    // after it). [inferred]
+                    let near = end.since_epoch().saturating_sub(Duration::from_secs(1));
+                    if self
+                        .d
+                        .clock
+                        .dues()
+                        .iter()
+                        .any(|due| due.since_epoch() >= near)
+                    {
                         return self.pass(end.since_epoch().saturating_sub(now.since_epoch()));
                     }
                 }

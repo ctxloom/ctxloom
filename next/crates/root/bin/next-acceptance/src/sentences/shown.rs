@@ -462,29 +462,28 @@ fn lists(t: &mut Vec<Sentence>) {
         })
     });
     sentence(t, r#"the seat list shows @Q with the title @Q"#, |w, a| {
-        let row = w.seat_row(a.get(1))?;
-        expect(row.title.as_deref() == Some(a.get(2)), || {
-            format!(
-                "{} has the title {:?}, not {:?}",
-                a.get(1),
-                row.title,
-                a.get(2)
-            )
+        let want = a.get(2).to_owned();
+        let title = super::titles::title_when(w, a.get(1), |t| t.as_deref() == Some(&want))?;
+        expect(title.as_deref() == Some(a.get(2)), || {
+            format!("{} has the title {:?}, not {:?}", a.get(1), title, a.get(2))
         })
     });
     sentence(
         t,
         r#"the seat list shows @Q with a title made from @Q"#,
         |w, a| {
-            let row = w.seat_row(a.get(1))?;
             // A title made by a model from a task: the stand-in's title is `re: <task>`, and it must have been made from this one.
+            let from = a.get(2).to_owned();
+            let title = super::titles::title_when(w, a.get(1), |t| {
+                t.as_deref().is_some_and(|t| t.contains(&from))
+            })?;
             expect(
-                row.title.as_deref().is_some_and(|t| t.contains(a.get(2))),
+                title.as_deref().is_some_and(|t| t.contains(a.get(2))),
                 || {
                     format!(
                         "{} has the title {:?}, which is not made from {:?}",
                         a.get(1),
-                        row.title,
+                        title,
                         a.get(2)
                     )
                 },

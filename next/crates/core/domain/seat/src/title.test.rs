@@ -266,3 +266,17 @@ fn only_the_person_asks_for_a_new_title_and_a_clear_conversation_with_no_message
         "the next conversation has no first message yet"
     );
 }
+
+#[test]
+fn a_notice_of_ctxloom_is_no_first_message_to_make_a_title_of() {
+    let mut w = World::new();
+    w.cmd(open_terminal()).expect("opened");
+    let mut notice = send("n1", Way::Wake, agent(BOSS));
+    notice.text.from = "ctxloom".to_owned();
+    assert!(
+        wanted(&w.cmd(notice).expect("accepted")).is_empty(),
+        "what ctxloom itself says titles nothing"
+    );
+    let events = w.cmd(send("m2", Way::Wake, person())).expect("accepted");
+    assert_eq!(wanted(&events), [(0, "text of m2".to_owned())]);
+}

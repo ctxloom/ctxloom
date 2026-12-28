@@ -12,6 +12,7 @@ mod one_off;
 mod seats;
 mod shown;
 mod then;
+mod titles;
 mod upgrades;
 mod watch;
 mod when;
@@ -83,6 +84,7 @@ fn table() -> &'static [Sentence] {
     TABLE.get_or_init(|| {
         let mut table = Vec::new();
         // The specific first: what looks at (then), what does (when), and last what sets up, whose "its agent ..." takes the rest.
+        titles::add(&mut table);
         clear::add(&mut table);
         upgrades::add(&mut table);
         shown::add(&mut table);

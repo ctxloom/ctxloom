@@ -265,6 +265,23 @@ impl Driver {
         self.bin.join(format!("claude-{role}"))
     }
 
+    /// `claude` on the daemon's path is the stand-in of the model that ctxloom asks for itself (a title): the agent `title` of the test home.
+    fn write_model_wrapper(&self) {
+        let Some(stand_in) = &self.stand_in else {
+            return;
+        };
+        let script = format!(
+            "#!/bin/sh\nCTXLOOM_NEXT_TEST_HOME='{}'\nexport CTXLOOM_NEXT_TEST_HOME\nexec '{}' \"$@\"\n",
+            self.test.display(),
+            stand_in.display()
+        );
+        let path = self.bin.join("claude");
+        std::fs::write(&path, script).expect("the model's program");
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
+            .expect("executable");
+    }
+
     fn write_wrapper(&self, role: &str) {
         let Some(stand_in) = &self.stand_in else {
             return;
@@ -361,6 +378,7 @@ impl Driver {
     pub fn write_files(&self) {
         std::fs::create_dir_all(self.data.join("roles")).expect("roles folder");
         std::fs::create_dir_all(&self.guidance_dir).expect("guidance folder");
+        self.write_model_wrapper();
         for role in &self.roles {
             self.write_wrapper(&role.name);
             for (i, text) in role.guidance.iter().enumerate() {
@@ -403,7 +421,9 @@ impl Driver {
                 seat_test_support::TEST_HOME_VARIABLE.into(),
                 self.test.display().to_string(),
             ),
-            ("PATH".into(), path),
+            // The stand-in of the model that ctxloom asks for itself comes first, as `claude`; and a login by name, which no one sees.
+            ("PATH".into(), format!("{}:{path}", self.bin.display())),
+            ("CLAUDE_CODE_OAUTH_TOKEN".into(), "test-login".into()),
             ("TERM".into(), "xterm".into()),
             // The person's times are in the machine's zone, which the program reads once; a test home's is UTC.
             ("TZ".into(), "UTC".into()),

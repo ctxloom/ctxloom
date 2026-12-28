@@ -256,8 +256,12 @@ impl DefaultSeat {
             text: cmd.text.clone(),
             run: posted,
         });
-        // The first message of a conversation is what its title is made of, asked for once for the conversation.
-        if !self.title_asked.contains(&self.cleared) && self.kind != Some(Kind::OneOff) {
+        // The first message of a conversation is what its title is made of, asked for once for the conversation. What ctxloom itself
+        // says (a notice) is no part of the work, and titles nothing. [inferred]
+        if !self.title_asked.contains(&self.cleared)
+            && self.kind != Some(Kind::OneOff)
+            && cmd.text.from != "ctxloom"
+        {
             emits = emits.and(TitleWanted {
                 key: self.cleared,
                 text: cmd.text.text.clone(),

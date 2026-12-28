@@ -945,7 +945,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
     Nobody waits for it, so it need not fail; and nobody would ask for it a
     second time.
 
-    @pending
     Scenario: A title that met the limit is made when the limit has lifted
       # new: from the owner's answer on one-off requests, of which this is the exception.
       Given the agent's provider will answer that its usage limit is reached, and names the time at which it lifts
@@ -1517,7 +1516,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
 
     A title that is no longer true is worse than none.
 
-    @pending
     Scenario Outline: After a clear, the title is that of the new conversation
       # new: from the design. Both origins of a title.
       Given a child "brisk-copper-moth" that was first asked to "check the tests", <titled>
@@ -1530,6 +1528,11 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
         | titled                                                     | title          |
         | and whose title "Checking tests" was made from that        | Checking tests |
         | and whose title Alice has then set by hand to "Night work" | Night work     |
+
+    Scenario: The model that makes a title is asked a question and given nothing else
+      # new: the Captain's decision of 27 December: what ctxloom asks of a model for itself runs without tools.
+      Given a child "brisk-copper-moth" that was first asked to "check the tests", and whose title "Checking tests" was made from that
+      Then the model of a title was given no tool, no server, no hook, no session and no login file, and the request on its input
 
   @SET-TIMES
   Rule: Every time after which ctxloom acts by itself is a setting, and a message that names it says it as it is set.

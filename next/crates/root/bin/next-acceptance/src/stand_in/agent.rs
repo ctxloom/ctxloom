@@ -168,6 +168,9 @@ pub fn main(args: Vec<String>, env: &dyn Fn(&str) -> Option<String>) -> i32 {
         );
         return 2;
     };
+    if super::question::is_question(&args) {
+        return super::question::main(&args, &test_home, env);
+    }
     let cwd = env("PWD").unwrap_or_else(|| "/".into());
     let id = identity(env, &args, &test_home, &cwd);
     let dir = AgentDir::of(&test_home, &id);

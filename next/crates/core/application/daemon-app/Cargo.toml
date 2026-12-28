@@ -31,6 +31,8 @@ uuid.workspace = true
 words.workspace = true
 
 [dev-dependencies]
+angzarr-ports.workspace = true
+test-dir.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time"] }
 
 [build-dependencies]

@@ -1438,6 +1438,9 @@ struct Taking {
     answered: Vec<run::domain::Answered>,
 }
 
+/// What the seat is told of a turn that a stop cut: the turn has no answer, and it is no failure to read one.
+const CUT_BY_STOP: &str = "[this turn was cut by a stop, and has no answer]";
+
 impl Taking {
     /// What the conversation said of the messages given before, put into the order of the run: the lacking are new, the held are taken
     /// (and gone on with, unless their turn is over, or the run before ended on purpose with them: `cut`).
@@ -1464,7 +1467,7 @@ impl Taking {
             if !cut_held.is_empty() {
                 taking.answered.push(run::domain::Answered {
                     messages: cut_held,
-                    text: String::new(),
+                    text: CUT_BY_STOP.to_owned(),
                 });
             }
         }

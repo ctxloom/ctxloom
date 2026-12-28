@@ -108,6 +108,10 @@ fn a_held_message_that_a_stop_cut_is_done_and_one_that_a_crash_lost_is_gone_on_w
     );
     assert_eq!(stop.answered.len(), 1);
     assert_eq!(stop.answered[0].messages, ["m1"]);
+    assert_eq!(
+        stop.answered[0].text, "[this turn was cut by a stop, and has no answer]",
+        "said as it was: cut by the stop"
+    );
     assert!(!stop.texts[1].retry, "m2 was never taken: given as new");
     assert!(stop.texts[0].retry);
 

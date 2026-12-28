@@ -103,17 +103,17 @@ pub const BUILD_FOLDERS: [&str; 6] = [
     "__pycache__",
 ];
 
-/// How much of what version control ignores, outside the build folders, is kept for `[inferred]`: 1 MiB in all.
+/// How much of what version control ignores, outside the build folders, is kept for `[inferred]`: 1 MiB for one file.
 pub const IGNORED_BYTES: u64 = 1024 * 1024;
 
 /// What a close does with the files that version control ignores. An ignored file that is small and outside the build folders (a
-/// key, a local setting) is not thrown away unseen: it keeps the folder. A file in a build folder, and ignored files that together
-/// are larger than `max_bytes`, go with the folder.
+/// key, a local setting) is not thrown away unseen: it keeps the folder. A file in a build folder, and an ignored file larger
+/// than `max_bytes`, go with the folder (each file is judged by itself).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct IgnoredRule {
     /// A path with a part of one of these names is build output.
     pub build_folders: Vec<String>,
-    /// The ignored files outside them are kept while they are no more than this in all.
+    /// An ignored file outside them is kept while it is no more than this.
     pub max_bytes: u64,
 }
 

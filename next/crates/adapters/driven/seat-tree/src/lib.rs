@@ -15,7 +15,9 @@
 //! files, a nested repository as its folder. Ignored files do not count as
 //! unsaved, but small ones outside the build folders keep the folder too and
 //! are named (an `IgnoredRule` says which folders are build output and how
-//! much is small); build output and larger ones go with it. Submodules are
+//! large one file may be and still count as small); build output and larger
+//! files go with it. Each file is judged by itself, never by a sum; what
+//! cannot be read keeps the folder. Submodules are
 //! not filled in a new tree (git does not), and one that is filled in keeps
 //! its folder, because git refuses to remove a worktree that holds one.
 //!
@@ -24,6 +26,7 @@
 
 mod git;
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -106,9 +109,10 @@ impl GitSeatTrees {
         }
     }
 
-    /// The files that version control ignores in `folder`, outside the build folders, when they are no more than `rule.max_bytes` in
-    /// all: their paths, sorted. Empty when there are none, or when they are more than that (those go with the folder). A folder that
-    /// is ignored whole is walked, and not past the size: a link is one file of its own length, never followed.
+    /// The files that version control ignores in `folder`, outside the build folders, that are no more than `rule.max_bytes` each:
+    /// their paths, sorted, each once. Every file is judged by itself, so a large log beside a small key does not take the key
+    /// with it. A folder that is ignored whole is walked; a link is one file of its own length, never followed. Git lists a file in
+    /// an untracked folder at every level of it, which is why the paths are a set.
     fn small_ignored(
         &self,
         git: &Git<'_>,
@@ -119,14 +123,17 @@ impl GitSeatTrees {
             path.split('/')
                 .any(|part| rule.build_folders.iter().any(|b| b == part))
         };
-        let mut found: Vec<String> = Vec::new();
-        let mut total: u64 = 0;
+        let mut found: BTreeSet<String> = BTreeSet::new();
+        let mut seen: BTreeSet<String> = BTreeSet::new();
         let mut pending: Vec<String> = git
             .ignored(folder)?
             .into_iter()
             .filter(|entry| !in_build_folder(entry))
             .collect();
         while let Some(entry) = pending.pop() {
+            if !seen.insert(entry.trim_end_matches('/').to_owned()) {
+                continue;
+            }
             let path = folder.join(&entry);
             let meta = self.files(&path, self.fs.symlink_metadata(&path))?;
             if meta.kind == file_system::Kind::Dir {
@@ -139,14 +146,11 @@ impl GitSeatTrees {
                 }
                 continue;
             }
-            total = total.saturating_add(meta.len);
-            if total > rule.max_bytes {
-                return Ok(Vec::new());
+            if meta.len <= rule.max_bytes {
+                found.insert(entry);
             }
-            found.push(entry);
         }
-        found.sort();
-        Ok(found)
+        Ok(found.into_iter().collect())
     }
 
     /// The trees' folder, made, real, and outside every repository.
@@ -357,7 +361,15 @@ impl SeatTrees for GitSeatTrees {
         if !files.is_empty() {
             return kept(KeptBecause::Unsaved { files });
         }
-        let files = self.small_ignored(&git, &folder, ignored)?;
+        // What cannot be read cannot be judged: the folder stays `[inferred]`.
+        let files = match self.small_ignored(&git, &folder, ignored) {
+            Ok(files) => files,
+            Err(e) => {
+                return kept(KeptBecause::GitRefused {
+                    why: format!("the ignored files could not be read: {e}"),
+                })
+            }
+        };
         if !files.is_empty() {
             return kept(KeptBecause::SmallIgnored { files });
         }

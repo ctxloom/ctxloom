@@ -5,7 +5,7 @@ use seat_rules::MessageId;
 use crate::convert::{message_ids, patience_of, rule_way};
 use crate::default_seat::{DefaultSeat, Due, Live, Streak};
 use crate::domain::*;
-use crate::words::TurnEnd;
+use words::domain::TurnEnd;
 
 impl DefaultSeat {
     pub(crate) fn fold_stop_wished(&mut self, event: &StopWished) {

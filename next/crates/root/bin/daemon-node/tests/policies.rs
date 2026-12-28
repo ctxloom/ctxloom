@@ -175,7 +175,7 @@ async fn refused_and_given_by_the_next(end_first: bool) {
         .record_run_over(run::domain::RunRoot::of(
             angzarr_embedded::v1::Uuid::from_bytes(seat_rules::run_root(&run)),
         ))
-        .ending(run::words::Ending::Killed)
+        .ending(words::domain::Ending::Killed)
         .code(0)
         .signal(9)
         .detail("")
@@ -185,7 +185,7 @@ async fn refused_and_given_by_the_next(end_first: bool) {
 
     let ends = async {
         runner
-            .ends(&child, &run, seat::words::Ending::Killed, 1_000_000)
+            .ends(&child, &run, words::domain::Ending::Killed, 1_000_000)
             .await;
     };
     let post = {

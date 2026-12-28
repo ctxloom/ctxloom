@@ -10,7 +10,7 @@ use seat::domain::{
 
 use crate::domain::*;
 use crate::table::{entry_name, failed, pool_of, root_of, sequence_of};
-use seat::words::Ending;
+use words::domain::Ending;
 
 /// The kinds of entry that this projector makes, as the column holds them.
 pub const PERMISSION: i64 = 1;

@@ -4,9 +4,9 @@
 use std::time::{Duration, UNIX_EPOCH};
 
 use run::domain::{RunEvent, RunOver};
-use run::words::{Ending, TurnEnd};
 use runner_app::LIMIT_UNTIL;
 use seat_cli::{OneOffEnd, OneOffHow};
+use words::domain::{Ending, TurnEnd};
 
 use super::life::Ended;
 

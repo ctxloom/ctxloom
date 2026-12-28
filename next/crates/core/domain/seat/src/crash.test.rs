@@ -2,7 +2,7 @@
 
 use crate::domain::*;
 use crate::testing::*;
-use crate::words::{Ending, TurnEnd, Way};
+use words::domain::{Ending, TurnEnd, Way};
 
 fn restart_due(events: &[SeatEvent]) -> RestartDue {
     events

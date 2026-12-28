@@ -422,7 +422,7 @@ impl World {
     async fn open_seat(&self, run: &str) {
         use angzarr_embedded::markup::AggregateRoot as _;
         use seat::domain::{Kind, Made, SeatClient, SeatRoot, Times, Worktree, WorktreeRecord};
-        use seat::words::{Loadout, Text, Way};
+        use words::domain::{Loadout, Text, Way};
         let secs = angzarr_embedded::SignedDuration::from_secs;
         let sent = SeatClient::new(Arc::clone(&self.seat_app))
             .open_seat(SeatRoot::of(ids::seat_root(&SeatName::from(SEAT))))
@@ -807,10 +807,10 @@ async fn what_a_runner_could_not_tell_its_seat_is_kept_and_sent_in_order_and_onc
     let secs = angzarr_embedded::SignedDuration::from_secs;
     SeatClient::new(Arc::clone(&world.seat_app))
         .send_to_seat(SeatRoot::of(ids::seat_root(&SeatName::from(SEAT))))
-        .text(seat::words::Text {
+        .text(words::domain::Text {
             id: "m2".into(),
             text: "again".into(),
-            way: seat::words::Way::Wake,
+            way: words::domain::Way::Wake,
             from: "alice".into(),
             retry: false,
         })
@@ -838,10 +838,10 @@ async fn what_a_runner_could_not_tell_its_seat_is_kept_and_sent_in_order_and_onc
     world.pause_seat().await;
     RunClient::new(Arc::clone(&world.seat_app))
         .post_message(ids::run_root(&RunId::from("brisk-copper-moth.1")))
-        .text(run::words::Text {
+        .text(words::domain::Text {
             id: "m2".into(),
             text: "again".into(),
-            way: run::words::Way::Wake,
+            way: words::domain::Way::Wake,
             from: "alice".into(),
             retry: false,
         })
@@ -893,10 +893,10 @@ async fn a_report_that_waited_behind_a_report_set_aside_is_told_when_the_daemon_
     let secs = angzarr_embedded::SignedDuration::from_secs;
     SeatClient::new(Arc::clone(&world.seat_app))
         .send_to_seat(SeatRoot::of(ids::seat_root(&SeatName::from(SEAT))))
-        .text(seat::words::Text {
+        .text(words::domain::Text {
             id: "m2".into(),
             text: "again".into(),
-            way: seat::words::Way::Wake,
+            way: words::domain::Way::Wake,
             from: "alice".into(),
             retry: false,
         })
@@ -923,10 +923,10 @@ async fn a_report_that_waited_behind_a_report_set_aside_is_told_when_the_daemon_
     world.pause_seat().await;
     RunClient::new(Arc::clone(&world.seat_app))
         .post_message(ids::run_root(&RunId::from("brisk-copper-moth.1")))
-        .text(run::words::Text {
+        .text(words::domain::Text {
             id: "m2".into(),
             text: "again".into(),
-            way: run::words::Way::Wake,
+            way: words::domain::Way::Wake,
             from: "alice".into(),
             retry: false,
         })
@@ -1226,10 +1226,10 @@ async fn a_child_with_nothing_to_hand_over_is_started_takes_the_next_message_and
     assert!(world.agent().events_of("received").is_empty());
     RunClient::new(Arc::clone(&world.seat_app))
         .post_message(ids::run_root(&RunId::from("brisk-copper-moth.1")))
-        .text(run::words::Text {
+        .text(words::domain::Text {
             id: "m2".into(),
             text: "again".into(),
-            way: run::words::Way::Wake,
+            way: words::domain::Way::Wake,
             from: "alice".into(),
             retry: false,
         })

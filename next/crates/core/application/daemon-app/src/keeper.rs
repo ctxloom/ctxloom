@@ -12,7 +12,6 @@ use seat::domain::{
     ResumeSeatRefuses, RetitleSeatRefuses, SeatClient, SeatEvent, SendToSeatRefuses,
     StopSeatRefuses,
 };
-use seat::words::Way as WordsWay;
 use seat_list::{
     ended_after, entries, list, mark_entry, messages_of, row_named, runs_of, turn_has_ended,
     turns_of, Marks,
@@ -24,6 +23,7 @@ use seat_ports::{
     WatchCursor, Watched, Way,
 };
 use seat_rules::{seat_root, MessageId};
+use words::domain::Way as WordsWay;
 
 use crate::core::{command_id, person_call, text_of, times_of, Core, Denied, Opened, Opening};
 use crate::default_close_tree::site_of;
@@ -482,10 +482,10 @@ impl Keeper {
                     .await
                     .map_err(unavailable)?;
                 let how = match done.how {
-                    run::words::TurnEnd::Answered => seat_ports::TurnHow::Answered,
-                    run::words::TurnEnd::Failed => seat_ports::TurnHow::Failed,
-                    run::words::TurnEnd::Cut => seat_ports::TurnHow::Cut,
-                    run::words::TurnEnd::Limit => seat_ports::TurnHow::Limit,
+                    words::domain::TurnEnd::Answered => seat_ports::TurnHow::Answered,
+                    words::domain::TurnEnd::Failed => seat_ports::TurnHow::Failed,
+                    words::domain::TurnEnd::Cut => seat_ports::TurnHow::Cut,
+                    words::domain::TurnEnd::Limit => seat_ports::TurnHow::Limit,
                 };
                 all.push((
                     number(run),
@@ -914,7 +914,7 @@ const MOST_PASSES: usize = 8;
 fn loadout_of(
     admitted: &crate::ports::Admitted,
     facts: &crate::facts::SeatFacts,
-) -> seat::words::Loadout {
+) -> words::domain::Loadout {
     crate::core::loadout_of(admitted, &facts.folder(), &facts.loadout.branch)
 }
 

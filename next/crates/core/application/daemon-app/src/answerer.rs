@@ -15,9 +15,9 @@ use seat::domain::{
     Caller, ClearSeatRefuses, CloseSeatRefuses, Origin, SeatClient, SendToSeatRefuses,
     StopSeatRefuses,
 };
-use seat::words::Way as WordsWay;
 use seat_list::list;
 use seat_ports::StateKind;
+use words::domain::Way as WordsWay;
 use words::wire::Way as WireWay;
 
 use crate::child_told::{child_told, Works};
@@ -166,7 +166,7 @@ impl Answerer {
     }
 
     async fn record_damaged(&self, who: Who, ask: RecordDamaged) -> Result<Told, Refusal> {
-        use seat::words::Ending;
+        use words::domain::Ending;
         if who.seat != seat_of(&ask.run) {
             return Err(no_seat(&who.seat));
         }
@@ -204,7 +204,7 @@ impl Answerer {
         who: Who,
         ask: RunEndedUnrecorded,
     ) -> Result<Told, Refusal> {
-        use seat::words::Ending;
+        use words::domain::Ending;
         if who.seat != seat_of(&ask.run) {
             return Err(no_seat(&who.seat));
         }

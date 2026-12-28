@@ -192,14 +192,22 @@ impl Seat for DefaultSeat {
         fact: &RecordRunEnded,
         _: &Context,
     ) -> Result<RecordRunEndedEmits, Bug> {
-        Ok(self.decide_run_ended(fact).into())
+        Ok(self
+            .decide_run_ended(fact)
+            .into_iter()
+            .map(RecordRunEndedEmits::from)
+            .collect())
     }
     fn record_runner_gone(
         &self,
         fact: &RecordRunnerGone,
         _: &Context,
     ) -> Result<RecordRunnerGoneEmits, Bug> {
-        Ok(self.decide_runner_gone(fact).into())
+        Ok(self
+            .decide_runner_gone(fact)
+            .into_iter()
+            .map(RecordRunEndedEmits::from)
+            .collect())
     }
     fn record_alarm(&self, fact: &RecordAlarm, ctx: &Context) -> Result<SeatRecordAlarmEmits, Bug> {
         Ok(self.decide_alarm(fact, ctx))

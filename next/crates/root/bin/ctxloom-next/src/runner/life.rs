@@ -75,7 +75,7 @@ impl Ended {
         Ended {
             code: 0,
             over: RunOver {
-                ending: run::words::Ending::Exited,
+                ending: words::domain::Ending::Exited,
                 code: 0,
                 signal: 0,
                 detail: String::new(),
@@ -193,7 +193,7 @@ fn ended(events: &[RunEvent]) -> Option<RunOver> {
 /// The end code of the program: the agent's own, as a shell tells it.
 fn code_of(over: &RunOver) -> u8 {
     // An end for an upgrade is ctxloom's own, told to the person: the agent's code (it was ended) says nothing of failure.
-    if over.ending == run::words::Ending::Upgrade {
+    if over.ending == words::domain::Ending::Upgrade {
         return 0;
     }
     let code = match over.signal {
@@ -538,9 +538,9 @@ fn order_parts(
     order: Order,
 ) -> Result<
     (
-        run::words::Loadout,
+        words::domain::Loadout,
         String,
-        Vec<run::words::Text>,
+        Vec<words::domain::Text>,
         Vec<String>,
     ),
     Failure,
@@ -548,13 +548,14 @@ fn order_parts(
     let loadout = order
         .loadout
         .ok_or_else(|| failed("the order", "it holds no loadout"))?;
-    let loadout = run::words::Loadout::try_from(loadout)
+    let loadout = words::domain::Loadout::try_from(loadout)
         .map_err(|e| failed("the order's loadout", format!("{e:?}")))?;
     let texts = order
         .texts
         .into_iter()
         .map(|t| {
-            run::words::Text::try_from(t).map_err(|e| failed("the order's text", format!("{e:?}")))
+            words::domain::Text::try_from(t)
+                .map_err(|e| failed("the order's text", format!("{e:?}")))
         })
         .collect::<Result<Vec<_>, _>>()?;
     Ok((loadout, order.resume, texts, order.cut))
@@ -1088,7 +1089,7 @@ fn reason_to_stop(
     // A turn that ended at the provider's usage limit is not the end of the request's answer: the run ends by the limit, with its time.
     events
         .iter()
-        .any(|e| matches!(e, RunEvent::TurnEnded(t) if t.how != run::words::TurnEnd::Limit))
+        .any(|e| matches!(e, RunEvent::TurnEnded(t) if t.how != words::domain::TurnEnd::Limit))
         .then_some(None)
 }
 
@@ -1382,7 +1383,7 @@ async fn watch_upgrade(
 /// A person's seat that was ended for an upgrade: nothing can start an agent on her terminal for her, so she is told how, in words
 /// that say it was no failure.
 fn tell_upgrade(args: &Args, over: &RunOver) {
-    if over.ending == run::words::Ending::Upgrade && args.at == SeatedAt::Terminal {
+    if over.ending == words::domain::Ending::Upgrade && args.at == SeatedAt::Terminal {
         eprintln!(
             "{}",
             crate::messages::say(&NextError::RunEndedForUpgrade {
@@ -1453,7 +1454,7 @@ async fn finish(host: &Host<'_>, args: &Args, mut end: Ending) -> Result<(), Fai
 /// and the ones it cannot say anything of stay marked as a retry. Decided here, before the run gives anything, and recorded in the
 /// run's first event: a runner that is killed in between asks the same conversation again and comes to the same answer.
 struct Taking {
-    texts: Vec<run::words::Text>,
+    texts: Vec<words::domain::Text>,
     taken: Vec<String>,
     answered: Vec<run::domain::Answered>,
 }
@@ -1497,9 +1498,9 @@ impl Taking {
 fn taking(
     host: &Host<'_>,
     args: &Args,
-    loadout: &run::words::Loadout,
+    loadout: &words::domain::Loadout,
     resume: &str,
-    texts: Vec<run::words::Text>,
+    texts: Vec<words::domain::Text>,
     cut: &[String],
 ) -> Result<Taking, Failure> {
     // Every text is asked of the conversation, not only those marked as a retry: the seat may never have heard that the run before
@@ -1537,7 +1538,7 @@ fn taking(
 fn resumable(
     host: &Host<'_>,
     args: &Args,
-    loadout: &run::words::Loadout,
+    loadout: &words::domain::Loadout,
     resume: String,
 ) -> Result<String, Failure> {
     if resume.is_empty() {
@@ -1570,7 +1571,7 @@ async fn begin(
     // What the program takes is known to the program's own body: the run lowers a message to what it takes.
     loadout.ways = ways
         .iter()
-        .filter_map(|way| run::words::Way::try_from(way.to_wire()).ok())
+        .filter_map(|way| words::domain::Way::try_from(way.to_wire()).ok())
         .collect();
     let resume = resumable(host, args, &loadout, resume)?;
     let taking = taking(host, args, &loadout, &resume, texts, &cut)?;

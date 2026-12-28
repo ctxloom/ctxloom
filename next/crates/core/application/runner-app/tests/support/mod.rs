@@ -21,7 +21,6 @@ use angzarr_embedded_host::{App, TokioSpawn, TokioTime};
 use angzarr_store_sqlite::{connect, SqliteStore};
 use run::default_run::DefaultRun;
 use run::domain::{RunClient, RunEvent, RunRoot};
-use run::words::{Loadout, Text, Way};
 use runner_app::default_asker::DefaultAsker;
 use runner_app::default_clearer::DefaultClearer;
 use runner_app::default_feeder::DefaultFeeder;
@@ -32,6 +31,7 @@ use seat_ports::{
     AgentBody, Clock, DoorAddress, HandOver, NotGiven, RunId, RunRecord, SeatName, SeatedAt,
     StartError, StartOrder,
 };
+use words::domain::{Loadout, Text, Way};
 
 /// A clock that only the test moves: `sleep_until` waits for the moment to come, with no real time in it.
 pub struct TestClock {

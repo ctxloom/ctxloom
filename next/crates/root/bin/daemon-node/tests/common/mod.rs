@@ -758,11 +758,11 @@ impl Runner {
             panic!("nothing to start")
         };
         let loadout =
-            run::words::Loadout::try_from(order.loadout.expect("a loadout")).expect("words");
-        let texts: Vec<run::words::Text> = order
+            words::domain::Loadout::try_from(order.loadout.expect("a loadout")).expect("words");
+        let texts: Vec<words::domain::Text> = order
             .texts
             .into_iter()
-            .map(|t| run::words::Text::try_from(t).expect("a text"))
+            .map(|t| words::domain::Text::try_from(t).expect("a text"))
             .collect();
         let sent = self
             .run()
@@ -778,7 +778,7 @@ impl Runner {
     }
 
     /// The run is over in this runner's store, and the seat is told it ended.
-    pub async fn ends(&self, seat: &str, run: &str, ending: seat::words::Ending, at: u64) {
+    pub async fn ends(&self, seat: &str, run: &str, ending: words::domain::Ending, at: u64) {
         let told = self
             .seat()
             .record_run_ended(daemon_app::shop::root(seat))

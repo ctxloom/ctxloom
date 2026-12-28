@@ -104,7 +104,7 @@ async fn a_runner_that_ended_and_said_so_is_not_a_gone_one_when_its_lock_is_free
     let lock = world.take(&child);
     runner.connected(&child, &run, pid()).await;
     runner
-        .ends(&child, &run, seat::words::Ending::Exited, 1_000_000)
+        .ends(&child, &run, words::domain::Ending::Exited, 1_000_000)
         .await;
     quiet(&node).await;
     drop(lock);

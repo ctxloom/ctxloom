@@ -3,32 +3,7 @@
 //! The decisions are pure. Whatever one needs beyond the stream's state comes in the command or the fact
 //! (see `seat.proto`); nothing reads a setting, a file or a clock.
 
-pub mod wire {
-    include!(concat!(env!("OUT_DIR"), "/ctxloom.next.seat.v1.rs"));
-}
-pub mod words {
-    include!(concat!(env!("OUT_DIR"), "/ctxloom.next.words.v1.domain.rs"));
-}
-#[expect(
-    clippy::large_enum_variant,
-    reason = "the generated enums hold a Loadout by value in SeatOpened and OpenSeat; they are built once for each seat"
-)]
-#[allow(
-    clippy::too_many_lines,
-    reason = "the generated refusals of a seat with a score of commands"
-)]
-pub mod domain {
-    include!(concat!(env!("OUT_DIR"), "/ctxloom.next.seat.v1.domain.rs"));
-}
-#[allow(
-    clippy::too_many_lines,
-    reason = "the generated adapter of a component with twelve commands and facts"
-)]
-mod generated {
-    include!(concat!(env!("OUT_DIR"), "/angzarr-adapters.rs"));
-}
-pub use generated::adapters;
-include!(concat!(env!("OUT_DIR"), "/angzarr-register.rs"));
+angzarr_embedded::include_generated!();
 
 mod apply;
 mod asks;

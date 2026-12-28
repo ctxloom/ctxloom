@@ -10,8 +10,8 @@ use std::time::Duration;
 use angzarr_embedded::v1::Uuid;
 use futures::future::BoxFuture;
 use run::domain::{RunClient, RunRoot};
-use run::words::{Ending, TurnEnd};
 use seat_ports::{RecordError, RunRecord, Seen};
+use words::domain::{Ending, TurnEnd};
 
 /// How long a fact is given to be recorded: the run's own store is in this process.
 const WITHIN: Duration = Duration::from_secs(10);

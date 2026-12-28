@@ -98,7 +98,7 @@ async fn a_childs_plain_answer_reaches_nobody_by_itself() {
         .record_turn_done(daemon_app::shop::root(&child))
         .run(&run)
         .messages(vec![task.clone()])
-        .how(seat::words::TurnEnd::Answered)
+        .how(words::domain::TurnEnd::Answered)
         .text("all green, boss")
         .turn(1)
         .pieces(0)

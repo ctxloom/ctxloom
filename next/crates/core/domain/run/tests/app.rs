@@ -12,7 +12,7 @@ use angzarr_embedded_host::{App, TokioSpawn, TokioTime};
 use angzarr_store_sqlite::{connect, SqliteStore};
 use run::default_run::DefaultRun;
 use run::domain::{RunClient, RunEvent, RunRoot};
-use run::words::{Ending, Loadout, Text, TurnEnd, Way};
+use words::domain::{Ending, Loadout, Text, TurnEnd, Way};
 
 type Shop = App<Arc<SqliteStore>>;
 

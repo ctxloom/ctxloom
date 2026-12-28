@@ -5,7 +5,7 @@ use angzarr_embedded::v1::EventPage;
 use angzarr_embedded::Payload as _;
 use prost::Message as _;
 use run::domain::{RunEvent, RunOver};
-use run::words::TurnEnd;
+use words::domain::TurnEnd;
 
 /// A turn that ended, as the run recorded it.
 #[derive(Clone, Debug, PartialEq, Eq)]

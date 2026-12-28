@@ -7,7 +7,7 @@ use angzarr_embedded::{SignedDuration, Timestamp};
 use seat_rules::{At, MessageId, Patience, Way as RuleWay};
 
 use crate::domain::Times;
-use crate::words::Way;
+use words::domain::Way;
 
 pub(crate) fn at_of(moment: Timestamp) -> At {
     let since = moment.duration_since(Timestamp::UNIX_EPOCH);

@@ -5,24 +5,7 @@
 //! A projection may be behind: a command that changes something and then shows it waits for the projector by name
 //! (`handle_sync`), which is [`SEAT_LIST`], [`TRANSCRIPT`] and [`INBOX`].
 
-pub mod wire {
-    include!(concat!(env!("OUT_DIR"), "/ctxloom.next.seatlist.v1.rs"));
-}
-pub mod domain {
-    include!(concat!(
-        env!("OUT_DIR"),
-        "/ctxloom.next.seatlist.v1.domain.rs"
-    ));
-}
-#[allow(
-    clippy::too_many_lines,
-    reason = "the generated adapters of three projectors that follow a score of events"
-)]
-mod generated {
-    include!(concat!(env!("OUT_DIR"), "/angzarr-adapters.rs"));
-}
-pub use generated::adapters;
-include!(concat!(env!("OUT_DIR"), "/angzarr-register.rs"));
+angzarr_embedded::include_generated!();
 
 pub mod default_inbox;
 pub mod default_seat_list;

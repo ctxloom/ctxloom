@@ -2,7 +2,7 @@
 
 use crate::domain::*;
 use crate::testing::*;
-use crate::words::Way;
+use words::domain::Way;
 
 fn refusal<R: std::any::Any + Clone>(told: Told) -> R {
     told.expect_err("refused")

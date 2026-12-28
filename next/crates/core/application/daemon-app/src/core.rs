@@ -15,10 +15,10 @@ use seat::domain::{
     Caller, Kind, Made, OpenSeatRefuses, Origin, SeatEvent, SendToSeatRefuses, Times, Why, Without,
     Worktree, WorktreeRecord,
 };
-use seat::words::{Loadout, Text, Way};
 use seat_ports::{Moment, Refusal};
 use seat_rules::run_id;
 use tree_ports::{NoTree, Placement, TreeAnswer};
+use words::domain::{Loadout, Text, Way};
 
 use crate::default_close_tree::site_of;
 use crate::facts::SeatFacts;

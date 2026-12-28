@@ -134,7 +134,7 @@ async fn a_run_wished_while_the_lock_of_the_run_before_is_held_is_started_when_t
     let lock = world.take(&child);
     runner.connected(&child, &run, pid()).await;
     runner
-        .ends(&child, &run, seat::words::Ending::Killed, 1_000_001)
+        .ends(&child, &run, words::domain::Ending::Killed, 1_000_001)
         .await;
     wait_for_event(&node, &child, "RunEnded", 1).await;
     quiet(&node).await;
@@ -169,7 +169,7 @@ async fn a_start_that_waited_for_the_lock_when_the_daemon_died_is_made_by_the_ne
     let lock = world.take(&child);
     runner.connected(&child, &run, pid()).await;
     runner
-        .ends(&child, &run, seat::words::Ending::Killed, 1_000_001)
+        .ends(&child, &run, words::domain::Ending::Killed, 1_000_001)
         .await;
     wait_for_event(&node, &child, "RunEnded", 1).await;
     quiet(&node).await;

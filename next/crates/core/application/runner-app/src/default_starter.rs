@@ -5,8 +5,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use run::domain::RunBegun;
-use run::words::Loadout;
 use seat_ports::{ConversationId, MessageId, Place, Role, StartOrder};
+use words::domain::Loadout;
 
 use crate::domain::*;
 use crate::handling::Wiring;

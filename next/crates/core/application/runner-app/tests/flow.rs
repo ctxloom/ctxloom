@@ -10,11 +10,11 @@
 
 mod support;
 
-use run::words::{Ending, Way};
 use runner_app::{tried_until_recorded, RunFacts};
 use seat_ports::{MaybeGiven, NotGiven, NotTaken, Process, RunRecord as _, Seen};
 use support::{command, names, open, root, text, Rig, LIMIT};
 use test_dir::TestDir;
+use words::domain::{Ending, Way};
 
 fn conversation() -> Seen {
     Seen::AgentStarted {
@@ -512,8 +512,8 @@ async fn a_limit_told_twice_ends_the_run_with_the_time_that_was_named() {
     );
 }
 
-fn retried(id: &str) -> run::words::Text {
-    run::words::Text {
+fn retried(id: &str) -> words::domain::Text {
+    words::domain::Text {
         retry: true,
         ..text(id, Way::Wake)
     }

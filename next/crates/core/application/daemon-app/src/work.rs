@@ -9,9 +9,9 @@ use std::time::Duration;
 use angzarr_embedded::v1::Uuid;
 use angzarr_embedded::Timestamp;
 use seat::domain::SeatClient;
-use seat::words::Ending as RunEnding;
 use seat_ports::{At, SeatName};
 use seat_rules::run_root;
+use words::domain::Ending as RunEnding;
 
 use crate::facts::SeatFacts;
 use crate::ports::Outside;
@@ -176,8 +176,8 @@ impl Work {
             .ok_or_else(|| "the daemon has not started".to_owned())?;
         // A run whose record holds its end by the agent's own exit, a stop or a start that failed ended so, and not by the loss of
         // its runner. A usage limit is not taken from it (its time is not in the record's end): the loss stands.
-        if let Some(over) = over.filter(|o| !matches!(o.ending, run::words::Ending::Limit)) {
-            use run::words::Ending as Of;
+        if let Some(over) = over.filter(|o| !matches!(o.ending, words::domain::Ending::Limit)) {
+            use words::domain::Ending as Of;
             let ending = match over.ending {
                 Of::Exited => RunEnding::Exited,
                 Of::Killed => RunEnding::Killed,

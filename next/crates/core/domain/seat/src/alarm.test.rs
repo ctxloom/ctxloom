@@ -2,7 +2,7 @@
 
 use crate::domain::*;
 use crate::testing::*;
-use crate::words::Ending;
+use words::domain::Ending;
 
 fn crashed() -> World {
     let mut w = World::working();

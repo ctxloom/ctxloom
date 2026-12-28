@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use seat::domain::{Kind, SeatEvent, Worktree, WorktreeRecord};
-use seat::words::{Loadout, Text};
+use words::domain::{Loadout, Text};
 
 /// What the events of one seat say.
 #[derive(Clone, Debug, Default)]
@@ -102,7 +102,7 @@ impl SeatFacts {
                 // What is given again is a wake, as the seat's mailbox gives it back: the run's own order is the order of giving, not of
                 // the urgency that each had the first time.
                 if text.retry {
-                    text.way = seat::words::Way::Wake;
+                    text.way = words::domain::Way::Wake;
                 }
                 text
             })
@@ -183,7 +183,7 @@ impl SeatFacts {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use seat::words::Way;
+    use words::domain::Way;
 
     fn text(id: &str, way: Way) -> Text {
         Text {

@@ -1,4 +1,4 @@
-use run::words::{Text, Way};
+use words::domain::{Text, Way};
 
 use super::*;
 

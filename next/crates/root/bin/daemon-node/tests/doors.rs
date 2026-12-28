@@ -240,7 +240,7 @@ async fn a_stop_that_waits_is_over_when_the_run_ends_and_a_stopped_seat_is_resum
         async move { keeper.wait_stopped(seat.as_str().into()).await }
     });
     runner
-        .ends(&child, &run, seat::words::Ending::Stopped, 1_000_000)
+        .ends(&child, &run, words::domain::Ending::Stopped, 1_000_000)
         .await;
     assert!(
         waiting.await.expect("a task").expect("answered"),
@@ -562,7 +562,7 @@ async fn the_transcript_the_inbox_and_the_resend_of_what_may_have_been_lost() {
         .await;
     assert!(told.is_ok(), "{told:?}");
     runner
-        .ends(&person_seat, &run, seat::words::Ending::Killed, 1_000_000)
+        .ends(&person_seat, &run, words::domain::Ending::Killed, 1_000_000)
         .await;
     quiet(&node).await;
     let keeper = node.daemon().keeper();
@@ -646,7 +646,7 @@ async fn a_finished_turn_is_in_the_transcript_with_the_messages_it_answered() {
         .record_turn_done(daemon_app::shop::root(&child))
         .run(&run)
         .messages(vec![task_id.to_owned()])
-        .how(seat::words::TurnEnd::Answered)
+        .how(words::domain::TurnEnd::Answered)
         .text("all green")
         .turn(1)
         .pieces(0)

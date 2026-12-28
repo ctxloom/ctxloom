@@ -1,7 +1,7 @@
 //! What ends a one-off request before its agent does, each guard alone, so that one taken out fails at once.
 
 use run::domain::{RunEvent, TurnEnded};
-use run::words::TurnEnd;
+use words::domain::TurnEnd;
 
 use super::{reason_to_stop, Taking};
 
@@ -68,10 +68,10 @@ fn given_before(ids: &[&str]) -> Taking {
     Taking {
         texts: ids
             .iter()
-            .map(|id| run::words::Text {
+            .map(|id| words::domain::Text {
                 id: (*id).to_owned(),
                 text: format!("words of {id}"),
-                way: run::words::Way::Wake,
+                way: words::domain::Way::Wake,
                 from: "alice".to_owned(),
                 retry: true,
             })

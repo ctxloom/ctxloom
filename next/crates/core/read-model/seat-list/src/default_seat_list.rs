@@ -9,7 +9,7 @@ use seat::domain::{
     RunWished, RunnerConnected, SeatClosed, SeatGivenUp, SeatOpened, SeatStopped, StopWished,
     TitleSet, TurnDone, WorktreeRecord,
 };
-use seat::words::{Ending, TurnEnd};
+use words::domain::{Ending, TurnEnd};
 
 use crate::domain::*;
 use crate::table::{failed, pool_of, root_of, sequence_of, Change, V};

@@ -149,9 +149,9 @@ fn seat_copy(text: &str) -> String {
     )
 }
 
-fn turn_end(how: run::words::TurnEnd) -> seat::words::TurnEnd {
-    use run::words::TurnEnd as Of;
-    use seat::words::TurnEnd as To;
+fn turn_end(how: words::domain::TurnEnd) -> words::domain::TurnEnd {
+    use words::domain::TurnEnd as Of;
+    use words::domain::TurnEnd as To;
     match how {
         Of::Answered => To::Answered,
         Of::Failed => To::Failed,
@@ -160,9 +160,9 @@ fn turn_end(how: run::words::TurnEnd) -> seat::words::TurnEnd {
     }
 }
 
-fn ending(ending: run::words::Ending) -> seat::words::Ending {
-    use run::words::Ending as Of;
-    use seat::words::Ending as To;
+fn ending(ending: words::domain::Ending) -> words::domain::Ending {
+    use words::domain::Ending as Of;
+    use words::domain::Ending as To;
     match ending {
         Of::Exited => To::Exited,
         Of::Killed => To::Killed,
@@ -232,7 +232,7 @@ impl ToSeat for DefaultToSeat {
                 RecordTurnDone {
                     run: run.to_string(),
                     messages: answered.messages.clone(),
-                    how: seat::words::TurnEnd::Answered,
+                    how: words::domain::TurnEnd::Answered,
                     text: taken_answer(&answered.text),
                     turn: 0,
                     pieces: 0,
@@ -352,7 +352,7 @@ impl ToSeat for DefaultToSeat {
                     .unwrap_or(angzarr_embedded::Timestamp::UNIX_EPOCH),
                 // Why a run could not start is what the host said; for no other end is the detail the seat's to keep.
                 detail: match event.ending {
-                    run::words::Ending::CouldNotStart | run::words::Ending::RecordDamaged => {
+                    words::domain::Ending::CouldNotStart | words::domain::Ending::RecordDamaged => {
                         event.detail.clone()
                     }
                     _ => String::new(),

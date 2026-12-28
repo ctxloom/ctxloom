@@ -2,7 +2,7 @@
 //! who waits, and to an orchestrator whose message may have been lost with the run (once: the notice has an id of its own).
 
 use seat::domain::{AskEnded, Caller, Origin, RunEnded, SendToSeat};
-use seat::words::{Text, Way};
+use words::domain::{Text, Way};
 
 use crate::core::times_of;
 use crate::domain::*;

@@ -6,8 +6,10 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
+links = "ctxloom_next_words"
 
 [dependencies]
+angzarr-embedded.workspace = true
 prost.workspace = true
 
 [build-dependencies]
@@ -18,4 +20,4 @@ workspace = true
 
 # The generated code and the build script name these; machete reads neither.
 [package.metadata.cargo-machete]
-ignored = ["prost"]
+ignored = ["angzarr-embedded", "prost"]

@@ -11,3 +11,6 @@ seat-ports-lock-unreadable = the lock of the seat { $seat } could not be examine
 seat-ports-cannot-end = the agent process { $pid } could not be ended: { $ext_err_txt }
 seat-ports-cannot-identify = the process { $pid } could not be identified by its start: { $ext_err_txt }
 seat-ports-record-unreadable = the kept record of a run could not be read: { $why }
+seat-ports-model-usage-limit = the model's usage limit is reached
+seat-ports-model-no-login = the model's program has no login: none was handed on by name
+seat-ports-model-failed = the model could not be asked: { $why }

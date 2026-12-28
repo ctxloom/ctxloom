@@ -34,6 +34,8 @@ pub struct Run {
     /// The messages of each turn that the agent took up by itself when it was resumed: a cut turn it went on with.
     pub continued: Vec<Vec<String>>,
     pub exited: bool,
+    /// The agent said that it is ready (a conversation that began by a clear typed to the same agent is ready as it begins).
+    pub ready: bool,
 }
 
 pub struct World {
@@ -78,6 +80,10 @@ pub struct World {
     pub start_held: bool,
     /// The seat whose agent sent a message that claims another's name.
     pub forger: Option<String>,
+    /// The runners that stood when a moment was armed to kill at, for a scenario in which another runner follows the killed one.
+    pub armed_runners: Vec<u32>,
+    /// A compaction in this scenario removes no guidance: the child is the one that has only what stands in its system prompt.
+    pub only_the_prompt: bool,
     /// The run records the scenario made unreadable, by seat: where each lay, and its bytes, which must come back as they were.
     pub damaged: BTreeMap<String, Damaged>,
     /// The seats whose old agent runs where ctxloom cannot end it, until it exits.
@@ -117,6 +123,8 @@ impl World {
             limit_lifts_at: None,
             start_held: false,
             forger: None,
+            armed_runners: Vec::new(),
+            only_the_prompt: false,
             damaged: BTreeMap::new(),
             old_agents: std::collections::BTreeSet::new(),
             aside_said: String::new(),
@@ -128,6 +136,24 @@ impl World {
         };
         world.role("developer").default = true;
         world
+    }
+
+    /// What the steps ahead need set before the first of them runs: a guidance that the library changes later is what the seat is
+    /// launched with, and the seat is launched by an earlier step.
+    pub fn prime<'a>(&mut self, steps: impl Iterator<Item = &'a str>) {
+        for step in steps {
+            if step.ends_with("which removes no guidance") {
+                self.only_the_prompt = true;
+            }
+            let launched = step
+                .split_once(" was launched with the guidance \"")
+                .and_then(|(_, rest)| {
+                    rest.split_once("\", which the library has since changed to")
+                });
+            if let Some((guidance, _)) = launched {
+                self.role("developer").guidance = vec![guidance.to_string()];
+            }
+        }
     }
 
     // --- what the scenario sets ----------------------------------------------------------------------------------
@@ -714,6 +740,19 @@ pub fn runs_from(events: &[Value]) -> Vec<Run> {
             });
             continue;
         }
+        if event["ev"] == "cleared" {
+            // A clear that was typed: the same process goes on in a new conversation, which is a life of its own here.
+            if let Some(old) = runs.iter().rev().find(|r| r.pid == pid) {
+                let next = Run {
+                    pid,
+                    args: old.args.clone(),
+                    ready: true,
+                    ..Run::default()
+                };
+                runs.push(next);
+            }
+            continue;
+        }
         let Some(run) = runs.iter_mut().rev().find(|r| r.pid == pid) else {
             continue;
         };
@@ -754,6 +793,7 @@ pub fn runs_from(events: &[Value]) -> Vec<Run> {
                     .unwrap_or_default(),
             ),
             "exiting" => run.exited = true,
+            "ready" => run.ready = true,
             _ => {}
         }
     }

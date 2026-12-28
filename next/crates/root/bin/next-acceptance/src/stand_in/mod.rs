@@ -50,9 +50,11 @@ mod agent;
 mod dir;
 mod hooks;
 mod mcp;
+mod question;
 mod transcript;
 mod wire;
 
 pub use agent::{main, proc_start, Form, COMMAND_MODE};
 pub use dir::{AgentDir, Config};
+pub use question::ID as QUESTION_ID;
 pub use seat_test_support::pipes::{ring, ring_all, Pipe as Bell};

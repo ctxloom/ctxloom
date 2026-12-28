@@ -221,6 +221,8 @@ pub struct FakeConfig {
     pub allow_prompts_off: AtomicBool,
     /// What a role that has its prompts off is told to be, whatever the setting: for a refusal that comes after the tree.
     pub claim_prompts_on: AtomicBool,
+    /// The model that makes titles: none unless a test names one, so that the other tests see no call.
+    pub title_model: Mutex<String>,
 }
 
 impl FakeConfig {
@@ -251,7 +253,11 @@ impl Config for FakeConfig {
     }
 
     fn listing(&self) -> Result<Vec<Setting>, Refusal> {
-        Ok(Vec::new())
+        Ok(vec![Setting {
+            name: "title.model".to_owned(),
+            value: seat_ports::SettingValue::Text(self.title_model.lock().unwrap().clone()),
+            file: None,
+        }])
     }
 
     fn admit(&self, role: &str) -> Result<Admitted, Refusal> {
@@ -410,6 +416,58 @@ impl RunningAgents for FakeRunning {
     }
 }
 
+/// The model that makes titles, scripted: what it is asked, in order, and what it answers; a question can be held until a test lets it go.
+#[derive(Default)]
+pub struct FakeModel {
+    pub asked: Mutex<Vec<(String, String)>>,
+    pub answers: Mutex<std::collections::VecDeque<Result<String, seat_ports::ModelFailure>>>,
+    /// While set, a question waits: a daemon that is killed in the middle of one.
+    pub hold: Mutex<bool>,
+    pub held: std::sync::Condvar,
+}
+
+impl FakeModel {
+    pub fn answers(&self, answer: Result<String, seat_ports::ModelFailure>) {
+        self.answers
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push_back(answer);
+    }
+
+    pub fn asked(&self) -> Vec<(String, String)> {
+        self.asked
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    pub fn hold(&self, on: bool) {
+        *self.hold.lock().unwrap_or_else(PoisonError::into_inner) = on;
+        self.held.notify_all();
+    }
+}
+
+impl seat_ports::Model for FakeModel {
+    fn ask(&self, model: &str, request: &str) -> Result<String, seat_ports::ModelFailure> {
+        self.asked
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push((model.to_owned(), request.to_owned()));
+        let mut hold = self.hold.lock().unwrap_or_else(PoisonError::into_inner);
+        while *hold {
+            hold = self.held.wait(hold).unwrap_or_else(PoisonError::into_inner);
+        }
+        drop(hold);
+        self.answers
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .pop_front()
+            .unwrap_or(Err(seat_ports::ModelFailure::Failed {
+                why: "no answer was scripted".to_owned(),
+            }))
+    }
+}
+
 // --- the world --------------------------------------------------------------------------------------------------------------
 
 /// Everything of a test that survives a kill of the daemon: the bus, the clock, the lock files, the scripted outside.
@@ -425,6 +483,7 @@ pub struct World {
     pub ending: Arc<FakeEnding>,
     pub running: Arc<FakeRunning>,
     pub log: Arc<FakeLog>,
+    pub model: Arc<FakeModel>,
     pub names: Arc<dyn daemon_app::ports::SeatNames>,
     pub places: Places,
 }
@@ -455,10 +514,12 @@ impl World {
             config: Arc::new(FakeConfig {
                 allow_prompts_off: AtomicBool::new(false),
                 claim_prompts_on: AtomicBool::new(false),
+                title_model: Mutex::new(String::new()),
             }),
             ending: Arc::default(),
             running: Arc::default(),
             log: Arc::default(),
+            model: Arc::default(),
             names: Arc::new(daemon_app::ports::OwnNames),
             places,
         }
@@ -476,6 +537,7 @@ impl World {
             ending: self.ending.clone(),
             running: self.running.clone(),
             log: self.log.clone(),
+            model: self.model.clone(),
             names: self.names.clone(),
             records: Arc::new(seat_ports::NoRecords),
         }

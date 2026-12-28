@@ -14,6 +14,9 @@ use crate::error::ConfigError;
 /// The setting that lets a role with its prompts off run on the host. Off unless set.
 pub const ALLOW_PROMPTS_OFF_ON_HOST: &str = "allow_prompts_off_on_host";
 
+/// The model that makes the title of a conversation; empty: none is made, and no call is paid for. `config show` lists it.
+pub const TITLE_MODEL: &str = "title.model";
+
 pub const ASK_WAIT: &str = "ask.wait";
 pub const GIVE_UP_AFTER: &str = "child.give-up-after";
 pub const LONGEST_WAIT: &str = "child.longest-wait";
@@ -37,6 +40,8 @@ pub struct Settings {
     /// What a turn has to finish at an incompatible upgrade.
     pub upgrade_turn_wait: Duration,
     pub allow_prompts_off_on_host: bool,
+    /// The model that makes titles, as the program names it; empty: no title is made.
+    pub title_model: String,
     file: PathBuf,
     set: Vec<&'static str>,
 }
@@ -50,12 +55,13 @@ impl Settings {
             stop_wait: Duration::from_secs(10),
             upgrade_turn_wait: Duration::from_secs(10 * 60),
             allow_prompts_off_on_host: false,
+            title_model: "haiku".to_owned(),
             file,
             set: Vec::new(),
         }
     }
 
-    /// Each setting with its value and where it comes from: the five times in the order of their names, then the flag.
+    /// Each setting with its value and where it comes from: the five times in the order of their names, then the flag and the title model.
     pub fn listing(&self) -> Vec<Setting> {
         let from = |name: &str| self.set.contains(&name).then(|| self.file.clone());
         let time = |name: &'static str, value: Duration| Setting {
@@ -73,6 +79,11 @@ impl Settings {
                 name: ALLOW_PROMPTS_OFF_ON_HOST.to_owned(),
                 value: SettingValue::Flag(self.allow_prompts_off_on_host),
                 file: from(ALLOW_PROMPTS_OFF_ON_HOST),
+            },
+            Setting {
+                name: TITLE_MODEL.to_owned(),
+                value: SettingValue::Text(self.title_model.clone()),
+                file: from(TITLE_MODEL),
             },
         ]
     }
@@ -105,6 +116,7 @@ pub fn read_settings(fs: &dyn Fs, data: &Path) -> Result<Settings, ConfigError> 
     };
     let mut known: Vec<&'static str> = TIMES.to_vec();
     known.push(ALLOW_PROMPTS_OFF_ON_HOST);
+    known.push(TITLE_MODEL);
     for (key, value) in &object {
         let Some(name) = known.iter().copied().find(|k| k == key) else {
             return Err(ConfigError::BadKey {
@@ -113,7 +125,17 @@ pub fn read_settings(fs: &dyn Fs, data: &Path) -> Result<Settings, ConfigError> 
                 allowed: known.join(", "),
             });
         };
-        if name == ALLOW_PROMPTS_OFF_ON_HOST {
+        if name == TITLE_MODEL {
+            settings.title_model = value
+                .as_str()
+                .ok_or_else(|| ConfigError::BadValue {
+                    file: file.clone(),
+                    key: key.clone(),
+                    allowed: "a model's name, or \"\" for none".into(),
+                })?
+                .trim()
+                .to_owned();
+        } else if name == ALLOW_PROMPTS_OFF_ON_HOST {
             settings.allow_prompts_off_on_host =
                 value.as_bool().ok_or_else(|| ConfigError::BadValue {
                     file: file.clone(),

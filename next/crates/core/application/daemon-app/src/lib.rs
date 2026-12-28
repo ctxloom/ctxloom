@@ -19,12 +19,14 @@ pub mod answerer;
 pub mod child_told;
 pub mod core;
 pub mod default_answer_to_run;
+pub mod default_clear_to_run;
 pub mod default_close_tree;
 pub mod default_end_by_force;
 pub mod default_note_end;
 pub mod default_post_to_run;
 pub mod default_start_runner;
 pub mod default_stop_to_run;
+pub mod default_title;
 pub mod default_watch_runner;
 mod facts;
 pub mod keeper;
@@ -42,12 +44,14 @@ use angzarr_embedded::{Misconfigured, Registry};
 use angzarr_store_sqlite::sqlx::SqlitePool;
 
 use crate::default_answer_to_run::DefaultAnswerToRun;
+use crate::default_clear_to_run::DefaultClearToRun;
 use crate::default_close_tree::DefaultCloseTree;
 use crate::default_end_by_force::DefaultEndByForce;
 use crate::default_note_end::DefaultNoteEnd;
 use crate::default_post_to_run::DefaultPostToRun;
 use crate::default_start_runner::DefaultStartRunner;
 use crate::default_stop_to_run::DefaultStopToRun;
+use crate::default_title::DefaultTitle;
 use crate::default_watch_runner::DefaultWatchRunner;
 use crate::work::Work;
 
@@ -56,12 +60,14 @@ use crate::work::Work;
 pub const COMPONENTS: &[&str] = &[
     "reactor-post-to-run",
     "reactor-stop-to-run",
+    "reactor-clear-to-run",
     "reactor-answer-to-run",
     "reactor-start-runner",
     "reactor-watch-runner",
     "reactor-end-by-force",
     "reactor-close-tree",
     "reactor-note-end",
+    "reactor-title",
     "policy-seat-alarms",
     seat_list::SEAT_LIST,
     seat_list::TRANSCRIPT,
@@ -85,12 +91,14 @@ pub fn register_all(
     )?;
     register_post_to_run(registry, DefaultPostToRun { work: work() })?;
     register_stop_to_run(registry, DefaultStopToRun { work: work() })?;
+    register_clear_to_run(registry, DefaultClearToRun { work: work() })?;
     register_answer_to_run(registry, DefaultAnswerToRun { work: work() })?;
     register_start_runner(registry, DefaultStartRunner { work: work() })?;
     register_watch_runner(registry, DefaultWatchRunner { work: work() })?;
     register_end_by_force(registry, DefaultEndByForce { work: work() })?;
     register_close_tree(registry, DefaultCloseTree { work: work() })?;
     register_note_end(registry, DefaultNoteEnd { work: work() })?;
+    register_title(registry, DefaultTitle { work: work() })?;
     let pool = Some(pool.clone());
     seat_list::register_seat_list(
         registry,

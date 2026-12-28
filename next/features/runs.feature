@@ -646,7 +646,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       And its runner is let go
       Then its agent received "five", "four", "three", "one" and "two", in that order, each once
 
-    @pending
     Scenario: An interrupt does not pass the clear that was sent before it
       # new: what Alice says after a clear is meant for the new conversation.
       Given a child "brisk-copper-moth" that has answered "check the tests" and is idle
@@ -689,7 +688,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
     and is told by its adapter. A clear is pinned by RUN-FEED-009, whose next
     conversation has the guidance.
 
-    @pending
     Scenario Outline: After a compaction the agent is given what the compaction removed, once
       # new: nothing removed, a part removed, everything removed. An agent given too much or too little fails a row.
       Given a child "brisk-copper-moth" that was launched with the guidance "be kind" and given the guidance "be brief" by a hook
@@ -702,6 +700,10 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
         | removed                               | given                                 |
         | no guidance                           | no guidance                           |
         | the guidance "be brief"               | the guidance "be brief"               |
+
+      @pending
+      Examples:
+        | removed                               | given                                 |
         | the guidance "be kind" and "be brief" | the guidance "be kind" and "be brief" |
 
     @pending
@@ -725,7 +727,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
     A clear is for a fresh start in the same place. The conversation before it
     stays readable (RUN-PLACE-002).
 
-    @pending
     Scenario: A child that its orchestrator clears begins anew, and has its waiting message and its family
       # new: the guidance changed since the launch, so an old copy would show.
       Given a child "brisk-copper-moth" of "amber-quiet-heron" that has a child "quiet-silver-fern" of its own
@@ -741,7 +742,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       When I run "ctxloom seat show brisk-copper-moth"
       Then the output names "amber-quiet-heron" as its orchestrator and "quiet-silver-fern" as its child
 
-    @pending
     Scenario: A clear that Alice types begins the next conversation in the same seat
       # new: here the program goes on, and ctxloom has to see the clear. Whether the old guidance is gone from it is the real program's matter (RUN-FEED-006).
       Given Alice's own seat "amber-quiet-heron" that has a child "brisk-copper-moth"
@@ -755,7 +755,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       When I run "ctxloom seat show amber-quiet-heron"
       Then the output names "brisk-copper-moth" as its child
 
-    @pending
     Scenario: A runner that dies between the two conversations does not bring the old one back
       # new: the way back after a crash is to resume a conversation; here that must be the new, empty one.
       Given a child "brisk-copper-moth" that has answered "check the tests" and is idle
@@ -794,7 +793,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
     An agent that works all day should not follow a rule that was corrected
     in the morning. What did not change is not told again.
 
-    @pending
     Scenario: A corrected fragment reaches a running agent once, and the rest is not repeated
       # new: from the high-level design. Two messages show that the change is told by the first and not again by the second.
       Given a child "brisk-copper-moth" that was launched with the guidance "be kind" and "write tests", and is idle
@@ -947,7 +945,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
     Nobody waits for it, so it need not fail; and nobody would ask for it a
     second time.
 
-    @pending
     Scenario: A title that met the limit is made when the limit has lifted
       # new: from the owner's answer on one-off requests, of which this is the exception.
       Given the agent's provider will answer that its usage limit is reached, and names the time at which it lifts
@@ -964,6 +961,7 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
 
     Scenario Outline: A one-off request at the limit ends at once and says until when
       # new: with a time and without one.
+      Given the role "default"
       Given the agent's provider will answer that its usage limit is reached, <lifts>
       When I run 'ctxloom run --one-shot "check the tests"'
       Then the command exits with the code that means a usage limit and nothing else
@@ -1065,6 +1063,7 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
     Scenario Outline: A one-off request whose ask nobody answers says what it asked, and ends
       # new: the caller can tell this from a failure and from a usage limit.
       Given an ask waits <wait> for an answer
+      Given the role "default"
       When I start 'ctxloom run --one-shot "touch hi.txt"', whose agent asks to run "Bash" with "touch hi.txt"
       And it is just before <wait> after the ask
       Then the started command has not ended
@@ -1079,6 +1078,7 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
 
     Scenario: A one-off request whose ask is answered in time goes on
       # new: an ask alone ends nothing.
+      Given the role "default"
       When I start 'ctxloom run --one-shot "touch hi.txt"', whose agent asks to run "Bash" with "touch hi.txt"
       And Alice finds that ask with "ctxloom inbox list" and allows it once
       Then the started command succeeds, its agent told to run the tool
@@ -1494,6 +1494,7 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
 
     Scenario: A one-off request is on record and in no list of seats
       # new: from the design. Looked at while it runs and after it.
+      Given the role "default"
       When I start 'ctxloom run --one-shot "check the tests"', whose agent is held in its turn
       Then the seat list shows no seat for it
       When its agent is let go and answers "the tests pass"
@@ -1501,12 +1502,20 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       And the seat list shows no seat for it
       And its run is on record, with what its agent was given
 
+    Scenario: A one-off request with no role called "default" is refused and the roles are listed
+      # new: the Captain's decision of 27 December.
+      Given the roles "reviewer" and "developer"
+      When I run 'ctxloom run --one-shot "check the tests"'
+      Then the command exits with the code for a refusal
+      And the output contains "default"
+      And the output contains "developer"
+      And the output contains "reviewer"
+
   @SEAT-TITLE
   Rule: A title describes the conversation; one that was set by hand stays until the next clear.
 
     A title that is no longer true is worse than none.
 
-    @pending
     Scenario Outline: After a clear, the title is that of the new conversation
       # new: from the design. Both origins of a title.
       Given a child "brisk-copper-moth" that was first asked to "check the tests", <titled>
@@ -1519,6 +1528,11 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
         | titled                                                     | title          |
         | and whose title "Checking tests" was made from that        | Checking tests |
         | and whose title Alice has then set by hand to "Night work" | Night work     |
+
+    Scenario: The model that makes a title is asked a question and given nothing else
+      # new: the Captain's decision of 27 December: what ctxloom asks of a model for itself runs without tools.
+      Given a child "brisk-copper-moth" that was first asked to "check the tests", and whose title "Checking tests" was made from that
+      Then the model of a title was given no tool, no server, no hook, no session and no login file, and the request on its input
 
   @SET-TIMES
   Rule: Every time after which ctxloom acts by itself is a setting, and a message that names it says it as it is set.

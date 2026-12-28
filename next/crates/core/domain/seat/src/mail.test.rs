@@ -107,7 +107,7 @@ fn a_seat_that_a_person_types_into_is_started_by_a_resume_alone() {
     w.cmd(stop(person())).expect("stopped");
     w.fact(ended(RUN1, Ending::Stopped, 100));
     let events = w.cmd(send("m1", Way::Wake, person())).expect("accepted");
-    assert_eq!(names(&events), ["MessageAccepted"]);
+    assert_eq!(names(&events), ["MessageAccepted", "TitleWanted"]);
     let events = w.cmd(ResumeSeat { times: times() }).expect("resumed");
     assert_eq!(names(&events), ["RunWished"]);
 }

@@ -16,7 +16,7 @@ use file_system::Fs;
 use futures::future::BoxFuture;
 use seat_config::{admit_role, read_settings, Settings};
 use seat_ports::{
-    CallId, Closed, DaemonStopped, DoorError, Entry, EntryDetail, EntryDone, OpenSeat,
+    CallId, Cleared, Closed, DaemonStopped, DoorError, Entry, EntryDetail, EntryDone, OpenSeat,
     PersonFailure, PersonKeeper, Refusal, Reply, ResumeSeat, SeatDetail, SeatName, SeatRow, SendTo,
     Sent, Setting, Started, Stopped, Turn,
 };
@@ -88,6 +88,10 @@ impl PersonKeeper for InterimKeeper {
     }
 
     fn stop_seat(&self, _: CallId, seat: SeatName) -> BoxFuture<'_, Reply<Stopped>> {
+        ready(Err(no_seat(&seat)))
+    }
+
+    fn clear_seat(&self, _: CallId, seat: SeatName) -> BoxFuture<'_, Reply<Cleared>> {
         ready(Err(no_seat(&seat)))
     }
 

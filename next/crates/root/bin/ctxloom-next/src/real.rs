@@ -51,6 +51,17 @@ impl FileConfig {
 
     /// The text of the role's guidance files, in the order the role gives them; a path that is not absolute is the data directory's.
     fn guidance(&self, role: &str, files: &[PathBuf]) -> Result<String, Refusal> {
+        Ok(self.guidance_parts(role, files)?.join("\n\n"))
+    }
+
+    /// What each of the role's guidance files says, one item for each, as the role names them now. [inferred] An item is a file.
+    pub fn guidance_items(&self, role: &str) -> Option<Vec<String>> {
+        let settings = self.settings().ok()?;
+        let admitted = admit_role(self.fs.as_ref(), &self.data, role, &settings).ok()?;
+        self.guidance_parts(role, &admitted.file.guidance).ok()
+    }
+
+    fn guidance_parts(&self, role: &str, files: &[PathBuf]) -> Result<Vec<String>, Refusal> {
         let mut parts = Vec::new();
         for file in files {
             let path = self.data.join(file);
@@ -66,7 +77,7 @@ impl FileConfig {
                 })?;
             parts.push(text);
         }
-        Ok(parts.join("\n\n"))
+        Ok(parts)
     }
 }
 
@@ -232,6 +243,10 @@ pub fn outside(
             Arc::clone(&seams.moments),
         ))),
         running: Arc::new(Processes::new(Arc::clone(fs))),
+        model: Arc::new(crate::claude_model::ClaudeModel::new(
+            Arc::clone(fs),
+            copy_of(env),
+        )),
         records: {
             let places = places.clone();
             Arc::new(run_records::FileRunRecords::new(

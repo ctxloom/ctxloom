@@ -125,6 +125,8 @@ const HOME_EVENTS: &[&str] = &[
     "turn_start",
     "message_display",
     "pre_tool",
+    // Where ctxloom gives guidance that changed to an agent in one long turn (Claude takes `additionalContext` from it).
+    "post_tool",
     "post_tool_batch",
     "turn_end",
     "PreCompact",
@@ -152,6 +154,8 @@ const CHILD_EVENTS: &[&str] = &[
     "turn_start",
     "message_display",
     "pre_tool",
+    // Where ctxloom gives guidance that changed to an agent in one long turn (Claude takes `additionalContext` from it).
+    "post_tool",
     "post_tool_batch",
     "turn_end",
     "PreCompact",

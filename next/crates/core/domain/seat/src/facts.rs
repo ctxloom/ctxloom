@@ -25,6 +25,7 @@ pub(crate) enum Said {
     GivenUp(SeatGivenUp),
     Closed(SeatClosed),
     AskClosed(AskEnded),
+    Wished(RunWished),
 }
 
 /// The end of a run as its two facts say it: the same events, in the type of each fact.
@@ -40,6 +41,7 @@ macro_rules! tally {
                         Said::GivenUp(e) => all.and(e),
                         Said::Closed(e) => all.and(e),
                         Said::AskClosed(e) => all.and(e),
+                        Said::Wished(e) => all.and(e),
                     })
             }
         }
@@ -96,6 +98,7 @@ impl DefaultSeat {
         fact: &RecordAgentStarted,
     ) -> RecordAgentStartedEmits {
         match self.lives(&fact.run)
+            && self.clearing.as_deref() != Some(fact.run.as_str())
             && !fact.conversation.is_empty()
             && fact.conversation != self.conversation
         {
@@ -186,8 +189,11 @@ impl DefaultSeat {
         let (Some(kind), true) = (self.kind, self.lives(end.run)) else {
             return Vec::new();
         };
+        let clearing = self.clearing.as_deref() == Some(end.run);
+        let cleared = clearing && end.ending == Ending::Cleared;
         let cause = match (self.stopped || end.ending == Ending::Stopped, end.ending) {
             (true, _) => Cause::OnPurpose,
+            (false, _) if cleared => Cause::Cleared,
             (false, Ending::Limit) => Cause::Limit,
             (false, Ending::RecordDamaged) => Cause::RecordDamaged,
             (false, Ending::Upgrade) => Cause::Upgrade,
@@ -245,7 +251,27 @@ impl DefaultSeat {
             Kind::OneOff => SeatKind::OneOff,
             _ => SeatKind::Person,
         };
-        said.extend(self.after(follows(seat_kind, cut, busy), end.at));
+        // A run whose record is damaged, or whose seat has an old agent that cannot be ended, is not started again at once, clear or not:
+        // the clear is done all the same, for the seat's conversation is forgotten (a try resumes none).
+        let at_once = !matches!(
+            cause,
+            Cause::OnPurpose | Cause::RecordDamaged | Cause::OldAgentRuns
+        );
+        match (clearing && at_once, self.closing) {
+            // The next conversation begins at once, empty; what waited goes into it. A run that was lost on its way to the clear
+            // (its end is no clear) has the clear done all the same: what it was given and did not answer goes again, as a retry.
+            (true, false) => said.push(Said::Wished(RunWished {
+                run: self.next_run(),
+                why: Wish::Cleared,
+                resume: String::new(),
+                again: match (cleared, child) {
+                    (false, true) => ids(&self.mail.clone().crashed()),
+                    _ => Vec::new(),
+                },
+                since: end.at,
+            })),
+            _ => said.extend(self.after(follows(seat_kind, cut, busy), end.at)),
+        }
         if self.closing {
             said.push(Said::Closed(SeatClosed {
                 worktree: self.worktree_record(),
@@ -309,6 +335,10 @@ impl DefaultSeat {
             (STOP, _, Some((run, at))) if *at == fact.at && self.lives(run) => {
                 SeatRecordAlarmEmits::from(StopOverdue { run: run.clone() })
             }
+            (crate::titles::TITLE_RETRY, _, _) => match self.decide_title_retry(fact.at) {
+                Some(wanted) => SeatRecordAlarmEmits::from(wanted),
+                None => none(),
+            },
             _ => none(),
         }
     }

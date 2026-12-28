@@ -176,6 +176,23 @@ Feature: What an agent in a container can reach
         | Alice's own settings, for another project, | cannot        | the start says nothing of it                                       |
         | the role, in a project that Alice trusts,  | cannot        | the start says that the entry does not count, and where it belongs |
 
+  @ISO-PROMPTS
+  Rule: An agent whose permission prompts are off is refused outside a container, unless a setting allows it; then each such start says so.
+
+    The setting is off by default, and goes when containers are built in.
+
+    Scenario Outline: A role with its prompts off, on the host
+      # new: both sides of the setting.
+      Given a role "developer" whose permission prompts are off and that runs on the host
+      And the setting that allows this is <set>
+      When an orchestrator launches a child in the role "developer"
+      Then <what follows>
+
+      Examples:
+        | set | what follows                                                          |
+        | off | it is refused, naming the role, the reason and the setting            |
+        | on  | the child runs, and its orchestrator is told that its prompts are off |
+
   # ---- The project ----
 
   @ISO-PROJECT-001 @pending

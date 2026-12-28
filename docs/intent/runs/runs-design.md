@@ -222,8 +222,11 @@ log is no proof: a silent agent may be thinking or running a long command.
 | A stop of a run that has ended | Succeeds, and says that there was nothing to stop | Refused | What was wanted is already so, and an agent can always end a moment earlier. Accepted: stopping the wrong worker looks like success |
 
 ## Open Questions & Future Decisions
-1. How large may a finished turn be? NATS limits the size of a message.
-2. How does opencode's adapter tell whether an agent still runs? Candidates: a file or a lock that ctxloom's plugin keeps, or asking
+1. Where does the store of a run without a worker lie, and when does it go? A run's store is one for each worker and goes with it, and a one-off request
+   has none. ctxloom deletes no record by itself (Workers). Proposed: a store of its own for each such run, beside those of the workers, kept until
+   the person removes it with the same command as closed workers, by age.
+2. How large may a finished turn be? NATS limits the size of a message.
+3. How does opencode's adapter tell whether an agent still runs? Candidates: a file or a lock that ctxloom's plugin keeps, or asking
    opencode's own server.
 
 To be tested with the real programs before it is built:

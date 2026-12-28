@@ -13,7 +13,8 @@ agent is told (Library).
 
 Nearly every agent runs in a container, the person's own workers at a terminal too, and every one of them works in a worktree of its own, orchestrators
 included. Running directly on the machine is the rare exception, and such an agent cannot be contained. Which of the two it is, the role says
-(RUN-LIFE-006). An agent whose permission prompts are off runs in a container only (ISO-PROMPTS).
+(RUN-LIFE-006). An agent whose permission prompts are off runs in a container only; until containers are built, a setting can allow it
+elsewhere (ISO-PROMPTS).
 
 ## How it fits together
 ```mermaid
@@ -119,8 +120,8 @@ an accepted cost, written down where users read about containers.
 ### How a change is asked for
 1. The agent's edit fails. From a file tool, the refusal says what to do; from a shell command only the system's "read-only" appears, so the agent is
    told at its launch as well `[inferred]`.
-2. A child tells its orchestrator. An orchestrator, which every worker of a person's own is, asks with a tool of ctxloom's, giving the new text and the
-   reason.
+2. A child tells its orchestrator. An orchestrator, or the agent of any worker of a person's own, asks with a tool of ctxloom's, giving the new text and
+   the reason.
 3. The person finds it in the inbox, with the difference between old and new. The agent does not wait; it is told the answer in a message
    `[inferred]`.
 4. On a yes, the worker's runner writes exactly that into the worker's worktree, onto its branch, and it counts when the branch is merged. A changed role has
@@ -220,7 +221,7 @@ Rootless podman comes first and is preferred; docker follows. Until a runtime is
 | The worktree's own configuration file, `config.worktree` | Protected like the rest, with an empty stand-in when there is none | Left writable, since git reads it only when `extensions.worktreeConfig` is on | A person's `git sparse-checkout init` turns the extension on, and git then runs a command that the file names. Accepted: commands that write it fail inside |
 | A project without version control, or without a commit | The start in a container is refused, naming the commands that make a repository and a first commit | The project's folder itself, writable; a start on the host | No worktree is possible, and the person's folder is not given to a contained agent. Accepted: one step before the first start |
 | Where an approved change to a protected file is written | Into the worker's worktree, onto its branch; it counts when the branch is merged | Into the folder that the person works in, where it counts at once | That folder may hold edits of the person's own. Accepted: a changed role has no effect before the merge |
-| Who has a worktree | Every agent in a container, orchestrators and the person's own workers too, on a branch of its own from the last commit; an orchestrator merges its children's branches there and the person takes the result | The person's own folder for the person's own workers | In that folder git could not even `add`, because the index lies in version control's folder. Accepted: the person's open editor shows no change, and unsaved work in it is not in the worktree |
+| Who has a worktree | Every agent in a container, orchestrators and the person's own workers too, on a branch of its own from the last commit, a child's from the commit its orchestrator is on; an orchestrator merges its children's branches there and the person takes the result | The person's own folder for the person's own workers | In that folder git could not even `add`, because the index lies in version control's folder. Accepted: the person's open editor shows no change, and unsaved work in it is not in the worktree |
 | A protected file at the worktree's root that somebody replaces outside while the agent runs | Not watched; an accepted cost `[inferred]` | The runner watches these files and restarts the run in a new container | It is rare now: nobody works in the agent's worktree, and version control's folder is mounted whole. Accepted: a short time in which the file is open |
 | Repositories inside the project | ctxloom's own calls of version control run no hook, no file watcher and no filter that comes from a project; for what the person runs there, an accepted cost, written down | Looking for such repositories after each turn and warning | Nothing of ctxloom's runs what the agent wrote. Accepted: `git status` that the person runs inside one runs what it holds |
 | The hook managers' files (lefthook, husky, pre-commit) | Not protected; accepted and documented, in this design and where users read about containers | Protected like the hooks that call them | Changing them would need a yes each time, and they are the project's code like a makefile. Accepted: a hook that the person's commit starts may run what the agent wrote there |

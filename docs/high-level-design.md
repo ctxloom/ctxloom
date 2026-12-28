@@ -266,8 +266,8 @@ prompts was another; people turn those off, because nobody can work while approv
 
 The wall has gates. The agent can change its project, use the network and the agent login it was given, and send
 messages to its orchestrator, its children and whoever wrote to it first. What it leaves in the project is the user's to look at before running it.
-Every agent in a container, orchestrators and the person's own workers too, works in a worktree of its own, on a branch of its own from the last commit. An
-orchestrator merges its children's branches there, and the person takes the result. The worktree is what the agent is there for, so it may do nearly
+Every agent in a container, orchestrators and the person's own workers too, works in a worktree of its own, on a branch of its own from the last commit, a child's
+from the commit its orchestrator is on. An orchestrator merges its children's branches there, and the person takes the result. The worktree is what the agent is there for, so it may do nearly
 anything to it. It sees that worktree and the project's version control, not the folder that the user works in, where there may be secrets that were never
 committed. Version control's own folder is read-only as a whole, but where commits go: inside, deleting a branch or a stash entry, a garbage
 collection and adding a worktree fail. Giving the agent a separate clone was the alternative; it stands in the way of the work. Accepted: the person's open
@@ -350,7 +350,7 @@ before anything ships. No secret is written to a log, a report, or anything an a
 ### One build, and it can destroy history
 Every `ctxloom` can remove a worker with its events, and make one secret unreadable by destroying its key. Two builds, an ordinary one
 without that code and `ctxloom-purge` with it, were the alternative; that is twice the work to build and test, for a program that nobody
-would use. Removing refuses a worker that is running, ended a short time ago, is marked to be kept or holds unsaved work, and does not
+would use. Removing refuses a worker that is running, unless an option of its own overrides that, and one that ended a short time ago, is marked to be kept or holds unsaved work, and does not
 ask who runs the command. ctxloom deletes no record by itself, only on the person's word, by a command for closed workers, by name or age, that shows first what would go; it comes later. An agent on the host can run it, which is the accepted cost of the host. Accepted: an agent that runs directly on the machine can remove an older worker. Until the second build's removal
 has been agreed in detail, both exist.
 

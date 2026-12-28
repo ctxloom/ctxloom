@@ -148,12 +148,18 @@ impl NoteEnd for DefaultNoteEnd {
         Ok(nothing())
     }
 
-    /// A hand-over of an ended run, told late: its sender, if an agent, is told as for any message that its run lost.
+    /// A hand-over of an ended run, told late: its sender, if an agent, is told as for any message that its run lost, unless the next run was
+    /// given it already.
     async fn message_maybe_lost(
         &self,
         event: &MessageMaybeLost,
         ctx: &ReactorContext,
     ) -> Result<Outputs<NoteEndSends>, Bug> {
+        // The next run was given it already: its sender is not advised to look and perhaps send it again, a third time. The person is
+        // told in her inbox.
+        if event.given_twice {
+            return Ok(nothing());
+        }
         match &self.work {
             Some(work) => {
                 orchestrators_to_tell(work, ctx, &event.run, std::slice::from_ref(&event.message))

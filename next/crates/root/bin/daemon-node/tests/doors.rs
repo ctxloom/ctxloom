@@ -703,6 +703,93 @@ async fn a_hand_over_that_is_told_after_its_run_ended_is_perhaps_lost_in_the_inb
     node.shutdown().await;
 }
 
+/// Review of 28 December (second round), finding 6: run 2 was given the message already, and the late hand-over of run 1 comes after.
+/// The person is told it was given twice; the sender is not advised to look and perhaps send it a third time.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_late_hand_over_of_a_message_that_the_next_run_was_given_tells_its_sender_nothing() {
+    let world = World::new("inbox-late-twice");
+    let node = world.start().await;
+    let (person_seat, run) = open_terminal(&node, "own", "planner").await;
+    let (boss, _) = open_terminal(&node, "boss", "planner").await;
+    let boss_door = NatsAsks::new(world.nats().client().await, &boss);
+    let runner = Runner::start(&world, "runner.db").await;
+    let _lock = world.take(&person_seat);
+    runner.connected(&person_seat, &run, pid()).await;
+    quiet(&node).await;
+    boss_door
+        .send_message(
+            "m1".to_owned(),
+            SendMessage {
+                to: person_seat.clone(),
+                text: "check the tests".to_owned(),
+                way: 1,
+            },
+        )
+        .await
+        .expect("sent");
+    runner
+        .ends(&person_seat, &run, words::domain::Ending::Killed, 1_000_000)
+        .await;
+    quiet(&node).await;
+    let keeper = node.daemon().keeper();
+    node.on({
+        let (keeper, seat) = (keeper.clone(), person_seat.clone());
+        async move {
+            keeper
+                .resume_seat(
+                    CallId::from("resume"),
+                    ResumeSeat {
+                        seat: seat.as_str().into(),
+                        directory: PathBuf::from("/work"),
+                    },
+                )
+                .await
+        }
+    })
+    .await
+    .expect("resumed");
+    quiet(&node).await;
+    let run2 = format!("{person_seat}.2");
+    runner.connected(&person_seat, &run2, pid()).await;
+    let id = daemon_app::core::agent_call(&boss, "m1");
+    for (call, run) in [("handed-2", &run2), ("handed-1", &run)] {
+        let told = runner
+            .seat()
+            .record_handed_over(daemon_app::shop::root(&person_seat))
+            .run(run)
+            .message(&id)
+            .send(call, LIMIT)
+            .await;
+        assert!(told.is_ok(), "{told:?}");
+    }
+    quiet(&node).await;
+    let events = seat_events(&node, &person_seat).await;
+    assert!(
+        events.iter().any(|e| matches!(
+            e,
+            seat::domain::SeatEvent::MessageMaybeLost(lost) if lost.given_twice
+        )),
+        "the person is told that it was given twice: {:?}",
+        names(&events)
+    );
+    let notices: Vec<String> = seat_events(&node, &boss)
+        .await
+        .into_iter()
+        .filter_map(|e| match e {
+            seat::domain::SeatEvent::MessageAccepted(m) => Some(m.text.text),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        !notices
+            .iter()
+            .any(|t| t.contains("may have lost your message")),
+        "the sender is not advised to send it again: {notices:?}"
+    );
+    runner.shutdown().await;
+    node.shutdown().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_finished_turn_is_in_the_transcript_with_the_messages_it_answered() {
     let world = World::new("transcript");

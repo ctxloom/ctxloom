@@ -49,6 +49,8 @@ pub struct SeatFacts {
     pub title_called: BTreeSet<(u32, u32)>,
     /// How the close of the worktree ended, once it has: ctxloom does not close it again.
     pub tree_ended: Option<seat::domain::TreeEnd>,
+    /// The turns that the seat has been told of, by run and ordinal (the ordinal 0 is a turn of no ordinal, and is not counted).
+    pub turns_told: BTreeSet<(String, u32)>,
 }
 
 impl SeatFacts {
@@ -171,6 +173,9 @@ impl SeatFacts {
             SeatEvent::SeatStopped(_) => self.stopped = true,
             SeatEvent::CloseAsked(_) => self.closing = true,
             SeatEvent::SeatClosed(_) => self.closed = true,
+            SeatEvent::TurnDone(e) if e.turn > 0 => {
+                self.turns_told.insert((e.run.clone(), e.turn));
+            }
             SeatEvent::TreeEnded(e) => {
                 self.tree_ended.get_or_insert(e.end);
             }
@@ -246,5 +251,25 @@ mod tests {
         let facts = SeatFacts::of(&events);
         assert_eq!(facts.cut_for("run.2"), ["a"]);
         assert!(facts.cut_for("run.3").is_empty());
+    }
+
+    /// A turn that the seat was told of is not told again from the run's record (a turn of no ordinal is not counted).
+    #[test]
+    fn the_turns_that_the_seat_was_told_of_are_known_by_run_and_ordinal() {
+        let done = |turn| {
+            seat::domain::SeatEvent::from(seat::domain::TurnDone {
+                run: "run.1".to_owned(),
+                messages: vec!["a".to_owned()],
+                how: words::domain::TurnEnd::Answered,
+                text: String::new(),
+                turn,
+                pieces: 0,
+            })
+        };
+        let facts = SeatFacts::of(&[done(1), done(0)]);
+        assert_eq!(
+            facts.turns_told.iter().cloned().collect::<Vec<_>>(),
+            [("run.1".to_owned(), 1)]
+        );
     }
 }

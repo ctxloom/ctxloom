@@ -162,10 +162,15 @@ impl Work {
         let recorded = self.recorded(run).await;
         let over = recorded.as_ref().and_then(|r| r.over.clone());
         // What its agent was handed, and the runner was cut off before it could say so: the record is the run's own.
-        let taken = recorded.map(|r| r.handed).unwrap_or_default();
+        let taken = recorded
+            .as_ref()
+            .map(|r| r.handed.clone())
+            .unwrap_or_default();
+        let finished = recorded.map(|r| r.finished).unwrap_or_default();
         loop {
-            // SYNC-REQUIRED: what was taken is said before the end, which the seat ignores for a run that is over.
-            let done = match self.tell_taken(run, &taken).await {
+            // SYNC-REQUIRED: what was taken is said before the end, which the seat ignores for a run that is over; and what a
+            // finished turn answered is said before it too, or the end would count it as given and not answered: perhaps lost.
+            let done = match self.tell_taken(run, &taken, &finished).await {
                 Ok(()) => self.try_gone(run, over.as_ref()).await,
                 Err(why) => Err(why),
             };
@@ -185,7 +190,12 @@ impl Work {
 
     /// The messages that the record holds as handed over are handed over, as the runner would have said. Said before the run's
     /// end, which is the seat's to count what was given and not answered (a seat ignores it when it already knows, or the run is over).
-    async fn tell_taken(&self, run: &str, taken: &[String]) -> Result<(), String> {
+    async fn tell_taken(
+        &self,
+        run: &str,
+        taken: &[String],
+        finished: &[crate::recorded::Finished],
+    ) -> Result<(), String> {
         let shop = self
             .handle
             .shop()
@@ -196,6 +206,28 @@ impl Work {
                 .run(run)
                 .message(id)
                 .send(&format!("gone-handed-{run}-{id}"), LIMIT)
+                .await
+                .map_err(|e| e.to_string())?;
+        }
+        // The turns that the record holds as finished, as the runner would have told them, and the seat has not been told.
+        let told = self
+            .facts(seat_of(run))
+            .await
+            .map_err(|e| e.to_string())?
+            .turns_told;
+        for turn in finished
+            .iter()
+            .filter(|turn| !told.contains(&(run.to_owned(), turn.turn)))
+        {
+            SeatClient::new(shop.clone())
+                .record_turn_done(crate::shop::root(seat_of(run)))
+                .run(run)
+                .messages(turn.messages.clone())
+                .how(turn.how)
+                .text(runner_wire::limits::seat_copy(&turn.text))
+                .turn(turn.turn)
+                .pieces(0)
+                .send(&format!("gone-turn-{run}-{}", turn.turn), LIMIT)
                 .await
                 .map_err(|e| e.to_string())?;
         }

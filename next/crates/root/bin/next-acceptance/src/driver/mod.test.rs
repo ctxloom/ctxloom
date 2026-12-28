@@ -84,6 +84,21 @@ fn the_files_a_scenario_sets_are_where_the_program_reads_them() {
     );
 }
 
+/// The role the scenarios write for "its prompts are off" is read as prompts off by the program's own reader: the stand-in carries
+/// the mode in the form that takes effect in the file the program is given, not in one that the program's reader ignores.
+#[test]
+fn a_role_with_its_prompts_off_is_one_the_programs_reader_calls_prompts_off() {
+    let mut driver = Driver::new();
+    let mut role = RoleSpec::new("developer", &driver.agent_program_for("developer"));
+    role.prompts_off = true;
+    driver.roles.push(role);
+    driver.write_files();
+    let read = seat_config::read_role(&file_system_for_test(), &driver.data, "developer")
+        .expect("the role reads as the program reads it")
+        .expect("it is there");
+    assert!(read.prompts_off());
+}
+
 #[test]
 fn only_a_daemon_serve_is_a_daemon() {
     let argv = |words: &[&str]| words.iter().map(|w| (*w).to_string()).collect::<Vec<_>>();

@@ -880,7 +880,7 @@ fn a_roles_prompts_are_off_as_the_adapter_reads_its_settings() {
     let body = rig.wiring.body(SeatedAt::Pipes);
     let mut role = order(rig.home.path(), SeatedAt::Pipes, "claude").role;
     assert!(!body.prompts_off(&role));
-    role.settings = Some(r#"{"permissions":{"defaultMode":"bypassPermissions"}}"#.to_string());
+    role.settings = Some(r#"{"defaultMode":"bypassPermissions"}"#.to_string());
     assert!(body.prompts_off(&role));
 }
 

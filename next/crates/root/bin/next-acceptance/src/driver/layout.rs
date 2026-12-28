@@ -58,11 +58,10 @@ impl RoleSpec {
     /// What the role says of the program's own settings: the permissions it was given, or the mode that leaves its prompts off.
     pub fn settings(&self) -> Value {
         if self.prompts_off {
-            json!({"permissions": {"defaultMode": "bypassPermissions"}})
+            json!({"defaultMode": "bypassPermissions"})
         } else {
             // `[inferred]` The permissions document as the adapter writes it into the home: the permissions themselves (`allow`, `deny`),
-            // not a settings file that holds them. (The adapter reads a prompts-off mode from `permissions.defaultMode` of the same
-            // text, which is a different shape: see the report.)
+            // not a settings file that holds them; the mode that leaves the prompts off is the same text's `defaultMode`.
             self.permissions.clone().unwrap_or(Value::Null)
         }
     }

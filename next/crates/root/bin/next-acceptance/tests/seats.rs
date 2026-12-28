@@ -95,6 +95,25 @@ fn what_the_orchestrator_holds_is_not_what_a_child_wrote() {
     fails_as_wrong(&mut dirty, sentence);
 }
 
+/// The child of the role "developer" was started with `mode` as the `defaultMode` of the settings file its program was given.
+fn child_given(world: &mut World, mode: &str) {
+    let child = "brisk-copper-moth";
+    let dir = AgentDir::of(&world.d.test, child);
+    dir.create().expect("folder");
+    let mut begun = start(0);
+    begun["home_settings"] = json!({"permissions": {"defaultMode": mode}});
+    dir.event(5, begun);
+    world.seats.insert(
+        child.into(),
+        next_acceptance::world::Seat {
+            own: false,
+            orchestrator: Some(ORCHESTRATOR.into()),
+            role: "developer".into(),
+            terminal: None,
+        },
+    );
+}
+
 const TOLD_PROMPTS_OFF: &str =
     "the child runs, and its orchestrator is told that its prompts are off";
 
@@ -114,6 +133,7 @@ fn the_notice_that_a_childs_prompts_are_off_is_waited_for_when_it_comes_after_th
         json!({"ev":"mcp-answered","label":"launch-brisk-copper-moth","text":"opened brisk-copper-moth"}),
     );
     world.cur = ORCHESTRATOR.to_string();
+    child_given(&mut world, "bypassPermissions");
     let (watchers, dir) = (
         AgentDir::of(&world.d.test, ORCHESTRATOR).watchers(),
         AgentDir::of(&world.d.test, ORCHESTRATOR),
@@ -129,4 +149,30 @@ fn the_notice_that_a_childs_prompts_are_off_is_waited_for_when_it_comes_after_th
     });
     passes(&mut world, TOLD_PROMPTS_OFF);
     told.join().expect("the writer");
+}
+
+/// The notice says the prompts are off: the file that the child's program was given must say so, or the notice is no proof.
+#[test]
+fn a_child_given_a_mode_that_asks_is_not_one_whose_prompts_are_off() {
+    let mut world = world_with(
+        ORCHESTRATOR,
+        &[
+            (
+                10,
+                json!({"ev":"mcp-answered","label":"launch-brisk-copper-moth","text":"opened brisk-copper-moth"}),
+            ),
+            (
+                11,
+                received(
+                    "brisk-copper-moth runs with its permission prompts off: the setting allows it",
+                ),
+            ),
+        ],
+    );
+    world.last_launch = Some(
+        json!({"ev":"mcp-answered","label":"launch-brisk-copper-moth","text":"opened brisk-copper-moth"}),
+    );
+    world.cur = ORCHESTRATOR.to_string();
+    child_given(&mut world, "default");
+    fails_as_wrong(&mut world, TOLD_PROMPTS_OFF);
 }

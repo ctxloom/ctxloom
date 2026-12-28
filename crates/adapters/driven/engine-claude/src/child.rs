@@ -123,6 +123,12 @@ fn tool_of(denied: NativeTool) -> &'static str {
 }
 
 impl ChildEngine for Claude {
+    /// Measured (claude 2.1): with `-p --input-format stream-json` nothing is written to stdout before the first user line, not
+    /// even `system/init`; an `initialize` control request is answered, and `init` still waits for the first message.
+    fn silent_until_written(&self) -> bool {
+        true
+    }
+
     fn deliveries(&self) -> &'static [MessageDelivery] {
         &[
             MessageDelivery::Wake,

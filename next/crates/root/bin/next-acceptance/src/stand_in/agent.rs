@@ -93,6 +93,18 @@ struct Agent {
     reply_seq: u64,
     started: std::time::Instant,
     transcript: Transcript,
+    /// Claude's stream says nothing, not even that it has started, until it is first written to: this agent's `init` and its
+    /// `ready` are owed until the first line of its input (a terminal's, and a turn that it goes on with by itself, say them at once).
+    hello_due: bool,
+}
+
+/// Writes `text` as the whole of `path` at once: a reader sees the file as it was or as it is, never half written (the program's own
+/// file for a process is read by whoever looks for what runs).
+fn replace_file(path: &Path, text: &str) {
+    let beside = path.with_extension("tmp");
+    if std::fs::write(&beside, text).is_ok() {
+        let _ = std::fs::rename(&beside, path);
+    }
 }
 
 fn arg_after<'a>(args: &'a [String], flag: &str) -> Option<&'a str> {
@@ -195,6 +207,7 @@ pub fn main(args: Vec<String>, env: &dyn Fn(&str) -> Option<String>) -> i32 {
     let transcript = Transcript::new(env("CLAUDE_CONFIG_DIR"), &real_cwd, &session);
     let mut agent = Agent {
         transcript,
+        hello_due: false,
         dir,
         test_home,
         form,
@@ -275,6 +288,14 @@ impl Agent {
             let text = std::fs::read_to_string(file).unwrap_or_default();
             self.event(json!({"ev":"guidance","text":text}));
         }
+        // As Claude: a conversation that was never written to is not there to be resumed, and it says so and ends at once.
+        if let (Some(id), Form::Pipes) = (arg_after(args, "--resume"), self.form) {
+            if self.transcript.path().is_some_and(|p| !p.exists()) {
+                eprintln!("No conversation found with session ID: {id}");
+                self.event(json!({"ev":"no-conversation","session":id}));
+                return 1;
+            }
+        }
         self.write_process_file(env, "idle");
         self.spawn_orders();
         self.spawn_inputs();
@@ -292,13 +313,14 @@ impl Agent {
             &json!({"source": source, "model": "claude-haiku-5-5"}),
         );
         self.given_by_hook(&started);
-        if !self.config.silent {
-            self.emit(&wire::init(&self.session, &self.cwd));
-            self.screen("stand-in agent ready");
-            self.event(json!({"ev":"ready"}));
+        let goes_on = env(GO_ON_VARIABLE).as_deref() == Some("1");
+        self.hello_due =
+            !self.config.silent && self.form == Form::Pipes && !(source == "resume" && goes_on);
+        if !self.config.silent && !self.hello_due {
+            self.hello();
         }
         if source == "resume" && self.form == Form::Pipes {
-            self.find_cut_turn(env(GO_ON_VARIABLE).as_deref() == Some("1"));
+            self.find_cut_turn(goes_on);
         }
         let code = self.run(&rx);
         self.finish();
@@ -351,6 +373,14 @@ impl Agent {
 
     // --- what comes in -------------------------------------------------------------------------------------------
 
+    /// Says that the agent has started, once, if it has not.
+    fn hello(&mut self) {
+        self.hello_due = false;
+        self.emit(&wire::init(&self.session, &self.cwd));
+        self.screen("stand-in agent ready");
+        self.event(json!({"ev":"ready"}));
+    }
+
     fn line(&mut self, line: &str) -> Option<i32> {
         if self.form == Form::Terminal {
             return self.typed(line.trim());
@@ -358,6 +388,9 @@ impl Agent {
         let Ok(value) = serde_json::from_str::<Value>(line) else {
             return None;
         };
+        if self.hello_due && value.get("type").and_then(Value::as_str) == Some("user") {
+            self.hello();
+        }
         match value.get("type").and_then(Value::as_str) {
             Some("control_request") => {
                 let id = value
@@ -1097,7 +1130,7 @@ impl Agent {
         if let Some(parent) = path.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
-        let _ = std::fs::write(&path, doc.to_string());
+        replace_file(&path, &doc.to_string());
         self.process_file = Some(path);
     }
 
@@ -1113,7 +1146,7 @@ impl Agent {
         };
         doc["status"] = Value::from(status);
         doc["sessionId"] = Value::from(self.session.clone());
-        let _ = std::fs::write(path, doc.to_string());
+        replace_file(path, &doc.to_string());
     }
 
     /// What a program that ends by itself leaves: its file gone, its socket gone.

@@ -1064,7 +1064,7 @@ async fn taking_marked(
     // What the run does is told by its agent: the turn that it goes on with, or the message it is given, ends.
     let events = world.agent().wait("a turn ends", |events| {
         events.iter().any(|e| e["ev"] == "turn-ended")
-            || (!over_goes_on && events.iter().any(|e| e["ev"] == "ready"))
+            || (!over_goes_on && events.iter().any(|e| e["ev"] == "start"))
     });
     assert!(
         events.is_ok(),
@@ -1193,6 +1193,67 @@ async fn a_message_that_the_conversation_holds_in_a_turn_that_is_over_is_answere
         ["the docs are done"],
         "what the child answered just before the crash is what the seat is told, once"
     );
+}
+
+/// A child that begins with nothing to hand over has nothing written to its agent, which says nothing then (Claude's stream is silent
+/// until it is written to): it is told as started and so shown, it takes the next message, and a stop ends it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_child_with_nothing_to_hand_over_is_started_takes_the_next_message_and_stops() {
+    let mut world = World::start("feed-nothing-to-hand").await;
+    world
+        .agent()
+        .configure(&json!({}))
+        .expect("the stand-in's config");
+    *world.daemon.resume.lock().unwrap() = ("OLD".to_owned(), false);
+    world.texts("brisk-copper-moth.1", &[("t1", "hello")]);
+    world.open_seat("brisk-copper-moth.1").await;
+    conversation(&world, &[took("t1", "hello"), ended()]);
+    let runner = world.runner("brisk-copper-moth.1");
+    let up = world.agent().wait("the agent runs", |events| {
+        events.iter().any(|e| e["ev"] == "start")
+    });
+    assert!(up.is_ok(), "{:?}", up.err());
+    // Started, though it has said nothing: the seat is told, and the agent was written nothing.
+    let mut told = world.seat_events().await;
+    for _ in 0..200 {
+        if told.contains(&"AgentStarted".to_owned()) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        told = world.seat_events().await;
+    }
+    assert!(told.contains(&"AgentStarted".to_owned()), "{told:?}");
+    assert!(world.agent().events_of("received").is_empty());
+    RunClient::new(Arc::clone(&world.seat_app))
+        .post_message(ids::run_root(&RunId::from("brisk-copper-moth.1")))
+        .text(run::words::Text {
+            id: "m2".into(),
+            text: "again".into(),
+            way: run::words::Way::Wake,
+            from: "alice".into(),
+            retry: false,
+        })
+        .send(
+            ids::command_id(&RunId::from("brisk-copper-moth.1"), "post-m2"),
+            WITHIN,
+        )
+        .await
+        .expect("the run takes the message");
+    let answered = world
+        .agent()
+        .wait("the next message is answered", |events| {
+            events.iter().any(|e| e["ev"] == "turn-ended")
+        });
+    assert!(answered.is_ok(), "{:?}", answered.err());
+    world.stop_run("brisk-copper-moth.1").await;
+    let (world, status) = tokio::task::spawn_blocking(move || {
+        let status = world.children[runner].wait().expect("the runner ends");
+        (world, status)
+    })
+    .await
+    .expect("joined");
+    assert!(status.success(), "{}", world.log("brisk-copper-moth.1"));
+    world.end().await;
 }
 
 /// A conversation that shows the turn over and holds no words for it: the seat is told so, not nothing.

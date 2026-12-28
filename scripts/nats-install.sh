@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # `just install`'s nats-server: the supervisor's broker (`daemon.broker: on`)
 # runs the nats-server BESIDE the ctxloom executable, at the version
-# crates/adapters/driven/broker-pin/nats-server.pin names, so it installs with
+# crates/adapters/support/broker-pin/nats-server.pin names, so it installs with
 # ctxloom, as taskloom does (scripts/taskloom-install.sh).
 #
 #   stage TOP STAGE DEST
@@ -21,7 +21,7 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 fail() { echo "FAIL nats-server install: $*" >&2; exit 1; }
 
-pin_dir() { echo "$1/crates/adapters/driven/broker-pin"; }
+pin_dir() { echo "$1/crates/adapters/support/broker-pin"; }
 pin() { sed -n 's/^version=//p' "$(pin_dir "$1")/nats-server.pin"; }
 
 # Whether the nats-server at $1 says the version $2.

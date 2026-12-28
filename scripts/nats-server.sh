@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fetch the pinned nats-server (crates/adapters/driven/broker-pin/nats-server.pin)
+# Fetch the pinned nats-server (crates/adapters/support/broker-pin/nats-server.pin)
 # into target/nats-server/<version>/nats-server, its archive checked against
 # the pinned SHA-256: the supervisor's broker (`daemon.broker: on`) and its
 # tests run it, and `just install` places it beside ctxloom. Repo-local,
@@ -8,7 +8,7 @@
 #   scripts/nats-server.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
-pin=crates/adapters/driven/broker-pin/nats-server.pin
+pin=crates/adapters/support/broker-pin/nats-server.pin
 version=$(sed -n 's/^version=//p' "$pin")
 case "$(uname -s)-$(uname -m)" in
   Linux-x86_64) platform=linux-amd64 ;;

@@ -99,6 +99,10 @@ impl World {
         self.fs.exists(path).unwrap()
     }
 
+    fn rmfile(&self, path: &Path) {
+        self.fs.remove_file(path).unwrap();
+    }
+
     fn rmdir(&self, path: &Path) {
         self.fs.remove_dir_all(path).unwrap();
     }
@@ -706,6 +710,69 @@ fn a_file_that_is_changed_keeps_the_folder_as_unsaved_before_ignored_ones_are_lo
     w.put(&t.folder.join("deploy.key"), "secret\n");
     w.put(&t.folder.join("new.txt"), "n\n");
     assert_eq!(kept_files(w.trees.close(&site).unwrap()), ["new.txt"]);
+}
+
+#[test]
+fn a_changed_file_that_git_was_told_not_to_look_at_keeps_the_folder() {
+    for flag in ["--assume-unchanged", "--skip-worktree"] {
+        let w = world();
+        let proj = w.project();
+        let site = w.site("brisk-copper-moth", &proj);
+        let t = w.tree(&site);
+        w.run(&t.folder, &["update-index", flag, "a.txt"]);
+        w.put(&t.folder.join("a.txt"), "changed\n");
+        assert!(
+            w.run(&t.folder, &["status", "--porcelain"]).is_empty(),
+            "{flag}: git status is silent"
+        );
+        assert_eq!(
+            kept_files(w.trees.close(&site).unwrap()),
+            ["a.txt"],
+            "{flag}"
+        );
+        assert_eq!(w.read(&t.folder.join("a.txt")), "changed\n");
+    }
+}
+
+#[test]
+fn a_file_that_git_was_told_not_to_look_at_and_is_as_committed_goes_with_the_folder() {
+    for flag in ["--assume-unchanged", "--skip-worktree"] {
+        let w = world();
+        let proj = w.project();
+        let site = w.site("brisk-copper-moth", &proj);
+        let t = w.tree(&site);
+        w.run(&t.folder, &["update-index", flag, "a.txt"]);
+        assert!(
+            matches!(w.trees.close(&site).unwrap(), Closed::Removed { .. }),
+            "{flag}"
+        );
+        assert!(!w.exists(&t.folder));
+    }
+}
+
+#[test]
+fn a_file_that_is_left_out_of_a_sparse_checkout_is_no_change() {
+    let w = world();
+    let proj = w.project();
+    let site = w.site("brisk-copper-moth", &proj);
+    let t = w.tree(&site);
+    w.run(&t.folder, &["update-index", "--skip-worktree", "a.txt"]);
+    w.rmfile(&t.folder.join("a.txt"));
+    assert!(matches!(
+        w.trees.close(&site).unwrap(),
+        Closed::Removed { .. }
+    ));
+}
+
+#[test]
+fn a_file_that_was_assumed_unchanged_and_deleted_keeps_the_folder() {
+    let w = world();
+    let proj = w.project();
+    let site = w.site("brisk-copper-moth", &proj);
+    let t = w.tree(&site);
+    w.run(&t.folder, &["update-index", "--assume-unchanged", "a.txt"]);
+    w.rmfile(&t.folder.join("a.txt"));
+    assert_eq!(kept_files(w.trees.close(&site).unwrap()), ["a.txt"]);
 }
 
 #[test]

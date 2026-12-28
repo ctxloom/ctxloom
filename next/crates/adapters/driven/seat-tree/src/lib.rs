@@ -153,6 +153,37 @@ impl GitSeatTrees {
         Ok(found.into_iter().collect())
     }
 
+    /// The files that were told to git as `assume-unchanged` or `skip-worktree` and that differ from the index now: `git status` does
+    /// not show them, and `git worktree remove` takes them with the folder. A file that is not there is no change when it is skipped on
+    /// purpose (a sparse checkout), and is one when it was only assumed unchanged. A link is taken to differ, as what is not read.
+    fn changed_but_not_looked_at(
+        &self,
+        git: &Git<'_>,
+        folder: &Path,
+    ) -> Result<Vec<String>, TreeError> {
+        let mut changed = Vec::new();
+        for (tag, path) in git.not_looked_at(folder)? {
+            let file = folder.join(&path);
+            let Ok(meta) = self.fs.symlink_metadata(&file) else {
+                // Not there: no change when it is skipped on purpose (a sparse checkout), a deletion when it was only assumed unchanged.
+                if !matches!(tag, 'S' | 's') {
+                    changed.push(path);
+                }
+                continue;
+            };
+            if meta.kind != file_system::Kind::File {
+                changed.push(path);
+                continue;
+            }
+            let (in_index, in_folder) = git.index_and_file(folder, &path)?;
+            if in_index != in_folder {
+                changed.push(path);
+            }
+        }
+        changed.sort();
+        Ok(changed)
+    }
+
     /// The trees' folder, made, real, and outside every repository.
     fn trees_dir(&self, site: &SeatSite) -> Result<PathBuf, TreeError> {
         let near = self.existing_ancestor(&site.trees_dir)?;
@@ -373,6 +404,11 @@ impl SeatTrees for GitSeatTrees {
                     ),
                 });
             }
+        }
+        // `git status` is silent on a file that was told not to be looked at.
+        let files = self.changed_but_not_looked_at(&git, &folder)?;
+        if !files.is_empty() {
+            return kept(KeptBecause::Unsaved { files });
         }
         // What cannot be read cannot be judged: the folder stays `[inferred]`.
         let files = match self.small_ignored(&git, &folder, ignored) {

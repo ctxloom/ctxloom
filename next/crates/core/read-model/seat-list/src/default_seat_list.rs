@@ -162,10 +162,22 @@ impl SeatList for DefaultSeatList {
     }
 
     async fn turn_done(&mut self, e: &TurnDone, ctx: &ProjectionContext) -> Result<(), Bug> {
+        let n = e.messages.len();
+        // A turn that was cut on purpose is done, as the seat's own mailbox has it: what it held is not waited for, and the seat that
+        // has nothing else is idle. A usage limit answers nothing.
+        if e.how == TurnEnd::Cut {
+            return self
+                .row(
+                    ctx,
+                    Vec::new(),
+                    vec![format!("unanswered = MAX(0, unanswered - {n})")],
+                    Some(("run", e.run.clone().into())),
+                )
+                .await;
+        }
         if !matches!(e.how, TurnEnd::Answered | TurnEnd::Failed) {
             return Ok(());
         }
-        let n = e.messages.len();
         self.row(
             ctx,
             vec![("tries", 0.into())],

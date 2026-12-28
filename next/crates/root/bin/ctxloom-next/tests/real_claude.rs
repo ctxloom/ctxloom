@@ -68,14 +68,14 @@ fn a_real_child_answers_every_message_whatever_ends_its_turn() {
     let names = [
         "brisk-copper-moth",
         "quiet-silver-fern",
-        "calm-amber-wren",
+        "dusky-pine-heron",
         "swift-cedar-owl",
         "mellow-tin-lark",
     ];
     let orchestrator = world.some_orchestrator().expect("an orchestrator");
     let only = std::env::var("NEXT_REAL_CASE").unwrap_or_default();
     for (case, name) in cases.iter().zip(names) {
-        if !only.is_empty() && only != *case {
+        if !only.is_empty() && !only.split(',').any(|o| o == *case) {
             continue;
         }
         world.name_seat(name);

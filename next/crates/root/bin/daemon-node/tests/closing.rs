@@ -311,7 +311,9 @@ async fn a_mother_is_closed_only_after_the_run_of_each_child_has_ended() {
     let (person, _) = open_terminal(&node, "boss", "planner").await;
     let boss = open_child(&world, &person, "c0", "dev").await;
     let leaf = open_child(&world, &boss, "c1", "dev").await;
-    // The mother has no run that lives; the child's runs on.
+    // The mother has no run that lives; the child's runs on. The runners are started (the reactors are quiet) before one is made to
+    // exit: an exit before its start is no exit.
+    quiet(&node).await;
     world.runners.exit(&format!("{boss}.1"));
     wait_for_event(&node, &boss, "RunEnded", 1).await;
     quiet(&node).await;
@@ -355,6 +357,8 @@ async fn a_mother_stays_open_when_the_run_of_a_child_cannot_be_ended_and_the_ans
     let (person, _) = open_terminal(&node, "boss", "planner").await;
     let boss = open_child(&world, &person, "c0", "dev").await;
     let leaf = open_child(&world, &boss, "c1", "dev").await;
+    // The runners are started (the reactors are quiet) before one is made to exit: an exit before its start is no exit.
+    quiet(&node).await;
     world.runners.exit(&format!("{boss}.1"));
     wait_for_event(&node, &boss, "RunEnded", 1).await;
     let run = format!("{leaf}.1");

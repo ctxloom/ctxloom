@@ -123,6 +123,7 @@ pub fn group_of(rule: &str, scenario: &str) -> Group {
         "RUN-LIMIT-001" | "RUN-LIMIT-004" | "DAEMON-BUS" => Group::G5,
         "SEAT-TREE-001"
         | "SEAT-TREE-002"
+        | "SEAT-TREE-003"
         | "SEAT-CHILD-TOLD"
         | "SEAT-CLOSE-CHILDREN"
         | "ISO-PROMPTS" => Group::Seats,

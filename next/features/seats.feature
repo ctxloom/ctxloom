@@ -67,6 +67,25 @@ Feature: Where a child works, and what it may do there
       Then the command succeeds, and says where the folder is and that it holds unsaved work
       And the folder and the change are still there
 
+  @SEAT-TREE-003
+  Rule: At a close, small files that version control ignores, outside the usual build folders, keep the worktree and are named; build output and larger files go with it.
+
+    The build folders (`target`, `node_modules`, `dist`, `build`, `.venv`, `__pycache__`) and the size (1 MiB in all) are settings
+    `[inferred]`: `tree.build-folders` and `tree.ignored-size`.
+
+    Scenario: A small ignored file keeps the folder, and is named
+      # new: from the design: a key that version control ignores is not thrown away unseen.
+      Given a child "brisk-copper-moth" in a worktree of its own, with everything committed and a small file that version control ignores
+      When I run "ctxloom seat close brisk-copper-moth"
+      Then the command succeeds, and says where the folder is and that it holds small ignored files, naming "deploy.key"
+      And the folder and the ignored file "deploy.key" are still there
+
+    Scenario: Build output goes with the folder
+      # new: the other side: the disk does not fill.
+      Given a child "brisk-copper-moth" in a worktree of its own, with everything committed and build output that version control ignores
+      When I run "ctxloom seat close brisk-copper-moth"
+      Then its folder is gone, and its branch has the commits
+
   @SEAT-CLOSE-CHILDREN
   Rule: Closing a seat that has open children is refused, and the answer names them; with the option, they are closed first, the deepest first.
 

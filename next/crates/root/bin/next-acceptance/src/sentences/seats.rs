@@ -16,6 +16,7 @@ pub fn add(t: &mut Vec<Sentence>) {
     child_told(t);
     folders(t);
     closing(t);
+    ignored_files(t);
     closing_families(t);
     prompts(t);
 }
@@ -380,6 +381,54 @@ fn prompts(t: &mut Vec<Sentence>) {
 }
 
 /// Closing a seat with the seats under it.
+fn ignored_files(t: &mut Vec<Sentence>) {
+    sentence(
+        t,
+        r#"the command succeeds, and says where the folder is and that it holds small ignored files, naming @Q"#,
+        |w, a| {
+            let (folder, _) = w
+                .folders
+                .get("brisk-copper-moth")
+                .cloned()
+                .ok_or_else(|| wrong("the child's folder was not noted"))?;
+            let ran = w.said()?.clone();
+            expect(ran.succeeded(), || {
+                format!("`{}` ended with {:?}: {}", ran.line, ran.code, ran.said())
+            })?;
+            let said = ran.said().to_lowercase();
+            expect(
+                said.contains(&folder.display().to_string().to_lowercase()),
+                || {
+                    format!(
+                        "it does not say where the folder is ({}): {said}",
+                        folder.display()
+                    )
+                },
+            )?;
+            expect(said.contains("ignore"), || {
+                format!("it does not say that ignored files keep it: {said}")
+            })?;
+            expect(said.contains(&a.get(1).to_lowercase()), || {
+                format!("it does not name {}: {said}", a.get(1))
+            })
+        },
+    );
+    sentence(
+        t,
+        r#"the folder and the ignored file @Q are still there"#,
+        |w, a| {
+            let (folder, _) = w
+                .folders
+                .get("brisk-copper-moth")
+                .cloned()
+                .ok_or_else(|| wrong("the child's folder was not noted"))?;
+            expect(folder.join(a.get(1)).exists(), || {
+                format!("{} is gone", folder.join(a.get(1)).display())
+            })
+        },
+    );
+}
+
 fn closing_families(t: &mut Vec<Sentence>) {
     sentence(
         t,

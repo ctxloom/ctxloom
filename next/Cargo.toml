@@ -50,14 +50,14 @@ agent-tools = { path = "crates/adapters/driving/agent-tools" }
 
 # angzarr, one commit of its main (a package cargo fetched from there by commit, with
 # no [patch] in force, can only be pushed). Its rust-support is b0581c82.
-angzarr-embedded = { git = "https://github.com/angzarr-io/angzarr", rev = "878a546ed80499aeb8411355b53c69021253f735" }
-angzarr-embedded-host = { git = "https://github.com/angzarr-io/angzarr", rev = "878a546ed80499aeb8411355b53c69021253f735" }
-angzarr-store-sqlite = { git = "https://github.com/angzarr-io/angzarr", rev = "878a546ed80499aeb8411355b53c69021253f735" }
-angzarr-bus-nats = { git = "https://github.com/angzarr-io/angzarr", rev = "878a546ed80499aeb8411355b53c69021253f735" }
-angzarr-scheduler = { git = "https://github.com/angzarr-io/angzarr", rev = "878a546ed80499aeb8411355b53c69021253f735" }
-angzarr-proto = { git = "https://github.com/angzarr-io/angzarr", rev = "878a546ed80499aeb8411355b53c69021253f735" }
-angzarr-ports = { git = "https://github.com/angzarr-io/angzarr", rev = "878a546ed80499aeb8411355b53c69021253f735" }
-angzarr-build = { git = "https://github.com/angzarr-io/angzarr", rev = "878a546ed80499aeb8411355b53c69021253f735" }
+angzarr-embedded = { git = "https://github.com/angzarr-io/angzarr", rev = "aa12756826db6f1c532e2503223de0502cad7122" }
+angzarr-embedded-host = { git = "https://github.com/angzarr-io/angzarr", rev = "aa12756826db6f1c532e2503223de0502cad7122" }
+angzarr-store-sqlite = { git = "https://github.com/angzarr-io/angzarr", rev = "aa12756826db6f1c532e2503223de0502cad7122" }
+angzarr-bus-nats = { git = "https://github.com/angzarr-io/angzarr", rev = "aa12756826db6f1c532e2503223de0502cad7122" }
+angzarr-scheduler = { git = "https://github.com/angzarr-io/angzarr", rev = "aa12756826db6f1c532e2503223de0502cad7122" }
+angzarr-proto = { git = "https://github.com/angzarr-io/angzarr", rev = "aa12756826db6f1c532e2503223de0502cad7122" }
+angzarr-ports = { git = "https://github.com/angzarr-io/angzarr", rev = "aa12756826db6f1c532e2503223de0502cad7122" }
+angzarr-build = { git = "https://github.com/angzarr-io/angzarr", rev = "aa12756826db6f1c532e2503223de0502cad7122" }
 
 # Crates of the old workspace, by path (next/old-crates.allow lists the ones allowed).
 # They take their own dependencies from the old root, so their rust-support is its pin.

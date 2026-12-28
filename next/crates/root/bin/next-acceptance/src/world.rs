@@ -644,18 +644,24 @@ impl World {
                 if row.kind == "starts-again" && row.at.is_some_and(|at| at > last_said) {
                     break row;
                 }
-                // After a restart: when the program has recorded the end of every run of the worker and says no start is due, none is (the
-                // worker is to be given up when the time comes, which the clock's own moving brings): the rest of the time passes at once.
+                // After a restart: when the program has recorded the end of every run of the worker and has set the alarm for giving the
+                // worker up, no start is due (the worker is given up when the time comes, which the clock's own moving brings): the rest
+                // of the time passes at once.
                 let started = self.agent(worker).events_of("start").len();
                 if last_said > 0 && {
                     let runs = self.worker_info(worker)?.runs;
                     runs.len() >= started && runs.iter().all(|r| r.until.is_some())
                 } {
                     let row = self.worker_row(worker)?;
-                    if !(row.kind == "starts-again" && row.at.is_some_and(|at| at > last_said)) {
+                    if row.kind == "starts-again" && row.at.is_some_and(|at| at > last_said) {
+                        break row;
+                    }
+                    // A run's end and the restart that follows it are written one after the other: lists that show every run ended and
+                    // no start due may be between the two. What says that none is due is the program's alarm for giving the worker up,
+                    // which is on the clock at or after the end of the time. [inferred]
+                    if self.d.clock.dues().iter().any(|due| *due >= end) {
                         return self.pass(end.since_epoch().saturating_sub(now.since_epoch()));
                     }
-                    break row;
                 }
                 if looked.elapsed() > crate::agent_handle::deadline() {
                     return Err(wrong(format!(

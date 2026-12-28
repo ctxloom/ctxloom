@@ -18,6 +18,7 @@ pub fn add(t: &mut Vec<Sentence>) {
     closing(t);
     ignored_files(t);
     closing_families(t);
+    given_up(t);
     prompts(t);
 }
 
@@ -479,6 +480,42 @@ fn closing_families(t: &mut Vec<Sentence>) {
                     .any(|e| e["ev"] == "mcp-answered" && e["label"] == "close")
             })
             .map(|_| ())
+        },
+    );
+}
+
+/// What the orchestrator of a child that was given up is told.
+fn given_up(t: &mut Vec<Sentence>) {
+    sentence(
+        t,
+        r#"@Q is told once that @Q was given up, because it kept crashing"#,
+        |w, a| {
+            let (told, child) = (a.get(1), a.get(2).to_owned());
+            let said = child.clone();
+            // The seat gives up by its own alarm and tells the orchestrator after: it is waited for.
+            w.wait_agent(told, "be told that the child was given up", move |events| {
+                events.iter().any(|e| {
+                    e["ev"] == "received"
+                        && e["text"]
+                            .as_str()
+                            .is_some_and(|t| t.contains(&said) && t.contains("given up"))
+                })
+            })?;
+            let messages: Vec<_> = w
+                .runs_of(told)
+                .into_iter()
+                .flat_map(|r| r.messages)
+                .filter(|m| m.body.contains(&child) && m.body.contains("given up"))
+                .collect();
+            expect(messages.len() == 1, || {
+                format!(
+                    "{told} was told {} times that {child} was given up",
+                    messages.len()
+                )
+            })?;
+            expect(messages[0].body.contains("crashing"), || {
+                format!("the message does not say why: {:?}", messages[0].body)
+            })
         },
     );
 }

@@ -243,6 +243,16 @@ impl Core {
         Denied::Unavailable(why.to_string())
     }
 
+    /// A child's start holds its orchestrator's family gate for reading until its seat is on record (see `closing`).
+    async fn child_gate(&self, opening: &Opening) -> Option<tokio::sync::OwnedRwLockReadGuard<()>> {
+        match opening {
+            Opening::Child { orchestrator, .. } => {
+                Some(self.work.family(orchestrator).read_owned().await)
+            }
+            _ => None,
+        }
+    }
+
     /// Opens a seat under a call: once, however often the call is repeated. A call whose seat is open (and perhaps closed since)
     /// is answered from the seat's record: no tree is made and no command is sent. A tree is given back only if this call made it,
     /// which is when the name was free: the folder of a name that is taken is its owner's.
@@ -253,15 +263,7 @@ impl Core {
         opening: Opening,
         task: Option<Text>,
     ) -> Result<Opened, Denied> {
-        // A child's start holds its orchestrator's family gate for reading until its seat is on record (see `closing`).
-        let family = match &opening {
-            Opening::Child { orchestrator, .. } => Some(self.work.family(orchestrator)),
-            _ => None,
-        };
-        let _gate = match &family {
-            Some(gate) => Some(gate.read().await),
-            None => None,
-        };
+        let _gate = self.child_gate(&opening).await;
         let settings = self.work.outside.config.times()?;
         let shop = self
             .handle

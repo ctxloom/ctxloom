@@ -8,6 +8,10 @@ use crate::default_post_to_run::over;
 use crate::domain::*;
 use crate::work::{run_uuid, Work};
 
+/// The stop is wished and the reactor is about to ask it of the run: a test holds the stop on its way here.
+pub const STOP_ON_ITS_WAY: worker_ports::Moment =
+    worker_ports::Moment::new("daemon-stop-on-its-way");
+
 #[derive(Clone, Default)]
 pub struct DefaultStopToRun {
     pub work: Option<Work>,
@@ -38,6 +42,9 @@ impl StopToRun for DefaultStopToRun {
         event: &StopWished,
         _: &ReactorContext,
     ) -> Result<Outputs<StopToRunSends>, Bug> {
+        if let Some(work) = &self.work {
+            work.outside.moments.reached(STOP_ON_ITS_WAY);
+        }
         Ok(Outputs::new().send_to(RunRoot::of(run_uuid(&event.run)), StopRun {}))
     }
 

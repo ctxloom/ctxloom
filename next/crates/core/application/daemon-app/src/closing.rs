@@ -192,7 +192,22 @@ impl Core {
                 .await
                 .map_err(unavailable)?;
             match answer {
-                Answer::Accepted(_) => {}
+                Answer::Accepted(accepted) => {
+                    // A close of a worker whose run lives asks the run to stop: the run is asked by the daemon itself and has taken the
+                    // stop before the close goes on, so that nothing after it (a turn that ends, a message that waits) overtakes it.
+                    let wished =
+                        accepted
+                            .events()
+                            .map_err(unavailable)?
+                            .iter()
+                            .find_map(|e| match e {
+                                worker::domain::WorkerEvent::StopWished(s) => Some(s.run.clone()),
+                                _ => None,
+                            });
+                    if let Some(run) = wished {
+                        self.stop_taken(call, &run).await;
+                    }
+                }
                 Answer::Refused(CloseWorkerRefuses::NoSuchWorker(_)) => {
                     return Err(Unclosable::NoSuchWorker(worker.to_owned()))
                 }
@@ -229,48 +244,10 @@ impl Core {
             }
         }
         for child in children {
-            let mut ends = self.work.ends();
-            let mut waited = false;
-            loop {
-                let facts = self.facts(&child).await.map_err(unavailable)?;
-                if facts.live().is_none() {
-                    break;
-                }
-                if !waited {
-                    waited = true;
-                    self.work.outside.moments.reached(CHILD_RUN_WAITED);
-                }
-                let by = facts.stop_by.map(at_of);
-                let over = match by {
-                    Some(at) => {
-                        let clock = self.work.outside.clock.clone();
-                        tokio::select! {
-                            changed = ends.changed() => { if changed.is_err() { true } else { continue } },
-                            () = clock.sleep_until(at) => true,
-                        }
-                    }
-                    None => true,
-                };
-                if !over {
-                    continue;
-                }
-                // The time is over: an end that is on its way is given a moment of real time to be there.
-                let until = tokio::time::Instant::now() + END_ON_ITS_WAY;
-                loop {
-                    let facts = self.facts(&child).await.map_err(unavailable)?;
-                    if facts.live().is_none() {
-                        break;
-                    }
-                    if !matches!(
-                        tokio::time::timeout_at(until, ends.changed()).await,
-                        Ok(Ok(()))
-                    ) {
-                        return Err(unavailable(format!(
-                            "{worker} is not closed: the run of its child {child} still lives; the child is closing, and {worker} can be closed when its run has ended"
-                        )));
-                    }
-                }
-                break;
+            if !self.run_over(&child).await.map_err(unavailable)? {
+                return Err(unavailable(format!(
+                    "{worker} is not closed: the run of its child {child} still lives; the child is closing, and {worker} can be closed when its run has ended"
+                )));
             }
         }
         Ok(())
@@ -278,6 +255,49 @@ impl Core {
 }
 
 impl Core {
+    /// Waits until no run of `worker` lives, bounded by the stop's own force: when its time is over on ctxloom's clock, the end that is on
+    /// its way is given a moment of real time. True when the run is over; false when it still lives then.
+    pub async fn run_over(&self, worker: &str) -> Result<bool, crate::shop::Unreadable> {
+        let mut ends = self.work.ends();
+        let mut waited = false;
+        loop {
+            let facts = self.facts(worker).await?;
+            if facts.live().is_none() {
+                return Ok(true);
+            }
+            if !waited {
+                waited = true;
+                self.work.outside.moments.reached(CHILD_RUN_WAITED);
+            }
+            let over = match facts.stop_by.map(at_of) {
+                Some(at) => {
+                    let clock = self.work.outside.clock.clone();
+                    tokio::select! {
+                        changed = ends.changed() => { if changed.is_err() { true } else { continue } },
+                        () = clock.sleep_until(at) => true,
+                    }
+                }
+                None => true,
+            };
+            if !over {
+                continue;
+            }
+            // The time is over: an end that is on its way is given a moment of real time to be there.
+            let until = tokio::time::Instant::now() + END_ON_ITS_WAY;
+            loop {
+                if self.facts(worker).await?.live().is_none() {
+                    return Ok(true);
+                }
+                if !matches!(
+                    tokio::time::timeout_at(until, ends.changed()).await,
+                    Ok(Ok(()))
+                ) {
+                    return Ok(false);
+                }
+            }
+        }
+    }
+
     /// What became of the worktree of a closed worker (`facts` are its own): given back by the reactor, and asked again here it says what
     /// became of it, the first answer standing.
     pub async fn kept_tree(&self, worker: &str, facts: &crate::facts::WorkerFacts) -> Kept {

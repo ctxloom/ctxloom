@@ -285,7 +285,21 @@ impl Answerer {
             .await
             .map_err(unavailable)?;
         match answer {
-            Answer::Accepted(_) => Ok(ChildStopped { worker: ask.worker }),
+            Answer::Accepted(accepted) => {
+                // Told when the run has taken the stop, so that nothing after the answer can overtake it.
+                let wished = accepted
+                    .events()
+                    .map_err(unavailable)?
+                    .iter()
+                    .find_map(|e| match e {
+                        worker::domain::WorkerEvent::StopWished(s) => Some(s.run.clone()),
+                        _ => None,
+                    });
+                if let Some(run) = wished {
+                    self.core.stop_taken(&who.call, &run).await;
+                }
+                Ok(ChildStopped { worker: ask.worker })
+            }
             Answer::Refused(StopWorkerRefuses::NoSuchWorker(_)) => Err(no_worker(&ask.worker)),
             Answer::Refused(StopWorkerRefuses::IsClosed(_)) => {
                 Err(Refusal::WorkerClosed { worker: ask.worker })
@@ -360,7 +374,13 @@ impl Answerer {
                 }
                 Unclosable::Unavailable(why) => unavailable(why),
             })?;
-        // What of their worktrees was left where it is: of the workers whose run is over (a worker that is still ending has no answer yet).
+        // The answer is made when the run of each closed worker has ended, as the person's is, bounded by the stop's own force: told
+        // "closed" while the agent still works, the agent would go on to use a folder that is being judged for removal.
+        for name in &closed {
+            let _ = self.core.run_over(name).await;
+        }
+        // What of their worktrees was left where it is: of the workers whose run is over (one that lives still after the stop's force
+        // has no answer yet).
         let mut kept = Vec::new();
         for name in &closed {
             let Ok(facts) = self.core.facts(name).await else {

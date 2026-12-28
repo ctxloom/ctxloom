@@ -34,7 +34,7 @@ fn a_role_is_read_with_every_key_of_the_plan() {
     write(
         &dir,
         "roles/developer.json",
-        r#"{"program":"/bin/agent","model":"m1","effort":"high","settings":{"permissions":{"allow":["Bash"]}},
+        r#"{"program":"/bin/agent","model":"m1","effort":"high","settings":{"allow":["Bash"]},
             "guidance":["/g/one.md","/g/two.md"],"place":"host","same_folder":true}"#,
     );
     let read = read_role(&fs(), dir.path(), "developer").unwrap().unwrap();
@@ -66,7 +66,7 @@ fn a_role_that_leaves_its_prompts_off_says_so() {
     write(
         &dir,
         "roles/free.json",
-        r#"{"program":"p","place":"host","settings":{"permissions":{"defaultMode":"bypassPermissions"}}}"#,
+        r#"{"program":"p","place":"host","settings":{"defaultMode":"bypassPermissions"}}"#,
     );
     assert!(read_role(&fs(), dir.path(), "free")
         .unwrap()
@@ -438,7 +438,7 @@ fn a_role_with_its_prompts_off_is_refused_unless_the_setting_allows_it_and_then_
     write(
         &dir,
         "roles/free.json",
-        r#"{"program":"p","place":"host","settings":{"permissions":{"defaultMode":"bypassPermissions"}}}"#,
+        r#"{"program":"p","place":"host","settings":{"defaultMode":"bypassPermissions"}}"#,
     );
     write(&dir, "roles/asks.json", r#"{"program":"p","place":"host"}"#);
     let off = settings_with(&dir, None);
@@ -465,9 +465,7 @@ fn with_mode(dir: &TestDir, mode: &str) -> Result<Option<RoleFile>, ConfigError>
     write(
         dir,
         "roles/m.json",
-        &format!(
-            r#"{{"program":"p","place":"host","settings":{{"permissions":{{"defaultMode":"{mode}"}}}}}}"#
-        ),
+        &format!(r#"{{"program":"p","place":"host","settings":{{"defaultMode":"{mode}"}}}}"#),
     );
     read_role(&fs(), dir.path(), "m")
 }
@@ -492,13 +490,13 @@ fn every_mode_that_does_not_ask_is_prompts_off_and_a_mode_not_known_is_an_error(
     let error = with_mode(&dir, "yolo").unwrap_err();
     assert_eq!(error.code(), "seat-config-bad-value");
     let (_, key, allowed) = error.parts();
-    assert_eq!(key, "settings.permissions.defaultMode");
+    assert_eq!(key, "settings.defaultMode");
     assert!(allowed.iter().any(|a| a == "bypassPermissions"));
     // A mode that is no text is not known either.
     write(
         &dir,
         "roles/m.json",
-        r#"{"program":"p","place":"host","settings":{"permissions":{"defaultMode":1}}}"#,
+        r#"{"program":"p","place":"host","settings":{"defaultMode":1}}"#,
     );
     assert!(read_role(&fs(), dir.path(), "m").is_err());
 }
@@ -510,7 +508,7 @@ fn dont_ask_is_refused_as_not_supported_and_not_as_prompts_off() {
     write(
         &dir,
         "roles/d.json",
-        r#"{"program":"p","place":"host","settings":{"permissions":{"defaultMode":"dontAsk"}}}"#,
+        r#"{"program":"p","place":"host","settings":{"defaultMode":"dontAsk"}}"#,
     );
     for allow in [None, Some(r#"{"allow_prompts_off_on_host":true}"#)] {
         let settings = settings_with(&dir, allow);
@@ -521,6 +519,34 @@ fn dont_ask_is_refused_as_not_supported_and_not_as_prompts_off() {
                 mode: "dontAsk".into()
             }
         );
+    }
+}
+
+/// The role's `settings` are claude's permissions document itself (it is written as the `permissions` of claude's settings file), so
+/// `permissions` inside it has no effect there: the role that writes the mode in that form is refused, naming the right one, and
+/// never admitted as a role that asks.
+#[test]
+fn a_mode_written_inside_a_permissions_key_is_refused_naming_the_right_form() {
+    let dir = TestDir::new("seat-config-nested");
+    write(
+        &dir,
+        "roles/n.json",
+        r#"{"program":"p","place":"host","settings":{"permissions":{"defaultMode":"bypassPermissions"}}}"#,
+    );
+    let error = read_role(&fs(), dir.path(), "n").unwrap_err();
+    assert_eq!(error.code(), "seat-config-bad-value");
+    let (_, key, allowed) = error.parts();
+    assert_eq!(key, "settings.permissions");
+    assert!(
+        allowed.iter().any(|a| a.contains("defaultMode")),
+        "{allowed:?}"
+    );
+    for allow in [None, Some(r#"{"allow_prompts_off_on_host":true}"#)] {
+        let settings = settings_with(&dir, allow);
+        assert!(matches!(
+            admit_role(&fs(), dir.path(), "n", &settings).unwrap_err(),
+            Refusal::RoleInvalid { .. }
+        ));
     }
 }
 

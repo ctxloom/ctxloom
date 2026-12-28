@@ -98,6 +98,15 @@ struct Agent {
     hello_due: bool,
 }
 
+/// Writes `text` as the whole of `path` at once: a reader sees the file as it was or as it is, never half written (the program's own
+/// file for a process is read by whoever looks for what runs).
+fn replace_file(path: &Path, text: &str) {
+    let beside = path.with_extension("tmp");
+    if std::fs::write(&beside, text).is_ok() {
+        let _ = std::fs::rename(&beside, path);
+    }
+}
+
 fn arg_after<'a>(args: &'a [String], flag: &str) -> Option<&'a str> {
     args.iter()
         .position(|a| a == flag)
@@ -1102,7 +1111,7 @@ impl Agent {
         if let Some(parent) = path.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
-        let _ = std::fs::write(&path, doc.to_string());
+        replace_file(&path, &doc.to_string());
         self.process_file = Some(path);
     }
 
@@ -1118,7 +1127,7 @@ impl Agent {
         };
         doc["status"] = Value::from(status);
         doc["sessionId"] = Value::from(self.session.clone());
-        let _ = std::fs::write(path, doc.to_string());
+        replace_file(path, &doc.to_string());
     }
 
     /// What a program that ends by itself leaves: its file gone, its socket gone.

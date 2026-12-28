@@ -1095,15 +1095,20 @@ fn a_cut_kills_the_agent_and_asks_it_nothing() {
     let body = rig.wiring.body(SeatedAt::Pipes);
     rig.start(&body);
     body.cut();
-    let seen = rig.record.wait("the exit", |s| !s.is_empty());
+    let seen = rig.record.wait("the exit", |s| {
+        s.iter().any(|x| matches!(x, Seen::AgentExited { .. }))
+    });
     assert!(
         matches!(
             seen.as_slice(),
-            [Seen::AgentExited {
-                code: None,
-                signal: Some(9),
-                ..
-            }]
+            [
+                Seen::AgentStarted { .. },
+                Seen::AgentExited {
+                    code: None,
+                    signal: Some(9),
+                    ..
+                }
+            ]
         ),
         "{seen:?}"
     );

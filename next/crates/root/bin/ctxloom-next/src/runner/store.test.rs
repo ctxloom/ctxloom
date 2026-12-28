@@ -75,3 +75,99 @@ async fn a_file_without_the_right_to_read_it_is_not_damaged() {
     let told = told.unwrap_err();
     assert_ne!(told.code(), "ctxloom-next-run-record-damaged");
 }
+
+mod stop_first {
+    use std::sync::Mutex;
+
+    use angzarr_embedded::angzarr_proto::google::rpc::Code;
+    use angzarr_embedded::angzarr_proto::Any;
+    use angzarr_embedded::v1::CommandPage;
+
+    use super::super::*;
+
+    /// A coordinator that says in what order things were done: what it recorded, and what was acted on.
+    struct Said {
+        order: Arc<Mutex<Vec<&'static str>>>,
+        fails: bool,
+    }
+
+    impl CommandHandlerCoordinatorService for Said {
+        fn handle<'a>(
+            &'a self,
+            _: &'a CommandBook,
+            _: Deadline,
+        ) -> BoxFuture<'a, Result<CommandResult, CodedError>> {
+            Box::pin(async move {
+                if self.fails {
+                    self.order.lock().unwrap().push("could not record");
+                    Err(CodedError::new(Code::Internal, "disk-full", []))
+                } else {
+                    self.order.lock().unwrap().push("recorded");
+                    Ok(CommandResult::default())
+                }
+            })
+        }
+        fn handle_sync<'a>(
+            &'a self,
+            _: &'a HandleSyncRequest,
+            _: Deadline,
+        ) -> BoxFuture<'a, Result<CommandSyncResult, CodedError>> {
+            unreachable!("not used")
+        }
+        fn record<'a>(
+            &'a self,
+            _: &'a ReferenceBook,
+            _: Deadline,
+        ) -> BoxFuture<'a, Result<Accepted, CodedError>> {
+            unreachable!("not used")
+        }
+        fn record_sync<'a>(
+            &'a self,
+            _: &'a RecordSyncRequest,
+            _: Deadline,
+        ) -> BoxFuture<'a, Result<AcceptedSync, CodedError>> {
+            unreachable!("not used")
+        }
+    }
+
+    fn stop() -> CommandBook {
+        CommandBook {
+            cover: None,
+            page: Some(CommandPage {
+                payload: Some(Any {
+                    type_url: format!("/{STOP_RUN}"),
+                    value: Vec::new().into(),
+                }),
+                ..CommandPage::default()
+            }),
+        }
+    }
+
+    async fn order_of(fails: bool) -> Vec<&'static str> {
+        let order = Arc::new(Mutex::new(Vec::new()));
+        let acting = Arc::clone(&order);
+        let wrapped = ActsOnStop::over(
+            Said {
+                order: Arc::clone(&order),
+                fails,
+            },
+            Arc::new(move || acting.lock().unwrap().push("acted")),
+        );
+        let _ = wrapped.handle(&stop(), Deadline::NONE).await;
+        let done = order.lock().unwrap().clone();
+        done
+    }
+
+    /// The record knows of a stop before the agent does: what is recorded is acted on after, by the run's own reactor, and the stop
+    /// that comes first is the one that stops the hand-over of what waits.
+    #[tokio::test]
+    async fn a_stop_that_can_be_recorded_is_recorded_before_the_agent_is_touched() {
+        assert_eq!(order_of(false).await, ["recorded"]);
+    }
+
+    /// A stop that cannot be recorded (no room on the disk) is acted on all the same, after the record has said so.
+    #[tokio::test]
+    async fn a_stop_that_cannot_be_recorded_is_acted_on_after_the_refusal() {
+        assert_eq!(order_of(true).await, ["could not record", "acted"]);
+    }
+}

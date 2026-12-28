@@ -89,6 +89,11 @@ impl World {
         Some((lines.next()?.parse().ok()?, lines.next()?.to_string()))
     }
 
+    /// The daemon has written the record that it serves by.
+    fn serves(&self) -> bool {
+        self.data().join("daemon").join("daemon.door").exists()
+    }
+
     fn command(&self, args: &[&str]) -> Command {
         let mut command = Command::new(PROGRAM);
         command
@@ -319,6 +324,8 @@ fn a_stop_after_a_killed_supervisor_ends_what_it_left() {
     until("both programs run", || {
         world.record("bus").is_some() && world.record("daemon").is_some_and(|(p, s)| alive(p, &s))
     });
+    // The daemon is asked how many agents run only once it serves: a daemon that runs is not yet one that serves.
+    until("the daemon serves", || world.serves());
     let bus = world.record("bus").unwrap();
     let daemon = world.record("daemon").unwrap();
     supervisor.kill().unwrap();
@@ -354,7 +361,10 @@ fn a_stop_while_a_supervisor_is_starting_is_refused_and_leaves_it_be() {
     moments.hold("supervisor-locked").unwrap();
     let mut supervisor = world.supervisor(&nats, "a.log");
     moments.wait_held("supervisor-locked", 1).unwrap();
-    let stopped = world.command(&["daemon", "stop"]).output().unwrap();
+    let stopped = world
+        .command(&["daemon", "stop", "--ask-wait-s", "1"])
+        .output()
+        .unwrap();
     assert!(!stopped.status.success());
     assert!(
         String::from_utf8_lossy(&stopped.stderr).contains("starting"),
@@ -368,4 +378,121 @@ fn a_stop_while_a_supervisor_is_starting_is_refused_and_leaves_it_be() {
     assert!(supervisor.try_wait().unwrap().is_none());
     supervisor.kill().unwrap();
     supervisor.wait().unwrap();
+}
+
+/// A supervisor of the home whose daemon is held before it serves: the state "runs, and does not serve yet", forced by a moment and not
+/// by timing. The daemon is let go by [`Held::release`], or when this drops.
+struct Held<'a> {
+    world: &'a World,
+    moments: TestMoments,
+    supervisor: Child,
+}
+
+impl<'a> Held<'a> {
+    fn new(world: &'a World, nats: &Path) -> Held<'a> {
+        let moments = TestMoments::open(&world.test_home()).unwrap();
+        moments.hold("daemon-starting").unwrap();
+        let supervisor = world.supervisor(nats, "held.log");
+        moments.wait_held("daemon-starting", 1).unwrap();
+        assert!(!world.serves(), "the daemon is held before it serves");
+        Held {
+            world,
+            moments,
+            supervisor,
+        }
+    }
+
+    fn release(&self) {
+        self.moments.release("daemon-starting").unwrap();
+    }
+}
+
+impl Drop for Held<'_> {
+    fn drop(&mut self) {
+        self.release();
+        let _ = self.world.command(&["daemon", "stop"]).output();
+        let _ = self.supervisor.kill();
+        let _ = self.supervisor.wait();
+    }
+}
+
+/// A plain stop of a daemon that runs and does not serve in time ends it all the same, and says that it could not ask.
+#[test]
+fn a_plain_stop_of_a_daemon_that_does_not_serve_says_it_could_not_ask_and_ends_it() {
+    let world = World::new("test-home-stop-silent");
+    let nats = sleeping_nats(world.dir.path());
+    let held = Held::new(&world, &nats);
+    let stopped = world
+        .command(&["daemon", "stop", "--ask-wait-s", "1"])
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&stopped.stdout);
+    assert!(stopped.status.success(), "{said}");
+    assert!(
+        said.contains("could not be asked how many agents run"),
+        "{said}"
+    );
+    assert!(said.ends_with("the daemon has ended\n"), "{said}");
+    drop(held);
+}
+
+/// A stop that is to end the agents too does not stop a daemon that cannot be asked: refused, nothing is stopped, and it says what to do.
+#[test]
+fn a_stop_with_agents_of_a_daemon_that_does_not_serve_is_refused_and_stops_nothing() {
+    let world = World::new("test-home-stop-silent-agents");
+    let nats = sleeping_nats(world.dir.path());
+    let held = Held::new(&world, &nats);
+    let stopped = world
+        .command(&["daemon", "stop", "--with-agents", "--ask-wait-s", "1"])
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&stopped.stderr);
+    assert!(!stopped.status.success());
+    assert!(said.contains("agents-not-stopped"), "{said}");
+    assert!(said.contains("nothing was stopped"), "{said}");
+    let daemon = world.record("daemon").unwrap();
+    assert!(alive(daemon.0, &daemon.1), "the daemon was not touched");
+    drop(held);
+}
+
+/// A daemon that is on its way is waited for, and then asked: the stop says how many agents run, as it does of one that serves.
+#[test]
+fn a_stop_waits_for_a_daemon_that_is_on_its_way_and_then_asks_it() {
+    let world = World::new("test-home-stop-waits");
+    let nats = sleeping_nats(world.dir.path());
+    let held = Held::new(&world, &nats);
+    let stopping = world
+        .command(&["daemon", "stop"])
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    // The stop is in its wait: the daemon is let go only now, so it serves after the stop began to wait.
+    std::thread::sleep(Duration::from_millis(300));
+    held.release();
+    let out = stopping.wait_with_output().unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        "no agents run\nthe daemon has ended\n"
+    );
+    drop(held);
+}
+
+/// With no daemon and no supervisor, a stop that is to end the agents does not look like success: agents outlive a daemon.
+#[test]
+fn a_stop_with_agents_with_no_daemon_fails_and_says_what_to_do() {
+    let world = World::new("test-home-stop-none-agents");
+    let stopped = world
+        .command(&["daemon", "stop", "--with-agents"])
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&stopped.stderr);
+    assert!(!stopped.status.success());
+    assert!(said.contains("no-daemon-to-end-agents"), "{said}");
+    assert!(said.contains("daemon start"), "{said}");
+    let plain = world.command(&["daemon", "stop"]).output().unwrap();
+    assert!(plain.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&plain.stdout),
+        "no daemon is running\n"
+    );
 }

@@ -143,6 +143,9 @@ enum DaemonCommand {
         /// Ends the agents too, before the daemon.
         #[arg(long)]
         with_agents: bool,
+        /// [inferred] How long to wait, in seconds, for a daemon that runs and does not serve yet, before it is asked (15 unless given).
+        #[arg(long, hide = true)]
+        ask_wait_s: Option<u64>,
     },
 }
 
@@ -271,22 +274,79 @@ async fn set_aside_record(
     Ok(ExitCode::SUCCESS)
 }
 
-/// `daemon stop`: the daemon's side first, when one serves: its agents, if they are to end, and how many run still. A daemon
-/// that cannot end its agents when asked to is not stopped.
+/// `daemon start`: starts the supervisor if none keeps the home, and waits until the daemon serves.
+async fn daemon_start(
+    fs: &Arc<dyn Fs>,
+    places: &Places,
+    wait_s: Option<u64>,
+    nats_server: Option<&std::path::Path>,
+) -> Result<ExitCode, Failure> {
+    let wait = wait_s.map_or(start::LIMIT, std::time::Duration::from_secs);
+    let supervisor = start::own_supervisor(places, nats_server)?;
+    let daemon = start::ensure(fs.as_ref(), places, supervisor, wait).await?;
+    println!("the daemon serves at {}", daemon.endpoint);
+    Ok(ExitCode::SUCCESS)
+}
+
+/// How long a stop waits for a daemon that runs and does not serve yet, before it asks it. [inferred] Half what a start waits.
+const STOP_ASKS_WITHIN: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// What a stop finds of the daemon.
+enum Found {
+    Serving,
+    /// Nothing of the home runs.
+    Nothing,
+    /// A daemon or a supervisor runs, and no daemon serves within the time given.
+    Silent,
+}
+
+/// Waits for a daemon that is on its way: until it serves, or nothing runs, or `within` is over.
+async fn find(fs: &Arc<dyn Fs>, places: &Places, within: std::time::Duration) -> Found {
+    let until = std::time::Instant::now() + within;
+    loop {
+        if health::serving(fs.as_ref(), places).await.is_some() {
+            return Found::Serving;
+        }
+        if !supervise::something_runs(fs, places) {
+            return Found::Nothing;
+        }
+        if std::time::Instant::now() >= until {
+            return Found::Silent;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+}
+
+/// `daemon stop`: the daemon's side first, when one serves: its agents, if they are to end, and how many run still. A daemon that
+/// runs and does not serve yet is waited for, within a bound; one that does not serve in time is ended all the same by a plain stop,
+/// which says that it could not ask, and is not touched by a stop that is to end the agents. A stop that is to end the agents and
+/// finds no daemon says so, and fails: agents can outlive a daemon. A daemon that cannot end its agents when asked to is not stopped.
 async fn stop(
     fs: &Arc<dyn Fs>,
     places: &Places,
     seams: &Seams,
     env: &EnvSnapshot,
-    with_agents: bool,
+    (with_agents, ask_wait_s): (bool, Option<u64>),
 ) -> Result<ExitCode, Failure> {
-    let agents = person::stop_agents(fs, places, seams, env, with_agents).await?;
-    if let Some(agents) = &agents {
-        if agents.code != 0 && with_agents {
-            eprint!("{}", agents.stderr);
-            return Ok(ExitCode::from(agents.code));
+    let within = ask_wait_s.map_or(STOP_ASKS_WITHIN, std::time::Duration::from_secs);
+    let seconds = within.as_secs();
+    match find(fs, places, within).await {
+        Found::Serving => {
+            let agents = person::stop_agents(fs, places, seams, env, with_agents).await?;
+            if let Some(agents) = &agents {
+                if agents.code != 0 && with_agents {
+                    eprint!("{}", agents.stderr);
+                    return Ok(ExitCode::from(agents.code));
+                }
+                print!("{}", agents.stdout);
+            }
         }
-        print!("{}", agents.stdout);
+        Found::Nothing if with_agents => return Err(boxed(NextError::NoDaemonToEndAgents)),
+        Found::Nothing => {}
+        Found::Silent if with_agents => {
+            return Err(boxed(NextError::AgentsNotStopped { seconds }));
+        }
+        Found::Silent => println!("{}", messages::say(&NextError::DaemonNotAsked { seconds })),
     }
     let stopped = supervise::stop(fs, places).await;
     match because(stopped, |why| NextError::StopFailed { why })? {
@@ -332,13 +392,7 @@ async fn dispatch(cli: Cli, env: &EnvSnapshot, fs: Arc<dyn Fs>) -> Result<ExitCo
                     wait_s,
                     nats_server,
                 },
-        } => {
-            let wait = wait_s.map_or(start::LIMIT, std::time::Duration::from_secs);
-            let supervisor = start::own_supervisor(&places, nats_server.as_deref())?;
-            let daemon = start::ensure(fs.as_ref(), &places, supervisor, wait).await?;
-            println!("the daemon serves at {}", daemon.endpoint);
-            Ok(ExitCode::SUCCESS)
-        }
+        } => daemon_start(&fs, &places, wait_s, nats_server.as_deref()).await,
         Command::Daemon {
             command: DaemonCommand::Status,
         } => {
@@ -348,8 +402,12 @@ async fn dispatch(cli: Cli, env: &EnvSnapshot, fs: Arc<dyn Fs>) -> Result<ExitCo
             Ok(ExitCode::SUCCESS)
         }
         Command::Daemon {
-            command: DaemonCommand::Stop { with_agents },
-        } => stop(&fs, &places, &seams, env, with_agents).await,
+            command:
+                DaemonCommand::Stop {
+                    with_agents,
+                    ask_wait_s,
+                },
+        } => stop(&fs, &places, &seams, env, (with_agents, ask_wait_s)).await,
         Command::Run(args) => {
             person(person::Command::Run(args), json, &fs, &places, &seams, env).await
         }

@@ -161,6 +161,9 @@ impl DefaultSeat {
         self.stop_by = None;
         self.clearing = None;
         self.early.clear();
+        self.fresh.clear();
+        self.turn_reported = false;
+        self.named.clear();
         let gave = message_ids(&event.again);
         self.again.retain(|id| !gave.contains(id));
         if event.why != Wish::Restart {
@@ -172,6 +175,10 @@ impl DefaultSeat {
         if self.live().is_none_or(|live| live.id != event.run) {
             return self.fold_late_turn(event);
         }
+        self.turn_reported = true;
+        let named = message_ids(&event.messages);
+        self.fresh.retain(|id| !named.contains(id));
+        self.named.extend(named.iter().cloned());
         match event.how {
             TurnEnd::Answered | TurnEnd::Failed => self.answered(message_ids(&event.messages)),
             TurnEnd::Cut => self.mail.turn_cut_of(&message_ids(&event.messages)),
@@ -209,10 +216,12 @@ impl DefaultSeat {
     /// The agent has it. If its turn was reported first, it is answered too.
     pub(crate) fn fold_handed(&mut self, event: &HandedOver) {
         let id = MessageId::from(event.message.as_str());
-        self.mail.given(&id);
+        let handed = self.mail.given(&id);
         if let Some(at) = self.early.iter().position(|early| *early == id) {
             self.early.remove(at);
             self.mail.answered(&[id]);
+        } else if handed && self.turn_reported && !self.named.contains(&id) {
+            self.fresh.push(id);
         }
     }
 
@@ -252,6 +261,14 @@ impl DefaultSeat {
             Cause::Crash | Cause::Limit | Cause::Upgrade if child => {
                 let back = self.mail.crashed();
                 self.again.extend(back);
+            }
+            // A cut on purpose is in the conversation, and is not given again; what was handed over after the last turn, to an agent that
+            // was going, and was never in a turn, is not.
+            Cause::OnPurpose if child => {
+                let fresh = std::mem::take(&mut self.fresh);
+                let back = self.mail.give_back(&fresh);
+                self.again.extend(back);
+                self.mail.turn_cut();
             }
             _ => self.mail.turn_cut(),
         }

@@ -46,6 +46,12 @@ pub struct DefaultSeat {
     pub(crate) mail: Mailbox,
     /// Answered by a turn that was reported before its hand-over: answered, once that comes.
     pub(crate) early: Vec<MessageId>,
+    /// Handed over since the last turn that was reported and not named by one: not known to be in any turn.
+    pub(crate) fresh: Vec<MessageId>,
+    /// A turn of the run that lives was reported: what is handed over after it is between turns, until one names it.
+    pub(crate) turn_reported: bool,
+    /// What the turns of the run that lives have named, whether or not it was handed over by then: in the conversation.
+    pub(crate) named: Vec<MessageId>,
     /// What a crash gave back, until a run is wished that is given it.
     pub(crate) again: Vec<MessageId>,
     pub(crate) stopped: bool,

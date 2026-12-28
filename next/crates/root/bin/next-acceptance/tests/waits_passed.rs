@@ -12,39 +12,14 @@
 mod common;
 
 use std::os::unix::fs::PermissionsExt;
-use std::path::Path;
-use std::process::{Child, Command};
 use std::time::Duration;
 
-use common::{start, world_with};
+use common::{sleeper, start, world_with, Running};
 use next_acceptance::stand_in::AgentDir;
 use serde_json::json;
-use worker_ports::{At, Clock};
-use worker_test_support::SharedClock;
+use worker_ports::Clock;
 
 const WORKER: &str = "brisk-copper-moth";
-
-/// A process of the test home, so that something runs there; ended with the test, also when it fails.
-struct Running(Child);
-
-impl Running {
-    fn in_home(test: &Path) -> Running {
-        Running(
-            Command::new("sleep")
-                .arg("300")
-                .env(worker_test_support::TEST_HOME_VARIABLE, test)
-                .spawn()
-                .expect("sleep"),
-        )
-    }
-}
-
-impl Drop for Running {
-    fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
-    }
-}
 
 fn list_of(kind: &str, at: Option<u64>) -> String {
     json!([{"name": WORKER, "role": "developer", "state": kind, "state_kind": kind, "at": at, "tries": 1}])
@@ -56,17 +31,6 @@ fn show_of(runs: usize) -> String {
         .map(|n| json!({"number": n, "since": "00:00", "until": "00:01", "how": "exited (code 1)"}))
         .collect();
     json!({"name": WORKER, "state_kind": "idle", "runs": runs}).to_string()
-}
-
-/// Sleeps on the shared clock until `at`, in a thread of its own; the sleeper is on the clock when this returns. Gives the time at
-/// which it woke.
-fn sleeper(clock: &SharedClock, at: At) -> std::thread::JoinHandle<At> {
-    let clock: &'static SharedClock = Box::leak(Box::new(clock.clone()));
-    let asleep = clock.sleep_until(at);
-    std::thread::spawn(move || {
-        futures::executor::block_on(asleep);
-        clock.now()
-    })
 }
 
 #[test]

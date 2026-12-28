@@ -191,7 +191,6 @@ impl Inbox for DefaultInbox {
     }
 
     async fn run_ended(&mut self, e: &RunEnded, ctx: &ProjectionContext) -> Result<(), Bug> {
-        let pool = pool_of(self.pool.as_ref())?;
         if matches!(e.ending, Ending::RecordDamaged | Ending::OldAgentRuns) {
             // A notice, which ends when a run is wished for the seat again (what the person did about it, or a wake).
             let what = e.detail.clone();

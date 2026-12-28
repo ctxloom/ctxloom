@@ -1,4 +1,4 @@
-//! A record that the program before the move to angzarr 878a546 wrote, read by the program after it. The files were written by `mvp`
+//! A record that the program before the move to angzarr 878a546 wrote, read by the program after it. The files `mvp-9dc54160b-*` were written by `mvp`
 //! at 9dc54160b (angzarr aee34fbc), by the scenario RUN-PLACE-002 of the acceptance suite: a child's run store (`run`) and the daemon's
 //! store (`worker`, `scheduler`), each checkpointed to one file.
 
@@ -188,16 +188,16 @@ async fn a_read_and_the_next_runners_open_at_once_each_succeed_and_the_record_is
     }
 }
 
-/// The record of the build before the move to angzarr aa12756 is read after it, whole and in order, and its ledger is the newest of
-/// this build before anything touched it: the move brings no migration, so the read leaves the file as it was.
+/// The record of the build 4f3deac18 (the first that says "worker") is read by this one, whole and in order, and its ledger is the
+/// newest of this build before anything touched it: no migration came between, so the read leaves the file as it was.
 #[tokio::test]
-async fn a_run_record_of_the_build_before_the_move_needs_no_migration_and_is_read() {
+async fn a_run_record_of_the_earlier_build_needs_no_migration_and_is_read() {
     let dir = TestDir::new("run-records-same-ledger");
-    let file = copy_of("mvp-88e9f4055-run.db", &dir);
+    let file = copy_of("worker-4f3deac18-run.db", &dir);
     assert_eq!(
         newest(&file).await,
         newest_of_build(),
-        "the move brings a migration"
+        "a migration came between"
     );
     let at = file.clone();
     let records = FileRunRecords::new(Box::new(move |_, _| Some(at.clone())));

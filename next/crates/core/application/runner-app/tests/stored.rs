@@ -1,4 +1,4 @@
-//! A run's store as the build before the move to angzarr aa12756 wrote it (`mvp-88e9f4055-run.db`, a child's run in the acceptance
+//! A run's store as the build 4f3deac18 (the first that says "worker") wrote it (`worker-4f3deac18-run.db`, a child's run in the acceptance
 //! scenario RUN-PLACE-002), opened by the runner of this build: the record is read and gone on with, and a message that was pending
 //! in the file is given to the agent once.
 
@@ -23,7 +23,7 @@ use worker_ports::{Process, RunRecord as _, Seen};
 )]
 async fn older_run(dir: &TestDir, keep: i64, next: i64, feeder: i64) -> PathBuf {
     let from = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../adapters/driven/run-records/tests/fixtures/mvp-88e9f4055-run.db");
+        .join("../../../adapters/driven/run-records/tests/fixtures/worker-4f3deac18-run.db");
     let file = dir.path().join("run.db");
     std::fs::copy(from, &file).expect("a copy of the fixture");
     let mut db = SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(&file))
@@ -82,11 +82,11 @@ async fn catch_up(app: &support::Shop) {
 
 const LIMIT: std::time::Duration = std::time::Duration::from_secs(20);
 
-/// The run as the build before the move recorded it (RunBegun, AgentStarted, m1 handed over, its turn begun, m2 posted, its turn
+/// The run as the earlier build recorded it (RunBegun, AgentStarted, m1 handed over, its turn begun, m2 posted, its turn
 /// ended), opened by this build: all of it reads, nothing recorded is done again, and a message posted after it
 /// goes on from there.
 #[tokio::test(flavor = "multi_thread")]
-async fn the_run_of_the_build_before_the_move_is_read_and_gone_on_with_and_nothing_is_done_again() {
+async fn the_run_of_the_earlier_build_is_read_and_gone_on_with_and_nothing_is_done_again() {
     let dir = TestDir::new("runner-stored");
     let file = older_run(&dir, 7, 7, 7).await;
     let rig = open(&file, true).await;
@@ -105,7 +105,7 @@ async fn the_run_of_the_build_before_the_move_is_read_and_gone_on_with_and_nothi
         .text(text("m3", Way::Wake))
         .send(command(3), LIMIT)
         .await
-        .expect("a message is posted to the record of the build before the move");
+        .expect("a message is posted to the record of the earlier build");
     rig.quiet().await;
     rig.body
         .wait("the hand-over", |b| !b.handed.lock().unwrap().is_empty());

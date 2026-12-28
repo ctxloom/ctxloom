@@ -53,12 +53,12 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
 
       Examples:
         | worker                                 | name              | the daemon goes                                                         |
-        | a child "brisk-copper-moth"          | brisk-copper-moth | the daemon is frozen, so that nothing can reach it                      |
+        | a child "brisk-copper-moth"            | brisk-copper-moth | the daemon is frozen, so that nothing can reach it                      |
         | Alice's own worker "amber-quiet-heron" | amber-quiet-heron | the daemon is frozen, so that nothing can reach it                      |
-        | a child "brisk-copper-moth"          | brisk-copper-moth | the daemon is replaced by a newer version that speaks the same protocol |
+        | a child "brisk-copper-moth"            | brisk-copper-moth | the daemon is replaced by a newer version that speaks the same protocol |
         | Alice's own worker "amber-quiet-heron" | amber-quiet-heron | the daemon is replaced by a newer version that speaks the same protocol |
-        | a child "brisk-copper-moth"          | brisk-copper-moth | the daemon is killed outright, and none can start                       |
-        | a child "brisk-copper-moth"          | brisk-copper-moth | the bus is killed outright, and cannot start                            |
+        | a child "brisk-copper-moth"            | brisk-copper-moth | the daemon is killed outright, and none can start                       |
+        | a child "brisk-copper-moth"            | brisk-copper-moth | the bus is killed outright, and cannot start                            |
         | Alice's own worker "amber-quiet-heron" | amber-quiet-heron | the daemon is killed outright, and none can start                       |
         | Alice's own worker "amber-quiet-heron" | amber-quiet-heron | the bus is killed outright, and cannot start                            |
 
@@ -100,7 +100,7 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
 
       Examples:
         | worker                                 | name              | time       |
-        | a child "brisk-copper-moth"          | brisk-copper-moth | 10 minutes |
+        | a child "brisk-copper-moth"            | brisk-copper-moth | 10 minutes |
         | Alice's own worker "amber-quiet-heron" | amber-quiet-heron | 45 seconds |
 
     Scenario: Alice's own worker is ended, and she is told how to resume it
@@ -310,10 +310,10 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       Then the run that was given "check the tests" is shown ended once, <how>
 
       Examples:
-        | the end                                     | how                                       |
-        | its agent exits with code 0                 | because its agent exited with code 0      |
-        | its agent exits with code 3                 | because its agent exited with code 3      |
-        | its agent is killed by the signal SIGKILL   | as a failure, its agent killed by SIGKILL |
+        | the end                                       | how                                       |
+        | its agent exits with code 0                   | because its agent exited with code 0      |
+        | its agent exits with code 3                   | because its agent exited with code 3      |
+        | its agent is killed by the signal SIGKILL     | as a failure, its agent killed by SIGKILL |
         | I run "ctxloom worker stop brisk-copper-moth" | because it was stopped                    |
 
     Scenario Outline: When a stop and an exit cross, what was recorded first stands
@@ -365,7 +365,7 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
   @RUN-LIFE-005
   Rule: A worker never has two running agents, busy or idle.
 
-    Two agents in one worker would undo each other's work and both answer its
+    Two agents for one worker would undo each other's work and both answer its
     messages. Which messages the next agent gets is told by WORKER-LOST and
     RUN-FEED-003.
 
@@ -380,14 +380,14 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       And the old agent and that command had exited before the new agent was started
 
       Examples:
-        | worker                                 | name              | where       | state                               | the worker goes on                                                        |
-        | a child "brisk-copper-moth"          | brisk-copper-moth | on the host | held in a turn on "check the tests" | the daemon has noticed the loss, and the wait before a new start passes |
-        | a child "brisk-copper-moth"          | brisk-copper-moth | on the host | idle                                | "brisk-copper-moth" is sent the wake "now the docs"                     |
+        | worker                                 | name              | where       | state                               | the worker goes on                                                      |
+        | a child "brisk-copper-moth"            | brisk-copper-moth | on the host | held in a turn on "check the tests" | the daemon has noticed the loss, and the wait before a new start passes |
+        | a child "brisk-copper-moth"            | brisk-copper-moth | on the host | idle                                | "brisk-copper-moth" is sent the wake "now the docs"                     |
         | Alice's own worker "amber-quiet-heron" | amber-quiet-heron | on the host | held in a turn on "check the tests" | Alice resumes "amber-quiet-heron"                                       |
 
       @pending
       Examples: a real container, which outlives the process that started it
-        | worker                        | name              | where          | state                               | the worker goes on                                                        |
+        | worker                      | name              | where          | state                               | the worker goes on                                                      |
         | a child "brisk-copper-moth" | brisk-copper-moth | in a container | held in a turn on "check the tests" | the daemon has noticed the loss, and the wait before a new start passes |
 
     @pending
@@ -411,8 +411,8 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       Then a new agent of "<name>" was started
 
       Examples:
-        | worker                                 | name              | the worker would go on              | then                              |
-        | a child "brisk-copper-moth"          | brisk-copper-moth | the daemon has noticed the loss   | the daemon has noticed the exit   |
+        | worker                                 | name              | the worker would go on            | then                              |
+        | a child "brisk-copper-moth"            | brisk-copper-moth | the daemon has noticed the loss   | the daemon has noticed the exit   |
         | Alice's own worker "amber-quiet-heron" | amber-quiet-heron | Alice resumes "amber-quiet-heron" | Alice resumes "amber-quiet-heron" |
 
     @pending
@@ -442,9 +442,9 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
         | where          | a run is started                                                                               |
         | on the host    | an orchestrator launches a child in the role "reviewer"                                        |
         | in a container | an orchestrator launches a child in the role "reviewer"                                        |
-        | on the host    | Alice starts a worker of her own in the role "reviewer"                                          |
-        | in a container | Alice starts a worker of her own in the role "reviewer"                                          |
-        | in a container | Alice resumes a worker of her own in the role "reviewer"                                         |
+        | on the host    | Alice starts a worker of her own in the role "reviewer"                                        |
+        | in a container | Alice starts a worker of her own in the role "reviewer"                                        |
+        | in a container | Alice resumes a worker of her own in the role "reviewer"                                       |
         | in a container | a child in the role "reviewer" is started again after its runner was killed outright in a turn |
 
     Scenario Outline: A role that does not say where its agent runs is refused
@@ -457,7 +457,7 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       Examples:
         | a run is asked for                                      |
         | an orchestrator launches a child in the role "reviewer" |
-        | Alice starts a worker of her own in the role "reviewer"   |
+        | Alice starts a worker of her own in the role "reviewer" |
 
     @pending
     Scenario Outline: A role that says container is refused when no container can be had
@@ -471,7 +471,7 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       Examples:
         | a run is asked for                                      |
         | an orchestrator launches a child in the role "reviewer" |
-        | Alice starts a worker of her own in the role "reviewer"   |
+        | Alice starts a worker of her own in the role "reviewer" |
 
   # ---- Handing over ----
 
@@ -565,17 +565,17 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       And the agent of the run before it began no turn on "now the docs"
 
       Examples:
-        | worker                                 | name              | not taken                                                                                                                                        |
-        | Alice's own worker "amber-quiet-heron" | amber-quiet-heron | "now the docs" is sent and waits, and then its agent exits by itself                                                                             |
-        | Alice's own worker "amber-quiet-heron" | amber-quiet-heron | its agent exits by itself, and then "now the docs" is sent                                                                                       |
-        | a child "brisk-copper-moth"          | brisk-copper-moth | "now the docs" is sent and waits, and then the child is stopped                                                                                  |
-        | a child "brisk-copper-moth"          | brisk-copper-moth | the child is stopped, and then "now the docs" is sent by a worker that is not its orchestrator                                                     |
+        | worker                                 | name              | not taken                                                                                      |
+        | Alice's own worker "amber-quiet-heron" | amber-quiet-heron | "now the docs" is sent and waits, and then its agent exits by itself                           |
+        | Alice's own worker "amber-quiet-heron" | amber-quiet-heron | its agent exits by itself, and then "now the docs" is sent                                     |
+        | a child "brisk-copper-moth"            | brisk-copper-moth | "now the docs" is sent and waits, and then the child is stopped                                |
+        | a child "brisk-copper-moth"            | brisk-copper-moth | the child is stopped, and then "now the docs" is sent by a worker that is not its orchestrator |
 
       @pending
       Examples:
-        | worker                                 | name              | not taken                                                                                                                                        |
-        | a child "brisk-copper-moth"          | brisk-copper-moth | its agent is let go and ends its turn, then refuses "now the docs", and then the child is stopped                                                |
-        | a child "brisk-copper-moth"          | brisk-copper-moth | its agent says that it holds "now the docs" for after its turn, exits by itself before that, and the child is stopped before it is started again |
+        | worker                      | name              | not taken                                                                                                                                        |
+        | a child "brisk-copper-moth" | brisk-copper-moth | its agent is let go and ends its turn, then refuses "now the docs", and then the child is stopped                                                |
+        | a child "brisk-copper-moth" | brisk-copper-moth | its agent says that it holds "now the docs" for after its turn, exits by itself before that, and the child is stopped before it is started again |
 
     @pending
     Scenario: A message that the agent refuses is offered again when it next takes a prompt
@@ -595,9 +595,9 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       And Alice's inbox does not show "check the tests" as perhaps lost
 
       Examples:
-        | worker                                 | name              | the cut                                     |
-        | Alice's own worker "amber-quiet-heron" | amber-quiet-heron | Alice's terminal is closed                  |
-        | a child "brisk-copper-moth"          | brisk-copper-moth | I run "ctxloom worker stop brisk-copper-moth" |
+        | worker                                 | name              | the cut                                       |
+        | Alice's own worker "amber-quiet-heron" | amber-quiet-heron | Alice's terminal is closed                    |
+        | a child "brisk-copper-moth"            | brisk-copper-moth | I run "ctxloom worker stop brisk-copper-moth" |
 
   @RUN-FEED-003
   Rule: After a crash, a worker that a person types into waits for that person, with what may have been lost in their inbox.
@@ -675,13 +675,13 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       And its agent received "now the docs" once, <when>
 
       Examples:
-        | worker                                                             | name              | way       | when                                  |
-        | Alice's own worker "amber-quiet-heron"                             | amber-quiet-heron | interrupt | in a new turn after "check the tests" |
+        | worker                                 | name              | way       | when                                  |
+        | Alice's own worker "amber-quiet-heron" | amber-quiet-heron | interrupt | in a new turn after "check the tests" |
 
       @pending
       Examples:
-        | worker                                                             | name              | way       | when                                  |
-        | a child "quiet-silver-fern" whose agent has steer but not urgent | quiet-silver-fern | urgent    | within the turn on "check the tests"  |
+        | worker                                                           | name              | way    | when                                 |
+        | a child "quiet-silver-fern" whose agent has steer but not urgent | quiet-silver-fern | urgent | within the turn on "check the tests" |
 
   @RUN-FEED-006
   Rule: When a clear or a compaction removed guidance that the agent should have, it is given that guidance again, and nothing else.
@@ -826,17 +826,17 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
 
       Examples:
         | worker                                 | name              | state                                                                                                          | wait       |
-        | a child "brisk-copper-moth"          | brisk-copper-moth | whose start is held before its agent is launched                                                               | 20 seconds |
-        | a child "brisk-copper-moth"          | brisk-copper-moth | whose agent was launched and never says that it is ready                                                       | 20 seconds |
-        | a child "brisk-copper-moth"          | brisk-copper-moth | whose agent is held in a turn, runs a command, and ignores that it is asked to end                             | 20 seconds |
-        | a child "brisk-copper-moth"          | brisk-copper-moth | whose agent waits for an answer to its ask                                                                     | 20 seconds |
+        | a child "brisk-copper-moth"            | brisk-copper-moth | whose start is held before its agent is launched                                                               | 20 seconds |
+        | a child "brisk-copper-moth"            | brisk-copper-moth | whose agent was launched and never says that it is ready                                                       | 20 seconds |
+        | a child "brisk-copper-moth"            | brisk-copper-moth | whose agent is held in a turn, runs a command, and ignores that it is asked to end                             | 20 seconds |
+        | a child "brisk-copper-moth"            | brisk-copper-moth | whose agent waits for an answer to its ask                                                                     | 20 seconds |
         | Alice's own worker "amber-quiet-heron" | amber-quiet-heron | whose agent is held in a turn and runs a command                                                               | 20 seconds |
-        | a child "brisk-copper-moth"          | brisk-copper-moth | whose agent is held in a turn, which its runner lets finish because the new daemon does not speak its protocol | 20 seconds |
+        | a child "brisk-copper-moth"            | brisk-copper-moth | whose agent is held in a turn, which its runner lets finish because the new daemon does not speak its protocol | 20 seconds |
 
       @pending
       Examples:
-        | worker                                 | name              | state                                                                                                          | wait       |
-        | a child "brisk-copper-moth"          | brisk-copper-moth | whose agent is held in a turn and runs a command, and whose runner is frozen                                   | 1 minute   |
+        | worker                      | name              | state                                                                        | wait     |
+        | a child "brisk-copper-moth" | brisk-copper-moth | whose agent is held in a turn and runs a command, and whose runner is frozen | 1 minute |
 
     Scenario: A stop that cannot be recorded for want of room on the disk ends the agent all the same
       # new: acting comes before recording here, and the record follows.
@@ -1106,7 +1106,7 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
         | always           |
 
   @RUN-ASK-007
-  Rule: An agent in a worker that a person types into asks that person on its own screen, and ctxloom is not asked.
+  Rule: The agent of a worker that a person types into asks that person on its own screen, and ctxloom is not asked.
 
     The person is there, and the program's own question says best what it is
     about.
@@ -1283,8 +1283,8 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       Then the agent of "brisk-copper-moth" received <in the end>
 
       Examples:
-        | before the stop                          | what comes in                                                        | what waits                                        | in the end                       |
-        | its agent has answered "check the tests" | "quiet-silver-fern" reports "the docs are done"                      | "the docs are done" waits for "brisk-copper-moth" | "the docs are done" exactly once |
+        | before the stop                          | what comes in                                                          | what waits                                        | in the end                       |
+        | its agent has answered "check the tests" | "quiet-silver-fern" reports "the docs are done"                        | "the docs are done" waits for "brisk-copper-moth" | "the docs are done" exactly once |
         | its agent has answered "check the tests" | another worker, not its orchestrator, sends it the wake "look at this" | "look at this" waits for "brisk-copper-moth"      | "look at this" exactly once      |
 
     @pending
@@ -1364,10 +1364,10 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       And "<name>" is shown in the role "reviewer"
 
       Examples:
-        | worker                                 | name              | the worker goes on                                                  |
+        | worker                                 | name              | the worker goes on                                                |
         | Alice's own worker "amber-quiet-heron" | amber-quiet-heron | it has ended, and Alice resumes it without naming a role          |
-        | a child "brisk-copper-moth"          | brisk-copper-moth | it has been stopped, and Alice resumes it without naming a role   |
-        | a child "brisk-copper-moth"          | brisk-copper-moth | its runner is killed outright in a turn, and it goes on by itself |
+        | a child "brisk-copper-moth"            | brisk-copper-moth | it has been stopped, and Alice resumes it without naming a role   |
+        | a child "brisk-copper-moth"            | brisk-copper-moth | its runner is killed outright in a turn, and it goes on by itself |
 
   @WORKER-BUSY
   Rule: Resuming a worker whose agent is running, busy or idle, is refused, and the refusal says since when, how it was started, and how to follow or stop it.
@@ -1387,9 +1387,9 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       And the agent of "<name>" has been started 1 time, and is still <state>
 
       Examples:
-        | worker                                               | name              | state          | how                                |
-        | Alice's own worker "amber-quiet-heron"               | amber-quiet-heron | held in a turn | in a terminal                      |
-        | Alice's own worker "amber-quiet-heron"               | amber-quiet-heron | idle           | in a terminal                      |
+        | worker                                             | name              | state          | how                                |
+        | Alice's own worker "amber-quiet-heron"             | amber-quiet-heron | held in a turn | in a terminal                      |
+        | Alice's own worker "amber-quiet-heron"             | amber-quiet-heron | idle           | in a terminal                      |
         | a child "brisk-copper-moth" of "amber-quiet-heron" | brisk-copper-moth | held in a turn | as a child, by "amber-quiet-heron" |
         | a child "brisk-copper-moth" of "amber-quiet-heron" | brisk-copper-moth | idle           | as a child, by "amber-quiet-heron" |
 
@@ -1427,9 +1427,9 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       And the damaged record is unchanged, and Alice was told where it is
 
       Examples:
-        | worker                                 | name              | the worker would go on                              |
+        | worker                                 | name              | the worker would go on                            |
         | Alice's own worker "amber-quiet-heron" | amber-quiet-heron | Alice resumes "amber-quiet-heron"                 |
-        | a child "brisk-copper-moth"          | brisk-copper-moth | its orchestrator sends "brisk-copper-moth" a wake |
+        | a child "brisk-copper-moth"            | brisk-copper-moth | its orchestrator sends "brisk-copper-moth" a wake |
 
   @DAEMON-STOP
   Rule: Stopping the daemon stops no agent and says how many are still running; one option stops them all as well.

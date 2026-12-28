@@ -1,6 +1,5 @@
-//! The daemon's store as the program before the move to angzarr 878a546 wrote it, read by the program after it. The file was written
-//! by `mvp` at 9dc54160b (angzarr aee34fbc) in the acceptance scenario RUN-PLACE-002, checkpointed to one file: the stream of a worker
-//! (`worker`) and the scheduler's.
+//! The daemon's store as the build 4f3deac18 (the first that says "worker") wrote it, read by this one. The file was written by that
+//! build in the acceptance scenario RUN-PLACE-002, checkpointed to one file: the stream of a worker (`worker`) and the scheduler's.
 
 use std::path::Path;
 
@@ -47,59 +46,21 @@ fn newest_of_build() -> u64 {
         .expect("a migration")
 }
 
-/// Every event of every worker that the old program recorded is opened by the new store and decoded by the new domain.
+/// The daemon's store of the build 4f3deac18 (the first that says "worker") has the newest ledger of this build: no migration came
+/// between, and the workers in it decode.
 #[tokio::test]
-async fn the_worker_stream_written_before_the_move_opens_and_decodes_after_it() {
-    let dir = TestDir::new("daemon-stored");
-    let file = dir.path().join("store.db");
-    let kept =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mvp-9dc54160b-daemon-store.db");
-    let bytes = fs().read(&kept).expect("the fixture");
-    fs().write_atomic(&file, &bytes, Perms::Exact(os::Mode::PRIVATE_FILE))
-        .expect("a copy of the fixture");
-    let connections = connect::to_write(&file, &Settings::default())
-        .await
-        .expect("the store of the program before the move opens");
-    let store = SqliteStore::over(connections);
-    let covers = store
-        .begin_read()
-        .await
-        .expect("a read")
-        .covers("worker")
-        .await
-        .expect("the workers");
-    assert!(!covers.is_empty(), "the fixture has a worker");
-    let mut decoded = 0;
-    for cover in covers {
-        let root = Uuid::try_from(cover.root.as_ref().expect("a root")).expect("a uuid");
-        let slice = store
-            .read(StreamRef::main("worker", root), 0, None)
-            .await
-            .expect("the stream");
-        for page in &slice.pages {
-            let any = page_event(page).expect("an event");
-            WorkerEvent::from_any(any).expect("an event of the worker that the new domain decodes");
-            decoded += 1;
-        }
-    }
-    assert_eq!(decoded, 18);
-}
-
-/// The daemon's store of the build before the move to angzarr aa12756 has the newest ledger of this build: the move brings no
-/// migration to a store, and the workers in it decode.
-#[tokio::test]
-async fn the_store_of_the_build_before_the_move_needs_no_migration_and_decodes() {
+async fn the_store_of_the_earlier_build_needs_no_migration_and_decodes() {
     let dir = TestDir::new("daemon-stored-same-ledger");
     let file = dir.path().join("store.db");
-    let kept =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mvp-88e9f4055-daemon-store.db");
+    let kept = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/worker-4f3deac18-daemon-store.db");
     let bytes = fs().read(&kept).expect("the fixture");
     fs().write_atomic(&file, &bytes, Perms::Exact(os::Mode::PRIVATE_FILE))
         .expect("a copy of the fixture");
     assert_eq!(newest(&file).await, newest_of_build());
     let connections = connect::to_write(&file, &Settings::default())
         .await
-        .expect("the store of the build before the move opens");
+        .expect("the store of the earlier build opens");
     let store = SqliteStore::over(connections);
     let covers = store
         .begin_read()

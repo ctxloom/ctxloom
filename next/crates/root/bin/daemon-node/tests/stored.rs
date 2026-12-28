@@ -1,4 +1,4 @@
-//! The daemon's store as the build before the move to angzarr aa12756 wrote it (the file `mvp-88e9f4055-daemon-store.db`, from the
+//! The daemon's store as the build 4f3deac18 (the first that says "worker") wrote it (the file `worker-4f3deac18-daemon-store.db`, from the
 //! acceptance scenario RUN-PLACE-002), opened by the daemon of this build: its records are read, the daemon goes on with them, and
 //! a message that was pending in the file is delivered once.
 
@@ -23,15 +23,16 @@ async fn quiet(node: &Node) {
 )]
 fn world_over_the_older_store(name: &str) -> World {
     let world = World::new(name);
-    let from = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../core/application/daemon-app/tests/fixtures/mvp-88e9f4055-daemon-store.db");
+    let from = Path::new(env!("CARGO_MANIFEST_DIR")).join(
+        "../../../core/application/daemon-app/tests/fixtures/worker-4f3deac18-daemon-store.db",
+    );
     std::fs::copy(from, world.db()).expect("a copy of the fixture");
     world
 }
 
 /// What the file held at the moment before the daemon was killed with the child's first run wished and not yet started: the child's
 /// stream up to and including `RunWished`, every cursor on it at the end of that prefix but the one of the reactor that starts runners,
-/// which stands on the wish. A prefix of a stream with cursors inside it is a state that the build before the move was in.
+/// which stands on the wish. A prefix of a stream with cursors inside it is a state that the earlier build was in.
 async fn killed_with_the_wish_pending(file: &Path) {
     use angzarr_store_sqlite::sqlx::{
         sqlite::SqliteConnectOptions, Connection as _, SqliteConnection,
@@ -62,7 +63,7 @@ async fn killed_with_the_wish_pending(file: &Path) {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn the_store_of_the_build_before_the_move_is_read_and_gone_on_with_and_nothing_handled_is_handled_again(
+async fn the_store_of_the_earlier_build_is_read_and_gone_on_with_and_nothing_handled_is_handled_again(
 ) {
     let world = world_over_the_older_store("stored-goes-on");
     let node = world.start().await;

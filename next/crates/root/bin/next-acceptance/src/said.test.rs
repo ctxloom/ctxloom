@@ -111,3 +111,24 @@ fn the_daemon_that_serves_is_named_by_its_process() {
     );
     assert_eq!(serving_pid("daemon: none runs"), None);
 }
+
+#[test]
+fn a_time_in_json_is_rfc_3339_in_utc_and_is_read_back_to_its_second() {
+    for seconds in [0, 86_399, 951_782_400, 1_798_000_000, 4_102_444_800] {
+        assert_eq!(rfc3339_seconds(&rfc3339_text(seconds)), Some(seconds));
+    }
+    assert_eq!(rfc3339_text(1_798_000_000), "2026-12-23T04:26:40Z");
+    assert_eq!(rfc3339_seconds("2026-12-23T04:26:40Z"), Some(1_798_000_000));
+    // A second form is no time: the old seconds, a time of day, the offset form.
+    assert_eq!(rfc3339_seconds("1798000000"), None);
+    assert_eq!(rfc3339_seconds("04:26"), None);
+    assert_eq!(rfc3339_seconds("2026-12-23T04:26:40+00:00"), None);
+}
+
+#[test]
+fn a_worker_row_reads_its_times_from_the_one_form() {
+    let row = row(&serde_json::json!({
+        "name": "a", "state_kind": "usage-limit", "at": "1970-01-01T00:01:40Z", "until": "1970-01-01T00:03:20Z"
+    }));
+    assert_eq!((row.at, row.until), (Some(100), Some(200)));
+}

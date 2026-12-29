@@ -279,6 +279,56 @@ fn option_of(value: &Value, key: &str) -> Option<String> {
         .map(String::from)
 }
 
+/// The seconds since 1970 of a time in the one form that JSON has for a time: `2026-12-23T04:26:40Z`, RFC 3339 in UTC. Another form is none.
+pub fn rfc3339_seconds(text: &str) -> Option<u64> {
+    let (date, time) = text.strip_suffix('Z')?.split_once('T')?;
+    let number = |part: &str| part.parse::<i64>().ok();
+    let mut d = date.split('-');
+    let (year, month, day) = (number(d.next()?)?, number(d.next()?)?, number(d.next()?)?);
+    let mut t = time.split(':');
+    let (hour, minute, second) = (number(t.next()?)?, number(t.next()?)?, number(t.next()?)?);
+    if d.next().is_some()
+        || t.next().is_some()
+        || !(1..=12).contains(&month)
+        || !(1..=31).contains(&day)
+    {
+        return None;
+    }
+    // Days from 1970-01-01 to the civil date, by the days-from-civil algorithm.
+    let y = year - i64::from(month <= 2);
+    let era = y.div_euclid(400);
+    let of_era = y.rem_euclid(400);
+    let of_year = (153 * ((month + 9) % 12) + 2) / 5 + day - 1;
+    let of_day = of_era * 365 + of_era / 4 - of_era / 100 + of_year;
+    let days = era * 146_097 + of_day - 719_468;
+    u64::try_from(days * 86_400 + hour * 3600 + minute * 60 + second).ok()
+}
+
+/// The time that `seconds` since 1970 are, in that form: what a fake program says in its JSON.
+pub fn rfc3339_text(seconds: u64) -> String {
+    let days = i64::try_from(seconds / 86_400).unwrap_or(0);
+    let day = seconds % 86_400;
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let of_era = z.rem_euclid(146_097);
+    let year_of_era = (of_era - of_era / 1_460 + of_era / 36_524 - of_era / 146_096) / 365;
+    let of_year = of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let shifted = (5 * of_year + 2) / 153;
+    let date = of_year - (153 * shifted + 2) / 5 + 1;
+    let month = if shifted < 10 {
+        shifted + 3
+    } else {
+        shifted - 9
+    };
+    let year = year_of_era + era * 400 + i64::from(month <= 2);
+    format!(
+        "{year:04}-{month:02}-{date:02}T{:02}:{:02}:{:02}Z",
+        day / 3600,
+        day % 3600 / 60,
+        day % 60
+    )
+}
+
 fn row(value: &Value) -> WorkerRow {
     WorkerRow {
         name: text_of(value, "name"),
@@ -287,8 +337,8 @@ fn row(value: &Value) -> WorkerRow {
         orchestrator: option_of(value, "orchestrator"),
         title: option_of(value, "title"),
         kind: text_of(value, "state_kind"),
-        at: value["at"].as_u64(),
-        until: value["until"].as_u64(),
+        at: value["at"].as_str().and_then(rfc3339_seconds),
+        until: value["until"].as_str().and_then(rfc3339_seconds),
         tries: value["tries"].as_u64().unwrap_or(0),
     }
 }

@@ -28,6 +28,7 @@ mod status;
 mod supervise;
 mod switch;
 mod trust;
+mod version;
 mod wake;
 
 use std::path::PathBuf;
@@ -96,6 +97,8 @@ enum Command {
         #[command(subcommand)]
         command: ProjectCommand,
     },
+    /// The version of this program and the number of the form of its JSON.
+    Version,
     /// The settings.
     Config {
         #[command(subcommand)]
@@ -512,6 +515,10 @@ async fn dispatch(cli: Cli, env: &EnvSnapshot, fs: Arc<dyn Fs>) -> Result<ExitCo
                 env,
             )
             .await
+        }
+        Command::Version => {
+            print!("{}", version::say(json));
+            Ok(ExitCode::SUCCESS)
         }
         Command::Mcp { .. } | Command::Hook { .. } | Command::Runner { .. } => {
             unreachable!("the agent's commands are run before the runtime")

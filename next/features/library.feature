@@ -122,6 +122,8 @@ Feature: What guidance there is, and what a run is given of it
         | names the skill "gone" of a bundle that is there       | "gone"          |
         | names the tag "nothing" which no fragment carries      | "nothing"       |
 
+  # Pending: the sentences that start three workers and read the terminal's notice of an old form, and one that distils through a model
+  # (the command `fragment distill` is built and tested with a stand-in model, src/change/commands/distill.test.rs), are not written yet.
   @LIB-DISTIL-001 @pending
   Rule: A distilled form is given only while it was made from the text as it is now; otherwise the original is given, and that is said.
 
@@ -512,6 +514,8 @@ Feature: What guidance there is, and what a run is given of it
 
   # ---- Two programs ----
 
+  # Pending: the sentences need today's crates in the driver (today's library-application, over the same files) and today's own program's
+  # one-daemon rule keeps its real binary from running here; the same two claims are tests of ctxloom-next (tests/both.rs), not yet these words.
   @LIB-BOTH-001 @pending
   Rule: As long as today's ctxloom is in use, it and the new one work with the same files, and each reads what the other has written.
 

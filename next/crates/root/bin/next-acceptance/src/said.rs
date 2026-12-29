@@ -175,6 +175,7 @@ pub fn settings(ran: &Ran) -> Result<Vec<Setting>, Failure> {
                 && !l.starts_with(worker_config::TRUST_PROJECTS)
                 && !l.starts_with(worker_config::BUILD_FOLDERS)
                 && !l.starts_with(worker_config::IGNORED_SIZE)
+                && !l.starts_with(worker_config::GUARDS_ALLOW_LOST_FOR)
         })
         .map(|line| {
             let words: Vec<&str> = line.split_whitespace().collect();

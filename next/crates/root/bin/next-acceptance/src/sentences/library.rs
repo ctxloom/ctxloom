@@ -231,8 +231,10 @@ fn when(t: &mut Vec<Sentence>) {
             if a.get(1) != OWN {
                 return Err(wrong(format!("the scenario's orchestrator is {OWN}")));
             }
+            w.try_launch_child(CHILD, a.get(3), "stand by")?;
+            // "Its agent" is the child's from here.
             w.cur = CHILD.to_owned();
-            w.try_launch_child(CHILD, a.get(3), "stand by")
+            Ok(())
         },
     );
     sentence(
@@ -268,7 +270,159 @@ fn child_folder(w: &World, name: &str) -> Result<std::path::PathBuf, crate::reas
     Ok(std::path::PathBuf::from(cwd))
 }
 
+/// Every file under `.ctxloom` of the project, with what it holds: to see that nothing of the project was changed.
+fn files_of(project: &std::path::Path) -> Vec<(std::path::PathBuf, Vec<u8>)> {
+    let mut found = Vec::new();
+    let mut todo = vec![project.join(".ctxloom")];
+    while let Some(dir) = todo.pop() {
+        for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+            let path = entry.path();
+            match path.is_dir() {
+                true => todo.push(path),
+                false => found.push((path.clone(), std::fs::read(&path).unwrap_or_default())),
+            }
+        }
+    }
+    found.sort();
+    found
+}
+
+/// The settings of the home, as Alice's own: which projects they name as trusted.
+fn trusted_projects(w: &World) -> Vec<String> {
+    let text = std::fs::read_to_string(w.d.data.join("config.json")).unwrap_or_default();
+    serde_json::from_str::<serde_json::Value>(&text)
+        .ok()
+        .and_then(|v| v["trust.projects"].as_array().cloned())
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|e| e["path"].as_str().map(str::to_owned))
+        .collect()
+}
+
+fn trust_given(t: &mut Vec<Sentence>) {
+    sentence(
+        t,
+        r#"a cloned project that Alice does not trust, whose role @Q brings a hook and the server @Q"#,
+        |w, a| {
+            w.library = Default::default();
+            w.library.fragment("house", "naming", &text_of("naming"));
+            w.library.role(a.get(1), &["house"]);
+            // What they would run is a command that leaves a mark: a mark that is there means that it ran.
+            let mark = |what: &str| w.d.test.join(format!("ran-{what}")).display().to_string();
+            w.library.hook = Some(("touch".to_owned(), mark("hook")));
+            w.library.server = Some((a.get(2).to_owned(), "touch".to_owned(), mark("server")));
+            w.write_library(a.get(1))?;
+            w.library_before = files_of(&w.d.project);
+            Ok(())
+        },
+    );
+    sentence(t, r#"Alice runs "ctxloom project trust""#, |w, _| {
+        let terminal = w.d.terminal(&["project".into(), "trust".into()])?;
+        w.extra_terminals.push(terminal);
+        let terminal = w.extra_terminals.last().expect("just pushed");
+        terminal
+            .wait(crate::driver::deadline(), |s| s.contains("[y/N]"))
+            .map(|_| ())
+            .map_err(wrong)
+    });
+    sentence(
+        t,
+        r#"the output shows what the hook and the server would run"#,
+        |w, _| {
+            let screen = w
+                .extra_terminals
+                .last()
+                .map(|t| t.screen())
+                .unwrap_or_default();
+            expect(
+                screen.contains("hook pre_shell: touch") && screen.contains("server search: touch"),
+                || format!("it showed: {screen}"),
+            )
+        },
+    );
+    sentence(t, r#"neither of them has run"#, |w, _| {
+        let ran: Vec<_> = ["ran-hook", "ran-server"]
+            .into_iter()
+            .filter(|m| w.d.test.join(m).exists())
+            .collect();
+        expect(ran.is_empty(), || format!("they ran: {ran:?}"))
+    });
+    sentence(t, r#"Alice (agrees|refuses)"#, |w, a| {
+        let answer = if a.get(1) == "agrees" { "y" } else { "n" };
+        let deadline = crate::driver::deadline();
+        let terminal = w
+            .extra_terminals
+            .last_mut()
+            .ok_or_else(|| wrong("Alice has no terminal of `project trust`"))?;
+        terminal
+            .type_line(answer)
+            .map_err(|e| wrong(e.to_string()))?;
+        let pid = terminal.child.id();
+        expect(w.d.wait_gone(pid, deadline), || {
+            "`project trust` did not end after the answer".to_owned()
+        })?;
+        // The command is over, and its end is no failure of what comes next: the terminal goes.
+        w.extra_terminals.pop();
+        Ok(())
+    });
+    sentence(
+        t,
+        r#"she starts a worker of her own in the role @Q"#,
+        |w, a| start_own(w, a.get(1)),
+    );
+}
+
 fn then(t: &mut Vec<Sentence>) {
+    trust_given(t);
+    sentence(
+        t,
+        r#"its agent (was|was not) given the hook and the server @Q"#,
+        |w, a| {
+            let worker = w.cur.clone();
+            let starts = w.agent(&worker).events_of("start");
+            let args: Vec<String> = starts
+                .last()
+                .and_then(|e| e["args"].as_array())
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|v| v.as_str().map(str::to_owned))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let after = |flag: &str| {
+                args.iter()
+                    .position(|a| a == flag)
+                    .and_then(|i| args.get(i + 1))
+                    .and_then(|file| std::fs::read_to_string(file).ok())
+                    .unwrap_or_default()
+            };
+            let (hooks, servers) = (after("--settings"), after("--mcp-config"));
+            let given = hooks.contains("touch") && servers.contains(a.get(2));
+            expect(given == (a.get(1) == "was"), || {
+                format!(
+                    "the agent {} the hook and the server (this step of ctxloom-next gives neither, and says so: hooks and servers come with step 2); its hooks: {hooks}; its servers: {servers}",
+                    if given { "was given" } else { "was not given" }
+                )
+            })
+        },
+    );
+    sentence(
+        t,
+        r#"Alice's own settings (name|do not name) the project as trusted"#,
+        |w, a| {
+            let named = trusted_projects(w)
+                .iter()
+                .any(|p| p.ends_with("project/.ctxloom"));
+            expect(named == (a.get(1) == "name"), || {
+                format!("her settings name {:?}", trusted_projects(w))
+            })
+        },
+    );
+    sentence(t, r#"the files of the project are unchanged"#, |w, _| {
+        expect(files_of(&w.d.project) == w.library_before, || {
+            "a file of the project's library changed".to_owned()
+        })
+    });
     sentence(
         t,
         r#"the agent was given the texts of @Q and @Q, each once"#,

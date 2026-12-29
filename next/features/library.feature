@@ -15,12 +15,14 @@ Feature: What guidance there is, and what a run is given of it
 
   # ---- What a run is given ----
 
-  @LIB-PROFILE-001 @pending
+  @LIB-PROFILE-001
   Rule: An agent is given what its profiles and their parents name, less what they leave out, each item once.
 
     A profile is a choice and holds no text. Leaving an item out changes nothing
     in its bundle, which may be somebody else's.
 
+    # pending: tags, single picks and the leaving out of items come with step 3, and the server with step 2.
+    @pending
     Scenario: Bundles, single items, tags and parents all count, and nothing comes twice
       # new: one role that reaches items in each way, one of them in two ways.
       Given the bundle "house" with the fragments "naming", "errors" and "testing", and the server "search"
@@ -38,6 +40,8 @@ Feature: What guidance there is, and what a run is given of it
       When Alice starts a worker of her own in the role "developer"
       Then the agent was given the texts of "naming" and "release", each once
 
+    # pending: the leaving out in a profile is step 3's; the role's own part waits for the end of today's program.
+    @pending
     Scenario Outline: A profile leaves out only what it and its parents bring, and a role leaves out for all
       # new: from the owner's answer. The two profiles are in one role; one leaves something out that the other gives.
       # The role's part is built when today's ctxloom has gone: it refuses a role with an entry that it does not know.
@@ -55,6 +59,8 @@ Feature: What guidance there is, and what a run is given of it
         | the fragment "errors" |
         | the server "search"   |
 
+    # pending: commands are given with step 2, and one profile's pick limiting only that profile is step 3's.
+    @pending
     Scenario: Naming single commands in one profile limits that profile only
       # new: from the owner's answer. Today the pick drops the commands of every other profile's bundles in the role.
       Given the bundle "house" with the commands "build" and "deploy"
@@ -168,6 +174,7 @@ Feature: What guidance there is, and what a run is given of it
 
   # ---- The order, and the names ----
 
+  # pending: the order by tag, single, bundle (step 3) is not there: today's order is given, with one sorting function handed in.
   @LIB-ORDER-001 @pending
   Rule: An agent is given its fragments in one order: those reached by a tag, then single ones, then those of bundles, each group by name.
 
@@ -186,7 +193,7 @@ Feature: What guidance there is, and what a run is given of it
         | with no priority                                                   |
         | giving "omega" the highest priority and "alpha" the second-highest |
 
-  @LIB-BLOCK-001 @pending
+  @LIB-BLOCK-001
   Rule: Each fragment is given in a block that carries its name: the short name if no other fragment that is given has it, otherwise with its bundle's name.
 
     So a person, another fragment or the agent can say which text is meant, and
@@ -292,7 +299,7 @@ Feature: What guidance there is, and what a run is given of it
 
   # ---- The files ----
 
-  @LIB-FILES-001 @pending
+  @LIB-FILES-001
   Rule: The files are the library: what is edited by hand counts at the next use, in any directory, under version control or not.
 
     Alice can use any editor, and leave ctxloom without converting anything.
@@ -350,7 +357,7 @@ Feature: What guidance there is, and what a run is given of it
       Then the command succeeds, and says that nothing was changed
       And no file has changed
 
-  @LIB-FILES-004 @pending
+  @LIB-FILES-004
   Rule: A child is given the library of the folder where its orchestrator was started, with the edits there that are not committed, and not that of its own worktree.
 
     A child's worktree is made from a commit. Alice's latest edits are not in

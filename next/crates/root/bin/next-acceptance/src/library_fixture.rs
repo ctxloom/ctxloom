@@ -19,8 +19,8 @@ pub struct Fixture {
     /// The roles by name, each with the bundles its profile names.
     pub roles: Vec<(String, Vec<String>)>,
     /// A hook (its command) and a server (its name and command) that the project's bundle `project` brings.
-    pub hook: Option<String>,
-    pub server: Option<(String, String)>,
+    pub hook: Option<(String, String)>,
+    pub server: Option<(String, String, String)>,
     /// The permissions the roles say: prompts off, which only a trusted project may bring.
     pub prompts_off: bool,
 }
@@ -81,21 +81,26 @@ impl Fixture {
             "schema_version: 4\nversion: 1.0.0\n",
         );
         for (role, bundles) in &self.roles {
+            // What the project itself brings (its hook, its server) is in its own bundle, which the profile names too.
+            let mut named = bundles.clone();
+            if self.hook.is_some() || self.server.is_some() {
+                named.push("project".to_owned());
+            }
             put(
                 &own.join(format!("profiles/{role}.yaml")),
-                &format!("bundles: [{}]\n", bundles.join(", ")),
+                &format!("bundles: [{}]\n", named.join(", ")),
             );
         }
-        if let Some(command) = &self.hook {
+        if let Some((command, arg)) = &self.hook {
             put(
                 &own.join("hooks/pre_shell/check.yaml"),
-                &format!("command: {command}\n"),
+                &format!("command: {command}\nargs: [{arg}]\n"),
             );
         }
-        if let Some((name, command)) = &self.server {
+        if let Some((name, command, arg)) = &self.server {
             put(
                 &own.join(format!("mcp/{name}.yaml")),
-                &format!("command: {command}\n"),
+                &format!("command: {command}\nargs: [{arg}]\n"),
             );
         }
         for (name, fragments) in &self.bundles {

@@ -9,7 +9,7 @@ Feature: What a project may do, and who says so
   Background:
     Given an initialized ctxloom project
 
-  @SET-TRUST-001 @pending
+  @SET-TRUST-001
   Rule: The user trusts a project by a command of its own, which shows what the project would run; the yes is kept in the user's own settings.
 
     Whoever agrees should have seen to what. The project's files are shared, so
@@ -27,7 +27,12 @@ Feature: What a project may do, and who says so
       And Alice's own settings <name or do not name> the project as trusted
       And the files of the project are unchanged
 
-      Examples:
+      # pending: the hook and the server are given to the agent with step 2; this step gives the agent neither, and says so.
+      @pending
+      Examples: Alice agrees
         | answers | was or was not | name or do not name |
         | agrees  | was            | name                |
+
+      Examples: Alice refuses
+        | answers | was or was not | name or do not name |
         | refuses | was not        | do not name         |

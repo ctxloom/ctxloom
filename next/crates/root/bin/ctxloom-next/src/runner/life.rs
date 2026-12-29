@@ -58,6 +58,8 @@ const RECORD_DAMAGED: &str = coded_diagnostic::code!("run-record-damaged");
 /// The code of the error that says an agent of an earlier run runs where ctxloom cannot end it.
 /// The number of the ending that a start that did not happen for a change under the judgement is told as (`words.proto`: `ENDING_START_REFUSED`).
 const CHANGED_UNDER_JUDGEMENT: i32 = 64;
+/// The number of the ending of a start that did not go on for a guard that the program cannot carry (`ENDING_GUARD_LOST`).
+const GUARD_LOST_ENDING: i32 = 63;
 const OLD_AGENT_RUNS: &str = coded_diagnostic::code!("old-agent-runs");
 
 /// What the process is asked to be.
@@ -473,11 +475,29 @@ async fn tell_changed(
     args: &Args,
     changes: &[String],
 ) {
+    tell_ending(
+        asks,
+        hearing,
+        args,
+        CHANGED_UNDER_JUDGEMENT,
+        &changes.join("; "),
+    )
+    .await;
+}
+
+/// Tells the worker that the run never began, as the ending number says (`words.proto`), with what the person is to read of why.
+async fn tell_ending(
+    asks: &dyn RunnerAsks,
+    hearing: &mut Listener,
+    args: &Args,
+    ending: i32,
+    problem: &str,
+) {
     let ask = runner_wire::wire::RecordDamaged {
         run: args.run.to_string(),
         file: String::new(),
-        problem: changes.join("; "),
-        ending: CHANGED_UNDER_JUDGEMENT,
+        problem: problem.to_owned(),
+        ending,
     };
     for _ in 0..TELL_TRIES {
         match asks
@@ -1453,7 +1473,23 @@ async fn go(args: Args, host: Host<'_>) -> Result<Ended, Failure> {
     let Some(mut order) = ordered(&host, &args, asks.as_ref(), &mut hearing).await? else {
         return Ok(Ended::nothing());
     };
-    let held = super::asked::start(&host, &mut order).await?;
+    let held = match super::asked::start(&host, &mut order).await {
+        Ok(held) => held,
+        Err(failure) => {
+            // A guard of a companion that the program cannot carry ends the start as any lost guard does: the inbox says it.
+            if let Some(problem) = super::asked::guard_lost(&failure) {
+                tell_ending(
+                    asks.as_ref(),
+                    &mut hearing,
+                    &args,
+                    GUARD_LOST_ENDING,
+                    &problem,
+                )
+                .await;
+            }
+            return Err(failure);
+        }
+    };
 
     // This run's own store, with the reactors that act in it.
     let handling = Arc::new(Handling::default());

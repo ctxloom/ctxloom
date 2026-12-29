@@ -940,3 +940,62 @@ fn what_a_project_registers_as_a_companion_is_shown_and_changes_what_the_yes_is_
     );
     assert_ne!(before.digest, after.digest);
 }
+
+/// A companion that a project registers is a program that would run for every run: it is asked only where the person has agreed to the
+/// project as it stands, in the start's own judgement (`trusted` of the admitted role, which every way of starting a worker carries to the
+/// runner): not when the project changed since, not for a folder whose files were not shown.
+#[test]
+fn a_companion_that_a_project_registers_is_asked_only_where_the_start_is_trusted() {
+    use crate::companions::By;
+    let dir = TestDir::new("trust-companion-asked");
+    let folder = project(dir.path(), ROLE);
+    let app = folder.join(".ctxloom/config.yaml");
+    let text = fs().read_to_string(&app).unwrap();
+    put(&app, &format!("{text}companions:\n  blunt: {{}}\n"));
+    let l = libraries(dir.path());
+    let home = home(dir.path());
+    let projects = |trusted: bool| -> Vec<String> {
+        l.registered_companions(&folder, &home, trusted, &[])
+            .0
+            .into_iter()
+            .filter(|r| r.by == By::Project)
+            .map(|r| r.name)
+            .collect()
+    };
+    let yes = entry(&l, dir.path(), &folder);
+    let sub = folder.join("sub");
+    put(&sub.join(".claude/settings.json"), SUB_HOOK);
+    // Each way a start is judged: as shown, in a folder that was not shown, and after the project changed.
+    let at_root = admit_working(&l, dir.path(), &folder, std::slice::from_ref(&yes));
+    assert_eq!(projects(at_root.trusted), ["blunt"]);
+    let in_sub = admit_working(&l, dir.path(), &sub, std::slice::from_ref(&yes));
+    assert!(projects(in_sub.trusted).is_empty());
+    put(
+        &app,
+        &format!("{text}companions:\n  blunt: {{}}\n  other: {{}}\n"),
+    );
+    let changed = admit_working(&l, dir.path(), &folder, std::slice::from_ref(&yes));
+    assert!(projects(changed.trusted).is_empty());
+}
+
+#[test]
+fn a_companion_that_a_project_registers_is_shown_with_the_program_it_would_run_and_a_new_one_asks_again(
+) {
+    let dir = TestDir::new("trust-companion-shown");
+    let folder = project(dir.path(), ROLE);
+    let app = folder.join(".ctxloom/config.yaml");
+    let text = fs().read_to_string(&app).unwrap();
+    let l = libraries(dir.path());
+    let yes = entry(&l, dir.path(), &folder);
+    put(&app, &format!("{text}companions:\n  blunt: {{}}\n"));
+    let shown = lines_of(&l, dir.path(), &folder).join("\n");
+    assert!(
+        shown.contains("registers the companion blunt")
+            && shown.contains("ctxloom-companion-blunt"),
+        "{shown}"
+    );
+    assert!(
+        !trusts_now(&l, dir.path(), &folder, &yes),
+        "a new registration"
+    );
+}

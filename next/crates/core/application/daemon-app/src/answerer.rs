@@ -227,6 +227,14 @@ impl Answerer {
                     problem = ask.problem
                 ),
             ),
+            63 => (
+                Ending::GuardLost,
+                format!(
+                    "{worker} did not go on, because a hook that can forbid something, brought by a companion, cannot be carried by its program ({problem}). Change the companion, or allow it for this role in your own settings (guards.allow-lost-for), and resume the worker",
+                    worker = who.worker,
+                    problem = ask.problem
+                ),
+            ),
             64 => (
                 Ending::StartRefused,
                 format!(

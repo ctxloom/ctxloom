@@ -91,6 +91,8 @@ impl Brought {
         )?;
         let mut now: Vec<Judged> = items
             .iter()
+            // What the companions of the run brought is the runner's own addition: the daemon judged none of it, and it is not compared.
+            .filter(|i| !i.source.starts_with("companion "))
             .filter(|i| i.state == loadout::State::Given && COMPARED.contains(&i.kind.word()))
             .map(|i| Judged {
                 kind: i.kind.word().to_owned(),

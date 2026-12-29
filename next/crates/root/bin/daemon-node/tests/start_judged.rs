@@ -234,3 +234,33 @@ async fn a_projects_permissions_stored_with_a_worker_count_at_a_later_start_only
     );
     node.shutdown().await;
 }
+
+/// A guard of a companion that the program cannot carry: the runner says so, and the inbox has it as for any lost guard.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_lost_guard_of_a_companion_told_by_the_runner_is_a_lost_guard_in_the_inbox() {
+    let world = World::new("judged-companion-guard");
+    let node = world.start().await;
+    let worker = opened(&node, "planner").await;
+    NatsAsks::new(world.nats().client().await, &worker)
+        .record_damaged(
+            "guard-1".to_owned(),
+            runner_wire::wire::RecordDamaged {
+                run: format!("{worker}.1"),
+                file: String::new(),
+                problem: "the hook acme/no-push cannot be carried by claude-code".to_owned(),
+                ending: 63,
+            },
+        )
+        .await
+        .expect("told");
+    let entries = inbox(&node).await;
+    assert_eq!(entries.len(), 1, "{entries:?}");
+    let said = &entries[0].what;
+    assert!(
+        said.contains("companion")
+            && said.contains("acme/no-push")
+            && said.contains("guards.allow-lost-for"),
+        "{said}"
+    );
+    node.shutdown().await;
+}

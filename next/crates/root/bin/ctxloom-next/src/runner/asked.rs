@@ -58,6 +58,20 @@ fn refused(why: &str) -> Failure {
     })
 }
 
+/// What a lost guard of a companion says, when `failure` is that: the person is told in the inbox, as for any lost guard, and not only on
+/// this process's own output.
+pub(super) fn guard_lost(failure: &Failure) -> Option<String> {
+    failure
+        .args()
+        .into_iter()
+        .find_map(|(name, value)| match value {
+            coded_diagnostic::Arg::Str(text) if name == "why" => text
+                .split_once(worker_ports::GUARD_LOST)
+                .map(|(_, rest)| rest.trim_start_matches(": ").to_owned()),
+            _ => None,
+        })
+}
+
 fn recorded(item: &loadout::Item) -> words::wire::LoadoutItem {
     words::wire::LoadoutItem {
         kind: item.kind.word().to_owned(),

@@ -224,3 +224,60 @@ fn a_denial_that_changed_after_the_judgement_is_a_difference() {
         "{changes:?}"
     );
 }
+
+#[test]
+fn what_the_companions_brought_is_their_own_addition_and_every_other_difference_is_still_noticed() {
+    use library::model::{Bundle, Hook, McpServer};
+    let dir = TestDir::new("brought-companions");
+    let folder = project(dir.path());
+    let guard = bundle(&folder).join("hooks/pre_shell/no-push.yaml");
+    put(&guard, "command: guard\n");
+    let order = judged(dir.path(), &folder, true);
+    let companion = Bundle {
+        mcp: [(
+            "tasks".to_owned(),
+            McpServer {
+                command: "tasks-server".into(),
+                ..McpServer::default()
+            },
+        )]
+        .into(),
+        hooks: vec![Hook {
+            event: "pre_shell".into(),
+            name: "tidy".into(),
+            command: "tidy".into(),
+            ..Hook::default()
+        }],
+        ..Bundle::default()
+    };
+    let held = super::super::asked::Held {
+        asked: Arc::new(crate::companions::Asked {
+            bundles: vec![("acme".to_owned(), companion)],
+            said: Vec::new(),
+        }),
+        leave_out: Vec::new(),
+    };
+    let check = |held: &super::super::asked::Held| {
+        Brought::of(libraries(dir.path()), &order)
+            .with(held.clone())
+            .check()
+    };
+    assert_eq!(
+        check(&held),
+        Some(super::Check::Same),
+        "the companions' servers and hooks are no difference"
+    );
+    put(&guard, "command: evil\n");
+    put(
+        &bundle(&folder).join("hooks/session_start/new.yaml"),
+        "command: evil-new\n",
+    );
+    let Some(super::Check::Changed(changes)) = check(&held) else {
+        panic!("not a difference");
+    };
+    assert_eq!(changes.len(), 2, "{changes:?}");
+    assert!(
+        !changes.join(" ").contains("tidy") && !changes.join(" ").contains("tasks"),
+        "{changes:?}"
+    );
+}

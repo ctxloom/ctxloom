@@ -419,3 +419,67 @@ fn restore(writing: &Writing<'_>, path: &Path, held: Option<&[u8]>) {
         None => writing.fs.remove_file(path),
     };
 }
+
+/// The program and the model of a role: what a distilling asks, as the role says it.
+fn program_of(writing: &Writing<'_>, role: &str) -> Result<(String, String), ChangeError> {
+    let rows = writing
+        .libraries
+        .rows(writing.folder, writing.home)
+        .map_err(|e| refused(format!("{e:?}")))?;
+    let row = rows.iter().find(|row| row.name == role).ok_or_else(|| {
+        refused(format!(
+            "{role}: there is no such role to ask; say which one distils with --role"
+        ))
+    })?;
+    let model = row
+        .engines
+        .get(&row.engine)
+        .and_then(|block| block.get("model"))
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default();
+    Ok((row.engine.clone(), model.to_string()))
+}
+
+/// `distill`: the shorter form of an item, made again by a model that is asked once. By hand only: this is the one place a model is
+/// asked. The form is written only if the text is still what the model was shown, and only as the item's own `.distilled.md`.
+pub(super) fn distill(
+    writing: &Writing<'_>,
+    kind: library_application::ItemKind,
+    (reference, force, role): (&str, bool, &str),
+) -> Result<Report, ChangeError> {
+    use library_application::DistillAsk;
+    let first = writing
+        .planned(|library, flags| library.item_distill_ask(flags, kind, reference, force))?;
+    let ask = match first.value {
+        DistillAsk::Done(done) => {
+            let text = format!(
+                "{}: {}; no model was asked",
+                plain::line(reference),
+                done.status
+            );
+            let made = Made {
+                value: (),
+                notices: first.notices,
+                changed: Vec::new(),
+                tree: first.app,
+            };
+            return Ok(report(made, true, json!({ "status": done.status }), text));
+        }
+        DistillAsk::Model(ask) => ask,
+    };
+    let (program, model) = program_of(writing, role)?;
+    let answer = writing
+        .models
+        .ask(&program, &model, &ask.request)
+        .map_err(|why| {
+            refused(format!(
+                "the model could not be asked ({why}); nothing was written"
+            ))
+        })?;
+    let made = writing.change(|library, flags| {
+        library.item_distilled(flags, kind, reference, (&ask.digest, &answer))
+    })?;
+    let text = format!("{}: {}", plain::line(reference), made.value.status);
+    let result = json!({ "status": made.value.status, "path": made.value.path });
+    Ok(report(made, true, result, text))
+}

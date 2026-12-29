@@ -15,6 +15,7 @@ use test_dir::TestDir;
 use super::*;
 use crate::change::apply::Quiet;
 use crate::change::history::NoHistory;
+use crate::change::models::Never;
 use crate::change::shape::Touch;
 use crate::change::tell::{Nobody, Told};
 
@@ -114,6 +115,20 @@ impl Rig {
         (moments, told): (&'a dyn Moments, &'a dyn Told),
         versioned: &'a dyn crate::change::history::Versioned,
     ) -> Writing<'a> {
+        self.asking(editor, (moments, told, versioned), &Never)
+    }
+
+    /// As [`Rig::writing`], with the models that may be asked.
+    pub(in crate::change) fn asking<'a>(
+        &'a self,
+        editor: impl Fn(&str) -> String + Send + Sync + 'static,
+        (moments, told, versioned): (
+            &'a dyn Moments,
+            &'a dyn Told,
+            &'a dyn crate::change::history::Versioned,
+        ),
+        models: &'a dyn crate::change::models::Models,
+    ) -> Writing<'a> {
         // The type of the fs is a field of the rig's caller: the writing borrows it for as long as it is used.
         Writing {
             fs: Box::leak(Box::new(fs())),
@@ -125,6 +140,7 @@ impl Rig {
             moments,
             told,
             versioned,
+            models,
         }
     }
 

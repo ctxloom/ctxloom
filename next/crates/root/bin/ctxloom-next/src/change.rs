@@ -13,6 +13,7 @@ mod door;
 mod error;
 mod history;
 mod intent;
+mod models;
 mod shape;
 mod tell;
 mod work;

@@ -24,6 +24,7 @@ use worker_host::Places;
 use super::apply::Quiet;
 use super::error::ChangeError;
 use super::history::Git;
+use super::models::Programs;
 use super::shape::Touch;
 use super::tell::Told;
 use super::work::{Made, Planned, Writing};
@@ -48,6 +49,16 @@ pub enum FragmentChange {
     },
     /// Makes a fragment again under a new name: both as `BUNDLE#fragments/NAME`. [inferred]
     Copy { from: String, to: String },
+    /// Has a model make the shorter form of the text again, by hand only: nothing of ctxloom's does it by itself. A form that was made
+    /// from the text as it is now is left, unless `--force`.
+    Distill {
+        reference: String,
+        #[arg(long, short = 'f')]
+        force: bool,
+        /// The role whose program and model are asked.
+        #[arg(long, default_value = "distiller")]
+        role: String,
+    },
 }
 
 /// What can be done to a profile.
@@ -447,6 +458,11 @@ fn item(
             |library, flags, yes| library.item_remove(flags, kind, &reference, yes),
             |gone| format!("removed {word} {}", plain::line(&gone.name)),
         ),
+        FragmentChange::Distill {
+            reference,
+            force,
+            role,
+        } => more::distill(writing, kind, (&reference, force, &role)),
         FragmentChange::Copy { from, to } => {
             let made = writing.copy_file(dir, &from, &to)?;
             let text = format!("copied {} to {}", plain::line(&from), plain::line(&to));
@@ -688,6 +704,7 @@ pub fn execute(
         moments: &Quiet,
         told,
         versioned: &Git::new(Arc::clone(fs), Arc::new(crate::real::copy_of(env))),
+        models: &Programs::new(Arc::clone(fs), crate::real::copy_of(env)),
     };
     let command = match command {
         Command::Server(change, _) => {
@@ -714,6 +731,9 @@ pub fn execute(
     }
 }
 
+#[cfg(test)]
+#[path = "commands/distill.test.rs"]
+mod distill_tests;
 mod more;
 #[cfg(test)]
 #[path = "commands/more.test.rs"]

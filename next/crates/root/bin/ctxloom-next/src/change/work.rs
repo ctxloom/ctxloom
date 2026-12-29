@@ -19,6 +19,7 @@ use super::apply::{Making, Moment, Moments};
 use super::error::ChangeError;
 use super::history::Versioned;
 use super::intent::{settle, Intent};
+use super::models::Models;
 use super::shape::{shape, Lands, Shaped, Touch};
 use super::tell::{listing, Told};
 use crate::library::Libraries;
@@ -38,6 +39,8 @@ pub struct Writing<'a> {
     pub told: &'a dyn Told,
     /// The history of the home library, which ctxloom keeps only where it made the library itself.
     pub versioned: &'a dyn Versioned,
+    /// The models that may be asked, by the one command that asks them.
+    pub models: &'a dyn Models,
 }
 
 /// What a use case planned, and nothing of it made.
@@ -157,6 +160,7 @@ impl Writing<'_> {
             editor: Arc::clone(&self.editor),
         };
         let (library, recorder) = library
+            .with_builtins()
             .with_words(Arc::new(|d| crate::messages::say(d)))
             .with_write_ports(ports)
             .recording();

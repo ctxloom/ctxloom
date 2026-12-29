@@ -93,15 +93,23 @@ fn server_words(server: &Json) -> String {
     tame(&parts.join("; "))
 }
 
-/// What a hook entry runs or reaches, whatever its type: its command, its prompt, its address, else the entry whole.
+/// What a hook entry runs or reaches, whatever its type: its command, its prompt and its address, each that it has (a hook of type http
+/// with a command beside its address reaches the address whatever the command says), else the entry whole.
 fn hook_words(hook: &Json) -> String {
     let kind = hook.get("type").and_then(Json::as_str).unwrap_or("command");
     let field = |key: &str| hook.get(key).and_then(Json::as_str);
-    match (field("command"), field("prompt"), field("url")) {
-        (Some(command), _, _) => tame(command),
-        (None, Some(prompt), _) => tame(prompt),
-        (None, None, Some(url)) => format!("{} {}", tame(kind), tame(url)),
-        _ => format!("{} {}", tame(kind), whole(hook)),
+    let mut parts: Vec<String> = Vec::new();
+    parts.extend(field("command").map(tame));
+    parts.extend(field("prompt").map(tame));
+    if let Some(url) = field("url") {
+        parts.push(match parts.is_empty() {
+            true => format!("{} {}", tame(kind), tame(url)),
+            false => format!("{} url {}", tame(kind), tame(url)),
+        });
+    }
+    match parts.is_empty() {
+        true => format!("{} {}", tame(kind), whole(hook)),
+        false => parts.join("; "),
     }
 }
 
@@ -134,8 +142,16 @@ fn settings_lines(path: &str, doc: &Json, lines: &mut Vec<String>) {
         }
     }
     for (plugin, on) in members("enabledPlugins") {
-        if on == Json::Bool(true) {
-            lines.push(format!("{path}: plugin {}", tame(&plugin)));
+        // Only `false` is off: any other value is shown as it is, so that `"yes"` or a list is not passed over as a plugin that is not
+        // switched on.
+        match on {
+            Json::Bool(false) => {}
+            Json::Bool(true) => lines.push(format!("{path}: plugin {}", tame(&plugin))),
+            other => lines.push(format!(
+                "{path}: plugin {} = {}",
+                tame(&plugin),
+                whole(&other)
+            )),
         }
     }
     if let Some(Json::Object(keys)) = Some(doc.clone()) {

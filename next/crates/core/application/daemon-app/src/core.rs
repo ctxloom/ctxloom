@@ -113,7 +113,12 @@ impl From<Refusal> for Denied {
 /// What a worker is opened as.
 pub enum Opening {
     /// A worker of a person: it works in the folder the command ran in.
-    Terminal { directory: PathBuf, title: String },
+    Terminal {
+        directory: PathBuf,
+        title: String,
+        /// The person said `--degraded`.
+        degraded: bool,
+    },
     /// A one-off request: as a worker of a person's in where it works, with nobody to restart it and in no list.
     OneOff { directory: PathBuf },
     /// A child: it works in a tree of its own, from where its orchestrator is, unless its role says otherwise.
@@ -123,6 +128,13 @@ pub enum Opening {
         task: String,
         title: String,
     },
+}
+
+impl Opening {
+    /// The person said `--degraded`: the worker goes on without what its profiles cannot give.
+    fn degraded(&self) -> bool {
+        matches!(self, Opening::Terminal { degraded: true, .. })
+    }
 }
 
 /// A worker that was opened.
@@ -301,6 +313,22 @@ impl Core {
     /// The folder whose library a worker's role is read from: the one the person's command ran in. A child reads that of the folder
     /// where its orchestrator was started, with the edits there that are not committed, and not that of its own worktree (a grandchild
     /// too: the orchestrator's own is what its opening recorded); sent to another project, that project's. [inferred]
+    /// The role as it is admitted for this opening, and the folder whose library it was read from.
+    async fn admit_for(
+        &self,
+        role: &str,
+        opening: &Opening,
+    ) -> Result<(PathBuf, Admitted), Denied> {
+        let folder = self.library_folder_of(opening).await;
+        let degraded = opening.degraded();
+        let admitted = self
+            .work
+            .outside
+            .config
+            .admit_degraded(role, &folder, degraded)?;
+        Ok((folder, admitted))
+    }
+
     async fn library_folder_of(&self, opening: &Opening) -> PathBuf {
         match opening {
             Opening::Terminal { directory, .. } | Opening::OneOff { directory } => {
@@ -355,8 +383,7 @@ impl Core {
             }
             return Ok(opened_from(&facts));
         }
-        let library_folder = self.library_folder_of(&opening).await;
-        let admitted = self.work.outside.config.admit(role, &library_folder)?;
+        let (library_folder, admitted) = self.admit_for(role, &opening).await?;
         limits::check(limits::GUIDANCE, admitted.guidance.len())?;
         if let Some(task) = &task {
             limits::check(limits::TASK, task.text.len())?;
@@ -587,6 +614,7 @@ pub fn loadout_of(
         settings: role.settings.clone().unwrap_or_default(),
         guidance: admitted.guidance.clone(),
         fragments: admitted.fragments.clone(),
+        items: admitted.items.iter().map(crate::items::record).collect(),
         place: "host".to_owned(),
         folder: folder.to_owned(),
         branch: branch.to_owned(),
@@ -680,6 +708,11 @@ pub fn opened_from(facts: &WorkerFacts) -> Opened {
         guidance: loadout.guidance.clone(),
         prompts_off: !loadout.prompts_on,
         fragments: loadout.fragments.clone(),
+        items: loadout
+            .items
+            .iter()
+            .filter_map(crate::items::item)
+            .collect(),
         library_home: loadout.library_home.clone(),
         notes: Vec::new(),
     };

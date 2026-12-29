@@ -68,7 +68,7 @@ fn admitted(
         })
         .into_iter()
         .collect();
-    libraries.admit(role, folder, allow, "", &yes)
+    libraries.admit(role, folder, allow, "", &yes, false)
 }
 
 #[test]
@@ -385,4 +385,100 @@ fn test_a_role_of_the_persons_own_layer_is_admitted_with_the_guidance_of_its_pro
         Err(refused) => panic!("{refused:?}"),
     };
     assert!(got.guidance.contains("TONE-BODY"), "{}", got.guidance);
+}
+
+const BROKEN: &str =
+    "  scribe:\n    engine: claude-code\n    profiles: [broken]\n    runtime: host\n";
+
+fn broken_project(dir: &Path, profile: &str) -> PathBuf {
+    let folder = project(dir, BROKEN);
+    put(
+        &folder.join(".ctxloom/content/bundles/v2/project/profiles/broken.yaml"),
+        profile,
+    );
+    folder
+}
+
+#[test]
+fn test_a_profile_that_names_what_is_not_there_refuses_a_new_worker_naming_it_and_degraded_goes_on_saying_so(
+) {
+    let dir = TestDir::new("library-broken");
+    let folder = broken_project(
+        dir.path(),
+        "bundles: [project, gone-bundle]\nfragments: [project#fragments/gone-fragment]\nparents: [gone-parent]\n",
+    );
+    let libraries = libraries(dir.path());
+    let yes = |degraded| libraries.admit("scribe", &folder, false, "", &[], degraded);
+    match yes(false) {
+        Err(Refusal::RoleInvalid { problem, .. }) => {
+            for named in ["gone-bundle", "gone-fragment", "gone-parent"] {
+                assert!(problem.contains(named), "{named} in {problem}");
+            }
+        }
+        other => panic!("not refused: {:?}", other.err()),
+    }
+    let Ok(Found::Yes(got)) = yes(true) else {
+        panic!("not admitted with --degraded");
+    };
+    assert!(got.guidance.contains("TONE-BODY"), "{}", got.guidance);
+    for named in ["gone-bundle", "gone-fragment", "gone-parent"] {
+        assert!(
+            got.notes.iter().any(|n| n.contains(named)),
+            "{named} in {:?}",
+            got.notes
+        );
+    }
+}
+
+#[test]
+fn test_a_command_a_skill_or_a_tag_that_is_not_there_is_said_and_refuses_nothing() {
+    let dir = TestDir::new("library-said");
+    let folder = broken_project(
+        dir.path(),
+        "bundles: [project]\ncommands: [project#commands/gone-command]\nskills: [project#skills/gone-skill]\nselect_tags: [nothing]\n",
+    );
+    let Ok(Found::Yes(got)) = libraries(dir.path()).admit("scribe", &folder, false, "", &[], false)
+    else {
+        panic!("refused");
+    };
+    for named in ["gone-command", "gone-skill", "nothing"] {
+        assert!(
+            got.notes.iter().any(|n| n.contains(named)),
+            "{named} in {:?}",
+            got.notes
+        );
+    }
+}
+
+#[test]
+fn test_every_kind_of_item_a_role_reaches_is_on_the_admitted_role_with_its_state() {
+    let dir = TestDir::new("library-kinds");
+    let folder = project(dir.path(), SCRIBE);
+    let bundle = folder.join(".ctxloom/content/bundles/v2/project");
+    put(&bundle.join("prompts/build.md"), "BUILD\n");
+    put(
+        &bundle.join("skills/review/SKILL.md"),
+        "---\nname: review\ndescription: d\n---\nREVIEW\n",
+    );
+    put(&bundle.join("mcp/search.yaml"), "command: search\n");
+    put(
+        &bundle.join("hooks/pre_shell/check.yaml"),
+        "command: check\n",
+    );
+    let Ok(Found::Yes(got)) = admitted(&libraries(dir.path()), "scribe", &folder, false) else {
+        panic!("refused");
+    };
+    let kinds: Vec<(&str, &str, &str)> = got
+        .items
+        .iter()
+        .map(|i| (i.kind.word(), i.name.as_str(), i.state.word()))
+        .collect();
+    for wanted in [("fragment", "tone", "given"), ("server", "search", "given")] {
+        assert!(kinds.contains(&wanted), "{wanted:?} in {kinds:?}");
+    }
+    assert!(kinds.iter().any(|(k, ..)| *k == "command"), "{kinds:?}");
+    assert!(kinds.iter().any(|(k, ..)| *k == "skill"), "{kinds:?}");
+    assert!(kinds.iter().any(|(k, ..)| *k == "hook"), "{kinds:?}");
+    let tone = got.items.iter().find(|i| i.name == "tone").expect("tone");
+    assert!(!tone.id.is_empty() && tone.source == "project", "{tone:?}");
 }

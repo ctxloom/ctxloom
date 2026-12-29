@@ -160,6 +160,9 @@ message OpenWorkerRequest {
   // A one-off request: no worker is shown, and `text` is what the agent is given. The answer holds the order for this process.
   bool one_off = 5;
   string text = 6;
+  // The person goes on without what the role's profiles cannot give (`--degraded`): a fragment, bundle or parent that is not there. An
+  // addition: false for a client that does not send it.
+  bool degraded = 7;
 }
 message OpenWorkerAnswer { oneof answer { Started started = 1; Refused refused = 2; } }
 

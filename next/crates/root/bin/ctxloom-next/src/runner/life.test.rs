@@ -338,7 +338,7 @@ fn a_block_given_again_after_an_edit_keeps_the_name_the_agent_was_given_also_whe
 
 #[test]
 fn the_names_an_agent_was_given_are_found_again_from_the_opening_by_short_name_or_full_reference() {
-    let item = |reference: &str| loadout::Item {
+    let item = |reference: &str| loadout::Block {
         name: String::new(),
         reference: reference.to_owned(),
         block: String::new(),

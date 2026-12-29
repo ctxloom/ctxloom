@@ -179,6 +179,7 @@ async fn a_role_whose_guidance_is_over_the_limit_opens_no_worker() {
                         title: None,
                         directory: "/work/project".into(),
                         one_off: None,
+                        degraded: false,
                     },
                 )
                 .await

@@ -273,7 +273,7 @@ impl Libraries {
             .find_map(|bare| {
                 let (library, _) = self.open_view(folder, home, View::PersonsOwn { bare })?;
                 let plan = library
-                    .dry_run(&flags_for(false), &request)
+                    .dry_run(&flags_for(false, false), &request)
                     .result
                     .ok()?
                     .plan;

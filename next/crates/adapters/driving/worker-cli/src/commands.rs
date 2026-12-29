@@ -175,6 +175,10 @@ pub struct RunArgs {
     /// reads the request from standard input. It does not wait for a usage limit to lift, and ends when an ask is not answered.
     #[arg(long, value_name = "TEXT", allow_hyphen_values = true)]
     pub one_shot: Option<String>,
+    /// Starts the worker without what its profiles cannot give (a fragment, a bundle or a parent that is not there), and says what it
+    /// went without; otherwise a profile that cannot be put together as it is written refuses the start.
+    #[arg(long)]
+    pub degraded: bool,
 }
 
 /// The role of a one-off request that names none (decided by the Captain, 27 December): a project without it is refused, and the refusal lists the roles.
@@ -466,6 +470,7 @@ async fn run_inner(ctx: &Context<'_>, args: RunArgs) -> Result<Outcome, CliError
             directory: ctx.directory.display().to_string(),
             one_off: false,
             text: String::new(),
+            degraded: args.degraded,
         })
         .await?;
     hand_over(

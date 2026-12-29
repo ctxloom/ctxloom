@@ -159,14 +159,10 @@ impl Libraries {
         role: &str,
         folder: &Path,
         kept: &BTreeMap<String, String>,
-    ) -> Option<Vec<loadout::Item>> {
+    ) -> Option<Vec<loadout::Block>> {
         let (library, _) = self.open(folder, &self.home)?;
-        let request = RunRequest {
-            agent: role.to_owned(),
-            ..RunRequest::default()
-        };
-        let planned = library.dry_run(&flags(), &request).result.ok()?;
-        Some(items_of(&planned.plan, kept))
+        let materials = library.materials(&flags(), role).result.ok()?;
+        Some(crate::gives::gives(&materials, kept).blocks)
     }
 
     /// The role `role` of the folder's library, admitted: its guidance is the text of its profiles. `home` is the setting of the
@@ -179,6 +175,7 @@ impl Libraries {
         allow_prompts_off: bool,
         home: &str,
         trusted: &[TrustedProject],
+        degraded: bool,
     ) -> Result<Found, Refusal> {
         let home = if home.is_empty() {
             self.home.as_path()
@@ -204,10 +201,27 @@ impl Libraries {
         // in force what a project's layer says that only a trusted project may (`env`, `command`, `network`, `session_home`, `auth`),
         // and `check` refuses each of them by its key: ctxloom-next does none of them yet. Without it they are held back and named.
         let trust = self.trusts(folder, home, trusted);
-        let planned = library.dry_run(&flags_for(trust), &request);
+        let planned = library.dry_run(&flags_for(trust, degraded), &request);
         let previewed = planned
             .result
             .map_err(|e| invalid(role, &file, "agents", &library.say(&e)))?;
+        let materials = library
+            .materials(&flags_for(trust, degraded), role)
+            .result
+            .map_err(|e| invalid(role, &file, "agents", &library.say(&e)))?;
+        let gives = crate::gives::gives(&materials, &BTreeMap::new());
+        // A profile that cannot be put together as it is written refuses a new worker, saying which (all of what is wrong, not the first);
+        // with `--degraded` the worker starts without, and says so. What is only said (a command, a skill, a tag, an out-of-date distilled
+        // form) refuses nothing.
+        let broken: Vec<String> = gives.loadout.refusals().map(loadout::Item::say).collect();
+        if !broken.is_empty() && !degraded {
+            return Err(invalid(
+                role,
+                &file,
+                &format!("agents.{role}.profiles"),
+                &broken.join("; "),
+            ));
+        }
         if let Some(fatal) = previewed.fatal.first() {
             return Err(invalid(role, &file, "agents", &fatal.text));
         }
@@ -239,17 +253,26 @@ impl Libraries {
             }
             _ => {}
         }
-        let items = items_of(&plan, &BTreeMap::new());
+        notes.extend(
+            gives
+                .loadout
+                .items
+                .iter()
+                .filter(|item| item.is_said() && item.state != loadout::State::LeftOut)
+                .map(loadout::Item::say),
+        );
         notes.extend(not_given(&plan));
         Ok(Found::Yes(Box::new(Admitted {
             role: role_body,
-            guidance: items
+            guidance: gives
+                .blocks
                 .iter()
-                .map(|item| item.block.as_str())
+                .map(|block| block.block.as_str())
                 .collect::<Vec<_>>()
                 .join("\n\n"),
             prompts_off: mode == Mode::NoPrompts,
-            fragments: items.into_iter().map(|item| item.name).collect(),
+            fragments: gives.blocks.into_iter().map(|block| block.name).collect(),
+            items: gives.loadout.items,
             library_home: home.display().to_string(),
             notes,
         })))
@@ -259,30 +282,19 @@ impl Libraries {
 /// How the library is asked: a fragment with a premise is given at the start like any other (the premise is ignored: there is no index
 /// and no tool to ask for one).
 pub(crate) fn flags() -> Flags {
-    flags_for(false)
+    flags_for(false, false)
 }
 
 /// The same, for a project that the person has agreed to (`trusted`) or not: only then does the library put in force what a project's
 /// layer says that a project may not say on its own (its `env`, `command`, `network`, ...).
-pub(crate) fn flags_for(trusted: bool) -> Flags {
+/// With `degraded` the library does not refuse over what it cannot find: the worker goes on without it, and says so.
+pub(crate) fn flags_for(trusted: bool, degraded: bool) -> Flags {
     Flags {
         config_set: vec!["config.premised=always".to_owned()],
         trusted,
+        degraded,
         ..Flags::default()
     }
-}
-
-/// The plan's fragments as items, in today's order: the order the library composes them in.
-fn items_of(plan: &DryRun, kept: &BTreeMap<String, String>) -> Vec<loadout::Item> {
-    let fragments = plan
-        .fragment_texts
-        .iter()
-        .map(|f| loadout::Fragment {
-            reference: f.reference.clone(),
-            text: f.text.clone(),
-        })
-        .collect();
-    loadout::items(fragments, loadout::todays_order, kept)
 }
 
 fn invalid(role: &str, file: &str, key: &str, problem: &str) -> Refusal {

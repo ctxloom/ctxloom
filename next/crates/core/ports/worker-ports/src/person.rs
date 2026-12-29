@@ -169,6 +169,8 @@ pub struct OpenWorker {
     pub directory: PathBuf,
     /// A one-off request, with the text its agent is given: it has no worker in any list, and this process is its runner.
     pub one_off: Option<String>,
+    /// The person said `--degraded`: the worker starts without what its profiles cannot give, and says so, in place of being refused.
+    pub degraded: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

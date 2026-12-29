@@ -10,13 +10,16 @@
 //! again). That is the safe side.
 
 use std::path::Path;
+use std::sync::Arc;
 
+use ctxloom_ports::{ConfigFiles, Failure, LayerText, ProjectDotenvText, Scope, Source};
+use library::config::evaluated::LAYER_DEFAULT;
 use sha2::{Digest, Sha256};
 use surface_ports::{Hook, McpServer, CTXLOOM_SERVER};
 use worker_config::TrustedProject;
 use worker_ports::Refusal;
 
-use crate::library::{flags, Libraries};
+use crate::library::{flags, flags_for, Libraries, View};
 use client_args::RunRequest;
 
 /// What a project would run, as lines, and the digest of those lines.
@@ -130,9 +133,10 @@ impl Libraries {
                         lines.push(format!("  cannot be started: {}", fatal.text));
                     }
                     let plan = previewed.plan;
-                    if let (Some(permissions), false) =
-                        (&plan.permissions, persons_own(&plan, home))
-                    {
+                    if let (Some(permissions), Some(_)) = (
+                        &plan.permissions,
+                        self.held_back_permissions(&row.name, &plan, false, folder, home),
+                    ) {
                         lines.push(format!("  permissions the project sets: {permissions}"));
                     }
                     lines.extend(brought(&plan.surfaces));
@@ -171,25 +175,139 @@ impl Libraries {
     }
 }
 
-/// `source`, a layer's file as a plan names it (its path, with what the paths of the layers have in common cut off from the front), is
-/// the end of `file`'s path. An empty source is none.
-fn ends_with(file: &Path, source: &str) -> bool {
-    !source.is_empty() && file.ends_with(source)
+/// The configuration files as they are, without the project's own layer: what the person says, and the defaults, and nobody else.
+/// The project's layer is left out by its exact identity (its file, as the files port names it), never by how a path ends.
+pub(crate) struct WithoutProject {
+    files: Arc<dyn ConfigFiles>,
+    /// A role that only the project has: it is given a binding of its own, which says nothing, so that the defaults lay what a role
+    /// that says no permissions runs on, and nothing of the project is read to find it.
+    bare: Option<String>,
 }
 
-/// Whether the role's permissions are the person's own words: said in their own library (the home layer's file, by its path, or the
-/// layer of the process' environment or flags), or nobody's (the defaults). Anything else is the project's, or unknown, and counts
-/// only once the project is trusted: the safe side. A layer is named by its file's path in a plan.
-pub fn persons_own(plan: &library_application::DryRun, home: &Path) -> bool {
-    use library::config::evaluated::{LAYER_DEFAULT, LAYER_ENV, LAYER_FLAGS, LAYER_HOME};
-    let library = config_files::home_library(home).join("config.yaml");
-    let old = home.join("config.yaml");
-    plan.settings.as_ref().is_none_or(|s| {
-        let source = s.permissions.source.as_str();
-        [LAYER_DEFAULT, LAYER_ENV, LAYER_FLAGS, LAYER_HOME].contains(&source)
-            || ends_with(&library, source)
-            || ends_with(&old, source)
-    })
+impl ConfigFiles for WithoutProject {
+    fn source(&self) -> Source {
+        self.files.source()
+    }
+    fn app_dir(&self) -> String {
+        self.files.app_dir()
+    }
+    fn layers(&self) -> Result<Vec<LayerText>, Failure> {
+        let project = self.files.project_layer_path();
+        let mut layers: Vec<LayerText> = self
+            .files
+            .layers()?
+            .into_iter()
+            .filter(|layer| Some(&layer.path) != project.as_ref())
+            .collect();
+        if let Some(role) = &self.bare {
+            let name = serde_json::to_string(role).unwrap_or_default();
+            layers.push(LayerText {
+                path: "(a role of the project, without what the project says of it)".to_owned(),
+                text: format!("schema_version: 10\nagents:\n  {name}:\n    engine: claude-code\n"),
+            });
+        }
+        Ok(layers)
+    }
+    fn layer(&self, scope: Scope) -> Result<Option<LayerText>, Failure> {
+        self.files.layer(scope)
+    }
+    fn layer_path(&self, scope: Scope) -> String {
+        self.files.layer_path(scope)
+    }
+    fn write_layer(&self, scope: Scope, text: &str) -> Result<(), Failure> {
+        self.files.write_layer(scope, text)
+    }
+    fn project_layer_path(&self) -> Option<String> {
+        None
+    }
+    fn ignored_root(&self) -> Option<String> {
+        self.files.ignored_root()
+    }
+    fn project_dotenv(&self, read: bool) -> ProjectDotenvText {
+        self.files.project_dotenv(read)
+    }
+    fn secret_file(&self, path: &str) -> Result<Option<String>, Failure> {
+        self.files.secret_file(path)
+    }
+}
+
+impl WithoutProject {
+    #[allow(
+        clippy::arc_with_non_send_sync,
+        reason = "the library takes its files port as an Arc whatever it holds: this one holds what it was given"
+    )]
+    pub(crate) fn of(files: Arc<dyn ConfigFiles>, bare: Option<String>) -> Arc<dyn ConfigFiles> {
+        Arc::new(WithoutProject { files, bare })
+    }
+}
+
+/// Two permission documents are the same document, whatever the spacing or the order of their keys.
+fn same_document(a: &str, b: &str) -> bool {
+    match (
+        serde_json::from_str::<serde_json::Value>(a),
+        serde_json::from_str::<serde_json::Value>(b),
+    ) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => a == b,
+    }
+}
+
+impl Libraries {
+    /// What the person's own words make of the permissions of `role`, from its document with the project's layer left out (so the
+    /// person's own library, the environment's and the flags' layers are merged as the library merges them, key by key). A role that
+    /// only the project has gets a binding that says nothing. The pair: the document that the project's would be compared with (the
+    /// library lays its default document where no layer says one), and the document that counts in its place, which is none where it
+    /// is the default's: the person said nothing, and the program's own defaults do.
+    fn persons_permissions(
+        &self,
+        role: &str,
+        folder: &Path,
+        home: &Path,
+    ) -> (Option<String>, Option<String>) {
+        let request = RunRequest {
+            agent: role.to_owned(),
+            ..RunRequest::default()
+        };
+        [None, Some(role.to_owned())]
+            .into_iter()
+            .find_map(|bare| {
+                let (library, _) = self.open_view(folder, home, View::PersonsOwn { bare })?;
+                let plan = library
+                    .dry_run(&flags_for(false), &request)
+                    .result
+                    .ok()?
+                    .plan;
+                let said_by_default = plan
+                    .settings
+                    .as_ref()
+                    .is_none_or(|s| s.permissions.source == LAYER_DEFAULT);
+                let counts = plan.permissions.clone().filter(|_| !said_by_default);
+                Some((plan.permissions, counts))
+            })
+            .unwrap_or((None, None))
+    }
+
+    /// Whether the permissions of the role's `plan` are held back because they are, or are changed by, what the project's layer says
+    /// and the person has not agreed to the project: then the document that counts instead, which is the person's own (none: the
+    /// program's own defaults). `None` where nothing is held back.
+    pub(crate) fn held_back_permissions(
+        &self,
+        role: &str,
+        plan: &library_application::DryRun,
+        trusted: bool,
+        folder: &Path,
+        home: &Path,
+    ) -> Option<Option<String>> {
+        let said = plan.permissions.as_deref()?;
+        if trusted {
+            return None;
+        }
+        let (compared, counts) = self.persons_permissions(role, folder, home);
+        match compared {
+            Some(own) if same_document(&own, said) => None,
+            _ => Some(counts),
+        }
+    }
 }
 
 #[cfg(test)]

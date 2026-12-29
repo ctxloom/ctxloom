@@ -287,3 +287,197 @@ fn an_env_or_a_command_of_a_role_is_refused_by_its_key_and_never_passed_over() {
         }
     }
 }
+
+/// A role of the person's own library, with their own `deny` rules in its permissions.
+const OWN_ROLE: &str = "  mine:\n    engine: claude-code\n    profiles: [writing]\n    runtime: host\n    engines:\n      claude-code:\n        permissions:\n          defaultMode: acceptEdits\n          deny: [\"Bash(rm:*)\"]\n";
+
+fn own_library(dir: &Path, home: &Path, agents: &str) {
+    let _ = dir;
+    put(
+        &home.join("library/config.yaml"),
+        &format!("schema_version: 10\nagents:\n{agents}"),
+    );
+}
+
+/// Found by reading, 28 December (library-1c, 1a): the layer of the permissions was matched by the END of its shortened path against the
+/// home library's path, so a project whose shortened path is the end of the home's counted as the person's own. Not a doubt: it failed open.
+#[test]
+fn a_project_whose_shortened_path_is_the_end_of_the_home_librarys_is_still_the_projects() {
+    let dir = TestDir::new("trust-suffix");
+    // project: <dir>/u/.ctxloom; home: <dir>/x/u/.ctxloom: the project's path, cut of what the two share, ends the home's path.
+    let folder = project(&dir.path().join("u"), ROLE);
+    let home = dir.path().join("x/u/project/.ctxloom");
+    own_library(
+        dir.path(),
+        &home,
+        "  other:\n    engine: claude-code\n    profiles: [writing]\n    runtime: host\n",
+    );
+    let libraries = Libraries::new(
+        fs(),
+        home.clone(),
+        Some(dir.path().join("account")),
+        dir.path().join("tmp"),
+    );
+    let got = match libraries.admit("scribe", &folder, true, "", &[]) {
+        Ok(Found::Yes(got)) => got,
+        other => panic!("{:?}", other.err()),
+    };
+    assert_eq!(
+        got.role.settings, None,
+        "the project's own permissions do not count: it is not the person's library"
+    );
+    assert!(!got.prompts_off);
+}
+
+/// Found by reading (1c, 1c): the person's own `deny` rules were lost when an untrusted project added one key to the same document.
+#[test]
+fn what_the_person_says_of_a_role_stays_when_an_untrusted_project_adds_a_key_to_it() {
+    let dir = TestDir::new("trust-merge");
+    let folder = project(
+        dir.path(),
+        "  mine:\n    engine: claude-code\n    profiles: [writing]\n    runtime: host\n    engines:\n      claude-code:\n        permissions:\n          allow: [\"Bash(curl:*)\"]\n",
+    );
+    own_library(dir.path(), &home(dir.path()), OWN_ROLE);
+    let got = admit(&libraries(dir.path()), dir.path(), &folder, "mine", &[]);
+    let settings = got.role.settings.expect("the person's own rules stay");
+    assert!(settings.contains("Bash(rm:*)"), "{settings}");
+    assert!(
+        !settings.contains("curl"),
+        "what the project adds does not count: {settings}"
+    );
+    assert!(!got.prompts_off);
+    assert!(
+        got.notes.join("\n").contains("not trusted"),
+        "{:?}",
+        got.notes
+    );
+}
+
+/// The same, once the person has said yes: the document is the two merged, as the library merges them.
+#[test]
+fn after_the_yes_the_person_and_the_projects_keys_are_one_document() {
+    let dir = TestDir::new("trust-merge-yes");
+    let folder = project(
+        dir.path(),
+        "  mine:\n    engine: claude-code\n    profiles: [writing]\n    runtime: host\n    engines:\n      claude-code:\n        permissions:\n          allow: [\"Bash(curl:*)\"]\n",
+    );
+    own_library(dir.path(), &home(dir.path()), OWN_ROLE);
+    let libraries = libraries(dir.path());
+    let yes = entry(&libraries, dir.path(), &folder);
+    let got = admit(&libraries, dir.path(), &folder, "mine", &[yes]);
+    let settings = got.role.settings.unwrap();
+    assert!(
+        settings.contains("Bash(rm:*)") && settings.contains("curl"),
+        "{settings}"
+    );
+}
+
+fn refused_key(
+    libraries: &Libraries,
+    folder: &Path,
+    role: &str,
+    trusted: &[TrustedProject],
+) -> Option<(String, String)> {
+    match libraries.admit(role, folder, true, "", trusted) {
+        Err(worker_ports::Refusal::RoleInvalid { key, problem, .. }) => Some((key, problem)),
+        Err(other) => panic!("{other:?}"),
+        Ok(_) => None,
+    }
+}
+
+/// Found by reading (1c, 2): the yes was kept, but `admit` read the library as untrusted always, so what the project holds back stayed
+/// held back after it, and nothing said so. Before the yes the start names what the role would have used; after it each is in force
+/// (which ctxloom-next then refuses by its key) or named as not given yet.
+#[test]
+fn what_a_project_holds_back_is_named_before_the_yes_and_in_force_or_refused_by_its_key_after_it() {
+    for (extra, key, refused_as) in [
+        (
+            "    env:\n      FOO: bar\n",
+            "agents.scribe.env.FOO",
+            "agents.scribe.env",
+        ),
+        (
+            "    command: /opt/another-claude\n",
+            "agents.scribe.command",
+            "agents.scribe.command",
+        ),
+        (
+            "    network:\n      host_ports: [8080]\n",
+            "agents.scribe.network.host_ports",
+            "agents.scribe.network",
+        ),
+    ] {
+        let dir = TestDir::new("trust-held");
+        let folder = project(dir.path(), &format!("{ROLE}{extra}"));
+        let libraries = libraries(dir.path());
+        // Before the yes: the role starts without it, and the start names it.
+        let got = admit(&libraries, dir.path(), &folder, "scribe", &[]);
+        let said = got.notes.join("\n");
+        assert!(
+            said.contains("held back until you trust it") && said.contains(key),
+            "{key}: {said}"
+        );
+        // After the yes: it is in force, which ctxloom-next does not do yet: refused by the key of the role.
+        let yes = entry(&libraries, dir.path(), &folder);
+        let (refused, problem) = refused_key(&libraries, &folder, "scribe", &[yes])
+            .unwrap_or_else(|| panic!("{key}: after the yes it was neither in force nor refused"));
+        assert_eq!(problem, "library-not-supported", "{key}");
+        assert_eq!(refused, refused_as, "{key}");
+    }
+}
+
+/// The project's own `ctxloom` bundle replaces the operational prompts: ctxloom-next runs none, so after the yes it is named as not given yet.
+#[test]
+fn the_projects_own_ctxloom_bundle_is_named_as_not_given_yet_after_the_yes() {
+    let dir = TestDir::new("trust-bundle");
+    let folder = project(dir.path(), ROLE);
+    put(
+        &folder.join(".ctxloom/content/bundles/v2/ctxloom/bundle.yaml"),
+        "schema_version: 4\nversion: 1.0.0\n",
+    );
+    let libraries = libraries(dir.path());
+    let before = admit(&libraries, dir.path(), &folder, "scribe", &[]);
+    assert!(
+        before.notes.join("\n").contains("bundles/ctxloom"),
+        "{:?}",
+        before.notes
+    );
+    let yes = entry(&libraries, dir.path(), &folder);
+    let after = admit(&libraries, dir.path(), &folder, "scribe", &[yes]);
+    let said = after.notes.join("\n");
+    assert!(
+        said.contains("bundles/ctxloom") && said.contains("does not give"),
+        "{said}"
+    );
+}
+
+/// Found by reading (1c, 3): `auth` of a role is a key of the schema (`auth_node`), and a comment said it is not; it was passed over.
+#[test]
+fn a_role_that_says_auth_is_refused_by_its_key_and_no_value_of_it_is_printed() {
+    let dir = TestDir::new("trust-auth");
+    let folder = project(
+        dir.path(),
+        "  scribe:\n    engine: claude-code\n    profiles: [writing]\n    runtime: host\n    auth:\n      use: login\n",
+    );
+    let libraries = libraries(dir.path());
+    let yes = entry(&libraries, dir.path(), &folder);
+    for trusted in [&[][..], &[yes][..]] {
+        let (key, problem) =
+            refused_key(&libraries, &folder, "scribe", trusted).expect("auth was passed over");
+        assert_eq!(
+            (key.as_str(), problem.as_str()),
+            ("agents.scribe.auth", "library-not-supported")
+        );
+    }
+}
+
+/// A role that says no `auth` is not refused (the default layer's own choice is not the role's word).
+#[test]
+fn a_role_that_says_no_auth_is_not_refused_for_it() {
+    let dir = TestDir::new("trust-no-auth");
+    let folder = project(dir.path(), ROLE);
+    assert_eq!(
+        refused_key(&libraries(dir.path()), &folder, "scribe", &[]),
+        None
+    );
+}

@@ -9,10 +9,12 @@ use std::sync::Arc;
 use client_args::{Flags, RunRequest};
 use config_files::{find_app_dir, ConfigFilesFs, Surroundings};
 use content_fs::ContentFs;
+use ctxloom_ports::ConfigFiles;
 use daemon_app::ports::Admitted;
 use engine_ports::{Declared, Engine as _};
 use file_system::Fs;
 use library::config::engines::DEFAULT_ENV;
+use library::config::evaluated::LAYER_DEFAULT;
 use library_application::{AgentRow, DryRun, Library};
 use worker_config::TrustedProject;
 use worker_ports::{Mode, Place, Refusal, Role};
@@ -20,7 +22,7 @@ use worker_ports::{Mode, Place, Refusal, Role};
 use crate::claude_mode::claude_mode;
 
 /// The only engine ctxloom-next drives.
-const ENGINE: &str = "claude-code";
+pub(crate) const ENGINE: &str = "claude-code";
 /// The program that engine is run as, when the role names none.
 const PROGRAM: &str = "claude";
 
@@ -31,6 +33,15 @@ pub struct Libraries {
     home: PathBuf,
     user_home: Option<PathBuf>,
     temp: PathBuf,
+}
+
+/// Which layers of the folder's configuration are read.
+pub(crate) enum View {
+    /// All of them.
+    Whole,
+    /// Without the project's own layer, by its exact identity: what the person says, and the defaults. `bare` names a role that only
+    /// the project has, to be given a binding that says nothing (see `trust::WithoutProject`).
+    PersonsOwn { bare: Option<String> },
 }
 
 /// What a folder's library says of one role.
@@ -72,6 +83,15 @@ impl Libraries {
 
     /// The library as the folder `folder` has it now: read afresh at every call, so an edit counts at the next one.
     pub(crate) fn open(&self, folder: &Path, home: &Path) -> Option<(Library, PathBuf)> {
+        self.open_view(folder, home, View::Whole)
+    }
+
+    pub(crate) fn open_view(
+        &self,
+        folder: &Path,
+        home: &Path,
+        view: View,
+    ) -> Option<(Library, PathBuf)> {
         let around = Surroundings {
             root_env: None,
             cwd: folder.to_path_buf(),
@@ -93,9 +113,13 @@ impl Libraries {
         if let Some(user_home) = &self.user_home {
             files = files.with_user_home(user_home);
         }
+        let files: Arc<dyn ConfigFiles> = match view {
+            View::Whole => Arc::new(files),
+            View::PersonsOwn { bare } => crate::trust::WithoutProject::of(Arc::new(files), bare),
+        };
         let library = Library::new(
             Arc::new(ContentFs::new(Arc::clone(&self.fs), &path)),
-            Arc::new(files),
+            files,
             Vec::new(),
             declared,
         );
@@ -162,7 +186,11 @@ impl Libraries {
             agent: role.to_owned(),
             ..RunRequest::default()
         };
-        let planned = library.dry_run(&flags(), &request);
+        // What the project says counts only where the person has agreed to the project as it is: the one yes. With it the library puts
+        // in force what a project's layer says that only a trusted project may (`env`, `command`, `network`, `session_home`, `auth`),
+        // and `check` refuses each of them by its key: ctxloom-next does none of them yet. Without it they are held back and named.
+        let trust = self.trusts(folder, home, trusted);
+        let planned = library.dry_run(&flags_for(trust), &request);
         let previewed = planned
             .result
             .map_err(|e| invalid(role, &file, "agents", &library.say(&e)))?;
@@ -170,9 +198,9 @@ impl Libraries {
             return Err(invalid(role, &file, "agents", &fatal.text));
         }
         let plan = previewed.plan;
-        // What the project says of permissions counts only where the person has agreed to the project as it is: the one yes.
-        let trust = self.trusts(folder, home, trusted);
-        let (permissions, role_body, mut notes) = check(role, &file, row, &plan, trust, home)?;
+        let held = self.held_back_permissions(role, &plan, trust, folder, home);
+        let (permissions, role_body, mut notes) = check(role, &file, row, &plan, held)?;
+        notes.extend(self.held_back_notes(&library, &plan, trust));
         let mode = claude_mode(permissions.as_deref());
         match &mode {
             Mode::Unknown { allowed } => {
@@ -217,8 +245,15 @@ impl Libraries {
 /// How the library is asked: a fragment with a premise is given at the start like any other (the premise is ignored: there is no index
 /// and no tool to ask for one).
 pub(crate) fn flags() -> Flags {
+    flags_for(false)
+}
+
+/// The same, for a project that the person has agreed to (`trusted`) or not: only then does the library put in force what a project's
+/// layer says that a project may not say on its own (its `env`, `command`, `network`, ...).
+pub(crate) fn flags_for(trusted: bool) -> Flags {
     Flags {
         config_set: vec!["config.premised=always".to_owned()],
+        trusted,
         ..Flags::default()
     }
 }
@@ -246,6 +281,45 @@ fn invalid(role: &str, file: &str, key: &str, problem: &str) -> Refusal {
     }
 }
 
+/// What the project holds back until the person trusts it, as the start names it: before the yes, what this role would have used (its
+/// keys, never a value); after it, the project's own `ctxloom` bundle, which is the one thing in force that ctxloom-next does not give.
+impl Libraries {
+    pub(crate) fn held_back_notes(
+        &self,
+        library: &Library,
+        plan: &DryRun,
+        trusted: bool,
+    ) -> Vec<String> {
+        let bundle = library_application::CTXLOOM_BUNDLE_PATH;
+        let mut notes: Vec<String> = match trusted {
+            true => Vec::new(),
+            false => plan
+                .untrusted
+                .iter()
+                .map(|key| {
+                    format!("held back until you trust it (`ctxloom-next project trust`): {key}")
+                })
+                .collect(),
+        };
+        match library.trust_settings() {
+            Ok(held) if held.iter().any(|h| h.path == bundle) => notes.push(match trusted {
+                true => format!(
+                    "the project's own {bundle} replaces the prompts of ctxloom's own work: this version of ctxloom-next does not give it, and says so"
+                ),
+                false => format!(
+                    "held back until you trust it (`ctxloom-next project trust`): {bundle}"
+                ),
+            }),
+            Ok(_) => {}
+            Err(e) => notes.push(format!(
+                "what the project holds back could not be read: {}",
+                library.say(&e)
+            )),
+        }
+        notes
+    }
+}
+
 /// What the role brings that this version does not give yet (step 2 does), one thing to a line: said, never passed over.
 fn not_given(plan: &DryRun) -> Vec<String> {
     let brought = crate::trust::brought(&plan.surfaces);
@@ -267,8 +341,7 @@ fn check(
     file: &str,
     row: &AgentRow,
     plan: &DryRun,
-    trusted: bool,
-    home: &Path,
+    held: Option<Option<String>>,
 ) -> Result<(Option<String>, Role, Vec<String>), Refusal> {
     let no = |key: &str, allowed: &[&str]| Refusal::RoleInvalid {
         role: role.to_owned(),
@@ -288,8 +361,8 @@ fn check(
     if !row.runtime.is_empty() && row.runtime != "host" {
         return Err(no("runtime", &["host"]));
     }
-    // `env`, `auth`, `command`, `network` and `session_home` are not keys that today's schema knows (it refuses them itself, naming
-    // the key, above): so nothing is left to pass over here.
+    // `env`, `auth`, `command`, `network` and `session_home` ARE keys of today's schema (an agent's binding and an engine's block):
+    // each is refused here by its key where ctxloom-next does not do it, never passed over. See `PASSED_OVER` for what is.
     // The engine's own program is run by the session home of the role; `host` would run it in the person's own home, which only a
     // trust check allows, and ctxloom-next has none yet.
     if plan.drive.session_home != "session"
@@ -315,17 +388,20 @@ fn check(
     if !plan.drive.host_ports.is_empty() {
         return Err(no("network", &[]));
     }
+    // Which credential the engine runs on is the role's own word (or its engine block's): ctxloom-next gives the program the login of
+    // its session home and does not choose another. Only that it is said is looked at, never what: no value of it is read or printed.
+    if plan.drive.auth.layer != LAYER_DEFAULT {
+        return Err(no("auth", &[]));
+    }
     let mut notes = Vec::new();
-    let held_back =
-        plan.permissions.is_some() && !trusted && !crate::trust::persons_own(plan, home);
-    let permissions = match held_back {
-        true => {
+    let permissions = match held {
+        Some(own) => {
             notes.push(format!(
-                "the project is not trusted: what its role {role} says of permissions does not count, and the role runs as the program's own defaults do. See what it would run and say yes with `ctxloom-next project trust`"
+                "the project is not trusted: what its role {role} says of permissions does not count, and the role runs on what you say of them, else as the program's own defaults do. See what it would run and say yes with `ctxloom-next project trust`"
             ));
-            None
+            own
         }
-        false => plan.permissions.clone(),
+        None => plan.permissions.clone(),
     };
     Ok((
         permissions.clone(),

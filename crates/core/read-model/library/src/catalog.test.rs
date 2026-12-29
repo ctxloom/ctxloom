@@ -366,6 +366,26 @@ fn test_a_companion_is_a_bundle_under_its_companion_reference() {
     assert!(cat.lookup("ctxloom+companion:ltk").is_err());
 }
 
+/// A companion can be a bundle under the name `bin-companion-NAME`, which a plain name reaches, and it is still the companion's.
+#[test]
+fn test_a_companion_can_be_a_bundle_under_a_name_of_its_own() {
+    let cat = corpus().with_companions_named(vec![(
+        "acme".to_string(),
+        "bin-companion-acme".to_string(),
+        crate::document::parse_document(LOADOUT_RUN).unwrap(),
+    )]);
+    let entry = cat.lookup("bin-companion-acme").unwrap();
+    assert_eq!(entry.name, "bin-companion-acme");
+    assert_eq!(cat.companion_of("bin-companion-acme"), Some("acme"));
+    assert_eq!(cat.source_of(entry), "bin-companion-acme");
+    let read = cat
+        .read_fragment("bin-companion-acme#fragments/guide")
+        .unwrap();
+    assert_eq!(read[0].content, "Companion guide.");
+    // A bundle of the project is the project's still.
+    assert_eq!(cat.companion_of("alpha"), None);
+}
+
 /// A project bundle, or an unknown name, is not a companion.
 #[test]
 fn test_a_project_bundle_is_no_companion() {

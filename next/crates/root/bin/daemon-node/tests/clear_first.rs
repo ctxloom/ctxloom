@@ -22,8 +22,9 @@ async fn quiet(node: &Node) {
     node.on(async move { app.quiet().await }).await;
 }
 
-/// The clear is held on its way from the worker's record to the run (the reactor that asks it), the command answers, and then the turn
-/// ends: the message that waits must not be handed to the conversation that is being cleared.
+/// The clear is held on its way from the worker's record to the run (the reactor that asks it): nothing is answered, for the run has not
+/// told that it took the clear. When it has, the command answers, and then the turn ends: the message that waits must not be handed to
+/// the conversation that is being cleared.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_turn_that_ends_after_the_clear_was_answered_hands_nothing_to_the_old_conversation() {
     let world = World::new("clear-first");
@@ -77,18 +78,27 @@ async fn a_turn_that_ends_after_the_clear_was_answered_hands_nothing_to_the_old_
     let moments = world.moments.clone();
     let on_its_way =
         tokio::task::spawn_blocking(move || moments.wait_held("daemon-clear-on-its-way", 1));
-    node.on({
+    let asking = tokio::spawn({
         let (keeper, worker) = (keeper.clone(), child.clone());
         async move {
             keeper
                 .clear_worker(CallId::from("clear"), worker.as_str().into())
                 .await
         }
-    })
-    .await
-    .expect("answered");
-    // The clear is held on its way; the agent lets go of its turn before the clear has come to the run by the way that is held.
+    });
+    // The clear is held on its way, and the run has not taken it: nothing is answered.
     on_its_way.await.expect("a task").expect("reached");
+    assert!(
+        !asking.is_finished(),
+        "answered while the clear was still on its way to the run"
+    );
+    world
+        .moments
+        .release("daemon-clear-on-its-way")
+        .expect("let go");
+    let cleared = asking.await.expect("a task").expect("answered");
+    assert!(!cleared.waits, "the clear was taken: {cleared:?}");
+    // The answer is made: the run holds the clear. The agent lets go of its turn now.
     runner
         .run()
         .record_turn_ended(root)
@@ -99,10 +109,6 @@ async fn a_turn_that_ends_after_the_clear_was_answered_hands_nothing_to_the_old_
         .send(&fact_id("turn-ended"), LIMIT)
         .await
         .expect("turn ended");
-    world
-        .moments
-        .release("daemon-clear-on-its-way")
-        .expect("let go");
     quiet(&node).await;
     let events = runner.run_events(&run).await;
     let ended = events
@@ -117,8 +123,8 @@ async fn a_turn_that_ends_after_the_clear_was_answered_hands_nothing_to_the_old_
     node.shutdown().await;
 }
 
-/// A run whose runner is not there cannot take the clear: the answer says so at once, with no wait on ctxloom's clock (the bus knows
-/// that nobody serves the run), that it is recorded and not yet confirmed, and the clear is not lost (the worker holds it).
+/// A run whose runner is not there cannot take the clear: when the wait of ctxloom's clock is over the answer says that it is recorded and
+/// not yet confirmed, and the clear is not lost (the worker holds it).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_clear_that_the_run_cannot_take_says_that_it_is_recorded_and_not_confirmed() {
     let world = World::new("clear-unconfirmed");
@@ -138,7 +144,8 @@ async fn a_clear_that_the_run_cannot_take_says_that_it_is_recorded_and_not_confi
     wait_for_event(&node, &child, "ClearWished", 1).await;
     // The clear cannot be passed to a run that nobody serves: it WAITS, held with its alert (angzarr d6363c09).
     world.held(before).await;
-    // Ctxloom's clock stands still.
+    // Nobody tells that the clear was taken: the answer is made when the wait of ctxloom's clock is over.
+    world.pass(daemon_app::core::CLEAR_WAIT).await;
     let cleared = asking.await.expect("a task").expect("answered");
     assert!(cleared.had_run && cleared.waits, "{cleared:?}");
     node.shutdown().await;

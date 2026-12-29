@@ -11,12 +11,12 @@ use std::time::Duration;
 
 use angzarr_embedded::v1::Uuid;
 use run::domain::{
-    AgentStarted, AskEnd, LimitWaiting, MessageHandedOver, PermissionAsked, PermissionEnded,
-    RunBegun, RunOver, TextWritten, TurnEnded,
+    AgentStarted, AskEnd, ClearAsked, LimitWaiting, MessageHandedOver, PermissionAsked,
+    PermissionEnded, RunBegun, RunOver, StopAsked, TextWritten, TurnEnded,
 };
 use worker::domain::{
-    AskHow, RecordAgentStarted, RecordAskEnded, RecordAsked, RecordHandedOver, RecordLimitWaiting,
-    RecordRunEnded, RecordTurnDone, WorkerRoot,
+    AskHow, RecordAgentStarted, RecordAskEnded, RecordAsked, RecordClearTaken, RecordHandedOver,
+    RecordLimitWaiting, RecordRunEnded, RecordStopTaken, RecordTurnDone, WorkerRoot,
 };
 use worker_ports::{RunId, WorkerName};
 
@@ -362,6 +362,35 @@ impl ToWorker for DefaultToWorker {
             RecordLimitWaiting {
                 run: run.to_string(),
                 until: event.until,
+            },
+        ))
+    }
+
+    /// The run recorded that a stop was asked of it: that is the stop taken, which the daemon waits for before it answers the stop.
+    /// Told once for each run (the worker records the first); a daemon that is away holds it, and it is told when it is back.
+    fn stop_asked(&self, _: &StopAsked, ctx: &PolicyContext) -> Said {
+        let Some((worker, run)) = self.names.of(ctx.source_root()) else {
+            return Ok(Outputs::new());
+        };
+        Ok(Outputs::new().send_to(
+            WorkerRoot::of(ids::worker_root(&worker)),
+            RecordStopTaken {
+                run: run.to_string(),
+                at: self.names.stamp(ctx.recorded_at()),
+            },
+        ))
+    }
+
+    /// The run recorded that a clear was asked of it: that is the clear taken (the run's end is the clear itself, and follows).
+    fn clear_asked(&self, _: &ClearAsked, ctx: &PolicyContext) -> Said {
+        let Some((worker, run)) = self.names.of(ctx.source_root()) else {
+            return Ok(Outputs::new());
+        };
+        Ok(Outputs::new().send_to(
+            WorkerRoot::of(ids::worker_root(&worker)),
+            RecordClearTaken {
+                run: run.to_string(),
+                at: self.names.stamp(ctx.recorded_at()),
             },
         ))
     }

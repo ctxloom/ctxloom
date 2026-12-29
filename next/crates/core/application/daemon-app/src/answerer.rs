@@ -357,7 +357,7 @@ impl Answerer {
                         _ => None,
                     });
                 if let Some(run) = wished {
-                    self.core.stop_taken(&who.call, &run).await;
+                    self.core.stop_taken(&run).await;
                 }
                 Ok(ChildStopped { worker: ask.worker })
             }
@@ -396,7 +396,7 @@ impl Answerer {
                         _ => None,
                     });
                 let taken = match &run {
-                    Some(run) => self.core.clear_taken(&who.call, run).await,
+                    Some(run) => self.core.clear_taken(run).await,
                     None => true,
                 };
                 Ok(ChildCleared {

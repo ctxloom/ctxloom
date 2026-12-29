@@ -133,6 +133,36 @@ impl DefaultWorker {
         RecordHandedOverEmits::none()
     }
 
+    /// The run has taken the stop that was wished of it: once, and only while that stop is waited for (its run lives, and the force is not
+    /// yet due). What comes after the run's end or the force is of no use to anybody, and records nothing.
+    pub(crate) fn decide_stop_taken(&self, fact: &RecordStopTaken) -> RecordStopTakenEmits {
+        let wished = self
+            .stop_by
+            .as_ref()
+            .is_some_and(|(run, _)| *run == fact.run);
+        match wished && self.lives(&fact.run) && self.stop_taken.as_deref() != Some(&fact.run) {
+            true => StopTaken {
+                run: fact.run.clone(),
+                at: fact.at,
+            }
+            .into(),
+            false => RecordStopTakenEmits::none(),
+        }
+    }
+
+    /// The run has taken the clear that was wished of it: once, for the run whose clear is waited for.
+    pub(crate) fn decide_clear_taken(&self, fact: &RecordClearTaken) -> RecordClearTakenEmits {
+        let wished = self.clearing.as_deref() == Some(fact.run.as_str());
+        match wished && self.lives(&fact.run) && self.clear_taken.as_deref() != Some(&fact.run) {
+            true => ClearTaken {
+                run: fact.run.clone(),
+                at: fact.at,
+            }
+            .into(),
+            false => RecordClearTakenEmits::none(),
+        }
+    }
+
     /// The run's program waits out a usage limit: told for the run that lives, and for no other.
     pub(crate) fn decide_limit_waiting(
         &self,

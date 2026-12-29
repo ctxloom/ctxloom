@@ -61,3 +61,76 @@ fn what_an_ask_would_do_is_cut_for_the_worker_and_says_so() {
     assert!(copy.len() < big.len());
     assert!(copy.contains("cut here"), "{}", &copy[copy.len() - 120..]);
 }
+
+/// What a policy of this process sent, as the facts of the worker it sends: the names of their types and the payloads.
+fn sent(said: Said) -> Vec<angzarr_embedded::angzarr_router::cpb::Output> {
+    said.expect("no bug").into_outputs().expect("roots")
+}
+
+fn context_of(run: &RunId) -> PolicyContext {
+    let trigger = angzarr_embedded::v1::EventRef {
+        stream: Some(angzarr_embedded::v1::Cover {
+            aggregate: "run".to_owned(),
+            root: Some(ids::run_uuid(run)),
+            edition: None,
+        }),
+        ..Default::default()
+    };
+    PolicyContext::new(
+        trigger,
+        Uuid::from_bytes([0xcc; 16]),
+        angzarr_embedded::Timestamp::constant(77, 0),
+    )
+}
+
+fn known() -> (DefaultToWorker, RunId) {
+    let policy = DefaultToWorker::default();
+    let run = RunId::from("amber-quiet-heron.1");
+    policy
+        .names
+        .add(WorkerName::from("amber-quiet-heron"), run.clone());
+    (policy, run)
+}
+
+fn fact_of<T: angzarr_embedded::markup::DomainMessage>(
+    output: &angzarr_embedded::angzarr_router::cpb::Output,
+) -> T {
+    use angzarr_embedded::angzarr_router::cpb::output::Body;
+    let Some(Body::Fact(any)) = &output.body else {
+        panic!("not a fact: {output:?}")
+    };
+    (*angzarr_embedded::markup::decode_message::<T>(any)
+        .expect("decodes")
+        .expect("of this type"))
+    .clone()
+}
+
+/// The run has taken the stop that was asked: its worker is told, as a fact of the run, which the daemon waits for. The moment is the
+/// process's clock's.
+#[test]
+fn a_stop_that_the_run_recorded_is_told_to_the_worker_as_taken() {
+    let (policy, run) = known();
+    let out = sent(policy.stop_asked(&run::domain::StopAsked {}, &context_of(&run)));
+    assert_eq!(out.len(), 1);
+    let fact: RecordStopTaken = fact_of(&out[0]);
+    assert_eq!(fact.run, run.to_string());
+    assert_eq!(fact.at, angzarr_embedded::Timestamp::constant(77, 0));
+}
+
+#[test]
+fn a_clear_that_the_run_recorded_is_told_to_the_worker_as_taken() {
+    let (policy, run) = known();
+    let out = sent(policy.clear_asked(&run::domain::ClearAsked {}, &context_of(&run)));
+    assert_eq!(out.len(), 1);
+    let fact: RecordClearTaken = fact_of(&out[0]);
+    assert_eq!(fact.run, run.to_string());
+}
+
+/// A run that this process did not begin is not its to report.
+#[test]
+fn a_stop_or_a_clear_of_a_run_that_this_process_does_not_hold_is_told_to_nobody() {
+    let policy = DefaultToWorker::default();
+    let run = RunId::from("amber-quiet-heron.1");
+    assert!(sent(policy.stop_asked(&run::domain::StopAsked {}, &context_of(&run))).is_empty());
+    assert!(sent(policy.clear_asked(&run::domain::ClearAsked {}, &context_of(&run))).is_empty());
+}

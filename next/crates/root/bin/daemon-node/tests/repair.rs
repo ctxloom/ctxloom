@@ -546,7 +546,8 @@ async fn a_child_that_is_resumed_goes_on_in_the_background_and_its_terminal_is_g
     let (planner, _) = open_terminal(&node, "orchestrator", "planner").await;
     let child = open_child(&world, &planner, "c1", "dev").await;
     let run = format!("{child}.1");
-    let runner = Runner::start(&world, "runner.db").await;
+    let mut runner = Runner::start(&world, "runner.db").await;
+    runner.listen(&run).await;
     let lock = world.take(&child);
     runner.connected(&child, &run, pid()).await;
     quiet(&node).await;

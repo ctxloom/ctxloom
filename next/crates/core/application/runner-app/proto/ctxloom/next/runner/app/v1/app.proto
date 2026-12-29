@@ -87,6 +87,9 @@ message ToWorker {
     ctxloom.next.run.v1.PermissionAsked permission_asked = 6;
     ctxloom.next.run.v1.PermissionEnded permission_ended = 7;
     ctxloom.next.run.v1.TextWritten text_written = 9;
+    // The run recorded that a stop or a clear was asked of it: the worker is told that it was taken, which the daemon waits for.
+    ctxloom.next.run.v1.StopAsked stop_asked = 10;
+    ctxloom.next.run.v1.ClearAsked clear_asked = 11;
   }
   message Sends {
     ctxloom.next.worker.v1.RecordLimitWaiting record_limit_waiting = 7;
@@ -96,5 +99,7 @@ message ToWorker {
     ctxloom.next.worker.v1.RecordAgentStarted record_agent_started = 4;
     ctxloom.next.worker.v1.RecordAsked record_asked = 5;
     ctxloom.next.worker.v1.RecordAskEnded record_ask_ended = 6;
+    ctxloom.next.worker.v1.RecordStopTaken record_stop_taken = 8;
+    ctxloom.next.worker.v1.RecordClearTaken record_clear_taken = 9;
   }
 }

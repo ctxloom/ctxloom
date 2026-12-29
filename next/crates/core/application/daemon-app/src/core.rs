@@ -165,7 +165,7 @@ pub fn times_of(settings: &Settings) -> Times {
     }
 }
 
-/// How long a clear is waited for to be taken by its run, on ctxloom's clock.
+/// How long a stop or a clear is waited for to be taken by its run (told by the run, as a fact of its worker), on ctxloom's clock.
 pub const CLEAR_WAIT: Duration = Duration::from_secs(5);
 
 impl Core {
@@ -184,45 +184,47 @@ impl Core {
         Ok(WorkerFacts::of(&events(&shop, &cover(worker)).await?))
     }
 
-    /// The run is told to clear itself and the answer waits until it has taken it (its record holds the clear), so that nothing that
-    /// happens after the answer (a turn that ends, a message that waits) can overtake it. `false`: the run did not take it within
-    /// [`CLEAR_WAIT`] of ctxloom's clock; the clear is recorded in the worker and its reactor carries it to the run all the same.
-    pub async fn clear_taken(&self, call: &str, run: &str) -> bool {
-        use angzarr_embedded::markup::AggregateRoot as _;
-        let Some(shop) = self.shop() else {
-            return false;
-        };
-        let clock = self.work.outside.clock.clone();
-        let now = clock.now();
-        let until = now.checked_add(CLEAR_WAIT).unwrap_or(now);
-        let told = run::domain::RunClient::new(shop)
-            .clear_run(run::domain::RunRoot::of(crate::work::run_uuid(run)))
-            .send(command_id(call, &format!("clear-run/{run}")), LIMIT);
-        tokio::select! {
-            told = told => told.is_ok(),
-            () = clock.sleep_until(until) => false,
-        }
+    /// The answer to a clear waits until the run has taken it: its record holds the clear and the run told its worker that it took it
+    /// (`ClearTaken`), or the run ended (a clear is the end of the run). Nothing that happens after the answer (a turn that ends, a
+    /// message that waits) can then overtake it. The run is not asked here: the clear is carried to it by the worker's own record, and
+    /// what comes back is a fact. `false`: the run did not tell within [`CLEAR_WAIT`] of ctxloom's clock; the clear is recorded in the
+    /// worker and is carried to the run all the same.
+    pub async fn clear_taken(&self, run: &str) -> bool {
+        self.taken(run, |facts, run| facts.clear_taken.contains(run))
+            .await
     }
 
-    /// The run is told to stop and the answer waits until it has taken it (its record holds `StopAsked`), so that nothing that happens
-    /// after the answer (a turn that ends, a message that waits) can overtake the stop: it is the last word. As [`Core::clear_taken`]:
-    /// the run is asked by the daemon itself, the reactor that asks it after the record may come first or after (a run stops once), and
-    /// the wait is [`CLEAR_WAIT`] of ctxloom's clock. `false`: the run did not take it in that time, or nobody serves it; the stop is
-    /// recorded in the worker, its reactor carries it to the run, and its force ends the agent all the same.
-    pub async fn stop_taken(&self, call: &str, run: &str) -> bool {
-        use angzarr_embedded::markup::AggregateRoot as _;
-        let Some(shop) = self.shop() else {
-            return false;
-        };
+    /// The answer to a stop waits until the run has taken it (`StopTaken` is in the worker's record), or the run ended, so that nothing
+    /// that happens after the answer (a turn that ends, a message that waits) can overtake the stop: it is the last word. As
+    /// [`Core::clear_taken`]; `false`: the run did not tell within [`CLEAR_WAIT`], the stop is recorded in the worker, and its force
+    /// ends the agent all the same.
+    pub async fn stop_taken(&self, run: &str) -> bool {
+        self.taken(run, |facts, run| facts.stop_taken.contains(run))
+            .await
+    }
+
+    /// Waits for the worker's record to say `took` of `run`, or for the run's end, up to [`CLEAR_WAIT`] of ctxloom's clock. Subscribed
+    /// first, looked at second, waited for third: a fact in between is not missed.
+    async fn taken(&self, run: &str, took: fn(&WorkerFacts, &str) -> bool) -> bool {
         let clock = self.work.outside.clock.clone();
         let now = clock.now();
         let until = now.checked_add(CLEAR_WAIT).unwrap_or(now);
-        let told = run::domain::RunClient::new(shop)
-            .stop_run(run::domain::RunRoot::of(crate::work::run_uuid(run)))
-            .send(command_id(call, &format!("stop-run/{run}")), LIMIT);
-        tokio::select! {
-            told = told => told.is_ok(),
-            () = clock.sleep_until(until) => false,
+        let worker = crate::work::worker_of(run);
+        let mut told = self.work.ends();
+        loop {
+            match self.facts(worker).await {
+                Ok(facts) if took(&facts, run) || facts.ended.contains(run) => return true,
+                Ok(_) => {}
+                Err(_) => return false,
+            }
+            tokio::select! {
+                changed = told.changed() => {
+                    if changed.is_err() {
+                        return false;
+                    }
+                }
+                () = clock.sleep_until(until) => return false,
+            }
         }
     }
 

@@ -314,7 +314,7 @@ impl Keeper {
                     });
                 // Answered when the run has taken the stop, so that nothing after the answer can overtake it (as a clear is).
                 if let Some(run) = &wished {
-                    self.core.stop_taken(call.as_str(), run).await;
+                    self.core.stop_taken(run).await;
                 }
                 Ok(Stopped {
                     had_run: wished.is_some(),
@@ -405,7 +405,7 @@ impl Keeper {
                     }
                 };
                 let taken = match &run {
-                    Some(run) => self.core.clear_taken(call.as_str(), run).await,
+                    Some(run) => self.core.clear_taken(run).await,
                     None => true,
                 };
                 Ok(Cleared {

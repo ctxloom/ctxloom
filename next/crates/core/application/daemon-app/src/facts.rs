@@ -59,6 +59,9 @@ pub struct WorkerFacts {
     pub clearing: Option<String>,
     /// The runs whose stop was found overdue.
     pub overdue: BTreeSet<String>,
+    /// The runs that told the worker that they took the stop wished of them, and the clear.
+    pub stop_taken: BTreeSet<String>,
+    pub clear_taken: BTreeSet<String>,
     pub stopped: bool,
     /// When the stop that was wished last is ended by force.
     pub stop_by: Option<angzarr_embedded::Timestamp>,
@@ -203,6 +206,12 @@ impl WorkerFacts {
                 self.overdue.insert(e.run.clone());
             }
             WorkerEvent::StopWished(e) => self.stop_by = Some(e.stop_by),
+            WorkerEvent::StopTaken(e) => {
+                self.stop_taken.insert(e.run.clone());
+            }
+            WorkerEvent::ClearTaken(e) => {
+                self.clear_taken.insert(e.run.clone());
+            }
             WorkerEvent::WorkerStopped(_) => self.stopped = true,
             WorkerEvent::CloseAsked(e) => {
                 self.closing = true;

@@ -82,6 +82,8 @@ impl Gathered {
 #[derive(Default)]
 struct Gathered {
     files: std::collections::BTreeMap<String, String>,
+    /// The hash of each file's bytes: two files that are no text can read the same as text.
+    hashes: std::collections::BTreeMap<String, String>,
     /// What cannot be known, one line each.
     unknown: Vec<String>,
     /// Entries not looked at, past the most that is read.
@@ -90,6 +92,14 @@ struct Gathered {
     found_in: std::collections::BTreeMap<String, usize>,
     /// Folders (below the project's, each with no trailing slash) that hold other checkouts and are no program files of the project.
     checkouts: Vec<String>,
+}
+
+/// SHA-256 of the bytes, in hex.
+fn hash_of(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 /// The digest of the lines: SHA-256 over each line and a newline, in hex.
@@ -188,10 +198,7 @@ pub fn brought(inputs: &surface_ports::Inputs, program: &dyn engine_ports::Engin
                     "    file {}/{} sha256 {}",
                     skill.name,
                     file.path,
-                    Sha256::digest(&file.bytes)
-                        .iter()
-                        .map(|b| format!("{b:02x}"))
-                        .collect::<String>()
+                    hash_of(&file.bytes)
                 ));
             }
             texts.insert(
@@ -392,18 +399,10 @@ impl Libraries {
         // it, so a changed script asks again.
         lines.extend(
             gathered
-                .files
+                .hashes
                 .iter()
                 .filter(|(path, _)| !path.ends_with(".md") && !path.ends_with(".json"))
-                .map(|(path, text)| {
-                    format!(
-                        "  program file {prefix}{path}: sha256 {}",
-                        Sha256::digest(text.as_bytes())
-                            .iter()
-                            .map(|b| format!("{b:02x}"))
-                            .collect::<String>()
-                    )
-                }),
+                .map(|(path, hash)| format!("  program file {prefix}{path}: sha256 {hash}")),
         );
         lines.extend(
             gathered
@@ -540,6 +539,7 @@ impl Libraries {
                 }
                 match self.fs().read(&path) {
                     Ok(bytes) => {
+                        gathered.hashes.insert(rel.to_owned(), hash_of(&bytes));
                         gathered
                             .files
                             .insert(rel.to_owned(), String::from_utf8_lossy(&bytes).into_owned());

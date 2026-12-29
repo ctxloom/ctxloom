@@ -711,6 +711,26 @@ fn a_script_in_a_skill_folder_of_the_projects_own_program_files_is_held_by_its_h
     );
 }
 
+/// Two programs that are no text read the same as text (every byte that is none becomes one sign): the bytes are what is hashed.
+#[test]
+fn a_program_of_the_projects_own_that_is_no_text_is_held_by_its_bytes() {
+    let dir = TestDir::new("shown-program-bytes");
+    let folder = project(dir.path(), ROLE);
+    let l = libraries(dir.path());
+    let tool = folder.join(".claude/hooks/tool");
+    put(&tool, "");
+    std::fs::write(&tool, [0x7f, b'E', 0xff]).expect("written");
+    let yes = entry(&l, dir.path(), &folder);
+    assert!(trusts_now(&l, dir.path(), &folder, &yes), "unchanged");
+
+    std::fs::write(&tool, [0x7f, b'E', 0xfe]).expect("written");
+
+    assert!(
+        !trusts_now(&l, dir.path(), &folder, &yes),
+        "a program of the project changed and the yes still holds"
+    );
+}
+
 #[test]
 fn the_keys_and_the_folders_of_the_programs_own_files_are_shown_and_a_change_asks_again() {
     let dir = TestDir::new("shown-program");

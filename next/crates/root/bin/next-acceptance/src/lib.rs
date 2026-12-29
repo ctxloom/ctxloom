@@ -12,6 +12,7 @@
 pub mod agent_handle;
 pub mod driver;
 pub mod groups;
+pub mod library_fixture;
 pub mod parser;
 pub mod reasons;
 pub mod runner;

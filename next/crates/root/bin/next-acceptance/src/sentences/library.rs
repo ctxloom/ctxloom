@@ -1,0 +1,413 @@
+//! The sentences of library.feature that ctxloom-next fulfils so far: a project's library is files that a scenario writes (as Alice's editor
+//! does), a worker is started in a role of its `agents:`, and what its agent was given is read from the stand-in that received it.
+
+use super::{sentence, Sentence};
+use crate::reasons::{expect, wrong, Check};
+use crate::world::World;
+
+const OWN: &str = "amber-quiet-heron";
+const CHILD: &str = "brisk-copper-moth";
+
+/// The text each fragment has in these scenarios, and the text Alice leaves it with when she edits it.
+fn text_of(name: &str) -> String {
+    format!("TEXT-OF-{}", name.to_uppercase())
+}
+
+fn edited_text_of(name: &str) -> String {
+    format!("TEXT-OF-{}-AS-ALICE-LEFT-IT", name.to_uppercase())
+}
+
+impl World {
+    /// Writes the project's library, whole, and says that its role is the project's and no file of the data directory's.
+    fn write_library(&mut self, role: &str) -> Check {
+        self.d.ensure_project();
+        self.role(role);
+        if !self.d.library_roles.iter().any(|r| r == role) {
+            self.d.library_roles.push(role.to_owned());
+        }
+        self.library.write(&self.d.project);
+        Ok(())
+    }
+
+    fn commit_all(&self, message: &str) -> Check {
+        self.d.git(&self.d.project, &["add", "-A"])?;
+        self.d
+            .git(&self.d.project, &["commit", "-q", "-m", message])
+            .map(|_| ())
+    }
+
+    /// The text of what the agent of `worker` was given at its start, as its last life says it.
+    fn given_to(&self, worker: &str) -> Result<String, crate::reasons::Failure> {
+        let runs = self.runs_of(worker);
+        let run = runs
+            .last()
+            .ok_or_else(|| wrong(format!("the agent of {worker} was never started")))?;
+        Ok(run.guidance.join("\n"))
+    }
+}
+
+/// The blocks of a text that was given, as `(name, text)`: `<fragment name="...">`, a newline, the text, a newline, `</fragment>`.
+fn blocks(given: &str) -> Vec<(String, String)> {
+    let mut found = Vec::new();
+    let mut rest = given;
+    while let Some(at) = rest.find("<fragment name=\"") {
+        let after = &rest[at + "<fragment name=\"".len()..];
+        let Some((name, body)) = after.split_once("\">\n") else {
+            break;
+        };
+        // The text ends at the first end mark that is a line of its own: a mark inside the text is escaped.
+        let Some((text, tail)) = body.split_once("\n</fragment>") else {
+            break;
+        };
+        found.push((name.to_owned(), text.to_owned()));
+        rest = tail;
+    }
+    found
+}
+
+/// The part of a block's name that names the fragment: after `#`, without the folder `fragments/` of a full reference.
+fn item_of(name: &str) -> &str {
+    let item = name.rsplit_once('#').map_or(name, |(_, item)| item);
+    item.strip_prefix("fragments/").unwrap_or(item)
+}
+
+fn project_kind(w: &mut World, kind: &str) -> Check {
+    match kind {
+        "a project under version control" => w.commit_all("the library"),
+        "a project whose version control ignores \".ctxloom\"" => {
+            std::fs::write(w.d.project.join(".gitignore"), ".ctxloom/\n")
+                .map_err(|e| wrong(e.to_string()))?;
+            w.commit_all("ignore the library")
+        }
+        _ => {
+            w.d.without_version_control();
+            Ok(())
+        }
+    }
+}
+
+fn start_own(w: &mut World, role: &str) -> Check {
+    w.cur = OWN.to_owned();
+    w.start_own_asking(OWN, role)
+}
+
+fn edit(w: &mut World, fragment: &str) -> Check {
+    let text = edited_text_of(fragment);
+    for (_, fragments) in &mut w.library.bundles {
+        for f in fragments.iter_mut().filter(|f| f.name == fragment) {
+            f.text = text.clone();
+        }
+    }
+    w.library.write(&w.d.project);
+    Ok(())
+}
+
+pub fn add(t: &mut Vec<Sentence>) {
+    given(t);
+    when(t);
+    then(t);
+}
+
+fn given(t: &mut Vec<Sentence>) {
+    sentence(
+        t,
+        r#"a role @Q with the fragments @Q and @Q, and the file of @Q has the premise @Q"#,
+        |w, a| {
+            let (role, first, second, premised, premise) = (
+                a.get(1),
+                a.get(2),
+                a.get(3),
+                a.get(4).to_owned(),
+                a.get(5).to_owned(),
+            );
+            w.library = Default::default();
+            for name in [first, second] {
+                w.library.fragment("house", name, &text_of(name));
+            }
+            if let Some((_, fragments)) = w.library.bundles.iter_mut().find(|(n, _)| n == "house") {
+                for f in fragments.iter_mut().filter(|f| f.name == premised) {
+                    f.premise = Some(premise.clone());
+                }
+            }
+            w.library.role(role, &["house"]);
+            w.write_library(role)
+        },
+    );
+    sentence(
+        t,
+        r#"(a project under version control|a project whose version control ignores "\.ctxloom"|a project without version control) with a role @Q that has the fragment @Q"#,
+        |w, a| {
+            let (kind, role, fragment) = (a.get(1).to_owned(), a.get(2), a.get(3));
+            w.library = Default::default();
+            w.library.fragment("house", fragment, &text_of(fragment));
+            w.library.role(role, &["house"]);
+            w.write_library(role)?;
+            project_kind(w, &kind)
+        },
+    );
+    sentence(
+        t,
+        r#"Alice's own worker @Q that was started in the folder of that project"#,
+        |w, a| {
+            if a.get(1) != OWN {
+                return Err(wrong(format!(
+                    "the scenario's worker is {OWN}, not {}",
+                    a.get(1)
+                )));
+            }
+            start_own(w, "developer")
+        },
+    );
+    sentence(
+        t,
+        r#"Alice's own worker @Q in a project whose role @Q has the fragment @Q"#,
+        |w, a| {
+            let (role, fragment) = (a.get(2).to_owned(), a.get(3).to_owned());
+            w.library = Default::default();
+            w.library.fragment("house", &fragment, &text_of(&fragment));
+            w.library.role(&role, &["house"]);
+            w.write_library(&role)?;
+            w.commit_all("the library")?;
+            start_own(w, &role)
+        },
+    );
+    sentence(
+        t,
+        r#"the bundle @Q with the fragments @Q and @Q, and the bundle @Q with the fragment @Q"#,
+        |w, a| {
+            w.library = Default::default();
+            for (bundle, fragment) in [(1, 2), (1, 3), (4, 5)] {
+                let (bundle, fragment) = (a.get(bundle).to_owned(), a.get(fragment).to_owned());
+                // The same fragment name in two bundles has a text of its own in each.
+                let text = format!("{}-IN-{}", text_of(&fragment), bundle.to_uppercase());
+                w.library.fragment(&bundle, &fragment, &text);
+            }
+            Ok(())
+        },
+    );
+    sentence(
+        t,
+        r#"a role @Q with a profile that names both bundles"#,
+        |w, a| {
+            let names: Vec<String> = w.library.bundles.iter().map(|(n, _)| n.clone()).collect();
+            let names: Vec<&str> = names.iter().map(String::as_str).collect();
+            w.library.role(a.get(1), &names);
+            w.write_library(a.get(1))
+        },
+    );
+    sentence(
+        t,
+        r#"a role @Q with the fragments @Q, whose text has @Q in the middle, and @Q"#,
+        |w, a| {
+            w.library = Default::default();
+            let middle = a.get(3).to_owned();
+            w.library
+                .fragment("house", a.get(2), &format!("BEFORE {middle} AFTER"));
+            w.library.fragment("house", a.get(4), &text_of(a.get(4)));
+            w.library.role(a.get(1), &["house"]);
+            w.write_library(a.get(1))
+        },
+    );
+}
+
+fn when(t: &mut Vec<Sentence>) {
+    sentence(
+        t,
+        r#"Alice edits @Q by hand, and starts a worker of her own in the role @Q"#,
+        |w, a| {
+            edit(w, a.get(1))?;
+            start_own(w, a.get(2))
+        },
+    );
+    sentence(
+        t,
+        r#"Alice edits @Q by hand there, and does not commit it"#,
+        |w, a| edit(w, a.get(1)),
+    );
+    sentence(
+        t,
+        r#"the agent of @Q launches (a|another) child in the role @Q"#,
+        |w, a| {
+            if a.get(1) != OWN {
+                return Err(wrong(format!("the scenario's orchestrator is {OWN}")));
+            }
+            w.cur = CHILD.to_owned();
+            w.try_launch_child(CHILD, a.get(3), "stand by")
+        },
+    );
+    sentence(
+        t,
+        r#"a child @Q of it has changed @Q in its own worktree, and committed that"#,
+        |w, a| {
+            w.cur = a.get(1).to_owned();
+            w.try_launch_child(a.get(1), "developer", "stand by")?;
+            let folder = child_folder(w, a.get(1))?;
+            let file = folder.join(format!(
+                ".ctxloom/content/bundles/v2/house/fragments/{}.md",
+                a.get(2)
+            ));
+            expect(file.exists(), || {
+                format!("the child's worktree has no library at {}", file.display())
+            })?;
+            std::fs::write(&file, format!("{}\n", "TEXT CHANGED BY THE CHILD"))
+                .map_err(|e| wrong(e.to_string()))?;
+            w.d.git(&folder, &["add", "-A"])?;
+            w.d.git(&folder, &["commit", "-q", "-m", "the child's change"])
+                .map(|_| ())
+        },
+    );
+}
+
+/// Where the child works: the folder its agent was started in.
+fn child_folder(w: &World, name: &str) -> Result<std::path::PathBuf, crate::reasons::Failure> {
+    let starts = w.agent(name).events_of("start");
+    let cwd = starts
+        .last()
+        .and_then(|e| e["cwd"].as_str())
+        .ok_or_else(|| wrong(format!("the agent of {name} said no working folder")))?;
+    Ok(std::path::PathBuf::from(cwd))
+}
+
+fn then(t: &mut Vec<Sentence>) {
+    sentence(
+        t,
+        r#"the agent was given the texts of @Q and @Q, each once"#,
+        |w, a| {
+            let given = w.given_to(&w.cur.clone())?;
+            for name in [a.get(1), a.get(2)] {
+                let text = text_of(name);
+                let times = given.matches(&text).count();
+                expect(times == 1, || {
+                    format!("the text of {name} ({text}) was given {times} times: {given}")
+                })?;
+            }
+            Ok(())
+        },
+    );
+    sentence(
+        t,
+        r#"(?:the|its) agent was given @Q as (?:she|Alice) left it"#,
+        |w, a| {
+            let given = w.given_to(&w.cur.clone())?;
+            let (new, old) = (edited_text_of(a.get(1)), text_of(a.get(1)));
+            expect(given.contains(&new), || {
+                format!("{} was not given as Alice left it: {given}", a.get(1))
+            })?;
+            // The old text is no part of the new one: the text is a prefix of the edited one, so it is counted once.
+            expect(
+                given.matches(&old).count() == given.matches(&new).count(),
+                || {
+                    format!(
+                        "{} was given as it was before the edit too: {given}",
+                        a.get(1)
+                    )
+                },
+            )
+        },
+    );
+    sentence(t, r#"the child works in a worktree of its own"#, |w, _| {
+        let folder = child_folder(w, CHILD)?;
+        expect(
+            folder != w.d.project && folder.starts_with(&w.d.data),
+            || {
+                format!(
+                    "the child works in {}, not in a worktree of its own under {}",
+                    folder.display(),
+                    w.d.data.display()
+                )
+            },
+        )
+    });
+    sentence(
+        t,
+        r#"the agent of that child was given @Q as it is in the folder of @Q"#,
+        |w, a| {
+            let given = w.given_to(CHILD)?;
+            let text = text_of(a.get(1));
+            expect(
+                given.contains(&text) && !given.contains("CHANGED BY THE CHILD"),
+                || format!("the child was given {given}"),
+            )
+        },
+    );
+    sentence(
+        t,
+        r#"the agent was given the text of @Q in a block named @Q"#,
+        |w, a| {
+            let given = w.given_to(&w.cur.clone())?;
+            let text = text_of(a.get(1));
+            let found = blocks(&given);
+            expect(
+                found
+                    .iter()
+                    .any(|(name, body)| body.contains(&text) && item_of(name) == a.get(2)),
+                || format!("no block named {} holds {text}: {found:?}", a.get(2)),
+            )
+        },
+    );
+    sentence(
+        t,
+        r#"it was given the two texts @Q in blocks of their own, whose names also say @Q and @Q"#,
+        |w, a| {
+            let given = w.given_to(&w.cur.clone())?;
+            let found = blocks(&given);
+            let of = |bundle: &str| {
+                found
+                    .iter()
+                    .find(|(_, body)| {
+                        body.contains(&format!(
+                            "{}-IN-{}",
+                            text_of(a.get(1)),
+                            bundle.to_uppercase()
+                        ))
+                    })
+                    .map(|(name, _)| name.clone())
+            };
+            let (first, second) = (of(a.get(2)), of(a.get(3)));
+            expect(
+                matches!((&first, &second), (Some(f), Some(s)) if f != s && f.contains(a.get(2)) && s.contains(a.get(3))),
+                || {
+                    format!(
+                        "the two texts of {} were in blocks {first:?} and {second:?}: {found:?}",
+                        a.get(1)
+                    )
+                },
+            )
+        },
+    );
+    sentence(
+        t,
+        r#"the whole text of @Q stands in the block named @Q, with that mark escaped"#,
+        |w, a| {
+            let given = w.given_to(&w.cur.clone())?;
+            let found = blocks(&given);
+            let want = format!("BEFORE &lt;/fragment> AFTER");
+            expect(
+                found
+                    .iter()
+                    .any(|(name, body)| item_of(name) == a.get(2) && *body == want),
+                || format!("no block named {} holds {want:?}: {found:?}", a.get(2)),
+            )
+        },
+    );
+    sentence(
+        t,
+        r#"the block named @Q holds the text of @Q and nothing else"#,
+        |w, a| {
+            let given = w.given_to(&w.cur.clone())?;
+            let found = blocks(&given);
+            let want = text_of(a.get(2));
+            expect(
+                found
+                    .iter()
+                    .any(|(name, body)| item_of(name) == a.get(1) && *body == want),
+                || {
+                    format!(
+                        "no block named {} holds exactly {want:?}: {found:?}",
+                        a.get(1)
+                    )
+                },
+            )
+        },
+    );
+}

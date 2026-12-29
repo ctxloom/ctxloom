@@ -158,6 +158,8 @@ pub struct Driver {
     pub names: Vec<String>,
     pub settings: BTreeMap<String, String>,
     pub roles: Vec<RoleSpec>,
+    /// Roles that the project's library has, and no file of the data directory: nothing is written for them there, or it would count first.
+    pub library_roles: Vec<String>,
     pub guidance_dir: PathBuf,
     commands: u32,
     started_pids: Vec<u32>,
@@ -227,6 +229,7 @@ impl Driver {
             names: Vec::new(),
             settings: BTreeMap::new(),
             roles: Vec::new(),
+            library_roles: Vec::new(),
             commands: 0,
             started_pids: Vec::new(),
             project_ready: false,
@@ -303,7 +306,7 @@ impl Driver {
     }
 
     /// `[inferred]` An initialized project: a folder with a `.ctxloom` folder, under version control with one commit.
-    fn ensure_project(&mut self) {
+    pub fn ensure_project(&mut self) {
         if self.project_ready {
             return;
         }
@@ -391,6 +394,10 @@ impl Driver {
                     &self.guidance_dir.join(format!("{}-{i}.md", role.name)),
                     text,
                 );
+            }
+            if self.library_roles.contains(&role.name) {
+                let _ = std::fs::remove_file(layout::role_file(&self.data, &role.name));
+                continue;
             }
             write_whole(
                 &layout::role_file(&self.data, &role.name),

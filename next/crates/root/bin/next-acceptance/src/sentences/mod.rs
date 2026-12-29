@@ -6,6 +6,7 @@ mod asks;
 mod clear;
 mod facts;
 mod given;
+mod library;
 mod limits;
 mod more;
 mod one_off;
@@ -84,6 +85,7 @@ fn table() -> &'static [Sentence] {
     TABLE.get_or_init(|| {
         let mut table = Vec::new();
         // The specific first: what looks at (then), what does (when), and last what sets up, whose "its agent ..." takes the rest.
+        library::add(&mut table);
         titles::add(&mut table);
         clear::add(&mut table);
         upgrades::add(&mut table);
@@ -145,10 +147,9 @@ pub fn dispatch(world: &mut World, text: &str) -> Check {
     }
     use crate::groups::Group;
     match world.group {
-        Some(Group::G4 | Group::G5 | Group::Out | Group::Workers) => Err(Failure::new(
-            Why::OutOfSlice,
-            format!("step not written yet: {text}"),
-        )),
+        Some(Group::G4 | Group::G5 | Group::Out | Group::Workers | Group::Library) => Err(
+            Failure::new(Why::OutOfSlice, format!("step not written yet: {text}")),
+        ),
         _ => Err(Failure::new(Why::NoStep, format!("no step for: {text}"))),
     }
 }

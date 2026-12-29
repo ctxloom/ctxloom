@@ -27,6 +27,7 @@ fn every_pending_scenario_is_red_and_none_is_red_for_want_of_a_step() {
             Group::G4,
             Group::G5,
             Group::Upgrades,
+            Group::Library,
         ],
     );
     assert_eq!(

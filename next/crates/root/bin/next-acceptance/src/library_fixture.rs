@@ -1,0 +1,123 @@
+//! A project's library as a scenario sets it: bundles of fragments, roles that name them, and what the project brings besides. Written
+//! as the files of today's ctxloom (`.ctxloom/config.yaml`, `content/bundles/v2/<bundle>/...`), which ctxloom-next reads; no
+//! command writes them, as Alice's editor does not.
+
+use std::path::Path;
+
+/// One fragment of a bundle, and the premise its file has, if any (`description` in its front matter).
+#[derive(Clone, Debug)]
+pub struct Fragment {
+    pub name: String,
+    pub text: String,
+    pub premise: Option<String>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Fixture {
+    /// The bundles by name, in the order given.
+    pub bundles: Vec<(String, Vec<Fragment>)>,
+    /// The roles by name, each with the bundles its profile names.
+    pub roles: Vec<(String, Vec<String>)>,
+    /// A hook (its command) and a server (its name and command) that the project's bundle `project` brings.
+    pub hook: Option<String>,
+    pub server: Option<(String, String)>,
+    /// The permissions the roles say: prompts off, which only a trusted project may bring.
+    pub prompts_off: bool,
+}
+
+impl Fixture {
+    pub fn bundle(&mut self, name: &str) -> &mut Vec<Fragment> {
+        if !self.bundles.iter().any(|(n, _)| n == name) {
+            self.bundles.push((name.to_owned(), Vec::new()));
+        }
+        &mut self
+            .bundles
+            .iter_mut()
+            .find(|(n, _)| n == name)
+            .expect("just made")
+            .1
+    }
+
+    pub fn fragment(&mut self, bundle: &str, name: &str, text: &str) {
+        self.bundle(bundle).push(Fragment {
+            name: name.to_owned(),
+            text: text.to_owned(),
+            premise: None,
+        });
+    }
+
+    pub fn role(&mut self, name: &str, bundles: &[&str]) {
+        self.roles.retain(|(n, _)| n != name);
+        self.roles.push((
+            name.to_owned(),
+            bundles.iter().map(|b| (*b).to_owned()).collect(),
+        ));
+    }
+
+    /// The text of the fragment as the scenario left it.
+    pub fn text_of(&self, name: &str) -> Option<&str> {
+        self.bundles
+            .iter()
+            .flat_map(|(_, f)| f)
+            .find(|f| f.name == name)
+            .map(|f| f.text.as_str())
+    }
+
+    /// Writes the library under `project/.ctxloom`, whole.
+    pub fn write(&self, project: &Path) {
+        let app = project.join(".ctxloom");
+        let mut config = String::from("schema_version: 10\nagents:\n");
+        for (role, _) in &self.roles {
+            config.push_str(&format!(
+                "  {role}:\n    engine: claude-code\n    profiles: [{role}]\n    runtime: host\n    engines:\n      claude-code:\n        permissions:\n          defaultMode: {}\n",
+                if self.prompts_off { "bypassPermissions" } else { "acceptEdits" }
+            ));
+        }
+        put(&app.join("config.yaml"), &config);
+        // The profiles are in a bundle of their own, `project`, beside the bundles they name.
+        let own = app.join("content/bundles/v2/project");
+        put(
+            &own.join("bundle.yaml"),
+            "schema_version: 4\nversion: 1.0.0\n",
+        );
+        for (role, bundles) in &self.roles {
+            put(
+                &own.join(format!("profiles/{role}.yaml")),
+                &format!("bundles: [{}]\n", bundles.join(", ")),
+            );
+        }
+        if let Some(command) = &self.hook {
+            put(
+                &own.join("hooks/pre_shell/check.yaml"),
+                &format!("command: {command}\n"),
+            );
+        }
+        if let Some((name, command)) = &self.server {
+            put(
+                &own.join(format!("mcp/{name}.yaml")),
+                &format!("command: {command}\n"),
+            );
+        }
+        for (name, fragments) in &self.bundles {
+            let dir = app.join(format!("content/bundles/v2/{name}"));
+            put(
+                &dir.join("bundle.yaml"),
+                "schema_version: 4\nversion: 1.0.0\n",
+            );
+            for f in fragments {
+                let text = match &f.premise {
+                    Some(premise) => format!("---\ndescription: {premise}\n---\n{}\n", f.text),
+                    None => format!("{}\n", f.text),
+                };
+                put(&dir.join(format!("fragments/{}.md", f.name)), &text);
+            }
+        }
+    }
+}
+
+fn put(path: &Path, text: &str) {
+    std::fs::create_dir_all(path.parent().expect("a parent")).expect("a folder of the library");
+    let temp = path.with_extension("part");
+    std::fs::write(&temp, text).expect("a file of the library");
+    std::fs::rename(&temp, path).expect("a file of the library");
+}

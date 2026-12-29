@@ -92,6 +92,8 @@ pub struct World {
     pub aside_said: String,
     /// The request of the one-off request that was started last, as its command line gave it.
     pub one_off_request: Option<String>,
+    /// The project's library, as a scenario about guidance sets it: written under the project before a worker starts.
+    pub library: crate::library_fixture::Fixture,
 }
 
 /// A run record that the scenario spoilt.
@@ -129,6 +131,7 @@ impl World {
             old_agents: std::collections::BTreeSet::new(),
             aside_said: String::new(),
             one_off_request: None,
+            library: crate::library_fixture::Fixture::default(),
             last_launch: None,
             folders: BTreeMap::new(),
             limit_waits: Vec::new(),

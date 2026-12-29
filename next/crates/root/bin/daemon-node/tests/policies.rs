@@ -95,6 +95,7 @@ async fn a_stop_is_not_behind_a_message_that_cannot_be_delivered_and_no_other_wo
 
     let keeper = node.daemon().keeper();
     let (to_b, stop_b, to_a) = (b.clone(), b.clone(), a.clone());
+    let before = world.holds();
     node.on({
         let keeper = keeper.clone();
         async move {
@@ -106,7 +107,7 @@ async fn a_stop_is_not_behind_a_message_that_cannot_be_delivered_and_no_other_wo
     })
     .await;
     // The message to `b` found nobody: it WAITS, and is sent again with growing pauses (angzarr d6363c09); no dead letter is made.
-    world.held().await;
+    world.held(before).await;
     let dead = node
         .on({
             let app = std::sync::Arc::clone(&node.daemon().app);
@@ -254,6 +255,7 @@ async fn two_set_aside(world: &World, node: &Node) -> (String, String, worker_po
     let keeper = node.daemon().keeper();
     for (call, text) in [("m1", "first"), ("m2", "second")] {
         let (keeper, worker) = (keeper.clone(), child.clone());
+        let before = world.holds();
         node.on(async move {
             keeper
                 .send(CallId::from(call), sending(&worker, text))
@@ -263,7 +265,7 @@ async fn two_set_aside(world: &World, node: &Node) -> (String, String, worker_po
         .await;
         // The first is held with its alert; the second is behind it in the same stream and is not tried.
         if call == "m1" {
-            world.held().await;
+            world.held(before).await;
         }
     }
     (child, run, lock)
@@ -329,6 +331,7 @@ async fn an_event_held_for_a_run_that_is_away_is_a_line_of_the_log_that_holds_no
     gone.shutdown().await;
     let keeper = node.daemon().keeper();
     let worker = child.clone();
+    let before = world.holds();
     node.on(async move {
         keeper
             .send(
@@ -339,7 +342,7 @@ async fn an_event_held_for_a_run_that_is_away_is_a_line_of_the_log_that_holds_no
             .expect("accepted by the worker")
     })
     .await;
-    world.held().await;
+    world.held(before).await;
     let lines: Vec<String> = world
         .log
         .0
@@ -384,6 +387,7 @@ async fn a_message_held_for_a_runner_that_is_away_is_sent_within_the_largest_pau
     let run = format!("{child}.1");
     let keeper = node.daemon().keeper();
     let worker = child.clone();
+    let before = world.holds();
     node.on(async move {
         keeper
             .send(CallId::from("m1"), sending(&worker, "hello"))
@@ -393,7 +397,7 @@ async fn a_message_held_for_a_runner_that_is_away_is_sent_within_the_largest_pau
     .await;
     // Held, its few quick tries spent. The runner stays away for 3 s: by the settings its pauses are at their largest by then, by
     // angzarr's own curve (tries 1, 2.6 and 5.2 s after the alert) the next try is more than 1 s after this moment.
-    world.held().await;
+    world.held(before).await;
     tokio::time::sleep(Duration::from_secs(3)).await;
     let mut back = Runner::start(&world, "back.db").await;
     back.listen(&run).await;

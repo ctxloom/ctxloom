@@ -191,6 +191,36 @@ impl DaemonAnswers for Scripted {
     }
 }
 
+/// A nats-server that answers, and its address. The bus looks for a free port and lets it go, so another program can take it before the
+/// server has it: a server that ended is started again on a port looked for anew, as the supervisor does.
+async fn started_bus(bus: &Bus, key: &Token) -> (Child, String) {
+    let start = || {
+        let launch = bus.prepare().expect("the bus is prepared");
+        let server = Command::new(&launch.program)
+            .args(&launch.args)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("nats-server starts");
+        (server, launch.url)
+    };
+    let (mut server, mut url) = start();
+    tokio::time::timeout(BACKSTOP, async {
+        loop {
+            if server.try_wait().expect("it can be asked for").is_some() {
+                (server, url) = start();
+            }
+            if worker_bus::answers(&url, key).await {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the bus answers");
+    (server, url)
+}
+
 /// The real bus of the test, the daemon's side (the scripted answers and the worker aggregate) and the places of the data directory.
 struct World {
     dir: TestDir,
@@ -274,25 +304,9 @@ impl World {
             Pings::default(),
             Expected::pinned(),
         );
-        let launch = bus.prepare().expect("the bus is prepared");
-        let nats = Command::new(&launch.program)
-            .args(&launch.args)
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .expect("nats-server starts");
         let key = keys.shared().expect("the key");
-        tokio::time::timeout(BACKSTOP, async {
-            while !worker_bus::answers(&launch.url, &key).await {
-                tokio::task::yield_now().await;
-            }
-        })
-        .await
-        .expect("the bus answers");
-        let client = client_options(&key)
-            .connect(&launch.url)
-            .await
-            .expect("a client");
+        let (nats, url) = started_bus(&bus, &key).await;
+        let client = client_options(&key).connect(&url).await.expect("a client");
         // The worker: the real aggregate, in a store of this test's, serving the facts that runners send.
         let store = Arc::new(SqliteStore::over(
             connect::to_write(&dir.path().join("worker.db"), &connect::Settings::default())
@@ -332,7 +346,7 @@ impl World {
             dir,
             nats,
             key,
-            url: launch.url,
+            url,
             daemon,
             worker_app,
             client,

@@ -263,11 +263,12 @@ async fn an_answer_waits_while_the_runner_is_away_and_is_passed_on_when_it_is_ba
     let mut runner = Runner::start(&world, "runner.db").await;
     let (worker, run, _lock) = asking(&world, &node, &mut runner, false).await;
     let name = the_name(&node).await;
+    let before = world.holds();
     let call = answering(&node, "a1", &name).await;
     recorded(&node, &worker).await;
     // The answer cannot be sent: it WAITS (held, with its alert) and nothing is quiet while it does.
-    world.held().await;
-    world.advance(Duration::from_secs(6));
+    world.held(before).await;
+    world.pass(Duration::from_secs(5)).await;
     let done = call.await.expect("the call ends").expect("recorded");
     assert!(done.waits && !done.late, "{done:?}");
     assert!(!runner
@@ -288,9 +289,10 @@ async fn a_daemon_killed_between_the_record_and_the_sending_has_its_successor_pa
     let mut runner = Runner::start(&world, "runner.db").await;
     let (worker, run, _lock) = asking(&world, &node, &mut runner, false).await;
     let name = the_name(&node).await;
+    let before = world.holds();
     let _call = answering(&node, "a1", &name).await;
     recorded(&node, &worker).await;
-    world.held().await;
+    world.held(before).await;
     assert!(!runner
         .run_events(&run)
         .await

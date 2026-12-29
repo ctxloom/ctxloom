@@ -107,7 +107,7 @@ mod pure {
 
     #[test]
     fn nothing_is_one_empty_chunk_and_a_mark_is_read_back() {
-        assert_eq!(frame::split(&[], 10), vec![&[][..]]);
+        assert_eq!(frame::split(&[], 10), vec![&[0u8; 0][..]]);
         assert_eq!(frame::parse(&frame::mark(2, 5)), Some((2, 5)));
         assert_eq!(frame::parse("5/5"), None);
         assert_eq!(frame::parse("x"), None);
@@ -302,5 +302,54 @@ mod pure {
             Err(AskError::Garbled { .. })
         ));
         let _ = Ask::ListWorkers(wire::ListWorkers {});
+    }
+}
+
+mod door_record {
+    use crate::DoorRecord;
+    use bearer_token::Token;
+
+    /// A certificate is any DER that the record accepts; the door's own is made by local-tls where it is served.
+    fn cert() -> local_record::PublicCert {
+        local_record::PublicCert::from_der(vec![0x30, 0x03, 0x02, 0x01, 0x01]).expect("a der")
+    }
+
+    fn record() -> DoorRecord {
+        DoorRecord {
+            worker: "amber-quiet-heron".into(),
+            run: "amber-quiet-heron.2".into(),
+            endpoint: "https://127.0.0.1:4433".into(),
+            cert: cert(),
+            key: Token::from_bytes([7; 32]),
+            pid: 77,
+        }
+    }
+
+    /// What the daemon writes is what a runner reads: the worker and the run the key names, where the door is, and the key.
+    #[test]
+    fn a_record_comes_back_as_it_was_written() {
+        let written = record();
+        let read = DoorRecord::decode(&written.encode().expect("encoded")).expect("read");
+        assert_eq!(read, written);
+    }
+
+    /// A file that was cut, or is another's, is no record; one without a worker or a run names nobody.
+    #[test]
+    fn a_cut_file_and_a_file_that_names_nobody_are_no_record() {
+        let bytes = record().encode().expect("encoded");
+        assert!(DoorRecord::decode(&bytes[..bytes.len() / 2]).is_none());
+        assert!(DoorRecord::decode(b"").is_none());
+        let mut nobody = record();
+        nobody.run = String::new();
+        assert!(DoorRecord::decode(&nobody.encode().expect("encoded")).is_none());
+    }
+
+    #[test]
+    fn the_key_is_in_no_debug() {
+        let shown = format!("{:?}", record());
+        assert!(
+            !shown.contains(&*Token::from_bytes([7; 32]).to_text()),
+            "{shown}"
+        );
     }
 }

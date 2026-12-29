@@ -16,12 +16,14 @@
 //! - *An unequal protocol* is refused by the daemon without being served ([`Refusal::ProtocolUnequal`]), and an answer
 //!   whose protocol is not the asker's is refused by the asker, so that neither side acts on words it may misread.
 
+mod door_record;
 mod error;
 pub mod frame;
 pub mod limits;
 mod refusal;
 mod side;
 
+pub use door_record::DoorRecord;
 pub use error::AskError;
 pub use refusal::{Advice, Refusal};
 pub use side::{

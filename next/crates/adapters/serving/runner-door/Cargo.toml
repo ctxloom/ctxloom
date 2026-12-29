@@ -13,16 +13,20 @@ angzarr-coordinator-grpc.workspace = true
 angzarr-embedded.workspace = true
 bearer-token.workspace = true
 coded-diagnostic.workspace = true
+file-system.workspace = true
 futures.workspace = true
 local-record.workspace = true
 local-serve.workspace = true
 local-tls.workspace = true
+os.workspace = true
 runner-wire = { workspace = true, features = ["server"] }
 tokio = { workspace = true, features = ["rt"] }
 tonic = { workspace = true, features = ["router", "server"] }
+worker-ports.workspace = true
 worker-rules.workspace = true
 
 [dev-dependencies]
+local-record.workspace = true
 angzarr-embedded-host.workspace = true
 angzarr-embedded-serve.workspace = true
 angzarr-store-sqlite.workspace = true

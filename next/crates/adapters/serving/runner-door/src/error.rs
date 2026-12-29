@@ -8,6 +8,8 @@ pub enum RunnerDoorError {
     CannotMint { ext_err_txt: String },
     CannotServe { ext_err_txt: String },
     CannotStop { ext_err_txt: String },
+    CannotMakeKey { ext_err_txt: String },
+    CannotWriteRecord { path: String, ext_err_txt: String },
 }
 
 impl Diagnostic for RunnerDoorError {
@@ -16,6 +18,8 @@ impl Diagnostic for RunnerDoorError {
             Self::CannotMint { .. } => coded_diagnostic::code!("cannot-mint"),
             Self::CannotServe { .. } => coded_diagnostic::code!("cannot-serve"),
             Self::CannotStop { .. } => coded_diagnostic::code!("cannot-stop"),
+            Self::CannotMakeKey { .. } => coded_diagnostic::code!("cannot-make-key"),
+            Self::CannotWriteRecord { .. } => coded_diagnostic::code!("cannot-write-record"),
         }
     }
 
@@ -23,9 +27,14 @@ impl Diagnostic for RunnerDoorError {
         match self {
             Self::CannotMint { ext_err_txt }
             | Self::CannotServe { ext_err_txt }
-            | Self::CannotStop { ext_err_txt } => {
+            | Self::CannotStop { ext_err_txt }
+            | Self::CannotMakeKey { ext_err_txt } => {
                 vec![("ext_err_txt", ext_err_txt.as_str().into())]
             }
+            Self::CannotWriteRecord { path, ext_err_txt } => vec![
+                ("path", path.as_str().into()),
+                ("ext_err_txt", ext_err_txt.as_str().into()),
+            ],
         }
     }
 }

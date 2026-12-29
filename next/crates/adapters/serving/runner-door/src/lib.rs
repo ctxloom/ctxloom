@@ -8,12 +8,14 @@ mod door;
 mod error;
 mod gate;
 mod keys;
+mod records;
 mod service;
 
 pub use door::{angzarr_services, open, DoorBuilder, RunnersDoor, CERT_LIFETIME};
 pub use error::RunnerDoorError;
 pub use gate::{RunGate, RunVerifier};
 pub use keys::{RunCaller, RunKeys};
+pub use records::{Entropy, RunDoorKeys};
 pub use service::{questions, Questions, MAX_MESSAGE};
 
 /// This crate's en-US messages, its name first.
@@ -34,6 +36,13 @@ pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
         }),
         Box::new(RunnerDoorError::CannotStop {
             ext_err_txt: "the server ended without saying how".into(),
+        }),
+        Box::new(RunnerDoorError::CannotMakeKey {
+            ext_err_txt: "no entropy".into(),
+        }),
+        Box::new(RunnerDoorError::CannotWriteRecord {
+            path: "/data/daemon/runners/a.1.door".into(),
+            ext_err_txt: "no space left".into(),
         }),
     ]
 }

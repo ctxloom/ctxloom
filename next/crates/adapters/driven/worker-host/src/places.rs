@@ -69,6 +69,17 @@ impl Places {
         self.root.join("daemon")
     }
 
+    /// Where the daemon writes, for each run that lives, what its runner reads to find the runners' door and to be admitted at it
+    /// (`runner_wire::DoorRecord`): one file for each run, for its owner alone.
+    pub fn runner_doors_dir(&self) -> PathBuf {
+        self.daemon_dir().join("runners")
+    }
+
+    /// The record of one run's door: its address, its certificate and its key.
+    pub fn run_door(&self, run: &str) -> PathBuf {
+        self.runner_doors_dir().join(format!("{run}.door"))
+    }
+
     /// The message bus' files: its store and its key.
     pub fn bus_dir(&self) -> PathBuf {
         self.root.join("bus")

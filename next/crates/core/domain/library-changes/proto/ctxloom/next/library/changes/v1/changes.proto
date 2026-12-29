@@ -1,0 +1,77 @@
+syntax = "proto3";
+
+// The record of a library's changes, one stream for each library (its `.ctxloom` folder). A change names the files it touched, each with
+// its content id before and after, and whether a command of ctxloom made it or somebody else did. No message holds a text: files can hold
+// secrets, and what is recorded here outlives them.
+//
+// The command that changes the files does the file work beside them and tells the daemon what it did. A change by hand, by version
+// control or by today's program is found when the library is looked at, by comparing its files with the ids that this aggregate holds,
+// and is recorded as somebody else's. The aggregate reads no projection: what it compares with is its own state.
+package ctxloom.next.library.changes.v1;
+
+import "io/angzarr/v1/options.proto";
+
+message LibraryChanges {
+  option (io.angzarr.v1.component) = {
+    component_name: "library-changes"
+    aggregate: {aggregate: "library-changes"}
+  };
+  message Takes {
+    BaselineLibrary baseline_library = 1;
+    RecordChange record_change = 2;
+    ObserveLibrary observe_library = 3;
+  }
+}
+
+// A file of the library: its path below the library's folder, and the id of its content.
+message File {
+  string path = 1;
+  string id = 2;
+}
+
+// A file that changed: its id before and after; empty is "no file".
+message Changed {
+  string file = 1;
+  string before = 2;
+  string after = 3;
+}
+
+// The library as it is at first sight: what later sights are compared with. Told once; told again, it changes nothing.
+message BaselineLibrary {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    LibraryBaselined library_baselined = 1;
+  }
+  repeated File files = 1;
+}
+
+message LibraryBaselined {
+  repeated File files = 1;
+}
+
+// A change that a command of ctxloom made, as it measured it. The same `change` told twice is one record.
+message RecordChange {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    ChangeRecorded change_recorded = 1;
+  }
+  string change = 1;
+  repeated Changed files = 2;
+}
+
+// The library as it is now, all its files: whatever differs from what is held was changed by somebody else.
+message ObserveLibrary {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    ChangeRecorded change_recorded = 1;
+  }
+  repeated File files = 1;
+}
+
+message ChangeRecorded {
+  // What the change is called: told twice, it is one record. For a change that was found, the digest of what differed.
+  string change = 1;
+  // `ctxloom` or `other`.
+  string by = 2;
+  repeated Changed files = 3;
+}

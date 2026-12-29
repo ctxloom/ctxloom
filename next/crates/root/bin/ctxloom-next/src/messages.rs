@@ -35,6 +35,12 @@ pub fn sources() -> Vec<(&'static str, &'static str)> {
         local_tls::EN_US,
         local_record::EN_US,
         local_dial::EN_US,
+        library::EN_US,
+        library_application::EN_US,
+        content_fs::EN_US,
+        config_files::EN_US,
+        editor_process::EN_US,
+        library_vcs::EN_US,
     ]
 }
 

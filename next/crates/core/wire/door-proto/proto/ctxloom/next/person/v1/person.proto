@@ -42,6 +42,10 @@ service PersonDoor {
   // The process itself ends by the supervisor's stop, which the command makes next.
   rpc StopDaemon(StopDaemonRequest) returns (StopDaemonAnswer);
   rpc ShowSettings(ShowSettingsRequest) returns (ShowSettingsAnswer);
+  // The library of a folder as it is now, every file with its content id: a change that nobody told the daemon of is recorded as somebody else's.
+  rpc ObserveLibrary(ObserveLibraryRequest) returns (ObserveLibraryAnswer);
+  // What a command that changes the library did to its files, with the ids it measured, told once: told again under the same `change` it is one record.
+  rpc RecordLibraryChange(RecordLibraryChangeRequest) returns (RecordLibraryChangeAnswer);
 }
 
 // --- what a refusal is -----------------------------------------------------------------------------------------------
@@ -467,3 +471,14 @@ message ShowSettingsAnswer {
   oneof answer { Settings settings = 1; Refused refused = 2; }
   message Settings { repeated Setting settings = 1; }
 }
+
+// --- the library's changes ------------------------------------------------------------------------------------------------------
+
+// A file of a library: its path below the library's folder, and the id of its content. No text goes over the door.
+message LibraryFile { string path = 1; string id = 2; }
+// A file that changed: its id before and after; empty is "no file".
+message LibraryChange { string file = 1; string before = 2; string after = 3; }
+message ObserveLibraryRequest { string call_id = 1; /* The library's folder (its `.ctxloom`). */ string library = 2; repeated LibraryFile files = 3; }
+message ObserveLibraryAnswer { oneof answer { Done done = 1; Refused refused = 2; } message Done { /* The files that this sight found changed by somebody else; none when nothing was. */ uint32 found = 1; } }
+message RecordLibraryChangeRequest { string call_id = 1; string library = 2; /* The change's name: the same name told twice is one record. */ string change = 3; repeated LibraryChange files = 4; }
+message RecordLibraryChangeAnswer { oneof answer { Done done = 1; Refused refused = 2; } message Done { /* False: the change was recorded before. */ bool recorded = 1; } }

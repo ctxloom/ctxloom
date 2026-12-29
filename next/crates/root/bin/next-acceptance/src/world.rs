@@ -87,6 +87,12 @@ pub struct World {
     pub folders: BTreeMap<String, (std::path::PathBuf, String)>,
     /// The next child's start is held before its agent is launched: what is waited for is the start reaching the moment, not the agent.
     pub start_held: bool,
+    /// A command of Alice's whose editor is held open: the program, and the pipe that lets the editor go.
+    /// The library that a command of Alice's is to change: its folder, and how many commits it had.
+    pub changing: Option<(std::path::PathBuf, usize)>,
+    /// How many changes the daemon's record of the library held when a scenario last looked.
+    pub record_before: usize,
+    pub held_edit: Option<crate::sentences::files::HeldEdit>,
     /// The worker whose agent sent a message that claims another's name.
     pub forger: Option<String>,
     /// The runners that stood when a moment was armed to kill at, for a scenario in which another runner follows the killed one.
@@ -134,6 +140,9 @@ impl World {
             daemon_pids: Vec::new(),
             limit_lifts_at: None,
             start_held: false,
+            held_edit: None,
+            record_before: 0,
+            changing: None,
             forger: None,
             armed_runners: Vec::new(),
             only_the_prompt: false,

@@ -527,6 +527,69 @@ impl PersonDoor for PersonService {
         }))
     }
 
+    async fn observe_library(
+        &self,
+        request: Request<wire::ObserveLibraryRequest>,
+    ) -> Result<Response<wire::ObserveLibraryAnswer>, Status> {
+        use wire::observe_library_answer::{Answer, Done};
+        let r = request.into_inner();
+        let call = call_id(r.call_id)?;
+        let library = required(r.library, "library")?;
+        let files = r
+            .files
+            .into_iter()
+            .map(|f| worker_ports::LibraryFile {
+                path: f.path,
+                id: f.id,
+            })
+            .collect();
+        let reply = self.keeper.observe_library(call, library, files).await;
+        let answer = answered(
+            reply,
+            |seen| Answer::Done(Done { found: seen.found }),
+            Answer::Refused,
+        )?;
+        Ok(Response::new(wire::ObserveLibraryAnswer {
+            answer: Some(answer),
+        }))
+    }
+
+    async fn record_library_change(
+        &self,
+        request: Request<wire::RecordLibraryChangeRequest>,
+    ) -> Result<Response<wire::RecordLibraryChangeAnswer>, Status> {
+        use wire::record_library_change_answer::{Answer, Done};
+        let r = request.into_inner();
+        let call = call_id(r.call_id)?;
+        let library = required(r.library, "library")?;
+        let change = required(r.change, "change")?;
+        let files = r
+            .files
+            .into_iter()
+            .map(|f| worker_ports::LibraryChange {
+                file: f.file,
+                before: f.before,
+                after: f.after,
+            })
+            .collect();
+        let reply = self
+            .keeper
+            .record_library_change(call, library, change, files)
+            .await;
+        let answer = answered(
+            reply,
+            |told| {
+                Answer::Done(Done {
+                    recorded: told.recorded,
+                })
+            },
+            Answer::Refused,
+        )?;
+        Ok(Response::new(wire::RecordLibraryChangeAnswer {
+            answer: Some(answer),
+        }))
+    }
+
     async fn close_worker(
         &self,
         request: Request<wire::CloseWorkerRequest>,

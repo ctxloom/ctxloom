@@ -59,6 +59,11 @@ pub enum ProfileCommand {
 
 #[derive(Subcommand)]
 pub enum BundleCommand {
+    /// Shows one bundle: where it stands and what it is. A bundle of the project hides one of the same name that ctxloom brings.
+    Show {
+        /// The name of the bundle, as `bundle list` gives it.
+        name: String,
+    },
     /// Lists the bundles of the library, and says of one whose name is kept for companions that it is.
     List,
 }

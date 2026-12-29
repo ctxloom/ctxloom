@@ -265,6 +265,7 @@ impl std::error::Error for NextError {}
 pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
     let mut samples = earlier_samples();
     samples.extend(looking_samples());
+    samples.extend(crate::change::diagnostic_samples());
     samples
 }
 

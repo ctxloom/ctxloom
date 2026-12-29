@@ -59,6 +59,8 @@ pub struct Library {
     /// How a diagnostic is said in a read's answer (an agent's resolution
     /// error): the composition root's catalog; none, its code and args.
     pub(crate) words: Option<Words>,
+    /// A write keeps the format version that the file has ([`Library::keeping_format`]).
+    pub(crate) keep_format: bool,
 }
 
 /// Whether the user trusts the project, asked of her daemon (step 8 U2, D4:
@@ -98,6 +100,7 @@ pub struct Project {
     pub(crate) hook_losses: crate::losses::HookLosses,
     /// Where the user's trust of the project is asked ([`TrustAsk`]).
     pub(crate) trust: Option<TrustAsk>,
+    pub(crate) keep_format: bool,
 }
 
 /// How a diagnostic is said, in the catalog's words.
@@ -126,7 +129,15 @@ impl Library {
             hook_losses: crate::losses::HookLosses::new(),
             trust: None,
             words: None,
+            keep_format: false,
         }
+    }
+
+    /// The library whose configuration writes keep the format version of the file they write: a file of an older generation stays at
+    /// it, and what that generation cannot hold is refused. Today's program does not use this; it brings the file to the newest.
+    pub fn keeping_format(mut self) -> Library {
+        self.keep_format = true;
+        self
     }
 
     /// The library whose reads say a diagnostic in `words` (step 10a U2: a
@@ -355,6 +366,7 @@ impl Library {
             engines: self.engines.clone(),
             hook_losses: self.hook_losses.clone(),
             trust: self.trust.clone(),
+            keep_format: self.keep_format,
         })
     }
 }

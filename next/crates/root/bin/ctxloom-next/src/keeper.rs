@@ -92,6 +92,25 @@ impl PersonKeeper for InterimKeeper {
         ready(Err(no_bus()))
     }
 
+    fn observe_library(
+        &self,
+        _: CallId,
+        _: String,
+        _: Vec<worker_ports::LibraryFile>,
+    ) -> BoxFuture<'_, Reply<worker_ports::LibraryObserved>> {
+        ready(Err(no_bus()))
+    }
+
+    fn record_library_change(
+        &self,
+        _: CallId,
+        _: String,
+        _: String,
+        _: Vec<worker_ports::LibraryChange>,
+    ) -> BoxFuture<'_, Reply<worker_ports::LibraryChangeRecorded>> {
+        ready(Err(no_bus()))
+    }
+
     fn list_workers(&self) -> BoxFuture<'_, Reply<Vec<WorkerRow>>> {
         ready(Err(no_bus()))
     }

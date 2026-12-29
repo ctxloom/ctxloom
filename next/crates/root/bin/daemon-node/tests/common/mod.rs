@@ -822,11 +822,31 @@ impl World {
         self.dir.path().join("daemon.db")
     }
 
-    /// Until the daemon has said that an event waits for what is away, once more than it had said when this was called: angzarr
-    /// holds such an event, sends it again with growing pauses and leaves no dead letter, so that nothing is ever "quiet" then.
-    pub async fn held(&self) {
-        let before = self.log.count(HOLDS);
+    /// How often the daemon has said that an event waits for what is away: read BEFORE the act whose event is to wait, and given to
+    /// [`World::held`] after it. Read after the act, the line may be there already, and no other comes.
+    pub fn holds(&self) -> usize {
+        self.log.count(HOLDS)
+    }
+
+    /// Until the daemon has said once more than `before` that an event waits for what is away: angzarr holds such an event, sends it
+    /// again with growing pauses and leaves no dead letter, so that nothing is ever "quiet" then.
+    pub async fn held(&self, before: usize) {
         self.log.until(HOLDS, before + 1).await;
+    }
+
+    /// Lets a wait of `wait` on ctxloom's clock pass, once somebody waits it: the clock stands still until then, so what began to
+    /// wait is due at exactly `wait` from now. Moved before, the wait would begin at the later time and never end.
+    pub async fn pass(&self, wait: Duration) {
+        use worker_ports::Clock as _;
+        let due = self.clock.now().checked_add(wait).expect("a time");
+        tokio::time::timeout(Duration::from_secs(20), async {
+            while !self.clock.dues().contains(&due) {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("nobody waits {wait:?}: {:?}", self.clock.dues()));
+        self.advance(wait + Duration::from_secs(1));
     }
 
     pub fn advance(&self, by: Duration) {

@@ -21,6 +21,7 @@ mod facts;
 pub mod items;
 pub mod judge;
 pub mod keeper;
+pub mod library_changes;
 pub mod open_text;
 pub mod ports;
 pub mod recorded;
@@ -68,6 +69,10 @@ pub fn register_all(
     let work_texts = std::sync::Arc::clone(&work.texts);
     let work = || Some(work.clone());
     worker::register_worker(registry, worker::default_worker::DefaultWorker::default)?;
+    ::library_changes::register_library_changes(
+        registry,
+        ::library_changes::default_library_changes::DefaultLibraryChanges::default,
+    )?;
     worker_alarms::register_worker_alarms(
         registry,
         worker_alarms::default_worker_alarms::DefaultWorkerAlarms,

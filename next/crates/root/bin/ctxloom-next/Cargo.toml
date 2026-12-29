@@ -14,9 +14,11 @@ loadout.workspace = true
 config-files.workspace = true
 companion-probe.workspace = true
 content-fs.workspace = true
+editor-process.workspace = true
 ctxloom-ports.workspace = true
 library.workspace = true
 library-application.workspace = true
+library-vcs.workspace = true
 alerts.workspace = true
 agent-tools.workspace = true
 daemon-app.workspace = true
@@ -40,6 +42,7 @@ bearer-token.workspace = true
 clap.workspace = true
 coded-diagnostic.workspace = true
 door-grpc.workspace = true
+door-proto = { workspace = true, features = ["client"] }
 file-lock.workspace = true
 file-system.workspace = true
 futures.workspace = true
@@ -66,7 +69,9 @@ worker-test-support = { workspace = true, optional = true }
 engine-claude.workspace = true
 engine-ports.workspace = true
 scope-systemd.workspace = true
+serde.workspace = true
 serde_json.workspace = true
+uuid.workspace = true
 words.workspace = true
 
 [dev-dependencies]

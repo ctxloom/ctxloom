@@ -6,6 +6,7 @@
 
 mod agent;
 mod brings;
+mod change;
 mod claude_mode;
 mod claude_model;
 mod companions;
@@ -30,6 +31,7 @@ mod status;
 mod supervise;
 mod switch;
 mod trust;
+mod verbs;
 mod version;
 mod wake;
 
@@ -102,17 +104,17 @@ enum Command {
     /// The roles of this folder: `list`, `show`. Nothing is started, and the daemon is not asked.
     Role {
         #[command(subcommand)]
-        command: look::RoleCommand,
+        command: verbs::RoleVerbs,
     },
     /// The profiles of the library: `list`, `show`.
     Profile {
         #[command(subcommand)]
-        command: look::ProfileCommand,
+        command: verbs::ProfileVerbs,
     },
     /// The bundles of the library: `list`.
     Bundle {
         #[command(subcommand)]
-        command: look::BundleCommand,
+        command: verbs::BundleVerbs,
     },
     /// The programs that a role can name: `list`.
     Program {
@@ -122,23 +124,23 @@ enum Command {
     /// The fragments of the library: `list`, `search`, `show`.
     Fragment {
         #[command(subcommand)]
-        command: look::ItemCommand,
+        command: verbs::ItemVerbs,
     },
     /// The commands that the library's bundles bring for the agent's program: `list`, `search`, `show`.
     #[command(name = "command")]
     Prompt {
         #[command(subcommand)]
-        command: look::ItemCommand,
+        command: verbs::ItemVerbs,
     },
     /// The skills of the library: `list`, `search`, `show`.
     Skill {
         #[command(subcommand)]
-        command: look::ItemCommand,
+        command: verbs::SkillVerbs,
     },
     /// The servers that the library's bundles bring: `list`, `search`, `show`.
     Server {
         #[command(subcommand)]
-        command: look::ItemCommand,
+        command: verbs::ServerVerbs,
     },
     /// The version of this program and the number of the form of its JSON.
     Version,
@@ -463,6 +465,119 @@ fn project_trust(
     Ok(ExitCode::SUCCESS)
 }
 
+/// Whether the command is one of the person's own that change the library, or `project trust`: they need no daemon to be run.
+fn is_own(command: &Command) -> bool {
+    matches!(
+        command,
+        Command::Project { .. }
+            | Command::Role {
+                command: verbs::RoleVerbs::Change(_)
+            }
+            | Command::Profile {
+                command: verbs::ProfileVerbs::Change(_)
+            }
+            | Command::Bundle {
+                command: verbs::BundleVerbs::Change(_)
+            }
+            | Command::Fragment {
+                command: verbs::ItemVerbs::Change(_)
+            }
+            | Command::Prompt {
+                command: verbs::ItemVerbs::Change(_)
+            }
+            | Command::Skill {
+                command: verbs::SkillVerbs::Change(_)
+            }
+            | Command::Server {
+                command: verbs::ServerVerbs::Change(_)
+            }
+    )
+}
+
+/// A secret, as it is given: the next line of standard input, never an argument. At a terminal it is not asked for: this tree has no way
+/// to turn the echo off, and a secret that is shown as it is typed is not one, so the command is refused there and says how to give it.
+fn hear_secret(_question: &str) -> Option<String> {
+    use std::io::{BufRead, IsTerminal};
+    if std::io::stdin().is_terminal() {
+        return None;
+    }
+    let mut line = String::new();
+    let read = std::io::stdin().lock().read_line(&mut line).ok()?;
+    (read > 0).then(|| line.trim_end_matches(['\r', '\n']).to_string())
+}
+
+/// A question put to the person at her terminal, and whether her answer is a yes.
+fn said_yes(question: &str) -> bool {
+    use std::io::{BufRead, Write};
+    print!("{question}");
+    let _ = std::io::stdout().flush();
+    let mut answer = String::new();
+    let _ = std::io::Read::take(&mut std::io::stdin().lock(), 64).read_line(&mut answer);
+    matches!(answer.trim().to_lowercase().as_str(), "y" | "yes")
+}
+
+/// The person's own commands, which need no daemon: `project trust`, and those that change the library, in the folder they are in.
+async fn own(
+    command: Command,
+    json: bool,
+    (fs, places, seams): (&Arc<dyn Fs>, &Places, &Seams),
+    env: &EnvSnapshot,
+) -> Result<ExitCode, Failure> {
+    let folder = env.cwd().map_err(|e| {
+        boxed(NextError::WorkingDirectory {
+            ext_err_txt: e.to_string(),
+        })
+    })?;
+    let command = match command {
+        Command::Project {
+            command: ProjectCommand::Trust,
+        } => return project_trust(fs, places, env),
+        Command::Fragment {
+            command: verbs::ItemVerbs::Change(c),
+        } => change::Command::Fragment(c),
+        Command::Prompt {
+            command: verbs::ItemVerbs::Change(c),
+        } => change::Command::Item(c),
+        Command::Skill {
+            command: verbs::SkillVerbs::Change(c),
+        } => change::Command::Skill(c),
+        Command::Server {
+            command: verbs::ServerVerbs::Change(c),
+        } => change::Command::Server(c, Vec::new()),
+        Command::Bundle {
+            command: verbs::BundleVerbs::Change(c),
+        } => change::Command::Bundle(c),
+        Command::Profile {
+            command: verbs::ProfileVerbs::Change(c),
+        } => change::Command::Profile(c),
+        Command::Role {
+            command: verbs::RoleVerbs::Change(c),
+        } => change::Command::Role(c),
+        _ => unreachable!("only the commands that change the library are handed here"),
+    };
+    // The daemon records what is changed; one that cannot be had is no reason to leave the files as they were.
+    let told = match person::desk(fs, places, seams, true).await {
+        Ok(desk) => change::ByDoor::Serving {
+            desk: Arc::new(desk.expect("a desk of a daemon that was started")),
+            runtime: tokio::runtime::Handle::current(),
+        },
+        Err(failure) => change::ByDoor::Down(messages::say(&*failure)),
+    };
+    // A person at a terminal may say yes to a removal that she did not say `--yes` to; nobody else is asked.
+    let terminal = std::io::IsTerminal::is_terminal(&std::io::stdin())
+        && std::io::IsTerminal::is_terminal(&std::io::stdout());
+    let mut yes = said_yes;
+    let ask: change::Ask<'_> = terminal.then_some(&mut yes);
+    let mut hear = hear_secret;
+    change::execute(
+        command,
+        json,
+        (fs, places, env),
+        (&folder, &told),
+        (ask, &mut hear),
+    )
+}
+
 /// A command that looks at the library: in this process, from the files, with no daemon.
 fn look_at(
     fs: &Arc<dyn Fs>,
@@ -491,21 +606,34 @@ fn look_command(
 ) -> Result<ExitCode, Failure> {
     use look::Which;
     look_at(fs, places, env, json, |ctx| match command {
-        Command::Role { command } => look::roles_run(ctx, command),
+        Command::Role {
+            command: verbs::RoleVerbs::Look(command),
+        } => look::roles_run(ctx, command),
         Command::Profile {
-            command: look::ProfileCommand::List,
+            command: verbs::ProfileVerbs::Look(look::ProfileCommand::List),
         } => look::profiles::list(ctx),
         Command::Profile {
-            command: look::ProfileCommand::Show { name },
+            command: verbs::ProfileVerbs::Look(look::ProfileCommand::Show { name }),
         } => look::profiles::show(ctx, &name),
         Command::Program { command } => look::profiles::programs(ctx, command),
         Command::Bundle {
-            command: look::BundleCommand::List,
+            command: verbs::BundleVerbs::Look(look::BundleCommand::List),
         } => look::bundles::list(ctx),
-        Command::Fragment { command } => look::items::run(ctx, Which::Fragment, command),
-        Command::Prompt { command } => look::items::run(ctx, Which::Command, command),
-        Command::Skill { command } => look::items::run(ctx, Which::Skill, command),
-        Command::Server { command } => look::items::run(ctx, Which::Server, command),
+        Command::Bundle {
+            command: verbs::BundleVerbs::Look(look::BundleCommand::Show { name }),
+        } => look::bundles::show(ctx, &name),
+        Command::Fragment {
+            command: verbs::ItemVerbs::Look(command),
+        } => look::items::run(ctx, Which::Fragment, command),
+        Command::Prompt {
+            command: verbs::ItemVerbs::Look(command),
+        } => look::items::run(ctx, Which::Command, command),
+        Command::Skill {
+            command: verbs::SkillVerbs::Look(command),
+        } => look::items::run(ctx, Which::Skill, command),
+        Command::Server {
+            command: verbs::ServerVerbs::Look(command),
+        } => look::items::run(ctx, Which::Server, command),
         _ => unreachable!("only the commands that look are handed here"),
     })
 }
@@ -610,6 +738,7 @@ async fn dispatch(cli: Cli, env: &EnvSnapshot, fs: Arc<dyn Fs>) -> Result<ExitCo
             )
             .await
         }
+        command if is_own(&command) => own(command, json, (&fs, &places, &seams), env).await,
         Command::Role { .. }
         | Command::Profile { .. }
         | Command::Program { .. }

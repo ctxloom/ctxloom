@@ -122,6 +122,8 @@ Feature: What guidance there is, and what a run is given of it
         | names the skill "gone" of a bundle that is there       | "gone"          |
         | names the tag "nothing" which no fragment carries      | "nothing"       |
 
+  # Pending: the sentences that start three workers and read the terminal's notice of an old form, and one that distils through a model
+  # (the command `fragment distill` is built and tested with a stand-in model, src/change/commands/distill.test.rs), are not written yet.
   @LIB-DISTIL-001 @pending
   Rule: A distilled form is given only while it was made from the text as it is now; otherwise the original is given, and that is said.
 
@@ -314,7 +316,7 @@ Feature: What guidance there is, and what a run is given of it
         | a project whose version control ignores ".ctxloom" |
         | a project without version control                  |
 
-  @LIB-FILES-002 @pending
+  @LIB-FILES-002
   Rule: ctxloom commits only in the home library that it created itself; everywhere else the user commits.
 
     What goes into a project's history is the user's decision, and so is a home
@@ -333,7 +335,7 @@ Feature: What guidance there is, and what a run is given of it
         | a home library in a repository of Alice's own  | no new commit              |
         | the library of a project under version control | no new commit              |
 
-  @LIB-FILES-003 @pending
+  @LIB-FILES-003
   Rule: A command that changes the library changes what it was told to and nothing else; if a file has changed since the command read it, nothing is written.
 
     Alice may have the same file open in an editor, and another agent may be at
@@ -382,7 +384,7 @@ Feature: What guidance there is, and what a run is given of it
       When the agent of "amber-quiet-heron" launches another child in the role "developer"
       Then the agent of that child was given "rules" as it is in the folder of "amber-quiet-heron"
 
-  @LIB-CHANGE-001 @pending
+  @LIB-CHANGE-001
   Rule: Each change to a library is on record once, with the files that changed and whether ctxloom or somebody else changed them, and never their contents.
 
     The record is there to say what an agent was given and when that changed.
@@ -433,7 +435,7 @@ Feature: What guidance there is, and what a run is given of it
       When Alice searches for "no-such-thing"
       Then the output says that nothing was found
 
-  @LIB-REMOVE-001 @pending
+  @LIB-REMOVE-001
   Rule: A command that removes or overwrites something says first what would be lost and who uses it, and does it only when told to.
 
     A profile that names a bundle which is gone cannot start (LIB-PROFILE-002).
@@ -448,6 +450,7 @@ Feature: What guidance there is, and what a run is given of it
       When Alice does as the output says
       Then "house" is gone
 
+    @pending
     Scenario: Importing a bundle does not overwrite one of the same name
       # new: the other way of losing something.
       Given a bundle "house" that Alice has edited, and an older copy of it that was exported
@@ -481,7 +484,6 @@ Feature: What guidance there is, and what a run is given of it
     names are the companions', and a bundle that took one could bring hooks
     in a companion's name.
 
-    @pending
     Scenario: The project's own copy of ctxloom's bundle is the one that counts
       # new: from the design.
       Given a trusted project without bundles of its own
@@ -512,6 +514,8 @@ Feature: What guidance there is, and what a run is given of it
 
   # ---- Two programs ----
 
+  # Pending: the sentences need today's crates in the driver (today's library-application, over the same files) and today's own program's
+  # one-daemon rule keeps its real binary from running here; the same two claims are tests of ctxloom-next (tests/both.rs), not yet these words.
   @LIB-BOTH-001 @pending
   Rule: As long as today's ctxloom is in use, it and the new one work with the same files, and each reads what the other has written.
 

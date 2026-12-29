@@ -222,6 +222,33 @@ pub struct Retitled {
     pub asked: bool,
 }
 
+/// A file of a library as it is seen: its path below the library's folder and the id of its content.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LibraryFile {
+    pub path: String,
+    pub id: String,
+}
+
+/// A file that a change touched: its id before and after; empty is none.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LibraryChange {
+    pub file: String,
+    pub before: String,
+    pub after: String,
+}
+
+/// What looking at a library found: the files that somebody else changed since it was last seen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LibraryObserved {
+    pub found: u32,
+}
+
+/// What telling a change came to: false when it was told before.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LibraryChangeRecorded {
+    pub recorded: bool,
+}
+
 /// What a clear came to, as the worker decided it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Cleared {
@@ -538,6 +565,33 @@ pub trait PersonKeeper: Send + Sync {
         call: CallId,
         worker: WorkerName,
     ) -> BoxFuture<'_, Reply<Closed>>;
+    /// The library as it is now: what differs from what the record holds is recorded as somebody else's change.
+    fn observe_library(
+        &self,
+        _call: CallId,
+        _library: String,
+        _files: Vec<LibraryFile>,
+    ) -> BoxFuture<'_, Reply<LibraryObserved>> {
+        Box::pin(async {
+            Err(PersonFailure::NotBuilt(DoorError::new(
+                "this daemon does not record the library's changes",
+            )))
+        })
+    }
+    /// What a command did to the files of a library, told once under `change`.
+    fn record_library_change(
+        &self,
+        _call: CallId,
+        _library: String,
+        _change: String,
+        _files: Vec<LibraryChange>,
+    ) -> BoxFuture<'_, Reply<LibraryChangeRecorded>> {
+        Box::pin(async {
+            Err(PersonFailure::NotBuilt(DoorError::new(
+                "this daemon does not record the library's changes",
+            )))
+        })
+    }
     fn list_workers(&self) -> BoxFuture<'_, Reply<Vec<WorkerRow>>>;
     fn show_worker(&self, worker: WorkerName) -> BoxFuture<'_, Reply<WorkerDetail>>;
     fn transcript(&self, worker: WorkerName) -> BoxFuture<'_, Reply<Transcript>>;

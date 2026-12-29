@@ -734,6 +734,7 @@ async fn what_waits_for_a_run_that_has_ended_is_handled_with_nothing_when_its_en
     // Nobody serves the run's stream: the message finds nobody and WAITS, held and sent again with growing pauses (angzarr d6363c09);
     // no dead letter is made, and the stream is held.
     let keeper = node.daemon().keeper();
+    let before = world.holds();
     node.on({
         let (keeper, worker) = (keeper.clone(), child.clone());
         async move {
@@ -751,7 +752,7 @@ async fn what_waits_for_a_run_that_has_ended_is_handled_with_nothing_when_its_en
     })
     .await
     .expect("accepted");
-    world.held().await;
+    world.held(before).await;
     assert_eq!(letters(&node).await, 0, "it waits, and is no dead letter");
     // Its end is recorded: the next time the message is sent again it is handled with nothing, because the run is over.
     runner

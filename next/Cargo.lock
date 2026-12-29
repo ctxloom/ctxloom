@@ -994,6 +994,7 @@ dependencies = [
  "daemon-node",
  "door-grpc",
  "door-proto",
+ "editor-process",
  "engine-claude",
  "engine-ports",
  "file-lock",
@@ -1006,6 +1007,7 @@ dependencies = [
  "libc",
  "library",
  "library-application",
+ "library-vcs",
  "loadout",
  "local-dial",
  "local-record",
@@ -1020,6 +1022,7 @@ dependencies = [
  "runner-wire",
  "runner-wire-nats",
  "scope-systemd",
+ "serde",
  "serde_json",
  "sha2 0.10.9",
  "supervisor",
@@ -1028,6 +1031,7 @@ dependencies = [
  "tokio",
  "tonic-health",
  "tree-ports",
+ "uuid",
  "words",
  "worker",
  "worker-bus",
@@ -1120,6 +1124,7 @@ dependencies = [
  "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
  "futures",
  "harp-core",
+ "library-changes",
  "loadout",
  "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
  "prost",
@@ -1336,6 +1341,16 @@ name = "dyn-clone"
 version = "1.0.20"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d0881ea181b1df73ff77ffaaf9c7544ecc11e82fba9b5f27b262a3c73a332555"
+
+[[package]]
+name = "editor-process"
+version = "0.1.0"
+dependencies = [
+ "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
+ "ctxloom-ports",
+ "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
+ "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
+]
 
 [[package]]
 name = "either"
@@ -2493,6 +2508,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "library-changes"
+version = "0.1.0"
+dependencies = [
+ "angzarr-build",
+ "angzarr-embedded",
+ "angzarr-embedded-host",
+ "angzarr-store-sqlite",
+ "prost",
+ "prost-types",
+ "test-dir",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
+name = "library-vcs"
+version = "0.1.0"
+dependencies = [
+ "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
+ "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
+ "git-cli",
+ "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
+ "process-env",
+ "test-dir",
+]
+
+[[package]]
 name = "libredox"
 version = "0.1.25"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2680,6 +2722,7 @@ dependencies = [
 name = "next-acceptance"
 version = "0.1.0"
 dependencies = [
+ "angzarr-store-sqlite",
  "cucumber",
  "engine-claude",
  "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
@@ -2688,6 +2731,7 @@ dependencies = [
  "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
  "serde_json",
  "test-dir",
+ "tokio",
  "worker-config",
  "worker-ports",
  "worker-test-support",

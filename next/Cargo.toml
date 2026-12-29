@@ -33,6 +33,8 @@ runner-app = { path = "crates/core/application/runner-app" }
 runner-wire = { path = "crates/core/wire/runner-wire" }
 runner-wire-nats = { path = "crates/adapters/driven/runner-wire-nats" }
 run = { path = "crates/core/domain/run" }
+library-vcs = { path = "crates/adapters/driven/library-vcs" }
+library-changes = { path = "crates/core/domain/library-changes" }
 worker-ports = { path = "crates/core/ports/worker-ports" }
 tree-ports = { path = "crates/core/ports/tree-ports" }
 nats-test-support = { path = "crates/adapters/test-support/nats-test-support" }
@@ -79,6 +81,7 @@ library-application = { path = "../crates/core/application/library-application" 
 content-fs = { path = "../crates/adapters/driven/content-fs" }
 config-files = { path = "../crates/adapters/driven/config-files" }
 companion-probe = { path = "../crates/adapters/driven/companion-probe" }
+editor-process = { path = "../crates/adapters/driven/editor-process" }
 client-args = { path = "../crates/core/application/client-args" }
 ctxloom-ports = { path = "../crates/core/ports/ctxloom-ports" }
 

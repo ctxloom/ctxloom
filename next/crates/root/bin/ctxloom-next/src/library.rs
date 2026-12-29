@@ -220,6 +220,26 @@ impl Libraries {
         home: &Path,
         view: View,
     ) -> Option<(Library, PathBuf)> {
+        self.open_view_with(folder, home, view, Vec::new())
+    }
+
+    /// The library as a command that changes it sees it: `environ` is what the editor of a change is looked for in (`VISUAL`, `EDITOR`).
+    pub(crate) fn open_changing(
+        &self,
+        folder: &Path,
+        home: &Path,
+        environ: Vec<(String, String)>,
+    ) -> Option<(Library, PathBuf)> {
+        self.open_view_with(folder, home, View::Whole, environ)
+    }
+
+    fn open_view_with(
+        &self,
+        folder: &Path,
+        home: &Path,
+        view: View,
+        environ: Vec<(String, String)>,
+    ) -> Option<(Library, PathBuf)> {
         let (files, path) = self.files_of(folder, home)?;
         // The file is read with the names of the programs that other ctxloom programs have, so that a role of one of them is a role that
         // is refused by itself (`admit`) and the roles of the program that is here are read. They are not carried: a role that names one
@@ -238,7 +258,7 @@ impl Libraries {
         let library = Library::new(
             Arc::new(ContentFs::new(Arc::clone(&self.fs), &path)),
             files,
-            Vec::new(),
+            environ,
             declared,
         );
         Some((library, path))

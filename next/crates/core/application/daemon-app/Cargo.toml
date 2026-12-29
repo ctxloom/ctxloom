@@ -15,6 +15,7 @@ angzarr-store-sqlite.workspace = true
 engine-ports.workspace = true
 futures.workspace = true
 harp-core.workspace = true
+library-changes.workspace = true
 prost.workspace = true
 run.workspace = true
 runner-wire.workspace = true

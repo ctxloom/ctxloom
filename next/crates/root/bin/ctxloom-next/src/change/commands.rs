@@ -429,7 +429,7 @@ pub(super) fn removal_with<T: serde::Serialize>(
         shaped
             .touches()
             .iter()
-            .filter(|t| t.after.is_empty())
+            .filter(|t| !t.before.is_empty())
             .map(|t| tree.join(&t.file).display().to_string())
             .collect()
     });

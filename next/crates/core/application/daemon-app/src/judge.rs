@@ -78,16 +78,26 @@ impl Core {
             },
             Err(other) => return Err(other),
         };
+        // What the worker runs is the settings stored with it, except what a project's own permissions said: those counted because the
+        // person had agreed to the project, and count at a later start only while she has. Without it the role has what the library
+        // says of it now (the person's own, or none), and its prompts are as that says.
+        let lapsed = stored.trusted && !admitted.trusted;
         let admitted = Admitted {
             role: worker_ports::Role {
                 name: stored.role.clone(),
                 program: stored.program.clone(),
                 model: stored.model.clone(),
                 effort: stored.effort.clone(),
-                settings: Some(stored.settings.clone()).filter(|s| !s.is_empty()),
+                settings: match lapsed {
+                    true => admitted.role.settings.clone(),
+                    false => Some(stored.settings.clone()).filter(|s| !s.is_empty()),
+                },
                 ..admitted.role
             },
-            prompts_off: !stored.prompts_on,
+            prompts_off: match lapsed {
+                true => admitted.prompts_off,
+                false => !stored.prompts_on,
+            },
             ..admitted
         };
         if admitted.prompts_off && !settings.allow_prompts_off_on_host {

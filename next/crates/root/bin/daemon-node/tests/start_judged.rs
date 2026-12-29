@@ -202,3 +202,35 @@ async fn a_start_that_did_not_happen_because_the_files_changed_under_the_judgeme
     );
     node.shutdown().await;
 }
+
+/// What a trusted project said of permissions, and was stored with the worker, counts at a later start only while the project is trusted.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_projects_permissions_stored_with_a_worker_count_at_a_later_start_only_while_the_project_is_trusted(
+) {
+    let world = World::new("judged-lapsed");
+    world.config.allow_prompts_off.store(true, Ordering::SeqCst);
+    world
+        .config
+        .project_permissions
+        .store(true, Ordering::SeqCst);
+    world.config.trusted.store(true, Ordering::SeqCst);
+    let node = world.start().await;
+    let worker = opened(&node, "dev").await;
+    // Still trusted: what the project said goes on.
+    let ToStart::Order(order) = what_to_start(&world, &worker).await else {
+        panic!("not started");
+    };
+    let loadout = order.loadout.expect("a loadout");
+    assert!(loadout.settings.contains("bypassPermissions") && !loadout.prompts_on);
+    // The yes is gone: the permissions of the project do not count, and the prompts are on.
+    world.config.trusted.store(false, Ordering::SeqCst);
+    let ToStart::Order(order) = what_to_start(&world, &worker).await else {
+        panic!("not started");
+    };
+    let loadout = order.loadout.expect("a loadout");
+    assert!(
+        loadout.settings.is_empty() && loadout.prompts_on && !loadout.trusted,
+        "{loadout:?}"
+    );
+    node.shutdown().await;
+}

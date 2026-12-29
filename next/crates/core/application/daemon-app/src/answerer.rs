@@ -161,6 +161,9 @@ impl Answerer {
                 }
                 loadout.items = admitted.items.iter().map(crate::items::record).collect();
                 loadout.trusted = admitted.trusted;
+                // What the worker runs is what it was opened with, but for a project's permissions, which count only while she trusts it.
+                loadout.settings = admitted.role.settings.clone().unwrap_or_default();
+                loadout.prompts_on = !admitted.prompts_off;
             }
             // Nothing starts that the role does not allow now: the person is told why, and what to do.
             Err(refusal) => {

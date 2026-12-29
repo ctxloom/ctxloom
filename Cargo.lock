@@ -2404,6 +2404,7 @@ dependencies = [
  "engine-test-support",
  "file-system",
  "fixture-program",
+ "hook-entries",
  "mutants",
  "os",
  "serde_json",
@@ -6614,6 +6615,7 @@ name = "surface-ports"
 version = "0.1.0"
 dependencies = [
  "coded-diagnostic",
+ "hook-entries",
  "mutants",
  "presentation",
  "secret-mask",

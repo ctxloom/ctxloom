@@ -95,8 +95,14 @@ If what the project would run changes after your yes, it is not trusted again un
             project: plain::line(&shown.app),
         }));
     }
-    worker_config::trust_project(fs.as_ref(), places.root(), &shown.app, &shown.digest)
-        .map_err(boxed)?;
+    worker_config::trust_project_in(
+        fs.as_ref(),
+        places.root(),
+        &shown.app,
+        &shown.folder,
+        &shown.digest,
+    )
+    .map_err(boxed)?;
     writeln!(io.output, "Trusted: {}", plain::line(&shown.app)).map_err(said)?;
     Ok(())
 }

@@ -632,7 +632,8 @@ fn a_trusted_project_is_read_with_its_path_and_the_digest_of_what_was_shown() {
         set.trusted,
         [TrustedProject {
             path: "/p/.ctxloom".into(),
-            digest: "abc".into()
+            digest: "abc".into(),
+            folder: String::new(),
         }]
     );
     let listed = set.listing();
@@ -676,6 +677,22 @@ fn trusting_a_project_keeps_the_other_keys_and_replaces_the_entry_of_the_same_pa
         .map(|t| (t.path.as_str(), t.digest.as_str()))
         .collect();
     assert_eq!(digests, [("/p/.ctxloom", "three"), ("/q/.ctxloom", "two")]);
+}
+
+#[test]
+fn a_yes_in_a_folder_of_the_project_is_kept_beside_the_projects_own_and_replaces_only_its_own() {
+    let dir = TestDir::new("worker-config-trust-folder");
+    trust_project(&fs(), dir.path(), "/p/.ctxloom", "root").unwrap();
+    trust_project_in(&fs(), dir.path(), "/p/.ctxloom", "sub", "one").unwrap();
+    trust_project_in(&fs(), dir.path(), "/p/.ctxloom", "sub", "two").unwrap();
+    trust_project(&fs(), dir.path(), "/p/.ctxloom", "root2").unwrap();
+    let got = read_settings(&fs(), dir.path()).unwrap();
+    let kept: Vec<(&str, &str)> = got
+        .trusted
+        .iter()
+        .map(|t| (t.folder.as_str(), t.digest.as_str()))
+        .collect();
+    assert_eq!(kept, [("", "root2"), ("sub", "two")]);
 }
 
 #[test]

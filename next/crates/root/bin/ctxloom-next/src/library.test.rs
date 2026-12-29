@@ -65,6 +65,7 @@ fn admitted(
         .map(|shown| worker_config::TrustedProject {
             path: shown.app,
             digest: shown.digest,
+            folder: String::new(),
         })
         .into_iter()
         .collect();
@@ -875,6 +876,7 @@ fn test_a_guard_that_the_program_cannot_carry_refuses_the_start_unless_the_perso
         .map(|s| worker_config::TrustedProject {
             path: s.app,
             digest: s.digest,
+            folder: String::new(),
         })
         .into_iter()
         .collect();
@@ -949,6 +951,7 @@ fn test_what_project_trust_shows_and_what_a_start_trusts_are_one_thing_with_the_
     let yes = [worker_config::TrustedProject {
         path: shown.app.clone(),
         digest: shown.digest.clone(),
+        folder: String::new(),
     }];
     let trusts = |trusted: &[worker_config::TrustedProject]| {
         let Ok(Found::Yes(got)) = libraries.admit(

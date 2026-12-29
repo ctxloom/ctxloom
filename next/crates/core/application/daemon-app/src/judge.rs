@@ -47,7 +47,13 @@ impl Core {
         let mut tried = 0;
         let now = loop {
             tried += 1;
-            let found = config.admit_degraded(&stored.role, std::path::Path::new(&folder), true);
+            // The agent works where its record says: what its program reads there is part of what the person agreed to.
+            let found = config.admit_working(
+                &stored.role,
+                std::path::Path::new(&folder),
+                std::path::Path::new(&facts.folder()),
+                true,
+            );
             match found {
                 Err(refusal) if may_pass(&refusal) && tried < TRIES => {
                     let at = clock.now();

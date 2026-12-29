@@ -112,6 +112,9 @@ pub struct Standing<'a> {
     pub trusted: &'a [TrustedProject],
     /// The roles that may start without a guard that their program cannot carry.
     pub allowed_guards: &'a [String],
+    /// The folder where the agent will work, when it is not the one the library is read from: what the program reads there counts, and is
+    /// trusted only as far as it was shown.
+    pub working: Option<&'a Path>,
 }
 
 /// What a folder's library says of one role.
@@ -338,6 +341,7 @@ impl Libraries {
             home,
             trusted,
             allowed_guards,
+            working,
         } = *standing;
         let home = if home.is_empty() {
             self.home.as_path()
@@ -362,7 +366,7 @@ impl Libraries {
         // What the project says counts only where the person has agreed to the project as it is: the one yes. With it the library puts
         // in force what a project's layer says that only a trusted project may (`env`, `command`, `network`, `session_home`, `auth`),
         // and `check` refuses each of them by its key: ctxloom-next does none of them yet. Without it they are held back and named.
-        let trust = self.trusts(folder, home, trusted);
+        let trust = self.trusts_at(folder, home, trusted, working);
         let unreadable = |e| invalid(role, &file, "agents", &library.say(&e));
         let flags = flags_for(trust, degraded);
         let previewed = library
@@ -398,6 +402,13 @@ impl Libraries {
         let held = self.held_back_permissions(role, &plan, trust, folder, home);
         let (permissions, role_body, mut notes) = check(role, &file, row, &plan, held)?;
         notes.extend(self.held_back_notes(&library, &plan, trust));
+        // A yes that was said to the project as it is, and not to the files of the folder where the agent works.
+        if !trust && working.is_some() && self.trusts(folder, home, trusted) {
+            notes.push(format!(
+                "the files that {PROGRAM} reads in {} were not shown to you when you trusted the project, so the project is not trusted for this start: see them and say yes there with `ctxloom-next project trust`",
+                working.map_or_else(String::new, |w| w.display().to_string())
+            ));
+        }
         let mode = claude_mode(permissions.as_deref());
         refuse_mode(role, file, &mode, allow_prompts_off)?;
         notes.extend(bringing_notes(&gives.loadout.items, switch.as_ref()));

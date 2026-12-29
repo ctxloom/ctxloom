@@ -9,7 +9,7 @@
 //! is the project; a moved folder, a copy and another worktree of the same repository are other paths, and are not trusted (they ask
 //! again). That is the safe side.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ctxloom_ports::{ConfigFiles, Failure, LayerText, ProjectDotenvText, Scope, Source};
@@ -30,6 +30,9 @@ pub struct Shown {
     /// What is shown, one thing to a line. Text of the project: shown to a person only through `worker_cli::plain`.
     pub lines: Vec<String>,
     pub digest: String,
+    /// The folder of the project (`/`-separated, from the project's own) whose files are shown besides the project's own; empty where
+    /// there are none.
+    pub folder: String,
 }
 
 /// The digest of the lines: SHA-256 over each line and a newline, in hex.
@@ -141,7 +144,24 @@ impl Libraries {
     /// servers, hooks, commands and skills it brings; then the settings that only a trusted project may make. `None` where `folder`
     /// is in no project. `home` is the directory of today's program, as for [`Libraries::admit`].
     pub fn shown(&self, folder: &Path, home: &Path) -> Result<Option<Shown>, Refusal> {
-        self.shown_with(folder, home, Some(self.program()))
+        self.shown_at(folder, home, None)
+    }
+
+    /// As [`Libraries::shown`], for an agent that works in `working` (the folder where it is started when none is named): the program's
+    /// own files of that folder, and of the folders between it and the project's own, are shown with the project's. A folder that is not
+    /// under the project (a worktree of a child) shows its own files as the project's: the same file is the same line.
+    pub fn shown_at(
+        &self,
+        folder: &Path,
+        home: &Path,
+        working: Option<&Path>,
+    ) -> Result<Option<Shown>, Refusal> {
+        self.shown_with(
+            folder,
+            home,
+            working.unwrap_or(folder),
+            Some(self.program()),
+        )
     }
 
     /// What [`Libraries::shown`] shows, with the agent's `program` named: the files of the project that it reads by itself and that run something (for
@@ -150,6 +170,7 @@ impl Libraries {
         &self,
         folder: &Path,
         home: &Path,
+        working: &Path,
         program: Option<&dyn engine_ports::Engine>,
     ) -> Result<Option<Shown>, Refusal> {
         let Some((library, app)) = self.open(folder, home) else {
@@ -209,14 +230,25 @@ impl Libraries {
                     .map(|h| format!("held back until you trust it: {} = {}", h.path, h.value)),
             ),
         }
+        let mut shown_folder = String::new();
         if let (Some(program), Some(root)) = (program, Path::new(&app_path).parent()) {
-            lines.extend(self.program_files(program, root));
+            let (dirs, rel) = self.program_dirs(root, folder, working);
+            shown_folder = rel;
+            for (dir, prefix) in dirs {
+                for line in self.program_files(program, &dir, &prefix) {
+                    // The same file seen from two places is one line.
+                    if !lines.contains(&line) {
+                        lines.push(line);
+                    }
+                }
+            }
         }
         let digest = digest_of(&lines);
         Ok(Some(Shown {
             app: app_path,
             lines,
             digest,
+            folder: shown_folder,
         }))
     }
 
@@ -224,7 +256,12 @@ impl Libraries {
     /// files are the ones that the program's switch leaves out, and the folders it leaves out with all that is in them (what it holds
     /// as skills, commands, agents and plugins); a file that is not there runs nothing. A file that is too large or cannot be read as
     /// text is named as one whose content is not known.
-    fn program_files(&self, program: &dyn engine_ports::Engine, root: &Path) -> Vec<String> {
+    fn program_files(
+        &self,
+        program: &dyn engine_ports::Engine,
+        root: &Path,
+        prefix: &str,
+    ) -> Vec<String> {
         let Some(switch) = program.without_project_settings() else {
             return Vec::new();
         };
@@ -244,14 +281,59 @@ impl Libraries {
         let mut lines: Vec<String> = program
             .project_runs(&files)
             .into_iter()
-            .map(|line| format!("  program file {line}"))
+            .map(|line| format!("  program file {prefix}{line}"))
             .collect();
         lines.extend(
             unknown
                 .into_iter()
-                .map(|line| format!("  program file {line}")),
+                .map(|line| format!("  program file {prefix}{line}")),
         );
         lines
+    }
+
+    /// The folders whose program files count for an agent that is told about `folder` and works in `working`: the project's own, each
+    /// folder between it and `folder` and `working`, and where `working` is not under the project (a worktree) that folder itself, with the
+    /// prefix that its lines carry. The second answer is `working`'s place under the project (empty where it is the project's own or not
+    /// under it).
+    fn program_dirs(
+        &self,
+        root: &Path,
+        folder: &Path,
+        working: &Path,
+    ) -> (Vec<(PathBuf, String)>, String) {
+        let resolved = |p: &Path| {
+            self.fs()
+                .canonicalize(p)
+                .unwrap_or_else(|_| p.to_path_buf())
+        };
+        let root = resolved(root);
+        let mut dirs: Vec<(PathBuf, String)> = vec![(root.clone(), String::new())];
+        let mut place = String::new();
+        for (index, target) in [folder, working].into_iter().enumerate() {
+            let target = resolved(target);
+            match target.strip_prefix(&root) {
+                Ok(under) => {
+                    let mut dir = root.clone();
+                    let mut prefix = String::new();
+                    for part in under.components() {
+                        dir.push(part);
+                        prefix.push_str(&format!("{}/", part.as_os_str().to_string_lossy()));
+                        if !dirs.iter().any(|(d, _)| *d == dir) {
+                            dirs.push((dir.clone(), prefix.clone()));
+                        }
+                    }
+                    if index == 1 || under.as_os_str().is_empty() {
+                        place = prefix.trim_end_matches('/').to_owned();
+                    }
+                }
+                Err(_) => {
+                    if !dirs.iter().any(|(d, _)| *d == target) {
+                        dirs.push((target, String::new()));
+                    }
+                }
+            }
+        }
+        (dirs, place)
     }
 
     /// The text of `rel` under `root`, or of every file in it where it is a folder; links are not followed.
@@ -333,14 +415,29 @@ impl Libraries {
     /// Whether the person agreed to the project of `folder` as it is now: its path is among `trusted` and what it would run has the
     /// digest it had when they said yes. A project that cannot be read is not trusted.
     pub fn trusts(&self, folder: &Path, home: &Path, trusted: &[TrustedProject]) -> bool {
+        self.trusts_at(folder, home, trusted, None)
+    }
+
+    /// As [`Libraries::trusts`], for an agent that works in `working` (the folder itself when none is named): what was not shown to her,
+    /// the program's files of that folder and of those between it and the project's own, is not trusted. A yes counts when what is shown
+    /// now is what some yes of this project was said to.
+    pub fn trusts_at(
+        &self,
+        folder: &Path,
+        home: &Path,
+        trusted: &[TrustedProject],
+        working: Option<&Path>,
+    ) -> bool {
         let Some((_, app)) = self.open(folder, home) else {
             return false;
         };
         let app = self.fs().canonicalize(&app).unwrap_or(app);
-        let Some(entry) = trusted.iter().find(|t| Path::new(&t.path) == app.as_path()) else {
+        let Ok(Some(shown)) = self.shown_at(folder, home, working) else {
             return false;
         };
-        matches!(self.shown(folder, home), Ok(Some(shown)) if shown.digest == entry.digest)
+        trusted
+            .iter()
+            .any(|t| Path::new(&t.path) == app.as_path() && t.digest == shown.digest)
     }
 }
 

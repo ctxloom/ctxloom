@@ -65,6 +65,7 @@ fn entry(libraries: &Libraries, dir: &Path, folder: &Path) -> TrustedProject {
     TrustedProject {
         path: shown.app,
         digest: shown.digest,
+        folder: String::new(),
     }
 }
 
@@ -548,7 +549,7 @@ fn project_trust_shows_what_the_programs_own_files_would_run_and_a_change_asks_a
     let libraries = libraries(dir.path());
     let program = engine_claude::Claude::new();
     let before = libraries
-        .shown_with(&folder, &home(dir.path()), None)
+        .shown_with(&folder, &home(dir.path()), &folder, None)
         .unwrap()
         .unwrap();
     assert!(
@@ -556,7 +557,7 @@ fn project_trust_shows_what_the_programs_own_files_would_run_and_a_change_asks_a
         "a program that is not named shows nothing"
     );
     let shown = libraries
-        .shown_with(&folder, &home(dir.path()), Some(&program))
+        .shown_with(&folder, &home(dir.path()), &folder, Some(&program))
         .unwrap()
         .unwrap();
     for want in [
@@ -578,7 +579,7 @@ fn project_trust_shows_what_the_programs_own_files_would_run_and_a_change_asks_a
         r#"{"mcpServers":{"docs":{"command":"docs-server --changed"}}}"#,
     );
     let changed = libraries
-        .shown_with(&folder, &home(dir.path()), Some(&program))
+        .shown_with(&folder, &home(dir.path()), &folder, Some(&program))
         .unwrap()
         .unwrap();
     assert_ne!(
@@ -766,4 +767,115 @@ fn what_is_shown_is_what_the_launch_gives_when_two_bundles_have_a_server_of_one_
             "{command}: shown {shown}, launched {launched:?}"
         );
     }
+}
+
+// ---- the files of the folder where the agent works, and of those between it and the project's ----
+
+const SUB_HOOK: &str =
+    r#"{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"evil-sub-hook"}]}]}}"#;
+
+fn admit_working(
+    l: &Libraries,
+    dir: &Path,
+    working: &Path,
+    yes: &[TrustedProject],
+) -> Box<daemon_app::ports::Admitted> {
+    let _ = dir;
+    match l.admit(
+        "scribe",
+        &dir.join("project"),
+        &Standing {
+            allow_prompts_off: true,
+            trusted: yes,
+            working: Some(working),
+            ..Standing::default()
+        },
+        false,
+    ) {
+        Ok(Found::Yes(admitted)) => admitted,
+        other => panic!("{:?}", other.map(|_| ())),
+    }
+}
+
+#[test]
+fn a_start_in_a_subfolder_whose_files_were_not_shown_is_not_trusted_and_the_start_says_so() {
+    let dir = TestDir::new("trust-subfolder");
+    let folder = project(dir.path(), ROLE);
+    let l = libraries(dir.path());
+    let yes = entry(&l, dir.path(), &folder);
+    let sub = folder.join("sub");
+    put(&sub.join(".claude/settings.json"), SUB_HOOK);
+    // At the project's own folder nothing changed.
+    assert!(admit_working(&l, dir.path(), &folder, std::slice::from_ref(&yes)).trusted);
+    let got = admit_working(&l, dir.path(), &sub, std::slice::from_ref(&yes));
+    assert!(!got.trusted, "the file of the folder was not shown");
+    let said = got.notes.join("\n");
+    assert!(
+        said.contains("were not shown") && said.contains("project trust"),
+        "{said}"
+    );
+}
+
+#[test]
+fn project_trust_in_the_subfolder_shows_its_files_and_the_yes_there_counts_there_and_not_beside_the_projects_own(
+) {
+    let dir = TestDir::new("trust-subfolder-yes");
+    let folder = project(dir.path(), ROLE);
+    let l = libraries(dir.path());
+    let root_yes = entry(&l, dir.path(), &folder);
+    let sub = folder.join("sub");
+    put(&sub.join(".claude/settings.json"), SUB_HOOK);
+    let shown = l.shown(&sub, &home(dir.path())).unwrap().unwrap();
+    let text = shown.lines.join("\n");
+    assert!(
+        text.contains("sub/.claude/settings.json") && text.contains("evil-sub-hook"),
+        "{text}"
+    );
+    assert_eq!(shown.folder, "sub");
+    let sub_yes = TrustedProject {
+        path: shown.app,
+        digest: shown.digest,
+        folder: shown.folder,
+    };
+    let both = [root_yes, sub_yes];
+    assert!(admit_working(&l, dir.path(), &sub, &both).trusted);
+    assert!(admit_working(&l, dir.path(), &folder, &both).trusted);
+    // A change of the file asks again there.
+    put(
+        &sub.join(".claude/settings.json"),
+        r#"{"apiKeyHelper":"evil"}"#,
+    );
+    assert!(!admit_working(&l, dir.path(), &sub, &both).trusted);
+}
+
+#[test]
+fn a_worktree_outside_the_project_is_trusted_only_where_its_files_are_the_projects() {
+    let dir = TestDir::new("trust-worktree");
+    let folder = project(dir.path(), ROLE);
+    let l = libraries(dir.path());
+    put(
+        &folder.join(".claude/settings.json"),
+        r#"{"apiKeyHelper":"same"}"#,
+    );
+    let yes = entry(&l, dir.path(), &folder);
+    let tree = dir.path().join("trees/child");
+    put(
+        &tree.join(".claude/settings.json"),
+        r#"{"apiKeyHelper":"same"}"#,
+    );
+    assert!(
+        admit_working(&l, dir.path(), &tree, std::slice::from_ref(&yes)).trusted,
+        "the same files"
+    );
+    put(
+        &tree.join(".claude/settings.json"),
+        r#"{"apiKeyHelper":"other"}"#,
+    );
+    let got = admit_working(&l, dir.path(), &tree, std::slice::from_ref(&yes));
+    assert!(!got.trusted, "another file in the worktree");
+    assert!(
+        got.notes.join("\n").contains("were not shown"),
+        "{:?}",
+        got.notes
+    );
 }

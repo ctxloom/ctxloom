@@ -49,6 +49,9 @@ pub struct TrustedProject {
     pub path: String,
     /// The digest of what was shown (hex); a project whose digest is another now is not trusted until the next yes.
     pub digest: String,
+    /// The folder of the project (from the project's own, `/`-separated) in which the person said yes, when what was shown held the files of
+    /// that folder as well; empty for the project's own folder. One yes for each folder: a yes in one does not replace another's.
+    pub folder: String,
 }
 
 /// The settings in force, and which of them the file set.
@@ -268,7 +271,11 @@ fn trusted_projects(value: &Value) -> Option<Vec<TrustedProject>> {
         .iter()
         .map(|entry| {
             let object = entry.as_object()?;
-            if object.len() != 2 {
+            let folder = match object.get("folder") {
+                Some(folder) => folder.as_str()?,
+                None => "",
+            };
+            if object.len() != 2 + usize::from(object.contains_key("folder")) {
                 return None;
             }
             let path = object.get("path")?.as_str()?;
@@ -276,6 +283,7 @@ fn trusted_projects(value: &Value) -> Option<Vec<TrustedProject>> {
             (Path::new(path).is_absolute() && !digest.is_empty()).then(|| TrustedProject {
                 path: path.to_owned(),
                 digest: digest.to_owned(),
+                folder: folder.to_owned(),
             })
         })
         .collect()
@@ -287,6 +295,18 @@ pub fn trust_project(
     fs: &dyn Fs,
     data: &Path,
     path: &str,
+    digest: &str,
+) -> Result<(), ConfigError> {
+    trust_project_in(fs, data, path, "", digest)
+}
+
+/// As [`trust_project`], for the yes that was said in `folder` of the project (empty: the project's own), where what was shown held that
+/// folder's files too. An entry of the same path and folder is replaced; those of other folders stay.
+pub fn trust_project_in(
+    fs: &dyn Fs,
+    data: &Path,
+    path: &str,
+    folder: &str,
     digest: &str,
 ) -> Result<(), ConfigError> {
     // The file as it is must be one that this program reads: nothing is written over what it would refuse.
@@ -311,16 +331,27 @@ pub fn trust_project(
             })
         }
     };
-    let entry = serde_json::json!({"path": path, "digest": digest});
+    let entry = match folder.is_empty() {
+        true => serde_json::json!({"path": path, "digest": digest}),
+        false => serde_json::json!({"path": path, "digest": digest, "folder": folder}),
+    };
     let list = object
         .entry(TRUST_PROJECTS)
         .or_insert_with(|| Value::Array(Vec::new()));
     let Value::Array(list) = list else {
         unreachable!("read_settings accepted the file, so the key holds a list");
     };
-    list.retain(|e| e.get("path").and_then(Value::as_str) != Some(path));
+    list.retain(|e| {
+        e.get("path").and_then(Value::as_str) != Some(path)
+            || e.get("folder").and_then(Value::as_str).unwrap_or("") != folder
+    });
     list.push(entry);
-    list.sort_by_key(|e| e.get("path").and_then(Value::as_str).map(str::to_owned));
+    list.sort_by_key(|e| {
+        (
+            e.get("path").and_then(Value::as_str).map(str::to_owned),
+            e.get("folder").and_then(Value::as_str).map(str::to_owned),
+        )
+    });
     let mut text = serde_json::to_string_pretty(&Value::Object(object)).map_err(|e| {
         ConfigError::Unwritable {
             file: shown.clone(),

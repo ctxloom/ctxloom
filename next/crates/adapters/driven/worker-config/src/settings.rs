@@ -112,17 +112,19 @@ impl Settings {
             value: SettingValue::Time(value),
             file: from(name),
         };
+        let list = |name: &'static str, items: Vec<String>| Setting {
+            name: name.to_owned(),
+            value: SettingValue::List(items),
+            file: from(name),
+        };
+        let trusted = self.trusted.iter().map(|t| t.path.clone()).collect();
         vec![
             time(ASK_WAIT, self.ask_wait),
             time(GIVE_UP_AFTER, self.child_give_up_after),
             time(LONGEST_WAIT, self.child_longest_wait),
             time(STOP_WAIT, self.stop_wait),
             time(TURN_WAIT, self.upgrade_turn_wait),
-            Setting {
-                name: BUILD_FOLDERS.to_owned(),
-                value: SettingValue::List(self.ignored.build_folders.clone()),
-                file: from(BUILD_FOLDERS),
-            },
+            list(BUILD_FOLDERS, self.ignored.build_folders.clone()),
             Setting {
                 name: IGNORED_SIZE.to_owned(),
                 value: SettingValue::Bytes(self.ignored.max_bytes),
@@ -133,21 +135,13 @@ impl Settings {
                 value: SettingValue::Flag(self.allow_prompts_off_on_host),
                 file: from(ALLOW_PROMPTS_OFF_ON_HOST),
             },
-            Setting {
-                name: TRUST_PROJECTS.to_owned(),
-                value: SettingValue::List(self.trusted.iter().map(|t| t.path.clone()).collect()),
-                file: from(TRUST_PROJECTS),
-            },
+            list(TRUST_PROJECTS, trusted),
             Setting {
                 name: LIBRARY_DIR.to_owned(),
                 value: SettingValue::Text(self.library_dir.clone()),
                 file: from(LIBRARY_DIR),
             },
-            Setting {
-                name: GUARDS_ALLOW_LOST_FOR.to_owned(),
-                value: SettingValue::List(self.allow_lost_guards_for.clone()),
-                file: from(GUARDS_ALLOW_LOST_FOR),
-            },
+            list(GUARDS_ALLOW_LOST_FOR, self.allow_lost_guards_for.clone()),
             Setting {
                 name: TITLE_MODEL.to_owned(),
                 value: SettingValue::Text(self.title_model.clone()),
@@ -229,11 +223,7 @@ pub fn read_settings(fs: &dyn Fs, data: &Path) -> Result<Settings, ConfigError> 
         } else if name == TITLE_MODEL {
             settings.title_model = value
                 .as_str()
-                .ok_or_else(|| ConfigError::BadValue {
-                    file: file.clone(),
-                    key: key.clone(),
-                    allowed: "a model's name, or \"\" for none".into(),
-                })?
+                .ok_or_else(|| bad("a model's name, or \"\" for none"))?
                 .trim()
                 .to_owned();
         } else if name == TRUST_PROJECTS {
@@ -248,11 +238,7 @@ pub fn read_settings(fs: &dyn Fs, data: &Path) -> Result<Settings, ConfigError> 
                 .ok_or_else(|| bad("an absolute path, or \"\" for ~/.ctxloom"))?;
         } else if name == ALLOW_PROMPTS_OFF_ON_HOST {
             settings.allow_prompts_off_on_host =
-                value.as_bool().ok_or_else(|| ConfigError::BadValue {
-                    file: file.clone(),
-                    key: key.clone(),
-                    allowed: "true, false".into(),
-                })?;
+                value.as_bool().ok_or_else(|| bad("true, false"))?;
         } else {
             let time = value
                 .as_str()

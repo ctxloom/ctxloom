@@ -1,5 +1,5 @@
 //! `ctxloom-next project trust`: shows the person what the project of this folder would run, asks, and keeps the yes in
-//! ctxloom-next's own settings with a digest of what was shown. The command is the person's own and needs no daemon.
+//! ctxloom-next's own settings, with a digest of what was shown as the record of the yes. The command is the person's own and needs no daemon.
 //!
 //! Never answered by an agent: it is refused without a terminal for both its input and its output, and in the environment of an agent
 //! of ctxloom's, which is known by the variables the runners give their agents (`CTXLOOM_DOOR` of this program, `CTXLOOM_RUN` and
@@ -80,8 +80,8 @@ pub fn trust(
     }
     writeln!(
         io.output,
-        "\nThe yes is kept for this path alone, as the system resolves it: a link to this project is it, and a moved folder, a copy or another worktree of the same repository is not, and asks again. \
-If anything shown above changes after your yes (a file, a key, a server, a hook, a command, or a skill with each file of it: a script that it runs is held by its hash), the project is not trusted for a start until you say yes again. What is not shown above, such as the text of a fragment, is not part of your yes, and a change in it does not ask you again."
+        "\nThe yes is kept for this path alone, as the system resolves it: a link to this project is it, and a moved folder, a copy or another checkout of the same repository is not. \
+Your yes covers what is shown above and also what this project brings later, until you take it back: remove the project from `trust.projects` in the config.json of your ctxloom-next settings. Taking it back works at the next start; a worker that is open keeps nothing of it."
     )
     .map_err(said)?;
     if shown.unread > 0 {

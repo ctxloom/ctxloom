@@ -118,12 +118,12 @@ fn a_yes_shows_what_the_project_would_run_as_text_and_keeps_the_project_with_its
         "a control character of the project reached the terminal: {shown:?}"
     );
     assert!(
-        shown.contains("a moved folder, a copy or another worktree"),
+        shown.contains("a moved folder, a copy or another checkout"),
         "{shown}"
     );
-    // What the command says of a change is what the code does: what is shown asks again, what is not shown does not.
+    // What the command says of a change is what the code does: the yes covers what the project brings later, until it is taken back.
     assert!(
-        shown.contains("anything shown above changes") && shown.contains("is not part of your yes"),
+        shown.contains("also what this project brings later, until you take it back"),
         "{shown}"
     );
     let kept = trusted(&rig);

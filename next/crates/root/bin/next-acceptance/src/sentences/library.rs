@@ -396,6 +396,26 @@ fn trust_given(t: &mut Vec<Sentence>) {
         }
         Ok(())
     });
+    sentence(t, r#"Alice has trusted the project"#, |w, _| {
+        alice_trusts_her_project(w)
+    });
+    sentence(
+        t,
+        r#"the hook of the role @Q is changed to run another program"#,
+        |w, a| {
+            let mark = w.d.test.join("ran-later").display().to_string();
+            w.d.library.hook = Some(("touch".to_owned(), mark));
+            w.write_library(a.get(1))
+        },
+    );
+    sentence(t, r#"Alice takes back her yes"#, |w, _| {
+        let file = w.d.data.join("config.json");
+        let text = std::fs::read_to_string(&file).map_err(|e| wrong(e.to_string()))?;
+        let mut settings: serde_json::Value =
+            serde_json::from_str(&text).map_err(|e| wrong(e.to_string()))?;
+        settings["trust.projects"] = serde_json::json!([]);
+        std::fs::write(&file, settings.to_string()).map_err(|e| wrong(e.to_string()))
+    });
     sentence(
         t,
         r#"she starts a worker of her own in the role @Q"#,
@@ -437,6 +457,35 @@ fn then(t: &mut Vec<Sentence>) {
                     trusted_projects(w)
                 )
             })
+        },
+    );
+    sentence(
+        t,
+        r#"its agent was given the hook as it is now and the server @Q"#,
+        |w, a| {
+            let worker = w.cur.clone();
+            let starts = w.agent(&worker).events_of("start");
+            let args: Vec<String> = starts
+                .last()
+                .and_then(|e| e["args"].as_array())
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|v| v.as_str().map(str::to_owned))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let after = |flag: &str| {
+                args.iter()
+                    .position(|a| a == flag)
+                    .and_then(|i| args.get(i + 1))
+                    .and_then(|file| std::fs::read_to_string(file).ok())
+                    .unwrap_or_default()
+            };
+            let (hooks, servers) = (after("--settings"), after("--mcp-config"));
+            expect(
+                hooks.contains("ran-later") && servers.contains(a.get(1)),
+                || format!("its hooks: {hooks}; its servers: {servers}"),
+            )
         },
     );
     sentence(

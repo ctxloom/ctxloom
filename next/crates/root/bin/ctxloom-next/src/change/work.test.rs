@@ -424,14 +424,14 @@ fn trusted_now(rig: &Rig) -> Vec<worker_config::TrustedProject> {
 }
 
 #[test]
-fn test_a_change_that_alters_what_the_project_would_run_asks_for_the_yes_again() {
+fn test_a_change_that_alters_what_the_project_would_run_keeps_the_yes() {
     let rig = rig("change-work-trust");
     put(&rig.app.join("config.yaml"), CONFIG11);
     let home = rig.dir.path().join("home");
     let trusted = trusted_now(&rig);
     assert!(rig.libraries.trusts(&rig.project, &home, &trusted));
 
-    // A role of the project's, made by command: what a start of it runs is new to the person who said yes.
+    // A role of the project's, made by command: what a start of it runs is new to the person who said yes, and the yes holds.
     rig.writing(|t| t.to_string(), &Quiet)
         .change(|library, flags| {
             library.agent_write(
@@ -447,7 +447,7 @@ fn test_a_change_that_alters_what_the_project_would_run_asks_for_the_yes_again()
         })
         .unwrap();
 
-    assert!(!rig.libraries.trusts(&rig.project, &home, &trusted));
+    assert!(rig.libraries.trusts(&rig.project, &home, &trusted));
 }
 
 #[test]

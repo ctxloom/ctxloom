@@ -77,6 +77,12 @@ fn file_of(w: &World, kind: &str, bundle: &str, name: &str) -> std::path::PathBu
 }
 
 pub fn add(t: &mut Vec<Sentence>) {
+    given(t);
+    when(t);
+    then(t);
+}
+
+fn given(t: &mut Vec<Sentence>) {
     sentence(
         t,
         r#"a bundle @Q with the (fragment|command|skill|server) @Q"#,
@@ -118,6 +124,9 @@ pub fn add(t: &mut Vec<Sentence>) {
             w.write_looked_library()
         },
     );
+}
+
+fn when(t: &mut Vec<Sentence>) {
     sentence(
         t,
         r#"Alice lists the items of that kind, and searches for @Q"#,
@@ -142,6 +151,9 @@ pub fn add(t: &mut Vec<Sentence>) {
         }
         Ok(())
     });
+}
+
+fn then(t: &mut Vec<Sentence>) {
     sentence(
         t,
         r#"both answers name the (fragment|command|skill|server) @Q and the bundle @Q"#,

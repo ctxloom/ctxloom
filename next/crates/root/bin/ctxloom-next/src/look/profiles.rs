@@ -167,7 +167,39 @@ pub(crate) fn text_of(value: &Value) -> String {
     let Some(object) = value.as_object() else {
         return out;
     };
-    for (key, field) in object {
+    // The fields in the order a person reads them; the items, which are a table, last.
+    const FIRST: [&str; 18] = [
+        "name",
+        "from",
+        "bundle",
+        "reference",
+        "file",
+        "description",
+        "program",
+        "model",
+        "effort",
+        "place",
+        "profiles",
+        "parents",
+        "takes",
+        "tags",
+        "leaves_out",
+        "variables",
+        "refused",
+        "prompts_off",
+    ];
+    let mut keys: Vec<&String> = object.keys().collect();
+    keys.sort_by_key(|k| {
+        FIRST
+            .iter()
+            .position(|first| first == k)
+            .unwrap_or(match k.as_str() {
+                "items" => usize::MAX,
+                _ => FIRST.len(),
+            })
+    });
+    for key in keys {
+        let field = &object[key];
         match (key.as_str(), field) {
             ("items", Value::Array(items)) => {
                 out.push_str(&format!("items ({}):\n", items.len()));

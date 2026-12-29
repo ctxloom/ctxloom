@@ -16,7 +16,7 @@ use super::index::{dirs_of, Index};
 use super::profiles::text_of;
 use super::{faults_of, flags, table_or_json, Ctx, Looked, RoleCommand};
 use crate::error::Failure;
-use crate::library::{Found, Libraries, Standing};
+use crate::library::Libraries;
 use crate::real::{libraries_of, FileConfig};
 
 /// A role as a person sees it.
@@ -152,17 +152,7 @@ impl<'a> Roles<'a> {
             Err(refusal) => {
                 seen.refused = Some(super::refusal_said(refusal));
                 // The role as it is, with the refusal about the prompts and about a broken profile put aside, from the one function.
-                let lenient = Standing {
-                    allow_prompts_off: true,
-                    home: &self.settings.library_dir,
-                    trusted: &self.settings.trusted,
-                    allowed_guards: &self.settings.allow_lost_guards_for,
-                };
-                if let Ok(Found::Yes(admitted)) =
-                    self.libraries.admit(name, &self.folder, &lenient, true)
-                {
-                    seen.admitted = Some(*admitted);
-                }
+                seen.admitted = self.config.admit_lenient(name, &self.folder);
             }
         }
         if let Some(admitted) = &seen.admitted {

@@ -161,6 +161,27 @@ impl Config for FileConfig {
 }
 
 impl FileConfig {
+    /// A role of the library as a start admits it, with what only refuses a start put aside (a role with its prompts off that the setting
+    /// does not allow, a profile that cannot be put together as it is written): what a command that shows a role a start would refuse
+    /// shows of it. `None` where the library does not have the role, or cannot be read.
+    pub fn admit_lenient(&self, role: &str, folder: &std::path::Path) -> Option<Admitted> {
+        let settings = self.settings().ok()?;
+        let standing = Standing {
+            allow_prompts_off: true,
+            home: &settings.library_dir,
+            trusted: &settings.trusted,
+            allowed_guards: &settings.allow_lost_guards_for,
+        };
+        match self
+            .libraries
+            .as_ref()?
+            .admit(role, folder, &standing, true)
+        {
+            Ok(Found::Yes(admitted)) => Some(*admitted),
+            _ => None,
+        }
+    }
+
     fn admit_in(
         &self,
         role: &str,

@@ -26,6 +26,10 @@ impl Conversations for ClaudeConversations {
             .iter()
             .map(|key| worker_runner::program_id(&at.worker, &MessageId::from(key.as_str())))
             .collect();
+        let directory = at.directory.display().to_string();
+        if !self.clear(at, &directory) {
+            return Looked::lacking(keys.len());
+        }
         let looked = conversation_holds(
             &*self.fs,
             &at.home,
@@ -70,15 +74,20 @@ impl Conversations for ClaudeConversations {
 }
 
 impl ClaudeConversations {
+    /// Whether the conversation file of `at` can be read: no link is in it or on the way to it from the worker's home (the refusal is
+    /// said on the runner's log). A conversation whose file cannot be named is nothing to refuse.
+    fn clear(&self, at: &ConversationAt, directory: &str) -> bool {
+        engine_claude::transcript_file(&at.home, directory, at.conversation.as_str())
+            .is_none_or(|path| super::links::clear_or_say(&*self.fs, &at.home, &path))
+    }
+
     /// Whether the conversation `at` names is there to be resumed: a program that went before anything was written to it (no login, a
     /// wrong option) made none, and `--resume` of it would fail at every start.
     pub fn is_there(&self, at: &ConversationAt) -> bool {
-        engine_claude::transcript_file(
-            &at.home,
-            &at.directory.display().to_string(),
-            at.conversation.as_str(),
-        )
-        .is_none_or(|path| self.fs.open(&path, file_system::Open::Read).is_ok())
+        let directory = at.directory.display().to_string();
+        self.clear(at, &directory)
+            && engine_claude::transcript_file(&at.home, &directory, at.conversation.as_str())
+                .is_none_or(|path| self.fs.open(&path, file_system::Open::Read).is_ok())
     }
 }
 
@@ -103,3 +112,7 @@ mod tests {
         assert_eq!(program_folder("/work").display().to_string(), "/work");
     }
 }
+
+#[cfg(test)]
+#[path = "conversations.test.rs"]
+mod file_tests;

@@ -5,6 +5,7 @@
 //! No second program is here and no setting chooses one: [`named`] knows the one adapter this program has.
 
 mod conversations;
+mod links;
 mod mode;
 mod model;
 mod plugins;
@@ -150,7 +151,11 @@ impl AgentProgram for ClaudeCode {
         folder: &str,
         conversation: &str,
     ) -> Option<String> {
-        engine_claude::system_prompt_of(fs, home, folder, conversation)
+        // Its file is the agent's: a link in it or on the way to it is not followed.
+        let file = engine_claude::transcript_file(home, folder, conversation)?;
+        links::clear_or_say(fs, home, &file)
+            .then(|| engine_claude::system_prompt_of(fs, home, folder, conversation))
+            .flatten()
     }
 
     fn hear(&self, event: &str, payload: &str, ids_in: &dyn Fn(&str) -> Vec<String>) -> Heard {

@@ -32,6 +32,7 @@ programs differ, the adapter names an ability, and the rule speaks of the abilit
 | **Does its agent still run?** | a file for each process | see "How a leftover agent is known" |
 | **Which of the project's files make it run something?** | `.mcp.json`, `.claude/` | `opencode.json`, `opencode.jsonc`, `tui.json`, `tui.jsonc`, `.opencode/` |
 | **By which switch does it leave these out?** | `--setting-sources user` | `OPENCODE_DISABLE_PROJECT_CONFIG` |
+| **How is it told of the proxy in a container?** | by the usual variables (tried against a stand-in for the provider) | the same |
 | **Has the person plugins of her own in it?** | yes; see "The person's own plugins" | not supported yet `[inferred]` |
 
 The adapter answers from its program's own words and records wherever there are any. A version of the program that the adapter was not tried with is used, and

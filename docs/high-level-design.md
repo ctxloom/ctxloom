@@ -231,9 +231,9 @@ The daemon keeps the person's permission answers itself, and never takes a runne
 
 ### A run's store is out of the agent's reach
 The runner is in the same space as the daemon and outside the agent's container. It launches the agent into the container,
-and the store is never mounted there. That space is mostly the person's machine; it may be a dev container, with the daemon
-and its runners in it. The agent's hooks call the runner back, over a gRPC service of ctxloom's own on ports that the
-runner opens for them. The runner decides what a call means and records it; angzarr is not open to the container.
+and the store is never mounted there. That space is the person's machine, also when the agent is an orchestrator in a container. The agent's hooks call the
+runner back, over a gRPC service of ctxloom's own that the runner opens for them: on a port for an agent on the machine, at a socket file mounted into the container for one that
+is inside. The runner decides what a call means and records it; angzarr is not open to the container.
 
 Without a container the agent runs as the user, so ctxloom keeps the agent's file tools away from the store, and any
 other command that would reach it is asked about like every command. That is a guard and not a wall, which is why an agent
@@ -265,18 +265,25 @@ refusal says what to do: ask the orchestrator for the change, which asks the per
 write there and asking the user afterwards was the alternative; it needs tracking, and the mount needs none. Relying on the agent's permission
 prompts was another; people turn those off, because nobody can work while approving every step.
 
-The wall has gates. The agent can change its project, use the network and the agent login it was given, and send
+The wall has gates. The agent can change its project, use the internet and the agent login it was given, and send
 messages to its orchestrator, its children and whoever wrote to it first. What it leaves in the project is the user's to look at before running it.
 Every agent in a container, orchestrators and the person's own workers too, works in a worktree of its own, on a branch of its own from the last commit, a child's
 from the commit its orchestrator is on. An orchestrator merges its children's branches there, and the person takes the result. The worktree is what the agent is there for, so it may do nearly
 anything to it. It sees that worktree and the project's version control, not the folder that the user works in, where there may be secrets that were never
-committed. Version control's own folder is read-only as a whole, but where commits go: inside, deleting a branch or a stash entry, a garbage
+committed. Version control's own folder is read-only as a whole, but where commits go: inside, a garbage
 collection and adding a worktree fail. Giving the agent a separate clone was the alternative; it stands in the way of the work. Accepted: the person's open
-editor shows no change until the merge, and unsaved work in it is not in the worktree; a misled agent can still move a branch or damage what version
+editor shows no change until the merge, and unsaved work in it is not in the worktree; a misled agent can still move a branch, remove its name, drop a stash or damage what version
 control keeps, and what was never pushed anywhere else is then lost.
 
 The login is a token made for this purpose. The program's own login file stays outside: it holds more, and a copy that cannot be renewed ends a
-long run. Accepted: one step to set up, and the agent can read the token.
+long run. The person chooses for each role which token goes in: that of their plan, which is the default, or an API key. Accepted: one step to set up, and the agent can read the
+token and send it away, until the person withdraws it.
+
+**The way out is a proxy.** Agent and proxy share a closed network made for that run, and only the proxy leads out. It lets the agent reach the internet, or only the sites that the user's
+own settings list for a project or a role; never the machine, and never a private network. If the proxy fails, nothing is reached. The runner keeps each connection with the run, and
+the person can read it. The proxy is a ready one, smokescreen, and which one is used is a setting of the user's own. Podman and docker hold the same wall, without administrator's
+rights, and ctxloom tries it from inside at each start. iron-proxy, which keeps the login outside, was the alternative and is the likely second proxy; it has to open the encrypted traffic.
+Accepted: programs that know no proxy have no network inside, and an agent can send what it can read to any site that is open.
 
 The same holds for the project's other files that make a program run something: the assistants' settings and version control's own
 configuration and hooks are read-only too, and a change is asked for in the same way. So git commands that write its configuration
@@ -299,6 +306,11 @@ any bundle. Naming companions in profiles was the alternative; it was decided in
 One function sorts the chosen fragments, and it is handed to the place where their texts are put together, so that another can take its place in the
 code. The order is by how a fragment was reached, then by name. No setting names it and there are no priorities `[inferred]`. An interface with
 such a setting, and priorities, were the alternative. Accepted: whoever wants to compare two orders changes the code.
+
+### ctxloom reports about itself with OpenTelemetry
+What ctxloom measures and traces about its own work it sends as OpenTelemetry, together with what angzarr measures. A
+program that ctxloom starts, such as the proxy, does not send for it. How is a design of its own, made after the containers `[inferred: when]`. Until then a record that could be
+sent on, such as that of connections, uses OpenTelemetry's names where it has them.
 
 ### An ask waits for a person, and is declined if nobody answers
 What an agent may do is the agent's own permission system, written in the role's settings and passed on unchanged. When it asks, the ask appears at once and the agent waits. If nobody answers in time, the ask is

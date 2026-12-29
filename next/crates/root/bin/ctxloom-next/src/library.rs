@@ -35,6 +35,20 @@ pub struct Libraries {
     temp: PathBuf,
 }
 
+/// The keys of an agent's binding that a role may say and that ctxloom-next passes over: it neither does nor refuses them. [inferred]
+/// Found by listing the binding's keys of the schema against what `check` looks at (library-1c, 3); the owner decides which of them
+/// become a refusal. `description` is only text for a person to choose a role by; `approval_timeout` the engine's block says as well;
+/// `driving`, `may_delegate`, `surfaces` and `roots` are today's program's own, and ctxloom-next has no use for them yet.
+#[cfg(test)]
+pub(crate) const PASSED_OVER: [(&str, &str); 6] = [
+    ("description", "description: for the person\n"),
+    ("approval_timeout", "approval_timeout: 1m\n"),
+    ("driving", "driving: oneshot\n"),
+    ("may_delegate", "may_delegate: [other]\n"),
+    ("surfaces", "surfaces:\n      a: b\n"),
+    ("roots", "roots:\n      a: b\n"),
+];
+
 /// Which layers of the folder's configuration are read.
 pub(crate) enum View {
     /// All of them.
@@ -362,7 +376,7 @@ fn check(
         return Err(no("runtime", &["host"]));
     }
     // `env`, `auth`, `command`, `network` and `session_home` ARE keys of today's schema (an agent's binding and an engine's block):
-    // each is refused here by its key where ctxloom-next does not do it, never passed over. See `PASSED_OVER` for what is.
+    // each is refused here by its key where ctxloom-next does not do it, never passed over. See `PASSED_OVER` for what is passed over.
     // The engine's own program is run by the session home of the role; `host` would run it in the person's own home, which only a
     // trust check allows, and ctxloom-next has none yet.
     if plan.drive.session_home != "session"

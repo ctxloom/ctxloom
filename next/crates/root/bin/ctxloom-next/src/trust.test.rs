@@ -481,3 +481,20 @@ fn a_role_that_says_no_auth_is_not_refused_for_it() {
         None
     );
 }
+
+/// The list of what is passed over (`library::PASSED_OVER`) is true: each of those keys is admitted, and nothing is said of it.
+#[test]
+fn the_keys_that_are_passed_over_are_admitted_and_that_is_the_list() {
+    for (key, line) in crate::library::PASSED_OVER {
+        let dir = TestDir::new("trust-passed-over");
+        let folder = project(
+            dir.path(),
+            &format!("  scribe:\n    engine: claude-code\n    profiles: [writing]\n    runtime: host\n    {line}"),
+        );
+        assert_eq!(
+            refused_key(&libraries(dir.path()), &folder, "scribe", &[]),
+            None,
+            "{key}"
+        );
+    }
+}

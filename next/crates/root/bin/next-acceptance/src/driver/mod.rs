@@ -160,6 +160,8 @@ pub struct Driver {
     pub roles: Vec<RoleSpec>,
     /// Roles that the project's library has, and no file of the data directory: nothing is written for them there, or it would count first.
     pub library_roles: Vec<String>,
+    /// The companions that a scenario registers or installs: their programs are in `bin`, and Alice's registration is in her library.
+    pub companions: Vec<crate::library_fixture::Companion>,
     /// The project's library, as a scenario about guidance sets it: written under the project before a program runs.
     pub library: crate::library_fixture::Fixture,
     /// The program that a role names as `claude` is the real one: the stand-in of the model that ctxloom asks for itself is not put first on
@@ -235,6 +237,7 @@ impl Driver {
             settings: BTreeMap::new(),
             roles: Vec::new(),
             library_roles: Vec::new(),
+            companions: Vec::new(),
             library: crate::library_fixture::Fixture::default(),
             real_agent: false,
             commands: 0,
@@ -534,7 +537,9 @@ impl Driver {
             &self.project,
             &self.roles,
             &self.library_roles,
+            &self.companions,
         );
+        crate::library_fixture::write_companions(&self.bin, &self.companions);
         let mut settings: serde_json::Map<String, serde_json::Value> = self
             .settings
             .iter()

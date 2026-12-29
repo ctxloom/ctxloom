@@ -1231,11 +1231,8 @@ fn test_a_run_that_asked_a_companion_is_given_its_fragments_among_the_bundles_by
     );
     assert!(got.guidance.contains("COMPANION-TASKS") && got.guidance.contains("TONE-BODY"));
     assert!(got.plain.contains("TONE-BODY") && !got.plain.contains("COMPANION"));
-    assert!(
-        got.guidance.ends_with(&got.plain)
-            || got.guidance.contains(&got.plain)
-            || got.plain.len() < got.guidance.len()
-    );
+    // `tone` is the last of the three by name, so the daemon's text is where the new one ends: the runner puts its text there.
+    assert!(got.guidance.ends_with(&got.plain), "{}", got.guidance);
     let from = got.items.iter().find(|i| i.name == "tasks").expect("tasks");
     assert_eq!(from.bundle, "bin-companion-acme");
     assert_eq!(from.source, "companion acme");

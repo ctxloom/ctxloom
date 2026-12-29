@@ -162,6 +162,14 @@ pub fn setting_json(key: &str, value: &str) -> Value {
         Value::Bool(value == "true")
     } else if key == worker_config::TITLE_MODEL {
         Value::String(value.to_owned())
+    } else if [
+        worker_config::COMPANIONS_LEFT_OUT,
+        worker_config::LEAVE_OUT_BY_ROLE,
+    ]
+    .contains(&key)
+    {
+        // A table by role, as the file holds it: written in the scenario as JSON.
+        serde_json::from_str(value).unwrap_or(Value::Null)
     } else {
         Value::String(format!("{value}s"))
     }

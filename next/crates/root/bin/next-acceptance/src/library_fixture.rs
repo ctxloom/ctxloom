@@ -6,6 +6,85 @@ use std::path::Path;
 
 use crate::driver::layout::RoleSpec;
 
+/// How a companion's program answers when it is asked for its loadout.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum How {
+    /// With a loadout that brings its fragments.
+    Brings,
+    /// There is no program of that name.
+    NotInstalled,
+    /// It ends with an error.
+    Errors,
+    /// It does not end.
+    Hangs,
+}
+
+/// A companion of a scenario: the program (`ctxloom-companion-NAME`, in the folder that the programs of the test are found in), and who
+/// registered it.
+#[derive(Clone, Debug)]
+pub struct Companion {
+    pub name: String,
+    /// The fragments its loadout brings, each with its text.
+    pub fragments: Vec<(String, String)>,
+    pub how: How,
+    /// In Alice's own library, which registers it.
+    pub registered_by_alice: bool,
+    /// The program is run where it ran: a file `NAME.ran` beside it holds a line for each time.
+    pub ran: bool,
+}
+
+impl Companion {
+    pub fn new(name: &str) -> Companion {
+        Companion {
+            name: name.to_owned(),
+            fragments: Vec::new(),
+            how: How::Brings,
+            registered_by_alice: true,
+            ran: false,
+        }
+    }
+
+    /// The file that holds how many times it was run: one line each.
+    pub fn ran_file(&self, bin: &Path) -> std::path::PathBuf {
+        bin.join(format!("{}.ran", self.name))
+    }
+}
+
+/// The programs of the companions, in `bin`: each marks that it was run, and answers as it is to.
+pub fn write_companions(bin: &Path, companions: &[Companion]) {
+    for c in companions {
+        let program = bin.join(format!("ctxloom-companion-{}", c.name));
+        if c.how == How::NotInstalled {
+            let _ = std::fs::remove_file(&program);
+            continue;
+        }
+        let mut yaml = String::from("run:\n  version: 1.0.0\n  fragments:\n");
+        for (name, text) in &c.fragments {
+            yaml.push_str(&format!("    {name}:\n      content: \"{text}\"\n"));
+        }
+        let loadout = bin.join(format!("{}.loadout", c.name));
+        put(&loadout, &yaml);
+        let body = match c.how {
+            How::Errors => "exit 3\n".to_owned(),
+            How::Hangs => "sleep 600\n".to_owned(),
+            _ => format!("cat '{}'\n", loadout.display()),
+        };
+        let script = format!(
+            "#!/bin/sh\necho ran >> '{}'\n{body}",
+            c.ran_file(bin).display()
+        );
+        if std::fs::read_to_string(&program).is_ok_and(|now| now == script) {
+            continue;
+        }
+        let part = bin.join(format!("ctxloom-companion-{}.part", c.name));
+        std::fs::write(&part, script).expect("a companion's program");
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&part, std::fs::Permissions::from_mode(0o755))
+            .expect("executable");
+        std::fs::rename(&part, &program).expect("a companion's program in place");
+    }
+}
+
 /// One fragment of a bundle, and the premise its file has, if any (`description` in its front matter).
 #[derive(Clone, Debug)]
 pub struct Fragment {
@@ -38,6 +117,8 @@ pub struct Fixture {
     pub role_profiles: Vec<(String, Vec<String>)>,
     /// The model the roles name (`engines.claude-code.model`), when a scenario runs a real one.
     pub model: Option<String>,
+    /// The companions that the project's own file registers, each with its state word (`enabled`, `disabled`).
+    pub project_companions: Vec<(String, String)>,
 }
 
 impl Fixture {
@@ -97,6 +178,12 @@ impl Fixture {
                 "  {role}:\n    engine: claude-code\n    profiles: [{named}]\n    runtime: host\n    engines:\n      claude-code:\n{model}        permissions:\n          defaultMode: {}\n",
                 if self.prompts_off { "bypassPermissions" } else { "acceptEdits" }
             ));
+        }
+        if !self.project_companions.is_empty() {
+            config.push_str("companions:\n");
+            for (name, state) in &self.project_companions {
+                config.push_str(&format!("  {name}:\n    state: {state}\n"));
+            }
         }
         put(&app.join("config.yaml"), &config);
         // The profiles are in a bundle of their own, `project`, beside the bundles they name.
@@ -181,7 +268,13 @@ impl Fixture {
 /// person's library (`<home>/.ctxloom/library/config.yaml`, what the person says of any project), and their guidance as the fragments of
 /// a bundle of the project, one profile each. Written whole, and only where a file changes: a file that was written again is no
 /// change to the program that reads it. A role of the project's own library (`own`) is not written here.
-pub fn write_roles(home: &Path, project: &Path, roles: &[RoleSpec], own: &[String]) {
+pub fn write_roles(
+    home: &Path,
+    project: &Path,
+    roles: &[RoleSpec],
+    own: &[String],
+    companions: &[Companion],
+) {
     let mut config = String::new();
     let bundles = project.join(".ctxloom/content/bundles/v2");
     for role in roles
@@ -215,10 +308,20 @@ pub fn write_roles(home: &Path, project: &Path, roles: &[RoleSpec], own: &[Strin
         }
     }
     // No role of the person's own: no `agents:` at all (an empty one is a fault of the file).
-    let config = match config.is_empty() {
+    let mut config = match config.is_empty() {
         true => "schema_version: 10\n".to_owned(),
         false => format!("schema_version: 10\nagents:\n{config}"),
     };
+    let registered: Vec<&Companion> = companions
+        .iter()
+        .filter(|c| c.registered_by_alice)
+        .collect();
+    if !registered.is_empty() {
+        config.push_str("companions:\n");
+        for c in registered {
+            config.push_str(&format!("  {}: {{}}\n", c.name));
+        }
+    }
     put(&home.join(".ctxloom/library/config.yaml"), &config);
 }
 

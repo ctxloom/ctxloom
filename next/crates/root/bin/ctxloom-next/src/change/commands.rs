@@ -827,6 +827,7 @@ mod more;
 #[cfg(test)]
 #[path = "commands/more.test.rs"]
 mod more_tests;
+mod secrets;
 mod travel;
 
 #[cfg(test)]

@@ -315,3 +315,39 @@ fn test_a_bundle_of_the_project_is_copied_whole_under_a_new_name() {
         read(&house(&rig).join("profiles/writing.yaml"))
     );
 }
+
+#[test]
+fn test_removing_a_server_does_not_take_a_secrets_file_away_through_a_link_a_project_brought() {
+    let rig = rig("change-more-server-link");
+    put(
+        &house(&rig).join("mcp/search.yaml"),
+        "command: search-tool\n",
+    );
+    let hers = rig.dir.path().join("hers");
+    put(&hers.join("search.yaml"), "env:\n  TOKEN: HERS\n");
+    fs().create_dir_all(&rig.app.join("secrets"), os::Mode::DIR)
+        .unwrap();
+    fs().symlink_dir(&hers, &rig.app.join("secrets/house"))
+        .unwrap();
+
+    let refused = run_it(
+        &rig,
+        Command::Server(
+            ServerChange::Remove {
+                reference: "house#mcp/search".into(),
+                yes: true,
+            },
+            Vec::new(),
+        ),
+    );
+
+    assert!(refused.is_err());
+    assert!(
+        fs().exists(&hers.join("search.yaml")).unwrap(),
+        "her file is where it was"
+    );
+    assert!(
+        fs().exists(&house(&rig).join("mcp/search.yaml")).unwrap(),
+        "nothing was removed"
+    );
+}

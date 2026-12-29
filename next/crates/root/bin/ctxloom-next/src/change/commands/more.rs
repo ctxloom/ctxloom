@@ -122,6 +122,34 @@ fn only_built_in(writing: &Writing<'_>, name: &str) -> Result<(), ChangeError> {
     }
 }
 
+/// `bundle remove`: what the project keeps for the name goes with the bundle, said before by name and never a value.
+fn remove_bundle(
+    writing: &Writing<'_>,
+    (name, yes): (&str, bool),
+    ask: Ask<'_>,
+) -> Result<Report, ChangeError> {
+    let mut done = removal_of(
+        writing,
+        ("bundle", name, yes),
+        ask,
+        |writing, go| {
+            let mut planned =
+                writing.planned(|library, flags| library.bundle_remove(flags, name, go))?;
+            if let Removal::Preview(preview) = &mut planned.value {
+                let held = super::secrets::held(writing, &writing.here()?, name)?;
+                preview.detail.extend(super::secrets::going(&held));
+            }
+            Ok(planned)
+        },
+        |gone| format!("removed bundle {}", plain::line(&gone.name)),
+    )?;
+    if done.done_flag() {
+        super::secrets::take_away(writing, &writing.here()?, name)?;
+        done.text.push_str("; its secrets went with it");
+    }
+    Ok(done)
+}
+
 pub(super) fn bundle(
     writing: &Writing<'_>,
     command: BundleChange,
@@ -160,13 +188,7 @@ pub(super) fn bundle(
             };
             Ok(report(made, true, json!({ "name": name }), text))
         }
-        BundleChange::Remove { name, yes } => removal(
-            writing,
-            ("bundle", &name, yes),
-            ask,
-            |library, flags, yes| library.bundle_remove(flags, &name, yes),
-            |gone| format!("removed bundle {}", plain::line(&gone.name)),
-        ),
+        BundleChange::Remove { name, yes } => remove_bundle(writing, (&name, yes), ask),
         BundleChange::Export { name, to } => super::travel::export(writing, &name, &to),
         BundleChange::Import {
             archive,
@@ -412,6 +434,8 @@ fn server_removal(
     yes: bool,
 ) -> Result<Planned<Removal<ServerGone>>, ChangeError> {
     let app = writing.here()?;
+    // The file of its secrets is taken away with it: not through a link that a project brought.
+    super::secrets::clear(writing, &app, bundle)?;
     let path = format!("{}/mcp/{name}.yaml", bundle_path(bundle));
     let bytes = writing
         .fs

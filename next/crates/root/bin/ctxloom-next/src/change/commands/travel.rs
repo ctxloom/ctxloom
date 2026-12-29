@@ -466,7 +466,11 @@ pub(super) fn import(
     }
     let runs = runs_of(&vetted.bundle, &name, writing.libraries.program());
     let needed = secrets_needed(&vetted.bundle);
-    let shown = shown_of(&name, &runs, &needed);
+    // What the project already holds for a bundle of this name would go to this one's servers: said, and it goes only with the word.
+    let inherited =
+        super::secrets::inherited(&super::secrets::held(writing, &app, &name)?, &vetted.bundle);
+    let mut shown = shown_of(&name, &runs, &needed);
+    shown.extend(inherited.iter().map(|l| plain::line(l)));
     let files = vetted.files.len();
     let create = Step::Create {
         path: bundle_path(&name),
@@ -475,7 +479,7 @@ pub(super) fn import(
     let result =
         json!({ "name": name, "files": files, "would_run": runs, "secrets_missing": needed });
     // The bundle is brought in at the person's word when it would run anything, or replaces what is there.
-    let needs_word = there || !runs.is_empty();
+    let needs_word = there || !runs.is_empty() || !inherited.is_empty();
     if !needs_word {
         let made = writing.make(
             &app,
@@ -614,6 +618,41 @@ fn same_files(a: &[Put], b: &[Put]) -> bool {
     id(a) == id(b)
 }
 
+/// The library that a bundle moves into: the `.ctxloom` of another project that has one and holds no bundle of that name.
+fn target_of(
+    writing: &Writing<'_>,
+    (name, to): (&str, &str),
+    app: &Path,
+) -> Result<std::path::PathBuf, ChangeError> {
+    let there = Path::new(to).join(".ctxloom");
+    let canon = |p: &Path| {
+        writing
+            .fs
+            .canonicalize(p)
+            .unwrap_or_else(|_| p.to_path_buf())
+    };
+    if !writing.fs.exists(&there).unwrap_or(false) {
+        return Err(refused(format!(
+            "{to} has no .ctxloom: a bundle is moved into a project that has a library, and this makes none"
+        )));
+    }
+    if canon(&there) == canon(app) {
+        return Err(refused(format!(
+            "{name} is in {to} already: a move goes to another project"
+        )));
+    }
+    if writing
+        .fs
+        .exists(&there.join(bundle_path(name)))
+        .unwrap_or(false)
+    {
+        return Err(ChangeError::Exists {
+            path: there.join(bundle_path(name)).display().to_string(),
+        });
+    }
+    Ok(there)
+}
+
 /// `bundle move NAME --to FOLDER`: the project's own bundle goes into the library of the project at `FOLDER`, and leaves its old place only
 /// when the new one is whole: it is made there first, read back and compared, and only then taken away here. A kill between the two
 /// leaves both whole. It goes only with the word, which says who uses it here.
@@ -635,32 +674,7 @@ pub(super) fn move_to(
             "{name}: there is no such bundle in the project to move; ctxloom's own cannot be moved"
         )));
     }
-    let there = Path::new(to).join(".ctxloom");
-    let canon = |p: &Path| {
-        writing
-            .fs
-            .canonicalize(p)
-            .unwrap_or_else(|_| p.to_path_buf())
-    };
-    if !writing.fs.exists(&there).unwrap_or(false) {
-        return Err(refused(format!(
-            "{to} has no .ctxloom: a bundle is moved into a project that has a library, and this makes none"
-        )));
-    }
-    if canon(&there) == canon(&app) {
-        return Err(refused(format!(
-            "{name} is in {to} already: a move goes to another project"
-        )));
-    }
-    if writing
-        .fs
-        .exists(&there.join(bundle_path(name)))
-        .unwrap_or(false)
-    {
-        return Err(ChangeError::Exists {
-            path: there.join(bundle_path(name)).display().to_string(),
-        });
-    }
+    let there = target_of(writing, (name, to), &app)?;
     let words = Words {
         verb: "move out of this project",
         done: "moved",
@@ -710,12 +724,19 @@ pub(super) fn move_to(
                 preview
                     .detail
                     .push(format!("it goes to {}", plain::line(to)));
+                let held = super::secrets::held(writing, &writing.here()?, name)?;
+                preview
+                    .detail
+                    .extend(super::secrets::missing_there(&held, to));
             }
             Ok(planned)
         },
         &arrive,
         |_| format!("moved bundle {} to {}", plain::line(name), plain::line(to)),
     )?;
+    if moved.done_flag() {
+        super::secrets::take_away(writing, &writing.here()?, name)?;
+    }
     moved = moved.with_result(json!({ "name": name, "to": to, "files": files.len() }));
     Ok(moved)
 }

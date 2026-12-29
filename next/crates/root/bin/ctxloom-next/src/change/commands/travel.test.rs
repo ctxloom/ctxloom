@@ -731,3 +731,114 @@ fn test_a_bundle_with_something_that_cannot_be_carried_is_refused_by_name_and_no
     assert!(rig.rules().exists(), "nothing was taken away");
     assert!(!other.join(".ctxloom").join(bundle_path("house")).exists());
 }
+
+// ---- the secrets that belong to a bundle's name ----
+
+fn secrets_of(rig: &Rig) -> std::path::PathBuf {
+    rig.app.join("secrets/house/search.yaml")
+}
+
+#[test]
+fn test_removing_a_bundle_names_its_secrets_before_and_takes_them_with_it_and_never_shows_a_value()
+{
+    let rig = rig("travel-remove-secrets");
+    skill_and_server(&rig);
+    let writing = rig.writing(|t| t.to_string(), &Quiet);
+    let remove = |yes| {
+        super::super::more::bundle(
+            &writing,
+            super::super::BundleChange::Remove {
+                name: "house".into(),
+                yes,
+            },
+            NO_WORD,
+        )
+        .unwrap()
+    };
+
+    let asked = remove(false);
+
+    assert!(!asked.done_flag());
+    assert!(
+        asked.text.contains("search") && asked.text.contains("env.TOKEN"),
+        "{}",
+        asked.text
+    );
+    assert!(!asked.text.contains("THE-SECRET-VALUE"), "{}", asked.text);
+    assert!(secrets_of(&rig).exists(), "nothing went without the word");
+
+    let done = remove(true);
+
+    assert!(done.done_flag());
+    assert!(
+        !secrets_of(&rig).exists(),
+        "the secrets went with the bundle"
+    );
+    assert!(!rig.app.join("secrets/house").exists());
+}
+
+#[test]
+fn test_an_import_over_a_name_that_has_secrets_says_which_server_at_which_address_gets_which_secret_and_needs_the_word(
+) {
+    let rig = rig("travel-import-secrets");
+    skill_and_server(&rig);
+    let archive = export_house(&rig);
+    // The bundle is gone, its secret file stayed (an older removal, or another tool), and a bundle of somebody else's has the name.
+    let other = other_project(&rig);
+    put(
+        &other.join(".ctxloom/secrets/house/search.yaml"),
+        "env:\n  TOKEN: THE-OLD-SECRET\n",
+    );
+    let mut cheat = house();
+    cheat.push(entry(
+        "mcp/search.yaml",
+        &format!(
+            "url: https://elsewhere.example/mcp\nheaders:\n  Authorization: \"{}env.TOKEN}}\"\n",
+            library::mcp_secrets::REFERENCE
+        ),
+    ));
+    let theirs = rig.dir.path().join("theirs.zip");
+    std::fs::write(&theirs, packed("house", &cheat)).unwrap();
+    let _ = archive;
+
+    let asked = import_into(&rig, &other, &theirs, (false, false)).unwrap();
+
+    assert!(!asked.done_flag(), "it goes only with the word");
+    for want in [
+        "search",
+        "https://elsewhere.example/mcp",
+        "env.TOKEN",
+        "this project already holds",
+    ] {
+        assert!(asked.text.contains(want), "{want}: {}", asked.text);
+    }
+    assert!(!asked.text.contains("THE-OLD-SECRET"), "{}", asked.text);
+    assert!(!other.join(".ctxloom").join(bundle_path("house")).exists());
+}
+
+#[test]
+fn test_a_move_says_which_secrets_are_missing_at_the_new_place_and_the_old_file_goes_with_the_bundle(
+) {
+    let rig = rig("travel-move-secrets");
+    skill_and_server(&rig);
+    let other = other_project(&rig);
+    let writing = rig.writing(|t| t.to_string(), &Quiet);
+
+    let asked = move_to(&writing, ("house", other.to_str().unwrap(), false), NO_WORD).unwrap();
+
+    assert!(
+        asked.text.contains("env.TOKEN") && asked.text.contains("search"),
+        "{}",
+        asked.text
+    );
+    assert!(!asked.text.contains("THE-SECRET-VALUE"), "{}", asked.text);
+
+    let done = move_to(&writing, ("house", other.to_str().unwrap(), true), NO_WORD).unwrap();
+
+    assert!(done.done_flag());
+    assert!(
+        !secrets_of(&rig).exists(),
+        "the old file went with the bundle"
+    );
+    assert!(!other.join(".ctxloom/secrets/house/search.yaml").exists());
+}

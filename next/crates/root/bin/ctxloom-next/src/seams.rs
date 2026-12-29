@@ -50,6 +50,10 @@ impl worker_ports::Ending for CannotEndWhereTold {
         self.inner.identify(pid)
     }
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "a test's seam: it looks at a file of the test home, and is in no build that is given to anybody"
+    )]
     fn end(
         &self,
         left: &worker_ports::Process,

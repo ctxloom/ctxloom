@@ -132,7 +132,7 @@ fn a_real_child_answers_every_message_whatever_ends_its_turn() {
             "== {case} {name}\n{}",
             say(&mut world, &format!("ctxloom worker transcript {name}"))
         );
-        println!("{}", say(&mut world, &format!("ctxloom worker list")));
+        println!("{}", say(&mut world, "ctxloom worker list"));
         send(&mut world, "wake", "Reply only D-DONE.");
         std::thread::sleep(Duration::from_secs(15));
         println!(

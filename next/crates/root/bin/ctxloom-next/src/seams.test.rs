@@ -1,3 +1,8 @@
+#![allow(
+    clippy::disallowed_methods,
+    reason = "a test makes the files of its own test home"
+)]
+
 use process_env::EnvSnapshot;
 use worker_test_support::{NATS_SERVER_VARIABLE, TEST_HOME_VARIABLE};
 

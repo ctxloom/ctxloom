@@ -136,7 +136,7 @@ pub(super) async fn start(host: &Host<'_>, order: &mut Order) -> Result<Held, Fa
     .map_err(|e| refused(&format!("the companions could not be asked: {e}")))?;
     asked.said.extend(said);
     for note in asked.notes() {
-        eprintln!("{note}");
+        eprintln!("{}", worker_cli::plain::line(&note));
     }
     if asked.bundles.is_empty() && asked.said.is_empty() {
         return Ok(held(asked));
@@ -150,11 +150,17 @@ pub(super) async fn start(host: &Host<'_>, order: &mut Order) -> Result<Held, Fa
         )
         .map_err(|why| refused(&why))?;
     let Some(given) = given else {
-        eprintln!("the library of {folder} cannot be read now, so the guidance of the companions is not given");
+        eprintln!(
+            "the library of {} cannot be read now, so the guidance of the companions is not given",
+            worker_cli::plain::line(&folder)
+        );
         return Ok(held(Asked::default()));
     };
     let Some(guidance) = splice(&loadout.guidance, &given.plain, &given.guidance) else {
-        eprintln!("the library of {folder} changed while the run began, so the guidance of the companions is not given at its start");
+        eprintln!(
+            "the library of {} changed while the run began, so the guidance of the companions is not given at its start",
+            worker_cli::plain::line(&folder)
+        );
         return Ok(held(asked));
     };
     loadout.guidance = guidance;

@@ -13,6 +13,8 @@
 //! (it could not be started, it ran out its time, or it exited unsuccessfully
 //! with these words), and each adapter says it in its own terms.
 
+mod contained;
+
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::ExitStatus;
@@ -112,6 +114,7 @@ pub struct Runner {
     timeout: Duration,
     drain_grace: Duration,
     env: Arc<EnvSnapshot>,
+    contained: bool,
 }
 
 /// One invocation: its working directory (the process's where none), its
@@ -185,7 +188,16 @@ impl Runner {
             timeout,
             drain_grace: DRAIN_GRACE,
             env,
+            contained: false,
         }
+    }
+
+    /// The same, under the policy of [`contained`]: no call of it runs a hook, a watcher, a filter, a converter, an external diff, a
+    /// merge driver, a signing or credential program, an editor or a pager of the repository, of the person's git configuration or of
+    /// the caller's environment. It is for a git that works on a folder that something else (an agent) can write into.
+    pub fn contained(mut self) -> Runner {
+        self.contained = true;
+        self
     }
 
     /// The same, waiting `grace` for a finished git's output.
@@ -196,9 +208,49 @@ impl Runner {
 
     /// Run `invocation`: what it wrote, or why it did not succeed.
     pub fn run(&self, invocation: &Invocation<'_>) -> Result<Ran, Failure> {
+        if !self.contained {
+            return self.exec(invocation, &[]);
+        }
+        // Asked first, by a call that runs nothing: which converters and drivers the repository and the configuration name.
+        let named = match self.exec(
+            &Invocation::new(invocation.dir, &contained::DRIVERS_ASKED),
+            &contained::environment_changes(&[]),
+        ) {
+            Ok(ran) => ran.stdout,
+            // Exit 1 is "no key matches".
+            Err(Failure::Exited { status, .. }) if status.code() == Some(1) => Vec::new(),
+            Err(failure) => return Err(failure),
+        };
+        let changes = contained::environment_changes(&contained::blanked(&named));
+        let mut args = vec!["--no-pager"];
+        args.extend(invocation.args);
+        self.exec(
+            &Invocation {
+                args: &args,
+                ..*invocation
+            },
+            &changes,
+        )
+    }
+
+    /// `invocation` in the environment of this runner, with `changes` set after the scrub (and, set to nothing, taken out).
+    fn exec(
+        &self,
+        invocation: &Invocation<'_>,
+        changes: &[(OsString, Option<OsString>)],
+    ) -> Result<Ran, Failure> {
         let mut spec = Spec::new(self.program.as_os_str())
             .args(invocation.args)
-            .envs(environment(&self.env))
+            .envs(
+                environment(&self.env)
+                    .into_iter()
+                    .filter(|(k, _)| !changes.iter().any(|(c, v)| c == k && v.is_none())),
+            )
+            .envs(
+                changes
+                    .iter()
+                    .filter_map(|(k, v)| Some((k.as_os_str(), v.as_deref()?))),
+            )
             .envs(
                 invocation
                     .extra_env

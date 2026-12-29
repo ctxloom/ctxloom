@@ -112,6 +112,8 @@ async fn before_the_restart(file: &Path) -> Vec<RunEvent> {
         role: "worker".to_owned(),
         program: "claude".to_owned(),
         ways: vec![Way::Wake, Way::Steer],
+        fragments: Vec::new(),
+        library_folder: String::new(),
         ..Loadout::default()
     };
     let begun = c

@@ -715,6 +715,11 @@ impl GuidanceRecord {
 struct Guidance {
     config: crate::real::FileConfig,
     role: String,
+    /// The folder whose library the role is read from.
+    folder: std::path::PathBuf,
+    /// The name each fragment (by its reference) has in the block the agent was given: kept, so that a block given again after a
+    /// correction has the name it had, also where its short name has stopped being unique since.
+    names: std::sync::Mutex<std::collections::BTreeMap<String, String>>,
     state: std::sync::Mutex<super::guidance::Had>,
     /// A compaction began and what hooks gave is not in the conversation any more: a child's home registers no `SessionStart` (it fires
     /// at every process of `claude -p`), so its next prompt's hook gives it again.
@@ -722,10 +727,18 @@ struct Guidance {
 }
 
 impl Guidance {
-    fn new(config: crate::real::FileConfig, role: &str, launched: Vec<String>) -> Guidance {
+    fn new(
+        config: crate::real::FileConfig,
+        role: &str,
+        folder: &str,
+        names: std::collections::BTreeMap<String, String>,
+        launched: Vec<String>,
+    ) -> Guidance {
         Guidance {
             config,
             role: role.to_owned(),
+            folder: folder.into(),
+            names: std::sync::Mutex::new(names),
             state: std::sync::Mutex::new(super::guidance::Had::launched_with(launched)),
             compacted: std::sync::atomic::AtomicBool::new(false),
         }
@@ -734,9 +747,25 @@ impl Guidance {
     /// What one hook gives now: see [`super::guidance::Had::give`]. Claude Code takes at most [`HOOK_LIMIT`] characters from one hook.
     /// With it, what the conversation holds from hooks afterwards, when that is not what it held before: to be recorded first.
     fn due(&self, lost: bool) -> (Option<String>, Option<Vec<String>>) {
-        let Some(now) = self.config.guidance_items(&self.role) else {
+        let kept = self
+            .names
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        let Some(items) = self.config.guidance_items(&self.role, &self.folder, &kept) else {
             return (None, None);
         };
+        // What is given now has its names, and a fragment that is new takes the name it was given by the items above.
+        self.names
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .extend(
+                items
+                    .iter()
+                    .filter(|i| !i.reference.is_empty())
+                    .map(|i| (i.reference.clone(), i.name.clone())),
+            );
+        let now: Vec<String> = items.into_iter().map(|i| i.block).collect();
         let mut had = self
             .state
             .lock()
@@ -760,9 +789,49 @@ impl Guidance {
 
 /// What the agent of this order was given, to compare with what the library says later.
 async fn guidance_of(host: &Host<'_>, args: &Args, order: &Order) -> Arc<Guidance> {
-    let config = crate::real::FileConfig::new(Arc::clone(&host.fs), host.places.root().to_owned());
+    let config = crate::real::FileConfig::new(Arc::clone(&host.fs), host.places.root().to_owned())
+        .with_libraries(crate::real::libraries_of(
+            &host.fs,
+            &process_env::EnvSnapshot::from_process(),
+        ));
     let role = order.loadout.as_ref().map_or("", |l| l.role.as_str());
-    let items = config.guidance_items(role).unwrap_or_default();
+    // The library of the folder it was read from at the opening; a worker opened before that was recorded reads that of its own.
+    let library_folder = order.loadout.as_ref().map_or("", |l| {
+        if l.library_folder.is_empty() {
+            l.folder.as_str()
+        } else {
+            l.library_folder.as_str()
+        }
+    });
+    // The names the agent was given at its start, by fragment: a fragment keeps its name.
+    let given: Vec<String> = order
+        .loadout
+        .as_ref()
+        .map_or_else(Vec::new, |l| l.fragments.clone());
+    let fresh = config
+        .guidance_items(
+            role,
+            std::path::Path::new(library_folder),
+            &Default::default(),
+        )
+        .unwrap_or_default();
+    let names: std::collections::BTreeMap<String, String> = fresh
+        .iter()
+        .filter(|i| !i.reference.is_empty())
+        .filter_map(|i| {
+            let short = loadout::short_name(&i.reference);
+            given
+                .iter()
+                .find(|name| **name == short || **name == i.reference)
+                .map(|name| (i.reference.clone(), name.clone()))
+        })
+        .collect();
+    let items: Vec<String> = config
+        .guidance_items(role, std::path::Path::new(library_folder), &names)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|i| i.block)
+        .collect();
     // The conversation that is resumed is the one that `begin` resumes: when its file is not there (nothing was ever written to it) the
     // run begins a new one, and is given the guidance whole.
     let folder = order.loadout.as_ref().map_or("", |l| l.folder.as_str());
@@ -791,7 +860,7 @@ async fn guidance_of(host: &Host<'_>, args: &Args, order: &Order) -> Arc<Guidanc
         true => Vec::new(),
         false => earlier_guidance(host, args, &resume).await,
     };
-    let guidance = Guidance::new(config, role, launched);
+    let guidance = Guidance::new(config, role, library_folder, names, launched);
     guidance.after_earlier_runs(&items, &recorded);
     Arc::new(guidance)
 }

@@ -70,11 +70,30 @@ impl FileConfig {
     }
 
     /// What each of the role's guidance files says, one item for each, as the role names them now. [inferred] An item is a file.
-    pub fn guidance_items(&self, role: &str) -> Option<Vec<String>> {
+    /// For a role of the library (`agents:`), one item for each fragment, each in a block with its name, read afresh: see
+    /// [`Libraries::items`]; `kept` is what the agent was given before.
+    pub fn guidance_items(
+        &self,
+        role: &str,
+        folder: &std::path::Path,
+        kept: &std::collections::BTreeMap<String, String>,
+    ) -> Option<Vec<loadout::Item>> {
         let settings = self.settings().ok()?;
-        let admitted =
-            admit_role(self.fs.as_ref(), &self.data, role, &settings, claude_mode).ok()?;
-        self.guidance_parts(role, &admitted.file.guidance).ok()
+        match admit_role(self.fs.as_ref(), &self.data, role, &settings, claude_mode) {
+            Ok(admitted) => Some(
+                self.guidance_parts(role, &admitted.file.guidance)
+                    .ok()?
+                    .into_iter()
+                    .map(|text| loadout::Item {
+                        name: String::new(),
+                        reference: String::new(),
+                        block: text,
+                    })
+                    .collect(),
+            ),
+            Err(Refusal::NoSuchRole { .. }) => self.libraries.as_ref()?.items(role, folder, kept),
+            Err(_) => None,
+        }
     }
 
     fn guidance_parts(&self, role: &str, files: &[PathBuf]) -> Result<Vec<String>, Refusal> {
@@ -135,6 +154,7 @@ impl Config for FileConfig {
                 guidance: self.guidance(role, &admitted.file.guidance)?,
                 role: admitted.file.role,
                 prompts_off: admitted.prompts_off,
+                fragments: Vec::new(),
             }),
             Err(Refusal::NoSuchRole { role, mut roles }) => {
                 let Some(libraries) = &self.libraries else {
@@ -312,7 +332,7 @@ mod tests;
 
 /// Where today's libraries are: the home layer is `~/.ctxloom` of the account the daemon runs as.
 /// [inferred] A setting of its own comes later; `CTXLOOM_DATA_DIR` is not read, for the two programs mean two directories by it.
-fn libraries_of(fs: &Arc<dyn Fs>, env: &EnvSnapshot) -> Libraries {
+pub fn libraries_of(fs: &Arc<dyn Fs>, env: &EnvSnapshot) -> Libraries {
     let user_home = env.var("HOME").map(PathBuf::from);
     let home = user_home
         .clone()

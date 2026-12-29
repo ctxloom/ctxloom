@@ -639,6 +639,10 @@ pub struct DryRun {
     pub engine: String,
     pub profiles: Vec<String>,
     pub fragments: Vec<String>,
+    /// The fragments one by one, in the order of `context`, each with its full reference and its text as `context` holds it (the body
+    /// with the variables put in, trimmed): the joined `context` is these, and the premise index when there is one. Not shown.
+    #[serde(skip)]
+    pub fragment_texts: Vec<FragmentText>,
     pub context: String,
     pub tokens: u64,
     #[serde(skip_serializing_if = "no_text")]
@@ -737,3 +741,10 @@ pub struct UsedFragment {
 #[cfg(test)]
 #[path = "views.test.rs"]
 mod tests;
+
+/// One fragment of a run's context: the reference it was asked for by (as qualified, `ctxloom+...#fragments/name`), and its text.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FragmentText {
+    pub reference: String,
+    pub text: String,
+}

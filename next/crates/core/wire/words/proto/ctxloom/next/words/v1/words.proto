@@ -41,6 +41,12 @@ message Loadout {
   bool prompts_on = 10;
   // The ways the program takes a message.
   repeated Way ways = 11;
+  // The names of the fragments that the agent was given at its start, in the order given (the name in each block). Empty for guidance
+  // that does not come from a library, and for a worker opened before this field.
+  repeated string fragments = 12;
+  // The folder whose library the role was read from: where the person's command ran, and for a child its orchestrator's. Empty for a
+  // worker opened before this field: it reads the library of its own folder.
+  string library_folder = 13;
 }
 
 // How a run ended.

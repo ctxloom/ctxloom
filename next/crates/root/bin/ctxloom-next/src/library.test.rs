@@ -180,3 +180,86 @@ fn test_a_role_with_its_prompts_off_needs_the_setting() {
     };
     assert!(got.prompts_off);
 }
+
+#[test]
+fn test_each_fragment_is_given_in_a_block_with_its_name_and_a_fragment_with_a_premise_like_any_other(
+) {
+    let dir = TestDir::new("library-blocks");
+    let folder = project(dir.path(), SCRIBE);
+    put(
+        &folder.join(".ctxloom/content/bundles/v2/project/fragments/careful.md"),
+        "---\npremise: when the work is risky\n---\nCAREFUL-BODY\n",
+    );
+    let Ok(Found::Yes(got)) = admitted(&libraries(dir.path()), "scribe", &folder, false) else {
+        panic!("not admitted");
+    };
+    assert!(
+        got.guidance
+            .contains("<fragment name=\"project#tone\">\nTONE-BODY\n</fragment>"),
+        "{}",
+        got.guidance
+    );
+    assert!(
+        got.guidance
+            .contains("<fragment name=\"project#careful\">\nCAREFUL-BODY\n</fragment>"),
+        "{}",
+        got.guidance
+    );
+    assert!(
+        !got.guidance.contains("premise"),
+        "no index of what is held back: {}",
+        got.guidance
+    );
+    let mut names = got.fragments.clone();
+    names.sort();
+    assert_eq!(names, ["project#careful", "project#tone"]);
+}
+
+#[test]
+fn test_a_running_agents_block_keeps_its_name_when_a_twin_comes_into_the_library() {
+    let dir = TestDir::new("library-kept");
+    let folder = project(dir.path(), SCRIBE);
+    let libraries = libraries(dir.path());
+    let first = libraries
+        .items("scribe", &folder, &Default::default())
+        .expect("items");
+    let kept = first
+        .iter()
+        .map(|i| (i.reference.clone(), i.name.clone()))
+        .collect();
+    // A second bundle with a fragment of the same short name comes in, and the profile names it.
+    let other = folder.join(".ctxloom/content/bundles/v2/project");
+    put(
+        &other.join("profiles/writing.yaml"),
+        "bundles: [project, other]\n",
+    );
+    let twin = folder.join(".ctxloom/content/bundles/v2/other");
+    put(
+        &twin.join("bundle.yaml"),
+        "schema_version: 4\nversion: 1.0.0\n",
+    );
+    put(&twin.join("fragments/tone.md"), "TWIN-BODY\n");
+    put(&other.join("fragments/tone.md"), "TONE-CORRECTED\n");
+    let now = libraries.items("scribe", &folder, &kept).expect("items");
+    let corrected = now
+        .iter()
+        .find(|i| i.block.contains("TONE-CORRECTED"))
+        .expect("the corrected block");
+    assert_eq!(corrected.name, "project#tone");
+    let twin = now
+        .iter()
+        .find(|i| i.block.contains("TWIN-BODY"))
+        .expect("the twin");
+    assert_ne!(twin.name, "project#tone", "{}", twin.name);
+}
+
+#[test]
+fn test_session_home_host_is_refused_by_name() {
+    let dir = TestDir::new("library-session-home");
+    let folder = project(dir.path(), &format!("{SCRIBE}    session_home: host\n"));
+    let got = admitted(&libraries(dir.path()), "scribe", &folder, false);
+    let Err(Refusal::RoleInvalid { key, .. }) = got else {
+        panic!("{:?}", got.err());
+    };
+    assert_eq!(key, "agents.scribe.session_home");
+}

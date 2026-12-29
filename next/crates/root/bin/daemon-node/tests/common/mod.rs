@@ -292,17 +292,20 @@ impl Config for FakeConfig {
                 role: Self::role(role),
                 guidance: format!("be the {role}"),
                 prompts_off: false,
+                fragments: Vec::new(),
             }),
             // A role whose guidance is one byte more than a text may be.
             "windy" => Ok(Admitted {
                 role: Self::role(role),
                 guidance: "g".repeat(runner_wire::limits::TEXT_LIMIT + 1),
                 prompts_off: false,
+                fragments: Vec::new(),
             }),
             "bold" => Ok(Admitted {
                 role: Self::role(role),
                 guidance: "be bold".to_owned(),
                 prompts_off: !self.claim_prompts_on.load(Ordering::SeqCst),
+                fragments: Vec::new(),
             }),
             other => Err(Refusal::NoSuchRole {
                 role: other.to_owned(),

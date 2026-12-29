@@ -2,6 +2,7 @@
 //! crates: a role of its `agents:` is admitted to a start, with the guidance of its profiles. Files are not converted and not written.
 //! What a role says that ctxloom-next cannot do yet is refused, one thing at a time, and never passed over.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -98,6 +99,23 @@ impl Libraries {
             .map_err(|e| invalid("", &file, "agents", &library.say(&e)))
     }
 
+    /// The fragments that the role is given now, as items, read afresh from the files. `kept` is what a running agent was given
+    /// before (reference to the name in its block): those keep their names. `None` when the role or the library cannot be read now.
+    pub fn items(
+        &self,
+        role: &str,
+        folder: &Path,
+        kept: &BTreeMap<String, String>,
+    ) -> Option<Vec<loadout::Item>> {
+        let (library, _) = self.open(folder)?;
+        let request = RunRequest {
+            agent: role.to_owned(),
+            ..RunRequest::default()
+        };
+        let planned = library.dry_run(&flags(), &request).result.ok()?;
+        Some(items_of(&planned.plan, kept))
+    }
+
     /// The role `role` of the folder's library, admitted: its guidance is the text of its profiles.
     pub fn admit(
         &self,
@@ -120,7 +138,7 @@ impl Libraries {
             agent: role.to_owned(),
             ..RunRequest::default()
         };
-        let planned = library.dry_run(&Flags::default(), &request);
+        let planned = library.dry_run(&flags(), &request);
         let previewed = planned
             .result
             .map_err(|e| invalid(role, &file, "agents", &library.say(&e)))?;
@@ -153,12 +171,40 @@ impl Libraries {
             }
             _ => {}
         }
+        let items = items_of(&plan, &BTreeMap::new());
         Ok(Found::Yes(Box::new(Admitted {
             role: role_body,
-            guidance: plan.context,
+            guidance: items
+                .iter()
+                .map(|item| item.block.as_str())
+                .collect::<Vec<_>>()
+                .join("\n\n"),
             prompts_off: mode == Mode::NoPrompts,
+            fragments: items.into_iter().map(|item| item.name).collect(),
         })))
     }
+}
+
+/// How the library is asked: a fragment with a premise is given at the start like any other (the premise is ignored: there is no index
+/// and no tool to ask for one).
+fn flags() -> Flags {
+    Flags {
+        config_set: vec!["config.premised=always".to_owned()],
+        ..Flags::default()
+    }
+}
+
+/// The plan's fragments as items, in today's order: the order the library composes them in.
+fn items_of(plan: &DryRun, kept: &BTreeMap<String, String>) -> Vec<loadout::Item> {
+    let fragments = plan
+        .fragment_texts
+        .iter()
+        .map(|f| loadout::Fragment {
+            reference: f.reference.clone(),
+            text: f.text.clone(),
+        })
+        .collect();
+    loadout::items(fragments, loadout::todays_order, kept)
 }
 
 fn invalid(role: &str, file: &str, key: &str, problem: &str) -> Refusal {
@@ -198,6 +244,18 @@ fn check(
     }
     // `env`, `auth`, `command`, `network` and `session_home` are not keys that today's schema knows (it refuses them itself, naming
     // the key, above): so nothing is left to pass over here.
+    // The engine's own program is run by the session home of the role; `host` would run it in the person's own home, which only a
+    // trust check allows, and ctxloom-next has none yet.
+    if plan.drive.session_home != "session"
+        || plan
+            .untrusted
+            .iter()
+            .any(|key| key.ends_with("session_home"))
+    {
+        return Err(no("session_home", &["session"]));
+    }
+    // CLOSED BY UNIT 4 (`project trust`): a project's own `permissions` count here without anybody's yes, which the owner has ruled
+    // out. Until the trust of a project is kept, this branch must not join.
     let permissions = plan.permissions.clone();
     Ok((
         permissions.clone(),

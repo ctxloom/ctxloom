@@ -437,6 +437,8 @@ impl World {
                 place: "host".into(),
                 prompts_on: true,
                 ways: vec![Way::Wake, Way::Steer, Way::Urgent, Way::Interrupt],
+                fragments: Vec::new(),
+                library_folder: String::new(),
                 ..Loadout::default()
             })
             .task(Text {

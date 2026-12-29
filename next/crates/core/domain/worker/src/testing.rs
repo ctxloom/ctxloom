@@ -62,6 +62,8 @@ pub fn loadout(role: &str) -> Loadout {
         place: "host".to_string(),
         prompts_on: true,
         ways: vec![Way::Wake, Way::Steer, Way::Urgent, Way::Interrupt],
+        fragments: Vec::new(),
+        library_folder: String::new(),
         ..Loadout::default()
     }
 }

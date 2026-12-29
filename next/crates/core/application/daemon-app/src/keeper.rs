@@ -197,6 +197,7 @@ impl Keeper {
                 role: stored_role(stored),
                 guidance: stored.guidance.clone(),
                 prompts_off: false,
+                fragments: stored.fragments.clone(),
             },
             Err(other) => return Err(other.into()),
         };
@@ -211,6 +212,7 @@ impl Keeper {
             },
             guidance: admitted.guidance,
             prompts_off: !stored.prompts_on,
+            fragments: admitted.fragments,
         };
         // Refused as an opening is: the stored settings leave the prompts off and the setting does not allow it any more.
         if admitted.prompts_off && !settings.allow_prompts_off_on_host {

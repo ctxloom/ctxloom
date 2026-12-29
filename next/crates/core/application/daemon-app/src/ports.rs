@@ -52,6 +52,8 @@ pub struct Admitted {
     pub guidance: String,
     /// The program's own prompts are off, and the setting allowed that on the host.
     pub prompts_off: bool,
+    /// The names in the blocks of the fragments given, in order; none where the guidance does not come from a library.
+    pub fragments: Vec<String>,
 }
 
 /// The settings and the roles, as the files of the data directory say them. A fault in a file is a typed refusal that names it.

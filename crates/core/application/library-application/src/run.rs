@@ -577,6 +577,14 @@ impl Project {
             engine,
             profiles: package.selection.profiles.clone(),
             fragments: package.loaded.clone(),
+            fragment_texts: package
+                .fragments
+                .iter()
+                .map(|d| crate::views::FragmentText {
+                    reference: d.reference.clone(),
+                    text: d.body.clone(),
+                })
+                .collect(),
             tokens: tokens::estimate(&package.context) as u64,
             context: package.context,
             prompt,

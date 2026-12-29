@@ -558,11 +558,13 @@ pub fn loadout_of(admitted: &Admitted, folder: &str, branch: &str) -> Loadout {
         effort: role.effort.clone(),
         settings: role.settings.clone().unwrap_or_default(),
         guidance: admitted.guidance.clone(),
+        fragments: admitted.fragments.clone(),
         place: "host".to_owned(),
         folder: folder.to_owned(),
         branch: branch.to_owned(),
         prompts_on: !admitted.prompts_off,
         ways: Vec::new(),
+        library_folder: String::new(),
     }
 }
 
@@ -648,6 +650,7 @@ pub fn opened_from(facts: &WorkerFacts) -> Opened {
         },
         guidance: loadout.guidance.clone(),
         prompts_off: !loadout.prompts_on,
+        fragments: loadout.fragments.clone(),
     };
     Opened {
         name: facts.name.clone(),

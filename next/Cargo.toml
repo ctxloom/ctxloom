@@ -20,6 +20,7 @@ publish = false
 # This workspace's crates.
 pin-proof = { path = "crates/core/domain/pin-proof" }
 pin-proof-alarm = { path = "crates/core/domain/pin-proof-alarm" }
+loadout = { path = "crates/core/domain/loadout" }
 worker-rules = { path = "crates/core/domain/worker-rules" }
 worker = { path = "crates/core/domain/worker" }
 worker-alarms = { path = "crates/core/domain/worker-alarms" }

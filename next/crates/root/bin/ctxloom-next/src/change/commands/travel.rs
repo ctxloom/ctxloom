@@ -259,17 +259,17 @@ pub fn runs_of(
             .hooks
             .entry(hook.event.clone())
             .or_default()
-            .push(Hook {
-                kind: hook.kind.clone(),
-                command: hook.command.clone(),
-                args: hook.args.clone(),
-                prompt: hook.prompt.clone(),
-                timeout: hook.timeout,
-                is_async: hook.is_async,
-                tool: hook.tool.clone(),
-                matcher: String::new(),
-                on_failure: None,
-            });
+            .push(crate::brings::surface_hook(hook));
+    }
+    // A hook that a profile brings by itself stands in no bundle, and a role whose profile names it is given it at the launch.
+    for profile in bundle.profiles.values() {
+        for (moment, hooks) in profile.hooks.read().unified {
+            inputs
+                .hooks
+                .entry(moment)
+                .or_default()
+                .extend(hooks.iter().map(crate::brings::surface_hook));
+        }
     }
     crate::trust::brought(&inputs, program)
 }

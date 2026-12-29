@@ -453,6 +453,26 @@ async fn ordered(
     }
 }
 
+/// Asks the companions of the run, and amends the order with what they brought. A guard of a companion that the program cannot carry ends
+/// the start as any lost guard does: the inbox says it.
+async fn asked_companions(
+    host: &Host<'_>,
+    args: &Args,
+    asks: &dyn RunnerAsks,
+    hearing: &mut Listener,
+    order: &mut Order,
+) -> Result<super::asked::Held, Failure> {
+    match super::asked::start(host, order).await {
+        Ok(held) => Ok(held),
+        Err(failure) => {
+            if let Some(problem) = super::asked::guard_lost(&failure) {
+                tell_ending(asks, hearing, args, GUARD_LOST_ENDING, &problem).await;
+            }
+            Err(failure)
+        }
+    }
+}
+
 /// What in the files is other than the order says, for what can run or forbid; none where it is the same, or where the library cannot be
 /// read now (the launch says that, and is tried again).
 fn differences(host: &Host<'_>, order: &runner_wire::wire::Order) -> Option<Vec<String>> {
@@ -1473,23 +1493,7 @@ async fn go(args: Args, host: Host<'_>) -> Result<Ended, Failure> {
     let Some(mut order) = ordered(&host, &args, asks.as_ref(), &mut hearing).await? else {
         return Ok(Ended::nothing());
     };
-    let held = match super::asked::start(&host, &mut order).await {
-        Ok(held) => held,
-        Err(failure) => {
-            // A guard of a companion that the program cannot carry ends the start as any lost guard does: the inbox says it.
-            if let Some(problem) = super::asked::guard_lost(&failure) {
-                tell_ending(
-                    asks.as_ref(),
-                    &mut hearing,
-                    &args,
-                    GUARD_LOST_ENDING,
-                    &problem,
-                )
-                .await;
-            }
-            return Err(failure);
-        }
-    };
+    let held = asked_companions(&host, &args, asks.as_ref(), &mut hearing, &mut order).await?;
 
     // This run's own store, with the reactors that act in it.
     let handling = Arc::new(Handling::default());

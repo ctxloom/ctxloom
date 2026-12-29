@@ -7,6 +7,21 @@ use crate::reasons::{expect, wrong, Check};
 use crate::said::KIND_NOTICE;
 use crate::world::{Damaged, World};
 
+/// Until the first run of `worker` is shown ended, or the lists' deadline.
+fn wait_run_ended(w: &mut World, worker: &str) -> Check {
+    let until = std::time::Instant::now() + w.list_wait;
+    loop {
+        let ended = w
+            .worker_info(worker)
+            .map(|i| i.runs.first().is_some_and(|r| r.ended()))
+            .unwrap_or(false);
+        if ended || std::time::Instant::now() >= until {
+            return expect(ended, || format!("the run of {worker} is not shown ended"));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
 pub fn add(t: &mut Vec<Sentence>) {
     records(t);
     set_aside(t);
@@ -418,7 +433,11 @@ fn old_agent(t: &mut Vec<Sentence>) {
             // It is silent (held), and three hours go by on ctxloom's clock: what is waited for is its exit, and its silence says
             // nothing. A worker of a person has nothing that sleeps on the clock, and no time can be waited out there.
             if w.workers.get(&worker).is_some_and(|s| !s.own) {
-                w.pass(std::time::Duration::from_secs(3 * 3600))?;
+                // The loss is on record first, and the alarm for the new start is set after it: time that passes before is time that the
+                // start is then due after (any other sleeper on the clock satisfies `pass`, so a pass that does not wait for the alarm races
+                // with the daemon, and under load the clock has gone three hours when the alarm is set).
+                wait_run_ended(w, &worker)?;
+                w.pass_asleep(std::time::Duration::from_secs(3 * 3600))?;
             }
             Ok(())
         },
@@ -426,17 +445,7 @@ fn old_agent(t: &mut Vec<Sentence>) {
     sentence(t, r#"the daemon has noticed the loss"#, |w, _| {
         // The run's end is on record: the loss was seen by the lock, and not by any silence.
         let worker = w.cur.clone();
-        let until = std::time::Instant::now() + w.list_wait;
-        loop {
-            let ended = w
-                .worker_info(&worker)
-                .map(|i| i.runs.first().is_some_and(|r| r.ended()))
-                .unwrap_or(false);
-            if ended || std::time::Instant::now() >= until {
-                return expect(ended, || format!("the run of {worker} is not shown ended"));
-            }
-            std::thread::sleep(std::time::Duration::from_millis(50));
-        }
+        wait_run_ended(w, &worker)
     });
     sentence(
         t,

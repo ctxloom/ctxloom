@@ -81,6 +81,8 @@ pub fn add(t: &mut Vec<Sentence>) {
     when(t);
     then(t);
     roles(t);
+    roles_then(t);
+    roles_given(t);
     names(t);
 }
 
@@ -183,6 +185,9 @@ fn roles(t: &mut Vec<Sentence>) {
             w.write_library(a.get(1))
         },
     );
+}
+
+fn roles_then(t: &mut Vec<Sentence>) {
     sentence(
         t,
         r#"the output lists these five items, each with the bundle it comes from"#,
@@ -221,6 +226,9 @@ fn roles(t: &mut Vec<Sentence>) {
             || format!("the server does not say what it runs: {items:?}"),
         )
     });
+}
+
+fn roles_given(t: &mut Vec<Sentence>) {
     sentence(
         t,
         r#"the agent was given what the output lists, and no more"#,
@@ -262,7 +270,7 @@ fn roles(t: &mut Vec<Sentence>) {
             }
             let hooks = started_with(w, &worker, "--settings");
             expect(
-                hooks.contains("acme-check") == !given("hook").is_empty(),
+                hooks.contains("acme-check") != given("hook").is_empty(),
                 || {
                     format!(
                         "the hooks listed as given: {:?}; the agent's hooks: {hooks}",
@@ -278,7 +286,7 @@ fn roles(t: &mut Vec<Sentence>) {
                 let has = files
                     .iter()
                     .any(|f| f.starts_with(folder) && f.contains(name));
-                expect(has == !given(kind).is_empty(), || {
+                expect(has != given(kind).is_empty(), || {
                     format!("the {kind} {name}: listed as given {:?}, in the agent's home {has}: {files:?}", given(kind))
                 })?;
             }

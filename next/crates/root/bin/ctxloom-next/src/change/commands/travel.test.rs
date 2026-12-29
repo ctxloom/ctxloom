@@ -704,3 +704,30 @@ fn test_a_project_that_was_trusted_is_asked_again_after_an_import_that_adds_some
         "the project is trusted still, with a hook that she was not shown"
     );
 }
+
+/// A bundle that holds something that cannot be carried: a link inside a folder of it.
+fn with_a_link(rig: &Rig) {
+    let folder = rig.rules().parent().unwrap().to_path_buf();
+    std::os::unix::fs::symlink(rig.rules(), folder.join("alias.md")).unwrap();
+}
+
+#[test]
+fn test_a_bundle_with_something_that_cannot_be_carried_is_refused_by_name_and_nothing_is_made_in_part(
+) {
+    let rig = rig("travel-uncarriable");
+    with_a_link(&rig);
+    let other = other_project(&rig);
+    let out = rig.dir.path().join("out");
+    let writing = rig.writing(|t| t.to_string(), &Quiet);
+
+    let exported = export(&writing, "house", out.to_str().unwrap());
+    let moved = move_to(&writing, ("house", other.to_str().unwrap(), true), NO_WORD);
+
+    for refused in [exported.map(|_| ()), moved.map(|_| ())] {
+        let said = crate::messages::say(&refused.unwrap_err());
+        assert!(said.contains("alias.md"), "{said}");
+    }
+    assert!(!out.join("house.zip").exists(), "no archive in part");
+    assert!(rig.rules().exists(), "nothing was taken away");
+    assert!(!other.join(".ctxloom").join(bundle_path("house")).exists());
+}

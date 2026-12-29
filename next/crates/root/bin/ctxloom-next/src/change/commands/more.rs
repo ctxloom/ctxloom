@@ -41,41 +41,70 @@ pub(super) fn may_be_made(name: &str) -> Result<(), ChangeError> {
     Ok(())
 }
 
-/// Every file below `dir`, by path below it, with whether it runs; links are not followed.
-pub(super) fn tree_of(writing: &Writing<'_>, dir: &Path, below: &str, into: &mut Vec<Put>) {
+/// Every file below `dir`, by path below it, with whether it runs; links are not followed. Whatever cannot be carried (a link, a
+/// socket, a name that is not text, a folder or file that cannot be read) is an error that names it: nothing is carried in part.
+pub(super) fn tree_of(
+    writing: &Writing<'_>,
+    dir: &Path,
+    below: &str,
+    into: &mut Vec<Put>,
+) -> Result<(), ChangeError> {
     let here = if below.is_empty() {
         dir.to_path_buf()
     } else {
         dir.join(below)
     };
-    let Ok(entries) = writing.fs.read_dir(&here) else {
-        return;
+    let uncarried = |path: &str, why: &str| {
+        refused(format!(
+            "{}: {why}, so it cannot be carried; nothing was done",
+            plain::line(path)
+        ))
+    };
+    let entries = match writing.fs.read_dir(&here) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(uncarried(&here.display().to_string(), &e.to_string())),
     };
     for entry in entries {
+        let Some(name) = entry.name.to_str() else {
+            return Err(uncarried(
+                &entry.name.to_string_lossy(),
+                "a name that is not text",
+            ));
+        };
         let path = match below.is_empty() {
-            true => entry.name.to_string_lossy().into_owned(),
-            false => format!("{below}/{}", entry.name.to_string_lossy()),
+            true => name.to_owned(),
+            false => format!("{below}/{name}"),
         };
         match entry.kind {
-            file_system::Kind::Dir => tree_of(writing, dir, &path, into),
+            file_system::Kind::Dir => tree_of(writing, dir, &path, into)?,
             file_system::Kind::File => {
+                let at = dir.join(&path);
                 let executable = writing
                     .fs
-                    .metadata(&dir.join(&path))
+                    .metadata(&at)
                     .map(|m| m.executable)
-                    .unwrap_or(false);
-                if let Ok(bytes) = writing.fs.read(&dir.join(&path)) {
-                    into.push(Put {
-                        path,
-                        bytes,
-                        executable,
-                    });
-                }
+                    .map_err(|e| uncarried(&path, &e.to_string()))?;
+                let bytes = writing
+                    .fs
+                    .read(&at)
+                    .map_err(|e| uncarried(&path, &e.to_string()))?;
+                into.push(Put {
+                    path,
+                    bytes,
+                    executable,
+                });
             }
-            _ => {}
+            _ => {
+                return Err(uncarried(
+                    &path,
+                    "neither a file nor a folder (a link, for one)",
+                ))
+            }
         }
     }
     into.sort_by(|a, b| a.path.cmp(&b.path));
+    Ok(())
 }
 
 /// A bundle that only ctxloom brings: the project has none of the name, and what ships has one.
@@ -153,7 +182,7 @@ pub(super) fn bundle(
             let app = writing.here()?;
             let source = app.join(bundle_path(&from));
             let mut files = Vec::new();
-            tree_of(writing, &source, "", &mut files);
+            tree_of(writing, &source, "", &mut files)?;
             if files.is_empty() {
                 // ctxloom's own bundle is not in the project's files: it is what ctxloom ships, and a copy of it hides it.
                 files = library::builtin::files(&from)
@@ -227,7 +256,7 @@ pub(super) fn skill(
                     .join(from_name),
                 "",
                 &mut files,
-            );
+            )?;
             if files.is_empty() {
                 return Err(refused(format!("{from}: there is no such skill")));
             }

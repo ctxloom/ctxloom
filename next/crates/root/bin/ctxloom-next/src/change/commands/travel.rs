@@ -302,7 +302,7 @@ pub(super) fn export(writing: &Writing<'_>, name: &str, to: &str) -> Result<Repo
     let app = writing.here()?;
     let source = app.join(bundle_path(name));
     let mut files = Vec::new();
-    tree_of(writing, &source, "", &mut files);
+    tree_of(writing, &source, "", &mut files)?;
     if files.is_empty() {
         return Err(refused(format!(
             "{name}: there is no such bundle in the project to export"
@@ -534,7 +534,7 @@ fn import_with_word(
     let (name, there, yes, files) = (*name, *there, *yes, *files);
     let existing = if there {
         let mut old = Vec::new();
-        tree_of(writing, &app.join(bundle_path(name)), "", &mut old);
+        tree_of(writing, &app.join(bundle_path(name)), "", &mut old)?;
         old
     } else {
         Vec::new()
@@ -629,7 +629,7 @@ pub(super) fn move_to(
     }
     let app = writing.here()?;
     let mut files = Vec::new();
-    tree_of(writing, &app.join(bundle_path(name)), "", &mut files);
+    tree_of(writing, &app.join(bundle_path(name)), "", &mut files)?;
     if files.is_empty() {
         return Err(refused(format!(
             "{name}: there is no such bundle in the project to move; ctxloom's own cannot be moved"
@@ -682,7 +682,7 @@ pub(super) fn move_to(
         writing.make(&there, &lands, (), Vec::new())?;
         // Whole before anything is taken away: what is there is read back and compared with what was read here.
         let mut back = Vec::new();
-        tree_of(writing, &there.join(bundle_path(name)), "", &mut back);
+        tree_of(writing, &there.join(bundle_path(name)), "", &mut back)?;
         match same_files(&files, &back) {
             true => Ok(()),
             false => Err(refused(format!(

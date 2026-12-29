@@ -35,7 +35,7 @@ fn the_clock_goes_to_the_restart_the_program_says_and_not_to_a_sleeper_a_few_sec
         .expect("mkfifo")
         .success());
     // The list says when the program starts again at its look; the program's alarm is set when the list was looked at.
-    let list = json!([{"name": WORKER, "state": "starts again", "state_kind": "starts-again", "at": at(5).since_epoch().as_secs(), "tries": 1}]);
+    let list = json!([{"name": WORKER, "state": "starts again", "state_kind": "starts-again", "at": next_acceptance::said::rfc3339_text(at(5).since_epoch().as_secs()), "tries": 1}]);
     std::fs::write(dir.join("list"), list.to_string()).expect("file");
     let script = format!(
         "#!/bin/sh\nD='{d}'\ncase \"$*\" in\n\"worker list --format json\") [ -f \"$D/fired\" ] || {{ touch \"$D/fired\"; echo go > \"$D/said\"; }}; cat \"$D/list\";;\n*) exit 0;;\nesac\n",

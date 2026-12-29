@@ -16,6 +16,7 @@ mod health;
 mod hook_input;
 mod keeper;
 mod library;
+mod look;
 mod messages;
 mod person;
 mod project;
@@ -29,6 +30,7 @@ mod status;
 mod supervise;
 mod switch;
 mod trust;
+mod version;
 mod wake;
 
 use std::path::PathBuf;
@@ -97,6 +99,49 @@ enum Command {
         #[command(subcommand)]
         command: ProjectCommand,
     },
+    /// The roles of this folder: `list`, `show`. Nothing is started, and the daemon is not asked.
+    Role {
+        #[command(subcommand)]
+        command: look::RoleCommand,
+    },
+    /// The profiles of the library: `list`, `show`.
+    Profile {
+        #[command(subcommand)]
+        command: look::ProfileCommand,
+    },
+    /// The bundles of the library: `list`.
+    Bundle {
+        #[command(subcommand)]
+        command: look::BundleCommand,
+    },
+    /// The programs that a role can name: `list`.
+    Program {
+        #[command(subcommand)]
+        command: look::ProgramCommand,
+    },
+    /// The fragments of the library: `list`, `search`, `show`.
+    Fragment {
+        #[command(subcommand)]
+        command: look::ItemCommand,
+    },
+    /// The commands that the library's bundles bring for the agent's program: `list`, `search`, `show`.
+    #[command(name = "command")]
+    Prompt {
+        #[command(subcommand)]
+        command: look::ItemCommand,
+    },
+    /// The skills of the library: `list`, `search`, `show`.
+    Skill {
+        #[command(subcommand)]
+        command: look::ItemCommand,
+    },
+    /// The servers that the library's bundles bring: `list`, `search`, `show`.
+    Server {
+        #[command(subcommand)]
+        command: look::ItemCommand,
+    },
+    /// The version of this program and the number of the form of its JSON.
+    Version,
     /// The settings.
     Config {
         #[command(subcommand)]
@@ -418,6 +463,57 @@ fn project_trust(
     Ok(ExitCode::SUCCESS)
 }
 
+/// A command that looks at the library: in this process, from the files, with no daemon.
+fn look_at(
+    fs: &Arc<dyn Fs>,
+    places: &Places,
+    env: &EnvSnapshot,
+    json: bool,
+    run: impl FnOnce(&look::Ctx<'_>) -> Result<look::Looked, Failure>,
+) -> Result<ExitCode, Failure> {
+    let ctx = look::Ctx {
+        fs,
+        places,
+        env,
+        json,
+        terminal: std::io::IsTerminal::is_terminal(&std::io::stdout()),
+    };
+    run(&ctx)?.print()
+}
+
+/// The commands that look at the library.
+fn look_command(
+    command: Command,
+    fs: &Arc<dyn Fs>,
+    places: &Places,
+    env: &EnvSnapshot,
+    json: bool,
+) -> Result<ExitCode, Failure> {
+    use look::Which;
+    look_at(fs, places, env, json, |ctx| match command {
+        Command::Role { command } => look::roles_run(ctx, command),
+        Command::Profile {
+            command: look::ProfileCommand::List,
+        } => look::profiles::list(ctx),
+        Command::Profile {
+            command: look::ProfileCommand::Show { name },
+        } => look::profiles::show(ctx, &name),
+        Command::Program { command } => look::profiles::programs(ctx, command),
+        Command::Bundle {
+            command: look::BundleCommand::List,
+        } => look::bundles::list(ctx),
+        Command::Fragment { command } => look::items::run(ctx, Which::Fragment, command),
+        Command::Prompt { command } => look::items::run(ctx, Which::Command, command),
+        Command::Skill { command } => look::items::run(ctx, Which::Skill, command),
+        Command::Server { command } => look::items::run(ctx, Which::Server, command),
+        _ => unreachable!("only the commands that look are handed here"),
+    })
+}
+
+#[allow(
+    clippy::too_many_lines,
+    reason = "one arm for each command of the program, each handing over at once"
+)]
 /// The commands that the daemon and the supervisor are, which wait on a runtime of their own making.
 async fn dispatch(cli: Cli, env: &EnvSnapshot, fs: Arc<dyn Fs>) -> Result<ExitCode, Failure> {
     let places = Places::resolve(cli.data.as_deref(), env).map_err(boxed)?;
@@ -513,6 +609,18 @@ async fn dispatch(cli: Cli, env: &EnvSnapshot, fs: Arc<dyn Fs>) -> Result<ExitCo
                 env,
             )
             .await
+        }
+        Command::Role { .. }
+        | Command::Profile { .. }
+        | Command::Program { .. }
+        | Command::Bundle { .. }
+        | Command::Fragment { .. }
+        | Command::Prompt { .. }
+        | Command::Skill { .. }
+        | Command::Server { .. } => look_command(cli.command, &fs, &places, env, json),
+        Command::Version => {
+            print!("{}", version::say(json));
+            Ok(ExitCode::SUCCESS)
         }
         Command::Mcp { .. } | Command::Hook { .. } | Command::Runner { .. } => {
             unreachable!("the agent's commands are run before the runtime")

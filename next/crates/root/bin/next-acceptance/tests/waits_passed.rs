@@ -22,7 +22,7 @@ use worker_ports::Clock;
 const WORKER: &str = "brisk-copper-moth";
 
 fn list_of(kind: &str, at: Option<u64>) -> String {
-    json!([{"name": WORKER, "role": "developer", "state": kind, "state_kind": kind, "at": at, "tries": 1}])
+    json!([{"name": WORKER, "role": "developer", "state": kind, "state_kind": kind, "at": at.map(next_acceptance::said::rfc3339_text), "tries": 1}])
         .to_string()
 }
 

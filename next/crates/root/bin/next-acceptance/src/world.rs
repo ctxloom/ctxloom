@@ -38,8 +38,17 @@ pub struct Run {
     pub ready: bool,
 }
 
+/// What the scenarios that look at the library keep between their steps: the kind and name of the item they are about, and the answers
+/// of the commands that looked, each with the words it was asked in.
+#[derive(Default)]
+pub struct Looking {
+    pub item: Option<(String, String)>,
+    pub answers: Vec<(String, Ran)>,
+}
+
 pub struct World {
     pub d: Driver,
+    pub looking: Looking,
     pub workers: BTreeMap<String, Worker>,
     plans: BTreeMap<String, Value>,
     pub last: Option<Ran>,
@@ -107,6 +116,7 @@ impl World {
     pub fn new() -> World {
         let mut world = World {
             d: Driver::new(),
+            looking: Looking::default(),
             workers: BTreeMap::new(),
             plans: BTreeMap::new(),
             last: None,

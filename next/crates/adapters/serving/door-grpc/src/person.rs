@@ -94,11 +94,12 @@ fn kind_out(kind: EntryKind) -> wire::EntryKind {
     }
 }
 
+/// A refusal of the port as the door says it on the wire: what a command that works from the files alone also says, in the same words.
 #[allow(
     clippy::too_many_lines,
     reason = "one arm for each refusal of the port, each naming the fields that its sentence needs"
 )]
-fn refused(refusal: Refusal) -> wire::Refused {
+pub fn refused(refusal: Refusal) -> wire::Refused {
     use wire::Reason as R;
     let mut out = wire::Refused::default();
     let mut reason = |r: R| out.reason = r as i32;

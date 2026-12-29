@@ -24,8 +24,13 @@ use crate::companions::{Asked, By, Registered};
 
 /// The only engine ctxloom-next drives.
 pub(crate) const ENGINE: &str = "claude-code";
+/// The programs of today's ctxloom that this one does not have, with the credential types each declares: known to the reader of the
+/// file so that a role that names one is refused by name, and no role that names one is ever given anything. [inferred] Not support: a
+/// role of one of them is refused at its admission (`admit`), before anything else of it is read.
+const OTHER_PROGRAMS: [(&str, [&str; 3]); 1] = [("opencode", ["provider-keys", "login", "none"])];
+
 /// The program that engine is run as, when the role names none.
-const PROGRAM: &str = "claude";
+pub(crate) const PROGRAM: &str = "claude";
 
 /// Where the libraries are looked for: the user's data directory of today's program (its home library) and the folders given.
 pub struct Libraries {
@@ -93,6 +98,24 @@ pub(crate) fn passed_over_keys(layers: &[String], role: &str) -> Vec<&'static st
         .collect()
 }
 
+/// Whether a layer's text names `role` directly under `agents:`.
+fn says_role(text: &str, role: &str) -> bool {
+    let header = format!("  {role}:");
+    let mut in_agents = false;
+    for line in text.lines() {
+        let body = line.trim_start();
+        if body.is_empty() || body.starts_with('#') {
+            continue;
+        }
+        match line.len() - body.len() {
+            0 => in_agents = body == "agents:",
+            2 if in_agents && line.trim_end() == header => return true,
+            _ => {}
+        }
+    }
+    false
+}
+
 /// Which layers of the folder's configuration are read.
 pub(crate) enum View {
     /// All of them.
@@ -154,6 +177,10 @@ impl Libraries {
         self.fs.as_ref()
     }
 
+    pub(crate) fn fs_arc(&self) -> &Arc<dyn Fs> {
+        &self.fs
+    }
+
     pub fn new(
         fs: Arc<dyn Fs>,
         home: PathBuf,
@@ -194,9 +221,16 @@ impl Libraries {
         view: View,
     ) -> Option<(Library, PathBuf)> {
         let (files, path) = self.files_of(folder, home)?;
-        let declared = Declared {
-            engines: vec![self.program.declared()],
-        };
+        // The file is read with the names of the programs that other ctxloom programs have, so that a role of one of them is a role that
+        // is refused by itself (`admit`) and the roles of the program that is here are read. They are not carried: a role that names one
+        // never starts here.
+        let mut engines = vec![self.program.declared()];
+        engines.extend(
+            OTHER_PROGRAMS
+                .iter()
+                .map(|(name, auth)| engine_ports::DeclaredEngine::new(name, auth)),
+        );
+        let declared = Declared { engines };
         let files: Arc<dyn ConfigFiles> = match view {
             View::Whole => Arc::new(files),
             View::PersonsOwn { bare } => crate::trust::WithoutProject::of(Arc::new(files), bare),
@@ -241,6 +275,29 @@ impl Libraries {
             .unwrap_or_default()
     }
 
+    /// The configuration file of the folder's project, as it is shown.
+    fn project_file(&self, folder: &Path, home: &Path) -> String {
+        self.open(folder, home)
+            .map(|(_, app)| app.join("config.yaml").display().to_string())
+            .unwrap_or_default()
+    }
+
+    /// Whether the project's own configuration file says the role under its `agents:`, as its text says it.
+    pub(crate) fn project_says(&self, folder: &Path, home: &Path, role: &str) -> bool {
+        let Some((files, _)) = self.files_of(folder, home) else {
+            return false;
+        };
+        let Some(project) = files.project_layer_path() else {
+            return false;
+        };
+        files.layers().is_ok_and(|layers| {
+            layers
+                .iter()
+                .filter(|layer| layer.path == project)
+                .any(|layer| says_role(&layer.text, role))
+        })
+    }
+
     /// The folder's `agents:`, as the binding of each says it; a library that cannot be read is an error naming its file.
     pub(crate) fn rows(&self, folder: &Path, home: &Path) -> Result<Vec<AgentRow>, Refusal> {
         let Some((library, app)) = self.open(folder, home) else {
@@ -270,7 +327,7 @@ impl Libraries {
     }
 
     /// The role's library as the files say it now, with the companions that were asked joined to its bundles.
-    fn materials_of(
+    pub(crate) fn materials_of(
         &self,
         library: &Library,
         flags: &Flags,
@@ -592,6 +649,17 @@ impl Libraries {
             });
         };
         let roles: Vec<String> = rows.iter().map(|row| row.name.clone()).collect();
+        // A role of a program that is not here is refused by itself, before anything of it is read; a role that cannot be read never
+        // comes back with fewer restrictions than a refusal.
+        if !row.engine.is_empty() && row.engine != ENGINE {
+            return Err(Refusal::RoleInvalid {
+                role: role.to_owned(),
+                file: self.project_file(folder, home),
+                key: format!("agents.{role}.engine"),
+                allowed: vec![ENGINE.to_owned()],
+                problem: "library-not-supported".to_owned(),
+            });
+        }
         let Some((library, app)) = self.open(folder, home) else {
             return Ok(Found::No { roles });
         };

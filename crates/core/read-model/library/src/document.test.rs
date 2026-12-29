@@ -258,6 +258,19 @@ fn test_an_unknown_key_is_refused_in_every_closed_place() {
     }
 }
 
+/// A hook of a bundle has no key for what its failure means: `on_failure` is refused as an unknown key, so no bundle can say it until the
+/// schema has the key.
+#[test]
+fn test_a_hook_has_no_on_failure_key_today() {
+    let said = refused(
+        "version: \"1.0.0\"\nhooks:\n  pre_shell:\n    - command: x\n      on_failure: deny\n",
+    );
+    assert!(
+        said.contains("on_failure") && said.contains("hooks.pre_tool[]"),
+        "{said}"
+    );
+}
+
 /// An MCP server needs exactly one of command, url or served_by, with a usable URL scheme
 /// and served_by value; none or several are refused with the matching message.
 #[test]

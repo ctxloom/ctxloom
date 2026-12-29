@@ -8,6 +8,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+hook-entries.workspace = true
 coded-diagnostic.workspace = true
 secret-mask.workspace = true
 tidemark.workspace = true

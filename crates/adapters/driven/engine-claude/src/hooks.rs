@@ -9,20 +9,15 @@ use surface_ports::{Hook, Json, JsonOp, SurfaceError};
 /// callback so it decodes the payload with this engine's codec.
 const ENGINE: &str = crate::NAME;
 
-/// Claude's native event for each unified one, and the matcher an event
-/// narrowed by its name carries.
+/// Claude's native event for each unified one, and the matcher an event narrowed by its name carries. The moments that authors' hooks
+/// are written for are `hook_entries`' (one table, not two); what is left here is the rest of the events that ctxloom's own callbacks
+/// are installed at.
 fn route(unified: &str) -> Option<(&'static str, Option<&'static str>, bool)> {
+    if let Some(moment) = hook_entries::Moment::parse(unified) {
+        let route = hook_entries::route(ENTRIES_ENGINE, moment);
+        return Some((route.event, route.matcher, route.takes_matcher));
+    }
     Some(match unified {
-        "pre_tool" => ("PreToolUse", None, true),
-        "post_tool" => ("PostToolUse", None, true),
-        "session_start" => ("SessionStart", None, true),
-        "session_end" => ("SessionEnd", None, true),
-        // Stop and UserPromptSubmit take no matcher: neither has a tool.
-        "turn_end" => ("Stop", None, false),
-        "turn_start" => ("UserPromptSubmit", None, false),
-        "pre_shell" => ("PreToolUse", Some(SHELL), true),
-        "post_file_edit" => ("PostToolUse", Some(FILE_EDIT), true),
-        "permission_ask" => ("PermissionRequest", None, true),
         // Neither carries a tool matcher: the whole batch, the whole message.
         "post_tool_batch" => ("PostToolBatch", None, false),
         "message_display" => ("MessageDisplay", None, false),
@@ -46,18 +41,12 @@ fn route(unified: &str) -> Option<(&'static str, Option<&'static str>, bool)> {
     })
 }
 
-const SHELL: &str = "Bash|PowerShell";
-const FILE_EDIT: &str = "Edit|Write|MultiEdit|NotebookEdit";
-const SKILL: &str = "Skill";
+/// The engine `hook_entries` writes this crate's entries for.
+const ENTRIES_ENGINE: hook_entries::Engine = hook_entries::Engine::ClaudeCode;
 
 /// Claude's matcher for a tool class.
 fn matcher_of(class: &str) -> Option<&'static str> {
-    match class {
-        "shell" => Some(SHELL),
-        "file_edit" => Some(FILE_EDIT),
-        "skill" => Some(SKILL),
-        _ => None,
-    }
+    hook_entries::tool_matcher(ENTRIES_ENGINE, class)
 }
 
 /// The hook as `settings.json` spells it; the type defaults to `command`.
@@ -66,7 +55,76 @@ fn value(hook: &Hook) -> Json {
     if hook.is_async {
         members.push(("async", Json::Bool(true)));
     }
+    // A failure of the hook is a no, where its author or its caller said so (Claude's own default is to go on).
+    if hook.on_failure == Some(hook_entries::OnFailure::Deny) {
+        members.push(("onFailure", Json::text("block")));
+    }
     Json::object(members)
+}
+
+/// Where the hook `hook` of the unified event `unified` is written: the native event and the matcher of its group; none for an event
+/// that claude has no native form of. An author's hook at one of the moments `hook_entries` knows is placed by it; ctxloom's own
+/// callbacks are not, they stand at the events of [`route`].
+fn placed(
+    unified: &str,
+    hook: &Hook,
+) -> Result<Option<(&'static str, Option<String>)>, SurfaceError> {
+    let unsupported = |what: String| SurfaceError::Unsupported {
+        engine: ENGINE.to_string(),
+        what,
+    };
+    let name = if hook.command.is_empty() {
+        &hook.prompt
+    } else {
+        &hook.command
+    };
+    if !hook.is_callback() && hook_entries::Moment::parse(unified).is_some() {
+        let one = hook_entries::Hook {
+            name: name.clone(),
+            moment: unified.to_string(),
+            tool: Some(hook.tool.clone()).filter(|t| !t.is_empty()),
+            matcher: Some(hook.matcher.clone()).filter(|m| !m.is_empty()),
+            on_failure: hook.on_failure,
+        };
+        let mut placed = hook_entries::place(ENTRIES_ENGINE, &[one]);
+        return match (placed.entries.pop(), placed.gaps.pop()) {
+            (Some(entry), _) => Ok(Some((entry.event, entry.matcher))),
+            (None, Some(gap)) => Err(unsupported(gap_text(unified, name, &gap.kind))),
+            (None, None) => Ok(None),
+        };
+    }
+    let Some((event, default, _)) = route(unified) else {
+        return Ok(None);
+    };
+    let matcher = if !hook.matcher.is_empty() {
+        Some(hook.matcher.clone())
+    } else if !hook.tool.is_empty() {
+        let class = matcher_of(&hook.tool).ok_or_else(|| {
+            unsupported(gap_text(
+                unified,
+                name,
+                &hook_entries::GapKind::NoSuchTool {
+                    tool: hook.tool.clone(),
+                },
+            ))
+        })?;
+        Some(class.to_string())
+    } else {
+        default.map(str::to_string)
+    };
+    Ok(Some((event, matcher)))
+}
+
+/// What a gap says, for the refusal of a launch that was handed what it cannot carry.
+pub(crate) fn gap_text(unified: &str, name: &str, kind: &hook_entries::GapKind) -> String {
+    match kind {
+        hook_entries::GapKind::NoSuchTool { tool } => format!(
+            "it has no {tool:?} tool, so the {unified} hook {name:?} cannot be narrowed to it"
+        ),
+        hook_entries::GapKind::NoSuchMoment { moment } => {
+            format!("it has no {moment:?} moment, so the hook {name:?} cannot be placed")
+        }
+    }
 }
 
 /// Each hook as a claim on its entry in the group its matcher selects, a
@@ -77,31 +135,16 @@ pub(crate) fn ops(
 ) -> Result<Vec<JsonOp>, SurfaceError> {
     let mut ops: Vec<JsonOp> = Vec::new();
     for (unified, list) in hooks {
-        let Some((event, default, takes_matcher)) = route(unified) else {
-            continue;
-        };
+        let takes_matcher = hook_entries::Moment::parse(unified)
+            .map(|m| hook_entries::route(ENTRIES_ENGINE, m).takes_matcher)
+            .or_else(|| route(unified).map(|(_, _, takes)| takes));
         for hook in list {
-            let matcher = if !hook.matcher.is_empty() {
-                Some(hook.matcher.clone())
-            } else if !hook.tool.is_empty() {
-                Some(
-                    matcher_of(&hook.tool)
-                        .ok_or_else(|| SurfaceError::Unsupported {
-                            engine: ENGINE.to_string(),
-                            what: format!(
-                                "it has no {:?} tool, so the {unified} hook {:?} cannot be narrowed to it",
-                                hook.tool,
-                                if hook.command.is_empty() { &hook.prompt } else { &hook.command }
-                            ),
-                        })?
-                        .to_string(),
-                )
-            } else {
-                default.map(str::to_string)
+            let Some((event, matcher)) = placed(unified, hook)? else {
+                continue;
             };
             let op = JsonOp::HookEntry {
                 event: event.to_string(),
-                matcher: matcher.filter(|_| takes_matcher),
+                matcher: matcher.filter(|_| takes_matcher.unwrap_or(false)),
                 value: value(&hook.installed_as(ENGINE, event, program)),
             };
             // A hook routed twice is claimed once.

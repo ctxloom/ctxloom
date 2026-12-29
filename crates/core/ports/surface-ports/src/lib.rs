@@ -119,6 +119,9 @@ pub struct Hook {
     pub tool: String,
     /// The engine's own matcher, which wins over a class.
     pub matcher: String,
+    /// What the hook's failure means: filled by the caller (ctxloom's own callbacks and a hook whose author set nothing leave it
+    /// unset, which is allow).
+    pub on_failure: Option<hook_entries::OnFailure>,
 }
 
 impl Hook {

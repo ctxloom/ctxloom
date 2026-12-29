@@ -710,3 +710,52 @@ fn trusting_in_a_home_without_a_settings_file_makes_one() {
     let got = read_settings(&fs(), &dir.path().join("fresh")).unwrap();
     assert_eq!(got.trusted.len(), 1);
 }
+
+// --- the guards that the person lets be lost (AGENT-GUARD-001) -----------------------------------------------------------------
+
+#[test]
+fn no_role_may_lose_a_guard_unless_the_persons_own_file_names_it() {
+    let dir = TestDir::new("worker-config-guards");
+    let settings = read_settings(&fs(), dir.path()).unwrap();
+    assert!(settings.allow_lost_guards_for.is_empty());
+    let listed = settings.listing();
+    let line = listed
+        .iter()
+        .find(|s| s.name == "guards.allow-lost-for")
+        .unwrap();
+    assert_eq!(line.value, SettingValue::List(Vec::new()));
+    assert!(line.file.is_none());
+    write(
+        &dir,
+        "config.json",
+        r#"{"guards.allow-lost-for":["developer","reviewer"]}"#,
+    );
+    let settings = read_settings(&fs(), dir.path()).unwrap();
+    assert_eq!(settings.allow_lost_guards_for, ["developer", "reviewer"]);
+    assert_eq!(
+        settings
+            .listing()
+            .iter()
+            .find(|s| s.name == "guards.allow-lost-for")
+            .unwrap()
+            .file
+            .as_deref(),
+        Some(dir.path().join("config.json").as_path())
+    );
+}
+
+#[test]
+fn a_guards_setting_that_is_no_list_of_role_names_is_an_error_naming_the_key() {
+    let dir = TestDir::new("worker-config-guards-bad");
+    for text in [
+        r#"{"guards.allow-lost-for":"developer"}"#,
+        r#"{"guards.allow-lost-for":[""]}"#,
+        r#"{"guards.allow-lost-for":["a/b"]}"#,
+        r#"{"guards.allow-lost-for":[1]}"#,
+    ] {
+        write(&dir, "config.json", text);
+        let error = read_settings(&fs(), dir.path()).unwrap_err();
+        assert_eq!(error.code(), "worker-config-bad-value", "{text}");
+        assert_eq!(error.parts().1, "guards.allow-lost-for", "{text}");
+    }
+}

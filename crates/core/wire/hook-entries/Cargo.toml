@@ -1,0 +1,11 @@
+[package]
+name = "hook-entries"
+version = "0.1.0"
+description = "Hooks in, one engine's hook entries and what that engine cannot carry out, by name. Pure, and it names nothing of ctxloom: no dependency, so that it can move into a hooks manager unchanged"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

@@ -1001,10 +1001,15 @@ async fn body_hooks(
 
 /// Claude's adapter, its hooks and its tools calling this very program by its path: the name `ctxloom` is the installed one's, or
 /// none, and the agent finds the program that runs it wherever its PATH goes.
-fn claude_here() -> Claude {
-    match std::env::current_exe() {
+fn claude_here(host: &Host<'_>) -> Claude {
+    let engine = match std::env::current_exe() {
         Ok(path) => Claude::calling(&path.display().to_string()).refusing_blocked_prompts(),
         Err(_) => Claude::new(),
+    };
+    // Her own plugins are in every worker (AGENT-PLUGIN-001), read at each start so that one she installs later is in the next.
+    match super::plugins::of_person(host.env, host.fs.as_ref()) {
+        Some(plugins) => engine.with_person_plugins(plugins),
+        None => engine,
     }
 }
 
@@ -1018,7 +1023,7 @@ fn make_body(
 ) -> Arc<RunnerBody> {
     let user_home = host.env.home().map_or_else(PathBuf::new, PathBuf::from);
     let equipment = Equipment {
-        program: Arc::new(claude_here()),
+        program: Arc::new(claude_here(host)),
         wake: Arc::new(engine_claude::TerminalWake),
         launcher: Arc::new(HostLauncher::default()),
         ending: Arc::new(HostEnding::with_moments(
@@ -1029,7 +1034,7 @@ fn make_body(
             places: host.places.clone(),
             fs: Arc::clone(&host.fs),
             homes: WorkerHomes::new(host.places.clone(), Arc::clone(&host.fs)),
-            engine: Arc::new(claude_here()),
+            engine: Arc::new(claude_here(host)),
             door: Arc::clone(door),
             user_home,
             more: host.agent_env.clone(),

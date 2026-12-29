@@ -319,10 +319,28 @@ impl Driver {
         let Some(stand_in) = &self.stand_in else {
             return;
         };
-        if self.real_agent {
-            return;
-        }
         let mut picks = String::new();
+        // A real agent is the one program that the test names for its roles by their model (`library.model`): the real `claude`, found on
+        // the path beyond this folder. Every other agent (an orchestrator that a test needs) is still the stand-in.
+        if self.real_agent {
+            let Some(model) = self.library.model.as_deref() else {
+                return;
+            };
+            let path = std::env::var("PATH").unwrap_or_default();
+            let Some(real) = path
+                .split(':')
+                .filter(|d| !d.is_empty() && Path::new(d) != self.bin)
+                .map(|d| Path::new(d).join("claude"))
+                .find(|p| p.exists())
+            else {
+                return;
+            };
+            picks.push_str(&format!(
+                "      '{}') exec '{}' \"$@\" ;;\n",
+                model.replace('\'', ""),
+                real.display()
+            ));
+        }
         for (role, program) in self.own_programs() {
             // A program that is not there is the failure of that program's own start, not of this script: see `env_for`.
             picks.push_str(&format!(

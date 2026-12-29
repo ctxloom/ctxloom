@@ -154,7 +154,7 @@ pub struct Driver {
     pub test: PathBuf,
     pub bin: PathBuf,
     program: Option<PathBuf>,
-    stand_in: Option<PathBuf>,
+    stand_in: PathBuf,
     pub clock: SharedClock,
     pub moments: TestMoments,
     pub names: Vec<String>,
@@ -195,6 +195,17 @@ fn sibling(name: &str, variable: &str) -> Option<PathBuf> {
     path.exists().then_some(path)
 }
 
+/// The stand-in agent, or the end of the test: without it the `claude` of the person's own path would be started in its place, the real
+/// program. It lies beside the tests once `next-acceptance` was built; a test of `ctxloom-next` alone does not build it.
+fn stand_in_of(found: Option<PathBuf>) -> PathBuf {
+    match found {
+        Some(path) if path.is_file() => path,
+        found => panic!(
+            "the stand-in agent is not built ({found:?}), and a real one must not be started for it: run `just next-build` once in this worktree"
+        ),
+    }
+}
+
 /// The nats-server that `just nats-server` fetched, the newest of those under the repository's `target/nats-server`.
 fn nats_server() -> Option<PathBuf> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../../target/nats-server");
@@ -223,7 +234,7 @@ impl Driver {
         for d in [&home, &data, &project, &test, &bin] {
             std::fs::create_dir_all(d).expect("a folder of the test home");
         }
-        let stand_in = sibling("stand-in-agent", "STAND_IN_AGENT");
+        let stand_in = stand_in_of(sibling("stand-in-agent", "STAND_IN_AGENT"));
         let clock = SharedClock::open(&test).expect("the test clock");
         let moments = TestMoments::open(&test).expect("the test moments");
         Driver {
@@ -325,9 +336,7 @@ impl Driver {
     /// `claude` on the daemon's path: the stand-in of the model that ctxloom asks for itself (a title) and of every role of `agents:`; for a
     /// role that a test gave a program of its own, that program, picked by the `--model` the role names.
     fn write_model_wrapper(&self) {
-        let Some(stand_in) = &self.stand_in else {
-            return;
-        };
+        let stand_in = &self.stand_in;
         let mut picks = String::new();
         // A real agent is the one program that the test names for its roles by their model (`library.model`): the real `claude`, found on
         // the path beyond this folder. Every other agent (an orchestrator that a test needs) is still the stand-in.
@@ -419,9 +428,7 @@ impl Driver {
     }
 
     fn write_wrapper(&self, role: &str) {
-        let Some(stand_in) = &self.stand_in else {
-            return;
-        };
+        let stand_in = &self.stand_in;
         let script = format!(
             "#!/bin/sh\nCTXLOOM_NEXT_TEST_HOME='{}'\nSTAND_IN_PROGRAM='{role}'\nexport CTXLOOM_NEXT_TEST_HOME STAND_IN_PROGRAM\nexec '{}' \"$@\"\n",
             self.test.display(),

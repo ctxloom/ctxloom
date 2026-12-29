@@ -73,12 +73,15 @@ fn stand_in_exe() -> PathBuf {
 
 type Shop = App<Arc<SqliteStore>>;
 
+/// The messages of an order, by their ids.
+type Texts = Vec<(String, String)>;
+
 /// What the scripted daemon answers.
 struct Scripted {
     program: PathBuf,
     folder: PathBuf,
     /// The texts of the order, by the run asked for.
-    texts: Mutex<Vec<(String, Vec<(String, String)>)>>,
+    texts: Mutex<Vec<(String, Texts)>>,
     asked: Mutex<Vec<String>>,
     /// The conversation that the order says to resume, and whether its texts are marked as given before and not answered.
     resume: Mutex<(String, bool)>,

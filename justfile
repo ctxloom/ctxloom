@@ -929,10 +929,11 @@ next-lint-arch: _arch-lint-ready
     @just --justfile {{TOP}}/justfile _run next-lint-arch next arch-lint {{arch_lint}} --manifest-path {{TOP}}/next/Cargo.toml --rules {{TOP}}/next/arch-rules.toml
 
 [group('next')]
-[doc("next/: clippy, warnings denied")]
+[doc("next/: clippy, warnings denied: as it is built, and with the test seams, which hide whole files from the first")]
 [no-exit-message]
 next-clippy:
     @just --justfile {{TOP}}/justfile _run next-clippy next cargo cargo clippy -q --message-format=short --manifest-path {{TOP}}/next/Cargo.toml --workspace --all-targets -- -D warnings
+    @just --justfile {{TOP}}/justfile _run next-clippy-test-support next cargo cargo clippy -q --message-format=short --manifest-path {{TOP}}/next/Cargo.toml --workspace --all-targets --all-features -- -D warnings
 
 [group('next')]
 [doc("next/: the guard, the architecture rules, the formatting and clippy")]

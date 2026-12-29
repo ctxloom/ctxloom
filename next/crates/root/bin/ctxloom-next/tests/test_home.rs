@@ -2,6 +2,10 @@
 //! that every process of the home shares and reaches named moments that a scenario holds. Without the feature none of this is
 //! in the program (`tests/daemon.rs` proves it on the built program), so this file is the feature's.
 #![cfg(feature = "test-support")]
+#![allow(
+    clippy::disallowed_methods,
+    reason = "a test of processes: it looks at the files of its own test home"
+)]
 
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};

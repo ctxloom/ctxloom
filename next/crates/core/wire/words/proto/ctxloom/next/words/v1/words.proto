@@ -51,6 +51,28 @@ message Loadout {
   // the daemon read it when it admitted the role: the runner reads the same place, whatever its own home is. Empty for a worker opened
   // before this field, and for guidance that does not come from a library: the runner then takes the home of its own process.
   string library_home = 14;
+  // Everything the role's profiles reach, each item with its state and why: given, left out, held back, not carried, or missing (an
+  // addition: empty for a worker opened before this field, and for guidance that does not come from a library). No text and no value
+  // that could be a secret: names, places and content ids.
+  repeated LoadoutItem items = 15;
+}
+
+// One item of a role's loadout, in the one shape that the record, the notes of a start and the listings share.
+message LoadoutItem {
+  // fragment, command, skill, server, hook, bundle, profile or tag.
+  string kind = 1;
+  string name = 2;
+  // The bundle that brings it, as the library names it; empty for what no bundle holds.
+  string bundle = 3;
+  // Where that bundle comes from.
+  string source = 4;
+  // A hash of the item's own content; empty for what is not there.
+  string id = 5;
+  // given, left_out, held_back, not_carried or missing.
+  string state = 6;
+  // A stable word (not_there, no_carrier, left_out_by, claimed, distilled_out_of_date) or empty, and the name it is about.
+  string reason = 7;
+  string reason_of = 8;
 }
 
 // How a run ended.

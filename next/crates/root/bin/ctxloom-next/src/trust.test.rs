@@ -75,7 +75,7 @@ fn admit(
     role: &str,
     trusted: &[TrustedProject],
 ) -> Box<daemon_app::ports::Admitted> {
-    match libraries.admit(role, folder, true, "", trusted) {
+    match libraries.admit(role, folder, true, "", trusted, false) {
         Ok(Found::Yes(admitted)) => {
             let _ = dir;
             admitted
@@ -272,7 +272,7 @@ fn an_env_or_a_command_of_a_role_is_refused_by_its_key_and_never_passed_over() {
             &home(dir.path()).join("library/config.yaml"),
             &format!("schema_version: 10\nagents:\n  mine:\n    engine: claude-code\n    profiles: [writing]\n    runtime: host\n{extra}"),
         );
-        let got = libraries(dir.path()).admit("mine", &folder, true, "", &[]);
+        let got = libraries(dir.path()).admit("mine", &folder, true, "", &[], false);
         match got {
             Err(worker_ports::Refusal::RoleInvalid {
                 key: said, problem, ..
@@ -318,7 +318,7 @@ fn a_project_whose_shortened_path_is_the_end_of_the_home_librarys_is_still_the_p
         Some(dir.path().join("account")),
         dir.path().join("tmp"),
     );
-    let got = match libraries.admit("scribe", &folder, true, "", &[]) {
+    let got = match libraries.admit("scribe", &folder, true, "", &[], false) {
         Ok(Found::Yes(got)) => got,
         other => panic!("{:?}", other.err()),
     };
@@ -378,7 +378,7 @@ fn refused_key(
     role: &str,
     trusted: &[TrustedProject],
 ) -> Option<(String, String)> {
-    match libraries.admit(role, folder, true, "", trusted) {
+    match libraries.admit(role, folder, true, "", trusted, false) {
         Err(worker_ports::Refusal::RoleInvalid { key, problem, .. }) => Some((key, problem)),
         Err(other) => panic!("{other:?}"),
         Ok(_) => None,

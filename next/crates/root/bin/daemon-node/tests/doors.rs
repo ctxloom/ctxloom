@@ -25,6 +25,7 @@ fn open(role: &str) -> OpenWorker {
         title: Some("lid".to_owned()),
         directory: PathBuf::from("/work/project"),
         one_off: None,
+        degraded: false,
     }
 }
 
@@ -85,6 +86,7 @@ async fn a_one_off_request_is_opened_for_its_run_given_the_request_and_is_in_no_
                         CallId::from("req"),
                         OpenWorker {
                             one_off: Some("check the tests".to_owned()),
+                            degraded: false,
                             title: None,
                             ..open("planner")
                         },
@@ -1179,6 +1181,7 @@ async fn a_one_off_request_is_an_unknown_worker_to_every_command_and_agent_but_i
                         CallId::from("req"),
                         OpenWorker {
                             one_off: Some("check the tests".to_owned()),
+                            degraded: false,
                             title: None,
                             ..open("planner")
                         },

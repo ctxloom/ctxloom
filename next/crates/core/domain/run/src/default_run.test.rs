@@ -29,6 +29,7 @@ fn loadout(ways: &[Way]) -> Loadout {
         fragments: Vec::new(),
         library_folder: String::new(),
         library_home: String::new(),
+        items: Vec::new(),
     }
 }
 

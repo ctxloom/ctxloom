@@ -193,8 +193,9 @@ fn add_roles(t: &mut Vec<Sentence>) {
         t,
         "the program that a child runs cannot be found",
         |w, _| {
-            w.role("developer").program = None;
-            Ok(())
+            // The driver can make a program missing for a command that starts the role's agent on a terminal (`run ROLE`), not for a child
+            // that the daemon starts with its own path: it is not dropped, it is said.
+            w.undecided("how the program of a child's role is made absent when the daemon, not a command of the person, starts it")
         },
     );
     sentence(t, "no container runtime is installed", |w, _| {

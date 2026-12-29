@@ -1,0 +1,220 @@
+//! One shape for an item of a role's loadout, whatever its kind: what it is, where it comes from, what state it is in and why. Used by the
+//! record of a run, by the notes of a start and (later) by `role show` and the lists. It holds no text and no value that could be a secret:
+//! names, a place and a content id (a hash) only.
+
+/// What kind of thing an item is. The last three are not content: a bundle or a parent profile that a profile names, and a tag that it
+/// selects by, are said in the same shape when they are not there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Kind {
+    Fragment,
+    Command,
+    Skill,
+    Server,
+    Hook,
+    Bundle,
+    Profile,
+    Tag,
+}
+
+impl Kind {
+    /// The word that is stored and shown.
+    pub const fn word(self) -> &'static str {
+        match self {
+            Kind::Fragment => "fragment",
+            Kind::Command => "command",
+            Kind::Skill => "skill",
+            Kind::Server => "server",
+            Kind::Hook => "hook",
+            Kind::Bundle => "bundle",
+            Kind::Profile => "profile",
+            Kind::Tag => "tag",
+        }
+    }
+
+    pub fn from_word(word: &str) -> Option<Kind> {
+        [
+            Kind::Fragment,
+            Kind::Command,
+            Kind::Skill,
+            Kind::Server,
+            Kind::Hook,
+            Kind::Bundle,
+            Kind::Profile,
+            Kind::Tag,
+        ]
+        .into_iter()
+        .find(|k| k.word() == word)
+    }
+}
+
+/// What became of an item.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum State {
+    /// The agent is given it.
+    Given,
+    /// A profile that would have brought it leaves it out.
+    LeftOut,
+    /// The project is not trusted, so it is held back until it is.
+    HeldBack,
+    /// The agent's program cannot take it.
+    NotCarried,
+    /// Something names it and it is not there, or its place is taken.
+    Missing,
+}
+
+impl State {
+    pub const fn word(self) -> &'static str {
+        match self {
+            State::Given => "given",
+            State::LeftOut => "left_out",
+            State::HeldBack => "held_back",
+            State::NotCarried => "not_carried",
+            State::Missing => "missing",
+        }
+    }
+
+    pub fn from_word(word: &str) -> Option<State> {
+        [
+            State::Given,
+            State::LeftOut,
+            State::HeldBack,
+            State::NotCarried,
+            State::Missing,
+        ]
+        .into_iter()
+        .find(|s| s.word() == word)
+    }
+}
+
+/// Why an item is in its state, when that needs saying. Names only.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Reason {
+    None,
+    /// Named, and not in the library: a bundle, a parent profile, a fragment, a command or a skill.
+    NotThere,
+    /// A tag that no fragment carries.
+    NoCarrier,
+    /// A profile of the role leaves it out.
+    LeftOutBy {
+        profile: String,
+    },
+    /// Two bundles bring a server of this name: the first holds it, and the second is `source`'s.
+    Claimed {
+        held_by: String,
+    },
+    /// Its distilled form was made from an older text, so the original is given.
+    DistilledOutOfDate,
+}
+
+impl Reason {
+    /// The stable word that is stored.
+    pub fn word(&self) -> &'static str {
+        match self {
+            Reason::None => "",
+            Reason::NotThere => "not_there",
+            Reason::NoCarrier => "no_carrier",
+            Reason::LeftOutBy { .. } => "left_out_by",
+            Reason::Claimed { .. } => "claimed",
+            Reason::DistilledOutOfDate => "distilled_out_of_date",
+        }
+    }
+
+    /// What is stored beside the word: the profile or the source it names.
+    pub fn arg(&self) -> &str {
+        match self {
+            Reason::LeftOutBy { profile } => profile,
+            Reason::Claimed { held_by } => held_by,
+            _ => "",
+        }
+    }
+
+    pub fn from_parts(word: &str, arg: &str) -> Reason {
+        match word {
+            "not_there" => Reason::NotThere,
+            "no_carrier" => Reason::NoCarrier,
+            "left_out_by" => Reason::LeftOutBy {
+                profile: arg.to_owned(),
+            },
+            "claimed" => Reason::Claimed {
+                held_by: arg.to_owned(),
+            },
+            "distilled_out_of_date" => Reason::DistilledOutOfDate,
+            _ => Reason::None,
+        }
+    }
+}
+
+/// One item: its kind, name, source, content id, state and reason.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Item {
+    pub kind: Kind,
+    /// The item's own name (`naming`), not the bundle's.
+    pub name: String,
+    /// The bundle that brings it, as the library names it; empty for what no bundle holds (a tag, a parent that is not there).
+    pub bundle: String,
+    /// Where that bundle comes from (`project`, a remote's address).
+    pub source: String,
+    /// The content id: a hash of the item's own file or files, empty for what is not there.
+    pub id: String,
+    pub state: State,
+    pub reason: Reason,
+}
+
+impl Item {
+    /// The full reference of a fragment (`bundle#fragments/name`), the name it is given under where no shorter one is unique.
+    pub fn reference(&self) -> String {
+        match self.kind {
+            Kind::Fragment => format!("{}#fragments/{}", self.bundle, self.name),
+            Kind::Server => format!("{}#mcp/{}", self.bundle, self.name),
+            Kind::Command => format!("{}#commands/{}", self.bundle, self.name),
+            Kind::Skill => format!("{}#skills/{}", self.bundle, self.name),
+            _ => self.name.clone(),
+        }
+    }
+
+    /// Whether a new worker is refused for this item unless the person says `--degraded`: a fragment, a bundle or a parent that is not
+    /// there, and a server whose name another bundle has taken (PROFILE-002). A command, a skill or a tag is said and refuses nothing
+    /// (PROFILE-003).
+    pub fn refuses(&self) -> bool {
+        match (self.state, self.kind) {
+            (State::Missing, Kind::Fragment | Kind::Bundle | Kind::Profile) => true,
+            (State::Missing, Kind::Server) => matches!(self.reason, Reason::Claimed { .. }),
+            _ => false,
+        }
+    }
+
+    /// Whether the person is told of it at a start: everything that is not simply given, and a distilled form that is out of date.
+    pub fn is_said(&self) -> bool {
+        self.state != State::Given || self.reason != Reason::None
+    }
+
+    /// The sentence that says it, in English, one line: names and places only.
+    pub fn say(&self) -> String {
+        let what = format!("the {} {}", self.kind.word(), self.name);
+        let of = match self.bundle.is_empty() {
+            true => String::new(),
+            false => format!(" of the bundle {}", self.bundle),
+        };
+        match (&self.state, &self.reason) {
+            (State::Missing, Reason::NoCarrier) => format!("{what}: no fragment carries it"),
+            (State::Missing, Reason::Claimed { held_by }) => {
+                format!("{what}{of} is not given: the bundle {held_by} brings a server of that name too")
+            }
+            (State::Missing, _) => format!("{what}{of} is not there"),
+            (State::LeftOut, Reason::LeftOutBy { profile }) => {
+                format!("{what}{of} is left out by the profile {profile}")
+            }
+            (State::LeftOut, _) => format!("{what}{of} is left out"),
+            (State::HeldBack, _) => {
+                format!("{what}{of} is held back until the project is trusted")
+            }
+            (State::NotCarried, _) => format!("{what}{of} cannot be carried by this program"),
+            (State::Given, Reason::DistilledOutOfDate) => {
+                format!(
+                    "{what}{of}: its distilled form is out of date, so the original text is given"
+                )
+            }
+            (State::Given, _) => format!("{what}{of} is given"),
+        }
+    }
+}

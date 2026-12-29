@@ -39,6 +39,7 @@ async fn a_child_is_told_that_it_is_one_and_the_person_s_worker_is_told_nothing_
                         title: None,
                         directory: "/work/project".into(),
                         one_off: None,
+                        degraded: false,
                     },
                 )
                 .await

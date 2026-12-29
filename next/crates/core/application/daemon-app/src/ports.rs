@@ -54,6 +54,9 @@ pub struct Admitted {
     pub prompts_off: bool,
     /// The names in the blocks of the fragments given, in order; none where the guidance does not come from a library.
     pub fragments: Vec<String>,
+    /// Everything the role's profiles reach, each with its state and why (every kind of item); none where the guidance does not come from
+    /// a library.
+    pub items: Vec<loadout::Item>,
     /// Where the home layer of the library was read from, as the runner is to read it too; empty where the guidance does not come from
     /// a library.
     pub library_home: String,
@@ -76,6 +79,18 @@ pub trait Config: Send + Sync {
     /// `folder` is the folder whose library the role is looked for in (the one the person's command ran in; a child's: its
     /// orchestrator's), as well as among the role files of the data directory.
     fn admit(&self, role: &str, folder: &std::path::Path) -> Result<Admitted, Refusal>;
+    /// As [`Config::admit`], for a worker that may go on without what its profiles cannot give: a new worker whose person said
+    /// `--degraded`, and one that is resumed or started again (it began with a whole profile; a profile broken since must not stop it). What
+    /// is left out is said in the notes. The same as `admit` where the guidance does not come from a library.
+    fn admit_degraded(
+        &self,
+        role: &str,
+        folder: &std::path::Path,
+        degraded: bool,
+    ) -> Result<Admitted, Refusal> {
+        let _ = degraded;
+        self.admit(role, folder)
+    }
     /// The model that makes titles, as the program names it; empty: none is made and no call is paid for. Read from the listing, so
     /// that a composition lists it and nothing more.
     fn title_model(&self) -> String {

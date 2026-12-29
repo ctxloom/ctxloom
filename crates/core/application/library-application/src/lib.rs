@@ -26,6 +26,7 @@ pub mod fakes;
 mod items;
 mod json;
 mod losses;
+mod materials;
 mod package;
 mod profiles;
 mod project;
@@ -74,6 +75,7 @@ pub mod premise {
     pub use library::premise::{render_on, Entry, Surface};
 }
 pub use losses::{AgentLosses, HookLosses, NotCarried};
+pub use materials::{Materials, Rendered};
 pub use package::{
     EnginePackage, PackageRequest, PackagedCommand, PackagedFile, PackagedHook, PackagedMcp,
     PackagedSkill,

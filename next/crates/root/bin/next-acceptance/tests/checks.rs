@@ -292,9 +292,9 @@ fn a_worker_runs_as_its_role_only_when_program_model_permissions_and_guidance_ar
         &mut role_world("reviewer", "model-of-reviewer", allow("Read"), guidance),
         AS_REVIEWER,
     );
-    // Wrong: each of the four, one at a time, is the default role's.
+    // Wrong: each of the three that a role of `agents:` can differ in, one at a time, is the default role's. The program is `claude` for
+    // every such role (its `command` is refused), so the roles are not told apart by it.
     let wrongs = [
-        role_world("developer", "model-of-reviewer", allow("Read"), guidance),
         role_world("reviewer", "model-of-developer", allow("Read"), guidance),
         role_world("reviewer", "model-of-reviewer", allow("Bash"), guidance),
         role_world(

@@ -774,7 +774,7 @@ impl Guidance {
 /// The name each fragment of the library has in the block the agent was given at its start: `given` are those names, as the opening
 /// recorded them, and a fragment's is the one that is its short name or its full reference.
 fn names_given(
-    fresh: &[loadout::Item],
+    fresh: &[loadout::Block],
     given: &[String],
 ) -> std::collections::BTreeMap<String, String> {
     fresh

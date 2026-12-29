@@ -18,6 +18,7 @@ async fn notes_of(node: &Node, role: &str, call: &str) -> Vec<String> {
                     title: None,
                     directory: "/work/project".into(),
                     one_off: None,
+                    degraded: false,
                 },
             )
             .await

@@ -1,4 +1,4 @@
-//! What an agent is given of its role's guidance, as items. Each fragment is one item: a block that carries the fragment's name,
+//! What an agent is given of its role's guidance, as blocks. Each fragment is one block that carries the fragment's name,
 //!
 //! ```text
 //! <fragment name="testing#tdd">
@@ -9,8 +9,20 @@
 //! The name is `bundle#fragment` (the short form) where that is unique among the fragments given to this agent, else the fragment's full
 //! reference. The attribute is escaped; a `</fragment>` in the text itself is escaped, and nothing else in the text is touched.
 //!
-//! The fragments come in the order that a sorting function gives, handed in where the texts are put together, so that another can take its
-//! place. In step 1 it is today's order ([`todays_order`]); step 3 changes it.
+//! What a role gives, as items: which of the library's fragments, commands, skills, servers and hooks a role reaches, which of them are
+//! left out and why, in which order (`collect`). One sorting function is handed in where that is done, so that another can take its place;
+//! [`order::by_tag_single_bundle`] is the one ctxloom-next uses. Pure: the library is handed in as data (`input`), and nothing here knows
+//! an engine or a file.
+
+pub mod collect;
+pub mod input;
+pub mod item;
+pub mod order;
+
+pub use collect::{collect, Loadout};
+pub use input::{Ask, Bundle, Catalog, DistilledForm, Piece, Profile};
+pub use item::{Item, Kind, Reason, State};
+pub use order::{by_tag_single_bundle, Order, Reach, Reached};
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -21,23 +33,15 @@ pub struct Fragment {
     pub text: String,
 }
 
-/// One item of an agent's guidance.
+/// One fragment of an agent's guidance, as it is given: a named block.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Item {
+pub struct Block {
     /// The name in the block.
     pub name: String,
     /// The fragment's full reference, which the name stands for.
     pub reference: String,
     /// The whole block, as the agent is given it.
     pub block: String,
-}
-
-/// The sorting function: the fragments in the order that they are given.
-pub type Order = fn(Vec<Fragment>) -> Vec<Fragment>;
-
-/// Today's order: the one the library composes them in, which is the order they come in.
-pub fn todays_order(fragments: Vec<Fragment>) -> Vec<Fragment> {
-    fragments
 }
 
 /// The short name of a reference: `bundle#fragment`. `ctxloom+local:project#fragments/tone` is `project#tone`, and
@@ -79,12 +83,12 @@ pub fn block(name: &str, text: &str) -> String {
     )
 }
 
-/// The items for `fragments` in the order `order` gives. `kept` is what a running agent was given before: a fragment that had a name
+/// The blocks for `fragments`, in the order they come in (the order `collect` gave). `kept` is what a running agent was given before: a fragment that had a name
 /// keeps it, so that its block, given again after a correction, is recognisable by the same name even where the short name has stopped
 /// being unique since (two fragments of the same short name that came into the library later). A fragment that is new takes the short
 /// name if no other fragment, new or kept, has it, else its full reference.
-pub fn items(fragments: Vec<Fragment>, order: Order, kept: &BTreeMap<String, String>) -> Vec<Item> {
-    let ordered = order(fragments);
+pub fn blocks(fragments: Vec<Fragment>, kept: &BTreeMap<String, String>) -> Vec<Block> {
+    let ordered = fragments;
     let taken: BTreeSet<&str> = ordered
         .iter()
         .filter_map(|f| kept.get(&f.reference).map(String::as_str))
@@ -102,7 +106,7 @@ pub fn items(fragments: Vec<Fragment>, order: Order, kept: &BTreeMap<String, Str
                 None if short_of[&short] == 1 && !taken.contains(short.as_str()) => short,
                 None => fragment.reference.clone(),
             };
-            Item {
+            Block {
                 block: block(&name, &fragment.text),
                 name,
                 reference: fragment.reference.clone(),

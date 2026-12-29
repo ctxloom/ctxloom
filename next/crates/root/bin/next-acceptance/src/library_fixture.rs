@@ -306,10 +306,7 @@ pub fn write_roles(
 ) {
     let mut config = String::new();
     let bundles = project.join(".ctxloom/content/bundles/v2");
-    for role in roles
-        .iter()
-        .filter(|r| !r.is_json_file() && !own.contains(&r.name))
-    {
+    for role in roles.iter().filter(|r| !own.contains(&r.name)) {
         config.push_str(&role.agents_entry());
         if role.guidance.is_empty() {
             continue;

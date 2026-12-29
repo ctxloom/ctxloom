@@ -447,6 +447,10 @@ fn then_sentences(t: &mut Vec<Sentence>) {
         },
     );
     sentence(t, r#"@Q was not run"#, |w, a| {
+        // That nothing ran is only something to say of a start that happened: a program that starts nothing runs no companion either.
+        expect(!w.runs_of(&w.cur).is_empty(), || {
+            "the agent was not started, so that nothing can be said of what ran".to_owned()
+        })?;
         let name = a
             .get(1)
             .strip_prefix("ctxloom-companion-")

@@ -167,7 +167,6 @@ pub struct Driver {
     /// The program that a role names as `claude` is the real one: the stand-in of the model that ctxloom asks for itself is not put first on
     /// the path (for a probe that spends real turns).
     pub real_agent: bool,
-    pub guidance_dir: PathBuf,
     commands: u32,
     started_pids: Vec<u32>,
     project_ready: bool,
@@ -222,7 +221,6 @@ impl Driver {
         let clock = SharedClock::open(&test).expect("the test clock");
         let moments = TestMoments::open(&test).expect("the test moments");
         Driver {
-            guidance_dir: data.join("guidance"),
             program: sibling(PROGRAM, "CTXLOOM_NEXT_BIN"),
             stand_in,
             dir,
@@ -289,7 +287,6 @@ impl Driver {
         let own: Vec<(&RoleSpec, &Path)> = self
             .roles
             .iter()
-            .filter(|r| !r.is_json_file())
             .filter_map(|r| {
                 r.program
                     .as_deref()
@@ -308,7 +305,7 @@ impl Driver {
         }
         for (role, _) in &own {
             assert!(
-                self.roles.iter().filter(|r| !r.is_json_file() && r.model == role.model && r.name != role.name && r.program.as_deref() == Some(&self.agent_program_for(&r.name))).count() == 0,
+                self.roles.iter().filter(|r| r.model == role.model && r.name != role.name && r.program.as_deref() == Some(&self.agent_program_for(&r.name))).count() == 0,
                 "the role {} has a program of its own and its model is also another role's: the driver cannot tell them apart",
                 role.name
             );
@@ -385,15 +382,16 @@ impl Driver {
     fn env_for(&self, args: &[String]) -> Vec<(String, String)> {
         let mut env = self.env();
         let missing = match (args.first().map(String::as_str), args.get(1)) {
-            (Some("run"), Some(role)) => self
-                .roles
-                .iter()
-                .find(|r| &r.name == role && !r.is_json_file())
-                .is_some_and(|r| {
-                    r.program
-                        .as_deref()
-                        .is_none_or(|p| p != self.agent_program_for(&r.name) && !p.exists())
-                }),
+            (Some("run"), Some(role)) => {
+                self.roles
+                    .iter()
+                    .find(|r| &r.name == role)
+                    .is_some_and(|r| {
+                        r.program
+                            .as_deref()
+                            .is_none_or(|p| p != self.agent_program_for(&r.name) && !p.exists())
+                    })
+            }
             _ => false,
         };
         if missing {
@@ -509,28 +507,9 @@ impl Driver {
 
     /// Writes the roles, the settings and the names the scenario has set, where the program reads them. Done before every run.
     pub fn write_files(&self) {
-        std::fs::create_dir_all(self.data.join("roles")).expect("roles folder");
-        std::fs::create_dir_all(&self.guidance_dir).expect("guidance folder");
         self.write_model_wrapper();
         for role in &self.roles {
             self.write_wrapper(&role.name);
-            for (i, text) in role.guidance.iter().enumerate() {
-                // Written whole or not at all: the runner reads these files while a step changes them, and a half-written one is no change.
-                if role.is_json_file() {
-                    write_whole(
-                        &self.guidance_dir.join(format!("{}-{i}.md", role.name)),
-                        text,
-                    );
-                }
-            }
-            if role.is_json_file() {
-                write_whole(
-                    &layout::role_file(&self.data, &role.name),
-                    &role.json(&self.guidance_dir).to_string(),
-                );
-            } else {
-                let _ = std::fs::remove_file(layout::role_file(&self.data, &role.name));
-            }
         }
         crate::library_fixture::write_roles(
             &self.home,

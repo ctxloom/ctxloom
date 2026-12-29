@@ -999,3 +999,45 @@ fn a_companion_that_a_project_registers_is_shown_with_the_program_it_would_run_a
         "a new registration"
     );
 }
+
+// ---- what is not read is said, and a project that holds more than is read is not trusted as if all had been shown ----
+
+fn many_commands(folder: &Path, count: usize) {
+    for n in 0..count {
+        put(
+            &folder.join(format!(".claude/commands/c{n:04}.md")),
+            "tidy\n",
+        );
+    }
+}
+
+#[test]
+fn a_project_that_holds_more_program_files_than_are_read_says_so_and_is_not_trusted() {
+    let dir = TestDir::new("trust-too-many");
+    let folder = project(dir.path(), ROLE);
+    many_commands(&folder, 450);
+    let libraries = libraries(dir.path());
+    let program = engine_claude::Claude::new();
+
+    let shown = libraries
+        .shown_with(&folder, &home(dir.path()), &folder, Some(&program))
+        .unwrap()
+        .unwrap();
+
+    assert!(shown.unread > 0, "the count of what was not read");
+    assert!(
+        shown
+            .lines
+            .iter()
+            .any(|l| l.contains("not read") && l.contains(&shown.unread.to_string())),
+        "{:?}",
+        shown.lines.last()
+    );
+    // A yes that matches the digest does not make it trusted: it was never shown whole.
+    let yes = TrustedProject {
+        path: shown.app.clone(),
+        folder: String::new(),
+        digest: shown.digest.clone(),
+    };
+    assert!(!trusts_now(&libraries, dir.path(), &folder, &yes));
+}

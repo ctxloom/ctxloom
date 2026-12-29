@@ -27,6 +27,7 @@ ctxloom-next-trust-by-agent = only the person agrees to a project: this is the e
 ctxloom-next-trust-needs-terminal = ctxloom-next project trust asks you, so it needs your terminal for its input and its output; run it in a terminal, not in a pipe or a script
 ctxloom-next-no-project-here = { $folder } is in no project with a .ctxloom folder, so there is nothing to trust
 ctxloom-next-not-trusted = { $project } is not trusted; nothing was changed
+ctxloom-next-trust-partly-read = { $project } holds more program files than are read (at least { $count } not read), so what is shown is not all of it and no yes is asked; nothing was changed
 ctxloom-next-trust-terminal = what project trust shows could not be written to the terminal: { $ext_err_txt }
 ctxloom-next-project-unreadable = the library of the project cannot be read, so there is nothing to show: { $why }
 ctxloom-next-change-stale = { $path } has changed since it was read, so nothing was written; look at it as it is now, and make the change again if it is still wanted

@@ -185,3 +185,26 @@ fn a_folder_in_no_project_has_nothing_to_trust() {
     let (result, _) = answer(&rig, &bare, &env(&rig, &[]), true, "y\n");
     assert_eq!(result, Err("ctxloom-next-no-project-here".to_owned()));
 }
+
+#[test]
+fn a_project_with_more_files_than_are_read_is_refused_the_yes_with_the_count() {
+    let rig = rig("trust-too-many-files");
+    let folder = project(rig.dir.path());
+    for n in 0..450 {
+        put(
+            &folder.join(format!(".claude/commands/c{n:04}.md")),
+            "tidy\n",
+        );
+    }
+    let env = env(&rig, &[]);
+
+    let (result, shown) = answer(&rig, &folder, &env, true, "yes\n");
+
+    assert_eq!(
+        result,
+        Err("ctxloom-next-trust-partly-read".to_owned()),
+        "{shown}"
+    );
+    assert!(shown.contains("not read"), "{shown}");
+    assert_eq!(trusted(&rig), Vec::<String>::new(), "nothing is kept");
+}

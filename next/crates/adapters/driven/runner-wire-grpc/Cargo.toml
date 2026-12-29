@@ -1,0 +1,30 @@
+[package]
+name = "runner-wire-grpc"
+version = "0.1.0"
+description = "The runner's end of the runners' door: its questions over gRPC to the daemon, the daemon's address, certificate and key read anew from the run's record at each attempt, so that a daemon that was started again is found."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+bearer-token.workspace = true
+file-system.workspace = true
+futures.workspace = true
+local-dial.workspace = true
+local-record.workspace = true
+runner-wire = { workspace = true, features = ["client"] }
+tokio = { workspace = true, features = ["rt", "time", "sync"] }
+tonic = { workspace = true, features = ["channel"] }
+
+[dev-dependencies]
+file-system.workspace = true
+local-tls.workspace = true
+os.workspace = true
+runner-door.workspace = true
+test-dir.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time"] }
+worker-ports.workspace = true
+
+[lints]
+workspace = true

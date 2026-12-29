@@ -10,8 +10,7 @@ use tonic::{Code, Response, Status};
 
 use crate::keys::RunCaller;
 
-/// The most a message of this service may be: a run's guidance and a finished turn's text cross it whole.
-pub const MAX_MESSAGE: usize = 64 * 1024 * 1024;
+pub use runner_wire::MAX_MESSAGE;
 
 /// The service, over what the daemon answers.
 pub struct Questions {

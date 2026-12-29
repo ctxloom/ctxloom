@@ -69,6 +69,9 @@ pub fn compatible(runner: u32, daemon: u32) -> bool {
     runner == daemon
 }
 
+/// The most a message of the runners' door may be, either way: the order to a run holds its guidance whole, and a turn's text crosses whole.
+pub const MAX_MESSAGE: usize = 64 * 1024 * 1024;
+
 /// The subject that the daemon serves requests on. Every runner asks here, naming its worker in the request.
 pub const ASK_SUBJECT: &str = "ctxloom.next.daemon.ask";
 

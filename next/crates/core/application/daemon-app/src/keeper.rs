@@ -191,16 +191,17 @@ impl Keeper {
         // stored settings that ask.
         let stored = &facts.loadout;
         let settings = config.times()?;
-        let admitted = match config.admit(&stored.role, std::path::Path::new(&facts.folder())) {
-            Ok(now) => now,
-            Err(Refusal::PromptsOff { .. }) => crate::ports::Admitted {
-                role: stored_role(stored),
-                guidance: stored.guidance.clone(),
-                prompts_off: false,
-                fragments: stored.fragments.clone(),
-            },
-            Err(other) => return Err(other.into()),
-        };
+        let admitted =
+            match config.admit(&stored.role, std::path::Path::new(&facts.library_folder())) {
+                Ok(now) => now,
+                Err(Refusal::PromptsOff { .. }) => crate::ports::Admitted {
+                    role: stored_role(stored),
+                    guidance: stored.guidance.clone(),
+                    prompts_off: false,
+                    fragments: stored.fragments.clone(),
+                },
+                Err(other) => return Err(other.into()),
+            };
         let admitted = crate::ports::Admitted {
             role: Role {
                 name: stored.role.clone(),
@@ -1027,7 +1028,12 @@ fn loadout_of(
     admitted: &crate::ports::Admitted,
     facts: &crate::facts::WorkerFacts,
 ) -> words::domain::Loadout {
-    crate::core::loadout_of(admitted, &facts.folder(), &facts.loadout.branch)
+    crate::core::loadout_of(
+        admitted,
+        &facts.folder(),
+        &facts.loadout.branch,
+        &facts.library_folder(),
+    )
 }
 
 /// The role as the worker was opened with it.

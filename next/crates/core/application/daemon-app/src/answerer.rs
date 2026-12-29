@@ -141,9 +141,10 @@ impl Answerer {
             .work
             .outside
             .config
-            .admit(&loadout.role, std::path::Path::new(&facts.folder()))
+            .admit(&loadout.role, std::path::Path::new(&facts.library_folder()))
         {
             loadout.guidance = admitted.guidance;
+            loadout.fragments = admitted.fragments;
         }
         if facts.child {
             let (folder, branch) = (facts.folder(), loadout.branch.clone());

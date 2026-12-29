@@ -572,6 +572,13 @@ async fn a_runner_starts_feeds_and_reports_its_run_and_ends_when_stopped() {
     .expect("joined");
     let (world, status) = status;
     assert!(status.success(), "{}", world.log("brisk-copper-moth.1"));
+    // The files that can hold what a server's or a hook's entry holds of secrets are gone with the run.
+    for file in ["ctxloom-mcp.json", "ctxloom-hooks.json"] {
+        assert!(
+            !home.join(file).exists(),
+            "{file} is still in the worker's home after its run ended"
+        );
+    }
     let told = world.worker_events().await;
     assert!(told.contains(&"RunnerConnected".to_owned()), "{told:?}");
     assert!(told.contains(&"AgentStarted".to_owned()), "{told:?}");

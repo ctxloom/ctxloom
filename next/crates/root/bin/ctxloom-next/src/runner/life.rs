@@ -1616,6 +1616,10 @@ struct Ending {
 
 /// All reported, then the order of the ending: the thread that mends, the receiver, the door, the application.
 async fn finish(host: &Host<'_>, args: &Args, mut end: Ending) -> Result<(), Failure> {
+    // The run is over: the files of its home that can hold a secret go (the next start makes its own).
+    if let Ok(home) = host.places.worker_home(&args.worker) {
+        super::surroundings::clear_secret_files(&*host.fs, &home);
+    }
     // A person's terminal does not wait for ever for a daemon that is away: what is left to tell stays in the run's store, and the
     // next run of the worker tells it (`settle_earlier`).
     // A one-off request is a person's command as well: it does not wait for ever for a daemon that is away either.

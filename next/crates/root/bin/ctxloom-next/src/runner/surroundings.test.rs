@@ -1,0 +1,30 @@
+//! The files of a worker's home that can hold a secret are cleared: at the end of a run, and at the next start for a run that was killed.
+
+use std::path::Path;
+use std::sync::Arc;
+
+use file_system::{Fs, Perms};
+use test_dir::TestDir;
+
+use super::{clear_secret_files, SECRET_FILES};
+
+fn fs() -> Arc<dyn Fs> {
+    Arc::new(file_system::Os::new(os::host(), Path::new("/")).unwrap())
+}
+
+#[test]
+fn the_files_that_can_hold_a_secret_go_and_the_others_and_a_missing_one_are_no_matter() {
+    let dir = TestDir::new("surroundings-secret-files");
+    let fs = fs();
+    for file in SECRET_FILES.iter().copied().chain(["settings.json"]) {
+        fs.write_atomic(&dir.path().join(file), b"{}", Perms::Exact(os::Mode::FILE))
+            .unwrap();
+    }
+    clear_secret_files(fs.as_ref(), dir.path());
+    for file in SECRET_FILES {
+        assert!(!dir.path().join(file).exists(), "{file}");
+    }
+    assert!(dir.path().join("settings.json").exists());
+    // Again, with nothing there.
+    clear_secret_files(fs.as_ref(), dir.path());
+}

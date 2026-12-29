@@ -17,6 +17,7 @@ use worker_host::{FileLocks, HostEnding, Places, RunnerSpawner};
 use worker_ports::{Refusal, RunId, Setting, WorkerName};
 
 use crate::claude_mode::claude_mode;
+use crate::library::{Found, Libraries};
 use crate::scope::SystemdScope;
 use crate::seams::Seams;
 
@@ -30,6 +31,7 @@ const FIRST_WAIT: Duration = Duration::from_secs(5);
 pub struct FileConfig {
     fs: Arc<dyn Fs>,
     data: PathBuf,
+    libraries: Option<Libraries>,
 }
 
 fn refused(e: &ConfigError) -> Refusal {
@@ -44,7 +46,18 @@ fn refused(e: &ConfigError) -> Refusal {
 
 impl FileConfig {
     pub fn new(fs: Arc<dyn Fs>, data: PathBuf) -> FileConfig {
-        FileConfig { fs, data }
+        FileConfig {
+            fs,
+            data,
+            libraries: None,
+        }
+    }
+
+    /// This, also reading the roles of a folder's library (`agents:` of today's program).
+    #[must_use]
+    pub fn with_libraries(mut self, libraries: Libraries) -> FileConfig {
+        self.libraries = Some(libraries);
+        self
     }
 
     fn settings(&self) -> Result<worker_config::Settings, Refusal> {
@@ -57,11 +70,30 @@ impl FileConfig {
     }
 
     /// What each of the role's guidance files says, one item for each, as the role names them now. [inferred] An item is a file.
-    pub fn guidance_items(&self, role: &str) -> Option<Vec<String>> {
+    /// For a role of the library (`agents:`), one item for each fragment, each in a block with its name, read afresh: see
+    /// [`Libraries::items`]; `kept` is what the agent was given before.
+    pub fn guidance_items(
+        &self,
+        role: &str,
+        folder: &std::path::Path,
+        kept: &std::collections::BTreeMap<String, String>,
+    ) -> Option<Vec<loadout::Item>> {
         let settings = self.settings().ok()?;
-        let admitted =
-            admit_role(self.fs.as_ref(), &self.data, role, &settings, claude_mode).ok()?;
-        self.guidance_parts(role, &admitted.file.guidance).ok()
+        match admit_role(self.fs.as_ref(), &self.data, role, &settings, claude_mode) {
+            Ok(admitted) => Some(
+                self.guidance_parts(role, &admitted.file.guidance)
+                    .ok()?
+                    .into_iter()
+                    .map(|text| loadout::Item {
+                        name: String::new(),
+                        reference: String::new(),
+                        block: text,
+                    })
+                    .collect(),
+            ),
+            Err(Refusal::NoSuchRole { .. }) => self.libraries.as_ref()?.items(role, folder, kept),
+            Err(_) => None,
+        }
     }
 
     fn guidance_parts(&self, role: &str, files: &[PathBuf]) -> Result<Vec<String>, Refusal> {
@@ -114,14 +146,41 @@ impl Config for FileConfig {
         )
     }
 
-    fn admit(&self, role: &str) -> Result<Admitted, Refusal> {
+    fn admit(&self, role: &str, folder: &std::path::Path) -> Result<Admitted, Refusal> {
         let settings = self.settings()?;
-        let admitted = admit_role(self.fs.as_ref(), &self.data, role, &settings, claude_mode)?;
-        Ok(Admitted {
-            guidance: self.guidance(role, &admitted.file.guidance)?,
-            role: admitted.file.role,
-            prompts_off: admitted.prompts_off,
-        })
+        // A role file of the data directory counts before a role of the library, as it did before the library was read.
+        match admit_role(self.fs.as_ref(), &self.data, role, &settings, claude_mode) {
+            Ok(admitted) => Ok(Admitted {
+                guidance: self.guidance(role, &admitted.file.guidance)?,
+                role: admitted.file.role,
+                prompts_off: admitted.prompts_off,
+                fragments: Vec::new(),
+                library_home: String::new(),
+                notes: Vec::new(),
+            }),
+            Err(Refusal::NoSuchRole { role, mut roles }) => {
+                let Some(libraries) = &self.libraries else {
+                    return Err(Refusal::NoSuchRole { role, roles });
+                };
+                match libraries.admit(
+                    &role,
+                    folder,
+                    settings.allow_prompts_off_on_host,
+                    &settings.library_dir,
+                    &settings.trusted,
+                )? {
+                    Found::Yes(admitted) => Ok(*admitted),
+                    Found::No { roles: library } => {
+                        // Both kinds are named, so that the person sees where the role could have been.
+                        roles.extend(library);
+                        roles.sort();
+                        roles.dedup();
+                        Err(Refusal::NoSuchRole { role, roles })
+                    }
+                }
+            }
+            Err(other) => Err(other),
+        }
     }
 }
 
@@ -250,7 +309,10 @@ pub fn outside(
             copy_of(env),
         )),
         trees,
-        config: Arc::new(FileConfig::new(Arc::clone(fs), places.root().to_owned())),
+        config: Arc::new(
+            FileConfig::new(Arc::clone(fs), places.root().to_owned())
+                .with_libraries(libraries_of(fs, env, "")),
+        ),
         layout: Arc::new(RealLayout(places.clone(), Arc::clone(fs))),
         log: Arc::new(StderrLog),
         names: seams.names(),
@@ -275,3 +337,25 @@ pub fn outside(
 #[cfg(test)]
 #[path = "real.test.rs"]
 mod tests;
+
+/// Where today's libraries are: the home layer is the directory of today's program. The daemon reads it from the setting
+/// `library.dir`, else `~/.ctxloom` of the account it runs as, and records the place on the opening of every worker; a runner is
+/// given that place as `handed` and reads the same one, whatever its own home is (a worker's own home, a cleaned environment).
+/// `handed` empty (a worker opened before it was recorded): the home of this process. `CTXLOOM_DATA_DIR` is not read, for the two
+/// programs mean two directories by it. [inferred]
+pub fn libraries_of(fs: &Arc<dyn Fs>, env: &EnvSnapshot, handed: &str) -> Libraries {
+    let user_home = env.var("HOME").map(PathBuf::from);
+    let home = match handed.is_empty() {
+        false => PathBuf::from(handed),
+        true => user_home
+            .clone()
+            .unwrap_or_else(|| PathBuf::from("/nonexistent"))
+            .join(".ctxloom"),
+    };
+    Libraries::new(
+        Arc::clone(fs),
+        home,
+        user_home,
+        env.temp_dir().to_path_buf(),
+    )
+}

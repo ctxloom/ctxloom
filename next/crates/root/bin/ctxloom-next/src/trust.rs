@@ -1,0 +1,315 @@
+//! What a project would run, shown to the person before they agree to it, and whether they have agreed to it as it is now.
+//!
+//! The yes is kept in ctxloom-next's own settings (`trust.projects`: the project's path and the digest of what was shown). A project
+//! counts as trusted only when its path is there **and** what it would run now has the digest it had then; one that changed since is
+//! untrusted again until the next yes. [inferred] The design says the agreement lasts "whatever those settings say later" and wants
+//! the difference shown "later"; the owner's brief for this step asks for the safe side, and that is built.
+//!
+//! The path that is compared is the project's `.ctxloom` directory as the system resolves it (links followed). So a link to the project
+//! is the project; a moved folder, a copy and another worktree of the same repository are other paths, and are not trusted (they ask
+//! again). That is the safe side.
+
+use std::path::Path;
+use std::sync::Arc;
+
+use ctxloom_ports::{ConfigFiles, Failure, LayerText, ProjectDotenvText, Scope, Source};
+use library::config::evaluated::LAYER_DEFAULT;
+use sha2::{Digest, Sha256};
+use surface_ports::{Hook, McpServer, CTXLOOM_SERVER};
+use worker_config::TrustedProject;
+use worker_ports::Refusal;
+
+use crate::library::{flags, flags_for, Libraries, View};
+use client_args::RunRequest;
+
+/// What a project would run, as lines, and the digest of those lines.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Shown {
+    /// The project's `.ctxloom` directory, resolved.
+    pub app: String,
+    /// What is shown, one thing to a line. Text of the project: shown to a person only through `worker_cli::plain`.
+    pub lines: Vec<String>,
+    pub digest: String,
+}
+
+/// The digest of the lines: SHA-256 over each line and a newline, in hex.
+pub fn digest_of(lines: &[String]) -> String {
+    let mut hash = Sha256::new();
+    for line in lines {
+        hash.update(line.as_bytes());
+        hash.update(b"\n");
+    }
+    hash.finalize().iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn server_line(server: &McpServer) -> String {
+    let what = match server.url.is_empty() {
+        true => std::iter::once(server.command.as_str())
+            .chain(server.args.iter().map(String::as_str))
+            .collect::<Vec<_>>()
+            .join(" "),
+        false => server.url.clone(),
+    };
+    format!("  server {}: {what}", server.name)
+}
+
+fn hook_line(event: &str, hook: &Hook) -> String {
+    let what = match hook.command.is_empty() {
+        true => format!("prompt {}", hook.prompt),
+        false => std::iter::once(hook.command.as_str())
+            .chain(hook.args.iter().map(String::as_str))
+            .collect::<Vec<_>>()
+            .join(" "),
+    };
+    format!("  hook {event}: {what}")
+}
+
+/// The servers, hooks, commands and skills that a role brings besides ctxloom's own callbacks, as lines.
+pub fn brought(inputs: &surface_ports::Inputs) -> Vec<String> {
+    let mut lines: Vec<String> = inputs
+        .mcp
+        .iter()
+        .filter(|server| server.name != CTXLOOM_SERVER)
+        .map(server_line)
+        .collect();
+    for (event, hooks) in &inputs.hooks {
+        lines.extend(
+            hooks
+                .iter()
+                .filter(|hook| !hook.is_callback())
+                .map(|hook| hook_line(event, hook)),
+        );
+    }
+    // A slash command or a skill is text for the agent, not a program of its own: named, not shown whole. [inferred]
+    lines.extend(
+        inputs
+            .commands
+            .iter()
+            .map(|command| format!("  command /{}", command.name)),
+    );
+    lines.extend(
+        inputs
+            .skills
+            .iter()
+            .map(|skill| format!("  skill {}", skill.name)),
+    );
+    lines
+}
+
+impl Libraries {
+    /// What the project of `folder` would run: for each role of its `agents:`, the permissions the project itself sets, and the
+    /// servers, hooks, commands and skills it brings; then the settings that only a trusted project may make. `None` where `folder`
+    /// is in no project. `home` is the directory of today's program, as for [`Libraries::admit`].
+    pub fn shown(&self, folder: &Path, home: &Path) -> Result<Option<Shown>, Refusal> {
+        let Some((library, app)) = self.open(folder, home) else {
+            return Ok(None);
+        };
+        let app_path = self
+            .fs()
+            .canonicalize(&app)
+            .unwrap_or_else(|_| app.clone())
+            .display()
+            .to_string();
+        let mut lines = vec![format!("project {app_path}")];
+        for row in self.rows(folder, home)? {
+            lines.push(format!(
+                "role {} (engine {}, runtime {})",
+                row.name,
+                row.engine,
+                if row.runtime.is_empty() {
+                    "host"
+                } else {
+                    &row.runtime
+                }
+            ));
+            let request = RunRequest {
+                agent: row.name.clone(),
+                ..RunRequest::default()
+            };
+            match library.dry_run(&flags(), &request).result {
+                Err(e) => lines.push(format!("  cannot be read: {}", library.say(&e))),
+                Ok(previewed) => {
+                    if let Some(fatal) = previewed.fatal.first() {
+                        lines.push(format!("  cannot be started: {}", fatal.text));
+                    }
+                    let plan = previewed.plan;
+                    if let (Some(permissions), Some(_)) = (
+                        &plan.permissions,
+                        self.held_back_permissions(&row.name, &plan, false, folder, home),
+                    ) {
+                        lines.push(format!("  permissions the project sets: {permissions}"));
+                    }
+                    lines.extend(brought(&plan.surfaces));
+                }
+            }
+        }
+        match library.trust_settings() {
+            Err(e) => lines.push(format!(
+                "settings held back: cannot be read: {}",
+                library.say(&e)
+            )),
+            Ok(held) => lines.extend(
+                held.iter()
+                    .map(|h| format!("held back until you trust it: {} = {}", h.path, h.value)),
+            ),
+        }
+        let digest = digest_of(&lines);
+        Ok(Some(Shown {
+            app: app_path,
+            lines,
+            digest,
+        }))
+    }
+
+    /// Whether the person agreed to the project of `folder` as it is now: its path is among `trusted` and what it would run has the
+    /// digest it had when they said yes. A project that cannot be read is not trusted.
+    pub fn trusts(&self, folder: &Path, home: &Path, trusted: &[TrustedProject]) -> bool {
+        let Some((_, app)) = self.open(folder, home) else {
+            return false;
+        };
+        let app = self.fs().canonicalize(&app).unwrap_or(app);
+        let Some(entry) = trusted.iter().find(|t| Path::new(&t.path) == app.as_path()) else {
+            return false;
+        };
+        matches!(self.shown(folder, home), Ok(Some(shown)) if shown.digest == entry.digest)
+    }
+}
+
+/// The configuration files as they are, without the project's own layer: what the person says, and the defaults, and nobody else.
+/// The project's layer is left out by its exact identity (its file, as the files port names it), never by how a path ends.
+pub(crate) struct WithoutProject {
+    files: Arc<dyn ConfigFiles>,
+    /// A role that only the project has: it is given a binding of its own, which says nothing, so that the defaults lay what a role
+    /// that says no permissions runs on, and nothing of the project is read to find it.
+    bare: Option<String>,
+}
+
+impl ConfigFiles for WithoutProject {
+    fn source(&self) -> Source {
+        self.files.source()
+    }
+    fn app_dir(&self) -> String {
+        self.files.app_dir()
+    }
+    fn layers(&self) -> Result<Vec<LayerText>, Failure> {
+        let project = self.files.project_layer_path();
+        let mut layers: Vec<LayerText> = self
+            .files
+            .layers()?
+            .into_iter()
+            .filter(|layer| Some(&layer.path) != project.as_ref())
+            .collect();
+        if let Some(role) = &self.bare {
+            let name = serde_json::to_string(role).unwrap_or_default();
+            layers.push(LayerText {
+                path: "(a role of the project, without what the project says of it)".to_owned(),
+                text: format!("schema_version: 10\nagents:\n  {name}:\n    engine: claude-code\n"),
+            });
+        }
+        Ok(layers)
+    }
+    fn layer(&self, scope: Scope) -> Result<Option<LayerText>, Failure> {
+        self.files.layer(scope)
+    }
+    fn layer_path(&self, scope: Scope) -> String {
+        self.files.layer_path(scope)
+    }
+    fn write_layer(&self, scope: Scope, text: &str) -> Result<(), Failure> {
+        self.files.write_layer(scope, text)
+    }
+    fn project_layer_path(&self) -> Option<String> {
+        self.files.project_layer_path()
+    }
+    fn ignored_root(&self) -> Option<String> {
+        self.files.ignored_root()
+    }
+    fn project_dotenv(&self, read: bool) -> ProjectDotenvText {
+        self.files.project_dotenv(read)
+    }
+    fn secret_file(&self, path: &str) -> Result<Option<String>, Failure> {
+        self.files.secret_file(path)
+    }
+}
+
+impl WithoutProject {
+    #[allow(
+        clippy::arc_with_non_send_sync,
+        reason = "the library takes its files port as an Arc whatever it holds: this one holds what it was given"
+    )]
+    pub(crate) fn of(files: Arc<dyn ConfigFiles>, bare: Option<String>) -> Arc<dyn ConfigFiles> {
+        Arc::new(WithoutProject { files, bare })
+    }
+}
+
+/// Two permission documents are the same document, whatever the spacing or the order of their keys.
+fn same_document(a: &str, b: &str) -> bool {
+    match (
+        serde_json::from_str::<serde_json::Value>(a),
+        serde_json::from_str::<serde_json::Value>(b),
+    ) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => a == b,
+    }
+}
+
+impl Libraries {
+    /// What the person's own words make of the permissions of `role`, from its document with the project's layer left out (so the
+    /// person's own library, the environment's and the flags' layers are merged as the library merges them, key by key). A role that
+    /// only the project has gets a binding that says nothing. The pair: the document that the project's would be compared with (the
+    /// library lays its default document where no layer says one), and the document that counts in its place, which is none where it
+    /// is the default's: the person said nothing, and the program's own defaults do.
+    fn persons_permissions(
+        &self,
+        role: &str,
+        folder: &Path,
+        home: &Path,
+    ) -> (Option<String>, Option<String>) {
+        let request = RunRequest {
+            agent: role.to_owned(),
+            ..RunRequest::default()
+        };
+        [None, Some(role.to_owned())]
+            .into_iter()
+            .find_map(|bare| {
+                let (library, _) = self.open_view(folder, home, View::PersonsOwn { bare })?;
+                let plan = library
+                    .dry_run(&flags_for(false), &request)
+                    .result
+                    .ok()?
+                    .plan;
+                let said_by_default = plan
+                    .settings
+                    .as_ref()
+                    .is_none_or(|s| s.permissions.source == LAYER_DEFAULT);
+                let counts = plan.permissions.clone().filter(|_| !said_by_default);
+                Some((plan.permissions, counts))
+            })
+            .unwrap_or((None, None))
+    }
+
+    /// Whether the permissions of the role's `plan` are held back because they are, or are changed by, what the project's layer says
+    /// and the person has not agreed to the project: then the document that counts instead, which is the person's own (none: the
+    /// program's own defaults). `None` where nothing is held back.
+    pub(crate) fn held_back_permissions(
+        &self,
+        role: &str,
+        plan: &library_application::DryRun,
+        trusted: bool,
+        folder: &Path,
+        home: &Path,
+    ) -> Option<Option<String>> {
+        let said = plan.permissions.as_deref()?;
+        if trusted {
+            return None;
+        }
+        let (compared, counts) = self.persons_permissions(role, folder, home);
+        match compared {
+            Some(own) if same_document(&own, said) => None,
+            _ => Some(counts),
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "trust.test.rs"]
+mod tests;

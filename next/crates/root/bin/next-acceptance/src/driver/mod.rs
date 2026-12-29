@@ -158,6 +158,11 @@ pub struct Driver {
     pub names: Vec<String>,
     pub settings: BTreeMap<String, String>,
     pub roles: Vec<RoleSpec>,
+    /// Roles that the project's library has, and no file of the data directory: nothing is written for them there, or it would count first.
+    pub library_roles: Vec<String>,
+    /// The program that a role names as `claude` is the real one: the stand-in of the model that ctxloom asks for itself is not put first on
+    /// the path (for a probe that spends real turns).
+    pub real_agent: bool,
     pub guidance_dir: PathBuf,
     commands: u32,
     started_pids: Vec<u32>,
@@ -227,6 +232,8 @@ impl Driver {
             names: Vec::new(),
             settings: BTreeMap::new(),
             roles: Vec::new(),
+            library_roles: Vec::new(),
+            real_agent: false,
             commands: 0,
             started_pids: Vec::new(),
             project_ready: false,
@@ -274,12 +281,20 @@ impl Driver {
         let Some(stand_in) = &self.stand_in else {
             return;
         };
+        if self.real_agent {
+            return;
+        }
         let script = format!(
             "#!/bin/sh\nCTXLOOM_NEXT_TEST_HOME='{}'\nexport CTXLOOM_NEXT_TEST_HOME\nexec '{}' \"$@\"\n",
             self.test.display(),
             stand_in.display()
         );
         let path = self.bin.join("claude");
+        // Written once: a script that is written again while a process of another scenario forks holds the file open for writing in that
+        // child for a moment, and its exec is refused as `Text file busy` (seen once, in WORKER-LOST).
+        if std::fs::read_to_string(&path).is_ok_and(|now| now == script) {
+            return;
+        }
         std::fs::write(&path, script).expect("the model's program");
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
@@ -296,6 +311,10 @@ impl Driver {
             stand_in.display()
         );
         let path = self.agent_program_for(role);
+        // Written once, for the reason given at the model's program.
+        if std::fs::read_to_string(&path).is_ok_and(|now| now == script) {
+            return;
+        }
         std::fs::write(&path, script).expect("the agent's program");
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
@@ -303,7 +322,7 @@ impl Driver {
     }
 
     /// `[inferred]` An initialized project: a folder with a `.ctxloom` folder, under version control with one commit.
-    fn ensure_project(&mut self) {
+    pub fn ensure_project(&mut self) {
         if self.project_ready {
             return;
         }
@@ -391,6 +410,10 @@ impl Driver {
                     &self.guidance_dir.join(format!("{}-{i}.md", role.name)),
                     text,
                 );
+            }
+            if self.library_roles.contains(&role.name) {
+                let _ = std::fs::remove_file(layout::role_file(&self.data, &role.name));
+                continue;
             }
             write_whole(
                 &layout::role_file(&self.data, &role.name),

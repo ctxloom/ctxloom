@@ -12,8 +12,10 @@ mod error;
 mod health;
 mod hook_input;
 mod keeper;
+mod library;
 mod messages;
 mod person;
+mod project;
 mod real;
 mod runner;
 mod runtime_end;
@@ -23,6 +25,7 @@ mod start;
 mod status;
 mod supervise;
 mod switch;
+mod trust;
 mod wake;
 
 use std::path::PathBuf;
@@ -86,6 +89,11 @@ enum Command {
         #[command(subcommand)]
         command: Option<worker_cli::InboxCommand>,
     },
+    /// The projects you work in: `trust`, which shows what a project would run and keeps your yes.
+    Project {
+        #[command(subcommand)]
+        command: ProjectCommand,
+    },
     /// The settings.
     Config {
         #[command(subcommand)]
@@ -120,6 +128,14 @@ enum WorkerCommand {
     /// Moves a run record that cannot be opened aside, unchanged, and says where it went; the worker then starts with a new one.
     /// [inferred] The name of the command. Only the person's command does this: the agent's tools have no such call.
     SetAsideRecord { name: String },
+}
+
+#[derive(Subcommand)]
+enum ProjectCommand {
+    /// Shows what the project of this folder would run (what its roles may do, the servers, hooks and commands it brings), asks, and
+    /// keeps your yes in these settings with a digest of what you saw. A project that changed since is not trusted until the next
+    /// yes. Only you answer it: it needs your terminal, and no agent of ctxloom's can.
+    Trust,
 }
 
 #[derive(Subcommand)]
@@ -372,6 +388,33 @@ async fn stop(
     Ok(ExitCode::SUCCESS)
 }
 
+/// `project trust`: the person's own command, which needs no daemon.
+fn project_trust(
+    fs: &Arc<dyn Fs>,
+    places: &Places,
+    env: &EnvSnapshot,
+) -> Result<ExitCode, Failure> {
+    let folder = env.cwd().map_err(|e| {
+        boxed(NextError::WorkingDirectory {
+            ext_err_txt: e.to_string(),
+        })
+    })?;
+    let terminal = std::io::IsTerminal::is_terminal(&std::io::stdin())
+        && std::io::IsTerminal::is_terminal(&std::io::stdout());
+    project::trust(
+        fs,
+        places,
+        env,
+        &folder,
+        &mut project::Io {
+            terminal,
+            input: &mut std::io::stdin().lock(),
+            output: &mut std::io::stdout().lock(),
+        },
+    )?;
+    Ok(ExitCode::SUCCESS)
+}
+
 /// The commands that the daemon and the supervisor are, which wait on a runtime of their own making.
 async fn dispatch(cli: Cli, env: &EnvSnapshot, fs: Arc<dyn Fs>) -> Result<ExitCode, Failure> {
     let places = Places::resolve(cli.data.as_deref(), env).map_err(boxed)?;
@@ -443,6 +486,9 @@ async fn dispatch(cli: Cli, env: &EnvSnapshot, fs: Arc<dyn Fs>) -> Result<ExitCo
             )
             .await
         }
+        Command::Project {
+            command: ProjectCommand::Trust,
+        } => project_trust(&fs, &places, env),
         Command::Inbox { command } => {
             person(
                 person::Command::Inbox(command),

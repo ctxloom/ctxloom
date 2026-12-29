@@ -517,6 +517,9 @@ fn hand_over(ctx: &Context<'_>, started: wire::Started) -> Result<Outcome, CliEr
             plain::line(role)
         ));
     }
+    for note in &started.notes {
+        stderr.push_str(&format!("note: {}\n", plain::line(note)));
+    }
     // A child goes on in the background, as a child: the daemon started it, and this terminal has nothing to run.
     let Some(order) = started.order else {
         return Ok(Outcome {

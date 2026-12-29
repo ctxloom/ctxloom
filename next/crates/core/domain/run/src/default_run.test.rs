@@ -26,6 +26,9 @@ fn loadout(ways: &[Way]) -> Loadout {
         branch: "b".to_owned(),
         prompts_on: true,
         ways: ways.to_vec(),
+        fragments: Vec::new(),
+        library_folder: String::new(),
+        library_home: String::new(),
     }
 }
 

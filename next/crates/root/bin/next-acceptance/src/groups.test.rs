@@ -72,3 +72,10 @@ fn the_upgrades_and_the_damaged_records_are_their_own_group() {
         Group::Upgrades
     );
 }
+
+#[test]
+fn the_rules_of_the_library_and_of_trust_are_a_group_of_their_own() {
+    assert_eq!(group_of("LIB-BLOCK-001", "anything"), Group::Library);
+    assert_eq!(group_of("LIB-FILES-004", "anything"), Group::Library);
+    assert_eq!(group_of("SET-TRUST-001", "anything"), Group::Library);
+}

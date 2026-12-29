@@ -110,6 +110,15 @@ impl WorkerFacts {
             .is_some_and(|version| !runner_wire::compatible(*version, runner_wire::spoken()))
     }
 
+    /// The folder whose library the role is read from: the one the opening recorded; for a worker opened before it was recorded, the
+    /// worker's own folder.
+    pub fn library_folder(&self) -> String {
+        match self.loadout.library_folder.is_empty() {
+            true => self.folder(),
+            false => self.loadout.library_folder.clone(),
+        }
+    }
+
     pub fn folder(&self) -> String {
         match self.worktree.as_ref().map(|w| &w.record) {
             Some(WorktreeRecord::Made(made)) => made.folder.clone(),
@@ -314,5 +323,15 @@ mod tests {
             facts.turns_told.iter().cloned().collect::<Vec<_>>(),
             [("run.1".to_owned(), 1)]
         );
+    }
+
+    #[test]
+    fn a_worker_opened_before_the_library_folder_was_recorded_reads_the_library_of_its_own_folder()
+    {
+        let mut facts = WorkerFacts::default();
+        facts.loadout.folder = "/work/own".to_owned();
+        assert_eq!(facts.library_folder(), "/work/own");
+        facts.loadout.library_folder = "/work/boss".to_owned();
+        assert_eq!(facts.library_folder(), "/work/boss");
     }
 }

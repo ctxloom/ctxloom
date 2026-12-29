@@ -52,6 +52,14 @@ pub struct Admitted {
     pub guidance: String,
     /// The program's own prompts are off, and the setting allowed that on the host.
     pub prompts_off: bool,
+    /// The names in the blocks of the fragments given, in order; none where the guidance does not come from a library.
+    pub fragments: Vec<String>,
+    /// Where the home layer of the library was read from, as the runner is to read it too; empty where the guidance does not come from
+    /// a library.
+    pub library_home: String,
+    /// What the person is told at the start, one thing to a line: what the role brings that is not given, what does not count while
+    /// the project is not trusted. Empty where there is nothing to say.
+    pub notes: Vec<String>,
 }
 
 /// The settings and the roles, as the files of the data directory say them. A fault in a file is a typed refusal that names it.
@@ -65,7 +73,9 @@ pub trait Config: Send + Sync {
     }
     /// The role, if it may be opened here: refused when it is not there, when its file is wrong, when it says container and when its
     /// prompts are off and the setting does not allow it.
-    fn admit(&self, role: &str) -> Result<Admitted, Refusal>;
+    /// `folder` is the folder whose library the role is looked for in (the one the person's command ran in; a child's: its
+    /// orchestrator's), as well as among the role files of the data directory.
+    fn admit(&self, role: &str, folder: &std::path::Path) -> Result<Admitted, Refusal>;
     /// The model that makes titles, as the program names it; empty: none is made and no call is paid for. Read from the listing, so
     /// that a composition lists it and nothing more.
     fn title_model(&self) -> String {

@@ -1,0 +1,350 @@
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use file_system::{Fs, Perms};
+use test_dir::TestDir;
+use worker_ports::{Place, Refusal};
+
+use super::{Found, Libraries};
+use process_env::EnvSnapshot;
+
+fn fs() -> Arc<dyn Fs> {
+    Arc::new(file_system::Os::new(os::host(), Path::new("/")).unwrap())
+}
+
+fn put(path: &Path, text: &str) {
+    let fs = fs();
+    fs.create_dir_all(path.parent().unwrap(), os::Mode::DIR)
+        .unwrap();
+    fs.write_atomic(path, text.as_bytes(), Perms::Exact(os::Mode::FILE))
+        .unwrap();
+}
+
+/// A project whose `agents:` are `agents` (YAML, indented under `agents:`), with one bundle holding the profile `writing`.
+fn project(dir: &Path, agents: &str) -> PathBuf {
+    let app = dir.join("project/.ctxloom");
+    put(
+        &app.join("config.yaml"),
+        &format!("schema_version: 10\nagents:\n{agents}"),
+    );
+    let bundle = app.join("content/bundles/v2/project");
+    put(
+        &bundle.join("bundle.yaml"),
+        "schema_version: 4\nversion: 1.0.0\n",
+    );
+    put(
+        &bundle.join("profiles/writing.yaml"),
+        "bundles: [project]\n",
+    );
+    put(&bundle.join("fragments/tone.md"), "TONE-BODY\n");
+    dir.join("project")
+}
+
+fn libraries(dir: &Path) -> Libraries {
+    Libraries::new(
+        fs(),
+        dir.join("account/.ctxloom"),
+        Some(dir.join("account")),
+        dir.join("tmp"),
+    )
+}
+
+const SCRIBE: &str = "  scribe:\n    engine: claude-code\n    profiles: [writing]\n    runtime: host\n    engines:\n      claude-code:\n        model: haiku\n        permissions:\n          defaultMode: acceptEdits\n";
+
+fn admitted(
+    libraries: &Libraries,
+    role: &str,
+    folder: &Path,
+    allow: bool,
+) -> Result<Found, Refusal> {
+    // The person has said yes to the project as it is: what it says of permissions counts (trust is proved in `trust.test.rs`).
+    let yes: Vec<worker_config::TrustedProject> = libraries
+        .shown(folder, &libraries.home_for(""))
+        .ok()
+        .flatten()
+        .map(|shown| worker_config::TrustedProject {
+            path: shown.app,
+            digest: shown.digest,
+        })
+        .into_iter()
+        .collect();
+    libraries.admit(role, folder, allow, "", &yes)
+}
+
+#[test]
+fn test_a_role_of_agents_is_admitted_with_the_guidance_of_its_profiles() {
+    let dir = TestDir::new("library-admit");
+    let folder = project(dir.path(), SCRIBE);
+    let got = match admitted(&libraries(dir.path()), "scribe", &folder, false) {
+        Ok(Found::Yes(got)) => got,
+        Ok(Found::No { roles }) => panic!("not found among {roles:?}"),
+        Err(refused) => panic!("{refused:?}"),
+    };
+    assert!(got.guidance.contains("TONE-BODY"), "{}", got.guidance);
+    assert_eq!(
+        (got.role.program.as_str(), got.role.model.as_str()),
+        ("claude", "haiku")
+    );
+    assert_eq!(got.role.place, Place::Host);
+    assert!(!got.role.same_folder);
+    assert!(!got.prompts_off);
+    assert!(got
+        .role
+        .settings
+        .as_deref()
+        .unwrap()
+        .contains("acceptEdits"));
+}
+
+#[test]
+fn test_an_edit_of_a_fragment_counts_at_the_next_admission() {
+    let dir = TestDir::new("library-edit");
+    let folder = project(dir.path(), SCRIBE);
+    let libraries = libraries(dir.path());
+    let _ = admitted(&libraries, "scribe", &folder, false);
+    put(
+        &folder.join(".ctxloom/content/bundles/v2/project/fragments/tone.md"),
+        "TONE-EDITED\n",
+    );
+    let Ok(Found::Yes(got)) = admitted(&libraries, "scribe", &folder, false) else {
+        panic!("not admitted");
+    };
+    assert!(
+        got.guidance.contains("TONE-EDITED") && !got.guidance.contains("TONE-BODY"),
+        "{}",
+        got.guidance
+    );
+}
+
+#[test]
+fn test_a_role_that_is_not_in_the_library_is_not_found_and_the_roles_there_are_named() {
+    let dir = TestDir::new("library-no-role");
+    let folder = project(dir.path(), SCRIBE);
+    let Ok(Found::No { roles }) = admitted(&libraries(dir.path()), "editor", &folder, false) else {
+        panic!("found");
+    };
+    assert_eq!(roles, vec!["scribe".to_string()]);
+    // A folder without a library has no roles.
+    let bare = dir.path().join("bare");
+    put(&bare.join("x"), "");
+    let Ok(Found::No { roles }) = admitted(&libraries(dir.path()), "scribe", &bare, false) else {
+        panic!("found");
+    };
+    assert!(roles.is_empty());
+}
+
+fn refused(agents: &str) -> Refusal {
+    let dir = TestDir::new("library-refuse");
+    let folder = project(dir.path(), agents);
+    match admitted(&libraries(dir.path()), "scribe", &folder, false) {
+        Err(refusal) => refusal,
+        Ok(_) => panic!("admitted"),
+    }
+}
+
+#[test]
+fn test_what_a_role_says_that_ctxloom_next_cannot_do_is_refused_by_its_key() {
+    let with = |extra: &str| {
+        format!("  scribe:\n    engine: claude-code\n    profiles: [writing]\n    runtime: host\n{extra}")
+    };
+    // An engine that ctxloom-next does not drive is not declared to the library, which refuses it.
+    let Refusal::RoleInvalid { problem, .. } =
+        refused("  scribe:\n    engine: opencode\n    profiles: [writing]\n    runtime: host\n")
+    else {
+        panic!("not refused as a role that is wrong");
+    };
+    assert!(problem.contains("opencode"), "{problem}");
+    // A key that today's schema does not know (`env`, `command`...) is refused by the library, naming it.
+    let Refusal::RoleInvalid { problem, .. } = refused(&with(
+        "    engines:\n      claude-code:\n        command: other\n",
+    )) else {
+        panic!("not refused as a role that is wrong");
+    };
+    assert!(
+        problem.contains("agents.scribe.engine.claude-code.command"),
+        "{problem}"
+    );
+}
+
+#[test]
+fn test_a_role_of_a_container_is_refused_as_one() {
+    let dir = TestDir::new("library-container");
+    let folder = project(dir.path(), "  scribe:\n    engine: claude-code\n    profiles: [writing]\n    runtime:\n      use: container-rootless\n");
+    let got = admitted(&libraries(dir.path()), "scribe", &folder, false);
+    assert!(
+        matches!(got, Err(Refusal::NoContainer { .. })),
+        "{:?}",
+        got.err()
+    );
+}
+
+#[test]
+fn test_a_role_with_its_prompts_off_needs_the_setting() {
+    let dir = TestDir::new("library-prompts");
+    let agents = SCRIBE.replace("acceptEdits", "bypassPermissions");
+    let folder = project(dir.path(), &agents);
+    assert!(matches!(
+        admitted(&libraries(dir.path()), "scribe", &folder, false),
+        Err(Refusal::PromptsOff { .. })
+    ));
+    let Ok(Found::Yes(got)) = admitted(&libraries(dir.path()), "scribe", &folder, true) else {
+        panic!("not admitted");
+    };
+    assert!(got.prompts_off);
+}
+
+#[test]
+fn test_each_fragment_is_given_in_a_block_with_its_name_and_a_fragment_with_a_premise_like_any_other(
+) {
+    let dir = TestDir::new("library-blocks");
+    let folder = project(dir.path(), SCRIBE);
+    put(
+        &folder.join(".ctxloom/content/bundles/v2/project/fragments/careful.md"),
+        "---\ndescription: when the work is risky\n---\nCAREFUL-BODY\n",
+    );
+    let Ok(Found::Yes(got)) = admitted(&libraries(dir.path()), "scribe", &folder, false) else {
+        panic!("not admitted");
+    };
+    assert!(
+        got.guidance
+            .contains("<fragment name=\"project#tone\">\nTONE-BODY\n</fragment>"),
+        "{}",
+        got.guidance
+    );
+    assert!(
+        got.guidance
+            .contains("<fragment name=\"project#careful\">\nCAREFUL-BODY\n</fragment>"),
+        "{}",
+        got.guidance
+    );
+    assert!(
+        !got.guidance.contains("premise"),
+        "no index of what is held back: {}",
+        got.guidance
+    );
+    let mut names = got.fragments.clone();
+    names.sort();
+    assert_eq!(names, ["project#careful", "project#tone"]);
+}
+
+#[test]
+fn test_a_running_agents_block_keeps_its_name_when_a_twin_comes_into_the_library() {
+    let dir = TestDir::new("library-kept");
+    let folder = project(dir.path(), SCRIBE);
+    let libraries = libraries(dir.path());
+    let first = libraries
+        .items("scribe", &folder, &Default::default())
+        .expect("items");
+    let kept = first
+        .iter()
+        .map(|i| (i.reference.clone(), i.name.clone()))
+        .collect();
+    // A second bundle whose last name is the same (`team/project`) has a fragment of the same short name, and the profile names it.
+    let own = folder.join(".ctxloom/content/bundles/v2/project");
+    put(
+        &own.join("profiles/writing.yaml"),
+        "bundles: [project, team/project]\n",
+    );
+    let twin = folder.join(".ctxloom/content/bundles/v2/team/project");
+    put(
+        &twin.join("bundle.yaml"),
+        "schema_version: 4\nversion: 1.0.0\n",
+    );
+    put(&twin.join("fragments/tone.md"), "TWIN-BODY\n");
+    put(&own.join("fragments/tone.md"), "TONE-CORRECTED\n");
+    // Without what the agent was given, the two have the same short name, so each is given its full reference.
+    let fresh = libraries
+        .items("scribe", &folder, &Default::default())
+        .expect("items");
+    assert!(
+        fresh.iter().all(|i| i.name != "project#tone"),
+        "{:?}",
+        fresh.iter().map(|i| &i.name).collect::<Vec<_>>()
+    );
+    let now = libraries.items("scribe", &folder, &kept).expect("items");
+    let corrected = now
+        .iter()
+        .find(|i| i.block.contains("TONE-CORRECTED"))
+        .expect("the corrected block");
+    assert_eq!(corrected.name, "project#tone");
+    let twin = now
+        .iter()
+        .find(|i| i.block.contains("TWIN-BODY"))
+        .expect("the twin");
+    assert_ne!(twin.name, "project#tone", "{}", twin.name);
+}
+
+#[test]
+fn test_session_home_host_is_refused_by_name() {
+    let dir = TestDir::new("library-session-home");
+    let folder = project(dir.path(), &format!("{SCRIBE}    session_home: host\n"));
+    let got = admitted(&libraries(dir.path()), "scribe", &folder, false);
+    let Err(Refusal::RoleInvalid { key, .. }) = got else {
+        panic!("{:?}", got.err());
+    };
+    assert_eq!(key, "agents.scribe.session_home");
+}
+
+/// A role that only the user's home layer has: `homey`, with the profile `writing` of the project. The home layer is the data
+/// directory of today's program, `account/.ctxloom`, its `library/config.yaml`.
+fn home_layer_role(dir: &Path) {
+    put(
+        &dir.join("account/.ctxloom/library/config.yaml"),
+        "schema_version: 10\nagents:\n  homey:\n    engine: claude-code\n    profiles: [writing]\n    runtime: host\n    engines:\n      claude-code:\n        model: haiku\n        permissions:\n          defaultMode: acceptEdits\n",
+    );
+}
+
+/// The environment of a process whose home is `home` (none: a cleaned environment), looking from `dir/tmp`.
+fn env_of(dir: &Path, home: Option<&Path>) -> EnvSnapshot {
+    let vars: Vec<(std::ffi::OsString, std::ffi::OsString)> = home
+        .map(|h| ("HOME".into(), h.as_os_str().to_owned()))
+        .into_iter()
+        .collect();
+    let flavor = EnvSnapshot::of([("X", "y")]).flavor();
+    EnvSnapshot::from_parts(flavor, Ok(dir.to_path_buf()), dir.join("tmp"), vars)
+}
+
+#[test]
+fn test_a_runner_reads_the_home_layer_the_daemon_read_whatever_its_own_home_is() {
+    let dir = TestDir::new("library-home-layer");
+    let folder = project(dir.path(), SCRIBE);
+    home_layer_role(dir.path());
+    let account = dir.path().join("account");
+    // The daemon's environment: the account's home. It admits the role of the home layer and records where it read it.
+    let daemon = super::super::real::libraries_of(&fs(), &env_of(dir.path(), Some(&account)), "");
+    let Ok(Found::Yes(got)) = admitted(&daemon, "homey", &folder, false) else {
+        panic!("the home layer's role is not admitted");
+    };
+    assert!(got.guidance.contains("TONE-BODY"), "{}", got.guidance);
+    assert_eq!(
+        got.library_home,
+        account.join(".ctxloom").display().to_string()
+    );
+    // A child's runner: the worker's own home. A terminal's: a cleaned environment. Both read the recorded place, and see the
+    // same fragments (so none looks changed, gone or new).
+    let seen_by_daemon = daemon.items("homey", &folder, &Default::default());
+    assert!(seen_by_daemon.is_some());
+    for (who, env) in [
+        (
+            "a child",
+            env_of(dir.path(), Some(&dir.path().join("worker-home"))),
+        ),
+        ("a terminal", env_of(dir.path(), None)),
+    ] {
+        let runner = super::super::real::libraries_of(&fs(), &env, &got.library_home);
+        let seen = runner.items("homey", &folder, &Default::default());
+        assert_eq!(
+            seen.as_ref()
+                .map(|items| items.iter().map(|i| i.block.clone()).collect::<Vec<_>>()),
+            seen_by_daemon
+                .as_ref()
+                .map(|items| items.iter().map(|i| i.block.clone()).collect::<Vec<_>>()),
+            "{who} reads another library than the daemon"
+        );
+    }
+    // A worker opened before the place was recorded has none: it falls back to the home of its own process, as before.
+    let before = super::super::real::libraries_of(&fs(), &env_of(dir.path(), Some(&account)), "");
+    assert!(before
+        .items("homey", &folder, &Default::default())
+        .is_some());
+}

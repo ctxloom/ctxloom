@@ -21,6 +21,13 @@ pub const BUILD_FOLDERS: &str = "tree.build-folders";
 pub const IGNORED_SIZE: &str = "tree.ignored-size";
 /// The model that makes the title of a conversation; empty: none is made, and no call is paid for. `config show` lists it.
 pub const TITLE_MODEL: &str = "title.model";
+/// The directory of today's ctxloom (its home layer of the library): an absolute path, or empty for `~/.ctxloom` of the account the
+/// daemon runs as. The daemon reads it and hands the place on to every runner. `[inferred]` name.
+pub const LIBRARY_DIR: &str = "library.dir";
+
+/// The projects that the person trusts: a list of objects, each the path of the project's `.ctxloom` (as the system resolves it) and the
+/// digest of what the person was shown when they agreed. Written by `ctxloom-next project trust` and by nothing else. `[inferred]` name.
+pub const TRUST_PROJECTS: &str = "trust.projects";
 
 pub const ASK_WAIT: &str = "ask.wait";
 pub const GIVE_UP_AFTER: &str = "child.give-up-after";
@@ -30,6 +37,15 @@ pub const TURN_WAIT: &str = "upgrade.turn-wait";
 
 /// The keys of the five times, in the order `config show` lists them.
 pub const TIMES: [&str; 5] = [ASK_WAIT, GIVE_UP_AFTER, LONGEST_WAIT, STOP_WAIT, TURN_WAIT];
+
+/// A project that the person agreed to, and what they were shown then.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TrustedProject {
+    /// The project's `.ctxloom` directory, absolute, with links resolved.
+    pub path: String,
+    /// The digest of what was shown (hex); a project whose digest is another now is not trusted until the next yes.
+    pub digest: String,
+}
 
 /// The settings in force, and which of them the file set.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -49,6 +65,10 @@ pub struct Settings {
     ignored: IgnoredRule,
     /// The model that makes titles, as the program names it; empty: no title is made.
     pub title_model: String,
+    /// Today's data directory, where the home layer of the library is; empty: `~/.ctxloom`.
+    pub library_dir: String,
+    /// The projects that the person trusts.
+    pub trusted: Vec<TrustedProject>,
     file: PathBuf,
     set: Vec<&'static str>,
 }
@@ -64,6 +84,8 @@ impl Settings {
             allow_prompts_off_on_host: false,
             ignored: IgnoredRule::default(),
             title_model: "haiku".to_owned(),
+            library_dir: String::new(),
+            trusted: Vec::new(),
             file,
             set: Vec::new(),
         }
@@ -103,6 +125,16 @@ impl Settings {
                 name: ALLOW_PROMPTS_OFF_ON_HOST.to_owned(),
                 value: SettingValue::Flag(self.allow_prompts_off_on_host),
                 file: from(ALLOW_PROMPTS_OFF_ON_HOST),
+            },
+            Setting {
+                name: TRUST_PROJECTS.to_owned(),
+                value: SettingValue::List(self.trusted.iter().map(|t| t.path.clone()).collect()),
+                file: from(TRUST_PROJECTS),
+            },
+            Setting {
+                name: LIBRARY_DIR.to_owned(),
+                value: SettingValue::Text(self.library_dir.clone()),
+                file: from(LIBRARY_DIR),
             },
             Setting {
                 name: TITLE_MODEL.to_owned(),
@@ -157,6 +189,8 @@ pub fn read_settings(fs: &dyn Fs, data: &Path) -> Result<Settings, ConfigError> 
         IGNORED_SIZE,
         ALLOW_PROMPTS_OFF_ON_HOST,
         TITLE_MODEL,
+        LIBRARY_DIR,
+        TRUST_PROJECTS,
     ]);
     for (key, value) in &object {
         let Some(name) = known.iter().copied().find(|k| k == key) else {
@@ -189,6 +223,13 @@ pub fn read_settings(fs: &dyn Fs, data: &Path) -> Result<Settings, ConfigError> 
                 })?
                 .trim()
                 .to_owned();
+        } else if name == TRUST_PROJECTS {
+            settings.trusted = trusted_projects(value).ok_or_else(|| {
+                bad("a list of {\"path\": an absolute path, \"digest\": text}, as `project trust` writes it")
+            })?;
+        } else if name == LIBRARY_DIR {
+            settings.library_dir = library_dir(value)
+                .ok_or_else(|| bad("an absolute path, or \"\" for ~/.ctxloom"))?;
         } else if name == ALLOW_PROMPTS_OFF_ON_HOST {
             settings.allow_prompts_off_on_host =
                 value.as_bool().ok_or_else(|| ConfigError::BadValue {
@@ -216,4 +257,91 @@ pub fn read_settings(fs: &dyn Fs, data: &Path) -> Result<Settings, ConfigError> 
         settings.set.push(name);
     }
     Ok(settings)
+}
+
+/// The list of trusted projects: each an object with exactly a path (absolute) and a digest (not empty).
+fn trusted_projects(value: &Value) -> Option<Vec<TrustedProject>> {
+    value
+        .as_array()?
+        .iter()
+        .map(|entry| {
+            let object = entry.as_object()?;
+            if object.len() != 2 {
+                return None;
+            }
+            let path = object.get("path")?.as_str()?;
+            let digest = object.get("digest")?.as_str()?;
+            (Path::new(path).is_absolute() && !digest.is_empty()).then(|| TrustedProject {
+                path: path.to_owned(),
+                digest: digest.to_owned(),
+            })
+        })
+        .collect()
+}
+
+/// Keeps the person's yes: the project at `path` is trusted as it was shown, by `digest`. The other keys of `config.json` stay, an
+/// entry of the same path is replaced, and a file that cannot be read as settings is left as it is and named.
+pub fn trust_project(
+    fs: &dyn Fs,
+    data: &Path,
+    path: &str,
+    digest: &str,
+) -> Result<(), ConfigError> {
+    // The file as it is must be one that this program reads: nothing is written over what it would refuse.
+    read_settings(fs, data)?;
+    let file = data.join("config.json");
+    let shown = file.display().to_string();
+    let mut object = match fs.read_to_string(&file) {
+        Ok(text) => match serde_json::from_str::<Value>(&text) {
+            Ok(Value::Object(object)) => object,
+            _ => {
+                return Err(ConfigError::NotJson {
+                    file: shown,
+                    ext_err_txt: "it holds no object".into(),
+                })
+            }
+        },
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => serde_json::Map::new(),
+        Err(e) => {
+            return Err(ConfigError::Unreadable {
+                file: shown,
+                ext_err_txt: e.to_string(),
+            })
+        }
+    };
+    let entry = serde_json::json!({"path": path, "digest": digest});
+    let list = object
+        .entry(TRUST_PROJECTS)
+        .or_insert_with(|| Value::Array(Vec::new()));
+    let Value::Array(list) = list else {
+        unreachable!("read_settings accepted the file, so the key holds a list");
+    };
+    list.retain(|e| e.get("path").and_then(Value::as_str) != Some(path));
+    list.push(entry);
+    list.sort_by_key(|e| e.get("path").and_then(Value::as_str).map(str::to_owned));
+    let mut text = serde_json::to_string_pretty(&Value::Object(object)).map_err(|e| {
+        ConfigError::Unwritable {
+            file: shown.clone(),
+            ext_err_txt: e.to_string(),
+        }
+    })?;
+    text.push('\n');
+    let unwritable = |e: std::io::Error| ConfigError::Unwritable {
+        file: shown.clone(),
+        ext_err_txt: e.to_string(),
+    };
+    fs.create_dir_all(data, os::Mode::DIR).map_err(unwritable)?;
+    fs.write_atomic(
+        &file,
+        text.as_bytes(),
+        file_system::Perms::KeepOr(os::Mode::FILE),
+    )
+    .map_err(unwritable)
+}
+
+/// The setting `library.dir`: an absolute path, or empty for the default.
+fn library_dir(value: &Value) -> Option<String> {
+    let text = value.as_str()?.trim();
+    (text.is_empty() || (Path::new(text).is_absolute() && !text.contains('\0')))
+        .then(|| text.to_owned())
 }

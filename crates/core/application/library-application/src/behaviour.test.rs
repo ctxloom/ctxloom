@@ -1729,32 +1729,32 @@ impl coded_diagnostic::Diagnostic for Shown {
     }
 }
 
-impl run_ports::Engine for Advising {
+impl engine_ports::Engine for Advising {
     fn name(&self) -> &str {
         self.0
     }
     fn prepare(
         &self,
-        _: &run_ports::PrepareRequest,
-    ) -> Result<run_ports::Prepared, run_ports::EngineError> {
+        _: &engine_ports::PrepareRequest,
+    ) -> Result<engine_ports::Prepared, engine_ports::EngineError> {
         unreachable!()
     }
     fn drive_turn(
         &self,
-        _: &run_ports::TurnRequest,
-    ) -> Result<run_ports::TurnCommand, run_ports::EngineError> {
+        _: &engine_ports::TurnRequest,
+    ) -> Result<engine_ports::TurnCommand, engine_ports::EngineError> {
         unreachable!()
     }
-    fn finish_turn(&self, _: &run_ports::TurnOutput) -> run_ports::TurnOutcome {
+    fn finish_turn(&self, _: &engine_ports::TurnOutput) -> engine_ports::TurnOutcome {
         unreachable!()
     }
     fn drive_interactive(
         &self,
-        _: &run_ports::TurnRequest,
-    ) -> Result<run_ports::TurnCommand, run_ports::EngineError> {
+        _: &engine_ports::TurnRequest,
+    ) -> Result<engine_ports::TurnCommand, engine_ports::EngineError> {
         unreachable!()
     }
-    fn advise(&self, planned: &run_ports::Planned) -> Vec<run_ports::Advice> {
+    fn advise(&self, planned: &engine_ports::Planned) -> Vec<engine_ports::Advice> {
         vec![Box::new(Shown(format!(
             "{}: {} {} {} {:?}",
             self.0, planned.agent, planned.model, planned.effort, planned.permissions

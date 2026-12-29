@@ -186,7 +186,7 @@ const DOTENV_CONFIG: &str = "schema_version: 10\nengines:\n  claude-code:\n    e
 fn dotenv_plan(
     trusted: bool,
     environ: &'static [(&'static str, &'static str)],
-) -> run_ports::ProjectDotenv {
+) -> engine_ports::ProjectDotenv {
     dotenv_plan_of(trusted, environ, true)
 }
 
@@ -194,7 +194,7 @@ fn dotenv_plan_of(
     trusted: bool,
     environ: &'static [(&'static str, &'static str)],
     has_file: bool,
-) -> run_ports::ProjectDotenv {
+) -> engine_ports::ProjectDotenv {
     let library = Setup {
         bundles: &[("demo", DEMO), ("project", PROJECT)],
         layers: &[DOTENV_CONFIG, "schema_version: 10\n"],
@@ -236,7 +236,7 @@ fn test_a_trusted_plan_carries_only_the_dotenv_entries_its_templates_name() {
 fn test_an_untrusted_plan_holds_the_dotenv_back_and_reads_nothing() {
     assert_eq!(
         dotenv_plan(false, &[]),
-        run_ports::ProjectDotenv::HeldBack(Default::default())
+        engine_ports::ProjectDotenv::HeldBack(Default::default())
     );
 }
 
@@ -246,11 +246,11 @@ fn test_an_untrusted_plan_holds_the_dotenv_back_and_reads_nothing() {
 fn test_an_untrusted_plan_with_no_dotenv_holds_nothing_back() {
     assert_eq!(
         dotenv_plan_of(false, &[], false),
-        run_ports::ProjectDotenv::Absent
+        engine_ports::ProjectDotenv::Absent
     );
     assert_eq!(
         dotenv_plan_of(true, &[], false),
-        run_ports::ProjectDotenv::Absent
+        engine_ports::ProjectDotenv::Absent
     );
 }
 
@@ -359,7 +359,7 @@ fn test_the_homes_file_source_is_read_even_where_the_project_is_untrusted_and_it
     );
     let got = plan.expect("the plan").dotenv;
     assert_eq!(asked, ["/run/secrets/tok"]);
-    assert_eq!(got.view(), run_ports::Dotenv::HeldBack);
+    assert_eq!(got.view(), engine_ports::Dotenv::HeldBack);
     assert!(got
         .entries()
         .expect("the file text rides")

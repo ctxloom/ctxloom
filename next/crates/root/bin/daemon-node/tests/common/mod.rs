@@ -249,6 +249,8 @@ pub struct FakeConfig {
     pub claim_prompts_on: AtomicBool,
     /// The model that makes titles: none unless a test names one, so that the other tests see no call.
     pub title_model: Mutex<String>,
+    /// The folders that roles were asked for in, in order: where the daemon looked for each library.
+    pub asked_in: Mutex<Vec<PathBuf>>,
 }
 
 impl FakeConfig {
@@ -286,23 +288,42 @@ impl Config for FakeConfig {
         }])
     }
 
-    fn admit(&self, role: &str) -> Result<Admitted, Refusal> {
+    fn admit(&self, role: &str, folder: &std::path::Path) -> Result<Admitted, Refusal> {
+        self.asked_in.lock().unwrap().push(folder.to_path_buf());
         match role {
             "dev" | "planner" | "shared" => Ok(Admitted {
                 role: Self::role(role),
                 guidance: format!("be the {role}"),
                 prompts_off: false,
+                fragments: Vec::new(),
+                library_home: "/the/daemons/home/.ctxloom".to_owned(),
+                notes: Vec::new(),
             }),
             // A role whose guidance is one byte more than a text may be.
+            // A role whose start has something to say: what was held back, what is not given.
+            "noted" => Ok(Admitted {
+                role: Self::role(role),
+                guidance: "be noted".to_owned(),
+                prompts_off: false,
+                fragments: Vec::new(),
+                library_home: String::new(),
+                notes: vec!["the project is not trusted".to_owned()],
+            }),
             "windy" => Ok(Admitted {
                 role: Self::role(role),
                 guidance: "g".repeat(runner_wire::limits::TEXT_LIMIT + 1),
                 prompts_off: false,
+                fragments: Vec::new(),
+                library_home: String::new(),
+                notes: Vec::new(),
             }),
             "bold" => Ok(Admitted {
                 role: Self::role(role),
                 guidance: "be bold".to_owned(),
                 prompts_off: !self.claim_prompts_on.load(Ordering::SeqCst),
+                fragments: Vec::new(),
+                library_home: String::new(),
+                notes: Vec::new(),
             }),
             other => Err(Refusal::NoSuchRole {
                 role: other.to_owned(),
@@ -653,6 +674,7 @@ impl World {
                 allow_prompts_off: AtomicBool::new(false),
                 claim_prompts_on: AtomicBool::new(false),
                 title_model: Mutex::new(String::new()),
+                asked_in: Mutex::default(),
             }),
             ending: Arc::default(),
             running: Arc::default(),

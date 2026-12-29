@@ -136,8 +136,15 @@ impl Answerer {
         }
         // The guidance is the role's as it is now: a worker that is resumed goes on with what the role says today.
         let mut loadout = facts.loadout.clone();
-        if let Ok(admitted) = self.core.work.outside.config.admit(&loadout.role) {
+        if let Ok(admitted) = self
+            .core
+            .work
+            .outside
+            .config
+            .admit(&loadout.role, std::path::Path::new(&facts.library_folder()))
+        {
             loadout.guidance = admitted.guidance;
+            loadout.fragments = admitted.fragments;
         }
         if facts.child {
             let (folder, branch) = (facts.folder(), loadout.branch.clone());

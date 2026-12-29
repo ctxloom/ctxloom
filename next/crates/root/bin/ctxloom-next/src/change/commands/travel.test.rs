@@ -862,3 +862,136 @@ fn test_what_a_profile_of_the_archive_would_run_is_shown_and_an_import_of_it_nee
     assert!(asked.text.contains("--yes"), "{}", asked.text);
     assert!(!other.join(".ctxloom").join(bundle_path("house")).exists());
 }
+
+// ---- the guards of the way in and out, each with a test that is red without it ----
+
+#[test]
+fn test_a_file_that_can_be_run_and_is_not_declared_by_a_skill_that_has_a_skill_md_is_refused() {
+    let mut entries = house();
+    entries.push(entry(
+        "skills/tidy/SKILL.md",
+        "---\nname: tidy\ndescription: tidies\n---\nBODY\n",
+    ));
+    entries.push(Entry {
+        executable: true,
+        ..entry("skills/tidy/run.sh", "#!/bin/sh\necho tidy\n")
+    });
+
+    let said = refused_with(&entries, "house");
+
+    assert!(said.contains("run.sh"), "{said}");
+}
+
+#[test]
+fn test_files_that_differ_are_not_the_same_files_by_path_content_or_right() {
+    let put = |path: &str, text: &str, executable: bool| Put {
+        path: path.to_string(),
+        bytes: text.as_bytes().to_vec(),
+        executable,
+    };
+    let base = vec![put("a.md", "A", false), put("b.md", "B", false)];
+
+    assert!(same_files(&base, &base.clone()));
+    assert!(!same_files(&base, &[put("a.md", "A", false)]));
+    assert!(!same_files(
+        &base,
+        &[put("a.md", "A", false), put("b.md", "OTHER", false)]
+    ));
+    assert!(!same_files(
+        &base,
+        &[put("a.md", "A", false), put("c.md", "B", false)]
+    ));
+    assert!(!same_files(
+        &base,
+        &[put("a.md", "A", false), put("b.md", "B", true)]
+    ));
+}
+
+#[test]
+fn test_an_import_names_the_secrets_that_it_needs_and_does_not_bring() {
+    let rig = rig("travel-import-names-secrets");
+    skill_and_server(&rig);
+    let archive = export_house(&rig);
+    let other = other_project(&rig);
+
+    let asked = import_into(&rig, &other, &archive, (false, false)).unwrap();
+
+    assert!(asked.text.contains("env.TOKEN"), "{}", asked.text);
+    assert!(!asked.text.contains("THE-SECRET-VALUE"), "{}", asked.text);
+}
+
+#[test]
+fn test_a_replace_names_what_the_new_bundle_would_run() {
+    let rig = rig("travel-replace-names-runs");
+    skill_and_server(&rig);
+    let archive = export_house(&rig);
+
+    let asked = import_into(&rig, &rig.project, &archive, (true, false)).unwrap();
+
+    assert!(!asked.done_flag());
+    assert!(
+        asked.text.contains("would bring, for an agent to run"),
+        "{}",
+        asked.text
+    );
+    assert!(
+        asked.text.contains("server search: search-tool"),
+        "{}",
+        asked.text
+    );
+}
+
+#[test]
+fn test_a_name_that_is_not_lower_case_words_is_refused_by_the_vet() {
+    for name in ["House", "two words", "under_score", "-dash"] {
+        let said = refused_with(&house(), name);
+
+        assert!(!said.is_empty(), "{name}");
+        assert!(vet(&packed(name, &house())).is_err(), "{name}");
+    }
+}
+
+#[test]
+fn test_an_archive_file_larger_than_the_most_that_is_read_is_refused_unread() {
+    let rig = rig("travel-import-too-big");
+    let other = other_project(&rig);
+    let archive = rig.dir.path().join("big.zip");
+    std::fs::File::create(&archive)
+        .unwrap()
+        .set_len(MAX_ARCHIVE + 1)
+        .unwrap();
+
+    let refused = import_into(&rig, &other, &archive, (false, true));
+
+    let said = crate::messages::say(&refused.err().expect("refused"));
+    assert!(
+        said.contains("no archive of a bundle is more than"),
+        "{said}"
+    );
+}
+
+#[test]
+fn test_an_export_is_vetted_by_the_door_that_an_import_uses_and_leaves_no_archive_that_would_be_refused(
+) {
+    let rig = rig("travel-export-vet");
+    // A file at the bundle's root that no import would take in.
+    put(
+        &rig.rules()
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .join("notes.txt"),
+        "x\n",
+    );
+    let out = rig.dir.path().join("out");
+
+    let refused = export(
+        &rig.writing(|t| t.to_string(), &Quiet),
+        "house",
+        out.to_str().unwrap(),
+    );
+
+    assert!(matches!(refused, Err(ChangeError::ArchiveBadPath { .. })));
+    assert!(!out.join("house.zip").exists());
+}

@@ -419,3 +419,21 @@ fn test_a_replace_that_fails_after_the_old_was_taken_puts_the_old_back() {
     );
     assert!(!rig.trash_left("one"), "no trash is left");
 }
+
+#[test]
+fn test_what_was_changed_by_hand_after_a_kill_is_not_taken_away_by_the_next_use() {
+    // Cut after the first trash; the second file is edited before the next use: it is not the file the plan read, and it stays.
+    let rig = rig("change-apply-kill-edited");
+    let shaped = rig.remove_both();
+
+    assert!(rig.make_killed(&shaped, "one", Some(Moment::Trashed)));
+    put(&rig.tree.join(RULES_DISTILLED), "EDITED-BY-HAND\n");
+    let settled = rig.next_use();
+
+    assert_eq!(settled.len(), 1);
+    assert!(!settled[0].1.made);
+    assert_eq!(
+        rig.read(RULES_DISTILLED).as_deref(),
+        Some("EDITED-BY-HAND\n")
+    );
+}

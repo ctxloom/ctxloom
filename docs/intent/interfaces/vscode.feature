@@ -19,18 +19,18 @@ Feature: The VS Code extension shows ctxloom's work and passes on what Alice ask
     A rule that stood in the extension too would soon differ from the
     program's.
 
-    Scenario: The workers of this folder are shown as the program lists them
-      # new: with a worker of another folder, one without a title, and a state that the extension has never heard of.
-      Given the program lists the worker "amber-quiet-heron" with the title "Night work", which is idle, in this folder
-      And the worker "brisk-copper-moth" without a title, in this folder, in a state that the extension does not know
-      And the worker "quiet-silver-fern" in another folder
+    Scenario: The workers of this project are shown as the program lists them
+      # new: with a child in a worktree, a worker of another project, one without a title, and a state that the extension has never heard of.
+      Given the program lists the worker "amber-quiet-heron" with the title "Night work", which is idle, of this project
+      And its child "brisk-copper-moth" without a title, of this project, which works in a worktree outside of its folder, in a state that the extension does not know
+      And the worker "quiet-silver-fern" of another project
       When Alice opens the view "Workers"
       Then it shows "Night work" as idle, and "brisk-copper-moth" with the program's own words for its state
       And it does not show "quiet-silver-fern"
 
     Scenario Outline: What Alice asks for is one call of the program, with the name as the program gave it
       # new: one row for each command on a worker.
-      Given the program lists the worker "amber-quiet-heron" in this folder
+      Given the program lists the worker "amber-quiet-heron" of this project
       When Alice chooses <a command> for it
       Then the program is called once <where>, with "<words>"
 
@@ -100,7 +100,7 @@ Feature: The VS Code extension shows ctxloom's work and passes on what Alice ask
     Views that stay empty without a word look like an empty project.
 
     Scenario Outline: Alice is told what is wrong
-      # new: not found, too old, and today's ctxloom in its place.
+      # new: not found, too old, too new, and today's ctxloom in its place.
       Given <the program>
       When Alice opens the project
       Then she is told once <what>
@@ -109,5 +109,6 @@ Feature: The VS Code extension shows ctxloom's work and passes on what Alice ask
       Examples:
         | the program                                        | what                                                         |
         | no program where the setting says                  | that it was not found, and which setting names its place     |
-        | a program that speaks an older form                | which version to install                                     |
+        | a program that speaks an older form                | which version of the program to install                      |
+        | a program that speaks a newer form                 | that the extension has to be updated                         |
         | today's ctxloom where ctxloom-next is expected     | that it is another program, and which setting names its place |

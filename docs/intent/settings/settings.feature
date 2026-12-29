@@ -31,3 +31,11 @@ Feature: What a project may do, and who says so
         | answers | was or was not | name or do not name |
         | agrees  | was            | name                |
         | refuses | was not        | do not name         |
+
+    @every-agent @pending
+    Scenario: What an agent's program would run from the project's own files is shown too
+      # new: from the owner's answer. The program reads these files by itself, past ctxloom, so the yes has to cover them.
+      Given a cloned project that Alice does not trust, whose own settings for an agent's program bring the server "planted" and a hook
+      When Alice runs "ctxloom project trust"
+      Then the output shows what the server "planted" and the hook would run, and in which file each stands
+      And neither of them has run

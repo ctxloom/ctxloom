@@ -14,8 +14,8 @@ agent is told (Library).
 Nearly every agent runs in a container, the person's own workers at a terminal too, and every one of them works in a worktree of its own, orchestrators
 included. Running directly on the machine is the rare exception, and such an agent cannot be contained. Which of the two it is, the role says
 (RUN-LIFE-006). An agent whose permission prompts are off runs in a container only; until containers are built, a setting can allow it
-elsewhere (ISO-PROMPTS). Whether prompts are off goes by what the program will do and not by a word in the role: a program that allows by default asks
-for nothing when the role says nothing (Agents).
+elsewhere (ISO-PROMPTS). For a program that allows by default, such as opencode, prompts are off when a shell command or an edit that the role does not name would
+run without asking, so also when the role says nothing (Agents).
 
 ## How it fits together
 ```mermaid
@@ -50,6 +50,7 @@ never looks for a daemon, and never starts one.
 | **A login** | a token in its environment | see "The login" |
 | **Environment** | what ctxloom needs, and the variables that the role names | the rest of the person's environment may hold secrets |
 | **The network** | the internet and the local network; not the services on the machine itself, ctxloom's daemon and NATS included, except the ports above. Services that listen on every address are closed off too, if the container runtime can do that without administrator's rights, which is to be tried first; otherwise that stays open and is an accepted cost | the programs need the internet. A container is no network filter |
+| **The person's own plugins of the agent's program** | read-only (AGENT-PLUGIN-001) `[inferred]`; what a plugin starts, such as a language's server, has to be in the image | they are hers, for every worker |
 | **Registered companions' programs** | read-only, whichever they are; a start says if one cannot run there | their hooks and tools run inside |
 | **A name for version control** | the user's name and e-mail address, and no keys | agents commit; pushing is the user's, or done by a role with a token of its own |
 | **ctxloom's program** | read-only, the same build as the daemon's | hooks and tools call it, and versions cannot differ |
@@ -72,13 +73,14 @@ Otherwise the agent could have ctxloom fetch a secret for it.
 | Files | Of |
 |---|---|
 | `.ctxloom` | ctxloom |
-| `.mcp.json`, `.claude/`, `opencode.json`, `opencode.jsonc`, `.opencode/` `[inferred: the list]` | every assistant that has an adapter, whichever one runs in the container |
+| `.mcp.json`, `.claude/`, `opencode.json`, `opencode.jsonc`, `tui.json`, `tui.jsonc`, `.opencode/` `[inferred: the list]` | every assistant that has an adapter, whichever one runs in the container |
 | version control's own folder (`.git`), all of it but what a commit needs to write; and the file `.git` of a worktree | git |
 
 A protected file that does not exist yet cannot be made either: an empty read-only stand-in lies in its place, which ctxloom clears away when no
 container uses it, and keeps out of version control inside (see "What follows"). The folders of the assistants' settings (`.claude`, `.opencode`) are
 mounted onto themselves, because the system refuses to rename or remove a mount point; otherwise an agent could move the folder aside and make a new
-one with a hook of its own. Users and permissions do not help there: the agent runs as the user, and an owner may rename. Instruction files such as
+one with a hook of its own. opencode writes a `.gitignore` into each `.opencode` that it finds, and does not start if it cannot (tried with version 1.18.4, on an empty
+read-only `.opencode`; it starts when the file is there). So the read-only `.opencode`, the project's own or the stand-in, always has that file `[inferred: how]`. Users and permissions do not help there: the agent runs as the user, and an owner may rename. Instruction files such as
 `CLAUDE.md` stay writable.
 
 ### Version control's folder
@@ -212,6 +214,7 @@ Rootless podman comes first and is preferred; docker follows. Until a runtime is
 | Who may open a port of the machine to a container | Only the user's own settings, for each project | The role, as today | Ports belong to a machine and its user. A project could also open one later, unseen. Accepted: the entry moves out of the role |
 | Showing ctxloom's own directory inside | Only with a flag at the start, off by default, which ctxloom's own `just` recipes give | Never; a setting, as today | Developing ctxloom needs it, and nobody else does. Accepted: an exception to the strictest rule; such an agent can change any worker's record |
 | A child whose permission prompts are off, outside a container | Refused, unless a setting allows it; the setting is off by default, and each such start says so. **Only until containers are there** | Refused always; allowed always | Without containers a child could do little by itself at night. Accepted: an exception to the goal, which has to go again |
+| When a role's prompts are off, for a program that allows by default | When a shell command or an edit that the role does not name would run without asking | Only when the role says so in a word | A role that says nothing would act unasked (Agents) |
 | A role that allows a whole tool, such as all of Bash, on the host | Left to the role, without a notice | Refused like prompts that are off; a notice at the start | It is the program's own setting, and the person writes the role. Accepted: the setting for prompts protects less than its name says |
 | How much of the project an agent in a container may change | Nearly everything in its worktree; not `.ctxloom`, the assistants' settings, and version control's folder, which is read-only but for `objects`, `refs`, `logs` and the worktree's own folder in it | A clone for each container, whose branch ctxloom fetches; the project's own folder, with `.git` mounted onto itself | The project is what the agent is there for. Accepted: a misled agent can still move a branch or damage objects and logs, and what was never pushed is then lost; deleting a branch or a stash entry, `git gc`, `git pack-refs` and adding a worktree fail inside |
 | What an agent in a container sees of the project | Its worktree, and the project's version control as above | The folder the person works in as well, read-only | Uncommitted work and ignored files, such as secrets, stay outside. Accepted: something it needs that is not in version control has to be added in the settings |
@@ -249,7 +252,8 @@ Rootless podman comes first and is preferred; docker follows. Until a runtime is
 ## Open Questions & Future Decisions
 None at present.
 
-To be tried before it is built: whether rootless podman can close the services that listen on every address without administrator's rights.
+To be tried before it is built: whether rootless podman can close the services that listen on every address without administrator's rights; whether each agent's program
+starts with all protected files and stand-ins read-only, opencode at a terminal too.
 
 Later: the daemon in a dev container, starting agents' containers beside its own; docker and other runtimes, and with the second one a rule for which
 is preferred; macOS and Windows, where containers run in a virtual machine and may reach more of the machine's services; sending the agent's network

@@ -10,7 +10,7 @@ Feature: What a program that reads ctxloom's output can rely on
     Given an initialized ctxloom project
 
   @UI-JSON-001 @pending
-  Rule: As JSON, a list is an array and a show is one object that has the fields of its entry in the list, and more.
+  Rule: As JSON, a list is an array and a show is one object that has at least the fields of its entry in the list.
 
     A reader learns a thing's fields once.
 
@@ -64,3 +64,9 @@ Feature: What a program that reads ctxloom's output can rely on
       When I run "ctxloom version --format json"
       Then the output gives the program's version and the number of the form
       And no daemon was started
+
+    Scenario: What this form once promised is still there
+      # new: a field that goes, or holds another kind of value, without a new number would break an editor unseen.
+      Given the fields, each with its kind of value, that were written down for each command when the program's present form got its number
+      When I list and show one thing of each kind as JSON
+      Then each answer has all of these fields, with the same kinds of value

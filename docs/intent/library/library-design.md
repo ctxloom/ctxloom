@@ -41,7 +41,7 @@ flowchart LR
 | **Order** | One function sorts the chosen fragments: see "The order". |
 | **Shorten** | A fragment or command can have a distilled form, a shorter text made by a model. It is given as long as it was made from the present text; otherwise the original is given, and that is said. |
 | **Fill in** | `{{name}}` in a fragment is replaced by the profile's variable. A name without a value stays as it is written, and that is said `[inferred]`. |
-| **Check** | A profile that names a fragment, a bundle or a parent that is not there, or that brings two servers of the same name, refuses the first start of a worker and says which. A worker that goes on starts without what is missing, says so, and the person's inbox has it. A single command or skill that is not there, a tag that nothing carries, and a companion that fails are said and refuse no start. |
+| **Check** | A profile that names a fragment, a bundle or a parent that is not there, or that brings two servers of the same name, refuses the first start of a worker and says which. A worker that goes on starts without what is missing, says so, and the person's inbox has it. A single command or skill that is not there, a tag that nothing carries, and a companion that fails are said and refuse no start. A hook that can forbid something and that the agent's program cannot carry refuses the start (AGENT-GUARD-001). |
 
 `ctxloom role show NAME` `[inferred: the command's name]` lists all this before anything is started: each item, where it comes from, what is left
 out and why. Hooks and servers are listed by name with what they run, since they are what acts on the machine.

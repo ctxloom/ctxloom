@@ -49,8 +49,8 @@ stateDiagram-v2
 | `ctxloom inbox answer NAME OPTION` | answers it with one of its options; for a question also with a text of one's own |
 | `ctxloom inbox resend NAME`, `dismiss NAME` | for a message that may be lost; `dismiss` also for what only tells |
 
-A command that does not fit the entry's kind is refused and names the ones that do. The opencode plugin and the watch screen
-show the same inbox over the daemon's service, and the VS Code extension by calling these commands (User interfaces).
+A command that does not fit the entry's kind is refused and names the ones that do. The watch screen
+shows the same inbox over the daemon's service, and the VS Code extension by calling these commands (User interfaces). For the opencode plugin see the open questions.
 
 ## Who may answer
 **The person only.** What an agent is given to report with has no call that answers (RUN-PLACE-004). An agent in a container therefore cannot
@@ -80,3 +80,5 @@ tool would do may contain a secret; it is kept as the agent's program sent it an
 2. What is a "message that may be lost" for? A message whose fate the program's adapter cannot tell is delivered (Runs, "Handing something over"), so for that reason none lies
    here. What is left could be a message whose worker is closed before a next run took it. Proposed: look at what still raises the entry once
    delivery is built, and if it is nothing, remove the kind with `resend`.
+3. Does ctxloom's plugin in opencode show the inbox to the person at that terminal? It runs inside the agent's program and reaches only the runner, whose service has no
+   call that answers (RUN-PLACE-004), so it could show the inbox and not answer. Proposed: it shows how many entries wait and the command that lists them, and nothing more.

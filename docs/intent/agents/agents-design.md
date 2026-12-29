@@ -5,7 +5,7 @@ prefix: AGENT
 # Agents
 
 `[inferred]` marks what the owner has not confirmed. What this page says of opencode is read from the source of version 1.18.4, unless it is in the list of
-what is still to be tried.
+what is still to be tried; what was tried with the program itself says so. What it says of Claude Code's switches and plugins is from its documentation.
 
 ## Purpose
 What the adapter of an agent's program has to do, and how each program that ctxloom drives does it. An adapter is all that ctxloom knows of one program;
@@ -26,28 +26,37 @@ programs differ, the adapter names an ability, and the rule speaks of the abilit
 | **What has it presented?** Unless the adapter looks for itself, the answer is "deliver" | the conversation's file | `session/load` replays the whole conversation, each message with its text |
 | **Does it go on with a turn that was cut?** | yes, with a variable at its start | not by itself; see the open questions |
 | **What does a clear or a compaction remove?** | see Runs | nothing: guidance is read from its file at every step of the model |
-| **Does it wait out a usage limit?** | see Runs | yes, for as long as it takes, and it says until when |
+| **Does it wait out a usage limit?** | see Runs | yes, for as long as it takes. It says when it tries next, which is the end of the limit only if the provider names one |
 | **Are its prompts off?** | said by a mode in the role's settings | also when the role's settings say nothing; see below |
 | **Does it make titles?** | yes | yes, in its first turn |
 | **Does its agent still run?** | a file for each process | see "How a leftover agent is known" |
-| **Which of the project's files make it run something?** | `.mcp.json`, `.claude/` | `opencode.json`, `opencode.jsonc`, `.opencode/` |
+| **Which of the project's files make it run something?** | `.mcp.json`, `.claude/` | `opencode.json`, `opencode.jsonc`, `tui.json`, `tui.jsonc`, `.opencode/` |
+| **By which switch does it leave these out?** | `--setting-sources user` | `OPENCODE_DISABLE_PROJECT_CONFIG` |
+| **Has the person plugins of her own in it?** | yes; see "The person's own plugins" | not supported yet `[inferred]` |
 
 The adapter answers from its program's own words and records wherever there are any. A version of the program that the adapter was not tried with is used, and
 the start says so `[inferred]`.
 
 ## What a program cannot carry
 A role is written once, and not every program can take all of it. The start names each item that its program is not given, and why. The same list stands in
-`ctxloom role show` and in the run's record, beside what was left out by choice; it is one list with one form for every program. What is missing refuses no start `[inferred]`.
+`ctxloom role show` and in the run's record, beside what was left out by choice; it is one list with one form for every program. What is missing refuses no start `[inferred]`, except a guard.
+
+### A guard
+A guard is a hook that can forbid something. If the program cannot carry it, **the start is refused**, and the refusal names the guard and the program. A
+setting of the person's own allows it for a role that it names; the start then says that the guard is not given. ctxloom cannot know what a hook's program will answer,
+so a hook counts as a guard by its place: before a tool, before a shell command, and at an ask `[inferred: the list]`. Hooks at the start and end of a turn are not counted, though some
+programs let them forbid too: most of them only add a text, and every role with such a companion would be refused.
 
 ### What opencode does not carry
 | Of a role | opencode |
 |---|---|
 | Fragments, commands, servers, model | all, with the exceptions below |
-| A server whose value from the environment holds a quote, a backslash or a line break | not given: opencode puts the value into its file as raw text, and the file would break |
-| Skills | those whose name is 1 to 64 small letters, digits and single hyphens, and whose description has 1 to 1024 characters; the others not |
+| A server whose value from the environment holds a quote, a backslash or a line break | given. opencode puts the value into its file as raw text, which would break the file, so the adapter hands it the value escaped, in a variable of its own (tried) |
+| Skills | all that have a name and a description. The documentation asks for a name of 1 to 64 small letters, digits and single hyphens; this version loads others too (tried) |
 | Hooks before and after a tool or a shell command, after an edit, at the start of a conversation, at the start and end of a turn | through ctxloom's plugin |
-| Hooks at the end of a conversation, at an ask, after a group of tools, at a shown message, before and after a compaction | not given |
-| Effort | by ACP's session option, when the model has that effort |
+| Hooks at the end of a conversation, at an ask, after a group of tools, at a shown message, before and after a compaction | not given. opencode tells a plugin of some of these, so more can follow; but none of them can forbid: the hook that would answer an ask is declared and never called |
+| Hooks that are not a command line | not given |
+| Effort | by ACP's session option, when the model has that effort; opencode refuses another |
 
 ## opencode as a child
 The runner starts `opencode acp` in the child's folder, with a home of its own, and speaks ACP with it over its input and output. The home holds its configuration and its
@@ -59,13 +68,16 @@ database, so a worker's conversations are its own and stay as long as the worker
 - **What it has presented.** opencode saves a message before the model is asked. A new runner loads the conversation, reads the replay, and looks for the id
   in it.
 - **Guidance.** opencode reads its instruction files anew at every step of the model. The adapter gives a changed fragment by writing the file, and it is
-  presented with the next step `[inferred]`. Nothing has to be given again after a compaction or a clear.
+  presented with the next step `[inferred]`. Nothing has to be given again after a compaction or a clear. Commands, skills and servers are read once, when the
+  program starts, so a changed one is given with the next run.
 - **A clear** is a new session of the same program. ctxloom starts the program anew all the same, as for every child (Runs).
 - **An ask** comes as ACP's permission request. The runner passes it on, and answers with one of the options that opencode offers: once, always, reject.
-  A plain rejection ends opencode's turn. The decline of an ask that nobody answered has to leave the agent at work and tell it so (RUN-ASK-002). opencode's
-  own interface for its plugins takes a rejection with a text, and the turn then goes on; the plugin uses that for a decline and for a "no" `[inferred]`.
+  A plain rejection ends opencode's turn, and says only that the user rejected it. The decline of an ask that nobody answered has to leave the agent at work and tell it so
+  (RUN-ASK-002). opencode's own server, which the plugin can call, takes a rejection with a text, and the turn then goes on; the plugin uses that for a decline
+  and for a "no" `[inferred]`. Any rejection also rejects every other ask that is open in the conversation, without a text, and that would end the turn after all. The
+  adapter therefore sets `experimental.continue_loop_on_deny`, with which no rejection ends the turn `[inferred]`.
 - **A usage limit.** opencode waits and tries again by itself, without an end. ACP does not tell of it. opencode's own stream of events does, with the time of the next
-  try; ctxloom's plugin passes that on.
+  try; ctxloom's plugin passes that on. If the provider names no time, that is only the next try, and the lists say so `[inferred]`.
 - **Children.** opencode's own way of starting helpers is switched off `[inferred]`, so that every child is ctxloom's and stands in the lists.
 - **Its end.** The program ends when its input is closed.
 
@@ -79,9 +91,13 @@ told of a message. So the runner needs neither an address nor a password of the 
 can call.
 
 ## When its prompts are off
-Claude Code asks unless it is told not to. opencode allows nearly everything unless it is told to ask. A role for opencode that says nothing about
-permissions therefore gives an agent that never asks. ISO-PROMPTS goes by what the agent **will do**: the adapter reads the role's permissions as its
-program would, and an agent that would run any shell command or change any file unasked counts as one with its prompts off `[inferred]`.
+Claude Code asks unless it is told not to. opencode runs every shell command and every edit in its folder unless it is told to ask; by itself it asks only about files
+outside that folder, files named `.env`, and a tool that is called over and over in the same way. So for opencode ISO-PROMPTS goes by what the agent **will do**: its prompts are off when a
+shell command or an edit that the role does not name would run without asking. The adapter reads the role's permissions as its program would. A role that
+says nothing about permissions is such a one. A role that names all of the shell has said so itself, and is left to its word (Isolation). An
+entry for everything, `"*": "allow"`, names nothing `[inferred]`.
+
+For Claude Code its mode decides, as before: the modes that never ask count as off. See the open questions for `acceptEdits`.
 
 ## Which rules opencode keeps, and how
 Every rule of Runs and Workers that is not named here does not touch the program, and holds as it stands.
@@ -91,23 +107,43 @@ Every rule of Runs and Workers that is not named here does not touch the program
 | A message arrives once, also around a crash (RUN-FEED-001) | holds | holds | its record can be asked; from which moment is to be tried |
 | The four ways of delivery (RUN-FEED-010, -005) | holds, urgent becomes a steer | the same | it cannot end a turn at its next point |
 | Guidance after a clear or a compaction (RUN-FEED-006, -009) | holds, nothing to do | the same | read from its file at every step |
-| Changed guidance (RUN-FEED-011) | holds in another way | the same | the file is written anew |
+| Changed guidance (RUN-FEED-011) | holds in another way for fragments; a command, a skill or a server comes with the next run | the same | the file is written anew; the rest is read once, at the program's start |
 | A stop (RUN-STOP-001), a closed terminal (RUN-LIFE-004), never two agents (RUN-LIFE-005) | holds | holds | process number and start time |
 | Going on with a cut turn (WORKER-LOST) | **not known** | does not apply | it does not go on by itself; open question 3 |
-| A usage limit (RUN-LIMIT-001, -004, -002) | holds: it waits by itself | holds | a one-off request has to be ended by the runner, since the program would wait on |
+| A usage limit (RUN-LIMIT-001, -004, -002) | holds: it waits by itself. Until when is known only if the provider says it | the same | a one-off request has to be ended by the runner, since the program would wait on |
 | An ask waits, is answered, is declined (RUN-ASK-001, -002, -005) | holds, the decline by the plugin | does not apply | a plain rejection ends its turn |
 | "Always" and "for this session" (RUN-ASK-006) | holds; "always" lasts as long as the program runs, and "for this session" is not offered | does not apply | the program offers once, always, reject |
 | It asks on its own screen (RUN-ASK-007) | does not apply | holds | |
 | It can be followed (RUN-WATCH-001) | holds, piece by piece | holds, piece by piece | ACP and the plugin tell each piece |
 | Prompts off (ISO-PROMPTS) | holds, read as the program reads it | the same | it allows by default |
+| A guard (AGENT-GUARD-001) | holds: refused for a guard at an ask, and for one that is no command line | the same | before a tool and a shell command a plugin can forbid, at an ask it cannot |
+| A project that is not trusted (AGENT-TRUST-001) | holds | holds | it has a switch |
 | What a role gives (LIB-PROFILE-001, LIB-ROLE-001, LIB-BLOCK-001) | holds with a loss that is said | the same | see "What opencode does not carry" |
 | A title (WORKER-TITLE) | holds; the program's own | the same | its `title` agent makes one |
 
 ## A project that is not trusted
 A program reads files of the project by itself, past ctxloom, and some of them run something: a server, a plugin, a hook. "A cloned project runs nothing" is
-true only if the program is kept from them. opencode has a switch that leaves out the project's configuration, `OPENCODE_DISABLE_PROJECT_CONFIG`; it leaves
-out the project's instruction file too, which the adapter then names to it by its path, because text loads without trust. In a trusted project the program reads the
-project's files as it always does.
+true only if the program is kept from them. **Until the person has trusted the project, every program is started without the project's own settings, by its own
+switch, and the start says so.** `ctxloom project trust` shows these files too, with what they would run (SET-TRUST-001). In a trusted project the program reads the
+project's files as it always does. A program without such a switch is named at the start; both that ctxloom drives have one.
+
+The text of instruction files loads without trust. Both switches leave it out too, so the adapter gives it to the program itself, by its path.
+
+| | Claude Code | opencode |
+|---|---|---|
+| **The switch leaves out** | the project's settings, hooks, servers, skills, commands, helpers and instruction files | the project's configuration, with its servers, plugins, permissions and commands (tried), and its instruction file |
+| **It does not leave out** | the person's own settings and plugins, which is right. `--strict-mcp-config` is not used: it would drop the servers of her plugins too | skills in the project's `.claude/skills` and `.agents/skills` (tried). They are text for the agent, but one that a person calls by name can run a command. `OPENCODE_DISABLE_EXTERNAL_SKILLS` keeps them out too `[inferred: that it is set]` |
+| **Why its own question is not enough** | it asks at a terminal only; started as a child it loads the project's servers unasked | it does not ask |
+
+## The person's own plugins
+Claude Code has plugins, which bring servers for languages, skills, hooks and more. They are the program's matter: it finds, installs, updates and asks about them, and
+ctxloom has no plugins of its own and no list of them. What ctxloom owes is that a worker's own home does not get in the way: the plugins that the person has set up for herself are there
+for every worker of that program, and what she has answered about one is not asked again in the next worktree.
+
+- **Claude's own scopes count** `[inferred]`: what the person installed for herself, for every worker; what a project's settings switch on, in a trusted project only.
+- **Her answers are in two files** of the program: a yes and its scope in its settings, and what she said to the question about a language's plugin in `~/.claude.json` (seen in version
+  2.1.358, not documented). Both have to outlast a worker, and no later start overwrites them `[inferred]`. Where they are kept is an open question.
+- **The role's list names the plugins and not what they bring** `[inferred]`; what a plugin does is the program's to show.
 
 ## How a leftover agent is known
 opencode keeps no file for a running process. A child ends by itself once its runner is gone, since its input is then closed. For what does not, the
@@ -122,28 +158,36 @@ runner has the process's number and its start time from the moment it started it
 | Decision | Chosen | Alternatives Considered | Rationale |
 |---|---|---|---|
 | What an adapter answers when it cannot say whether its program has presented a text | Deliver, as the common default; an adapter that can look into its program's record overrides it | Each adapter decides; "unknown" as a third answer | One rule for all, and a new adapter is right from its first day. Accepted: a text can come twice, under the same id |
-| In which order opencode is built | Children first, then the person's terminal with the plugin | Both together | Children need no screen |
+| In which order opencode is built | After the Library and the containers; children first, then the person's terminal with the plugin | Before the containers; both together | Containers protect the person, and children need no screen |
 | With what models opencode is tried | Local ones | A paid provider's login | They are slow and cost nothing |
 | How the runner speaks to opencode as a child | ACP `[inferred: as today]` | Its local server for everything; a program for each turn | The high-level design prefers ACP. Accepted: a declined ask and a usage limit need the plugin beside it |
 | How the runner speaks to opencode at a terminal | The plugin calls the runner and stays connected `[inferred]` | The runner calls the program's local server, whose address the plugin tells it, as today | One road for the host and for a container, which has one opening, outwards. Accepted: a plugin that is not loaded cannot be told anything |
 | What happens to an item that the program cannot carry | It is named, with the reason, wherever the role's items are shown | Left out in silence | Nothing fails silently |
-| How the project's own files are kept from the program in a project that is not trusted | By the program's own switch `[inferred]` | Refusing every start there; leaving them, as today | A person can look at a cloned project with an agent, and nothing of it runs. Accepted: a program without such a switch has to be refused there |
+| A guard that the program cannot carry | The start is refused, naming guard and program; a setting of the person's own allows it for a role that it names | Named like the rest, and the start goes on | Whoever wrote a guard relies on it. Accepted: a role with such a guard does not start with that program until the person says so |
+| When a role for opencode has its prompts off | When a shell command or an edit that the role does not name would run without asking | Only when the role says so in a word; when anything at all would run unasked | opencode allows by default, so a role that says nothing would act unasked. Accepted: such a role has to say what it allows, or run in a container |
+| How the project's own files are kept from the program in a project that is not trusted | By the program's own switch, for every program; the start says so, and `project trust` shows these files too. A program without a switch is named | Refusing every start there; leaving them, as today; the program's own question | A person can look at a cloned project with an agent, and nothing of it runs. Accepted: the instruction files have to be given by the adapter |
+| Plugins of Claude Code | Supported: the program goes on managing them, and what the person has set up or answered holds for every worker | Each worker asks anew, as today; plugins as a kind of item in ctxloom's library | ctxloom does not replace what the program does. Accepted: what a plugin brings is not in the role's list `[inferred]` |
 
 ## Open Questions & Future Decisions
-1. When does a role for opencode count as having its prompts off? Proposed: when a shell command or an edit that no entry names would run without asking.
-2. May a start go on when a **hook that can forbid something** is among what the program cannot carry? Proposed: yes, and it is named, like the rest; guidance asks,
-   hooks enforce to some degree, and the wall is the container.
-3. How does an opencode child go on with a turn that was cut? It does not by itself. Candidate: a prompt without content, on which it takes up the conversation as it stands; ctxloom
+1. How does an opencode child go on with a turn that was cut? It does not by itself. Candidate: a prompt without content, on which it takes up the conversation as it stands; ctxloom
    would add no word. If that fails, the adapter needs a short text of ctxloom's, which Runs has decided against, or the child waits for its next message.
-4. Is a project's own `opencode.json` or `.claude/settings.json` left out where the project is not trusted, as above? Proposed: yes, for every program.
+2. Is a worker that goes on, after a crash or a resume, also refused when a guard cannot be carried? It happens when the role was changed meanwhile. Proposed: yes, and the
+   person's inbox has it; a guard that is gone at night is what it was written against. The cost: that child's work stops until the morning.
+3. Does the measure for "prompts off" hold for Claude Code too? In its mode `acceptEdits` edits run unasked that no entry names, and the mode counts as asking today. Proposed: leave it; the answer
+   was given for opencode, and the shell is still asked about.
+4. Where are the person's answers about plugins kept? Proposed: by ctxloom, in one place for all her workers, read together with her own files; nothing is written into the program's own configuration.
+   The alternative is to let the program write them there, as it does without ctxloom; then her other sessions have them too, and a worker's agent changes them.
+5. Would a program without a switch for the project's files be refused in a project that is not trusted, or only named? It matters with the third program. Proposed: refused, by the
+   tenet "refuse rather than weaken".
 
 To be tried with the real program and a local model, before it is built:
 - From which moment a message is in the replayed conversation, when the program is killed at different moments. The same as the plugin sees it at a terminal.
 - A prompt without content after a turn that was cut in a tool call, in the model's answer, and before the first word.
-- Whether a changed `AGENTS.md` reaches a program that is running at its next step, and whether its commands, skills and servers do.
-- A rejection with a text: that the turn goes on, and that other asks of the conversation stay open.
+- Whether a changed `AGENTS.md` reaches a program that is running at its next step.
+- A rejection with a text, with two asks open: that the turn goes on, and what the agent is told of the second. Who answers first when plugin and ACP both can.
 - A usage limit, by a stand-in provider that answers with the limit: that the event arrives at the plugin with the time.
 - That the program ends when its runner is killed while a tool runs, and what becomes of the tool's own process.
 - How soon the plugin is loaded, whether a message that comes before that waits, and that a call it holds open for hours does not disturb the program.
-- That `OPENCODE_DISABLE_PROJECT_CONFIG` keeps out servers, plugins, commands and agents of the project, and that an instruction file named by its path is still
-  read. For Claude Code, that a child can be started without the project's settings and servers.
+- With the switches: that no plugin and no hook of the project runs, at a terminal too, and that an instruction file named by its path is still read. For Claude Code
+  all of it: a child and a terminal with `--setting-sources user`, the servers of `.mcp.json`, and the person's plugins, which have to be there.
+- For Claude Code's plugins: which files hold the answer to its question about a language's plugin, and that a second worktree is not asked.

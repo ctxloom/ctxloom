@@ -195,17 +195,20 @@ Feature: What an agent in a container can reach
 
     @pending
     Scenario Outline: What counts is what the program will do, not what the role says
-      # new: some programs ask unless told not to, others act unless told to ask.
+      # new: some programs ask unless told not to, others act unless told to ask. What the role names is its own word.
       Given the setting that allows prompts to be off is off
       And a role "developer" that runs on the host, whose permissions <say>, for a program that <does by itself>
       When an orchestrator launches a child in the role "developer"
       Then <what follows>
 
       Examples:
-        | say                            | does by itself          | what follows                                               |
-        | say nothing                    | asks unless told not to | the child runs                                             |
-        | say nothing                    | acts unless told to ask | it is refused, naming the role, the reason and the setting |
-        | ask for every command and edit | acts unless told to ask | the child runs                                             |
+        | say                                                 | does by itself          | what follows                                               |
+        | say nothing                                         | asks unless told not to | the child runs                                             |
+        | say nothing                                         | acts unless told to ask | it is refused, naming the role, the reason and the setting |
+        | allow the command "just test", and say nothing else | acts unless told to ask | it is refused, naming the role, the reason and the setting |
+        | ask for every edit, and say nothing of commands     | acts unless told to ask | it is refused, naming the role, the reason and the setting |
+        | ask for every command and edit                      | acts unless told to ask | the child runs                                             |
+        | allow every command by name, and ask for every edit | acts unless told to ask | the child runs                                             |
 
   # ---- The project ----
 

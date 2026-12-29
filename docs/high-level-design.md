@@ -82,7 +82,8 @@ The agent does the thinking. ctxloom decides what it is told, where it runs and 
   written down and left for a person to repair.
 - **When it cannot be known whether a text arrived, deliver it.** So does angzarr. A repeat carries the same id and can be known by it; a message
   that is missing cannot.
-- **Refuse rather than weaken.** Isolation or trust that was asked for and is missing refuses the run. A missing login
+- **Refuse rather than weaken.** Isolation or trust that was asked for and is missing refuses the run. So does a hook that can forbid something and that the
+  agent's program cannot carry, unless the user's own settings allow it for that role. A missing login
   refuses a child, which nobody could help, and every start in a container; a person's own worker on the machine starts and says so.
 - **The agent's own way first.** ctxloom uses what an agent offers before adding anything of its own.
 - **ctxloom does not replace what the models and their programs do.** It gives no summary of a conversation and feeds no task again after a
@@ -156,8 +157,8 @@ the daemon and says whose agent is calling, so a container has one opening, and 
 
 ### The parts
 
-A part makes decisions that no other part makes. It need not be an aggregate. The order is the order of design. Of the two parts that are designed and not
-built, the Library is built first, and Isolation's containers last; between them come opencode as a second program and the VS Code plugin.
+A part makes decisions that no other part makes. It need not be an aggregate. The order is the order of design. What is designed and not
+built is built in another order: the Library, then containers, then opencode's children, then opencode at the person's terminal, and the VS Code extension last.
 
 | Part | Decides | Leaves to others |
 |---|---|---|
@@ -170,9 +171,9 @@ built, the Library is built first, and Isolation's containers last; between them
 | **Library** | Items, bundles and profiles; composing, editing, searching; distilled forms; noticing changed files | Where they came from |
 | **Dependencies** | Remotes, pins, pull and upgrade, companions; showing what a change of pin would run | Whether a project is trusted |
 | **Daemon** | Starting, stopping and replacing itself; who may call it | Any business decision |
-| **User interfaces** | How a person or an agent sees and asks: the command line and its watch screen, the opencode plugin, the VS Code plugin, the tools an agent calls | Every rule another part owns |
+| **User interfaces** | How a person or an agent sees and asks: the command line and its watch screen, the opencode plugin, the VS Code extension, the tools an agent calls | Every rule another part owns |
 
-Every user interface talks to the daemon, the VS Code plugin by way of the command line, and may start a runner. What binds all parts (lifting old records, destroying history) stays on this page.
+Every user interface talks to the daemon, the VS Code extension by way of the command line and what an agent's program holds by way of its runner, and may start a runner. What binds all parts (lifting old records, destroying history) stays on this page.
 
 ## Key Design Decisions
 
@@ -194,7 +195,8 @@ change, and never the conversation.
 ### Nothing is written into the project or the agent's configuration
 Each worker has a home of its own for the agent's files. Writing into the agent's shared configuration was the
 alternative; it would change the assistant for those who do not use ctxloom, and leaving would mean repairs. A person can
-ask for files in the project instead (materialize).
+ask for files in the project instead (materialize). The home does not get in the way of the program's own plugins: those that the person has set up for herself
+are there for every worker, and managing them stays the program's matter.
 
 ### Whatever goes into an agent goes one way: intent, act, confirm, close
 A message, and guidance given while the agent runs, go to it in the order that angzarr has for every act: the intent is recorded, the
@@ -332,8 +334,9 @@ reports and files was the alternative; the person must then hunt for them.
 ### A cloned project runs nothing until the user trusts it
 Until then only what is known to be safe applies: its guidance text, and settings that cannot run a program, reach a
 credential or loosen a protection. Everything else is held back and named: hooks, MCP servers, companions, the editor
-command, which program an agent is, turning prompts off, leaving a container. A new kind of item or setting is held until
-it is known to be safe. A command of its own, `ctxloom project trust`, shows the user what the project would run; the user agrees once for the project, and the yes
+command, which program an agent is, turning prompts off, leaving a container. The agent's program reads settings in the project by itself; until then it is
+started without them, by its own switch, and the start says so. A new kind of item or setting is held until
+it is known to be safe. A command of its own, `ctxloom project trust`, shows the user what the project would run, the files that the agent's program reads by itself included; the user agrees once for the project, and the yes
 stands in the user's own settings. Letting hooks and
 servers run without asking was the alternative; opening a stranger's project could then run their code.
 

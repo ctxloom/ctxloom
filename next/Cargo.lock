@@ -141,6 +141,7 @@ dependencies = [
  "angzarr-coordinator-base",
  "angzarr-ports",
  "angzarr-proto",
+ "angzarr-reads",
  "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=b0581c82042d8f7442bb191257454423dc3fc94f)",
 ]
 
@@ -154,6 +155,28 @@ dependencies = [
  "angzarr-proto-component",
  "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=b0581c82042d8f7442bb191257454423dc3fc94f)",
  "prost-types",
+]
+
+[[package]]
+name = "angzarr-coordinator-grpc"
+version = "0.1.0"
+source = "git+https://github.com/angzarr-io/angzarr?rev=2649d59c01168f2bca0c49067d993c980a7662c2#2649d59c01168f2bca0c49067d993c980a7662c2"
+dependencies = [
+ "angzarr-coordinator",
+ "angzarr-coordinator-base",
+ "angzarr-ports",
+ "angzarr-proto",
+ "angzarr-proto-status",
+ "angzarr-proto-transport-distributed",
+ "angzarr-reads",
+ "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=b0581c82042d8f7442bb191257454423dc3fc94f)",
+ "http-body",
+ "prost-types",
+ "tokio",
+ "tokio-stream",
+ "tonic",
+ "tonic-health",
+ "tracing",
 ]
 
 [[package]]
@@ -212,6 +235,21 @@ source = "git+https://github.com/angzarr-io/angzarr?rev=2649d59c01168f2bca0c4906
 dependencies = [
  "angzarr-yaml 0.1.0 (git+https://github.com/angzarr-io/angzarr?rev=2649d59c01168f2bca0c49067d993c980a7662c2)",
  "serde",
+]
+
+[[package]]
+name = "angzarr-embedded-serve"
+version = "0.1.0"
+source = "git+https://github.com/angzarr-io/angzarr?rev=2649d59c01168f2bca0c49067d993c980a7662c2#2649d59c01168f2bca0c49067d993c980a7662c2"
+dependencies = [
+ "angzarr-coordinator",
+ "angzarr-coordinator-grpc",
+ "angzarr-embedded",
+ "angzarr-embedded-host",
+ "angzarr-proto-status",
+ "angzarr-reads",
+ "futures-util",
+ "tonic",
 ]
 
 [[package]]
@@ -306,6 +344,19 @@ dependencies = [
  "angzarr-proto-component",
  "prost",
  "prost-build",
+]
+
+[[package]]
+name = "angzarr-reads"
+version = "0.1.0"
+source = "git+https://github.com/angzarr-io/angzarr?rev=2649d59c01168f2bca0c49067d993c980a7662c2#2649d59c01168f2bca0c49067d993c980a7662c2"
+dependencies = [
+ "angzarr-coordinator-base",
+ "angzarr-ports",
+ "angzarr-proto",
+ "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=b0581c82042d8f7442bb191257454423dc3fc94f)",
+ "prost",
+ "prost-types",
 ]
 
 [[package]]
@@ -1434,7 +1485,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -2426,7 +2477,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cde48f36530cbd91b65f050101e6c056d6eb743cea2a8f0f19beef69c6742ff8"
 dependencies = [
  "scopeguard",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -3499,6 +3550,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "runner-door"
+version = "0.1.0"
+dependencies = [
+ "angzarr-coordinator",
+ "angzarr-coordinator-grpc",
+ "angzarr-embedded",
+ "angzarr-embedded-host",
+ "angzarr-embedded-serve",
+ "angzarr-store-sqlite",
+ "bearer-token",
+ "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
+ "futures",
+ "local-dial",
+ "local-record",
+ "local-serve",
+ "local-tls",
+ "runner-wire",
+ "test-dir",
+ "tokio",
+ "tonic",
+ "worker",
+ "worker-rules",
+]
+
+[[package]]
 name = "runner-wire"
 version = "0.1.0"
 dependencies = [
@@ -3506,6 +3582,8 @@ dependencies = [
  "futures",
  "prost",
  "tokio",
+ "tonic",
+ "tonic-prost",
  "tonic-prost-build",
  "words",
 ]
@@ -3546,7 +3624,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -4280,10 +4358,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -4293,7 +4371,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "230a1b821ccbd75b185820a1f1ff7b14d21da1e442e22c0863ea5f08771a8874"
 dependencies = [
  "rustix",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -4986,7 +5064,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]

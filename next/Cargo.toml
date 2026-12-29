@@ -47,6 +47,7 @@ run-records = { path = "crates/adapters/driven/run-records" }
 worker-bus = { path = "crates/adapters/driven/worker-bus" }
 daemon-node = { path = "crates/root/bin/daemon-node" }
 door-grpc = { path = "crates/adapters/serving/door-grpc" }
+runner-door = { path = "crates/adapters/serving/runner-door" }
 worker-config = { path = "crates/adapters/driven/worker-config" }
 worker-cli = { path = "crates/adapters/driving/worker-cli" }
 agent-tools = { path = "crates/adapters/driving/agent-tools" }
@@ -61,6 +62,10 @@ angzarr-scheduler = { git = "https://github.com/angzarr-io/angzarr", rev = "2649
 angzarr-proto = { git = "https://github.com/angzarr-io/angzarr", rev = "2649d59c01168f2bca0c49067d993c980a7662c2" }
 angzarr-ports = { git = "https://github.com/angzarr-io/angzarr", rev = "2649d59c01168f2bca0c49067d993c980a7662c2" }
 angzarr-build = { git = "https://github.com/angzarr-io/angzarr", rev = "2649d59c01168f2bca0c49067d993c980a7662c2" }
+# The served half of angzarr (the runners' door serves its coordinator edges behind a gate of ours), at the same commit.
+angzarr-embedded-serve = { git = "https://github.com/angzarr-io/angzarr", rev = "2649d59c01168f2bca0c49067d993c980a7662c2" }
+angzarr-coordinator = { git = "https://github.com/angzarr-io/angzarr", rev = "2649d59c01168f2bca0c49067d993c980a7662c2" }
+angzarr-coordinator-grpc = { git = "https://github.com/angzarr-io/angzarr", rev = "2649d59c01168f2bca0c49067d993c980a7662c2", default-features = false, features = ["commands", "reads", "subscribe"] }
 
 # Crates of the old workspace, by path (next/old-crates.allow lists the ones allowed).
 # They take their own dependencies from the old root, so their rust-support is its pin.

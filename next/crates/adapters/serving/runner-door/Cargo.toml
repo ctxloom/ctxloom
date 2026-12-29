@@ -1,0 +1,41 @@
+[package]
+name = "runner-door"
+version = "0.1.0"
+description = "The runners' door of the daemon: one local gRPC server for all runners, a key for each run that names its worker, ctxloom's questions and angzarr's served record behind one judgement of who calls."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+angzarr-coordinator.workspace = true
+angzarr-coordinator-grpc.workspace = true
+angzarr-embedded.workspace = true
+bearer-token.workspace = true
+coded-diagnostic.workspace = true
+futures.workspace = true
+local-record.workspace = true
+local-serve.workspace = true
+local-tls.workspace = true
+runner-wire = { workspace = true, features = ["server"] }
+tokio = { workspace = true, features = ["rt"] }
+tonic = { workspace = true, features = ["router", "server"] }
+worker-rules.workspace = true
+
+[dev-dependencies]
+angzarr-embedded-host.workspace = true
+angzarr-embedded-serve.workspace = true
+angzarr-store-sqlite.workspace = true
+local-dial.workspace = true
+runner-wire = { workspace = true, features = ["server", "client"] }
+test-dir.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time"] }
+tonic = { workspace = true, features = ["channel", "router", "server"] }
+worker.workspace = true
+
+[features]
+# One value of every error (`diagnostic_samples`), for the program's catalog test.
+test-support = []
+
+[lints]
+workspace = true

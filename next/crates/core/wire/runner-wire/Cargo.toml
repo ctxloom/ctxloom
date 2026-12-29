@@ -11,12 +11,16 @@ publish.workspace = true
 coded-diagnostic.workspace = true
 futures.workspace = true
 prost.workspace = true
+tonic = { workspace = true, optional = true }
+tonic-prost = { workspace = true, optional = true }
 words.workspace = true
 
 [build-dependencies]
 tonic-prost-build.workspace = true
 
 [features]
+server = ["dep:tonic", "dep:tonic-prost"]
+client = ["dep:tonic", "dep:tonic-prost"]
 # One value of every error (`diagnostic_samples`), for the program's catalog test.
 test-support = []
 
@@ -28,4 +32,4 @@ tokio = { workspace = true, features = ["macros", "rt"] }
 
 # The generated code names these; machete does not read it.
 [package.metadata.cargo-machete]
-ignored = ["prost", "words"]
+ignored = ["prost", "words", "tonic", "tonic-prost"]

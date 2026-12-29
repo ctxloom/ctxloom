@@ -1,0 +1,123 @@
+//! The runners' door: one local server, loopback only, a certificate of its own made at each start. Every call is judged once by
+//! local-serve's gate, which asks the keys of the runs ([`RunKeys`]); angzarr's services are added beside ctxloom's own and ask the
+//! same keys.
+
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::sync::Arc;
+use std::time::{Duration, SystemTime};
+
+use angzarr_coordinator::{Commands, Gate, Served};
+use angzarr_coordinator_grpc::{Arrival, DeclareArrival, Edge, Queries};
+use local_record::PublicCert;
+use local_serve::{Limits, LocalServer, ServerBuilder};
+use local_tls::CertNames;
+use runner_wire::DaemonAnswers;
+
+use crate::error::RunnerDoorError;
+use crate::gate::RunVerifier;
+use crate::keys::RunKeys;
+use crate::service::questions;
+
+/// How long the door's certificate holds. The daemon makes a new one at each start. [inferred]
+pub const CERT_LIFETIME: Duration = Duration::from_secs(366 * 24 * 60 * 60);
+
+/// A door being made: what the daemon adds to it beside ctxloom's questions.
+pub struct DoorBuilder {
+    server: ServerBuilder,
+    cert: PublicCert,
+}
+
+/// angzarr's coordinator edge as services of this door: commands and facts, and reads. Each is declared to come from loopback,
+/// which this door is, and nothing else: a service not declared answers every call as one from the network.
+pub fn angzarr_services<C, R, G>(builder: DoorBuilder, edge: Edge<C, R, G>) -> DoorBuilder
+where
+    C: Commands + Served + 'static,
+    R: Queries + 'static,
+    G: Gate + 'static,
+{
+    use angzarr_embedded::angzarr_proto_transport_distributed::v1::command_handler_coordinator_service_server::CommandHandlerCoordinatorServiceServer;
+    use angzarr_embedded::angzarr_proto_transport_distributed::v1::event_query_service_server::EventQueryServiceServer;
+    let commands = DeclareArrival::new(
+        CommandHandlerCoordinatorServiceServer::new(edge.clone())
+            .max_decoding_message_size(crate::MAX_MESSAGE)
+            .max_encoding_message_size(crate::MAX_MESSAGE),
+        Arrival::Loopback,
+    );
+    let reads = DeclareArrival::new(
+        EventQueryServiceServer::new(edge)
+            .max_decoding_message_size(crate::MAX_MESSAGE)
+            .max_encoding_message_size(crate::MAX_MESSAGE),
+        Arrival::Loopback,
+    );
+    DoorBuilder {
+        server: builder.server.add_service(commands).add_service(reads),
+        cert: builder.cert,
+    }
+}
+
+/// The door, serving. Dropping it stops it at once, calls and all.
+pub struct RunnersDoor {
+    server: LocalServer,
+    cert: PublicCert,
+}
+
+/// Begins a door on a loopback port the system gives, with a certificate made now, answering ctxloom's questions by `daemon`.
+/// `add` puts the services of angzarr beside them.
+pub async fn open(
+    keys: RunKeys,
+    daemon: Arc<dyn DaemonAnswers>,
+    now: SystemTime,
+    add: impl FnOnce(DoorBuilder) -> DoorBuilder,
+) -> Result<RunnersDoor, RunnerDoorError> {
+    let loopback = IpAddr::V4(Ipv4Addr::LOCALHOST);
+    let identity =
+        local_tls::mint(&CertNames::dialing(loopback), now, CERT_LIFETIME).map_err(|e| {
+            RunnerDoorError::CannotMint {
+                ext_err_txt: e.to_string(),
+            }
+        })?;
+    let cert = identity.public().clone();
+    let server = LocalServer::builder(SocketAddr::new(loopback, 0), identity, RunVerifier(keys))
+        .limits(Limits::default())
+        .add_service(questions(daemon));
+    let built = add(DoorBuilder { server, cert });
+    let cert = built.cert.clone();
+    let server = built
+        .server
+        .serve()
+        .await
+        .map_err(|e| RunnerDoorError::CannotServe {
+            ext_err_txt: e.to_string(),
+        })?;
+    Ok(RunnersDoor { server, cert })
+}
+
+impl RunnersDoor {
+    /// Where the door listens, `https://127.0.0.1:port`.
+    pub fn endpoint(&self) -> String {
+        format!("https://{}", self.server.local_addr())
+    }
+
+    /// The certificate that a runner trusts, and nothing else.
+    pub fn cert(&self) -> &PublicCert {
+        &self.cert
+    }
+
+    /// Stops accepting at once, gives the calls open `grace`, and ends the rest.
+    pub async fn stop_within(self, grace: Duration) -> Result<(), RunnerDoorError> {
+        self.server
+            .stop_within(grace)
+            .await
+            .map_err(|e| RunnerDoorError::CannotStop {
+                ext_err_txt: e.to_string(),
+            })
+    }
+}
+
+impl std::fmt::Debug for RunnersDoor {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RunnersDoor")
+            .field("addr", &self.server.local_addr())
+            .finish()
+    }
+}

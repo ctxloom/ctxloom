@@ -181,8 +181,8 @@ fn belongs_to_a_bundle(path: &str) -> bool {
     let hidden = |part: &&str| part.starts_with('.');
     parts.len() > 1
         && BUNDLE_FOLDERS.contains(&parts[0])
-        && !folders.iter().any(|p| hidden(&p))
-        && (!hidden(&last) || *last == library::tree::SKILL_META)
+        && !folders.iter().any(hidden)
+        && (!hidden(last) || *last == library::tree::SKILL_META)
 }
 
 /// What a server's file names as its secrets, by server: the names, never a value.

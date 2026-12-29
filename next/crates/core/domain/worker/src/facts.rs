@@ -116,26 +116,9 @@ impl DefaultWorker {
                 false => RecordHandedOverEmits::none(),
             };
         }
-        // A person's worker, a hand-over of a run before the one that lives, told late: nobody is to give it again without her.
-        let earlier = run_number(&self.name, &fact.run).is_some_and(|n| n <= self.runs);
-        if !earlier || self.kind != Some(Kind::Terminal) {
-            return RecordHandedOverEmits::none();
-        }
-        let id = MessageId::from(fact.message.as_str());
-        let given_twice = match (
-            self.mail.waiting().contains(&id),
-            self.handed_by.get(&fact.message),
-        ) {
-            (true, _) => false,
-            (false, Some(other)) if *other != fact.run => true,
-            _ => return RecordHandedOverEmits::none(),
-        };
-        MessageMaybeLost {
-            run: fact.run.clone(),
-            message: fact.message.clone(),
-            given_twice,
-        }
-        .into()
+        // A hand-over of a run before the one that lives, told late, changes nothing: what waits is asked of the conversation by the
+        // run that has it (a person's worker's too), and given again when it does not hold it.
+        RecordHandedOverEmits::none()
     }
 
     /// The run's program waits out a usage limit: told for the run that lives, and for no other.
@@ -234,12 +217,9 @@ impl DefaultWorker {
             },
             _ => Cut::Crash,
         };
-        let maybe_lost = match (cause, child || kind == Kind::OneOff) {
-            (Cause::OnPurpose | Cause::RecordDamaged | Cause::OldAgentRuns, _) | (_, true) => {
-                Vec::new()
-            }
-            (_, false) => ids(&unanswered),
-        };
+        // Nothing is "perhaps lost" any more, for any worker: what the next run's conversation does not hold is given again, and what it
+        // holds is not (the adapter is asked; where it cannot say, the message is given).
+        let maybe_lost: Vec<String> = Vec::new();
         // A runner that is ended because it did not confirm a stop has not lost its run: the run was stopped.
         let ending = match (end.ending, self.stopped) {
             (Ending::Lost, true) => Ending::Stopped,

@@ -881,10 +881,10 @@ async fn what_a_runner_could_not_tell_its_worker_is_kept_and_sent_in_order_and_o
     world.end().await;
 }
 
-/// The same, and then nothing more happens on the run's stream: the report that waited behind the one that was set aside is told
-/// when the daemon says it is back, with no event of the stream to bring it.
+/// The same, and then nothing more happens on the run's stream: the report that waited behind the one that was held is told when the
+/// daemon is back, by angzarr's own sending again, with no event of the stream to bring it and no notice acted on.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_report_that_waited_behind_a_report_set_aside_is_told_when_the_daemon_is_back_and_the_run_stays_quiet(
+async fn a_report_that_waited_behind_a_held_report_is_told_when_the_daemon_is_back_and_the_run_stays_quiet(
 ) {
     use angzarr_embedded::markup::AggregateRoot as _;
     use worker::domain::{Caller, Origin, Times, WorkerClient, WorkerRoot};
@@ -947,9 +947,8 @@ async fn a_report_that_waited_behind_a_report_set_aside_is_told_when_the_daemon_
     });
     assert!(second.is_ok(), "{:?}", second.err());
     world.resume_worker().await;
-    // Nothing else is done to the run: the notice alone brings the reports, the one set aside and the one behind it. The runner
-    // may still be trying the first one when the notice comes (a failed send is tried a few times before it is set aside), so the
-    // daemon says it is back until the reports are told.
+    // Nothing else is done to the run: angzarr sends the held report and the one behind it by itself (its pauses are timed on the
+    // real clock, which a test cannot move).
     let told = tokio::time::timeout(Duration::from_secs(20), async {
         loop {
             let told = world.worker_events().await;
@@ -957,7 +956,6 @@ async fn a_report_that_waited_behind_a_report_set_aside_is_told_when_the_daemon_
             if count("HandedOver") == 2 && count("TurnDone") == 2 {
                 return told;
             }
-            announce(&world.client).await.expect("announced");
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
     })
@@ -1078,10 +1076,10 @@ async fn a_report_that_waits_for_a_daemon_that_is_away_is_a_line_of_the_runners_
     world.end().await;
 }
 
-/// The daemon is away until the pauses of the held reports have grown to the largest, and comes back: the facts reach it within that
-/// largest pause (`put_back::HELD_RETRY`), not after the 120 s that angzarr's own curve would reach.
+/// The daemon is away while the runner's reports are held, and comes back: the facts reach it by angzarr's own sending again, with no
+/// put-back and no call of the runner's.
 #[tokio::test(flavor = "multi_thread")]
-async fn the_facts_of_a_runner_reach_a_daemon_that_comes_back_within_the_largest_pause() {
+async fn the_facts_of_a_runner_reach_a_daemon_that_comes_back() {
     use angzarr_embedded::markup::AggregateRoot as _;
     use worker::domain::{Caller, Origin, Times, WorkerClient, WorkerRoot};
     let mut world = World::start("daemon-back-promptly").await;
@@ -1132,8 +1130,7 @@ async fn the_facts_of_a_runner_reach_a_daemon_that_comes_back_within_the_largest
         )
         .await
         .expect("the run takes the message");
-    // The runner's reports are held (its log says so once), and its pauses grow to the largest: they are timed on the real clock,
-    // which a test cannot move, and are 1, 1.6, 2.6 and 3 s, and then 3 s.
+    // The runner's reports are held (its log says so once). Its pauses are angzarr's own, timed on the real clock, which a test cannot move.
     let held = tokio::time::timeout(Duration::from_secs(60), async {
         while !world.log("brisk-copper-moth.1").contains("holds an event") {
             tokio::time::sleep(Duration::from_millis(50)).await;
@@ -1141,9 +1138,8 @@ async fn the_facts_of_a_runner_reach_a_daemon_that_comes_back_within_the_largest
     })
     .await;
     assert!(held.is_ok(), "{}", world.log("brisk-copper-moth.1"));
-    tokio::time::sleep(Duration::from_secs(10)).await;
     world.resume_worker().await;
-    let told = tokio::time::timeout(Duration::from_secs(8), async {
+    let told = tokio::time::timeout(Duration::from_secs(30), async {
         loop {
             let told = world.worker_events().await;
             if told.iter().filter(|e| *e == "TurnDone").count() >= 2 {
@@ -1162,7 +1158,7 @@ async fn the_facts_of_a_runner_reach_a_daemon_that_comes_back_within_the_largest
     .expect("joined");
     assert!(
         told.is_ok(),
-        "the facts waited for more than the largest pause:\n{}",
+        "the facts were not sent again by themselves:\n{}",
         world.log("brisk-copper-moth.1")
     );
     world.end().await;
@@ -1229,8 +1225,8 @@ struct Taking {
     continued: Vec<serde_json::Value>,
     start: serde_json::Value,
     run: Vec<String>,
-    /// The texts of the run's first event, and what the run recorded of them: the retry mark and the ids taken.
-    begun: Vec<(String, bool)>,
+    /// The ids of the texts of the run's first event (an old retry mark in the order is read and changes nothing), and the ids taken.
+    begun: Vec<String>,
     taken: Vec<String>,
     worker: Vec<String>,
     answers: Vec<String>,
@@ -1240,7 +1236,7 @@ async fn taking(name: &str, lines: Option<&[serde_json::Value]>, over_goes_on: b
     taking_marked(name, lines, over_goes_on, true).await
 }
 
-/// [`taking`], the texts of the order marked as a retry or not.
+/// [`taking`], the texts of the order carrying an old retry mark or not.
 async fn taking_marked(
     name: &str,
     lines: Option<&[serde_json::Value]>,
@@ -1286,11 +1282,7 @@ async fn taking_marked(
     assert!(status.success(), "{}", world.log("brisk-copper-moth.1"));
     let (begun, taken) = match old_run(&world, "brisk-copper-moth.1").await.first() {
         Some(run::domain::RunEvent::RunBegun(begun)) => (
-            begun
-                .texts
-                .iter()
-                .map(|t| (t.id.clone(), t.retry))
-                .collect(),
+            begun.texts.iter().map(|t| t.id.clone()).collect(),
             begun.taken.clone(),
         ),
         other => panic!("the run did not begin: {other:?}"),
@@ -1341,7 +1333,7 @@ async fn a_message_that_the_conversation_holds_in_a_cut_turn_is_gone_on_with_and
         ["t1"],
         "recorded in the run's first event, before anything was given"
     );
-    assert_eq!(found.begun, [("t1".to_owned(), true)]);
+    assert_eq!(found.begun, ["t1"]);
     assert!(
         found.worker.contains(&"HandedOver".to_owned()),
         "{:?}",
@@ -1482,11 +1474,7 @@ async fn a_message_that_the_conversation_lacks_is_given_as_new() {
     let text = found.received[0]["text"].as_str().unwrap_or_default();
     assert!(text.contains("hello"), "{text}");
     assert!(found.taken.is_empty());
-    assert_eq!(
-        found.begun,
-        [("t1".to_owned(), false)],
-        "given as new: the mark is taken off in the first event"
-    );
+    assert_eq!(found.begun, ["t1"], "given, by its own id");
     assert!(found.continued.is_empty());
     assert!(found.start["env"].get(GO_ON).is_none());
 }
@@ -1507,19 +1495,16 @@ async fn a_message_that_the_conversation_answered_is_not_given_again_though_the_
     assert_eq!(found.answers, ["the docs are done"], "answered once");
 }
 
-/// The conversation cannot be read: as before, the message is given again, marked as a retry.
+/// The conversation cannot be read: "can't say is deliver", the message is given again, once, with the id it had, and no mark.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_message_whose_conversation_cannot_be_read_is_given_again_marked_as_a_retry() {
+async fn a_message_whose_conversation_cannot_be_read_is_given_again_with_the_same_id() {
     let found = taking("feed-cannot-say", None, true).await;
     assert_eq!(found.received.len(), 1, "{:?}", found.received);
     let text = found.received[0]["text"].as_str().unwrap_or_default();
     assert!(text.contains("hello"), "{text}");
+    assert!(!text.contains("again"), "no mark and no sentence: {text}");
     assert!(found.taken.is_empty());
-    assert_eq!(
-        found.begun,
-        [("t1".to_owned(), true)],
-        "as before: given again, marked as a retry"
-    );
+    assert_eq!(found.begun, ["t1"], "given again by the id it had");
     assert!(found.continued.is_empty());
 }
 

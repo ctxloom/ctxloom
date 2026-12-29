@@ -101,6 +101,17 @@ impl Libraries {
     /// servers, hooks, commands and skills it brings; then the settings that only a trusted project may make. `None` where `folder`
     /// is in no project. `home` is the directory of today's program, as for [`Libraries::admit`].
     pub fn shown(&self, folder: &Path, home: &Path) -> Result<Option<Shown>, Refusal> {
+        self.shown_with(folder, home, None)
+    }
+
+    /// [`Libraries::shown`], and with the agent's `program`: the files of the project that it reads by itself and that run something (for
+    /// Claude Code `.mcp.json` and `.claude/settings.json`), each with what it would run. They are part of what the yes is for.
+    pub fn shown_with(
+        &self,
+        folder: &Path,
+        home: &Path,
+        program: Option<&dyn engine_ports::Engine>,
+    ) -> Result<Option<Shown>, Refusal> {
         let Some((library, app)) = self.open(folder, home) else {
             return Ok(None);
         };
@@ -153,12 +164,37 @@ impl Libraries {
                     .map(|h| format!("held back until you trust it: {} = {}", h.path, h.value)),
             ),
         }
+        if let (Some(program), Some(root)) = (program, Path::new(&app_path).parent()) {
+            lines.extend(self.program_files(program, root));
+        }
         let digest = digest_of(&lines);
         Ok(Some(Shown {
             app: app_path,
             lines,
             digest,
         }))
+    }
+
+    /// What the project's own files that `program` reads by itself would have it run, one thing to a line (read now, at every call). The
+    /// files are the ones that the program's switch leaves out; a file that is not there runs nothing.
+    fn program_files(&self, program: &dyn engine_ports::Engine, root: &Path) -> Vec<String> {
+        let Some(switch) = program.without_project_settings() else {
+            return Vec::new();
+        };
+        let files: std::collections::BTreeMap<String, String> = switch
+            .leaves_out
+            .iter()
+            .filter(|rel| !rel.ends_with('/'))
+            .filter_map(|rel| {
+                let text = self.fs().read_to_string(&root.join(rel)).ok()?;
+                Some((rel.clone(), text))
+            })
+            .collect();
+        program
+            .project_runs(&files)
+            .into_iter()
+            .map(|line| format!("  program file {line}"))
+            .collect()
     }
 
     /// Whether the person agreed to the project of `folder` as it is now: its path is among `trusted` and what it would run has the

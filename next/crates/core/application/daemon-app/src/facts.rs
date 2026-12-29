@@ -128,7 +128,7 @@ impl WorkerFacts {
     }
 
     /// What waits to be given to the agent of `run`, in the order the worker wants it given: what was given before and not
-    /// answered first, each marked as a retry, then what never was given.
+    /// answered first, then what never was given.
     pub fn texts_for(&self, run: &str) -> Vec<Text> {
         let again = self.again.get(run).cloned().unwrap_or_default();
         self.waiting
@@ -136,10 +136,9 @@ impl WorkerFacts {
             .filter_map(|id| self.texts.iter().find(|t| &t.id == id))
             .map(|text| {
                 let mut text = text.clone();
-                text.retry = again.contains(&text.id);
-                // What is given again is a wake, as the worker's mailbox gives it back: the run's own order is the order of giving, not of
-                // the urgency that each had the first time.
-                if text.retry {
+                // No mark says that it is given again: the same id says it. What is given again is a wake, as the worker's mailbox gives it
+                // back: the run's own order is the order of giving, not of the urgency that each had the first time.
+                if again.contains(&text.id) {
                     text.way = words::domain::Way::Wake;
                 }
                 text
@@ -259,7 +258,7 @@ mod tests {
     /// What was given before is given again as wakes, in the order it was given: a steer that was joined to a turn does not pass the
     /// wake that began it.
     #[test]
-    fn what_is_given_again_is_given_as_wakes_in_the_order_it_was_given() {
+    fn what_is_given_again_is_given_as_wakes_in_the_order_it_was_given_and_marked_as_nothing() {
         let facts = WorkerFacts {
             texts: vec![
                 text("check", Way::Wake),
@@ -281,8 +280,8 @@ mod tests {
         assert_eq!(
             seen,
             [
-                ("check", true, Way::Wake),
-                ("docs", true, Way::Wake),
+                ("check", false, Way::Wake),
+                ("docs", false, Way::Wake),
                 ("new", false, Way::Steer)
             ]
         );

@@ -323,3 +323,60 @@ fn test_no_home_registers_a_permission_request_hook_of_ctxlooms() {
         );
     }
 }
+
+/// `on_failure: deny` is Claude's `onFailure: "block"`; allow and not set write no key (Claude's own default is to go on).
+#[test]
+fn test_deny_on_failure_is_written_as_block_and_allow_or_unset_as_nothing() {
+    use hook_entries::OnFailure;
+    let with = |on_failure| {
+        value(&Hook {
+            on_failure,
+            ..hook("x")
+        })
+    };
+    assert_eq!(
+        with(Some(OnFailure::Deny))
+            .get("onFailure")
+            .and_then(Json::as_str),
+        Some("block")
+    );
+    assert_eq!(with(Some(OnFailure::Allow)).get("onFailure"), None);
+    assert_eq!(with(None).get("onFailure"), None);
+}
+
+/// Hooks of several bundles for one moment are all written, side by side, in the order they were handed over; none replaces another.
+#[test]
+fn test_several_authored_hooks_for_one_moment_are_all_written_in_order() {
+    let mut hooks = BTreeMap::new();
+    hooks.insert(
+        "post_file_edit".to_string(),
+        vec![hook("fmt-a"), hook("lint-b"), hook("audit-c")],
+    );
+    let ops = ops(&hooks, "ctxloom").unwrap();
+    let commands: Vec<String> = ops
+        .iter()
+        .map(|op| match op {
+            JsonOp::HookEntry { value, .. } => value
+                .get("command")
+                .and_then(Json::as_str)
+                .unwrap()
+                .to_string(),
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(commands, ["fmt-a", "lint-b", "audit-c"]);
+    let mut doc = Json::Object(Vec::new());
+    for op in ops {
+        lay(&mut doc, op);
+    }
+    let entries = doc
+        .get("hooks")
+        .and_then(|h| h.get("PostToolUse"))
+        .and_then(Json::as_array)
+        .unwrap()[0]
+        .get("hooks")
+        .and_then(Json::as_array)
+        .unwrap()
+        .len();
+    assert_eq!(entries, 3, "one group, three entries: {doc:?}");
+}

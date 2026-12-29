@@ -41,6 +41,13 @@ pub async fn recover(work: &Work, pool: &SqlitePool) {
         let run = row.run.clone();
         let due = facts.stop_by.is_some_and(|by| at_of(by) <= now) || facts.overdue.contains(&run);
         if due && facts.live() == Some(run.as_str()) {
+            // The stop is on record as overdue before the run is ended, whether or not its alarm has come: the alarm of a run that is
+            // over says nothing.
+            if let (false, Some(by)) = (facts.overdue.contains(&run), facts.stop_by) {
+                if let Err(why) = work.stop_is_overdue(&row.name, &run, by).await {
+                    work.log("an overdue stop could not be put on record", why);
+                }
+            }
             end(work.clone(), run, facts.connected.get(&row.run).copied());
             continue;
         }

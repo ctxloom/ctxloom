@@ -600,39 +600,52 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
         | a child "brisk-copper-moth"            | brisk-copper-moth | I run "ctxloom worker stop brisk-copper-moth" |
 
   @RUN-FEED-003
-  Rule: After a crash, a worker that a person types into waits for that person, with what may have been lost in their inbox.
+  Rule: After a crash, a worker that a person types into waits for that person; the run she starts is given what its conversation does not hold, once, with the id it had.
 
-    Alice is there to judge whether a thing was done, so nothing is repeated
-    without her. A child, which has nobody there, goes on by itself
-    (WORKER-LOST).
+    Alice is there, so nothing starts without her. What the agent's conversation shows it took is not given again; what it shows nothing
+    of, or cannot be read, is given (a program's adapter that says nothing is asked as one that cannot say: "can't say is deliver"). A
+    repeat is known by its id. Nothing is "perhaps lost" for want of an answer.
 
-    Scenario Outline: Nothing starts, the message is in her inbox, and she decides what becomes of it
-      # new: a crash of either process, and both of her answers. Resuming alone decides nothing.
+    Scenario Outline: Nothing starts; when she resumes, the message is given again if the conversation cannot show that the agent took it
+      # changed 28 December (owner: "can't say is deliver"): this was "the message is in her inbox as perhaps lost, and she decides"; the inbox and the
+      # notice to the sender stay for a message whose fate is told late, but a crash no longer leaves one there.
+      Given Alice's own worker "amber-quiet-heron" that has answered "read the plan"
+      And its agent is held in a turn on "check the tests"
+      And its conversation cannot be read
+      When <the crash>
+      Then no new agent of "amber-quiet-heron" was started
+      And Alice's inbox does not show "check the tests" as perhaps lost
+      When Alice resumes "amber-quiet-heron"
+      Then the agent of the new run received "check the tests" 1 times
+      And Alice's inbox does not show "check the tests" as perhaps lost
+
+      Examples:
+        | the crash                                            |
+        | the runner of "amber-quiet-heron" is killed outright |
+        | its agent is killed by the signal SIGKILL            |
+
+    Scenario Outline: What the conversation shows the agent took is not given again
+      # changed 28 December: the conversation holds the message (its tag is in the record), so the adapter says "presented" and nothing is given.
       Given Alice's own worker "amber-quiet-heron" that has answered "read the plan"
       And its agent is held in a turn on "check the tests"
       When <the crash>
       Then no new agent of "amber-quiet-heron" was started
-      And Alice's inbox shows "check the tests" for "amber-quiet-heron" as perhaps lost, and does not show "read the plan"
       When Alice resumes "amber-quiet-heron"
-      Then the agent of the new run has not received "check the tests"
-      And Alice's inbox still shows "check the tests"
-      When Alice <decides>
-      Then the agent of the new run received "check the tests" <times> times
-      And Alice's inbox no longer shows "check the tests"
+      Then the agent of the new run received "check the tests" 0 times
+      And Alice's inbox does not show "check the tests" as perhaps lost
 
       Examples:
-        | the crash                                            | decides                          | times |
-        | the runner of "amber-quiet-heron" is killed outright | has "check the tests" sent again | 1     |
-        | the runner of "amber-quiet-heron" is killed outright | dismisses "check the tests"      | 0     |
-        | its agent is killed by the signal SIGKILL            | has "check the tests" sent again | 1     |
+        | the crash                                            |
+        | the runner of "amber-quiet-heron" is killed outright |
 
-    Scenario: An orchestrator that sent the message is told that it may have been lost
-      # new: it must not go on as if its message had been read.
+    Scenario: A message that an orchestrator sent is given again to the run she starts, once
+      # changed 28 December: it was "the orchestrator is told that it may have been lost"; a message that is given again is not lost.
       Given an orchestrator "steady-lunar-pike"
       And Alice's own worker "amber-quiet-heron" whose agent is held in a turn on "check the tests", sent by "steady-lunar-pike"
+      And its conversation cannot be read
       When the runner of "amber-quiet-heron" is killed outright
-      Then "steady-lunar-pike" is told once that "check the tests" may have been lost by "amber-quiet-heron"
-      And Alice's inbox shows "check the tests" for "amber-quiet-heron" as perhaps lost
+      And Alice resumes "amber-quiet-heron"
+      Then the agent of the new run received "check the tests" 1 times
 
   @RUN-FEED-004
   Rule: Of the messages that wait, the more urgent goes first, then the oldest; none passes a clear that was sent before it.
@@ -1190,14 +1203,14 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
         | its agent, which does not wait out a usage limit, reaches one, and the time at which it lifts passes                                      |
         | the daemon is replaced by a version that does not speak the protocol of the child's runner, and the time that a turn has to finish passes |
 
-    Scenario: A child whose program cannot say what it took is given the cut turn's messages again, marked as a retry
-      # new: the way out when the conversation cannot be read; the mark lets the agent look at what it has already done.
+    Scenario: A child whose program cannot say what it took is given the cut turn's messages again, once each, with the ids they had
+      # changed 28 December (owner: "can't say is deliver"; the retry mark is gone): the agent is given the message again, and the same id says that it is a repeat.
       Given a child "brisk-copper-moth" whose agent has answered "read the plan"
       And its agent is held in a turn on "check the tests", which the steer "and the docs" has joined
       And its conversation cannot be read
       When its agent is killed by the signal SIGKILL
       And the wait before a new start, if there is one, passes
-      Then the agent of the new run received "check the tests" and then "and the docs", each once and marked as a retry
+      Then the agent of the new run received "check the tests" and then "and the docs", each once, not marked as a retry
       And the agent of the new run was given no other message
 
     Scenario: A child that was idle starts again with its next message, and not before

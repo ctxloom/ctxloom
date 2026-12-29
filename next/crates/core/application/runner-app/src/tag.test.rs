@@ -20,14 +20,12 @@ fn a_message_is_given_with_its_id_its_sender_and_its_way() {
     );
 }
 
+/// A text that an older record marks as a retry is given as any other: the same id says that it is given again, nothing else.
 #[test]
-fn a_message_given_again_says_so_and_has_the_sentence_at_its_head() {
+fn a_message_given_again_is_the_same_tag_with_the_same_id() {
     let given = as_given(&text("check the tests", true));
-    assert!(given.starts_with(AGAIN), "{given}");
-    assert!(
-        given.contains(r#"again="true">check the tests</message>"#),
-        "{given}"
-    );
+    assert_eq!(given, as_given(&text("check the tests", false)));
+    assert!(!given.contains("again"), "{given}");
 }
 
 #[test]

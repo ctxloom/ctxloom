@@ -93,7 +93,6 @@ async fn a_text_is_given_to_the_agent_after_it_is_on_record_as_handed_over_and_o
         handed[0].text,
         r#"<message id="m1" from="alice" way="wake">words of m1</message>"#
     );
-    assert!(!handed[0].retry);
 }
 
 /// A message that is posted later is given when its turn comes, and in the way it was handed over.
@@ -597,7 +596,6 @@ async fn an_agent_whose_cut_turn_is_over_is_given_only_what_is_new() {
             .collect::<Vec<_>>(),
         ["m2"]
     );
-    assert!(!handed[0].retry);
 }
 
 /// The store serves the daemon's commands before the run is begun. A stop that was recorded first is not lost and starts nothing: the

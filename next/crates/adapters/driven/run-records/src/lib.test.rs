@@ -33,9 +33,12 @@ async fn made(file: &std::path::Path, run: &str, pages: &[EventPage]) {
                 expected: 0,
                 pages,
                 snapshot: None,
+                hearers: &[],
             }),
             marks: &[],
             failure: None,
+            taken: &[],
+            trace: None,
         })
         .await
         .expect("written");

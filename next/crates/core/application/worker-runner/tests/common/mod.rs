@@ -18,9 +18,9 @@ use engine_ports::RunnerLauncher;
 use futures::future::BoxFuture;
 use test_dir::TestDir;
 use worker_ports::{
-    CannotEnd, CannotIdentify, ConversationAt, Conversations, DoorAddress, Ended, Ending,
-    LaunchVariables, Looked, Moments, NoMoments, Place, Process, RecordError, Role, RunId,
-    RunRecord, Seen, StartError, StartOrder, WorkerAt, WorkerName,
+    CannotEnd, CannotIdentify, Conversations, DoorAddress, Ended, Ending, LaunchVariables, Moments,
+    NoMoments, Place, Process, RecordError, Role, RunId, RunRecord, Seen, StartError, StartOrder,
+    WorkerAt, WorkerName,
 };
 use worker_runner::{ChildEnv, Equipment, RunnerBody, Surrounded, Surroundings};
 use worker_test_support::TEST_HOME_VARIABLE;
@@ -28,14 +28,10 @@ use worker_test_support::TEST_HOME_VARIABLE;
 /// How long a test waits for what it expects before it says it did not come. A backstop, never a wait by the clock.
 pub const BACKSTOP: Duration = Duration::from_secs(20);
 
-/// What a program's adapter knows of its conversations: Claude's variables, and a conversation that holds nothing and says so.
+/// What a program's adapter knows of its conversations: Claude's variables, and the default answer of a conversation (it holds nothing).
 pub struct Claudes;
 
 impl Conversations for Claudes {
-    fn holds(&self, _: &ConversationAt, ids: &[String]) -> Looked {
-        Looked::cannot_say(ids.len())
-    }
-
     fn waits_out_limit(&self, env: &std::collections::BTreeMap<String, String>) -> bool {
         env.get(engine_claude::RETRY_WATCHDOG).map(String::as_str) == Some("1")
     }

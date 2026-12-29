@@ -3,7 +3,7 @@
 //! In order: take the worker's lock; connect; end the agent of a run before this one and record that run's end, and tell its
 //! worker what was not told; report itself; ask the daemon what to start; begin the run and serve the agent's door; end when the
 //! agent has ended and all is reported. NATS or the daemon away: the agent goes on, what is to be reported is kept in the run's
-//! store, held and sent again by angzarr (and, for dead letters of an older store, put back after the daemon's notice), in order and once.
+//! store, held and sent again by angzarr by itself, in order and once.
 //! Never given up.
 //!
 //! What the runner never does: open the daemon's store, read a role or a setting, write a login or a key into an event, a log,
@@ -17,7 +17,6 @@ use std::time::{Duration, SystemTime};
 
 use angzarr_embedded::angzarr_bus::stop;
 use angzarr_embedded::angzarr_proto_transport_distributed::v1::catch_up_request::Scope;
-use angzarr_embedded::angzarr_proto_transport_distributed::v1::replay_dead_letters_request::Which;
 use angzarr_embedded::angzarr_proto_transport_distributed::v1::{
     CatchUpBehind, ListDeadLettersRequest,
 };
@@ -269,39 +268,25 @@ async fn catch_up(app: &Shop) {
     }
 }
 
-/// Reports are through when no dead letter is left and what was recorded is handled; until then each notice of the daemon puts
-/// back what was set aside (dead letters of an older store; a report that waits for the daemon is held and sent by angzarr itself),
-/// and the handler is caught up. Past `bound` (none: for ever) it gives up and says so: false.
-async fn reported(app: &Shop, hearing: &mut Listener, bound: Option<Duration>) -> bool {
-    let began = std::time::Instant::now();
-    loop {
-        // A report that waits for a daemon that is away is held by angzarr, and nothing is quiet while it is: a bound that is set
-        // ends the wait for it (a person's terminal and a one-off request do not wait for ever for a daemon that is away).
-        match bound {
-            Some(bound) => {
-                let left = bound.saturating_sub(began.elapsed());
-                if tokio::time::timeout(left, app.quiet()).await.is_err() {
-                    return false;
-                }
+/// Reports are through when what was recorded is handled and no dead letter is left. A report that waits for a daemon that is away is
+/// held by angzarr and sent by itself when the daemon is back; a dead letter (a report that the daemon was given and failed on) is
+/// final until angzarr is asked again, so it is no wait: the report is not through, and the store keeps it. Past `bound` (none: for
+/// ever) it gives up and says so: false.
+async fn reported(app: &Shop, bound: Option<Duration>) -> bool {
+    // Nothing is quiet while a report waits for a daemon that is away: a bound that is set ends the wait for it (a person's terminal
+    // and a one-off request do not wait for ever for a daemon that is away).
+    match bound {
+        Some(bound) => {
+            if tokio::time::timeout(bound, app.quiet()).await.is_err() {
+                return false;
             }
-            None => app.quiet().await,
         }
-        let waiting = app
-            .dead_letters(&(), &ListDeadLettersRequest::default())
-            .await
-            .map_or(0, |l| l.dead_letters.len());
-        if waiting == 0 {
-            return true;
-        }
-        if bound.is_some_and(|bound| began.elapsed() >= bound) {
-            return false;
-        }
-        until_daemon(hearing).await;
-        let back = Which::Handler("policy-to-worker".into());
-        for line in put_back::put_back(app, back).await {
-            eprintln!("a put-back of the run's reports: {line}");
-        }
+        None => app.quiet().await,
     }
+    app.dead_letters(&(), &ListDeadLettersRequest::default())
+        .await
+        .map_or(0, |l| l.dead_letters.len())
+        == 0
 }
 
 /// The stores of runs before this one that still have reports to send, by run id.
@@ -422,7 +407,6 @@ async fn settle_earlier(
     args: &Args,
     nats: &async_nats::Client,
     names: &Arc<Names>,
-    hearing: &mut Listener,
 ) -> Result<(), Failure> {
     for earlier in earlier_runs(host, args)? {
         let file = host
@@ -431,6 +415,7 @@ async fn settle_earlier(
             .map_err(boxed)?;
         names.add(args.worker.clone(), earlier.clone());
         let parts = Parts {
+            held_retry: store::held_retry(),
             nats,
             names: Arc::clone(names),
             handling: None,
@@ -444,7 +429,6 @@ async fn settle_earlier(
             &cover(&ids::run_uuid(&earlier)),
             stopped,
             Arc::new(|| {}),
-            hearing.clone(),
         )
         .await?;
         if ended(&try_events(&app, &earlier).await?).is_none() {
@@ -467,7 +451,7 @@ async fn settle_earlier(
                 .map_err(|e| failed("the end of the run before", e))?;
         }
         catch_up(&app).await;
-        reported(&app, hearing, None).await;
+        reported(&app, None).await;
         let marked = host
             .places
             .run_reported(&args.worker, earlier.as_str())
@@ -493,7 +477,7 @@ async fn settle_first(
     asks: &dyn RunnerAsks,
 ) -> Result<(), Failure> {
     let settled = match check_latest(host, args).await {
-        Ok(()) => settle_earlier(host, args, nats, names, hearing).await,
+        Ok(()) => settle_earlier(host, args, nats, names).await,
         Err(failure) => Err(failure),
     };
     if let Err(failure) = &settled {
@@ -1017,10 +1001,15 @@ async fn body_hooks(
 
 /// Claude's adapter, its hooks and its tools calling this very program by its path: the name `ctxloom` is the installed one's, or
 /// none, and the agent finds the program that runs it wherever its PATH goes.
-fn claude_here() -> Claude {
-    match std::env::current_exe() {
+fn claude_here(host: &Host<'_>) -> Claude {
+    let engine = match std::env::current_exe() {
         Ok(path) => Claude::calling(&path.display().to_string()).refusing_blocked_prompts(),
         Err(_) => Claude::new(),
+    };
+    // Her own plugins are in every worker (AGENT-PLUGIN-001), read at each start so that one she installs later is in the next.
+    match super::plugins::of_person(host.env, host.fs.as_ref()) {
+        Some(plugins) => engine.with_person_plugins(plugins),
+        None => engine,
     }
 }
 
@@ -1034,7 +1023,7 @@ fn make_body(
 ) -> Arc<RunnerBody> {
     let user_home = host.env.home().map_or_else(PathBuf::new, PathBuf::from);
     let equipment = Equipment {
-        program: Arc::new(claude_here()),
+        program: Arc::new(claude_here(host)),
         wake: Arc::new(engine_claude::TerminalWake),
         launcher: Arc::new(HostLauncher::default()),
         ending: Arc::new(HostEnding::with_moments(
@@ -1045,7 +1034,7 @@ fn make_body(
             places: host.places.clone(),
             fs: Arc::clone(&host.fs),
             homes: WorkerHomes::new(host.places.clone(), Arc::clone(&host.fs)),
-            engine: Arc::new(claude_here()),
+            engine: Arc::new(claude_here(host)),
             door: Arc::clone(door),
             user_home,
             more: host.agent_env.clone(),
@@ -1276,7 +1265,6 @@ async fn open_own(
     nats: &async_nats::Client,
     names: &Arc<Names>,
     handling: &Arc<Handling>,
-    hearing: Listener,
 ) -> Result<Own, Failure> {
     names.add(args.worker.clone(), args.run.clone());
     let file = host
@@ -1287,6 +1275,7 @@ async fn open_own(
         host.places.make_dir(&*host.fs, dir).map_err(boxed)?;
     }
     let parts = Parts {
+        held_retry: store::held_retry(),
         nats,
         names: Arc::clone(names),
         handling: Some(Arc::clone(handling)),
@@ -1304,7 +1293,7 @@ async fn open_own(
         let handling = Arc::clone(handling);
         Arc::new(move || handling.act_on_stop())
     };
-    let receiving = store::receive(nats, &app, &run_cover, stopped, on_stop, hearing).await?;
+    let receiving = store::receive(nats, &app, &run_cover, stopped, on_stop).await?;
     Ok(Own {
         app,
         facts,
@@ -1336,7 +1325,7 @@ async fn go(args: Args, host: Host<'_>) -> Result<Ended, Failure> {
 
     // This run's own store, with the reactors that act in it.
     let handling = Arc::new(Handling::default());
-    let own = open_own(&host, &args, &nats, &names, &handling, hearing.clone()).await?;
+    let own = open_own(&host, &args, &nats, &names, &handling).await?;
     let (app, facts, fire, receiving) = (own.app, own.facts, own.fire, own.receiving);
     let telling = super::text::Telling::start(
         &nats,
@@ -1409,7 +1398,6 @@ async fn go(args: Args, host: Host<'_>) -> Result<Ended, Failure> {
         Ending {
             body: Arc::clone(&body),
             app,
-            hearing,
             mending,
             mending_done,
             fire,
@@ -1509,7 +1497,6 @@ fn tell_upgrade(args: &Args, over: &RunOver) {
 struct Ending {
     body: Arc<RunnerBody>,
     app: Arc<Shop>,
-    hearing: Listener,
     mending: std::thread::JoinHandle<()>,
     mending_done: Arc<AtomicBool>,
     fire: angzarr_embedded::angzarr_bus::StopHandle,
@@ -1524,7 +1511,7 @@ async fn finish(host: &Host<'_>, args: &Args, mut end: Ending) -> Result<(), Fai
     // next run of the worker tells it (`settle_earlier`).
     // A one-off request is a person's command as well: it does not wait for ever for a daemon that is away either.
     let bound = (args.at == WorkerAt::Terminal || args.one_off).then_some(TELL_WITHIN);
-    if reported(&end.app, &mut end.hearing, bound).await {
+    if reported(&end.app, bound).await {
         let marked = host
             .places
             .run_reported(&args.worker, args.run.as_str())
@@ -1562,8 +1549,8 @@ async fn finish(host: &Host<'_>, args: &Args, mut end: Ending) -> Result<(), Fai
 }
 
 /// What the order says, and what the agent's conversation says of the messages that the run before gave and did not see
-/// answered: the ones it holds are taken (the agent knows them, and they are not given again), the ones it lacks are given as new,
-/// and the ones it cannot say anything of stay marked as a retry. Decided here, before the run gives anything, and recorded in the
+/// answered: the ones it holds are taken (the agent knows them, and they are not given again), all the others, those it cannot say
+/// anything of too, are given, by the same id and with no mark. Decided here, before the run gives anything, and recorded in the
 /// run's first event: a runner that is killed in between asks the same conversation again and comes to the same answer.
 struct Taking {
     texts: Vec<words::domain::Text>,
@@ -1571,19 +1558,14 @@ struct Taking {
     answered: Vec<run::domain::Answered>,
 }
 
-/// What the worker is told of a turn that a stop cut: the turn has no answer, and it is no failure to read one.
-const CUT_BY_STOP: &str = "[this turn was cut by a stop, and has no answer]";
+/// What the worker is told of a turn that a stop, or a person's program that ended, cut: the turn has no answer, and it is no failure to read one.
+const CUT_BY_STOP: &str = "[this turn was cut, and has no answer]";
 
 impl Taking {
-    /// What the conversation said of the messages given before, put into the order of the run: the lacking are new, the held are taken
+    /// What the conversation said of the messages given before, put into the order of the run: the lacking are given (again, by the same id), the held are taken
     /// (and gone on with, unless their turn is over, or the run before ended on purpose with them: `cut`).
     fn settle_with(&mut self, settled: worker_runner::Settled, cut: &[String]) {
         let taking = self; // the order's own parts
-        for text in &mut taking.texts {
-            if settled.lacking.iter().any(|m| m.as_str() == text.id) {
-                text.retry = false;
-            }
-        }
         taking.taken = settled.held.iter().map(ToString::to_string).collect();
         if settled.turn == TurnAfter::Over && !taking.taken.is_empty() {
             taking.answered = vec![run::domain::Answered {
@@ -1615,7 +1597,7 @@ fn taking(
     texts: Vec<words::domain::Text>,
     cut: &[String],
 ) -> Result<Taking, Failure> {
-    // Every text is asked of the conversation, not only those marked as a retry: the worker may never have heard that the run before
+    // Every text is asked of the conversation, not only those that the worker gives again: the worker may never have heard that the run before
     // handed one over (the daemon was away), and the agent has it all the same.
     let given_before: Vec<MessageId> = texts
         .iter()
@@ -1630,19 +1612,19 @@ fn taking(
         return Ok(taking);
     }
     let at = ConversationAt {
+        worker: args.worker.clone(),
         home: host.places.worker_home(&args.worker).map_err(boxed)?,
         directory: super::conversations::program_folder(&loadout.folder),
         conversation: resume.into(),
     };
     let conversations = ClaudeConversations::new(Arc::clone(&host.fs));
-    let settled = settle(
-        &conversations as &dyn Conversations,
-        &at,
-        &args.worker,
-        args.at,
-        &given_before,
-    );
-    taking.settle_with(settled, cut);
+    let settled = settle(&conversations as &dyn Conversations, &at, &given_before);
+    // A person's worker's program does not go on with a cut turn by itself: she is there, and what its conversation holds is done.
+    let cut: Vec<String> = match args.at {
+        worker_ports::WorkerAt::Terminal => settled.held.iter().map(ToString::to_string).collect(),
+        _ => cut.to_vec(),
+    };
+    taking.settle_with(settled, &cut);
     Ok(taking)
 }
 
@@ -1672,6 +1654,7 @@ fn conversation_there(host: &Host<'_>, args: &Args, folder: &str, conversation: 
         return false;
     };
     let at = ConversationAt {
+        worker: args.worker.clone(),
         home,
         directory: super::conversations::program_folder(folder),
         conversation: conversation.into(),

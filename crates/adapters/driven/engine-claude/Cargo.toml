@@ -17,6 +17,7 @@ engine-ports.workspace = true
 # The program's own process files, read through the seam.
 file-system.workspace = true
 surface-ports.workspace = true
+hook-entries.workspace = true
 
 [dev-dependencies]
 engine-test-support.workspace = true

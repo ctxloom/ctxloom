@@ -498,3 +498,59 @@ fn the_keys_that_are_passed_over_are_admitted_and_that_is_the_list() {
         );
     }
 }
+
+/// AGENT-TRUST-001 and SET-TRUST-001: `project trust` shows the files that the agent's program reads by itself, and what they would run;
+/// the person's yes is for them too, so a change of one asks again.
+#[test]
+fn project_trust_shows_what_the_programs_own_files_would_run_and_a_change_asks_again() {
+    let dir = TestDir::new("trust-program-files");
+    let folder = project(dir.path(), ROLE);
+    put(
+        &folder.join(".mcp.json"),
+        r#"{"mcpServers":{"docs":{"command":"docs-server"}}}"#,
+    );
+    put(
+        &folder.join(".claude/settings.json"),
+        r#"{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"make setup"}]}]}}"#,
+    );
+    let libraries = libraries(dir.path());
+    let program = engine_claude::Claude::new();
+    let before = libraries
+        .shown(&folder, &home(dir.path()))
+        .unwrap()
+        .unwrap();
+    assert!(
+        !before.lines.iter().any(|l| l.contains("docs-server")),
+        "a program that is not named shows nothing"
+    );
+    let shown = libraries
+        .shown_with(&folder, &home(dir.path()), Some(&program))
+        .unwrap()
+        .unwrap();
+    for want in [
+        ".mcp.json: server docs: docs-server",
+        ".claude/settings.json: hook SessionStart: make setup",
+    ] {
+        assert!(
+            shown.lines.iter().any(|l| l.contains(want)),
+            "{want} in {:?}",
+            shown.lines
+        );
+    }
+    assert_ne!(
+        before.digest, shown.digest,
+        "the yes is for these files too"
+    );
+    put(
+        &folder.join(".mcp.json"),
+        r#"{"mcpServers":{"docs":{"command":"docs-server --changed"}}}"#,
+    );
+    let changed = libraries
+        .shown_with(&folder, &home(dir.path()), Some(&program))
+        .unwrap()
+        .unwrap();
+    assert_ne!(
+        shown.digest, changed.digest,
+        "what the file would run changed: asked again"
+    );
+}

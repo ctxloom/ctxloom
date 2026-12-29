@@ -485,6 +485,26 @@ pub trait Engine: Send + Sync {
         Vec::new()
     }
 
+    /// What this engine is given of the commands, skills, servers and hooks that `brings` lists, and the answer for each item: given, or
+    /// not given and why. Pure: nothing is written; what is given rides the launch ([`PrepareRequest::surfaces`]) and `prepare` writes
+    /// it into the worker's own home. By default an engine gives everything.
+    fn carry(&self, brings: &crate::Brings) -> crate::Carried {
+        crate::Carried::all(brings)
+    }
+
+    /// How this program is started without a project's own settings (AGENT-TRUST-001), or none when it has no such switch: a program
+    /// without one is named and refused in a project that is not trusted, never started with the project's files in force.
+    fn without_project_settings(&self) -> Option<crate::ProjectSwitch> {
+        None
+    }
+
+    /// What the project's own files that [`Engine::without_project_settings`] names would have this program run, one thing to a line,
+    /// from their contents (`files`: the path relative to the project and the text, for each that exists). A file that cannot be read
+    /// is named as such. By default none.
+    fn project_runs(&self, _files: &std::collections::BTreeMap<String, String>) -> Vec<String> {
+        Vec::new()
+    }
+
     /// The command of the human's terminal run.
     fn drive_interactive(&self, request: &TurnRequest) -> Result<TurnCommand, EngineError>;
 

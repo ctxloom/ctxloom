@@ -1,13 +1,11 @@
 //! DefaultWatchRunner: a runner has reported itself. Its lock is waited for, which the system frees the moment its process ends,
 //! however it went: nothing polls. When the lock is free and the run's end was not recorded, the runner is gone. A lock that the
-//! next runner took is not a gone one: the run asked about is judged by its own end. What was set aside for the worker meanwhile
-//! (a message to a runner that did not answer) is put back.
+//! next runner took is not a gone one: the run asked about is judged by its own end. A message to a runner that is away is held by
+//! angzarr and sent by itself when the runner is back: nothing is put back here.
 
-use angzarr_embedded::angzarr_proto_transport_distributed::v1::replay_dead_letters_request::Which;
 use worker::domain::RunnerConnected;
 
 use crate::domain::*;
-use crate::shop::cover;
 use crate::work::{worker_of, Work};
 
 #[derive(Clone, Default)]
@@ -49,32 +47,6 @@ pub fn watch(work: &Work, run: String) {
     });
 }
 
-/// The reactors that send to a worker's run: a message or a stop that found its runner away is set aside for one of these. Every
-/// reactor of the daemon whose name ends in `-to-run`, read from the generated descriptors.
-pub fn to_run() -> Vec<&'static str> {
-    crate::descriptors::DESCRIPTORS
-        .iter()
-        .map(|(name, _)| *name)
-        .filter(|name| name.ends_with("-to-run"))
-        .collect()
-}
-
-/// Puts back what was set aside for this worker (see `put_back::put_back`).
-pub async fn put_back_worker(work: &Work, worker: &str) {
-    let Some(shop) = work.handle.shop() else {
-        return;
-    };
-    for line in put_back::put_back(&shop, Which::Stream(cover(worker))).await {
-        work.log("a worker's put-back", line);
-    }
-}
-
-/// [`put_back_worker`], on a task.
-pub fn put_back(work: &Work, worker: &str) {
-    let (work, worker) = (work.clone(), worker.to_owned());
-    tokio::spawn(async move { put_back_worker(&work, &worker).await });
-}
-
 impl WatchRunner for DefaultWatchRunner {
     async fn runner_connected_verdict(
         &self,
@@ -99,7 +71,6 @@ impl WatchRunner for DefaultWatchRunner {
         _: &ReactorContext,
     ) -> Result<Outputs<WatchRunnerSends>, Bug> {
         let work = self.work()?;
-        put_back(work, worker_of(&event.run));
         watch(work, event.run.clone());
         Ok(nothing())
     }
@@ -120,26 +91,7 @@ impl WatchRunner for DefaultWatchRunner {
 }
 
 #[cfg(test)]
-mod to_run_tests {
-    use super::to_run;
-
-    /// Review of 28 December, finding 8: what is put back for a runner that was away is every reactor that sends to a run, whichever
-    /// of them the daemon has. The names are read from the descriptors; this says that none is lost on the way.
-    #[test]
-    fn the_put_back_names_every_reactor_that_sends_to_a_run() {
-        let mut named = to_run();
-        named.sort_unstable();
-        assert_eq!(
-            named,
-            [
-                "reactor-answer-to-run",
-                "reactor-clear-to-run",
-                "reactor-post-to-run",
-                "reactor-stop-to-run"
-            ]
-        );
-    }
-
+mod catch_up_tests {
     /// Everything the daemon catches up at a start: its reactors, the alarms' policy and the three projectors.
     #[test]
     fn the_daemon_catches_up_each_of_its_handlers_and_no_aggregate() {

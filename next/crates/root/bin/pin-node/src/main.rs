@@ -34,6 +34,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         put_back_after_ms: millis("--put-back-after-ms"),
         limit_ms: millis("--limit-ms").unwrap_or(30_000),
         aggregates_only: args.iter().any(|a| a == "--aggregates-only"),
+        stall: flag(&args, "--stall"),
     };
     pin_node::run(settings).await
 }

@@ -1,5 +1,5 @@
 //! The one listener of the runner for the daemon's notices ("I serve, protocol N"). One subscription, made once when the runner has
-//! its bus; every part of the runner that wants the notices (the asks, the put-back of what was set aside, the text of the turn, the
+//! its bus; every part of the runner that wants the notices (the asks, the text of the turn, the
 //! protocol watch) has a [`Listener`] of its own from it. A listener is told of a notice that came after the runner began, also when the
 //! part began later: there is no gap between subscriptions in which one can be missed, and no part hands a notice on to another.
 //! What the listeners share is the one state that the listening task writes: how many notices came, and the protocol of the last.

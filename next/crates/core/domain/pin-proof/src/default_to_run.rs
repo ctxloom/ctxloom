@@ -3,10 +3,18 @@
 use crate::domain::*;
 
 #[derive(Clone, Debug, Default)]
-pub struct DefaultToRun;
+pub struct DefaultToRun {
+    /// The handling never ends (its thread waits): the process is killed in the middle of it, its entry in the outbox still there.
+    pub stall: bool,
+}
 
 impl ToRun for DefaultToRun {
     fn opened(&self, event: &Opened, ctx: &PolicyContext) -> Result<Outputs<ToRunSends>, Bug> {
+        if self.stall {
+            loop {
+                std::thread::park();
+            }
+        }
         let run = RunRoot::of(ctx.source_root().clone());
         Ok(Outputs::new().send_to(
             run,

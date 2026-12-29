@@ -141,8 +141,6 @@ impl NoteEnd for DefaultNoteEnd {
             work.note_end();
             work.texts
                 .forget_run(crate::work::worker_of(&event.run), &event.run);
-            // What was set aside for a run that is over is handled now, with nothing, and the stream of its worker goes on.
-            crate::default_watch_runner::put_back(work, crate::work::worker_of(&event.run));
             if !event.maybe_lost.is_empty() {
                 return orchestrators_to_tell(work, ctx, &event.run, &event.maybe_lost).await;
             }

@@ -275,6 +275,29 @@ impl Work {
         }
     }
 
+    /// The stop that the worker waits on is overdue: said to the worker as the alarm of it says it, so that `StopOverdue` is on record
+    /// whichever comes first, the alarm or the start's own look. Said twice it is one event: the worker forgets the stop's time once
+    /// it is overdue, and the id of the fact is the run's.
+    pub async fn stop_is_overdue(
+        &self,
+        worker: &str,
+        run: &str,
+        by: Timestamp,
+    ) -> Result<(), String> {
+        let shop = self
+            .handle
+            .shop()
+            .ok_or_else(|| "the daemon has not started".to_owned())?;
+        WorkerClient::new(shop)
+            .record_alarm(crate::shop::root(worker))
+            .alarm_id(worker::STOP)
+            .at(by)
+            .send(&format!("overdue-{run}"), LIMIT)
+            .await
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+
     async fn try_gone(&self, run: &str, over: Option<&run::domain::RunOver>) -> Result<(), String> {
         let shop = self
             .handle

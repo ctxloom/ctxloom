@@ -220,6 +220,7 @@ deps-files = { path = "crates/adapters/driven/deps-files" }
 deps-cli = { path = "crates/adapters/driving/deps-cli" }
 forge-github = { path = "crates/adapters/driven/forge-github" }
 ctxloom-store-sqlite = { path = "crates/adapters/store/ctxloom-store-sqlite" }
+hook-entries = { path = "crates/core/wire/hook-entries" }
 surface-ports = { path = "crates/core/ports/surface-ports" }
 setup-application = { path = "crates/core/application/setup-application" }
 surface-files = { path = "crates/adapters/driven/surface-files" }

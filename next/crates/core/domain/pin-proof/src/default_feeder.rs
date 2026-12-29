@@ -11,6 +11,10 @@ pub type Agent = Arc<Mutex<Vec<String>>>;
 #[derive(Clone, Debug, Default)]
 pub struct DefaultFeeder {
     pub agent: Agent,
+    /// The act never ends: the event is recorded and its entry is there, and the process is killed in the middle of the handling.
+    pub stall: bool,
+    /// The act fails for good (no retry): the event is a dead letter after its few tries.
+    pub fail: bool,
 }
 
 impl Feeder for DefaultFeeder {
@@ -33,6 +37,12 @@ impl Feeder for DefaultFeeder {
         event: &Posted,
         ctx: &ReactorContext,
     ) -> Result<Outputs<FeederSends>, Bug> {
+        if self.stall {
+            std::future::pending::<()>().await;
+        }
+        if self.fail {
+            return Err(Bug::new("pin-proof-feeder-fails"));
+        }
         self.agent
             .lock()
             .unwrap_or_else(PoisonError::into_inner)

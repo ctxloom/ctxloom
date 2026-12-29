@@ -199,6 +199,7 @@ impl Item {
             Kind::Server => format!("{}#mcp/{}", self.bundle, self.name),
             Kind::Command => format!("{}#commands/{}", self.bundle, self.name),
             Kind::Skill => format!("{}#skills/{}", self.bundle, self.name),
+            Kind::Hook => format!("{}#hooks/{}", self.bundle, self.name),
             _ => self.name.clone(),
         }
     }

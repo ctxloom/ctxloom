@@ -37,7 +37,7 @@ found.
   that a number fixed in the code fails. What ctxloom uses unless changed is stated by one scenario, once. An exit code is named by
   its meaning, not by its number.
 - **An interchangeable part is named as the part, not as one kind of it**: the bus, a child, a container. The suite is run once with
-  each kind that ctxloom has an adapter for, and the tags `@every-agent`, `@every-bus` and `@every-container-runtime` select what
+  each kind that ctxloom has an adapter for, and the tags `@every-agent`, `@every-bus`, `@every-container-runtime` and `@every-proxy` select what
   belongs to such a run, so a new adapter is tested without a new scenario. Where kinds differ, name the ability and not the product. An ability that a kind claims is
   tested on that kind.
 

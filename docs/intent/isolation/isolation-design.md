@@ -195,7 +195,7 @@ commit.
 A child in a container gets a token from the daemon's environment. Which one is the person's choice for each role: the token of their plan unless the role
 says otherwise, or an API key, whose spending the provider can limit. The start says which one goes in. For Claude Code the person makes the plan's token
 with `claude setup-token`. The program's login file never enters a container. For a person's own worker the token is taken from the terminal's environment, else from the daemon's. Without a token every
-start in a container is refused, and the refusal says how to make one.
+start in a container of a program that has to log in is refused, and the refusal says how to make one.
 
 **The agent can read the token**, and while the internet is open it can send it to any site. Whoever has it can use the plan, or spend the money of the API key,
 until the person withdraws it. What limits that: a token made only for this, a limit on spending, and a list of sites. A new token does not end the
@@ -209,29 +209,33 @@ in a container; the refusal names an API key instead `[inferred]`.
 Each run has a **closed network** of its own, which leads nowhere. On it are two containers and nothing else: the agent's and that of a **proxy**. Only the proxy's has
 a second network, which leads out. The proxy connects for the agent, refuses what is not allowed, and writes down each connection. The wall is the closed
 network and not the proxy: if the proxy is gone, the agent reaches nothing. Tried with docker and podman, both without administrator's rights, against the
-machine under 23 names and addresses; with that part of the wall taken away the same attempts succeeded.
+machine under 23 names and addresses: none answered. With the proxy's refusal of private addresses taken away 5 of them answered on docker and 6 on podman; the others
+prove nothing about that refusal. A name that changes where it points, and a change of the machine's addresses during a run, are not tried yet.
 
 - **Never reached:** the machine, every private network, other runs and their proxies. A closed network still has an address of the runtime's own on it, and what
   listens beside that could be reached; so ctxloom has the runtime leave that address out, and turns IPv6 off in both containers.
 - **Public addresses of the machine itself** look like any site. ctxloom reads them from the machine's network cards at each start and has the proxy refuse
   them; when they change during a run, the proxy is started anew with the new list `[inferred]`. That of a router is not on the machine; the user can name it in their settings
-  `[inferred]`. Sites that have only IPv6 are not reached.
+  `[inferred]`. A company's network that uses public addresses, such as one behind a VPN, looks like any site too, and is named in the same place `[inferred]`. Sites that have only
+  IPv6 are not reached.
 - **A list of sites**, for a project or a role, only in the user's own settings. Without one the whole internet is open. When a project and a role both have a list, a
   site has to stand in both `[inferred]`.
 - **The proxy's container** has no login, no project and no opening to the runner; it is read-only, without rights, with an empty environment and with limits. It listens
   on the closed network only.
 - **What does not work inside:** programs that know no proxy, and looking up names by themselves. git over ssh needs a helper. Programs on Node are told of the proxy by a
   variable of their own, which ctxloom sets.
-- **Before the agent's program starts**, ctxloom's own program tries the wall from inside: an address of the machine through the proxy, and an outside
-  address past it. If one answers, the start is refused. `ctxloom container check` does the same without an agent, and once more without the wall, where the attempt has to
-  succeed; otherwise the check proves nothing, and says so.
+- **Before the agent's program starts**, ctxloom's own program tries the wall from inside: an address of the machine through the proxy, and past it an address of the machine,
+  the runtime's own on the closed network `[inferred]` and one outside. If one answers, the start is refused. These are a few attempts and not all. `ctxloom container check` makes all of them without an agent, and once more without the wall, where the attempt has to
+  succeed; otherwise the check proves nothing, says so, and containers are refused; see the open questions.
 - **It all goes together.** Proxy and networks are made and removed with the run, and carry its label, by which a later runner finds what a dead one left and
-  removes it. A proxy that ends during a run ends the run, which goes on as after a crash.
+  removes it. While the runtime does not answer, nothing is started. A proxy that ends during a run ends the run, which goes on as after a crash; that ctxloom itself starts it anew
+  for a changed address is not such an end.
 
 ### The proxy
-**smokescreen**, of Stripe. ctxloom takes the released program, version 1.0.1, fixed by its checksum; its certificate of origin was verified, and it equals,
-byte for byte, a build of the source that was read. Any other file is refused. ctxloom writes its settings for each run from the user's own; nobody writes them by hand, and
-nothing in the project is read for them. Encrypted traffic stays closed to it. A later version is taken after its differences have been read and the
+**smokescreen**, of Stripe. ctxloom takes the released program, version 1.0.1, fixed by its checksum; its certificate of origin was verified, and the one for Linux on amd64 equals,
+byte for byte, a build of the source that was read. The one for ARM is another file, and is compared in the same way before it is taken. Any other file is refused. `ctxloom container
+build` fetches it; a start fetches nothing. ctxloom writes its settings for each run from the user's own; nobody writes them by hand, and
+nothing in the project is read for them, nor anything of the daemon's environment, where a variable could name another proxy. Encrypted traffic stays closed to it, but for the first gap below. A later version is taken after its differences have been read and the
 attacks on the wall have been repeated.
 
 **Which proxy is used is a setting of the user's own**, for the machine, not of a project or a role; smokescreen if nothing is set. Each proxy has an adapter. ctxloom gives it
@@ -245,18 +249,20 @@ is asked for and cannot be done refuses the start, by name.
 | Gap | What it means |
 |---|---|
 | A program that asks it for an encrypted site without the usual tunnel has it open the encryption, and it does not check the certificate | such a program could give its login to somebody in between. Claude Code, git and curl use the tunnel |
+| It writes "allowed" before it has tried to connect | that it then failed, or that there were too many at once, stands in a second line; the adapter makes one entry of both |
 | At an allowed site every port is open | a list limits the sites, not what is done there |
 | The real address stands only in the line that closes a connection | of a connection that is open or was cut by a crash, only the name is known |
-| An unencrypted request is logged when it ends | until then the record does not show it |
+| An unencrypted request is logged when it ends | until then the record does not show it, and never if the proxy is killed before; how much went each way is not said |
 | Very long names of sites cost it time | an agent can slow its own proxy, nobody else's. The makers have mended it and not released it |
 
 ### The record of connections
 The runner reads the proxy's log and keeps each connection with the run, in ctxloom's own form: where to, when, allowed, or refused or failed and why, and how much went
-each way. Another proxy changes nothing in it. Its names are those of OpenTelemetry's semantic conventions, version 1.46.0, where they have one: `server.address`, `server.port`,
+each way where the proxy says it. Another proxy changes nothing in it. Its names are those of OpenTelemetry's semantic conventions, version 1.46.0, where they have one: `server.address`, `server.port`,
 `network.peer.address`, `network.transport`, `error.type`. So it can be sent on as it is once ctxloom sends OpenTelemetry (high-level design).
 
 It is a file for each run beside the worker's store, not events of the daemon's, since a busy run has thousands. Like every record it stays until the person removes the
-worker's. When it is large, the run goes on with sums for each site, and says so `[inferred]`. The person reads it, with `ctxloom worker reached` `[inferred: the name]`; no agent does. If it cannot be written, the run ends.
+worker's `[inferred]`. When it is large, the run goes on with sums for each site, and says so `[inferred]`. The person reads it, with `ctxloom worker reached` `[inferred: the name]`; no agent in a container can, an orchestrator neither. An agent on the machine runs as
+the person and could. If it cannot be written, the run ends; the connection at which the writing failed may have been made already.
 
 ## The image
 The container is made from the project's dev container if there is one, else from an image that ctxloom brings; the project's settings can choose the
@@ -314,21 +320,25 @@ tried `[inferred]`, and so is every runtime that is not supported; the refusal s
 | Companions' programs in a container | Every registered one is mounted, read-only | Installed in the image; only certain ones | The same version inside and outside, and none is special. Accepted: a companion has to be built so that it runs in any image |
 | A login for a person's own worker in a container | As for a child: a token, or the start is refused | Starting, and logging in there | One rule, and the full login never lies inside. Accepted: one step before the first worker |
 | Git's name and keys | The name and e-mail address, no keys | The keys as well; neither | A misled agent could push wherever the user can. Accepted: nothing is pushed at night unless a role has a token for it |
-| Which container runtime | Podman and docker from the first version, with the same wall. Podman before docker, without administrator's rights before with; never the weaker one in place of the stronger | Podman alone at first; a setting only | Many people have docker. Rootless is the stronger wall |
+| Which container runtime | Podman and docker from the first version, with the same wall. Podman before docker, both without administrator's rights; with them refused until that wall has been tried `[inferred]`; never the weaker one in place of the stronger | Podman alone at first; a setting only | Many people have docker. Rootless is the stronger wall |
 | How an added directory is mounted | Read-only, unless its entry says otherwise | Writable | The safe one is what one gets by saying nothing |
 | What of the network an agent in a container reaches | The internet, or a list of sites for a project or a role from the user's own settings; never the machine or a private network | The local network as well; closed, with a list for everybody | The programs need the internet, and hardly ever the local network, where other machines trust their neighbours. Accepted: it can send out what it can read, its token included; a server in the local network is not reached |
 | How an agent in a container reaches the internet | Through a proxy in a container of its own, on a closed network made for the run | No network, and a socket file to a proxy on the machine; the runtime's own network with rules; a filter that ctxloom writes | It holds on docker and podman alike, with what they bring, and if the proxy fails nothing is reached. Accepted: programs that know no proxy have no network; a start takes about a second more |
 | Which proxy | smokescreen, with strict settings and nothing of ctxloom's around it. It is a setting of the user's own; an adapter for each | iron-proxy, the likely second one: it keeps the login outside the agent's container and logs each request, but it opens the encrypted traffic and so holds the login itself; one written by ctxloom | It is enough for the wall, and leaves encrypted traffic closed. Accepted: the gaps named under "The proxy", and that the token is inside |
-| Which file of smokescreen | The makers' released version 1.0.1, fixed by checksum, its origin verified, and compared once with a build of the source that was read | A build of ctxloom's own, in a repository of its own | The two are equal byte for byte, and nothing has to be kept up. Accepted: a mended version is waited for |
+| Which file of smokescreen | The makers' released version 1.0.1, fixed by checksum, its origin verified, and compared once with a build of the source that was read, for each kind of processor | A build of ctxloom's own, in a repository of its own | The two are equal byte for byte on amd64, and nothing has to be kept up. Accepted: a mended version is waited for |
 | Where the daemon and the runner are | On the machine, always, also for an orchestrator in a container; the runner is reached by a socket file mounted into the agent's container | In the container; through the proxy, with an exception for the machine | Nothing on the agent's network leads to them, and the proxy needs no exception |
 | Services of the machine that listen on every address | Closed off too | Left open | They could be reached at the machine's address in the local network |
-| Who can see where an agent connected | The person. The runner keeps each connection with the run, in ctxloom's own words, until the worker's records are removed | Only the proxy's own log; events of the daemon's; measures that the proxy sends | It shows afterwards what an agent tried, whichever proxy is used. Accepted: it shows where, not what was sent |
+| Who can see where an agent connected | The person. The runner keeps each connection with the run, in ctxloom's own words, until the worker's records are removed `[inferred: how long]` | Only the proxy's own log; events of the daemon's; measures that the proxy sends | It shows afterwards what an agent tried, whichever proxy is used. Accepted: it shows where, not what was sent |
 | Rights inside a container | None of an administrator's, and never the container runtime. The runtime may call the agent the administrator inside, if that name has no right | A setting for more; only runtimes that make it an ordinary user | There is no use that is worth the machine. With docker the name is what gives the files to the user, and nothing of ctxloom's is needed for it. Accepted: a few programs refuse to run under that name |
 | What an agent in a container may read of other workers | Its own record and its children's | All workers, as on the host | What other projects talk about is not its business |
 
 ## Open Questions & Future Decisions
 - **When does the setting go that allows prompts off outside a container (ISO-PROMPTS)?** That it goes is decided. After the person's own workers run in containers is recommended; the owner is
   asked before it is taken out.
+- **Are containers refused when `ctxloom container check` can prove nothing**, for example without a network? The check is a command, and a start makes its own few attempts. The plan and ISO-WALL-003 say yes. Recommended: no; the
+  check says that it proves nothing, and the start goes by its own attempts. Refusing needs the last check to be remembered, and a machine without a network could then not use a local model.
+- **What follows when the machine gets another public address during a run?** Written here is that the proxy is started anew, which breaks open connections. Recommended: the run ends as when
+  its proxy ends, and goes on with the new list; one way for both, and it is rare.
 
 To be tried before it is built: whether each agent's program starts with all protected files and stand-ins read-only, opencode at a terminal too, and works for hours
 through the proxy with a real login.

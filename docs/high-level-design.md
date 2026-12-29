@@ -283,7 +283,8 @@ token and send it away, until the person withdraws it.
 own settings list for a project or a role; never the machine, and never a private network. If the proxy fails, nothing is reached. The runner keeps each connection with the run, and
 the person can read it. The proxy is a ready one, smokescreen, and which one is used is a setting of the user's own. Podman and docker hold the same wall, without administrator's
 rights, and ctxloom tries it from inside at each start. iron-proxy, which keeps the login outside, was the alternative and is the likely second proxy; it has to open the encrypted traffic.
-Accepted: programs that know no proxy have no network inside, and an agent can send what it can read to any site that is open.
+Accepted: programs that know no proxy have no network inside, an agent can send what it can read to any site that is open, and a company's network with public addresses looks
+like such a site unless the user names it.
 
 The same holds for the project's other files that make a program run something: the assistants' settings and version control's own
 configuration and hooks are read-only too, and a change is asked for in the same way. So git commands that write its configuration

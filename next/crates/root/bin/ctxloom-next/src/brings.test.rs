@@ -90,7 +90,7 @@ fn gathered(dir: &Path) -> (Materials, Loadout) {
 }
 
 fn gathered_with_library(dir: &Path) -> (library_application::Library, Materials, Loadout) {
-    let folder = match dir.join("project/.ctxloom").exists() {
+    let folder = match fs().metadata(&dir.join("project/.ctxloom")).is_ok() {
         true => dir.join("project"),
         false => project(dir),
     };

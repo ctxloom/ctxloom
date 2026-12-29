@@ -1,0 +1,8 @@
+# The edges from a crate of next/ to a crate of today's workspace that the architecture table refuses and the owner
+# admitted, each with its reason (scripts/path-deps-check.sh --next reads it; arch-lint cannot, so it is not a
+# table of next/arch-rules.toml). An entry that no refused edge uses is stale and fails the gate.
+
+[[edge]]
+from = "worker-runner"
+to = "agent-feed-port"
+reason = "rule 6: the runner feeds the agent and takes the token behind a gate, as the root admits the runner's engine feed (ctxloom-compose) and the engines"

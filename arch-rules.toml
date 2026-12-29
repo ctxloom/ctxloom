@@ -26,7 +26,7 @@ presentation = ["presentation", "*-presentation"]
 # Shared infrastructure crates every driven adapter may use, listed by name
 # (step 10, G9: git-cli, the one git runner of remote-git and
 # worktree-git).
-support = ["git-cli", "hook-line"]
+support = ["git-cli", "hook-line", "broker-pin"]
 # The projection port (projector-databases design, ruling R1): the one port a read model
 # folds into, a document store with no SQL and no I/O. Named, so that `core/read-model` gains
 # this edge alone and no other port crate.

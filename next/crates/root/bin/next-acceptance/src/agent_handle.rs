@@ -13,12 +13,11 @@ use serde_json::{json, Value};
 
 use crate::stand_in::{ring, AgentDir};
 
-/// How long a wait lasts before it gives up. A backstop: nothing is waited for by the clock.
-const DEADLINE: Duration = Duration::from_secs(20);
-
-/// How long a step waits for what is on its way: a backstop, since what is waited for tells when it is there.
+/// How long a step waits for what is on its way: a backstop, since what is waited for tells when it is there. It is the driver's one
+/// deadline, measured on the machine's time: a slower machine (a start of the program under load takes longer than 20 s) must not make
+/// a false red.
 pub fn deadline() -> Duration {
-    DEADLINE
+    crate::driver::deadline()
 }
 
 #[derive(Clone, Debug)]

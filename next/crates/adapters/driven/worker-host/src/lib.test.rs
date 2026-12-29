@@ -123,10 +123,7 @@ fn a_second_process() {
                 places,
                 real_fs(),
                 program,
-                scope_systemd::settings::Settings {
-                    daemon_scope: false,
-                    ..Default::default()
-                },
+                std::sync::Arc::new(crate::InPlace),
                 process_env::EnvSnapshot::from_process(),
             );
             let spawned = spawner

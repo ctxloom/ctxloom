@@ -111,6 +111,12 @@ fn a_refusal_has_the_code_for_a_refusal_and_a_stable_code() {
     fails_as_wrong(&mut ok, sentence);
 }
 
+/// A world whose waits for the lists are short: the step that is wrong is wrong at the first look that the wait ends on.
+fn quick(mut world: next_acceptance::world::World) -> next_acceptance::world::World {
+    world.list_wait = std::time::Duration::from_millis(50);
+    world
+}
+
 #[test]
 fn what_the_inbox_shows_is_looked_for_by_kind_and_by_worker() {
     let list = json!([
@@ -120,24 +126,27 @@ fn what_the_inbox_shows_is_looked_for_by_kind_and_by_worker() {
     let args = "inbox list --format json";
     let shows = r#"Alice's inbox shows "check the tests" for "amber-quiet-heron" as perhaps lost"#;
     passes(
-        &mut world_that_hears(WORKER, &[], &[(args, &list, 0)]),
+        &mut quick(world_that_hears(WORKER, &[], &[(args, &list, 0)])),
         shows,
     );
     // Wrong: the entry is from another worker.
     let other = list.replace("amber-quiet-heron", "calm-silver-newt");
     fails_as_wrong(
-        &mut world_that_hears(WORKER, &[], &[(args, &other, 0)]),
+        &mut quick(world_that_hears(WORKER, &[], &[(args, &other, 0)])),
         shows,
     );
     // Wrong: an empty inbox shows nothing.
     fails_as_wrong(
-        &mut world_that_hears(WORKER, &[], &[(args, "[]", 0)]),
+        &mut quick(world_that_hears(WORKER, &[], &[(args, "[]", 0)])),
         shows,
     );
     let gone = r#"Alice's inbox no longer shows "check the tests""#;
-    passes(&mut world_that_hears(WORKER, &[], &[(args, "[]", 0)]), gone);
+    passes(
+        &mut quick(world_that_hears(WORKER, &[], &[(args, "[]", 0)])),
+        gone,
+    );
     fails_as_wrong(
-        &mut world_that_hears(WORKER, &[], &[(args, &list, 0)]),
+        &mut quick(world_that_hears(WORKER, &[], &[(args, &list, 0)])),
         gone,
     );
 }

@@ -64,7 +64,7 @@ angzarr-build = { git = "https://github.com/angzarr-io/angzarr", rev = "d6363c09
 # They take their own dependencies from the old root, so their rust-support is its pin.
 pty-unix = { path = "../crates/adapters/driven/pty-unix" }
 git-cli = { path = "../crates/adapters/support/git-cli" }
-broker-pin = { path = "../crates/adapters/driven/broker-pin" }
+broker-pin = { path = "../crates/adapters/support/broker-pin" }
 pty-ports = { path = "../crates/core/ports/pty-ports" }
 engine-ports = { path = "../crates/core/ports/engine-ports" }
 agent-feed-port = { path = "../crates/core/feed/agent-feed-port" }

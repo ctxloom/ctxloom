@@ -117,8 +117,8 @@ impl World {
             expected_messages: 0,
             runs_before: 0,
             group: None,
-            exit_wait: Duration::from_secs(20),
-            list_wait: Duration::from_secs(20),
+            exit_wait: crate::driver::deadline(),
+            list_wait: crate::driver::deadline(),
             daemon_pids: Vec::new(),
             limit_lifts_at: None,
             start_held: false,
@@ -611,6 +611,67 @@ impl World {
             .map_err(|e| wrong(e.to_string()))
     }
 
+    /// As [`World::pass`], for a step that follows one that returned on an agent's event (an ask, a limit): the program may not have
+    /// recorded yet what the time is to pass for, and another sleeper on the clock is no proof that it has. The clock moves when a
+    /// sleeper waits for a moment that the move reaches or falls one second short of (the alarm of what was recorded), and the wait for
+    /// it is bounded by the lists' deadline.
+    pub fn pass_asleep(&mut self, by: Duration) -> Check {
+        use worker_ports::Clock;
+        let until = Instant::now() + self.list_wait;
+        loop {
+            let now = self.d.clock.now();
+            let reach = now.since_epoch() + by + Duration::from_secs(1);
+            if self
+                .d
+                .clock
+                .dues()
+                .iter()
+                .any(|due| due.since_epoch() > now.since_epoch() && due.since_epoch() <= reach)
+            {
+                return self.pass(by);
+            }
+            if Instant::now() >= until {
+                return Err(wrong(format!(
+                    "nothing sleeps on ctxloom's clock for the time that was to pass ({by:?}): the program has not set the alarm that it is for"
+                )));
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// The clock moves to the moment that the program says it starts the agent of `worker` again (the list's "starts again"), passing
+    /// any sleeper that is earlier on the way, and to no other: until `done`, or until the lists' deadline, which leaves what is not
+    /// there unstarted. Nothing moves while the program has said no moment.
+    pub fn pass_to_said_start(&mut self, worker: &str, done: impl Fn(&World) -> bool) -> Check {
+        use worker_ports::Clock;
+        let until = Instant::now() + self.list_wait;
+        loop {
+            if done(self) {
+                return Ok(());
+            }
+            let row = self.worker_row(worker)?;
+            if let (true, Some(at)) = (row.kind == "starts-again", row.at) {
+                let said = Duration::from_secs(at);
+                if said <= self.d.clock.now().since_epoch() {
+                    return Ok(());
+                }
+                let due = self
+                    .d
+                    .clock
+                    .next_due()
+                    .filter(|due| due.since_epoch() < said + Duration::from_secs(1));
+                if let Some(due) = due {
+                    self.d.clock.set(due).map_err(|e| wrong(e.to_string()))?;
+                    continue;
+                }
+            }
+            if Instant::now() >= until {
+                return Ok(());
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
     /// Time passes on ctxloom's clock to each moment at which the program says it starts the worker's agent again, one after the other,
     /// until `total` has passed: the waits of a program that is tried again are then its own, and not the size of a step of the
     /// scenario. Nothing moves the clock before the program has recorded the crash that the next wait follows (the worker list says
@@ -644,18 +705,32 @@ impl World {
                 if row.kind == "starts-again" && row.at.is_some_and(|at| at > last_said) {
                     break row;
                 }
-                // After a restart: when the program has recorded the end of every run of the worker and says no start is due, none is (the
-                // worker is to be given up when the time comes, which the clock's own moving brings): the rest of the time passes at once.
+                // After a restart: when the program has recorded the end of every run of the worker and has set the alarm for giving the
+                // worker up, no start is due (the worker is given up when the time comes, which the clock's own moving brings): the rest
+                // of the time passes at once.
                 let started = self.agent(worker).events_of("start").len();
                 if last_said > 0 && {
                     let runs = self.worker_info(worker)?.runs;
                     runs.len() >= started && runs.iter().all(|r| r.until.is_some())
                 } {
                     let row = self.worker_row(worker)?;
-                    if !(row.kind == "starts-again" && row.at.is_some_and(|at| at > last_said)) {
+                    if row.kind == "starts-again" && row.at.is_some_and(|at| at > last_said) {
+                        break row;
+                    }
+                    // A run's end and the restart that follows it are written one after the other: lists that show every run ended and
+                    // no start due may be between the two. What says that none is due is the program's alarm for giving the worker up,
+                    // which is on the clock within a second of the end of the time (the scenarios end the time just before it, or just
+                    // after it). [inferred]
+                    let near = end.since_epoch().saturating_sub(Duration::from_secs(1));
+                    if self
+                        .d
+                        .clock
+                        .dues()
+                        .iter()
+                        .any(|due| due.since_epoch() >= near)
+                    {
                         return self.pass(end.since_epoch().saturating_sub(now.since_epoch()));
                     }
-                    break row;
                 }
                 if looked.elapsed() > crate::agent_handle::deadline() {
                     return Err(wrong(format!(

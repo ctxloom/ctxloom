@@ -232,6 +232,8 @@ pub struct WorkerRow {
     pub kind: String,
     /// The moment the program says it starts the agent again (unix seconds), when it does.
     pub at: Option<u64>,
+    /// The moment the program says that a usage limit lifts (unix seconds), when it does.
+    pub until: Option<u64>,
     /// How many times it has tried, as the row says.
     pub tries: u64,
 }
@@ -283,6 +285,7 @@ fn row(value: &Value) -> WorkerRow {
         title: option_of(value, "title"),
         kind: text_of(value, "state_kind"),
         at: value["at"].as_u64(),
+        until: value["until"].as_u64(),
         tries: value["tries"].as_u64().unwrap_or(0),
     }
 }
@@ -476,6 +479,25 @@ impl World {
                 how: option_of(r, "how"),
             })
             .collect())
+    }
+
+    /// The agent of `worker` has asked, and the program has taken the ask. [inferred] A stand-in agent says `asking` before its
+    /// ask is made, and the program reads its clock for the time of the ask only when it has it: a scenario that moves the clock before
+    /// then moves the time of the ask with it.
+    pub fn wait_ask_taken(&mut self, worker: &str) -> Result<(), Failure> {
+        self.wait_event(worker, "asking", 1)?;
+        let until = std::time::Instant::now() + self.list_wait;
+        // The ask reaches the inbox from the runner by its own way (a fact, then a projection): the entry is what shows that the program
+        // has the ask, and its time. What is on its way is waited for, the backstop being the deadline of the lists.
+        while self.inbox_of(KIND_ASK, worker)?.is_empty() {
+            if std::time::Instant::now() >= until {
+                return Err(wrong(format!(
+                    "the inbox holds no ask of {worker}, which its agent has made"
+                )));
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        Ok(())
     }
 
     /// The entries of the inbox of `kind` that come from `from`.

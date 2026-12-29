@@ -35,9 +35,9 @@ STUB
 chmod +x "$tmp/bin/curl"
 
 checkout() { # $1: dir, $2: the pinned sha
-  mkdir -p "$1/scripts" "$1/crates/adapters/driven/broker-pin"
+  mkdir -p "$1/scripts" "$1/crates/adapters/support/broker-pin"
   cp "$root/scripts/nats-server.sh" "$1/scripts/"
-  printf 'version=%s\nsha256-%s=%s\n' "$version" "$platform" "$2" > "$1/crates/adapters/driven/broker-pin/nats-server.pin"
+  printf 'version=%s\nsha256-%s=%s\n' "$version" "$platform" "$2" > "$1/crates/adapters/support/broker-pin/nats-server.pin"
 }
 
 # A fresh checkout, no target/: fetched and installed.

@@ -254,3 +254,36 @@ fn a_folder_that_is_in_no_project_has_nothing_to_show() {
         None
     );
 }
+
+/// What a role says that ctxloom-next does not do yet (`env`, `command`) is refused by its key: never passed over. Found by looking, in step 1b.
+#[test]
+fn an_env_or_a_command_of_a_role_is_refused_by_its_key_and_never_passed_over() {
+    for (extra, key) in [
+        ("    env:\n      FOO: bar\n", "agents.mine.env"),
+        ("    command: /opt/another-claude\n", "agents.mine.command"),
+    ] {
+        let dir = TestDir::new("trust-env");
+        let folder = project(
+            dir.path(),
+            "  other:\n    engine: claude-code\n    profiles: [writing]\n    runtime: host\n",
+        );
+        // The person's own library: a role with an env, or with another program.
+        put(
+            &home(dir.path()).join("library/config.yaml"),
+            &format!("schema_version: 10\nagents:\n  mine:\n    engine: claude-code\n    profiles: [writing]\n    runtime: host\n{extra}"),
+        );
+        let got = libraries(dir.path()).admit("mine", &folder, true, "", &[]);
+        match got {
+            Err(worker_ports::Refusal::RoleInvalid {
+                key: said, problem, ..
+            }) => {
+                assert_eq!(
+                    (said.as_str(), problem.as_str()),
+                    (key, "library-not-supported")
+                );
+            }
+            Err(other) => panic!("{key}: {other:?}"),
+            Ok(_) => panic!("{key} was passed over"),
+        }
+    }
+}

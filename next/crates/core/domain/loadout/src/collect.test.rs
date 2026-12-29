@@ -335,7 +335,54 @@ fn the_words_that_are_stored_come_back_as_the_same_kind_state_and_reason() {
             held_by: "a".into(),
         },
         Reason::DistilledOutOfDate,
+        Reason::NoSuchMoment {
+            moment: "tea_time".into(),
+        },
+        Reason::NoSuchTool { tool: "web".into() },
+        Reason::ServerWithoutCommandOrUrl,
+        Reason::ReplacedByOwn {
+            name: "ctxloom".into(),
+        },
     ] {
         assert_eq!(Reason::from_parts(reason.word(), reason.arg()), reason);
     }
+}
+
+#[test]
+fn an_item_that_the_program_cannot_carry_says_why() {
+    let item = |reason| Item {
+        kind: Kind::Hook,
+        name: "end/tidy".to_owned(),
+        bundle: "house".to_owned(),
+        source: "project".to_owned(),
+        id: "x".to_owned(),
+        state: State::NotCarried,
+        reason,
+    };
+    let said = item(Reason::NoSuchMoment {
+        moment: "tea_time".into(),
+    })
+    .say();
+    assert!(
+        said.contains("tea_time") && said.contains("cannot be carried"),
+        "{said}"
+    );
+    assert!(item(Reason::NoSuchTool { tool: "web".into() })
+        .say()
+        .contains("web"));
+    assert!(item(Reason::ServerWithoutCommandOrUrl)
+        .say()
+        .contains("neither a command to start nor a URL"));
+    assert!(item(Reason::ReplacedByOwn {
+        name: "ctxloom".into()
+    })
+    .say()
+    .contains("ctxloom"));
+    // A held back item says how it is let in.
+    let held = Item {
+        state: State::HeldBack,
+        reason: Reason::None,
+        ..item(Reason::None)
+    };
+    assert!(held.say().contains("project trust"), "{}", held.say());
 }

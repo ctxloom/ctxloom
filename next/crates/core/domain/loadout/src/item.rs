@@ -104,6 +104,20 @@ pub enum Reason {
     },
     /// Its distilled form was made from an older text, so the original is given.
     DistilledOutOfDate,
+    /// The program has no such moment for a hook.
+    NoSuchMoment {
+        moment: String,
+    },
+    /// The program has no tool of that class to narrow a hook to.
+    NoSuchTool {
+        tool: String,
+    },
+    /// A server with neither a command to start nor a URL to reach.
+    ServerWithoutCommandOrUrl,
+    /// A server named like the program's own (ctxloom's), which that one replaces.
+    ReplacedByOwn {
+        name: String,
+    },
 }
 
 impl Reason {
@@ -116,6 +130,10 @@ impl Reason {
             Reason::LeftOutBy { .. } => "left_out_by",
             Reason::Claimed { .. } => "claimed",
             Reason::DistilledOutOfDate => "distilled_out_of_date",
+            Reason::NoSuchMoment { .. } => "no_such_moment",
+            Reason::NoSuchTool { .. } => "no_such_tool",
+            Reason::ServerWithoutCommandOrUrl => "server_empty",
+            Reason::ReplacedByOwn { .. } => "replaced_by_own",
         }
     }
 
@@ -124,6 +142,9 @@ impl Reason {
         match self {
             Reason::LeftOutBy { profile } => profile,
             Reason::Claimed { held_by } => held_by,
+            Reason::NoSuchMoment { moment } => moment,
+            Reason::NoSuchTool { tool } => tool,
+            Reason::ReplacedByOwn { name } => name,
             _ => "",
         }
     }
@@ -139,6 +160,16 @@ impl Reason {
                 held_by: arg.to_owned(),
             },
             "distilled_out_of_date" => Reason::DistilledOutOfDate,
+            "no_such_moment" => Reason::NoSuchMoment {
+                moment: arg.to_owned(),
+            },
+            "no_such_tool" => Reason::NoSuchTool {
+                tool: arg.to_owned(),
+            },
+            "server_empty" => Reason::ServerWithoutCommandOrUrl,
+            "replaced_by_own" => Reason::ReplacedByOwn {
+                name: arg.to_owned(),
+            },
             _ => Reason::None,
         }
     }
@@ -206,9 +237,28 @@ impl Item {
             }
             (State::LeftOut, _) => format!("{what}{of} is left out"),
             (State::HeldBack, _) => {
-                format!("{what}{of} is held back until the project is trusted")
+                format!(
+                    "{what}{of} is held back until you trust the project (`ctxloom-next project trust`)"
+                )
             }
-            (State::NotCarried, _) => format!("{what}{of} cannot be carried by this program"),
+            (State::NotCarried, reason) => {
+                let why = match reason {
+                    Reason::NoSuchMoment { moment } => {
+                        format!("the program has no moment {moment} for a hook")
+                    }
+                    Reason::NoSuchTool { tool } => {
+                        format!("the program has no tool of the class {tool} to narrow a hook to")
+                    }
+                    Reason::ServerWithoutCommandOrUrl => {
+                        "it has neither a command to start nor a URL to reach".to_owned()
+                    }
+                    Reason::ReplacedByOwn { name } => {
+                        format!("the program's own server {name} takes its place")
+                    }
+                    _ => "the program does not take it".to_owned(),
+                };
+                format!("{what}{of} cannot be carried by this program: {why}")
+            }
             (State::Given, Reason::DistilledOutOfDate) => {
                 format!(
                     "{what}{of}: its distilled form is out of date, so the original text is given"

@@ -202,10 +202,10 @@ Feature: What an agent in a container can reach
       Then <what follows>
 
       Examples:
-        | say                                | does by itself              | what follows                                               |
-        | say nothing                        | asks unless told not to     | the child runs                                             |
-        | say nothing                        | acts unless told to ask     | it is refused, naming the role, the reason and the setting |
-        | ask for every command and edit     | acts unless told to ask     | the child runs                                             |
+        | say                            | does by itself          | what follows                                               |
+        | say nothing                    | asks unless told not to | the child runs                                             |
+        | say nothing                    | acts unless told to ask | it is refused, naming the role, the reason and the setting |
+        | ask for every command and edit | acts unless told to ask | the child runs                                             |
 
   # ---- The project ----
 

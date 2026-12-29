@@ -279,7 +279,42 @@ impl Driver {
         self.bin.join(format!("claude-{role}"))
     }
 
-    /// `claude` on the daemon's path is the stand-in of the model that ctxloom asks for itself (a title): the agent `title` of the test home.
+    /// The roles of `agents:` whose program a test has set to another than the role's own stand-in (`agent_program_for`): the program is
+    /// `claude` for every such role, found on the path of the test home, so a program that a test gives is passed on by what lies there as
+    /// `claude`, by the model the role names. Two roles with one model and two programs cannot be told apart: that fails loudly.
+    fn own_programs(&self) -> Vec<(&RoleSpec, &Path)> {
+        let own: Vec<(&RoleSpec, &Path)> = self
+            .roles
+            .iter()
+            .filter(|r| !r.is_json_file())
+            .filter_map(|r| {
+                r.program
+                    .as_deref()
+                    .filter(|p| *p != self.agent_program_for(&r.name))
+                    .map(|p| (r, p))
+            })
+            .collect();
+        for (i, (a, pa)) in own.iter().enumerate() {
+            for (b, pb) in &own[i + 1..] {
+                assert!(
+                    a.model != b.model || pa == pb,
+                    "the roles {} and {} name the model {} and different programs: the driver cannot tell them apart; give them different models",
+                    a.name, b.name, a.model
+                );
+            }
+        }
+        for (role, _) in &own {
+            assert!(
+                self.roles.iter().filter(|r| !r.is_json_file() && r.model == role.model && r.name != role.name && r.program.as_deref() == Some(&self.agent_program_for(&r.name))).count() == 0,
+                "the role {} has a program of its own and its model is also another role's: the driver cannot tell them apart",
+                role.name
+            );
+        }
+        own
+    }
+
+    /// `claude` on the daemon's path: the stand-in of the model that ctxloom asks for itself (a title) and of every role of `agents:`; for a
+    /// role that a test gave a program of its own, that program, picked by the `--model` the role names.
     fn write_model_wrapper(&self) {
         let Some(stand_in) = &self.stand_in else {
             return;
@@ -287,21 +322,72 @@ impl Driver {
         if self.real_agent {
             return;
         }
+        let mut picks = String::new();
+        for (role, program) in self.own_programs() {
+            // A program that is not there is the failure of that program's own start, not of this script: see `env_for`.
+            picks.push_str(&format!(
+                "      '{}') exec '{}' \"$@\" ;;\n",
+                role.model.replace('\'', ""),
+                program.display()
+            ));
+        }
+        let pick = match picks.is_empty() {
+            true => String::new(),
+            false => format!(
+                "prev=\nfor arg in \"$@\"; do\n  if [ \"$prev\" = --model ]; then\n    case \"$arg\" in\n{picks}    esac\n  fi\n  prev=$arg\ndone\n"
+            ),
+        };
         let script = format!(
-            "#!/bin/sh\nCTXLOOM_NEXT_TEST_HOME='{}'\nexport CTXLOOM_NEXT_TEST_HOME\nexec '{}' \"$@\"\n",
+            "#!/bin/sh\nCTXLOOM_NEXT_TEST_HOME='{}'\nexport CTXLOOM_NEXT_TEST_HOME\n{pick}exec '{}' \"$@\"\n",
             self.test.display(),
             stand_in.display()
         );
         let path = self.bin.join("claude");
-        // Written once: a script that is written again while a process of another scenario forks holds the file open for writing in that
-        // child for a moment, and its exec is refused as `Text file busy` (seen once, in WORKER-LOST).
+        // Written when it changes only, and then whole under another name and renamed over it: a script that is written in place while a
+        // process of another scenario forks holds the file open for writing in that child for a moment, and its exec is refused as `Text
+        // file busy` (seen once, in WORKER-LOST); a renamed file is never open for writing.
         if std::fs::read_to_string(&path).is_ok_and(|now| now == script) {
             return;
         }
-        std::fs::write(&path, script).expect("the model's program");
+        let part = self.bin.join("claude.part");
+        std::fs::write(&part, script).expect("the model's program");
         use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
+        std::fs::set_permissions(&part, std::fs::Permissions::from_mode(0o755))
             .expect("executable");
+        std::fs::rename(&part, &path).expect("the model's program in place");
+    }
+
+    /// The environment of a command of `args`. A command that starts the agent of a role whose own program is not there (a test said so:
+    /// no program, or a file that is not yet) is given a path on which no `claude` lies, so that the start of the agent fails as the start of
+    /// an agent whose program is missing does, and not as a script that starts and ends. Whoever the command is for is found by the role it
+    /// names (`run ROLE`); a command that resumes (`worker resume NAME`) is given the path as it is: the program is there by then.
+    fn env_for(&self, args: &[String]) -> Vec<(String, String)> {
+        let mut env = self.env();
+        let missing = match (args.first().map(String::as_str), args.get(1)) {
+            (Some("run"), Some(role)) => self
+                .roles
+                .iter()
+                .find(|r| &r.name == role && !r.is_json_file())
+                .is_some_and(|r| {
+                    r.program
+                        .as_deref()
+                        .is_none_or(|p| p != self.agent_program_for(&r.name) && !p.exists())
+                }),
+            _ => false,
+        };
+        if missing {
+            let path = std::env::var("PATH").unwrap_or_default();
+            let kept: Vec<&str> = path
+                .split(':')
+                .filter(|d| !d.is_empty() && !Path::new(d).join("claude").exists())
+                .collect();
+            for (k, v) in &mut env {
+                if k == "PATH" {
+                    *v = kept.join(":");
+                }
+            }
+        }
+        env
     }
 
     fn write_wrapper(&self, role: &str) {
@@ -406,9 +492,7 @@ impl Driver {
         std::fs::create_dir_all(&self.guidance_dir).expect("guidance folder");
         self.write_model_wrapper();
         for role in &self.roles {
-            if role.is_json_file() {
-                self.write_wrapper(&role.name);
-            }
+            self.write_wrapper(&role.name);
             for (i, text) in role.guidance.iter().enumerate() {
                 // Written whole or not at all: the runner reads these files while a step changes them, and a half-written one is no change.
                 if role.is_json_file() {
@@ -497,7 +581,7 @@ impl Driver {
         command
             .args(args)
             .env_clear()
-            .envs(self.env())
+            .envs(self.env_for(args))
             .current_dir(&self.project);
         command
     }
@@ -588,8 +672,9 @@ impl Driver {
         self.ensure_project();
         self.write_files();
         let bells = self.test.join("watchers");
-        let mut terminal = Terminal::spawn(&program, args, &self.env(), &self.project, &bells)
-            .map_err(|e| no_daemon(format!("cannot start {PROGRAM} on a terminal: {e}")))?;
+        let mut terminal =
+            Terminal::spawn(&program, args, &self.env_for(args), &self.project, &bells)
+                .map_err(|e| no_daemon(format!("cannot start {PROGRAM} on a terminal: {e}")))?;
         terminal.line = format!("{PROGRAM} {}", args.join(" "));
         self.started_pids.push(terminal.child.id());
         self.watch_exit(terminal.child.id());

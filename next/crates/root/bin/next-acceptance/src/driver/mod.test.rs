@@ -264,3 +264,64 @@ fn the_scenarios_name_the_moments_of_a_worker_as_the_program_does() {
         assert_eq!(named, Moment::of_worker(worker, what).name());
     }
 }
+
+#[test]
+fn a_program_that_a_test_gives_a_role_of_agents_is_passed_on_by_the_claude_of_the_path_by_the_model_of_the_role(
+) {
+    let mut driver = Driver::new();
+    let mine = driver.bin.join("my-program");
+    let mut quick = RoleSpec::new("quick", &mine);
+    quick.model = "model-of-quick".into();
+    driver.roles.push(quick);
+    driver
+        .roles
+        .push(RoleSpec::new("plain", &driver.agent_program_for("plain")));
+    driver.write_files();
+    let script =
+        std::fs::read_to_string(driver.bin.join("claude")).expect("the claude of the path");
+    assert!(script.contains("'model-of-quick') exec '"), "{script}");
+    assert!(
+        script.contains(&format!("exec '{}' \"$@\"", mine.display())),
+        "{script}"
+    );
+    assert!(
+        !script.contains("model-of-plain"),
+        "a role with its own stand-in is not picked: {script}"
+    );
+}
+
+#[test]
+fn a_program_that_is_not_there_takes_claude_off_the_path_of_the_command_that_starts_that_role() {
+    let mut driver = Driver::new();
+    let mut gone = RoleSpec::new("gone", &driver.bin.join("not-yet"));
+    gone.program = Some(driver.bin.join("not-yet"));
+    driver.roles.push(gone);
+    driver
+        .roles
+        .push(RoleSpec::new("plain", &driver.agent_program_for("plain")));
+    let path_of = |driver: &Driver, args: &[&str]| {
+        let args: Vec<String> = args.iter().map(|a| (*a).to_owned()).collect();
+        driver
+            .env_for(&args)
+            .into_iter()
+            .find(|(k, _)| k == "PATH")
+            .expect("PATH")
+            .1
+    };
+    let bin = driver.bin.display().to_string();
+    assert!(!path_of(&driver, &["run", "gone"]).contains(&bin));
+    assert!(path_of(&driver, &["run", "plain"]).contains(&bin));
+    assert!(path_of(&driver, &["worker", "resume", "x"]).contains(&bin));
+}
+
+#[test]
+#[should_panic(expected = "cannot tell them apart")]
+fn two_roles_with_one_model_and_two_programs_fail_loudly_and_are_not_dropped() {
+    let mut driver = Driver::new();
+    for (name, program) in [("a", "one"), ("b", "two")] {
+        let mut role = RoleSpec::new(name, &driver.bin.join(program));
+        role.model = "same".into();
+        driver.roles.push(role);
+    }
+    driver.write_files();
+}

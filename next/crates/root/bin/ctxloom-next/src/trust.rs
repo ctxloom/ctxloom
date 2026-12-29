@@ -125,6 +125,19 @@ pub fn brought(inputs: &surface_ports::Inputs, program: &dyn engine_ports::Engin
     for skill in &inputs.skills {
         lines.push(format!("  skill {}", skill.name));
         for file in &skill.files {
+            // A file beside SKILL.md (a script it runs) is shown with a hash of its content: the digest of the yes holds it, so a changed
+            // script asks again. Its text is not shown: it can be long, and the hash is what a person compares.
+            if file.path != "SKILL.md" {
+                lines.push(format!(
+                    "    file {}/{} sha256 {}",
+                    skill.name,
+                    file.path,
+                    Sha256::digest(&file.bytes)
+                        .iter()
+                        .map(|b| format!("{b:02x}"))
+                        .collect::<String>()
+                ));
+            }
             texts.insert(
                 format!("skills/{}/{}", skill.name, file.path),
                 String::from_utf8_lossy(&file.bytes).into_owned(),

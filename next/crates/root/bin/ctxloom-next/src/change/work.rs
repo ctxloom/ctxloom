@@ -317,7 +317,8 @@ impl Writing<'_> {
     ) -> Result<Made<T>, ChangeError> {
         let ops = self.operations();
         let _hold = hold(&ops, app)?;
-        (beside.put)()?;
+        // Nothing is made after it, so there is nothing to put back.
+        let _undo = (beside.put)()?;
         Ok(Made {
             value,
             notices,

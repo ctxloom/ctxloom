@@ -81,7 +81,7 @@ pub fn trust(
     writeln!(
         io.output,
         "\nThe yes is kept for this path alone, as the system resolves it: a link to this project is it, and a moved folder, a copy or another worktree of the same repository is not, and asks again. \
-If anything shown above changes after your yes (a file, a key, a server, a hook, a skill or a command), the project is not trusted for a start until you say yes again. What is not shown above, such as the text of a fragment, is not part of your yes, and a change in it does not ask you again."
+If anything shown above changes after your yes (a file, a key, a server, a hook, a command, or a skill with each file of it: a script that it runs is held by its hash), the project is not trusted for a start until you say yes again. What is not shown above, such as the text of a fragment, is not part of your yes, and a change in it does not ask you again."
     )
     .map_err(said)?;
     write!(io.output, "{QUESTION}").map_err(said)?;

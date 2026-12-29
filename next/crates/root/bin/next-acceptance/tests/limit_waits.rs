@@ -23,7 +23,7 @@ use worker_ports::Clock;
 const WORKER: &str = "brisk-copper-moth";
 
 fn limit(until: Option<u64>) -> String {
-    json!([{"name": WORKER, "role": "developer", "state": "usage limit", "state_kind": "usage-limit", "until": until}]).to_string()
+    json!([{"name": WORKER, "role": "developer", "state": "usage limit", "state_kind": "usage-limit", "until": until.map(next_acceptance::said::rfc3339_text)}]).to_string()
 }
 
 #[test]

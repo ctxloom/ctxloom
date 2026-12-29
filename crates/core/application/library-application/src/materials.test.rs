@@ -53,3 +53,23 @@ fn fragments_are_put_into_words_with_the_variables_of_the_profiles_in_the_order_
     let texts: Vec<&str> = rendered.iter().map(|r| r.text.as_str()).collect();
     assert_eq!(texts, ["ERRORS-BODY", "NAMING-BODY Alice"]);
 }
+
+#[test]
+fn the_materials_of_named_profiles_are_those_of_a_role_that_names_exactly_them() {
+    let by_profiles = library()
+        .materials_of_profiles(&plain(), &["dev".to_owned()])
+        .result
+        .expect("materials");
+    let by_role = library()
+        .materials(&plain(), "dev")
+        .result
+        .expect("materials");
+    assert_eq!(by_profiles.profiles[0].bundles, by_role.profiles[0].bundles);
+    assert_eq!(by_profiles.missing_parents, by_role.missing_parents);
+    // No profile: the library alone, no profile to resolve.
+    let alone = library()
+        .materials_of_profiles(&plain(), &[])
+        .result
+        .expect("materials");
+    assert!(alone.profiles.is_empty() && alone.catalog.lookup("ctxloom+local:house").is_ok());
+}

@@ -424,6 +424,46 @@ async fn the_json_of_the_list_has_one_object_for_each_worker_with_the_names_of_t
     assert_eq!(rows[2]["state"], "usage limit until 18:42");
 }
 
+/// One form of time in all JSON: a text in RFC 3339, UTC, with a `Z`, whatever the field; no field holds seconds, and nothing is called
+/// `..._at` for a second form beside it.
+#[tokio::test]
+async fn every_time_in_the_json_of_the_list_and_of_show_is_one_form() {
+    let mut r = Run::new();
+    r.json = true;
+    listed(&r);
+    let out = worker(&r.context(), WorkerCommand::List).await;
+    let value: serde_json::Value = serde_json::from_str(&out.stdout).unwrap();
+    for row in value.as_array().unwrap() {
+        for key in ["since", "at", "until"] {
+            match &row[key] {
+                serde_json::Value::Null => {}
+                serde_json::Value::String(text) => {
+                    assert!(text.ends_with('Z') && text.contains('T'), "{key}: {text}")
+                }
+                other => panic!("{key} is {other}, not a text in RFC 3339"),
+            }
+        }
+    }
+    assert_eq!(value[1]["at"], "1970-01-01T18:42:00Z");
+    assert_eq!(value[2]["until"], "1970-01-01T18:42:00Z");
+    *r.desk.shown.lock().unwrap() = Some(shown());
+    let out = worker(
+        &r.context(),
+        WorkerCommand::Show {
+            name: "brisk-copper-moth".into(),
+        },
+    )
+    .await;
+    let value: serde_json::Value = serde_json::from_str(&out.stdout).unwrap();
+    for run in value["runs"].as_array().unwrap() {
+        let keys: Vec<&String> = run.as_object().unwrap().keys().collect();
+        assert!(
+            !keys.iter().any(|k| k.ends_with("_at")),
+            "a second form of a time beside the first: {keys:?}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn an_empty_list_is_done_and_says_so() {
     let r = Run::new();
@@ -523,8 +563,8 @@ async fn the_json_of_show_has_the_runs_with_their_numbers_times_and_ends() {
     let runs = value["runs"].as_array().unwrap();
     assert_eq!(runs[0]["number"], 3);
     assert_eq!(runs[0]["until"], serde_json::Value::Null);
-    assert_eq!(runs[1]["since"], "1970-01-01T17:02:00+00:00");
-    assert_eq!(runs[1]["until"], "1970-01-01T18:19:00+00:00");
+    assert_eq!(runs[1]["since"], "1970-01-01T17:02:00Z");
+    assert_eq!(runs[1]["until"], "1970-01-01T18:19:00Z");
     assert_eq!(runs[1]["how"], "crashed: killed by signal 9");
     assert_eq!(runs[2]["how"], "stopped by you");
 }
@@ -1180,7 +1220,7 @@ async fn the_json_of_the_inbox_has_the_names_of_the_columns() {
     assert_eq!(value[0]["name"], "calm-amber-otter");
     assert_eq!(value[0]["kind"], "permission");
     assert_eq!(value[0]["from"], "brisk-copper-moth");
-    assert_eq!(value[0]["until"], "1970-01-01T18:47:00+00:00");
+    assert_eq!(value[0]["until"], "1970-01-01T18:47:00Z");
     assert_eq!(value[1]["kind"], "may be lost");
     assert_eq!(value[1]["until"], serde_json::Value::Null);
 }
@@ -1482,7 +1522,7 @@ async fn the_lists_tell_times_in_the_zone_handed_in_and_json_in_utc() {
     let json = Context { json: true, ..ctx };
     let out = worker(&json, WorkerCommand::Show { name: "x-y".into() }).await;
     let value: serde_json::Value = serde_json::from_str(&out.stdout).unwrap();
-    assert_eq!(value["runs"][1]["since"], "1970-01-01T17:02:00+00:00");
+    assert_eq!(value["runs"][1]["since"], "1970-01-01T17:02:00Z");
     assert_eq!(value["runs"][0]["until"], serde_json::Value::Null);
 }
 
@@ -1669,7 +1709,7 @@ async fn with_json_standard_output_holds_one_object_with_the_answer_how_it_ended
     assert_eq!(object["ended"], "usage-limit");
     assert_eq!(object["code"], 4);
     assert_eq!(object["answer"], "");
-    assert_eq!(object["lifts_at"], "1970-01-01T01:00:00+00:00");
+    assert_eq!(object["lifts_at"], "1970-01-01T01:00:00Z");
     assert_eq!(object["run"], "amber-quiet-heron-1");
     // The human line goes to standard error all the same.
     assert!(out.stderr.contains("usage limit"));

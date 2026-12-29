@@ -139,7 +139,7 @@ Feature: What guidance there is, and what a run is given of it
       When Alice distils "rules" again, and starts a third worker in the role "developer"
       Then that agent was given the new distilled form of "rules"
 
-  @LIB-ROLE-001 @pending
+  @LIB-ROLE-001
   Rule: A role shows everything that a run of it would be given, where each item comes from and what is left out; the role can leave out any item.
 
     Hooks and servers act on the machine, so nothing may bring one unseen,
@@ -156,6 +156,7 @@ Feature: What guidance there is, and what a run is given of it
       When Alice starts a worker of her own in the role "developer"
       Then the agent was given what the output lists, and no more
 
+    @pending
     Scenario Outline: The role leaves out one item, and only that
       # new: the kinds that act on the machine, from both sources.
       # Built when today's ctxloom has gone: it refuses a role with an entry that it does not know.
@@ -234,8 +235,6 @@ Feature: What guidance there is, and what a run is given of it
       And Alice starts another worker in the role "developer"
       Then that agent was given "tasks-2" and not "tasks"
 
-    # pending: its last step runs `ctxloom role show`, which is step 5's.
-    @pending
     Scenario: The user's settings say which roles get a companion
       # new: from the owner's answer, which replaces the naming of companions in profiles. The setting is in ctxloom-next's own settings, which today's ctxloom never reads.
       Given a registered companion "acme" that brings the fragment "tasks"
@@ -403,7 +402,7 @@ Feature: What guidance there is, and what a run is given of it
         | an edit by hand                | somebody else |
         | a change to another branch     | somebody else |
 
-  @LIB-SHOW-001 @pending
+  @LIB-SHOW-001
   Rule: Fragments, commands, skills and servers can be listed, found by name or tag, and shown exactly as their files have them.
 
     An agent is told what its guidance is called; Alice has to be able to read
@@ -475,13 +474,14 @@ Feature: What guidance there is, and what a run is given of it
         | pushes  | a registered remote                   | still              |
         | moves   | another project                       | no longer          |
 
-  @LIB-NAME-001 @pending
+  @LIB-NAME-001
   Rule: A name leads to one bundle: the project's own hides ctxloom's of that name, and a name that begins with "bin-companion-" is refused.
 
     ctxloom's own bundle cannot be changed, only hidden by a copy. The refused
     names are the companions', and a bundle that took one could bring hooks
     in a companion's name.
 
+    @pending
     Scenario: The project's own copy of ctxloom's bundle is the one that counts
       # new: from the design.
       Given a trusted project without bundles of its own
@@ -500,11 +500,15 @@ Feature: What guidance there is, and what a run is given of it
       Then her terminal says that the name is kept for companions
       And the agent was given the bundle "house", and not that hook
 
+      @pending
       Examples:
         | gets                    | at once                                                                 |
         | creates by command      | it is refused, and nothing was written                                  |
-        | writes by hand          | "ctxloom bundle list" says that the name is kept for companions         |
         | pulls a repository with | it says that the name is kept for companions, and the other bundles are there |
+
+      Examples:
+        | gets           | at once                                                         |
+        | writes by hand | "ctxloom bundle list" says that the name is kept for companions |
 
   # ---- Two programs ----
 

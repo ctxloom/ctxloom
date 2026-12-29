@@ -140,6 +140,8 @@ pub struct Fixture {
     pub prompts_off: bool,
     /// A command that a bundle of the scenario brings: the bundle and the command's name.
     pub commands: Vec<(String, String)>,
+    /// A skill that a bundle of the scenario brings: the bundle and the skill's name.
+    pub skills: Vec<(String, String)>,
     /// Profiles that the scenario writes whole (their name and the YAML of the file), and which profiles a role names (all of its own
     /// name where it says none).
     pub profiles: Vec<(String, String)>,
@@ -151,6 +153,18 @@ pub struct Fixture {
 }
 
 impl Fixture {
+    /// The skills that the bundle `bundle` brings, written into its folder `dir`.
+    fn write_skills(&self, bundle: &str, dir: &Path) {
+        for (_, skill) in self.skills.iter().filter(|(b, _)| b == bundle) {
+            put(
+                &dir.join(format!("skills/{skill}/SKILL.md")),
+                &format!(
+                    "---\nname: {skill}\ndescription: the skill {skill}\n---\nBODY-OF-{skill}\n"
+                ),
+            );
+        }
+    }
+
     pub fn bundle(&mut self, name: &str) -> &mut Vec<Fragment> {
         if !self.bundles.iter().any(|(n, _)| n == name) {
             self.bundles.push((name.to_owned(), Vec::new()));
@@ -283,6 +297,7 @@ impl Fixture {
                     &format!("BODY-OF-{command}\n"),
                 );
             }
+            self.write_skills(name, &dir);
             for (_, server) in self.servers.iter().filter(|(b, _)| b == name) {
                 put(
                     &dir.join(format!("mcp/{server}.yaml")),

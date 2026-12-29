@@ -76,6 +76,12 @@ impl Library {
     pub fn materials(&self, flags: &Flags, agent: &str) -> Outcome<Materials> {
         self.run(flags, |p| p.materials(agent))
     }
+
+    /// What the loadout of the profiles `profiles` is made of, as if one agent named exactly them: what `profile show` works out for one
+    /// profile. No profiles: the library alone.
+    pub fn materials_of_profiles(&self, flags: &Flags, profiles: &[String]) -> Outcome<Materials> {
+        self.run(flags, |p| p.materials_of(profiles.to_vec()))
+    }
 }
 
 impl Project {
@@ -84,6 +90,10 @@ impl Project {
             Some(bound) => bound.profiles,
             None => Vec::new(),
         };
+        self.materials_of(profiles)
+    }
+
+    fn materials_of(&mut self, profiles: Vec<String>) -> Result<Materials, AppError> {
         let mut findings = Vec::new();
         let resolved = self.resolve_profiles(&profiles, &mut findings)?;
         let known = self.profiles();

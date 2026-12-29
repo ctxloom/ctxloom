@@ -45,6 +45,36 @@ fn nats_server() -> PathBuf {
         .join("nats-server")
 }
 
+/// A nats-server that answers, and its address. The bus looks for a free port and lets it go, so another program can take it before the
+/// server has it: a server that ended is started again on a port looked for anew, as the supervisor does.
+async fn started_bus(bus: &Bus, key: &Token) -> (std::process::Child, String) {
+    let start = || {
+        let launch = bus.prepare().expect("the bus is prepared");
+        let server = std::process::Command::new(&launch.program)
+            .args(&launch.args)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("nats-server starts");
+        (server, launch.url)
+    };
+    let (mut server, mut url) = start();
+    tokio::time::timeout(SAFETY_NET, async {
+        loop {
+            if server.try_wait().expect("it can be asked for").is_some() {
+                (server, url) = start();
+            }
+            if answers(&url, key).await {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the bus answers");
+    (server, url)
+}
+
 /// The real nats-server of a test, with the one shared key, ended with the test.
 struct Nats {
     child: std::process::Child,
@@ -71,24 +101,11 @@ impl Nats {
             Pings::default(),
             Expected::pinned(),
         );
-        let launch = bus.prepare().expect("the bus is prepared");
-        let child = std::process::Command::new(&launch.program)
-            .args(&launch.args)
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .expect("nats-server starts");
         let key = keys.shared().expect("the key");
-        tokio::time::timeout(SAFETY_NET, async {
-            while !answers(&launch.url, &key).await {
-                tokio::time::sleep(Duration::from_millis(20)).await;
-            }
-        })
-        .await
-        .expect("the bus answers");
+        let (child, url) = started_bus(&bus, &key).await;
         Nats {
             child,
-            url: launch.url,
+            url,
             key_file,
             key,
         }

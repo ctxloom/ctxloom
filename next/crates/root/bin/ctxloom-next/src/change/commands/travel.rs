@@ -567,7 +567,7 @@ fn import_with_word(
                             "bundle \"{name}\" brought in from {}",
                             plain::line(archive_path)
                         ),
-                        shown.clone(),
+                        Vec::new(),
                         apply_words.apply.clone(),
                     )),
                     notices: Vec::new(),

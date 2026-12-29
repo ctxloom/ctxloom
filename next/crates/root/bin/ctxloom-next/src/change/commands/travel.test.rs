@@ -450,6 +450,14 @@ fn test_an_import_that_would_run_something_is_not_made_without_the_word_and_says
     assert!(!said.done_flag());
     assert!(said.text.contains("search-tool"), "{}", said.text);
     assert!(said.text.contains("--yes"), "{}", said.text);
+    assert_eq!(
+        said.text
+            .matches("would bring, for an agent to run")
+            .count(),
+        1,
+        "what it would run is shown once: {}",
+        said.text
+    );
     assert!(!other.join(".ctxloom").join(bundle_path("house")).exists());
 }
 

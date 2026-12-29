@@ -39,7 +39,10 @@ pub enum RoleCommand {
     List,
     /// Shows one role as a start would take it: what it runs, its prompts, and every item it is given, with where each comes from and what
     /// is left out, held back or missing. Nothing is started, and no program of a companion is run to say it.
-    Show { name: String },
+    Show {
+        /// The name of the role, as `role list` gives it.
+        name: String,
+    },
 }
 
 #[derive(Subcommand)]
@@ -47,7 +50,10 @@ pub enum ProfileCommand {
     /// Lists the profiles of the library.
     List,
     /// Shows one profile: as it is written, and as it works out.
-    Show { name: String },
+    Show {
+        /// The name of the profile, as `profile list` gives it.
+        name: String,
+    },
 }
 
 #[derive(Subcommand)]
@@ -75,7 +81,10 @@ pub enum ItemCommand {
     },
     /// Shows one item, by its reference or its name. With `--format text` it is the file, byte for byte; to a terminal, with what could
     /// steer a terminal made harmless.
-    Show { reference: String },
+    Show {
+        /// The reference of the item, as the list gives it, or its name where only one item has it.
+        reference: String,
+    },
 }
 
 /// Where a command looks and how it answers.

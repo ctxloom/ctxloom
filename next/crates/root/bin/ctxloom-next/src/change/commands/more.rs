@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use ctxloom_ports::{Base, Put};
-use library::mcp_secrets::{overlay_text, parse_overlay, REFERENCE};
-use library::write::mcp::McpPatch;
+use library::mcp_secrets::{overlay_text, read_overlay, REFERENCE};
+use library::write::mcp::{parse_edited, McpPatch};
 use library_application::write::views::{Preview, Removal};
 use serde::Serialize;
 use serde_json::json;
@@ -291,24 +291,46 @@ pub(super) fn server(
                 url,
                 ..McpPatch::default()
             };
-            let mut plain_env: BTreeMap<String, String> = env
-                .iter()
-                .filter_map(|pair| pair.split_once('='))
-                .map(|(k, v)| (k.to_string(), v.to_string()))
-                .collect();
+            // A named field changes that field alone: what the server has is kept, and the names given are joined into it.
+            let app = writing.here()?;
+            let stored = match writing
+                .fs
+                .read(&app.join(format!("{}/mcp/{name}.yaml", bundle_path(bundle))))
+            {
+                Ok(bytes) => Some(parse_edited(&String::from_utf8_lossy(&bytes)).map_err(
+                    |why| refused(format!("{reference_text}: its file cannot be read ({why})")),
+                )?),
+                Err(_) => None,
+            };
+            let mut plain_env: BTreeMap<String, String> =
+                stored.as_ref().map(|s| s.env.clone()).unwrap_or_default();
+            for pair in &env {
+                match pair.split_once('=') {
+                    Some((key, value)) if !key.is_empty() => {
+                        plain_env.insert(key.to_string(), value.to_string());
+                    }
+                    _ => {
+                        return Err(refused(format!(
+                            "--env {}: say NAME=VALUE (a secret is given with --secret-env)",
+                            plain::line(pair)
+                        )))
+                    }
+                }
+            }
             for name in &secret_env {
                 plain_env.insert(name.clone(), format!("{REFERENCE}env.{name}}}"));
             }
-            if !plain_env.is_empty() {
+            if !env.is_empty() || !secret_env.is_empty() {
                 patch.env = Some(plain_env);
             }
             if !secret_header.is_empty() {
-                patch.headers = Some(
+                let mut headers = stored.map(|s| s.headers).unwrap_or_default();
+                headers.extend(
                     secret_header
                         .iter()
-                        .map(|n| (n.clone(), format!("{REFERENCE}headers.{n}}}")))
-                        .collect(),
+                        .map(|n| (n.clone(), format!("{REFERENCE}headers.{n}}}"))),
                 );
+                patch.headers = Some(headers);
             }
             let planned = writing
                 .planned(|library, flags| library.mcp_set(flags, &reference_text, &patch))?;
@@ -436,9 +458,16 @@ fn keep_secrets(
         path: path.display().to_string(),
         why: why.to_string(),
     };
-    let mut overlay = held
-        .map(|bytes| parse_overlay(&String::from_utf8_lossy(bytes)))
-        .unwrap_or_default();
+    // A file that is not empty and does not read is left as it is: writing the new value over it would lose all the others.
+    let mut overlay = match held {
+        None => BTreeMap::new(),
+        Some(bytes) => read_overlay(&String::from_utf8_lossy(bytes)).ok_or_else(|| {
+            refused(format!(
+                "{}: the secrets file does not read, so no secret is written to it; mend or remove it",
+                path.display()
+            ))
+        })?,
+    };
     overlay.extend(given.iter().cloned());
     if let Some(dir) = path.parent() {
         writing

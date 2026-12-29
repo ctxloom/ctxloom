@@ -187,6 +187,97 @@ fn test_a_server_set_again_keeps_the_secrets_it_was_not_given_again() {
     );
 }
 
+fn set_only(
+    rig: &Rig,
+    env: &[&str],
+    secret_env: &[&str],
+    secret_header: &[&str],
+    values: &[&str],
+) -> Result<Report, ChangeError> {
+    run_it(
+        rig,
+        Command::Server(
+            ServerChange::Set {
+                reference: "house#mcp/files".into(),
+                command: None,
+                args: None,
+                env: env.iter().map(ToString::to_string).collect(),
+                secret_env: secret_env.iter().map(ToString::to_string).collect(),
+                secret_header: secret_header.iter().map(ToString::to_string).collect(),
+                url: None,
+            },
+            values.iter().map(ToString::to_string).collect(),
+        ),
+    )
+}
+
+#[test]
+fn test_a_name_in_env_or_a_secret_changes_that_name_alone_and_the_others_stay() {
+    let rig = rig("change-more-set-joins");
+    set(&rig, &["ONE", "TWO"]).unwrap();
+    let file = house(&rig).join("mcp/files.yaml");
+
+    set_only(&rig, &["DEBUG=1"], &[], &[], &[]).unwrap();
+    let server = read(&file).unwrap();
+    assert!(
+        server.contains("DEBUG")
+            && server.contains("MODE: read")
+            && server.contains("${secret:env.TOKEN}"),
+        "an env name that was not named is gone: {server}"
+    );
+    set_only(&rig, &[], &["EXTRA"], &[], &["THREE"]).unwrap();
+    let server = read(&file).unwrap();
+    assert!(
+        server.contains("DEBUG")
+            && server.contains("MODE: read")
+            && server.contains("${secret:env.TOKEN}")
+            && server.contains("${secret:env.EXTRA}"),
+        "{server}"
+    );
+    set_only(&rig, &[], &[], &["X-Key"], &["FOUR"]).unwrap();
+    let server = read(&file).unwrap();
+    assert!(
+        server.contains("${secret:headers.Authorization}")
+            && server.contains("${secret:headers.X-Key}"),
+        "a header that was not named is gone: {server}"
+    );
+}
+
+#[test]
+fn test_an_env_without_an_equals_sign_is_refused_and_nothing_is_written() {
+    let rig = rig("change-more-set-noequals");
+    set(&rig, &["ONE", "TWO"]).unwrap();
+    let file = house(&rig).join("mcp/files.yaml");
+    let overlay = rig.app.join("secrets/house/files.yaml");
+    let (before, secrets) = (read(&file), read(&overlay));
+
+    let refused = set_only(&rig, &["NOEQUALS"], &["MORE"], &[], &["X"]);
+
+    assert!(
+        matches!(&refused, Err(ChangeError::Refused { why }) if why.contains("NOEQUALS")),
+        "{:?}",
+        refused.map(|_| ())
+    );
+    assert_eq!((read(&file), read(&overlay)), (before, secrets));
+}
+
+#[test]
+fn test_a_secrets_file_that_is_not_empty_and_cannot_be_read_is_refused_and_left_as_it_is() {
+    let rig = rig("change-more-secrets-slip");
+    set(&rig, &["ONE", "TWO"]).unwrap();
+    let overlay = rig.app.join("secrets/house/files.yaml");
+    let slip = "env:\n  TOKEN: \"not closed\n  OTHER: x\n";
+    put(&overlay, slip);
+
+    let refused = set_only(&rig, &[], &["NEW"], &[], &["V"]);
+
+    assert!(
+        refused.is_err(),
+        "a secrets file that does not read was written over"
+    );
+    assert_eq!(read(&overlay).as_deref(), Some(slip));
+}
+
 #[test]
 fn test_a_server_is_listed_before_it_goes_and_its_secrets_file_goes_with_it() {
     let rig = rig("change-more-server-remove");

@@ -229,7 +229,8 @@ pub enum SkillChange {
 /// What can be done to a server of a bundle.
 #[derive(Subcommand)]
 pub enum ServerChange {
-    /// Makes a server, or changes the fields that are named. A secret is never an argument: `--secret-env NAME` and
+    /// Makes a server, or changes the fields that are named: a name given with `--env`, `--secret-env` or `--secret-header` is joined into
+    /// the ones the server has, and the others stay. To take a name out, change the file with `server edit`. A secret is never an argument: `--secret-env NAME` and
     /// `--secret-header NAME` take its value from standard input (one line for each, in the order given), never at a terminal, where it would be shown as it is typed,
     /// and keep it in the server's secrets file, which only you can read. The server's own file holds a reference to it.
     Set {

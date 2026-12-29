@@ -102,7 +102,7 @@ pub use permit::{
 pub use process::NeverStarted;
 pub use process::{PipedProcess, ProcessControl, ProcessError, Waited};
 pub use program::{check_batch_arguments, is_batch_file, BatchArguments, ProgramNotFound};
-pub use project_switch::ProjectSwitch;
+pub use project_switch::{NoProjectSwitch, ProjectSwitch};
 pub use running::{CannotTell, Leftover, RunningAgents};
 #[cfg(any(test, feature = "test-support"))]
 pub use scripted::{scripted_process, Handing, Peer, SCRIPTED_PID};
@@ -141,6 +141,7 @@ pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
         program: r"C:\Users\a\AppData\Roaming\npm\claude.cmd".to_string(),
     }));
     samples.extend(brings::diagnostic_samples());
+    samples.extend(project_switch::diagnostic_samples());
     samples.extend(tls::diagnostic_samples());
     samples.extend(child::diagnostic_samples());
     samples.extend(process::diagnostic_samples());

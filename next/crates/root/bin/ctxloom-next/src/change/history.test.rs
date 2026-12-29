@@ -111,3 +111,101 @@ fn test_the_library_of_a_project_under_version_control_is_not_committed_to() {
     assert_eq!(commits(&rig.project), 1);
     assert!(git(&rig.project, &["status", "--porcelain"]).contains("tone.md"));
 }
+
+/// Says, when the history is kept, whether somebody holds the tree's write lock: the commit is made under it, so that two changes at the
+/// same time do not race for the branch.
+struct LockSeen {
+    inner: Git,
+    held: std::sync::atomic::AtomicBool,
+}
+
+impl Versioned for LockSeen {
+    fn made(
+        &self,
+        tree: &Path,
+        created: bool,
+        files: &[Touch],
+        message: &str,
+    ) -> Result<(), String> {
+        let fs: Arc<dyn Fs> = Arc::new(file_system::Os::new(os::host(), Path::new("/")).unwrap());
+        let lock = tree.join("state/locks/write.lock");
+        let taken = file_lock::lock_within(&*fs, &lock, std::time::Duration::from_millis(30));
+        self.held
+            .store(taken.is_err(), std::sync::atomic::Ordering::SeqCst);
+        drop(taken);
+        self.inner.made(tree, created, files, message)
+    }
+}
+
+#[test]
+fn test_the_commit_of_a_change_is_made_under_the_trees_write_lock() {
+    let rig = rig("change-history-lock");
+    mine(&rig, "first");
+    let seen = LockSeen {
+        inner: history(),
+        held: std::sync::atomic::AtomicBool::new(false),
+    };
+
+    rig.with_history(|t| t.to_string(), (&Quiet, &Nobody), &seen)
+        .change(|library, flags| {
+            library.agent_write(
+                flags,
+                "second",
+                &AgentRequest {
+                    engine: Some("claude-code".into()),
+                    home: true,
+                    ..AgentRequest::default()
+                },
+                false,
+            )
+        })
+        .unwrap();
+
+    assert!(
+        seen.held.load(std::sync::atomic::Ordering::SeqCst),
+        "the commit was made after the write lock was let go"
+    );
+}
+
+/// The program is killed when `moment` is reached.
+struct DiesAt(crate::change::apply::Moment);
+
+impl crate::change::apply::Moments for DiesAt {
+    fn at(&self, moment: crate::change::apply::Moment) {
+        assert!(moment != self.0, "killed at {moment:?}");
+    }
+}
+
+#[test]
+fn test_a_change_cut_off_before_its_commit_is_committed_at_the_next_use() {
+    let rig = rig("change-history-cut-off");
+    let tree = config_files::home_library(rig.dir.path());
+    mine(&rig, "first");
+    let history = history();
+    let dies = DiesAt(crate::change::apply::Moment::Stepped);
+    let killed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        rig.with_history(|t| t.to_string(), (&dies, &Nobody), &history)
+            .change(|library, flags| {
+                library.agent_write(
+                    flags,
+                    "second",
+                    &AgentRequest {
+                        engine: Some("claude-code".into()),
+                        home: true,
+                        ..AgentRequest::default()
+                    },
+                    false,
+                )
+            })
+    }));
+    assert!(killed.is_err());
+    assert_eq!(commits(&tree), 1, "nothing was committed before the kill");
+
+    // The next use of the library, whatever it changes elsewhere, settles what was cut off: its commit is made.
+    let _ = rig
+        .with_history(|t| t.to_string(), (&Quiet, &Nobody), &history)
+        .settle(&rig.app);
+
+    assert_eq!(commits(&tree), 2);
+    assert!(git(&tree, &["show", "HEAD:config.yaml"]).contains("second"));
+}

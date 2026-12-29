@@ -18,7 +18,7 @@ use library_application::{Library, Outcome};
 use super::apply::{Making, Moment, Moments};
 use super::error::ChangeError;
 use super::history::Versioned;
-use super::intent::{settle, Intent};
+use super::intent::{lands_word, settle, Intent};
 use super::models::Models;
 use super::shape::{shape, Lands, Shaped, Touch};
 use super::tell::{listing, Told};
@@ -98,6 +98,27 @@ impl Writing<'_> {
                 if !settled.made {
                     intent.drop_it(self.fs.as_ref());
                     continue;
+                }
+                // A change that was cut off before its history was kept has it kept now; one that was kept is no new commit.
+                if intent.lands == lands_word(Lands::Layer(Scope::Home)) {
+                    if let Err(why) = self.versioned.made(
+                        &tree,
+                        false,
+                        &intent.touches,
+                        &format!(
+                            "ctxloom: {}",
+                            intent
+                                .touches
+                                .iter()
+                                .map(|t| t.file.as_str())
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        ),
+                    ) {
+                        said.push(format!(
+                            "the history of the home library could not be kept ({why})"
+                        ));
+                    }
                 }
                 let library = tree.display().to_string();
                 match self.told.made(&library, &intent.id, &intent.touches) {
@@ -241,7 +262,8 @@ impl Writing<'_> {
                 return Err(why);
             }
         };
-        drop(hold);
+        // The history is kept under the lock too: two changes at the same time do not race for the branch, and the commit is of the files as
+        // this change left them.
         let mut notices = notices;
         if matches!(shaped.lands, Lands::Layer(Scope::Home)) {
             let message = format!(
@@ -258,6 +280,7 @@ impl Writing<'_> {
                 ));
             }
         }
+        drop(hold);
         match self.told.made(&tree.display().to_string(), &id, &changed) {
             Ok(()) => {
                 self.moments.at(Moment::Told);

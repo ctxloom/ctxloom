@@ -43,6 +43,10 @@ flowchart LR
 | **Fill in** | `{{name}}` in a fragment is replaced by the profile's variable. A name without a value stays as it is written, and that is said `[inferred]`. |
 | **Check** | A profile that names a fragment, a bundle or a parent that is not there, or that brings two servers of the same name, refuses the first start of a worker and says which. A worker that goes on starts without what is missing, says so, and the person's inbox has it. A single command or skill that is not there, a tag that nothing carries, and a companion that fails are said and refuse no start. A hook that can forbid something and that the agent's program cannot carry refuses the start (AGENT-GUARD-001). |
 
+In a project that is not trusted its servers, hooks, commands and skills are held back and named; a companion that the person registered herself is
+given, since registering it is her consent. The tools that a profile denies (`deny_tools`) are written into the program's settings; if the program cannot take them, that is a
+lost guard (Agents).
+
 `ctxloom role show NAME` `[inferred: the command's name]` lists all this before anything is started: each item, where it comes from, what is left
 out and why. Hooks and servers are listed by name with what they run, since they are what acts on the machine.
 
@@ -90,16 +94,43 @@ in the `.ctxloom` of its worktree counts only after the merge.
 ## Reading and writing
 - **The files are the truth.** What is edited by hand counts at the next use. It does not matter whether the directory is under version control.
 - **A command changes what it was told to, whole or not at all.** If the file has changed since the command read it, for example while an
-  editor was open, nothing is written, and the command says so.
+  editor was open, nothing is written, and the command says so. What it means to do is kept beside the files, by ids and never as text, until it is done and on
+  record; if the command is killed on the way, the next one that changes the library makes that good.
 - **Removing says first what would go and who uses it**, and removes when told to with `--yes`. Importing over something that exists is refused unless
-  told to. A bundle that is exported, moved or pushed arrives whole, and a move leaves the old place only once it has arrived.
-- **ctxloom commits only in the home library that it created itself.** In a project the user commits.
+  told to. Without a terminal and without `--yes` it is refused, and the answer lists what would go. A bundle that is exported, moved or pushed arrives whole, and a
+  move leaves the old place only once it has arrived; see "A bundle that travels".
+- **ctxloom commits only in the home library that it created itself.** In a project the user commits. Such a commit holds the files that the command changed, and
+  never a secrets file.
+- **A secret is given on standard input only** `[inferred]`, never as an argument and never typed at a terminal, where it would be seen. It goes into the server's secrets file,
+  which only the person can read and which is not committed; the server's own file names it.
+- **A distilled form is made only when somebody asks for it by command** `[inferred]`, and written only if the text is still the one that the model was shown.
 - **Each change is on record once**, whoever made it: which file, its old and new content id, and whether a command of ctxloom or somebody else
   changed it; never the text. A change by hand is noticed at the next read.
 
+## A bundle that travels
+**Export** writes the bundle into one archive, a zip, never over a file that is there. The secrets file stays behind. The command names each secret that the bundle needs, and so does the
+import, with the way to give it. What somebody wrote as an ordinary value into a server's file travels with it.
+
+**Import** takes an archive for what it is: somebody else's data. It is checked whole before anything is written, and what is wrong with it is named. Refused are
+`[inferred: the list and the bounds]`:
+
+- a path that is absolute or leads out of the bundle, a link, a device, the same path twice, two names that differ only by upper and lower case;
+- a file that can be run, unless its skill declares it so;
+- a name that is kept for companions, more than one folder at the top, and what does not read as a bundle;
+- what is damaged, encrypted, or no zip;
+- more than 1,000 files, more than 30 MiB unpacked, counted while unpacking, an archive of more than 60 MiB, and a path of more than 255 bytes. These are fixed and no settings: a
+  bundle is texts and small scripts, and whatever is larger is a mistake or an attack.
+
+If the bundle brings a server, a hook, a command or a skill, the import shows them in the same words as `ctxloom project trust` and goes on only with the person's yes
+`[inferred]`. A bundle of texts alone needs none. Whether the project is then asked about again as a whole is open (Settings and trust).
+
+**A move** goes to another project that has a library, and never over a bundle of that name. The bundle is written there, read back and compared, and only then taken away
+here. If the move is killed on the way, the bundle is whole in one place or in both.
+
 ## While both programs exist
 Both take the same lock (`state/locks/write.lock`) before they write and compare the file's content id under it, as today's program does; otherwise one could
-overwrite the other's change. The new one never raises the files' format version, which today's would refuse. Each keeps its own record of changes, so a
+overwrite the other's change. The new one never raises the files' format version, which today's would refuse; what the version of a
+file cannot hold is refused, with the reason. Each keeps its own record of changes, so a
 change by one is a change by somebody else to the other.
 
 The new program and today's use the same files, and both write them. So the new one writes nothing that today's cannot read. Today's program refuses a
@@ -136,9 +167,17 @@ settings, which today's program never reads.
 | A fragment whose file has a premise | Given at the start like any other; the premise is ignored | Held back, named in an index, and given when the agent asks; left out | One way for every fragment, without an index and without a tool to ask for one. Accepted: every conversation carries the guidance for rare occasions too |
 | How a fragment is given | In a block that carries its name, `<fragment name="...">`: the short name where it is unique; an end mark in the text is escaped | The texts joined by a line, without names; a heading with the name | A name can be referred to, and it is plain where a text ends. In a trial Opus and Sonnet followed the rules in them as well as without blocks. Accepted: some more text for each fragment; how Haiku takes them is not settled |
 | Whose library a child reads | That of the folder where its orchestrator was started, edits that are not committed included | That of its own worktree | The person's latest edits reach every child, and a project whose version control ignores `.ctxloom` has roles for children. Accepted: what a child changes there counts only after the merge |
+| What becomes of a change that was cut short | Its intent is kept beside the files, by ids, and the next command that changes the library completes it or finds that nothing was done, and has it recorded once `[inferred]` | The person repairs it; the daemon does the file work | The files are there also when the daemon is not. Accepted: until that next command the change can be in the files and not on record |
+| How a secret is given | On standard input, one line for each; at a terminal it is refused, with the way to do it `[inferred]` | An argument; a prompt that hides what is typed | An argument stands in the shell's history and in the list of processes. Accepted: less convenient than a prompt, which can be added |
+| Secrets of a bundle that is exported | They stay behind, and both ends name what is missing | They travel with it; the export is refused | Files name a secret, and its value stays outside them (high-level design). Accepted: whoever takes the bundle in gives them again |
+| An archive that is imported | Checked whole before anything is written, and refused with the reason; fixed bounds `[inferred]` | Leaving out what is wrong with it; bounds as settings | Half a bundle looks complete and does not work. Accepted: a larger bundle has to travel by other means |
+| An import that brings something to run | Shown, and taken in only with the person's yes `[inferred]` | Taken in, and held back until the project is trusted | In a project that is trusted already it could otherwise run at the next start. Accepted: `--yes` is needed in a script |
+| When a distilled form is made again | Only by command `[inferred]` | By itself, when the text has changed | It costs a call to a model. Accepted: until then the original is given, and that is said |
 | Leaving out a hook or server while today's program is in use | In the profile, as now; the role's own entry comes when today's program has gone | Teaching today's program the entry | No work on a program that will be deleted. Accepted: until then a single hook can only be left out with its bundle |
 | Where forbidden tools (`deny_tools`) are written | In the role, once today's program has gone; until then in the profile, as now | In the profile for good | A profile is what an agent is told, a role what it may do. Accepted: each role that relies on it is edited once |
 | The user's own bundles in a project | Not seen there; whoever wants a bundle everywhere pulls it from a repository | A project's profiles can name them | A project stays complete in itself, for a colleague too |
 
 ## Open Questions & Future Decisions
-None at present.
+1. Who reads the record of changes, and when does ctxloom look for a change that was made by hand? It is noticed when the library is compared with the record. Today
+   only a command that changes the library compares, and what was changed before the first comparison is not known. Proposed: a small command that lists the changes, later, and
+   no comparison at a worker's start for now.

@@ -57,7 +57,8 @@ One shape stands wherever an item stands: in the lists, in `role show`, in `prof
 | `profile show NAME` | the same; as written: `parents`, `takes`, `tags`, `leaves_out`, `variables`; as it works out: `items`, `tokens` |
 | `fragment`, `command`, `skill`, `server`, each with `list`, `search`, `show` | items; `show --format text` is the file, byte for byte |
 | `program list` | `name`, whether it was found on this machine |
-| each command that changes something | `changed`: each `file` with its `before` and `after` id; `would_go` and `used_by` where something would be lost; `done` |
+| each command that changes something | `changed`: each `file` with its `before` and `after` id; `would_go` and `used_by` where something would be lost; `done`; `result`, what this one command has to say besides |
+| `bundle export`, `bundle import` | the same; in `result` also `secrets_missing`: for each server the names of the secrets that are still to be given; for an import `would_run`: what the bundle would bring to run |
 | `worker list` | what it gives today, and `project`, the folder of the project that the worker was started for, by which an editor finds the workers of its project. The folder that it works in is no help: a child's is a worktree somewhere else |
 | `worker show`, `worker transcript show`, `inbox list`, `inbox show`, `config show` | what they give today |
 

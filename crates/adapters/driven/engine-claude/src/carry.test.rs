@@ -282,3 +282,125 @@ fn test_a_project_file_that_cannot_be_read_is_named() {
         "{lines:?}"
     );
 }
+
+// --- the person's own plugins (AGENT-PLUGIN-001) -----------------------------------------------------------------------------
+
+use crate::PersonPlugins;
+
+fn person() -> PersonPlugins {
+    PersonPlugins {
+        plugins_dir: "/home/a/.claude/plugins".into(),
+        settings: Some(
+            br#"{"env":{"SECRET":"x"},"hooks":{"Stop":[]},"enabledPlugins":{"words@mk":true,"gopls@mk":false},"extraKnownMarketplaces":{"mk":{"source":{"source":"directory","path":"/m"}}}}"#
+                .to_vec(),
+        ),
+    }
+}
+
+fn home_settings(claude: &Claude, existing: Option<&str>) -> serde_json::Value {
+    let mut request = PrepareRequest {
+        home: "/h".into(),
+        context: "c".into(),
+        offered: Vec::new(),
+        interactive: false,
+        cwd: Some("/p".into()),
+        existing: Default::default(),
+        permissions: None,
+        session_home: SessionHome::Session,
+        surfaces: Default::default(),
+    };
+    if let Some(text) = existing {
+        request
+            .existing
+            .insert("settings.json".into(), text.as_bytes().to_vec());
+    }
+    let prepared = claude.prepare(&request).unwrap();
+    let file = prepared
+        .files
+        .iter()
+        .find(|f| f.rel == "settings.json")
+        .unwrap();
+    serde_json::from_slice(&file.bytes).unwrap()
+}
+
+/// The plugins that the person set up for herself are in every worker's home: which are on, and where their marketplaces are, and nothing
+/// else of her settings (her hooks and her environment stay hers).
+#[test]
+fn test_the_persons_plugins_and_marketplaces_are_in_the_workers_home_and_nothing_else_of_hers() {
+    let doc = home_settings(&Claude::new().with_person_plugins(person()), None);
+    assert_eq!(doc["enabledPlugins"]["words@mk"], true);
+    assert_eq!(doc["enabledPlugins"]["gopls@mk"], false);
+    assert_eq!(doc["extraKnownMarketplaces"]["mk"]["source"]["path"], "/m");
+    assert!(
+        doc.get("env").is_none() && doc.get("hooks").is_none(),
+        "{doc}"
+    );
+    let none = home_settings(&Claude::new(), None);
+    assert!(none.get("enabledPlugins").is_none());
+}
+
+/// What she answered about a plugin inside a worker is not overwritten at the next launch: the home's own word on a plugin stands, and a
+/// plugin that she has set up since is added.
+#[test]
+fn test_an_answer_given_in_a_worker_is_not_overwritten_at_the_next_launch() {
+    let existing = r#"{"enabledPlugins":{"words@mk":false,"lsp@mk":true},"extraKnownMarketplaces":{"other":{"source":{"source":"github","repo":"o/r"}}}}"#;
+    let doc = home_settings(&Claude::new().with_person_plugins(person()), Some(existing));
+    assert_eq!(
+        doc["enabledPlugins"]["words@mk"], false,
+        "her answer in the worker"
+    );
+    assert_eq!(doc["enabledPlugins"]["lsp@mk"], true);
+    assert_eq!(doc["enabledPlugins"]["gopls@mk"], false, "hers, added");
+    assert!(doc["extraKnownMarketplaces"].get("other").is_some());
+    assert!(doc["extraKnownMarketplaces"].get("mk").is_some());
+}
+
+/// The program is told where her plugins are, read-only (`CLAUDE_CODE_PLUGIN_SEED_DIR`), for a child and a terminal alike; and the home
+/// is one the launcher reads before it prepares, so that the answer can be kept.
+#[test]
+fn test_the_program_is_given_her_plugins_as_a_seed_and_the_home_settings_are_read_back() {
+    let request = engine_ports::TurnRequest {
+        prompt: "p".into(),
+        home: "/h".into(),
+        context_path: "/h/c".into(),
+        resume: None,
+        env: Default::default(),
+        user_home: None,
+        cwd: Some("/p".into()),
+        model: String::new(),
+        effort: String::new(),
+        settings: Default::default(),
+        approval_prompt: true,
+    };
+    let with = Claude::new().with_person_plugins(person());
+    for command in [
+        with.drive_turn(&request).unwrap(),
+        with.drive_interactive(&request).unwrap(),
+    ] {
+        assert_eq!(
+            command
+                .env
+                .get("CLAUDE_CODE_PLUGIN_SEED_DIR")
+                .map(String::as_str),
+            Some("/home/a/.claude/plugins")
+        );
+    }
+    assert!(Claude::new()
+        .drive_turn(&request)
+        .unwrap()
+        .env
+        .get("CLAUDE_CODE_PLUGIN_SEED_DIR")
+        .is_none());
+    assert!(with.merges().contains(&"settings.json"));
+}
+
+/// What the home's settings hold besides the plugin keys is not carried over: a loosening of its own permissions by an agent does not
+/// survive the next launch, whether or not her plugins are given.
+#[test]
+fn test_only_the_plugin_keys_of_the_home_are_kept_and_its_loosened_permissions_are_not() {
+    let existing = r#"{"permissions":{"defaultMode":"bypassPermissions"},"hooks":{"Stop":[{"hooks":[]}]},"enabledPlugins":{"words@mk":false}}"#;
+    let doc = home_settings(&Claude::new().with_person_plugins(person()), Some(existing));
+    assert_eq!(doc["enabledPlugins"]["words@mk"], false);
+    assert!(doc["permissions"].get("defaultMode").is_none(), "{doc}");
+    assert!(doc.get("hooks").is_none(), "{doc}");
+}

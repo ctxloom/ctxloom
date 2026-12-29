@@ -43,6 +43,12 @@ pub const MCP_CONFIG_FILE: &str = "ctxloom-mcp.json";
 /// which is the session's CLAUDE_CONFIG_DIR, it holds the user's own
 /// settings with the agent's permissions document as their `permissions`
 /// (owner rulings 145, 169), and none of ctxloom's hooks.
+/// The variable that names a read-only folder of installed plugins and marketplaces, which the program loads in place.
+pub(crate) const PLUGIN_SEED_VARIABLE: &str = "CLAUDE_CODE_PLUGIN_SEED_DIR";
+
+/// The two keys of her settings that make her plugins there.
+const PLUGIN_KEYS: [&str; 2] = ["enabledPlugins", "extraKnownMarketplaces"];
+
 pub const USER_SETTINGS_FILE: &str = "settings.json";
 
 /// claude's own state file in its config dir (the session home): what it
@@ -258,6 +264,42 @@ impl agent_feed_port::AgentFeed for Claude {
     }
 }
 
+impl Claude {
+    /// The plugin keys of a home's `settings.json`: hers, with what the home already says laid over them, key by key, so that an answer
+    /// given in the worker (a plugin switched off, a marketplace added) is still there at the next launch and a plugin that she has set up
+    /// since is added. None of them where she has no plugins to give.
+    fn plugin_keys(&self, existing: Option<&Vec<u8>>) -> Vec<(&'static str, Json)> {
+        let Some(person) = &self.person_plugins else {
+            return Vec::new();
+        };
+        let read = |bytes: Option<&[u8]>| {
+            bytes
+                .and_then(|b| std::str::from_utf8(b).ok())
+                .and_then(|t| Json::parse(t).ok())
+        };
+        let hers = read(person.settings.as_deref());
+        let home = read(existing.map(Vec::as_slice));
+        let members = |doc: &Option<Json>, key: &str| match doc.as_ref().and_then(|d| d.get(key)) {
+            Some(Json::Object(members)) => members.clone(),
+            _ => Vec::new(),
+        };
+        let mut keys = Vec::new();
+        for key in PLUGIN_KEYS {
+            let mut merged = members(&hers, key);
+            for (name, value) in members(&home, key) {
+                match merged.iter_mut().find(|(n, _)| *n == name) {
+                    Some(slot) => slot.1 = value,
+                    None => merged.push((name, value)),
+                }
+            }
+            if !merged.is_empty() {
+                keys.push((key, Json::Object(merged)));
+            }
+        }
+        keys
+    }
+}
+
 impl Engine for Claude {
     fn name(&self) -> &str {
         NAME
@@ -322,7 +364,12 @@ impl Engine for Claude {
             files.push(HomeFile {
                 executable: false,
                 rel: USER_SETTINGS_FILE.to_string(),
-                bytes: user_settings(request, base)?.into_bytes(),
+                bytes: user_settings(
+                    request,
+                    base,
+                    self.plugin_keys(request.existing.get(USER_SETTINGS_FILE)),
+                )?
+                .into_bytes(),
             });
         }
         let existing = request.existing.get(STATE_FILE).map(Vec::as_slice);
@@ -344,7 +391,12 @@ impl Engine for Claude {
     }
 
     fn merges(&self) -> &'static [&'static str] {
-        &[STATE_FILE]
+        // The home's settings are read back only where her plugins are given, and only the plugin keys are taken from them: the rest,
+        // permissions first, is written afresh at every launch, so an agent's loosening of its own settings does not survive.
+        match self.person_plugins {
+            Some(_) => &[STATE_FILE, USER_SETTINGS_FILE],
+            None => &[STATE_FILE],
+        }
     }
 
     fn carry(&self, brings: &engine_ports::Brings) -> engine_ports::Carried {
@@ -389,7 +441,7 @@ impl Engine for Claude {
             command.args.push("--resume".to_string());
             command.args.push(native_id.clone());
         }
-        command.env = environment(&Claude::new(), false, request)?;
+        command.env = environment(self, false, request)?;
         command.stdin = request.prompt.clone().into_bytes();
         command.cwd = request.cwd.clone();
         Ok(command)
@@ -452,7 +504,7 @@ impl Engine for Claude {
         if !request.prompt.trim().is_empty() {
             command.args.push(request.prompt.clone());
         }
-        command.env = environment(&Claude::new(), true, request)?;
+        command.env = environment(self, true, request)?;
         command.cwd = request.cwd.clone();
         Ok(command)
     }
@@ -497,8 +549,15 @@ fn document(request: &PrepareRequest) -> Result<Option<Json>, EngineError> {
 /// effect from project or local settings"). A profile's `deny_tools` and
 /// ctxloom's allowance of its own tools are laid into the document here
 /// ([`laid`]).
-fn user_settings(request: &PrepareRequest, base: Json) -> Result<String, EngineError> {
+fn user_settings(
+    request: &PrepareRequest,
+    base: Json,
+    plugins: Vec<(&'static str, Json)>,
+) -> Result<String, EngineError> {
     let mut doc = base;
+    for (key, value) in plugins {
+        doc.set(key, value);
+    }
     match laid(request)? {
         Some(permissions) => {
             doc.set("permissions", permissions);
@@ -873,6 +932,13 @@ pub(crate) fn environment(
         env.insert("HOME".to_string(), home);
     }
     env.insert("CLAUDE_CONFIG_DIR".to_string(), config_dir);
+    // Her plugins, in place and read-only: the program's own seed, so a worker has them without installing anything.
+    if let Some(plugins) = &engine.person_plugins {
+        env.insert(
+            PLUGIN_SEED_VARIABLE.to_string(),
+            plugins.plugins_dir.clone(),
+        );
+    }
     // A child's asks wait on ctxloom's approval prompt tool (step 8): one
     // that may wait past claude's own MCP call limit is given a limit past
     // it (Q12). Set here, so it is owned: no env entry replaces it (ruling

@@ -125,6 +125,8 @@ impl EnginePackage {
                 is_async: h.is_async,
                 tool: h.tool.clone(),
                 matcher: String::new(),
+                // A bundle has no key for it: the loader refuses an unknown key in a hook. The caller that has one fills it.
+                on_failure: None,
             });
         }
         surface_ports::Inputs {

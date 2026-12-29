@@ -1,19 +1,18 @@
 //! How much text may cross between the daemon and a runner, in one place.
 //!
-//! Everything between them crosses the bus, whose message is limited ([`crate::DEFAULT_MAX_PAYLOAD`], 1 MiB; our own bus
-//! configuration sets none of its own). What crosses as a message of its own is a text with a small envelope: a message to a
-//! run, a request of the runner (a message to another worker, a launch's task). The order to a runner, with its guidance and every
-//! waiting text, is an answer, and an answer is sent in chunks ([`crate::frame`]), so it arrives whole.
+//! Everything between them is a call of the runners' door, whose message may be [`crate::MAX_MESSAGE`]. What crosses as a message of
+//! its own is a text with a small envelope: a message to a run, a request of the runner (a message to another worker, a launch's task).
+//! The order to a runner, with its guidance and every waiting text, is an answer, and it arrives whole.
 //!
-//! The rule is that whoever sends what cannot arrive is told at once, before anything is recorded ([`check`], and
+//! The rule is that whoever sends what cannot be kept is told at once, before anything is recorded ([`check`], and
 //! [`Refusal::TooLarge`] in the words of the sender), and that what was accepted arrives. The agent's answer is the one text that is
 //! never refused: the runner cuts it at [`TEXT_LIMIT`] and says so (`runner-app`'s `WORKER_TEXT_LIMIT` is this limit).
 
 use crate::Refusal;
 
-/// The most of one text: a message, a launch's task, a role's guidance, the worker's copy of a turn's answer. [inferred] Half the
-/// bus's message, so that the text and its envelope, whatever the envelope holds, fit one message with room to spare; and an
-/// answer that was cut to it can be passed on whole as a message.
+/// The most of one text: a message, a launch's task, a role's guidance, the worker's copy of a turn's answer. Half a mebibyte, as it
+/// was when a message of the bus was a mebibyte: a message to a run still crosses the bus (the command to the run), and an answer that
+/// was cut to it can be passed on whole as a message.
 pub const TEXT_LIMIT: usize = 512 * 1024;
 
 /// `text` as the worker's copy of a turn's answer holds it: whole up to [`TEXT_LIMIT`], else cut there, with a word that says so. The
@@ -34,8 +33,8 @@ pub fn worker_copy(text: &str) -> String {
 }
 
 /// The most that waits for a run together: the messages of one worker that its agent has not been given. [inferred] Sixteen
-/// whole texts. They cross as one answer in chunks, so the bus does not need it; what needs it is the runner's memory and the
-/// half minute that an answer is waited for.
+/// whole texts. They cross as one answer, so the door does not need it; what needs it is the runner's memory and the half minute
+/// that an answer is waited for.
 pub const WAITING_LIMIT: usize = 16 * TEXT_LIMIT;
 
 /// What a refusal of a text says it is.

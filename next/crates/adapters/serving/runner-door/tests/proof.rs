@@ -147,6 +147,10 @@ async fn read_events(
     Ok(books)
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test's App on a store of its own, in its own directory"
+)]
 #[tokio::test(flavor = "multi_thread")]
 async fn one_door_one_key_that_names_a_run_answers_its_question_and_the_gates_refuse_the_rest() {
     let dir = TestDir::new("runner-door-proof");

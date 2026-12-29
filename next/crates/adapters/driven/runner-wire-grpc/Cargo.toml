@@ -8,7 +8,6 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-bearer-token.workspace = true
 file-system.workspace = true
 futures.workspace = true
 local-dial.workspace = true

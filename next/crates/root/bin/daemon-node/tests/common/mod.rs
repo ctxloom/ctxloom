@@ -837,7 +837,7 @@ impl World {
     fn make_door(&self) -> Arc<runner_door::RunDoorKeys> {
         // Each key is another, across the daemons of one test too: a restarted daemon makes no key that a run before it has.
         static KEYS: AtomicU32 = AtomicU32::new(1);
-        let door = Arc::new(runner_door::RunDoorKeys::new(
+        Arc::new(runner_door::RunDoorKeys::new(
             self.fs(),
             self.runners_dir(),
             Arc::new(move || {
@@ -848,8 +848,7 @@ impl World {
                 Ok(key)
             }),
             std::process::id(),
-        ));
-        door
+        ))
     }
 
     pub fn fs(&self) -> Arc<dyn Fs> {

@@ -5,7 +5,6 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Arc;
 
-use file_system::Fs as _;
 use runner_door::{RunCaller, RunDoorKeys};
 use runner_wire::DoorRecord;
 use test_dir::TestDir;

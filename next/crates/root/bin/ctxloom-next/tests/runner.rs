@@ -634,6 +634,85 @@ async fn a_runner_starts_feeds_and_reports_its_run_and_ends_when_stopped() {
     world.end().await;
 }
 
+/// The key of a run's talk to its daemon is in a file for its owner alone, and nowhere that its agent or a reader of the process list
+/// or the log can find it: not in the runner's arguments, its environment or its log, and not in what its agent was given (its
+/// environment, the files of its home).
+#[tokio::test(flavor = "multi_thread")]
+async fn the_key_of_a_run_is_in_no_argument_no_environment_no_log_and_nothing_its_agent_was_given()
+{
+    let mut world = World::start("runner-key-hidden").await;
+    world
+        .agent()
+        .configure(&json!({}))
+        .expect("the stand-in's config");
+    world.texts("brisk-copper-moth.1", &[("t1", "hello")]);
+    world.open_worker("brisk-copper-moth.1").await;
+    let runner = world.runner("brisk-copper-moth.1");
+    let events = world
+        .agent()
+        .wait("the text of the order", |events| {
+            events.iter().any(|e| e["ev"] == "turn-ended")
+        })
+        .expect("the agent worked");
+    let record = fs()
+        .read(&world.data().join("daemon/runners/brisk-copper-moth.1.door"))
+        .expect("the run's record");
+    let key = runner_wire::DoorRecord::decode(&record)
+        .expect("a record")
+        .key
+        .to_text()
+        .to_string();
+    // The search finds it where it is: in the record, and in the process list as a name of another kind would be.
+    assert!(String::from_utf8_lossy(&record).contains(&key));
+    let pid = world.children[runner].id();
+    for what in ["cmdline", "environ"] {
+        let bytes = std::fs::read(format!("/proc/{pid}/{what}")).unwrap_or_default();
+        assert!(
+            !String::from_utf8_lossy(&bytes).contains(&key),
+            "the key is in the runner's {what}"
+        );
+    }
+    assert!(
+        !world.log("brisk-copper-moth.1").contains(&key),
+        "the key is in the runner's log"
+    );
+    // What the agent was given: its environment and what it recorded of it, and the files of its home.
+    assert!(
+        !serde_json::to_string(&events).unwrap().contains(&key),
+        "the key is in what the agent recorded of what it was given"
+    );
+    let home = world.data().join("workers/brisk-copper-moth/home");
+    for entry in std::fs::read_dir(&home)
+        .expect("the agent's home")
+        .flatten()
+    {
+        if entry.path().is_file() {
+            let text = std::fs::read(entry.path()).unwrap_or_default();
+            assert!(
+                !String::from_utf8_lossy(&text).contains(&key),
+                "the key is in {}",
+                entry.path().display()
+            );
+        }
+    }
+    // The file that holds it is for its owner alone.
+    let mode = std::os::unix::fs::PermissionsExt::mode(
+        &std::fs::metadata(world.data().join("daemon/runners/brisk-copper-moth.1.door"))
+            .expect("the record")
+            .permissions(),
+    ) & 0o777;
+    assert_eq!(mode, 0o600);
+    world.stop_run("brisk-copper-moth.1").await;
+    let (world, _) = tokio::task::spawn_blocking(move || {
+        let child = &mut world.children[runner];
+        let status = child.wait().expect("the runner ends");
+        (world, status)
+    })
+    .await
+    .expect("joined");
+    world.end().await;
+}
+
 /// The events of a run's own store, in order, read by the test from the file once nobody writes it.
 async fn old_run_events(world: &World, run: &str) -> Vec<String> {
     old_run(world, run)

@@ -181,11 +181,19 @@ async fn a_key_that_the_door_does_not_know_is_refused() {
     // The run's key ends: the next question of its runner is refused.
     let asking = asks(&dir, "amber-quiet-heron", "amber-quiet-heron.1");
     assert!(asking.list_workers().await.is_ok());
-    let bytes = std::fs::read(record(&dir, "amber-quiet-heron.1")).expect("the record");
+    let bytes = fs()
+        .read(&record(&dir, "amber-quiet-heron.1"))
+        .expect("the record");
     keys.revoke("amber-quiet-heron.1");
     // The record that was kept (a copy of it) shows a key that is no more.
-    std::fs::create_dir_all(dir.path().join("runners")).expect("dir");
-    std::fs::write(record(&dir, "amber-quiet-heron.1"), bytes).expect("a stale record");
+    fs().create_dir_all(&dir.path().join("runners"), os::Mode::from_bits(0o700))
+        .expect("dir");
+    fs().write_atomic(
+        &record(&dir, "amber-quiet-heron.1"),
+        &bytes,
+        file_system::Perms::Exact(os::Mode::PRIVATE_FILE),
+    )
+    .expect("a stale record");
     let refused = asking.list_workers().await.expect_err("refused");
     assert!(
         matches!(refused, AskError::Connection { .. }),

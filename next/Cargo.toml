@@ -31,7 +31,6 @@ words = { path = "crates/core/wire/words" }
 alerts = { path = "crates/core/application/alerts" }
 runner-app = { path = "crates/core/application/runner-app" }
 runner-wire = { path = "crates/core/wire/runner-wire" }
-runner-wire-nats = { path = "crates/adapters/driven/runner-wire-nats" }
 runner-wire-grpc = { path = "crates/adapters/driven/runner-wire-grpc" }
 run = { path = "crates/core/domain/run" }
 library-vcs = { path = "crates/adapters/driven/library-vcs" }

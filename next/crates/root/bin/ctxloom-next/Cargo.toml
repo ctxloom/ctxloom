@@ -36,7 +36,6 @@ runner-app.workspace = true
 runner-wire.workspace = true
 runner-door.workspace = true
 runner-wire-grpc.workspace = true
-runner-wire-nats.workspace = true
 worker.workspace = true
 worker-runner.workspace = true
 async-nats.workspace = true

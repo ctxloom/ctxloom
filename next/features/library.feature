@@ -122,9 +122,7 @@ Feature: What guidance there is, and what a run is given of it
         | names the skill "gone" of a bundle that is there       | "gone"          |
         | names the tag "nothing" which no fragment carries      | "nothing"       |
 
-  # Pending: the sentences that start three workers and read the terminal's notice of an old form, and one that distils through a model
-  # (the command `fragment distill` is built and tested with a stand-in model, src/change/commands/distill.test.rs), are not written yet.
-  @LIB-DISTIL-001 @pending
+  @LIB-DISTIL-001
   Rule: A distilled form is given only while it was made from the text as it is now; otherwise the original is given, and that is said.
 
     A distilled form is a shorter text that a model made. After the original
@@ -502,10 +500,13 @@ Feature: What guidance there is, and what a run is given of it
       Then her terminal says that the name is kept for companions
       And the agent was given the bundle "house", and not that hook
 
-      @pending
       Examples:
         | gets                    | at once                                                                 |
         | creates by command      | it is refused, and nothing was written                                  |
+
+      @pending
+      Examples:
+        | gets                    | at once                                                                 |
         | pulls a repository with | it says that the name is kept for companions, and the other bundles are there |
 
       Examples:

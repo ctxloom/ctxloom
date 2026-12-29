@@ -150,6 +150,8 @@ pub struct Fixture {
     pub model: Option<String>,
     /// The companions that the project's own file registers, each with its state word (`enabled`, `disabled`).
     pub project_companions: Vec<(String, String)>,
+    /// The library asks for the distilled form of a fragment where there is one (`config.content_form`).
+    pub distilled_form: bool,
 }
 
 impl Fixture {
@@ -227,6 +229,9 @@ impl Fixture {
             for (name, state) in &self.project_companions {
                 config.push_str(&format!("  {name}:\n    state: {state}\n"));
             }
+        }
+        if self.distilled_form {
+            config.push_str("config:\n  content_form: distilled\n");
         }
         put(&app.join("config.yaml"), &config);
         // The profiles are in a bundle of their own, `project`, beside the bundles they name.

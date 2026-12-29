@@ -522,6 +522,28 @@ fn a_bundle_whose_name_is_kept_is_given_to_nobody_and_a_profile_that_names_it_is
 }
 
 #[test]
+fn a_bundle_of_a_kept_name_that_is_not_there_at_all_is_told_as_a_kept_name_not_as_a_missing_bundle()
+{
+    // Refused when it is made by command, so it is not there; a profile still names it, and the name is what is to be said.
+    let mut library = with_companion();
+    library.bundles.remove(1);
+    let got = run(
+        &library,
+        &[profile("dev", &["house", "bin-companion-acme"])],
+    );
+    let kept = got
+        .items
+        .iter()
+        .find(|i| i.kind == Kind::Bundle)
+        .expect("the bundle is said");
+    assert_eq!(
+        (kept.state, &kept.reason),
+        (State::Missing, &Reason::NameKept)
+    );
+    assert!(kept.refuses());
+}
+
+#[test]
 fn a_companion_that_could_not_be_had_is_said_and_refuses_nothing() {
     let item = |reason| Item {
         kind: Kind::Companion,

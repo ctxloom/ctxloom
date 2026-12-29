@@ -162,6 +162,9 @@ impl Reaches<'_> {
     }
 }
 
+/// The prefix of the names of bundles that the companions own, which no other bundle may have.
+const KEPT: &str = "bin-companion-";
+
 /// What one profile reaches of the catalog, less what it leaves out, with what it left out and what it names that is not there.
 fn reach_of<'a>(
     catalog: &'a Catalog,
@@ -189,6 +192,13 @@ fn reach_of<'a>(
         }
         match catalog.bundle(reference) {
             Some(bundle) => reaches.whole(bundle, !picks_commands, !picks_skills),
+            // A name that is kept for companions and that nothing brings is told as a kept name, not as a bundle that is not there: a
+            // bundle of that name is refused wherever it is made, so a profile that names it names what cannot be, and says so. [inferred]
+            None if reference.starts_with(KEPT) => {
+                reaches
+                    .said
+                    .push(missing(Kind::Bundle, reference, "", Reason::NameKept))
+            }
             None => reaches
                 .said
                 .push(missing(Kind::Bundle, reference, "", Reason::NotThere)),

@@ -5,6 +5,7 @@ mod agents;
 mod asks;
 mod clear;
 mod companions;
+mod distil;
 mod facts;
 pub mod files;
 mod given;
@@ -94,6 +95,7 @@ fn table() -> &'static [Sentence] {
         companions::add(&mut table);
         files::add(&mut table);
         library::add(&mut table);
+        distil::add(&mut table);
         profiles::add(&mut table);
         gives::add(&mut table);
         titles::add(&mut table);

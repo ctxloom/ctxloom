@@ -541,6 +541,31 @@ fn names(t: &mut Vec<Sentence>) {
     );
     sentence(
         t,
+        r#"Alice creates by command a bundle @Q with a hook"#,
+        |w, a| {
+            // The command is told to make the bundle and nothing else; a hook is no part of it: it is refused first, for its name.
+            w.library_before = super::library::files_of(&w.d.project);
+            w.cmd(&format!("ctxloom bundle create {}", a.get(1)))
+        },
+    );
+    sentence(t, r#"it is refused, and nothing was written"#, |w, _| {
+        let ran = w.last()?;
+        expect(
+            ran.code != Some(0) && ran.stderr.contains("kept for companions"),
+            || {
+                format!(
+                    "it was not refused for the name: {:?} {}",
+                    ran.code, ran.stderr
+                )
+            },
+        )?;
+        expect(
+            super::library::files_of(&w.d.project) == w.library_before,
+            || "a file of the project's library changed".to_owned(),
+        )
+    });
+    sentence(
+        t,
         r#"@Q says that the name is kept for companions"#,
         |w, a| {
             let words = a

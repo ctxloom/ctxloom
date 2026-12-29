@@ -778,6 +778,8 @@ pub struct World {
     /// The keys of the daemon that started last: what a test speaks as is given a key there when its run has ended, as a test of a
     /// runner that is gone speaks for one that is not.
     door: Mutex<Option<Arc<runner_door::RunDoorKeys>>>,
+    /// The daemon that started last: its runtime, and its application, which is asked to be quiet before a test is given a key.
+    settle: Mutex<Option<(tokio::runtime::Handle, Arc<Shop>)>>,
 }
 
 impl World {
@@ -824,6 +826,7 @@ impl World {
             records: Arc::default(),
             places,
             door: Mutex::new(None),
+            settle: Mutex::new(None),
         }
     }
 
@@ -869,6 +872,19 @@ impl World {
     }
 
     pub async fn asks_run(&self, worker: &str, run: &str) -> runner_wire_grpc::GrpcAsks {
+        // What the daemon owes is done first, so that the end of a run that is still on its way does not take back the key of a test:
+        // an event that waits for what is away is never quiet, and is not waited for longer than a moment.
+        let settle = self
+            .settle
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        if let Some((handle, app)) = settle {
+            let quiet = handle.spawn(async move {
+                let _ = tokio::time::timeout(Duration::from_secs(2), app.quiet()).await;
+            });
+            let _ = quiet.await;
+        }
         let door = self
             .door
             .lock()
@@ -959,7 +975,7 @@ impl World {
             door,
             held_retry,
         };
-        tokio::task::spawn_blocking(move || {
+        let node = tokio::task::spawn_blocking(move || {
             std::thread::spawn(move || {
                 let rt = tokio::runtime::Builder::new_multi_thread()
                     .worker_threads(4)
@@ -978,7 +994,13 @@ impl World {
             .expect("a thread")
         })
         .await
-        .expect("a task")
+        .expect("a task");
+        // What a test speaks as is given a key after the daemon has finished with what it owes (the end of a run revokes its key).
+        if let (Some(rt), Some(daemon)) = (node.rt.as_ref(), node.daemon.as_ref()) {
+            *self.settle.lock().unwrap_or_else(PoisonError::into_inner) =
+                Some((rt.handle().clone(), Arc::clone(&daemon.app)));
+        }
+        node
     }
 
     /// Takes the lock of a worker, as its runner does, and holds it until the value is dropped.

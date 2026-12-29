@@ -1370,6 +1370,7 @@ dependencies = [
  "ctxloom-ports",
  "engine-ports",
  "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
+ "hook-entries",
  "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
  "surface-ports",
 ]
@@ -1383,6 +1384,7 @@ dependencies = [
  "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
  "declared-engines",
  "env-template",
+ "hook-entries",
  "local-record",
  "surface-ports",
 ]
@@ -1907,6 +1909,10 @@ checksum = "6303bc9732ae41b04cb554b844a762b4115a61bfaa81e3e83050991eeb56863f"
 dependencies = [
  "digest 0.11.3",
 ]
+
+[[package]]
+name = "hook-entries"
+version = "0.1.0"
 
 [[package]]
 name = "host-launcher"
@@ -4136,6 +4142,7 @@ name = "surface-ports"
 version = "0.1.0"
 dependencies = [
  "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
+ "hook-entries",
  "secret-mask",
  "serde",
  "serde_json",

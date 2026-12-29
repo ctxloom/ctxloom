@@ -29,6 +29,10 @@ pub const LIBRARY_DIR: &str = "library.dir";
 /// digest of what the person was shown when they agreed. Written by `ctxloom-next project trust` and by nothing else. `[inferred]` name.
 pub const TRUST_PROJECTS: &str = "trust.projects";
 
+/// The roles that the person lets start without a guard that their program cannot carry (a hook that can forbid something). Her own
+/// file only: a project's settings never allow it. Empty: none. `[inferred]` name.
+pub const GUARDS_ALLOW_LOST_FOR: &str = "guards.allow-lost-for";
+
 pub const ASK_WAIT: &str = "ask.wait";
 pub const GIVE_UP_AFTER: &str = "child.give-up-after";
 pub const LONGEST_WAIT: &str = "child.longest-wait";
@@ -69,6 +73,8 @@ pub struct Settings {
     pub library_dir: String,
     /// The projects that the person trusts.
     pub trusted: Vec<TrustedProject>,
+    /// The roles that may start without a guard that their program cannot carry.
+    pub allow_lost_guards_for: Vec<String>,
     file: PathBuf,
     set: Vec<&'static str>,
 }
@@ -86,6 +92,7 @@ impl Settings {
             title_model: "haiku".to_owned(),
             library_dir: String::new(),
             trusted: Vec::new(),
+            allow_lost_guards_for: Vec::new(),
             file,
             set: Vec::new(),
         }
@@ -135,6 +142,11 @@ impl Settings {
                 name: LIBRARY_DIR.to_owned(),
                 value: SettingValue::Text(self.library_dir.clone()),
                 file: from(LIBRARY_DIR),
+            },
+            Setting {
+                name: GUARDS_ALLOW_LOST_FOR.to_owned(),
+                value: SettingValue::List(self.allow_lost_guards_for.clone()),
+                file: from(GUARDS_ALLOW_LOST_FOR),
             },
             Setting {
                 name: TITLE_MODEL.to_owned(),
@@ -191,6 +203,7 @@ pub fn read_settings(fs: &dyn Fs, data: &Path) -> Result<Settings, ConfigError> 
         TITLE_MODEL,
         LIBRARY_DIR,
         TRUST_PROJECTS,
+        GUARDS_ALLOW_LOST_FOR,
     ]);
     for (key, value) in &object {
         let Some(name) = known.iter().copied().find(|k| k == key) else {
@@ -227,6 +240,9 @@ pub fn read_settings(fs: &dyn Fs, data: &Path) -> Result<Settings, ConfigError> 
             settings.trusted = trusted_projects(value).ok_or_else(|| {
                 bad("a list of {\"path\": an absolute path, \"digest\": text}, as `project trust` writes it")
             })?;
+        } else if name == GUARDS_ALLOW_LOST_FOR {
+            settings.allow_lost_guards_for = folder_names(value)
+                .ok_or_else(|| bad("a list of role names, such as [\"developer\"]"))?;
         } else if name == LIBRARY_DIR {
             settings.library_dir = library_dir(value)
                 .ok_or_else(|| bad("an absolute path, or \"\" for ~/.ctxloom"))?;

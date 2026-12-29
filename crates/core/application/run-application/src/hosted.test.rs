@@ -31,6 +31,7 @@ fn previewed(engine: &str, auth: Sourced<AuthSource>, fatal: usize) -> Previewed
             engine: engine.to_string(),
             profiles: Vec::new(),
             fragments: Vec::new(),
+            fragment_texts: Vec::new(),
             context: "THE-PROJECT-CONTEXT".to_string(),
             tokens: 0,
             prompt: String::new(),

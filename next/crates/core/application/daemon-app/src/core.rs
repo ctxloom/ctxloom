@@ -622,6 +622,7 @@ pub fn loadout_of(
         ways: Vec::new(),
         library_folder: library_folder.to_owned(),
         library_home: admitted.library_home.clone(),
+        trusted: admitted.trusted,
     }
 }
 
@@ -714,6 +715,7 @@ pub fn opened_from(facts: &WorkerFacts) -> Opened {
             .filter_map(crate::items::item)
             .collect(),
         library_home: loadout.library_home.clone(),
+        trusted: loadout.trusted,
         notes: Vec::new(),
     };
     Opened {

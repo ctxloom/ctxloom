@@ -206,6 +206,7 @@ impl Keeper {
                 fragments: stored.fragments.clone(),
                 items: stored.items.iter().filter_map(crate::items::item).collect(),
                 library_home: stored.library_home.clone(),
+                trusted: false,
                 notes: Vec::new(),
             },
             Err(other) => return Err(other.into()),
@@ -224,6 +225,7 @@ impl Keeper {
             fragments: admitted.fragments,
             items: admitted.items,
             library_home: admitted.library_home,
+            trusted: admitted.trusted,
             notes: admitted.notes,
         };
         // Refused as an opening is: the stored settings leave the prompts off and the setting does not allow it any more.

@@ -33,7 +33,8 @@ use agent_feed_port::{
 use engine_ports::{
     ChildControl, ChildEngine, ChildError, ChildObservation, ChildPermissions, ChildSpec,
     EngineSettings, Exit, FailureClass, Launch, LaunchFailure, LaunchKind, Limits, PipedProcess,
-    ProcessControl, RunnerLauncher, Running, Stdio, TurnCommand, TurnOutcome, TurnRequest,
+    ProcessControl, ProjectSwitch, RunnerLauncher, Running, Stdio, TurnCommand, TurnOutcome,
+    TurnRequest,
 };
 use worker_ports::{
     AgentBody, At, CannotEnd, ConversationId, HandOver, MaybeGiven, MessageId, Moment, NotGiven,
@@ -448,13 +449,21 @@ impl Shared {
             permissions: ChildPermissions::Refuse,
         };
         let engine = self.eq.program.name().to_string();
+        // A project that the person has not agreed to has no say over what the program runs (AGENT-TRUST-001): its own switch leaves
+        // the project's settings out, at every start of a worker (a first one, a resume, after a clear, after a crash), and a program
+        // that has none is refused rather than started with the project's files in force.
+        let switch = ProjectSwitch::needed(&*self.eq.program, order.trusted)
+            .map_err(|e| StartError::new(e.to_string()))?;
         let launch = match order.at {
             WorkerAt::Pipes => {
-                let command = self
+                let mut command = self
                     .eq
                     .program
                     .command(&spec)
                     .map_err(|e| StartError::new(e.to_string()))?;
+                if let Some(switch) = &switch {
+                    switch.apply(&mut command);
+                }
                 Launch::new(
                     LaunchKind::Child,
                     &engine,
@@ -476,11 +485,14 @@ impl Shared {
                     settings,
                     approval_prompt: false,
                 };
-                let command = self
+                let mut command = self
                     .eq
                     .program
                     .drive_interactive(&request)
                     .map_err(|e| StartError::new(e.to_string()))?;
+                if let Some(switch) = &switch {
+                    switch.apply(&mut command);
+                }
                 Launch::new(LaunchKind::Terminal, &engine, Stdio::Inherit, command)
             }
         };

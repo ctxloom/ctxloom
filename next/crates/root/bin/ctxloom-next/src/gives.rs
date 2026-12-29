@@ -230,6 +230,12 @@ pub(crate) fn input_of(materials: &Materials) -> (loadout::Catalog, Vec<loadout:
     )
 }
 
+/// What the role's profiles give of `materials`: every kind of item, collected, left out and ordered; no text is put together.
+pub(crate) fn loadout_of(materials: &Materials) -> Loadout {
+    let (catalog, profiles) = input_of(materials);
+    loadout::collect(&catalog, &profiles, loadout::by_tag_single_bundle)
+}
+
 /// What a role gives: the loadout whole, and the fragments in blocks, in the order given.
 pub(crate) struct Gives {
     pub loadout: Loadout,
@@ -239,8 +245,7 @@ pub(crate) struct Gives {
 /// What the role's profiles give of `materials`: collected, left out and ordered, every kind of item; its fragments put into words.
 /// `kept` is what a running agent was given before (the names its blocks have).
 pub(crate) fn gives(materials: &Materials, kept: &BTreeMap<String, String>) -> Gives {
-    let (catalog, profiles) = input_of(materials);
-    let loadout = loadout::collect(&catalog, &profiles, loadout::by_tag_single_bundle);
+    let loadout = loadout_of(materials);
     let references: Vec<String> = loadout
         .given()
         .filter(|item| item.kind == Kind::Fragment)

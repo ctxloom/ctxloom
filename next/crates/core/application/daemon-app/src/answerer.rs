@@ -136,6 +136,9 @@ impl Answerer {
         }
         // The guidance is the role's as it is now: a worker that is resumed goes on with what the role says today.
         let mut loadout = facts.loadout.clone();
+        // Whether the person has agreed to the project is the daemon's to say, at every start: a role that cannot be read now is not
+        // trusted, whatever it was at the opening.
+        loadout.trusted = false;
         if let Ok(admitted) = self.core.work.outside.config.admit_degraded(
             &loadout.role,
             std::path::Path::new(&facts.library_folder()),
@@ -143,6 +146,8 @@ impl Answerer {
         ) {
             loadout.guidance = admitted.guidance;
             loadout.fragments = admitted.fragments;
+            loadout.items = admitted.items.iter().map(crate::items::record).collect();
+            loadout.trusted = admitted.trusted;
         }
         if facts.child {
             let (folder, branch) = (facts.folder(), loadout.branch.clone());

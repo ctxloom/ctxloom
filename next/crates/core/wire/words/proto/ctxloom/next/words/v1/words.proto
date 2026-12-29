@@ -55,6 +55,10 @@ message Loadout {
   // addition: empty for a worker opened before this field, and for guidance that does not come from a library). No text and no value
   // that could be a secret: names, places and content ids.
   repeated LoadoutItem items = 15;
+  // Whether the person had agreed to the project when the daemon decided this start (an addition: a record without it reads as not
+  // trusted). Until then the agent's program is started without the project's own settings, and the project's servers and hooks are
+  // held back.
+  bool trusted = 16;
 }
 
 // One item of a role's loadout, in the one shape that the record, the notes of a start and the listings share.

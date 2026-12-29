@@ -79,9 +79,12 @@ pub struct GitWorkerTrees {
 
 impl GitWorkerTrees {
     /// `git` is the runner every command goes through (its environment and
-    /// time limit are the caller's); `fs` reads and writes the base records.
+    /// time limit are the caller's; the policy is always the contained one); `fs` reads and writes the base records.
     pub fn new(git: Runner, fs: Arc<dyn Fs>) -> GitWorkerTrees {
-        GitWorkerTrees { git, fs }
+        GitWorkerTrees {
+            git: git.contained(),
+            fs,
+        }
     }
 
     fn git(&self) -> Git<'_> {

@@ -235,5 +235,5 @@ pub fn answer_of(stream: &str) -> Result<String, ModelFailure> {
 }
 
 #[cfg(test)]
-#[path = "claude_model.test.rs"]
+#[path = "model.test.rs"]
 mod tests;

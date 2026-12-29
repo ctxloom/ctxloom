@@ -561,7 +561,7 @@ pub fn settings(settings: &[wire::Setting], json: bool) -> String {
 }
 
 pub fn pretty(value: &Value) -> String {
-    let mut text = serde_json::to_string_pretty(value).expect("a value is text");
+    let mut text = plain::json(&serde_json::to_string_pretty(value).expect("a value is text"));
     text.push('\n');
     text
 }
@@ -574,7 +574,7 @@ mod tests;
 /// safe by itself, so that a sequence that was cut between two pieces is cut in both: no control character is left to join them.
 pub fn watched_piece(text: &str, json: bool) -> String {
     if json {
-        return format!("{}\n", json!({ "piece": text }));
+        return format!("{}\n", plain::json(&json!({ "piece": text }).to_string()));
     }
     plain::block(text)
 }
@@ -593,7 +593,9 @@ pub fn watched_turn(turn: &wire::WatchedTurn, at_line_start: bool, json: bool) -
         let text = if turn.shown { "" } else { turn.text.as_str() };
         return format!(
             "{}\n",
-            json!({ "turn": { "how": how, "shown": turn.shown, "text": text } })
+            plain::json(
+                &json!({ "turn": { "how": how, "shown": turn.shown, "text": text } }).to_string()
+            )
         );
     }
     let mut out = String::new();

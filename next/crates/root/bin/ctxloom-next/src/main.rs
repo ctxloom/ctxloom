@@ -7,8 +7,6 @@
 mod agent;
 mod brings;
 mod change;
-mod claude_mode;
-mod claude_model;
 mod companions;
 mod daemon;
 mod error;
@@ -20,6 +18,7 @@ mod library;
 mod look;
 mod messages;
 mod person;
+mod program;
 mod project;
 mod real;
 mod runner;

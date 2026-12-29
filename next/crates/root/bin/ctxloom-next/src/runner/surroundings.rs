@@ -7,7 +7,6 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use door_grpc::RunningDoor;
-use engine_claude::Claude;
 use file_system::Fs;
 use worker_host::{Places, WorkerHomes};
 use worker_ports::{StartError, StartOrder};
@@ -18,12 +17,14 @@ pub const DOOR_VARIABLE: &str = "CTXLOOM_DOOR";
 
 /// The files of a worker's home that hold what the entries of servers and hooks hold, which can be a secret's value: the program reads
 /// them at its start and nothing needs them after its run.
-pub const SECRET_FILES: [&str; 2] = [engine_claude::MCP_CONFIG_FILE, engine_claude::HOOKS_FILE];
+pub fn secret_files() -> [&'static str; 2] {
+    crate::program::chosen().secret_files()
+}
 
 /// Removes the files of `home` that can hold secrets: when the run has ended, and again at the next start before it writes its own,
 /// so that a runner that was killed leaves them for no longer than that. A file that is not there is no matter.
 pub fn clear_secret_files(fs: &dyn Fs, home: &std::path::Path) {
-    for file in SECRET_FILES {
+    for file in secret_files() {
         let _ = fs.remove_file(&home.join(file));
     }
 }
@@ -32,7 +33,7 @@ pub struct HostSurroundings {
     pub places: Places,
     pub fs: Arc<dyn Fs>,
     pub homes: WorkerHomes,
-    pub engine: Arc<Claude>,
+    pub engine: Arc<dyn engine_ports::Engine>,
     pub door: Arc<RunningDoor>,
     /// The person's own home, for the link to their login in a worker with a terminal.
     pub user_home: PathBuf,

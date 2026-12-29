@@ -122,7 +122,7 @@ import, with the way to give it. What somebody wrote as an ordinary value into a
   bundle is texts and small scripts, and whatever is larger is a mistake or an attack.
 
 If the bundle brings a server, a hook, a command or a skill, the import shows them in the same words as `ctxloom project trust` and goes on only with the person's yes
-`[inferred]`. A bundle of texts alone needs none. Whether the project is then asked about again as a whole is open (Settings and trust).
+`[inferred]`. A bundle of texts alone needs none. The project is not asked about again as a whole: its yes holds (Settings and trust).
 
 **A move** goes to another project that has a library, and never over a bundle of that name. The bundle is written there, read back and compared, and only then taken away
 here. If the move is killed on the way, the bundle is whole in one place or in both.

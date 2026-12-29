@@ -350,12 +350,12 @@ credential or loosen a protection. Everything else is held back and named: hooks
 the program runs, and a skill can bring hooks), companions that the project registers, the editor command, which program an agent is, turning prompts off, leaving a container. The agent's program reads settings in the project by itself; until then it is
 started without them, by its own switch, and the start says so. A new kind of item or setting is held until
 it is known to be safe. A command of its own, `ctxloom project trust`, shows the user what the project would run, the files that the agent's program reads by itself included, also those of the folder where the agent will work `[inferred]`; the user agrees once for
-the project, and the yes stands in the user's own settings. Letting hooks and
+the project, and the yes stands in the user's own settings; it covers what the project brings later too. Letting hooks and
 servers run without asking was the alternative; opening a stranger's project could then run their code.
 
-The agreement lasts until the user takes it back, whatever those settings say later. Accepted for now: a commit in a
+The agreement lasts until the user takes it back, whatever the project brings later: a changed hook, server, command, skill, script, setting or role, an import, a subfolder and a child's worktree of the project do not undo it (decided 29 December). Accepted: a commit in a
 trusted project can bring a hook that runs unseen. Asking again when what runs has changed, and showing only the
-difference, is wanted later; whether some of it comes sooner is open (Settings and trust). A dependency is different: each new version is shown before its pin moves.
+difference, stays a possible later feature, not built. The one thing that stays unseen and refused: a project that holds more program files than are read. A dependency is different: each new version is shown before its pin moves.
 
 ### Every start is judged anew, in one place `[inferred]`
 A worker can go on for weeks, and its role, the user's settings and her trust in the project can change meanwhile. So one judgement decides whether a

@@ -24,6 +24,7 @@ tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "ti
 
 [dev-dependencies]
 prost.workspace = true
+loadout.workspace = true
 angzarr-store-sqlite.workspace = true
 file-system.workspace = true
 os.workspace = true

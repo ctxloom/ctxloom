@@ -69,6 +69,18 @@ impl DefaultWorker {
         self.live().is_some_and(|live| live.id == run)
     }
 
+    /// A start that goes on without something: told once for the run that lives, which is the one it is about.
+    pub(crate) fn decide_start_noted(&self, fact: &RecordStartNoted) -> RecordStartNotedEmits {
+        match self.lives(&fact.run) && !fact.text.is_empty() {
+            true => StartNoted {
+                run: fact.run.clone(),
+                text: fact.text.clone(),
+            }
+            .into(),
+            false => RecordStartNotedEmits::none(),
+        }
+    }
+
     pub(crate) fn decide_connected(
         &self,
         fact: &RecordRunnerConnected,
@@ -193,7 +205,7 @@ impl DefaultWorker {
             (true, _) => Cause::OnPurpose,
             (false, _) if cleared => Cause::Cleared,
             (false, Ending::Limit) => Cause::Limit,
-            (false, Ending::RecordDamaged) => Cause::RecordDamaged,
+            (false, Ending::RecordDamaged | Ending::GuardLost) => Cause::RecordDamaged,
             (false, Ending::Upgrade) => Cause::Upgrade,
             (false, Ending::OldAgentRuns) => Cause::OldAgentRuns,
             (false, _) => Cause::Crash,

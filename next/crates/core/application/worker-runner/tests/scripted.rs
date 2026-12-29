@@ -43,6 +43,8 @@ struct Counting {
     launches: Arc<AtomicUsize>,
     /// The environment of the command of each launch, by name.
     envs: Arc<std::sync::Mutex<Vec<std::collections::BTreeMap<String, String>>>>,
+    /// The arguments of each launch.
+    args: Arc<std::sync::Mutex<Vec<Vec<String>>>>,
 }
 
 impl RunnerLauncher for Counting {
@@ -55,6 +57,7 @@ impl RunnerLauncher for Counting {
     fn launch_piped(&self, c: &TurnCommand) -> Result<PipedProcess, LaunchFailure> {
         self.launches.fetch_add(1, Ordering::SeqCst);
         self.envs.lock().unwrap().push(c.env.clone());
+        self.args.lock().unwrap().push(c.args.clone());
         self.inner.launch_piped(c)
     }
 }
@@ -66,6 +69,7 @@ struct Rig {
     ending: Arc<Scripted>,
     launches: Arc<AtomicUsize>,
     envs: Arc<std::sync::Mutex<Vec<std::collections::BTreeMap<String, String>>>>,
+    args: Arc<std::sync::Mutex<Vec<Vec<String>>>>,
     wiring: Wiring,
     peer: Option<Peer>,
 }
@@ -85,6 +89,7 @@ impl Rig {
         let (process, peer) = scripted_process();
         let launches = Arc::new(AtomicUsize::new(0));
         let envs = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let args = Arc::new(std::sync::Mutex::new(Vec::new()));
         let record = Arc::new(Recorder::default());
         let ending = Scripted::named(SCRIPTED_PID, "start-1");
         let wiring = Wiring {
@@ -93,6 +98,7 @@ impl Rig {
                 inner: Handing::the(adapt(process)),
                 launches: launches.clone(),
                 envs: envs.clone(),
+                args: args.clone(),
             }),
             ending: ending.clone(),
             surroundings: surroundings(home.path(), agent_env(home.path())),
@@ -107,6 +113,7 @@ impl Rig {
             ending,
             launches,
             envs,
+            args,
             wiring,
             peer: Some(peer),
         }
@@ -1302,4 +1309,36 @@ fn an_agent_that_is_gone_before_it_is_identified_has_started_and_its_exit_is_rea
     assert!(seen
         .iter()
         .any(|x| matches!(x, Seen::AgentExited { code: Some(3), .. })));
+}
+
+/// AGENT-TRUST-001: a start in a project that the person has not agreed to launches the program with its own switch, before every
+/// other argument; one in a project that she has agreed to launches it without.
+#[test]
+fn a_project_that_is_not_trusted_starts_the_program_without_the_projects_own_settings() {
+    for (trusted, switched) in [(false, true), (true, false)] {
+        let mut rig = Rig::new();
+        let body = rig.wiring.body(WorkerAt::Pipes);
+        let mut asked = order(rig.home.path(), WorkerAt::Pipes, "claude");
+        asked.trusted = trusted;
+        body.start(asked).unwrap();
+        let launched = rig.args.lock().unwrap().last().cloned().unwrap();
+        let switch = ["--setting-sources".to_owned(), "user".to_owned()];
+        assert_eq!(
+            launched.starts_with(&switch),
+            switched,
+            "trusted {trusted}: {launched:?}"
+        );
+        // The switch is not twice there, and a trusted launch names no source at all.
+        assert_eq!(
+            launched
+                .iter()
+                .filter(|a| *a == "--setting-sources")
+                .count(),
+            usize::from(switched),
+            "{launched:?}"
+        );
+        let ender = leaves_when_input_ends(rig.peer.take().unwrap());
+        body.stop(Duration::from_secs(10));
+        ender.join().unwrap();
+    }
 }

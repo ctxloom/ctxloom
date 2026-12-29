@@ -17,7 +17,7 @@ use worker_host::{FileLocks, HostEnding, Places, RunnerSpawner};
 use worker_ports::{Refusal, RunId, Setting, WorkerName};
 
 use crate::claude_mode::claude_mode;
-use crate::library::{Found, Libraries};
+use crate::library::{Found, Libraries, Standing};
 use crate::scope::SystemdScope;
 use crate::seams::Seams;
 
@@ -177,6 +177,7 @@ impl FileConfig {
                 fragments: Vec::new(),
                 items: Vec::new(),
                 library_home: String::new(),
+                trusted: false,
                 notes: Vec::new(),
             }),
             Err(Refusal::NoSuchRole { role, mut roles }) => {
@@ -186,9 +187,12 @@ impl FileConfig {
                 match libraries.admit(
                     &role,
                     folder,
-                    settings.allow_prompts_off_on_host,
-                    &settings.library_dir,
-                    &settings.trusted,
+                    &Standing {
+                        allow_prompts_off: settings.allow_prompts_off_on_host,
+                        home: &settings.library_dir,
+                        trusted: &settings.trusted,
+                        allowed_guards: &settings.allow_lost_guards_for,
+                    },
                     degraded,
                 )? {
                     Found::Yes(admitted) => Ok(*admitted),

@@ -72,3 +72,20 @@ fn test_path_helpers() {
     // paths.go IsMetaPath: the bare `.meta.yaml` is no sidecar.
     assert!(!is_meta_path("fragments/..meta.yaml"));
 }
+
+#[test]
+fn a_skills_declared_name_and_description_are_those_of_its_front_matter() {
+    let text = "---\nname: review\ndescription: \"reviews: all of it\"\n---\nBODY\n";
+    assert_eq!(
+        skill_declared(text),
+        ("review".to_string(), "reviews: all of it".to_string())
+    );
+    // Without front matter, or with some that is not YAML, it declares nothing.
+    for text in ["BODY\n", "---\na: [b\n---\nBODY\n", "---\nname: x\n"] {
+        assert_eq!(
+            skill_declared(text),
+            (String::new(), String::new()),
+            "{text}"
+        );
+    }
+}

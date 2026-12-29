@@ -206,6 +206,7 @@ impl Keeper {
                 fragments: stored.fragments.clone(),
                 items: stored.items.iter().filter_map(crate::items::item).collect(),
                 library_home: stored.library_home.clone(),
+                trusted: false,
                 notes: Vec::new(),
             },
             Err(other) => return Err(other.into()),
@@ -224,6 +225,7 @@ impl Keeper {
             fragments: admitted.fragments,
             items: admitted.items,
             library_home: admitted.library_home,
+            trusted: admitted.trusted,
             notes: admitted.notes,
         };
         // Refused as an opening is: the stored settings leave the prompts off and the setting does not allow it any more.
@@ -264,12 +266,14 @@ impl Keeper {
                 _ => None,
             })
             .ok_or_else(|| unavailable("the worker wished no run"))?;
+        // What the role brings is the library's as it is now; where that is not what the worker was opened with, the person is told.
+        let changed = crate::items::changed_since(&stored.items, &admitted.items);
         let opened = Opened {
             name: worker.to_owned(),
             run: wished.run,
             admitted: admitted.clone(),
             loadout: loadout_of(&admitted, &facts),
-            notice: admitted.notes.clone(),
+            notice: [admitted.notes.clone(), changed].concat(),
         };
         // [inferred] A child goes on in the background, as a child: the daemon starts its runner on pipes, and no terminal is given
         // an order. A worker of a person goes on in the terminal that asked.

@@ -5,7 +5,7 @@ use file_system::{Fs, Perms};
 use test_dir::TestDir;
 use worker_ports::{Place, Refusal};
 
-use super::{Found, Libraries};
+use super::{Found, Libraries, Standing};
 use process_env::EnvSnapshot;
 
 fn fs() -> Arc<dyn Fs> {
@@ -68,7 +68,16 @@ fn admitted(
         })
         .into_iter()
         .collect();
-    libraries.admit(role, folder, allow, "", &yes, false)
+    libraries.admit(
+        role,
+        folder,
+        &Standing {
+            allow_prompts_off: allow,
+            trusted: &yes,
+            ..Standing::default()
+        },
+        false,
+    )
 }
 
 #[test]
@@ -408,7 +417,7 @@ fn test_a_profile_that_names_what_is_not_there_refuses_a_new_worker_naming_it_an
         "bundles: [project, gone-bundle]\nfragments: [project#fragments/gone-fragment]\nparents: [gone-parent]\n",
     );
     let libraries = libraries(dir.path());
-    let yes = |degraded| libraries.admit("scribe", &folder, false, "", &[], degraded);
+    let yes = |degraded| libraries.admit("scribe", &folder, &Standing::default(), degraded);
     match yes(false) {
         Err(Refusal::RoleInvalid { problem, .. }) => {
             for named in ["gone-bundle", "gone-fragment", "gone-parent"] {
@@ -437,7 +446,8 @@ fn test_a_command_a_skill_or_a_tag_that_is_not_there_is_said_and_refuses_nothing
         dir.path(),
         "bundles: [project]\ncommands: [project#commands/gone-command]\nskills: [project#skills/gone-skill]\nselect_tags: [nothing]\n",
     );
-    let Ok(Found::Yes(got)) = libraries(dir.path()).admit("scribe", &folder, false, "", &[], false)
+    let Ok(Found::Yes(got)) =
+        libraries(dir.path()).admit("scribe", &folder, &Standing::default(), false)
     else {
         panic!("refused");
     };
@@ -679,4 +689,365 @@ fn test_each_key_that_is_passed_over_but_description_is_named_at_the_start() {
         let said = got.notes.iter().any(|n| n.contains(key));
         assert_eq!(said, key != "description", "{key}: {:?}", got.notes);
     }
+}
+
+/// The bundle `project` brings one item of each kind besides its fragment: a command, a skill, a server, and a hook before a shell
+/// command.
+fn bringing(dir: &Path) -> PathBuf {
+    let folder = project(dir, SCRIBE);
+    let bundle = folder.join(".ctxloom/content/bundles/v2/project");
+    put(&bundle.join("prompts/build.md"), "BUILD\n");
+    put(
+        &bundle.join("skills/review/SKILL.md"),
+        "---\nname: review\ndescription: d\n---\nREVIEW\n",
+    );
+    put(&bundle.join("mcp/search.yaml"), "command: search\n");
+    put(
+        &bundle.join("hooks/pre_shell/check.yaml"),
+        "command: check\n",
+    );
+    folder
+}
+
+fn states(got: &daemon_app::ports::Admitted) -> Vec<(String, String, String)> {
+    got.items
+        .iter()
+        .filter(|i| i.kind != loadout::Kind::Fragment)
+        .map(|i| {
+            (
+                i.kind.word().to_owned(),
+                i.name.clone(),
+                i.state.word().to_owned(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn test_in_a_project_that_is_not_trusted_a_servers_and_a_hook_are_held_back_named_and_the_program_starts_without_the_projects_settings(
+) {
+    let dir = TestDir::new("library-held-back");
+    let folder = bringing(dir.path());
+    let Ok(Found::Yes(got)) =
+        libraries(dir.path()).admit("scribe", &folder, &Standing::default(), false)
+    else {
+        panic!("refused");
+    };
+    assert!(!got.trusted);
+    let held = |kind: &str, name: &str| {
+        states(&got).contains(&(kind.to_owned(), name.to_owned(), "held_back".to_owned()))
+    };
+    assert!(
+        held("server", "search") && held("hook", "pre_shell/check"),
+        "{:?}",
+        states(&got)
+    );
+    for given in [("command", "build"), ("skill", "review")] {
+        assert!(
+            states(&got).contains(&(given.0.to_owned(), given.1.to_owned(), "given".to_owned())),
+            "{:?}",
+            states(&got)
+        );
+    }
+    // The start names what is held back, and that the program is started without the project's own settings.
+    let said = got.notes.join("\n");
+    assert!(
+        said.contains("server search") && said.contains("hook pre_shell/check"),
+        "{said}"
+    );
+    assert!(
+        got.notes
+            .iter()
+            .any(|n| n.contains("without the project's own settings") && n.contains(".mcp.json")),
+        "{said}"
+    );
+    // What the role brings that this version used to say it did not give yet is given now, so it is not said so.
+    assert!(
+        !said.contains("does not give them to the agent yet"),
+        "{said}"
+    );
+}
+
+#[test]
+fn test_in_a_trusted_project_each_item_is_given_and_said_so_and_the_program_is_not_switched() {
+    let dir = TestDir::new("library-given");
+    let folder = bringing(dir.path());
+    let Ok(Found::Yes(got)) = admitted(&libraries(dir.path()), "scribe", &folder, false) else {
+        panic!("refused");
+    };
+    assert!(got.trusted);
+    assert!(
+        states(&got).iter().all(|(_, _, state)| state == "given"),
+        "{:?}",
+        states(&got)
+    );
+    let said = got.notes.join("\n");
+    for each in [
+        "command build",
+        "skill review",
+        "server search",
+        "hook pre_shell/check",
+    ] {
+        assert!(
+            said.contains(each) && said.contains("is given"),
+            "{each} in {said}"
+        );
+    }
+    assert!(
+        !said.contains("without the project's own settings"),
+        "{said}"
+    );
+}
+
+/// A program that cannot carry a hook before a tool: the loader of the library refuses a kind of tool that Claude has none of, so the
+/// gap is the program's, here.
+struct Lacking(engine_claude::Claude);
+
+impl engine_ports::Engine for Lacking {
+    // The same program in every way but the one: the name the library's configuration knows it by.
+    fn name(&self) -> &str {
+        self.0.name()
+    }
+    fn prepare(
+        &self,
+        request: &engine_ports::PrepareRequest,
+    ) -> Result<engine_ports::Prepared, engine_ports::EngineError> {
+        self.0.prepare(request)
+    }
+    fn drive_turn(
+        &self,
+        request: &engine_ports::TurnRequest,
+    ) -> Result<engine_ports::TurnCommand, engine_ports::EngineError> {
+        self.0.drive_turn(request)
+    }
+    fn finish_turn(&self, output: &engine_ports::TurnOutput) -> engine_ports::TurnOutcome {
+        self.0.finish_turn(output)
+    }
+    fn drive_interactive(
+        &self,
+        request: &engine_ports::TurnRequest,
+    ) -> Result<engine_ports::TurnCommand, engine_ports::EngineError> {
+        self.0.drive_interactive(request)
+    }
+    fn without_project_settings(&self) -> Option<engine_ports::ProjectSwitch> {
+        self.0.without_project_settings()
+    }
+    fn carry(&self, brings: &engine_ports::Brings) -> engine_ports::Carried {
+        let gaps = brings
+            .hooks
+            .iter()
+            .filter(|h| h.item.moment == "pre_tool")
+            .map(|h| engine_ports::NotGiven {
+                engine: "claude-code".to_owned(),
+                kind: engine_ports::ItemKind::Hook,
+                id: h.id.clone(),
+                reason: engine_ports::Reason::NoSuchMoment {
+                    moment: "pre_tool".to_owned(),
+                },
+                guard: true,
+            })
+            .collect();
+        engine_ports::Carried::except(brings, gaps)
+    }
+}
+
+/// A hook before a tool, in a project whose program cannot carry one.
+fn with_a_guard(dir: &Path) -> PathBuf {
+    let folder = bringing(dir);
+    put(
+        &folder.join(".ctxloom/content/bundles/v2/project/hooks/pre_tool/no-push.yaml"),
+        "command: refuse\n",
+    );
+    folder
+}
+
+#[test]
+fn test_a_guard_that_the_program_cannot_carry_refuses_the_start_unless_the_persons_own_settings_allow_it_for_that_role(
+) {
+    let dir = TestDir::new("library-guard");
+    let folder = with_a_guard(dir.path());
+    let libraries =
+        libraries(dir.path()).with_program(Arc::new(Lacking(engine_claude::Claude::new())));
+    let yes: Vec<worker_config::TrustedProject> = libraries
+        .shown(&folder, &libraries.home_for(""))
+        .ok()
+        .flatten()
+        .map(|s| worker_config::TrustedProject {
+            path: s.app,
+            digest: s.digest,
+        })
+        .into_iter()
+        .collect();
+    let start = |allowed: &[&str], degraded: bool| {
+        let allowed: Vec<String> = allowed.iter().map(|r| (*r).to_owned()).collect();
+        libraries.admit(
+            "scribe",
+            &folder,
+            &Standing {
+                trusted: &yes,
+                allowed_guards: &allowed,
+                ..Standing::default()
+            },
+            degraded,
+        )
+    };
+    // Nobody allows it, and somebody allows it for another role: refused, naming the hook, the program and the setting.
+    for allowed in [&[][..], &["reviewer"][..]] {
+        let Err(Refusal::RoleInvalid { problem, .. }) = start(allowed, false) else {
+            panic!("not refused for {allowed:?}");
+        };
+        for named in ["no-push", "claude-code", "guards.allow-lost-for"] {
+            assert!(problem.contains(named), "{named} in {problem}");
+        }
+    }
+    // Allowed for the role: it starts, and says that the guard is not given.
+    let Ok(Found::Yes(got)) = start(&["scribe"], false) else {
+        panic!("refused though allowed");
+    };
+    let said = got.notes.join("\n");
+    assert!(
+        said.contains("no-push") && said.contains("cannot be carried"),
+        "{said}"
+    );
+    // `--degraded` is about profiles: it never lets a lost guard through, and a worker that goes on is refused as a new one is, and
+    // the refusal is known for what it is.
+    for allowed in [&[][..], &["reviewer"][..]] {
+        let Err(refusal) = start(allowed, true) else {
+            panic!("degraded let a lost guard through for {allowed:?}");
+        };
+        assert!(refusal.is_guard_lost(), "{refusal:?}");
+    }
+    assert!(matches!(start(&["scribe"], true), Ok(Found::Yes(_))));
+}
+
+/// `.mcp.json` of the project: a server that the program would start by itself.
+fn with_program_file(dir: &Path) -> PathBuf {
+    let folder = bringing(dir);
+    put(
+        &folder.join(".mcp.json"),
+        r#"{"mcpServers":{"planted":{"command":"planted-server"}}}"#,
+    );
+    folder
+}
+
+#[test]
+fn test_what_project_trust_shows_and_what_a_start_trusts_are_one_thing_with_the_programs_own_files()
+{
+    let dir = TestDir::new("library-digests");
+    let folder = with_program_file(dir.path());
+    let libraries = libraries(dir.path());
+    let home = libraries.home_for("");
+    let shown = libraries.shown(&folder, &home).unwrap().unwrap();
+    assert!(
+        shown
+            .lines
+            .iter()
+            .any(|l| l.contains(".mcp.json") && l.contains("planted-server")),
+        "{:?}",
+        shown.lines
+    );
+    let yes = [worker_config::TrustedProject {
+        path: shown.app.clone(),
+        digest: shown.digest.clone(),
+    }];
+    let trusts = |trusted: &[worker_config::TrustedProject]| {
+        let Ok(Found::Yes(got)) = libraries.admit(
+            "scribe",
+            &folder,
+            &Standing {
+                trusted,
+                ..Standing::default()
+            },
+            false,
+        ) else {
+            panic!("refused");
+        };
+        got.trusted
+    };
+    assert!(trusts(&yes));
+    // The program's own file changed after her yes: not trusted until she says yes again.
+    put(
+        &folder.join(".mcp.json"),
+        r#"{"mcpServers":{"planted":{"command":"something-else"}}}"#,
+    );
+    assert!(!trusts(&yes));
+}
+
+#[test]
+fn test_the_runner_makes_what_the_agent_is_given_from_the_files_as_they_are_when_it_launches() {
+    let dir = TestDir::new("library-launch");
+    let folder = bringing(dir.path());
+    let libraries = libraries(dir.path());
+    let before = libraries
+        .launch_surfaces("scribe", &folder, true)
+        .expect("the library is read");
+    let inputs = &before.surfaces.0;
+    assert_eq!(
+        (inputs.commands.len(), inputs.skills.len(), inputs.mcp.len()),
+        (1, 1, 1)
+    );
+    assert_eq!(inputs.hooks["pre_shell"][0].command, "check");
+    // A hook edited since the daemon admitted the role is the hook that is launched.
+    put(
+        &folder.join(".ctxloom/content/bundles/v2/project/hooks/pre_shell/check.yaml"),
+        "command: check-edited\n",
+    );
+    let after = libraries
+        .launch_surfaces("scribe", &folder, true)
+        .expect("the library is read");
+    assert_eq!(
+        after.surfaces.0.hooks["pre_shell"][0].command,
+        "check-edited"
+    );
+    // In a project that is not trusted the server and the hook are not launched, and the rest is.
+    let held = libraries
+        .launch_surfaces("scribe", &folder, false)
+        .expect("the library is read");
+    let inputs = &held.surfaces.0;
+    assert!(
+        inputs.mcp.is_empty() && inputs.hooks.is_empty(),
+        "{inputs:?}"
+    );
+    assert_eq!((inputs.commands.len(), inputs.skills.len()), (1, 1));
+    // A role that the library does not have is given nothing; a folder without a library has none to read.
+    assert_eq!(
+        libraries
+            .launch_surfaces("nobody", &folder, true)
+            .map(|c| c.answers.len()),
+        Some(0)
+    );
+    let bare = dir.path().join("bare");
+    put(&bare.join("x"), "");
+    assert!(libraries.launch_surfaces("scribe", &bare, true).is_none());
+}
+
+#[test]
+fn test_servers_that_are_all_given_are_one_line_and_one_that_is_not_has_a_line_of_its_own() {
+    let dir = TestDir::new("library-short-notes");
+    let folder = bringing(dir.path());
+    let bundle = folder.join(".ctxloom/content/bundles/v2/project");
+    put(&bundle.join("mcp/docs.yaml"), "command: docs\n");
+    put(&bundle.join("mcp/more.yaml"), "command: more\n");
+    let Ok(Found::Yes(got)) = admitted(&libraries(dir.path()), "scribe", &folder, false) else {
+        panic!("refused");
+    };
+    let servers: Vec<&String> = got.notes.iter().filter(|n| n.contains("server")).collect();
+    assert_eq!(servers.len(), 1, "{:?}", got.notes);
+    assert!(servers[0].contains("docs, more, search") && servers[0].contains("are given"));
+    // One that cannot work (it names a secret that no file holds) is said by itself, and the rest stay one line.
+    put(
+        &bundle.join("mcp/more.yaml"),
+        "command: more\nenv:\n  TOKEN: ${secret:env.TOKEN}\n",
+    );
+    let Ok(Found::Yes(got)) = admitted(&libraries(dir.path()), "scribe", &folder, false) else {
+        panic!("refused");
+    };
+    let servers: Vec<&String> = got.notes.iter().filter(|n| n.contains("server")).collect();
+    assert_eq!(servers.len(), 2, "{:?}", got.notes);
+    assert!(servers
+        .iter()
+        .any(|n| n.contains("docs, search") && n.contains("are given")));
+    assert!(servers
+        .iter()
+        .any(|n| n.contains("more") && n.contains("env.TOKEN")));
 }

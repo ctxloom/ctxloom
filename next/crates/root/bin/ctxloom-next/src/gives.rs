@@ -214,13 +214,22 @@ pub(crate) fn input_of(materials: &Materials) -> (loadout::Catalog, Vec<loadout:
             ..loadout::Profile::default()
         });
     }
+    let mut own: Vec<loadout::Bundle> = Vec::new();
     for (i, resolved) in materials.profiles.iter().enumerate() {
         let missing = materials
             .missing_parents
             .get(i)
             .map_or(&[][..], Vec::as_slice);
-        profiles.push(profile_of(catalog, resolved, missing));
+        let mut profile = profile_of(catalog, resolved, missing);
+        // The hooks that a profile itself brings are given with it, as a bundle of its own (`profile:<name>`).
+        if let Some(bundle) = hooks_of_profile(resolved) {
+            profile.bundles.push(bundle.reference.clone());
+            own.push(bundle);
+        }
+        profiles.push(profile);
     }
+    let mut bundles: Vec<loadout::Bundle> = bundles;
+    bundles.extend(own);
     (
         loadout::Catalog {
             bundles,
@@ -228,6 +237,44 @@ pub(crate) fn input_of(materials: &Materials) -> (loadout::Catalog, Vec<loadout:
         },
         profiles,
     )
+}
+
+/// The name of the pseudo bundle that holds the hooks of the profile `name`.
+pub(crate) fn profile_bundle(name: &str) -> String {
+    format!("profile:{name}")
+}
+
+/// The hooks that a profile brings by itself, by moment and place within it (`pre_shell/1`), as a bundle that holds nothing else; none
+/// where it brings none.
+fn hooks_of_profile(resolved: &ResolvedProfile) -> Option<loadout::Bundle> {
+    let hooks: Vec<Piece> = resolved
+        .hooks
+        .read()
+        .unified
+        .iter()
+        .flat_map(|(event, hooks)| {
+            hooks.iter().enumerate().map(move |(at, h)| {
+                let args = h.args.join("\u{1}");
+                Piece {
+                    name: format!("{event}/{}", at + 1),
+                    id: id_of(&[event, &h.command, &args, &h.prompt, &h.tool]),
+                    ..Piece::default()
+                }
+            })
+        })
+        .collect();
+    (!hooks.is_empty()).then(|| loadout::Bundle {
+        reference: profile_bundle(&resolved.name),
+        source: "profile".to_owned(),
+        hooks,
+        ..loadout::Bundle::default()
+    })
+}
+
+/// What the role's profiles give of `materials`: every kind of item, collected, left out and ordered; no text is put together.
+pub(crate) fn loadout_of(materials: &Materials) -> Loadout {
+    let (catalog, profiles) = input_of(materials);
+    loadout::collect(&catalog, &profiles, loadout::by_tag_single_bundle)
 }
 
 /// What a role gives: the loadout whole, and the fragments in blocks, in the order given.
@@ -239,8 +286,7 @@ pub(crate) struct Gives {
 /// What the role's profiles give of `materials`: collected, left out and ordered, every kind of item; its fragments put into words.
 /// `kept` is what a running agent was given before (the names its blocks have).
 pub(crate) fn gives(materials: &Materials, kept: &BTreeMap<String, String>) -> Gives {
-    let (catalog, profiles) = input_of(materials);
-    let loadout = loadout::collect(&catalog, &profiles, loadout::by_tag_single_bundle);
+    let loadout = loadout_of(materials);
     let references: Vec<String> = loadout
         .given()
         .filter(|item| item.kind == Kind::Fragment)

@@ -6,6 +6,7 @@ mod asks;
 mod clear;
 mod facts;
 mod given;
+mod gives;
 mod library;
 mod limits;
 mod more;
@@ -88,6 +89,7 @@ fn table() -> &'static [Sentence] {
         // The specific first: what looks at (then), what does (when), and last what sets up, whose "its agent ..." takes the rest.
         library::add(&mut table);
         profiles::add(&mut table);
+        gives::add(&mut table);
         titles::add(&mut table);
         clear::add(&mut table);
         upgrades::add(&mut table);

@@ -211,6 +211,7 @@ pub fn order(dir: &Path, at: WorkerAt, program: &str) -> StartOrder {
         door: DoorAddress::new("http://127.0.0.1:1", "r.secret-key"),
         continues: Vec::new(),
         ask_wait: std::time::Duration::ZERO,
+        trusted: true,
     }
 }
 

@@ -21,6 +21,20 @@ pub struct HeldBack {
 }
 
 impl Library {
+    /// The values that the secrets overlay of the server `server` of the bundle `bundle` holds, by `<map>.<name>` (`env.TOKEN`): none
+    /// where the bundle has no overlay for it. The caller that launches an agent puts them where they belong, and nowhere else.
+    pub fn server_secrets(
+        &self,
+        bundle: &str,
+        server: &str,
+    ) -> Result<Option<std::collections::BTreeMap<String, String>>, AppError> {
+        Ok(self
+            .content
+            .secret_overlay(bundle, server)
+            .map_err(AppError::Cause)?
+            .map(|text| library::mcp_secrets::parse_overlay(&text)))
+    }
+
     /// What trusting this project would allow: each project-only setting
     /// its own layer says, then its own `ctxloom` bundle, where it has one.
     /// Outside a project, nothing. A layer that does not read is refused as

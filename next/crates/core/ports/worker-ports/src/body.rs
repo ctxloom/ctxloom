@@ -57,6 +57,9 @@ pub struct StartOrder {
     /// How long an ask of the agent may wait for the person (the setting `ask.wait`, as the order said): the agent's program is told to
     /// wait as long. Zero: not told, and the program's own limit stands.
     pub ask_wait: std::time::Duration,
+    /// Whether the person has agreed to the project the agent works in, as the daemon decided it for this start. Not trusted (the
+    /// default of a start that does not say): the program is started without the project's own settings, by its own switch.
+    pub trusted: bool,
 }
 
 /// One message to give the agent. The caller has recorded it already.

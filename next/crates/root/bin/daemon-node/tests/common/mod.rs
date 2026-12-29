@@ -249,6 +249,11 @@ pub struct FakeConfig {
     pub allow_prompts_off: AtomicBool,
     /// What a role that has its prompts off is told to be, whatever the setting: for a refusal that comes after the tree.
     pub claim_prompts_on: AtomicBool,
+    /// Whether the person has agreed to the project: what the roles of a library are admitted as, and which state their server has.
+    pub trusted: AtomicBool,
+    /// What the library says now of what the roles give: the fragment `testing` is gone from it, or a guard cannot be carried.
+    pub testing_gone: AtomicBool,
+    pub guard_lost: AtomicBool,
     /// The model that makes titles: none unless a test names one, so that the other tests see no call.
     pub title_model: Mutex<String>,
     /// The folders that roles were asked for in, in order: where the daemon looked for each library.
@@ -292,14 +297,53 @@ impl Config for FakeConfig {
 
     fn admit(&self, role: &str, folder: &std::path::Path) -> Result<Admitted, Refusal> {
         self.asked_in.lock().unwrap().push(folder.to_path_buf());
+        if self.guard_lost.load(Ordering::SeqCst) && role != "bold" {
+            return Err(Refusal::RoleInvalid {
+                role: role.to_owned(),
+                file: "config.yaml".to_owned(),
+                key: format!("agents.{role}.hooks"),
+                allowed: Vec::new(),
+                problem: format!(
+                    "{}: the hook no-push cannot be carried",
+                    worker_ports::GUARD_LOST
+                ),
+            });
+        }
         match role {
             "dev" | "planner" | "shared" => Ok(Admitted {
                 role: Self::role(role),
                 guidance: format!("be the {role}"),
                 prompts_off: false,
                 fragments: Vec::new(),
-                items: Vec::new(),
+                // A server of the project: given where the person has agreed to the project, held back where she has not.
+                items: vec![
+                    loadout::Item {
+                        kind: loadout::Kind::Fragment,
+                        name: "testing".to_owned(),
+                        bundle: "ctxloom+local:project".to_owned(),
+                        source: "project".to_owned(),
+                        id: "id-of-testing".to_owned(),
+                        state: match self.testing_gone.load(Ordering::SeqCst) {
+                            true => loadout::State::Missing,
+                            false => loadout::State::Given,
+                        },
+                        reason: loadout::Reason::None,
+                    },
+                    loadout::Item {
+                        kind: loadout::Kind::Server,
+                        name: "search".to_owned(),
+                        bundle: "ctxloom+local:project".to_owned(),
+                        source: "project".to_owned(),
+                        id: "id-of-search".to_owned(),
+                        state: match self.trusted.load(Ordering::SeqCst) {
+                            true => loadout::State::Given,
+                            false => loadout::State::HeldBack,
+                        },
+                        reason: loadout::Reason::None,
+                    },
+                ],
                 library_home: "/the/daemons/home/.ctxloom".to_owned(),
+                trusted: self.trusted.load(Ordering::SeqCst),
                 notes: Vec::new(),
             }),
             // A role whose guidance is one byte more than a text may be.
@@ -311,6 +355,7 @@ impl Config for FakeConfig {
                 fragments: Vec::new(),
                 items: Vec::new(),
                 library_home: String::new(),
+                trusted: false,
                 notes: vec!["the project is not trusted".to_owned()],
             }),
             "windy" => Ok(Admitted {
@@ -320,6 +365,7 @@ impl Config for FakeConfig {
                 fragments: Vec::new(),
                 items: Vec::new(),
                 library_home: String::new(),
+                trusted: false,
                 notes: Vec::new(),
             }),
             "bold" => Ok(Admitted {
@@ -329,6 +375,7 @@ impl Config for FakeConfig {
                 fragments: Vec::new(),
                 items: Vec::new(),
                 library_home: String::new(),
+                trusted: false,
                 notes: Vec::new(),
             }),
             other => Err(Refusal::NoSuchRole {
@@ -679,6 +726,9 @@ impl World {
             config: Arc::new(FakeConfig {
                 allow_prompts_off: AtomicBool::new(false),
                 claim_prompts_on: AtomicBool::new(false),
+                trusted: AtomicBool::new(false),
+                testing_gone: AtomicBool::new(false),
+                guard_lost: AtomicBool::new(false),
                 title_model: Mutex::new(String::new()),
                 asked_in: Mutex::default(),
             }),

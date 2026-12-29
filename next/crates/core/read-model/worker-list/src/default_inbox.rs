@@ -5,7 +5,7 @@
 use angzarr_store_sqlite::sqlx::{self, Row as _, SqlitePool};
 use worker::domain::{
     AskEnded, AskHow, AskRaised, MessageAccepted, MessageMaybeLost, RunEnded, RunWished,
-    WorkerClosed, WorkerGivenUp, WorkerOpened,
+    StartNoted, WorkerClosed, WorkerGivenUp, WorkerOpened,
 };
 
 use crate::domain::*;
@@ -195,7 +195,10 @@ impl Inbox for DefaultInbox {
     }
 
     async fn run_ended(&mut self, e: &RunEnded, ctx: &ProjectionContext) -> Result<(), Bug> {
-        if matches!(e.ending, Ending::RecordDamaged | Ending::OldAgentRuns) {
+        if matches!(
+            e.ending,
+            Ending::RecordDamaged | Ending::OldAgentRuns | Ending::GuardLost
+        ) {
             // A notice, which ends when a run is wished for the worker again (what the person did about it, or a wake).
             let what = e.detail.clone();
             self.entry(ctx, &e.run, NOTICE, None, what.clone(), what)
@@ -213,6 +216,14 @@ impl Inbox for DefaultInbox {
     ) -> Result<(), Bug> {
         self.perhaps_lost(ctx, std::slice::from_ref(&e.message), e.given_twice)
             .await
+    }
+
+    /// A worker that goes on without what it was opened with: a notice, which ends when a run is wished for the worker again, like the
+    /// others. What is shown is names only.
+    async fn start_noted(&mut self, e: &StartNoted, ctx: &ProjectionContext) -> Result<(), Bug> {
+        self.entry(ctx, &e.run, NOTICE, None, e.text.clone(), e.text.clone())
+            .await
+            .map(drop)
     }
 
     async fn worker_given_up(

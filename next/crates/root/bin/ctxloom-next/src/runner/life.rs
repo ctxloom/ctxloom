@@ -43,6 +43,7 @@ use worker_ports::{
 };
 use worker_runner::{settle, ChildEnv, Equipment, Leftovers, RunnerBody, Trouble, TurnAfter};
 
+use super::brought::Brought;
 use super::conversations::ClaudeConversations;
 use super::notices::{Listener, Notices};
 use super::store::{self, Parts, Shop};
@@ -1013,6 +1014,17 @@ fn claude_here(host: &Host<'_>) -> Claude {
     }
 }
 
+/// What the role brings besides its guidance, made from the library's files by this process at the launch: nothing of it, and no secret
+/// that a server's entry holds, travels with the order or stands in an event.
+fn brought_of(host: &Host<'_>, order: &Order) -> Option<Brought> {
+    order.loadout.as_ref().map(|loadout| {
+        Brought::of(
+            crate::real::libraries_of(&host.fs, host.env, &loadout.library_home),
+            loadout,
+        )
+    })
+}
+
 /// The body of this run's agent, on what the host has: Claude's adapter, the real launcher and ending, the door's record.
 fn make_body(
     host: &Host<'_>,
@@ -1020,6 +1032,7 @@ fn make_body(
     one_off: bool,
     record: Arc<dyn worker_ports::RunRecord>,
     door: &Arc<door_grpc::RunningDoor>,
+    brought: Option<Brought>,
 ) -> Arc<RunnerBody> {
     let user_home = host.env.home().map_or_else(PathBuf::new, PathBuf::from);
     let equipment = Equipment {
@@ -1038,6 +1051,7 @@ fn make_body(
             door: Arc::clone(door),
             user_home,
             more: host.agent_env.clone(),
+            brought,
         }),
         record,
         moments: Arc::clone(&host.seams.moments),
@@ -1350,7 +1364,8 @@ async fn go(args: Args, host: Host<'_>) -> Result<Ended, Failure> {
     let address: DoorAddress = door.address();
 
     let record = gathered(&host, &facts, &tail, &desk, &args.run);
-    let body = make_body(&host, args.at, args.one_off, record, &door);
+    let brought = brought_of(&host, &order);
+    let body = make_body(&host, args.at, args.one_off, record, &door, brought);
     // What the agent's hooks report is read by the program's adapter, and told to the body: a terminal's turns are known by it alone.
     let _ = hooks.set(body_hooks(&host, &args, &order, &body, &app).await);
     let signalled = Arc::new(std::sync::Mutex::new(None));

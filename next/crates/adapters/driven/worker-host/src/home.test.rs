@@ -120,6 +120,7 @@ fn order(at: WorkerAt, directory: &Path) -> StartOrder {
         door: DoorAddress::new("http://127.0.0.1:1", "r.key"),
         continues: Vec::new(),
         ask_wait: std::time::Duration::ZERO,
+        trusted: true,
     }
 }
 
@@ -172,6 +173,39 @@ fn the_adapter_is_asked_for_this_workers_home() {
         .make(&adapter, &order(WorkerAt::Pipes, &work), &rig.user)
         .unwrap();
     assert!(!adapter.asked().interactive);
+}
+
+/// What a role brings besides its guidance reaches the adapter with the home it is asked for, and a start that brings nothing asks for
+/// none.
+#[test]
+fn what_the_role_brings_is_handed_to_the_adapter_with_the_home() {
+    let rig = rig();
+    let adapter = Adapter::saying(vec![]);
+    let work = rig.tmp.path().join("work");
+    rig.homes
+        .make(&adapter, &order(WorkerAt::Pipes, &work), &rig.user)
+        .unwrap();
+    assert_eq!(adapter.asked().surfaces, LaunchSurfaces::default());
+    let mut brought = surface_ports::Inputs::default();
+    brought.mcp.push(surface_ports::McpServer {
+        name: "search".to_owned(),
+        command: "search".to_owned(),
+        ..surface_ports::McpServer::default()
+    });
+    brought.commands.push(surface_ports::Command {
+        name: "project/build".to_owned(),
+        description: String::new(),
+        body: "BUILD".to_owned(),
+    });
+    rig.homes
+        .make_with(
+            &adapter,
+            &order(WorkerAt::Pipes, &work),
+            &rig.user,
+            LaunchSurfaces(brought.clone()),
+        )
+        .unwrap();
+    assert_eq!(adapter.asked().surfaces, LaunchSurfaces(brought));
 }
 
 /// What the adapter says is written under the home, nested, and private: it may hold the person's own settings.

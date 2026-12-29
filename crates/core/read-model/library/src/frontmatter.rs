@@ -37,6 +37,22 @@ pub fn split_front_matter(raw: &str) -> Option<Split<'_>> {
 
 const FENCE: &str = "---";
 
+/// The `name` and the `description` that a skill's `SKILL.md` declares in its front matter (each empty where it says none, or where
+/// there is no front matter or it does not read as YAML).
+pub fn skill_declared(raw: &str) -> (String, String) {
+    let Some(meta) = split_front_matter(raw).and_then(|split| angzarr_yaml::parse(split.meta).ok())
+    else {
+        return (String::new(), String::new());
+    };
+    let field = |key: &str| {
+        meta.get(key)
+            .and_then(angzarr_yaml::Value::as_str)
+            .unwrap_or_default()
+            .to_owned()
+    };
+    (field("name"), field("description"))
+}
+
 /// `text` past its first line, when that line is a fence.
 fn cut_fence(text: &str) -> Option<&str> {
     let end = text.find('\n')?;

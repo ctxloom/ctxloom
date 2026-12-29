@@ -43,6 +43,17 @@ impl From<DoorError> for PersonFailure {
 /// What a keeper answers.
 pub type Reply<T> = Result<T, PersonFailure>;
 
+/// What a refusal's `problem` begins with when a hook that can forbid something, which the role's program cannot carry, refuses the
+/// start: the daemon tells a worker that goes on from a start that is refused for another reason by it.
+pub const GUARD_LOST: &str = "guard-not-carried";
+
+impl Refusal {
+    /// Whether a lost guard is why this refusal was made.
+    pub fn is_guard_lost(&self) -> bool {
+        matches!(self, Refusal::RoleInvalid { problem, .. } if problem.starts_with(GUARD_LOST))
+    }
+}
+
 /// A refusal: the reason and the names that a sentence of it needs.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Refusal {

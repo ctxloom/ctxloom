@@ -50,6 +50,7 @@ fn order(wiring: &Wiring, event: &RunBegun) -> StartOrder {
         door: wiring.door.clone(),
         // The agent goes on with the turn that took them by itself; for a turn that is over there is nothing to go on with.
         ask_wait: wiring.ask_wait,
+        trusted: event.loadout.trusted,
         continues: event
             .taken
             .iter()

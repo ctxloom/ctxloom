@@ -55,6 +55,10 @@ message Loadout {
   // addition: empty for a worker opened before this field, and for guidance that does not come from a library). No text and no value
   // that could be a secret: names, places and content ids.
   repeated LoadoutItem items = 15;
+  // Whether the person had agreed to the project when the daemon decided this start (an addition: a record without it reads as not
+  // trusted). Until then the agent's program is started without the project's own settings, and the project's servers and hooks are
+  // held back.
+  bool trusted = 16;
 }
 
 // One item of a role's loadout, in the one shape that the record, the notes of a start and the listings share.
@@ -94,6 +98,9 @@ enum Ending {
   // The run's runner found the agent of an earlier run of the worker still running where ctxloom cannot end it, and started nothing: it is
   // waited for by its exit, and the person is told where it runs.
   ENDING_OLD_AGENT_RUNS = 62;
+  // The run did not go on: a hook that can forbid something, which the role's program cannot carry, would have been lost. Nothing starts
+  // until the person has dealt with it (an addition).
+  ENDING_GUARD_LOST = 63;
 }
 
 // How a turn ended.

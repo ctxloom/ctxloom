@@ -8,7 +8,7 @@ use test_dir::TestDir;
 use worker_config::TrustedProject;
 
 use super::digest_of;
-use crate::library::{Found, Libraries};
+use crate::library::{Found, Libraries, Standing};
 
 fn fs() -> Arc<dyn Fs> {
     Arc::new(file_system::Os::new(os::host(), Path::new("/")).unwrap())
@@ -75,7 +75,16 @@ fn admit(
     role: &str,
     trusted: &[TrustedProject],
 ) -> Box<daemon_app::ports::Admitted> {
-    match libraries.admit(role, folder, true, "", trusted, false) {
+    match libraries.admit(
+        role,
+        folder,
+        &Standing {
+            allow_prompts_off: true,
+            trusted,
+            ..Standing::default()
+        },
+        false,
+    ) {
         Ok(Found::Yes(admitted)) => {
             let _ = dir;
             admitted
@@ -178,17 +187,15 @@ fn what_is_shown_names_the_servers_and_hooks_and_not_ctxlooms_own_callbacks() {
         "ctxloom's own callbacks: {text}"
     );
     assert_eq!(shown.digest, digest_of(&shown.lines));
-    // What the role brings that this version does not give is said at the start, one thing to a line.
+    // What the role brings is said at the start, one thing to a line, and in a project that is not trusted the server and the hook are
+    // held back.
     let got = admit(&libraries(dir.path()), dir.path(), &folder, "scribe", &[]);
     let said = got.notes.join("\n");
-    assert!(
-        said.contains("does not give them to the agent yet"),
-        "{said}"
-    );
     assert!(
         said.contains("server search") && said.contains("hook pre_shell"),
         "{said}"
     );
+    assert!(said.contains("held back"), "{said}");
 }
 
 #[test]
@@ -236,7 +243,7 @@ fn the_permissions_of_a_role_that_the_persons_own_library_has_count_without_a_ye
     let got = admit(&libraries(dir.path()), dir.path(), &folder, "mine", &[]);
     assert!(got.prompts_off, "the person's own words need no yes");
     assert!(
-        got.notes.iter().all(|n| !n.contains("not trusted")),
+        got.notes.iter().all(|n| !n.contains("does not count")),
         "{:?}",
         got.notes
     );
@@ -272,7 +279,15 @@ fn an_env_or_a_command_of_a_role_is_refused_by_its_key_and_never_passed_over() {
             &home(dir.path()).join("library/config.yaml"),
             &format!("schema_version: 10\nagents:\n  mine:\n    engine: claude-code\n    profiles: [writing]\n    runtime: host\n{extra}"),
         );
-        let got = libraries(dir.path()).admit("mine", &folder, true, "", &[], false);
+        let got = libraries(dir.path()).admit(
+            "mine",
+            &folder,
+            &Standing {
+                allow_prompts_off: true,
+                ..Standing::default()
+            },
+            false,
+        );
         match got {
             Err(worker_ports::Refusal::RoleInvalid {
                 key: said, problem, ..
@@ -318,7 +333,15 @@ fn a_project_whose_shortened_path_is_the_end_of_the_home_librarys_is_still_the_p
         Some(dir.path().join("account")),
         dir.path().join("tmp"),
     );
-    let got = match libraries.admit("scribe", &folder, true, "", &[], false) {
+    let got = match libraries.admit(
+        "scribe",
+        &folder,
+        &Standing {
+            allow_prompts_off: true,
+            ..Standing::default()
+        },
+        false,
+    ) {
         Ok(Found::Yes(got)) => got,
         other => panic!("{:?}", other.err()),
     };
@@ -378,7 +401,16 @@ fn refused_key(
     role: &str,
     trusted: &[TrustedProject],
 ) -> Option<(String, String)> {
-    match libraries.admit(role, folder, true, "", trusted, false) {
+    match libraries.admit(
+        role,
+        folder,
+        &Standing {
+            allow_prompts_off: true,
+            trusted,
+            ..Standing::default()
+        },
+        false,
+    ) {
         Err(worker_ports::Refusal::RoleInvalid { key, problem, .. }) => Some((key, problem)),
         Err(other) => panic!("{other:?}"),
         Ok(_) => None,
@@ -516,7 +548,7 @@ fn project_trust_shows_what_the_programs_own_files_would_run_and_a_change_asks_a
     let libraries = libraries(dir.path());
     let program = engine_claude::Claude::new();
     let before = libraries
-        .shown(&folder, &home(dir.path()))
+        .shown_with(&folder, &home(dir.path()), None)
         .unwrap()
         .unwrap();
     assert!(

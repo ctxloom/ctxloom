@@ -11,13 +11,13 @@ use config_files::{find_app_dir, ConfigFilesFs, Surroundings};
 use content_fs::ContentFs;
 use ctxloom_ports::ConfigFiles;
 use daemon_app::ports::Admitted;
-use engine_ports::{Declared, Engine as _};
+use engine_ports::{Declared, GuardVerdict, ProjectSwitch};
 use file_system::Fs;
 use library::config::engines::DEFAULT_ENV;
 use library::config::evaluated::LAYER_DEFAULT;
-use library_application::{AgentRow, DryRun, Library};
-use worker_config::TrustedProject;
-use worker_ports::{Mode, Place, Refusal, Role};
+use library_application::{AgentRow, DryRun, Library, Materials};
+use worker_config::{TrustedProject, GUARDS_ALLOW_LOST_FOR};
+use worker_ports::{Mode, Place, Refusal, Role, GUARD_LOST};
 
 use crate::claude_mode::claude_mode;
 
@@ -33,6 +33,9 @@ pub struct Libraries {
     home: PathBuf,
     user_home: Option<PathBuf>,
     temp: PathBuf,
+    /// The agent's program: what it can carry of what a role brings, and how it is started in a project that is not trusted. What a
+    /// person agrees to when they trust a project is what this program would run, so `shown` and `trusts` both ask it.
+    program: Arc<dyn engine_ports::Engine>,
 }
 
 /// The keys of an agent's binding that a role may say and that ctxloom-next passes over: it neither does nor refuses them. [inferred]
@@ -98,6 +101,19 @@ pub(crate) enum View {
     PersonsOwn { bare: Option<String> },
 }
 
+/// What the person's own settings say that an admission looks at.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Standing<'a> {
+    /// A role with its prompts off may run on the host.
+    pub allow_prompts_off: bool,
+    /// The directory of today's program (`library.dir`); empty: the home the libraries were made with.
+    pub home: &'a str,
+    /// The projects that she has agreed to, and what she was shown.
+    pub trusted: &'a [TrustedProject],
+    /// The roles that may start without a guard that their program cannot carry.
+    pub allowed_guards: &'a [String],
+}
+
 /// What a folder's library says of one role.
 pub enum Found {
     /// The folder has no library, or its `agents:` do not name the role.
@@ -132,7 +148,21 @@ impl Libraries {
             home,
             user_home,
             temp,
+            program: Arc::new(engine_claude::Claude::calling("ctxloom-next")),
         }
+    }
+
+    /// These, for another program.
+    #[cfg(test)]
+    #[must_use]
+    pub fn with_program(mut self, program: Arc<dyn engine_ports::Engine>) -> Libraries {
+        self.program = program;
+        self
+    }
+
+    /// The agent's program.
+    pub(crate) fn program(&self) -> &dyn engine_ports::Engine {
+        self.program.as_ref()
     }
 
     /// The library as the folder `folder` has it now: read afresh at every call, so an edit counts at the next one.
@@ -148,7 +178,7 @@ impl Libraries {
     ) -> Option<(Library, PathBuf)> {
         let (files, path) = self.files_of(folder, home)?;
         let declared = Declared {
-            engines: vec![engine_claude::Claude::calling("ctxloom-next").declared()],
+            engines: vec![self.program.declared()],
         };
         let files: Arc<dyn ConfigFiles> = match view {
             View::Whole => Arc::new(files),
@@ -219,6 +249,68 @@ impl Libraries {
         Some(crate::gives::gives(&materials, kept).blocks)
     }
 
+    /// What the role brings besides its fragments, judged for this start: in a project that is not trusted its servers and hooks are held
+    /// back and named, and its program is started without the project's own settings by its own switch (the answer), or the start is
+    /// refused for want of one. A hook that can forbid something and that the program cannot carry refuses a new worker, unless the
+    /// person's own settings allow it for this role, whatever `--degraded` says. A worker that goes on (resumed, cleared, started again after a
+    /// crash) is refused as a new one is: the daemon tells the person in the inbox.
+    fn bring(
+        &self,
+        library: &Library,
+        (role, file): (&str, &str),
+        materials: &Materials,
+        loadout: &mut loadout::Loadout,
+        trust: bool,
+        allowed_guards: &[String],
+    ) -> Result<Option<ProjectSwitch>, Refusal> {
+        let switch = ProjectSwitch::needed(self.program(), trust)
+            .map_err(|e| invalid(role, file, "agents", &crate::messages::say(&e)))?;
+        let carried =
+            crate::brings::carried(self.program(), library, materials, loadout, trust, false);
+        if let GuardVerdict::Refuse(lost) = engine_ports::judge_guards(
+            role,
+            &carried.answers,
+            allowed_guards,
+            GUARDS_ALLOW_LOST_FOR,
+        ) {
+            let said: Vec<String> = lost.iter().map(|l| crate::messages::say(l)).collect();
+            return Err(invalid(
+                role,
+                file,
+                &format!("agents.{role}.hooks"),
+                &format!("{GUARD_LOST}: {}", said.join("; ")),
+            ));
+        }
+        Ok(switch)
+    }
+
+    /// What the agent of `role` is given of what the role brings (commands, skills, servers and hooks), made from the files as they are
+    /// now, for the runner that launches it: `trusted` is the daemon's decision for this start. `None` where the library cannot be
+    /// read now. A server's entry and a hook's command can hold a secret, so these are never sent anywhere: they are written into the
+    /// worker's own home by the program's adapter, and that is all.
+    pub fn launch_surfaces(
+        &self,
+        role: &str,
+        folder: &Path,
+        trusted: bool,
+    ) -> Option<engine_ports::Carried> {
+        let (library, _) = self.open(folder, &self.home)?;
+        // A worker that goes on is not stopped by a profile that was broken since: it launches with what is there.
+        let materials = library
+            .materials(&flags_for(trusted, true), role)
+            .result
+            .ok()?;
+        let mut loadout = crate::gives::loadout_of(&materials);
+        Some(crate::brings::carried(
+            self.program(),
+            &library,
+            &materials,
+            &mut loadout,
+            trusted,
+            true,
+        ))
+    }
+
     /// The role `role` of the folder's library, admitted: its guidance is the text of its profiles. `home` is the setting of the
     /// directory of today's program (`library.dir`); empty: the home this was made with. What is read from is recorded on the result,
     /// for the runner to read the same place.
@@ -226,11 +318,15 @@ impl Libraries {
         &self,
         role: &str,
         folder: &Path,
-        allow_prompts_off: bool,
-        home: &str,
-        trusted: &[TrustedProject],
+        standing: &Standing<'_>,
         degraded: bool,
     ) -> Result<Found, Refusal> {
+        let Standing {
+            allow_prompts_off,
+            home,
+            trusted,
+            allowed_guards,
+        } = *standing;
         let home = if home.is_empty() {
             self.home.as_path()
         } else {
@@ -255,15 +351,14 @@ impl Libraries {
         // in force what a project's layer says that only a trusted project may (`env`, `command`, `network`, `session_home`, `auth`),
         // and `check` refuses each of them by its key: ctxloom-next does none of them yet. Without it they are held back and named.
         let trust = self.trusts(folder, home, trusted);
-        let planned = library.dry_run(&flags_for(trust, degraded), &request);
-        let previewed = planned
+        let unreadable = |e| invalid(role, &file, "agents", &library.say(&e));
+        let flags = flags_for(trust, degraded);
+        let previewed = library
+            .dry_run(&flags, &request)
             .result
-            .map_err(|e| invalid(role, &file, "agents", &library.say(&e)))?;
-        let materials = library
-            .materials(&flags_for(trust, degraded), role)
-            .result
-            .map_err(|e| invalid(role, &file, "agents", &library.say(&e)))?;
-        let gives = crate::gives::gives(&materials, &BTreeMap::new());
+            .map_err(unreadable)?;
+        let materials = library.materials(&flags, role).result.map_err(unreadable)?;
+        let mut gives = crate::gives::gives(&materials, &BTreeMap::new());
         // A profile that cannot be put together as it is written refuses a new worker, saying which (all of what is wrong, not the first);
         // with `--degraded` the worker starts without, and says so. What is only said (a command, a skill, a tag, an out-of-date distilled
         // form) refuses nothing.
@@ -279,46 +374,24 @@ impl Libraries {
         if let Some(fatal) = previewed.fatal.first() {
             return Err(invalid(role, &file, "agents", &fatal.text));
         }
+        let switch = self.bring(
+            &library,
+            (role, &file),
+            &materials,
+            &mut gives.loadout,
+            trust,
+            allowed_guards,
+        )?;
         let plan = previewed.plan;
         let held = self.held_back_permissions(role, &plan, trust, folder, home);
         let (permissions, role_body, mut notes) = check(role, &file, row, &plan, held)?;
         notes.extend(self.held_back_notes(&library, &plan, trust));
         let mode = claude_mode(permissions.as_deref());
-        match &mode {
-            Mode::Unknown { allowed } => {
-                return Err(Refusal::RoleInvalid {
-                    role: role.to_owned(),
-                    file,
-                    key: format!("agents.{role}.engines.{ENGINE}.permissions.defaultMode"),
-                    allowed: allowed.clone(),
-                    problem: "library-mode-unknown".to_owned(),
-                })
-            }
-            Mode::Unsupported(mode) => {
-                return Err(Refusal::ModeNotSupported {
-                    role: role.to_owned(),
-                    mode: mode.clone(),
-                })
-            }
-            Mode::NoPrompts if !allow_prompts_off => {
-                return Err(Refusal::PromptsOff {
-                    role: role.to_owned(),
-                })
-            }
-            _ => {}
-        }
-        notes.extend(
-            gives
-                .loadout
-                .items
-                .iter()
-                .filter(|item| item.is_said() && item.state != loadout::State::LeftOut)
-                .map(loadout::Item::say),
-        );
+        refuse_mode(role, file, &mode, allow_prompts_off)?;
+        notes.extend(bringing_notes(&gives.loadout.items, switch.as_ref()));
         notes.extend(passed_over_keys(&self.layer_texts(folder, home), role).into_iter().map(|key| {
             format!("the role {role} says {key}: this version of ctxloom-next does not act on it")
         }));
-        notes.extend(not_given(&plan));
         Ok(Found::Yes(Box::new(Admitted {
             role: role_body,
             guidance: gives
@@ -331,6 +404,7 @@ impl Libraries {
             fragments: gives.blocks.into_iter().map(|block| block.name).collect(),
             items: gives.loadout.items,
             library_home: home.display().to_string(),
+            trusted: trust,
             notes,
         })))
     }
@@ -403,18 +477,87 @@ impl Libraries {
     }
 }
 
-/// What the role brings that this version does not give yet (step 2 does), one thing to a line: said, never passed over.
-fn not_given(plan: &DryRun) -> Vec<String> {
-    let brought = crate::trust::brought(&plan.surfaces);
-    if brought.is_empty() {
-        return Vec::new();
+/// A permission mode that ctxloom-next cannot start the program in, or that the person's setting does not allow on the host, refuses the
+/// start.
+fn refuse_mode(
+    role: &str,
+    file: String,
+    mode: &Mode,
+    allow_prompts_off: bool,
+) -> Result<(), Refusal> {
+    match mode {
+        Mode::Unknown { allowed } => Err(Refusal::RoleInvalid {
+            role: role.to_owned(),
+            file,
+            key: format!("agents.{role}.engines.{ENGINE}.permissions.defaultMode"),
+            allowed: allowed.clone(),
+            problem: "library-mode-unknown".to_owned(),
+        }),
+        Mode::Unsupported(mode) => Err(Refusal::ModeNotSupported {
+            role: role.to_owned(),
+            mode: mode.clone(),
+        }),
+        Mode::NoPrompts if !allow_prompts_off => Err(Refusal::PromptsOff {
+            role: role.to_owned(),
+        }),
+        _ => Ok(()),
     }
-    let mut notes = vec![format!(
-        "the role {} brings these, and this version of ctxloom-next does not give them to the agent yet:",
-        plan.agent
-    )];
-    notes.extend(brought);
+}
+
+/// What the start says of what the role brings: each command, skill, server and hook, given or not, and why; whatever else is not simply
+/// given; and that the program is started without the project's own settings, where it is.
+fn bringing_notes(items: &[loadout::Item], switch: Option<&ProjectSwitch>) -> Vec<String> {
+    // What is simply given is one line for each kind (`the servers search and docs are given`); what is not given, or is said for another
+    // reason, has a line of its own.
+    let simply_given = |item: &&loadout::Item| {
+        brings_something(item.kind) && item.state == loadout::State::Given && !item.is_said()
+    };
+    let mut notes: Vec<String> = Vec::new();
+    for kind in [
+        loadout::Kind::Command,
+        loadout::Kind::Skill,
+        loadout::Kind::Server,
+        loadout::Kind::Hook,
+    ] {
+        let names: Vec<&str> = items
+            .iter()
+            .filter(simply_given)
+            .filter(|item| item.kind == kind)
+            .map(|item| item.name.as_str())
+            .collect();
+        match names.as_slice() {
+            [] => {}
+            [one] => notes.push(format!("the {} {one} is given", kind.word())),
+            many => notes.push(format!(
+                "the {}s {} are given",
+                kind.word(),
+                many.join(", ")
+            )),
+        }
+    }
+    notes.extend(
+        items
+            .iter()
+            .filter(|item| {
+                item.state != loadout::State::LeftOut && !simply_given(item) && item.is_said()
+            })
+            .map(loadout::Item::say),
+    );
+    if let Some(switch) = switch {
+        notes.push(format!(
+            "the project is not trusted, so {PROGRAM} is started without the project's own settings ({}): see what it would run and say yes with `ctxloom-next project trust`",
+            switch.leaves_out.join(", ")
+        ));
+    }
     notes
+}
+
+/// Whether an item of this kind is said at every start, given or not: what the role brings besides its fragments.
+fn brings_something(kind: loadout::Kind) -> bool {
+    matches!(
+        kind,
+        loadout::Kind::Command | loadout::Kind::Skill | loadout::Kind::Server | loadout::Kind::Hook
+    )
 }
 
 /// What the role says that ctxloom-next does not do: each is a refusal that names the key. Else the role and its permissions, and what

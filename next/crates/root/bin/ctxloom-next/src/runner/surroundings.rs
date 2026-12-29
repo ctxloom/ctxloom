@@ -26,14 +26,21 @@ pub struct HostSurroundings {
     pub user_home: PathBuf,
     /// More for the agent's environment, when a test names it.
     pub more: BTreeMap<String, String>,
+    /// What the role brings besides its guidance, made from the library's files at the moment of the launch; none where the order has
+    /// no library.
+    pub brought: Option<super::brought::Brought>,
 }
 
 impl Surroundings for HostSurroundings {
     fn make(&self, order: &StartOrder) -> Result<Surrounded, StartError> {
         let failed = |e: &dyn std::fmt::Display| StartError::new(e.to_string());
+        let surfaces = match &self.brought {
+            Some(brought) => brought.surfaces().map_err(|e| failed(&e))?,
+            None => engine_ports::LaunchSurfaces::default(),
+        };
         let made = self
             .homes
-            .make(&*self.engine, order, &self.user_home)
+            .make_with(&*self.engine, order, &self.user_home, surfaces)
             .map_err(|e| failed(&e))?;
         let worker = self
             .places

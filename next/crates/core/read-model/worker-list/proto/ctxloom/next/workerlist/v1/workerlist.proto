@@ -60,6 +60,7 @@ message Inbox {
     ctxloom.next.worker.v1.AskEnded ask_ended = 6;
     ctxloom.next.worker.v1.RunWished run_wished = 7;
     ctxloom.next.worker.v1.WorkerClosed worker_closed = 8;
+    ctxloom.next.worker.v1.StartNoted start_noted = 9;
     ctxloom.next.worker.v1.MessageMaybeLost message_maybe_lost = 140;
   }
 }

@@ -130,6 +130,7 @@ async fn world_at(name: &str, at: WorkerAt) -> World {
         door: DoorAddress::new("https://127.0.0.1:1".to_string(), "unused"),
         continues: Vec::new(),
         ask_wait: std::time::Duration::ZERO,
+        trusted: true,
     };
     let made = WorkerHomes::new(places, fs())
         .make(&Claude::calling(PROGRAM), &order, dir.path())

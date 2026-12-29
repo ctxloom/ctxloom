@@ -144,6 +144,8 @@ impl Rig {
     fn next_use(&self) -> Vec<(Intent, crate::change::intent::Settled)> {
         let hold = self.ops.hold(self.tree.to_str().unwrap()).unwrap();
         let settled = Intent::pending(self.fs.as_ref(), &self.tree)
+            .unwrap()
+            .found
             .into_iter()
             .map(|intent| {
                 let settled = settle(&self.making(&intent.id, &Quiet), &intent).unwrap();

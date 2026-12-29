@@ -82,11 +82,18 @@ impl Writing<'_> {
         let ops = self.operations();
         let mut said = Vec::new();
         for tree in [app.to_path_buf(), home_library(self.home)] {
-            if Intent::pending(self.fs.as_ref(), &tree).is_empty() {
+            let first = Intent::pending(self.fs.as_ref(), &tree)?;
+            for name in &first.left {
+                said.push(format!(
+                    "{}: not an intent of ctxloom's, left where it is",
+                    tree.join("state/intents").join(name).display()
+                ));
+            }
+            if first.found.is_empty() {
                 continue;
             }
             let _hold = hold(&ops, &tree)?;
-            for intent in Intent::pending(self.fs.as_ref(), &tree) {
+            for intent in Intent::pending(self.fs.as_ref(), &tree)?.found {
                 let making = Making {
                     ops: &ops,
                     fs: self.fs.as_ref(),

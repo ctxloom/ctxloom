@@ -21,6 +21,7 @@ Feature: What guidance there is, and what a run is given of it
     A profile is a choice and holds no text. Leaving an item out changes nothing
     in its bundle, which may be somebody else's.
 
+    @every-agent
     Scenario: Bundles, single items, tags and parents all count, and nothing comes twice
       # new: one role that reaches items in each way, one of them in two ways.
       Given the bundle "house" with the fragments "naming", "errors" and "testing", and the server "search"
@@ -142,6 +143,7 @@ Feature: What guidance there is, and what a run is given of it
     Hooks and servers act on the machine, so nothing may bring one unseen,
     neither a bundle nor a companion.
 
+    @every-agent
     Scenario: The role's list is what the agent is given
       # new: the list is compared with what really arrives, for each kind of source.
       Given a registered companion "acme" that brings a fragment and a hook

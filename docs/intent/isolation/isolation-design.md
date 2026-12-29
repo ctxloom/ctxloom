@@ -14,7 +14,8 @@ agent is told (Library).
 Nearly every agent runs in a container, the person's own workers at a terminal too, and every one of them works in a worktree of its own, orchestrators
 included. Running directly on the machine is the rare exception, and such an agent cannot be contained. Which of the two it is, the role says
 (RUN-LIFE-006). An agent whose permission prompts are off runs in a container only; until containers are built, a setting can allow it
-elsewhere (ISO-PROMPTS).
+elsewhere (ISO-PROMPTS). Whether prompts are off goes by what the program will do and not by a word in the role: a program that allows by default asks
+for nothing when the role says nothing (Agents).
 
 ## How it fits together
 ```mermaid
@@ -71,7 +72,7 @@ Otherwise the agent could have ctxloom fetch a secret for it.
 | Files | Of |
 |---|---|
 | `.ctxloom` | ctxloom |
-| `.mcp.json`, `.claude/`, `opencode.json`, `.opencode/` `[inferred: the list]` | every assistant that has an adapter, whichever one runs in the container |
+| `.mcp.json`, `.claude/`, `opencode.json`, `opencode.jsonc`, `.opencode/` `[inferred: the list]` | every assistant that has an adapter, whichever one runs in the container |
 | version control's own folder (`.git`), all of it but what a commit needs to write; and the file `.git` of a worktree | git |
 
 A protected file that does not exist yet cannot be made either: an empty read-only stand-in lies in its place, which ctxloom clears away when no
@@ -182,6 +183,9 @@ commit.
 A child in a container gets a token from the daemon's environment. For Claude Code the person makes it with `claude setup-token`. The program's login
 file never enters a container. For a person's own worker the token is taken from the terminal's environment, else from the daemon's. Without a token every
 start in a container is refused, and the refusal says how to make one.
+
+opencode takes its login from the variables of its provider, or all of it as one text in `OPENCODE_AUTH_CONTENT`; the role names which variable `[inferred]`. A
+local model needs no login, but its port opened in the user's settings.
 
 ## The image
 The container is made from the project's dev container if there is one, else from an image that ctxloom brings; the project's settings can choose the

@@ -109,7 +109,7 @@ until then, and moves to the role afterwards. The user's setting of which roles 
 settings, which today's program never reads.
 
 ## Relies on
-- **Runs** for recording what a run was given and for giving a changed item again. **Agents** for each program's form, and for naming what it cannot carry.
+- **Runs** for recording what a run was given and for giving a changed item again. **Agents** for each program's form, and for naming what it cannot carry (AGENT-CARRY-001).
 - **Dependencies** for pulled bundles. **Settings and trust** for reading the configuration and holding back what an untrusted project would run.
 - **Isolation** where the agent is in a container: `.ctxloom` is read-only there, and a companion's program and data have to be inside.
 

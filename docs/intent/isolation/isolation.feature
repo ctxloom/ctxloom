@@ -193,6 +193,20 @@ Feature: What an agent in a container can reach
         | off | it is refused, naming the role, the reason and the setting            |
         | on  | the child runs, and its orchestrator is told that its prompts are off |
 
+    @pending
+    Scenario Outline: What counts is what the program will do, not what the role says
+      # new: some programs ask unless told not to, others act unless told to ask.
+      Given the setting that allows prompts to be off is off
+      And a role "developer" that runs on the host, whose permissions <say>, for a program that <does by itself>
+      When an orchestrator launches a child in the role "developer"
+      Then <what follows>
+
+      Examples:
+        | say                                | does by itself              | what follows                                               |
+        | say nothing                        | asks unless told not to     | the child runs                                             |
+        | say nothing                        | acts unless told to ask     | it is refused, naming the role, the reason and the setting |
+        | ask for every command and edit     | acts unless told to ask     | the child runs                                             |
+
   # ---- The project ----
 
   @ISO-PROJECT-001 @pending

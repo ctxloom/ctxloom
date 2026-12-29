@@ -134,7 +134,7 @@ What was taken is told to the daemon, so the part Workers knows what an ended ru
 The four words are ctxloom's own. ACP's version 1 knows a prompt and a cancel and does not say what a second prompt does during a turn; its
 draft of version 2 allows one, and leaves queueing and steering to a later proposal. When ACP names them, ctxloom takes its words. Each program has
 its own levers. The program's adapter says which
-it has, and does the rest.
+it has, and does the rest; what else an adapter answers is in [Agents](../agents/agents-design.md).
 
 | Way | Claude Code, a child | Claude Code, in a terminal | opencode | Another ACP agent |
 |---|---|---|---|---|
@@ -155,7 +155,7 @@ ended already is no error: the answer says so.
 | Where | How it asks |
 |---|---|
 | **A child or a one-off request, Claude Code** | through a tool of ctxloom's that Claude calls for a permission, served by its runner |
-| **A child that speaks ACP** | with ACP's permission request, to its runner |
+| **A child or a one-off request that speaks ACP, such as opencode** | with ACP's permission request, to its runner |
 | **A worker a person types into** | on its own screen, to that person. ctxloom is not asked |
 
 The run records the ask and tells the daemon, where Asks takes over; the turn waits. The run decides when that has lasted too long
@@ -185,8 +185,8 @@ looks only at the runs that its events show as running.
 **How an agent's exit is known.** While the runner lives, it is the agent's parent and is told. After a runner's crash, the program's
 adapter is asked whether the worker's agent still runs. Claude Code keeps a file in the worker's home for each of its running processes,
 with the process number, its start time and the place in which that number holds; its adapter reads that file. The file goes at a clean
-exit and stays after a kill, so the adapter checks the number and the start time against the system. opencode has no such file; its adapter
-will have a way of its own, which need not be a file (see the open questions). How a program's adapter knows is its own matter; the runner and the daemon only ask. An agent in a
+exit and stays after a kill, so the adapter checks the number and the start time against the system. opencode has no such file: a child of it ends when its
+runner is gone, because its input is closed, and otherwise the number and the start time that the runner recorded are compared `[inferred]` (Agents). How a program's adapter knows is its own matter; the runner and the daemon only ask. An agent in a
 container is asked about at the container runtime. If the agent lives where ctxloom cannot end it, the worker waits for its exit. The agent's
 log is no proof: a silent agent may be thinking or running a long command.
 
@@ -234,17 +234,15 @@ log is no proof: a silent agent may be thinking or running a long command.
 1. Do ctxloom's own short runs, for a title or a distilled form, keep a record as a one-off request does? Proposed: the same store and the same
    removal by age, since they are runs without a worker too.
 2. How large may a finished turn be? NATS limits the size of a message.
-3. How does opencode's adapter tell whether an agent still runs? Candidates: a file or a lock that ctxloom's plugin keeps, or asking
-   opencode's own server.
 
 To be tested with the real programs before it is built:
 - From which moment a text that reaches a worker at a terminal through a hook can be found in Claude Code's conversation file. Until that is known the
-  adapter answers "deliver" for it. And how opencode's plugin says what the conversation holds.
+  adapter answers "deliver" for it. The same for opencode (Agents has the list for that program).
 - What compaction and a typed clear do with guidance given in the conversation. Claude Code's documentation says that a
-  compaction keeps the system prompt and summarises what hooks added; it says nothing about a clear. opencode is unknown.
+  compaction keeps the system prompt and summarises what hooks added; it says nothing about a clear. opencode reads its guidance from a file at every step,
+  so that neither removes any.
 - Whether a child Claude Code waits out a usage limit when it is started with `CLAUDE_CODE_RETRY_WATCHDOG`, as documented, and
   says until when.
 - What the program of a worker at a terminal shows of its text while it writes.
-- How soon opencode's plugin is loaded after the start, if the answer for opencode rests on it.
 - Claude Code's file for a running process, on macOS and Windows. It was tried on Linux, also for a child, and is undocumented, so a new
   version may change it. Ending a leftover agent in the same places, and one whose place is a dev container that shares the worker's data.

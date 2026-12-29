@@ -1547,18 +1547,13 @@ fn taking(
         return Ok(taking);
     }
     let at = ConversationAt {
+        worker: args.worker.clone(),
         home: host.places.worker_home(&args.worker).map_err(boxed)?,
         directory: super::conversations::program_folder(&loadout.folder),
         conversation: resume.into(),
     };
     let conversations = ClaudeConversations::new(Arc::clone(&host.fs));
-    let settled = settle(
-        &conversations as &dyn Conversations,
-        &at,
-        &args.worker,
-        args.at,
-        &given_before,
-    );
+    let settled = settle(&conversations as &dyn Conversations, &at, &given_before);
     taking.settle_with(settled, cut);
     Ok(taking)
 }
@@ -1589,6 +1584,7 @@ fn conversation_there(host: &Host<'_>, args: &Args, folder: &str, conversation: 
         return false;
     };
     let at = ConversationAt {
+        worker: args.worker.clone(),
         home,
         directory: super::conversations::program_folder(folder),
         conversation: conversation.into(),

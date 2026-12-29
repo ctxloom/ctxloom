@@ -170,6 +170,8 @@ impl Place {
             &self.work.display().to_string(),
             &self.session,
             ids,
+            &[],
+            &|_| Vec::new(),
         )
     }
 }

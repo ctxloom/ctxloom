@@ -9,6 +9,12 @@
 //! (a message sent into a running turn and taken from claude's queue). The resumed claude knows exactly those. A message that
 //! is only in claude's queue (a `queue-operation` line, which names no id) or only removed from it is not held.
 //!
+//! A message that a hook gave (a person's worker is fed so) is **held** when an `attachment` line has its tag, `<message id="...">`,
+//! in any text of it: `hook_additional_context` for a `UserPromptSubmit` hook, `hook_success` (the hook's own output) for one in the
+//! middle of a turn. Measured, 2.1.358, Haiku: the line is written before the model is asked (start of a turn) and right after the
+//! tool's result (middle of one); a program killed before that has none, and its resumed agent does not know the text, and one
+//! killed after has it, and the resumed agent knows it (`.plan/lid/evidence/once/`).
+//!
 //! Reading is bounded: a line is never held whole when it is longer than [`MAX_LINE`] (then the file cannot be read, and the
 //! answer is "cannot say"), and the last line of a file that a kill tore is passed over.
 
@@ -78,13 +84,17 @@ pub fn transcript_file(home: &Path, directory: &str, session: &str) -> Option<Pa
     })
 }
 
-/// Which of `ids` the conversation `session` holds, read through `fs`.
+/// Which of the messages the conversation `session` holds, read through `fs`: `ids[i]` is the id that message i was given by as a
+/// user's line, `tags[i]` (none, or as many as `ids`) the id of its tag when a hook gave it, and `tags_in` the reader of the tags in a
+/// text.
 pub fn conversation_holds(
     fs: &dyn Fs,
     home: &Path,
     directory: &str,
     session: &str,
     ids: &[String],
+    tags: &[String],
+    tags_in: &dyn Fn(&str) -> Vec<String>,
 ) -> Looked {
     let Some(path) = transcript_file(home, directory, session) else {
         return Looked::cannot_say(ids.len());
@@ -92,7 +102,7 @@ pub fn conversation_holds(
     let Ok(file) = fs.open(&path, Open::Read) else {
         return Looked::cannot_say(ids.len());
     };
-    read(BufReader::new(file), ids).unwrap_or_else(|| Looked::cannot_say(ids.len()))
+    read(BufReader::new(file), ids, tags, tags_in).unwrap_or_else(|| Looked::cannot_say(ids.len()))
 }
 
 /// The system prompt that the conversation `session` carries, as the program wrote it into the conversation's own file: the last
@@ -127,6 +137,8 @@ pub fn system_prompt_of(
 /// What the lines said so far.
 struct Seen<'a> {
     ids: &'a [String],
+    tags: &'a [String],
+    tags_in: &'a dyn Fn(&str) -> Vec<String>,
     held: Vec<bool>,
     /// The number of the last line that held one of the ids.
     last_held: Option<u64>,
@@ -141,17 +153,17 @@ impl Seen<'_> {
     fn line(&mut self, number: u64, line: &Json) {
         let named = |name: &str| line.get(name);
         let kind = named("type").and_then(Json::as_str);
-        let mut taken = false;
-        let mut take = |id: &str| {
-            if let Some(at) = self.ids.iter().position(|i| i == id) {
-                self.held[at] = true;
-                taken = true;
-            }
+        // The positions of the messages that this line holds.
+        let mut hits: Vec<usize> = Vec::new();
+        let (ids, tags) = (self.ids, self.tags);
+        let mut take = |id: &str, tag: bool| {
+            let names = if tag { tags } else { ids };
+            hits.extend(names.iter().position(|n| n == id));
         };
         match kind {
             Some("user") => {
                 if let Some(id) = named("uuid").and_then(Json::as_str) {
-                    take(id);
+                    take(id, false);
                 }
                 for id in named("mergedSendUuids")
                     .and_then(Json::as_array)
@@ -159,7 +171,7 @@ impl Seen<'_> {
                     .flatten()
                     .filter_map(Json::as_str)
                 {
-                    take(id);
+                    take(id, false);
                 }
             }
             Some("attachment") => {
@@ -173,11 +185,28 @@ impl Seen<'_> {
                         .and_then(|a| a.get("source_uuid"))
                         .and_then(Json::as_str)
                     {
-                        take(id);
+                        take(id, false);
+                    }
+                }
+                if !self.tags.is_empty() {
+                    let mut texts = Vec::new();
+                    strings_of(attachment, &mut texts);
+                    for text in texts {
+                        // A hook's own output is text inside text: its quotes are escaped once more.
+                        for id in (self.tags_in)(text)
+                            .into_iter()
+                            .chain((self.tags_in)(&text.replace("\\\"", "\"")))
+                        {
+                            take(&id, true);
+                        }
                     }
                 }
             }
             _ => {}
+        }
+        let taken = !hits.is_empty();
+        for at in hits {
+            self.held[at] = true;
         }
         if taken {
             self.last_held = Some(number);
@@ -218,9 +247,16 @@ impl Seen<'_> {
 }
 
 /// The lines of `source` one at a time, none held longer than [`MAX_LINE`]. None: a line was longer, or the file could not be read.
-fn read(mut source: impl BufRead, ids: &[String]) -> Option<Looked> {
+fn read(
+    mut source: impl BufRead,
+    ids: &[String],
+    tags: &[String],
+    tags_in: &dyn Fn(&str) -> Vec<String>,
+) -> Option<Looked> {
     let mut seen = Seen {
         ids,
+        tags,
+        tags_in,
         held: vec![false; ids.len()],
         last_held: None,
         last_spoken: None,
@@ -258,6 +294,16 @@ fn read(mut source: impl BufRead, ids: &[String]) -> Option<Looked> {
         if !ended {
             return Some(seen.looked());
         }
+    }
+}
+
+/// Every string in `json`, at any depth.
+fn strings_of<'a>(json: Option<&'a Json>, into: &mut Vec<&'a str>) {
+    match json {
+        Some(Json::String(text)) => into.push(text),
+        Some(Json::Array(items)) => items.iter().for_each(|i| strings_of(Some(i), into)),
+        Some(Json::Object(members)) => members.iter().for_each(|(_, v)| strings_of(Some(v), into)),
+        _ => {}
     }
 }
 

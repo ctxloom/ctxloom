@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use engine_claude::{conversation_holds, go_on_variables, Holds};
 use file_system::Fs;
-use worker_ports::{ConversationAt, Conversations, Holding, LaunchVariables, Looked};
+use worker_ports::{ConversationAt, Conversations, Holding, LaunchVariables, Looked, MessageId};
 
 /// Claude's conversations, read through the host's file system.
 pub struct ClaudeConversations {
@@ -19,13 +19,21 @@ impl ClaudeConversations {
 }
 
 impl Conversations for ClaudeConversations {
-    fn holds(&self, at: &ConversationAt, ids: &[String]) -> Looked {
+    /// A key is a message's id. A child is given it as the uuid of its line (`program_id`), a person's worker as the tag of the hook's
+    /// text; both are looked for, since the record is the same file. What cannot be read is not held.
+    fn holds(&self, at: &ConversationAt, keys: &[String]) -> Looked {
+        let ids: Vec<String> = keys
+            .iter()
+            .map(|key| worker_runner::program_id(&at.worker, &MessageId::from(key.as_str())))
+            .collect();
         let looked = conversation_holds(
             &*self.fs,
             &at.home,
             &at.directory.display().to_string(),
             at.conversation.as_str(),
-            ids,
+            &ids,
+            keys,
+            &runner_app::ids_in,
         );
         Looked {
             holding: looked
@@ -33,8 +41,7 @@ impl Conversations for ClaudeConversations {
                 .into_iter()
                 .map(|h| match h {
                     Holds::Held => Holding::Holds,
-                    Holds::NotHeld => Holding::Lacks,
-                    Holds::CannotSay => Holding::CannotSay,
+                    Holds::NotHeld | Holds::CannotSay => Holding::Lacks,
                 })
                 .collect(),
             turn_over: looked.turn_over,

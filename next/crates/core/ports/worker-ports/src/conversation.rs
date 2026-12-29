@@ -1,22 +1,22 @@
 use std::path::PathBuf;
 
-use crate::ids::ConversationId;
+use crate::ids::{ConversationId, WorkerName};
 
-/// Whether a conversation holds one message: whether the agent, resumed in it, knows the message.
+/// Whether a conversation holds one thing that was given into it: whether the agent, resumed in it, knows it. Two answers, as the
+/// verdict of a reactor has two: `Holds` is skip, and anything else (the record is not there, cannot be read, or the program keeps
+/// none) is `Lacks`, which is deliver.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Holding {
     /// It knows it.
     Holds,
-    /// It does not.
+    /// It does not, or nothing can be said of it.
     Lacks,
-    /// The program's record of the conversation is not there, or cannot be read, or is longer than what is read.
-    CannotSay,
 }
 
-/// What a conversation says of a list of messages.
+/// What a conversation says of a list of keys.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Looked {
-    /// One for each message asked about, in order.
+    /// One for each key asked about, in order.
     pub holding: Vec<Holding>,
     /// The turn that took the messages that are held has ended: the agent has nothing to go on with. Meaningless when none is held.
     pub turn_over: bool,
@@ -25,10 +25,10 @@ pub struct Looked {
 }
 
 impl Looked {
-    /// The answer for `count` messages when nothing can be said.
-    pub fn cannot_say(count: usize) -> Looked {
+    /// The answer for `count` keys when nothing can be said: none is held, the turn is not over, there is no answer.
+    pub fn lacking(count: usize) -> Looked {
         Looked {
-            holding: vec![Holding::CannotSay; count],
+            holding: vec![Holding::Lacks; count],
             turn_over: false,
             answer: None,
         }
@@ -38,6 +38,8 @@ impl Looked {
 /// Where a worker's conversation is, as its program's adapter finds it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ConversationAt {
+    /// The worker whose conversation it is: what the adapter names a key by may depend on it.
+    pub worker: WorkerName,
     /// The program's configuration folder of the worker.
     pub home: PathBuf,
     /// The folder the agent works in.
@@ -57,12 +59,16 @@ pub struct LaunchVariables {
     pub defaults: Vec<(String, String)>,
 }
 
-/// What a program's adapter knows of its conversations: which messages one holds, and how a launch goes on with a turn that was
-/// cut. The place and the format of the program's record stay inside the adapter.
+/// What a program's adapter knows of its conversations: which of the things given into one it holds, and how a launch goes on with
+/// a turn that was cut. The place and the format of the program's record stay inside the adapter.
 pub trait Conversations: Send + Sync {
-    /// Which of the messages `ids` (the program's own ids for them) the conversation at `at` holds. It reads bounded: a record
-    /// longer than that is `CannotSay`, as is one that is not there. A last line that was torn is passed over.
-    fn holds(&self, at: &ConversationAt, ids: &[String]) -> Looked;
+    /// Which of `keys` the conversation at `at` holds: the key is what the caller named the thing by when it gave it, and the adapter
+    /// knows how that stands in its program's record. The default is that nothing is held: an adapter that cannot look into its
+    /// program's record says nothing and is right, the thing is given again with the same key. Where a program's own reader
+    /// cannot read, it answers the same.
+    fn holds(&self, _at: &ConversationAt, keys: &[String]) -> Looked {
+        Looked::lacking(keys.len())
+    }
 
     /// The variables of the launch of a child. `go_on`: its program goes on with the turn that was cut, by itself. Never after
     /// a turn that was cut on purpose.

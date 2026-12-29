@@ -492,6 +492,13 @@ pub trait Engine: Send + Sync {
         crate::Carried::all(brings)
     }
 
+    /// Whether this program carries a role's `deny_tools` into its own settings, so that the agent cannot use them. A program that does
+    /// not is given none of them, and a role that has some counts as having a guard that the program cannot carry. By default none does:
+    /// an adapter says it does, once it does.
+    fn carries_deny_tools(&self) -> bool {
+        false
+    }
+
     /// How this program is started without a project's own settings (AGENT-TRUST-001), or none when it has no such switch: a program
     /// without one is named and refused in a project that is not trusted, never started with the project's files in force.
     fn without_project_settings(&self) -> Option<crate::ProjectSwitch> {

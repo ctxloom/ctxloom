@@ -9,7 +9,7 @@
 //! is the project; a moved folder, a copy and another worktree of the same repository are other paths, and are not trusted (they ask
 //! again). That is the safe side.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ctxloom_ports::{ConfigFiles, Failure, LayerText, ProjectDotenvText, Scope, Source};
@@ -19,6 +19,7 @@ use surface_ports::{Hook, McpServer, CTXLOOM_SERVER};
 use worker_config::TrustedProject;
 use worker_ports::Refusal;
 
+use crate::companions::Asked;
 use crate::library::{flags, flags_for, Libraries, View};
 use client_args::RunRequest;
 
@@ -30,6 +31,9 @@ pub struct Shown {
     /// What is shown, one thing to a line. Text of the project: shown to a person only through `worker_cli::plain`.
     pub lines: Vec<String>,
     pub digest: String,
+    /// The folder of the project (`/`-separated, from the project's own) whose files are shown besides the project's own; empty where
+    /// there are none.
+    pub folder: String,
 }
 
 /// The digest of the lines: SHA-256 over each line and a newline, in hex.
@@ -42,30 +46,60 @@ pub fn digest_of(lines: &[String]) -> String {
     hash.finalize().iter().map(|b| format!("{b:02x}")).collect()
 }
 
+/// What a server runs and where it reaches: its command with its arguments, its address, and the names of its environment and of its
+/// headers (never a value: a value may come from a secrets file).
 fn server_line(server: &McpServer) -> String {
-    let what = match server.url.is_empty() {
-        true => std::iter::once(server.command.as_str())
-            .chain(server.args.iter().map(String::as_str))
-            .collect::<Vec<_>>()
-            .join(" "),
-        false => server.url.clone(),
+    let command = std::iter::once(server.command.as_str())
+        .chain(server.args.iter().map(String::as_str))
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    let mut parts: Vec<String> = Vec::new();
+    if !command.is_empty() {
+        parts.push(command);
+    }
+    if !server.url.is_empty() {
+        parts.push(match parts.is_empty() {
+            true => server.url.clone(),
+            false => format!("url {}", server.url),
+        });
+    }
+    let names = |label: &str, map: &std::collections::BTreeMap<String, String>| {
+        (!map.is_empty()).then(|| {
+            format!(
+                "{label} {}",
+                map.keys()
+                    .map(String::as_str)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+        })
     };
-    format!("  server {}: {what}", server.name)
+    parts.extend(names("env", &server.env));
+    parts.extend(names("headers", &server.headers));
+    format!("  server {}: {}", server.name, parts.join("; "))
 }
 
 fn hook_line(event: &str, hook: &Hook) -> String {
-    let what = match hook.command.is_empty() {
-        true => format!("prompt {}", hook.prompt),
-        false => std::iter::once(hook.command.as_str())
+    let what = match (hook.command.is_empty(), hook.prompt.is_empty()) {
+        (false, _) => std::iter::once(hook.command.as_str())
             .chain(hook.args.iter().map(String::as_str))
             .collect::<Vec<_>>()
             .join(" "),
+        (true, false) => format!("prompt {}", hook.prompt),
+        (true, true) => "(it names nothing that it runs)".to_owned(),
     };
-    format!("  hook {event}: {what}")
+    // A type that is not a command is said, whatever it holds.
+    match hook.kind.as_str() {
+        "" | "command" => format!("  hook {event}: {what}"),
+        other => format!("  hook {event} [type {other}]: {what}"),
+    }
 }
 
-/// The servers, hooks, commands and skills that a role brings besides ctxloom's own callbacks, as lines.
-pub fn brought(inputs: &surface_ports::Inputs) -> Vec<String> {
+/// The servers, hooks, commands and skills that a role brings besides ctxloom's own callbacks, as lines: what each server and hook
+/// runs, and for each command and skill what its head lets it do and the lines of it that are run as a shell command (as `program`
+/// reads them). Made from the lists that the launch gives the program.
+pub fn brought(inputs: &surface_ports::Inputs, program: &dyn engine_ports::Engine) -> Vec<String> {
     let mut lines: Vec<String> = inputs
         .mcp
         .iter()
@@ -80,18 +114,28 @@ pub fn brought(inputs: &surface_ports::Inputs) -> Vec<String> {
                 .map(|hook| hook_line(event, hook)),
         );
     }
-    // A slash command or a skill is text for the agent, not a program of its own: named, not shown whole. [inferred]
+    let mut texts: std::collections::BTreeMap<String, String> = std::collections::BTreeMap::new();
+    for command in &inputs.commands {
+        lines.push(format!("  command /{}", command.name));
+        texts.insert(
+            format!("commands/{}.md", command.name),
+            command.body.clone(),
+        );
+    }
+    for skill in &inputs.skills {
+        lines.push(format!("  skill {}", skill.name));
+        for file in &skill.files {
+            texts.insert(
+                format!("skills/{}/{}", skill.name, file.path),
+                String::from_utf8_lossy(&file.bytes).into_owned(),
+            );
+        }
+    }
     lines.extend(
-        inputs
-            .commands
-            .iter()
-            .map(|command| format!("  command /{}", command.name)),
-    );
-    lines.extend(
-        inputs
-            .skills
-            .iter()
-            .map(|skill| format!("  skill {}", skill.name)),
+        program
+            .project_runs(&texts)
+            .into_iter()
+            .map(|line| format!("    {line}")),
     );
     lines
 }
@@ -101,7 +145,24 @@ impl Libraries {
     /// servers, hooks, commands and skills it brings; then the settings that only a trusted project may make. `None` where `folder`
     /// is in no project. `home` is the directory of today's program, as for [`Libraries::admit`].
     pub fn shown(&self, folder: &Path, home: &Path) -> Result<Option<Shown>, Refusal> {
-        self.shown_with(folder, home, Some(self.program()))
+        self.shown_at(folder, home, None)
+    }
+
+    /// As [`Libraries::shown`], for an agent that works in `working` (the folder where it is started when none is named): the program's
+    /// own files of that folder, and of the folders between it and the project's own, are shown with the project's. A folder that is not
+    /// under the project (a worktree of a child) shows its own files as the project's: the same file is the same line.
+    pub fn shown_at(
+        &self,
+        folder: &Path,
+        home: &Path,
+        working: Option<&Path>,
+    ) -> Result<Option<Shown>, Refusal> {
+        self.shown_with(
+            folder,
+            home,
+            working.unwrap_or(folder),
+            Some(self.program()),
+        )
     }
 
     /// What [`Libraries::shown`] shows, with the agent's `program` named: the files of the project that it reads by itself and that run something (for
@@ -110,6 +171,7 @@ impl Libraries {
         &self,
         folder: &Path,
         home: &Path,
+        working: &Path,
         program: Option<&dyn engine_ports::Engine>,
     ) -> Result<Option<Shown>, Refusal> {
         let Some((library, app)) = self.open(folder, home) else {
@@ -150,8 +212,13 @@ impl Libraries {
                     ) {
                         lines.push(format!("  permissions the project sets: {permissions}"));
                     }
-                    lines.extend(brought(&plan.surfaces));
                 }
+            }
+            // What the role brings is worked out by the function that the launch uses, as if the project were trusted: what a yes lets
+            // run is what the launch would give.
+            match self.carried_for(&library, &row.name, true, false, (&Asked::default(), &[])) {
+                Some(carried) => lines.extend(brought(&carried.surfaces.0, self.program())),
+                None => lines.push("  what it brings cannot be read".to_owned()),
             }
         }
         match library.trust_settings() {
@@ -164,6 +231,7 @@ impl Libraries {
                     .map(|h| format!("held back until you trust it: {} = {}", h.path, h.value)),
             ),
         }
+        let mut shown_folder = String::new();
         // A companion that the project registers is a program that it would have run for every run: part of what the yes is for. One that
         // the person registered herself is hers, and the project's saying so too adds nothing.
         let (registered, _) = self.registered_companions(folder, home, true, &[]);
@@ -178,49 +246,212 @@ impl Libraries {
             ));
         }
         if let (Some(program), Some(root)) = (program, Path::new(&app_path).parent()) {
-            lines.extend(self.program_files(program, root));
+            let (dirs, rel) = self.program_dirs(root, folder, working);
+            shown_folder = rel;
+            for (dir, prefix) in dirs {
+                for line in self.program_files(program, &dir, &prefix) {
+                    // The same file seen from two places is one line.
+                    if !lines.contains(&line) {
+                        lines.push(line);
+                    }
+                }
+            }
         }
         let digest = digest_of(&lines);
         Ok(Some(Shown {
             app: app_path,
             lines,
             digest,
+            folder: shown_folder,
         }))
     }
 
     /// What the project's own files that `program` reads by itself would have it run, one thing to a line (read now, at every call). The
-    /// files are the ones that the program's switch leaves out; a file that is not there runs nothing.
-    fn program_files(&self, program: &dyn engine_ports::Engine, root: &Path) -> Vec<String> {
+    /// files are the ones that the program's switch leaves out, and the folders it leaves out with all that is in them (what it holds
+    /// as skills, commands, agents and plugins); a file that is not there runs nothing. A file that is too large or cannot be read as
+    /// text is named as one whose content is not known.
+    fn program_files(
+        &self,
+        program: &dyn engine_ports::Engine,
+        root: &Path,
+        prefix: &str,
+    ) -> Vec<String> {
         let Some(switch) = program.without_project_settings() else {
             return Vec::new();
         };
-        let files: std::collections::BTreeMap<String, String> = switch
-            .leaves_out
-            .iter()
-            .filter(|rel| !rel.ends_with('/'))
-            .filter_map(|rel| {
-                let text = self.fs().read_to_string(&root.join(rel)).ok()?;
-                Some((rel.clone(), text))
-            })
-            .collect();
-        program
+        let mut files: std::collections::BTreeMap<String, String> =
+            std::collections::BTreeMap::new();
+        let mut unknown: Vec<String> = Vec::new();
+        for rel in &switch.leaves_out {
+            self.collect_program_files(
+                root,
+                rel.trim_end_matches('/'),
+                rel.ends_with('/'),
+                &mut files,
+                &mut unknown,
+                0,
+            );
+        }
+        let mut lines: Vec<String> = program
             .project_runs(&files)
             .into_iter()
-            .map(|line| format!("  program file {line}"))
-            .collect()
+            .map(|line| format!("  program file {prefix}{line}"))
+            .collect();
+        lines.extend(
+            unknown
+                .into_iter()
+                .map(|line| format!("  program file {prefix}{line}")),
+        );
+        lines
+    }
+
+    /// The folders whose program files count for an agent that is told about `folder` and works in `working`: the project's own, each
+    /// folder between it and `folder` and `working`, and where `working` is not under the project (a worktree) that folder itself, with the
+    /// prefix that its lines carry. The second answer is `working`'s place under the project (empty where it is the project's own or not
+    /// under it).
+    fn program_dirs(
+        &self,
+        root: &Path,
+        folder: &Path,
+        working: &Path,
+    ) -> (Vec<(PathBuf, String)>, String) {
+        let resolved = |p: &Path| {
+            self.fs()
+                .canonicalize(p)
+                .unwrap_or_else(|_| p.to_path_buf())
+        };
+        let root = resolved(root);
+        let mut dirs: Vec<(PathBuf, String)> = vec![(root.clone(), String::new())];
+        let mut place = String::new();
+        for (index, target) in [folder, working].into_iter().enumerate() {
+            let target = resolved(target);
+            match target.strip_prefix(&root) {
+                Ok(under) => {
+                    let mut dir = root.clone();
+                    let mut prefix = String::new();
+                    for part in under.components() {
+                        dir.push(part);
+                        prefix.push_str(&format!("{}/", part.as_os_str().to_string_lossy()));
+                        if !dirs.iter().any(|(d, _)| *d == dir) {
+                            dirs.push((dir.clone(), prefix.clone()));
+                        }
+                    }
+                    if index == 1 || under.as_os_str().is_empty() {
+                        place = prefix.trim_end_matches('/').to_owned();
+                    }
+                }
+                Err(_) => {
+                    if !dirs.iter().any(|(d, _)| *d == target) {
+                        dirs.push((target, String::new()));
+                    }
+                }
+            }
+        }
+        (dirs, place)
+    }
+
+    /// The text of `rel` under `root`, or of every file in it where it is a folder; links are not followed.
+    fn collect_program_files(
+        &self,
+        root: &Path,
+        rel: &str,
+        folder: bool,
+        files: &mut std::collections::BTreeMap<String, String>,
+        unknown: &mut Vec<String>,
+        depth: usize,
+    ) {
+        /// The most that is read of one file, and how deep and how many: a project that holds more than that is not read whole, and says so.
+        const LARGEST: u64 = 256 * 1024;
+        const DEEPEST: usize = 8;
+        const MOST: usize = 400;
+        let path = root.join(rel);
+        let Ok(meta) = self.fs().symlink_metadata(&path) else {
+            return;
+        };
+        if files.len() + unknown.len() >= MOST {
+            return;
+        }
+        match meta.kind {
+            file_system::Kind::Symlink => {
+                unknown.push(format!(
+                    "{rel}: a link, which is not followed, so what it would run is not known"
+                ));
+            }
+            file_system::Kind::Dir if folder || depth > 0 => {
+                if depth >= DEEPEST {
+                    unknown.push(format!(
+                        "{rel}: too deep to be read, so what it would run is not known"
+                    ));
+                    return;
+                }
+                let mut names: Vec<String> = self
+                    .fs()
+                    .read_dir(&path)
+                    .map(|entries| {
+                        entries
+                            .into_iter()
+                            .filter_map(|e| e.name.to_str().map(str::to_owned))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                names.sort();
+                for name in names {
+                    self.collect_program_files(
+                        root,
+                        &format!("{rel}/{name}"),
+                        true,
+                        files,
+                        unknown,
+                        depth + 1,
+                    );
+                }
+            }
+            file_system::Kind::File => {
+                if meta.len > LARGEST {
+                    unknown.push(format!(
+                        "{rel}: too large to be read, so what it would run is not known"
+                    ));
+                    return;
+                }
+                match self.fs().read(&path) {
+                    Ok(bytes) => {
+                        files.insert(rel.to_owned(), String::from_utf8_lossy(&bytes).into_owned());
+                    }
+                    Err(_) => unknown.push(format!(
+                        "{rel}: cannot be read, so what it would run is not known"
+                    )),
+                }
+            }
+            _ => {}
+        }
     }
 
     /// Whether the person agreed to the project of `folder` as it is now: its path is among `trusted` and what it would run has the
     /// digest it had when they said yes. A project that cannot be read is not trusted.
     pub fn trusts(&self, folder: &Path, home: &Path, trusted: &[TrustedProject]) -> bool {
+        self.trusts_at(folder, home, trusted, None)
+    }
+
+    /// As [`Libraries::trusts`], for an agent that works in `working` (the folder itself when none is named): what was not shown to her,
+    /// the program's files of that folder and of those between it and the project's own, is not trusted. A yes counts when what is shown
+    /// now is what some yes of this project was said to.
+    pub fn trusts_at(
+        &self,
+        folder: &Path,
+        home: &Path,
+        trusted: &[TrustedProject],
+        working: Option<&Path>,
+    ) -> bool {
         let Some((_, app)) = self.open(folder, home) else {
             return false;
         };
         let app = self.fs().canonicalize(&app).unwrap_or(app);
-        let Some(entry) = trusted.iter().find(|t| Path::new(&t.path) == app.as_path()) else {
+        let Ok(Some(shown)) = self.shown_at(folder, home, working) else {
             return false;
         };
-        matches!(self.shown(folder, home), Ok(Some(shown)) if shown.digest == entry.digest)
+        trusted
+            .iter()
+            .any(|t| Path::new(&t.path) == app.as_path() && t.digest == shown.digest)
     }
 }
 

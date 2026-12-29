@@ -197,7 +197,7 @@ impl Inbox for DefaultInbox {
     async fn run_ended(&mut self, e: &RunEnded, ctx: &ProjectionContext) -> Result<(), Bug> {
         if matches!(
             e.ending,
-            Ending::RecordDamaged | Ending::OldAgentRuns | Ending::GuardLost
+            Ending::RecordDamaged | Ending::OldAgentRuns | Ending::GuardLost | Ending::StartRefused
         ) {
             // A notice, which ends when a run is wished for the worker again (what the person did about it, or a wake).
             let what = e.detail.clone();

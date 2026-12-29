@@ -117,62 +117,39 @@ fn child_given(world: &mut World, mode: &str) {
 const TOLD_PROMPTS_OFF: &str =
     "the child runs, and its orchestrator is told that its prompts are off";
 
-/// The launch was answered and the child is ready, and the notice is a message that the orchestrator's agent takes when it next
-/// takes a prompt: the step waits for it. It is written once the step is waiting (its bell is listened on), never before.
-#[test]
-fn the_notice_that_a_childs_prompts_are_off_is_waited_for_when_it_comes_after_the_launch_was_answered(
-) {
-    let mut world = world_with(
-        ORCHESTRATOR,
-        &[(
-            10,
-            json!({"ev":"mcp-answered","label":"launch-brisk-copper-moth","text":"opened brisk-copper-moth"}),
-        )],
-    );
-    world.last_launch = Some(
-        json!({"ev":"mcp-answered","label":"launch-brisk-copper-moth","text":"opened brisk-copper-moth"}),
-    );
+/// An orchestrator whose launch of the child was answered with `answer`, and which was then given `message` as a prompt, if any.
+fn launched_with(answer: &str, message: Option<&str>) -> World {
+    let answered = json!({"ev":"mcp-answered","label":"launch-brisk-copper-moth","text":answer});
+    let mut events = vec![(10, answered.clone())];
+    events.extend(message.map(|text| (11, received(text))));
+    let mut world = world_with(ORCHESTRATOR, &events);
+    world.last_launch = Some(answered);
     world.cur = ORCHESTRATOR.to_string();
-    child_given(&mut world, "bypassPermissions");
-    let (watchers, dir) = (
-        AgentDir::of(&world.d.test, ORCHESTRATOR).watchers(),
-        AgentDir::of(&world.d.test, ORCHESTRATOR),
-    );
-    let told = std::thread::spawn(move || {
-        while std::fs::read_dir(&watchers).map_or(0, Iterator::count) == 0 {
-            std::thread::yield_now();
-        }
-        dir.event(
-            10,
-            received("brisk-copper-moth runs with its permission prompts off: the setting allows it on the host"),
-        );
-    });
-    passes(&mut world, TOLD_PROMPTS_OFF);
-    told.join().expect("the writer");
+    world
 }
 
-/// The notice says the prompts are off: the file that the child's program was given must say so, or the notice is no proof.
+const OPENED: &str = r#"{"launched":"brisk-copper-moth"}"#;
+const OPENED_PROMPTS_OFF: &str = r#"{"launched":"brisk-copper-moth","notes":["brisk-copper-moth runs with its permission prompts off: the setting allows it on the host"]}"#;
+
+/// The answer of the launch says it. A message that says it would cost the orchestrator a turn of its own, and is no proof.
+#[test]
+fn that_a_childs_prompts_are_off_is_told_in_the_answer_of_the_launch_and_not_by_a_message() {
+    let mut told = launched_with(OPENED_PROMPTS_OFF, None);
+    child_given(&mut told, "bypassPermissions");
+    passes(&mut told, TOLD_PROMPTS_OFF);
+
+    let mut by_message = launched_with(
+        OPENED,
+        Some("brisk-copper-moth runs with its permission prompts off: the setting allows it on the host"),
+    );
+    child_given(&mut by_message, "bypassPermissions");
+    fails_as_wrong(&mut by_message, TOLD_PROMPTS_OFF);
+}
+
+/// The answer says the prompts are off: the file that the child's program was given must say so, or the answer is no proof.
 #[test]
 fn a_child_given_a_mode_that_asks_is_not_one_whose_prompts_are_off() {
-    let mut world = world_with(
-        ORCHESTRATOR,
-        &[
-            (
-                10,
-                json!({"ev":"mcp-answered","label":"launch-brisk-copper-moth","text":"opened brisk-copper-moth"}),
-            ),
-            (
-                11,
-                received(
-                    "brisk-copper-moth runs with its permission prompts off: the setting allows it",
-                ),
-            ),
-        ],
-    );
-    world.last_launch = Some(
-        json!({"ev":"mcp-answered","label":"launch-brisk-copper-moth","text":"opened brisk-copper-moth"}),
-    );
-    world.cur = ORCHESTRATOR.to_string();
+    let mut world = launched_with(OPENED_PROMPTS_OFF, None);
     child_given(&mut world, "default");
     fails_as_wrong(&mut world, TOLD_PROMPTS_OFF);
 }

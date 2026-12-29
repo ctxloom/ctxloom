@@ -205,7 +205,9 @@ impl DefaultWorker {
             (true, _) => Cause::OnPurpose,
             (false, _) if cleared => Cause::Cleared,
             (false, Ending::Limit) => Cause::Limit,
-            (false, Ending::RecordDamaged | Ending::GuardLost) => Cause::RecordDamaged,
+            (false, Ending::RecordDamaged | Ending::GuardLost | Ending::StartRefused) => {
+                Cause::RecordDamaged
+            }
             (false, Ending::Upgrade) => Cause::Upgrade,
             (false, Ending::OldAgentRuns) => Cause::OldAgentRuns,
             (false, _) => Cause::Crash,

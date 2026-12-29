@@ -91,7 +91,10 @@ impl DaemonAnswers for Scripted {
     ) -> BoxFuture<'_, Result<wire::ChildOpened, Refusal>> {
         Box::pin(async move {
             self.pass().await;
-            Ok(wire::ChildOpened { worker: who.call })
+            Ok(wire::ChildOpened {
+                worker: who.call,
+                notes: Vec::new(),
+            })
         })
     }
     fn send_message(

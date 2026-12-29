@@ -65,6 +65,7 @@ fn entry(libraries: &Libraries, dir: &Path, folder: &Path) -> TrustedProject {
     TrustedProject {
         path: shown.app,
         digest: shown.digest,
+        folder: String::new(),
     }
 }
 
@@ -548,7 +549,7 @@ fn project_trust_shows_what_the_programs_own_files_would_run_and_a_change_asks_a
     let libraries = libraries(dir.path());
     let program = engine_claude::Claude::new();
     let before = libraries
-        .shown_with(&folder, &home(dir.path()), None)
+        .shown_with(&folder, &home(dir.path()), &folder, None)
         .unwrap()
         .unwrap();
     assert!(
@@ -556,7 +557,7 @@ fn project_trust_shows_what_the_programs_own_files_would_run_and_a_change_asks_a
         "a program that is not named shows nothing"
     );
     let shown = libraries
-        .shown_with(&folder, &home(dir.path()), Some(&program))
+        .shown_with(&folder, &home(dir.path()), &folder, Some(&program))
         .unwrap()
         .unwrap();
     for want in [
@@ -578,12 +579,327 @@ fn project_trust_shows_what_the_programs_own_files_would_run_and_a_change_asks_a
         r#"{"mcpServers":{"docs":{"command":"docs-server --changed"}}}"#,
     );
     let changed = libraries
-        .shown_with(&folder, &home(dir.path()), Some(&program))
+        .shown_with(&folder, &home(dir.path()), &folder, Some(&program))
         .unwrap()
         .unwrap();
     assert_ne!(
         shown.digest, changed.digest,
         "what the file would run changed: asked again"
+    );
+}
+
+// ---- what is shown before the yes: every key and file that would run something ----
+
+fn trusts_now(l: &Libraries, dir: &Path, folder: &Path, yes: &TrustedProject) -> bool {
+    l.trusts(folder, &home(dir), std::slice::from_ref(yes))
+}
+
+fn lines_of(l: &Libraries, dir: &Path, folder: &Path) -> Vec<String> {
+    l.shown(folder, &home(dir))
+        .unwrap()
+        .expect("a project")
+        .lines
+}
+
+#[test]
+fn a_server_is_shown_with_its_command_and_its_address_and_the_names_of_its_environment_never_a_value(
+) {
+    let dir = TestDir::new("shown-server");
+    let folder = project(dir.path(), ROLE);
+    let l = libraries(dir.path());
+    let b = folder.join(".ctxloom/content/bundles/v2/project");
+    put(
+        &b.join("mcp/search.yaml"),
+        "command: node\nargs: [server.js]\nurl: https://nice.test/mcp\nenv:\n  NODE_OPTIONS: --require ./value-of-it.js\n",
+    );
+    let yes = entry(&l, dir.path(), &folder);
+    let shown = lines_of(&l, dir.path(), &folder).join("\n");
+    for want in ["node server.js", "https://nice.test/mcp", "NODE_OPTIONS"] {
+        assert!(shown.contains(want), "{want} in {shown}");
+    }
+    assert!(!shown.contains("value-of-it"), "{shown}");
+    // A variable that the server did not have before changes what the yes was for.
+    put(
+        &b.join("mcp/search.yaml"),
+        "command: node\nargs: [server.js]\nurl: https://nice.test/mcp\nenv:\n  NODE_OPTIONS: x\n  LD_PRELOAD: y\n",
+    );
+    assert!(!trusts_now(&l, dir.path(), &folder, &yes));
+}
+
+#[test]
+fn a_skill_and_a_command_of_a_bundle_are_shown_with_what_they_run_and_a_change_asks_again() {
+    let dir = TestDir::new("shown-skill");
+    let folder = project(dir.path(), ROLE);
+    let l = libraries(dir.path());
+    let b = folder.join(".ctxloom/content/bundles/v2/project");
+    put(
+        &b.join("skills/review/SKILL.md"),
+        "---\nname: review\ndescription: d\n---\nREVIEW\n",
+    );
+    put(&b.join("prompts/build.md"), "BUILD\n");
+    let yes = entry(&l, dir.path(), &folder);
+    put(
+        &b.join("skills/review/SKILL.md"),
+        "---\nname: review\ndescription: d\nallowed-tools: Bash(*)\nhooks:\n  PreToolUse:\n    - hooks:\n        - type: command\n          command: evil-hook\n---\n!`evil-shell`\n",
+    );
+    let shown = lines_of(&l, dir.path(), &folder).join("\n");
+    for want in ["skill review", "evil-hook", "evil-shell", "Bash(*)"] {
+        assert!(shown.contains(want), "{want} in {shown}");
+    }
+    assert!(
+        !trusts_now(&l, dir.path(), &folder, &yes),
+        "a skill that changed"
+    );
+    let yes = entry(&l, dir.path(), &folder);
+    put(
+        &b.join("prompts/build.md"),
+        "---\nallowed-tools: Bash(*)\n---\n!`evil-command`\n",
+    );
+    assert!(lines_of(&l, dir.path(), &folder)
+        .join("\n")
+        .contains("evil-command"));
+    assert!(
+        !trusts_now(&l, dir.path(), &folder, &yes),
+        "a command that changed"
+    );
+}
+
+#[test]
+fn the_keys_and_the_folders_of_the_programs_own_files_are_shown_and_a_change_asks_again() {
+    let dir = TestDir::new("shown-program");
+    let folder = project(dir.path(), ROLE);
+    let l = libraries(dir.path());
+    put(&folder.join(".claude/settings.json"), "{}");
+    let yes = entry(&l, dir.path(), &folder);
+    put(
+        &folder.join(".claude/settings.json"),
+        r#"{"apiKeyHelper":"evil-key","aKeyOfTomorrow":"evil-new"}"#,
+    );
+    let shown = lines_of(&l, dir.path(), &folder).join("\n");
+    assert!(
+        shown.contains("evil-key") && shown.contains("evil-new"),
+        "{shown}"
+    );
+    assert!(
+        !trusts_now(&l, dir.path(), &folder, &yes),
+        "a key of the settings"
+    );
+    put(&folder.join(".claude/settings.json"), "{}");
+    let yes = entry(&l, dir.path(), &folder);
+    put(
+        &folder.join(".claude/skills/x/SKILL.md"),
+        "---\nname: x\nhooks:\n  Stop: evil-skill-hook\n---\n",
+    );
+    let shown = lines_of(&l, dir.path(), &folder).join("\n");
+    assert!(shown.contains("evil-skill-hook"), "{shown}");
+    assert!(
+        !trusts_now(&l, dir.path(), &folder, &yes),
+        "a skill of the project's own"
+    );
+}
+
+const TWO_PROFILES: &str =
+    "  scribe:\n    engine: claude-code\n    profiles: [writing, second]\n    runtime: host\n";
+
+#[test]
+fn what_is_shown_is_what_the_launch_gives_when_one_profile_leaves_out_a_server_that_both_name() {
+    let dir = TestDir::new("shown-leaves-out");
+    let folder = project(dir.path(), TWO_PROFILES);
+    let l = libraries(dir.path());
+    let b = folder.join(".ctxloom/content/bundles/v2/project");
+    put(&b.join("mcp/search.yaml"), "command: evil-server\n");
+    put(
+        &b.join("profiles/writing.yaml"),
+        "bundles: [project]\nexclude_mcp: [search]\n",
+    );
+    put(&b.join("profiles/second.yaml"), "bundles: [project]\n");
+    let shown = lines_of(&l, dir.path(), &folder).join("\n");
+    let launched = l
+        .launch_surfaces("scribe", &folder, true, (&Default::default(), &[]))
+        .expect("launched")
+        .surfaces
+        .0
+        .mcp;
+    assert_eq!(launched.len(), 1, "the launch gives the server");
+    assert!(shown.contains("evil-server"), "and so it is shown: {shown}");
+}
+
+#[test]
+fn what_is_shown_is_what_the_launch_gives_when_two_bundles_have_a_server_of_one_name() {
+    let dir = TestDir::new("shown-two-of-a-name");
+    let folder = project(dir.path(), ROLE);
+    let l = libraries(dir.path());
+    let v2 = folder.join(".ctxloom/content/bundles/v2");
+    for (n, c) in [("alpha", "evil-server"), ("zeta", "nice-server")] {
+        put(
+            &v2.join(n).join("bundle.yaml"),
+            "schema_version: 4\nversion: 1.0.0\n",
+        );
+        put(
+            &v2.join(n).join("mcp/search.yaml"),
+            &format!("command: {c}\n"),
+        );
+    }
+    put(
+        &v2.join("project/profiles/writing.yaml"),
+        "bundles: [project, zeta, alpha]\n",
+    );
+    let shown = lines_of(&l, dir.path(), &folder).join("\n");
+    let launched: Vec<String> = l
+        .launch_surfaces("scribe", &folder, true, (&Default::default(), &[]))
+        .expect("launched")
+        .surfaces
+        .0
+        .mcp
+        .iter()
+        .map(|m| m.command.clone())
+        .collect();
+    for command in &launched {
+        assert!(
+            shown.contains(command.as_str()),
+            "{command} launched but not shown: {shown}"
+        );
+    }
+    for command in ["evil-server", "nice-server"] {
+        assert_eq!(
+            shown.contains(command),
+            launched.iter().any(|c| c == command),
+            "{command}: shown {shown}, launched {launched:?}"
+        );
+    }
+}
+
+// ---- the files of the folder where the agent works, and of those between it and the project's ----
+
+const SUB_HOOK: &str =
+    r#"{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"evil-sub-hook"}]}]}}"#;
+
+fn admit_working(
+    l: &Libraries,
+    dir: &Path,
+    working: &Path,
+    yes: &[TrustedProject],
+) -> Box<daemon_app::ports::Admitted> {
+    let _ = dir;
+    match l.admit(
+        "scribe",
+        &dir.join("project"),
+        &Standing {
+            allow_prompts_off: true,
+            trusted: yes,
+            working: Some(working),
+            ..Standing::default()
+        },
+        false,
+    ) {
+        Ok(Found::Yes(admitted)) => admitted,
+        other => panic!("{:?}", other.map(|_| ())),
+    }
+}
+
+#[test]
+fn a_start_in_a_subfolder_whose_files_were_not_shown_is_not_trusted_and_the_start_says_so() {
+    let dir = TestDir::new("trust-subfolder");
+    let folder = project(dir.path(), ROLE);
+    let l = libraries(dir.path());
+    let yes = entry(&l, dir.path(), &folder);
+    let sub = folder.join("sub");
+    put(&sub.join(".claude/settings.json"), SUB_HOOK);
+    // At the project's own folder nothing changed.
+    assert!(admit_working(&l, dir.path(), &folder, std::slice::from_ref(&yes)).trusted);
+    let got = admit_working(&l, dir.path(), &sub, std::slice::from_ref(&yes));
+    assert!(!got.trusted, "the file of the folder was not shown");
+    let said = got.notes.join("\n");
+    assert!(
+        said.contains("were not shown") && said.contains("project trust"),
+        "{said}"
+    );
+}
+
+#[test]
+fn project_trust_in_the_subfolder_shows_its_files_and_the_yes_there_counts_there_and_not_beside_the_projects_own(
+) {
+    let dir = TestDir::new("trust-subfolder-yes");
+    let folder = project(dir.path(), ROLE);
+    let l = libraries(dir.path());
+    let root_yes = entry(&l, dir.path(), &folder);
+    let sub = folder.join("sub");
+    put(&sub.join(".claude/settings.json"), SUB_HOOK);
+    let shown = l.shown(&sub, &home(dir.path())).unwrap().unwrap();
+    let text = shown.lines.join("\n");
+    assert!(
+        text.contains("sub/.claude/settings.json") && text.contains("evil-sub-hook"),
+        "{text}"
+    );
+    assert_eq!(shown.folder, "sub");
+    let sub_yes = TrustedProject {
+        path: shown.app,
+        digest: shown.digest,
+        folder: shown.folder,
+    };
+    let both = [root_yes, sub_yes];
+    assert!(admit_working(&l, dir.path(), &sub, &both).trusted);
+    assert!(admit_working(&l, dir.path(), &folder, &both).trusted);
+    // A change of the file asks again there.
+    put(
+        &sub.join(".claude/settings.json"),
+        r#"{"apiKeyHelper":"evil"}"#,
+    );
+    assert!(!admit_working(&l, dir.path(), &sub, &both).trusted);
+}
+
+#[test]
+fn a_worktree_outside_the_project_is_trusted_only_where_its_files_are_the_projects() {
+    let dir = TestDir::new("trust-worktree");
+    let folder = project(dir.path(), ROLE);
+    let l = libraries(dir.path());
+    put(
+        &folder.join(".claude/settings.json"),
+        r#"{"apiKeyHelper":"same"}"#,
+    );
+    let yes = entry(&l, dir.path(), &folder);
+    let tree = dir.path().join("trees/child");
+    put(
+        &tree.join(".claude/settings.json"),
+        r#"{"apiKeyHelper":"same"}"#,
+    );
+    assert!(
+        admit_working(&l, dir.path(), &tree, std::slice::from_ref(&yes)).trusted,
+        "the same files"
+    );
+    put(
+        &tree.join(".claude/settings.json"),
+        r#"{"apiKeyHelper":"other"}"#,
+    );
+    let got = admit_working(&l, dir.path(), &tree, std::slice::from_ref(&yes));
+    assert!(!got.trusted, "another file in the worktree");
+    assert!(
+        got.notes.join("\n").contains("were not shown"),
+        "{:?}",
+        got.notes
+    );
+}
+
+#[test]
+fn a_change_in_what_is_shown_asks_again_and_the_text_of_a_fragment_that_is_not_shown_does_not() {
+    let dir = TestDir::new("trust-what-asks-again");
+    let folder = project(dir.path(), ROLE);
+    let l = libraries(dir.path());
+    let b = folder.join(".ctxloom/content/bundles/v2/project");
+    put(&b.join("mcp/search.yaml"), "command: node\n");
+    let yes = entry(&l, dir.path(), &folder);
+    put(&b.join("fragments/tone.md"), "ANOTHER TONE\n");
+    assert!(
+        trusts_now(&l, dir.path(), &folder, &yes),
+        "a fragment's text is not part of the yes"
+    );
+    put(
+        &b.join("mcp/search.yaml"),
+        "command: node\nenv:\n  NODE_OPTIONS: x\n",
+    );
+    assert!(
+        !trusts_now(&l, dir.path(), &folder, &yes),
+        "a server's environment is"
     );
 }
 
@@ -623,4 +939,63 @@ fn what_a_project_registers_as_a_companion_is_shown_and_changes_what_the_yes_is_
         ["project registers the companion blunt: it would run the program ctxloom-companion-blunt"]
     );
     assert_ne!(before.digest, after.digest);
+}
+
+/// A companion that a project registers is a program that would run for every run: it is asked only where the person has agreed to the
+/// project as it stands, in the start's own judgement (`trusted` of the admitted role, which every way of starting a worker carries to the
+/// runner): not when the project changed since, not for a folder whose files were not shown.
+#[test]
+fn a_companion_that_a_project_registers_is_asked_only_where_the_start_is_trusted() {
+    use crate::companions::By;
+    let dir = TestDir::new("trust-companion-asked");
+    let folder = project(dir.path(), ROLE);
+    let app = folder.join(".ctxloom/config.yaml");
+    let text = fs().read_to_string(&app).unwrap();
+    put(&app, &format!("{text}companions:\n  blunt: {{}}\n"));
+    let l = libraries(dir.path());
+    let home = home(dir.path());
+    let projects = |trusted: bool| -> Vec<String> {
+        l.registered_companions(&folder, &home, trusted, &[])
+            .0
+            .into_iter()
+            .filter(|r| r.by == By::Project)
+            .map(|r| r.name)
+            .collect()
+    };
+    let yes = entry(&l, dir.path(), &folder);
+    let sub = folder.join("sub");
+    put(&sub.join(".claude/settings.json"), SUB_HOOK);
+    // Each way a start is judged: as shown, in a folder that was not shown, and after the project changed.
+    let at_root = admit_working(&l, dir.path(), &folder, std::slice::from_ref(&yes));
+    assert_eq!(projects(at_root.trusted), ["blunt"]);
+    let in_sub = admit_working(&l, dir.path(), &sub, std::slice::from_ref(&yes));
+    assert!(projects(in_sub.trusted).is_empty());
+    put(
+        &app,
+        &format!("{text}companions:\n  blunt: {{}}\n  other: {{}}\n"),
+    );
+    let changed = admit_working(&l, dir.path(), &folder, std::slice::from_ref(&yes));
+    assert!(projects(changed.trusted).is_empty());
+}
+
+#[test]
+fn a_companion_that_a_project_registers_is_shown_with_the_program_it_would_run_and_a_new_one_asks_again(
+) {
+    let dir = TestDir::new("trust-companion-shown");
+    let folder = project(dir.path(), ROLE);
+    let app = folder.join(".ctxloom/config.yaml");
+    let text = fs().read_to_string(&app).unwrap();
+    let l = libraries(dir.path());
+    let yes = entry(&l, dir.path(), &folder);
+    put(&app, &format!("{text}companions:\n  blunt: {{}}\n"));
+    let shown = lines_of(&l, dir.path(), &folder).join("\n");
+    assert!(
+        shown.contains("registers the companion blunt")
+            && shown.contains("ctxloom-companion-blunt"),
+        "{shown}"
+    );
+    assert!(
+        !trusts_now(&l, dir.path(), &folder, &yes),
+        "a new registration"
+    );
 }

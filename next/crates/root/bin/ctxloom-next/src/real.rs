@@ -129,7 +129,7 @@ impl Config for FileConfig {
     }
 
     fn admit(&self, role: &str, folder: &std::path::Path) -> Result<Admitted, Refusal> {
-        self.admit_in(role, folder, false)
+        self.admit_in(role, folder, None, false)
     }
 
     fn admit_degraded(
@@ -138,7 +138,17 @@ impl Config for FileConfig {
         folder: &std::path::Path,
         degraded: bool,
     ) -> Result<Admitted, Refusal> {
-        self.admit_in(role, folder, degraded)
+        self.admit_in(role, folder, None, degraded)
+    }
+
+    fn admit_working(
+        &self,
+        role: &str,
+        folder: &std::path::Path,
+        working: &std::path::Path,
+        degraded: bool,
+    ) -> Result<Admitted, Refusal> {
+        self.admit_in(role, folder, Some(working), degraded)
     }
 }
 
@@ -153,6 +163,7 @@ impl FileConfig {
             home: &settings.library_dir,
             trusted: &settings.trusted,
             allowed_guards: &settings.allow_lost_guards_for,
+            working: None,
             leave_out: settings.leave_out_for(role),
         };
         match self
@@ -169,6 +180,7 @@ impl FileConfig {
         &self,
         role: &str,
         folder: &std::path::Path,
+        working: Option<&std::path::Path>,
         degraded: bool,
     ) -> Result<Admitted, Refusal> {
         let settings = self.settings()?;
@@ -187,6 +199,7 @@ impl FileConfig {
                 home: &settings.library_dir,
                 trusted: &settings.trusted,
                 allowed_guards: &settings.allow_lost_guards_for,
+                working,
                 leave_out: settings.leave_out_for(role),
             },
             degraded,

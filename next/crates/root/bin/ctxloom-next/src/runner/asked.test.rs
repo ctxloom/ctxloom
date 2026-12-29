@@ -29,3 +29,16 @@ fn a_role_without_fragments_is_given_the_companions_after_what_it_is_told() {
 fn guidance_that_does_not_end_with_what_the_daemon_gave_is_left_as_it_is() {
     assert_eq!(splice("other", "A", "A\n\nC"), None);
 }
+
+#[test]
+fn a_start_that_a_lost_guard_of_a_companion_ended_is_known_for_what_it_is_and_another_is_not() {
+    let lost = super::refused(&format!(
+        "{}: the hook acme/no-push cannot be carried by claude-code",
+        worker_ports::GUARD_LOST
+    ));
+    assert_eq!(
+        super::guard_lost(&lost).as_deref(),
+        Some("the hook acme/no-push cannot be carried by claude-code")
+    );
+    assert_eq!(super::guard_lost(&super::refused("it was not asked")), None);
+}

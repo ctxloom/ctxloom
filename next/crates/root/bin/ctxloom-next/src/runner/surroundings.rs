@@ -16,6 +16,18 @@ use worker_runner::{Surrounded, Surroundings};
 /// The variable by which the agent's own processes (the hook, the tools) find the runner's door.
 pub const DOOR_VARIABLE: &str = "CTXLOOM_DOOR";
 
+/// The files of a worker's home that hold what the entries of servers and hooks hold, which can be a secret's value: the program reads
+/// them at its start and nothing needs them after its run.
+pub const SECRET_FILES: [&str; 2] = [engine_claude::MCP_CONFIG_FILE, engine_claude::HOOKS_FILE];
+
+/// Removes the files of `home` that can hold secrets: when the run has ended, and again at the next start before it writes its own,
+/// so that a runner that was killed leaves them for no longer than that. A file that is not there is no matter.
+pub fn clear_secret_files(fs: &dyn Fs, home: &std::path::Path) {
+    for file in SECRET_FILES {
+        let _ = fs.remove_file(&home.join(file));
+    }
+}
+
 pub struct HostSurroundings {
     pub places: Places,
     pub fs: Arc<dyn Fs>,
@@ -34,6 +46,10 @@ pub struct HostSurroundings {
 impl Surroundings for HostSurroundings {
     fn make(&self, order: &StartOrder) -> Result<Surrounded, StartError> {
         let failed = |e: &dyn std::fmt::Display| StartError::new(e.to_string());
+        // What an earlier run left, perhaps killed before it could clear it, is not kept for this one.
+        if let Ok(home) = self.places.worker_home(&order.worker) {
+            clear_secret_files(&*self.fs, &home);
+        }
         let surfaces = match &self.brought {
             Some(brought) => brought.surfaces().map_err(|e| failed(&e))?,
             None => engine_ports::LaunchSurfaces::default(),
@@ -60,3 +76,7 @@ impl Surroundings for HostSurroundings {
         })
     }
 }
+
+#[cfg(test)]
+#[path = "surroundings.test.rs"]
+mod tests;

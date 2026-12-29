@@ -121,6 +121,11 @@ fn a_yes_shows_what_the_project_would_run_as_text_and_keeps_the_project_with_its
         shown.contains("a moved folder, a copy or another worktree"),
         "{shown}"
     );
+    // What the command says of a change is what the code does: what is shown asks again, what is not shown does not.
+    assert!(
+        shown.contains("anything shown above changes") && shown.contains("is not part of your yes"),
+        "{shown}"
+    );
     let kept = trusted(&rig);
     assert_eq!(kept.len(), 1);
     assert!(kept[0].ends_with("project/.ctxloom"), "{kept:?}");

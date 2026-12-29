@@ -137,7 +137,9 @@ fn recorded(rig: &Rig, role: &str) -> Vec<words::domain::LoadoutItem> {
     let env = env(rig);
     let config = FileConfig::new(Arc::clone(&fs), rig.places.root().to_owned())
         .with_libraries(libraries_of(&fs, &env, ""));
-    let admitted = config.admit(role, &rig.folder).expect("a start admits it");
+    let admitted = config
+        .admit_working(role, &rig.folder, &rig.folder, false)
+        .expect("a start admits it");
     let folder = rig.folder.display().to_string();
     daemon_app::core::loadout_of(&admitted, &folder, "", &folder).items
 }
@@ -193,6 +195,21 @@ fn what_role_show_lists_is_what_a_run_then_records_for_the_same_role_and_folder_
         .unwrap();
     assert_eq!(server["runs"], "search");
     assert!(trusted["tokens"].as_u64().unwrap() > 0);
+}
+
+#[test]
+fn role_show_in_a_subfolder_whose_own_settings_the_yes_did_not_cover_holds_back_what_a_start_there_does(
+) {
+    let mut rig = rig("role-show-subfolder");
+    trust(&rig);
+    rig.folder = rig.folder.join("sub");
+    put(
+        &rig.folder.join(".claude/settings.json"),
+        r#"{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"unseen"}]}]}}"#,
+    );
+    let (shown, _) = looked(&rig, |ctx| show(ctx, "scribe"));
+    agrees(&shown, &recorded(&rig, "scribe"));
+    assert_eq!(states(&shown, "hook"), ["held_back"], "{shown}");
 }
 
 #[test]

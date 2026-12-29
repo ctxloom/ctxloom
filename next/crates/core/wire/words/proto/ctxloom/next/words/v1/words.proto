@@ -11,7 +11,8 @@ message Text {
   Way way = 3;
   // The sender's name: a person, a worker, or the daemon.
   string from = 4;
-  // Given before and not answered (a crash of the run): the agent is told so.
+  // Given before and not answered (a crash of the run). Only recorded: nothing tells the agent so any more; a text that is given again is
+  // given as it was, in its old place.
   bool retry = 5;
 }
 
@@ -59,6 +60,9 @@ message Loadout {
   // trusted). Until then the agent's program is started without the project's own settings, and the project's servers and hooks are
   // held back.
   bool trusted = 16;
+  // What the orchestrator of a child was told when it opened the child, one thing to a line (an addition): the answer of its tool says
+  // it, and a call that is repeated gets the same answer. Empty for a worker that no orchestrator opened and for older records.
+  repeated string notes = 17;
 }
 
 // One item of a role's loadout, in the one shape that the record, the notes of a start and the listings share.
@@ -101,6 +105,9 @@ enum Ending {
   // The run did not go on: a hook that can forbid something, which the role's program cannot carry, would have been lost. Nothing starts
   // until the person has dealt with it (an addition).
   ENDING_GUARD_LOST = 63;
+  // The run did not go on: the role is refused at this start for a reason that is no lost guard (the person's setting no longer allows its
+  // prompts off, the library cannot be read, a role that is gone). Nothing starts until the person has dealt with it (an addition).
+  ENDING_START_REFUSED = 64;
 }
 
 // How a turn ended.

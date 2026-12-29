@@ -47,6 +47,7 @@ impl RunnerAsks for Daemon {
             )?;
             Ok(ChildOpened {
                 worker: "quiet-fox".into(),
+                notes: vec!["quiet-fox works in your folder".into()],
             })
         })
     }
@@ -137,7 +138,8 @@ async fn each_tool_is_a_request_to_the_daemon_under_the_calls_id() {
     assert_eq!(
         launched,
         ToolAnswer::Launched {
-            worker: WorkerName::from("quiet-fox")
+            worker: WorkerName::from("quiet-fox"),
+            notes: vec!["quiet-fox works in your folder".into()],
         }
     );
     door.tool(

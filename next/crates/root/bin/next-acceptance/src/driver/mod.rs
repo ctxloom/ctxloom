@@ -149,6 +149,8 @@ pub struct Driver {
     pub home: PathBuf,
     pub data: PathBuf,
     pub project: PathBuf,
+    /// Where the person's commands run when it is not the project's own folder (a subfolder of it): none for the project's.
+    pub works_in: Option<PathBuf>,
     pub test: PathBuf,
     pub bin: PathBuf,
     program: Option<PathBuf>,
@@ -227,6 +229,7 @@ impl Driver {
             home,
             data,
             project,
+            works_in: None,
             test,
             bin,
             clock,
@@ -592,7 +595,7 @@ impl Driver {
             .args(args)
             .env_clear()
             .envs(self.env_for(args))
-            .current_dir(&self.project);
+            .current_dir(self.works_in.as_ref().unwrap_or(&self.project));
         command
     }
 
@@ -682,9 +685,14 @@ impl Driver {
         self.ensure_project();
         self.write_files();
         let bells = self.test.join("watchers");
-        let mut terminal =
-            Terminal::spawn(&program, args, &self.env_for(args), &self.project, &bells)
-                .map_err(|e| no_daemon(format!("cannot start {PROGRAM} on a terminal: {e}")))?;
+        let mut terminal = Terminal::spawn(
+            &program,
+            args,
+            &self.env_for(args),
+            self.works_in.as_ref().unwrap_or(&self.project),
+            &bells,
+        )
+        .map_err(|e| no_daemon(format!("cannot start {PROGRAM} on a terminal: {e}")))?;
         terminal.line = format!("{PROGRAM} {}", args.join(" "));
         self.started_pids.push(terminal.child.id());
         self.watch_exit(terminal.child.id());

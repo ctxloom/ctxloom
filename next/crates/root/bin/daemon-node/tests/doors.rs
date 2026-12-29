@@ -1127,7 +1127,8 @@ async fn a_child_that_is_refused_after_its_worktree_was_made_leaves_none_and_a_r
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn what_was_left_out_of_a_childs_tree_is_told_to_its_orchestrator() {
+async fn what_was_left_out_of_a_childs_tree_is_told_to_its_orchestrator_in_the_answer_of_its_tool()
+{
     let world = World::new("left-out");
     world
         .trees
@@ -1138,16 +1139,30 @@ async fn what_was_left_out_of_a_childs_tree_is_told_to_its_orchestrator() {
     let node = world.start().await;
     let (boss, boss_run) = open_terminal(&node, "boss", "planner").await;
     let mut runner = Runner::start(&world, "runner.db").await;
-    // The orchestrator's run is served: what is told to it is posted, and not left waiting (angzarr d6363c09).
     runner.listen(&boss_run).await;
-    let _ = open_child(&world, &boss, "c1", "dev").await;
+    let answer = NatsAsks::new(world.nats().client().await, &boss)
+        .open_child(
+            "c1".to_owned(),
+            OpenChild {
+                role: "dev".to_owned(),
+                task: "check the tests".to_owned(),
+                directory: String::new(),
+            },
+        )
+        .await
+        .expect("the child opens");
     quiet(&node).await;
+    assert!(
+        answer.notes.iter().any(|n| n.contains("src/new.rs")),
+        "{:?}",
+        answer.notes
+    );
+    // It is the answer and no message: the orchestrator's turn is not asked for.
     let events = worker_events(&node, &boss).await;
-    let told = events.iter().any(|e| match e {
-        worker::domain::WorkerEvent::MessageAccepted(m) => m.text.text.contains("src/new.rs"),
-        _ => false,
+    let messaged = events.iter().any(|e| {
+        matches!(e, worker::domain::WorkerEvent::MessageAccepted(m) if m.text.from == "ctxloom")
     });
-    assert!(told, "{:?}", names(&events));
+    assert!(!messaged, "{:?}", names(&events));
     runner.shutdown().await;
     node.shutdown().await;
 }

@@ -139,11 +139,7 @@ impl Answerer {
         // Whether the person has agreed to the project is the daemon's to say, at every start: a role that cannot be read now is not
         // trusted, whatever it was at the opening.
         loadout.trusted = false;
-        match self.core.work.outside.config.admit_degraded(
-            &loadout.role,
-            std::path::Path::new(&facts.library_folder()),
-            true,
-        ) {
+        match self.core.judge_start(&facts).await {
             Ok(admitted) => {
                 loadout.guidance = admitted.guidance;
                 loadout.fragments = admitted.fragments;
@@ -165,26 +161,28 @@ impl Answerer {
                 }
                 loadout.items = admitted.items.iter().map(crate::items::record).collect();
                 loadout.trusted = admitted.trusted;
+                // What the worker runs is what it was opened with, but for a project's permissions, which count only while she trusts it.
+                loadout.settings = admitted.role.settings.clone().unwrap_or_default();
+                loadout.prompts_on = !admitted.prompts_off;
             }
-            // A guard that the program cannot carry is lost: the worker does not go on, and the person is told why.
-            Err(refusal) if refusal.is_guard_lost() => {
-                let why = format!(
-                    "{worker} did not go on, because a hook that can forbid something cannot be carried by its program ({}). Change the role, or allow it for this role in your own settings (guards.allow-lost-for), and resume the worker",
-                    guard_words(&refusal)
-                );
+            // Nothing starts that the role does not allow now: the person is told why, and what to do.
+            Err(refusal) => {
+                let (ending, why) = refused_words(worker, &refusal);
                 if let Err(e) = self
                     .core
                     .work
-                    .tell_never_began(&ask.run, words::domain::Ending::GuardLost, &why)
+                    .tell_never_began(&ask.run, ending, &why)
                     .await
                 {
                     self.core
                         .work
                         .log("a start that did not go on could not be told", &e);
                 }
-                return nothing("a guard cannot be carried by the program");
+                return nothing(match ending {
+                    words::domain::Ending::GuardLost => "a guard cannot be carried by the program",
+                    _ => "the role is refused now",
+                });
             }
-            Err(_) => {}
         }
         if facts.child {
             let (folder, branch) = (facts.folder(), loadout.branch.clone());
@@ -226,6 +224,22 @@ impl Answerer {
                     "an agent of an earlier run of {worker} still runs where ctxloom cannot end it ({place}: {problem}); {worker} goes on when it has exited, which is looked for again after a wait",
                     worker = who.worker,
                     place = ask.file,
+                    problem = ask.problem
+                ),
+            ),
+            63 => (
+                Ending::GuardLost,
+                format!(
+                    "{worker} did not go on, because a hook that can forbid something, brought by a companion, cannot be carried by its program ({problem}). Change the companion, or allow it for this role in your own settings (guards.allow-lost-for), and resume the worker",
+                    worker = who.worker,
+                    problem = ask.problem
+                ),
+            ),
+            64 => (
+                Ending::StartRefused,
+                format!(
+                    "{worker} did not go on, because what its role brings changed after ctxloom judged it, each time it was judged again ({problem}). Put the files as they should be, and resume the worker",
+                    worker = who.worker,
                     problem = ask.problem
                 ),
             ),
@@ -285,11 +299,11 @@ impl Answerer {
             .open(&who.call, &ask.role, opening, Some(task))
             .await
             .map_err(denied)?;
-        self.core
-            .tell(&who.call, &who.worker, &opened, !opened.loadout.prompts_on)
-            .await;
+        // What the orchestrator is told of how the child was opened is in the answer of its tool, which it reads in the turn it is in:
+        // no message of its own, and no turn that it did not ask for.
         Ok(ChildOpened {
             worker: opened.name,
+            notes: opened.loadout.notes,
         })
     }
 
@@ -552,4 +566,37 @@ fn guard_words(refusal: &worker_ports::Refusal) -> String {
             .to_owned(),
         _ => String::new(),
     }
+}
+
+/// What the person reads of a start that does not go on: how it ended and what to do about it. A lost guard has its own ending; every
+/// other refusal is one that fits it, never told as a guard.
+fn refused_words(worker: &str, refusal: &worker_ports::Refusal) -> (words::domain::Ending, String) {
+    use words::domain::Ending;
+    if refusal.is_guard_lost() {
+        return (
+            Ending::GuardLost,
+            format!(
+                "{worker} did not go on, because a hook that can forbid something cannot be carried by its program ({}). Change the role, or allow it for this role in your own settings (guards.allow-lost-for), and resume the worker",
+                guard_words(refusal)
+            ),
+        );
+    }
+    let why = match refusal {
+        worker_ports::Refusal::PromptsOff { role } => format!(
+            "{worker} did not go on, because its role {role} runs with the program's prompts off and your settings do not allow that on this machine now. Allow it again (allow-prompts-off-on-host), or close the worker and open it with a role that keeps its prompts on, and resume the worker"
+        ),
+        worker_ports::Refusal::NoSuchRole { role, .. } => format!(
+            "{worker} did not go on, because its role {role} cannot be found now. Put the role back in the library, or close the worker, and resume the worker"
+        ),
+        worker_ports::Refusal::NoContainer { role } => format!(
+            "{worker} did not go on, because its role {role} wants a container, which this version cannot give. Change the role, or close the worker"
+        ),
+        worker_ports::Refusal::RoleInvalid { role, file, problem, .. } => format!(
+            "{worker} did not go on, because its role {role} cannot be read now ({file}: {problem}), also after trying again. Put the file right, and resume the worker"
+        ),
+        other => format!(
+            "{worker} did not go on, because its role is refused now ({other:?}). Change the role, or close the worker, and resume the worker"
+        ),
+    };
+    (Ending::StartRefused, why)
 }

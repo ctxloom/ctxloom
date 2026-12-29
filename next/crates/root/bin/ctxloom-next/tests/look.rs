@@ -349,14 +349,15 @@ fn a_role_is_shown_with_every_item_where_it_comes_from_and_what_is_held_back_unt
     assert_eq!(shown["refused"], Value::Null);
     assert_eq!(shown["prompts_off"], false);
     assert!(shown["tokens"].as_u64().unwrap() > 0, "{shown}");
-    for (kind, name) in [
-        ("fragment", "plum"),
-        ("fragment", "rust-colours"),
-        ("command", "plum"),
-        ("skill", "plum"),
+    // Only guidance text loads without her yes: a command and a skill can hold lines that run something.
+    for (kind, name, state) in [
+        ("fragment", "plum", "given"),
+        ("fragment", "rust-colours", "given"),
+        ("command", "plum", "held_back"),
+        ("skill", "plum", "held_back"),
     ] {
         let one = item(&shown, kind, name);
-        assert_eq!(one["state"], "given", "{one}");
+        assert_eq!(one["state"], state, "{one}");
         assert_eq!(one["bundle"], "ctxloom+local:house");
         assert_eq!(one["source"], "project");
         assert!(

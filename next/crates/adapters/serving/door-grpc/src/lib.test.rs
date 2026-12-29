@@ -291,9 +291,11 @@ async fn the_other_answers_of_a_tool_are_told_as_they_are() {
         (
             ToolAnswer::Launched {
                 worker: "brave-otter".into(),
+                notes: vec!["a note".into()],
             },
             wire::tool_answer::Answer::Launched(wire::tool_answer::Launched {
                 worker: "brave-otter".into(),
+                notes: vec!["a note".into()],
             }),
         ),
         (

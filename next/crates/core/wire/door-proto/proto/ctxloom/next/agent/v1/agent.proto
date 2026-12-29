@@ -101,7 +101,11 @@ message ToolAnswer {
     Closed closed = 6;
     Cleared cleared = 40;
   }
-  message Launched { string worker = 1; }
+  message Launched {
+    string worker = 1;
+    // What the orchestrator is told of how the child was opened, one thing to a line (an addition).
+    repeated string notes = 2;
+  }
   message Sent { string message_id = 1; }
   message Stopped { string worker = 1; }
   message Closed {

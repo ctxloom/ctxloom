@@ -135,3 +135,59 @@ fn the_setting_library_dir_decides_where_the_home_layer_is_read_and_is_recorded_
     assert_eq!(admitted.library_home, elsewhere.display().to_string());
     assert!(admitted.guidance.contains("TONE"), "{}", admitted.guidance);
 }
+
+/// What her settings leave out of a role is left out by the judge of every start (`admit_working` is what it asks), as by an opening.
+#[test]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "a test writes a settings file and a library to its own directory"
+)]
+fn what_her_settings_leave_out_of_a_role_is_left_out_when_the_judge_asks() {
+    let dir = TestDir::new("real-leave-out");
+    let data = dir.path().join("data");
+    let project = dir.path().join("project");
+    let app = project.join(".ctxloom");
+    let bundle = app.join("content/bundles/v2/project");
+    std::fs::create_dir_all(bundle.join("profiles")).expect("a bundle");
+    std::fs::create_dir_all(bundle.join("fragments")).expect("a bundle");
+    std::fs::create_dir_all(&data).expect("a data directory");
+    std::fs::write(
+        app.join("config.yaml"),
+        "schema_version: 10\nagents:\n  scribe:\n    engine: claude-code\n    profiles: [writing]\n    runtime: host\n    engines:\n      claude-code:\n        model: haiku\n        permissions:\n          defaultMode: acceptEdits\n",
+    )
+    .expect("config");
+    std::fs::write(
+        bundle.join("bundle.yaml"),
+        "schema_version: 4\nversion: 1.0.0\n",
+    )
+    .expect("bundle");
+    std::fs::write(bundle.join("profiles/writing.yaml"), "bundles: [project]\n").expect("profile");
+    std::fs::write(bundle.join("fragments/tone.md"), "TONE-TEXT\n").expect("fragment");
+    std::fs::write(bundle.join("fragments/other.md"), "OTHER-TEXT\n").expect("fragment");
+    let fs: Arc<dyn Fs> =
+        Arc::new(file_system::Os::new(os::host(), std::path::Path::new("/")).expect("fs"));
+    let env = EnvSnapshot::of([("HOME", "/nonexistent")]);
+    let config =
+        FileConfig::new(Arc::clone(&fs), data.clone()).with_libraries(libraries_of(&fs, &env, ""));
+    let by_the_judge = || {
+        config
+            .admit_working("scribe", &project, &project, true)
+            .expect("admitted")
+            .guidance
+    };
+    let before = by_the_judge();
+    assert!(
+        before.contains("TONE-TEXT") && before.contains("OTHER-TEXT"),
+        "{before}"
+    );
+    std::fs::write(
+        data.join("config.json"),
+        r#"{"leave-out.by-role":{"scribe":["project#fragments/tone"]}}"#,
+    )
+    .expect("settings");
+    let after = by_the_judge();
+    assert!(
+        !after.contains("TONE-TEXT") && after.contains("OTHER-TEXT"),
+        "{after}"
+    );
+}

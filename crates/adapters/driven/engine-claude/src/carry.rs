@@ -4,8 +4,6 @@
 use engine_ports::{Brings, Carried, ItemKind, NotGiven, Reason};
 use surface_ports::CTXLOOM_SERVER;
 
-use surface_ports::Json;
-
 use crate::NAME;
 
 /// What is given of `brings`, and each item that is not, with why. Every authored hook is placed by `hook_entries`, which names the ones
@@ -80,77 +78,6 @@ pub(crate) fn project_switch() -> engine_ports::ProjectSwitch {
             ".claude/".to_owned(),
         ],
     }
-}
-
-/// What the project's own files would have Claude run, one thing to a line: each server of `.mcp.json`, and of the settings files each hook
-/// command, each plugin switched on and each permission allowed.
-pub(crate) fn project_runs(files: &std::collections::BTreeMap<String, String>) -> Vec<String> {
-    let mut lines = Vec::new();
-    for (path, text) in files {
-        let Ok(doc) = Json::parse(text) else {
-            lines.push(format!(
-                "{path}: cannot be read as JSON, so what it would run is not known"
-            ));
-            continue;
-        };
-        let members = |key: &str| match doc.get(key) {
-            Some(Json::Object(members)) => members.clone(),
-            _ => Vec::new(),
-        };
-        for (name, server) in members("mcpServers") {
-            let what = match server.get("url").and_then(Json::as_str) {
-                Some(url) => url.to_owned(),
-                None => {
-                    let args: Vec<&str> = server
-                        .get("args")
-                        .and_then(Json::as_array)
-                        .map(|a| a.iter().filter_map(Json::as_str).collect())
-                        .unwrap_or_default();
-                    std::iter::once(server.get("command").and_then(Json::as_str).unwrap_or(""))
-                        .chain(args)
-                        .collect::<Vec<_>>()
-                        .join(" ")
-                }
-            };
-            lines.push(format!("{path}: server {name}: {what}"));
-        }
-        for (event, groups) in members("hooks") {
-            for group in groups.as_array().into_iter().flatten() {
-                for hook in group
-                    .get("hooks")
-                    .and_then(Json::as_array)
-                    .into_iter()
-                    .flatten()
-                {
-                    let what = hook
-                        .get("command")
-                        .or_else(|| hook.get("prompt"))
-                        .and_then(Json::as_str)
-                        .unwrap_or("(not a command)");
-                    lines.push(format!("{path}: hook {event}: {what}"));
-                }
-            }
-        }
-        for (plugin, on) in members("enabledPlugins") {
-            if on == Json::Bool(true) {
-                lines.push(format!("{path}: plugin {plugin}"));
-            }
-        }
-        let allowed = match doc.get("permissions").and_then(|p| p.get("allow")) {
-            Some(Json::Array(rules)) => rules
-                .iter()
-                .filter_map(Json::as_str)
-                .map(str::to_owned)
-                .collect(),
-            _ => Vec::new(),
-        };
-        lines.extend(
-            allowed
-                .into_iter()
-                .map(|rule| format!("{path}: allows {rule}")),
-        );
-    }
-    lines
 }
 
 #[cfg(test)]

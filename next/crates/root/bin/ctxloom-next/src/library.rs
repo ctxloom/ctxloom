@@ -692,7 +692,7 @@ impl Libraries {
             agent: role.to_owned(),
             ..RunRequest::default()
         };
-        // What the project says counts only where the person has agreed to the project as it is: the one yes. With it the library puts
+        // What the project says counts only where the person has agreed to the project: the one yes. With it the library puts
         // in force what a project's layer says that only a trusted project may (`env`, `command`, `network`, `session_home`, `auth`),
         // and `check` refuses each of them by its key: ctxloom-next does none of them yet. Without it they are held back and named.
         let trust = self.trusts_at(folder, home, trusted, working);
@@ -734,10 +734,10 @@ impl Libraries {
         notes.extend(crate::gives::profile_hook_notes(&materials, ENGINE));
         notes.extend(self.hook_folder_notes(&materials));
         notes.extend(self.held_back_notes(&library, &plan, trust));
-        // A yes that was said to the project as it is, and not to the files of the folder where the agent works.
+        // The yes to the project covers its folders, whatever their files; what is never read whole is the one exception.
         if !trust && working.is_some() && self.trusts(folder, home, trusted) {
             notes.push(format!(
-                "the files that {PROGRAM} reads in {} were not shown to you when you trusted the project, so the project is not trusted for this start: see them and say yes there with `ctxloom-next project trust`",
+                "{PROGRAM} reads more program files in {} than are read, so the project is not trusted for this start: see `ctxloom-next project trust` there",
                 working.map_or_else(String::new, |w| w.display().to_string())
             ));
         }

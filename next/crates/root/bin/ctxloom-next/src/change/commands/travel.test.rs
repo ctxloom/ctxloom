@@ -667,7 +667,7 @@ fn test_a_move_never_replaces_what_is_in_the_other_project_and_makes_no_library(
 }
 
 #[test]
-fn test_a_project_that_was_trusted_is_asked_again_after_an_import_that_adds_something_to_run() {
+fn test_a_project_that_was_trusted_stays_trusted_after_an_import_that_adds_something_to_run() {
     let rig = rig("travel-import-trust");
     let house = rig.app.join("content/bundles/v2/house");
     // The archive: the bundle with a hook. The project: the bundle without it, which she trusts.
@@ -714,10 +714,10 @@ fn test_a_project_that_was_trusted_is_asked_again_after_an_import_that_adds_some
         after.lines, shown.lines
     );
     assert!(
-        !writing
+        writing
             .libraries
             .trusts(&rig.project, rig.dir.path(), &trusted),
-        "the project is trusted still, with a hook that she was not shown"
+        "an import does not undo the yes to the project"
     );
 }
 

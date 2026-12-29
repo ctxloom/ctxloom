@@ -78,9 +78,70 @@ pub struct Making<'a> {
     pub tree: &'a Path,
     pub request_id: &'a str,
     pub moments: &'a dyn Moments,
+    /// The folder, as the system resolves it, below which a `config.yaml` that is a link may lead and be written through; none: a link is
+    /// refused. Only the person's own library has one: a link in a project that was cloned is not hers to say.
+    pub through: Option<&'a Path>,
 }
 
 impl Making<'_> {
+    /// A replacement of a file that is a link: written through to the file it names where that lies below `through`, so that the link stays
+    /// a link; refused otherwise. `None` where the file is not a link. The compare and the write are under the tree's lock.
+    fn through_link(&self, step: &Step) -> Option<Result<(), ChangeError>> {
+        let Step::Replace {
+            path,
+            bytes,
+            base_oid,
+            ..
+        } = step
+        else {
+            return None;
+        };
+        let here = self.tree.join(path);
+        let linked = self
+            .fs
+            .symlink_metadata(&here)
+            .is_ok_and(|meta| meta.kind == file_system::Kind::Symlink);
+        if !linked {
+            return None;
+        }
+        let refused = |why: String| Err(ChangeError::Refused { why });
+        let Some(own) = self.through else {
+            return Some(refused(format!(
+                "{}: a link, which is not written through in a library that is not your own; make it a plain file",
+                here.display()
+            )));
+        };
+        let Ok(target) = self.fs.canonicalize(&here) else {
+            return Some(refused(format!(
+                "{}: a link to nothing, so there is no file to change",
+                here.display()
+            )));
+        };
+        if !target.starts_with(own) {
+            return Some(refused(format!(
+                "{}: a link to {}, which is not in your own folders, so it is not written; make it a plain file or point it into your home",
+                here.display(),
+                target.display()
+            )));
+        }
+        let found = self
+            .fs
+            .read(&target)
+            .map(|bytes| content_id(&bytes))
+            .unwrap_or_default();
+        if &found != base_oid {
+            return Some(Err(ChangeError::Stale { path: path.clone() }));
+        }
+        Some(
+            self.fs
+                .write_atomic(&target, bytes, file_system::Perms::KeepOr(os::Mode::FILE))
+                .map_err(|why| ChangeError::Failed {
+                    path: target.display().to_string(),
+                    why: why.to_string(),
+                }),
+        )
+    }
+
     fn tree(&self) -> &str {
         self.tree.to_str().unwrap_or_default()
     }
@@ -116,6 +177,11 @@ impl Making<'_> {
             });
         };
         for (n, step) in shaped.steps.iter().enumerate() {
+            if let Some(done) = self.through_link(step) {
+                done?;
+                self.moments.at(Moment::Made(n));
+                continue;
+            }
             let operated = self
                 .ops
                 .operate(self.tree(), self.request_id, &step.operation(), &at)

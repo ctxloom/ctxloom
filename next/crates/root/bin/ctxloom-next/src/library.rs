@@ -166,6 +166,11 @@ pub enum Found {
 impl Libraries {
     /// The directory of today's program that the roles of a library are read from: `setting` (`library.dir`), else the home this was
     /// made with.
+    /// The person's own home folder, where there is one.
+    pub(crate) fn user_home(&self) -> Option<&Path> {
+        self.user_home.as_deref()
+    }
+
     pub fn home_for(&self, setting: &str) -> PathBuf {
         match setting.is_empty() {
             true => self.home.clone(),

@@ -87,12 +87,14 @@ impl Writing<'_> {
             }
             let _hold = hold(&ops, &tree)?;
             for intent in Intent::pending(self.fs.as_ref(), &tree) {
+                let through = self.through(&tree);
                 let making = Making {
                     ops: &ops,
                     fs: self.fs.as_ref(),
                     tree: &tree,
                     request_id: &intent.id,
                     moments: self.moments,
+                    through: through.as_deref(),
                 };
                 let settled = settle(&making, &intent)?;
                 if !settled.made {
@@ -299,6 +301,14 @@ impl Writing<'_> {
 }
 
 impl Writing<'_> {
+    /// Where a link in `tree` may lead and be written through: below the person's own folders (her home), and only in the home library.
+    fn through(&self, tree: &Path) -> Option<PathBuf> {
+        let own = self.libraries.user_home()?;
+        (tree == home_library(self.home))
+            .then(|| self.fs.canonicalize(own).ok())
+            .flatten()
+    }
+
     /// The intent kept, the steps made, with the lock held by the caller.
     fn made_under(
         &self,
@@ -309,12 +319,14 @@ impl Writing<'_> {
     ) -> Result<Vec<Touch>, ChangeError> {
         let intent = Intent::of(id, tree, shaped.lands, shaped);
         intent.keep(self.fs.as_ref())?;
+        let through = self.through(tree);
         let making = Making {
             ops,
             fs: self.fs.as_ref(),
             tree,
             request_id: id,
             moments: self.moments,
+            through: through.as_deref(),
         };
         let outcome = making.make(shaped);
         if outcome.is_err() {

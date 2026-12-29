@@ -64,6 +64,7 @@ impl Rig {
             tree: &self.tree,
             request_id: id,
             moments,
+            through: None,
         }
     }
 

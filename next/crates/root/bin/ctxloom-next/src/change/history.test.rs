@@ -209,3 +209,87 @@ fn test_a_change_cut_off_before_its_commit_is_committed_at_the_next_use() {
     assert_eq!(commits(&tree), 2);
     assert!(git(&tree, &["show", "HEAD:config.yaml"]).contains("second"));
 }
+
+fn change_home_config(rig: &Rig) -> Result<(), crate::change::error::ChangeError> {
+    rig.writing(|t| t.to_string(), &Quiet)
+        .change(|library, flags| {
+            library.agent_write(
+                flags,
+                "mine",
+                &AgentRequest {
+                    engine: Some("claude-code".into()),
+                    home: true,
+                    ..AgentRequest::default()
+                },
+                false,
+            )
+        })
+        .map(drop)
+}
+
+/// A `config.yaml` that is a link (a folder of dotfiles): the change is written through to the file it names where that lies in the
+/// person's own folders, and the link stays a link.
+#[test]
+fn test_a_config_that_is_a_link_into_the_persons_own_folders_is_written_through() {
+    let rig = rig("change-link-through");
+    let tree = config_files::home_library(rig.dir.path());
+    let dotfiles = rig.dir.path().join("user/dotfiles/config.yaml");
+    put(&dotfiles, "schema_version: 11\n");
+    std::fs::create_dir_all(&tree).unwrap();
+    std::os::unix::fs::symlink(&dotfiles, tree.join("config.yaml")).unwrap();
+
+    change_home_config(&rig).unwrap();
+
+    assert!(
+        std::fs::symlink_metadata(tree.join("config.yaml"))
+            .unwrap()
+            .file_type()
+            .is_symlink(),
+        "the link was replaced by a plain file"
+    );
+    assert!(std::fs::read_to_string(&dotfiles).unwrap().contains("mine"));
+}
+
+/// A link to a file outside the person's own folders is refused, and nothing is written.
+#[test]
+fn test_a_config_that_is_a_link_to_somewhere_else_is_refused_and_nothing_is_written() {
+    let rig = rig("change-link-refused");
+    let tree = config_files::home_library(rig.dir.path());
+    let elsewhere = rig.dir.path().join("elsewhere/config.yaml");
+    put(&elsewhere, "schema_version: 11\n");
+    std::fs::create_dir_all(&tree).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, tree.join("config.yaml")).unwrap();
+
+    let refused = change_home_config(&rig);
+
+    assert!(refused.is_err());
+    assert!(std::fs::symlink_metadata(tree.join("config.yaml"))
+        .unwrap()
+        .file_type()
+        .is_symlink());
+    assert_eq!(
+        std::fs::read_to_string(&elsewhere).unwrap(),
+        "schema_version: 11\n"
+    );
+}
+
+/// A project's `config.yaml` that is a link (it came with a clone) is not written through, wherever it leads.
+#[test]
+fn test_a_projects_config_that_is_a_link_is_refused_even_into_the_persons_folders() {
+    let rig = rig("change-link-project");
+    let own = rig.dir.path().join("user/dotfiles/config.yaml");
+    put(&own, "schema_version: 10\n");
+    let config = rig.app.join("config.yaml");
+    std::fs::remove_file(&config).unwrap();
+    std::os::unix::fs::symlink(&own, &config).unwrap();
+
+    let refused = rig
+        .writing(|t| t.to_string(), &Quiet)
+        .change(|library, flags| library.agent_remove(flags, "checker", true));
+
+    assert!(refused.is_err());
+    assert_eq!(
+        std::fs::read_to_string(&own).unwrap(),
+        "schema_version: 10\n"
+    );
+}

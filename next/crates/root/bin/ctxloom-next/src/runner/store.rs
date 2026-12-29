@@ -34,7 +34,8 @@ use crate::error::{boxed, Failure, NextError};
 
 pub type Shop = App<Arc<SqliteStore>>;
 
-/// How long a call to the daemon's worker is given before it is a dead letter to put back. The runner's own: the daemon may be away.
+/// How long a call to the daemon's worker is given before it fails. The runner's own: the daemon may be away (a send to a daemon that
+/// is away is held and sent again; a call that is given and does not answer in time is a failure of the event, as before).
 const WORKER_WITHIN: Duration = Duration::from_secs(10);
 
 /// How often what was set aside is put back by the task of [`receive`], besides at each notice of the daemon.
@@ -124,6 +125,13 @@ pub struct Parts<'a> {
     pub names: Arc<Names>,
     /// The reactors act in this run only.
     pub handling: Option<Arc<Handling>>,
+    /// Where an alert of angzarr's goes, as one line: the runner's log. It only writes the line.
+    pub alert: Arc<dyn Fn(&str) + Send + Sync>,
+}
+
+/// The runner's log, which is its own standard error: the supervisor and the person's terminal keep it.
+pub fn stderr_alert() -> Arc<dyn Fn(&str) + Send + Sync> {
+    Arc::new(|line| eprintln!("runner: {line}"))
 }
 
 /// The App of the run whose store is `file`.
@@ -193,8 +201,11 @@ pub async fn open(
     registry
         .remote("worker", Remote::new(sender).limit(WORKER_WITHIN))
         .map_err(|e| failed("the worker", e))?;
+    let alert = Arc::clone(&parts.alert);
     let app = App::builder(store, registry, TokioTime::new())
         .spawn_on(Arc::new(TokioSpawn::current()))
+        .retry_on(put_back::HELD_RETRY)
+        .on_serve_report(alerts::listener(move |line| alert(line)))
         .start()
         .await
         .map_err(|e| failed("the run's application", e))?;

@@ -32,10 +32,12 @@ async fn an_orchestrator_is_told_once_that_its_child_was_given_up_and_a_restart_
 ) {
     let world = World::new("given-up-notice");
     let node = world.start().await;
-    let (boss, _) = open_terminal(&node, "boss", "planner").await;
+    let (boss, boss_run) = open_terminal(&node, "boss", "planner").await;
     let child = open_child(&world, &boss, "c1", "dev").await;
     let run = format!("{child}.1");
-    let runner = Runner::start(&world, "runner.db").await;
+    let mut runner = Runner::start(&world, "runner.db").await;
+    // The orchestrator's run is served: what is told to it is posted, and not left waiting (angzarr d6363c09).
+    runner.listen(&boss_run).await;
     let lock = world.take(&child);
     runner.connected(&child, &run, pid()).await;
     drop(lock);

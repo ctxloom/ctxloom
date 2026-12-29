@@ -554,9 +554,12 @@ async fn the_transcript_the_inbox_and_the_resend_of_what_may_have_been_lost() {
     let world = World::new("inbox");
     let node = world.start().await;
     let (person_worker, run) = open_terminal(&node, "own", "planner").await;
-    let (boss, _) = open_terminal(&node, "boss", "planner").await;
+    let (boss, boss_run) = open_terminal(&node, "boss", "planner").await;
     let boss_door = NatsAsks::new(world.nats().client().await, &boss);
-    let runner = Runner::start(&world, "runner.db").await;
+    let mut runner = Runner::start(&world, "runner.db").await;
+    // The runs are served: a message to a run that nobody serves WAITS (angzarr d6363c09), and nothing is quiet while it does.
+    runner.listen(&run).await;
+    runner.listen(&boss_run).await;
     let _lock = world.take(&person_worker);
     runner.connected(&person_worker, &run, pid()).await;
     quiet(&node).await;
@@ -652,9 +655,12 @@ async fn a_hand_over_that_is_told_after_its_run_ended_is_perhaps_lost_in_the_inb
     let world = World::new("inbox-late");
     let node = world.start().await;
     let (person_worker, run) = open_terminal(&node, "own", "planner").await;
-    let (boss, _) = open_terminal(&node, "boss", "planner").await;
+    let (boss, boss_run) = open_terminal(&node, "boss", "planner").await;
     let boss_door = NatsAsks::new(world.nats().client().await, &boss);
-    let runner = Runner::start(&world, "runner.db").await;
+    let mut runner = Runner::start(&world, "runner.db").await;
+    // The runs are served: a message to a run that nobody serves WAITS (angzarr d6363c09), and nothing is quiet while it does.
+    runner.listen(&run).await;
+    runner.listen(&boss_run).await;
     let _lock = world.take(&person_worker);
     runner.connected(&person_worker, &run, pid()).await;
     quiet(&node).await;
@@ -1133,7 +1139,10 @@ async fn what_was_left_out_of_a_childs_tree_is_told_to_its_orchestrator() {
         .unwrap()
         .push("src/new.rs".to_owned());
     let node = world.start().await;
-    let (boss, _) = open_terminal(&node, "boss", "planner").await;
+    let (boss, boss_run) = open_terminal(&node, "boss", "planner").await;
+    let mut runner = Runner::start(&world, "runner.db").await;
+    // The orchestrator's run is served: what is told to it is posted, and not left waiting (angzarr d6363c09).
+    runner.listen(&boss_run).await;
     let _ = open_child(&world, &boss, "c1", "dev").await;
     quiet(&node).await;
     let events = worker_events(&node, &boss).await;
@@ -1142,6 +1151,7 @@ async fn what_was_left_out_of_a_childs_tree_is_told_to_its_orchestrator() {
         _ => false,
     });
     assert!(told, "{:?}", names(&events));
+    runner.shutdown().await;
     node.shutdown().await;
 }
 

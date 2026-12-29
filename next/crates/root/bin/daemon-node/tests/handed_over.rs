@@ -31,7 +31,11 @@ async fn a_message_whose_turn_the_runners_record_holds_as_finished_is_not_told_a
     let node = world.start().await;
     let (person, run) = open_terminal(&node, "own", "planner").await;
     let child = open_child(&world, &person, "c1", "dev").await;
-    let runner = Runner::start(&world, "runner.db").await;
+    let mut runner = Runner::start(&world, "runner.db").await;
+    // The runs that are written to are served: a message to a run that nobody serves WAITS (angzarr d6363c09), and nothing is quiet
+    // while it does.
+    runner.listen(&run).await;
+    runner.listen(&format!("{child}.1")).await;
     let lock = world.take(&person);
     runner.connected(&person, &run, pid()).await;
     quiet(&node).await;
@@ -105,7 +109,11 @@ async fn told_of_loss(began_the_turn: bool) {
     let node = world.start().await;
     let (person, run) = open_terminal(&node, "own", "planner").await;
     let child = open_child(&world, &person, "c1", "dev").await;
-    let runner = Runner::start(&world, "runner.db").await;
+    let mut runner = Runner::start(&world, "runner.db").await;
+    // The runs that are written to are served: a message to a run that nobody serves WAITS (angzarr d6363c09), and nothing is quiet
+    // while it does.
+    runner.listen(&run).await;
+    runner.listen(&format!("{child}.1")).await;
     let lock = world.take(&person);
     runner.connected(&person, &run, pid()).await;
     quiet(&node).await;

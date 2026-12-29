@@ -1,0 +1,17 @@
+[package]
+name = "alerts"
+version = "0.1.0"
+description = "What angzarr's report callback tells that a person is to hear of (an event held with its alert, a dead letter, a suspended handler), as one line for the log of the daemon or the runner: the handler, the stream and the code, never the message."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+angzarr-embedded.workspace = true
+angzarr-embedded-host.workspace = true
+coded-diagnostic.workspace = true
+uuid.workspace = true
+
+[lints]
+workspace = true

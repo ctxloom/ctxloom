@@ -81,7 +81,8 @@ impl std::fmt::Display for Unreadable {
 impl std::error::Error for Unreadable {}
 
 impl From<Unreadable> for Bug {
-    /// In a reactor: told again after a while, since the store may be there again, and then dead-lettered.
+    /// In a reactor: an event that meets it is held by angzarr and told again with growing pauses for as long as the store is away (no
+    /// try is counted, no dead letter is made, an alert is raised).
     fn from(unreadable: Unreadable) -> Bug {
         Bug::new("daemon-app-unreadable")
             .arg("why", unreadable.why)

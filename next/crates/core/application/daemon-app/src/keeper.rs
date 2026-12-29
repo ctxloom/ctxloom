@@ -328,13 +328,23 @@ impl Keeper {
             .map_err(unavailable)?;
         match answer {
             // The worker decided: it asked a stop of a run that lives, or it had none. What the list shows is not looked at.
-            Answer::Accepted(accepted) => Ok(Stopped {
-                had_run: accepted
+            Answer::Accepted(accepted) => {
+                let wished = accepted
                     .events()
                     .map_err(unavailable)?
                     .iter()
-                    .any(|e| matches!(e, worker::domain::WorkerEvent::StopWished(_))),
-            }),
+                    .find_map(|e| match e {
+                        worker::domain::WorkerEvent::StopWished(s) => Some(s.run.clone()),
+                        _ => None,
+                    });
+                // Answered when the run has taken the stop, so that nothing after the answer can overtake it (as a clear is).
+                if let Some(run) = &wished {
+                    self.core.stop_taken(call.as_str(), run).await;
+                }
+                Ok(Stopped {
+                    had_run: wished.is_some(),
+                })
+            }
             Answer::Refused(StopWorkerRefuses::NoSuchWorker(_)) => Err(no_worker(worker.as_str())),
             Answer::Refused(StopWorkerRefuses::IsClosed(_)) => Err(is_closed(worker.as_str())),
             Answer::Refused(StopWorkerRefuses::NotYourChild(_)) => {

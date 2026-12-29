@@ -93,7 +93,24 @@ fn hook_value(hook: &Hook) -> Value {
         "is_async": hook.is_async,
         "tool": hook.tool,
         "matcher": hook.matcher,
+        "on_failure": hook.on_failure.map(|f| match f {
+            hook_entries::OnFailure::Allow => "allow",
+            hook_entries::OnFailure::Deny => "deny",
+        }),
     })
+}
+
+/// A record from before the key, or one that sets none, has no failure's meaning set; an unknown word is not a hook.
+fn on_failure_of(value: &Value) -> Option<Option<hook_entries::OnFailure>> {
+    match value.get("on_failure") {
+        None | Some(Value::Null) => Some(None),
+        Some(Value::String(word)) => match word.as_str() {
+            "allow" => Some(Some(hook_entries::OnFailure::Allow)),
+            "deny" => Some(Some(hook_entries::OnFailure::Deny)),
+            _ => None,
+        },
+        Some(_) => None,
+    }
 }
 
 fn hook_of(value: &Value) -> Option<Hook> {
@@ -112,6 +129,7 @@ fn hook_of(value: &Value) -> Option<Hook> {
         is_async: value.get("is_async")?.as_bool()?,
         tool: text("tool")?,
         matcher: text("matcher")?,
+        on_failure: on_failure_of(value)?,
     })
 }
 

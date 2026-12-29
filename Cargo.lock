@@ -5286,6 +5286,7 @@ dependencies = [
  "ctxloom-policies",
  "daemon-board",
  "env-template",
+ "hook-entries",
  "isolation-axes",
  "isolation-ports",
  "library-tree",

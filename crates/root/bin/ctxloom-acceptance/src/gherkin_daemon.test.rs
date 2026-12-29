@@ -66,6 +66,9 @@ pub(super) struct State {
     /// The stores' evidence as it was before the scenario's command ran.
     store_before: Option<StoreEvidence>,
     pub(super) daemon: Option<Child>,
+    /// The lease's time a scenario told, while the processes of a newer ctxloom run on the shipped
+    /// one (`exit_held_by_newer`): the older daemon that judges the run gets it back.
+    lease_told: Option<String>,
     /// The process holding the scenario's own lifeline, when a step gave
     /// its commands one (the lifeline's forcing test).
     holder: Option<Child>,
@@ -4415,6 +4418,9 @@ fn record_whole(w: &mut World) {
         }
     }
 }
+
+/// The variable the daemon and the frontend read the lease's time in seconds from (test-support).
+const LEASE_VARIABLE: &str = "CTXLOOM_TEST_LEASE_SECONDS";
 
 /// How far each move of the daemon's clock goes: past any lease the scenarios take.
 const SKEW_STEP: u64 = 7200;
@@ -9051,6 +9057,18 @@ fn never_ended(w: &mut World, cause: String) {
 #[given(expr = "an interactive session {string} whose exit report was held by a newer ctxloom")]
 fn exit_held_by_newer(w: &mut World, _session: String) {
     w.common.project = crate::tests::library::Project::initialized();
+    // The lease's time is the older daemon's, which judges the run: the newer
+    // daemon and the frontend that hold it run on the shipped time, so a host
+    // too busy to open the frontend's stream within a few seconds does not
+    // lapse the run before there is anything to hold.
+    let told = w
+        .common
+        .env
+        .iter()
+        .find(|(name, _)| name == LEASE_VARIABLE)
+        .map(|(_, seconds)| seconds.clone());
+    w.common.env.retain(|(name, _)| name != LEASE_VARIABLE);
+    w.daemon_spec.lease_told = told;
     // The session's frontend and its daemon are of a newer ctxloom; the
     // daemon is killed and none can start, so its TUI's exit report is
     // held, in the newer one's records. Its engine is the TUI stub before
@@ -9066,12 +9084,35 @@ fn exit_held_by_newer(w: &mut World, _session: String) {
     exit_held(w);
 }
 
+/// How long the older daemon takes to judge the run: its clock moved on past the lease's time
+/// (`test-clock-skew`), never waited for.
+const OLDER_JUDGES: Duration = Duration::from_secs(60);
+
 #[when("an older daemon starts")]
 fn older_daemon_starts(w: &mut World) {
     // This version, older than the hold's: it starts as no command of the
-    // newer one would start it.
+    // newer one would start it, with the lease's time the scenario told.
+    if let Some(seconds) = w.daemon_spec.lease_told.take() {
+        w.common.set_env(LEASE_VARIABLE, seconds);
+    }
     unblock(w);
     start_daemon_idling(w, SPAWNED_IDLE_SECONDS);
+    // The liveness stamps a lease at the clock's reading when it first sees it, so the clock is
+    // moved on, a whole step at a time, until the run's end is recorded: the lapse is the clock's,
+    // not the host's.
+    let mut moved = 0;
+    until(
+        w,
+        "the run's end after the clock moved on",
+        OLDER_JUDGES,
+        |w| {
+            clock_moves_on(w, &mut moved);
+            run_rows(w)
+                .iter()
+                .any(|e| e["type"] == "RunEnded")
+                .then_some(())
+        },
+    );
 }
 
 /// The daemon's log once it says every one of `wanted`, read by `read`

@@ -24,6 +24,7 @@ engine-ports.workspace = true
 [dev-dependencies]
 worker-test-support.workspace = true
 test-dir.workspace = true
+surface-ports.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time", "test-util"] }
 
 [features]

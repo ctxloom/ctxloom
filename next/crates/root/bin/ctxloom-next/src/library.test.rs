@@ -968,3 +968,51 @@ fn test_what_project_trust_shows_and_what_a_start_trusts_are_one_thing_with_the_
     );
     assert!(!trusts(&yes));
 }
+
+#[test]
+fn test_the_runner_makes_what_the_agent_is_given_from_the_files_as_they_are_when_it_launches() {
+    let dir = TestDir::new("library-launch");
+    let folder = bringing(dir.path());
+    let libraries = libraries(dir.path());
+    let before = libraries
+        .launch_surfaces("scribe", &folder, true)
+        .expect("the library is read");
+    let inputs = &before.surfaces.0;
+    assert_eq!(
+        (inputs.commands.len(), inputs.skills.len(), inputs.mcp.len()),
+        (1, 1, 1)
+    );
+    assert_eq!(inputs.hooks["pre_shell"][0].command, "check");
+    // A hook edited since the daemon admitted the role is the hook that is launched.
+    put(
+        &folder.join(".ctxloom/content/bundles/v2/project/hooks/pre_shell/check.yaml"),
+        "command: check-edited\n",
+    );
+    let after = libraries
+        .launch_surfaces("scribe", &folder, true)
+        .expect("the library is read");
+    assert_eq!(
+        after.surfaces.0.hooks["pre_shell"][0].command,
+        "check-edited"
+    );
+    // In a project that is not trusted the server and the hook are not launched, and the rest is.
+    let held = libraries
+        .launch_surfaces("scribe", &folder, false)
+        .expect("the library is read");
+    let inputs = &held.surfaces.0;
+    assert!(
+        inputs.mcp.is_empty() && inputs.hooks.is_empty(),
+        "{inputs:?}"
+    );
+    assert_eq!((inputs.commands.len(), inputs.skills.len()), (1, 1));
+    // A role that the library does not have is given nothing; a folder without a library has none to read.
+    assert_eq!(
+        libraries
+            .launch_surfaces("nobody", &folder, true)
+            .map(|c| c.answers.len()),
+        Some(0)
+    );
+    let bare = dir.path().join("bare");
+    put(&bare.join("x"), "");
+    assert!(libraries.launch_surfaces("scribe", &bare, true).is_none());
+}

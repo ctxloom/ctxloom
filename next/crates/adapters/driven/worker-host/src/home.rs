@@ -60,6 +60,19 @@ impl WorkerHomes {
         order: &StartOrder,
         user_home: &Path,
     ) -> Result<Made, HostError> {
+        self.make_with(engine, order, user_home, LaunchSurfaces::default())
+    }
+
+    /// [`WorkerHomes::make`], and with what the role brings besides its guidance (`surfaces`: commands, skills, servers and hooks, as the
+    /// caller made them from the library's files). The adapter writes them into the home: a server's entry can hold a secret, so the home's
+    /// files are as private as any other of its files, and nothing here prints or keeps them.
+    pub fn make_with(
+        &self,
+        engine: &dyn Engine,
+        order: &StartOrder,
+        user_home: &Path,
+        surfaces: LaunchSurfaces,
+    ) -> Result<Made, HostError> {
         let home = self.places.worker_home(&order.worker)?;
         self.places.make_dir(&*self.fs, &home)?;
         let interactive = order.at == WorkerAt::Terminal;
@@ -73,7 +86,7 @@ impl WorkerHomes {
             existing: self.existing(engine, &home)?,
             permissions: order.role.settings.clone(),
             session_home: SessionHome::Session,
-            surfaces: LaunchSurfaces::default(),
+            surfaces,
         };
         let prepared = engine
             .prepare(&request)

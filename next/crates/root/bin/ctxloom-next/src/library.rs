@@ -248,6 +248,31 @@ impl Libraries {
         Some(crate::gives::gives(&materials, kept).blocks)
     }
 
+    /// What the agent of `role` is given of what the role brings (commands, skills, servers and hooks), made from the files as they are
+    /// now, for the runner that launches it: `trusted` is the daemon's decision for this start. `None` where the library cannot be
+    /// read now. A server's entry and a hook's command can hold a secret, so these are never sent anywhere: they are written into the
+    /// worker's own home by the program's adapter, and that is all.
+    pub fn launch_surfaces(
+        &self,
+        role: &str,
+        folder: &Path,
+        trusted: bool,
+    ) -> Option<engine_ports::Carried> {
+        let (library, _) = self.open(folder, &self.home)?;
+        // A worker that goes on is not stopped by a profile that was broken since: it launches with what is there.
+        let materials = library
+            .materials(&flags_for(trusted, true), role)
+            .result
+            .ok()?;
+        let mut loadout = crate::gives::loadout_of(&materials);
+        Some(crate::brings::carried(
+            self.program(),
+            &materials,
+            &mut loadout,
+            trusted,
+        ))
+    }
+
     /// The role `role` of the folder's library, admitted: its guidance is the text of its profiles. `home` is the setting of the
     /// directory of today's program (`library.dir`); empty: the home this was made with. What is read from is recorded on the result,
     /// for the runner to read the same place.

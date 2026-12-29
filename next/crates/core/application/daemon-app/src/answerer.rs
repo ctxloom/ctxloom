@@ -299,11 +299,11 @@ impl Answerer {
             .open(&who.call, &ask.role, opening, Some(task))
             .await
             .map_err(denied)?;
-        self.core
-            .tell(&who.call, &who.worker, &opened, !opened.loadout.prompts_on)
-            .await;
+        // What the orchestrator is told of how the child was opened is in the answer of its tool, which it reads in the turn it is in:
+        // no message of its own, and no turn that it did not ask for.
         Ok(ChildOpened {
             worker: opened.name,
+            notes: opened.loadout.notes,
         })
     }
 

@@ -60,6 +60,9 @@ message Loadout {
   // trusted). Until then the agent's program is started without the project's own settings, and the project's servers and hooks are
   // held back.
   bool trusted = 16;
+  // What the orchestrator of a child was told when it opened the child, one thing to a line (an addition): the answer of its tool says
+  // it, and a call that is repeated gets the same answer. Empty for a worker that no orchestrator opened and for older records.
+  repeated string notes = 17;
 }
 
 // One item of a role's loadout, in the one shape that the record, the notes of a start and the listings share.

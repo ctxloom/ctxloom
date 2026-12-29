@@ -496,6 +496,7 @@ async fn each_tool_is_the_one_call_of_the_door_it_names() {
     *fake.state.tool_answer.lock().unwrap() = Some(wire::tool_answer::Answer::Launched(
         wire::tool_answer::Launched {
             worker: "brave-otter".into(),
+            notes: vec!["brave-otter works in your folder".into()],
         },
     ));
     let launched = wire

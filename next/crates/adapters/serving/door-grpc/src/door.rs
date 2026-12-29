@@ -84,8 +84,9 @@ fn tool(request: wire::tool_request::Tool) -> Result<Tool, BadCall> {
 fn answer(done: ToolAnswer) -> wire::ToolAnswer {
     use wire::tool_answer::{Answer, Cleared, Closed, Launched, Refused, Sent, Stopped};
     let answer = match done {
-        ToolAnswer::Launched { worker } => Answer::Launched(Launched {
+        ToolAnswer::Launched { worker, notes } => Answer::Launched(Launched {
             worker: worker.to_string(),
+            notes,
         }),
         ToolAnswer::Sent { message } => Answer::Sent(Sent {
             message_id: message.to_string(),

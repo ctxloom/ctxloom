@@ -59,6 +59,8 @@ pub struct KeptTree {
 pub enum ToolAnswer {
     Launched {
         worker: WorkerName,
+        /// What the orchestrator is told of how the child was opened, one thing to a line.
+        notes: Vec<String>,
     },
     Sent {
         message: MessageId,

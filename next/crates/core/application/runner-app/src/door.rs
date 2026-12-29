@@ -194,8 +194,9 @@ impl DoorKeeper for RunnerDoor {
                         )
                         .await,
                 )? {
-                    Ok(ChildOpened { worker }) => ToolAnswer::Launched {
+                    Ok(ChildOpened { worker, notes }) => ToolAnswer::Launched {
                         worker: WorkerName::from(worker),
+                        notes,
                     },
                     Err(refusal) => refusal,
                 },

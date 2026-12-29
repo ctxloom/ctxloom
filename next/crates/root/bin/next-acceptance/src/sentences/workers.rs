@@ -22,15 +22,13 @@ pub fn add(t: &mut Vec<Sentence>) {
     prompts(t);
 }
 
-/// What the agent of `worker` was told by a tool or by a message, in its own words.
-fn told_to(w: &World, worker: &str) -> String {
-    told_in(&w.agent(worker).events())
-}
-
-/// What the agent was told, by a tool's answer or a message: all of it, in order.
-fn told_in(ev: &[Value]) -> String {
-    ev.iter()
-        .filter(|e| e["ev"] == "mcp-answered" || e["ev"] == "received")
+/// What the agent of `worker` was told by the answers of its tools, in order: a message is not among them. What an orchestrator is told of how
+/// a child was opened is in the answer of its launch tool, which it reads in the turn it is in.
+fn answered_to(w: &World, worker: &str) -> String {
+    w.agent(worker)
+        .events()
+        .iter()
+        .filter(|e| e["ev"] == "mcp-answered")
         .filter_map(|e| {
             e["text"]
                 .as_str()
@@ -218,7 +216,7 @@ fn told(t: &mut Vec<Sentence>) {
         t,
         r#"the agent of @Q is told that changes were left out, and which files"#,
         |w, a| {
-            let told = told_to(w, a.get(1)).to_lowercase();
+            let told = answered_to(w, a.get(1)).to_lowercase();
             expect(
                 told.contains("readme.md")
                     && ["left out", "not committed", "uncommitted"]
@@ -253,13 +251,9 @@ fn told(t: &mut Vec<Sentence>) {
         } else {
             "version control"
         };
-        // The notice is a message to the orchestrator, which its agent takes when it next takes a prompt: no moment is promised, and
-        // the answer to the launch (`{"launched":NAME}`) carries no reason. It is waited for.
-        let said = |ev: &[Value]| told_in(ev).to_lowercase().contains(reason);
-        let worker = a.get(1).to_string();
-        let heard = w.wait_agent(&worker, "be told why the child works in its folder", said);
-        let told = told_in(&heard.unwrap_or_else(|_| w.agent(&worker).events())).to_lowercase();
-        expect(said(&w.agent(&worker).events()), || {
+        // The answer of the launch tool carries the reasons, one line each (`{"launched":NAME,"notes":[..]}`).
+        let told = answered_to(w, a.get(1)).to_lowercase();
+        expect(told.contains(reason), || {
             format!("it was not told why ({reason:?}): {told}")
         })
     });
@@ -386,16 +380,8 @@ fn prompts(t: &mut Vec<Sentence>) {
             expect(mode == "bypassPermissions", || {
                 format!("the child was not given its prompts off: its settings say {mode}")
             })?;
-            let orchestrator = w.cur.clone();
-            // The notice is a message to the orchestrator, which its agent takes when it next takes a prompt: no moment is promised, and
-            // the child's readiness (what the launch waited for) does not order the two. It is waited for.
-            let said = |ev: &[Value]| {
-                let told = told_in(ev).to_lowercase();
-                told.contains("prompt") && told.contains("off")
-            };
-            let heard = w.wait_agent(&orchestrator, "be told that the prompts are off", said);
-            let told = told_in(&heard.unwrap_or_else(|_| w.agent(&orchestrator).events()));
-            expect(said(&w.agent(&orchestrator).events()), || {
+            let told = answered_to(w, &w.cur).to_lowercase();
+            expect(told.contains("prompt") && told.contains("off"), || {
                 format!("the orchestrator was not told that the prompts are off: {told}")
             })
         },

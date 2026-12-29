@@ -14,8 +14,8 @@ use runner_wire::limits;
 use tree_ports::{NoTree, Placement, TreeAnswer};
 use words::domain::{Loadout, Text, Way};
 use worker::domain::{
-    Caller, Kind, Made, OpenWorkerRefuses, Origin, SendToWorkerRefuses, Times, Why, Without,
-    WorkerEvent, Worktree, WorktreeRecord,
+    Caller, Kind, Made, OpenWorkerRefuses, SendToWorkerRefuses, Times, Why, Without, WorkerEvent,
+    Worktree, WorktreeRecord,
 };
 use worker_ports::{Moment, Refusal};
 use worker_rules::run_id;
@@ -391,12 +391,13 @@ impl Core {
         loop {
             let (worktree, folder, branch, notice) = self.place(&name, &opening, &admitted).await?;
             self.work.outside.moments.reached(TREE_MADE);
-            let loadout = loadout_of(
+            let mut loadout = loadout_of(
                 &admitted,
                 &folder,
                 &branch,
                 &library_folder.display().to_string(),
             );
+            loadout.notes = child_notes(&opening, &name, &notice, &admitted);
             let (kind, orchestrator, title) = match &opening {
                 Opening::Terminal { title, .. } => (Kind::Terminal, String::new(), title.clone()),
                 Opening::OneOff { .. } => (Kind::OneOff, String::new(), String::new()),
@@ -563,39 +564,26 @@ impl Core {
             );
         }
     }
+}
 
-    /// Tells the orchestrator of a child how it was opened, if there is anything to tell. A message of the daemon's, which wakes no
-    /// worker that was stopped.
-    pub async fn tell(&self, call: &str, orchestrator: &str, opened: &Opened, prompts_off: bool) {
-        let mut said = opened.notice.clone();
-        if prompts_off {
-            said.push(format!(
-                "{} runs with its permission prompts off: the setting allows it on the host",
-                opened.name
-            ));
-        }
-        if said.is_empty() {
-            return;
-        }
-        let Some(shop) = self.shop() else { return };
-        let settings = self.work.outside.config.times().ok();
-        let text = Text {
-            id: format!("{call}/notice"),
-            text: said.join("\n"),
-            way: Way::Wake,
-            from: "ctxloom".to_owned(),
-            retry: false,
-        };
-        let mut call = worker::domain::WorkerClient::new(shop)
-            .send_to_worker(root(orchestrator))
-            .text(text)
-            .caller(Caller {
-                origin: Origin::Agent,
-                worker: String::new(),
-            });
-        call = call.times(settings.as_ref().map_or_else(Times::default, times_of));
-        let _ = call.send(command_id(&opened.name, "notice"), LIMIT).await;
+/// What the orchestrator of the child `name` is told of how it was opened, one thing to a line.
+/// Kept with the child, so that the answer of its orchestrator's tool is the same when the call is repeated.
+fn child_notes(
+    opening: &Opening,
+    name: &str,
+    notice: &[String],
+    admitted: &Admitted,
+) -> Vec<String> {
+    if !matches!(opening, Opening::Child { .. }) {
+        return Vec::new();
     }
+    let mut notes = [notice, admitted.notes.as_slice()].concat();
+    if admitted.prompts_off {
+        notes.push(format!(
+            "{name} runs with its permission prompts off: the setting allows it on the host"
+        ));
+    }
+    notes
 }
 
 /// What a run is launched with, as the worker records it.
@@ -623,6 +611,7 @@ pub fn loadout_of(
         library_folder: library_folder.to_owned(),
         library_home: admitted.library_home.clone(),
         trusted: admitted.trusted,
+        notes: Vec::new(),
     }
 }
 
@@ -722,7 +711,7 @@ pub fn opened_from(facts: &WorkerFacts) -> Opened {
         name: facts.name.clone(),
         run: run_id(&facts.name, 1),
         admitted,
+        notice: loadout.notes.clone(),
         loadout,
-        notice: Vec::new(),
     }
 }

@@ -143,7 +143,12 @@ mod pure {
             _: wire::OpenChild,
         ) -> BoxFuture<'_, Result<wire::ChildOpened, Refusal>> {
             self.served.fetch_add(1, Ordering::SeqCst);
-            Box::pin(async move { Ok(wire::ChildOpened { worker: who.call }) })
+            Box::pin(async move {
+                Ok(wire::ChildOpened {
+                    worker: who.call,
+                    notes: Vec::new(),
+                })
+            })
         }
         fn send_message(
             &self,

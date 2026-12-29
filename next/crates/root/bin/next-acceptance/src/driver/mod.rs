@@ -290,6 +290,11 @@ impl Driver {
             stand_in.display()
         );
         let path = self.bin.join("claude");
+        // Written once: a script that is written again while a process of another scenario forks holds the file open for writing in that
+        // child for a moment, and its exec is refused as `Text file busy` (seen once, in WORKER-LOST).
+        if std::fs::read_to_string(&path).is_ok_and(|now| now == script) {
+            return;
+        }
         std::fs::write(&path, script).expect("the model's program");
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
@@ -306,6 +311,10 @@ impl Driver {
             stand_in.display()
         );
         let path = self.agent_program_for(role);
+        // Written once, for the reason given at the model's program.
+        if std::fs::read_to_string(&path).is_ok_and(|now| now == script) {
+            return;
+        }
         std::fs::write(&path, script).expect("the agent's program");
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))

@@ -22,6 +22,8 @@ pub enum ChangeError {
     NoLibrary { folder: String },
     /// The use case refused it, in its own words.
     Refused { why: String },
+    /// A removal that was not told to go ahead: what would go is listed, and nothing went.
+    NotConfirmed { what: String, apply: String },
 }
 
 impl Diagnostic for ChangeError {
@@ -34,6 +36,7 @@ impl Diagnostic for ChangeError {
             Self::Failed { .. } => code!("change-failed"),
             Self::NoLibrary { .. } => code!("change-no-library"),
             Self::Refused { .. } => code!("change-refused"),
+            Self::NotConfirmed { .. } => code!("change-not-confirmed"),
         }
     }
 
@@ -48,6 +51,10 @@ impl Diagnostic for ChangeError {
             }
             Self::NoLibrary { folder } => vec![("folder", folder.as_str().into())],
             Self::Refused { why } => vec![("why", why.as_str().into())],
+            Self::NotConfirmed { what, apply } => vec![
+                ("what", what.as_str().into()),
+                ("apply", apply.as_str().into()),
+            ],
         }
     }
 }
@@ -86,6 +93,10 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         }),
         Box::new(ChangeError::Refused {
             why: some("no such profile"),
+        }),
+        Box::new(ChangeError::NotConfirmed {
+            what: some("bundle house"),
+            apply: some("ctxloom-next bundle remove house --yes"),
         }),
     ]
 }

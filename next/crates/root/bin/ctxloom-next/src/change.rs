@@ -16,7 +16,9 @@ mod shape;
 mod tell;
 mod work;
 
-pub use commands::{execute, Command, FragmentChange, ProfileChange, RoleChange};
+pub use commands::{
+    execute, Ask, BundleChange, Command, FragmentChange, ProfileChange, RoleChange,
+};
 pub use door::ByDoor;
 
 #[cfg(test)]

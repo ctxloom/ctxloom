@@ -155,8 +155,17 @@ fn test_a_fragment_is_created_edited_copied_and_removed_by_command() {
         "RULES-EDITED\n"
     );
 
-    let first = rig.json(&["fragment", "remove", "house#fragments/rules-too"]);
-    assert_eq!(first["done"], false);
+    let first = rig.run(&["fragment", "remove", "house#fragments/rules-too"]);
+    assert!(
+        !first.status.success(),
+        "a removal that is not told to go ahead is refused"
+    );
+    let listed: Value = serde_json::from_slice(&first.stdout).expect("the answer lists it");
+    assert_eq!(listed["done"], false);
+    assert!(listed["would_go"][0]
+        .as_str()
+        .unwrap()
+        .ends_with("fragments/rules-too.md"));
     assert!(rig.bundle().join("fragments/rules-too.md").exists());
     let then = rig.json(&["fragment", "remove", "house#fragments/rules-too", "--yes"]);
     assert_eq!(then["done"], true);
@@ -288,4 +297,45 @@ fn test_each_change_is_on_record_once_whoever_made_it_and_never_with_its_text() 
             "{page}"
         );
     }
+}
+
+#[test]
+fn test_a_bundle_in_use_is_listed_with_its_items_and_its_users_and_goes_with_yes() {
+    let rig = rig("change-cli-bundle");
+    write(
+        &rig.project()
+            .join(".ctxloom/content/bundles/v2/dev/bundle.yaml"),
+        "schema_version: 4\nversion: 1.0.0\n",
+    );
+    write(
+        &rig.project()
+            .join(".ctxloom/content/bundles/v2/dev/profiles/dev.yaml"),
+        "bundles: [house]\n",
+    );
+
+    let first = rig.run(&["bundle", "remove", "house"]);
+
+    assert!(!first.status.success());
+    let said = String::from_utf8_lossy(&first.stderr).into_owned();
+    assert!(
+        said.trim_end().ends_with(']') && said.contains("--yes"),
+        "{said}"
+    );
+    let listed: Value = serde_json::from_slice(&first.stdout).expect("the answer lists it");
+    let goes = listed["would_go"].to_string();
+    assert!(
+        goes.contains("fragments/rules.md") && goes.contains("profiles/writing.yaml"),
+        "{goes}"
+    );
+    assert_eq!(listed["used_by"][0]["kind"], "profile");
+    assert!(listed["used_by"][0]["name"]
+        .as_str()
+        .unwrap()
+        .contains("dev"));
+    assert!(rig.bundle().join("bundle.yaml").exists());
+
+    let then = rig.json(&["bundle", "remove", "house", "--yes"]);
+
+    assert_eq!(then["done"], true);
+    assert!(!rig.bundle().exists());
 }

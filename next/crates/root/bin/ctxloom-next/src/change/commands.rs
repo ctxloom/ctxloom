@@ -11,10 +11,11 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use clap::Subcommand;
+use client_args::Flags;
 use file_system::Fs;
 use library_application::write::requests::{AgentRequest, ProfileCreateRequest};
 use library_application::write::views::{AgentWritten, Removal};
-use library_application::{ItemKind, ProfileEdit};
+use library_application::{ItemKind, Library, Outcome, ProfileEdit};
 use process_env::EnvSnapshot;
 use serde_json::{json, Value};
 use worker_cli::plain;
@@ -140,11 +141,23 @@ pub enum RoleChange {
     },
 }
 
-/// One command of any of the three.
+/// What can be done to a bundle. [inferred] Only its removal so far: its making and copying come with the names that are kept.
+#[derive(Subcommand)]
+pub enum BundleChange {
+    /// Says what would go and who uses it, and goes only with `--yes`: off a terminal it is refused, and the answer lists it.
+    Remove {
+        name: String,
+        #[arg(long)]
+        yes: bool,
+    },
+}
+
+/// One command of any of the kinds.
 pub enum Command {
     Fragment(FragmentChange),
     Profile(ProfileChange),
     Role(RoleChange),
+    Bundle(BundleChange),
 }
 
 /// What a command did, ready to be printed.
@@ -155,6 +168,12 @@ struct Report {
     notices: Vec<String>,
     result: Value,
     text: String,
+    /// What a removal that was asked and not told would take: each file, whole.
+    would_go: Vec<String>,
+    /// Who uses what would go: `(kind, name)`.
+    used_by: Vec<(String, String)>,
+    /// A removal that was not told to go ahead is refused, and nothing went.
+    refused: Option<ChangeError>,
 }
 
 fn report<T>(made: Made<T>, done: bool, result: Value, text: String) -> Report {
@@ -165,7 +184,91 @@ fn report<T>(made: Made<T>, done: bool, result: Value, text: String) -> Report {
         notices: made.notices,
         result,
         text,
+        would_go: Vec::new(),
+        used_by: Vec::new(),
+        refused: None,
     }
+}
+
+/// The word that says yes to a question put to the person, or none where there is no person to ask: a terminal for both input and output.
+pub type Ask<'a> = Option<&'a mut dyn FnMut(&str) -> bool>;
+
+/// A removal: what would go and who uses it is said first, and it goes only when told to, by `--yes` or by the person's yes at a
+/// terminal. Off a terminal it is refused, and the answer lists what would have gone.
+fn removal<T: serde::Serialize>(
+    writing: &Writing<'_>,
+    (noun, name, yes): (&str, &str, bool),
+    ask: Ask<'_>,
+    case: impl Fn(&Library, &Flags, bool) -> Outcome<Removal<T>>,
+    said: impl Fn(&T) -> String,
+) -> Result<Report, ChangeError> {
+    let first = writing.planned(|library, flags| case(library, flags, false))?;
+    let (used_by, detail, target) = match &first.value {
+        Removal::Preview(preview) => (
+            preview
+                .dependents
+                .iter()
+                .map(|d| (d.kind.word().to_string(), d.name.clone()))
+                .collect(),
+            preview.detail.iter().map(|d| plain::line(d)).collect(),
+            plain::line(&preview.target),
+        ),
+        Removal::Done(_) => (Vec::new(), Vec::new(), format!("{noun} {name}")),
+    };
+    // What would go, from the plan of the removal itself: made only if it is told to.
+    let dry = writing.planned(|library, flags| case(library, flags, true))?;
+    let would_go: Vec<String> = dry.shaped.as_ref().map_or_else(Vec::new, |shaped| {
+        let tree = writing.tree_of(shaped.lands, &dry.app);
+        shaped
+            .touches()
+            .iter()
+            .map(|t| tree.join(&t.file).display().to_string())
+            .collect()
+    });
+    let apply = format!("ctxloom-next {noun} remove {name} --yes");
+    let mut listing = format!("this would remove {target}:\n");
+    for line in detail.iter().chain(&would_go) {
+        listing.push_str(&format!("  {line}\n"));
+    }
+    for (kind, user) in &used_by {
+        listing.push_str(&format!("  used by {kind} {}\n", plain::line(user)));
+    }
+    let told = yes || ask.is_some_and(|ask| ask(&format!("{listing}Go ahead? [y/N] ")));
+    if !told {
+        let mut report = Report {
+            done: false,
+            changed: Vec::new(),
+            tree: dry.app,
+            notices: dry.notices,
+            result: json_of(&first.value),
+            text: format!("{listing}Nothing was removed. To go ahead: {apply}"),
+            would_go,
+            used_by,
+            refused: None,
+        };
+        report.refused = Some(ChangeError::NotConfirmed {
+            what: target,
+            apply,
+        });
+        return Ok(report);
+    }
+    let made = match dry.shaped {
+        Some(shaped) => writing.make(&dry.app, &shaped, dry.value, dry.notices)?,
+        None => Made {
+            value: dry.value,
+            notices: dry.notices,
+            changed: Vec::new(),
+            tree: dry.app,
+        },
+    };
+    let text = match &made.value {
+        Removal::Done(gone) => said(gone),
+        Removal::Preview(_) => format!("nothing to remove of {target}"),
+    };
+    let result = json_of(&made.value);
+    let mut done = report(made, true, result, text);
+    done.used_by = used_by;
+    Ok(done)
 }
 
 fn request_of(settings: RoleSettings) -> AgentRequest {
@@ -185,32 +288,26 @@ fn json_of<T: serde::Serialize>(value: &T) -> Value {
     serde_json::to_value(value).unwrap_or(Value::Null)
 }
 
-/// A preview of a removal: nothing went.
-fn previewed<T: serde::Serialize>(made: Made<Removal<T>>, said: impl Fn(&T) -> String) -> Report {
-    let (done, text) = match &made.value {
-        Removal::Preview(preview) => (
-            false,
-            format!(
-                "this would remove {}; nothing was removed. To go ahead: {}",
-                plain::line(&preview.target),
-                plain::line(&preview.apply)
-            ),
-        ),
-        Removal::Done(done) => (true, said(done)),
-    };
-    let result = json_of(&made.value);
-    report(made, done, result, text)
-}
-
-fn run(writing: &Writing<'_>, command: Command) -> Result<Report, ChangeError> {
+fn run(writing: &Writing<'_>, command: Command, ask: Ask<'_>) -> Result<Report, ChangeError> {
     match command {
-        Command::Fragment(command) => fragment(writing, command),
-        Command::Profile(command) => profile(writing, command),
-        Command::Role(command) => role(writing, command),
+        Command::Fragment(command) => fragment(writing, command, ask),
+        Command::Profile(command) => profile(writing, command, ask),
+        Command::Role(command) => role(writing, command, ask),
+        Command::Bundle(BundleChange::Remove { name, yes }) => removal(
+            writing,
+            ("bundle", &name, yes),
+            ask,
+            |library, flags, yes| library.bundle_remove(flags, &name, yes),
+            |gone| format!("removed bundle {}", plain::line(&gone.name)),
+        ),
     }
 }
 
-fn fragment(writing: &Writing<'_>, command: FragmentChange) -> Result<Report, ChangeError> {
+fn fragment(
+    writing: &Writing<'_>,
+    command: FragmentChange,
+    ask: Ask<'_>,
+) -> Result<Report, ChangeError> {
     match command {
         FragmentChange::Create { bundle, name } => {
             let made = writing.change(|library, flags| match &name {
@@ -232,14 +329,13 @@ fn fragment(writing: &Writing<'_>, command: FragmentChange) -> Result<Report, Ch
             let result = json_of(&made.value);
             Ok(report(made, true, result, text))
         }
-        FragmentChange::Remove { reference, yes } => {
-            let made = writing.change(|library, flags| {
-                library.item_remove(flags, ItemKind::Fragment, &reference, yes)
-            })?;
-            Ok(previewed(made, |gone| {
-                format!("removed fragment {}", plain::line(&gone.name))
-            }))
-        }
+        FragmentChange::Remove { reference, yes } => removal(
+            writing,
+            ("fragment", &reference, yes),
+            ask,
+            |library, flags, yes| library.item_remove(flags, ItemKind::Fragment, &reference, yes),
+            |gone| format!("removed fragment {}", plain::line(&gone.name)),
+        ),
         FragmentChange::Copy { from, to } => {
             let made = writing.copy_file(("fragments", ".md"), &from, &to)?;
             let text = format!("copied {} to {}", plain::line(&from), plain::line(&to));
@@ -248,7 +344,11 @@ fn fragment(writing: &Writing<'_>, command: FragmentChange) -> Result<Report, Ch
     }
 }
 
-fn profile(writing: &Writing<'_>, command: ProfileChange) -> Result<Report, ChangeError> {
+fn profile(
+    writing: &Writing<'_>,
+    command: ProfileChange,
+    ask: Ask<'_>,
+) -> Result<Report, ChangeError> {
     match command {
         ProfileChange::Create {
             name,
@@ -315,13 +415,13 @@ fn profile(writing: &Writing<'_>, command: ProfileChange) -> Result<Report, Chan
             };
             Ok(report(made, true, json!({ "name": name }), text))
         }
-        ProfileChange::Remove { name, yes } => {
-            let made =
-                writing.change(|library, flags| library.profile_remove(flags, &name, yes))?;
-            Ok(previewed(made, |gone| {
-                format!("removed profile {}", plain::line(&gone.profile))
-            }))
-        }
+        ProfileChange::Remove { name, yes } => removal(
+            writing,
+            ("profile", &name, yes),
+            ask,
+            |library, flags, yes| library.profile_remove(flags, &name, yes),
+            |gone| format!("removed profile {}", plain::line(&gone.profile)),
+        ),
         ProfileChange::Copy { from, to } => {
             let made = writing.copy_file(("profiles", ".yaml"), &from, &to)?;
             let text = format!("copied {} to {}", plain::line(&from), plain::line(&to));
@@ -330,7 +430,7 @@ fn profile(writing: &Writing<'_>, command: ProfileChange) -> Result<Report, Chan
     }
 }
 
-fn role(writing: &Writing<'_>, command: RoleChange) -> Result<Report, ChangeError> {
+fn role(writing: &Writing<'_>, command: RoleChange, ask: Ask<'_>) -> Result<Report, ChangeError> {
     match command {
         RoleChange::Create { name, settings } => {
             let request = request_of(settings);
@@ -365,12 +465,13 @@ fn role(writing: &Writing<'_>, command: RoleChange) -> Result<Report, ChangeErro
             let result = json_of(&made.value);
             Ok(report(made, done, result, text))
         }
-        RoleChange::Remove { name, yes } => {
-            let made = writing.change(|library, flags| library.agent_remove(flags, &name, yes))?;
-            Ok(previewed(made, |gone| {
-                format!("removed role {}", plain::line(&gone.name))
-            }))
-        }
+        RoleChange::Remove { name, yes } => removal(
+            writing,
+            ("role", &name, yes),
+            ask,
+            |library, flags, yes| library.agent_remove(flags, &name, yes),
+            |gone| format!("removed role {}", plain::line(&gone.name)),
+        ),
         RoleChange::Copy { from, to, home } => {
             let made = writing.copy_role(&from, &to, home)?;
             let text = format!("copied role {} to {}", plain::line(&from), plain::line(&to));
@@ -401,7 +502,16 @@ fn print(
                 })
             })
             .collect();
-        let shown = json!({ "done": report.done, "changed": changed, "result": report.result });
+        let mut shown = json!({ "done": report.done, "changed": changed, "result": report.result });
+        if report.refused.is_some() || !report.would_go.is_empty() || !report.used_by.is_empty() {
+            let used_by: Vec<Value> = report
+                .used_by
+                .iter()
+                .map(|(kind, name)| json!({ "kind": kind, "name": name }))
+                .collect();
+            shown["would_go"] = json!(report.would_go);
+            shown["used_by"] = json!(used_by);
+        }
         return writeln!(out, "{shown}");
     }
     writeln!(out, "{}", report.text)?;
@@ -421,6 +531,7 @@ pub fn execute(
     json: bool,
     (fs, places, env): (&Arc<dyn Fs>, &Places, &EnvSnapshot),
     (folder, told): (&Path, &dyn Told),
+    ask: Ask<'_>,
 ) -> Result<ExitCode, Failure> {
     let settings = worker_config::read_settings(fs.as_ref(), places.root()).map_err(boxed)?;
     let libraries = libraries_of(fs, env, "");
@@ -448,7 +559,7 @@ pub fn execute(
         moments: &Quiet,
         told,
     };
-    let said = run(&writing, command).map_err(boxed)?;
+    let said = run(&writing, command, ask).map_err(boxed)?;
     print(
         &said,
         json,
@@ -460,5 +571,12 @@ pub fn execute(
             ext_err_txt: e.to_string(),
         })
     })?;
-    Ok(ExitCode::SUCCESS)
+    match said.refused {
+        Some(refused) => Err(boxed(refused)),
+        None => Ok(ExitCode::SUCCESS),
+    }
 }
+
+#[cfg(test)]
+#[path = "commands.test.rs"]
+mod tests;

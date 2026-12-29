@@ -103,6 +103,11 @@ enum Command {
         #[command(subcommand)]
         command: change::FragmentChange,
     },
+    /// The bundles of the library: remove.
+    Bundle {
+        #[command(subcommand)]
+        command: change::BundleChange,
+    },
     /// The profiles of the library: create, edit, remove, copy.
     Profile {
         #[command(subcommand)]
@@ -434,6 +439,36 @@ fn project_trust(
     Ok(ExitCode::SUCCESS)
 }
 
+/// `daemon status`: says what runs, since when and whether the bus is there.
+async fn daemon_status(fs: &Arc<dyn Fs>, places: &Places) -> Result<ExitCode, Failure> {
+    for line in status::lines(fs, places).await? {
+        println!("{line}");
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Whether the command is one of the person's own, which need no daemon to be run.
+fn is_own(command: &Command) -> bool {
+    matches!(
+        command,
+        Command::Project { .. }
+            | Command::Fragment { .. }
+            | Command::Bundle { .. }
+            | Command::Profile { .. }
+            | Command::Role { .. }
+    )
+}
+
+/// A question put to the person at her terminal, and whether her answer is a yes.
+fn said_yes(question: &str) -> bool {
+    use std::io::{BufRead, Write};
+    print!("{question}");
+    let _ = std::io::stdout().flush();
+    let mut answer = String::new();
+    let _ = std::io::Read::take(&mut std::io::stdin().lock(), 64).read_line(&mut answer);
+    matches!(answer.trim().to_lowercase().as_str(), "y" | "yes")
+}
+
 /// The person's own commands, which need no daemon: `project trust`, and those that change the library, in the folder they are in.
 async fn own(
     command: Command,
@@ -451,6 +486,7 @@ async fn own(
             command: ProjectCommand::Trust,
         } => return project_trust(fs, places, env),
         Command::Fragment { command } => change::Command::Fragment(command),
+        Command::Bundle { command } => change::Command::Bundle(command),
         Command::Profile { command } => change::Command::Profile(command),
         Command::Role { command } => change::Command::Role(command),
         _ => unreachable!("only the commands that change the library are handed here"),
@@ -463,7 +499,12 @@ async fn own(
         },
         Err(failure) => change::ByDoor::Down(messages::say(&*failure)),
     };
-    change::execute(command, json, (fs, places, env), (&folder, &told))
+    // A person at a terminal may say yes to a removal that she did not say `--yes` to; nobody else is asked.
+    let terminal = std::io::IsTerminal::is_terminal(&std::io::stdin())
+        && std::io::IsTerminal::is_terminal(&std::io::stdout());
+    let mut yes = said_yes;
+    let ask: change::Ask<'_> = terminal.then_some(&mut yes);
+    change::execute(command, json, (fs, places, env), (&folder, &told), ask)
 }
 
 /// The commands that the daemon and the supervisor are, which wait on a runtime of their own making.
@@ -505,12 +546,7 @@ async fn dispatch(cli: Cli, env: &EnvSnapshot, fs: Arc<dyn Fs>) -> Result<ExitCo
         } => daemon_start(&fs, &places, wait_s, nats_server.as_deref()).await,
         Command::Daemon {
             command: DaemonCommand::Status,
-        } => {
-            for line in status::lines(&fs, &places).await? {
-                println!("{line}");
-            }
-            Ok(ExitCode::SUCCESS)
-        }
+        } => daemon_status(&fs, &places).await,
         Command::Daemon {
             command:
                 DaemonCommand::Stop {
@@ -537,10 +573,7 @@ async fn dispatch(cli: Cli, env: &EnvSnapshot, fs: Arc<dyn Fs>) -> Result<ExitCo
             )
             .await
         }
-        command @ (Command::Project { .. }
-        | Command::Fragment { .. }
-        | Command::Profile { .. }
-        | Command::Role { .. }) => own(command, json, (&fs, &places, &seams), env).await,
+        command if is_own(&command) => own(command, json, (&fs, &places, &seams), env).await,
         Command::Inbox { command } => {
             person(
                 person::Command::Inbox(command),
@@ -563,8 +596,17 @@ async fn dispatch(cli: Cli, env: &EnvSnapshot, fs: Arc<dyn Fs>) -> Result<ExitCo
             )
             .await
         }
-        Command::Mcp { .. } | Command::Hook { .. } | Command::Runner { .. } => {
-            unreachable!("the agent's commands are run before the runtime")
+        Command::Mcp { .. }
+        | Command::Hook { .. }
+        | Command::Runner { .. }
+        | Command::Project { .. }
+        | Command::Fragment { .. }
+        | Command::Bundle { .. }
+        | Command::Profile { .. }
+        | Command::Role { .. } => {
+            unreachable!(
+                "the agent's commands are run before the runtime, and the person's own just above"
+            )
         }
     }
 }

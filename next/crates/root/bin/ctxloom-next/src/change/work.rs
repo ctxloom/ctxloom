@@ -37,6 +37,15 @@ pub struct Writing<'a> {
     pub told: &'a dyn Told,
 }
 
+/// What a use case planned, and nothing of it made.
+pub struct Planned<T> {
+    pub value: T,
+    pub notices: Vec<String>,
+    /// The change it would make; none where it would change nothing.
+    pub shaped: Option<Shaped>,
+    pub app: PathBuf,
+}
+
 /// What a change came to.
 pub struct Made<T> {
     /// What the use case answered.
@@ -54,7 +63,7 @@ impl Writing<'_> {
     }
 
     /// The tree a change lands in: the project's `.ctxloom`, or the home library.
-    fn tree_of(&self, lands: Lands, app: &Path) -> PathBuf {
+    pub fn tree_of(&self, lands: Lands, app: &Path) -> PathBuf {
         match lands {
             Lands::Layer(Scope::Home) => home_library(self.home),
             Lands::Content | Lands::Layer(Scope::Project) => app.to_path_buf(),
@@ -123,11 +132,11 @@ impl Writing<'_> {
         Ok(app)
     }
 
-    /// Runs the use case, and makes what it planned.
-    pub fn change<T>(
+    /// Runs the use case over recording ports, and says what it planned, without making any of it.
+    pub fn planned<T>(
         &self,
         use_case: impl FnOnce(&Library, &Flags) -> Outcome<T>,
-    ) -> Result<Made<T>, ChangeError> {
+    ) -> Result<Planned<T>, ChangeError> {
         let (library, app) = self
             .libraries
             .open_changing(self.folder, self.home, self.environ.clone())
@@ -157,16 +166,34 @@ impl Writing<'_> {
         let value = result.map_err(|error| ChangeError::Refused {
             why: worker_cli::plain::line(&library.say(&error)),
         })?;
-        let planned = recorder.take();
-        let Some(shaped) = shape(planned)? else {
-            return Ok(Made {
+        Ok(Planned {
+            value,
+            notices,
+            shaped: shape(recorder.take())?,
+            app,
+        })
+    }
+
+    /// Runs the use case, and makes what it planned.
+    pub fn change<T>(
+        &self,
+        use_case: impl FnOnce(&Library, &Flags) -> Outcome<T>,
+    ) -> Result<Made<T>, ChangeError> {
+        let Planned {
+            value,
+            notices,
+            shaped,
+            app,
+        } = self.planned(use_case)?;
+        match shaped {
+            Some(shaped) => self.make(&app, &shaped, value, notices),
+            None => Ok(Made {
                 value,
                 notices,
                 changed: Vec::new(),
                 tree: app,
-            });
-        };
-        self.make(&app, &shaped, value, notices)
+            }),
+        }
     }
 
     /// A shaped change made in the tree it lands in, under that tree's lock, with its intent kept beside the files until it is made.

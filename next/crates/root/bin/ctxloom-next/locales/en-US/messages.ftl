@@ -36,3 +36,4 @@ ctxloom-next-change-more-than-one = this would change more than one thing ({ $pa
 ctxloom-next-change-failed = { $path } could not be written: { $why }; nothing is half written, and what was cut short is made good at the next use
 ctxloom-next-change-no-library = { $folder } has no library to change
 ctxloom-next-change-refused = { $why }
+ctxloom-next-change-not-confirmed = nothing was removed: { $what } would go, and removing is not done without the word for it; to go ahead: { $apply }

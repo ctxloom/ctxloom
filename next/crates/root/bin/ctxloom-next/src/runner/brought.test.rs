@@ -109,7 +109,7 @@ fn a_library_that_cannot_be_read_stops_a_start_that_was_to_bring_something_and_n
 /// the id of its content.
 fn judged(dir: &Path, folder: &Path, trusted: bool) -> Loadout {
     let (_, items) = libraries(dir)
-        .launch_items("scribe", folder, trusted)
+        .launch_items("scribe", folder, trusted, (&Default::default(), &[]))
         .expect("the library is read");
     Loadout {
         role: "scribe".to_owned(),

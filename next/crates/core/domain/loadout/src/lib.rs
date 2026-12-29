@@ -19,8 +19,8 @@ pub mod input;
 pub mod item;
 pub mod order;
 
-pub use collect::{collect, Loadout};
-pub use input::{Ask, Bundle, Catalog, DistilledForm, Piece, Profile};
+pub use collect::{collect, collect_with, Loadout};
+pub use input::{Ask, Besides, Bundle, Catalog, DistilledForm, Piece, Profile};
 pub use item::{Item, Kind, Reason, State};
 pub use order::{by_tag_single_bundle, Order, Reach, Reached};
 

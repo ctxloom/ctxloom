@@ -85,7 +85,7 @@ fn gathered(dir: &Path) -> (Materials, Loadout) {
         .materials(&flags(), "scribe")
         .result
         .expect("materials");
-    let loadout = crate::gives::gives(&materials, &BTreeMap::new()).loadout;
+    let loadout = crate::gives::gives(&materials, &BTreeMap::new(), &[]).loadout;
     (materials, loadout)
 }
 
@@ -102,7 +102,7 @@ fn gathered_with_library(dir: &Path) -> (library_application::Library, Materials
         .materials(&flags(), "scribe")
         .result
         .expect("materials");
-    let loadout = crate::gives::gives(&materials, &BTreeMap::new()).loadout;
+    let loadout = crate::gives::gives(&materials, &BTreeMap::new(), &[]).loadout;
     (library, materials, loadout)
 }
 

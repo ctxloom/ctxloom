@@ -2,6 +2,7 @@
 //! setting (`ask.wait`), a time written as today's ctxloom writes one (`5m`, `1h 30m`, `24h`), and the flag
 //! `allow_prompts_off_on_host`. A key that is not here is not set, and its value is ctxloom's own choice.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -32,6 +33,18 @@ pub const TRUST_PROJECTS: &str = "trust.projects";
 /// The roles that the person lets start without a guard that their program cannot carry (a hook that can forbid something). Her own
 /// file only: a project's settings never allow it. Empty: none. `[inferred]` name.
 pub const GUARDS_ALLOW_LOST_FOR: &str = "guards.allow-lost-for";
+
+/// How long a companion's program has to answer, once for each run: past it the run goes on without that companion's bundle. `[inferred]` name.
+pub const COMPANIONS_WITHIN: &str = "companions.within";
+
+/// The companions that a role is not given, by role: `{"reviewer": ["acme"]}`. Her own file only: whom a companion is for is a matter of
+/// this machine, and a project's files cannot say it. By default no role leaves one out. `[inferred]` name.
+pub const COMPANIONS_LEFT_OUT: &str = "companions.left-out";
+
+/// What the person leaves out of a role, by role, as references: `{"developer": ["bin-companion-acme#fragments/tasks"]}`; a fragment
+/// (`BUNDLE#fragments/NAME`) or a server (`BUNDLE#mcp/NAME`), of any bundle, a companion's too. An entry that names nothing is no error.
+/// `[inferred]` name.
+pub const LEAVE_OUT_BY_ROLE: &str = "leave-out.by-role";
 
 pub const ASK_WAIT: &str = "ask.wait";
 pub const GIVE_UP_AFTER: &str = "child.give-up-after";
@@ -78,6 +91,10 @@ pub struct Settings {
     pub trusted: Vec<TrustedProject>,
     /// The roles that may start without a guard that their program cannot carry.
     pub allow_lost_guards_for: Vec<String>,
+    /// How long a companion's program has to answer.
+    pub companions_within: Duration,
+    companions_left_out: BTreeMap<String, Vec<String>>,
+    leave_out: BTreeMap<String, Vec<String>>,
     file: PathBuf,
     set: Vec<&'static str>,
 }
@@ -96,9 +113,24 @@ impl Settings {
             library_dir: String::new(),
             trusted: Vec::new(),
             allow_lost_guards_for: Vec::new(),
+            companions_within: Duration::from_secs(3),
+            companions_left_out: BTreeMap::new(),
+            leave_out: BTreeMap::new(),
             file,
             set: Vec::new(),
         }
+    }
+
+    /// The companions that the person's own settings do not give to `role`, by the name they are registered under.
+    pub fn companions_left_out_for(&self, role: &str) -> &[String] {
+        self.companions_left_out
+            .get(role)
+            .map_or(&[], Vec::as_slice)
+    }
+
+    /// What the person's own settings leave out of `role`: references of fragments and servers.
+    pub fn leave_out_for(&self, role: &str) -> &[String] {
+        self.leave_out.get(role).map_or(&[], Vec::as_slice)
     }
 
     /// What a close does with the files that version control ignores.
@@ -145,6 +177,9 @@ impl Settings {
                 file: from(LIBRARY_DIR),
             },
             list(GUARDS_ALLOW_LOST_FOR, self.allow_lost_guards_for.clone()),
+            time(COMPANIONS_WITHIN, self.companions_within),
+            list(COMPANIONS_LEFT_OUT, by_role(&self.companions_left_out)),
+            list(LEAVE_OUT_BY_ROLE, by_role(&self.leave_out)),
             Setting {
                 name: TITLE_MODEL.to_owned(),
                 value: SettingValue::Text(self.title_model.clone()),
@@ -152,6 +187,48 @@ impl Settings {
             },
         ]
     }
+}
+
+/// A table by role as the lines `config show` lists: `role: a, b`.
+fn by_role(table: &BTreeMap<String, Vec<String>>) -> Vec<String> {
+    table
+        .iter()
+        .map(|(role, items)| format!("{role}: {}", items.join(", ")))
+        .collect()
+}
+
+/// An object whose keys are role names and whose values are lists of strings that `accept` takes.
+fn per_role(value: &Value, accept: impl Fn(&str) -> bool) -> Option<BTreeMap<String, Vec<String>>> {
+    value
+        .as_object()?
+        .iter()
+        .map(|(role, items)| {
+            if role.is_empty() || role.contains('/') {
+                return None;
+            }
+            let items = items
+                .as_array()?
+                .iter()
+                .map(|item| item.as_str().filter(|s| accept(s)).map(str::to_owned))
+                .collect::<Option<Vec<String>>>()?;
+            Some((role.clone(), items))
+        })
+        .collect()
+}
+
+/// Whether `text` is a plain companion name: one name, nothing of a path.
+fn companion_name(text: &str) -> bool {
+    !text.is_empty() && !text.contains(['/', '\\', '#', ' ']) && !text.starts_with('.')
+}
+
+/// Whether `text` names a fragment or a server of a bundle: `BUNDLE#fragments/NAME` or `BUNDLE#mcp/NAME`.
+fn item_reference(text: &str) -> bool {
+    text.split_once('#').is_some_and(|(bundle, item)| {
+        !bundle.is_empty()
+            && ["fragments/", "mcp/"]
+                .iter()
+                .any(|kind| item.strip_prefix(kind).is_some_and(|n| !n.is_empty()))
+    })
 }
 
 /// A list of folder names: strings that name one folder each, so none is empty or holds a slash.
@@ -201,6 +278,9 @@ pub fn read_settings(fs: &dyn Fs, data: &Path) -> Result<Settings, ConfigError> 
         LIBRARY_DIR,
         TRUST_PROJECTS,
         GUARDS_ALLOW_LOST_FOR,
+        COMPANIONS_WITHIN,
+        COMPANIONS_LEFT_OUT,
+        LEAVE_OUT_BY_ROLE,
     ]);
     for (key, value) in &object {
         let Some(name) = known.iter().copied().find(|k| k == key) else {
@@ -233,6 +313,8 @@ pub fn read_settings(fs: &dyn Fs, data: &Path) -> Result<Settings, ConfigError> 
             settings.trusted = trusted_projects(value).ok_or_else(|| {
                 bad("a list of {\"path\": an absolute path, \"digest\": text}, as `project trust` writes it")
             })?;
+        } else if let Some(taken) = companion_setting(&mut settings, name, value) {
+            taken.map_err(bad)?;
         } else if name == GUARDS_ALLOW_LOST_FOR {
             settings.allow_lost_guards_for = folder_names(value)
                 .ok_or_else(|| bad("a list of role names, such as [\"developer\"]"))?;
@@ -262,6 +344,49 @@ pub fn read_settings(fs: &dyn Fs, data: &Path) -> Result<Settings, ConfigError> 
         settings.set.push(name);
     }
     Ok(settings)
+}
+
+/// The settings of companions and of what the person leaves out of a role: `None` for a setting that is another's; else whether `value` is
+/// one that it may be, and if not what it may be.
+fn companion_setting(
+    settings: &mut Settings,
+    name: &str,
+    value: &Value,
+) -> Option<Result<(), &'static str>> {
+    Some(match name {
+        COMPANIONS_WITHIN => {
+            match value
+                .as_str()
+                .and_then(|t| duration_text::parse(t).ok())
+                .filter(|t| !t.is_zero())
+            {
+                Some(within) => {
+                    settings.companions_within = within;
+                    Ok(())
+                }
+                None => Err("a time such as 3s or 500ms, not zero"),
+            }
+        }
+        COMPANIONS_LEFT_OUT => match per_role(value, companion_name) {
+            Some(table) => {
+                settings.companions_left_out = table;
+                Ok(())
+            }
+            None => Err(
+                "an object of role names, each with a list of companion names, such as {\"reviewer\": [\"acme\"]}",
+            ),
+        },
+        LEAVE_OUT_BY_ROLE => match per_role(value, item_reference) {
+            Some(table) => {
+                settings.leave_out = table;
+                Ok(())
+            }
+            None => Err(
+                "an object of role names, each with a list of BUNDLE#fragments/NAME or BUNDLE#mcp/NAME",
+            ),
+        },
+        _ => return None,
+    })
 }
 
 /// The list of trusted projects: each an object with exactly a path (absolute) and a digest (not empty).

@@ -12,11 +12,11 @@ use file_system::Fs;
 use process_env::EnvSnapshot;
 use scope_systemd::settings::Settings as ScopeSettings;
 use tree_ports::WorkerTrees;
-use worker_config::{admit_role, read_settings, ConfigError};
+use worker_config::{read_settings, ConfigError};
 use worker_host::{FileLocks, HostEnding, Places, RunnerSpawner};
 use worker_ports::{Refusal, RunId, Setting, WorkerName};
 
-use crate::claude_mode::claude_mode;
+use crate::companions::Asked;
 use crate::library::{Found, Libraries, Standing};
 use crate::scope::SystemdScope;
 use crate::seams::Seams;
@@ -27,11 +27,13 @@ const GIT_LIMIT: Duration = Duration::from_secs(30);
 /// ctxloom's own first wait before a new start; the longest is the setting's.
 const FIRST_WAIT: Duration = Duration::from_secs(5);
 
-/// The settings and the roles, as `config.json` and `roles/` of the data directory say them.
+/// The settings, as `config.json` of the data directory says them, and the roles, as the `agents:` of the library say them.
 pub struct FileConfig {
     fs: Arc<dyn Fs>,
     data: PathBuf,
     libraries: Option<Libraries>,
+    /// What the companions of this run brought, asked once by its runner; nothing in the daemon, which asks none.
+    asked: Arc<Asked>,
 }
 
 fn refused(e: &ConfigError) -> Refusal {
@@ -50,7 +52,20 @@ impl FileConfig {
             fs,
             data,
             libraries: None,
+            asked: Arc::new(Asked::default()),
         }
+    }
+
+    /// This, with the bundles of the companions that the runner of a run asked for it: what it gives and what it re-reads has them.
+    #[must_use]
+    pub(crate) fn with_companions(mut self, asked: Arc<Asked>) -> FileConfig {
+        self.asked = asked;
+        self
+    }
+
+    /// The settings of the data directory, as the program reads them.
+    pub(crate) fn settings_read(&self) -> Result<worker_config::Settings, Refusal> {
+        self.settings()
     }
 
     /// This, also reading the roles of a folder's library (`agents:` of today's program).
@@ -64,14 +79,9 @@ impl FileConfig {
         read_settings(self.fs.as_ref(), &self.data).map_err(|e| refused(&e))
     }
 
-    /// The text of the role's guidance files, in the order the role gives them; a path that is not absolute is the data directory's.
-    fn guidance(&self, role: &str, files: &[PathBuf]) -> Result<String, Refusal> {
-        Ok(self.guidance_parts(role, files)?.join("\n\n"))
-    }
-
-    /// What each of the role's guidance files says, one item for each, as the role names them now. [inferred] An item is a file.
-    /// For a role of the library (`agents:`), one item for each fragment, each in a block with its name, read afresh: see
-    /// [`Libraries::items`]; `kept` is what the agent was given before.
+    /// What the role gives as guidance, one item for each fragment, each in a block with its name, read afresh from the library of the
+    /// folder: see [`Libraries::items`]; `kept` is what the agent was given before. `None` where the role or the library cannot be read
+    /// now.
     pub fn guidance_items(
         &self,
         role: &str,
@@ -79,40 +89,12 @@ impl FileConfig {
         kept: &std::collections::BTreeMap<String, String>,
     ) -> Option<Vec<loadout::Block>> {
         let settings = self.settings().ok()?;
-        match admit_role(self.fs.as_ref(), &self.data, role, &settings, claude_mode) {
-            Ok(admitted) => Some(
-                self.guidance_parts(role, &admitted.file.guidance)
-                    .ok()?
-                    .into_iter()
-                    .map(|text| loadout::Block {
-                        name: String::new(),
-                        reference: String::new(),
-                        block: text,
-                    })
-                    .collect(),
-            ),
-            Err(Refusal::NoSuchRole { .. }) => self.libraries.as_ref()?.items(role, folder, kept),
-            Err(_) => None,
-        }
-    }
-
-    fn guidance_parts(&self, role: &str, files: &[PathBuf]) -> Result<Vec<String>, Refusal> {
-        let mut parts = Vec::new();
-        for file in files {
-            let path = self.data.join(file);
-            let text = self
-                .fs
-                .read_to_string(&path)
-                .map_err(|e| Refusal::RoleInvalid {
-                    role: role.to_owned(),
-                    file: path.display().to_string(),
-                    key: "guidance".to_owned(),
-                    allowed: vec!["a file that can be read".to_owned()],
-                    problem: format!("worker-config-unreadable: {e}"),
-                })?;
-            parts.push(text);
-        }
-        Ok(parts)
+        self.libraries.as_ref()?.items(
+            role,
+            folder,
+            kept,
+            (&self.asked, settings.leave_out_for(role)),
+        )
     }
 }
 
@@ -179,45 +161,31 @@ impl FileConfig {
         degraded: bool,
     ) -> Result<Admitted, Refusal> {
         let settings = self.settings()?;
-        // A role file of the data directory counts before a role of the library, as it did before the library was read.
-        match admit_role(self.fs.as_ref(), &self.data, role, &settings, claude_mode) {
-            Ok(admitted) => Ok(Admitted {
-                guidance: self.guidance(role, &admitted.file.guidance)?,
-                role: admitted.file.role,
-                prompts_off: admitted.prompts_off,
-                fragments: Vec::new(),
-                items: Vec::new(),
-                library_home: String::new(),
-                trusted: false,
-                notes: Vec::new(),
+        // A role is an entry of `agents:` of the library of the folder, or of the person's own library. Nothing else is a role.
+        let Some(libraries) = &self.libraries else {
+            return Err(Refusal::NoSuchRole {
+                role: role.to_owned(),
+                roles: Vec::new(),
+            });
+        };
+        match libraries.admit(
+            role,
+            folder,
+            &Standing {
+                allow_prompts_off: settings.allow_prompts_off_on_host,
+                home: &settings.library_dir,
+                trusted: &settings.trusted,
+                allowed_guards: &settings.allow_lost_guards_for,
+                working,
+                leave_out: settings.leave_out_for(role),
+            },
+            degraded,
+        )? {
+            Found::Yes(admitted) => Ok(*admitted),
+            Found::No { roles } => Err(Refusal::NoSuchRole {
+                role: role.to_owned(),
+                roles,
             }),
-            Err(Refusal::NoSuchRole { role, mut roles }) => {
-                let Some(libraries) = &self.libraries else {
-                    return Err(Refusal::NoSuchRole { role, roles });
-                };
-                match libraries.admit(
-                    &role,
-                    folder,
-                    &Standing {
-                        allow_prompts_off: settings.allow_prompts_off_on_host,
-                        home: &settings.library_dir,
-                        trusted: &settings.trusted,
-                        allowed_guards: &settings.allow_lost_guards_for,
-                        working,
-                    },
-                    degraded,
-                )? {
-                    Found::Yes(admitted) => Ok(*admitted),
-                    Found::No { roles: library } => {
-                        // Both kinds are named, so that the person sees where the role could have been.
-                        roles.extend(library);
-                        roles.sort();
-                        roles.dedup();
-                        Err(Refusal::NoSuchRole { role, roles })
-                    }
-                }
-            }
-            Err(other) => Err(other),
         }
     }
 }

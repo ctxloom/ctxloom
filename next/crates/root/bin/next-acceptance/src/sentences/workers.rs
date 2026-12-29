@@ -76,15 +76,21 @@ fn launches(t: &mut Vec<Sentence>) {
         r#"its agent launches a child in a role that (says "same folder"|says nothing of this)"#,
         |w, a| {
             let orchestrator = w.cur.clone();
-            let role = if a.get(1).contains("same folder") {
-                w.role("worker").same_folder = true;
-                // The role is new since the daemon began: its file is written where the daemon reads the roles.
-                w.d.write_files();
-                "worker"
-            } else {
-                "developer"
-            };
-            w.launch_child("brisk-copper-moth", Some(&orchestrator), role, "stand by")?;
+            // A role that says "same folder" is not built until today's ctxloom is gone: `agents:` has no key for it, and the JSON role files
+            // that had one are removed. The scenario is @pending for that.
+            if a.get(1).contains("same folder") {
+                return Err(crate::reasons::Failure::new(
+                    crate::reasons::Why::OutOfSlice,
+                    "a role that says \"same folder\" is not built until today's ctxloom is gone"
+                        .to_owned(),
+                ));
+            }
+            w.launch_child(
+                "brisk-copper-moth",
+                Some(&orchestrator),
+                "developer",
+                "stand by",
+            )?;
             w.cur = orchestrator;
             Ok(())
         },

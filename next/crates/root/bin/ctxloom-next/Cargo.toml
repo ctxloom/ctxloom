@@ -12,6 +12,7 @@ publish.workspace = true
 client-args.workspace = true
 loadout.workspace = true
 config-files.workspace = true
+companion-probe.workspace = true
 content-fs.workspace = true
 ctxloom-ports.workspace = true
 library.workspace = true

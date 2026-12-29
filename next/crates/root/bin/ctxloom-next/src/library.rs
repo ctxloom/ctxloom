@@ -20,6 +20,7 @@ use worker_config::{TrustedProject, GUARDS_ALLOW_LOST_FOR};
 use worker_ports::{Mode, Place, Refusal, Role, GUARD_LOST};
 
 use crate::claude_mode::claude_mode;
+use crate::companions::{Asked, By, Registered};
 
 /// The only engine ctxloom-next drives.
 pub(crate) const ENGINE: &str = "claude-code";
@@ -115,6 +116,19 @@ pub struct Standing<'a> {
     /// The folder where the agent will work, when it is not the one the library is read from: what the program reads there counts, and is
     /// trusted only as far as it was shown.
     pub working: Option<&'a Path>,
+    /// What her own settings leave out of this role (`leave-out.by-role`): references of fragments and servers.
+    pub leave_out: &'a [String],
+}
+
+/// What a role is given at the start of a run, companions included.
+pub(crate) struct RunGives {
+    /// The guidance the daemon put into the order: the same without the companions.
+    pub plain: String,
+    /// The guidance with them.
+    pub guidance: String,
+    /// The names of its blocks, in order.
+    pub fragments: Vec<String>,
+    pub items: Vec<loadout::Item>,
 }
 
 /// What a folder's library says of one role.
@@ -239,17 +253,80 @@ impl Libraries {
             .map_err(|e| invalid("", &file, "agents", &library.say(&e)))
     }
 
-    /// The fragments that the role is given now, as items, read afresh from the files. `kept` is what a running agent was given
-    /// before (reference to the name in its block): those keep their names. `None` when the role or the library cannot be read now.
+    /// The fragments that the role is given now, as items, read afresh from the files, with the bundles of the companions that this run
+    /// asked (`asked`: asked once, and never again here). `kept` is what a running agent was given before (reference to the name in its
+    /// block): those keep their names. `leave_out` is what her settings leave out of the role. `None` when the role or the library
+    /// cannot be read now.
     pub fn items(
         &self,
         role: &str,
         folder: &Path,
         kept: &BTreeMap<String, String>,
+        (asked, leave_out): (&Asked, &[String]),
     ) -> Option<Vec<loadout::Block>> {
         let (library, _) = self.open(folder, &self.home)?;
-        let materials = library.materials(&flags(), role).result.ok()?;
-        Some(crate::gives::gives(&materials, kept).blocks)
+        let materials = self.materials_of(&library, &flags(), role, asked)?;
+        Some(crate::gives::gives(&materials, kept, leave_out).blocks)
+    }
+
+    /// The role's library as the files say it now, with the companions that were asked joined to its bundles.
+    fn materials_of(
+        &self,
+        library: &Library,
+        flags: &Flags,
+        role: &str,
+        asked: &Asked,
+    ) -> Option<Materials> {
+        let mut materials = library.materials(flags, role).result.ok()?;
+        materials.catalog = asked.join(materials.catalog);
+        Some(materials)
+    }
+
+    /// The companions that a run of `role` in the library of `folder` asks, by what the files and her own settings say: those that she
+    /// registered, less those that her settings leave out for the role (`left_out`), and those of the project when it is trusted. What a
+    /// project's files say of one of hers is said and does nothing: they may not turn off a companion of hers.
+    pub(crate) fn registered_companions(
+        &self,
+        folder: &Path,
+        home: &Path,
+        trusted: bool,
+        left_out: &[String],
+    ) -> (Vec<Registered>, Vec<loadout::Item>) {
+        let rows = |view| {
+            self.open_view(folder, home, view)
+                .and_then(|(library, _)| library.companion_list(&flags()).result.ok())
+                .unwrap_or_default()
+        };
+        let own = rows(View::PersonsOwn { bare: None });
+        let with_project = rows(View::Whole);
+        let on = |row: &library_application::CompanionRow| {
+            row.state == library_application::CompanionState::Enabled
+        };
+        let (mut registered, mut said) = (Vec::new(), Vec::new());
+        for row in own.iter().filter(|row| on(row)) {
+            if with_project.iter().any(|p| p.name == row.name && !on(p)) {
+                said.push(Asked::project_cannot_say(&row.name));
+            }
+            registered.push(Registered {
+                name: row.name.clone(),
+                by: By::Person,
+            });
+        }
+        // A project's own registrations count once the person has agreed to the project; a name that she turned off is hers.
+        if trusted {
+            for row in with_project
+                .iter()
+                .filter(|row| on(row) && !own.iter().any(|o| o.name == row.name))
+            {
+                registered.push(Registered {
+                    name: row.name.clone(),
+                    by: By::Project,
+                });
+            }
+        }
+        registered.retain(|r| !left_out.contains(&r.name));
+        registered.sort_by(|a, b| a.name.cmp(&b.name));
+        (registered, said)
     }
 
     /// What the role brings besides its fragments, judged for this start: in a project that is not trusted its servers and hooks are held
@@ -367,8 +444,9 @@ impl Libraries {
         role: &str,
         folder: &Path,
         trusted: bool,
+        (asked, leave_out): (&Asked, &[String]),
     ) -> Option<engine_ports::Carried> {
-        self.launch_items(role, folder, trusted)
+        self.launch_items(role, folder, trusted, (asked, leave_out))
             .map(|(carried, _)| carried)
     }
 
@@ -379,22 +457,25 @@ impl Libraries {
         role: &str,
         folder: &Path,
         trusted: bool,
+        (asked, leave_out): (&Asked, &[String]),
     ) -> Option<(engine_ports::Carried, Vec<loadout::Item>)> {
         let (library, _) = self.open(folder, &self.home)?;
-        self.carried_with_items(&library, role, trusted, true)
+        self.carried_with_items(&library, role, trusted, true, (asked, leave_out))
     }
 
     /// What the program is given of what `role` brings, as the launch works it out and as the person is shown it before her yes: from the
-    /// files as they are, a profile that was broken since not stopping it. `launching` is the runner that starts the agent (only there
-    /// the values of a server's secrets file are put into its entry). `None` where the role cannot be read now.
+    /// files as they are, a profile that was broken since not stopping it, the companions that were asked joined. `launching` is the runner
+    /// that starts the agent (only there the values of a server's secrets file are put into its entry). `None` where the role cannot be
+    /// read now.
     pub(crate) fn carried_for(
         &self,
         library: &Library,
         role: &str,
         trusted: bool,
         launching: bool,
+        besides: (&Asked, &[String]),
     ) -> Option<engine_ports::Carried> {
-        self.carried_with_items(library, role, trusted, launching)
+        self.carried_with_items(library, role, trusted, launching, besides)
             .map(|(carried, _)| carried)
     }
 
@@ -404,12 +485,11 @@ impl Libraries {
         role: &str,
         trusted: bool,
         launching: bool,
+        (asked, leave_out): (&Asked, &[String]),
     ) -> Option<(engine_ports::Carried, Vec<loadout::Item>)> {
-        let materials = library
-            .materials(&flags_for(trusted, true), role)
-            .result
-            .ok()?;
-        let mut loadout = crate::gives::loadout_of(&materials);
+        // A worker that goes on is not stopped by a profile that was broken since: it launches with what is there.
+        let materials = self.materials_of(library, &flags_for(trusted, true), role, asked)?;
+        let mut loadout = crate::gives::loadout_of(&materials, leave_out);
         let carried = crate::brings::carried(
             self.program(),
             library,
@@ -419,6 +499,67 @@ impl Libraries {
             launching,
         );
         Some((carried, loadout.items))
+    }
+
+    /// What the role is given at the start of a run that has asked its companions: its guidance with their fragments among the rest, in the
+    /// one order, and every item it reaches with its state, the companions that could not be had said among them. Its `plain` is the
+    /// guidance without them, which is what the daemon put into the order: the runner puts the new guidance where that was. `None` where
+    /// the library cannot be read now.
+    pub(crate) fn run_gives(
+        &self,
+        role: &str,
+        folder: &Path,
+        trusted: bool,
+        (asked, leave_out, allowed_guards): (&Asked, &[String], &[String]),
+    ) -> Result<Option<RunGives>, String> {
+        let Some((library, _)) = self.open(folder, &self.home) else {
+            return Ok(None);
+        };
+        let flags = flags_for(trusted, true);
+        let Some(without) = library.materials(&flags, role).result.ok() else {
+            return Ok(None);
+        };
+        let plain = crate::gives::gives(&without, &BTreeMap::new(), leave_out);
+        let Some(with) = self.materials_of(&library, &flags, role, asked) else {
+            return Ok(None);
+        };
+        let mut gives = crate::gives::gives(&with, &BTreeMap::new(), leave_out);
+        // The companions' commands, skills, servers and hooks go the way of every bundle's: held back unless trusted (a companion's are not:
+        // registering it is her own consent), asked of the program (`carry`) and marked where it cannot take them.
+        let carried = crate::brings::carried(
+            self.program(),
+            &library,
+            &with,
+            &mut gives.loadout,
+            trusted,
+            false,
+        );
+        // A hook that can forbid something, which the program cannot carry, ends the start unless her own settings allow it for the role:
+        // the same judgement as for every bundle's.
+        if let GuardVerdict::Refuse(lost) = engine_ports::judge_guards(
+            role,
+            &carried.answers,
+            allowed_guards,
+            GUARDS_ALLOW_LOST_FOR,
+        ) {
+            let said: Vec<String> = lost.iter().map(|l| crate::messages::say(l)).collect();
+            return Err(format!("{GUARD_LOST}: {}", said.join("; ")));
+        }
+        let joined = |blocks: &[loadout::Block]| {
+            blocks
+                .iter()
+                .map(|b| b.block.as_str())
+                .collect::<Vec<_>>()
+                .join("\n\n")
+        };
+        let mut items = gives.loadout.items;
+        items.extend(asked.said.iter().cloned());
+        Ok(Some(RunGives {
+            plain: joined(&plain.blocks),
+            guidance: joined(&gives.blocks),
+            fragments: gives.blocks.iter().map(|b| b.name.clone()).collect(),
+            items,
+        }))
     }
 
     /// The role `role` of the folder's library, admitted: its guidance is the text of its profiles. `home` is the setting of the
@@ -437,6 +578,7 @@ impl Libraries {
             trusted,
             allowed_guards,
             working,
+            leave_out,
         } = *standing;
         let home = if home.is_empty() {
             self.home.as_path()
@@ -469,7 +611,7 @@ impl Libraries {
             .result
             .map_err(unreadable)?;
         let materials = library.materials(&flags, role).result.map_err(unreadable)?;
-        let mut gives = crate::gives::gives(&materials, &BTreeMap::new());
+        let mut gives = crate::gives::gives(&materials, &BTreeMap::new(), leave_out);
         // A profile that cannot be put together as it is written refuses a new worker, saying which (all of what is wrong, not the first);
         // with `--degraded` the worker starts without, and says so. What is only said (a command, a skill, a tag, an out-of-date distilled
         // form) refuses nothing.

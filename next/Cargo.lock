@@ -777,6 +777,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1d07550c9036bf2ae0c684c4297d503f838287c83c53686d05370d0e139ae570"
 
 [[package]]
+name = "companion-probe"
+version = "0.1.0"
+dependencies = [
+ "ctxloom-ports",
+ "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
+ "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
+ "process-env",
+ "run-within",
+]
+
+[[package]]
 name = "config-files"
 version = "0.1.0"
 dependencies = [
@@ -975,6 +986,7 @@ dependencies = [
  "clap",
  "client-args",
  "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
+ "companion-probe",
  "config-files",
  "content-fs",
  "ctxloom-ports",

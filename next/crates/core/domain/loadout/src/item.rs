@@ -16,6 +16,8 @@ pub enum Kind {
     Bundle,
     Profile,
     Tag,
+    /// A registered companion, said when its bundle could not be had.
+    Companion,
 }
 
 impl Kind {
@@ -31,6 +33,7 @@ impl Kind {
             Kind::Bundle => "bundle",
             Kind::Profile => "profile",
             Kind::Tag => "tag",
+            Kind::Companion => "companion",
         }
     }
 
@@ -45,6 +48,7 @@ impl Kind {
             Kind::Bundle,
             Kind::Profile,
             Kind::Tag,
+            Kind::Companion,
         ]
         .into_iter()
         .find(|k| k.word() == word)
@@ -127,6 +131,23 @@ pub enum Reason {
     SecretMissing {
         name: String,
     },
+    /// The person's own settings leave it out of the role.
+    LeftOutByPerson,
+    /// Its bundle's name begins with `bin-companion-`, which is kept for the companions: it is given to nobody else.
+    NameKept,
+    /// A companion whose program is not installed.
+    CompanionNotInstalled,
+    /// A companion whose program ended with an error.
+    CompanionFailed,
+    /// A companion whose program did not end in time (or could not be run, or answered more than may be read).
+    CompanionDidNotEnd,
+    /// A companion whose program ended well and printed nothing.
+    CompanionSilent,
+    /// A companion whose program printed something that is no loadout.
+    CompanionUnreadable,
+    /// A project's files say that a companion is turned off for the role, which only the person's own settings may say; the companion
+    /// is given all the same.
+    ProjectCannotSay,
 }
 
 impl Reason {
@@ -144,6 +165,14 @@ impl Reason {
             Reason::ServerWithoutCommandOrUrl => "server_empty",
             Reason::ReplacedByOwn { .. } => "replaced_by_own",
             Reason::SecretMissing { .. } => "secret_missing",
+            Reason::LeftOutByPerson => "left_out_by_person",
+            Reason::NameKept => "name_kept",
+            Reason::CompanionNotInstalled => "companion_not_installed",
+            Reason::CompanionFailed => "companion_failed",
+            Reason::CompanionDidNotEnd => "companion_did_not_end",
+            Reason::CompanionSilent => "companion_silent",
+            Reason::CompanionUnreadable => "companion_unreadable",
+            Reason::ProjectCannotSay => "project_cannot_say",
         }
     }
 
@@ -183,6 +212,14 @@ impl Reason {
             "secret_missing" => Reason::SecretMissing {
                 name: arg.to_owned(),
             },
+            "left_out_by_person" => Reason::LeftOutByPerson,
+            "name_kept" => Reason::NameKept,
+            "companion_not_installed" => Reason::CompanionNotInstalled,
+            "companion_failed" => Reason::CompanionFailed,
+            "companion_did_not_end" => Reason::CompanionDidNotEnd,
+            "companion_silent" => Reason::CompanionSilent,
+            "companion_unreadable" => Reason::CompanionUnreadable,
+            "project_cannot_say" => Reason::ProjectCannotSay,
             _ => Reason::None,
         }
     }
@@ -241,6 +278,31 @@ impl Item {
             false => format!(" of the bundle {}", self.bundle),
         };
         match (&self.state, &self.reason) {
+            (State::Missing, Reason::NameKept) => format!(
+                "the bundle {}: the name begins with bin-companion-, which is kept for companions, so it is given to nobody",
+                self.name
+            ),
+            (State::Missing, reason) if self.kind == Kind::Companion => {
+                let why = match reason {
+                    Reason::CompanionNotInstalled => "its program is not installed",
+                    Reason::CompanionFailed => "its program ended with an error",
+                    Reason::CompanionDidNotEnd => "its program did not end in time",
+                    Reason::CompanionSilent => "its program printed nothing",
+                    Reason::CompanionUnreadable => "its program printed something that is no loadout",
+                    _ => "it could not be asked",
+                };
+                format!(
+                    "the guidance of the companion {} is missing: {why}",
+                    self.name
+                )
+            }
+            (State::Given, Reason::ProjectCannotSay) => format!(
+                "the project's files turn the companion {} off: a project's files do not say this, and it is given all the same. Say it in the settings of your own (config.json, companions.left-out)",
+                self.name
+            ),
+            (State::LeftOut, Reason::LeftOutByPerson) => {
+                format!("{what}{of} is left out by your own settings")
+            }
             (State::Missing, Reason::NoCarrier) => format!("{what}: no fragment carries it"),
             (State::Missing, Reason::SecretMissing { name }) => {
                 format!("{what}{of} is not given: its secrets file does not hold {name}")

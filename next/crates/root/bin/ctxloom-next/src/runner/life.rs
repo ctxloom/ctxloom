@@ -454,7 +454,13 @@ async fn ordered(
 /// What in the files is other than the order says, for what can run or forbid; none where it is the same, or where the library cannot be
 /// read now (the launch says that, and is tried again).
 fn differences(host: &Host<'_>, order: &runner_wire::wire::Order) -> Option<Vec<String>> {
-    match brought_of(host, order)?.check()? {
+    // Before the companions are asked: the order is compared with the library as the daemon read it, and what the companions bring is the
+    // runner's own addition, which the daemon never judged.
+    let held = super::asked::Held {
+        leave_out: super::asked::leave_out_of(host, order),
+        ..super::asked::Held::default()
+    };
+    match brought_of(host, order, &held)?.check()? {
         super::brought::Check::Same => None,
         super::brought::Check::Changed(changes) => Some(changes),
     }
@@ -896,8 +902,14 @@ fn names_given(
 }
 
 /// What the agent of this order was given, to compare with what the library says later.
-async fn guidance_of(host: &Host<'_>, args: &Args, order: &Order) -> Arc<Guidance> {
+async fn guidance_of(
+    host: &Host<'_>,
+    args: &Args,
+    order: &Order,
+    held: &super::asked::Held,
+) -> Arc<Guidance> {
     let config = crate::real::FileConfig::new(Arc::clone(&host.fs), host.places.root().to_owned())
+        .with_companions(Arc::clone(&held.asked))
         .with_libraries(crate::real::libraries_of(
             &host.fs,
             &process_env::EnvSnapshot::from_process(),
@@ -1098,8 +1110,9 @@ async fn body_hooks(
     order: &Order,
     body: &Arc<RunnerBody>,
     app: &Arc<Shop>,
+    held: &super::asked::Held,
 ) -> Arc<BodyHooks> {
-    let guidance = guidance_of(host, args, order).await;
+    let guidance = guidance_of(host, args, order, held).await;
     let record = Arc::new(GuidanceRecord::of(app, &args.run));
     Arc::new(BodyHooks(Arc::clone(body), guidance, record))
 }
@@ -1120,12 +1133,13 @@ fn claude_here(host: &Host<'_>) -> Claude {
 
 /// What the role brings besides its guidance, made from the library's files by this process at the launch: nothing of it, and no secret
 /// that a server's entry holds, travels with the order or stands in an event.
-fn brought_of(host: &Host<'_>, order: &Order) -> Option<Brought> {
+fn brought_of(host: &Host<'_>, order: &Order, held: &super::asked::Held) -> Option<Brought> {
     order.loadout.as_ref().map(|loadout| {
         Brought::of(
             crate::real::libraries_of(&host.fs, host.env, &loadout.library_home),
             loadout,
         )
+        .with(held.clone())
     })
 }
 
@@ -1436,9 +1450,10 @@ async fn go(args: Args, host: Host<'_>) -> Result<Ended, Failure> {
 
     settle_first(&host, &args, &nats, &names, &mut hearing, asks.as_ref()).await?;
 
-    let Some(order) = ordered(&host, &args, asks.as_ref(), &mut hearing).await? else {
+    let Some(mut order) = ordered(&host, &args, asks.as_ref(), &mut hearing).await? else {
         return Ok(Ended::nothing());
     };
+    let held = super::asked::start(&host, &mut order).await?;
 
     // This run's own store, with the reactors that act in it.
     let handling = Arc::new(Handling::default());
@@ -1467,10 +1482,10 @@ async fn go(args: Args, host: Host<'_>) -> Result<Ended, Failure> {
     let address: DoorAddress = door.address();
 
     let record = gathered(&host, &facts, &tail, &desk, &args.run);
-    let brought = brought_of(&host, &order);
+    let brought = brought_of(&host, &order, &held);
     let body = make_body(&host, args.at, args.one_off, record, &door, brought);
     // What the agent's hooks report is read by the program's adapter, and told to the body: a terminal's turns are known by it alone.
-    let _ = hooks.set(body_hooks(&host, &args, &order, &body, &app).await);
+    let _ = hooks.set(body_hooks(&host, &args, &order, &body, &app, &held).await);
     let signalled = Arc::new(std::sync::Mutex::new(None));
     if args.at == WorkerAt::Terminal || args.one_off {
         stop_on_hangup(&body, &app, &facts, &args.run, args.one_off, &signalled)?;

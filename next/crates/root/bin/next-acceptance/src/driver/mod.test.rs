@@ -81,7 +81,6 @@ fn the_files_a_scenario_sets_are_where_the_program_reads_them() {
         ),
         "{config}"
     );
-    assert!(!layout::role_file(&driver.data, "reviewer").exists());
     assert_eq!(
         std::fs::read_to_string(
             driver
@@ -91,24 +90,6 @@ fn the_files_a_scenario_sets_are_where_the_program_reads_them() {
         .expect("guidance"),
         "be kind\n"
     );
-}
-
-/// A role that says "same folder" is the one that is still a file of the data directory, read by the program's own reader.
-#[test]
-fn a_role_that_says_same_folder_is_still_a_file_that_the_programs_reader_reads() {
-    let mut driver = Driver::new();
-    let mut role = RoleSpec::new("worker", &driver.agent_program_for("worker"));
-    role.same_folder = true;
-    driver.roles.push(role);
-    driver.write_files();
-    let read =
-        worker_config::read_role(&file_system_for_test(), &driver.data, "worker", claude_mode)
-            .expect("the role reads as the program reads it")
-            .expect("it is there");
-    assert!(read.role.same_folder);
-    let config =
-        std::fs::read_to_string(driver.home.join(".ctxloom/library/config.yaml")).expect("config");
-    assert!(!config.contains("worker:"), "{config}");
 }
 
 /// The role the scenarios write for "its prompts are off" is read as prompts off by the program's own reader: the stand-in carries

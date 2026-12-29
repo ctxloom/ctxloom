@@ -214,7 +214,7 @@ Feature: What guidance there is, and what a run is given of it
 
   # ---- Companions ----
 
-  @LIB-COMPANION-001 @pending
+  @LIB-COMPANION-001
   Rule: Every run is given the bundles of the registered companions that the user's own settings do not leave out for its role, asked of their programs each time; a program that is not registered is never run.
 
     So the bundle always fits the program that is installed. A companion that
@@ -234,6 +234,8 @@ Feature: What guidance there is, and what a run is given of it
       And Alice starts another worker in the role "developer"
       Then that agent was given "tasks-2" and not "tasks"
 
+    # pending: its last step runs `ctxloom role show`, which is step 5's.
+    @pending
     Scenario: The user's settings say which roles get a companion
       # new: from the owner's answer, which replaces the naming of companions in profiles. The setting is in ctxloom-next's own settings, which today's ctxloom never reads.
       Given a registered companion "acme" that brings the fragment "tasks"

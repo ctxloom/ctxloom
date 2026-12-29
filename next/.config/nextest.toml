@@ -6,7 +6,8 @@ slow-timeout = { period = "10s", terminate-after = 6 }
 # The scenarios of the feature files, each with the real program, its bus and its stand-in agent, a few at a time: a run of them
 # takes minutes, and none of its steps waits for a time: each waits for a process or a file, with a backstop of its own.
 [[profile.default.overrides]]
-filter = 'package(ctxloom-next) & binary(scenarios)'
+# `fakes` runs every scenario too, twice, against programs that do nothing: it grows with the scenarios, as they do.
+filter = '(package(ctxloom-next) & binary(scenarios)) | (package(next-acceptance) & binary(fakes))'
 slow-timeout = { period = "60s", terminate-after = 20 }
 
 # Each of these kills the program at every step of a start and looks at what is left: alone it takes a few seconds, and beside the

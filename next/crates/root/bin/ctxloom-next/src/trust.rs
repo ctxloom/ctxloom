@@ -19,6 +19,7 @@ use surface_ports::{Hook, McpServer, CTXLOOM_SERVER};
 use worker_config::TrustedProject;
 use worker_ports::Refusal;
 
+use crate::companions::Asked;
 use crate::library::{flags, flags_for, Libraries, View};
 use client_args::RunRequest;
 
@@ -215,7 +216,7 @@ impl Libraries {
             }
             // What the role brings is worked out by the function that the launch uses, as if the project were trusted: what a yes lets
             // run is what the launch would give.
-            match self.carried_for(&library, &row.name, true, false) {
+            match self.carried_for(&library, &row.name, true, false, (&Asked::default(), &[])) {
                 Some(carried) => lines.extend(brought(&carried.surfaces.0, self.program())),
                 None => lines.push("  what it brings cannot be read".to_owned()),
             }
@@ -231,6 +232,19 @@ impl Libraries {
             ),
         }
         let mut shown_folder = String::new();
+        // A companion that the project registers is a program that it would have run for every run: part of what the yes is for. One that
+        // the person registered herself is hers, and the project's saying so too adds nothing.
+        let (registered, _) = self.registered_companions(folder, home, true, &[]);
+        for companion in registered
+            .iter()
+            .filter(|r| r.by == crate::companions::By::Project)
+        {
+            lines.push(format!(
+                "project registers the companion {}: it would run the program {}",
+                companion.name,
+                library::companion::program(&companion.name)
+            ));
+        }
         if let (Some(program), Some(root)) = (program, Path::new(&app_path).parent()) {
             let (dirs, rel) = self.program_dirs(root, folder, working);
             shown_folder = rel;

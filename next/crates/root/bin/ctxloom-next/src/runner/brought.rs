@@ -11,6 +11,8 @@ use crate::library::Libraries;
 
 pub(super) struct Brought {
     libraries: Libraries,
+    /// What the companions of this run brought, and what her settings leave out of the role.
+    held: super::asked::Held,
     role: String,
     /// The folder whose library the role is read from.
     folder: PathBuf,
@@ -54,6 +56,7 @@ impl Brought {
         };
         Brought {
             libraries,
+            held: super::asked::Held::default(),
             role: loadout.role.clone(),
             folder: PathBuf::from(folder),
             trusted: loadout.trusted,
@@ -80,9 +83,12 @@ impl Brought {
     /// not order (a hook that was added), and what changed (a command of a guard) are each a difference. `None` where the library cannot
     /// be read now.
     pub(super) fn check(&self) -> Option<Check> {
-        let (_, items) = self
-            .libraries
-            .launch_items(&self.role, &self.folder, self.trusted)?;
+        let (_, items) = self.libraries.launch_items(
+            &self.role,
+            &self.folder,
+            self.trusted,
+            (&self.held.asked, &self.held.leave_out),
+        )?;
         let mut now: Vec<Judged> = items
             .iter()
             .filter(|i| i.state == loadout::State::Given && COMPARED.contains(&i.kind.word()))
@@ -124,13 +130,21 @@ impl Brought {
         })
     }
 
+    /// This, for a run whose companions were asked.
+    pub(super) fn with(mut self, held: super::asked::Held) -> Brought {
+        self.held = held;
+        self
+    }
+
     /// What the agent is given, from the files as they are now. A library that cannot be read now, for a role that was to bring
     /// something, is a start that does not happen (and is tried again): the agent must not run without a guard that it was to have.
     pub(super) fn surfaces(&self) -> Result<LaunchSurfaces, String> {
-        match self
-            .libraries
-            .launch_surfaces(&self.role, &self.folder, self.trusted)
-        {
+        match self.libraries.launch_surfaces(
+            &self.role,
+            &self.folder,
+            self.trusted,
+            (&self.held.asked, &self.held.leave_out),
+        ) {
             Some(carried) => Ok(carried.surfaces),
             None if self.expects => Err(format!(
                 "the library of {} cannot be read now, so what the role {} brings cannot be given",

@@ -23,12 +23,6 @@ pub enum ConfigError {
         key: String,
         allowed: String,
     },
-    /// A key that the file must have.
-    MissingKey {
-        file: String,
-        key: String,
-        allowed: String,
-    },
 }
 
 impl ConfigError {
@@ -39,9 +33,9 @@ impl ConfigError {
             Self::Unreadable { file, .. }
             | Self::Unwritable { file, .. }
             | Self::NotJson { file, .. } => (file, "", Vec::new()),
-            Self::BadKey { file, key, allowed }
-            | Self::BadValue { file, key, allowed }
-            | Self::MissingKey { file, key, allowed } => (file, key, list(allowed)),
+            Self::BadKey { file, key, allowed } | Self::BadValue { file, key, allowed } => {
+                (file, key, list(allowed))
+            }
         }
     }
 }
@@ -54,7 +48,6 @@ impl Diagnostic for ConfigError {
             Self::NotJson { .. } => coded_diagnostic::code!("not-json"),
             Self::BadKey { .. } => coded_diagnostic::code!("bad-key"),
             Self::BadValue { .. } => coded_diagnostic::code!("bad-value"),
-            Self::MissingKey { .. } => coded_diagnostic::code!("missing-key"),
         }
     }
 
@@ -66,9 +59,7 @@ impl Diagnostic for ConfigError {
                 ("file", file.as_str().into()),
                 ("ext_err_txt", ext_err_txt.as_str().into()),
             ],
-            Self::BadKey { file, key, allowed }
-            | Self::BadValue { file, key, allowed }
-            | Self::MissingKey { file, key, allowed } => vec![
+            Self::BadKey { file, key, allowed } | Self::BadValue { file, key, allowed } => vec![
                 ("file", file.as_str().into()),
                 ("key", key.as_str().into()),
                 ("allowed", allowed.as_str().into()),

@@ -90,3 +90,61 @@ fn what_a_cause_carries_never_reaches_a_line() {
         assert!(!line.contains("test-secret-text"), "{line}");
     }
 }
+
+mod told_once {
+    use std::sync::{Arc, Mutex};
+
+    use super::*;
+
+    fn told_by(failures: &[(&str, u64, Outcome)]) -> Vec<String> {
+        let lines = Arc::new(Mutex::new(Vec::new()));
+        let sink = Arc::clone(&lines);
+        let hear = listener(move |line| sink.lock().unwrap().push(line.to_owned()));
+        for (handler, sequence, outcome) in failures {
+            let mut one = failed(*outcome);
+            one.subscription = (*handler).to_owned();
+            one.sequence = Some(*sequence);
+            hear(&Report::Served {
+                store: "daemon",
+                report: &Told::Failed(&one),
+            });
+        }
+        let told = lines.lock().unwrap().clone();
+        told
+    }
+
+    /// angzarr raises the alert at each try once the quick ones are spent, and says nothing when the event is handled at last: one line
+    /// for the event is what is told, whatever the number of tries.
+    #[test]
+    fn a_held_event_is_told_once_however_often_it_is_tried() {
+        let held = Outcome::Held { alert: true };
+        let told = told_by(&[("policy-to-run", 3, held); 50]);
+        assert_eq!(told.len(), 1, "{told:?}");
+    }
+
+    #[test]
+    fn another_event_another_handler_and_a_dead_letter_are_told_each() {
+        let held = Outcome::Held { alert: true };
+        let told = told_by(&[
+            ("policy-to-run", 3, held),
+            ("policy-to-run", 4, held),
+            ("policy-to-run", 3, held),
+            ("reactor-stop-to-run", 3, held),
+            ("policy-to-run", 3, Outcome::DeadLettered),
+        ]);
+        assert_eq!(told.len(), 4, "{told:?}");
+    }
+
+    /// What is remembered is bounded: past `REMEMBERED` events the oldest are forgotten, and one of them is told again.
+    #[test]
+    fn what_is_remembered_is_bounded() {
+        let held = Outcome::Held { alert: true };
+        let mut all: Vec<(&str, u64, Outcome)> = Vec::new();
+        for sequence in 0..=(REMEMBERED as u64) {
+            all.push(("policy-to-run", sequence, held));
+        }
+        all.push(("policy-to-run", 0, held));
+        let told = told_by(&all);
+        assert_eq!(told.len(), REMEMBERED + 2, "the first is told again");
+    }
+}

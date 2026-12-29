@@ -388,8 +388,10 @@ async fn a_message_held_for_a_runner_that_is_away_is_sent_within_the_largest_pau
             .expect("accepted by the worker")
     })
     .await;
-    // The pauses have grown to their largest (put_back::HELD_RETRY, 3 s): the sixth alert is of a try that was made after them.
-    world.log.until(HOLDS, 6).await;
+    // The pauses have grown to their largest (put_back::HELD_RETRY, 3 s). Only the first try is told (the listener tells an event once).
+    world.held().await;
+    // angzarr's pauses are timed on the real clock, which a test cannot move: they are 1, 1.6, 2.6 and 3 s, and then 3 s.
+    tokio::time::sleep(Duration::from_secs(10)).await;
     let mut back = Runner::start(&world, "back.db").await;
     back.listen(&run).await;
     let _lock = world.take(&child);

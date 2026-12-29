@@ -5,7 +5,9 @@
 //! A line names the handler, the stream and the code of what failed. A cause's args are never read: they may hold another party's
 //! text (`ext_err_txt`), and an event's payload is never in a report at all.
 
+use std::collections::{HashSet, VecDeque};
 use std::fmt;
+use std::sync::{Mutex, PoisonError};
 
 use angzarr_embedded::angzarr_bus::{Outcome, Report as Told};
 use angzarr_embedded::v1::Cover;
@@ -153,13 +155,65 @@ pub fn line(report: &Report<'_>) -> Option<String> {
     Alert::of(report).map(|alert| Words(&alert).to_string())
 }
 
+/// How many events the listener remembers having told. [inferred]
+const REMEMBERED: usize = 1024;
+
+/// What was told: an event of a handler's stream, once. FIFO, so that it is bounded.
+#[derive(Default)]
+struct Remembered {
+    keys: HashSet<String>,
+    order: VecDeque<String>,
+}
+
+impl Remembered {
+    /// Whether `key` is new, and so to be told; remembered from now, the oldest forgotten past [`REMEMBERED`].
+    fn is_new(&mut self, key: String) -> bool {
+        if !self.keys.insert(key.clone()) {
+            return false;
+        }
+        self.order.push_back(key);
+        if self.order.len() > REMEMBERED {
+            if let Some(oldest) = self.order.pop_front() {
+                self.keys.remove(&oldest);
+            }
+        }
+        true
+    }
+}
+
+/// What names the event that a report is of: handler, stream, sequence and what became of it; of a suspension, the handler.
+fn key_of(report: &Report<'_>) -> String {
+    let Report::Served { report, .. } = report;
+    match report {
+        Told::Failed(failed) => format!(
+            "{}|{}|{:?}|{:?}",
+            failed.subscription,
+            stream_text(&failed.stream),
+            failed.sequence,
+            failed.outcome
+        ),
+        Told::Suspended { subscription } => format!("suspended|{subscription}"),
+    }
+}
+
 /// What an App's `on_serve_report` is given: each alert, as its line, to `sink`. It is called on the handler's task and does not
 /// block: `sink` is a line of a log and nothing else (no store, no hand-off to another handler).
+///
+/// angzarr raises the alert at each try of a held event once the quick ones are spent, and does not say when the event is handled at
+/// last: so an event of a handler's stream is told once, at its first alert, and no more; a log that grows with the time a target is
+/// away would be one that grows for ever. What the listener remembers is its own and private, at most [`REMEMBERED`] events, the
+/// oldest forgotten first.
 pub fn listener(
     sink: impl Fn(&str) + Send + Sync + 'static,
 ) -> impl Fn(&Report<'_>) + Send + Sync + 'static {
+    let told = Mutex::new(Remembered::default());
     move |report| {
-        if let Some(line) = line(report) {
+        let Some(line) = line(report) else { return };
+        let new = told
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_new(key_of(report));
+        if new {
             sink(&line);
         }
     }

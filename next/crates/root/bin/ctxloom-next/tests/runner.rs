@@ -1129,22 +1129,16 @@ async fn the_facts_of_a_runner_reach_a_daemon_that_comes_back_within_the_largest
         )
         .await
         .expect("the run takes the message");
-    // The runner's reports are held, and its pauses grow to the largest: six alerts are six tries.
-    let grown = tokio::time::timeout(Duration::from_secs(60), async {
-        loop {
-            if world
-                .log("brisk-copper-moth.1")
-                .matches("holds an event")
-                .count()
-                >= 6
-            {
-                return;
-            }
+    // The runner's reports are held (its log says so once), and its pauses grow to the largest: they are timed on the real clock,
+    // which a test cannot move, and are 1, 1.6, 2.6 and 3 s, and then 3 s.
+    let held = tokio::time::timeout(Duration::from_secs(60), async {
+        while !world.log("brisk-copper-moth.1").contains("holds an event") {
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
     })
     .await;
-    assert!(grown.is_ok(), "{}", world.log("brisk-copper-moth.1"));
+    assert!(held.is_ok(), "{}", world.log("brisk-copper-moth.1"));
+    tokio::time::sleep(Duration::from_secs(10)).await;
     world.resume_worker().await;
     let told = tokio::time::timeout(Duration::from_secs(8), async {
         loop {

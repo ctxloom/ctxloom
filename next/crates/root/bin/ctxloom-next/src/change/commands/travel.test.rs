@@ -595,6 +595,13 @@ fn test_a_project_that_was_trusted_is_asked_again_after_an_import_that_adds_some
     );
     let archive = export_house(&rig);
     std::fs::remove_dir_all(house.join("hooks")).unwrap();
+    // The role's profile is the project's own, and names the bundle.
+    let own = rig.app.join("content/bundles/v2/project");
+    put(
+        &own.join("bundle.yaml"),
+        "schema_version: 4\nversion: 1.0.0\n",
+    );
+    put(&own.join("profiles/writing.yaml"), "bundles: [house]\n");
     let writing = rig.writing(|t| t.to_string(), &Quiet);
     let shown = writing
         .libraries
@@ -613,6 +620,17 @@ fn test_a_project_that_was_trusted_is_asked_again_after_an_import_that_adds_some
     let done = import_into(&rig, &rig.project, &archive, (true, true)).unwrap();
 
     assert!(done.done_flag());
+    assert!(house.join("hooks/pre_shell/check.yaml").exists(), "no hook");
+    let after = writing
+        .libraries
+        .shown(&rig.project, rig.dir.path())
+        .unwrap()
+        .unwrap();
+    assert_ne!(
+        after.digest, shown.digest,
+        "{:?} / {:?}",
+        after.lines, shown.lines
+    );
     assert!(
         !writing
             .libraries

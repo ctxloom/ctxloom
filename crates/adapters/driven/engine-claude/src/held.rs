@@ -13,7 +13,9 @@
 //! in any text of it: `hook_additional_context` for a `UserPromptSubmit` hook, `hook_success` (the hook's own output) for one in the
 //! middle of a turn. Measured, 2.1.358, Haiku: the line is written before the model is asked (start of a turn) and right after the
 //! tool's result (middle of one); a program killed before that has none, and its resumed agent does not know the text, and one
-//! killed after has it, and the resumed agent knows it (`.plan/lid/evidence/once/`).
+//! killed after has it, and the resumed agent knows it (`.plan/lid/evidence/once/`). A message that a person's terminal took on its
+//! messaging socket has no id of its own: its tag is in the text of the user line (or of the queued prompt). `[inferred]` That shape is
+//! not measured (a print-mode claude has no such socket); a tag that is not found is "not held", which is deliver.
 //!
 //! Reading is bounded: a line is never held whole when it is longer than [`MAX_LINE`] (then the file cannot be read, and the
 //! answer is "cannot say"), and the last line of a file that a kill tore is passed over.
@@ -188,21 +190,27 @@ impl Seen<'_> {
                         take(id, false);
                     }
                 }
-                if !self.tags.is_empty() {
-                    let mut texts = Vec::new();
-                    strings_of(attachment, &mut texts);
-                    for text in texts {
-                        // A hook's own output is text inside text: its quotes are escaped once more.
-                        for id in (self.tags_in)(text)
-                            .into_iter()
-                            .chain((self.tags_in)(&text.replace("\\\"", "\"")))
-                        {
-                            take(&id, true);
-                        }
-                    }
-                }
             }
             _ => {}
+        }
+        // The tag of a message that was given by text: in a hook's text, in the user line that a terminal's socket took, or in a queued prompt.
+        let carrier = match kind {
+            Some("user") => named("message"),
+            Some("attachment") => named("attachment"),
+            _ => None,
+        };
+        if !self.tags.is_empty() && carrier.is_some() {
+            let mut texts = Vec::new();
+            strings_of(carrier, &mut texts);
+            for text in texts {
+                // A hook's own output is text inside text: its quotes are escaped once more.
+                for id in (self.tags_in)(text)
+                    .into_iter()
+                    .chain((self.tags_in)(&text.replace("\\\"", "\"")))
+                {
+                    take(&id, true);
+                }
+            }
         }
         let taken = !hits.is_empty();
         for at in hits {

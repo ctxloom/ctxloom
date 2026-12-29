@@ -99,6 +99,14 @@ impl Transcript {
             "type":"queued_command","prompt":text,"source_uuid":id,"commandMode":"prompt"}}));
     }
 
+    /// A hook added `text` to the conversation: the line that claude writes for it before the model is asked (measured, 2.1.358: an
+    /// `attachment` of type `hook_additional_context` with the text in `content`). A hook in the middle of a turn is written as a
+    /// `hook_success` line by claude; the stand-in writes this one for both, and the adapter reads either.
+    pub fn hook_gave(&self, text: &str) {
+        self.append(&json!({"type":"attachment","attachment":{
+            "type":"hook_additional_context","content":[text],"hookEvent":"UserPromptSubmit"}}));
+    }
+
     pub fn called_a_tool(&self) {
         self.append(
             &json!({"type":"assistant","message":{"role":"assistant","stop_reason":"tool_use"}}),

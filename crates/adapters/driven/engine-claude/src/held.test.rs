@@ -145,6 +145,27 @@ fn a_message_that_a_hook_gave_is_held_when_the_record_has_its_tag() {
     assert_eq!(looked.holds, [Holds::Held, Holds::Held, Holds::NotHeld]);
 }
 
+/// A message that a terminal was posted on its messaging socket has no id of its own in the record: its tag is in the text of the
+/// user line (or of the queued command, when it joined a turn). [inferred] The real shape of such a line is not measured.
+#[test]
+fn a_message_posted_to_a_terminal_is_held_when_the_tag_is_in_a_user_line_or_a_queued_prompt() {
+    let said = |tag: &str| {
+        format!(
+            r#"{{"type":"user","message":{{"role":"user","content":"<message id=\"{tag}\" from=\"you\">x</message>"}}}}"#
+        )
+    };
+    let queued_tag = |tag: &str| {
+        format!(
+            r#"{{"type":"attachment","attachment":{{"type":"queued_command","prompt":"<message id=\"{tag}\">x</message>","commandMode":"prompt"}}}}"#
+        )
+    };
+    let (fs, _) = rig(&[said("m1"), assistant(END), queued_tag("m2")], None);
+    let ids = vec!["u1".to_owned(), "u2".to_owned(), "u3".to_owned()];
+    let tags = vec!["m1".to_owned(), "m2".to_owned(), "m3".to_owned()];
+    let looked = conversation_holds(&fs, Path::new(HOME), FOLDER, SESSION, &ids, &tags, &tags_in);
+    assert_eq!(looked.holds, [Holds::Held, Holds::Held, Holds::NotHeld]);
+}
+
 /// A line that merges several sends holds every message it names.
 #[test]
 fn a_merged_line_holds_every_message_it_names() {

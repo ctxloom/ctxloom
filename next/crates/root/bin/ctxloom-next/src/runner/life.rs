@@ -1488,8 +1488,8 @@ struct Taking {
     answered: Vec<run::domain::Answered>,
 }
 
-/// What the worker is told of a turn that a stop cut: the turn has no answer, and it is no failure to read one.
-const CUT_BY_STOP: &str = "[this turn was cut by a stop, and has no answer]";
+/// What the worker is told of a turn that a stop, or a person's program that ended, cut: the turn has no answer, and it is no failure to read one.
+const CUT_BY_STOP: &str = "[this turn was cut, and has no answer]";
 
 impl Taking {
     /// What the conversation said of the messages given before, put into the order of the run: the lacking are given (again, by the same id), the held are taken
@@ -1549,7 +1549,12 @@ fn taking(
     };
     let conversations = ClaudeConversations::new(Arc::clone(&host.fs));
     let settled = settle(&conversations as &dyn Conversations, &at, &given_before);
-    taking.settle_with(settled, cut);
+    // A person's worker's program does not go on with a cut turn by itself: she is there, and what its conversation holds is done.
+    let cut: Vec<String> = match args.at {
+        worker_ports::WorkerAt::Terminal => settled.held.iter().map(ToString::to_string).collect(),
+        _ => cut.to_vec(),
+    };
+    taking.settle_with(settled, &cut);
     Ok(taking)
 }
 

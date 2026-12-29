@@ -249,7 +249,12 @@ fn a_conversation_that_was_never_written_is_not_given_its_guidance_twice() {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .build()
         .expect("a runtime");
-    let guidance = runtime.block_on(super::guidance_of(&host, &args, &order));
+    let guidance = runtime.block_on(super::guidance_of(
+        &host,
+        &args,
+        &order,
+        &Default::default(),
+    ));
     let (text, _) = guidance.due(false);
     assert_eq!(
         text, None,

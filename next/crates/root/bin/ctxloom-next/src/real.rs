@@ -17,6 +17,7 @@ use worker_host::{FileLocks, HostEnding, Places, RunnerSpawner};
 use worker_ports::{Refusal, RunId, Setting, WorkerName};
 
 use crate::claude_mode::claude_mode;
+use crate::companions::Asked;
 use crate::library::{Found, Libraries, Standing};
 use crate::scope::SystemdScope;
 use crate::seams::Seams;
@@ -32,6 +33,8 @@ pub struct FileConfig {
     fs: Arc<dyn Fs>,
     data: PathBuf,
     libraries: Option<Libraries>,
+    /// What the companions of this run brought, asked once by its runner; nothing in the daemon, which asks none.
+    asked: Arc<Asked>,
 }
 
 fn refused(e: &ConfigError) -> Refusal {
@@ -50,7 +53,20 @@ impl FileConfig {
             fs,
             data,
             libraries: None,
+            asked: Arc::new(Asked::default()),
         }
+    }
+
+    /// This, with the bundles of the companions that the runner of a run asked for it: what it gives and what it re-reads has them.
+    #[must_use]
+    pub(crate) fn with_companions(mut self, asked: Arc<Asked>) -> FileConfig {
+        self.asked = asked;
+        self
+    }
+
+    /// The settings of the data directory, as the program reads them.
+    pub(crate) fn settings_read(&self) -> Result<worker_config::Settings, Refusal> {
+        self.settings()
     }
 
     /// This, also reading the roles of a folder's library (`agents:` of today's program).
@@ -91,7 +107,12 @@ impl FileConfig {
                     })
                     .collect(),
             ),
-            Err(Refusal::NoSuchRole { .. }) => self.libraries.as_ref()?.items(role, folder, kept),
+            Err(Refusal::NoSuchRole { .. }) => self.libraries.as_ref()?.items(
+                role,
+                folder,
+                kept,
+                (&self.asked, settings.leave_out_for(role)),
+            ),
             Err(_) => None,
         }
     }
@@ -192,6 +213,7 @@ impl FileConfig {
                         home: &settings.library_dir,
                         trusted: &settings.trusted,
                         allowed_guards: &settings.allow_lost_guards_for,
+                        leave_out: settings.leave_out_for(&role),
                     },
                     degraded,
                 )? {

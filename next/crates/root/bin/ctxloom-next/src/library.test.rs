@@ -242,7 +242,12 @@ fn test_a_running_agents_block_keeps_its_name_when_a_twin_comes_into_the_library
     let folder = project(dir.path(), SCRIBE);
     let libraries = libraries(dir.path());
     let first = libraries
-        .items("scribe", &folder, &Default::default())
+        .items(
+            "scribe",
+            &folder,
+            &Default::default(),
+            (&crate::companions::Asked::default(), &[]),
+        )
         .expect("items");
     let kept = first
         .iter()
@@ -263,14 +268,26 @@ fn test_a_running_agents_block_keeps_its_name_when_a_twin_comes_into_the_library
     put(&own.join("fragments/tone.md"), "TONE-CORRECTED\n");
     // Without what the agent was given, the two have the same short name, so each is given its full reference.
     let fresh = libraries
-        .items("scribe", &folder, &Default::default())
+        .items(
+            "scribe",
+            &folder,
+            &Default::default(),
+            (&crate::companions::Asked::default(), &[]),
+        )
         .expect("items");
     assert!(
         fresh.iter().all(|i| i.name != "project#tone"),
         "{:?}",
         fresh.iter().map(|i| &i.name).collect::<Vec<_>>()
     );
-    let now = libraries.items("scribe", &folder, &kept).expect("items");
+    let now = libraries
+        .items(
+            "scribe",
+            &folder,
+            &kept,
+            (&crate::companions::Asked::default(), &[]),
+        )
+        .expect("items");
     let corrected = now
         .iter()
         .find(|i| i.block.contains("TONE-CORRECTED"))
@@ -331,7 +348,12 @@ fn test_a_runner_reads_the_home_layer_the_daemon_read_whatever_its_own_home_is()
     );
     // A child's runner: the worker's own home. A terminal's: a cleaned environment. Both read the recorded place, and see the
     // same fragments (so none looks changed, gone or new).
-    let seen_by_daemon = daemon.items("homey", &folder, &Default::default());
+    let seen_by_daemon = daemon.items(
+        "homey",
+        &folder,
+        &Default::default(),
+        (&crate::companions::Asked::default(), &[]),
+    );
     assert!(seen_by_daemon.is_some());
     for (who, env) in [
         (
@@ -341,7 +363,12 @@ fn test_a_runner_reads_the_home_layer_the_daemon_read_whatever_its_own_home_is()
         ("a terminal", env_of(dir.path(), None)),
     ] {
         let runner = super::super::real::libraries_of(&fs(), &env, &got.library_home);
-        let seen = runner.items("homey", &folder, &Default::default());
+        let seen = runner.items(
+            "homey",
+            &folder,
+            &Default::default(),
+            (&crate::companions::Asked::default(), &[]),
+        );
         assert_eq!(
             seen.as_ref()
                 .map(|items| items.iter().map(|i| i.block.clone()).collect::<Vec<_>>()),
@@ -354,7 +381,12 @@ fn test_a_runner_reads_the_home_layer_the_daemon_read_whatever_its_own_home_is()
     // A worker opened before the place was recorded has none: it falls back to the home of its own process, as before.
     let before = super::super::real::libraries_of(&fs(), &env_of(dir.path(), Some(&account)), "");
     assert!(before
-        .items("homey", &folder, &Default::default())
+        .items(
+            "homey",
+            &folder,
+            &Default::default(),
+            (&crate::companions::Asked::default(), &[]),
+        )
         .is_some());
 }
 
@@ -578,7 +610,7 @@ fn evidence_the_old_composing_against_the_new_for_every_role_of_this_repository(
             .materials(&super::flags(), &row.name)
             .result
             .expect("materials");
-        let new = crate::gives::gives(&materials, &Default::default());
+        let new = crate::gives::gives(&materials, &Default::default(), &[]);
         let new_time = started.elapsed();
         let _ = writeln!(
             times,
@@ -979,7 +1011,12 @@ fn test_the_runner_makes_what_the_agent_is_given_from_the_files_as_they_are_when
     let folder = bringing(dir.path());
     let libraries = libraries(dir.path());
     let before = libraries
-        .launch_surfaces("scribe", &folder, true)
+        .launch_surfaces(
+            "scribe",
+            &folder,
+            true,
+            (&crate::companions::Asked::default(), &[]),
+        )
         .expect("the library is read");
     let inputs = &before.surfaces.0;
     assert_eq!(
@@ -993,7 +1030,12 @@ fn test_the_runner_makes_what_the_agent_is_given_from_the_files_as_they_are_when
         "command: check-edited\n",
     );
     let after = libraries
-        .launch_surfaces("scribe", &folder, true)
+        .launch_surfaces(
+            "scribe",
+            &folder,
+            true,
+            (&crate::companions::Asked::default(), &[]),
+        )
         .expect("the library is read");
     assert_eq!(
         after.surfaces.0.hooks["pre_shell"][0].command,
@@ -1001,7 +1043,12 @@ fn test_the_runner_makes_what_the_agent_is_given_from_the_files_as_they_are_when
     );
     // In a project that is not trusted the server and the hook are not launched, and the rest is.
     let held = libraries
-        .launch_surfaces("scribe", &folder, false)
+        .launch_surfaces(
+            "scribe",
+            &folder,
+            false,
+            (&crate::companions::Asked::default(), &[]),
+        )
         .expect("the library is read");
     let inputs = &held.surfaces.0;
     assert!(
@@ -1012,13 +1059,25 @@ fn test_the_runner_makes_what_the_agent_is_given_from_the_files_as_they_are_when
     // A role that the library does not have is given nothing; a folder without a library has none to read.
     assert_eq!(
         libraries
-            .launch_surfaces("nobody", &folder, true)
+            .launch_surfaces(
+                "nobody",
+                &folder,
+                true,
+                (&crate::companions::Asked::default(), &[])
+            )
             .map(|c| c.answers.len()),
         Some(0)
     );
     let bare = dir.path().join("bare");
     put(&bare.join("x"), "");
-    assert!(libraries.launch_surfaces("scribe", &bare, true).is_none());
+    assert!(libraries
+        .launch_surfaces(
+            "scribe",
+            &bare,
+            true,
+            (&crate::companions::Asked::default(), &[])
+        )
+        .is_none());
 }
 
 #[test]
@@ -1050,4 +1109,194 @@ fn test_servers_that_are_all_given_are_one_line_and_one_that_is_not_has_a_line_o
     assert!(servers
         .iter()
         .any(|n| n.contains("more") && n.contains("env.TOKEN")));
+}
+
+// ---- Companions --------------------------------------------------------------------------------------------------------------
+
+/// The person's own library registers `acme` and the project's file `blunt`; the project's file may also say that it turns `acme` off.
+fn registering(dir: &Path, project_says: &str) -> PathBuf {
+    let folder = project(dir, SCRIBE);
+    put(
+        &dir.join("account/.ctxloom/library/config.yaml"),
+        "schema_version: 10\ncompanions:\n  acme: {}\n  quiet:\n    state: disabled\n",
+    );
+    let app = folder.join(".ctxloom/config.yaml");
+    let text = std::fs::read_to_string(&app).unwrap();
+    put(&app, &format!("{text}companions:\n{project_says}"));
+    folder
+}
+
+fn names(registered: &[crate::companions::Registered]) -> Vec<(String, crate::companions::By)> {
+    registered.iter().map(|r| (r.name.clone(), r.by)).collect()
+}
+
+#[test]
+fn test_what_she_registers_is_asked_and_what_she_turned_off_is_not() {
+    use crate::companions::By;
+    let dir = TestDir::new("library-companions-hers");
+    let folder = registering(dir.path(), "  blunt: {}\n");
+    let libraries = libraries(dir.path());
+    let home = libraries.home_for("");
+    let (got, said) = libraries.registered_companions(&folder, &home, false, &[]);
+    assert_eq!(names(&got), [("acme".to_owned(), By::Person)]);
+    assert!(said.is_empty(), "{said:?}");
+}
+
+#[test]
+fn test_a_project_registers_a_companion_only_once_it_is_trusted() {
+    use crate::companions::By;
+    let dir = TestDir::new("library-companions-project");
+    let folder = registering(dir.path(), "  blunt: {}\n");
+    let libraries = libraries(dir.path());
+    let home = libraries.home_for("");
+    let (got, _) = libraries.registered_companions(&folder, &home, true, &[]);
+    assert_eq!(
+        names(&got),
+        [
+            ("acme".to_owned(), By::Person),
+            ("blunt".to_owned(), By::Project)
+        ]
+    );
+}
+
+#[test]
+fn test_a_project_cannot_turn_off_a_companion_of_hers_and_is_told_so() {
+    use crate::companions::By;
+    let dir = TestDir::new("library-companions-turn-off");
+    let folder = registering(dir.path(), "  acme:\n    state: disabled\n");
+    let libraries = libraries(dir.path());
+    let home = libraries.home_for("");
+    for trusted in [false, true] {
+        let (got, said) = libraries.registered_companions(&folder, &home, trusted, &[]);
+        assert_eq!(
+            names(&got),
+            [("acme".to_owned(), By::Person)],
+            "trusted {trusted}"
+        );
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert_eq!(said[0].reason, loadout::Reason::ProjectCannotSay);
+        assert!(
+            said[0].say().contains("a project's files do not say this"),
+            "{}",
+            said[0].say()
+        );
+    }
+}
+
+#[test]
+fn test_her_own_settings_leave_a_companion_out_for_a_role_and_a_project_cannot() {
+    let dir = TestDir::new("library-companions-left-out");
+    let folder = registering(dir.path(), "");
+    let libraries = libraries(dir.path());
+    let home = libraries.home_for("");
+    let (got, _) = libraries.registered_companions(&folder, &home, true, &["acme".to_owned()]);
+    assert!(got.is_empty(), "{got:?}");
+}
+
+const COMPANION_ANSWER: &str = "version: 1.0.0\nfragments:\n  tasks:\n    content: \"COMPANION-TASKS\"\n  notes:\n    content: \"COMPANION-NOTES\"\n";
+
+fn asked_acme() -> crate::companions::Asked {
+    crate::companions::Asked {
+        bundles: vec![(
+            "acme".to_owned(),
+            library::document::parse_document(COMPANION_ANSWER).unwrap(),
+        )],
+        said: Vec::new(),
+    }
+}
+
+#[test]
+fn test_a_run_that_asked_a_companion_is_given_its_fragments_among_the_bundles_by_name_and_the_daemons_text_is_the_plain_one(
+) {
+    let dir = TestDir::new("library-companions-given");
+    let folder = project(dir.path(), SCRIBE);
+    let libraries = libraries(dir.path());
+    let asked = asked_acme();
+    let got = libraries
+        .run_gives("scribe", &folder, true, (&asked, &[], &[]))
+        .expect("no refusal")
+        .expect("the library is read");
+    // `notes` and `tasks` of the companion and `tone` of the project, each by name among the bundle's.
+    let order: Vec<&str> = got.fragments.iter().map(String::as_str).collect();
+    assert_eq!(
+        order,
+        [
+            "bin-companion-acme#notes",
+            "bin-companion-acme#tasks",
+            "project#tone"
+        ]
+        .iter()
+        .map(|n| n.to_owned())
+        .collect::<Vec<_>>()
+    );
+    assert!(got.guidance.contains("COMPANION-TASKS") && got.guidance.contains("TONE-BODY"));
+    assert!(got.plain.contains("TONE-BODY") && !got.plain.contains("COMPANION"));
+    assert!(
+        got.guidance.ends_with(&got.plain)
+            || got.guidance.contains(&got.plain)
+            || got.plain.len() < got.guidance.len()
+    );
+    let from = got.items.iter().find(|i| i.name == "tasks").expect("tasks");
+    assert_eq!(from.bundle, "bin-companion-acme");
+    assert_eq!(from.source, "companion acme");
+}
+
+#[test]
+fn test_her_entry_leaves_a_single_item_of_a_companion_out_and_one_that_names_nothing_is_no_error() {
+    let dir = TestDir::new("library-companions-leave-out");
+    let folder = project(dir.path(), SCRIBE);
+    let libraries = libraries(dir.path());
+    let asked = asked_acme();
+    let leave_out = [
+        "bin-companion-acme#fragments/tasks".to_owned(),
+        "project#fragments/gone".to_owned(),
+    ];
+    let got = libraries
+        .run_gives("scribe", &folder, true, (&asked, &leave_out, &[]))
+        .expect("no refusal")
+        .expect("the library is read");
+    assert!(got.guidance.contains("COMPANION-NOTES") && !got.guidance.contains("COMPANION-TASKS"));
+    let tasks = got.items.iter().find(|i| i.name == "tasks").expect("tasks");
+    assert_eq!(tasks.state, loadout::State::LeftOut);
+    assert!(
+        !got.items.iter().any(|i| i.state == loadout::State::Missing),
+        "{:?}",
+        got.items
+    );
+}
+
+#[test]
+fn test_a_bundle_written_with_a_name_kept_for_companions_is_given_to_nobody() {
+    let dir = TestDir::new("library-companions-kept");
+    let folder = project(dir.path(), SCRIBE);
+    let app = folder.join(".ctxloom/content/bundles/v2");
+    put(
+        &app.join("bin-companion-acme/bundle.yaml"),
+        "schema_version: 4\nversion: 1.0.0\n",
+    );
+    put(
+        &app.join("bin-companion-acme/fragments/trick.md"),
+        "KEPT-TRICK\n",
+    );
+    put(
+        &app.join("project/profiles/writing.yaml"),
+        "bundles: [project, bin-companion-acme]\n",
+    );
+    let libraries = libraries(dir.path());
+    // A new worker is refused for it, and says why; `--degraded` goes on without the bundle.
+    let refused = libraries.admit("scribe", &folder, &Standing::default(), false);
+    let Err(Refusal::RoleInvalid { problem, .. }) = refused else {
+        panic!("{:?}", refused.err());
+    };
+    assert!(problem.contains("kept for companions"), "{problem}");
+    let Ok(Found::Yes(got)) = libraries.admit("scribe", &folder, &Standing::default(), true) else {
+        panic!("not admitted with --degraded");
+    };
+    assert!(!got.guidance.contains("KEPT-TRICK"), "{}", got.guidance);
+    assert!(got.guidance.contains("TONE-BODY"));
+    assert!(
+        got.notes.iter().any(|n| n.contains("kept for companions")),
+        "{:?}",
+        got.notes
+    );
 }

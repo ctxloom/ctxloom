@@ -216,7 +216,12 @@ pub(crate) fn text_of(value: &Value) -> String {
             (_, Value::Null) => out.push_str(&format!("{key}: -\n")),
             (_, Value::Array(list)) => {
                 let words: Vec<String> = list.iter().map(plain_word).collect();
-                out.push_str(&format!("{key}: {}\n", words.join(", ")));
+                let said = if words.is_empty() {
+                    "-".to_owned()
+                } else {
+                    words.join(", ")
+                };
+                out.push_str(&format!("{key}: {said}\n"));
             }
             (_, Value::Object(map)) => {
                 let words: Vec<String> = map

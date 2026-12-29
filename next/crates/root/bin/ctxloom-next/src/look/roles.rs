@@ -122,14 +122,13 @@ impl<'a> Roles<'a> {
         }
     }
 
-    fn profiles_of(&self, name: &str) -> Vec<String> {
+    /// What the library's `agents:` say of the role, as written.
+    fn row_of(&self, name: &str) -> Option<library_application::AgentRow> {
         let home = self.home();
         self.libraries
             .rows(&self.folder, &home)
             .ok()
             .and_then(|rows| rows.into_iter().find(|r| r.name == name))
-            .map(|r| r.profiles)
-            .unwrap_or_default()
     }
 
     /// The role as a start would judge it now, or why it would not start; the role's own words in either case where the library can say them.
@@ -142,7 +141,7 @@ impl<'a> Roles<'a> {
             model: String::new(),
             effort: String::new(),
             place: "host",
-            profiles: self.profiles_of(name),
+            profiles: self.row_of(name).map(|r| r.profiles).unwrap_or_default(),
             refused: None,
             admitted: None,
             prompts_off: false,
@@ -173,6 +172,16 @@ impl<'a> Roles<'a> {
             seen.effort = file.role.effort;
             seen.place = place_word(&file.role.place);
             seen.prompts_off = file.mode == worker_ports::Mode::NoPrompts;
+        } else if let Some(row) = self.row_of(name) {
+            // A role that no start can admit says what its own entry says: the program its engine stands for, and where it is to run.
+            seen.program = match row.engine.as_str() {
+                crate::library::ENGINE => crate::library::PROGRAM.to_owned(),
+                other => other.to_owned(),
+            };
+            seen.place = place_word(&match row.runtime.starts_with("container") {
+                true => Place::Container,
+                false => Place::Host,
+            });
         }
         seen
     }

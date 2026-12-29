@@ -550,7 +550,8 @@ async fn a_stop_with_agents_waits_for_a_worker_that_is_already_stopping() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn the_transcript_the_inbox_and_the_resend_of_what_may_have_been_lost() {
+async fn a_crash_of_a_persons_run_leaves_nothing_in_the_inbox_and_the_message_goes_to_the_run_she_starts(
+) {
     let world = World::new("inbox");
     let node = world.start().await;
     let (person_worker, run) = open_terminal(&node, "own", "planner").await;
@@ -593,65 +594,58 @@ async fn the_transcript_the_inbox_and_the_resend_of_what_may_have_been_lost() {
         .await;
     quiet(&node).await;
     let keeper = node.daemon().keeper();
-    let (list, entry) = node
+    // "Can't say is deliver": nothing is perhaps lost, so the inbox is empty and nobody is told; the message waits for the run that she
+    // starts, which asks its conversation and gives it again when that does not hold it.
+    let list = node
         .on({
             let keeper = keeper.clone();
-            async move {
-                let _ = keeper.transcript("own".into()).await;
-                let list = keeper.list_inbox(false).await.expect("the inbox");
-                (list.clone(), list)
-            }
+            async move { keeper.list_inbox(false).await.expect("the inbox") }
         })
         .await;
-    let _ = entry;
-    assert_eq!(list.len(), 1, "{list:?}");
-    assert_eq!(list[0].kind, worker_ports::EntryKind::MayBeLost);
-    // The entry is for the worker whose run lost the message (the scenarios: "for amber-quiet-heron"); who wrote it is kept for the resend.
-    assert_eq!(list[0].from.as_str(), person_worker);
-    let _ = &boss;
-    assert_eq!(list[0].what, "check the tests");
-    let name = list[0].name.clone();
-    // Resent once under the call's id; then it is done, and a second is refused.
-    let done = keeper
-        .resend_entry(CallId::from("resend"), name.clone())
-        .await
-        .expect("resent");
-    assert_eq!(done.name, name);
-    // Review of 28 December, finding 8: the message that is given again is named by the entry and not by the call, so that a resend that
-    // is repeated after the daemon died before it marked the entry gives the worker the same message once, not a second.
-    let accepted: Vec<String> = worker_events(&node, &person_worker)
-        .await
-        .into_iter()
+    assert!(list.is_empty(), "{list:?}");
+    node.on({
+        let (keeper, worker) = (keeper.clone(), person_worker.clone());
+        async move {
+            keeper
+                .resume_worker(
+                    CallId::from("resume"),
+                    ResumeWorker {
+                        worker: worker.as_str().into(),
+                        directory: PathBuf::from("/work"),
+                    },
+                )
+                .await
+        }
+    })
+    .await
+    .expect("resumed");
+    quiet(&node).await;
+    let events = worker_events(&node, &person_worker).await;
+    let again: Vec<String> = events
+        .iter()
         .filter_map(|e| match e {
-            worker::domain::WorkerEvent::MessageAccepted(m) => Some(m.text.id),
+            worker::domain::WorkerEvent::RunWished(w) => Some(w.again.clone()),
             _ => None,
         })
+        .flatten()
         .collect();
-    assert!(
-        accepted.contains(&format!("resend/{name}")),
-        "named by the entry: {accepted:?}"
-    );
-    assert!(keeper
-        .list_inbox(false)
-        .await
-        .expect("the inbox")
-        .is_empty());
-    let again = keeper.resend_entry(CallId::from("resend-2"), name).await;
-    assert!(matches!(
+    assert_eq!(
         again,
-        Err(PersonFailure::Refused(
-            worker_ports::Refusal::EntryEnded { .. }
-        ))
-    ));
+        [daemon_app::core::agent_call(&boss, "m1").to_string()],
+        "the run she starts is given what the run before was handed, to ask its conversation of"
+    );
+    assert!(!events
+        .iter()
+        .any(|e| matches!(e, worker::domain::WorkerEvent::MessageMaybeLost(_))));
     runner.shutdown().await;
     node.shutdown().await;
 }
 
 /// Review of 28 December, suspicion 11 (RUN-FEED-003), with the daemon: a person's worker whose run ended before the daemon was told that
-/// its agent had been handed a message. The hand-over comes late, with run 2 wished: the message is in her inbox as perhaps lost, and the
-/// agent that sent it is told; run 2 is not given it by itself.
+/// its agent had been handed a message. The hand-over comes late, with run 2 wished: it changes nothing (run 2 asks its conversation and
+/// gives the message when it does not hold it): nothing is in her inbox and the agent that sent it is told nothing.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_hand_over_that_is_told_after_its_run_ended_is_perhaps_lost_in_the_inbox() {
+async fn a_hand_over_that_is_told_after_its_run_ended_changes_nothing() {
     let world = World::new("inbox-late");
     let node = world.start().await;
     let (person_worker, run) = open_terminal(&node, "own", "planner").await;
@@ -717,9 +711,7 @@ async fn a_hand_over_that_is_told_after_its_run_ended_is_perhaps_lost_in_the_inb
             async move { keeper.list_inbox(false).await.expect("the inbox") }
         })
         .await;
-    assert_eq!(list.len(), 1, "{list:?}");
-    assert_eq!(list[0].kind, worker_ports::EntryKind::MayBeLost);
-    assert_eq!(list[0].what, "check the tests");
+    assert!(list.is_empty(), "{list:?}");
     let notices: Vec<String> = worker_events(&node, &boss)
         .await
         .into_iter()
@@ -729,17 +721,17 @@ async fn a_hand_over_that_is_told_after_its_run_ended_is_perhaps_lost_in_the_inb
         })
         .collect();
     assert!(
-        notices
+        !notices
             .iter()
             .any(|t| t.contains("may have lost your message")),
-        "the sender is told: {notices:?}"
+        "the sender is told nothing: {notices:?}"
     );
     runner.shutdown().await;
     node.shutdown().await;
 }
 
 /// Review of 28 December (second round), finding 6: run 2 was given the message already, and the late hand-over of run 1 comes after.
-/// The person is told it was given twice; the sender is not advised to look and perhaps send it a third time.
+/// Nothing is told of it: not to the person, not to the sender (a repeat is known by its id).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_late_hand_over_of_a_message_that_the_next_run_was_given_tells_its_sender_nothing() {
     let world = World::new("inbox-late-twice");
@@ -805,11 +797,10 @@ async fn a_late_hand_over_of_a_message_that_the_next_run_was_given_tells_its_sen
     quiet(&node).await;
     let events = worker_events(&node, &person_worker).await;
     assert!(
-        events.iter().any(|e| matches!(
-            e,
-            worker::domain::WorkerEvent::MessageMaybeLost(lost) if lost.given_twice
-        )),
-        "the person is told that it was given twice: {:?}",
+        !events
+            .iter()
+            .any(|e| matches!(e, worker::domain::WorkerEvent::MessageMaybeLost(_))),
+        "nothing is told of it: {:?}",
         names(&events)
     );
     let notices: Vec<String> = worker_events(&node, &boss)
@@ -883,7 +874,7 @@ async fn a_finished_turn_is_in_the_transcript_with_the_messages_it_answered() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn the_runner_is_given_the_loadout_the_conversation_and_the_texts_and_which_are_a_retry() {
+async fn the_runner_is_given_the_loadout_the_conversation_and_the_texts_and_none_is_marked() {
     let world = World::new("what-to-start");
     let node = world.start().await;
     let (boss, _) = open_terminal(&node, "boss", "planner").await;
@@ -907,7 +898,7 @@ async fn the_runner_is_given_the_loadout_the_conversation_and_the_texts_and_whic
     assert_eq!(order.texts.len(), 1);
     assert_eq!(order.texts[0].text, "check the tests");
     assert!(!order.texts[0].retry);
-    // The run was handed the task and was cut off in its turn: the next run is given it again, as a retry.
+    // The run was handed the task and was cut off in its turn: the next run is given it again, the same text under the same id.
     let runner = Runner::start(&world, "runner.db").await;
     let lock = world.take(&child);
     runner.connected(&child, &run, pid()).await;
@@ -933,7 +924,11 @@ async fn the_runner_is_given_the_loadout_the_conversation_and_the_texts_and_whic
         panic!("nothing to start")
     };
     assert_eq!(next.texts.len(), 1);
-    assert!(next.texts[0].retry, "given again after a crash");
+    assert_eq!(
+        next.texts[0].id, order.texts[0].id,
+        "given again after a crash, by the same id"
+    );
+    assert!(!next.texts[0].retry, "and no mark says so");
     // The first run is not the worker's any more.
     let old = asks
         .what_to_start(WhatToStart { run })

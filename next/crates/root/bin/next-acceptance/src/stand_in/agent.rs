@@ -695,6 +695,7 @@ impl Agent {
 
     fn given_by_hook(&self, answer: &hooks::HookAnswer) {
         if let Some(text) = hooks::added_context(answer) {
+            self.transcript.hook_gave(&text);
             self.event(json!({"ev":"given","by":"hook","text":text}));
         }
     }

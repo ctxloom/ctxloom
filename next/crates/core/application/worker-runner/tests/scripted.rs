@@ -135,7 +135,6 @@ fn hand(id: &str, text: &str, way: Way) -> HandOver {
         message: mid(id),
         text: text.to_string(),
         way,
-        retry: false,
     }
 }
 

@@ -100,7 +100,6 @@ impl Feeder for DefaultFeeder {
             message: message.clone(),
             text: crate::tag::as_given(&text),
             way: Way::from_wire(i32::from(event.way)),
-            retry: text.retry,
         };
         let (body, facts) = (Arc::clone(&wiring.body), Arc::clone(&wiring.facts));
         let (runtime, handling) = (wiring.runtime.clone(), Arc::clone(&self.handling));

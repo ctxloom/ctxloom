@@ -1,5 +1,6 @@
 //! A message that the agent took while its runner was killed before it told the daemon: the runner's own record holds it, and the
-//! daemon learns of it when the runner is found gone, so that the one who sent it is told that it may have been lost.
+//! daemon learns of it when the runner is found gone. Nobody is told that it may have been lost ("can't say is deliver"): the next run
+//! asks the agent's conversation and gives it again only when that does not hold it.
 
 mod common;
 
@@ -15,8 +16,7 @@ async fn quiet(node: &Node) {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_message_that_only_the_runners_record_says_was_taken_is_told_as_maybe_lost_to_its_sender()
-{
+async fn a_message_that_only_the_runners_record_says_was_taken_tells_its_sender_nothing() {
     // The record ends after the hand-over, or after the turn that it began: the runner was killed at either moment.
     for began_the_turn in [false, true] {
         told_of_loss(began_the_turn).await;
@@ -155,12 +155,7 @@ async fn told_of_loss(began_the_turn: bool) {
             _ => None,
         })
         .collect();
-    assert_eq!(told.len(), 1, "{told:?}");
-    assert!(
-        told[0].contains("check the tests") && told[0].contains("lost"),
-        "{}",
-        told[0]
-    );
+    assert!(told.is_empty(), "the sender is told nothing: {told:?}");
     runner.shutdown().await;
     node.shutdown().await;
 }

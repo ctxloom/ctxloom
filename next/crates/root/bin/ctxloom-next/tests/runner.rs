@@ -1228,8 +1228,8 @@ struct Taking {
     continued: Vec<serde_json::Value>,
     start: serde_json::Value,
     run: Vec<String>,
-    /// The texts of the run's first event, and what the run recorded of them: the retry mark and the ids taken.
-    begun: Vec<(String, bool)>,
+    /// The ids of the texts of the run's first event (an old retry mark in the order is read and changes nothing), and the ids taken.
+    begun: Vec<String>,
     taken: Vec<String>,
     worker: Vec<String>,
     answers: Vec<String>,
@@ -1239,7 +1239,7 @@ async fn taking(name: &str, lines: Option<&[serde_json::Value]>, over_goes_on: b
     taking_marked(name, lines, over_goes_on, true).await
 }
 
-/// [`taking`], the texts of the order marked as a retry or not.
+/// [`taking`], the texts of the order carrying an old retry mark or not.
 async fn taking_marked(
     name: &str,
     lines: Option<&[serde_json::Value]>,
@@ -1285,11 +1285,7 @@ async fn taking_marked(
     assert!(status.success(), "{}", world.log("brisk-copper-moth.1"));
     let (begun, taken) = match old_run(&world, "brisk-copper-moth.1").await.first() {
         Some(run::domain::RunEvent::RunBegun(begun)) => (
-            begun
-                .texts
-                .iter()
-                .map(|t| (t.id.clone(), t.retry))
-                .collect(),
+            begun.texts.iter().map(|t| t.id.clone()).collect(),
             begun.taken.clone(),
         ),
         other => panic!("the run did not begin: {other:?}"),
@@ -1340,7 +1336,7 @@ async fn a_message_that_the_conversation_holds_in_a_cut_turn_is_gone_on_with_and
         ["t1"],
         "recorded in the run's first event, before anything was given"
     );
-    assert_eq!(found.begun, [("t1".to_owned(), true)]);
+    assert_eq!(found.begun, ["t1"]);
     assert!(
         found.worker.contains(&"HandedOver".to_owned()),
         "{:?}",
@@ -1481,11 +1477,7 @@ async fn a_message_that_the_conversation_lacks_is_given_as_new() {
     let text = found.received[0]["text"].as_str().unwrap_or_default();
     assert!(text.contains("hello"), "{text}");
     assert!(found.taken.is_empty());
-    assert_eq!(
-        found.begun,
-        [("t1".to_owned(), false)],
-        "given as new: the mark is taken off in the first event"
-    );
+    assert_eq!(found.begun, ["t1"], "given, by its own id");
     assert!(found.continued.is_empty());
     assert!(found.start["env"].get(GO_ON).is_none());
 }
@@ -1506,19 +1498,16 @@ async fn a_message_that_the_conversation_answered_is_not_given_again_though_the_
     assert_eq!(found.answers, ["the docs are done"], "answered once");
 }
 
-/// The conversation cannot be read: as before, the message is given again, marked as a retry.
+/// The conversation cannot be read: "can't say is deliver", the message is given again, once, with the id it had, and no mark.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_message_whose_conversation_cannot_be_read_is_given_again_marked_as_a_retry() {
+async fn a_message_whose_conversation_cannot_be_read_is_given_again_with_the_same_id() {
     let found = taking("feed-cannot-say", None, true).await;
     assert_eq!(found.received.len(), 1, "{:?}", found.received);
     let text = found.received[0]["text"].as_str().unwrap_or_default();
     assert!(text.contains("hello"), "{text}");
+    assert!(!text.contains("again"), "no mark and no sentence: {text}");
     assert!(found.taken.is_empty());
-    assert_eq!(
-        found.begun,
-        [("t1".to_owned(), true)],
-        "as before: given again, marked as a retry"
-    );
+    assert_eq!(found.begun, ["t1"], "given again by the id it had");
     assert!(found.continued.is_empty());
 }
 

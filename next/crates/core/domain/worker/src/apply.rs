@@ -156,7 +156,7 @@ impl DefaultWorker {
     pub(crate) fn fold_accepted(&mut self, event: &MessageAccepted) {
         let text = &event.text;
         self.mail
-            .accept(MessageId::from(text.id.as_str()), rule_way(text.way), false);
+            .accept(MessageId::from(text.id.as_str()), rule_way(text.way));
     }
 
     pub(crate) fn fold_times(&mut self, event: &TimesSet) {
@@ -301,8 +301,8 @@ impl DefaultWorker {
         }
     }
 
-    /// A run ended. What it was given and did not answer is given back to a child that crashed, and left to the
-    /// person of a worker that a person types into; a cut on purpose is in the conversation and is not given again.
+    /// A run ended. What it was given and did not answer is given back to a child or a person's worker that crashed; a cut on purpose
+    /// is in the conversation and is not given again.
     pub(crate) fn fold_ended(&mut self, event: &RunEnded) {
         if let Some(run) = self.run.as_mut().filter(|run| run.id == event.run) {
             run.ended = true;
@@ -320,7 +320,10 @@ impl DefaultWorker {
         self.ended_at = Some(event.at);
         let child = self.kind == Some(Kind::Child);
         match event.cause {
-            Cause::Crash | Cause::Limit | Cause::Upgrade if child => {
+            // A person's worker gives back as a child does: nothing starts for her, and the run she starts is asked of its conversation.
+            Cause::Crash | Cause::Limit | Cause::Upgrade
+                if child || self.kind == Some(Kind::Terminal) =>
+            {
                 let back = self.mail.crashed();
                 self.mark_again(back);
             }

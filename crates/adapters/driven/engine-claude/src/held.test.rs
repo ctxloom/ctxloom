@@ -76,7 +76,29 @@ fn rig(lines: &[String], torn: Option<&str>) -> (Rooted, Vec<String>) {
 
 fn look(lines: &[String], torn: Option<&str>) -> Looked {
     let (fs, ids) = rig(lines, torn);
-    conversation_holds(&fs, Path::new(HOME), FOLDER, SESSION, &ids)
+    conversation_holds(&fs, Path::new(HOME), FOLDER, SESSION, &ids, &[], &tags_in)
+}
+
+/// The reader of tags that the runner hands in: the ids of `<message id="...">` in a text.
+fn tags_in(text: &str) -> Vec<String> {
+    text.split("<message id=\"")
+        .skip(1)
+        .filter_map(|rest| rest.split('"').next().map(str::to_owned))
+        .collect()
+}
+
+/// A hook's text in the record, as claude writes it (2.1.358, measured: the line appears before the model is asked, for a
+/// `UserPromptSubmit` hook, and right after the tool's result for a `PostToolUse` one).
+fn hook_text(tag: &str) -> String {
+    format!(
+        r#"{{"type":"attachment","uuid":"cccccccc-0000-4000-8000-000000000003","attachment":{{"type":"hook_additional_context","content":["<message id=\"{tag}\">x</message>"],"hookEvent":"UserPromptSubmit"}}}}"#
+    )
+}
+/// The same for a hook in the middle of a turn: the hook's own output, as text, with the quotes escaped inside it.
+fn hook_stdout(tag: &str) -> String {
+    format!(
+        r#"{{"type":"attachment","attachment":{{"type":"hook_success","hookEvent":"PostToolUse","stdout":"{{\"hookSpecificOutput\":{{\"additionalContext\":\"<message id=\\\"{tag}\\\">x</message>\"}}}}"}}}}"#
+    )
 }
 
 /// The file of a session is in the folder that claude names for the working directory, and a session id cannot lead out of it.
@@ -107,6 +129,41 @@ fn a_message_is_held_exactly_when_a_user_line_carries_its_id() {
         [Holds::Held, Holds::Held, Holds::NotHeld],
         "A and B were taken, C was not written"
     );
+}
+
+/// A message that a hook gave is held when the record has its tag, at the start of a turn and in the middle of one; a tag that is
+/// not the message's holds nothing.
+#[test]
+fn a_message_that_a_hook_gave_is_held_when_the_record_has_its_tag() {
+    let (fs, _) = rig(
+        &[hook_text("m1"), assistant(END), hook_stdout("m2"), user(A)],
+        None,
+    );
+    let ids = vec!["u1".to_owned(), "u2".to_owned(), "u3".to_owned()];
+    let tags = vec!["m1".to_owned(), "m2".to_owned(), "m3".to_owned()];
+    let looked = conversation_holds(&fs, Path::new(HOME), FOLDER, SESSION, &ids, &tags, &tags_in);
+    assert_eq!(looked.holds, [Holds::Held, Holds::Held, Holds::NotHeld]);
+}
+
+/// A message that a terminal was posted on its messaging socket has no id of its own in the record: its tag is in the text of the
+/// user line (or of the queued command, when it joined a turn). [inferred] The real shape of such a line is not measured.
+#[test]
+fn a_message_posted_to_a_terminal_is_held_when_the_tag_is_in_a_user_line_or_a_queued_prompt() {
+    let said = |tag: &str| {
+        format!(
+            r#"{{"type":"user","message":{{"role":"user","content":"<message id=\"{tag}\" from=\"you\">x</message>"}}}}"#
+        )
+    };
+    let queued_tag = |tag: &str| {
+        format!(
+            r#"{{"type":"attachment","attachment":{{"type":"queued_command","prompt":"<message id=\"{tag}\">x</message>","commandMode":"prompt"}}}}"#
+        )
+    };
+    let (fs, _) = rig(&[said("m1"), assistant(END), queued_tag("m2")], None);
+    let ids = vec!["u1".to_owned(), "u2".to_owned(), "u3".to_owned()];
+    let tags = vec!["m1".to_owned(), "m2".to_owned(), "m3".to_owned()];
+    let looked = conversation_holds(&fs, Path::new(HOME), FOLDER, SESSION, &ids, &tags, &tags_in);
+    assert_eq!(looked.holds, [Holds::Held, Holds::Held, Holds::NotHeld]);
 }
 
 /// A line that merges several sends holds every message it names.
@@ -165,14 +222,14 @@ fn a_line_that_is_no_json_is_passed_over_wherever_it_is() {
 fn no_file_and_an_unreadable_one_cannot_say() {
     let fs = Rooted::temp().unwrap();
     let ids = vec![A.to_owned()];
-    let looked = conversation_holds(&fs, Path::new(HOME), FOLDER, SESSION, &ids);
+    let looked = conversation_holds(&fs, Path::new(HOME), FOLDER, SESSION, &ids, &[], &tags_in);
     assert_eq!(looked.holds, [Holds::CannotSay]);
     // A folder where the file should be is not a file that can be read.
     let path = transcript_file(Path::new(HOME), FOLDER, SESSION).unwrap();
     fs.create_dir_all(&path, Mode::from_bits(0o755)).unwrap();
-    let looked = conversation_holds(&fs, Path::new(HOME), FOLDER, SESSION, &ids);
+    let looked = conversation_holds(&fs, Path::new(HOME), FOLDER, SESSION, &ids, &[], &tags_in);
     assert_eq!(looked.holds, [Holds::CannotSay]);
-    let looked = conversation_holds(&fs, Path::new(HOME), FOLDER, "../x", &ids);
+    let looked = conversation_holds(&fs, Path::new(HOME), FOLDER, "../x", &ids, &[], &tags_in);
     assert_eq!(looked.holds, [Holds::CannotSay]);
 }
 

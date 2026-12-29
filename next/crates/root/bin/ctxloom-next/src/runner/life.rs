@@ -1562,8 +1562,8 @@ async fn finish(host: &Host<'_>, args: &Args, mut end: Ending) -> Result<(), Fai
 }
 
 /// What the order says, and what the agent's conversation says of the messages that the run before gave and did not see
-/// answered: the ones it holds are taken (the agent knows them, and they are not given again), the ones it lacks are given as new,
-/// and the ones it cannot say anything of stay marked as a retry. Decided here, before the run gives anything, and recorded in the
+/// answered: the ones it holds are taken (the agent knows them, and they are not given again), all the others, those it cannot say
+/// anything of too, are given, by the same id and with no mark. Decided here, before the run gives anything, and recorded in the
 /// run's first event: a runner that is killed in between asks the same conversation again and comes to the same answer.
 struct Taking {
     texts: Vec<words::domain::Text>,
@@ -1571,19 +1571,14 @@ struct Taking {
     answered: Vec<run::domain::Answered>,
 }
 
-/// What the worker is told of a turn that a stop cut: the turn has no answer, and it is no failure to read one.
-const CUT_BY_STOP: &str = "[this turn was cut by a stop, and has no answer]";
+/// What the worker is told of a turn that a stop, or a person's program that ended, cut: the turn has no answer, and it is no failure to read one.
+const CUT_BY_STOP: &str = "[this turn was cut, and has no answer]";
 
 impl Taking {
-    /// What the conversation said of the messages given before, put into the order of the run: the lacking are new, the held are taken
+    /// What the conversation said of the messages given before, put into the order of the run: the lacking are given (again, by the same id), the held are taken
     /// (and gone on with, unless their turn is over, or the run before ended on purpose with them: `cut`).
     fn settle_with(&mut self, settled: worker_runner::Settled, cut: &[String]) {
         let taking = self; // the order's own parts
-        for text in &mut taking.texts {
-            if settled.lacking.iter().any(|m| m.as_str() == text.id) {
-                text.retry = false;
-            }
-        }
         taking.taken = settled.held.iter().map(ToString::to_string).collect();
         if settled.turn == TurnAfter::Over && !taking.taken.is_empty() {
             taking.answered = vec![run::domain::Answered {
@@ -1615,7 +1610,7 @@ fn taking(
     texts: Vec<words::domain::Text>,
     cut: &[String],
 ) -> Result<Taking, Failure> {
-    // Every text is asked of the conversation, not only those marked as a retry: the worker may never have heard that the run before
+    // Every text is asked of the conversation, not only those that the worker gives again: the worker may never have heard that the run before
     // handed one over (the daemon was away), and the agent has it all the same.
     let given_before: Vec<MessageId> = texts
         .iter()
@@ -1630,19 +1625,19 @@ fn taking(
         return Ok(taking);
     }
     let at = ConversationAt {
+        worker: args.worker.clone(),
         home: host.places.worker_home(&args.worker).map_err(boxed)?,
         directory: super::conversations::program_folder(&loadout.folder),
         conversation: resume.into(),
     };
     let conversations = ClaudeConversations::new(Arc::clone(&host.fs));
-    let settled = settle(
-        &conversations as &dyn Conversations,
-        &at,
-        &args.worker,
-        args.at,
-        &given_before,
-    );
-    taking.settle_with(settled, cut);
+    let settled = settle(&conversations as &dyn Conversations, &at, &given_before);
+    // A person's worker's program does not go on with a cut turn by itself: she is there, and what its conversation holds is done.
+    let cut: Vec<String> = match args.at {
+        worker_ports::WorkerAt::Terminal => settled.held.iter().map(ToString::to_string).collect(),
+        _ => cut.to_vec(),
+    };
+    taking.settle_with(settled, &cut);
     Ok(taking)
 }
 
@@ -1672,6 +1667,7 @@ fn conversation_there(host: &Host<'_>, args: &Args, folder: &str, conversation: 
         return false;
     };
     let at = ConversationAt {
+        worker: args.worker.clone(),
         home,
         directory: super::conversations::program_folder(folder),
         conversation: conversation.into(),

@@ -31,7 +31,6 @@ fn hand(id: &str, way: Way) -> HandOver {
         message: MessageId::from(id),
         text: id.to_string(),
         way,
-        retry: false,
     }
 }
 

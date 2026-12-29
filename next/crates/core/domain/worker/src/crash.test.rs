@@ -187,25 +187,30 @@ fn a_child_that_ends_with_a_message_waiting_is_started_again_for_it() {
 }
 
 #[test]
-fn a_person_whose_agent_crashed_in_a_turn_is_asked_and_nothing_is_started() {
+fn a_person_whose_agent_crashed_in_a_turn_has_nothing_started_and_what_it_was_given_goes_to_the_run_she_starts(
+) {
     let mut w = World::new();
     w.cmd(open_terminal()).expect("opened");
     w.fact(connected(RUN1));
     w.cmd(send("m1", Way::Wake, person())).expect("posted");
     w.fact(handed(RUN1, "m1"));
     let events = w.fact(ended(RUN1, Ending::Killed, 100));
-    assert_eq!(names(&events), ["RunEnded"]);
+    assert_eq!(names(&events), ["RunEnded"], "nothing is started for her");
     let WorkerEvent::RunEnded(end) = &events[0] else {
         panic!()
     };
-    assert_eq!(end.maybe_lost, ["m1"]);
+    assert!(
+        end.maybe_lost.is_empty(),
+        "nothing is perhaps lost: what the record lacks is given"
+    );
     let events = w.cmd(ResumeWorker { times: times() }).expect("resumed");
     let WorkerEvent::RunWished(wished) = &events[0] else {
         panic!()
     };
-    assert!(
-        wished.again.is_empty(),
-        "nothing is repeated without the person"
+    assert_eq!(
+        wished.again,
+        ["m1"],
+        "the run she starts is asked of its record, and given what the record lacks"
     );
 }
 
@@ -461,47 +466,18 @@ fn a_run_that_found_an_old_agent_it_cannot_end_is_tried_again_after_the_longest_
 
 // ---- a late hand-over of a run that has ended (review of 28 December, suspicion 11; RUN-FEED-003) ----
 
-/// A person's worker: m1 was posted to run 1, which ended; run 2 is wished. The hand-over of run 1 is told late (the daemon was away): m1
-/// is not given to run 2 by itself, and it is told as perhaps lost, so that the person decides (RUN-FEED-003).
+/// A person's worker: m1 was posted to run 1, which ended; run 2 is wished. The hand-over of run 1 is told late (the daemon was away):
+/// it changes nothing. m1 waits for run 2, which asks its record (a person's own too, "can't say is deliver") and gives it or not.
 #[test]
-fn a_late_hand_over_of_an_ended_run_of_a_person_is_perhaps_lost_and_not_given_again() {
+fn a_late_hand_over_of_an_ended_run_of_a_person_says_nothing_and_the_message_still_waits() {
     let mut w = World::new();
     w.cmd(open_terminal()).expect("opened");
     w.fact(connected(RUN1));
     w.cmd(send("m1", Way::Wake, person())).expect("posted");
     w.fact(ended(RUN1, Ending::Killed, 100));
     w.cmd(ResumeWorker { times: times() }).expect("resumed");
-    let events = w.fact(handed(RUN1, "m1"));
-    let [WorkerEvent::MessageMaybeLost(lost)] = &events[..] else {
-        panic!("{:?}", names(&events))
-    };
-    assert_eq!((lost.run.as_str(), lost.message.as_str()), (RUN1, "m1"));
-    assert!(!lost.given_twice);
-    assert!(w.state().mail.waiting().is_empty(), "not given to run 2");
-    // Told again, it is told once.
     assert!(w.fact(handed(RUN1, "m1")).is_empty());
-}
-
-/// Run 2 was given m1 before the late hand-over came: it was given twice, and the person is told so.
-#[test]
-fn a_late_hand_over_of_a_message_that_the_next_run_was_given_says_that_it_was_given_twice() {
-    let mut w = World::new();
-    w.cmd(open_terminal()).expect("opened");
-    w.fact(connected(RUN1));
-    w.cmd(send("m1", Way::Wake, person())).expect("posted");
-    w.fact(ended(RUN1, Ending::Killed, 100));
-    w.cmd(ResumeWorker { times: times() }).expect("resumed");
-    w.fact(connected(RUN2));
-    w.fact(handed(RUN2, "m1"));
-    let events = w.fact(handed(RUN1, "m1"));
-    let [WorkerEvent::MessageMaybeLost(lost)] = &events[..] else {
-        panic!("{:?}", names(&events))
-    };
-    assert!(lost.given_twice);
-    assert!(
-        w.fact(handed(RUN1, "m1")).is_empty(),
-        "told once, not at each repeat"
-    );
+    assert_eq!(w.state().mail.waiting().len(), 1, "still for run 2");
 }
 
 /// A child is not a person: what its run lost is gone on with by itself (WORKER-LOST), and a late hand-over of an ended run says nothing.
@@ -511,24 +487,6 @@ fn a_late_hand_over_of_an_ended_run_of_a_child_says_nothing() {
     w.fact(ended(RUN1, Ending::Killed, 100));
     w.fact(alarm("restart", 105));
     assert!(w.fact(handed(RUN1, "t1")).is_empty());
-}
-
-/// The record of a lost runner tells the worker its hand-overs before its end (`runner_gone`), and the runner's own dead letters may tell
-/// the same ones later: a message that the end already counted as perhaps lost is not told as lost a second time.
-#[test]
-fn a_hand_over_that_the_end_already_counted_is_not_told_as_perhaps_lost_again() {
-    let mut w = World::new();
-    w.cmd(open_terminal()).expect("opened");
-    w.fact(connected(RUN1));
-    w.cmd(send("m1", Way::Wake, person())).expect("posted");
-    w.fact(handed(RUN1, "m1"));
-    let ended = w.fact(ended(RUN1, Ending::Killed, 100));
-    let WorkerEvent::RunEnded(end) = &ended[0] else {
-        panic!()
-    };
-    assert_eq!(end.maybe_lost, ["m1"], "told as perhaps lost by the end");
-    w.cmd(ResumeWorker { times: times() }).expect("resumed");
-    assert!(w.fact(handed(RUN1, "m1")).is_empty(), "not a second time");
 }
 
 /// Review of 28 December (second round), finding 4: a run that fails to begin hands over and answers nothing, so what the stop cut

@@ -208,6 +208,8 @@ fn commands(t: &mut Vec<Sentence>) {
         w.d.library.role(a.get(1), &[]);
         w.write_library(a.get(1))?;
         w.library_before = files_of(&w.d.project);
+        // The project is her own, made by her: she has said yes to what it would run, so what can run (its commands) is given.
+        alice_trusts_her_project(w)?;
         Ok(())
     });
     sentence(

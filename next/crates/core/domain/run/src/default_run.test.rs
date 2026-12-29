@@ -31,6 +31,7 @@ fn loadout(ways: &[Way]) -> Loadout {
         library_home: String::new(),
         items: Vec::new(),
         trusted: false,
+        notes: Vec::new(),
     }
 }
 

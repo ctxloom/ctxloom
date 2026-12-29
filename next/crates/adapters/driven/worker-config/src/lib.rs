@@ -9,10 +9,10 @@ mod settings;
 
 pub use error::ConfigError;
 pub use settings::{
-    read_settings, trust_project, Settings, TrustedProject, ALLOW_PROMPTS_OFF_ON_HOST, ASK_WAIT,
-    BUILD_FOLDERS, COMPANIONS_LEFT_OUT, COMPANIONS_WITHIN, GIVE_UP_AFTER, GUARDS_ALLOW_LOST_FOR,
-    IGNORED_SIZE, LEAVE_OUT_BY_ROLE, LIBRARY_DIR, LONGEST_WAIT, STOP_WAIT, TIMES, TITLE_MODEL,
-    TRUST_PROJECTS, TURN_WAIT,
+    read_settings, trust_project, trust_project_in, trust_project_waiting, Settings,
+    TrustedProject, ALLOW_PROMPTS_OFF_ON_HOST, ASK_WAIT, BUILD_FOLDERS, COMPANIONS_LEFT_OUT,
+    COMPANIONS_WITHIN, GIVE_UP_AFTER, GUARDS_ALLOW_LOST_FOR, IGNORED_SIZE, LEAVE_OUT_BY_ROLE,
+    LIBRARY_DIR, LONGEST_WAIT, STOP_WAIT, TIMES, TITLE_MODEL, TRUST_PROJECTS, TURN_WAIT,
 };
 
 /// This crate's en-US messages, its name first.

@@ -66,6 +66,9 @@ pub struct Brings {
     pub skills: Vec<Named<surface_ports::Skill>>,
     pub servers: Vec<Named<surface_ports::McpServer>>,
     pub hooks: Vec<Named<AuthoredHook>>,
+    /// The tools that the role's profiles deny the agent, each once, in the order the profiles name them. Not an item (it is neither
+    /// given nor left out one by one): the program carries them into its own settings (`Engine::carries_deny_tools`), or does not.
+    pub deny_tools: Vec<String>,
 }
 
 impl fmt::Debug for Brings {
@@ -115,6 +118,7 @@ impl Brings {
                 .filter(|n| given(ItemKind::Server, &n.id))
                 .map(|n| n.item.clone())
                 .collect(),
+            deny_tools: self.deny_tools.clone(),
             ..surface_ports::Inputs::default()
         };
         for named in self.hooks.iter().filter(|n| given(ItemKind::Hook, &n.id)) {

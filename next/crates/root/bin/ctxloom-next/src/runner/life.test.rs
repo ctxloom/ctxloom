@@ -384,3 +384,138 @@ fn the_names_an_agent_was_given_are_found_again_from_the_opening_by_short_name_o
         "a worker opened before names were recorded"
     );
 }
+
+/// An earlier run whose report the daemon failed on (a dead letter is left) is not marked as reported: the next run opens its store
+/// again, which is what a corrected daemon is waiting for.
+#[test]
+fn a_store_that_still_has_something_to_tell_is_not_marked_and_one_that_has_nothing_is() {
+    let marked = std::cell::Cell::new(0);
+    let write = || {
+        marked.set(marked.get() + 1);
+        Ok(())
+    };
+    assert!(!super::mark_when(false, write).expect("no failure"));
+    assert_eq!(marked.get(), 0, "a dead letter is left: nothing is written");
+    assert!(super::mark_when(true, write).expect("no failure"));
+    assert_eq!(marked.get(), 1);
+}
+
+// ---- the daemon is asked again when the files changed under its judgement ----
+
+/// A daemon that answers each ask with the next order of its script, and counts the asks. Nothing else is asked of it here.
+struct Scripted {
+    asked: std::sync::atomic::AtomicUsize,
+}
+
+impl runner_wire::RunnerAsks for Scripted {
+    fn what_to_start(
+        &self,
+        _: runner_wire::wire::WhatToStart,
+    ) -> futures::future::BoxFuture<'_, Result<runner_wire::ToStart, runner_wire::AskError>> {
+        let n = self.asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Box::pin(async move {
+            Ok(runner_wire::ToStart::Order(runner_wire::wire::Order {
+                // The order's own text says which ask made it.
+                resume: format!("ask-{n}"),
+                ..runner_wire::wire::Order::default()
+            }))
+        })
+    }
+    fn open_child(
+        &self,
+        _: String,
+        _: runner_wire::wire::OpenChild,
+    ) -> futures::future::BoxFuture<'_, Result<runner_wire::wire::ChildOpened, runner_wire::AskError>>
+    {
+        unimplemented!()
+    }
+    fn send_message(
+        &self,
+        _: String,
+        _: runner_wire::wire::SendMessage,
+    ) -> futures::future::BoxFuture<'_, Result<runner_wire::wire::Sent, runner_wire::AskError>>
+    {
+        unimplemented!()
+    }
+    fn stop_child(
+        &self,
+        _: String,
+        _: runner_wire::wire::StopChild,
+    ) -> futures::future::BoxFuture<
+        '_,
+        Result<runner_wire::wire::ChildStopped, runner_wire::AskError>,
+    > {
+        unimplemented!()
+    }
+    fn clear_child(
+        &self,
+        _: String,
+        _: runner_wire::wire::ClearChild,
+    ) -> futures::future::BoxFuture<
+        '_,
+        Result<runner_wire::wire::ChildCleared, runner_wire::AskError>,
+    > {
+        unimplemented!()
+    }
+    fn close_child(
+        &self,
+        _: String,
+        _: runner_wire::wire::CloseChild,
+    ) -> futures::future::BoxFuture<'_, Result<runner_wire::wire::ChildClosed, runner_wire::AskError>>
+    {
+        unimplemented!()
+    }
+    fn list_workers(
+        &self,
+    ) -> futures::future::BoxFuture<'_, Result<runner_wire::wire::Workers, runner_wire::AskError>>
+    {
+        unimplemented!()
+    }
+}
+
+async fn judged_with(differences: impl Fn(usize) -> Option<Vec<String>>) -> (super::Asked, usize) {
+    let asks = Scripted { asked: 0.into() };
+    let (_notices, _feed) = super::super::notices::Notices::fed();
+    let mut hearing = _notices.listener();
+    let run = worker_ports::RunId::from("w.1");
+    let asked = super::ask_judged(&asks, &mut hearing, &run, &|order| {
+        let n: usize = order.resume.trim_start_matches("ask-").parse().unwrap();
+        differences(n)
+    })
+    .await
+    .expect("an answer");
+    let times = asks.asked.load(std::sync::atomic::Ordering::SeqCst);
+    (asked, times)
+}
+
+#[tokio::test]
+async fn an_order_that_the_files_agree_with_is_launched_at_the_first_ask() {
+    let (asked, times) = judged_with(|_| None).await;
+    assert!(matches!(asked, super::Asked::Order(_)));
+    assert_eq!(times, 1);
+}
+
+#[tokio::test]
+async fn files_that_changed_under_the_judgement_launch_nothing_and_the_daemon_is_asked_anew() {
+    // The files differ from the first judgement, and agree with the second.
+    let (asked, times) =
+        judged_with(|n| (n == 0).then(|| vec!["hook x has changed".to_owned()])).await;
+    let super::Asked::Order(order) = asked else {
+        panic!("not launched on the new judgement");
+    };
+    assert_eq!(
+        order.resume, "ask-1",
+        "the order of the second ask is the one that is launched"
+    );
+    assert_eq!(times, 2);
+}
+
+#[tokio::test]
+async fn files_that_keep_changing_are_asked_anew_a_few_times_and_then_said_and_not_launched() {
+    let (asked, times) = judged_with(|_| Some(vec!["hook x is gone".to_owned()])).await;
+    let super::Asked::Changed(changes) = asked else {
+        panic!("launched on a difference");
+    };
+    assert_eq!(changes, ["hook x is gone"]);
+    assert_eq!(times, 1 + super::JUDGED_AGAIN);
+}

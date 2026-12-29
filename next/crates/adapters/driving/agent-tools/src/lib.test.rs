@@ -496,6 +496,7 @@ async fn each_tool_is_the_one_call_of_the_door_it_names() {
     *fake.state.tool_answer.lock().unwrap() = Some(wire::tool_answer::Answer::Launched(
         wire::tool_answer::Launched {
             worker: "brave-otter".into(),
+            notes: vec!["brave-otter works in your folder".into()],
         },
     ));
     let launched = wire
@@ -507,7 +508,7 @@ async fn each_tool_is_the_one_call_of_the_door_it_names() {
     assert_eq!(launched["isError"], json!(false));
     assert_eq!(
         serde_json::from_str::<Value>(&text_of(&launched)).unwrap(),
-        json!({"launched": "brave-otter"})
+        json!({"launched": "brave-otter", "notes": ["brave-otter works in your folder"]})
     );
     wire.tool("child_stop", json!({"child": "brave-otter"}))
         .await;

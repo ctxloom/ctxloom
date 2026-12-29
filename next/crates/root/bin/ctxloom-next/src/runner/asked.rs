@@ -36,11 +36,40 @@ pub(super) fn splice(guidance: &str, plain: &str, with: &str) -> Option<String> 
     Some(format!("{head}{sep}{with}"))
 }
 
+/// What her own settings leave out of the role of `order`: none where they cannot be read or the guidance is not a library's.
+pub(super) fn leave_out_of(host: &Host<'_>, order: &Order) -> Vec<String> {
+    let Some(loadout) = order
+        .loadout
+        .as_ref()
+        .filter(|l| !l.library_home.is_empty())
+    else {
+        return Vec::new();
+    };
+    FileConfig::new(Arc::clone(&host.fs), host.places.root().to_owned())
+        .settings_read()
+        .map(|settings| settings.leave_out_for(&loadout.role).to_vec())
+        .unwrap_or_default()
+}
+
 /// A start that does not go on because of its companions.
 fn refused(why: &str) -> Failure {
     boxed(NextError::RunnerFailed {
         why: format!("the companions of the run: {why}"),
     })
+}
+
+/// What a lost guard of a companion says, when `failure` is that: the person is told in the inbox, as for any lost guard, and not only on
+/// this process's own output.
+pub(super) fn guard_lost(failure: &Failure) -> Option<String> {
+    failure
+        .args()
+        .into_iter()
+        .find_map(|(name, value)| match value {
+            coded_diagnostic::Arg::Str(text) if name == "why" => text
+                .split_once(worker_ports::GUARD_LOST)
+                .map(|(_, rest)| rest.trim_start_matches(": ").to_owned()),
+            _ => None,
+        })
 }
 
 fn recorded(item: &loadout::Item) -> words::wire::LoadoutItem {

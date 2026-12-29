@@ -254,6 +254,15 @@ pub struct FakeConfig {
     /// What the library says now of what the roles give: the fragment `testing` is gone from it, or a guard cannot be carried.
     pub testing_gone: AtomicBool,
     pub guard_lost: AtomicBool,
+    /// The role's prompts-off refusal, as the library gives it where the person's setting does not allow a role with its prompts off.
+    pub refuse_prompts_off: AtomicBool,
+    /// The project that the role "dev" is in says its prompts off (a document of permissions): it counts where the project is trusted, and
+    /// the role has the person's own, which says nothing, where it is not.
+    pub project_permissions: AtomicBool,
+    /// How many of the next asks for a role find its library unreadable (a file half written): each answers an error, then it reads.
+    pub unreadable: std::sync::atomic::AtomicUsize,
+    /// How many times a role was asked for.
+    pub admits: std::sync::atomic::AtomicUsize,
     /// The model that makes titles: none unless a test names one, so that the other tests see no call.
     pub title_model: Mutex<String>,
     /// The folders that roles were asked for in, in order: where the daemon looked for each library.
@@ -271,6 +280,41 @@ impl FakeConfig {
             same_folder: name == "shared",
             place: worker_ports::Place::Host,
         }
+    }
+}
+
+impl FakeConfig {
+    /// What an ask for a role is refused for, when a test says so: its library cannot be read for a moment, or the setting says no.
+    fn refusing(&self, role: &str) -> Option<Refusal> {
+        self.admits.fetch_add(1, Ordering::SeqCst);
+        if self
+            .unreadable
+            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+            .is_ok()
+        {
+            return Some(Refusal::RoleInvalid {
+                role: role.to_owned(),
+                file: "config.yaml".to_owned(),
+                key: "library".to_owned(),
+                allowed: Vec::new(),
+                problem: "library-unreadable: the file is half written".to_owned(),
+            });
+        }
+        self.refuse_prompts_off
+            .load(Ordering::SeqCst)
+            .then(|| Refusal::PromptsOff {
+                role: role.to_owned(),
+            })
+    }
+}
+
+impl FakeConfig {
+    /// What the project says of the permissions of the role "dev", where a test says that it does and the person has agreed to it.
+    fn projects_permissions(&self, role: &str) -> Option<String> {
+        (role == "dev"
+            && self.project_permissions.load(Ordering::SeqCst)
+            && self.trusted.load(Ordering::SeqCst))
+        .then(|| r#"{"defaultMode":"bypassPermissions"}"#.to_owned())
     }
 }
 
@@ -309,11 +353,17 @@ impl Config for FakeConfig {
                 ),
             });
         }
+        if let Some(refusal) = self.refusing(role) {
+            return Err(refusal);
+        }
         match role {
             "dev" | "planner" | "shared" => Ok(Admitted {
-                role: Self::role(role),
+                role: Role {
+                    settings: self.projects_permissions(role),
+                    ..Self::role(role)
+                },
                 guidance: format!("be the {role}"),
-                prompts_off: false,
+                prompts_off: self.projects_permissions(role).is_some(),
                 fragments: Vec::new(),
                 // A server of the project: given where the person has agreed to the project, held back where she has not.
                 items: vec![
@@ -729,6 +779,10 @@ impl World {
                 trusted: AtomicBool::new(false),
                 testing_gone: AtomicBool::new(false),
                 guard_lost: AtomicBool::new(false),
+                refuse_prompts_off: AtomicBool::new(false),
+                project_permissions: AtomicBool::new(false),
+                unreadable: std::sync::atomic::AtomicUsize::new(0),
+                admits: std::sync::atomic::AtomicUsize::new(0),
                 title_model: Mutex::new(String::new()),
                 asked_in: Mutex::default(),
             }),

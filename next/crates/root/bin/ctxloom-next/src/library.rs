@@ -136,6 +136,9 @@ pub struct Standing<'a> {
     pub trusted: &'a [TrustedProject],
     /// The roles that may start without a guard that their program cannot carry.
     pub allowed_guards: &'a [String],
+    /// The folder where the agent will work, when it is not the one the library is read from: what the program reads there counts, and is
+    /// trusted only as far as it was shown.
+    pub working: Option<&'a Path>,
     /// What her own settings leave out of this role (`leave-out.by-role`): references of fragments and servers.
     pub leave_out: &'a [String],
 }
@@ -438,6 +441,77 @@ impl Libraries {
         Ok(switch)
     }
 
+    /// The folders of `hooks/` in the bundles that the role's profiles name whose name is no moment of ctxloom (a program's own word, say
+    /// `PreToolUse`): nothing in them is read, and whoever wrote them believes to have hooks.
+    fn hook_folder_notes(&self, materials: &Materials) -> Vec<String> {
+        let catalog = &materials.catalog;
+        let mut notes: Vec<String> = Vec::new();
+        for written in materials.profiles.iter().flat_map(|p| &p.bundles) {
+            if library::refs::item_selector(written).is_some() {
+                continue;
+            }
+            let Ok(entry) = catalog.lookup(written) else {
+                continue;
+            };
+            let Some(bundle_dir) = Path::new(&entry.manifest_path).parent() else {
+                continue;
+            };
+            let Ok(folders) = self.fs().read_dir(&bundle_dir.join("hooks")) else {
+                continue;
+            };
+            let mut unknown: Vec<String> = folders
+                .into_iter()
+                .filter(|f| f.kind == file_system::Kind::Dir)
+                .filter_map(|f| f.name.to_str().map(str::to_owned))
+                .filter(|name| !library::model::HOOK_EVENTS.contains(&name.as_str()))
+                .collect();
+            unknown.sort();
+            for name in unknown {
+                notes.push(format!(
+                    "the bundle {} has hooks in the folder {name}, which is not a moment of ctxloom ({}): they are not given",
+                    entry.name,
+                    library::model::HOOK_EVENTS.join(", ")
+                ));
+            }
+        }
+        notes.sort();
+        notes.dedup();
+        notes
+    }
+
+    /// What the role's profiles deny the agent. A program that cannot carry the denial loses a guard: the start is refused, unless the
+    /// person's own settings allow that for this role, and then it is said at the start.
+    fn denials(
+        &self,
+        role: &str,
+        file: &str,
+        materials: &Materials,
+        allowed_guards: &[String],
+    ) -> Result<Vec<String>, Refusal> {
+        let denied = crate::gives::deny_tools_of(materials);
+        if denied.is_empty() || self.program().carries_deny_tools() {
+            return Ok(Vec::new());
+        }
+        let program = self.program().name();
+        let lost = format!(
+            "deny_tools ({}) cannot be carried by {program}",
+            denied.join(", ")
+        );
+        match allowed_guards.iter().any(|r| r == role) {
+            true => Ok(vec![format!(
+                "the role {role} denies tools, which is not given: {lost}; allowed for this role by {GUARDS_ALLOW_LOST_FOR}"
+            )]),
+            false => Err(invalid(
+                role,
+                file,
+                &format!("agents.{role}.deny_tools"),
+                &format!(
+                    "{GUARD_LOST}: {lost}. Change the role, or allow it for this role in your own settings ({GUARDS_ALLOW_LOST_FOR})"
+                ),
+            )),
+        }
+    }
+
     /// What the agent of `role` is given of what the role brings (commands, skills, servers and hooks), made from the files as they are
     /// now, for the runner that launches it: `trusted` is the daemon's decision for this start. `None` where the library cannot be
     /// read now. A server's entry and a hook's command can hold a secret, so these are never sent anywhere: they are written into the
@@ -449,18 +523,59 @@ impl Libraries {
         trusted: bool,
         (asked, leave_out): (&Asked, &[String]),
     ) -> Option<engine_ports::Carried> {
+        self.launch_items(role, folder, trusted, (asked, leave_out))
+            .map(|(carried, _)| carried)
+    }
+
+    /// As [`Libraries::launch_surfaces`], with the items of the role as the launch has them: the state of each, and its content id, which
+    /// is what the runner compares with the order that the daemon judged.
+    pub fn launch_items(
+        &self,
+        role: &str,
+        folder: &Path,
+        trusted: bool,
+        (asked, leave_out): (&Asked, &[String]),
+    ) -> Option<(engine_ports::Carried, Vec<loadout::Item>)> {
         let (library, _) = self.open(folder, &self.home)?;
+        self.carried_with_items(&library, role, trusted, true, (asked, leave_out))
+    }
+
+    /// What the program is given of what `role` brings, as the launch works it out and as the person is shown it before her yes: from the
+    /// files as they are, a profile that was broken since not stopping it, the companions that were asked joined. `launching` is the runner
+    /// that starts the agent (only there the values of a server's secrets file are put into its entry). `None` where the role cannot be
+    /// read now.
+    pub(crate) fn carried_for(
+        &self,
+        library: &Library,
+        role: &str,
+        trusted: bool,
+        launching: bool,
+        besides: (&Asked, &[String]),
+    ) -> Option<engine_ports::Carried> {
+        self.carried_with_items(library, role, trusted, launching, besides)
+            .map(|(carried, _)| carried)
+    }
+
+    fn carried_with_items(
+        &self,
+        library: &Library,
+        role: &str,
+        trusted: bool,
+        launching: bool,
+        (asked, leave_out): (&Asked, &[String]),
+    ) -> Option<(engine_ports::Carried, Vec<loadout::Item>)> {
         // A worker that goes on is not stopped by a profile that was broken since: it launches with what is there.
-        let materials = self.materials_of(&library, &flags_for(trusted, true), role, asked)?;
+        let materials = self.materials_of(library, &flags_for(trusted, true), role, asked)?;
         let mut loadout = crate::gives::loadout_of(&materials, leave_out);
-        Some(crate::brings::carried(
+        let carried = crate::brings::carried(
             self.program(),
-            &library,
+            library,
             &materials,
             &mut loadout,
             trusted,
-            true,
-        ))
+            launching,
+        );
+        Some((carried, loadout.items))
     }
 
     /// What the role is given at the start of a run that has asked its companions: its guidance with their fragments among the rest, in the
@@ -539,6 +654,7 @@ impl Libraries {
             home,
             trusted,
             allowed_guards,
+            working,
             leave_out,
         } = *standing;
         let home = if home.is_empty() {
@@ -575,7 +691,7 @@ impl Libraries {
         // What the project says counts only where the person has agreed to the project as it is: the one yes. With it the library puts
         // in force what a project's layer says that only a trusted project may (`env`, `command`, `network`, `session_home`, `auth`),
         // and `check` refuses each of them by its key: ctxloom-next does none of them yet. Without it they are held back and named.
-        let trust = self.trusts(folder, home, trusted);
+        let trust = self.trusts_at(folder, home, trusted, working);
         let unreadable = |e| invalid(role, &file, "agents", &library.say(&e));
         let flags = flags_for(trust, degraded);
         let previewed = library
@@ -610,7 +726,17 @@ impl Libraries {
         let plan = previewed.plan;
         let held = self.held_back_permissions(role, &plan, trust, folder, home);
         let (permissions, role_body, mut notes) = check(role, &file, row, &plan, held)?;
+        notes.extend(self.denials(role, &file, &materials, allowed_guards)?);
+        notes.extend(crate::gives::profile_hook_notes(&materials, ENGINE));
+        notes.extend(self.hook_folder_notes(&materials));
         notes.extend(self.held_back_notes(&library, &plan, trust));
+        // A yes that was said to the project as it is, and not to the files of the folder where the agent works.
+        if !trust && working.is_some() && self.trusts(folder, home, trusted) {
+            notes.push(format!(
+                "the files that {PROGRAM} reads in {} were not shown to you when you trusted the project, so the project is not trusted for this start: see them and say yes there with `ctxloom-next project trust`",
+                working.map_or_else(String::new, |w| w.display().to_string())
+            ));
+        }
         let mode = claude_mode(permissions.as_deref());
         refuse_mode(role, file, &mode, allow_prompts_off)?;
         notes.extend(bringing_notes(&gives.loadout.items, switch.as_ref()));

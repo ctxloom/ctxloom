@@ -95,6 +95,19 @@ pub trait Config: Send + Sync {
         let _ = degraded;
         self.admit(role, folder)
     }
+    /// As [`Config::admit_degraded`], for an agent that will work in `working`, which is not always the folder the library is read from (a
+    /// child works in a worktree of its own): what its program reads there counts. The same as `admit_degraded` where the guidance does
+    /// not come from a library.
+    fn admit_working(
+        &self,
+        role: &str,
+        folder: &std::path::Path,
+        working: &std::path::Path,
+        degraded: bool,
+    ) -> Result<Admitted, Refusal> {
+        let _ = working;
+        self.admit_degraded(role, folder, degraded)
+    }
     /// The model that makes titles, as the program names it; empty: none is made and no call is paid for. Read from the listing, so
     /// that a composition lists it and nothing more.
     fn title_model(&self) -> String {

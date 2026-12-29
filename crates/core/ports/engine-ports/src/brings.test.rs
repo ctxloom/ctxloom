@@ -25,6 +25,7 @@ fn brings() -> Brings {
             Named::new("b/no-push", hook("pre_shell", "no-push")),
             Named::new("c/lint", hook("post_file_edit", "lint")),
         ],
+        deny_tools: Vec::new(),
     }
 }
 

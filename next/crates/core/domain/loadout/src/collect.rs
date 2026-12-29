@@ -45,7 +45,7 @@ fn kind_pieces(kind: Kind, bundle: &Bundle) -> &[Piece] {
         Kind::Skill => &bundle.skills,
         Kind::Server => &bundle.servers,
         Kind::Hook => &bundle.hooks,
-        Kind::Bundle | Kind::Profile | Kind::Tag | Kind::Companion => &[],
+        Kind::Bundle | Kind::Profile | Kind::Tag | Kind::Denial | Kind::Companion => &[],
     }
 }
 

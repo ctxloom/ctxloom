@@ -318,6 +318,7 @@ impl Work {
                 Of::RecordDamaged => RunEnding::RecordDamaged,
                 Of::OldAgentRuns => RunEnding::OldAgentRuns,
                 Of::GuardLost => RunEnding::GuardLost,
+                Of::StartRefused => RunEnding::StartRefused,
                 Of::Limit | Of::Lost => RunEnding::Lost,
             };
             return WorkerClient::new(shop)

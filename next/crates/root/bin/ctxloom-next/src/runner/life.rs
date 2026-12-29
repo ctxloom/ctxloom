@@ -56,6 +56,10 @@ use crate::seams::Seams;
 const RECORD_DAMAGED: &str = coded_diagnostic::code!("run-record-damaged");
 
 /// The code of the error that says an agent of an earlier run runs where ctxloom cannot end it.
+/// The number of the ending that a start that did not happen for a change under the judgement is told as (`words.proto`: `ENDING_START_REFUSED`).
+const CHANGED_UNDER_JUDGEMENT: i32 = 64;
+/// The number of the ending of a start that did not go on for a guard that the program cannot carry (`ENDING_GUARD_LOST`).
+const GUARD_LOST_ENDING: i32 = 63;
 const OLD_AGENT_RUNS: &str = coded_diagnostic::code!("old-agent-runs");
 
 /// What the process is asked to be.
@@ -249,6 +253,39 @@ async fn ask_what_to_start(
     }
 }
 
+/// How many times the daemon is asked again when the files changed after its judgement: a file that an editor is writing is whole a moment
+/// later, and then the judgement is made again on what stands.
+const JUDGED_AGAIN: usize = 3;
+
+/// What the daemon says to start, and the files say the same of what can run or forbid.
+pub(super) enum Asked {
+    Nothing,
+    Order(Box<runner_wire::wire::Order>),
+    /// The files differed from the judgement every time it was asked: each difference of the last.
+    Changed(Vec<String>),
+}
+
+/// What to start, as the daemon judged it, and as the files still are. `differences` says what in the files is other than the order says
+/// (none: nothing). On a difference nothing is launched and the daemon is asked anew, up to [`JUDGED_AGAIN`] times; then it is said.
+async fn ask_judged(
+    asks: &dyn RunnerAsks,
+    hearing: &mut Listener,
+    run: &RunId,
+    differences: &dyn Fn(&runner_wire::wire::Order) -> Option<Vec<String>>,
+) -> Result<Asked, Failure> {
+    let mut last = Vec::new();
+    for _ in 0..=JUDGED_AGAIN {
+        let ToStart::Order(order) = ask_what_to_start(asks, hearing, run).await? else {
+            return Ok(Asked::Nothing);
+        };
+        match differences(&order) {
+            None => return Ok(Asked::Order(Box::new(order))),
+            Some(changes) => last = changes,
+        }
+    }
+    Ok(Asked::Changed(last))
+}
+
 /// The components of this process that look behind at a start: every one of the runner's, read from its generated descriptors. The
 /// asker is left out on purpose: its waiting call is dead with its process, and what it had not asked is asked by nobody again.
 fn components() -> impl Iterator<Item = &'static str> {
@@ -392,6 +429,107 @@ async fn tell_damaged(
     }
 }
 
+/// The order for this run, as the daemon judged it and the files still are: none where the daemon says that there is nothing to start. A
+/// start whose files changed under the judgement every time is told to the person and fails.
+async fn ordered(
+    host: &Host<'_>,
+    args: &Args,
+    asks: &dyn RunnerAsks,
+    hearing: &mut Listener,
+) -> Result<Option<Order>, Failure> {
+    match ask_judged(asks, hearing, &args.run, &|order| differences(host, order)).await? {
+        Asked::Order(order) => Ok(Some(*order)),
+        Asked::Nothing => Ok(None),
+        Asked::Changed(changes) => {
+            tell_changed(asks, hearing, args, &changes).await;
+            Err(failed(
+                "what the role brings",
+                format!(
+                    "the files changed after the daemon judged them, each time it was asked again: {}",
+                    changes.join("; ")
+                ),
+            ))
+        }
+    }
+}
+
+/// Asks the companions of the run, and amends the order with what they brought. A guard of a companion that the program cannot carry ends
+/// the start as any lost guard does: the inbox says it.
+async fn asked_companions(
+    host: &Host<'_>,
+    args: &Args,
+    asks: &dyn RunnerAsks,
+    hearing: &mut Listener,
+    order: &mut Order,
+) -> Result<super::asked::Held, Failure> {
+    match super::asked::start(host, order).await {
+        Ok(held) => Ok(held),
+        Err(failure) => {
+            if let Some(problem) = super::asked::guard_lost(&failure) {
+                tell_ending(asks, hearing, args, GUARD_LOST_ENDING, &problem).await;
+            }
+            Err(failure)
+        }
+    }
+}
+
+/// What in the files is other than the order says, for what can run or forbid; none where it is the same, or where the library cannot be
+/// read now (the launch says that, and is tried again).
+fn differences(host: &Host<'_>, order: &runner_wire::wire::Order) -> Option<Vec<String>> {
+    // Before the companions are asked: the order is compared with the library as the daemon read it, and what the companions bring is the
+    // runner's own addition, which the daemon never judged.
+    let held = super::asked::Held {
+        leave_out: super::asked::leave_out_of(host, order),
+        ..super::asked::Held::default()
+    };
+    match brought_of(host, order, &held)?.check()? {
+        super::brought::Check::Same => None,
+        super::brought::Check::Changed(changes) => Some(changes),
+    }
+}
+
+/// What the person is to read of a start that did not happen because the files changed under the judgement.
+async fn tell_changed(
+    asks: &dyn RunnerAsks,
+    hearing: &mut Listener,
+    args: &Args,
+    changes: &[String],
+) {
+    tell_ending(
+        asks,
+        hearing,
+        args,
+        CHANGED_UNDER_JUDGEMENT,
+        &changes.join("; "),
+    )
+    .await;
+}
+
+/// Tells the worker that the run never began, as the ending number says (`words.proto`), with what the person is to read of why.
+async fn tell_ending(
+    asks: &dyn RunnerAsks,
+    hearing: &mut Listener,
+    args: &Args,
+    ending: i32,
+    problem: &str,
+) {
+    let ask = runner_wire::wire::RecordDamaged {
+        run: args.run.to_string(),
+        file: String::new(),
+        problem: problem.to_owned(),
+        ending,
+    };
+    for _ in 0..TELL_TRIES {
+        match asks
+            .record_damaged(format!("changed-{}", args.run), ask.clone())
+            .await
+        {
+            Ok(_) | Err(AskError::Refused(_)) => return,
+            Err(_) => until_daemon(hearing).await,
+        }
+    }
+}
+
 fn leftovers(host: &Host<'_>) -> Leftovers {
     Leftovers::new(
         Arc::new(Processes::new(Arc::clone(&host.fs))),
@@ -400,6 +538,15 @@ fn leftovers(host: &Host<'_>) -> Leftovers {
             Arc::clone(&host.seams.moments),
         ))),
     )
+}
+
+/// Writes the mark that a run's store has nothing left to tell, when `told` says that all of it was told; not otherwise. Whether it was
+/// marked.
+fn mark_when(told: bool, write: impl FnOnce() -> Result<(), Failure>) -> Result<bool, Failure> {
+    match told {
+        true => write().map(|()| true),
+        false => Ok(false),
+    }
 }
 
 /// The run before this one: its agent is ended, its end is recorded if it has none, and its worker is told what was not told.
@@ -452,14 +599,17 @@ async fn settle_earlier(
                 .map_err(|e| failed("the end of the run before", e))?;
         }
         catch_up(&app).await;
-        reported(&app, None).await;
-        let marked = host
-            .places
-            .run_reported(&args.worker, earlier.as_str())
-            .map_err(boxed)?;
-        host.places
-            .write_private(&*host.fs, &marked, b"")
-            .map_err(boxed)?;
+        // Marked only when all of it was told: a dead letter that is left is for the next run to open this store for again.
+        let told = reported(&app, None).await;
+        mark_when(told, || {
+            let marked = host
+                .places
+                .run_reported(&args.worker, earlier.as_str())
+                .map_err(boxed)?;
+            host.places
+                .write_private(&*host.fs, &marked, b"")
+                .map_err(boxed)
+        })?;
         fire.fire();
         let _ = receiving.await;
         app.shutdown(WITHIN).await;
@@ -1340,12 +1490,10 @@ async fn go(args: Args, host: Host<'_>) -> Result<Ended, Failure> {
 
     settle_first(&host, &args, &nats, &names, &mut hearing, asks.as_ref()).await?;
 
-    let ToStart::Order(mut order) =
-        ask_what_to_start(asks.as_ref(), &mut hearing, &args.run).await?
-    else {
+    let Some(mut order) = ordered(&host, &args, asks.as_ref(), &mut hearing).await? else {
         return Ok(Ended::nothing());
     };
-    let held = super::asked::start(&host, &mut order).await?;
+    let held = asked_companions(&host, &args, asks.as_ref(), &mut hearing, &mut order).await?;
 
     // This run's own store, with the reactors that act in it.
     let handling = Arc::new(Handling::default());
@@ -1532,19 +1680,24 @@ struct Ending {
 
 /// All reported, then the order of the ending: the thread that mends, the receiver, the door, the application.
 async fn finish(host: &Host<'_>, args: &Args, mut end: Ending) -> Result<(), Failure> {
+    // The run is over: the files of its home that can hold a secret go (the next start makes its own).
+    if let Ok(home) = host.places.worker_home(&args.worker) {
+        super::surroundings::clear_secret_files(&*host.fs, &home);
+    }
     // A person's terminal does not wait for ever for a daemon that is away: what is left to tell stays in the run's store, and the
     // next run of the worker tells it (`settle_earlier`).
     // A one-off request is a person's command as well: it does not wait for ever for a daemon that is away either.
     let bound = (args.at == WorkerAt::Terminal || args.one_off).then_some(TELL_WITHIN);
-    if reported(&end.app, bound).await {
+    let told = reported(&end.app, bound).await;
+    if !mark_when(told, || {
         let marked = host
             .places
             .run_reported(&args.worker, args.run.as_str())
             .map_err(boxed)?;
         host.places
             .write_private(&*host.fs, &marked, b"")
-            .map_err(boxed)?;
-    } else {
+            .map_err(boxed)
+    })? {
         if args.one_off {
             // A one-off request has no next run: what is left is in its run's store, and is not told to the daemon.
             eprintln!(

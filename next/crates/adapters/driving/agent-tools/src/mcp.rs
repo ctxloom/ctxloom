@@ -123,7 +123,10 @@ fn rendered(answer: wire::tool_answer::Answer) -> Result<String, ToolsError> {
     use wire::tool_answer::Answer;
     let worker = |s: wire::Worker| json!({"name": s.name, "role": s.role, "orchestrator": s.orchestrator, "state": s.state});
     Ok(match answer {
-        Answer::Launched(l) => json!({"launched": l.worker}),
+        Answer::Launched(l) => match l.notes.is_empty() {
+            true => json!({"launched": l.worker}),
+            false => json!({"launched": l.worker, "notes": l.notes}),
+        },
         Answer::Sent(s) => json!({"sent": s.message_id}),
         Answer::Stopped(s) => json!({"stopped": s.worker}),
         Answer::Cleared(c) => match c.waits {

@@ -90,6 +90,8 @@ message OpenChild {
 }
 message ChildOpened {
   string worker = 1;
+  // What the orchestrator is told of how the child was opened, one thing to a line (an addition).
+  repeated string notes = 2;
 }
 
 message SendMessage {

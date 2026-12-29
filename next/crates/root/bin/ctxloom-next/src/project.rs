@@ -81,7 +81,7 @@ pub fn trust(
     writeln!(
         io.output,
         "\nThe yes is kept for this path alone, as the system resolves it: a link to this project is it, and a moved folder, a copy or another worktree of the same repository is not, and asks again. \
-If what the project would run changes after your yes, it is not trusted again until you say yes again."
+If anything shown above changes after your yes (a file, a key, a server, a hook, a skill or a command), the project is not trusted for a start until you say yes again. What is not shown above, such as the text of a fragment, is not part of your yes, and a change in it does not ask you again."
     )
     .map_err(said)?;
     write!(io.output, "{QUESTION}").map_err(said)?;
@@ -95,8 +95,14 @@ If what the project would run changes after your yes, it is not trusted again un
             project: plain::line(&shown.app),
         }));
     }
-    worker_config::trust_project(fs.as_ref(), places.root(), &shown.app, &shown.digest)
-        .map_err(boxed)?;
+    worker_config::trust_project_in(
+        fs.as_ref(),
+        places.root(),
+        &shown.app,
+        &shown.folder,
+        &shown.digest,
+    )
+    .map_err(boxed)?;
     writeln!(io.output, "Trusted: {}", plain::line(&shown.app)).map_err(said)?;
     Ok(())
 }

@@ -19,7 +19,7 @@ use worker_list::{
 use worker_ports::{
     At, CallId, Cleared, Closed, ClosedChild, DaemonStopped, DoorError, Entry, EntryDetail,
     EntryDone, EntryKind, OpenWorker, PersonFailure, PersonKeeper, Refusal, Reply, ResumeWorker,
-    Retitled, Role, SendTo, Sent, Setting, Started, Stopped, TerminalOrder, Transcript, Turn,
+    Retitled, SendTo, Sent, Setting, Started, Stopped, TerminalOrder, Transcript, Turn,
     WatchCursor, Watched, Way, WorkerDetail, WorkerName, WorkerRow,
 };
 use worker_rules::{worker_root, MessageId};
@@ -187,54 +187,10 @@ impl Keeper {
         if !facts.opened {
             return Err(no_worker(worker));
         }
-        let config = &self.core.work.outside.config;
-        // What runs is the loadout stored with the worker (its program, model, effort and settings are those of the opening); the role as it
-        // is now gives its guidance, and must still be there. A role that now leaves its prompts off is no matter for a worker that runs
-        // stored settings that ask.
+        let settings = self.core.work.outside.config.times()?;
         let stored = &facts.loadout;
-        let settings = config.times()?;
-        let admitted = match config.admit_degraded(
-            &stored.role,
-            std::path::Path::new(&facts.library_folder()),
-            true,
-        ) {
-            Ok(now) => now,
-            Err(Refusal::PromptsOff { .. }) => crate::ports::Admitted {
-                role: stored_role(stored),
-                guidance: stored.guidance.clone(),
-                prompts_off: false,
-                fragments: stored.fragments.clone(),
-                items: stored.items.iter().filter_map(crate::items::item).collect(),
-                library_home: stored.library_home.clone(),
-                trusted: false,
-                notes: Vec::new(),
-            },
-            Err(other) => return Err(other.into()),
-        };
-        let admitted = crate::ports::Admitted {
-            role: Role {
-                name: stored.role.clone(),
-                program: stored.program.clone(),
-                model: stored.model.clone(),
-                effort: stored.effort.clone(),
-                settings: Some(stored.settings.clone()).filter(|s| !s.is_empty()),
-                ..admitted.role
-            },
-            guidance: admitted.guidance,
-            prompts_off: !stored.prompts_on,
-            fragments: admitted.fragments,
-            items: admitted.items,
-            library_home: admitted.library_home,
-            trusted: admitted.trusted,
-            notes: admitted.notes,
-        };
-        // Refused as an opening is: the stored settings leave the prompts off and the setting does not allow it any more.
-        if admitted.prompts_off && !settings.allow_prompts_off_on_host {
-            return Err(Refusal::PromptsOff {
-                role: stored.role.clone(),
-            }
-            .into());
-        }
+        // One function judges a start, whatever began it: the same as the runner's door asks at every start.
+        let admitted = self.core.judge_start(&facts).await?;
         let shop = self.core.shop().ok_or_else(|| unavailable("not started"))?;
         let answer = WorkerClient::new(shop)
             .resume_worker(root(worker))
@@ -1050,19 +1006,6 @@ fn loadout_of(
         &facts.loadout.branch,
         &facts.library_folder(),
     )
-}
-
-/// The role as the worker was opened with it.
-fn stored_role(loadout: &words::domain::Loadout) -> Role {
-    Role {
-        name: loadout.role.clone(),
-        program: loadout.program.clone(),
-        model: loadout.model.clone(),
-        effort: loadout.effort.clone(),
-        settings: Some(loadout.settings.clone()).filter(|s| !s.is_empty()),
-        same_folder: false,
-        place: worker_ports::Place::Host,
-    }
 }
 
 /// The call as the daemon holds it, the person's own.

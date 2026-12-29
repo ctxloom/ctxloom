@@ -164,6 +164,7 @@ fn ending(ending: words::domain::Ending) -> words::domain::Ending {
         Of::Upgrade => To::Upgrade,
         Of::OldAgentRuns => To::OldAgentRuns,
         Of::GuardLost => To::GuardLost,
+        Of::StartRefused => To::StartRefused,
     }
 }
 

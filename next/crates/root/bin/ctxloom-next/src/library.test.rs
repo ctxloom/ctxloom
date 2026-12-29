@@ -65,6 +65,7 @@ fn admitted(
         .map(|shown| worker_config::TrustedProject {
             path: shown.app,
             digest: shown.digest,
+            folder: String::new(),
         })
         .into_iter()
         .collect();
@@ -759,7 +760,7 @@ fn states(got: &daemon_app::ports::Admitted) -> Vec<(String, String, String)> {
 }
 
 #[test]
-fn test_in_a_project_that_is_not_trusted_a_servers_and_a_hook_are_held_back_named_and_the_program_starts_without_the_projects_settings(
+fn test_in_a_project_that_is_not_trusted_servers_hooks_commands_and_skills_are_held_back_named_and_the_program_starts_without_the_projects_settings(
 ) {
     let dir = TestDir::new("library-held-back");
     let folder = bringing(dir.path());
@@ -773,21 +774,20 @@ fn test_in_a_project_that_is_not_trusted_a_servers_and_a_hook_are_held_back_name
         states(&got).contains(&(kind.to_owned(), name.to_owned(), "held_back".to_owned()))
     };
     assert!(
-        held("server", "search") && held("hook", "pre_shell/check"),
+        held("server", "search")
+            && held("hook", "pre_shell/check")
+            && held("command", "build")
+            && held("skill", "review"),
         "{:?}",
         states(&got)
     );
-    for given in [("command", "build"), ("skill", "review")] {
-        assert!(
-            states(&got).contains(&(given.0.to_owned(), given.1.to_owned(), "given".to_owned())),
-            "{:?}",
-            states(&got)
-        );
-    }
     // The start names what is held back, and that the program is started without the project's own settings.
     let said = got.notes.join("\n");
     assert!(
-        said.contains("server search") && said.contains("hook pre_shell/check"),
+        said.contains("server search")
+            && said.contains("hook pre_shell/check")
+            && said.contains("command build")
+            && said.contains("skill review"),
         "{said}"
     );
     assert!(
@@ -910,6 +910,7 @@ fn test_a_guard_that_the_program_cannot_carry_refuses_the_start_unless_the_perso
         .map(|s| worker_config::TrustedProject {
             path: s.app,
             digest: s.digest,
+            folder: String::new(),
         })
         .into_iter()
         .collect();
@@ -984,6 +985,7 @@ fn test_what_project_trust_shows_and_what_a_start_trusts_are_one_thing_with_the_
     let yes = [worker_config::TrustedProject {
         path: shown.app.clone(),
         digest: shown.digest.clone(),
+        folder: String::new(),
     }];
     let trusts = |trusted: &[worker_config::TrustedProject]| {
         let Ok(Found::Yes(got)) = libraries.admit(
@@ -1044,7 +1046,7 @@ fn test_the_runner_makes_what_the_agent_is_given_from_the_files_as_they_are_when
         after.surfaces.0.hooks["pre_shell"][0].command,
         "check-edited"
     );
-    // In a project that is not trusted the server and the hook are not launched, and the rest is.
+    // In a project that is not trusted none of what can run is launched: only guidance text goes without the yes.
     let held = libraries
         .launch_surfaces(
             "scribe",
@@ -1055,10 +1057,12 @@ fn test_the_runner_makes_what_the_agent_is_given_from_the_files_as_they_are_when
         .expect("the library is read");
     let inputs = &held.surfaces.0;
     assert!(
-        inputs.mcp.is_empty() && inputs.hooks.is_empty(),
+        inputs.mcp.is_empty()
+            && inputs.hooks.is_empty()
+            && inputs.commands.is_empty()
+            && inputs.skills.is_empty(),
         "{inputs:?}"
     );
-    assert_eq!((inputs.commands.len(), inputs.skills.len()), (1, 1));
     // A role that the library does not have is given nothing; a folder without a library has none to read.
     assert_eq!(
         libraries
@@ -1112,6 +1116,162 @@ fn test_servers_that_are_all_given_are_one_line_and_one_that_is_not_has_a_line_o
     assert!(servers
         .iter()
         .any(|n| n.contains("more") && n.contains("env.TOKEN")));
+}
+
+// ---- a profile's deny_tools, and what it says for a program of its own (ext) ----
+
+/// A profile of the role that denies a tool and has a hook of its own for the program, besides the neutral ones.
+fn with_a_denial(dir: &Path) -> PathBuf {
+    let folder = bringing(dir);
+    put(
+        &folder.join(".ctxloom/content/bundles/v2/project/profiles/writing.yaml"),
+        "bundles: [project]\ndeny_tools: [Bash, \"WebFetch\"]\nhooks:\n  ext:\n    claude-code:\n      PreToolUse:\n        - command: guard-of-the-program\n",
+    );
+    folder
+}
+
+#[test]
+fn test_deny_tools_of_a_profile_reach_the_program_and_its_settings_deny_them() {
+    let dir = TestDir::new("library-deny");
+    let folder = with_a_denial(dir.path());
+    let libraries = libraries(dir.path());
+    let carried = libraries
+        .launch_surfaces("scribe", &folder, false, (&Default::default(), &[]))
+        .expect("the library is read");
+    assert_eq!(carried.surfaces.0.deny_tools, ["Bash", "WebFetch"]);
+    let prepared = engine_ports::Engine::prepare(
+        &engine_claude::Claude::new(),
+        &engine_ports::PrepareRequest {
+            home: "/h".into(),
+            context: "c".into(),
+            offered: vec![],
+            interactive: true,
+            cwd: None,
+            existing: Default::default(),
+            permissions: None,
+            session_home: engine_ports::SessionHome::Session,
+            surfaces: carried.surfaces,
+        },
+    )
+    .expect("prepared");
+    let settings = prepared
+        .files
+        .iter()
+        .find(|f| f.rel == "settings.json")
+        .expect("the settings file");
+    let text = String::from_utf8_lossy(&settings.bytes);
+    assert!(
+        text.contains("\"deny\"") && text.contains("Bash") && text.contains("WebFetch"),
+        "{text}"
+    );
+}
+
+#[test]
+fn test_a_program_that_cannot_carry_deny_tools_counts_as_a_lost_guard() {
+    let dir = TestDir::new("library-deny-lost");
+    let folder = with_a_denial(dir.path());
+    let libraries =
+        libraries(dir.path()).with_program(Arc::new(Lacking(engine_claude::Claude::new())));
+    let yes = [trusted_for(&libraries, &folder)];
+    let start = |allowed: &[&str]| {
+        let allowed: Vec<String> = allowed.iter().map(|r| (*r).to_owned()).collect();
+        libraries.admit(
+            "scribe",
+            &folder,
+            &Standing {
+                trusted: &yes,
+                allowed_guards: &allowed,
+                ..Standing::default()
+            },
+            false,
+        )
+    };
+    let Err(refusal) = start(&[]) else {
+        panic!("a denial that is lost refused nothing");
+    };
+    assert!(refusal.is_guard_lost(), "{refusal:?}");
+    let Refusal::RoleInvalid { problem, .. } = refusal else {
+        panic!()
+    };
+    assert!(
+        problem.contains("deny_tools") && problem.contains("guards.allow-lost-for"),
+        "{problem}"
+    );
+    let Ok(Found::Yes(got)) = start(&["scribe"]) else {
+        panic!("refused though allowed");
+    };
+    assert!(
+        got.notes.join("\n").contains("deny_tools"),
+        "{:?}",
+        got.notes
+    );
+}
+
+#[test]
+fn test_what_a_profile_says_for_a_program_of_its_own_under_ext_is_named_as_not_given() {
+    let dir = TestDir::new("library-ext");
+    let folder = with_a_denial(dir.path());
+    let Ok(Found::Yes(got)) = admitted(&libraries(dir.path()), "scribe", &folder, false) else {
+        panic!("refused");
+    };
+    let said = got.notes.join("\n");
+    assert!(
+        said.contains("claude-code") && said.contains("PreToolUse") && said.contains("not given"),
+        "{said}"
+    );
+}
+
+fn trusted_for(libraries: &Libraries, folder: &Path) -> worker_config::TrustedProject {
+    let shown = libraries
+        .shown(folder, &libraries.home_for(""))
+        .expect("readable")
+        .expect("a project");
+    worker_config::TrustedProject {
+        path: shown.app,
+        digest: shown.digest,
+        folder: String::new(),
+    }
+}
+
+#[test]
+fn test_a_profile_hook_with_a_key_that_nothing_reads_and_one_that_cannot_be_read_are_named_at_the_start(
+) {
+    let dir = TestDir::new("library-unread-hooks");
+    let folder = bringing(dir.path());
+    put(
+        &folder.join(".ctxloom/content/bundles/v2/project/profiles/writing.yaml"),
+        "bundles: [project]\nhooks:\n  unified:\n    pre_tool:\n      - command: guard\n        timeoutt: 3\n      - command: other\n        tool: nosuch\n",
+    );
+    let Ok(Found::Yes(got)) = admitted(&libraries(dir.path()), "scribe", &folder, false) else {
+        panic!("refused");
+    };
+    let said = got.notes.join("\n");
+    assert!(
+        said.contains("timeoutt") && said.contains("hooks.unified.pre_tool[0]"),
+        "the key that nothing reads: {said}"
+    );
+    assert!(
+        said.contains("hooks.unified.pre_tool[1]") && said.contains("cannot be read"),
+        "the hook that cannot be read: {said}"
+    );
+}
+
+#[test]
+fn test_a_hook_in_a_folder_that_is_no_moment_of_ctxloom_is_not_given_and_the_start_says_so() {
+    let dir = TestDir::new("library-hook-folder");
+    let folder = bringing(dir.path());
+    put(
+        &folder.join(".ctxloom/content/bundles/v2/project/hooks/PreToolUse/no-push.yaml"),
+        "command: guard\n",
+    );
+    let Ok(Found::Yes(got)) = admitted(&libraries(dir.path()), "scribe", &folder, false) else {
+        panic!("refused");
+    };
+    let said = got.notes.join("\n");
+    assert!(
+        said.contains("PreToolUse") && said.contains("not a moment") && said.contains("not given"),
+        "{said}"
+    );
 }
 
 /// The shape of this repository's `agents:`: a role of the program that ctxloom-next has, and a role of one that it does not.

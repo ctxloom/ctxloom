@@ -403,8 +403,12 @@ impl Engine for Claude {
         crate::carry::carry(brings)
     }
 
+    fn carries_deny_tools(&self) -> bool {
+        true
+    }
+
     fn project_runs(&self, files: &std::collections::BTreeMap<String, String>) -> Vec<String> {
-        crate::carry::project_runs(files)
+        crate::projects::project_runs(files)
     }
 
     fn without_project_settings(&self) -> Option<engine_ports::ProjectSwitch> {

@@ -20,6 +20,30 @@ pub(super) struct Brought {
     trusted: bool,
     /// The daemon said that the role brings something that is given: not being able to make it is then no small matter.
     expects: bool,
+    /// What the daemon judged and ordered of what can run or forbid, by what stands for it: its kind, bundle and name, and the id of its
+    /// content (empty where the order has none).
+    ordered: Vec<Judged>,
+}
+
+/// An item of the order that the launch is compared with: a server, a hook, or the denial of tools, given.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct Judged {
+    kind: String,
+    bundle: String,
+    name: String,
+    id: String,
+}
+
+/// The kinds of item that the launch must find as the daemon judged them.
+const COMPARED: [&str; 3] = ["server", "hook", "denial"];
+
+/// How the files, as the launch finds them now, stand against what the daemon ordered.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Check {
+    /// What can run or forbid is what was judged.
+    Same,
+    /// It is not: each difference, by the item's kind and name (never a value).
+    Changed(Vec<String>),
 }
 
 impl Brought {
@@ -40,7 +64,72 @@ impl Brought {
                 item.state == "given"
                     && ["command", "skill", "server", "hook"].contains(&item.kind.as_str())
             }),
+            ordered: loadout
+                .items
+                .iter()
+                .filter(|i| i.state == "given" && COMPARED.contains(&i.kind.as_str()))
+                .map(|i| Judged {
+                    kind: i.kind.clone(),
+                    bundle: i.bundle.clone(),
+                    name: i.name.clone(),
+                    id: i.id.clone(),
+                })
+                .collect(),
         }
+    }
+
+    /// Whether the servers, hooks and denials that the launch would give are those that the daemon judged and ordered: compared by the
+    /// id of their content. What the daemon ordered and the files no longer have (a guard whose file is gone), what they have and it did
+    /// not order (a hook that was added), and what changed (a command of a guard) are each a difference. `None` where the library cannot
+    /// be read now.
+    pub(super) fn check(&self) -> Option<Check> {
+        let (_, items) = self.libraries.launch_items(
+            &self.role,
+            &self.folder,
+            self.trusted,
+            (&self.held.asked, &self.held.leave_out),
+        )?;
+        let mut now: Vec<Judged> = items
+            .iter()
+            // What the companions of the run brought is the runner's own addition: the daemon judged none of it, and it is not compared.
+            .filter(|i| !i.source.starts_with("companion "))
+            .filter(|i| i.state == loadout::State::Given && COMPARED.contains(&i.kind.word()))
+            .map(|i| Judged {
+                kind: i.kind.word().to_owned(),
+                bundle: i.bundle.clone(),
+                name: i.name.clone(),
+                id: i.id.clone(),
+            })
+            .collect();
+        let mut then = self.ordered.clone();
+        now.sort();
+        then.sort();
+        let label = |j: &Judged| format!("{} {}", j.kind, j.name);
+        let mut changes: Vec<String> = Vec::new();
+        for ordered in &then {
+            match now.iter().find(|n| {
+                (&n.kind, &n.bundle, &n.name) == (&ordered.kind, &ordered.bundle, &ordered.name)
+            }) {
+                None => changes.push(format!("{} is gone", label(ordered))),
+                // An order that carries no id (an old one) is compared by what stands for it alone.
+                Some(found) if !ordered.id.is_empty() && found.id != ordered.id => {
+                    changes.push(format!("{} has changed", label(ordered)));
+                }
+                Some(_) => {}
+            }
+        }
+        for found in &now {
+            if !then
+                .iter()
+                .any(|o| (&o.kind, &o.bundle, &o.name) == (&found.kind, &found.bundle, &found.name))
+            {
+                changes.push(format!("{} was added", label(found)));
+            }
+        }
+        Some(match changes.is_empty() {
+            true => Check::Same,
+            false => Check::Changed(changes),
+        })
     }
 
     /// This, for a run whose companions were asked.

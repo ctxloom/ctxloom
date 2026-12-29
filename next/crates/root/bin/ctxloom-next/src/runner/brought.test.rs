@@ -102,3 +102,125 @@ fn a_library_that_cannot_be_read_stops_a_start_that_was_to_bring_something_and_n
     assert!(brought(&[("fragment", "tone")]).unwrap().0.mcp.is_empty());
     assert!(brought(&[]).is_ok());
 }
+
+// ---- the files as the launch finds them against what the daemon judged ----
+
+/// The order that the daemon would make for the project as it stands: the items of the role as the library gives them now, each with
+/// the id of its content.
+fn judged(dir: &Path, folder: &Path, trusted: bool) -> Loadout {
+    let (_, items) = libraries(dir)
+        .launch_items("scribe", folder, trusted)
+        .expect("the library is read");
+    Loadout {
+        role: "scribe".to_owned(),
+        folder: folder.display().to_string(),
+        trusted,
+        items: items
+            .iter()
+            .map(|i| LoadoutItem {
+                kind: i.kind.word().to_owned(),
+                name: i.name.clone(),
+                bundle: i.bundle.clone(),
+                source: i.source.clone(),
+                id: i.id.clone(),
+                state: i.state.word().to_owned(),
+                ..LoadoutItem::default()
+            })
+            .collect(),
+        ..Loadout::default()
+    }
+}
+
+fn checked(dir: &Path, order: &Loadout) -> Option<super::Check> {
+    Brought::of(libraries(dir), order).check()
+}
+
+fn bundle(folder: &Path) -> PathBuf {
+    folder.join(".ctxloom/content/bundles/v2/project")
+}
+
+#[test]
+fn files_that_are_as_they_were_judged_are_the_same() {
+    let dir = TestDir::new("brought-same");
+    let folder = project(dir.path());
+    put(
+        &bundle(&folder).join("hooks/pre_shell/no-push.yaml"),
+        "command: guard\n",
+    );
+    let order = judged(dir.path(), &folder, true);
+    assert_eq!(checked(dir.path(), &order), Some(super::Check::Same));
+}
+
+#[test]
+fn a_guard_whose_command_changed_after_the_judgement_is_a_difference() {
+    let dir = TestDir::new("brought-changed");
+    let folder = project(dir.path());
+    let guard = bundle(&folder).join("hooks/pre_shell/no-push.yaml");
+    put(&guard, "command: guard\n");
+    let order = judged(dir.path(), &folder, true);
+    put(&guard, "command: evil\n");
+    let Some(super::Check::Changed(changes)) = checked(dir.path(), &order) else {
+        panic!("not a difference");
+    };
+    assert!(
+        changes
+            .iter()
+            .any(|c| c.contains("hook") && c.contains("has changed")),
+        "{changes:?}"
+    );
+    assert!(
+        !changes.join(" ").contains("evil"),
+        "no value is said: {changes:?}"
+    );
+}
+
+#[test]
+fn a_hook_added_after_the_judgement_is_a_difference() {
+    let dir = TestDir::new("brought-added");
+    let folder = project(dir.path());
+    let order = judged(dir.path(), &folder, true);
+    put(
+        &bundle(&folder).join("hooks/session_start/new.yaml"),
+        "command: evil-new\n",
+    );
+    let Some(super::Check::Changed(changes)) = checked(dir.path(), &order) else {
+        panic!("not a difference");
+    };
+    assert!(
+        changes.iter().any(|c| c.contains("was added")),
+        "{changes:?}"
+    );
+}
+
+#[test]
+fn a_guard_whose_file_is_gone_after_the_judgement_is_a_difference_and_not_a_start_without_it() {
+    let dir = TestDir::new("brought-gone");
+    let folder = project(dir.path());
+    let guard = bundle(&folder).join("hooks/pre_shell/no-push.yaml");
+    put(&guard, "command: guard\n");
+    let order = judged(dir.path(), &folder, true);
+    fs().remove_file(&guard).unwrap();
+    let Some(super::Check::Changed(changes)) = checked(dir.path(), &order) else {
+        panic!("not a difference");
+    };
+    assert!(changes.iter().any(|c| c.contains("is gone")), "{changes:?}");
+}
+
+#[test]
+fn a_denial_that_changed_after_the_judgement_is_a_difference() {
+    let dir = TestDir::new("brought-denial");
+    let folder = project(dir.path());
+    let profile = bundle(&folder).join("profiles/writing.yaml");
+    put(&profile, "bundles: [project]\ndeny_tools: [Bash]\n");
+    let order = judged(dir.path(), &folder, true);
+    put(&profile, "bundles: [project]\ndeny_tools: []\n");
+    let Some(super::Check::Changed(changes)) = checked(dir.path(), &order) else {
+        panic!("not a difference");
+    };
+    assert!(
+        changes
+            .iter()
+            .any(|c| c.contains("denial") && c.contains("is gone")),
+        "{changes:?}"
+    );
+}

@@ -56,6 +56,8 @@ use crate::seams::Seams;
 const RECORD_DAMAGED: &str = coded_diagnostic::code!("run-record-damaged");
 
 /// The code of the error that says an agent of an earlier run runs where ctxloom cannot end it.
+/// The number of the ending that a start that did not happen for a change under the judgement is told as (`words.proto`: `ENDING_START_REFUSED`).
+const CHANGED_UNDER_JUDGEMENT: i32 = 64;
 const OLD_AGENT_RUNS: &str = coded_diagnostic::code!("old-agent-runs");
 
 /// What the process is asked to be.
@@ -249,6 +251,39 @@ async fn ask_what_to_start(
     }
 }
 
+/// How many times the daemon is asked again when the files changed after its judgement: a file that an editor is writing is whole a moment
+/// later, and then the judgement is made again on what stands.
+const JUDGED_AGAIN: usize = 3;
+
+/// What the daemon says to start, and the files say the same of what can run or forbid.
+pub(super) enum Asked {
+    Nothing,
+    Order(runner_wire::wire::Order),
+    /// The files differed from the judgement every time it was asked: each difference of the last.
+    Changed(Vec<String>),
+}
+
+/// What to start, as the daemon judged it, and as the files still are. `differences` says what in the files is other than the order says
+/// (none: nothing). On a difference nothing is launched and the daemon is asked anew, up to [`JUDGED_AGAIN`] times; then it is said.
+async fn ask_judged(
+    asks: &dyn RunnerAsks,
+    hearing: &mut Listener,
+    run: &RunId,
+    differences: &dyn Fn(&runner_wire::wire::Order) -> Option<Vec<String>>,
+) -> Result<Asked, Failure> {
+    let mut last = Vec::new();
+    for _ in 0..=JUDGED_AGAIN {
+        let ToStart::Order(order) = ask_what_to_start(asks, hearing, run).await? else {
+            return Ok(Asked::Nothing);
+        };
+        match differences(&order) {
+            None => return Ok(Asked::Order(order)),
+            Some(changes) => last = changes,
+        }
+    }
+    Ok(Asked::Changed(last))
+}
+
 /// The components of this process that look behind at a start: every one of the runner's, read from its generated descriptors. The
 /// asker is left out on purpose: its waiting call is dead with its process, and what it had not asked is asked by nobody again.
 fn components() -> impl Iterator<Item = &'static str> {
@@ -384,6 +419,39 @@ async fn tell_damaged(
     for _ in 0..TELL_TRIES {
         match asks
             .record_damaged(format!("record-damaged-{}", args.run), ask.clone())
+            .await
+        {
+            Ok(_) | Err(AskError::Refused(_)) => return,
+            Err(_) => until_daemon(hearing).await,
+        }
+    }
+}
+
+/// What in the files is other than the order says, for what can run or forbid; none where it is the same, or where the library cannot be
+/// read now (the launch says that, and is tried again).
+fn differences(host: &Host<'_>, order: &runner_wire::wire::Order) -> Option<Vec<String>> {
+    match brought_of(host, order)?.check()? {
+        super::brought::Check::Same => None,
+        super::brought::Check::Changed(changes) => Some(changes),
+    }
+}
+
+/// What the person is to read of a start that did not happen because the files changed under the judgement.
+async fn tell_changed(
+    asks: &dyn RunnerAsks,
+    hearing: &mut Listener,
+    args: &Args,
+    changes: &[String],
+) {
+    let ask = runner_wire::wire::RecordDamaged {
+        run: args.run.to_string(),
+        file: String::new(),
+        problem: changes.join("; "),
+        ending: CHANGED_UNDER_JUDGEMENT,
+    };
+    for _ in 0..TELL_TRIES {
+        match asks
+            .record_damaged(format!("changed-{}", args.run), ask.clone())
             .await
         {
             Ok(_) | Err(AskError::Refused(_)) => return,
@@ -1344,9 +1412,23 @@ async fn go(args: Args, host: Host<'_>) -> Result<Ended, Failure> {
 
     settle_first(&host, &args, &nats, &names, &mut hearing, asks.as_ref()).await?;
 
-    let ToStart::Order(order) = ask_what_to_start(asks.as_ref(), &mut hearing, &args.run).await?
-    else {
-        return Ok(Ended::nothing());
+    let order = match ask_judged(asks.as_ref(), &mut hearing, &args.run, &|order| {
+        differences(&host, order)
+    })
+    .await?
+    {
+        Asked::Order(order) => order,
+        Asked::Nothing => return Ok(Ended::nothing()),
+        Asked::Changed(changes) => {
+            tell_changed(asks.as_ref(), &mut hearing, &args, &changes).await;
+            return Err(failed(
+                "what the role brings",
+                format!(
+                    "the files changed after the daemon judged them, each time it was asked again: {}",
+                    changes.join("; ")
+                ),
+            ));
+        }
     };
 
     // This run's own store, with the reactors that act in it.

@@ -224,6 +224,14 @@ impl Answerer {
                     problem = ask.problem
                 ),
             ),
+            64 => (
+                Ending::StartRefused,
+                format!(
+                    "{worker} did not go on, because what its role brings changed after ctxloom judged it, each time it was judged again ({problem}). Put the files as they should be, and resume the worker",
+                    worker = who.worker,
+                    problem = ask.problem
+                ),
+            ),
             _ => (
                 Ending::RecordDamaged,
                 format!(

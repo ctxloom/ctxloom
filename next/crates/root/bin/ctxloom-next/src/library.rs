@@ -368,8 +368,20 @@ impl Libraries {
         folder: &Path,
         trusted: bool,
     ) -> Option<engine_ports::Carried> {
+        self.launch_items(role, folder, trusted)
+            .map(|(carried, _)| carried)
+    }
+
+    /// As [`Libraries::launch_surfaces`], with the items of the role as the launch has them: the state of each, and its content id, which
+    /// is what the runner compares with the order that the daemon judged.
+    pub fn launch_items(
+        &self,
+        role: &str,
+        folder: &Path,
+        trusted: bool,
+    ) -> Option<(engine_ports::Carried, Vec<loadout::Item>)> {
         let (library, _) = self.open(folder, &self.home)?;
-        self.carried_for(&library, role, trusted, true)
+        self.carried_with_items(&library, role, trusted, true)
     }
 
     /// What the program is given of what `role` brings, as the launch works it out and as the person is shown it before her yes: from the
@@ -382,19 +394,31 @@ impl Libraries {
         trusted: bool,
         launching: bool,
     ) -> Option<engine_ports::Carried> {
+        self.carried_with_items(library, role, trusted, launching)
+            .map(|(carried, _)| carried)
+    }
+
+    fn carried_with_items(
+        &self,
+        library: &Library,
+        role: &str,
+        trusted: bool,
+        launching: bool,
+    ) -> Option<(engine_ports::Carried, Vec<loadout::Item>)> {
         let materials = library
             .materials(&flags_for(trusted, true), role)
             .result
             .ok()?;
         let mut loadout = crate::gives::loadout_of(&materials);
-        Some(crate::brings::carried(
+        let carried = crate::brings::carried(
             self.program(),
             library,
             &materials,
             &mut loadout,
             trusted,
             launching,
-        ))
+        );
+        Some((carried, loadout.items))
     }
 
     /// The role `role` of the folder's library, admitted: its guidance is the text of its profiles. `home` is the setting of the

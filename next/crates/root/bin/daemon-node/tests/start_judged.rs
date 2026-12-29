@@ -171,3 +171,34 @@ async fn a_library_that_cannot_be_read_for_a_moment_is_asked_again_and_the_start
     assert!(inbox(&node).await.is_empty());
     node.shutdown().await;
 }
+
+/// The runner found the files other than the daemon judged them, each time it asked again: the person is told, in the inbox, what to do.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_that_did_not_happen_because_the_files_changed_under_the_judgement_is_told_in_the_inbox(
+) {
+    let world = World::new("judged-changed");
+    let node = world.start().await;
+    let worker = opened(&node, "planner").await;
+    NatsAsks::new(world.nats().client().await, &worker)
+        .record_damaged(
+            "changed-1".to_owned(),
+            runner_wire::wire::RecordDamaged {
+                run: format!("{worker}.1"),
+                file: String::new(),
+                problem: "hook no-push is gone".to_owned(),
+                ending: 64,
+            },
+        )
+        .await
+        .expect("told");
+    let entries = inbox(&node).await;
+    assert_eq!(entries.len(), 1, "{entries:?}");
+    let said = &entries[0].what;
+    assert!(
+        said.contains("changed after ctxloom judged it")
+            && said.contains("no-push")
+            && said.contains("resume"),
+        "{said}"
+    );
+    node.shutdown().await;
+}

@@ -274,7 +274,22 @@ fn hooks_of_profile(resolved: &ResolvedProfile) -> Option<loadout::Bundle> {
 /// What the role's profiles give of `materials`: every kind of item, collected, left out and ordered; no text is put together.
 pub(crate) fn loadout_of(materials: &Materials) -> Loadout {
     let (catalog, profiles) = input_of(materials);
-    loadout::collect(&catalog, &profiles, loadout::by_tag_single_bundle)
+    let mut loadout = loadout::collect(&catalog, &profiles, loadout::by_tag_single_bundle);
+    // What the profiles deny is one item, whose id is of the names of the tools: the daemon records it with the others, so that the launch
+    // can tell that it is the one that was judged.
+    let denied = deny_tools_of(materials);
+    if !denied.is_empty() {
+        loadout.items.push(Item {
+            kind: Kind::Denial,
+            name: "deny_tools".to_owned(),
+            bundle: String::new(),
+            source: "profile".to_owned(),
+            id: id_of(&denied.iter().map(String::as_str).collect::<Vec<_>>()),
+            state: loadout::State::Given,
+            reason: loadout::Reason::None,
+        });
+    }
+    loadout
 }
 
 /// What a role gives: the loadout whole, and the fragments in blocks, in the order given.

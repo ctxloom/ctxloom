@@ -55,7 +55,7 @@ flowchart LR
   are ctxloom's own service. "Stop taken" and "clear taken" are such facts, and the daemon waits for them before it answers the person. The runner looks up the daemon's address anew at each attempt, since it changes at each start.
 - **Each run follows under a name of its own at the bus**, which keeps its place, so that a broken connection is gone on with by itself. A controlled exit removes the name, so the runner shuts down in order,
   also after a stop and at the end of a terminal's run. A name that a killed runner left is removed by the bus after a time without use `[inferred]`. If that happens to a run that only slept, or the bus lost its last events with the
-  power, the runner reads what it missed from the daemon's record, which is the truth.
+  power, the runner reads what it missed from the daemon's record over gRPC; that record is the truth.
 - **If NATS or the daemon is away**, the runner keeps the agent working, records as before, and connects again.
 - **Keys.** At the daemon's door each run shows a key of its own that names its worker, so that it can speak only for that worker and read only its record `[inferred]`. At NATS the daemon and all
   runners share one key. No agent is given either. Each is handed out and checked in one place only, so that a key for each runner can come at NATS too.
@@ -226,7 +226,7 @@ log is no proof: a silent agent may be thinking or running a long command.
 | "For this session" and "always" | Passed to the program | Kept by ctxloom | ctxloom only relays an answer |
 | How it is known that an agent still runs | The program's adapter is asked; for Claude Code it reads Claude's own file | A lock that the agent holds; the agent's log | Each program knows best. A silent log proves nothing |
 | How a wish reaches the runner | As an event of its worker, which the runner follows over NATS; the daemon never calls a runner | A command over NATS, the design until 29 December 2026; the daemon calls the runner | A bus carries events only, as in angzarr, and the runner needs no address. Accepted: while NATS is away nothing new reaches an agent |
-| Over what the events travel | NATS | angzarr's gRPC stream, without NATS | The road that angzarr's distributed form uses and tests, though ctxloom is always embedded. Accepted: a second program beside the daemon |
+| Over what the events travel | NATS in normal work; angzarr's gRPC only in exceptional cases, such as catching up on many events | angzarr's gRPC stream always, without NATS | The road that angzarr's distributed form uses and tests, though ctxloom is always embedded. Accepted: a second program beside the daemon |
 | How a runner reports and asks | gRPC, at a door of the daemon's for runners only | Over NATS | Facts and questions want an answer, and angzarr's distributed form does the same |
 | How a run keeps its place at the bus | A lasting name for each run, limited to its worker's stream; a controlled exit removes it | A name that the bus forgets, with the place kept by the runner | A run goes on by itself after a break. Accepted: a killed runner leaves its name until the bus removes it |
 | How the agent's hooks reach the runner | gRPC, a service of ctxloom's own | Through angzarr | The service simply has no call to stop a run or answer an ask |

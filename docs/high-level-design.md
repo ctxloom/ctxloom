@@ -223,9 +223,9 @@ The runner keeps its run in a store of its own, one for each worker, open in one
 never calls it. A wish (stop, post a turn) is an event in the worker's record; the runner follows the events of its own worker and turns each wish into a command to its run.
 What came of it the runner reports to the daemon as a fact, and it asks the daemon what it needs to know.
 
-**Events travel over the message bus, everything else is a call over gRPC**, and inside one process both are function calls. This is angzarr's own split between processes,
+**In normal work events travel over the message bus and everything else is a call over gRPC**; inside one process both are function calls. Events go over gRPC only in exceptional cases, such as catching up on many of them after a break. This is angzarr's own split between processes,
 so ctxloom, though always embedded, uses the roads that angzarr's distributed form uses and tests. Sending wishes and reports as commands over NATS was the alternative, and
-was the design until 29 December 2026: a road that only ctxloom used. Following the events over angzarr's gRPC stream, without NATS, was another: one program less, but again a road of
+was the design until 29 December 2026: a road that only ctxloom used. Following the events over angzarr's gRPC stream in normal work too, without NATS, was another: one program less, but again a road of
 ctxloom's own. Accepted: a second program runs beside the daemon. While NATS
 is away the agent works on and what it did is recorded and reported, but nothing new reaches it. The runner listens only for its own agent: its hooks, its asks for a permission, and its use of ctxloom's tools, which the runner passes on to the daemon. The daemon keeps a copy
 of each finished turn, and watching a run live shows what the runner sends over its own connection to the daemon, from a given place on `[inferred]`. If a runner dies with something unsent, the worker's

@@ -11,7 +11,7 @@ The one process for each user that keeps the record and starts the children. The
 |---|---|---|---|
 | When the daemon exits | When it is stopped, or the computer shuts down | When it is idle | Nothing that is due can be forgotten by a wrong guess. Accepted: it stays in memory all day |
 | What happens after a reboot | Nothing, until the first ctxloom command starts the daemon | Starting with the computer | The person decides when work goes on. Accepted: a reboot ends the night's work |
-| Whether NATS is optional | No: started with the daemon and never given up | Off unless switched on; none, with the events over angzarr's gRPC stream | The workers' events reach the runners over nothing else (Runs). Accepted: a second program to watch |
+| Whether NATS is optional | No: started with the daemon and never given up | Off unless switched on; none, with the events over angzarr's gRPC stream | In normal work the workers' events reach the runners over nothing else (Runs). Accepted: a second program to watch |
 | How angzarr runs in ctxloom | Always embedded, in the daemon and in each runner | angzarr's distributed form | One person on one machine. It uses the same roads between processes as that form: events over the bus, calls over gRPC |
 | Who may call the daemon, and where | Two doors on this machine only, one for the person's commands and one for runners; a key of one does not open the other | One door for all | A runner needs less than a person, and an agent gets neither key |
 | What stopping the daemon does to agents | Nothing; `daemon stop --with-agents` stops them all first, and says how many ended | Ending them, or handing them over | An upgrade must not cost anyone a turn |

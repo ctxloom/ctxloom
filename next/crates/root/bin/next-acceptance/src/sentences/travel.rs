@@ -150,6 +150,12 @@ pub(super) fn add(t: &mut Vec<Sentence>) {
         }
         Ok(())
     });
+    arrives(t);
+    overwriting(t);
+}
+
+/// What arrives, and what is left in the old place.
+fn arrives(t: &mut Vec<Sentence>) {
     sentence(
         t,
         r#"every file of @Q is there, byte for byte, and the script can be run"#,
@@ -189,6 +195,10 @@ pub(super) fn add(t: &mut Vec<Sentence>) {
             format!("{} is still in its old place", a.get(1))
         })
     });
+}
+
+/// An import over a bundle that is there.
+fn overwriting(t: &mut Vec<Sentence>) {
     sentence(
         t,
         r#"a bundle @Q that Alice has edited, and an older copy of it that was exported"#,

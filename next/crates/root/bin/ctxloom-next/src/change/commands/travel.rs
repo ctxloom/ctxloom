@@ -351,13 +351,22 @@ fn bases_of(name: &str, files: &[Put]) -> Vec<Base> {
         .collect()
 }
 
-/// `bundle import ARCHIVE [--force] [--yes]`: the archive is vetted whole, what it would run is shown, and the bundle is put in the project
-/// as one change; over a bundle that is there only with `--force`, and then what would be lost is said first and it goes only with the word.
-pub(super) fn import(
-    writing: &Writing<'_>,
-    (archive_path, force, yes): (&str, bool, bool),
-    ask: Ask<'_>,
-) -> Result<Report, ChangeError> {
+/// What an import says before the word: what the bundle would have an agent run, and the secrets that it needs and does not bring.
+fn shown_of(name: &str, runs: &[String], needed: &BTreeMap<String, Vec<String>>) -> Vec<String> {
+    let mut shown: Vec<String> = Vec::new();
+    if !runs.is_empty() {
+        shown.push(format!(
+            "bundle {} would bring, for an agent to run:",
+            plain::line(name)
+        ));
+        shown.extend(runs.iter().map(|l| plain::line(l)));
+    }
+    shown.extend(secret_lines(needed, name));
+    shown
+}
+
+/// The archive at `path`, read within the bound, and vetted.
+fn read_vetted(writing: &Writing<'_>, archive_path: &str) -> Result<Vetted, ChangeError> {
     let size = writing
         .fs
         .metadata(Path::new(archive_path))
@@ -379,7 +388,17 @@ pub(super) fn import(
             path: archive_path.to_string(),
             why: e.to_string(),
         })?;
-    let vetted = vet(&bytes)?;
+    vet(&bytes)
+}
+
+/// `bundle import ARCHIVE [--force] [--yes]`: the archive is vetted whole, what it would run is shown, and the bundle is put in the project
+/// as one change; over a bundle that is there only with `--force`, and then what would be lost is said first and it goes only with the word.
+pub(super) fn import(
+    writing: &Writing<'_>,
+    (archive_path, force, yes): (&str, bool, bool),
+    ask: Ask<'_>,
+) -> Result<Report, ChangeError> {
+    let vetted = read_vetted(writing, archive_path)?;
     let name = vetted.name.clone();
     let app = writing.here()?;
     let there = writing
@@ -394,24 +413,11 @@ pub(super) fn import(
     }
     let runs = runs_of(&vetted.bundle, &name, writing.libraries.program());
     let needed = secrets_needed(&vetted.bundle);
-    let mut shown: Vec<String> = Vec::new();
-    if !runs.is_empty() {
-        shown.push(format!(
-            "bundle {} would bring, for an agent to run:",
-            plain::line(&name)
-        ));
-        shown.extend(runs.iter().map(|l| plain::line(l)));
-    }
-    shown.extend(secret_lines(&needed, &name));
+    let shown = shown_of(&name, &runs, &needed);
     let files = vetted.files.len();
     let create = Step::Create {
         path: bundle_path(&name),
         files: vetted.files.clone(),
-    };
-    let words = Words {
-        verb: "replace",
-        done: "changed",
-        apply: format!("ctxloom-next bundle import {archive_path} --force --yes"),
     };
     let result =
         json!({ "name": name, "files": files, "would_run": runs, "secrets_missing": needed });
@@ -430,21 +436,64 @@ pub(super) fn import(
         let text = format!("imported bundle {} ({files} files)", plain::line(&name));
         return Ok(report(made, true, result, text));
     }
+    let coming = Coming {
+        name: &name,
+        archive: archive_path,
+        there,
+        yes,
+        files,
+        shown,
+        create,
+        app,
+    };
+    import_with_word(writing, &coming, ask, result)
+}
+
+/// An import that goes only with the person's word.
+struct Coming<'a> {
+    name: &'a str,
+    archive: &'a str,
+    there: bool,
+    yes: bool,
+    files: usize,
+    shown: Vec<String>,
+    create: Step,
+    app: std::path::PathBuf,
+}
+
+/// The word, asked for: what would be lost and what would run is said, and the bundle comes in only when told to.
+fn import_with_word(
+    writing: &Writing<'_>,
+    coming: &Coming<'_>,
+    ask: Ask<'_>,
+    result: Value,
+) -> Result<Report, ChangeError> {
+    let Coming {
+        name,
+        archive: archive_path,
+        there,
+        yes,
+        files,
+        shown,
+        create,
+        app,
+    } = coming;
+    let (name, there, yes, files) = (*name, *there, *yes, *files);
     let existing = if there {
         let mut old = Vec::new();
-        tree_of(writing, &app.join(bundle_path(&name)), "", &mut old);
+        tree_of(writing, &app.join(bundle_path(name)), "", &mut old);
         old
     } else {
         Vec::new()
     };
     let done = Taken {
         status: "imported".to_string(),
-        name: name.clone(),
+        name: name.to_string(),
         files,
     };
     let apply_words = Words {
         apply: if there {
-            words.apply.clone()
+            format!("ctxloom-next bundle import {archive_path} --force --yes")
         } else {
             format!("ctxloom-next bundle import {archive_path} --yes")
         },
@@ -453,12 +502,12 @@ pub(super) fn import(
     };
     let mut report_of = removal_with(
         writing,
-        ("bundle", &name, yes),
+        ("bundle", name, yes),
         &apply_words,
         ask,
         |writing, go| {
             let mut planned = match there {
-                true => preview_of(writing, &name)?,
+                true => preview_of(writing, name)?,
                 false => Planned {
                     value: Removal::Preview(Preview::of(
                         format!(
@@ -477,8 +526,8 @@ pub(super) fn import(
                 let mut steps = Vec::new();
                 if there {
                     steps.push(Step::Trash {
-                        path: bundle_path(&name),
-                        bases: bases_of(&name, &existing),
+                        path: bundle_path(name),
+                        bases: bases_of(name, &existing),
                     });
                 }
                 steps.push(create.clone());
@@ -493,10 +542,10 @@ pub(super) fn import(
             Ok(planned)
         },
         &|_| Ok(()),
-        |_| format!("imported bundle {} ({files} files)", plain::line(&name)),
+        |_| format!("imported bundle {} ({files} files)", plain::line(name)),
     )?;
     if report_of.done_flag() {
-        report_of.add_notices(shown);
+        report_of.add_notices(shown.clone());
     }
     Ok(report_of.with_result(result))
 }

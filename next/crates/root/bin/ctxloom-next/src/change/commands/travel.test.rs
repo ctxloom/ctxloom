@@ -1,4 +1,8 @@
 //! A bundle from outside is taken in only through [`vet`], which refuses by name before anything is written.
+#![allow(
+    clippy::disallowed_methods,
+    reason = "a test of files: it makes them with std and reads back what the commands made"
+)]
 
 use super::*;
 

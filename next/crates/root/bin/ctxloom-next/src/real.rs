@@ -156,6 +156,7 @@ impl Config for FileConfig {
                 prompts_off: admitted.prompts_off,
                 fragments: Vec::new(),
                 library_home: String::new(),
+                notes: Vec::new(),
             }),
             Err(Refusal::NoSuchRole { role, mut roles }) => {
                 let Some(libraries) = &self.libraries else {
@@ -166,6 +167,7 @@ impl Config for FileConfig {
                     folder,
                     settings.allow_prompts_off_on_host,
                     &settings.library_dir,
+                    &settings.trusted,
                 )? {
                     Found::Yes(admitted) => Ok(*admitted),
                     Found::No { roles: library } => {

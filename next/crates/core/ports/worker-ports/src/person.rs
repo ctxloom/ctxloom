@@ -156,6 +156,9 @@ pub struct Started {
     pub order: Option<TerminalOrder>,
     /// The role has its prompts off, and the setting allows that on the host.
     pub prompts_off: bool,
+    /// What the person is told at the start, one thing to a line (what the role brings that is not given, what does not count while
+    /// the project is not trusted). Text that may come from a project: shown only as plain text.
+    pub notes: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

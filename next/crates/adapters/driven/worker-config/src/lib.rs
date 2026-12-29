@@ -11,8 +11,9 @@ mod settings;
 pub use error::ConfigError;
 pub use roles::{admit_role, read_role, role_names, Admitted, RoleFile};
 pub use settings::{
-    read_settings, Settings, ALLOW_PROMPTS_OFF_ON_HOST, ASK_WAIT, BUILD_FOLDERS, GIVE_UP_AFTER,
-    IGNORED_SIZE, LIBRARY_DIR, LONGEST_WAIT, STOP_WAIT, TIMES, TITLE_MODEL, TURN_WAIT,
+    read_settings, trust_project, Settings, TrustedProject, ALLOW_PROMPTS_OFF_ON_HOST, ASK_WAIT,
+    BUILD_FOLDERS, GIVE_UP_AFTER, IGNORED_SIZE, LIBRARY_DIR, LONGEST_WAIT, STOP_WAIT, TIMES,
+    TITLE_MODEL, TRUST_PROJECTS, TURN_WAIT,
 };
 
 /// This crate's en-US messages, its name first.
@@ -28,6 +29,10 @@ pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
     vec![
         Box::new(ConfigError::Unreadable {
             file: file(),
+            ext_err_txt: "permission denied".into(),
+        }),
+        Box::new(ConfigError::Unwritable {
+            file: "/data/config.json".into(),
             ext_err_txt: "permission denied".into(),
         }),
         Box::new(ConfigError::NotJson {

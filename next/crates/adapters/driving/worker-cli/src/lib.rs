@@ -13,7 +13,7 @@ mod desk;
 mod error;
 mod names;
 mod one_off;
-mod plain;
+pub mod plain;
 mod render;
 #[cfg(test)]
 mod script;

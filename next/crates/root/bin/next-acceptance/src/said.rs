@@ -172,6 +172,7 @@ pub fn settings(ran: &Ran) -> Result<Vec<Setting>, Failure> {
                 && !l.starts_with(worker_config::ALLOW_PROMPTS_OFF_ON_HOST)
                 && !l.starts_with(worker_config::TITLE_MODEL)
                 && !l.starts_with(worker_config::LIBRARY_DIR)
+                && !l.starts_with(worker_config::TRUST_PROJECTS)
                 && !l.starts_with(worker_config::BUILD_FOLDERS)
                 && !l.starts_with(worker_config::IGNORED_SIZE)
         })

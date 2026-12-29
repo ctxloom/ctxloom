@@ -407,7 +407,7 @@ impl Core {
                         name,
                         admitted: admitted.clone(),
                         loadout,
-                        notice,
+                        notice: [notice, admitted.notes.clone()].concat(),
                     });
                 }
                 Answer::Refused(OpenWorkerRefuses::NameTaken(_)) => {
@@ -681,6 +681,7 @@ pub fn opened_from(facts: &WorkerFacts) -> Opened {
         prompts_off: !loadout.prompts_on,
         fragments: loadout.fragments.clone(),
         library_home: loadout.library_home.clone(),
+        notes: Vec::new(),
     };
     Opened {
         name: facts.name.clone(),

@@ -72,6 +72,7 @@ fn started() -> Started {
             directory: "/work".into(),
         }),
         prompts_off: true,
+        notes: vec!["the project is not trusted".into()],
     }
 }
 
@@ -493,6 +494,7 @@ async fn the_answer_to_an_opening_holds_all_the_runner_needs() {
         panic!("no opening: {answer:?}");
     };
     assert!(started.prompts_off);
+    assert_eq!(started.notes, ["the project is not trusted"]);
     assert_eq!(
         (started.worker.as_str(), started.run.as_str()),
         ("amber-quiet-heron", "run-1")

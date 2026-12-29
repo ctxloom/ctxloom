@@ -57,7 +57,18 @@ fn admitted(
     folder: &Path,
     allow: bool,
 ) -> Result<Found, Refusal> {
-    libraries.admit(role, folder, allow, "")
+    // The person has said yes to the project as it is: what it says of permissions counts (trust is proved in `trust.test.rs`).
+    let yes: Vec<worker_config::TrustedProject> = libraries
+        .shown(folder, &libraries.home_for(""))
+        .ok()
+        .flatten()
+        .map(|shown| worker_config::TrustedProject {
+            path: shown.app,
+            digest: shown.digest,
+        })
+        .into_iter()
+        .collect();
+    libraries.admit(role, folder, allow, "", &yes)
 }
 
 #[test]

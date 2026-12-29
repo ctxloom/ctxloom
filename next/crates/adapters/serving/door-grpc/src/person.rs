@@ -243,6 +243,7 @@ fn started(done: worker_ports::Started) -> wire::Started {
         worker: done.worker.to_string(),
         run: done.run.to_string(),
         prompts_off: done.prompts_off,
+        notes: done.notes,
         order: done.order.map(|order| wire::TerminalOrder {
             worker: order.worker.to_string(),
             run: order.run.to_string(),

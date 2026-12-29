@@ -176,6 +176,7 @@ impl Keeper {
             run: opened.run.as_str().into(),
             prompts_off: opened.admitted.prompts_off,
             order: Some(self.order_of(&opened, "", asked.directory)),
+            notes: opened.notice.clone(),
         })
     }
 
@@ -200,6 +201,7 @@ impl Keeper {
                     prompts_off: false,
                     fragments: stored.fragments.clone(),
                     library_home: stored.library_home.clone(),
+                    notes: Vec::new(),
                 },
                 Err(other) => return Err(other.into()),
             };
@@ -216,6 +218,7 @@ impl Keeper {
             prompts_off: !stored.prompts_on,
             fragments: admitted.fragments,
             library_home: admitted.library_home,
+            notes: admitted.notes,
         };
         // Refused as an opening is: the stored settings leave the prompts off and the setting does not allow it any more.
         if admitted.prompts_off && !settings.allow_prompts_off_on_host {
@@ -260,7 +263,7 @@ impl Keeper {
             run: wished.run,
             admitted: admitted.clone(),
             loadout: loadout_of(&admitted, &facts),
-            notice: Vec::new(),
+            notice: admitted.notes.clone(),
         };
         // [inferred] A child goes on in the background, as a child: the daemon starts its runner on pipes, and no terminal is given
         // an order. A worker of a person goes on in the terminal that asked.
@@ -270,6 +273,7 @@ impl Keeper {
             run: opened.run.as_str().into(),
             prompts_off: admitted.prompts_off,
             order,
+            notes: opened.notice.clone(),
         })
     }
 

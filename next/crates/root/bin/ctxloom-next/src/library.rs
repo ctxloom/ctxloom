@@ -13,6 +13,7 @@ use daemon_app::ports::Admitted;
 use engine_ports::{Declared, Engine as _};
 use file_system::Fs;
 use library_application::{AgentRow, DryRun, Library};
+use worker_config::TrustedProject;
 use worker_ports::{Mode, Place, Refusal, Role};
 
 use crate::claude_mode::claude_mode;
@@ -41,6 +42,19 @@ pub enum Found {
 }
 
 impl Libraries {
+    /// The directory of today's program that the roles of a library are read from: `setting` (`library.dir`), else the home this was
+    /// made with.
+    pub fn home_for(&self, setting: &str) -> PathBuf {
+        match setting.is_empty() {
+            true => self.home.clone(),
+            false => PathBuf::from(setting),
+        }
+    }
+
+    pub(crate) fn fs(&self) -> &dyn Fs {
+        self.fs.as_ref()
+    }
+
     pub fn new(
         fs: Arc<dyn Fs>,
         home: PathBuf,
@@ -56,7 +70,7 @@ impl Libraries {
     }
 
     /// The library as the folder `folder` has it now: read afresh at every call, so an edit counts at the next one.
-    fn open(&self, folder: &Path, home: &Path) -> Option<(Library, PathBuf)> {
+    pub(crate) fn open(&self, folder: &Path, home: &Path) -> Option<(Library, PathBuf)> {
         let around = Surroundings {
             root_env: None,
             cwd: folder.to_path_buf(),
@@ -88,7 +102,7 @@ impl Libraries {
     }
 
     /// The folder's `agents:`, as the binding of each says it; a library that cannot be read is an error naming its file.
-    fn rows(&self, folder: &Path, home: &Path) -> Result<Vec<AgentRow>, Refusal> {
+    pub(crate) fn rows(&self, folder: &Path, home: &Path) -> Result<Vec<AgentRow>, Refusal> {
         let Some((library, app)) = self.open(folder, home) else {
             return Ok(Vec::new());
         };
@@ -125,6 +139,7 @@ impl Libraries {
         folder: &Path,
         allow_prompts_off: bool,
         home: &str,
+        trusted: &[TrustedProject],
     ) -> Result<Found, Refusal> {
         let home = if home.is_empty() {
             self.home.as_path()
@@ -154,7 +169,9 @@ impl Libraries {
             return Err(invalid(role, &file, "agents", &fatal.text));
         }
         let plan = previewed.plan;
-        let (permissions, role_body) = check(role, &file, row, &plan)?;
+        // What the project says of permissions counts only where the person has agreed to the project as it is: the one yes.
+        let trust = self.trusts(folder, home, trusted);
+        let (permissions, role_body, mut notes) = check(role, &file, row, &plan, trust, home)?;
         let mode = claude_mode(permissions.as_deref());
         match &mode {
             Mode::Unknown { allowed } => {
@@ -180,6 +197,7 @@ impl Libraries {
             _ => {}
         }
         let items = items_of(&plan, &BTreeMap::new());
+        notes.extend(not_given(&plan));
         Ok(Found::Yes(Box::new(Admitted {
             role: role_body,
             guidance: items
@@ -190,13 +208,14 @@ impl Libraries {
             prompts_off: mode == Mode::NoPrompts,
             fragments: items.into_iter().map(|item| item.name).collect(),
             library_home: home.display().to_string(),
+            notes,
         })))
     }
 }
 
 /// How the library is asked: a fragment with a premise is given at the start like any other (the premise is ignored: there is no index
 /// and no tool to ask for one).
-fn flags() -> Flags {
+pub(crate) fn flags() -> Flags {
     Flags {
         config_set: vec!["config.premised=always".to_owned()],
         ..Flags::default()
@@ -226,13 +245,30 @@ fn invalid(role: &str, file: &str, key: &str, problem: &str) -> Refusal {
     }
 }
 
-/// What the role says that ctxloom-next does not do: each is a refusal that names the key. Else the role and its permissions.
+/// What the role brings that this version does not give yet (step 2 does), one thing to a line: said, never passed over.
+fn not_given(plan: &DryRun) -> Vec<String> {
+    let brought = crate::trust::brought(&plan.surfaces);
+    if brought.is_empty() {
+        return Vec::new();
+    }
+    let mut notes = vec![format!(
+        "the role {} brings these, and this version of ctxloom-next does not give them to the agent yet:",
+        plan.agent
+    )];
+    notes.extend(brought);
+    notes
+}
+
+/// What the role says that ctxloom-next does not do: each is a refusal that names the key. Else the role and its permissions, and what
+/// is to be said about them: the project's own permissions do not count while the person has not agreed to the project.
 fn check(
     role: &str,
     file: &str,
     row: &AgentRow,
     plan: &DryRun,
-) -> Result<(Option<String>, Role), Refusal> {
+    trusted: bool,
+    home: &Path,
+) -> Result<(Option<String>, Role, Vec<String>), Refusal> {
     let no = |key: &str, allowed: &[&str]| Refusal::RoleInvalid {
         role: role.to_owned(),
         file: file.to_owned(),
@@ -263,9 +299,18 @@ fn check(
     {
         return Err(no("session_home", &["session"]));
     }
-    // CLOSED BY UNIT 4 (`project trust`): a project's own `permissions` count here without anybody's yes, which the owner has ruled
-    // out. Until the trust of a project is kept, this branch must not join.
-    let permissions = plan.permissions.clone();
+    let mut notes = Vec::new();
+    let held_back =
+        plan.permissions.is_some() && !trusted && !crate::trust::persons_own(plan, home);
+    let permissions = match held_back {
+        true => {
+            notes.push(format!(
+                "the project is not trusted: what its role {role} says of permissions does not count, and the role runs as the program's own defaults do. See what it would run and say yes with `ctxloom-next project trust`"
+            ));
+            None
+        }
+        false => plan.permissions.clone(),
+    };
     Ok((
         permissions.clone(),
         Role {
@@ -277,6 +322,7 @@ fn check(
             same_folder: false,
             place: Place::Host,
         },
+        notes,
     ))
 }
 

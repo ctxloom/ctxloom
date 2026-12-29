@@ -65,6 +65,7 @@ pub fn started(worker: &str, role: &str, prompts_off: bool) -> wire::Started {
         run: "run-1".into(),
         order: Some(order(worker, role)),
         prompts_off,
+        notes: Vec::new(),
     }
 }
 

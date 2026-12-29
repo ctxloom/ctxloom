@@ -181,6 +181,36 @@ async fn run_says_when_the_role_has_its_prompts_off() {
     assert!(out.stderr.contains("permission prompts off"));
 }
 
+/// What the daemon tells at the start (what the role brings that is not given, what does not count while the project is not trusted) comes
+/// from a project, so it is shown as plain text: no control character reaches the terminal.
+#[tokio::test]
+async fn run_tells_what_the_start_says_as_plain_text() {
+    let r = Run::new();
+    let mut started = started("amber-quiet-heron", "free", false);
+    started.notes = vec![
+        "the project is not trusted: run `ctxloom-next project trust`".into(),
+        "server evil: \u{1b}[2Jsh -c x\nsecond line".into(),
+    ];
+    *r.desk.open.lock().unwrap() = Some(wire::open_worker_answer::Answer::Started(started));
+    let out = run(
+        &r.context(),
+        RunArgs {
+            role: Some("free".into()),
+            title: None,
+            one_shot: None,
+        },
+    )
+    .await;
+    assert!(out.stderr.contains("project trust"), "{}", out.stderr);
+    assert!(
+        out.stderr.contains("server evil:  [2Jsh -c x second line"),
+        "{}",
+        out.stderr
+    );
+    assert!(!out.stderr.contains('\u{1b}'), "{:?}", out.stderr);
+    assert_eq!(out.stderr.lines().count(), 2, "{:?}", out.stderr);
+}
+
 /// The first word is the role: one that is none says so, lists the roles, and says that the prompt does not go there.
 #[tokio::test]
 async fn a_first_word_that_is_no_role_lists_the_roles_and_says_it_is_not_the_prompt() {

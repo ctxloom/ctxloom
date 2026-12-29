@@ -16,6 +16,7 @@
 //! ship, and no file is conjured for none.
 
 mod advice;
+mod carry;
 mod child;
 mod codec;
 mod commands;

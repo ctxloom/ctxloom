@@ -347,6 +347,10 @@ impl Engine for Claude {
         &[STATE_FILE]
     }
 
+    fn carry(&self, brings: &engine_ports::Brings) -> engine_ports::Carried {
+        crate::carry::carry(brings)
+    }
+
     fn workspace_patterns(&self, session_home: SessionHome) -> Vec<String> {
         match session_home {
             SessionHome::Session => Vec::new(),

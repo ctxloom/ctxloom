@@ -71,6 +71,7 @@ flowchart LR
 | Step | What happens |
 |---|---|
 | **Launch** | The part Workers decides that it may start, with every check made and every refusal said at once. |
+| **Compared** | The daemon judged the role from the files, and the runner reads them again to give the items, since a server's entry can hold a secret and must not travel. So the runner first compares the servers, the hooks and the denied tools that it finds with those that were judged, by the ids of their content. If they differ, nothing is launched and the daemon is asked to judge anew, three times at most `[inferred]`; then the start is refused, and the inbox says what differs. |
 | **Recorded first** | The run records what it was launched with. |
 | **Set up** | The run carries out the launch: it sets up the host or a container, connects the agent's input and output (the person's terminal, or the pipes that the runner speaks through), and starts the agent there. Where it is to run is given to it; it does not choose. A container is made for one run and ends with it. |
 | **At work** | Turns, one at a time, each recorded when it starts and when it ends, with why it stopped. |
@@ -200,6 +201,7 @@ log is no proof: a silent agent may be thinking or running a long command.
 | Decision | Chosen | Alternatives Considered | Rationale |
 |---|---|---|---|
 | Who records a run | The run is recorded by its runner | in the daemon's store | Each side saves its own decision before telling the other |
+| Files that change between the judgement and the launch | Compared by content id before the launch; on a difference the start is judged anew, and refused if that does not end it `[inferred]` | Launching with the files as they are then; sending the items from the daemon | A guard must not vanish unseen, and an entry can hold a secret, which must not travel. Accepted: a changed command or skill is not noticed there, nor what a companion brings, which the runner asks for itself |
 | Where the runner lives | One runner for each worker, a process of its own | in the daemon; one for all workers | One crash or upgrade must not end every agent's turn |
 | A closed terminal | Closing the terminal stops its agent | a separate runner that a terminal joins and leaves | Nothing stands between the person and the agent's screen. Accepted: a closed window ends the work |
 | Order of a hand-over | Recorded, handed over by the program's adapter, confirmed by it, closed | Handed over, then recorded; closed without being confirmed | It is angzarr's order for every act, so that one mechanism serves messages and guidance |

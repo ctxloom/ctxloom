@@ -26,6 +26,11 @@ The named uses of roles, each kept until it is closed, through crashes and clear
 | Who keeps the worktree | The worker | The run | Unfinished work must outlive a run. Accepted: it stays on disk until the worker is closed |
 | What guards removing a worker with its history | What it checks today: not running (an option of its own overrides that), ended at least 30 days ago unless set otherwise, not marked to be kept, no unsaved work in its worktrees; and it only reports unless told to go ahead | Refusing it from an agent; an ask to the person; a passphrase | None of them stops an agent on the host, which could delete the files. Accepted: such an agent can remove an older worker unseen |
 | What an orchestrator is | A worker's agent, addressed by its worker | The worker itself | What it knows is in its conversation; what binds it to its children is kept with the worker |
+| How an orchestrator learns how its child was started: changes that were left out, items that are held back or not given, prompts that are off | In the answer of the tool that launched the child; a repeated call gets the same answer `[inferred]` | A message of its own | The orchestrator reads it in the turn it is in. A message would start a turn that nobody asked for, at each launch. Accepted: the answer of the tool is longer |
+| What may start again | What its role, the person's settings and her trust in the project allow now, judged in one place for every start: the first run, a resume, a clear, a restart after a crash, a message `[inferred]` | What was allowed when the worker was opened; a judgement of its own for each kind of start | Two places that judge come to differ, and a worker could go on without its guard or with its prompts off. Accepted: a worker can be refused that worked an hour ago |
+| What the worker keeps from its opening | Program, model, effort and permissions, except those that a project gave which is no longer trusted. Guidance and items are the role's as they are now `[inferred]` | Everything from its opening; everything from the role as it is now | It stays what it was started as, and gets corrected guidance. Accepted: a changed model or permission in the role needs a new worker |
+| A worker whose role is refused when it is to go on | Nothing starts. The inbox says why and what to do; a person who asked for the resume reads it in the command's answer `[inferred]` | It goes on as it was opened; it waits without a word | Refuse rather than weaken. Accepted: its work stops until the person acts, also at night |
+| A library that cannot be read at a start | The daemon tries again, up to four times in all, a second apart; then the role counts as refused `[inferred]` | Refused at once | A file that is being written is whole a moment later |
 | How a child learns that it is one | It is told at its launch, in the words below, with who its orchestrator is and how to report. After a clear, ctxloom asks the program's adapter to deliver the guidance | Told again after every clear | Claude Code has it in its system prompt, which a clear leaves alone; another program may need it again |
 | Whom an orchestrator may stop or close | Its own children, with a tool | Nobody; anyone | At night somebody must be able to end a child that went wrong |
 | Where a child works | In a worktree of its own, as every agent in a container does (Isolation) | In its orchestrator's folder | Two children must not write the same file |
@@ -54,4 +59,6 @@ You work in {folder}, which you share with {orchestrator}.
 ```
 
 ## Open Questions & Future Decisions
-None at present.
+1. Does every refusal of its role stop a worker that goes on? Taken until the owner has answered: yes. The alternative is that only a lost guard and prompts
+   that are off stop it, and any other refusal is said while the worker goes on as it was opened. A fragment, bundle or parent that is missing is no refusal
+   here: the worker goes on without it (LIB-PROFILE-002).

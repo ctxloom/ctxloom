@@ -19,6 +19,8 @@ raises a permission ask, and how long its turn waits, is the run's matter (Runs)
 | **Agreement to a less contained child** | the start of that child | agreed to, which holds for the worker until somebody stops it; declined when its time is over |
 | **Message that may be lost** | open: see the open questions | sent again or dismissed |
 | **Child given up** | a child that kept crashing for the set time; its orchestrator gets one message that says so and why, beside this entry | the child is resumed, written to or closed; dismissed `[inferred]` |
+| **Worker that did not start** | the start of a worker that was to go on and whose role is refused now; it says why and what to do (Workers) `[inferred]` | the worker is started again; dismissed |
+| **Worker that goes on without something** | the start of a worker whose role no longer gives what it gave at the opening; it names it (LIB-PROFILE-002) | the worker is started again; dismissed `[inferred]` |
 | **Notice** | unusual spending, very many children | dismissed |
 
 The first four are waited for by somebody; the others only tell. A child sends its question to its orchestrator, not to the inbox: the

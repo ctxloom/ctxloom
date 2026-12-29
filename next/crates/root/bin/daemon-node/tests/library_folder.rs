@@ -6,11 +6,10 @@ mod common;
 use common::*;
 use runner_wire::wire::WhatToStart;
 use runner_wire::{RunnerAsks as _, ToStart};
-use runner_wire_nats::NatsAsks;
 use worker_ports::{CallId, OpenWorker, PersonKeeper as _};
 
 async fn loadout_of(world: &World, worker: &str) -> words::wire::Loadout {
-    let asks = NatsAsks::new(world.nats().client().await, worker);
+    let asks = world.asks(worker).await;
     let ToStart::Order(order) = asks
         .what_to_start(WhatToStart {
             run: format!("{worker}.1"),

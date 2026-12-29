@@ -9,7 +9,6 @@ use std::time::Duration;
 use common::*;
 use runner_wire::wire::{CloseChild, OpenChild, SendMessage, StopChild, WhatToStart};
 use runner_wire::{AskError, Refusal, RunnerAsks as _, ToStart};
-use runner_wire_nats::NatsAsks;
 use worker_ports::{
     CallId, OpenWorker, PersonFailure, PersonKeeper as _, ResumeWorker, SendTo, StateKind, Way,
 };
@@ -108,7 +107,7 @@ async fn a_one_off_request_is_opened_for_its_run_given_the_request_and_is_in_no_
     assert!(rows.is_empty(), "{rows:?}");
     // The runner is given the request, as its first message, from the person.
     let run = started.run.to_string();
-    let asks = NatsAsks::new(world.nats().client().await, started.worker.as_str());
+    let asks = world.asks(started.worker.as_str()).await;
     let ToStart::Order(order) = asks
         .what_to_start(WhatToStart { run })
         .await
@@ -572,7 +571,7 @@ async fn a_crash_of_a_persons_run_leaves_nothing_in_the_inbox_and_the_message_go
     let node = world.start().await;
     let (person_worker, run) = open_terminal(&node, "own", "planner").await;
     let (boss, boss_run) = open_terminal(&node, "boss", "planner").await;
-    let boss_door = NatsAsks::new(world.nats().client().await, &boss);
+    let boss_door = world.asks(&boss).await;
     let mut runner = Runner::start(&world, "runner.db").await;
     // The runs are served: a message to a run that nobody serves WAITS (angzarr d6363c09), and nothing is quiet while it does.
     runner.listen(&run).await;
@@ -666,7 +665,7 @@ async fn a_hand_over_that_is_told_after_its_run_ended_changes_nothing() {
     let node = world.start().await;
     let (person_worker, run) = open_terminal(&node, "own", "planner").await;
     let (boss, boss_run) = open_terminal(&node, "boss", "planner").await;
-    let boss_door = NatsAsks::new(world.nats().client().await, &boss);
+    let boss_door = world.asks(&boss).await;
     let mut runner = Runner::start(&world, "runner.db").await;
     // The runs are served: a message to a run that nobody serves WAITS (angzarr d6363c09), and nothing is quiet while it does.
     runner.listen(&run).await;
@@ -754,7 +753,7 @@ async fn a_late_hand_over_of_a_message_that_the_next_run_was_given_tells_its_sen
     let node = world.start().await;
     let (person_worker, run) = open_terminal(&node, "own", "planner").await;
     let (boss, _) = open_terminal(&node, "boss", "planner").await;
-    let boss_door = NatsAsks::new(world.nats().client().await, &boss);
+    let boss_door = world.asks(&boss).await;
     let runner = Runner::start(&world, "runner.db").await;
     let _lock = world.take(&person_worker);
     runner.connected(&person_worker, &run, pid()).await;
@@ -896,7 +895,7 @@ async fn the_runner_is_given_the_loadout_the_conversation_and_the_texts_and_none
     let (boss, _) = open_terminal(&node, "boss", "planner").await;
     let child = open_child(&world, &boss, "c1", "dev").await;
     let run = format!("{child}.1");
-    let asks = NatsAsks::new(world.nats().client().await, &child);
+    let asks = world.asks(&child).await;
     let ToStart::Order(order) = asks
         .what_to_start(WhatToStart { run: run.clone() })
         .await
@@ -930,6 +929,8 @@ async fn the_runner_is_given_the_loadout_the_conversation_and_the_texts_and_none
     wait_for_event(&node, &child, "RunEnded", 1).await;
     world.advance(FIRST_WAIT + Duration::from_secs(1));
     wait_for_event(&node, &child, "RunWished", 2).await;
+    // The next run's runner has a key of its own: the first run's ended with it.
+    let asks = world.asks_run(&child, &format!("{child}.2")).await;
     let ToStart::Order(next) = asks
         .what_to_start(WhatToStart {
             run: format!("{child}.2"),
@@ -964,8 +965,8 @@ async fn an_agent_stops_and_closes_its_own_children_and_nobody_elses() {
     let child = open_child(&world, &boss, "c1", "dev").await;
     let mut runner = Runner::start(&world, "runner.db").await;
     runner.listen(&format!("{child}.1")).await;
-    let mine = NatsAsks::new(world.nats().client().await, &boss);
-    let theirs = NatsAsks::new(world.nats().client().await, &other);
+    let mine = world.asks(&boss).await;
+    let theirs = world.asks(&other).await;
     let refused = theirs
         .stop_child(
             "s1".to_owned(),
@@ -1024,7 +1025,7 @@ async fn an_agent_that_closes_a_child_is_told_where_its_worktree_is_kept() {
     // No run lives: its runner never connected and exits, so that the close is final at once.
     world.runners.exit(&format!("{child}.1"));
     wait_for_event(&node, &child, "RunEnded", 1).await;
-    let mine = NatsAsks::new(world.nats().client().await, &boss);
+    let mine = world.asks(&boss).await;
     let closed = mine
         .close_child(
             "close-1".to_owned(),
@@ -1120,7 +1121,7 @@ async fn a_child_that_is_refused_after_its_worktree_was_made_leaves_none_and_a_r
         .config
         .claim_prompts_on
         .store(false, std::sync::atomic::Ordering::SeqCst);
-    let asks = NatsAsks::new(world.nats().client().await, &boss);
+    let asks = world.asks(&boss).await;
     let ask = || OpenChild {
         role: "bold".to_owned(),
         task: "x".to_owned(),
@@ -1134,12 +1135,16 @@ async fn a_child_that_is_refused_after_its_worktree_was_made_leaves_none_and_a_r
         );
     }
     assert_eq!(world.trees.made().len(), 1, "one tree for the one call");
+    // The tree that was made goes again. The repeat is answered by the daemon's own rule of the call (no second tree is made), and finds
+    // the tree gone: what is closed is that one tree, however often the daemon looks at it.
+    let closed: std::collections::BTreeSet<String> = world.trees.closed().into_iter().collect();
     assert_eq!(
-        world.trees.closed().len(),
+        closed.len(),
         1,
         "the tree that was made goes again: {:?}",
         world.trees.closed()
     );
+    assert_eq!(closed, world.trees.made().into_iter().collect());
     node.shutdown().await;
 }
 
@@ -1157,7 +1162,9 @@ async fn what_was_left_out_of_a_childs_tree_is_told_to_its_orchestrator_in_the_a
     let (boss, boss_run) = open_terminal(&node, "boss", "planner").await;
     let mut runner = Runner::start(&world, "runner.db").await;
     runner.listen(&boss_run).await;
-    let answer = NatsAsks::new(world.nats().client().await, &boss)
+    let answer = world
+        .asks(&boss)
+        .await
         .open_child(
             "c1".to_owned(),
             OpenChild {
@@ -1225,7 +1232,7 @@ async fn a_one_off_request_is_an_unknown_worker_to_every_command_and_agent_but_i
         .expect("opened");
     let hidden = started.worker.clone();
     let run = started.run.to_string();
-    let mine = NatsAsks::new(world.nats().client().await, &boss);
+    let mine = world.asks(&boss).await;
     let sent = mine
         .send_message(
             "m1".to_owned(),

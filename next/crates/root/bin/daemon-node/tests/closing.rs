@@ -6,7 +6,6 @@ mod common;
 use common::*;
 use runner_wire::wire::OpenChild;
 use runner_wire::{AskError, Refusal as WireRefusal, RunnerAsks as _};
-use runner_wire_nats::NatsAsks;
 use worker_ports::{CallId, PersonFailure, PersonKeeper as _, Refusal};
 
 async fn quiet(node: &Node) {
@@ -106,7 +105,7 @@ async fn a_child_that_is_being_started_when_the_close_begins_is_closed_with_the_
     let boss = open_child(&world, &person, "c0", "dev").await;
     quiet(&node).await;
     world.moments.hold("tree-made").expect("held");
-    let asks = NatsAsks::new(world.nats().client().await, &boss);
+    let asks = world.asks(&boss).await;
     let opening = tokio::spawn(async move {
         asks.open_child(
             "late".to_owned(),
@@ -160,7 +159,7 @@ async fn a_child_that_is_started_after_the_close_is_refused() {
     })
     .await
     .expect("closed");
-    let asks = NatsAsks::new(world.nats().client().await, &boss);
+    let asks = world.asks(&boss).await;
     let refused = asks
         .open_child(
             "late".to_owned(),

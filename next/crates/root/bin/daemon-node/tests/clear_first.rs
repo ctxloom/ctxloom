@@ -9,7 +9,6 @@ use common::*;
 use run::domain::RunRoot;
 use runner_wire::wire::SendMessage;
 use runner_wire::RunnerAsks as _;
-use runner_wire_nats::NatsAsks;
 use worker_ports::{CallId, PersonKeeper as _};
 use worker_rules::run_root;
 
@@ -61,7 +60,9 @@ async fn a_turn_that_ends_after_the_clear_was_answered_hands_nothing_to_the_old_
         .await
         .expect("a turn");
     // A message waits for the turn that runs.
-    NatsAsks::new(world.nats().client().await, &planner)
+    world
+        .asks(&planner)
+        .await
         .send_message(
             "m1".to_owned(),
             SendMessage {

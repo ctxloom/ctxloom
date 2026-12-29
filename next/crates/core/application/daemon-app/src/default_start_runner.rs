@@ -73,6 +73,19 @@ impl StartRunner for DefaultStartRunner {
         _: &ReactorContext,
     ) -> Result<Verdict<Outputs<StartRunnerSends>>, Bug> {
         let work = self.work()?;
+        // The run's key comes first, whoever starts the runner (the person's own process does, for a terminal's run): a runner that
+        // starts before it finds nothing and asks again. What ended or is closing needs none. A key that cannot be made holds the
+        // event, to be told again.
+        let facts = work.facts(worker_of(&event.run)).await?;
+        if !facts.ended.contains(&event.run) && !facts.closed {
+            work.outside
+                .door
+                .ensure_key(worker_of(&event.run), &event.run)
+                .map_err(|e| {
+                    work.log("the key of a run could not be made", e);
+                    Bug::new("the key of a run could not be made")
+                })?;
+        }
         Ok(match self.reason(work, &event.run).await? {
             Some(_) => Verdict::Skip(nothing()),
             None => Verdict::Deliver,

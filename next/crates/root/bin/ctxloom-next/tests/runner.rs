@@ -28,13 +28,14 @@ use futures::future::BoxFuture;
 use next_acceptance::agent_handle::AgentHandle;
 use run::domain::RunClient;
 use runner_app::ids;
+use runner_door::{RunDoorKeys, RunnersDoor};
 use runner_wire::wire;
 use runner_wire::{DaemonAnswers, Refusal, ToStart, Who};
-use runner_wire_nats::{announce, serve, Serving};
 use serde_json::json;
 use test_dir::TestDir;
 use worker::default_worker::DefaultWorker;
 use worker_bus::{client_options, Bus, Expected, KeyFile, Keys as _, Pings};
+use worker_ports::RunDoor as _;
 use worker_ports::{RunId, WorkerName};
 use worker_test_support::{TestMoments, TEST_HOME_VARIABLE};
 
@@ -233,7 +234,9 @@ struct World {
     daemon: Arc<Scripted>,
     worker_app: Arc<Shop>,
     client: async_nats::Client,
-    serving: Option<Serving>,
+    /// The keys of the runs and their records, and the runners' door once the daemon is up.
+    keys: Arc<RunDoorKeys>,
+    serving: Option<RunnersDoor>,
     receiving: Option<(
         angzarr_embedded::angzarr_bus::StopHandle,
         tokio::task::JoinHandle<()>,
@@ -261,11 +264,19 @@ impl World {
     /// The daemon's side up: the worker listens, the scripted daemon answers, and it says so.
     async fn serve(&mut self) {
         self.listen().await;
-        let serving = serve(self.client.clone(), self.daemon.clone())
-            .await
-            .expect("the daemon serves");
-        self.serving = Some(serving);
-        announce(&self.client).await.expect("announced");
+        let door = runner_door::open(
+            self.keys.keys(),
+            self.daemon.clone(),
+            std::time::SystemTime::now(),
+            |door| door,
+        )
+        .await
+        .expect("the daemon serves");
+        // The address and the certificate are written into the records of the runs, which the runners read anew at each attempt.
+        self.keys
+            .opened(&door.endpoint(), door.cert().clone())
+            .expect("the records");
+        self.serving = Some(door);
     }
 
     async fn listen(&mut self) {
@@ -291,12 +302,12 @@ impl World {
     /// The worker listens again and the daemon says so.
     async fn resume_worker(&mut self) {
         self.listen().await;
-        announce(&self.client).await.expect("announced");
     }
 
     /// A world whose daemon is not up: nothing answers the runner's request, nobody listens for its facts.
     async fn start_away(name: &str) -> World {
         let dir = TestDir::new(name);
+        let dir_path = dir.path().to_path_buf();
         let data = dir.path().join("data");
         let keys = Arc::new(KeyFile::new(fs(), &data.join("bus").join("key")));
         let bus = Bus::new(
@@ -353,6 +364,21 @@ impl World {
             daemon,
             worker_app,
             client,
+            keys: Arc::new(RunDoorKeys::new(
+                fs(),
+                worker_host::Places::at(dir_path.join("data"))
+                    .expect("the data directory")
+                    .runner_doors_dir(),
+                Arc::new(|| {
+                    use std::sync::atomic::{AtomicU32, Ordering};
+                    static KEYS: AtomicU32 = AtomicU32::new(1);
+                    let mut key = [7u8; 32];
+                    key[..4].copy_from_slice(&KEYS.fetch_add(1, Ordering::SeqCst).to_be_bytes());
+                    key[4..8].copy_from_slice(&std::process::id().to_be_bytes());
+                    Ok(key)
+                }),
+                std::process::id(),
+            )),
             serving: None,
             receiving: None,
             children: Vec::new(),
@@ -371,6 +397,8 @@ impl World {
 
     /// The runner of `run`, a process, its output where the test can read it.
     fn runner(&mut self, run: &str) -> usize {
+        // The key of the run, as the daemon makes it when the run is wished (the first run's was made when the worker was opened).
+        self.keys.ensure_key(WORKER, run).expect("the run's key");
         let log = self.dir.path().join(format!("{run}.log"));
         let out = fs()
             .open(&log, file_system::Open::Append(os::Mode::FILE))
@@ -487,6 +515,8 @@ impl World {
             .await
             .expect("the worker opens");
         assert!(sent.accepted().is_some(), "the worker refused to open");
+        // The key of the run, as the daemon makes it when the run is wished.
+        self.keys.ensure_key(WORKER, run).expect("the run's key");
     }
 
     fn moments(&self) -> TestMoments {
@@ -533,7 +563,7 @@ impl World {
     async fn end(mut self) {
         self.pause_worker().await;
         if let Some(serving) = self.serving.take() {
-            serving.stop().await;
+            let _ = serving.stop_within(Duration::from_secs(1)).await;
         }
         self.worker_app.shutdown(WITHIN).await;
     }

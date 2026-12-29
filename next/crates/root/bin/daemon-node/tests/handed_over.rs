@@ -8,7 +8,6 @@ use common::*;
 use run::domain::{MessageHandedOver, TurnEnded, TurnStarted};
 use runner_wire::wire::SendMessage;
 use runner_wire::RunnerAsks as _;
-use runner_wire_nats::NatsAsks;
 
 async fn quiet(node: &Node) {
     let app = std::sync::Arc::clone(&node.daemon().app);
@@ -39,7 +38,7 @@ async fn a_message_whose_turn_the_runners_record_holds_as_finished_is_not_told_a
     let lock = world.take(&person);
     runner.connected(&person, &run, pid()).await;
     quiet(&node).await;
-    let asks = NatsAsks::new(world.nats().client().await, &child);
+    let asks = world.asks(&child).await;
     asks.send_message(
         "m1".to_owned(),
         SendMessage {
@@ -118,7 +117,7 @@ async fn told_of_loss(began_the_turn: bool) {
     runner.connected(&person, &run, pid()).await;
     quiet(&node).await;
     // The child writes to the person's worker, which accepts it and posts it to its run.
-    let asks = NatsAsks::new(world.nats().client().await, &child);
+    let asks = world.asks(&child).await;
     asks.send_message(
         "m1".to_owned(),
         SendMessage {

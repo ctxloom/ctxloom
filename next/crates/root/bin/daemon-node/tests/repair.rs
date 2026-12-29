@@ -14,7 +14,6 @@ use daemon_app::domain::{PolicyContext, ReactorContext, StartRunner as _, Verdic
 use daemon_app::work::Work;
 use runner_wire::wire::OpenChild;
 use runner_wire::RunnerAsks as _;
-use runner_wire_nats::NatsAsks;
 use std::path::PathBuf;
 use worker_ports::{
     CallId, End, PersonFailure, PersonKeeper as _, Refusal, ResumeWorker, SendTo, StateKind, Way,
@@ -705,7 +704,7 @@ async fn a_closed_worker_is_refused_by_resume_send_stop_and_close_alike() {
             .map(|_| ()),
     );
     // And to its orchestrator's agent, over the bus: closed, not unknown.
-    let asks = NatsAsks::new(world.nats().client().await, &planner);
+    let asks = world.asks(&planner).await;
     let _ = asks
         .open_child(
             "unused".to_owned(),

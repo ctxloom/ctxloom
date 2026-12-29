@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use runner_app::tail::{tell, Held, Tail};
-use runner_wire_nats::NatsAsks;
+use runner_wire::RunnerAsks;
 
 use super::notices::Listener;
 use tokio::sync::Notify;
@@ -23,12 +23,10 @@ pub struct Telling {
 impl Telling {
     /// Starts telling as `worker`.
     pub async fn start(
-        nats: &async_nats::Client,
-        worker: &str,
+        asks: Arc<dyn RunnerAsks>,
         tail: Arc<Tail>,
         mut hearing: Listener,
     ) -> Option<Telling> {
-        let asks = NatsAsks::new(nats.clone(), worker.to_owned());
         let stop = Arc::new(Notify::new());
         let ending = Arc::clone(&stop);
         let mut changes = tail.changes();
@@ -36,7 +34,7 @@ impl Telling {
             let mut held = Held::default();
             loop {
                 // A refusal or an absent daemon leaves it unsent: the next growth of the tail, or the daemon's notice, tells it.
-                let _ = tell(&asks, &tail, &mut held).await;
+                let _ = tell(asks.as_ref(), &tail, &mut held).await;
                 tokio::select! {
                     changed = changes.changed() => if changed.is_err() { return },
                     notice = hearing.next() => {
@@ -44,7 +42,7 @@ impl Telling {
                         held.forget();
                     }
                     () = ending.notified() => {
-                        let _ = tokio::time::timeout(LAST_TELLING, tell(&asks, &tail, &mut held)).await;
+                        let _ = tokio::time::timeout(LAST_TELLING, tell(asks.as_ref(), &tail, &mut held)).await;
                         return;
                     }
                 }

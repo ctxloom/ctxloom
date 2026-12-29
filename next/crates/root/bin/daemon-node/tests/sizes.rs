@@ -7,7 +7,6 @@ use common::*;
 use runner_wire::limits::{TEXT_LIMIT, WAITING_LIMIT};
 use runner_wire::wire::{OpenChild, SendMessage, WhatToStart};
 use runner_wire::{AskError, Refusal, RunnerAsks as _, ToStart};
-use runner_wire_nats::NatsAsks;
 use worker_ports::{
     CallId, OpenWorker, PersonFailure, PersonKeeper as _, Refusal as Said, SendTo, Way,
 };
@@ -98,7 +97,7 @@ async fn an_agents_message_and_task_over_the_limit_are_refused_and_no_worktree_i
     let node = world.start().await;
     let (boss, _) = open_terminal(&node, "boss", "planner").await;
     let child = open_child(&world, &boss, "c1", "dev").await;
-    let asks = NatsAsks::new(world.nats().client().await, &boss);
+    let asks = world.asks(&boss).await;
     for size in [TEXT_LIMIT + 1, 3 * 1024 * 1024] {
         let refused = asks
             .send_message(
@@ -149,7 +148,7 @@ async fn an_agents_message_and_task_over_the_limit_are_refused_and_no_worktree_i
         .await
         .expect("a task of the limit opens a child")
         .worker;
-    let theirs = NatsAsks::new(world.nats().client().await, &second);
+    let theirs = world.asks(&second).await;
     let ToStart::Order(order) = theirs
         .what_to_start(WhatToStart {
             run: format!("{second}.1"),
@@ -223,7 +222,7 @@ async fn waiting_messages_that_are_each_allowed_are_refused_at_their_limit_toget
         .await
         .expect("a repeat is the same message");
 
-    let asks = NatsAsks::new(world.nats().client().await, &child);
+    let asks = world.asks(&child).await;
     let ToStart::Order(order) = asks
         .what_to_start(WhatToStart {
             run: format!("{child}.1"),

@@ -69,6 +69,20 @@ fn done(operated: Operated) -> Result<(), ChangeError> {
     }
 }
 
+/// Whether a step puts something in the place of what an earlier step took away: such a sequence is made whole or not at all, and
+/// is taken back from the slot when its end is not reached, never forward from what is left.
+pub fn replaces(steps: &[Step]) -> bool {
+    let mut taken = false;
+    for step in steps {
+        match step {
+            Step::Trash { .. } => taken = true,
+            _ if taken => return true,
+            _ => {}
+        }
+    }
+    false
+}
+
 /// A change to make in `tree`: the lock is held by the caller.
 pub struct Making<'a> {
     pub ops: &'a dyn Operations,
@@ -117,13 +131,54 @@ impl Making<'_> {
             let operated = self
                 .ops
                 .operate(self.tree(), self.request_id, &step.operation(), &at)
-                .map_err(|why| failed(path_of(step), &why))?;
-            done(operated)?;
+                .map_err(|why| failed(path_of(step), &why))
+                .and_then(done);
+            if let Err(refused) = operated {
+                // A sequence that put the old away to make room for the new, and could not make the new: the old goes back.
+                if n > 0 && replaces(&shaped.steps) {
+                    self.restore(&shaped.steps)?;
+                }
+                return Err(refused);
+            }
             self.moments.at(Moment::Made(n));
         }
         self.moments.at(Moment::Stepped);
         self.purge()?;
         Ok(shaped.touches())
+    }
+
+    /// What the steps took away put back from the request's trash slot, and the slot purged: the way back of a sequence that put
+    /// something in the place of what it took, when the end was not reached. What is back already is left, so it can be made twice.
+    pub fn restore(&self, steps: &[Step]) -> Result<(), ChangeError> {
+        let slot = format!("{}/{}", ctxloom_ports::TRASH_DIR, self.request_id);
+        for step in steps {
+            let Step::Trash { path, bases } = step else {
+                continue;
+            };
+            let in_slot = |rel: &str| format!("{slot}/{rel}");
+            let move_back = Operation::Move {
+                from: in_slot(path),
+                to: path.clone(),
+                into: None,
+                bases: bases
+                    .iter()
+                    .map(|b| ctxloom_ports::Base {
+                        path: in_slot(&b.path),
+                        oid: b.oid.clone(),
+                    })
+                    .collect(),
+            };
+            let operated = self
+                .ops
+                .operate(self.tree(), self.request_id, &move_back, &|_| {})
+                .map_err(|why| failed(path, &why))?;
+            match operated {
+                // Missing: nothing in the slot, so it was never taken or is back already.
+                Operated::Done | Operated::Missing { .. } => {}
+                other => return done(other),
+            }
+        }
+        self.purge()
     }
 
     /// The request's trash slot removed whole: a removal leaves no trash.

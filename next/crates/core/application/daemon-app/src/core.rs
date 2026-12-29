@@ -349,6 +349,29 @@ impl Core {
         }
     }
 
+    /// What the library says of the folder where a child will work: the notes of a start there, which the admission of the role alone
+    /// cannot see (a worktree whose settings were not shown). The opening's own notes stand for what is no child, and where the role
+    /// cannot be admitted for that folder now.
+    async fn notes_where_it_works(
+        &self,
+        (role, library_folder, folder): (&str, &std::path::Path, &str),
+        opening: &Opening,
+        admitted: &Admitted,
+    ) -> Vec<String> {
+        let config = &self.work.outside.config;
+        match opening {
+            Opening::Child { .. } => config
+                .admit_working(
+                    role,
+                    library_folder,
+                    std::path::Path::new(folder),
+                    opening.degraded(),
+                )
+                .map_or_else(|_| admitted.notes.clone(), |a| a.notes),
+            _ => admitted.notes.clone(),
+        }
+    }
+
     /// Opens a worker under a call: once, however often the call is repeated. A call whose worker is open (and perhaps closed since)
     /// is answered from the worker's record: no tree is made and no command is sent. A tree is given back only if this call made it,
     /// which is when the name was free: the folder of a name that is taken is its owner's.
@@ -397,16 +420,11 @@ impl Core {
                 &branch,
                 &library_folder.display().to_string(),
             );
-            loadout.notes = child_notes(&opening, &name, &notice, &admitted);
-            let (kind, orchestrator, title) = match &opening {
-                Opening::Terminal { title, .. } => (Kind::Terminal, String::new(), title.clone()),
-                Opening::OneOff { .. } => (Kind::OneOff, String::new(), String::new()),
-                Opening::Child {
-                    orchestrator,
-                    title,
-                    ..
-                } => (Kind::Child, orchestrator.clone(), title.clone()),
-            };
+            let notes_here = self
+                .notes_where_it_works((role, &library_folder, &folder), &opening, &admitted)
+                .await;
+            loadout.notes = child_notes(&opening, &name, &notice, &admitted, &notes_here);
+            let (kind, orchestrator, title) = kind_of(&opening);
             let sent = worker::domain::WorkerClient::new(shop.clone())
                 .open_worker(root(&name))
                 .name(name.clone())
@@ -435,7 +453,7 @@ impl Core {
                         name,
                         admitted: admitted.clone(),
                         loadout,
-                        notice: [notice, admitted.notes.clone()].concat(),
+                        notice: [notice, notes_here.clone()].concat(),
                     });
                 }
                 Answer::Refused(OpenWorkerRefuses::NameTaken(_)) => {
@@ -566,6 +584,19 @@ impl Core {
     }
 }
 
+/// What kind of worker an opening makes, who its orchestrator is, and its title.
+fn kind_of(opening: &Opening) -> (Kind, String, String) {
+    match opening {
+        Opening::Terminal { title, .. } => (Kind::Terminal, String::new(), title.clone()),
+        Opening::OneOff { .. } => (Kind::OneOff, String::new(), String::new()),
+        Opening::Child {
+            orchestrator,
+            title,
+            ..
+        } => (Kind::Child, orchestrator.clone(), title.clone()),
+    }
+}
+
 /// What the orchestrator of the child `name` is told of how it was opened, one thing to a line.
 /// Kept with the child, so that the answer of its orchestrator's tool is the same when the call is repeated.
 fn child_notes(
@@ -573,11 +604,12 @@ fn child_notes(
     name: &str,
     notice: &[String],
     admitted: &Admitted,
+    said: &[String],
 ) -> Vec<String> {
     if !matches!(opening, Opening::Child { .. }) {
         return Vec::new();
     }
-    let mut notes = [notice, admitted.notes.as_slice()].concat();
+    let mut notes = [notice, said].concat();
     if admitted.prompts_off {
         notes.push(format!(
             "{name} runs with its permission prompts off: the setting allows it on the host"

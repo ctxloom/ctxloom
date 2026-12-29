@@ -88,6 +88,13 @@ pub enum NextError {
     NoProjectHere { folder: String },
     /// The person did not say yes: the project is not trusted, and nothing was changed.
     NotTrusted { project: String },
+    /// The project holds more program files than are read: what is shown is not all of it, so no yes is asked.
+    TrustPartlyRead {
+        project: String,
+        found: usize,
+        folder: String,
+        held: usize,
+    },
     /// What a command printed could not be written to standard output.
     OutputFailed { ext_err_txt: String },
     /// A search was asked for nothing: no word and no tag.
@@ -140,6 +147,7 @@ impl Diagnostic for NextError {
             Self::TrustTerminal { .. } => code!("trust-terminal"),
             Self::NoProjectHere { .. } => code!("no-project-here"),
             Self::NotTrusted { .. } => code!("not-trusted"),
+            Self::TrustPartlyRead { .. } => code!("trust-partly-read"),
             Self::OutputFailed { .. } => code!("output-failed"),
             Self::SearchNothing => code!("search-nothing"),
             Self::NoSuchItem { .. } => code!("no-such-item"),
@@ -221,6 +229,17 @@ impl Diagnostic for NextError {
             Self::TrustByAgent { variable } => vec![("variable", variable.as_str().into())],
             Self::NoProjectHere { folder } => vec![("folder", folder.as_str().into())],
             Self::NotTrusted { project } => vec![("project", project.as_str().into())],
+            Self::TrustPartlyRead {
+                project,
+                found,
+                folder,
+                held,
+            } => vec![
+                ("project", project.as_str().into()),
+                ("found", found.to_string().into()),
+                ("folder", folder.as_str().into()),
+                ("held", held.to_string().into()),
+            ],
             Self::TestHome { path, ext_err_txt } => vec![
                 ("path", path.as_str().into()),
                 ("ext_err_txt", ext_err_txt.as_str().into()),
@@ -392,6 +411,12 @@ fn earlier_samples() -> Vec<Box<dyn Diagnostic>> {
         }),
         Box::new(NextError::NotTrusted {
             project: some("/work/p/.ctxloom"),
+        }),
+        Box::new(NextError::TrustPartlyRead {
+            project: some("/work/p/.ctxloom"),
+            found: 3,
+            folder: some(".claude/commands"),
+            held: 2,
         }),
         Box::new(NextError::TestHome {
             path: some("/t"),

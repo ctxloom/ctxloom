@@ -12,7 +12,7 @@ use ctxloom_ports::{Base, Operated, Operation};
 use file_system::Fs;
 use serde_json::{json, Value};
 
-use super::apply::Making;
+use super::apply::{replaces, Making};
 use super::error::ChangeError;
 use super::shape::{content_id, Lands, Shaped, Step, Touch};
 
@@ -92,6 +92,7 @@ impl Intent {
             path: path.display().to_string(),
             why: why.to_string(),
         };
+        Self::clear(fs, Path::new(&self.tree))?;
         if let Some(dir) = path.parent() {
             fs.create_dir_all(dir, os::Mode::DIR).map_err(failed)?;
         }
@@ -159,29 +160,77 @@ impl Intent {
         })
     }
 
-    /// The intents a tree holds: those that a kill left. One that cannot be read is dropped: it names nothing that can be made good.
-    pub fn pending(fs: &dyn Fs, tree: &Path) -> Vec<Intent> {
-        let Ok(entries) = fs.read_dir(&tree.join(DIR)) else {
-            return Vec::new();
+    /// Whether `state/intents` of the tree is there to be looked at: a link at `state` or at `state/intents` is refused, and none there
+    /// is `false`.
+    fn clear(fs: &dyn Fs, tree: &Path) -> Result<bool, ChangeError> {
+        for at in [tree.join("state"), tree.join(DIR)] {
+            match fs.symlink_metadata(&at) {
+                Ok(meta) if meta.kind == file_system::Kind::Symlink => {
+                    return Err(ChangeError::Failed {
+                        path: at.display().to_string(),
+                        why: "it is a link; ctxloom does not follow a link in its own state"
+                            .to_string(),
+                    })
+                }
+                Ok(_) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+                Err(e) => {
+                    return Err(ChangeError::Failed {
+                        path: at.display().to_string(),
+                        why: e.to_string(),
+                    })
+                }
+            }
+        }
+        Ok(true)
+    }
+
+    /// The intents a tree holds: those that a kill left. A link at `state` or `state/intents` is refused before anything is listed, since
+    /// a cloned project can point it at a folder of the person's own. Only a regular file named `<id>.json` that does not read is removed
+    /// (it names nothing that can be made good); every other entry is left where it is and named in [`Pending::left`].
+    pub fn pending(fs: &dyn Fs, tree: &Path) -> Result<Pending, ChangeError> {
+        let dir = tree.join(DIR);
+        if !Self::clear(fs, tree)? {
+            return Ok(Pending::default());
+        }
+        let Ok(entries) = fs.read_dir(&dir) else {
+            return Ok(Pending::default());
         };
-        let mut found = Vec::new();
+        let mut pending = Pending::default();
         for entry in entries {
-            let path = tree.join(DIR).join(&entry.name);
+            let name = entry.name.to_string_lossy().into_owned();
+            let path = dir.join(&entry.name);
+            let ours = name.ends_with(".json")
+                && fs
+                    .symlink_metadata(&path)
+                    .is_ok_and(|meta| meta.kind == file_system::Kind::File);
+            if !ours {
+                pending.left.push(name);
+                continue;
+            }
             let read = fs
                 .read(&path)
                 .ok()
                 .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
                 .and_then(|value| Intent::from_json(&value));
             match read {
-                Some(intent) => found.push(intent),
+                Some(intent) => pending.found.push(intent),
                 None => {
                     let _ = fs.remove_file(&path);
                 }
             }
         }
-        found.sort_by(|a, b| a.id.cmp(&b.id));
-        found
+        pending.found.sort_by(|a, b| a.id.cmp(&b.id));
+        Ok(pending)
     }
+}
+
+/// What a tree's intent folder held.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Pending {
+    pub found: Vec<Intent>,
+    /// Entries that are not an intent of ours: left alone, and said.
+    pub left: Vec<String>,
 }
 
 /// What settling an intent found.
@@ -210,6 +259,18 @@ pub fn settle(making: &Making<'_>, intent: &Intent) -> Result<Settled, ChangeErr
         path: path.to_string(),
         why: worker_cli::plain::line(&crate::messages::say(why.as_ref())),
     };
+    // A sequence that puts something in the place of what it took away goes forward only when it came to its end; else the old goes back.
+    let replacing = replaces(&intent.steps);
+    let placed = intent
+        .touches
+        .iter()
+        .filter(|t| !t.after.is_empty())
+        .all(|t| measure(making.fs, tree, &t.file) == t.after);
+    if replacing && !placed {
+        making.restore(&intent.steps)?;
+        let _ = making.ops.sweep_staging(&tree_text);
+        return Ok(measured(making, intent));
+    }
     // A sequence that was cut after its first trash is gone as far as it went: what is still there, as it was read, goes too.
     let started = intent.touches.iter().any(|t| {
         !t.before.is_empty() && t.after.is_empty() && measure(making.fs, tree, &t.file).is_empty()
@@ -243,6 +304,12 @@ pub fn settle(making: &Making<'_>, intent: &Intent) -> Result<Settled, ChangeErr
         .purge_slot(&tree_text, &intent.id)
         .map_err(|why| failed("state/trash", &why))?;
     let _ = making.ops.sweep_staging(&tree_text);
+    Ok(measured(making, intent))
+}
+
+/// What the intent's files are now, and whether that is what the change meant.
+fn measured(making: &Making<'_>, intent: &Intent) -> Settled {
+    let tree = making.tree;
     let touches: Vec<Touch> = intent
         .touches
         .iter()
@@ -258,7 +325,7 @@ pub fn settle(making: &Making<'_>, intent: &Intent) -> Result<Settled, ChangeErr
             .iter()
             .zip(&touches)
             .all(|(meant, now)| meant.after == now.after);
-    Ok(Settled { made, touches })
+    Settled { made, touches }
 }
 
 #[cfg(test)]

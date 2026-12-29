@@ -191,18 +191,23 @@ fn profile_hook_of(materials: &Materials, item: &Item) -> Option<AuthoredHook> {
         .get(at.parse::<usize>().ok()?.checked_sub(1)?)?;
     Some(AuthoredHook {
         moment: moment.to_owned(),
-        hook: Hook {
-            kind: hook.kind.clone(),
-            command: hook.command.clone(),
-            args: hook.args.clone(),
-            prompt: hook.prompt.clone(),
-            timeout: hook.timeout,
-            is_async: hook.is_async,
-            tool: hook.tool.clone(),
-            matcher: String::new(),
-            on_failure: None,
-        },
+        hook: surface_hook(hook),
     })
+}
+
+/// A hook of a profile as the program is handed it: the one function that the launch and an import's yes both use.
+pub(crate) fn surface_hook(hook: &library::model::Hook) -> Hook {
+    Hook {
+        kind: hook.kind.clone(),
+        command: hook.command.clone(),
+        args: hook.args.clone(),
+        prompt: hook.prompt.clone(),
+        timeout: hook.timeout,
+        is_async: hook.is_async,
+        tool: hook.tool.clone(),
+        matcher: String::new(),
+        on_failure: None,
+    }
 }
 
 /// The lists for the items of `loadout` that are given, in the order they are given. An item that the library no longer has (the files

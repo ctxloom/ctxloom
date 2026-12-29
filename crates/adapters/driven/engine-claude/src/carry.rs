@@ -77,6 +77,8 @@ pub(crate) fn project_switch() -> engine_ports::ProjectSwitch {
             ".claude/settings.local.json".to_owned(),
             ".claude/".to_owned(),
         ],
+        // Claude Code keeps whole checkouts of the project, for the agents that it starts in them, here.
+        holds_checkouts: vec![".claude/worktrees/".to_owned()],
     }
 }
 

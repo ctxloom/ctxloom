@@ -713,6 +713,10 @@ fn a_script_in_a_skill_folder_of_the_projects_own_program_files_is_held_by_its_h
 
 /// Two programs that are no text read the same as text (every byte that is none becomes one sign): the bytes are what is hashed.
 #[test]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "a test writes bytes that are no text in its own folder"
+)]
 fn a_program_of_the_projects_own_that_is_no_text_is_held_by_its_bytes() {
     let dir = TestDir::new("shown-program-bytes");
     let folder = project(dir.path(), ROLE);

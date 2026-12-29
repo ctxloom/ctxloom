@@ -286,7 +286,17 @@ pub fn rfc3339_seconds(text: &str) -> Option<u64> {
     let mut d = date.split('-');
     let (year, month, day) = (number(d.next()?)?, number(d.next()?)?, number(d.next()?)?);
     let mut t = time.split(':');
-    let (hour, minute, second) = (number(t.next()?)?, number(t.next()?)?, number(t.next()?)?);
+    let (hour, minute) = (number(t.next()?)?, number(t.next()?)?);
+    // The seconds may have a part of a second (`40.5`, as the text of a `Timestamp` with nanoseconds is): the whole second counts.
+    let seconds = t.next()?;
+    let (whole, part) = match seconds.split_once('.') {
+        Some((whole, part)) => (whole, Some(part)),
+        None => (seconds, None),
+    };
+    let second = number(whole)?;
+    if part.is_some_and(|p| p.is_empty() || !p.bytes().all(|b| b.is_ascii_digit())) {
+        return None;
+    }
     if d.next().is_some()
         || t.next().is_some()
         || !(1..=12).contains(&month)

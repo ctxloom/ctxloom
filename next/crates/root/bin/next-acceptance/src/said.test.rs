@@ -132,3 +132,19 @@ fn a_worker_row_reads_its_times_from_the_one_form() {
     }));
     assert_eq!((row.at, row.until), (Some(100), Some(200)));
 }
+
+/// A time with a part of a second is a time too: ctxloom's clock has fractions, and the text of a `Timestamp` then has them. Read to
+/// its whole second, as the seconds that this driver was given before the one form of time were.
+#[test]
+fn a_time_with_a_part_of_a_second_is_read_to_its_second() {
+    assert_eq!(
+        rfc3339_seconds("2026-12-23T04:26:40.5Z"),
+        Some(1_798_000_000)
+    );
+    assert_eq!(
+        rfc3339_seconds("2026-12-23T04:26:40.123456789Z"),
+        Some(1_798_000_000)
+    );
+    assert_eq!(rfc3339_seconds("2026-12-23T04:26:40.Z"), None);
+    assert_eq!(rfc3339_seconds("2026-12-23T04:26:40.xZ"), None);
+}

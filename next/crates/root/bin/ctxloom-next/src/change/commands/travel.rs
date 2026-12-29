@@ -91,6 +91,18 @@ pub fn vet(bytes: &[u8]) -> Result<Vetted, ChangeError> {
             why: format!("longer than {MAX_PATH} bytes"),
         });
     }
+    // What `content-fs` asks of a path when it writes, asked here, before the old bundle is taken away to make room.
+    if let Some(bad) = unpacked
+        .entries
+        .iter()
+        .find(|e| !ctxloom_ports::is_plain_relative(&e.path) || e.path.contains('\0'))
+    {
+        return Err(ChangeError::ArchiveBadPath {
+            path: plain::line(&bad.path),
+            why: "a name that cannot be written on every file system (a device name, a trailing dot or space, a colon, an empty part)"
+                .to_string(),
+        });
+    }
     let paths: Vec<&str> = unpacked.entries.iter().map(|e| e.path.as_str()).collect();
     if let Some((first, second)) = case_clash(&paths) {
         return Err(ChangeError::ArchiveCase {

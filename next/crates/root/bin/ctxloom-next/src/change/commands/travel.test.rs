@@ -68,6 +68,25 @@ fn test_a_path_that_leads_out_is_refused_by_name() {
 }
 
 #[test]
+fn test_a_path_that_the_file_layer_would_refuse_is_refused_by_vet_by_name() {
+    // What `content-fs` refuses when it writes (after the old bundle is in the trash) is asked at the vet, before anything moves.
+    for path in [
+        "notes/con ",
+        "notes/aux.txt",
+        "notes/trailing.",
+        "notes/a:b",
+        "notes//twice",
+    ] {
+        let mut entries = house();
+        entries.push(entry(path, "x"));
+
+        let said = refused_with(&entries, "house");
+
+        assert!(said.contains(path.trim()), "{path}: {said}");
+    }
+}
+
+#[test]
 fn test_an_absolute_path_and_a_backslash_are_refused() {
     for path in ["/etc/passwd", "fragments\\evil.md"] {
         let mut entries = house();

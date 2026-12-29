@@ -85,3 +85,29 @@ fn what_changed_since_the_opening_is_said_by_item_and_what_is_the_same_is_not() 
     assert!(changed_since(&opened[..1], &now[..1]).is_empty());
     assert!(changed_since(&[], &now).is_empty());
 }
+
+#[test]
+fn only_what_was_given_at_the_opening_and_is_not_now_is_lost() {
+    let opened = [
+        given(Kind::Fragment, "testing", "a", State::Given),
+        given(Kind::Fragment, "naming", "b", State::Given),
+        given(Kind::Server, "search", "c", State::Given),
+        given(Kind::Command, "old", "d", State::Missing),
+    ]
+    .map(|i| record(&i));
+    let now = [
+        given(Kind::Fragment, "testing", "", State::Missing),
+        given(Kind::Fragment, "naming", "b2", State::Given),
+        given(Kind::Server, "search", "c", State::HeldBack),
+        given(Kind::Command, "old", "", State::Missing),
+    ];
+    let lost = lost_since(&opened, &now);
+    assert_eq!(lost.len(), 2, "{lost:?}");
+    assert!(lost.iter().any(|l| l.contains("fragment testing")));
+    assert!(lost
+        .iter()
+        .any(|l| l.contains("server search") && l.contains("held_back")));
+    // An edit, a thing that was never given and a record of nothing are no loss.
+    assert!(lost_since(&opened[1..2], &now[1..2]).is_empty());
+    assert!(lost_since(&[], &now).is_empty());
+}

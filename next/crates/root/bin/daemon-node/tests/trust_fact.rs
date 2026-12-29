@@ -51,6 +51,7 @@ async fn the_start_says_whether_the_project_is_trusted_as_the_daemon_decides_it_
     let state = |l: &words::wire::Loadout| {
         l.items
             .iter()
+            .filter(|i| i.kind == "server")
             .map(|i| (i.name.clone(), i.state.clone()))
             .collect::<Vec<_>>()
     };

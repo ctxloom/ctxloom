@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use angzarr_embedded::v1::Uuid;
-use angzarr_embedded::Timestamp;
+use angzarr_embedded::{SendOptions, Timestamp};
 use words::domain::Ending as RunEnding;
 use worker::domain::WorkerClient;
 use worker_ports::{At, WorkerName};
@@ -317,6 +317,7 @@ impl Work {
                 // Told to the worker by the runner itself, and not by the record of a run that never began.
                 Of::RecordDamaged => RunEnding::RecordDamaged,
                 Of::OldAgentRuns => RunEnding::OldAgentRuns,
+                Of::GuardLost => RunEnding::GuardLost,
                 Of::Limit | Of::Lost => RunEnding::Lost,
             };
             return WorkerClient::new(shop)
@@ -380,6 +381,24 @@ impl Work {
         }
     }
 
+    /// What the start of the run that lives says that the person is to know: the worker goes on without something. Told once, and it
+    /// stands in the person's inbox.
+    pub async fn tell_start_noted(&self, run: &str, text: &str) -> Result<(), String> {
+        let shop = self
+            .handle
+            .shop()
+            .ok_or_else(|| "the daemon has not started".to_owned())?;
+        let id = format!("start-noted-{run}");
+        WorkerClient::new(shop)
+            .record_start_noted(crate::shop::root(worker_of(run)))
+            .run(run)
+            .text(text)
+            .send_with(SendOptions::new(id.as_str(), LIMIT).wait_for([worker_list::INBOX]))
+            .await
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+
     /// A run that its runner could not begin (its record cannot be opened, or an agent of an earlier run cannot be ended) ended, never
     /// begun: told to its worker, once, as the runner tells it. The person reads `why` in the inbox.
     pub async fn tell_never_began(
@@ -417,6 +436,7 @@ impl Work {
             .handle
             .shop()
             .ok_or_else(|| "the daemon has not started".to_owned())?;
+        let id = format!("{kind}-{run}");
         WorkerClient::new(shop)
             .record_run_ended(crate::shop::root(worker_of(run)))
             .run(run)
@@ -426,7 +446,7 @@ impl Work {
             .at(stamp(self.outside.clock.now()))
             .limit_until(Timestamp::UNIX_EPOCH)
             .detail(why)
-            .send(&format!("{kind}-{run}"), LIMIT)
+            .send_with(SendOptions::new(id.as_str(), LIMIT).wait_for([worker_list::INBOX]))
             .await
             .map(|_| ())
             .map_err(|e| e.to_string())

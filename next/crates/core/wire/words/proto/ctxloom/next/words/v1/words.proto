@@ -98,6 +98,9 @@ enum Ending {
   // The run's runner found the agent of an earlier run of the worker still running where ctxloom cannot end it, and started nothing: it is
   // waited for by its exit, and the person is told where it runs.
   ENDING_OLD_AGENT_RUNS = 62;
+  // The run did not go on: a hook that can forbid something, which the role's program cannot carry, would have been lost. Nothing starts
+  // until the person has dealt with it (an addition).
+  ENDING_GUARD_LOST = 63;
 }
 
 // How a turn ended.

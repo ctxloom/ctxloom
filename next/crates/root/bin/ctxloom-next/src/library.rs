@@ -17,7 +17,7 @@ use library::config::engines::DEFAULT_ENV;
 use library::config::evaluated::LAYER_DEFAULT;
 use library_application::{AgentRow, DryRun, Library, Materials};
 use worker_config::{TrustedProject, GUARDS_ALLOW_LOST_FOR};
-use worker_ports::{Mode, Place, Refusal, Role};
+use worker_ports::{Mode, Place, Refusal, Role, GUARD_LOST};
 
 use crate::claude_mode::claude_mode;
 
@@ -252,14 +252,14 @@ impl Libraries {
     /// What the role brings besides its fragments, judged for this start: in a project that is not trusted its servers and hooks are held
     /// back and named, and its program is started without the project's own settings by its own switch (the answer), or the start is
     /// refused for want of one. A hook that can forbid something and that the program cannot carry refuses a new worker, unless the
-    /// person's own settings allow it for this role. A worker that goes on (resumed, started again after a crash) goes on and says so: it
-    /// began without the guard lost, and a change made since must not stop it for the night.
+    /// person's own settings allow it for this role, whatever `--degraded` says. A worker that goes on (resumed, cleared, started again after a
+    /// crash) is refused as a new one is: the daemon tells the person in the inbox.
     fn bring(
         &self,
         (role, file): (&str, &str),
         materials: &Materials,
         loadout: &mut loadout::Loadout,
-        (trust, degraded): (bool, bool),
+        trust: bool,
         allowed_guards: &[String],
     ) -> Result<Option<ProjectSwitch>, Refusal> {
         let switch = ProjectSwitch::needed(self.program(), trust)
@@ -271,15 +271,13 @@ impl Libraries {
             allowed_guards,
             GUARDS_ALLOW_LOST_FOR,
         ) {
-            if !degraded {
-                let said: Vec<String> = lost.iter().map(|l| crate::messages::say(l)).collect();
-                return Err(invalid(
-                    role,
-                    file,
-                    &format!("agents.{role}.hooks"),
-                    &said.join("; "),
-                ));
-            }
+            let said: Vec<String> = lost.iter().map(|l| crate::messages::say(l)).collect();
+            return Err(invalid(
+                role,
+                file,
+                &format!("agents.{role}.hooks"),
+                &format!("{GUARD_LOST}: {}", said.join("; ")),
+            ));
         }
         Ok(switch)
     }
@@ -376,7 +374,7 @@ impl Libraries {
             (role, &file),
             &materials,
             &mut gives.loadout,
-            (trust, degraded),
+            trust,
             allowed_guards,
         )?;
         let plan = previewed.plan;

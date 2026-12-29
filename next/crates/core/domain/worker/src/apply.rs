@@ -122,7 +122,7 @@ impl DefaultWorker {
             WorkerEvent::RunEnded(e) => self.fold_ended(e),
             WorkerEvent::RestartDue(e) => self.fold_restart_due(e),
             // The list shows it; the worker decides nothing from it.
-            WorkerEvent::LimitWaiting(_) => {}
+            WorkerEvent::LimitWaiting(_) | WorkerEvent::StartNoted(_) => {}
             WorkerEvent::GiveUpDue(e) => self.fold_give_up_due(e),
             WorkerEvent::WorkerGivenUp(e) => self.fold_given_up(e),
             WorkerEvent::AskRaised(e) => self.fold_ask_raised(e),

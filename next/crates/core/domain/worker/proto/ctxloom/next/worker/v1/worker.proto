@@ -45,6 +45,7 @@ message Worker {
     RetitleWorker retitle_worker = 43;
     RecordTitleCalled record_title_called = 44;
     RecordTreeEnded record_tree_ended = 160;
+    RecordStartNoted record_start_noted = 161;
   }
 }
 
@@ -317,6 +318,17 @@ message RecordLimitWaiting {
   int64 until = 2;
 }
 
+// What the start of a run says that the person is to know of: the run goes on without something that the worker was opened with (an
+// addition). Its text is names only, never a value.
+message RecordStartNoted {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    StartNoted start_noted = 1;
+  }
+  string run = 1;
+  string text = 2;
+}
+
 message RecordRunEnded {
   option (io.angzarr.v1.fact) = {};
   message Emits {
@@ -462,6 +474,11 @@ message TreeEnded {
   string folder = 160;
   repeated string ignored = 161;
   string why = 162;
+}
+
+message StartNoted {
+  string run = 1;
+  string text = 2;
 }
 
 message RunnerConnected {

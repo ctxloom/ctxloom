@@ -909,11 +909,15 @@ fn test_a_guard_that_the_program_cannot_carry_refuses_the_start_unless_the_perso
         said.contains("no-push") && said.contains("cannot be carried"),
         "{said}"
     );
-    // A worker that goes on (resumed, or after a crash) is not stopped by a guard that was lost since: it says so.
-    let Ok(Found::Yes(on)) = start(&[], true) else {
-        panic!("a worker that goes on was refused");
-    };
-    assert!(on.notes.join("\n").contains("no-push"), "{:?}", on.notes);
+    // `--degraded` is about profiles: it never lets a lost guard through, and a worker that goes on is refused as a new one is, and
+    // the refusal is known for what it is.
+    for allowed in [&[][..], &["reviewer"][..]] {
+        let Err(refusal) = start(allowed, true) else {
+            panic!("degraded let a lost guard through for {allowed:?}");
+        };
+        assert!(refusal.is_guard_lost(), "{refusal:?}");
+    }
+    assert!(matches!(start(&["scribe"], true), Ok(Found::Yes(_))));
 }
 
 /// `.mcp.json` of the project: a server that the program would start by itself.

@@ -32,7 +32,7 @@ pub use person::{
     NotRemoved, OpenWorker, PersonFailure, PersonKeeper, Refusal, Reply, ResumeWorker, Retitled,
     RunLine, SendTo, Sent, Setting, SettingValue, Started, State, StateKind, Stopped,
     TerminalOrder, Transcript, Turn, TurnHow, TurnMessage, WatchCursor, WatchItem, Watched,
-    WorkerDetail, WorkerRow,
+    WorkerDetail, WorkerRow, GUARD_LOST,
 };
 pub use record::{RecordError, RunRecord, Seen, TurnEnd};
 pub use records::{NoRecords, ReadFailure, Record, RunRecords, Runner};

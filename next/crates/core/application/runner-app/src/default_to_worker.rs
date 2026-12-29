@@ -163,6 +163,7 @@ fn ending(ending: words::domain::Ending) -> words::domain::Ending {
         Of::RecordDamaged => To::RecordDamaged,
         Of::Upgrade => To::Upgrade,
         Of::OldAgentRuns => To::OldAgentRuns,
+        Of::GuardLost => To::GuardLost,
     }
 }
 

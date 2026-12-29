@@ -167,6 +167,13 @@ impl Worker for DefaultWorker {
     ) -> Result<RetitleWorkerEmits<Self>, Failed<RetitleWorkerRefuses>> {
         self.decide_retitle(cmd)
     }
+    fn record_start_noted(
+        &self,
+        fact: &RecordStartNoted,
+        _: &Context,
+    ) -> Result<RecordStartNotedEmits, Bug> {
+        Ok(self.decide_start_noted(fact))
+    }
     fn record_runner_connected(
         &self,
         fact: &RecordRunnerConnected,
@@ -297,6 +304,7 @@ impl Worker for DefaultWorker {
     fn apply_worker_closed(state: &mut Self, _: &WorkerClosed, _: &PageContext<'_>) {
         state.fold_closed();
     }
+    fn apply_start_noted(_: &mut Self, _: &StartNoted, _: &PageContext<'_>) {}
     fn apply_runner_connected(state: &mut Self, event: &RunnerConnected, _: &PageContext<'_>) {
         state.fold_connected(event);
     }

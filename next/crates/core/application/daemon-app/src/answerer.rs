@@ -139,24 +139,52 @@ impl Answerer {
         // Whether the person has agreed to the project is the daemon's to say, at every start: a role that cannot be read now is not
         // trusted, whatever it was at the opening.
         loadout.trusted = false;
-        if let Ok(admitted) = self.core.work.outside.config.admit_degraded(
+        match self.core.work.outside.config.admit_degraded(
             &loadout.role,
             std::path::Path::new(&facts.library_folder()),
             true,
         ) {
-            loadout.guidance = admitted.guidance;
-            loadout.fragments = admitted.fragments;
-            // A start after a crash or a clear goes on with what the role brings now. Nobody is at a terminal to be told, so it is said in
-            // the daemon's log, by item and never by content.
-            for line in crate::items::changed_since(&loadout.items, &admitted.items) {
-                self.core
-                    .work
-                    .outside
-                    .log
-                    .line(&format!("{worker} starts again, and {line}"));
+            Ok(admitted) => {
+                loadout.guidance = admitted.guidance;
+                loadout.fragments = admitted.fragments;
+                // What the role gave when the worker was opened and does not give now: the person's inbox says that it goes on without
+                // it. A change that loses nothing is not said.
+                let lost = crate::items::lost_since(&loadout.items, &admitted.items);
+                if !lost.is_empty() {
+                    let changes = crate::items::changed_since(&loadout.items, &admitted.items);
+                    let said = [lost, changes].concat().join("; ");
+                    let text = format!(
+                        "{worker} goes on without what it was opened with: {said}. Put it back in the library, or close the worker and open it again; resume it to have what the role gives now"
+                    );
+                    if let Err(e) = self.core.work.tell_start_noted(&ask.run, &text).await {
+                        self.core.work.log(
+                            "a start that goes on without something could not be told",
+                            &e,
+                        );
+                    }
+                }
+                loadout.items = admitted.items.iter().map(crate::items::record).collect();
+                loadout.trusted = admitted.trusted;
             }
-            loadout.items = admitted.items.iter().map(crate::items::record).collect();
-            loadout.trusted = admitted.trusted;
+            // A guard that the program cannot carry is lost: the worker does not go on, and the person is told why.
+            Err(refusal) if refusal.is_guard_lost() => {
+                let why = format!(
+                    "{worker} did not go on, because a hook that can forbid something cannot be carried by its program ({}). Change the role, or allow it for this role in your own settings (guards.allow-lost-for), and resume the worker",
+                    guard_words(&refusal)
+                );
+                if let Err(e) = self
+                    .core
+                    .work
+                    .tell_never_began(&ask.run, words::domain::Ending::GuardLost, &why)
+                    .await
+                {
+                    self.core
+                        .work
+                        .log("a start that did not go on could not be told", &e);
+                }
+                return nothing("a guard cannot be carried by the program");
+            }
+            Err(_) => {}
         }
         if facts.child {
             let (folder, branch) = (facts.folder(), loadout.branch.clone());
@@ -512,5 +540,16 @@ impl DaemonAnswers for Answerer {
             })
         }
         .boxed()
+    }
+}
+
+/// The refusal's own words about the guard: the sentence after its code.
+fn guard_words(refusal: &worker_ports::Refusal) -> String {
+    match refusal {
+        worker_ports::Refusal::RoleInvalid { problem, .. } => problem
+            .strip_prefix(worker_ports::GUARD_LOST)
+            .map_or(problem.as_str(), |rest| rest.trim_start_matches(": "))
+            .to_owned(),
+        _ => String::new(),
     }
 }

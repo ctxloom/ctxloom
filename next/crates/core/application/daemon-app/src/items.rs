@@ -31,6 +31,28 @@ pub fn item(record: &LoadoutItem) -> Option<Item> {
     })
 }
 
+/// What the opening recorded as given (of any kind, fragments too) and is not given now, one line for each, with the state it is in.
+pub fn lost_since(opened: &[LoadoutItem], now: &[Item]) -> Vec<String> {
+    opened
+        .iter()
+        .filter(|old| {
+            old.state == "given" && !matches!(old.kind.as_str(), "bundle" | "profile" | "tag")
+        })
+        .filter_map(|old| {
+            let here = now.iter().find(|i| {
+                i.kind.word() == old.kind && i.name == old.name && i.bundle == old.bundle
+            });
+            let state = here.map_or("gone", |i| i.state.word());
+            (state != "given").then(|| {
+                format!(
+                    "the {} {} of the bundle {} ({state})",
+                    old.kind, old.name, old.bundle
+                )
+            })
+        })
+        .collect()
+}
+
 /// What a worker is given now of what its role brings (commands, skills, servers and hooks), against what its opening recorded, one
 /// line for each that is not the same: no longer given, now given, or changed (its content is another). The fragments are the guidance's
 /// to say. A worker opened before items were recorded has nothing to compare: nothing is said.

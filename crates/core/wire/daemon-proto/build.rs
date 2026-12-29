@@ -511,8 +511,8 @@ fn bridge(set: &[u8]) -> Result<String, Box<dyn std::error::Error>> {
         .fold(String::new(), |all, each| all + &each + "\n");
     source.push_str(&format!(
         "/// The unary methods of `{NEXT}`'s service, one row each: `snake (Rpc) Request =>\n\
-         /// Response`, handed to `$each`.\nmacro_rules! v2_unary {{\n    ($each:ident) => {{\n        $each! {{\n{unary}        }}\n    }};\n}}\n\n\
-         /// The server-streaming methods, as [`v2_unary!`]'s rows.\nmacro_rules! v2_streaming {{\n    ($each:ident) => {{\n        $each! {{\n{streaming}        }}\n    }};\n}}\n\npub(crate) use {{v2_streaming, v2_unary}};\n"
+         /// Response`, handed to `$each`.\n#[cfg(any(feature = \"server\", feature = \"client\"))]\nmacro_rules! v2_unary {{\n    ($each:ident) => {{\n        $each! {{\n{unary}        }}\n    }};\n}}\n\n\
+         /// The server-streaming methods, as [`v2_unary!`]'s rows.\n#[cfg(any(feature = \"server\", feature = \"client\"))]\nmacro_rules! v2_streaming {{\n    ($each:ident) => {{\n        $each! {{\n{streaming}        }}\n    }};\n}}\n\n#[cfg(any(feature = \"server\", feature = \"client\"))]\npub(crate) use {{v2_streaming, v2_unary}};\n"
     ));
     Ok(source)
 }

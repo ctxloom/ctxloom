@@ -586,3 +586,41 @@ fn project_trust_shows_what_the_programs_own_files_would_run_and_a_change_asks_a
         "what the file would run changed: asked again"
     );
 }
+
+#[test]
+fn what_a_project_registers_as_a_companion_is_shown_and_changes_what_the_yes_is_for() {
+    let dir = TestDir::new("trust-registered");
+    let folder = project(dir.path(), ROLE);
+    let libraries = libraries(dir.path());
+    let before = libraries
+        .shown(&folder, &home(dir.path()))
+        .unwrap()
+        .expect("a project");
+    assert!(
+        !before.lines.iter().any(|l| l.contains("companion")),
+        "{:?}",
+        before.lines
+    );
+    let app = folder.join(".ctxloom/config.yaml");
+    let text = fs().read_to_string(&app).unwrap();
+    put(&app, &format!("{text}companions:\n  blunt: {{}}\n"));
+    // One of hers, which the project says too, is hers and is not what the project would run.
+    put(
+        &dir.path().join("account/.ctxloom/library/config.yaml"),
+        "schema_version: 10\ncompanions:\n  acme: {}\n",
+    );
+    let after = libraries
+        .shown(&folder, &home(dir.path()))
+        .unwrap()
+        .expect("a project");
+    let said: Vec<&String> = after
+        .lines
+        .iter()
+        .filter(|l| l.contains("companion"))
+        .collect();
+    assert_eq!(
+        said,
+        ["project registers the companion blunt: it would run the program ctxloom-companion-blunt"]
+    );
+    assert_ne!(before.digest, after.digest);
+}

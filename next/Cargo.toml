@@ -78,6 +78,7 @@ library = { path = "../crates/core/read-model/library" }
 library-application = { path = "../crates/core/application/library-application" }
 content-fs = { path = "../crates/adapters/driven/content-fs" }
 config-files = { path = "../crates/adapters/driven/config-files" }
+companion-probe = { path = "../crates/adapters/driven/companion-probe" }
 client-args = { path = "../crates/core/application/client-args" }
 ctxloom-ports = { path = "../crates/core/ports/ctxloom-ports" }
 

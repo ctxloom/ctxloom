@@ -62,30 +62,16 @@ async fn a_fault_in_the_settings_file_is_a_refusal_that_names_the_file_and_the_k
 }
 
 #[tokio::test]
-async fn a_role_is_judged_as_the_real_daemon_will_before_it_is_found_that_nothing_opens_yet() {
-    let dir = TestDir::new("keeper-roles");
+async fn nothing_opens_without_the_bus_and_a_settings_file_that_is_wrong_is_refused_by_its_key_first(
+) {
+    let dir = TestDir::new("keeper-open");
+    let keeper = InterimKeeper::new(fs(), dir.path());
+    let call = || CallId::from("c");
+    // A file of the data directory is no role: the roles are the library's.
     put(
         &dir,
         "roles/developer.json",
         r#"{"program":"p","place":"host"}"#,
-    );
-    put(
-        &dir,
-        "roles/box.json",
-        r#"{"program":"p","place":"container"}"#,
-    );
-    let keeper = InterimKeeper::new(fs(), dir.path());
-    let call = || CallId::from("c");
-    assert_eq!(
-        keeper.open_worker(call(), asking("fix")).await.unwrap_err(),
-        PersonFailure::Refused(Refusal::NoSuchRole {
-            role: "fix".into(),
-            roles: vec!["box".into(), "developer".into()]
-        })
-    );
-    assert_eq!(
-        keeper.open_worker(call(), asking("box")).await.unwrap_err(),
-        PersonFailure::Refused(Refusal::NoContainer { role: "box".into() })
     );
     assert!(matches!(
         keeper
@@ -94,6 +80,13 @@ async fn a_role_is_judged_as_the_real_daemon_will_before_it_is_found_that_nothin
             .unwrap_err(),
         PersonFailure::NoBus(_)
     ));
+    put(&dir, "config.json", r#"{"stop.wait":"soon"}"#);
+    let Err(PersonFailure::Refused(Refusal::ConfigInvalid { key, .. })) =
+        keeper.open_worker(call(), asking("developer")).await
+    else {
+        panic!("not refused");
+    };
+    assert_eq!(key, "stop.wait");
 }
 
 /// Review of 28 December: workers may exist that the bus has not told of; "no workers", "no such worker" and "no agent runs" would be untrue.

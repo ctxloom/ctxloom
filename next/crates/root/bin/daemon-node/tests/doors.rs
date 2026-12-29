@@ -1446,7 +1446,7 @@ async fn behind_is_told(
 }
 
 /// A worker of the role "bold" (its prompts are off) that was opened while the setting allowed that, and whose run has ended: what a
-/// resume is asked of. The role file and the setting may then change, which the stored loadout does not follow.
+/// resume is asked of. The role and the setting may then change, which the stored loadout does not follow.
 async fn an_ended_bold_worker(world: &World, node: &Node) -> (String, Runner, impl Sized) {
     world
         .config
@@ -1482,7 +1482,7 @@ async fn resumed(node: &Node, worker: &str) -> worker_ports::Reply<worker_ports:
 }
 
 /// A worker that was opened with its prompts off runs its stored settings when it is resumed, so a setting that has been turned off since
-/// refuses the resume as it refuses an opening, whatever the role file says now.
+/// refuses the resume as it refuses an opening, whatever the role says now.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_worker_stored_with_its_prompts_off_is_not_resumed_when_the_setting_is_off_now() {
     let world = World::new("resume-off-setting");

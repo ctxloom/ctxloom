@@ -120,15 +120,6 @@ impl Places {
         }
     }
 
-    /// One JSON file for each role.
-    pub fn roles_dir(&self) -> PathBuf {
-        self.root.join("roles")
-    }
-
-    pub fn role_file(&self, role: &str) -> Result<PathBuf, HostError> {
-        Ok(self.roles_dir().join(format!("{}.json", name(role)?)))
-    }
-
     /// The worktrees of child workers: outside every repository.
     pub fn trees_dir(&self) -> PathBuf {
         self.root.join("trees")

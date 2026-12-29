@@ -162,6 +162,23 @@ impl Catalog {
         self
     }
 
+    /// As [`Self::with_companions`], each bundle under the name the caller gives it, `(registered name, entry name, bundle)`, and not
+    /// under the companion's reference. The entry is the companion's all the same (`companion_of`), and its name is what a profile and
+    /// a reference name it by. An entry of that name that was there is replaced.
+    pub fn with_companions_named(mut self, loadouts: Vec<(String, String, Bundle)>) -> Catalog {
+        for (bin, name, bundle) in loadouts {
+            self.entries.retain(|e| e.name != name);
+            self.entries.push(Entry {
+                manifest_path: name.clone(),
+                name: name.clone(),
+                bundle,
+            });
+            self.companions.insert(name, bin);
+        }
+        self.entries.sort_by(|a, b| a.name.cmp(&b.name));
+        self
+    }
+
     /// The binary whose loadout the entry `name` is; none for a bundle of
     /// the project or installed from a remote.
     pub fn companion_of(&self, name: &str) -> Option<&str> {

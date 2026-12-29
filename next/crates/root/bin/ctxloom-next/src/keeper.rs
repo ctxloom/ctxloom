@@ -3,19 +3,18 @@
 //! fills (`worker_ports::PersonKeeper`); every call that needs the bus fails as `NoBus`: the client does not repeat it.
 //!
 //! - `settings` reads `config.json` of the data directory, strictly (`worker-config`), and names value and source.
-//! - `open_worker` judges the role as the real one will: no such role (naming the roles there are), a fault in its file, a
-//!   container, prompts off. A role that passes cannot be opened yet.
+//! - `open_worker` finds that nothing opens yet. The roles are the `agents:` of the library of the folder, which only the daemon that
+//!   has its bus reads: a role is judged there, and never by a file of the data directory (no such file is a role).
 //! - What the bus holds (workers, their messages, the inbox, the agents that run) cannot be told without it: every such call fails, saying
 //!   that the daemon has no bus yet (`PersonFailure::NoBus`), and never answers "no workers" for workers that may exist.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use crate::claude_mode::claude_mode;
 use coded_diagnostic::Diagnostic;
 use file_system::Fs;
 use futures::future::BoxFuture;
-use worker_config::{admit_role, read_settings, Settings};
+use worker_config::{read_settings, Settings};
 use worker_ports::{
     CallId, Cleared, Closed, DaemonStopped, DoorError, Entry, EntryDetail, EntryDone, OpenWorker,
     PersonFailure, PersonKeeper, Refusal, Reply, ResumeWorker, SendTo, Sent, Setting, Started,
@@ -60,19 +59,10 @@ fn ready<T: Send + 'static>(reply: Reply<T>) -> BoxFuture<'static, Reply<T>> {
 }
 
 impl PersonKeeper for InterimKeeper {
-    fn open_worker(&self, _: CallId, asked: OpenWorker) -> BoxFuture<'_, Reply<Started>> {
-        // What is true without the bus is told: the role is judged as the real daemon will. A role that passes cannot be opened yet.
+    fn open_worker(&self, _: CallId, _: OpenWorker) -> BoxFuture<'_, Reply<Started>> {
+        // What is true without the bus is told: a settings file that is wrong is refused by its key, as everywhere. Nothing opens yet.
         let reply = self
             .settings_now()
-            .and_then(|settings| {
-                admit_role(
-                    self.fs.as_ref(),
-                    &self.data,
-                    &asked.role,
-                    &settings,
-                    claude_mode,
-                )
-            })
             .map_err(PersonFailure::from)
             .and_then(|_| Err(no_bus()));
         ready(reply)

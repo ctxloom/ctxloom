@@ -81,7 +81,7 @@ pub trait Config: Send + Sync {
     /// The role, if it may be opened here: refused when it is not there, when its file is wrong, when it says container and when its
     /// prompts are off and the setting does not allow it.
     /// `folder` is the folder whose library the role is looked for in (the one the person's command ran in; a child's: its
-    /// orchestrator's), as well as among the role files of the data directory.
+    /// orchestrator's), and the person's own library.
     fn admit(&self, role: &str, folder: &std::path::Path) -> Result<Admitted, Refusal>;
     /// As [`Config::admit`], for a worker that may go on without what its profiles cannot give: a new worker whose person said
     /// `--degraded`, and one that is resumed or started again (it began with a whole profile; a profile broken since must not stop it). What

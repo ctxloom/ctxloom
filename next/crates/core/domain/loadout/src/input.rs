@@ -37,6 +37,9 @@ pub struct Catalog {
     pub bundles: Vec<Bundle>,
     /// Whether distilled forms are preferred (`config.content_form`).
     pub prefer_distilled: bool,
+    /// The references of bundles that exist and are not given to anybody: their name is kept for another use (`bin-companion-`'s, for the
+    /// companions). A profile that names one says so, and gets nothing of it.
+    pub reserved: Vec<String>,
 }
 
 impl Catalog {
@@ -87,6 +90,17 @@ pub struct Profile {
     pub skills: Vec<Ask>,
     /// Tags that select fragments in every bundle.
     pub tags: Vec<String>,
+    pub leave_out_fragments: Vec<Ask>,
+    pub leave_out_servers: Vec<Ask>,
+}
+
+/// What a role is given besides what its profiles name, and what the person leaves out of all of it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Besides {
+    /// Bundles that every profile of the role reaches whatever it picks: a registered companion's. They are reached as a bundle of the
+    /// profile is, so a profile leaves out of them as it does of its own, and the order does not know where they came from.
+    pub registered: Vec<String>,
+    /// What the person's own settings leave out of everything the role reaches, whichever profile reaches it.
     pub leave_out_fragments: Vec<Ask>,
     pub leave_out_servers: Vec<Ask>,
 }

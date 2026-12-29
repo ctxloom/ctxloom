@@ -313,6 +313,50 @@ fn test_a_helper_that_outlives_the_program_does_not_hold_the_probe() {
     assert!(gone_soon(pid.trim()), "the helper {pid} outlived the test");
 }
 
+/// A strict probe ends the program with everything it started when the program exits by itself: a helper that outlives it is gone.
+#[test]
+fn test_a_strict_probe_ends_what_the_program_started_when_it_has_exited() {
+    if !runs_scripts() {
+        return;
+    }
+    let (dir, site) = script(&format!("#!/bin/sh\n{HELD}printf 'a:\\n  b: 1\\n'\n"));
+    let release = Release(&dir);
+    let probe = probe_for(Duration::from_secs(30)).strict(1 << 20);
+    assert_eq!(
+        probe.loadout(X, &site),
+        CompanionLoadout::Loaded("a:\n  b: 1\n".to_string())
+    );
+    let pid = dir.read_to_string(&os::fixture("/bin/helper")).unwrap();
+    assert!(gone_soon(pid.trim()), "the helper {pid} outlived the probe");
+    drop(release);
+}
+
+/// A strict probe refuses an answer longer than it was given, and the program that writes for ever is ended at the limit.
+#[test]
+fn test_a_strict_probe_refuses_an_answer_that_is_too_long_and_ends_one_that_never_stops() {
+    if !runs_scripts() {
+        return;
+    }
+    let (_dir, site) = script("#!/bin/sh\nyes | head -c 5000000\n");
+    let asked = probe_for(Duration::from_secs(30))
+        .strict(1000)
+        .loadout(X, &site);
+    assert!(
+        matches!(&asked, CompanionLoadout::ProbeFailed(why) if why.contains("1000")),
+        "{asked:?}"
+    );
+    let (_dir, site) = script("#!/bin/sh\nexec yes\n");
+    let started = Instant::now();
+    let asked = probe_for(Duration::from_secs(1))
+        .strict(1 << 20)
+        .loadout(X, &site);
+    assert!(
+        matches!(asked, CompanionLoadout::ProbeFailed(_)),
+        "{asked:?}"
+    );
+    assert!(started.elapsed() < Duration::from_secs(10));
+}
+
 /// The program sees only the environment the site supplies, not the probing process's, and
 /// each call gets its own.
 #[test]

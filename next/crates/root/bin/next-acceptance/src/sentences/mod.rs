@@ -4,6 +4,7 @@
 mod agents;
 mod asks;
 mod clear;
+mod companions;
 mod facts;
 mod given;
 mod gives;
@@ -87,6 +88,7 @@ fn table() -> &'static [Sentence] {
     TABLE.get_or_init(|| {
         let mut table = Vec::new();
         // The specific first: what looks at (then), what does (when), and last what sets up, whose "its agent ..." takes the rest.
+        companions::add(&mut table);
         library::add(&mut table);
         profiles::add(&mut table);
         gives::add(&mut table);

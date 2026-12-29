@@ -164,6 +164,19 @@ impl Libraries {
                     .map(|h| format!("held back until you trust it: {} = {}", h.path, h.value)),
             ),
         }
+        // A companion that the project registers is a program that it would have run for every run: part of what the yes is for. One that
+        // the person registered herself is hers, and the project's saying so too adds nothing.
+        let (registered, _) = self.registered_companions(folder, home, true, &[]);
+        for companion in registered
+            .iter()
+            .filter(|r| r.by == crate::companions::By::Project)
+        {
+            lines.push(format!(
+                "project registers the companion {}: it would run the program {}",
+                companion.name,
+                library::companion::program(&companion.name)
+            ));
+        }
         if let (Some(program), Some(root)) = (program, Path::new(&app_path).parent()) {
             lines.extend(self.program_files(program, root));
         }

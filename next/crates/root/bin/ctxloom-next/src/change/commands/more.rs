@@ -473,7 +473,7 @@ fn server_set(
         .zip(values.iter().cloned())
         .collect();
     let put = || -> Result<Box<dyn FnOnce() + '_>, ChangeError> {
-        let held = secrets_held(writing, &planned.app, &overlay)?;
+        let held = secrets_held(writing, (&planned.app, bundle), &overlay)?;
         keep_secrets(writing, &overlay, held.as_deref(), &given)?;
         writing.moments.at(crate::change::apply::Moment::Secrets);
         let overlay = overlay.clone();
@@ -599,19 +599,20 @@ fn keep_secrets(
 /// is written there would go where the link leads, which may be a folder that is committed and exported, and is not hers to say.
 fn secrets_held(
     writing: &Writing<'_>,
-    app: &Path,
+    (app, bundle): (&Path, &str),
     overlay: &Path,
 ) -> Result<Option<Vec<u8>>, ChangeError> {
-    let folder = overlay.parent().unwrap_or(app);
-    for path in [folder.parent().unwrap_or(app), folder, overlay] {
-        if let Ok(meta) = writing.fs.symlink_metadata(path) {
-            if meta.kind == file_system::Kind::Symlink {
-                return Err(refused(format!(
-                    "{}: a link, so no secret is written there; make it a folder of its own",
-                    path.display()
-                )));
-            }
-        }
+    // The folders on the way: the one function that every command of secrets asks.
+    super::secrets::clear(writing, app, bundle)?;
+    if writing
+        .fs
+        .symlink_metadata(overlay)
+        .is_ok_and(|meta| meta.kind == file_system::Kind::Symlink)
+    {
+        return Err(refused(format!(
+            "{}: a link, so no secret is written there; make it a file of its own",
+            plain::line(&overlay.display().to_string())
+        )));
     }
     match writing.fs.read(overlay) {
         Ok(bytes) => Ok(Some(bytes)),

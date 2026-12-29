@@ -109,6 +109,11 @@ enum Command {
         #[command(subcommand)]
         command: look::ProfileCommand,
     },
+    /// The bundles of the library: `list`.
+    Bundle {
+        #[command(subcommand)]
+        command: look::BundleCommand,
+    },
     /// The programs that a role can name: `list`.
     Program {
         #[command(subcommand)]
@@ -494,6 +499,9 @@ fn look_command(
             command: look::ProfileCommand::Show { name },
         } => look::profiles::show(ctx, &name),
         Command::Program { command } => look::profiles::programs(ctx, command),
+        Command::Bundle {
+            command: look::BundleCommand::List,
+        } => look::bundles::list(ctx),
         Command::Fragment { command } => look::items::run(ctx, Which::Fragment, command),
         Command::Prompt { command } => look::items::run(ctx, Which::Command, command),
         Command::Skill { command } => look::items::run(ctx, Which::Skill, command),
@@ -605,6 +613,7 @@ async fn dispatch(cli: Cli, env: &EnvSnapshot, fs: Arc<dyn Fs>) -> Result<ExitCo
         Command::Role { .. }
         | Command::Profile { .. }
         | Command::Program { .. }
+        | Command::Bundle { .. }
         | Command::Fragment { .. }
         | Command::Prompt { .. }
         | Command::Skill { .. }

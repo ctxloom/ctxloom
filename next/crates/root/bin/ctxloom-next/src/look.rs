@@ -7,6 +7,7 @@
 //! list: the rest is shown, and the file and the fault are named on standard error; the exit code is then 1 (the program's own: done is
 //! 0, refused or failed is 1, written wrongly is 2).
 
+pub mod bundles;
 mod index;
 pub mod items;
 pub mod profiles;
@@ -54,6 +55,12 @@ pub enum ProfileCommand {
         /// The name of the profile, as `profile list` gives it.
         name: String,
     },
+}
+
+#[derive(Subcommand)]
+pub enum BundleCommand {
+    /// Lists the bundles of the library, and says of one whose name is kept for companions that it is.
+    List,
 }
 
 #[derive(Subcommand)]

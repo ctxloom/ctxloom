@@ -81,6 +81,7 @@ pub fn add(t: &mut Vec<Sentence>) {
     when(t);
     then(t);
     roles(t);
+    names(t);
 }
 
 /// `role show NAME` as a reader reads it: its items.
@@ -489,4 +490,107 @@ impl World {
         }
         Ok(())
     }
+}
+
+/// The sentences of the names that are kept for companions (LIB-NAME-001), as far as a list says them.
+fn names(t: &mut Vec<Sentence>) {
+    sentence(t, r#"no companion @Q is registered"#, |w, a| {
+        w.d.companions.retain(|c| c.name != a.get(1));
+        Ok(())
+    });
+    sentence(
+        t,
+        r#"a role @Q whose profile names the bundles @Q and @Q"#,
+        |w, a| {
+            w.d.library = Default::default();
+            w.d.library
+                .fragment(a.get(2), "naming", &super::library::text_of("naming"));
+            w.d.library.role(a.get(1), &[a.get(2), a.get(3)]);
+            w.write_library(a.get(1))
+        },
+    );
+    sentence(
+        t,
+        r#"Alice writes by hand a bundle @Q with a hook"#,
+        |w, a| {
+            let dir =
+                w.d.project
+                    .join(".ctxloom/content/bundles/v2")
+                    .join(a.get(1));
+            std::fs::create_dir_all(dir.join("hooks/pre_shell"))
+                .map_err(|e| wrong(e.to_string()))?;
+            std::fs::write(
+                dir.join("bundle.yaml"),
+                "schema_version: 4\nversion: 1.0.0\n",
+            )
+            .map_err(|e| wrong(e.to_string()))?;
+            std::fs::write(
+                dir.join("hooks/pre_shell/check.yaml"),
+                "command: kept-hook\n",
+            )
+            .map_err(|e| wrong(e.to_string()))
+        },
+    );
+    sentence(
+        t,
+        r#"@Q says that the name is kept for companions"#,
+        |w, a| {
+            let words = a
+                .get(1)
+                .strip_prefix("ctxloom ")
+                .unwrap_or(a.get(1))
+                .to_owned();
+            let words: Vec<&str> = words.split(' ').collect();
+            let ran = w.look(&words, "json")?;
+            expect(ran.succeeded(), || {
+                format!("`{}` failed: {}", a.get(1), ran.said())
+            })?;
+            expect(ran.stdout.contains("kept for companions"), || {
+                format!(
+                    "`{}` does not say that the name is kept for companions: {}",
+                    a.get(1),
+                    ran.stdout
+                )
+            })
+        },
+    );
+    sentence(
+        t,
+        r#"Alice starts a worker of her own in the role @Q with @Q"#,
+        |w, a| {
+            w.cur = super::library::OWN.to_owned();
+            w.start_own_with(super::library::OWN, a.get(1), &[a.get(2).trim_matches('"')])
+        },
+    );
+    sentence(
+        t,
+        r#"her terminal says that the name is kept for companions"#,
+        |w, _| {
+            let name = w.cur.clone();
+            let screen = w
+                .workers
+                .get(&name)
+                .and_then(|s| s.terminal.as_ref())
+                .map(crate::driver::Terminal::screen)
+                .unwrap_or_default();
+            expect(screen.contains("kept for companions"), || {
+                format!("her terminal does not say that the name is kept for companions: {screen}")
+            })
+        },
+    );
+    sentence(
+        t,
+        r#"the agent was given the bundle @Q, and not that hook"#,
+        |w, a| {
+            let worker = w.cur.clone();
+            let text = w.given_to(&worker)?;
+            expect(text.contains(&super::library::text_of("naming")), || {
+                format!("the agent was not given the bundle {}: {text}", a.get(1))
+            })?;
+            let hooks = started_with(w, &worker, "--settings");
+            expect(!hooks.contains("kept-hook"), || {
+                format!("the agent was given the hook: {hooks}")
+            })
+        },
+    );
 }

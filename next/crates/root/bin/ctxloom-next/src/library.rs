@@ -23,6 +23,11 @@ use crate::claude_mode::claude_mode;
 
 /// The only engine ctxloom-next drives.
 pub(crate) const ENGINE: &str = "claude-code";
+/// The programs of today's ctxloom that this one does not have, with the credential types each declares: known to the reader of the
+/// file so that a role that names one is refused by name, and no role that names one is ever given anything. [inferred] Not support: a
+/// role of one of them is refused at its admission (`admit`), before anything else of it is read.
+const OTHER_PROGRAMS: [(&str, [&str; 3]); 1] = [("opencode", ["provider-keys", "login", "none"])];
+
 /// The program that engine is run as, when the role names none.
 pub(crate) const PROGRAM: &str = "claude";
 
@@ -199,9 +204,16 @@ impl Libraries {
         view: View,
     ) -> Option<(Library, PathBuf)> {
         let (files, path) = self.files_of(folder, home)?;
-        let declared = Declared {
-            engines: vec![self.program.declared()],
-        };
+        // The file is read with the names of the programs that other ctxloom programs have, so that a role of one of them is a role that
+        // is refused by itself (`admit`) and the roles of the program that is here are read. They are not carried: a role that names one
+        // never starts here.
+        let mut engines = vec![self.program.declared()];
+        engines.extend(
+            OTHER_PROGRAMS
+                .iter()
+                .map(|(name, auth)| engine_ports::DeclaredEngine::new(name, auth)),
+        );
+        let declared = Declared { engines };
         let files: Arc<dyn ConfigFiles> = match view {
             View::Whole => Arc::new(files),
             View::PersonsOwn { bare } => crate::trust::WithoutProject::of(Arc::new(files), bare),
@@ -243,6 +255,13 @@ impl Libraries {
         self.files_of(folder, home)
             .and_then(|(files, _)| files.layers().ok())
             .map(|layers| layers.into_iter().map(|l| l.text).collect())
+            .unwrap_or_default()
+    }
+
+    /// The configuration file of the folder's project, as it is shown.
+    fn project_file(&self, folder: &Path, home: &Path) -> String {
+        self.open(folder, home)
+            .map(|(_, app)| app.join("config.yaml").display().to_string())
             .unwrap_or_default()
     }
 
@@ -377,6 +396,17 @@ impl Libraries {
             });
         };
         let roles: Vec<String> = rows.iter().map(|row| row.name.clone()).collect();
+        // A role of a program that is not here is refused by itself, before anything of it is read; a role that cannot be read never
+        // comes back with fewer restrictions than a refusal.
+        if !row.engine.is_empty() && row.engine != ENGINE {
+            return Err(Refusal::RoleInvalid {
+                role: role.to_owned(),
+                file: self.project_file(folder, home),
+                key: format!("agents.{role}.engine"),
+                allowed: vec![ENGINE.to_owned()],
+                problem: "library-not-supported".to_owned(),
+            });
+        }
         let Some((library, app)) = self.open(folder, home) else {
             return Ok(Found::No { roles });
         };

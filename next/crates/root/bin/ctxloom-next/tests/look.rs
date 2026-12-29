@@ -445,6 +445,38 @@ fn the_list_of_roles_has_the_roles_of_both_kinds_and_why_one_cannot_start() {
 }
 
 #[test]
+fn a_role_of_a_program_that_is_not_here_is_listed_refused_by_name_and_the_others_are_shown() {
+    let place = Place::new("look-opencode");
+    house(&place);
+    let config = place.project().join(".ctxloom/config.yaml");
+    let mut text = std::fs::read_to_string(&config).unwrap();
+    text.push_str("  titler:\n    engine: opencode\n    engines:\n      opencode:\n        model: ollama/qwen\n    runtime: host\n");
+    write(&config, &text);
+    let list = place.json(&["role", "list"]);
+    let by = |name: &str| {
+        list.as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["name"] == name)
+            .unwrap_or_else(|| panic!("{name} in {list}"))
+            .clone()
+    };
+    assert_eq!(by("developer")["refused"], Value::Null);
+    let titler = by("titler");
+    assert!(
+        titler["refused"]
+            .as_str()
+            .is_some_and(|why| why.contains("titler") && why.contains("engine")),
+        "{titler}"
+    );
+    let shown = place.json(&["role", "show", "developer"]);
+    assert_eq!(shown["refused"], Value::Null);
+    let other = place.json(&["role", "show", "titler"]);
+    assert!(other["refused"].is_string());
+    assert_eq!(other["items"], serde_json::json!([]));
+}
+
+#[test]
 fn a_profile_is_listed_and_shown_as_it_is_written_and_as_it_works_out() {
     let place = Place::new("look-profile");
     house(&place);

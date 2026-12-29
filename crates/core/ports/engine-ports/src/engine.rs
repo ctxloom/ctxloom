@@ -498,6 +498,13 @@ pub trait Engine: Send + Sync {
         None
     }
 
+    /// What the project's own files that [`Engine::without_project_settings`] names would have this program run, one thing to a line,
+    /// from their contents (`files`: the path relative to the project and the text, for each that exists). A file that cannot be read
+    /// is named as such. By default none.
+    fn project_runs(&self, _files: &std::collections::BTreeMap<String, String>) -> Vec<String> {
+        Vec::new()
+    }
+
     /// The command of the human's terminal run.
     fn drive_interactive(&self, request: &TurnRequest) -> Result<TurnCommand, EngineError>;
 

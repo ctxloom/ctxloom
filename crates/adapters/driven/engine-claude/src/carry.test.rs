@@ -235,3 +235,50 @@ fn test_claudes_switch_keeps_the_persons_own_settings_and_names_the_project_file
         assert!(switch.leaves_out.iter().any(|f| f == file), "{file}");
     }
 }
+
+fn project_files(pairs: &[(&str, &str)]) -> std::collections::BTreeMap<String, String> {
+    pairs
+        .iter()
+        .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+        .collect()
+}
+
+/// `project trust` shows what the project's own files would have Claude run: each server, each hook command, each plugin it switches on,
+/// and the permissions it allows.
+#[test]
+fn test_what_the_projects_own_files_would_run_is_listed() {
+    let lines = Claude::new().project_runs(&project_files(&[
+        (
+            ".mcp.json",
+            r#"{"mcpServers":{"docs":{"command":"docs-server","args":["--x"]},"web":{"type":"http","url":"https://e.test/mcp"}}}"#,
+        ),
+        (
+            ".claude/settings.json",
+            r#"{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"make setup"}]}]},"enabledPlugins":{"words@mk":true,"off@mk":false},"permissions":{"allow":["Bash(make:*)"]}}"#,
+        ),
+    ]));
+    for want in [
+        ".mcp.json: server docs: docs-server --x",
+        ".mcp.json: server web: https://e.test/mcp",
+        ".claude/settings.json: hook SessionStart: make setup",
+        ".claude/settings.json: plugin words@mk",
+        ".claude/settings.json: allows Bash(make:*)",
+    ] {
+        assert!(
+            lines.iter().any(|l| l.ends_with(want)),
+            "{want} in {lines:?}"
+        );
+    }
+    assert!(!lines.iter().any(|l| l.contains("off@mk")), "{lines:?}");
+}
+
+/// A file that is not JSON is named as one that cannot be read, so it is not passed over as one that runs nothing.
+#[test]
+fn test_a_project_file_that_cannot_be_read_is_named() {
+    let lines = Claude::new().project_runs(&project_files(&[(".mcp.json", "not json")]));
+    assert_eq!(lines.len(), 1);
+    assert!(
+        lines[0].contains(".mcp.json") && lines[0].contains("cannot be read"),
+        "{lines:?}"
+    );
+}

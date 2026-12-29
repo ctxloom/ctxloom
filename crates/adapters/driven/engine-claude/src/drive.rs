@@ -351,6 +351,10 @@ impl Engine for Claude {
         crate::carry::carry(brings)
     }
 
+    fn project_runs(&self, files: &std::collections::BTreeMap<String, String>) -> Vec<String> {
+        crate::carry::project_runs(files)
+    }
+
     fn without_project_settings(&self) -> Option<engine_ports::ProjectSwitch> {
         Some(crate::carry::project_switch())
     }

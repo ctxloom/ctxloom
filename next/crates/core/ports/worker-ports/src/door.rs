@@ -124,3 +124,13 @@ pub trait DoorKeeper: Send + Sync {
     ) -> BoxFuture<'_, Result<AskAnswer, DoorError>>;
     fn tool(&self, call: CallId, tool: Tool) -> BoxFuture<'_, Result<ToolAnswer, DoorError>>;
 }
+
+/// The runners' door of the daemon, as the daemon's own parts see it: a run's key is made for its runner to read, and ended with the run.
+/// Both are repeated without harm: a key that was made is not made again, and one that is gone is gone.
+pub trait RunDoor: Send + Sync {
+    /// The key of `run`, a run of `worker`, exists, and is where its runner reads it. A runner that starts before this has been done
+    /// finds nothing, and asks again.
+    fn ensure_key(&self, worker: &str, run: &str) -> Result<(), DoorError>;
+    /// The run's key ends: it opens nothing from the next call, and its record is gone.
+    fn revoke(&self, run: &str);
+}

@@ -199,10 +199,19 @@ pub async fn serve(
                 places
                     .make_dir(fs.as_ref(), &places.daemon_dir())
                     .map_err(boxed)?;
+                // The runners' door: a key for each run that lives, made when the run is wished and ended with it.
+                let entropy = os_entropy(Arc::clone(&fs));
+                let door = Arc::new(runner_door::RunDoorKeys::new(
+                    Arc::clone(&fs),
+                    places.runner_doors_dir(),
+                    Arc::new(move || entropy().map_err(|e| e.to_string())),
+                    std::process::id(),
+                ));
                 let settings = Settings {
                     file: places.daemon_dir().join("store.db"),
                     nats: client,
-                    outside: real::outside(&fs, &places, &seams, &env)?,
+                    outside: real::outside(&fs, &places, &seams, &env, door.clone())?,
+                    door,
                     held_retry: crate::runner::store::held_retry(),
                 };
                 let daemon = Daemon::start(settings)

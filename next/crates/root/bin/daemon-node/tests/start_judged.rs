@@ -10,11 +10,12 @@ use common::*;
 use daemon_app::judge::PAUSE;
 use runner_wire::wire::WhatToStart;
 use runner_wire::{RunnerAsks as _, ToStart};
-use runner_wire_nats::NatsAsks;
 use worker_ports::{CallId, Clock as _, OpenWorker, PersonKeeper as _};
 
 async fn what_to_start(world: &World, worker: &str) -> ToStart {
-    NatsAsks::new(world.nats().client().await, worker)
+    world
+        .asks(worker)
+        .await
         .what_to_start(WhatToStart {
             run: format!("{worker}.1"),
         })
@@ -55,7 +56,7 @@ async fn inbox(node: &Node) -> Vec<worker_ports::Entry> {
 
 /// The ask, with the clock moved by the test at each pause that the daemon makes: nothing is waited for.
 async fn asked_while_the_clock_moves(world: &World, worker: &str) -> ToStart {
-    let asks = NatsAsks::new(world.nats().client().await, worker);
+    let asks = world.asks(worker).await;
     let run = format!("{worker}.1");
     let asked = tokio::spawn(async move {
         asks.what_to_start(WhatToStart { run })
@@ -179,7 +180,9 @@ async fn a_start_that_did_not_happen_because_the_files_changed_under_the_judgeme
     let world = World::new("judged-changed");
     let node = world.start().await;
     let worker = opened(&node, "planner").await;
-    NatsAsks::new(world.nats().client().await, &worker)
+    world
+        .asks(&worker)
+        .await
         .record_damaged(
             "changed-1".to_owned(),
             runner_wire::wire::RecordDamaged {
@@ -352,7 +355,9 @@ async fn a_lost_guard_of_a_companion_told_by_the_runner_is_a_lost_guard_in_the_i
     let world = World::new("judged-companion-guard");
     let node = world.start().await;
     let worker = opened(&node, "planner").await;
-    NatsAsks::new(world.nats().client().await, &worker)
+    world
+        .asks(&worker)
+        .await
         .record_damaged(
             "guard-1".to_owned(),
             runner_wire::wire::RecordDamaged {

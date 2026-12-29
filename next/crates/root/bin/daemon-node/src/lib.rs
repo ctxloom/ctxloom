@@ -45,6 +45,8 @@ pub struct Settings {
     /// The connection to the bus, made by `worker-bus` with the one key.
     pub nats: async_nats::Client,
     pub outside: Outside,
+    /// The keys of the runs and the records that carry them: `outside.door` is this same value, as the port the daemon's parts see.
+    pub door: Arc<runner_door::RunDoorKeys>,
     /// The pauses before an event that is held (its target is away) is sent again. The invariant: a runner that is back waits no
     /// longer than the largest of them for what was held for it.
     pub held_retry: Backoff,
@@ -109,7 +111,8 @@ pub struct Daemon {
     answerer: Arc<Answerer>,
     stop: Option<StopHandle>,
     tasks: Vec<JoinHandle<()>>,
-    serving: Option<runner_wire_nats::Serving>,
+    /// The runners' door, serving: every question of a runner and, from step 3, every fact of its run.
+    door: Option<runner_door::RunnersDoor>,
 }
 
 impl Daemon {
@@ -129,11 +132,22 @@ impl Daemon {
         reason = "the daemon's composition: the one place that opens the store and hosts the application"
     )]
     pub async fn start(settings: Settings) -> Result<Daemon, Failure> {
+        // The keys of the runs that lived when the last daemon ended: its runs' runners go on, and ask this daemon with them.
+        settings.door.restore();
         let connections = connect::to_write(&settings.file, &connect::Settings::default()).await?;
         let store = Arc::new(SqliteStore::over(connections));
         let pool =
             SqlitePool::connect_with(SqliteConnectOptions::new().filename(&settings.file)).await?;
         worker_list::create(&pool).await?;
+        // A run that ended while no daemon was there to say so has no key; the others are in the table already. Before anything runs:
+        // a run that is wished and not projected yet is wished again by its event, which makes the key anew.
+        let live: std::collections::BTreeSet<String> = worker_list::list(&pool)
+            .await?
+            .into_iter()
+            .filter(|row| row.live)
+            .map(|row| row.run)
+            .collect();
+        settings.door.keep_only(&live);
         Core::create(&pool).await?;
         let handle = Handle::default();
         let work = Work::new(handle.clone(), settings.outside.clone());
@@ -184,9 +198,18 @@ impl Daemon {
         let core = Core::new(handle, pool.clone(), work.clone());
         let keeper = Arc::new(Keeper::new(core.clone()));
         let answerer = Arc::new(Answerer::new(core));
-        let serving =
-            runner_wire_nats::serve(settings.nats.clone(), Arc::clone(&answerer) as _).await?;
-        runner_wire_nats::announce(&settings.nats).await?;
+        // The door's address and certificate are new at each start: they are written into the records of the runs that live, which
+        // their runners read anew at each attempt.
+        let door = runner_door::open(
+            settings.door.keys(),
+            Arc::clone(&answerer) as _,
+            std::time::SystemTime::now(),
+            |door| door,
+        )
+        .await?;
+        settings
+            .door
+            .opened(&door.endpoint(), door.cert().clone())?;
         Ok(Daemon {
             app,
             pool,
@@ -195,7 +218,7 @@ impl Daemon {
             answerer,
             stop: Some(stop_all),
             tasks,
-            serving: Some(serving),
+            door: Some(door),
         })
     }
 
@@ -204,8 +227,8 @@ impl Daemon {
         if let Some(stop_all) = self.stop.take() {
             stop_all.fire();
         }
-        if let Some(serving) = self.serving.take() {
-            serving.stop().await;
+        if let Some(door) = self.door.take() {
+            let _ = door.stop_within(Duration::from_secs(1)).await;
         }
         for task in std::mem::take(&mut self.tasks) {
             let _ = task.await;
@@ -219,7 +242,7 @@ impl Daemon {
         for task in std::mem::take(&mut self.tasks) {
             task.abort();
         }
-        drop(self.serving.take());
+        drop(self.door.take());
         drop(self.stop.take());
     }
 }

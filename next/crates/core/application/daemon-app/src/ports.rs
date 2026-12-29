@@ -167,6 +167,8 @@ pub struct Outside {
     pub moments: Arc<dyn Moments>,
     pub locks: Arc<dyn RunnerLock>,
     pub runners: Arc<dyn Runners>,
+    /// The runners' door: a key for each run that lives, made when the run is wished and ended with it.
+    pub door: Arc<dyn worker_ports::RunDoor>,
     pub trees: Arc<dyn WorkerTrees + Send + Sync>,
     pub config: Arc<dyn Config>,
     pub layout: Arc<dyn Layout>,

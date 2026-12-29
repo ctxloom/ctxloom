@@ -16,6 +16,35 @@ use crate::world::{Run, World};
 const DEFAULT_LONGEST_WAIT: u64 = 300;
 const DEFAULT_GIVE_UP: u64 = 86_400;
 
+/// The keys of the runs of `worker`, as the daemon's records of them hold them.
+fn keys_of(dir: &std::path::Path, worker: &str) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .filter_map(|entry| std::fs::read(entry.path()).ok())
+        .filter_map(|bytes| runner_wire::DoorRecord::decode(&bytes))
+        .filter(|record| record.worker == worker)
+        .map(|record| record.key.to_text().to_string())
+        .collect()
+}
+
+/// A file under `dir`, at any depth, that holds `key`.
+fn file_holding(dir: &std::path::Path, key: &str) -> Option<std::path::PathBuf> {
+    for entry in std::fs::read_dir(dir).ok()?.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            if let Some(found) = file_holding(&path, key) {
+                return Some(found);
+            }
+        } else if std::fs::read(&path).is_ok_and(|b| String::from_utf8_lossy(&b).contains(key)) {
+            return Some(path);
+        }
+    }
+    None
+}
+
 fn secs(n: u64) -> std::time::Duration {
     std::time::Duration::from_secs(n)
 }
@@ -1009,7 +1038,31 @@ fn refusals(t: &mut Vec<Sentence>) {
         t,
         r#"neither the environment, the arguments nor the files that its agent was given hold that key"#,
         |w, _| {
-            w.undecided("where the key of the runner's talk to the daemon is kept, so that a test can look for it in what the agent was given: without its value nothing can be searched for")
+            // The key is the run's: the daemon writes it into the run's record, for the runner alone, where the runner's talk to the
+            // daemon begins. What the agent was given is what it recorded at its start (its arguments and its environment) and what its
+            // home holds.
+            let worker = w.cur.clone();
+            let keys = keys_of(&w.d.data.join("daemon").join("runners"), &worker);
+            expect(!keys.is_empty(), || {
+                format!("the daemon made no key for a run of {worker}")
+            })?;
+            let starts = w.agent(&worker).events_of("start");
+            expect(!starts.is_empty(), || "no agent was started".into())?;
+            let given = serde_json::to_string(&starts).unwrap_or_default();
+            let home = w.d.data.join("workers").join(&worker).join("home");
+            for key in &keys {
+                expect(!given.contains(key.as_str()), || {
+                    "the key is in the arguments or the environment that the agent was started with"
+                        .into()
+                })?;
+                if let Some(file) = file_holding(&home, key) {
+                    return Err(wrong(format!(
+                        "the key is in a file that the agent was given: {}",
+                        file.display()
+                    )));
+                }
+            }
+            Ok(())
         },
     );
     sentence(

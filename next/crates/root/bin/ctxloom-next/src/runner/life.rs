@@ -32,7 +32,7 @@ use run::domain::{RunClient, RunEvent, RunOver, RunRoot};
 use runner_app::{ids, say, Desk, Handling, HookSink, Names, RunFacts, RunnerDoor, Wiring};
 use runner_wire::wire::{Order, WhatToStart};
 use runner_wire::{spoken, AskError, RunnerAsks, ToStart};
-use runner_wire_nats::NatsAsks;
+use runner_wire_grpc::GrpcAsks;
 use worker::domain::WorkerClient;
 use worker_bus::{client_options, endpoint_in, os_entropy, KeyFile, Keys as _};
 use worker_host::{FileLocks, HostEnding, Places, WorkerHomes};
@@ -1474,12 +1474,16 @@ async fn go(args: Args, host: Host<'_>) -> Result<Ended, Failure> {
     // Held until this function ends; the agent does not inherit it.
     let _lock = take_the_lock(&args, &host).await?;
     let nats = connect(&host).await?;
+    // The runners' door: asked by the record of this run, which the daemon writes when the run is wished and again at each start.
+    let record = host.places.run_door(args.run.as_str());
+    let asks: Arc<dyn RunnerAsks> = Arc::new(GrpcAsks::new(
+        Arc::clone(&host.fs),
+        record.clone(),
+        args.worker.to_string(),
+    ));
     // The one listener of the daemon's notices: every part of this run has a listener of its own from it.
-    let notices = Notices::start(&nats)
-        .await
-        .map_err(|e| failed("the bus", e))?;
+    let notices = Notices::start(Arc::clone(&asks), Arc::clone(&host.fs), record);
     let mut hearing = notices.listener();
-    let asks: Arc<dyn RunnerAsks> = Arc::new(NatsAsks::new(nats.clone(), args.worker.to_string()));
     let (names, tail) = names_and_tail(&host);
 
     settle_first(&host, &args, &nats, &names, &mut hearing, asks.as_ref()).await?;
@@ -1493,13 +1497,8 @@ async fn go(args: Args, host: Host<'_>) -> Result<Ended, Failure> {
     let handling = Arc::new(Handling::default());
     let own = open_own(&host, &args, &nats, &names, &handling).await?;
     let (app, facts, fire, receiving) = (own.app, own.facts, own.fire, own.receiving);
-    let telling = super::text::Telling::start(
-        &nats,
-        args.worker.as_str(),
-        Arc::clone(&tail),
-        hearing.clone(),
-    )
-    .await;
+    let telling =
+        super::text::Telling::start(Arc::clone(&asks), Arc::clone(&tail), hearing.clone()).await;
 
     // The agent's door: its key is made here and given to the agent by the file the variable names.
     let entropy = os_entropy(Arc::clone(&host.fs))().map_err(|e| failed("the door's key", e))?;

@@ -6,7 +6,6 @@ mod common;
 use common::*;
 use runner_wire::wire::OpenChild;
 use runner_wire::RunnerAsks as _;
-use runner_wire_nats::NatsAsks;
 
 fn ask() -> OpenChild {
     OpenChild {
@@ -21,7 +20,7 @@ async fn the_notes_of_a_start_are_in_the_answer_and_wake_the_orchestrator_for_no
     let world = World::new("child-notes");
     let node = world.start().await;
     let (boss, _) = open_terminal(&node, "boss", "planner").await;
-    let asks = NatsAsks::new(world.nats().client().await, &boss);
+    let asks = world.asks(&boss).await;
     let first = asks
         .open_child("launch-1".to_owned(), ask())
         .await
@@ -64,7 +63,7 @@ async fn a_note_of_the_folder_where_the_child_works_is_in_the_answer_of_the_laun
     let world = World::new("child-notes-worktree");
     let node = world.start().await;
     let (boss, _) = open_terminal(&node, "boss", "planner").await;
-    let asks = NatsAsks::new(world.nats().client().await, &boss);
+    let asks = world.asks(&boss).await;
 
     let opened = asks
         .open_child(

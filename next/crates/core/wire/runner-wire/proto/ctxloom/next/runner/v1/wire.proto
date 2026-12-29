@@ -10,6 +10,12 @@ package ctxloom.next.runner.v1;
 
 import "ctxloom/next/words/v1/words.proto";
 
+// The runners' door of the daemon: the one service of ctxloom's own on it. A runner asks, the daemon answers; the daemon never
+// calls a runner. The caller is the key's: the worker that a request names must be the one the key names.
+service RunnerDoor {
+  rpc Ask(Request) returns (Answer);
+}
+
 message Request {
   uint32 protocol = 1;
   // The worker that asks.

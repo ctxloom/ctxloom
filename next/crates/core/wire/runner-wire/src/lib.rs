@@ -1,27 +1,27 @@
-//! What a runner asks its daemon and what the daemon answers: ctxloom's own request and answer on the one NATS connection,
-//! the second of the two ways between them (the first is angzarr's commands and facts).
+//! What a runner asks its daemon and what the daemon answers: ctxloom's own request and answer, one call of the runners' door of the
+//! daemon (gRPC, `RunnerDoor.Ask`), beside angzarr's facts and reads on the same door.
 //!
-//! Everything here is a type or a rule; the NATS adapter is `runner-wire-nats`. The two sides are traits:
+//! Everything here is a type or a rule; the runner's end is `runner-wire-grpc`, the daemon's is `runner-door`. The two sides are traits:
 //! [`RunnerAsks`] is what the runner uses, [`DaemonAnswers`] is what the daemon is. A change is asked under the call's id,
 //! which the daemon makes the command's id, so that a repeat changes nothing twice.
 //!
-//! **What happens when** (the adapter keeps these promises; this crate holds the types that say them):
-//! - *No answer.* The asker waits [`ANSWER_WITHIN`] and says [`AskError::NoAnswer`]; with nobody serving the subject at
-//!   all it says [`AskError::DaemonAway`] at once. Nothing is given up: it repeats the request under the same call id.
+//! **What happens when** (the adapters keep these promises; this crate holds the types that say them):
+//! - *No answer.* The asker waits [`ANSWER_WITHIN`] and says [`AskError::NoAnswer`]; with no daemon to be found at the record of its
+//!   run's door it says [`AskError::DaemonAway`] at once. Nothing is given up: it repeats the request under the same call id.
 //! - *A late answer.* One that comes after the asker gave up is dropped. The repeat gets the same answer, since the
 //!   daemon's side recognises the call id and does not do the work twice.
-//! - *A doubled request.* The same worker and call id answers once and is answered the same: a request in flight is shared.
-//! - *An answer above the server's limit* (guidance can be long) is sent in chunks and put together again by the asker
-//!   ([`frame`]); nothing is cut. A *request* above the limit is refused at the asker with [`AskError::TooLarge`].
+//! - *Who asks* is the worker that the run's key names, whatever the request says; a request that names another worker is refused.
+//! - *A message above [`MAX_MESSAGE`]* is refused at the asker, with nothing cut; a text is held to [`limits`] before that.
 //! - *An unequal protocol* is refused by the daemon without being served ([`Refusal::ProtocolUnequal`]), and an answer
 //!   whose protocol is not the asker's is refused by the asker, so that neither side acts on words it may misread.
 
+mod door_record;
 mod error;
-pub mod frame;
 pub mod limits;
 mod refusal;
 mod side;
 
+pub use door_record::DoorRecord;
 pub use error::AskError;
 pub use refusal::{Advice, Refusal};
 pub use side::{
@@ -67,17 +67,11 @@ pub fn compatible(runner: u32, daemon: u32) -> bool {
     runner == daemon
 }
 
-/// The subject that the daemon serves requests on. Every runner asks here, naming its worker in the request.
-pub const ASK_SUBJECT: &str = "ctxloom.next.daemon.ask";
-
-/// The subject of the daemon's notice "I serve, protocol N".
-pub const NOTICE_SUBJECT: &str = "ctxloom.next.daemon.serving";
+/// The most a message of the runners' door may be, either way: the order to a run holds its guidance whole, and a turn's text crosses whole.
+pub const MAX_MESSAGE: usize = 64 * 1024 * 1024;
 
 /// How long an asker waits for an answer. [inferred] Half a minute: the daemon's own calls are given up at the same time.
 pub const ANSWER_WITHIN: Duration = Duration::from_secs(30);
-
-/// NATS's default limit of a message, which the server of this machine keeps (it sets none of its own).
-pub const DEFAULT_MAX_PAYLOAD: usize = 1024 * 1024;
 
 /// This crate's en-US messages, its name first.
 pub const EN_US: (&str, &str) = (

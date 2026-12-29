@@ -9,11 +9,12 @@ use std::sync::atomic::Ordering;
 use common::*;
 use runner_wire::wire::WhatToStart;
 use runner_wire::{RunnerAsks as _, ToStart};
-use runner_wire_nats::NatsAsks;
 use worker_ports::{CallId, OpenWorker, PersonKeeper as _};
 
 async fn what_to_start(world: &World, worker: &str) -> ToStart {
-    NatsAsks::new(world.nats().client().await, worker)
+    world
+        .asks(worker)
+        .await
         .what_to_start(WhatToStart {
             run: format!("{worker}.1"),
         })

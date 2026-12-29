@@ -1,0 +1,257 @@
+//! The keys of the runs and the records that carry them to their runners. A key is made when a run is wished and lives in the daemon's
+//! memory as a digest ([`RunKeys`]) and in the run's record on disk as the key itself, for its owner alone: that file is how the
+//! runner has it, and how a daemon that was killed has it again. The record holds the address too, which is new at each start of the
+//! daemon, so every record is written again then. No key is in an argument, a log or an error.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
+
+use bearer_token::Token;
+use file_system::{Fs, Kind, Perms};
+use local_record::PublicCert;
+use runner_wire::DoorRecord;
+use worker_ports::{DoorError, RunDoor};
+
+use crate::error::RunnerDoorError;
+use crate::keys::{RunCaller, RunKeys};
+
+/// Where a key's 32 bytes come from: the program's own source of randomness.
+pub type Entropy = Arc<dyn Fn() -> Result<[u8; 32], String> + Send + Sync>;
+
+struct Held {
+    worker: String,
+    key: Token,
+}
+
+#[derive(Default)]
+struct State {
+    /// Where the door is, once it is open: until then no record can say.
+    door: Option<(String, PublicCert)>,
+    runs: BTreeMap<String, Held>,
+}
+
+/// The keys and records of the runs that live.
+pub struct RunDoorKeys {
+    keys: RunKeys,
+    fs: Arc<dyn Fs>,
+    dir: PathBuf,
+    entropy: Entropy,
+    pid: u32,
+    state: Mutex<State>,
+}
+
+impl RunDoorKeys {
+    /// Records in `dir` (made when the first is written), keys from `entropy`; `pid` is the daemon's, as the records say.
+    pub fn new(fs: Arc<dyn Fs>, dir: PathBuf, entropy: Entropy, pid: u32) -> RunDoorKeys {
+        RunDoorKeys {
+            keys: RunKeys::new(),
+            fs,
+            dir,
+            entropy,
+            pid,
+            state: Mutex::new(State::default()),
+        }
+    }
+
+    /// The judgement of who calls: the door and angzarr's gate ask this one table.
+    pub fn keys(&self) -> RunKeys {
+        self.keys.clone()
+    }
+
+    fn state(&self) -> std::sync::MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn path(&self, run: &str) -> PathBuf {
+        self.dir.join(format!("{run}.door"))
+    }
+
+    /// The keys of the runs whose records are in the directory, admitted again: the daemon that was killed has them as the one that
+    /// was not. A record that cannot be read is no key and is left as it is. How many were found.
+    pub fn restore(&self) -> usize {
+        let Ok(entries) = self.fs.read_dir(&self.dir) else {
+            return 0;
+        };
+        let mut found = 0;
+        for entry in entries {
+            if entry.kind != Kind::File {
+                continue;
+            }
+            let Some(record) = self
+                .fs
+                .read(&self.dir.join(&entry.name))
+                .ok()
+                .and_then(|bytes| DoorRecord::decode(&bytes))
+            else {
+                continue;
+            };
+            // A file's name is the run's; a record that says another run is not trusted for it.
+            if Path::new(&format!("{}.door", record.run)) != Path::new(&entry.name) {
+                continue;
+            }
+            self.keys.admit(
+                &record.key,
+                RunCaller {
+                    worker: record.worker.clone(),
+                    run: record.run.clone(),
+                },
+            );
+            self.state().runs.insert(
+                record.run,
+                Held {
+                    worker: record.worker,
+                    key: record.key,
+                },
+            );
+            found += 1;
+        }
+        found
+    }
+
+    /// The door is open at `endpoint`, which presents `cert`: every record is written again with them (the runners read them anew
+    /// at each attempt), and the records of the runs that are wished from now on say so too.
+    pub fn opened(&self, endpoint: &str, cert: PublicCert) -> Result<(), RunnerDoorError> {
+        let runs: Vec<(String, String, Token)> = {
+            let mut state = self.state();
+            state.door = Some((endpoint.to_owned(), cert.clone()));
+            state
+                .runs
+                .iter()
+                .map(|(run, held)| (run.clone(), held.worker.clone(), held.key.clone()))
+                .collect()
+        };
+        for (run, worker, key) in runs {
+            self.write(&run, &worker, &key, endpoint, &cert)?;
+        }
+        Ok(())
+    }
+
+    /// Only the runs in `live` keep their keys: a run that ended while no daemon was there to say so has none.
+    pub fn keep_only(&self, live: &BTreeSet<String>) {
+        let ended: Vec<String> = self
+            .state()
+            .runs
+            .keys()
+            .filter(|run| !live.contains(*run))
+            .cloned()
+            .collect();
+        for run in ended {
+            self.revoke(&run);
+        }
+        // A record that no key of ours has (damaged, or of a run that is no more) is of no use to anybody.
+        if let Ok(entries) = self.fs.read_dir(&self.dir) {
+            for entry in entries {
+                let name = entry.name.to_string_lossy().into_owned();
+                let Some(run) = name.strip_suffix(".door") else {
+                    continue;
+                };
+                if !self.keys.has(run) {
+                    let _ = self.fs.remove_file(&self.dir.join(&entry.name));
+                }
+            }
+        }
+    }
+
+    fn write(
+        &self,
+        run: &str,
+        worker: &str,
+        key: &Token,
+        endpoint: &str,
+        cert: &PublicCert,
+    ) -> Result<(), RunnerDoorError> {
+        let path = self.path(run);
+        let failed = |why: String| RunnerDoorError::CannotWriteRecord {
+            path: path.display().to_string(),
+            ext_err_txt: why,
+        };
+        let bytes = DoorRecord {
+            worker: worker.to_owned(),
+            run: run.to_owned(),
+            endpoint: endpoint.to_owned(),
+            cert: cert.clone(),
+            key: key.clone(),
+            pid: self.pid,
+        }
+        .encode()
+        .ok_or_else(|| failed("the address is not a loopback address".to_owned()))?;
+        let bytes = bearer_token::Zeroizing::new(bytes);
+        self.fs
+            .create_dir_all(&self.dir, os::Mode::from_bits(0o700))
+            .and_then(|()| {
+                self.fs
+                    .write_atomic(&path, &bytes, Perms::Exact(os::Mode::PRIVATE_FILE))
+            })
+            .map_err(|e| failed(e.to_string()))
+    }
+
+    fn make(&self, worker: &str, run: &str) -> Result<(), RunnerDoorError> {
+        let door = {
+            let state = self.state();
+            if state.runs.contains_key(run) {
+                return Ok(());
+            }
+            state.door.clone()
+        };
+        let entropy =
+            (self.entropy)().map_err(|e| RunnerDoorError::CannotMakeKey { ext_err_txt: e })?;
+        let key = Token::from_bytes(entropy);
+        if let Some((endpoint, cert)) = &door {
+            // The record first: a key that nobody can read is of no use, and one that was written is found again by `restore`.
+            self.write(run, worker, &key, endpoint, cert)?;
+        }
+        self.keys.admit(
+            &key,
+            RunCaller {
+                worker: worker.to_owned(),
+                run: run.to_owned(),
+            },
+        );
+        self.state().runs.insert(
+            run.to_owned(),
+            Held {
+                worker: worker.to_owned(),
+                key,
+            },
+        );
+        Ok(())
+    }
+}
+
+impl RunDoor for RunDoorKeys {
+    fn ensure_key(&self, worker: &str, run: &str) -> Result<(), DoorError> {
+        self.make(worker, run)
+            .map_err(|e| DoorError::new(e.to_string()))?;
+        // A record that was lost from the disk is made again from the key in memory.
+        let (door, held) = {
+            let state = self.state();
+            (
+                state.door.clone(),
+                state
+                    .runs
+                    .get(run)
+                    .map(|h| (h.worker.clone(), h.key.clone())),
+            )
+        };
+        if let (Some((endpoint, cert)), Some((worker, key))) = (door, held) {
+            if !self.fs.exists(&self.path(run)).unwrap_or(false) {
+                self.write(run, &worker, &key, &endpoint, &cert)
+                    .map_err(|e| DoorError::new(e.to_string()))?;
+            }
+        }
+        Ok(())
+    }
+
+    fn revoke(&self, run: &str) {
+        self.keys.revoke(run);
+        self.state().runs.remove(run);
+        let _ = self.fs.remove_file(&self.path(run));
+    }
+}
+
+impl std::fmt::Debug for RunDoorKeys {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("RunDoorKeys(redacted)")
+    }
+}

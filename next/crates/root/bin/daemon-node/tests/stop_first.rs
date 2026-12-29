@@ -10,7 +10,6 @@ use common::*;
 use run::domain::RunRoot;
 use runner_wire::wire::{CloseChild, SendMessage, StopChild};
 use runner_wire::RunnerAsks as _;
-use runner_wire_nats::NatsAsks;
 use worker_ports::{CallId, PersonKeeper as _};
 use worker_rules::run_root;
 
@@ -69,7 +68,9 @@ async fn child_in_a_turn_with_a_waiting_message(
         .await
         .expect("a turn");
     // A message waits for the turn that runs.
-    NatsAsks::new(world.nats().client().await, &planner)
+    world
+        .asks(&planner)
+        .await
         .send_message(
             "m1".to_owned(),
             SendMessage {
@@ -118,7 +119,7 @@ async fn a_turn_that_ends_after_the_stop_was_answered(by: By) {
             })
         }
         By::Tool => {
-            let asks = NatsAsks::new(world.nats().client().await, &planner);
+            let asks = world.asks(&planner).await;
             let worker = child.clone();
             tokio::spawn(async move {
                 asks.stop_child("stop".to_owned(), StopChild { worker })
@@ -206,7 +207,7 @@ async fn a_close_by_the_tool_is_answered_when_the_run_of_the_child_has_ended_and
     let moments = world.moments.clone();
     let on_its_way =
         tokio::task::spawn_blocking(move || moments.wait_held("daemon-stop-on-its-way", 1));
-    let asks = NatsAsks::new(world.nats().client().await, &planner);
+    let asks = world.asks(&planner).await;
     let closing = tokio::spawn({
         let worker = child.clone();
         async move {

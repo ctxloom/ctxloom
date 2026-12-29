@@ -1,0 +1,190 @@
+//! The keys of the runs and the files that carry them to their runners: made when a run is wished, written for their owner alone, written
+//! again when the daemon has a new address, found again by a daemon that was killed, and gone with the run.
+
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::Arc;
+
+use runner_door::{RunCaller, RunDoorKeys};
+use runner_wire::DoorRecord;
+use test_dir::TestDir;
+use worker_ports::RunDoor as _;
+
+fn fs() -> Arc<dyn file_system::Fs> {
+    Arc::new(file_system::Os::new(os::host(), std::path::Path::new("/")).expect("a file system"))
+}
+
+/// An entropy of the test's own: each key is another, and none is guessed.
+fn counting() -> runner_door::Entropy {
+    let next = Arc::new(AtomicU8::new(1));
+    Arc::new(move || Ok([next.fetch_add(1, Ordering::SeqCst); 32]))
+}
+
+fn keys_in(dir: &TestDir) -> RunDoorKeys {
+    RunDoorKeys::new(fs(), dir.path().join("runners"), counting(), 4242)
+}
+
+fn cert() -> local_record::PublicCert {
+    local_tls::mint(
+        &local_tls::CertNames::dialing(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST)),
+        std::time::SystemTime::now(),
+        runner_door::CERT_LIFETIME,
+    )
+    .expect("a certificate")
+    .public()
+    .clone()
+}
+
+fn record_of(dir: &TestDir, run: &str) -> Option<DoorRecord> {
+    let path: PathBuf = dir.path().join("runners").join(format!("{run}.door"));
+    DoorRecord::decode(&fs().read(&path).ok()?)
+}
+
+#[test]
+fn a_run_that_is_wished_before_the_door_is_open_gets_its_record_when_the_door_opens() {
+    let dir = TestDir::new("keys-before");
+    let keys = keys_in(&dir);
+    keys.ensure_key("amber-quiet-heron", "amber-quiet-heron.1")
+        .expect("made");
+    assert!(
+        record_of(&dir, "amber-quiet-heron.1").is_none(),
+        "no address to write yet"
+    );
+    keys.opened("https://127.0.0.1:4433", cert())
+        .expect("written");
+    let record = record_of(&dir, "amber-quiet-heron.1").expect("a record");
+    assert_eq!(record.endpoint, "https://127.0.0.1:4433");
+    assert_eq!(
+        keys.keys().identify(&record.key.to_text()),
+        Some(RunCaller {
+            worker: "amber-quiet-heron".into(),
+            run: "amber-quiet-heron.1".into()
+        })
+    );
+}
+
+#[test]
+fn a_record_is_for_its_owner_alone() {
+    let dir = TestDir::new("keys-private");
+    let keys = keys_in(&dir);
+    keys.opened("https://127.0.0.1:4433", cert()).expect("open");
+    keys.ensure_key("amber-quiet-heron", "amber-quiet-heron.1")
+        .expect("made");
+    let path = dir.path().join("runners").join("amber-quiet-heron.1.door");
+    let meta = fs().metadata(&path).expect("a file");
+    assert_eq!(meta.mode, Some(os::Mode::PRIVATE_FILE));
+}
+
+#[test]
+fn a_key_is_made_once_for_a_run_and_each_run_has_its_own() {
+    let dir = TestDir::new("keys-once");
+    let keys = keys_in(&dir);
+    keys.opened("https://127.0.0.1:4433", cert()).expect("open");
+    keys.ensure_key("a-b", "a-b.1").expect("made");
+    let first = record_of(&dir, "a-b.1").expect("a record").key;
+    keys.ensure_key("a-b", "a-b.1").expect("again");
+    assert_eq!(record_of(&dir, "a-b.1").expect("a record").key, first);
+    keys.ensure_key("a-b", "a-b.2").expect("another run");
+    assert_ne!(record_of(&dir, "a-b.2").expect("a record").key, first);
+}
+
+/// A new daemon has a new port and a new certificate: the record that a runner reads is written again, and the key in it is the same.
+#[test]
+fn a_new_address_is_written_into_the_record_and_the_key_stays() {
+    let dir = TestDir::new("keys-moved");
+    let keys = keys_in(&dir);
+    keys.opened("https://127.0.0.1:4433", cert()).expect("open");
+    keys.ensure_key("a-b", "a-b.1").expect("made");
+    let before = record_of(&dir, "a-b.1").expect("a record");
+    keys.opened("https://127.0.0.1:5544", cert())
+        .expect("moved");
+    let after = record_of(&dir, "a-b.1").expect("a record");
+    assert_eq!(after.endpoint, "https://127.0.0.1:5544");
+    assert_ne!(after.cert, before.cert);
+    assert_eq!(after.key, before.key);
+}
+
+/// The daemon that was killed knows its runs' keys again from their records: the agents went on, and so did their runners.
+#[test]
+fn a_daemon_that_was_killed_finds_the_keys_of_the_runs_that_live() {
+    let dir = TestDir::new("keys-restart");
+    let first = keys_in(&dir);
+    first
+        .opened("https://127.0.0.1:4433", cert())
+        .expect("open");
+    first.ensure_key("a-b", "a-b.1").expect("made");
+    let key = record_of(&dir, "a-b.1").expect("a record").key;
+    drop(first);
+    let second = keys_in(&dir);
+    assert_eq!(second.restore(), 1);
+    assert_eq!(
+        second.keys().identify(&key.to_text()).map(|c| c.run),
+        Some("a-b.1".to_owned())
+    );
+    // Made again for the same run, it is the same key: a run has one.
+    second
+        .opened("https://127.0.0.1:6655", cert())
+        .expect("open");
+    second.ensure_key("a-b", "a-b.1").expect("again");
+    assert_eq!(record_of(&dir, "a-b.1").expect("a record").key, key);
+}
+
+#[test]
+fn a_record_that_cannot_be_read_is_no_key() {
+    let dir = TestDir::new("keys-damaged");
+    let fs = fs();
+    fs.create_dir_all(&dir.path().join("runners"), os::Mode::from_bits(0o700))
+        .expect("a dir");
+    fs.write_atomic(
+        &dir.path().join("runners").join("a-b.1.door"),
+        b"{not a record",
+        file_system::Perms::Exact(os::Mode::PRIVATE_FILE),
+    )
+    .expect("written");
+    assert_eq!(keys_in(&dir).restore(), 0);
+}
+
+#[test]
+fn the_key_of_a_run_ends_with_it_and_its_record_goes() {
+    let dir = TestDir::new("keys-revoked");
+    let keys = keys_in(&dir);
+    keys.opened("https://127.0.0.1:4433", cert()).expect("open");
+    keys.ensure_key("a-b", "a-b.1").expect("made");
+    keys.ensure_key("a-b", "a-b.2").expect("made");
+    let key = record_of(&dir, "a-b.1").expect("a record").key;
+    keys.revoke("a-b.1");
+    keys.revoke("a-b.1");
+    assert!(keys.keys().identify(&key.to_text()).is_none());
+    assert!(record_of(&dir, "a-b.1").is_none());
+    assert!(
+        record_of(&dir, "a-b.2").is_some(),
+        "the other run's key is its own"
+    );
+}
+
+/// A run that ended while no daemon was there to say so has no key at the next start.
+#[test]
+fn what_is_not_alive_at_the_start_loses_its_key() {
+    let dir = TestDir::new("keys-swept");
+    let keys = keys_in(&dir);
+    keys.opened("https://127.0.0.1:4433", cert()).expect("open");
+    keys.ensure_key("a-b", "a-b.1").expect("made");
+    keys.ensure_key("c-d", "c-d.1").expect("made");
+    keys.keep_only(&["c-d.1".to_owned()].into_iter().collect());
+    assert!(record_of(&dir, "a-b.1").is_none());
+    assert!(record_of(&dir, "c-d.1").is_some());
+}
+
+#[test]
+fn a_key_that_cannot_be_made_leaves_nothing_behind() {
+    let dir = TestDir::new("keys-no-entropy");
+    let keys = RunDoorKeys::new(
+        fs(),
+        dir.path().join("runners"),
+        Arc::new(|| Err("no randomness".to_owned())),
+        1,
+    );
+    keys.opened("https://127.0.0.1:4433", cert()).expect("open");
+    assert!(keys.ensure_key("a-b", "a-b.1").is_err());
+    assert!(record_of(&dir, "a-b.1").is_none());
+}

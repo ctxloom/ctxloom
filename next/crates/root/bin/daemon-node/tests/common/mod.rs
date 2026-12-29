@@ -36,7 +36,6 @@ use nats_test_support::NatsServer;
 use run::domain::{RunClient, RunEvent, RunRoot};
 use runner_wire::wire::{OpenChild, WhatToStart};
 use runner_wire::RunnerAsks as _;
-use runner_wire_nats::NatsAsks;
 use test_dir::TestDir;
 use tree_ports::{
     Closed, KeptBecause, Placement, TreeAnswer, TreeError, WorkerSite, WorkerTree, WorkerTrees,
@@ -776,6 +775,11 @@ pub struct World {
     pub names: Arc<dyn daemon_app::ports::WorkerNames>,
     pub records: Arc<FakeRecords>,
     pub places: Places,
+    /// The keys of the daemon that started last: what a test speaks as is given a key there when its run has ended, as a test of a
+    /// runner that is gone speaks for one that is not.
+    door: Mutex<Option<Arc<runner_door::RunDoorKeys>>>,
+    /// The daemon that started last: its runtime, and its application, which is asked to be quiet before a test is given a key.
+    settle: Mutex<Option<(tokio::runtime::Handle, Arc<Shop>)>>,
 }
 
 impl World {
@@ -821,11 +825,77 @@ impl World {
             names: Arc::new(daemon_app::ports::OwnNames),
             records: Arc::default(),
             places,
+            door: Mutex::new(None),
+            settle: Mutex::new(None),
         }
+    }
+
+    /// The keys of the runs and their records, as a daemon that starts now has them: a new table over the records that are there.
+    pub fn new_door(&self) -> Arc<runner_door::RunDoorKeys> {
+        let door = self.make_door();
+        *self.door.lock().unwrap_or_else(PoisonError::into_inner) = Some(Arc::clone(&door));
+        door
+    }
+
+    fn make_door(&self) -> Arc<runner_door::RunDoorKeys> {
+        // Each key is another, across the daemons of one test too: a restarted daemon makes no key that a run before it has.
+        static KEYS: AtomicU32 = AtomicU32::new(1);
+        Arc::new(runner_door::RunDoorKeys::new(
+            self.fs(),
+            self.runners_dir(),
+            Arc::new(move || {
+                let n = KEYS.fetch_add(1, Ordering::SeqCst);
+                let mut key = [0u8; 32];
+                key[..4].copy_from_slice(&n.to_be_bytes());
+                key[4..8].copy_from_slice(&std::process::id().to_be_bytes());
+                Ok(key)
+            }),
+            std::process::id(),
+        ))
+    }
+
+    pub fn fs(&self) -> Arc<dyn Fs> {
+        Arc::new(Os::new(os::host(), Path::new("/")).expect("the file system"))
+    }
+
+    /// Where the daemon writes the records of its runs' keys.
+    pub fn runners_dir(&self) -> PathBuf {
+        self.places.runner_doors_dir()
+    }
+
+    /// The runner's questions as `worker` over the runners' door, by the record of the worker's first run. The record is made by the
+    /// daemon when the run is wished, a moment after the call that opened the worker answered: it is waited for, as a runner that began
+    /// early asks again.
+    pub async fn asks(&self, worker: impl AsRef<str>) -> runner_wire_grpc::GrpcAsks {
+        let worker = worker.as_ref();
+        self.asks_run(worker, &format!("{worker}.1")).await
+    }
+
+    pub async fn asks_run(&self, worker: &str, run: &str) -> runner_wire_grpc::GrpcAsks {
+        // What the daemon owes is done first, so that the end of a run that is still on its way does not take back the key of a test:
+        // an event that waits for what is away is never quiet, and is not waited for longer than a moment.
+        let settle = self
+            .settle
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        if let Some((handle, app)) = settle {
+            let quiet = handle.spawn(async move {
+                let _ = tokio::time::timeout(Duration::from_secs(2), app.quiet()).await;
+            });
+            let _ = quiet.await;
+        }
+        let door = self
+            .door
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        asks_in(&self.places, door.as_deref(), worker, run).await
     }
 
     pub fn outside(&self) -> Outside {
         Outside {
+            door: self.make_door(),
             clock: Arc::new(self.clock.clone()),
             moments: self.moments.clone(),
             locks: Arc::new(self.locks.clone()),
@@ -894,13 +964,18 @@ impl World {
 
     /// The same, with these pauses for an event that is held because its target is away.
     pub async fn start_held(&self, held_retry: Backoff) -> Node {
+        let door = self.new_door();
         let settings = Settings {
             file: self.db(),
             nats: self.nats().client().await,
-            outside: self.outside(),
+            outside: Outside {
+                door: Arc::clone(&door) as _,
+                ..self.outside()
+            },
+            door,
             held_retry,
         };
-        tokio::task::spawn_blocking(move || {
+        let node = tokio::task::spawn_blocking(move || {
             std::thread::spawn(move || {
                 let rt = tokio::runtime::Builder::new_multi_thread()
                     .worker_threads(4)
@@ -919,7 +994,13 @@ impl World {
             .expect("a thread")
         })
         .await
-        .expect("a task")
+        .expect("a task");
+        // What a test speaks as is given a key after the daemon has finished with what it owes (the end of a run revokes its key).
+        if let (Some(rt), Some(daemon)) = (node.rt.as_ref(), node.daemon.as_ref()) {
+            *self.settle.lock().unwrap_or_else(PoisonError::into_inner) =
+                Some((rt.handle().clone(), Arc::clone(&daemon.app)));
+        }
+        node
     }
 
     /// Takes the lock of a worker, as its runner does, and holds it until the value is dropped.
@@ -995,6 +1076,8 @@ impl Drop for Node {
 
 /// The runners' side, as a test plays it: an App of its own with the real `run`, the bus, and the facts a runner sends its worker.
 pub struct Runner {
+    places: Places,
+    door: Option<Arc<runner_door::RunDoorKeys>>,
     pub app: Arc<App<Arc<SqliteStore>>>,
     pub nats: async_nats::Client,
     stop: Option<StopHandle>,
@@ -1046,6 +1129,12 @@ impl Runner {
                 .expect("the runner's app"),
         );
         Runner {
+            places: world.places.clone(),
+            door: world
+                .door
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone(),
             app,
             nats,
             stop: None,
@@ -1144,7 +1233,7 @@ impl Runner {
 
     /// What the daemon says to start for this run, over the bus, and the run begun with it in this runner's own store.
     pub async fn begin(&self, worker: &str, run: &str) {
-        let asks = NatsAsks::new(self.nats.clone(), worker);
+        let asks = asks_in(&self.places, self.door.as_deref(), worker, run).await;
         let runner_wire::ToStart::Order(order) = asks
             .what_to_start(WhatToStart {
                 run: run.to_owned(),
@@ -1299,7 +1388,7 @@ pub async fn open_terminal(node: &Node, call: &str, role: &str) -> (String, Stri
 
 /// A child that its orchestrator opens over the bus, as its runner asks for it.
 pub async fn open_child(world: &World, orchestrator: &str, call: &str, role: &str) -> String {
-    let asks = NatsAsks::new(world.nats().client().await, orchestrator);
+    let asks = world.asks(orchestrator).await;
     asks.open_child(
         call.to_owned(),
         OpenChild {
@@ -1311,6 +1400,31 @@ pub async fn open_child(world: &World, orchestrator: &str, call: &str, role: &st
     .await
     .expect("the child opens")
     .worker
+}
+
+/// The runner's questions as `worker` over the runners' door, by the record of `run`. The daemon makes the record when the run is wished, a
+/// moment after the call that opened the worker answered: it is waited for, as a runner that began early asks again.
+pub async fn asks_in(
+    places: &Places,
+    door: Option<&runner_door::RunDoorKeys>,
+    worker: &str,
+    run: &str,
+) -> runner_wire_grpc::GrpcAsks {
+    use worker_ports::RunDoor as _;
+    // A run that ended has no key any more; a test that speaks for its worker as the orchestrator's tool does is given one.
+    if let Some(door) = door {
+        door.ensure_key(worker, run).expect("a key");
+    }
+    let record = places.run_door(run);
+    let fs: Arc<dyn Fs> = Arc::new(Os::new(os::host(), Path::new("/")).expect("the file system"));
+    tokio::time::timeout(Duration::from_secs(30), async {
+        while !fs.exists(&record).unwrap_or(false) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("the daemon made no key for {run}"));
+    runner_wire_grpc::GrpcAsks::new(fs, record, worker)
 }
 
 pub static NEXT: AtomicU32 = AtomicU32::new(1);
@@ -1389,7 +1503,7 @@ pub async fn wait_for_any_event(node: &Node, worker: &str, wanted: &[&str]) {
 
 /// The words of the texts that the daemon would have a run begin with.
 pub async fn ask_texts(world: &World, worker: &str, run: &str) -> Vec<String> {
-    let asks = NatsAsks::new(world.nats().client().await, worker);
+    let asks = world.asks(worker).await;
     match asks
         .what_to_start(WhatToStart {
             run: run.to_owned(),

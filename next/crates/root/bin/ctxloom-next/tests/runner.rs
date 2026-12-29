@@ -28,13 +28,14 @@ use futures::future::BoxFuture;
 use next_acceptance::agent_handle::AgentHandle;
 use run::domain::RunClient;
 use runner_app::ids;
+use runner_door::{RunDoorKeys, RunnersDoor};
 use runner_wire::wire;
 use runner_wire::{DaemonAnswers, Refusal, ToStart, Who};
-use runner_wire_nats::{announce, serve, Serving};
 use serde_json::json;
 use test_dir::TestDir;
 use worker::default_worker::DefaultWorker;
 use worker_bus::{client_options, Bus, Expected, KeyFile, Keys as _, Pings};
+use worker_ports::RunDoor as _;
 use worker_ports::{RunId, WorkerName};
 use worker_test_support::{TestMoments, TEST_HOME_VARIABLE};
 
@@ -233,7 +234,9 @@ struct World {
     daemon: Arc<Scripted>,
     worker_app: Arc<Shop>,
     client: async_nats::Client,
-    serving: Option<Serving>,
+    /// The keys of the runs and their records, and the runners' door once the daemon is up.
+    keys: Arc<RunDoorKeys>,
+    serving: Option<RunnersDoor>,
     receiving: Option<(
         angzarr_embedded::angzarr_bus::StopHandle,
         tokio::task::JoinHandle<()>,
@@ -261,11 +264,19 @@ impl World {
     /// The daemon's side up: the worker listens, the scripted daemon answers, and it says so.
     async fn serve(&mut self) {
         self.listen().await;
-        let serving = serve(self.client.clone(), self.daemon.clone())
-            .await
-            .expect("the daemon serves");
-        self.serving = Some(serving);
-        announce(&self.client).await.expect("announced");
+        let door = runner_door::open(
+            self.keys.keys(),
+            self.daemon.clone(),
+            std::time::SystemTime::now(),
+            |door| door,
+        )
+        .await
+        .expect("the daemon serves");
+        // The address and the certificate are written into the records of the runs, which the runners read anew at each attempt.
+        self.keys
+            .opened(&door.endpoint(), door.cert().clone())
+            .expect("the records");
+        self.serving = Some(door);
     }
 
     async fn listen(&mut self) {
@@ -291,12 +302,12 @@ impl World {
     /// The worker listens again and the daemon says so.
     async fn resume_worker(&mut self) {
         self.listen().await;
-        announce(&self.client).await.expect("announced");
     }
 
     /// A world whose daemon is not up: nothing answers the runner's request, nobody listens for its facts.
     async fn start_away(name: &str) -> World {
         let dir = TestDir::new(name);
+        let dir_path = dir.path().to_path_buf();
         let data = dir.path().join("data");
         let keys = Arc::new(KeyFile::new(fs(), &data.join("bus").join("key")));
         let bus = Bus::new(
@@ -353,6 +364,21 @@ impl World {
             daemon,
             worker_app,
             client,
+            keys: Arc::new(RunDoorKeys::new(
+                fs(),
+                worker_host::Places::at(dir_path.join("data"))
+                    .expect("the data directory")
+                    .runner_doors_dir(),
+                Arc::new(|| {
+                    use std::sync::atomic::{AtomicU32, Ordering};
+                    static KEYS: AtomicU32 = AtomicU32::new(1);
+                    let mut key = [7u8; 32];
+                    key[..4].copy_from_slice(&KEYS.fetch_add(1, Ordering::SeqCst).to_be_bytes());
+                    key[4..8].copy_from_slice(&std::process::id().to_be_bytes());
+                    Ok(key)
+                }),
+                std::process::id(),
+            )),
             serving: None,
             receiving: None,
             children: Vec::new(),
@@ -371,6 +397,8 @@ impl World {
 
     /// The runner of `run`, a process, its output where the test can read it.
     fn runner(&mut self, run: &str) -> usize {
+        // The key of the run, as the daemon makes it when the run is wished (the first run's was made when the worker was opened).
+        self.keys.ensure_key(WORKER, run).expect("the run's key");
         let log = self.dir.path().join(format!("{run}.log"));
         let out = fs()
             .open(&log, file_system::Open::Append(os::Mode::FILE))
@@ -487,6 +515,8 @@ impl World {
             .await
             .expect("the worker opens");
         assert!(sent.accepted().is_some(), "the worker refused to open");
+        // The key of the run, as the daemon makes it when the run is wished.
+        self.keys.ensure_key(WORKER, run).expect("the run's key");
     }
 
     fn moments(&self) -> TestMoments {
@@ -533,7 +563,7 @@ impl World {
     async fn end(mut self) {
         self.pause_worker().await;
         if let Some(serving) = self.serving.take() {
-            serving.stop().await;
+            let _ = serving.stop_within(Duration::from_secs(1)).await;
         }
         self.worker_app.shutdown(WITHIN).await;
     }
@@ -601,6 +631,85 @@ async fn a_runner_starts_feeds_and_reports_its_run_and_ends_when_stopped() {
     assert!(told.contains(&"AgentStarted".to_owned()), "{told:?}");
     assert!(told.contains(&"HandedOver".to_owned()), "{told:?}");
     assert!(told.contains(&"RunEnded".to_owned()), "{told:?}");
+    world.end().await;
+}
+
+/// The key of a run's talk to its daemon is in a file for its owner alone, and nowhere that its agent or a reader of the process list
+/// or the log can find it: not in the runner's arguments, its environment or its log, and not in what its agent was given (its
+/// environment, the files of its home).
+#[tokio::test(flavor = "multi_thread")]
+async fn the_key_of_a_run_is_in_no_argument_no_environment_no_log_and_nothing_its_agent_was_given()
+{
+    let mut world = World::start("runner-key-hidden").await;
+    world
+        .agent()
+        .configure(&json!({}))
+        .expect("the stand-in's config");
+    world.texts("brisk-copper-moth.1", &[("t1", "hello")]);
+    world.open_worker("brisk-copper-moth.1").await;
+    let runner = world.runner("brisk-copper-moth.1");
+    let events = world
+        .agent()
+        .wait("the text of the order", |events| {
+            events.iter().any(|e| e["ev"] == "turn-ended")
+        })
+        .expect("the agent worked");
+    let record = fs()
+        .read(&world.data().join("daemon/runners/brisk-copper-moth.1.door"))
+        .expect("the run's record");
+    let key = runner_wire::DoorRecord::decode(&record)
+        .expect("a record")
+        .key
+        .to_text()
+        .to_string();
+    // The search finds it where it is: in the record, and in the process list as a name of another kind would be.
+    assert!(String::from_utf8_lossy(&record).contains(&key));
+    let pid = world.children[runner].id();
+    for what in ["cmdline", "environ"] {
+        let bytes = std::fs::read(format!("/proc/{pid}/{what}")).unwrap_or_default();
+        assert!(
+            !String::from_utf8_lossy(&bytes).contains(&key),
+            "the key is in the runner's {what}"
+        );
+    }
+    assert!(
+        !world.log("brisk-copper-moth.1").contains(&key),
+        "the key is in the runner's log"
+    );
+    // What the agent was given: its environment and what it recorded of it, and the files of its home.
+    assert!(
+        !serde_json::to_string(&events).unwrap().contains(&key),
+        "the key is in what the agent recorded of what it was given"
+    );
+    let home = world.data().join("workers/brisk-copper-moth/home");
+    for entry in std::fs::read_dir(&home)
+        .expect("the agent's home")
+        .flatten()
+    {
+        if entry.path().is_file() {
+            let text = std::fs::read(entry.path()).unwrap_or_default();
+            assert!(
+                !String::from_utf8_lossy(&text).contains(&key),
+                "the key is in {}",
+                entry.path().display()
+            );
+        }
+    }
+    // The file that holds it is for its owner alone.
+    let mode = std::os::unix::fs::PermissionsExt::mode(
+        &std::fs::metadata(world.data().join("daemon/runners/brisk-copper-moth.1.door"))
+            .expect("the record")
+            .permissions(),
+    ) & 0o777;
+    assert_eq!(mode, 0o600);
+    world.stop_run("brisk-copper-moth.1").await;
+    let (world, _) = tokio::task::spawn_blocking(move || {
+        let child = &mut world.children[runner];
+        let status = child.wait().expect("the runner ends");
+        (world, status)
+    })
+    .await
+    .expect("joined");
     world.end().await;
 }
 

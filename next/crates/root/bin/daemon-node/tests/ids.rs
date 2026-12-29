@@ -6,7 +6,6 @@ mod common;
 use common::*;
 use runner_wire::wire::{OpenChild, SendMessage};
 use runner_wire::{AskError, Refusal, RunnerAsks as _};
-use runner_wire_nats::NatsAsks;
 use worker_ports::{CallId, PersonFailure, PersonKeeper as _, Refusal as Said, SendTo, Way};
 
 fn sending(worker: &str, text: &str) -> SendTo {
@@ -54,7 +53,9 @@ async fn two_senders_with_one_id_are_two_messages() {
         .await
         .expect("sent");
     for (worker, text) in [(&boss, "from the boss"), (&other, "from the other")] {
-        NatsAsks::new(world.nats().client().await, worker)
+        world
+            .asks(worker)
+            .await
             .send_message("same".to_owned(), send_message(&child, text))
             .await
             .expect("sent");
@@ -94,7 +95,7 @@ async fn the_same_id_with_the_same_words_is_one_message_and_with_other_words_is_
     assert_eq!(texts.iter().filter(|t| *t == "first").count(), 1);
     assert!(!texts.iter().any(|t| t == "other words"), "{texts:?}");
     // An agent too.
-    let asks = NatsAsks::new(world.nats().client().await, &boss);
+    let asks = world.asks(&boss).await;
     asks.send_message("a1".to_owned(), send_message(&child, "one"))
         .await
         .expect("sent");
@@ -121,8 +122,8 @@ async fn a_launch_id_is_the_launching_workers_own() {
         task: task.to_owned(),
         directory: String::new(),
     };
-    let mine = NatsAsks::new(world.nats().client().await, &boss);
-    let theirs = NatsAsks::new(world.nats().client().await, &other);
+    let mine = world.asks(&boss).await;
+    let theirs = world.asks(&other).await;
     let first = mine
         .open_child("launch".to_owned(), ask("a task"))
         .await

@@ -139,6 +139,8 @@ impl NoteEnd for DefaultNoteEnd {
         ctx: &ReactorContext,
     ) -> Result<Outputs<NoteEndSends>, Bug> {
         if let Some(work) = &self.work {
+            // The run's key ends with it: from the next call it opens nothing.
+            work.outside.door.revoke(&event.run);
             work.note_end();
             work.texts
                 .forget_run(crate::work::worker_of(&event.run), &event.run);

@@ -314,6 +314,7 @@ pub fn outside(
     places: &Places,
     seams: &Seams,
     env: &EnvSnapshot,
+    door: Arc<dyn worker_ports::RunDoor>,
 ) -> Result<Outside, crate::error::Failure> {
     let program = std::env::current_exe().map_err(|e| {
         crate::error::boxed(crate::error::NextError::ThisProgram {
@@ -329,6 +330,7 @@ pub fn outside(
     let trees: Arc<dyn WorkerTrees + Send + Sync> =
         Arc::new(worker_tree::GitWorkerTrees::new(git, Arc::clone(fs)));
     Ok(Outside {
+        door,
         clock: Arc::clone(&seams.clock),
         moments: Arc::clone(&seams.moments),
         locks: Arc::new(

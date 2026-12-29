@@ -91,4 +91,4 @@ is `CARGO_BIN_EXE_pin-node` with `env_clear`, HOME and `--dir` in a `TestDir`, `
 - *Alerts*: neither App's `on_serve_report` was heard before; both now hand a report to a log line (`core/application/alerts`: `Alert::of`, `listener`): the daemon's `Log` port,
   the runner's standard error. Only what angzarr marks as an alert is a line: `Held { alert: true }` (an event waits, its quick tries spent), `DeadLettered`, `Suspended`.
   A line names the handler, the stream (domain and root) and the code of the cause; never the cause's args (they may hold another party's text), never a message.
-- *The two ways between runner and daemon*: angzarr's facts and commands as above; ctxloom's own request and answer in `core/wire/runner-wire` and `adapters/driven/runner-wire-nats`.
+- *The two ways between runner and daemon*: angzarr's facts and commands as above; ctxloom's own request and answer in `core/wire/runner-wire`, over the runners' door of the daemon (gRPC): `adapters/serving/runner-door` serves it, `adapters/driven/runner-wire-grpc` asks it. (Over NATS until 29 December 2026; NATS carries events only, later.)

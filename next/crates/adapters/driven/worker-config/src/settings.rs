@@ -309,6 +309,26 @@ pub fn trust_project_in(
     folder: &str,
     digest: &str,
 ) -> Result<(), ConfigError> {
+    trust_project_waiting(fs, data, path, folder, digest, file_lock::LOCK_WAIT)
+}
+
+/// As [`trust_project_in`], waiting for the lock on the home at most `wait`. The file is read, changed and written inside the lock, so
+/// that two commands at the same moment lose no yes, and what her editor saved while this one waited is read again and stays; the write
+/// is the whole file or nothing.
+pub fn trust_project_waiting(
+    fs: &dyn Fs,
+    data: &Path,
+    path: &str,
+    folder: &str,
+    digest: &str,
+    wait: Duration,
+) -> Result<(), ConfigError> {
+    let _locked = file_lock::lock_within(fs, &data.join("config.lock"), wait).map_err(|e| {
+        ConfigError::Unwritable {
+            file: data.join("config.json").display().to_string(),
+            ext_err_txt: e.to_string(),
+        }
+    })?;
     // The file as it is must be one that this program reads: nothing is written over what it would refuse.
     read_settings(fs, data)?;
     let file = data.join("config.json");

@@ -695,6 +695,88 @@ fn a_yes_in_a_folder_of_the_project_is_kept_beside_the_projects_own_and_replaces
     assert_eq!(kept, [("", "root2"), ("sub", "two")]);
 }
 
+/// The write of a yes is taken under a lock on the home: while another holds it nothing is written, and the person's file is as it was.
+#[test]
+fn a_yes_is_not_written_while_another_writer_holds_the_lock_and_leaves_the_file_as_it_was() {
+    let dir = TestDir::new("worker-config-trust-locked");
+    write(&dir, "config.json", r#"{"ask.wait":"2m"}"#);
+    let held = file_lock::lock_within(
+        &fs(),
+        &dir.path().join("config.lock"),
+        Duration::from_secs(1),
+    )
+    .expect("the lock");
+    let got = trust_project_waiting(
+        &fs(),
+        dir.path(),
+        "/p/.ctxloom",
+        "",
+        "one",
+        Duration::from_millis(100),
+    );
+    assert!(
+        matches!(got, Err(ConfigError::Unwritable { .. })),
+        "{got:?}"
+    );
+    assert_eq!(
+        fs().read_to_string(&dir.path().join("config.json"))
+            .unwrap(),
+        r#"{"ask.wait":"2m"}"#
+    );
+    drop(held);
+    trust_project(&fs(), dir.path(), "/p/.ctxloom", "one").expect("written once the lock is free");
+}
+
+/// What the person's editor saved while the yes waited for the lock is read again inside it, and stays.
+#[test]
+fn what_was_saved_while_the_yes_waited_for_the_lock_is_read_again_and_kept() {
+    let dir = TestDir::new("worker-config-trust-reread");
+    write(&dir, "config.json", r#"{"ask.wait":"2m"}"#);
+    let held = file_lock::lock_within(
+        &fs(),
+        &dir.path().join("config.lock"),
+        Duration::from_secs(1),
+    )
+    .expect("the lock");
+    let data = dir.path().to_path_buf();
+    let waiting = std::thread::spawn(move || {
+        trust_project_waiting(
+            &fs(),
+            &data,
+            "/p/.ctxloom",
+            "",
+            "one",
+            Duration::from_secs(10),
+        )
+    });
+    // Her editor saves while the yes waits; the lock is let go after.
+    write(&dir, "config.json", r#"{"ask.wait":"4m"}"#);
+    drop(held);
+    waiting.join().expect("joined").expect("written");
+    let got = read_settings(&fs(), dir.path()).unwrap();
+    assert_eq!(got.ask_wait, Duration::from_secs(240), "her save is kept");
+    assert_eq!(got.trusted.len(), 1);
+}
+
+/// Two commands at the same moment keep both yeses.
+#[test]
+fn yeses_given_at_the_same_moment_are_all_kept() {
+    let dir = TestDir::new("worker-config-trust-many");
+    let data = dir.path().to_path_buf();
+    let threads: Vec<_> = (0..8)
+        .map(|n| {
+            let data = data.clone();
+            std::thread::spawn(move || {
+                trust_project(&fs(), &data, &format!("/p{n}/.ctxloom"), "d").expect("written");
+            })
+        })
+        .collect();
+    for t in threads {
+        t.join().expect("joined");
+    }
+    assert_eq!(read_settings(&fs(), &data).unwrap().trusted.len(), 8);
+}
+
 #[test]
 fn trusting_does_not_overwrite_a_file_that_cannot_be_read_as_settings() {
     let dir = TestDir::new("worker-config-trust-spoiled");

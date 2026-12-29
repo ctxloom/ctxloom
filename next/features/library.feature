@@ -21,7 +21,8 @@ Feature: What guidance there is, and what a run is given of it
     A profile is a choice and holds no text. Leaving an item out changes nothing
     in its bundle, which may be somebody else's.
 
-    # pending: tags, single picks and the leaving out of items come with step 3, and the server with step 2.
+    # pending: the server is given to the agent with step 2; what a profile reaches and leaves out is step 3's and is proved by the unit tests of loadout.
+    @every-agent
     @pending
     Scenario: Bundles, single items, tags and parents all count, and nothing comes twice
       # new: one role that reaches items in each way, one of them in two ways.
@@ -72,7 +73,7 @@ Feature: What guidance there is, and what a run is given of it
       Then the agent was given the commands "build", "lint" and "format"
       And it was not given the command "deploy"
 
-  @LIB-PROFILE-002 @pending
+  @LIB-PROFILE-002
   Rule: If a profile names a fragment, a bundle or a parent that is not there, or brings two servers of the same name, a new worker is refused, saying which; a worker that goes on starts without it, and says so.
 
     An agent that lacks a rule does not know it, and nobody else would notice.
@@ -96,6 +97,8 @@ Feature: What guidance there is, and what a run is given of it
         | has the parent "gone", which does not exist         | "gone"                           |
         | names two bundles that each bring a server "search" | "search" and both of the bundles |
 
+    # pending: what a worker goes on without reaches the inbox, which needs the entry of its own; the worker itself goes on without (unit tests).
+    @pending
     Scenario: A child that crashed goes on although its profile was broken meanwhile
       # new: from the owner's answer. The worker had started with a whole profile.
       Given a child "brisk-copper-moth" in a role whose profile names the fragments "naming" and "testing"
@@ -106,7 +109,7 @@ Feature: What guidance there is, and what a run is given of it
       Then a new run of "brisk-copper-moth" was started, whose agent was given "naming"
       And Alice's inbox says that "brisk-copper-moth" goes on without "testing"
 
-  @LIB-PROFILE-003 @pending
+  @LIB-PROFILE-003
   Rule: A single command or skill that a profile names and that is not there, a tag that nothing carries, and a companion that fails are said, and none of them refuses a start.
 
     They are passed over without a word today. A missing fragment is another
@@ -148,6 +151,7 @@ Feature: What guidance there is, and what a run is given of it
     Hooks and servers act on the machine, so nothing may bring one unseen,
     neither a bundle nor a companion.
 
+    @every-agent
     Scenario: The role's list is what the agent is given
       # new: the list is compared with what really arrives, for each kind of source.
       Given a registered companion "acme" that brings a fragment and a hook
@@ -174,8 +178,7 @@ Feature: What guidance there is, and what a run is given of it
 
   # ---- The order, and the names ----
 
-  # pending: the order by tag, single, bundle (step 3) is not there: today's order is given, with one sorting function handed in.
-  @LIB-ORDER-001 @pending
+  @LIB-ORDER-001
   Rule: An agent is given its fragments in one order: those reached by a tag, then single ones, then those of bundles, each group by name.
 
     The same role then reads the same each time.

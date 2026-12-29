@@ -27,6 +27,7 @@ worker-runner.workspace = true
 tokio = { workspace = true, features = ["rt", "sync", "time"] }
 tree-ports.workspace = true
 uuid.workspace = true
+loadout.workspace = true
 words.workspace = true
 
 [dev-dependencies]

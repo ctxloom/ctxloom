@@ -37,9 +37,9 @@ pub struct Libraries {
 
 /// The keys of an agent's binding that a role may say and that ctxloom-next passes over: it neither does nor refuses them. [inferred]
 /// Found by listing the binding's keys of the schema against what `check` looks at (library-1c, 3); the owner decides which of them
-/// become a refusal. `description` is only text for a person to choose a role by; `approval_timeout` the engine's block says as well;
-/// `driving`, `may_delegate`, `surfaces` and `roots` are today's program's own, and ctxloom-next has no use for them yet.
-#[cfg(test)]
+/// become a refusal. `description` is only text for a person to choose a role by, and is not said at a start. The others are named at
+/// the start: `approval_timeout` (the engine's block says it as well), `driving`, `may_delegate`, `surfaces` and `roots` are today's
+/// program's own, and ctxloom-next has no use for them yet (the owner, 28 December: all but `description` are named at the start).
 pub(crate) const PASSED_OVER: [(&str, &str); 6] = [
     ("description", "description: for the person\n"),
     ("approval_timeout", "approval_timeout: 1m\n"),
@@ -48,6 +48,46 @@ pub(crate) const PASSED_OVER: [(&str, &str); 6] = [
     ("surfaces", "surfaces:\n      a: b\n"),
     ("roots", "roots:\n      a: b\n"),
 ];
+
+/// The keys of `role` that some layer of `layers` says and that ctxloom-next passes over, but `description`: the key's name, in the order of
+/// [`PASSED_OVER`]. `[inferred]` Read from the text of the layers, for a binding written as a block (as today's program writes it): the
+/// key at the binding's own level, and `approval_timeout` anywhere inside it.
+pub(crate) fn passed_over_keys(layers: &[String], role: &str) -> Vec<&'static str> {
+    let header = format!("  {role}:");
+    let says = |key: &str| {
+        layers.iter().any(|text| {
+            let mut in_agents = false;
+            let mut in_role = false;
+            for line in text.lines() {
+                let indent = line.len() - line.trim_start().len();
+                let body = line.trim_start();
+                if body.is_empty() || body.starts_with('#') {
+                    continue;
+                }
+                match indent {
+                    0 => {
+                        in_agents = body == "agents:";
+                        in_role = false;
+                    }
+                    2 if in_agents => in_role = line.trim_end() == header,
+                    _ if in_role
+                        && body.starts_with(&format!("{key}:"))
+                        && (indent == 4 || key == "approval_timeout") =>
+                    {
+                        return true;
+                    }
+                    _ => {}
+                }
+            }
+            false
+        })
+    };
+    PASSED_OVER
+        .iter()
+        .map(|(key, _)| *key)
+        .filter(|key| *key != "description" && says(key))
+        .collect()
+}
 
 /// Which layers of the folder's configuration are read.
 pub(crate) enum View {
@@ -106,27 +146,10 @@ impl Libraries {
         home: &Path,
         view: View,
     ) -> Option<(Library, PathBuf)> {
-        let around = Surroundings {
-            root_env: None,
-            cwd: folder.to_path_buf(),
-            home: home.to_path_buf(),
-            user_home: self.user_home.clone(),
-            root_pinned: false,
-            temp_root: self.temp.clone(),
-        };
-        let place = find_app_dir(self.fs.as_ref(), &around);
-        // The home library is the app dir when there is no project: that is not a project's library.
-        if place.path == config_files::home_library(home) {
-            return None;
-        }
-        let path = place.path.clone();
+        let (files, path) = self.files_of(folder, home)?;
         let declared = Declared {
             engines: vec![engine_claude::Claude::calling("ctxloom-next").declared()],
         };
-        let mut files = ConfigFilesFs::new(Arc::clone(&self.fs), place, home);
-        if let Some(user_home) = &self.user_home {
-            files = files.with_user_home(user_home);
-        }
         let files: Arc<dyn ConfigFiles> = match view {
             View::Whole => Arc::new(files),
             View::PersonsOwn { bare } => crate::trust::WithoutProject::of(Arc::new(files), bare),
@@ -138,6 +161,37 @@ impl Libraries {
             declared,
         );
         Some((library, path))
+    }
+
+    /// The configuration files of the folder's library, and where its `.ctxloom` is; none where the folder has no library (the home
+    /// library is the app dir when there is no project, and that is not a project's library).
+    fn files_of(&self, folder: &Path, home: &Path) -> Option<(ConfigFilesFs, PathBuf)> {
+        let around = Surroundings {
+            root_env: None,
+            cwd: folder.to_path_buf(),
+            home: home.to_path_buf(),
+            user_home: self.user_home.clone(),
+            root_pinned: false,
+            temp_root: self.temp.clone(),
+        };
+        let place = find_app_dir(self.fs.as_ref(), &around);
+        if place.path == config_files::home_library(home) {
+            return None;
+        }
+        let path = place.path.clone();
+        let mut files = ConfigFilesFs::new(Arc::clone(&self.fs), place, home);
+        if let Some(user_home) = &self.user_home {
+            files = files.with_user_home(user_home);
+        }
+        Some((files, path))
+    }
+
+    /// The text of each layer of the folder's configuration, the home's first.
+    fn layer_texts(&self, folder: &Path, home: &Path) -> Vec<String> {
+        self.files_of(folder, home)
+            .and_then(|(files, _)| files.layers().ok())
+            .map(|layers| layers.into_iter().map(|l| l.text).collect())
+            .unwrap_or_default()
     }
 
     /// The folder's `agents:`, as the binding of each says it; a library that cannot be read is an error naming its file.
@@ -159,14 +213,10 @@ impl Libraries {
         role: &str,
         folder: &Path,
         kept: &BTreeMap<String, String>,
-    ) -> Option<Vec<loadout::Item>> {
+    ) -> Option<Vec<loadout::Block>> {
         let (library, _) = self.open(folder, &self.home)?;
-        let request = RunRequest {
-            agent: role.to_owned(),
-            ..RunRequest::default()
-        };
-        let planned = library.dry_run(&flags(), &request).result.ok()?;
-        Some(items_of(&planned.plan, kept))
+        let materials = library.materials(&flags(), role).result.ok()?;
+        Some(crate::gives::gives(&materials, kept).blocks)
     }
 
     /// The role `role` of the folder's library, admitted: its guidance is the text of its profiles. `home` is the setting of the
@@ -179,6 +229,7 @@ impl Libraries {
         allow_prompts_off: bool,
         home: &str,
         trusted: &[TrustedProject],
+        degraded: bool,
     ) -> Result<Found, Refusal> {
         let home = if home.is_empty() {
             self.home.as_path()
@@ -204,10 +255,27 @@ impl Libraries {
         // in force what a project's layer says that only a trusted project may (`env`, `command`, `network`, `session_home`, `auth`),
         // and `check` refuses each of them by its key: ctxloom-next does none of them yet. Without it they are held back and named.
         let trust = self.trusts(folder, home, trusted);
-        let planned = library.dry_run(&flags_for(trust), &request);
+        let planned = library.dry_run(&flags_for(trust, degraded), &request);
         let previewed = planned
             .result
             .map_err(|e| invalid(role, &file, "agents", &library.say(&e)))?;
+        let materials = library
+            .materials(&flags_for(trust, degraded), role)
+            .result
+            .map_err(|e| invalid(role, &file, "agents", &library.say(&e)))?;
+        let gives = crate::gives::gives(&materials, &BTreeMap::new());
+        // A profile that cannot be put together as it is written refuses a new worker, saying which (all of what is wrong, not the first);
+        // with `--degraded` the worker starts without, and says so. What is only said (a command, a skill, a tag, an out-of-date distilled
+        // form) refuses nothing.
+        let broken: Vec<String> = gives.loadout.refusals().map(loadout::Item::say).collect();
+        if !broken.is_empty() && !degraded {
+            return Err(invalid(
+                role,
+                &file,
+                &format!("agents.{role}.profiles"),
+                &broken.join("; "),
+            ));
+        }
         if let Some(fatal) = previewed.fatal.first() {
             return Err(invalid(role, &file, "agents", &fatal.text));
         }
@@ -239,17 +307,29 @@ impl Libraries {
             }
             _ => {}
         }
-        let items = items_of(&plan, &BTreeMap::new());
+        notes.extend(
+            gives
+                .loadout
+                .items
+                .iter()
+                .filter(|item| item.is_said() && item.state != loadout::State::LeftOut)
+                .map(loadout::Item::say),
+        );
+        notes.extend(passed_over_keys(&self.layer_texts(folder, home), role).into_iter().map(|key| {
+            format!("the role {role} says {key}: this version of ctxloom-next does not act on it")
+        }));
         notes.extend(not_given(&plan));
         Ok(Found::Yes(Box::new(Admitted {
             role: role_body,
-            guidance: items
+            guidance: gives
+                .blocks
                 .iter()
-                .map(|item| item.block.as_str())
+                .map(|block| block.block.as_str())
                 .collect::<Vec<_>>()
                 .join("\n\n"),
             prompts_off: mode == Mode::NoPrompts,
-            fragments: items.into_iter().map(|item| item.name).collect(),
+            fragments: gives.blocks.into_iter().map(|block| block.name).collect(),
+            items: gives.loadout.items,
             library_home: home.display().to_string(),
             notes,
         })))
@@ -259,30 +339,19 @@ impl Libraries {
 /// How the library is asked: a fragment with a premise is given at the start like any other (the premise is ignored: there is no index
 /// and no tool to ask for one).
 pub(crate) fn flags() -> Flags {
-    flags_for(false)
+    flags_for(false, false)
 }
 
 /// The same, for a project that the person has agreed to (`trusted`) or not: only then does the library put in force what a project's
 /// layer says that a project may not say on its own (its `env`, `command`, `network`, ...).
-pub(crate) fn flags_for(trusted: bool) -> Flags {
+/// With `degraded` the library does not refuse over what it cannot find: the worker goes on without it, and says so.
+pub(crate) fn flags_for(trusted: bool, degraded: bool) -> Flags {
     Flags {
         config_set: vec!["config.premised=always".to_owned()],
         trusted,
+        degraded,
         ..Flags::default()
     }
-}
-
-/// The plan's fragments as items, in today's order: the order the library composes them in.
-fn items_of(plan: &DryRun, kept: &BTreeMap<String, String>) -> Vec<loadout::Item> {
-    let fragments = plan
-        .fragment_texts
-        .iter()
-        .map(|f| loadout::Fragment {
-            reference: f.reference.clone(),
-            text: f.text.clone(),
-        })
-        .collect();
-    loadout::items(fragments, loadout::todays_order, kept)
 }
 
 fn invalid(role: &str, file: &str, key: &str, problem: &str) -> Refusal {
@@ -366,6 +435,10 @@ fn check(
     };
     if plan.engine != ENGINE {
         return Err(no("engine", &[ENGINE]));
+    }
+    // A role that names no place is refused like one that names a wrong one: neither is taken by accident (RUN-ROLE-PLACE).
+    if row.runtime.is_empty() {
+        return Err(no("runtime", &["host", "container"]));
     }
     if row.runtime.starts_with("container") {
         return Err(Refusal::NoContainer {

@@ -77,14 +77,14 @@ impl FileConfig {
         role: &str,
         folder: &std::path::Path,
         kept: &std::collections::BTreeMap<String, String>,
-    ) -> Option<Vec<loadout::Item>> {
+    ) -> Option<Vec<loadout::Block>> {
         let settings = self.settings().ok()?;
         match admit_role(self.fs.as_ref(), &self.data, role, &settings, claude_mode) {
             Ok(admitted) => Some(
                 self.guidance_parts(role, &admitted.file.guidance)
                     .ok()?
                     .into_iter()
-                    .map(|text| loadout::Item {
+                    .map(|text| loadout::Block {
                         name: String::new(),
                         reference: String::new(),
                         block: text,
@@ -147,6 +147,26 @@ impl Config for FileConfig {
     }
 
     fn admit(&self, role: &str, folder: &std::path::Path) -> Result<Admitted, Refusal> {
+        self.admit_in(role, folder, false)
+    }
+
+    fn admit_degraded(
+        &self,
+        role: &str,
+        folder: &std::path::Path,
+        degraded: bool,
+    ) -> Result<Admitted, Refusal> {
+        self.admit_in(role, folder, degraded)
+    }
+}
+
+impl FileConfig {
+    fn admit_in(
+        &self,
+        role: &str,
+        folder: &std::path::Path,
+        degraded: bool,
+    ) -> Result<Admitted, Refusal> {
         let settings = self.settings()?;
         // A role file of the data directory counts before a role of the library, as it did before the library was read.
         match admit_role(self.fs.as_ref(), &self.data, role, &settings, claude_mode) {
@@ -155,6 +175,7 @@ impl Config for FileConfig {
                 role: admitted.file.role,
                 prompts_off: admitted.prompts_off,
                 fragments: Vec::new(),
+                items: Vec::new(),
                 library_home: String::new(),
                 notes: Vec::new(),
             }),
@@ -168,6 +189,7 @@ impl Config for FileConfig {
                     settings.allow_prompts_off_on_host,
                     &settings.library_dir,
                     &settings.trusted,
+                    degraded,
                 )? {
                     Found::Yes(admitted) => Ok(*admitted),
                     Found::No { roles: library } => {

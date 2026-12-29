@@ -162,6 +162,7 @@ impl Keeper {
                 Opening::Terminal {
                     directory: asked.directory.clone(),
                     title: asked.title.unwrap_or_default(),
+                    degraded: asked.degraded,
                 },
                 None,
             ),
@@ -192,19 +193,23 @@ impl Keeper {
         // stored settings that ask.
         let stored = &facts.loadout;
         let settings = config.times()?;
-        let admitted =
-            match config.admit(&stored.role, std::path::Path::new(&facts.library_folder())) {
-                Ok(now) => now,
-                Err(Refusal::PromptsOff { .. }) => crate::ports::Admitted {
-                    role: stored_role(stored),
-                    guidance: stored.guidance.clone(),
-                    prompts_off: false,
-                    fragments: stored.fragments.clone(),
-                    library_home: stored.library_home.clone(),
-                    notes: Vec::new(),
-                },
-                Err(other) => return Err(other.into()),
-            };
+        let admitted = match config.admit_degraded(
+            &stored.role,
+            std::path::Path::new(&facts.library_folder()),
+            true,
+        ) {
+            Ok(now) => now,
+            Err(Refusal::PromptsOff { .. }) => crate::ports::Admitted {
+                role: stored_role(stored),
+                guidance: stored.guidance.clone(),
+                prompts_off: false,
+                fragments: stored.fragments.clone(),
+                items: stored.items.iter().filter_map(crate::items::item).collect(),
+                library_home: stored.library_home.clone(),
+                notes: Vec::new(),
+            },
+            Err(other) => return Err(other.into()),
+        };
         let admitted = crate::ports::Admitted {
             role: Role {
                 name: stored.role.clone(),
@@ -217,6 +222,7 @@ impl Keeper {
             guidance: admitted.guidance,
             prompts_off: !stored.prompts_on,
             fragments: admitted.fragments,
+            items: admitted.items,
             library_home: admitted.library_home,
             notes: admitted.notes,
         };

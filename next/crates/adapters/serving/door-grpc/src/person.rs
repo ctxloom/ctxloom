@@ -394,6 +394,7 @@ impl PersonDoor for PersonService {
             title: Some(r.title).filter(|t| !t.is_empty()),
             directory: PathBuf::from(required(r.directory, "directory")?),
             one_off: r.one_off.then_some(r.text),
+            degraded: r.degraded,
         };
         let reply = self.keeper.open_worker(call, asked).await;
         let answer = answered(reply, |s| Answer::Started(started(s)), Answer::Refused)?;

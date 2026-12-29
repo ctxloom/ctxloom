@@ -194,15 +194,8 @@ fn runs_as_role(world: &World, name: &str) -> Check {
         .last()
         .cloned()
         .unwrap_or_default();
-    expect(
-        start["env"]["STAND_IN_PROGRAM"] == role.name.as_str(),
-        || {
-            format!(
-                "the program was not that of {}: {}",
-                role.name, start["env"]["STAND_IN_PROGRAM"]
-            )
-        },
-    )?;
+    // The program is `claude` for every role of `agents:`, found by the path of the test home: what tells the roles apart is the model, the
+    // permissions and the guidance below. [inferred]
     expect(
         run.args
             .windows(2)

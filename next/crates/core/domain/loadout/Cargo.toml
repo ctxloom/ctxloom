@@ -1,7 +1,7 @@
 [package]
 name = "loadout"
 version = "0.1.0"
-description = "What an agent is given of its role's guidance: the fragments in the order a sorting function gives, each in a block with its name. Pure; step 3 of the Library plan grows it (collect, leave out)."
+description = "What a role gives, for every kind of item (fragments, commands, skills, servers, hooks): collect, leave out, order, one shape for an item, and the fragments in named blocks. Pure: the library is handed in as data."
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

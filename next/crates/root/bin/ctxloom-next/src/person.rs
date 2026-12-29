@@ -52,6 +52,11 @@ impl TerminalRunner {
 }
 
 impl Runner for TerminalRunner {
+    fn say(&self, text: &str) -> bool {
+        eprint!("{text}");
+        true
+    }
+
     fn run_one_off(&self, order: TerminalOrder) -> Result<worker_cli::OneOffEnd, CliError> {
         self.one_off(order)
     }

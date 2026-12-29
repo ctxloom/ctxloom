@@ -53,6 +53,7 @@ pub(crate) async fn run(
             directory: ctx.directory.display().to_string(),
             one_off: true,
             text,
+            degraded: false,
         })
         .await?;
     let started = match answer.answer {

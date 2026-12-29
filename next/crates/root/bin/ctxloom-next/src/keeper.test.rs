@@ -25,6 +25,7 @@ fn asking(role: &str) -> OpenWorker {
         title: None,
         directory: "/work".into(),
         one_off: None,
+        degraded: false,
     }
 }
 

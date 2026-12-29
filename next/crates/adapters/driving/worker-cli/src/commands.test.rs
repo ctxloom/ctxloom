@@ -123,6 +123,7 @@ async fn run_without_a_terminal_is_refused_and_says_what_to_do_before_the_daemon
             role: Some("developer".into()),
             title: None,
             one_shot: None,
+            degraded: false,
         },
     )
     .await;
@@ -146,6 +147,7 @@ async fn run_opens_a_worker_where_the_command_ran_and_hands_its_order_to_the_run
             role: Some("developer".into()),
             title: Some("lid".into()),
             one_shot: None,
+            degraded: false,
         },
     )
     .await;
@@ -174,6 +176,7 @@ async fn run_says_when_the_role_has_its_prompts_off() {
             role: Some("free".into()),
             title: None,
             one_shot: None,
+            degraded: false,
         },
     )
     .await;
@@ -198,6 +201,7 @@ async fn run_tells_what_the_start_says_as_plain_text() {
             role: Some("free".into()),
             title: None,
             one_shot: None,
+            degraded: false,
         },
     )
     .await;
@@ -226,6 +230,7 @@ async fn a_first_word_that_is_no_role_lists_the_roles_and_says_it_is_not_the_pro
             role: Some("fix".into()),
             title: None,
             one_shot: None,
+            degraded: false,
         },
     )
     .await;
@@ -1488,6 +1493,7 @@ fn one_shot(text: &str) -> RunArgs {
         role: None,
         title: None,
         one_shot: Some(text.into()),
+        degraded: false,
     }
 }
 

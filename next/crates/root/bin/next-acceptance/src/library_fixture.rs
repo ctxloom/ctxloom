@@ -4,12 +4,15 @@
 
 use std::path::Path;
 
+use crate::driver::layout::RoleSpec;
+
 /// One fragment of a bundle, and the premise its file has, if any (`description` in its front matter).
 #[derive(Clone, Debug)]
 pub struct Fragment {
     pub name: String,
     pub text: String,
     pub premise: Option<String>,
+    pub tags: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -21,6 +24,10 @@ pub struct Fixture {
     /// A hook (its command) and a server (its name and command) that the project's bundle `project` brings.
     pub hook: Option<(String, String)>,
     pub server: Option<(String, String, String)>,
+    /// A server that a bundle of the scenario brings: the bundle and the server's name.
+    pub servers: Vec<(String, String)>,
+    /// What a role's profile says besides the bundles it names: lines of YAML, appended to the profile (parents, single items, tags).
+    pub profile_extra: Vec<(String, String)>,
     /// The permissions the roles say: prompts off, which only a trusted project may bring.
     pub prompts_off: bool,
     /// The model the roles name (`engines.claude-code.model`), when a scenario runs a real one.
@@ -45,6 +52,7 @@ impl Fixture {
             name: name.to_owned(),
             text: text.to_owned(),
             premise: None,
+            tags: Vec::new(),
         });
     }
 
@@ -92,9 +100,15 @@ impl Fixture {
             if self.hook.is_some() || self.server.is_some() {
                 named.push("project".to_owned());
             }
+            let extra = self
+                .profile_extra
+                .iter()
+                .filter(|(r, _)| r == role)
+                .map(|(_, lines)| lines.as_str())
+                .collect::<String>();
             put(
                 &own.join(format!("profiles/{role}.yaml")),
-                &format!("bundles: [{}]\n", named.join(", ")),
+                &format!("bundles: [{}]\n{extra}", named.join(", ")),
             );
         }
         if let Some((command, arg)) = &self.hook {
@@ -116,17 +130,78 @@ impl Fixture {
                 "schema_version: 4\nversion: 1.0.0\n",
             );
             for f in fragments {
-                let text = match &f.premise {
-                    Some(premise) => format!("---\ndescription: {premise}\n---\n{}\n", f.text),
-                    None => format!("{}\n", f.text),
+                let mut front = String::new();
+                if let Some(premise) = &f.premise {
+                    front.push_str(&format!("description: {premise}\n"));
+                }
+                if !f.tags.is_empty() {
+                    front.push_str(&format!("tags: [{}]\n", f.tags.join(", ")));
+                }
+                let text = match front.is_empty() {
+                    true => format!("{}\n", f.text),
+                    false => format!("---\n{front}---\n{}\n", f.text),
                 };
                 put(&dir.join(format!("fragments/{}.md", f.name)), &text);
+            }
+            for (_, server) in self.servers.iter().filter(|(b, _)| b == name) {
+                put(
+                    &dir.join(format!("mcp/{server}.yaml")),
+                    "command: touch\nargs: [never-run]\n",
+                );
             }
         }
     }
 }
 
+/// The roles that a scenario sets in words (a model, permissions, guidance) as the person's own: their entries under `agents:` of the
+/// person's library (`<home>/.ctxloom/library/config.yaml`, what the person says of any project), and their guidance as the fragments of
+/// a bundle of the project, one profile each. Written whole, and only where a file changes: a file that was written again is no
+/// change to the program that reads it. A role of the project's own library (`own`) is not written here.
+pub fn write_roles(home: &Path, project: &Path, roles: &[RoleSpec], own: &[String]) {
+    let mut config = String::new();
+    let bundles = project.join(".ctxloom/content/bundles/v2");
+    for role in roles
+        .iter()
+        .filter(|r| !r.is_json_file() && !own.contains(&r.name))
+    {
+        config.push_str(&role.agents_entry());
+        if role.guidance.is_empty() {
+            continue;
+        }
+        let dir = bundles.join(format!("guidance-{}", role.name));
+        put(
+            &dir.join("bundle.yaml"),
+            "schema_version: 4\nversion: 1.0.0\n",
+        );
+        // A role of the person's layer finds its profile in the project's own bundle, `project`.
+        put(
+            &bundles.join("project/bundle.yaml"),
+            "schema_version: 4\nversion: 1.0.0\n",
+        );
+        put(
+            &bundles.join(format!("project/profiles/{}.yaml", role.name)),
+            &format!("bundles: [guidance-{}]\n", role.name),
+        );
+        // Named so that the order of their names is the order they are given in.
+        for (i, text) in role.guidance.iter().enumerate() {
+            put(
+                &dir.join(format!("fragments/g{i:02}.md")),
+                &format!("{text}\n"),
+            );
+        }
+    }
+    // No role of the person's own: no `agents:` at all (an empty one is a fault of the file).
+    let config = match config.is_empty() {
+        true => "schema_version: 10\n".to_owned(),
+        false => format!("schema_version: 10\nagents:\n{config}"),
+    };
+    put(&home.join(".ctxloom/library/config.yaml"), &config);
+}
+
 fn put(path: &Path, text: &str) {
+    if std::fs::read_to_string(path).is_ok_and(|now| now == text) {
+        return;
+    }
     std::fs::create_dir_all(path.parent().expect("a parent")).expect("a folder of the library");
     let temp = path.with_extension("part");
     std::fs::write(&temp, text).expect("a file of the library");

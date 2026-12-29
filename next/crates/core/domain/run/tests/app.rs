@@ -115,6 +115,7 @@ async fn before_the_restart(file: &Path) -> Vec<RunEvent> {
         fragments: Vec::new(),
         library_folder: String::new(),
         library_home: String::new(),
+        items: Vec::new(),
         ..Loadout::default()
     };
     let begun = c

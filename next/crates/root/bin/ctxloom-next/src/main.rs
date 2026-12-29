@@ -9,6 +9,7 @@ mod claude_mode;
 mod claude_model;
 mod daemon;
 mod error;
+mod gives;
 mod health;
 mod hook_input;
 mod keeper;

@@ -1,0 +1,261 @@
+//! What a role gives, from the library as `library-application` hands it over: the catalog and the role's profiles are written as the
+//! plain data that the pure crate `loadout` collects, leaves out and orders, and what it gives is put into words (fragments) or recorded
+//! as items (every kind). Nothing here knows an engine.
+
+use std::collections::BTreeMap;
+
+use library::catalog::{item_tags, Catalog, Entry};
+use library::distill::DistilledState;
+use library::profile::ResolvedProfile;
+use library::refs::ItemKind;
+use library_application::Materials;
+use loadout::{Ask, Item, Kind, Loadout, Piece};
+
+/// The content id of some text: its hash, never the text.
+fn id_of(parts: &[&str]) -> String {
+    let mut bytes = Vec::new();
+    for part in parts {
+        bytes.extend_from_slice(part.as_bytes());
+        bytes.push(0);
+    }
+    library::sha256::hex(&bytes)
+}
+
+fn bundle_of(catalog: &Catalog, entry: &Entry) -> loadout::Bundle {
+    let fragments = entry
+        .bundle
+        .fragments
+        .iter()
+        .map(|(name, fragment)| Piece {
+            name: name.clone(),
+            id: id_of(&[&fragment.body.content]),
+            tags: item_tags(&entry.bundle.tags, &fragment.body.tags),
+            distilled: (!fragment.body.distilled.is_empty() && !fragment.body.no_distill).then(
+                || loadout::DistilledForm {
+                    fresh: fragment.body.distilled_state() == DistilledState::Fresh,
+                },
+            ),
+        })
+        .collect();
+    let named = |names: Vec<(String, String)>| -> Vec<Piece> {
+        names
+            .into_iter()
+            .map(|(name, id)| Piece {
+                name,
+                id,
+                ..Piece::default()
+            })
+            .collect()
+    };
+    let commands = entry
+        .bundle
+        .commands
+        .iter()
+        .map(|(name, c)| (name.clone(), id_of(&[&c.body.content, &c.description])))
+        .collect();
+    let skills = entry
+        .bundle
+        .skills
+        .iter()
+        .map(|(name, skill)| {
+            let mut files: Vec<String> = skill
+                .files
+                .iter()
+                .map(|f| format!("{}:{}", f.path, library::sha256::hex(&f.bytes)))
+                .collect();
+            files.sort();
+            (name.clone(), id_of(&[&files.join("\n")]))
+        })
+        .collect();
+    // A server's id is of what runs and where: the names of its variables and headers, never their values.
+    let servers = entry
+        .bundle
+        .mcp
+        .iter()
+        .map(|(name, s)| {
+            let env: Vec<&str> = s.env.keys().map(String::as_str).collect();
+            let headers: Vec<&str> = s.headers.keys().map(String::as_str).collect();
+            let args = s.args.join("\u{1}");
+            (
+                name.clone(),
+                id_of(&[
+                    &s.command,
+                    &args,
+                    &s.url,
+                    &env.join(","),
+                    &headers.join(","),
+                ]),
+            )
+        })
+        .collect();
+    let hooks = entry
+        .bundle
+        .hooks
+        .iter()
+        .map(|h| {
+            let args = h.args.join("\u{1}");
+            (
+                format!("{}/{}", h.event, h.name),
+                id_of(&[&h.event, &h.name, &h.command, &args, &h.prompt, &h.tool]),
+            )
+        })
+        .collect();
+    loadout::Bundle {
+        reference: catalog.source_of(entry),
+        source: match (
+            catalog.origin(&entry.name),
+            catalog.companion_of(&entry.name),
+        ) {
+            (Some(origin), _) => origin.reference.clone(),
+            (None, Some(companion)) => format!("companion {companion}"),
+            (None, None) => "project".to_owned(),
+        },
+        fragments,
+        commands: named(commands),
+        skills: named(skills),
+        servers: named(servers),
+        hooks: named(hooks),
+    }
+}
+
+/// The bundle a reference names, in the catalog's own spelling; as written where there is none.
+fn bundle_ref(catalog: &Catalog, reference: &str) -> String {
+    catalog
+        .lookup(reference)
+        .map_or_else(|_| reference.to_owned(), |entry| catalog.source_of(entry))
+}
+
+/// An item that a profile names singly: `bundle#kind/name`, or a bare name.
+fn ask_of(catalog: &Catalog, written: &str) -> Ask {
+    // A version pin (`@commit`) selects nothing here: it is the library's to resolve.
+    let written = written.split('@').next().unwrap_or(written);
+    match catalog.lookup_item(written) {
+        Ok((entry, _, item)) => Ask::of(&catalog.source_of(entry), &item),
+        Err(_) => match written.split_once('#') {
+            Some((bundle, selector)) => Ask::of(
+                &bundle_ref(catalog, bundle),
+                selector.split_once('/').map_or(selector, |(_, name)| name),
+            ),
+            None => Ask::bare(written),
+        },
+    }
+}
+
+fn profile_of(
+    catalog: &Catalog,
+    resolved: &ResolvedProfile,
+    missing_parents: &[String],
+) -> loadout::Profile {
+    let mut profile = loadout::Profile {
+        name: resolved.name.clone(),
+        missing_parents: missing_parents.to_vec(),
+        tags: resolved.select_tags.clone(),
+        ..loadout::Profile::default()
+    };
+    // `bundles` holds whole bundles, and item-scoped references that bring their item alone; `bundle_items` those too.
+    for written in resolved.bundles.iter().chain(&resolved.bundle_items) {
+        match library::refs::item_selector(written) {
+            None => profile.bundles.push(bundle_ref(catalog, written)),
+            Some(selector) => {
+                let ask = ask_of(catalog, written);
+                match library::refs::parse_selector(selector).map(|(kind, _)| kind) {
+                    Ok(ItemKind::Fragment) => profile.fragments.push(ask),
+                    Ok(ItemKind::Prompt) => profile.commands.push(ask),
+                    Ok(ItemKind::Skill) => profile.skills.push(ask),
+                    _ => {}
+                }
+            }
+        }
+    }
+    profile
+        .fragments
+        .extend(resolved.fragments.iter().map(|f| ask_of(catalog, &f.name)));
+    profile
+        .commands
+        .extend(resolved.commands.iter().map(|c| ask_of(catalog, c)));
+    profile
+        .skills
+        .extend(resolved.skills.iter().map(|s| ask_of(catalog, s)));
+    profile.leave_out_fragments = resolved
+        .exclude_fragments
+        .iter()
+        .map(|e| ask_of(catalog, e))
+        .collect();
+    profile.leave_out_servers = resolved
+        .exclude_mcp
+        .iter()
+        .map(|mask| match mask.split_once("#mcp/") {
+            Some((bundle, name)) => Ask::of(&bundle_ref(catalog, bundle), name),
+            None => Ask::bare(mask),
+        })
+        .collect();
+    profile
+}
+
+/// The library as `loadout` takes it: every bundle, and the role's profiles, with the registered companions' bundles reached first
+/// (they are given whatever the profiles say, as today's program gives them; and they hold a server's name before a profile's bundle).
+pub(crate) fn input_of(materials: &Materials) -> (loadout::Catalog, Vec<loadout::Profile>) {
+    let catalog = &materials.catalog;
+    let bundles = catalog
+        .entries()
+        .iter()
+        .map(|entry| bundle_of(catalog, entry))
+        .collect();
+    let mut profiles = Vec::new();
+    let companions: Vec<String> = catalog
+        .companion_entries()
+        .into_iter()
+        .map(|(_, entry)| catalog.source_of(entry))
+        .collect();
+    if !companions.is_empty() {
+        profiles.push(loadout::Profile {
+            name: "companions".to_owned(),
+            bundles: companions,
+            ..loadout::Profile::default()
+        });
+    }
+    for (i, resolved) in materials.profiles.iter().enumerate() {
+        let missing = materials
+            .missing_parents
+            .get(i)
+            .map_or(&[][..], Vec::as_slice);
+        profiles.push(profile_of(catalog, resolved, missing));
+    }
+    (
+        loadout::Catalog {
+            bundles,
+            prefer_distilled: materials.prefer_distilled,
+        },
+        profiles,
+    )
+}
+
+/// What a role gives: the loadout whole, and the fragments in blocks, in the order given.
+pub(crate) struct Gives {
+    pub loadout: Loadout,
+    pub blocks: Vec<loadout::Block>,
+}
+
+/// What the role's profiles give of `materials`: collected, left out and ordered, every kind of item; its fragments put into words.
+/// `kept` is what a running agent was given before (the names its blocks have).
+pub(crate) fn gives(materials: &Materials, kept: &BTreeMap<String, String>) -> Gives {
+    let (catalog, profiles) = input_of(materials);
+    let loadout = loadout::collect(&catalog, &profiles, loadout::by_tag_single_bundle);
+    let references: Vec<String> = loadout
+        .given()
+        .filter(|item| item.kind == Kind::Fragment)
+        .map(Item::reference)
+        .collect();
+    let fragments = materials
+        .render(&references)
+        .into_iter()
+        .map(|r| loadout::Fragment {
+            reference: r.reference,
+            text: r.text,
+        })
+        .collect();
+    Gives {
+        blocks: loadout::blocks(fragments, kept),
+        loadout,
+    }
+}

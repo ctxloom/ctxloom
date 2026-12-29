@@ -26,7 +26,7 @@ use super::error::ChangeError;
 use super::history::Git;
 use super::shape::Touch;
 use super::tell::Told;
-use super::work::{Made, Writing};
+use super::work::{Made, Planned, Writing};
 use crate::error::{boxed, Failure, NextError};
 use crate::real::libraries_of;
 
@@ -142,27 +142,117 @@ pub enum RoleChange {
     },
 }
 
-/// What can be done to a bundle. [inferred] Only its removal so far: its making and copying come with the names that are kept.
+/// What can be done to a bundle.
 #[derive(Subcommand)]
 pub enum BundleChange {
+    /// Makes a bundle in the project. A name that begins `bin-companion-` is kept for the companions, and is refused.
+    Create {
+        name: String,
+        #[arg(long, short = 'd', default_value = "")]
+        description: String,
+    },
     /// Says what would go and who uses it, and goes only with `--yes`: off a terminal it is refused, and the answer lists it.
     Remove {
         name: String,
         #[arg(long)]
         yes: bool,
     },
+    /// Makes a bundle again under a new name in the project: of one of the project's, or of ctxloom's own, which cannot be changed and
+    /// is hidden by a copy of its name. `TO` is `FROM` when it is not given.
+    Copy { from: String, to: Option<String> },
+}
+
+/// What can be done to a skill: a folder of a bundle, with its script.
+#[derive(Subcommand)]
+pub enum SkillChange {
+    /// Makes a skill in a bundle of the project.
+    Create {
+        bundle: String,
+        name: String,
+        #[arg(long, short = 'd', default_value = "")]
+        description: String,
+    },
+    /// Says what would go, and goes only with `--yes`.
+    Remove {
+        reference: String,
+        #[arg(long)]
+        yes: bool,
+    },
+    /// Makes a skill again under a new name, whole, with everything in its folder: both as `BUNDLE#skills/NAME`. [inferred]
+    Copy { from: String, to: String },
+}
+
+/// What can be done to a server of a bundle.
+#[derive(Subcommand)]
+pub enum ServerChange {
+    /// Makes a server, or changes the fields that are named. A secret is never an argument: `--secret-env NAME` and
+    /// `--secret-header NAME` take its value from standard input (one line for each, in the order given) or ask for it at a terminal,
+    /// and keep it in the server's secrets file, which only you can read. The server's own file holds a reference to it.
+    Set {
+        /// `BUNDLE#mcp/NAME`.
+        reference: String,
+        #[arg(long)]
+        command: Option<String>,
+        #[arg(long = "arg")]
+        args: Option<Vec<String>>,
+        /// `NAME=VALUE`: a value that is no secret.
+        #[arg(long = "env")]
+        env: Vec<String>,
+        #[arg(long = "secret-env")]
+        secret_env: Vec<String>,
+        #[arg(long = "secret-header")]
+        secret_header: Vec<String>,
+        #[arg(long)]
+        url: Option<String>,
+    },
+    /// Opens your editor on the server's file.
+    Edit { reference: String },
+    /// Says what would go, and goes only with `--yes`: its secrets file goes with it.
+    Remove {
+        reference: String,
+        #[arg(long)]
+        yes: bool,
+    },
+    /// Makes a server again under a new name, without its secrets: they are the original's. Both as `BUNDLE#mcp/NAME`. [inferred]
+    Copy { from: String, to: String },
+}
+
+impl ServerChange {
+    /// The names of the secrets that this command is to be given, in the order that their values are read.
+    pub fn secrets(&self) -> Vec<(String, String)> {
+        match self {
+            ServerChange::Set {
+                secret_env,
+                secret_header,
+                ..
+            } => secret_env
+                .iter()
+                .map(|n| ("env".to_string(), n.clone()))
+                .chain(
+                    secret_header
+                        .iter()
+                        .map(|n| ("headers".to_string(), n.clone())),
+                )
+                .collect(),
+            _ => Vec::new(),
+        }
+    }
 }
 
 /// One command of any of the kinds.
 pub enum Command {
     Fragment(FragmentChange),
+    /// The same words, for the commands of a bundle.
+    Item(FragmentChange),
+    Skill(SkillChange),
+    Server(ServerChange, Vec<String>),
     Profile(ProfileChange),
     Role(RoleChange),
     Bundle(BundleChange),
 }
 
 /// What a command did, ready to be printed.
-struct Report {
+pub(super) struct Report {
     done: bool,
     changed: Vec<Touch>,
     tree: std::path::PathBuf,
@@ -177,7 +267,7 @@ struct Report {
     refused: Option<ChangeError>,
 }
 
-fn report<T>(made: Made<T>, done: bool, result: Value, text: String) -> Report {
+pub(super) fn report<T>(made: Made<T>, done: bool, result: Value, text: String) -> Report {
     Report {
         done,
         changed: made.changed,
@@ -203,7 +293,25 @@ fn removal<T: serde::Serialize>(
     case: impl Fn(&Library, &Flags, bool) -> Outcome<Removal<T>>,
     said: impl Fn(&T) -> String,
 ) -> Result<Report, ChangeError> {
-    let first = writing.planned(|library, flags| case(library, flags, false))?;
+    removal_of(
+        writing,
+        (noun, name, yes),
+        ask,
+        |writing, yes| writing.planned(|library, flags| case(library, flags, yes)),
+        said,
+    )
+}
+
+/// A removal whose plan is made by `plan` (told whether it is asked to go): by a use case of the library, or by the command itself where
+/// the library has none.
+pub(super) fn removal_of<T: serde::Serialize>(
+    writing: &Writing<'_>,
+    (noun, name, yes): (&str, &str, bool),
+    ask: Ask<'_>,
+    plan: impl Fn(&Writing<'_>, bool) -> Result<Planned<Removal<T>>, ChangeError>,
+    said: impl Fn(&T) -> String,
+) -> Result<Report, ChangeError> {
+    let first = plan(writing, false)?;
     let (used_by, detail, target) = match &first.value {
         Removal::Preview(preview) => (
             preview
@@ -217,7 +325,7 @@ fn removal<T: serde::Serialize>(
         Removal::Done(_) => (Vec::new(), Vec::new(), format!("{noun} {name}")),
     };
     // What would go, from the plan of the removal itself: made only if it is told to.
-    let dry = writing.planned(|library, flags| case(library, flags, true))?;
+    let dry = plan(writing, true)?;
     let would_go: Vec<String> = dry.shaped.as_ref().map_or_else(Vec::new, |shaped| {
         let tree = writing.tree_of(shaped.lands, &dry.app);
         shaped
@@ -285,44 +393,46 @@ fn request_of(settings: RoleSettings) -> AgentRequest {
     }
 }
 
-fn json_of<T: serde::Serialize>(value: &T) -> Value {
+pub(super) fn json_of<T: serde::Serialize>(value: &T) -> Value {
     serde_json::to_value(value).unwrap_or(Value::Null)
 }
 
 fn run(writing: &Writing<'_>, command: Command, ask: Ask<'_>) -> Result<Report, ChangeError> {
     match command {
-        Command::Fragment(command) => fragment(writing, command, ask),
+        Command::Fragment(command) => item(writing, ItemKind::Fragment, command, ask),
+        Command::Item(command) => item(writing, ItemKind::Command, command, ask),
+        Command::Skill(command) => more::skill(writing, command, ask),
+        Command::Server(command, values) => more::server(writing, command, &values, ask),
         Command::Profile(command) => profile(writing, command, ask),
         Command::Role(command) => role(writing, command, ask),
-        Command::Bundle(BundleChange::Remove { name, yes }) => removal(
-            writing,
-            ("bundle", &name, yes),
-            ask,
-            |library, flags, yes| library.bundle_remove(flags, &name, yes),
-            |gone| format!("removed bundle {}", plain::line(&gone.name)),
-        ),
+        Command::Bundle(command) => more::bundle(writing, command, ask),
     }
 }
 
-fn fragment(
+/// What can be done to a fragment or a command: they are items of a bundle, each a file.
+fn item(
     writing: &Writing<'_>,
+    kind: ItemKind,
     command: FragmentChange,
     ask: Ask<'_>,
 ) -> Result<Report, ChangeError> {
+    let (word, dir) = match kind {
+        ItemKind::Fragment => ("fragment", ("fragments", "fragments", ".md")),
+        ItemKind::Command => ("command", ("commands", "prompts", ".md")),
+    };
     match command {
         FragmentChange::Create { bundle, name } => {
             let made = writing.change(|library, flags| match &name {
-                Some(name) => library.item_create(flags, ItemKind::Fragment, &bundle, name),
-                None => library.item_create_at(flags, ItemKind::Fragment, &bundle),
+                Some(name) => library.item_create(flags, kind, &bundle, name),
+                None => library.item_create_at(flags, kind, &bundle),
             })?;
-            let text = format!("created fragment {}", plain::line(&made.value.name));
+            let text = format!("created {word} {}", plain::line(&made.value.name));
             let result = json_of(&made.value);
             Ok(report(made, true, result, text))
         }
         FragmentChange::Edit { reference } => {
-            let made = writing.change(|library, flags| {
-                library.item_edit(flags, ItemKind::Fragment, &reference, false)
-            })?;
+            let made = writing
+                .change(|library, flags| library.item_edit(flags, kind, &reference, false))?;
             let text = match made.changed.is_empty() {
                 true => format!("{}: nothing was changed", plain::line(&reference)),
                 false => format!("changed {}", plain::line(&reference)),
@@ -332,13 +442,13 @@ fn fragment(
         }
         FragmentChange::Remove { reference, yes } => removal(
             writing,
-            ("fragment", &reference, yes),
+            (word, &reference, yes),
             ask,
-            |library, flags, yes| library.item_remove(flags, ItemKind::Fragment, &reference, yes),
-            |gone| format!("removed fragment {}", plain::line(&gone.name)),
+            |library, flags, yes| library.item_remove(flags, kind, &reference, yes),
+            |gone| format!("removed {word} {}", plain::line(&gone.name)),
         ),
         FragmentChange::Copy { from, to } => {
-            let made = writing.copy_file(("fragments", ".md"), &from, &to)?;
+            let made = writing.copy_file(dir, &from, &to)?;
             let text = format!("copied {} to {}", plain::line(&from), plain::line(&to));
             Ok(report(made, true, json!({ "from": from, "to": to }), text))
         }
@@ -424,7 +534,7 @@ fn profile(
             |gone| format!("removed profile {}", plain::line(&gone.profile)),
         ),
         ProfileChange::Copy { from, to } => {
-            let made = writing.copy_file(("profiles", ".yaml"), &from, &to)?;
+            let made = writing.copy_file(("profiles", "profiles", ".yaml"), &from, &to)?;
             let text = format!("copied {} to {}", plain::line(&from), plain::line(&to));
             Ok(report(made, true, json!({ "from": from, "to": to }), text))
         }
@@ -526,13 +636,31 @@ fn print(
     Ok(())
 }
 
+/// Where a secret is heard from: a line of standard input, or the person's answer to a question at a terminal. None: there was none.
+pub type Hear<'a> = &'a mut dyn FnMut(&str) -> Option<String>;
+
+/// The value of each secret that the command names, in order; one that is not given is a refusal, and nothing is written.
+fn hear_secrets(change: &ServerChange, hear: Hear<'_>) -> Result<Vec<String>, ChangeError> {
+    change
+        .secrets()
+        .iter()
+        .map(|(_, name)| {
+            hear(&format!("the value of {name}: ")).filter(|v| !v.is_empty()).ok_or_else(|| {
+                ChangeError::Refused {
+                    why: format!("no value was given for the secret {name}, on standard input or at a terminal; nothing was written"),
+                }
+            })
+        })
+        .collect()
+}
+
 /// Runs `command` in `folder`, and prints what it came to.
 pub fn execute(
     command: Command,
     json: bool,
     (fs, places, env): (&Arc<dyn Fs>, &Places, &EnvSnapshot),
     (folder, told): (&Path, &dyn Told),
-    ask: Ask<'_>,
+    (ask, hear): (Ask<'_>, Hear<'_>),
 ) -> Result<ExitCode, Failure> {
     let settings = worker_config::read_settings(fs.as_ref(), places.root()).map_err(boxed)?;
     let libraries = libraries_of(fs, env, "");
@@ -561,6 +689,13 @@ pub fn execute(
         told,
         versioned: &Git::new(Arc::clone(fs), Arc::new(crate::real::copy_of(env))),
     };
+    let command = match command {
+        Command::Server(change, _) => {
+            let values = hear_secrets(&change, hear).map_err(boxed)?;
+            Command::Server(change, values)
+        }
+        other => other,
+    };
     let said = run(&writing, command, ask).map_err(boxed)?;
     print(
         &said,
@@ -578,6 +713,11 @@ pub fn execute(
         None => Ok(ExitCode::SUCCESS),
     }
 }
+
+mod more;
+#[cfg(test)]
+#[path = "commands/more.test.rs"]
+mod more_tests;
 
 #[cfg(test)]
 #[path = "commands.test.rs"]

@@ -103,7 +103,23 @@ enum Command {
         #[command(subcommand)]
         command: change::FragmentChange,
     },
-    /// The bundles of the library: remove.
+    /// The commands of the bundles of the library: create, edit, remove, copy.
+    #[command(name = "command")]
+    Item {
+        #[command(subcommand)]
+        command: change::FragmentChange,
+    },
+    /// The skills of the library: create, remove, copy.
+    Skill {
+        #[command(subcommand)]
+        command: change::SkillChange,
+    },
+    /// The servers of the library: set, edit, remove, copy. A secret is given on standard input or at a terminal, never as an argument.
+    Server {
+        #[command(subcommand)]
+        command: change::ServerChange,
+    },
+    /// The bundles of the library: create, remove, copy.
     Bundle {
         #[command(subcommand)]
         command: change::BundleChange,
@@ -447,12 +463,27 @@ async fn daemon_status(fs: &Arc<dyn Fs>, places: &Places) -> Result<ExitCode, Fa
     Ok(ExitCode::SUCCESS)
 }
 
+/// A secret, as it is given: at a terminal it is asked for, and otherwise it is the next line of standard input. Never an argument.
+fn hear_secret(question: &str) -> Option<String> {
+    use std::io::{BufRead, IsTerminal, Write};
+    if std::io::stdin().is_terminal() {
+        eprint!("{question}");
+        let _ = std::io::stderr().flush();
+    }
+    let mut line = String::new();
+    let read = std::io::stdin().lock().read_line(&mut line).ok()?;
+    (read > 0).then(|| line.trim_end_matches(['\r', '\n']).to_string())
+}
+
 /// Whether the command is one of the person's own, which need no daemon to be run.
 fn is_own(command: &Command) -> bool {
     matches!(
         command,
         Command::Project { .. }
             | Command::Fragment { .. }
+            | Command::Item { .. }
+            | Command::Skill { .. }
+            | Command::Server { .. }
             | Command::Bundle { .. }
             | Command::Profile { .. }
             | Command::Role { .. }
@@ -486,6 +517,9 @@ async fn own(
             command: ProjectCommand::Trust,
         } => return project_trust(fs, places, env),
         Command::Fragment { command } => change::Command::Fragment(command),
+        Command::Item { command } => change::Command::Item(command),
+        Command::Skill { command } => change::Command::Skill(command),
+        Command::Server { command } => change::Command::Server(command, Vec::new()),
         Command::Bundle { command } => change::Command::Bundle(command),
         Command::Profile { command } => change::Command::Profile(command),
         Command::Role { command } => change::Command::Role(command),
@@ -504,7 +538,14 @@ async fn own(
         && std::io::IsTerminal::is_terminal(&std::io::stdout());
     let mut yes = said_yes;
     let ask: change::Ask<'_> = terminal.then_some(&mut yes);
-    change::execute(command, json, (fs, places, env), (&folder, &told), ask)
+    let mut hear = hear_secret;
+    change::execute(
+        command,
+        json,
+        (fs, places, env),
+        (&folder, &told),
+        (ask, &mut hear),
+    )
 }
 
 /// The commands that the daemon and the supervisor are, which wait on a runtime of their own making.
@@ -596,14 +637,7 @@ async fn dispatch(cli: Cli, env: &EnvSnapshot, fs: Arc<dyn Fs>) -> Result<ExitCo
             )
             .await
         }
-        Command::Mcp { .. }
-        | Command::Hook { .. }
-        | Command::Runner { .. }
-        | Command::Project { .. }
-        | Command::Fragment { .. }
-        | Command::Bundle { .. }
-        | Command::Profile { .. }
-        | Command::Role { .. } => {
+        _ => {
             unreachable!("run before the runtime, or above")
         }
     }

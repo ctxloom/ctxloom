@@ -31,16 +31,17 @@ fn parts<'a>(kind: &str, reference: &'a str) -> Result<(&'a str, &'a str), Chang
 }
 
 impl Writing<'_> {
-    /// A file of a bundle copied to a new name in a bundle that is there (`dir` is `fragments` with `.md`, or `profiles` with `.yaml`).
+    /// A file of a bundle copied to a new name in a bundle that is there: `kind` is what a reference calls it (`fragments`, `commands`,
+    /// `profiles`, `mcp`), `dir` the folder it is kept in (a command's is `prompts`), `ext` its ending.
     pub fn copy_file(
         &self,
-        (dir, ext): (&str, &str),
+        (kind, dir, ext): (&str, &str, &str),
         from: &str,
         to: &str,
     ) -> Result<Made<()>, ChangeError> {
         let app = self.here()?;
-        let (from_bundle, from_name) = parts(dir, from)?;
-        let (to_bundle, to_name) = parts(dir, to)?;
+        let (from_bundle, from_name) = parts(kind, from)?;
+        let (to_bundle, to_name) = parts(kind, to)?;
         let source = bundle_path(from_bundle) + &format!("/{dir}/{from_name}{ext}");
         let bytes = self
             .fs

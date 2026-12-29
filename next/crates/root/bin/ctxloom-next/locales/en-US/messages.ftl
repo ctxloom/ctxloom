@@ -37,3 +37,4 @@ ctxloom-next-change-failed = { $path } could not be written: { $why }; nothing i
 ctxloom-next-change-no-library = { $folder } has no library to change
 ctxloom-next-change-refused = { $why }
 ctxloom-next-change-not-confirmed = nothing was removed: { $what } would go, and removing is not done without the word for it; to go ahead: { $apply }
+ctxloom-next-change-kept-name = { $name } is a name that is kept for companions, whose bundles are made by their programs; nothing was written: give the bundle another name

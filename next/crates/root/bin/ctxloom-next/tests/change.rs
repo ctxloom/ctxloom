@@ -339,3 +339,119 @@ fn test_a_bundle_in_use_is_listed_with_its_items_and_its_users_and_goes_with_yes
     assert_eq!(then["done"], true);
     assert!(!rig.bundle().exists());
 }
+
+impl Rig {
+    /// The program run in the project, with `input` on its standard input.
+    fn run_fed(&self, args: &[&str], input: &str) -> Output {
+        use std::io::Write as _;
+        use std::process::Stdio;
+        let mut child = Command::new(env!("CARGO_BIN_EXE_ctxloom-next"))
+            .args(["--format", "json", "--data"])
+            .arg(self.dir.path().join("data"))
+            .args(args)
+            .current_dir(self.project())
+            .env_clear()
+            .env("HOME", self.dir.path().join("home"))
+            .env("PATH", "/usr/bin:/bin")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("the program runs");
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(input.as_bytes())
+            .unwrap();
+        child.wait_with_output().expect("it ends")
+    }
+}
+
+#[test]
+fn test_a_secret_is_taken_from_standard_input_and_kept_in_a_file_that_only_the_person_reads() {
+    use std::os::unix::fs::PermissionsExt;
+    let rig = rig("change-cli-secret");
+
+    let out = rig.run_fed(
+        &[
+            "server",
+            "set",
+            "house#mcp/files",
+            "--command",
+            "files-server",
+            "--secret-env",
+            "TOKEN",
+        ],
+        "S3CR3T-VALUE\n",
+    );
+
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let shown = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(!shown.contains("S3CR3T"), "{shown}");
+    let overlay = rig.project().join(".ctxloom/secrets/house/files.yaml");
+    assert!(std::fs::read_to_string(&overlay)
+        .unwrap()
+        .contains("S3CR3T-VALUE"));
+    assert_eq!(
+        std::fs::metadata(&overlay).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    let server = std::fs::read_to_string(rig.bundle().join("mcp/files.yaml")).unwrap();
+    assert!(
+        server.contains("${secret:env.TOKEN}") && !server.contains("S3CR3T"),
+        "{server}"
+    );
+    // The record of the daemon does not hold it either.
+    for page in record_of(&rig) {
+        assert!(!page.contains("S3CR3T"), "{page}");
+    }
+}
+
+#[test]
+fn test_a_secret_that_is_not_given_is_a_refusal_and_nothing_is_written() {
+    let rig = rig("change-cli-secret-missing");
+
+    let out = rig.run_fed(
+        &[
+            "server",
+            "set",
+            "house#mcp/files",
+            "--command",
+            "files-server",
+            "--secret-env",
+            "TOKEN",
+        ],
+        "",
+    );
+
+    assert!(!out.status.success());
+    assert!(!rig.bundle().join("mcp/files.yaml").exists());
+    assert!(!rig.project().join(".ctxloom/secrets").exists());
+}
+
+#[test]
+fn test_a_bundle_named_for_a_companion_is_refused_by_the_program() {
+    let rig = rig("change-cli-kept");
+
+    let out = rig.run(&["bundle", "create", "bin-companion-acme"]);
+
+    assert!(!out.status.success());
+    let said = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert!(
+        said.contains("kept for companions") && said.trim_end().ends_with(']'),
+        "{said}"
+    );
+    assert!(!rig
+        .project()
+        .join(".ctxloom/content/bundles/v2/bin-companion-acme")
+        .exists());
+}

@@ -18,7 +18,8 @@ mod tell;
 mod work;
 
 pub use commands::{
-    execute, Ask, BundleChange, Command, FragmentChange, ProfileChange, RoleChange,
+    execute, Ask, BundleChange, Command, FragmentChange, ProfileChange, RoleChange, ServerChange,
+    SkillChange,
 };
 pub use door::ByDoor;
 

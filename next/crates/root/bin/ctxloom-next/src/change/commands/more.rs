@@ -1,0 +1,421 @@
+//! The bundle, the skill and the server: what has more in it than a file. A bundle is a folder, a skill is a folder with its script, and
+//! a server may have a secret, which is never an argument and never in a file that is committed.
+
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use ctxloom_ports::{Base, Put};
+use library::mcp_secrets::{overlay_text, parse_overlay, REFERENCE};
+use library::write::mcp::McpPatch;
+use library_application::write::views::{Preview, Removal};
+use serde::Serialize;
+use serde_json::json;
+use worker_cli::plain;
+
+use super::{
+    json_of, removal, removal_of, report, Ask, BundleChange, ChangeError, Report, ServerChange,
+    SkillChange,
+};
+use crate::change::shape::{bundle_path, content_id, Lands, Shaped, Step};
+use crate::change::work::{Made, Planned, Writing};
+
+/// The prefix of the bundles that the companions own.
+pub const KEPT: &str = "bin-companion-";
+
+fn refused(why: impl Into<String>) -> ChangeError {
+    ChangeError::Refused { why: why.into() }
+}
+
+/// A bundle name that may be made: an id, and not one that is kept for the companions.
+fn may_be_made(name: &str) -> Result<(), ChangeError> {
+    if name.starts_with(KEPT) {
+        return Err(ChangeError::KeptName {
+            name: name.to_string(),
+        });
+    }
+    if !library::write::item::valid_id(name) {
+        return Err(refused(format!(
+            "{name}: a name is lower-case words and digits with dashes"
+        )));
+    }
+    Ok(())
+}
+
+/// Every file below `dir`, by path below it, with whether it runs; links are not followed.
+fn tree_of(writing: &Writing<'_>, dir: &Path, below: &str, into: &mut Vec<Put>) {
+    let here = if below.is_empty() {
+        dir.to_path_buf()
+    } else {
+        dir.join(below)
+    };
+    let Ok(entries) = writing.fs.read_dir(&here) else {
+        return;
+    };
+    for entry in entries {
+        let path = match below.is_empty() {
+            true => entry.name.to_string_lossy().into_owned(),
+            false => format!("{below}/{}", entry.name.to_string_lossy()),
+        };
+        match entry.kind {
+            file_system::Kind::Dir => tree_of(writing, dir, &path, into),
+            file_system::Kind::File => {
+                let executable = writing
+                    .fs
+                    .metadata(&dir.join(&path))
+                    .map(|m| m.executable)
+                    .unwrap_or(false);
+                if let Ok(bytes) = writing.fs.read(&dir.join(&path)) {
+                    into.push(Put {
+                        path,
+                        bytes,
+                        executable,
+                    });
+                }
+            }
+            _ => {}
+        }
+    }
+    into.sort_by(|a, b| a.path.cmp(&b.path));
+}
+
+pub(super) fn bundle(
+    writing: &Writing<'_>,
+    command: BundleChange,
+    ask: Ask<'_>,
+) -> Result<Report, ChangeError> {
+    match command {
+        BundleChange::Create { name, description } => {
+            may_be_made(&name)?;
+            let made = writing
+                .change(|library, flags| library.bundle_create(flags, &name, &description))?;
+            let text = format!("created bundle {}", plain::line(&name));
+            let result = json_of(&made.value);
+            Ok(report(made, true, result, text))
+        }
+        BundleChange::Remove { name, yes } => removal(
+            writing,
+            ("bundle", &name, yes),
+            ask,
+            |library, flags, yes| library.bundle_remove(flags, &name, yes),
+            |gone| format!("removed bundle {}", plain::line(&gone.name)),
+        ),
+        BundleChange::Copy { from, to } => {
+            let to = to.unwrap_or_else(|| from.clone());
+            may_be_made(&to)?;
+            let app = writing.here()?;
+            let source = app.join(bundle_path(&from));
+            let mut files = Vec::new();
+            tree_of(writing, &source, "", &mut files);
+            if files.is_empty() {
+                // ctxloom's own bundle is not in the project's files: it is what ctxloom ships, and a copy of it hides it.
+                files = library::builtin::files(&from)
+                    .map(|files| {
+                        files
+                            .into_iter()
+                            .map(|(path, bytes)| Put {
+                                path,
+                                bytes,
+                                executable: false,
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+            }
+            if files.is_empty() {
+                return Err(refused(format!("{from}: there is no such bundle")));
+            }
+            let shaped = Shaped {
+                lands: Lands::Content,
+                steps: vec![Step::Create {
+                    path: bundle_path(&to),
+                    files,
+                }],
+            };
+            let made = writing.make(&app, &shaped, (), Vec::new())?;
+            let text = format!(
+                "copied bundle {} to {}",
+                plain::line(&from),
+                plain::line(&to)
+            );
+            Ok(report(made, true, json!({ "from": from, "to": to }), text))
+        }
+    }
+}
+
+pub(super) fn skill(
+    writing: &Writing<'_>,
+    command: SkillChange,
+    ask: Ask<'_>,
+) -> Result<Report, ChangeError> {
+    match command {
+        SkillChange::Create {
+            bundle,
+            name,
+            description,
+        } => {
+            let made = writing.change(|library, flags| {
+                library.skill_create(flags, &bundle, &name, &description)
+            })?;
+            let text = format!("created skill {}", plain::line(&name));
+            let result = json_of(&made.value);
+            Ok(report(made, true, result, text))
+        }
+        SkillChange::Remove { reference, yes } => removal(
+            writing,
+            ("skill", &reference, yes),
+            ask,
+            |library, flags, yes| library.skill_remove(flags, &reference, yes),
+            |gone| format!("removed skill {}", plain::line(&gone.name)),
+        ),
+        SkillChange::Copy { from, to } => {
+            let app = writing.here()?;
+            let ((from_bundle, from_name), (to_bundle, to_name)) =
+                (reference(&from, "skills")?, reference(&to, "skills")?);
+            let mut files = Vec::new();
+            tree_of(
+                writing,
+                &app.join(bundle_path(from_bundle))
+                    .join("skills")
+                    .join(from_name),
+                "",
+                &mut files,
+            );
+            if files.is_empty() {
+                return Err(refused(format!("{from}: there is no such skill")));
+            }
+            let shaped = Shaped {
+                lands: Lands::Content,
+                steps: vec![Step::Create {
+                    path: format!("{}/skills/{to_name}", bundle_path(to_bundle)),
+                    files,
+                }],
+            };
+            let made = writing.make(&app, &shaped, (), Vec::new())?;
+            let text = format!(
+                "copied skill {} to {}",
+                plain::line(&from),
+                plain::line(&to)
+            );
+            Ok(report(made, true, json!({ "from": from, "to": to }), text))
+        }
+    }
+}
+
+/// `bundle#kind/name` as its parts.
+fn reference<'a>(text: &'a str, kind: &str) -> Result<(&'a str, &'a str), ChangeError> {
+    text.split_once('#')
+        .and_then(|(bundle, rest)| Some((bundle, rest.strip_prefix(&format!("{kind}/"))?)))
+        .filter(|(bundle, name)| {
+            library::write::item::valid_id(bundle) && library::write::item::valid_id(name)
+        })
+        .ok_or_else(|| refused(format!("{text}: name it as bundle#{kind}/name")))
+}
+
+/// A server that was taken away.
+#[derive(Serialize)]
+struct ServerGone {
+    status: String,
+    bundle: String,
+    name: String,
+}
+
+/// The values of the secrets that a `server set` was given, in the order of [`ServerChange::secrets`].
+pub(super) fn server(
+    writing: &Writing<'_>,
+    command: ServerChange,
+    values: &[String],
+    ask: Ask<'_>,
+) -> Result<Report, ChangeError> {
+    match command {
+        ServerChange::Set {
+            reference: reference_text,
+            command,
+            args,
+            env,
+            secret_env,
+            secret_header,
+            url,
+        } => {
+            let (bundle, name) = reference(&reference_text, "mcp")?;
+            let mut patch = McpPatch {
+                command,
+                args,
+                url,
+                ..McpPatch::default()
+            };
+            let mut plain_env: BTreeMap<String, String> = env
+                .iter()
+                .filter_map(|pair| pair.split_once('='))
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect();
+            for name in &secret_env {
+                plain_env.insert(name.clone(), format!("{REFERENCE}env.{name}}}"));
+            }
+            if !plain_env.is_empty() {
+                patch.env = Some(plain_env);
+            }
+            if !secret_header.is_empty() {
+                patch.headers = Some(
+                    secret_header
+                        .iter()
+                        .map(|n| (n.clone(), format!("{REFERENCE}headers.{n}}}")))
+                        .collect(),
+                );
+            }
+            let planned = writing
+                .planned(|library, flags| library.mcp_set(flags, &reference_text, &patch))?;
+            // The secrets go first, into the file that only the person can read; the change that names them goes second, and if it is
+            // refused the file is as it was.
+            let overlay = overlay_path(&planned.app, bundle, name);
+            let before = writing.fs.read(&overlay).ok();
+            let given: Vec<(String, String)> = [("env", &secret_env), ("headers", &secret_header)]
+                .into_iter()
+                .flat_map(|(map, names)| names.iter().map(move |n| format!("{map}.{n}")))
+                .zip(values.iter().cloned())
+                .collect();
+            if !given.is_empty() {
+                keep_secrets(writing, &overlay, before.as_deref(), &given)?;
+            }
+            let made = match planned.shaped {
+                Some(shaped) => writing.make(&planned.app, &shaped, planned.value, planned.notices),
+                None => Ok(Made {
+                    value: planned.value,
+                    notices: planned.notices,
+                    changed: Vec::new(),
+                    tree: planned.app,
+                }),
+            };
+            let made = made.inspect_err(|_| restore(writing, &overlay, before.as_deref()))?;
+            let text = format!("set server {}", plain::line(name));
+            let result = json_of(&made.value);
+            Ok(report(made, true, result, text))
+        }
+        ServerChange::Edit {
+            reference: reference_text,
+        } => {
+            let made = writing.change(|library, flags| library.mcp_edit(flags, &reference_text))?;
+            let text = format!("{}: edited", plain::line(&reference_text));
+            Ok(report(made, true, json!({ "name": reference_text }), text))
+        }
+        ServerChange::Copy { from, to } => {
+            let made = writing.copy_file(("mcp", "mcp", ".yaml"), &from, &to)?;
+            let text = format!(
+                "copied server {} to {}; its secrets are to be given again",
+                plain::line(&from),
+                plain::line(&to)
+            );
+            Ok(report(made, true, json!({ "from": from, "to": to }), text))
+        }
+        ServerChange::Remove {
+            reference: reference_text,
+            yes,
+        } => {
+            let (bundle, name) = reference(&reference_text, "mcp")?;
+            let done = removal_of(
+                writing,
+                ("server", &reference_text, yes),
+                ask,
+                |writing, yes| server_removal(writing, (bundle, name), yes),
+                |gone: &ServerGone| format!("removed server {}", plain::line(&gone.name)),
+            )?;
+            if done.done {
+                let _ = writing
+                    .fs
+                    .remove_file(&overlay_path(&writing.here()?, bundle, name));
+            }
+            Ok(done)
+        }
+    }
+}
+
+/// The plan of a server's removal: its file taken away; made only if it is told to go.
+fn server_removal(
+    writing: &Writing<'_>,
+    (bundle, name): (&str, &str),
+    yes: bool,
+) -> Result<Planned<Removal<ServerGone>>, ChangeError> {
+    let app = writing.here()?;
+    let path = format!("{}/mcp/{name}.yaml", bundle_path(bundle));
+    let bytes = writing
+        .fs
+        .read(&app.join(&path))
+        .map_err(|_| refused(format!("{bundle}#mcp/{name}: there is no such server")))?;
+    let shaped = Shaped {
+        lands: Lands::Content,
+        steps: vec![Step::Trash {
+            path: path.clone(),
+            bases: vec![Base {
+                path,
+                oid: content_id(&bytes),
+            }],
+        }],
+    };
+    let value = match yes {
+        true => Removal::Done(ServerGone {
+            status: "deleted".to_string(),
+            bundle: bundle.to_string(),
+            name: name.to_string(),
+        }),
+        false => Removal::Preview(Preview::of(
+            format!("server \"{name}\" of bundle \"{bundle}\" and its secrets file"),
+            Vec::new(),
+            format!("ctxloom-next server remove {bundle}#mcp/{name} --yes"),
+        )),
+    };
+    Ok(Planned {
+        value,
+        notices: Vec::new(),
+        shaped: Some(shaped),
+        app,
+    })
+}
+
+/// Where a server's secrets are kept: `secrets/<bundle>/<server>.yaml` of the library's folder, untracked.
+fn overlay_path(app: &Path, bundle: &str, server: &str) -> std::path::PathBuf {
+    app.join("secrets")
+        .join(bundle)
+        .join(format!("{server}.yaml"))
+}
+
+/// The values given, merged into the file of the server's secrets, which only the person can read.
+fn keep_secrets(
+    writing: &Writing<'_>,
+    path: &Path,
+    held: Option<&[u8]>,
+    given: &[(String, String)],
+) -> Result<(), ChangeError> {
+    let failed = |why: std::io::Error| ChangeError::Failed {
+        path: path.display().to_string(),
+        why: why.to_string(),
+    };
+    let mut overlay = held
+        .map(|bytes| parse_overlay(&String::from_utf8_lossy(bytes)))
+        .unwrap_or_default();
+    overlay.extend(given.iter().cloned());
+    if let Some(dir) = path.parent() {
+        writing
+            .fs
+            .create_dir_all(dir, os::Mode::from_bits(0o700))
+            .map_err(failed)?;
+    }
+    writing
+        .fs
+        .write_atomic(
+            path,
+            overlay_text(&overlay).as_bytes(),
+            file_system::Perms::Exact(os::Mode::PRIVATE_FILE),
+        )
+        .map_err(failed)
+}
+
+/// The secrets' file as it was before: a change that was refused leaves no secret that nothing names.
+fn restore(writing: &Writing<'_>, path: &Path, held: Option<&[u8]>) {
+    let _ = match held {
+        Some(bytes) => writing.fs.write_atomic(
+            path,
+            bytes,
+            file_system::Perms::Exact(os::Mode::PRIVATE_FILE),
+        ),
+        None => writing.fs.remove_file(path),
+    };
+}

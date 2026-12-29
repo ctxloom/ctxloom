@@ -11,7 +11,7 @@ fn test_a_fragment_is_copied_byte_for_byte_and_the_original_stays() {
     let made = rig
         .writing(|t| t.to_string(), &Quiet)
         .copy_file(
-            ("fragments", ".md"),
+            ("fragments", "fragments", ".md"),
             "house#fragments/rules",
             "house#fragments/rules-too",
         )
@@ -37,7 +37,7 @@ fn test_a_copy_does_not_write_over_a_file_that_is_there() {
     let refused = rig
         .writing(|t| t.to_string(), &Quiet)
         .copy_file(
-            ("fragments", ".md"),
+            ("fragments", "fragments", ".md"),
             "house#fragments/rules",
             "house#fragments/rules-too",
         )
@@ -58,7 +58,7 @@ fn test_a_profile_is_copied_into_another_bundle_that_is_there() {
 
     rig.writing(|t| t.to_string(), &Quiet)
         .copy_file(
-            ("profiles", ".yaml"),
+            ("profiles", "profiles", ".yaml"),
             "house#profiles/writing",
             "other#profiles/writing",
         )
@@ -81,7 +81,7 @@ fn test_a_copy_into_a_bundle_that_is_not_there_is_refused() {
     let refused = rig
         .writing(|t| t.to_string(), &Quiet)
         .copy_file(
-            ("fragments", ".md"),
+            ("fragments", "fragments", ".md"),
             "house#fragments/rules",
             "nowhere#fragments/rules",
         )
@@ -100,7 +100,11 @@ fn test_a_name_that_is_not_a_reference_is_refused_with_what_it_should_look_like(
 
     let refused = rig
         .writing(|t| t.to_string(), &Quiet)
-        .copy_file(("fragments", ".md"), "rules", "house#fragments/x")
+        .copy_file(
+            ("fragments", "fragments", ".md"),
+            "rules",
+            "house#fragments/x",
+        )
         .err()
         .unwrap();
 

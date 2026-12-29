@@ -602,7 +602,7 @@ fn what_a_project_registers_as_a_companion_is_shown_and_changes_what_the_yes_is_
         before.lines
     );
     let app = folder.join(".ctxloom/config.yaml");
-    let text = std::fs::read_to_string(&app).unwrap();
+    let text = fs().read_to_string(&app).unwrap();
     put(&app, &format!("{text}companions:\n  blunt: {{}}\n"));
     // One of hers, which the project says too, is hers and is not what the project would run.
     put(

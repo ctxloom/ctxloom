@@ -1345,11 +1345,7 @@ async fn go(args: Args, host: Host<'_>) -> Result<Ended, Failure> {
     else {
         return Ok(Ended::nothing());
     };
-    // The companions are asked here, once for this run, and what they brought is in the order from here on: in the record that the run
-    // begins with, the text that the agent is launched with, and what its hooks compare the library with.
-    let held = super::asked::start(&host, &mut order)
-        .await
-        .map_err(|why| failed("the companions of the run", why))?;
+    let held = super::asked::start(&host, &mut order).await?;
 
     // This run's own store, with the reactors that act in it.
     let handling = Arc::new(Handling::default());

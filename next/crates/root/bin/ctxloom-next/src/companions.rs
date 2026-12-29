@@ -102,8 +102,8 @@ fn said(name: &str, state: State, reason: Reason) -> Item {
 }
 
 /// The item that says a companion's program answered in the way `answer` was.
-fn answered(name: &str, answer: CompanionLoadout) -> Result<Bundle, Item> {
-    let missing = |reason| Err(said(name, State::Missing, reason));
+fn answered(name: &str, answer: CompanionLoadout) -> Result<Bundle, Box<Item>> {
+    let missing = |reason| Err(Box::new(said(name, State::Missing, reason)));
     match answer {
         CompanionLoadout::Loaded(text) => match parse_loadout(&text) {
             Ok(loadout) => Ok(loadout.run),
@@ -160,7 +160,7 @@ pub(crate) fn ask<P: CompanionProbe + Sync>(
     for (r, answer) in registered.iter().zip(answers) {
         match answered(&r.name, answer) {
             Ok(bundle) => asked.bundles.push((r.name.clone(), bundle)),
-            Err(item) => asked.said.push(item),
+            Err(item) => asked.said.push(*item),
         }
     }
     asked

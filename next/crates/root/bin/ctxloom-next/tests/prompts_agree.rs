@@ -4,7 +4,6 @@
 //! check must have said the same of the same text.
 
 use std::collections::BTreeMap;
-use std::path::Path;
 
 #[path = "../src/claude_mode.rs"]
 mod claude_mode;
@@ -12,7 +11,6 @@ mod claude_mode;
 use claude_mode::claude_mode;
 use engine_claude::Claude;
 use engine_ports::{Engine, LaunchSurfaces, PrepareRequest, SessionHome};
-use test_dir::TestDir;
 use worker_ports::Mode;
 
 /// The modes of claude that never ask the person: `bypassPermissions` runs all, `auto` lets a classifier approve, `dontAsk`

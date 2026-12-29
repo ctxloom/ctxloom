@@ -310,20 +310,8 @@ pub fn read_settings(fs: &dyn Fs, data: &Path) -> Result<Settings, ConfigError> 
             settings.trusted = trusted_projects(value).ok_or_else(|| {
                 bad("a list of {\"path\": an absolute path, \"digest\": text}, as `project trust` writes it")
             })?;
-        } else if name == COMPANIONS_WITHIN {
-            settings.companions_within = value
-                .as_str()
-                .and_then(|t| duration_text::parse(t).ok())
-                .filter(|t| !t.is_zero())
-                .ok_or_else(|| bad("a time such as 3s or 500ms, not zero"))?;
-        } else if name == COMPANIONS_LEFT_OUT {
-            settings.companions_left_out = per_role(value, companion_name).ok_or_else(|| {
-                bad("an object of role names, each with a list of companion names, such as {\"reviewer\": [\"acme\"]}")
-            })?;
-        } else if name == LEAVE_OUT_BY_ROLE {
-            settings.leave_out = per_role(value, item_reference).ok_or_else(|| {
-                bad("an object of role names, each with a list of BUNDLE#fragments/NAME or BUNDLE#mcp/NAME")
-            })?;
+        } else if let Some(taken) = companion_setting(&mut settings, name, value) {
+            taken.map_err(bad)?;
         } else if name == GUARDS_ALLOW_LOST_FOR {
             settings.allow_lost_guards_for = folder_names(value)
                 .ok_or_else(|| bad("a list of role names, such as [\"developer\"]"))?;
@@ -353,6 +341,49 @@ pub fn read_settings(fs: &dyn Fs, data: &Path) -> Result<Settings, ConfigError> 
         settings.set.push(name);
     }
     Ok(settings)
+}
+
+/// The settings of companions and of what the person leaves out of a role: `None` for a setting that is another's; else whether `value` is
+/// one that it may be, and if not what it may be.
+fn companion_setting(
+    settings: &mut Settings,
+    name: &str,
+    value: &Value,
+) -> Option<Result<(), &'static str>> {
+    Some(match name {
+        COMPANIONS_WITHIN => {
+            match value
+                .as_str()
+                .and_then(|t| duration_text::parse(t).ok())
+                .filter(|t| !t.is_zero())
+            {
+                Some(within) => {
+                    settings.companions_within = within;
+                    Ok(())
+                }
+                None => Err("a time such as 3s or 500ms, not zero"),
+            }
+        }
+        COMPANIONS_LEFT_OUT => match per_role(value, companion_name) {
+            Some(table) => {
+                settings.companions_left_out = table;
+                Ok(())
+            }
+            None => Err(
+                "an object of role names, each with a list of companion names, such as {\"reviewer\": [\"acme\"]}",
+            ),
+        },
+        LEAVE_OUT_BY_ROLE => match per_role(value, item_reference) {
+            Some(table) => {
+                settings.leave_out = table;
+                Ok(())
+            }
+            None => Err(
+                "an object of role names, each with a list of BUNDLE#fragments/NAME or BUNDLE#mcp/NAME",
+            ),
+        },
+        _ => return None,
+    })
 }
 
 /// The list of trusted projects: each an object with exactly a path (absolute) and a digest (not empty).

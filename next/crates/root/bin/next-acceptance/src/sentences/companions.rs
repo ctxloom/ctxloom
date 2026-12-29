@@ -86,8 +86,11 @@ fn worker_in(w: &World, role: &str) -> Result<String, crate::reasons::Failure> {
 
 pub fn add(t: &mut Vec<Sentence>) {
     given_sentences(t);
+    given_projects(t);
     when_sentences(t);
     then_sentences(t);
+    then_who_was_given(t);
+    then_agents_and_screens(t);
 }
 
 fn given_sentences(t: &mut Vec<Sentence>) {
@@ -142,6 +145,9 @@ fn given_sentences(t: &mut Vec<Sentence>) {
             Ok(())
         },
     );
+}
+
+fn given_projects(t: &mut Vec<Sentence>) {
     sentence(t, r#"a role @Q whose profile does not name it"#, |w, a| {
         w.d.library = Default::default();
         w.d.library.fragment("house", "naming", &text_of("naming"));
@@ -356,6 +362,9 @@ fn then_sentences(t: &mut Vec<Sentence>) {
             )
         },
     );
+}
+
+fn then_who_was_given(t: &mut Vec<Sentence>) {
     sentence(
         t,
         r#"the agent was started, and was given the bundle of @Q"#,
@@ -432,6 +441,9 @@ fn then_sentences(t: &mut Vec<Sentence>) {
             })
         },
     );
+}
+
+fn then_agents_and_screens(t: &mut Vec<Sentence>) {
     sentence(
         t,
         r#"her terminal says that the guidance of @Q is missing, and why"#,

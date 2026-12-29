@@ -12,6 +12,7 @@ use runner_wire::wire::Order;
 
 use super::life::Host;
 use crate::companions::{self, Asked};
+use crate::error::{boxed, Failure, NextError};
 use crate::real::{libraries_of, FileConfig};
 
 /// What a run's runner holds of its companions and of what her settings leave out of the role.
@@ -35,6 +36,13 @@ pub(super) fn splice(guidance: &str, plain: &str, with: &str) -> Option<String> 
     Some(format!("{head}{sep}{with}"))
 }
 
+/// A start that does not go on because of its companions.
+fn refused(why: &str) -> Failure {
+    boxed(NextError::RunnerFailed {
+        why: format!("the companions of the run: {why}"),
+    })
+}
+
 fn recorded(item: &loadout::Item) -> words::wire::LoadoutItem {
     words::wire::LoadoutItem {
         kind: item.kind.word().to_owned(),
@@ -51,7 +59,10 @@ fn recorded(item: &loadout::Item) -> words::wire::LoadoutItem {
 /// Asks the companions of the run that `order` begins, and amends the order with what they brought. What could not be had is said on
 /// the terminal (the standard error of this process, which a terminal's runner shares with the person) and is among the items of the
 /// order, and so in the run's record. An `Err` is a start that does not go on, and why.
-pub(super) async fn start(host: &Host<'_>, order: &mut Order) -> Result<Held, String> {
+///
+/// What the companions brought is in the order from here on: in the record that the run begins with, in the text that the agent is
+/// launched with, and in what its hooks compare the library with.
+pub(super) async fn start(host: &Host<'_>, order: &mut Order) -> Result<Held, Failure> {
     let Some(loadout) = order.loadout.as_mut() else {
         return Ok(Held::default());
     };
@@ -93,7 +104,7 @@ pub(super) async fn start(host: &Host<'_>, order: &mut Order) -> Result<Held, St
         companions::ask(&companions::probe(within, fs), &registered, &path, &at)
     })
     .await
-    .map_err(|e| format!("the companions could not be asked: {e}"))?;
+    .map_err(|e| refused(&format!("the companions could not be asked: {e}")))?;
     asked.said.extend(said);
     for note in asked.notes() {
         eprintln!("{note}");
@@ -101,12 +112,14 @@ pub(super) async fn start(host: &Host<'_>, order: &mut Order) -> Result<Held, St
     if asked.bundles.is_empty() && asked.said.is_empty() {
         return Ok(held(asked));
     }
-    let given = libraries.run_gives(
-        &role,
-        Path::new(&folder),
-        loadout.trusted,
-        (&asked, &leave_out, &settings.allow_lost_guards_for),
-    )?;
+    let given = libraries
+        .run_gives(
+            &role,
+            Path::new(&folder),
+            loadout.trusted,
+            (&asked, &leave_out, &settings.allow_lost_guards_for),
+        )
+        .map_err(|why| refused(&why))?;
     let Some(given) = given else {
         eprintln!("the library of {folder} cannot be read now, so the guidance of the companions is not given");
         return Ok(held(Asked::default()));

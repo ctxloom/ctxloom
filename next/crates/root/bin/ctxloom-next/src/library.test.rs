@@ -1121,7 +1121,7 @@ fn registering(dir: &Path, project_says: &str) -> PathBuf {
         "schema_version: 10\ncompanions:\n  acme: {}\n  quiet:\n    state: disabled\n",
     );
     let app = folder.join(".ctxloom/config.yaml");
-    let text = std::fs::read_to_string(&app).unwrap();
+    let text = fs().read_to_string(&app).unwrap();
     put(&app, &format!("{text}companions:\n{project_says}"));
     folder
 }

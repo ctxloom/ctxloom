@@ -92,25 +92,33 @@ impl Writing<'_> {
             if first.found.is_empty() {
                 continue;
             }
-            let _hold = hold(&ops, &tree)?;
-            for intent in Intent::pending(self.fs.as_ref(), &tree)?.found {
-                let making = Making {
-                    ops: &ops,
-                    fs: self.fs.as_ref(),
-                    tree: &tree,
-                    request_id: &intent.id,
-                    moments: self.moments,
-                };
-                let settled = settle(&making, &intent)?;
-                if !settled.made {
-                    intent.drop_it(self.fs.as_ref());
-                    continue;
+            // Made good under the tree's lock; told after it is let go, so that a daemon that is slow to answer holds nobody's writes.
+            let mut made = Vec::new();
+            {
+                let _hold = hold(&ops, &tree)?;
+                for intent in Intent::pending(self.fs.as_ref(), &tree)?.found {
+                    let making = Making {
+                        ops: &ops,
+                        fs: self.fs.as_ref(),
+                        tree: &tree,
+                        request_id: &intent.id,
+                        moments: self.moments,
+                    };
+                    match settle(&making, &intent)?.made {
+                        true => made.push(intent),
+                        false => intent.drop_it(self.fs.as_ref()),
+                    }
                 }
-                let library = tree.display().to_string();
-                match self.told.made(&library, &intent.id, &intent.touches) {
-                    Ok(()) => intent.drop_it(self.fs.as_ref()),
-                    Err(why) => said.push(not_told(&why)),
+            }
+            let library = tree.display().to_string();
+            for intent in made {
+                // The first that cannot be told ends the telling: a daemon that does not answer is asked once, and what is left is told at
+                // the next use.
+                if let Err(why) = self.told.made(&library, &intent.id, &intent.touches) {
+                    said.push(not_told(&why));
+                    return Ok(said);
                 }
+                intent.drop_it(self.fs.as_ref());
             }
         }
         Ok(said)

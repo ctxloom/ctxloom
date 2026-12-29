@@ -491,7 +491,9 @@ impl Project {
         }
     }
 
-    pub(crate) fn dry_run(&mut self, request: &RunRequest) -> Result<Previewed, AppError> {
+    /// What a request refuses before anything is read: an agent with a profile, fragments or tags beside it, a workspace of no
+    /// such kind, an engine nobody declared.
+    fn refuse_a_malformed_request(&self, request: &RunRequest) -> Result<(), AppError> {
         if !request.agent.is_empty() {
             let other = if !request.profile.is_empty() {
                 Some("profile")
@@ -522,6 +524,11 @@ impl Project {
                 known: crate::engine_noun::listed(self.config.evaluated.declared()).join(", "),
             });
         }
+        Ok(())
+    }
+
+    pub(crate) fn dry_run(&mut self, request: &RunRequest) -> Result<Previewed, AppError> {
+        self.refuse_a_malformed_request(request)?;
         let prompt = self.prompt_of(request)?;
         let mut findings = Vec::new();
         let (selection, package) = self.selected(request, &mut findings)?;

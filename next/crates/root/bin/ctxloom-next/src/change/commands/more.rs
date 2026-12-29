@@ -276,105 +276,26 @@ pub(super) fn server(
 ) -> Result<Report, ChangeError> {
     match command {
         ServerChange::Set {
-            reference: reference_text,
+            reference,
             command,
             args,
             env,
             secret_env,
             secret_header,
             url,
-        } => {
-            let (bundle, name) = reference(&reference_text, "mcp")?;
-            let mut patch = McpPatch {
+        } => server_set(
+            writing,
+            Setting {
+                reference: &reference,
                 command,
                 args,
                 url,
-                ..McpPatch::default()
-            };
-            // A named field changes that field alone: what the server has is kept, and the names given are joined into it.
-            let app = writing.here()?;
-            let stored = match writing
-                .fs
-                .read(&app.join(format!("{}/mcp/{name}.yaml", bundle_path(bundle))))
-            {
-                Ok(bytes) => Some(parse_edited(&String::from_utf8_lossy(&bytes)).map_err(
-                    |why| refused(format!("{reference_text}: its file cannot be read ({why})")),
-                )?),
-                Err(_) => None,
-            };
-            let mut plain_env: BTreeMap<String, String> =
-                stored.as_ref().map(|s| s.env.clone()).unwrap_or_default();
-            for pair in &env {
-                match pair.split_once('=') {
-                    Some((key, value)) if !key.is_empty() => {
-                        plain_env.insert(key.to_string(), value.to_string());
-                    }
-                    _ => {
-                        return Err(refused(format!(
-                            "--env {}: say NAME=VALUE (a secret is given with --secret-env)",
-                            plain::line(pair)
-                        )))
-                    }
-                }
-            }
-            for name in &secret_env {
-                plain_env.insert(name.clone(), format!("{REFERENCE}env.{name}}}"));
-            }
-            if !env.is_empty() || !secret_env.is_empty() {
-                patch.env = Some(plain_env);
-            }
-            if !secret_header.is_empty() {
-                let mut headers = stored.map(|s| s.headers).unwrap_or_default();
-                headers.extend(
-                    secret_header
-                        .iter()
-                        .map(|n| (n.clone(), format!("{REFERENCE}headers.{n}}}"))),
-                );
-                patch.headers = Some(headers);
-            }
-            let planned = writing
-                .planned(|library, flags| library.mcp_set(flags, &reference_text, &patch))?;
-            // The secrets go first, into the file that only the person can read, under the tree's write lock like the change that names them;
-            // if that is refused the file is as it was.
-            let overlay = overlay_path(&planned.app, bundle, name);
-            let given: Vec<(String, String)> = [("env", &secret_env), ("headers", &secret_header)]
-                .into_iter()
-                .flat_map(|(map, names)| names.iter().map(move |n| format!("{map}.{n}")))
-                .zip(values.iter().cloned())
-                .collect();
-            let put = || -> Result<Box<dyn FnOnce() + '_>, ChangeError> {
-                let held = secrets_held(writing, &planned.app, &overlay)?;
-                keep_secrets(writing, &overlay, held.as_deref(), &given)?;
-                writing.moments.at(crate::change::apply::Moment::Secrets);
-                let overlay = overlay.clone();
-                Ok(Box::new(move || {
-                    restore(writing, &overlay, held.as_deref());
-                }))
-            };
-            let beside = Beside { put: &put };
-            let beside = (!given.is_empty()).then_some(&beside);
-            let made = match (planned.shaped, beside) {
-                (Some(shaped), beside) => writing.make_beside(
-                    &planned.app,
-                    &shaped,
-                    planned.value,
-                    planned.notices,
-                    beside,
-                ),
-                (None, Some(beside)) => {
-                    writing.alone_beside(&planned.app, planned.value, planned.notices, beside)
-                }
-                (None, None) => Ok(Made {
-                    value: planned.value,
-                    notices: planned.notices,
-                    changed: Vec::new(),
-                    tree: planned.app.clone(),
-                }),
-            }?;
-            let text = format!("set server {}", plain::line(name));
-            let result = json_of(&made.value);
-            Ok(report(made, true, result, text))
-        }
+                env: &env,
+                secret_env: &secret_env,
+                secret_header: &secret_header,
+            },
+            values,
+        ),
         ServerChange::Edit {
             reference: reference_text,
         } => {
@@ -411,6 +332,127 @@ pub(super) fn server(
             Ok(done)
         }
     }
+}
+
+/// What a `server set` was told.
+struct Setting<'a> {
+    reference: &'a str,
+    command: Option<String>,
+    args: Option<Vec<String>>,
+    url: Option<String>,
+    env: &'a [String],
+    secret_env: &'a [String],
+    secret_header: &'a [String],
+}
+
+/// A server made, or the fields that are named changed: each name is joined into what the server has, and its secrets are written under the
+/// tree's write lock like the change that names them.
+fn server_set(
+    writing: &Writing<'_>,
+    set: Setting<'_>,
+    values: &[String],
+) -> Result<Report, ChangeError> {
+    let Setting {
+        reference: reference_text,
+        command,
+        args,
+        url,
+        env,
+        secret_env,
+        secret_header,
+    } = set;
+    let (bundle, name) = reference(reference_text, "mcp")?;
+    let mut patch = McpPatch {
+        command,
+        args,
+        url,
+        ..McpPatch::default()
+    };
+    // A named field changes that field alone: what the server has is kept, and the names given are joined into it.
+    let app = writing.here()?;
+    let stored = match writing
+        .fs
+        .read(&app.join(format!("{}/mcp/{name}.yaml", bundle_path(bundle))))
+    {
+        Ok(bytes) => Some(
+            parse_edited(&String::from_utf8_lossy(&bytes)).map_err(|why| {
+                refused(format!("{reference_text}: its file cannot be read ({why})"))
+            })?,
+        ),
+        Err(_) => None,
+    };
+    let mut plain_env: BTreeMap<String, String> =
+        stored.as_ref().map(|s| s.env.clone()).unwrap_or_default();
+    for pair in env {
+        match pair.split_once('=') {
+            Some((key, value)) if !key.is_empty() => {
+                plain_env.insert(key.to_string(), value.to_string());
+            }
+            _ => {
+                return Err(refused(format!(
+                    "--env {}: say NAME=VALUE (a secret is given with --secret-env)",
+                    plain::line(pair)
+                )))
+            }
+        }
+    }
+    for name in secret_env {
+        plain_env.insert(name.clone(), format!("{REFERENCE}env.{name}}}"));
+    }
+    if !env.is_empty() || !secret_env.is_empty() {
+        patch.env = Some(plain_env);
+    }
+    if !secret_header.is_empty() {
+        let mut headers = stored.map(|s| s.headers).unwrap_or_default();
+        headers.extend(
+            secret_header
+                .iter()
+                .map(|n| (n.clone(), format!("{REFERENCE}headers.{n}}}"))),
+        );
+        patch.headers = Some(headers);
+    }
+    let planned =
+        writing.planned(|library, flags| library.mcp_set(flags, reference_text, &patch))?;
+    // The secrets go first, into the file that only the person can read, under the tree's write lock like the change that names them;
+    // if that is refused the file is as it was.
+    let overlay = overlay_path(&planned.app, bundle, name);
+    let given: Vec<(String, String)> = [("env", &secret_env), ("headers", &secret_header)]
+        .into_iter()
+        .flat_map(|(map, names)| names.iter().map(move |n| format!("{map}.{n}")))
+        .zip(values.iter().cloned())
+        .collect();
+    let put = || -> Result<Box<dyn FnOnce() + '_>, ChangeError> {
+        let held = secrets_held(writing, &planned.app, &overlay)?;
+        keep_secrets(writing, &overlay, held.as_deref(), &given)?;
+        writing.moments.at(crate::change::apply::Moment::Secrets);
+        let overlay = overlay.clone();
+        Ok(Box::new(move || {
+            restore(writing, &overlay, held.as_deref());
+        }))
+    };
+    let beside = Beside { put: &put };
+    let beside = (!given.is_empty()).then_some(&beside);
+    let made = match (planned.shaped, beside) {
+        (Some(shaped), beside) => writing.make_beside(
+            &planned.app,
+            &shaped,
+            planned.value,
+            planned.notices,
+            beside,
+        ),
+        (None, Some(beside)) => {
+            writing.alone_beside(&planned.app, planned.value, planned.notices, beside)
+        }
+        (None, None) => Ok(Made {
+            value: planned.value,
+            notices: planned.notices,
+            changed: Vec::new(),
+            tree: planned.app.clone(),
+        }),
+    }?;
+    let text = format!("set server {}", plain::line(name));
+    let result = json_of(&made.value);
+    Ok(report(made, true, result, text))
 }
 
 /// The plan of a server's removal: its file taken away; made only if it is told to go.

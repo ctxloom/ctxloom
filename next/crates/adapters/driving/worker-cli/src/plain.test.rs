@@ -20,5 +20,6 @@ fn a_control_character_is_still_a_space_and_a_block_keeps_its_lines() {
 
 #[test]
 fn plain_text_in_any_language_is_left_alone() {
-    assert_eq!(line("naïve 日本語 — ok"), "naïve 日本語 — ok");
+    let text = "na\u{ef}ve \u{65e5}\u{672c}\u{8a9e} \u{2014} ok";
+    assert_eq!(line(text), text);
 }

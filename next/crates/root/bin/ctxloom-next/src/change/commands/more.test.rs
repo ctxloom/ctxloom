@@ -329,6 +329,10 @@ fn test_the_secrets_file_is_changed_under_the_trees_write_lock() {
 }
 
 #[test]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "a test makes a link in its own directory, and looks at what is below it"
+)]
 fn test_a_link_on_the_way_to_the_secrets_file_is_refused_and_nothing_is_written_through_it() {
     let rig = rig("change-more-secrets-link");
     let elsewhere = rig.dir.path().join("elsewhere");

@@ -60,6 +60,10 @@ mod unreadable {
         std::fs::write(path, text).unwrap();
     }
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "a test makes its own data directory"
+    )]
     fn started(dir: &TestDir) -> Result<(), crate::error::Failure> {
         let data = dir.path().join("data");
         std::fs::create_dir_all(&data).expect("a data directory");

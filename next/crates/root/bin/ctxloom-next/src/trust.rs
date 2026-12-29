@@ -42,30 +42,60 @@ pub fn digest_of(lines: &[String]) -> String {
     hash.finalize().iter().map(|b| format!("{b:02x}")).collect()
 }
 
+/// What a server runs and where it reaches: its command with its arguments, its address, and the names of its environment and of its
+/// headers (never a value: a value may come from a secrets file).
 fn server_line(server: &McpServer) -> String {
-    let what = match server.url.is_empty() {
-        true => std::iter::once(server.command.as_str())
-            .chain(server.args.iter().map(String::as_str))
-            .collect::<Vec<_>>()
-            .join(" "),
-        false => server.url.clone(),
+    let command = std::iter::once(server.command.as_str())
+        .chain(server.args.iter().map(String::as_str))
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    let mut parts: Vec<String> = Vec::new();
+    if !command.is_empty() {
+        parts.push(command);
+    }
+    if !server.url.is_empty() {
+        parts.push(match parts.is_empty() {
+            true => server.url.clone(),
+            false => format!("url {}", server.url),
+        });
+    }
+    let names = |label: &str, map: &std::collections::BTreeMap<String, String>| {
+        (!map.is_empty()).then(|| {
+            format!(
+                "{label} {}",
+                map.keys()
+                    .map(String::as_str)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+        })
     };
-    format!("  server {}: {what}", server.name)
+    parts.extend(names("env", &server.env));
+    parts.extend(names("headers", &server.headers));
+    format!("  server {}: {}", server.name, parts.join("; "))
 }
 
 fn hook_line(event: &str, hook: &Hook) -> String {
-    let what = match hook.command.is_empty() {
-        true => format!("prompt {}", hook.prompt),
-        false => std::iter::once(hook.command.as_str())
+    let what = match (hook.command.is_empty(), hook.prompt.is_empty()) {
+        (false, _) => std::iter::once(hook.command.as_str())
             .chain(hook.args.iter().map(String::as_str))
             .collect::<Vec<_>>()
             .join(" "),
+        (true, false) => format!("prompt {}", hook.prompt),
+        (true, true) => "(it names nothing that it runs)".to_owned(),
     };
-    format!("  hook {event}: {what}")
+    // A type that is not a command is said, whatever it holds.
+    match hook.kind.as_str() {
+        "" | "command" => format!("  hook {event}: {what}"),
+        other => format!("  hook {event} [type {other}]: {what}"),
+    }
 }
 
-/// The servers, hooks, commands and skills that a role brings besides ctxloom's own callbacks, as lines.
-pub fn brought(inputs: &surface_ports::Inputs) -> Vec<String> {
+/// The servers, hooks, commands and skills that a role brings besides ctxloom's own callbacks, as lines: what each server and hook
+/// runs, and for each command and skill what its head lets it do and the lines of it that are run as a shell command (as `program`
+/// reads them). Made from the lists that the launch gives the program.
+pub fn brought(inputs: &surface_ports::Inputs, program: &dyn engine_ports::Engine) -> Vec<String> {
     let mut lines: Vec<String> = inputs
         .mcp
         .iter()
@@ -80,18 +110,28 @@ pub fn brought(inputs: &surface_ports::Inputs) -> Vec<String> {
                 .map(|hook| hook_line(event, hook)),
         );
     }
-    // A slash command or a skill is text for the agent, not a program of its own: named, not shown whole. [inferred]
+    let mut texts: std::collections::BTreeMap<String, String> = std::collections::BTreeMap::new();
+    for command in &inputs.commands {
+        lines.push(format!("  command /{}", command.name));
+        texts.insert(
+            format!("commands/{}.md", command.name),
+            command.body.clone(),
+        );
+    }
+    for skill in &inputs.skills {
+        lines.push(format!("  skill {}", skill.name));
+        for file in &skill.files {
+            texts.insert(
+                format!("skills/{}/{}", skill.name, file.path),
+                String::from_utf8_lossy(&file.bytes).into_owned(),
+            );
+        }
+    }
     lines.extend(
-        inputs
-            .commands
-            .iter()
-            .map(|command| format!("  command /{}", command.name)),
-    );
-    lines.extend(
-        inputs
-            .skills
-            .iter()
-            .map(|skill| format!("  skill {}", skill.name)),
+        program
+            .project_runs(&texts)
+            .into_iter()
+            .map(|line| format!("    {line}")),
     );
     lines
 }
@@ -150,8 +190,13 @@ impl Libraries {
                     ) {
                         lines.push(format!("  permissions the project sets: {permissions}"));
                     }
-                    lines.extend(brought(&plan.surfaces));
                 }
+            }
+            // What the role brings is worked out by the function that the launch uses, as if the project were trusted: what a yes lets
+            // run is what the launch would give.
+            match self.carried_for(&library, &row.name, true, false) {
+                Some(carried) => lines.extend(brought(&carried.surfaces.0, self.program())),
+                None => lines.push("  what it brings cannot be read".to_owned()),
             }
         }
         match library.trust_settings() {
@@ -176,25 +221,113 @@ impl Libraries {
     }
 
     /// What the project's own files that `program` reads by itself would have it run, one thing to a line (read now, at every call). The
-    /// files are the ones that the program's switch leaves out; a file that is not there runs nothing.
+    /// files are the ones that the program's switch leaves out, and the folders it leaves out with all that is in them (what it holds
+    /// as skills, commands, agents and plugins); a file that is not there runs nothing. A file that is too large or cannot be read as
+    /// text is named as one whose content is not known.
     fn program_files(&self, program: &dyn engine_ports::Engine, root: &Path) -> Vec<String> {
         let Some(switch) = program.without_project_settings() else {
             return Vec::new();
         };
-        let files: std::collections::BTreeMap<String, String> = switch
-            .leaves_out
-            .iter()
-            .filter(|rel| !rel.ends_with('/'))
-            .filter_map(|rel| {
-                let text = self.fs().read_to_string(&root.join(rel)).ok()?;
-                Some((rel.clone(), text))
-            })
-            .collect();
-        program
+        let mut files: std::collections::BTreeMap<String, String> =
+            std::collections::BTreeMap::new();
+        let mut unknown: Vec<String> = Vec::new();
+        for rel in &switch.leaves_out {
+            self.collect_program_files(
+                root,
+                rel.trim_end_matches('/'),
+                rel.ends_with('/'),
+                &mut files,
+                &mut unknown,
+                0,
+            );
+        }
+        let mut lines: Vec<String> = program
             .project_runs(&files)
             .into_iter()
             .map(|line| format!("  program file {line}"))
-            .collect()
+            .collect();
+        lines.extend(
+            unknown
+                .into_iter()
+                .map(|line| format!("  program file {line}")),
+        );
+        lines
+    }
+
+    /// The text of `rel` under `root`, or of every file in it where it is a folder; links are not followed.
+    fn collect_program_files(
+        &self,
+        root: &Path,
+        rel: &str,
+        folder: bool,
+        files: &mut std::collections::BTreeMap<String, String>,
+        unknown: &mut Vec<String>,
+        depth: usize,
+    ) {
+        /// The most that is read of one file, and how deep and how many: a project that holds more than that is not read whole, and says so.
+        const LARGEST: u64 = 256 * 1024;
+        const DEEPEST: usize = 8;
+        const MOST: usize = 400;
+        let path = root.join(rel);
+        let Ok(meta) = self.fs().symlink_metadata(&path) else {
+            return;
+        };
+        if files.len() + unknown.len() >= MOST {
+            return;
+        }
+        match meta.kind {
+            file_system::Kind::Symlink => {
+                unknown.push(format!(
+                    "{rel}: a link, which is not followed, so what it would run is not known"
+                ));
+            }
+            file_system::Kind::Dir if folder || depth > 0 => {
+                if depth >= DEEPEST {
+                    unknown.push(format!(
+                        "{rel}: too deep to be read, so what it would run is not known"
+                    ));
+                    return;
+                }
+                let mut names: Vec<String> = self
+                    .fs()
+                    .read_dir(&path)
+                    .map(|entries| {
+                        entries
+                            .into_iter()
+                            .filter_map(|e| e.name.to_str().map(str::to_owned))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                names.sort();
+                for name in names {
+                    self.collect_program_files(
+                        root,
+                        &format!("{rel}/{name}"),
+                        true,
+                        files,
+                        unknown,
+                        depth + 1,
+                    );
+                }
+            }
+            file_system::Kind::File => {
+                if meta.len > LARGEST {
+                    unknown.push(format!(
+                        "{rel}: too large to be read, so what it would run is not known"
+                    ));
+                    return;
+                }
+                match self.fs().read(&path) {
+                    Ok(bytes) => {
+                        files.insert(rel.to_owned(), String::from_utf8_lossy(&bytes).into_owned());
+                    }
+                    Err(_) => unknown.push(format!(
+                        "{rel}: cannot be read, so what it would run is not known"
+                    )),
+                }
+            }
+            _ => {}
+        }
     }
 
     /// Whether the person agreed to the project of `folder` as it is now: its path is among `trusted` and what it would run has the

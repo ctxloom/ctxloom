@@ -295,7 +295,19 @@ impl Libraries {
         trusted: bool,
     ) -> Option<engine_ports::Carried> {
         let (library, _) = self.open(folder, &self.home)?;
-        // A worker that goes on is not stopped by a profile that was broken since: it launches with what is there.
+        self.carried_for(&library, role, trusted, true)
+    }
+
+    /// What the program is given of what `role` brings, as the launch works it out and as the person is shown it before her yes: from the
+    /// files as they are, a profile that was broken since not stopping it. `launching` is the runner that starts the agent (only there
+    /// the values of a server's secrets file are put into its entry). `None` where the role cannot be read now.
+    pub(crate) fn carried_for(
+        &self,
+        library: &Library,
+        role: &str,
+        trusted: bool,
+        launching: bool,
+    ) -> Option<engine_ports::Carried> {
         let materials = library
             .materials(&flags_for(trusted, true), role)
             .result
@@ -303,11 +315,11 @@ impl Libraries {
         let mut loadout = crate::gives::loadout_of(&materials);
         Some(crate::brings::carried(
             self.program(),
-            &library,
+            library,
             &materials,
             &mut loadout,
             trusted,
-            true,
+            launching,
         ))
     }
 

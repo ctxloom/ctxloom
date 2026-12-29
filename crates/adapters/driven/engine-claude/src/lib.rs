@@ -25,6 +25,7 @@ mod drive;
 mod held;
 mod hooks;
 mod messaging;
+mod projects;
 mod prompts;
 mod question;
 mod relocate;

@@ -305,3 +305,49 @@ pub(crate) fn gives(materials: &Materials, kept: &BTreeMap<String, String>) -> G
         loadout,
     }
 }
+
+/// The tools that the role's profiles deny the agent, each once, in the order the profiles name them.
+pub(crate) fn deny_tools_of(materials: &Materials) -> Vec<String> {
+    let mut denied: Vec<String> = Vec::new();
+    for tool in materials.profiles.iter().flat_map(|p| &p.deny_tools) {
+        if !tool.is_empty() && !denied.contains(tool) {
+            denied.push(tool.clone());
+        }
+    }
+    denied
+}
+
+/// What the role's profiles say of their hooks that is not given, one thing to a line, as the start says it: an entry that cannot be
+/// read at all, a key of an entry that nothing reads (the entry is given without it), and what stands under `ext` for the program
+/// named `engine`, which this version of ctxloom-next does not give (the neutral hooks are the ones it gives).
+pub(crate) fn profile_hook_notes(materials: &Materials, engine: &str) -> Vec<String> {
+    let mut notes = Vec::new();
+    for profile in &materials.profiles {
+        let name = &profile.name;
+        for unread in profile.hooks.unread() {
+            notes.push(format!(
+                "the profile {name} has a hook that cannot be read, so it is not given: {}: {}",
+                unread.at, unread.detail
+            ));
+        }
+        for (at, key) in profile.hooks.unread_keys() {
+            notes.push(format!(
+                "the profile {name} has a key that nothing reads in its hook {at}: {key}; the hook is given without it"
+            ));
+        }
+        if let Some(events) = profile.hooks.ext.get(engine) {
+            let given: Vec<String> = events
+                .iter()
+                .filter(|(_, hooks)| !hooks.is_empty())
+                .map(|(event, hooks)| format!("{event} ({})", hooks.len()))
+                .collect();
+            if !given.is_empty() {
+                notes.push(format!(
+                    "the profile {name} has hooks for {engine} under ext: {}; they are not given, because this version of ctxloom-next gives only the neutral hooks",
+                    given.join(", ")
+                ));
+            }
+        }
+    }
+    notes
+}

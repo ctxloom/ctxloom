@@ -213,7 +213,10 @@ pub(crate) fn brings_of(
     secrets: Option<&Library>,
 ) -> Brings {
     let catalog = &materials.catalog;
-    let mut brings = Brings::default();
+    let mut brings = Brings {
+        deny_tools: crate::gives::deny_tools_of(materials),
+        ..Brings::default()
+    };
     for item in loadout.given() {
         let id = item.reference();
         // A hook that a profile brings by itself stands in no bundle.

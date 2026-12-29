@@ -47,6 +47,7 @@ fn brings() -> Brings {
             Named::new("b/lint", authored("post_file_edit", "lint-b")),
             Named::new("b/no-push", authored("pre_shell", "no-push")),
         ],
+        deny_tools: Vec::new(),
     }
 }
 

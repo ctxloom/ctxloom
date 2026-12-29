@@ -1055,3 +1055,118 @@ fn test_servers_that_are_all_given_are_one_line_and_one_that_is_not_has_a_line_o
         .iter()
         .any(|n| n.contains("more") && n.contains("env.TOKEN")));
 }
+
+// ---- a profile's deny_tools, and what it says for a program of its own (ext) ----
+
+/// A profile of the role that denies a tool and has a hook of its own for the program, besides the neutral ones.
+fn with_a_denial(dir: &Path) -> PathBuf {
+    let folder = bringing(dir);
+    put(
+        &folder.join(".ctxloom/content/bundles/v2/project/profiles/writing.yaml"),
+        "bundles: [project]\ndeny_tools: [Bash, \"WebFetch\"]\nhooks:\n  ext:\n    claude-code:\n      PreToolUse:\n        - command: guard-of-the-program\n",
+    );
+    folder
+}
+
+#[test]
+fn test_deny_tools_of_a_profile_reach_the_program_and_its_settings_deny_them() {
+    let dir = TestDir::new("library-deny");
+    let folder = with_a_denial(dir.path());
+    let libraries = libraries(dir.path());
+    let carried = libraries
+        .launch_surfaces("scribe", &folder, false)
+        .expect("the library is read");
+    assert_eq!(carried.surfaces.0.deny_tools, ["Bash", "WebFetch"]);
+    let prepared = engine_ports::Engine::prepare(
+        &engine_claude::Claude::new(),
+        &engine_ports::PrepareRequest {
+            home: "/h".into(),
+            context: "c".into(),
+            offered: vec![],
+            interactive: true,
+            cwd: None,
+            existing: Default::default(),
+            permissions: None,
+            session_home: engine_ports::SessionHome::Session,
+            surfaces: carried.surfaces,
+        },
+    )
+    .expect("prepared");
+    let settings = prepared
+        .files
+        .iter()
+        .find(|f| f.rel == "settings.json")
+        .expect("the settings file");
+    let text = String::from_utf8_lossy(&settings.bytes);
+    assert!(
+        text.contains("\"deny\"") && text.contains("Bash") && text.contains("WebFetch"),
+        "{text}"
+    );
+}
+
+#[test]
+fn test_a_program_that_cannot_carry_deny_tools_counts_as_a_lost_guard() {
+    let dir = TestDir::new("library-deny-lost");
+    let folder = with_a_denial(dir.path());
+    let libraries =
+        libraries(dir.path()).with_program(Arc::new(Lacking(engine_claude::Claude::new())));
+    let yes = [trusted_for(&libraries, &folder)];
+    let start = |allowed: &[&str]| {
+        let allowed: Vec<String> = allowed.iter().map(|r| (*r).to_owned()).collect();
+        libraries.admit(
+            "scribe",
+            &folder,
+            &Standing {
+                trusted: &yes,
+                allowed_guards: &allowed,
+                ..Standing::default()
+            },
+            false,
+        )
+    };
+    let Err(refusal) = start(&[]) else {
+        panic!("a denial that is lost refused nothing");
+    };
+    assert!(refusal.is_guard_lost(), "{refusal:?}");
+    let Refusal::RoleInvalid { problem, .. } = refusal else {
+        panic!()
+    };
+    assert!(
+        problem.contains("deny_tools") && problem.contains("guards.allow-lost-for"),
+        "{problem}"
+    );
+    let Ok(Found::Yes(got)) = start(&["scribe"]) else {
+        panic!("refused though allowed");
+    };
+    assert!(
+        got.notes.join("\n").contains("deny_tools"),
+        "{:?}",
+        got.notes
+    );
+}
+
+#[test]
+fn test_what_a_profile_says_for_a_program_of_its_own_under_ext_is_named_as_not_given() {
+    let dir = TestDir::new("library-ext");
+    let folder = with_a_denial(dir.path());
+    let Ok(Found::Yes(got)) = admitted(&libraries(dir.path()), "scribe", &folder, false) else {
+        panic!("refused");
+    };
+    let said = got.notes.join("\n");
+    assert!(
+        said.contains("claude-code") && said.contains("PreToolUse") && said.contains("not given"),
+        "{said}"
+    );
+}
+
+fn trusted_for(libraries: &Libraries, folder: &Path) -> worker_config::TrustedProject {
+    let shown = libraries
+        .shown(folder, &libraries.home_for(""))
+        .expect("readable")
+        .expect("a project");
+    worker_config::TrustedProject {
+        path: shown.app,
+        digest: shown.digest,
+        folder: String::new(),
+    }
+}

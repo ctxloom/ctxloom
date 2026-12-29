@@ -116,7 +116,43 @@ fn read_events(events: &BTreeMap<String, Vec<Value>>, at: &str) -> BTreeMap<Stri
     out
 }
 
+/// The keys of a hook that are read (`document::hook`): any other is not.
+const HOOK_KEYS: [&str; 10] = [
+    "tool",
+    "type",
+    "command",
+    "args",
+    "prompt",
+    "timeout",
+    "async",
+    "pre_tool_fallback",
+    "tags",
+    "order",
+];
+
 impl HooksConfig {
+    /// The keys of a hook that is read and that nothing reads (a misspelled `timeout`, say): where the hook stands and the key. A hook
+    /// that is given is given without them, and the caller says so.
+    pub fn unread_keys(&self) -> Vec<(String, String)> {
+        let mut out = Vec::new();
+        let mut look = |at: &str, events: &BTreeMap<String, Vec<Value>>| {
+            for (event, hooks) in events {
+                for (i, value) in hooks.iter().enumerate() {
+                    for (key, _) in value.as_map().unwrap_or_default() {
+                        if !HOOK_KEYS.contains(&key.as_str()) {
+                            out.push((format!("{at}.{event}[{i}]"), key.clone()));
+                        }
+                    }
+                }
+            }
+        };
+        look("hooks.unified", &self.unified);
+        for (engine, events) in &self.ext {
+            look(&format!("hooks.ext.{engine}"), events);
+        }
+        out
+    }
+
     /// The hooks [`HooksConfig::read`] leaves out, each with why: the caller
     /// says them, so an entry that does not read is never dropped silently.
     pub fn unread(&self) -> Vec<UnreadHook> {

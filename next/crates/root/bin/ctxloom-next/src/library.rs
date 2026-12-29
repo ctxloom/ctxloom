@@ -287,6 +287,39 @@ impl Libraries {
         Ok(switch)
     }
 
+    /// What the role's profiles deny the agent. A program that cannot carry the denial loses a guard: the start is refused, unless the
+    /// person's own settings allow that for this role, and then it is said at the start.
+    fn denials(
+        &self,
+        role: &str,
+        file: &str,
+        materials: &Materials,
+        allowed_guards: &[String],
+    ) -> Result<Vec<String>, Refusal> {
+        let denied = crate::gives::deny_tools_of(materials);
+        if denied.is_empty() || self.program().carries_deny_tools() {
+            return Ok(Vec::new());
+        }
+        let program = self.program().name();
+        let lost = format!(
+            "deny_tools ({}) cannot be carried by {program}",
+            denied.join(", ")
+        );
+        match allowed_guards.iter().any(|r| r == role) {
+            true => Ok(vec![format!(
+                "the role {role} denies tools, which is not given: {lost}; allowed for this role by {GUARDS_ALLOW_LOST_FOR}"
+            )]),
+            false => Err(invalid(
+                role,
+                file,
+                &format!("agents.{role}.deny_tools"),
+                &format!(
+                    "{GUARD_LOST}: {lost}. Change the role, or allow it for this role in your own settings ({GUARDS_ALLOW_LOST_FOR})"
+                ),
+            )),
+        }
+    }
+
     /// What the agent of `role` is given of what the role brings (commands, skills, servers and hooks), made from the files as they are
     /// now, for the runner that launches it: `trusted` is the daemon's decision for this start. `None` where the library cannot be
     /// read now. A server's entry and a hook's command can hold a secret, so these are never sent anywhere: they are written into the
@@ -401,6 +434,8 @@ impl Libraries {
         let plan = previewed.plan;
         let held = self.held_back_permissions(role, &plan, trust, folder, home);
         let (permissions, role_body, mut notes) = check(role, &file, row, &plan, held)?;
+        notes.extend(self.denials(role, &file, &materials, allowed_guards)?);
+        notes.extend(crate::gives::profile_hook_notes(&materials, ENGINE));
         notes.extend(self.held_back_notes(&library, &plan, trust));
         // A yes that was said to the project as it is, and not to the files of the folder where the agent works.
         if !trust && working.is_some() && self.trusts(folder, home, trusted) {

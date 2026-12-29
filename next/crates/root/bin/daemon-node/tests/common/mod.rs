@@ -249,6 +249,8 @@ pub struct FakeConfig {
     pub claim_prompts_on: AtomicBool,
     /// The model that makes titles: none unless a test names one, so that the other tests see no call.
     pub title_model: Mutex<String>,
+    /// The folders that roles were asked for in, in order: where the daemon looked for each library.
+    pub asked_in: Mutex<Vec<PathBuf>>,
 }
 
 impl FakeConfig {
@@ -286,7 +288,8 @@ impl Config for FakeConfig {
         }])
     }
 
-    fn admit(&self, role: &str, _folder: &std::path::Path) -> Result<Admitted, Refusal> {
+    fn admit(&self, role: &str, folder: &std::path::Path) -> Result<Admitted, Refusal> {
+        self.asked_in.lock().unwrap().push(folder.to_path_buf());
         match role {
             "dev" | "planner" | "shared" => Ok(Admitted {
                 role: Self::role(role),
@@ -659,6 +662,7 @@ impl World {
                 allow_prompts_off: AtomicBool::new(false),
                 claim_prompts_on: AtomicBool::new(false),
                 title_model: Mutex::new(String::new()),
+                asked_in: Mutex::default(),
             }),
             ending: Arc::default(),
             running: Arc::default(),

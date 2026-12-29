@@ -584,6 +584,11 @@ async fn a_child_that_is_resumed_goes_on_in_the_background_and_its_terminal_is_g
         .await
         .expect("resumed");
     assert!(started.order.is_none(), "a child goes on as a child");
+    // The role is read again for the resume, in the library of the orchestrator's folder, and not in the child's own tree.
+    assert_eq!(
+        world.config.asked_in.lock().unwrap().last().unwrap(),
+        std::path::Path::new("/work/project")
+    );
     quiet(&node).await;
     assert_eq!(
         world.runners.count(&format!("{child}.2")),

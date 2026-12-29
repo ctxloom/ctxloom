@@ -787,6 +787,25 @@ impl Guidance {
     }
 }
 
+/// The name each fragment of the library has in the block the agent was given at its start: `given` are those names, as the opening
+/// recorded them, and a fragment's is the one that is its short name or its full reference.
+fn names_given(
+    fresh: &[loadout::Item],
+    given: &[String],
+) -> std::collections::BTreeMap<String, String> {
+    fresh
+        .iter()
+        .filter(|i| !i.reference.is_empty())
+        .filter_map(|i| {
+            let short = loadout::short_name(&i.reference);
+            given
+                .iter()
+                .find(|name| **name == short || **name == i.reference)
+                .map(|name| (i.reference.clone(), name.clone()))
+        })
+        .collect()
+}
+
 /// What the agent of this order was given, to compare with what the library says later.
 async fn guidance_of(host: &Host<'_>, args: &Args, order: &Order) -> Arc<Guidance> {
     let config = crate::real::FileConfig::new(Arc::clone(&host.fs), host.places.root().to_owned())
@@ -820,17 +839,7 @@ async fn guidance_of(host: &Host<'_>, args: &Args, order: &Order) -> Arc<Guidanc
             &Default::default(),
         )
         .unwrap_or_default();
-    let names: std::collections::BTreeMap<String, String> = fresh
-        .iter()
-        .filter(|i| !i.reference.is_empty())
-        .filter_map(|i| {
-            let short = loadout::short_name(&i.reference);
-            given
-                .iter()
-                .find(|name| **name == short || **name == i.reference)
-                .map(|name| (i.reference.clone(), name.clone()))
-        })
-        .collect();
+    let names = names_given(&fresh, &given);
     let items: Vec<String> = config
         .guidance_items(role, std::path::Path::new(library_folder), &names)
         .unwrap_or_default()

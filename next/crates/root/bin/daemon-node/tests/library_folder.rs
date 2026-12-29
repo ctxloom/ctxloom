@@ -57,6 +57,11 @@ async fn a_child_and_a_grandchild_read_the_library_of_the_folder_where_the_orche
     );
     let child = open_child(&world, &boss, "c1", "dev").await;
     let in_child = loadout_of(&world, &child).await;
+    // The daemon, when it answers the runner of the child, looks for the role in that library too, and not in the child's tree.
+    assert_eq!(
+        world.config.asked_in.lock().unwrap().last().unwrap(),
+        std::path::Path::new("/work/project")
+    );
     assert_eq!(in_child.library_folder, "/work/project");
     assert_eq!(in_child.library_home, "/the/daemons/home/.ctxloom");
     assert_ne!(

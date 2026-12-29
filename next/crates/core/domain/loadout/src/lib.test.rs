@@ -95,3 +95,14 @@ fn a_running_agent_keeps_the_name_it_was_given_when_the_short_name_stops_being_u
         "the newcomer does not take a name that is in use"
     );
 }
+
+#[test]
+fn a_running_agent_keeps_a_full_reference_it_was_given_when_the_short_name_is_unique_again() {
+    // The agent was started when the twin was there, so it was given the full reference; the twin has gone since.
+    let kept: BTreeMap<String, String> = [(LOCAL.to_owned(), LOCAL.to_owned())].into();
+    let now = items(vec![fragment(LOCAL, "corrected")], todays_order, &kept);
+    assert_eq!(
+        now[0].name, LOCAL,
+        "its block is recognised by the name it had"
+    );
+}

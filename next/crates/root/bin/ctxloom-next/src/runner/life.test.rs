@@ -258,3 +258,112 @@ fn a_conversation_that_was_never_written_is_not_given_its_guidance_twice() {
         "the new conversation holds the guidance in its prompt already"
     );
 }
+
+#[test]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "a test writes a library to its own directory"
+)]
+fn a_block_given_again_after_an_edit_keeps_the_name_the_agent_was_given_also_when_a_twin_has_come()
+{
+    use std::sync::Arc;
+
+    use test_dir::TestDir;
+
+    let dir = TestDir::new("life-guidance-names");
+    let put = |path: &str, text: &str| {
+        let path = dir.path().join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    let own = "project/.ctxloom/content/bundles/v2/project";
+    put(
+        "project/.ctxloom/config.yaml",
+        "schema_version: 10\nagents:\n  scribe:\n    engine: claude-code\n    profiles: [writing]\n    runtime: host\n    engines:\n      claude-code:\n        model: haiku\n        permissions:\n          defaultMode: acceptEdits\n",
+    );
+    put(
+        &format!("{own}/bundle.yaml"),
+        "schema_version: 4\nversion: 1.0.0\n",
+    );
+    put(
+        &format!("{own}/profiles/writing.yaml"),
+        "bundles: [project]\n",
+    );
+    put(&format!("{own}/fragments/tone.md"), "TONE-BODY\n");
+    let fs: Arc<dyn file_system::Fs> =
+        Arc::new(file_system::Os::new(os::host(), std::path::Path::new("/")).unwrap());
+    let flavor = process_env::EnvSnapshot::of([("X", "y")]).flavor();
+    let env = process_env::EnvSnapshot::from_parts(
+        flavor,
+        Ok(dir.path().to_path_buf()),
+        dir.path().join("tmp"),
+        [("HOME".into(), dir.path().join("account").into_os_string())],
+    );
+    let config = crate::real::FileConfig::new(Arc::clone(&fs), dir.path().join("data"))
+        .with_libraries(crate::real::libraries_of(&fs, &env, ""));
+    let folder = dir.path().join("project");
+    // The agent was started with the one fragment, given the short name; the twin and the correction come while it runs.
+    let names = [(
+        "ctxloom+local:project#fragments/tone".to_owned(),
+        "project#tone".to_owned(),
+    )]
+    .into();
+    let launched = vec!["<fragment name=\"project#tone\">\nTONE-BODY\n</fragment>".to_owned()];
+    let guidance =
+        super::Guidance::new(config, "scribe", folder.to_str().unwrap(), names, launched);
+    put(
+        &format!("{own}/profiles/writing.yaml"),
+        "bundles: [project, team/project]\n",
+    );
+    put(
+        "project/.ctxloom/content/bundles/v2/team/project/bundle.yaml",
+        "schema_version: 4\nversion: 1.0.0\n",
+    );
+    put(
+        "project/.ctxloom/content/bundles/v2/team/project/fragments/tone.md",
+        "TWIN-BODY\n",
+    );
+    put(&format!("{own}/fragments/tone.md"), "TONE-CORRECTED\n");
+    let (text, _) = guidance.due(false);
+    let text = text.expect("something is due");
+    assert!(
+        text.contains("<fragment name=\"project#tone\">\nTONE-CORRECTED\n</fragment>"),
+        "the correction has the name it had: {text}"
+    );
+    assert!(
+        text.contains("<fragment name=\"ctxloom+local:team/project#fragments/tone\">\nTWIN-BODY"),
+        "the twin takes its full reference: {text}"
+    );
+}
+
+#[test]
+fn the_names_an_agent_was_given_are_found_again_from_the_opening_by_short_name_or_full_reference() {
+    let item = |reference: &str| loadout::Item {
+        name: String::new(),
+        reference: reference.to_owned(),
+        block: String::new(),
+    };
+    let fresh = [
+        item("ctxloom+local:project#fragments/tone"),
+        item("ctxloom+local:team/project#fragments/tone"),
+        item("ctxloom+local:testing#fragments/tdd"),
+        item(""),
+    ];
+    // The first two were given by their full references, the third by its short name (the twin had come before the start).
+    let given = vec![
+        "ctxloom+local:project#fragments/tone".to_owned(),
+        "ctxloom+local:team/project#fragments/tone".to_owned(),
+        "testing#tdd".to_owned(),
+    ];
+    let names = super::names_given(&fresh, &given);
+    assert_eq!(names.len(), 3, "{names:?}");
+    assert_eq!(names["ctxloom+local:testing#fragments/tdd"], "testing#tdd");
+    assert_eq!(
+        names["ctxloom+local:project#fragments/tone"],
+        "ctxloom+local:project#fragments/tone"
+    );
+    assert!(
+        super::names_given(&fresh, &[]).is_empty(),
+        "a worker opened before names were recorded"
+    );
+}

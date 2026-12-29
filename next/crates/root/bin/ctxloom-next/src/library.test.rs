@@ -189,7 +189,7 @@ fn test_each_fragment_is_given_in_a_block_with_its_name_and_a_fragment_with_a_pr
     let folder = project(dir.path(), SCRIBE);
     put(
         &folder.join(".ctxloom/content/bundles/v2/project/fragments/careful.md"),
-        "---\npremise: when the work is risky\n---\nCAREFUL-BODY\n",
+        "---\ndescription: when the work is risky\n---\nCAREFUL-BODY\n",
     );
     let Ok(Found::Yes(got)) = admitted(&libraries(dir.path()), "scribe", &folder, false) else {
         panic!("not admitted");
@@ -228,19 +228,28 @@ fn test_a_running_agents_block_keeps_its_name_when_a_twin_comes_into_the_library
         .iter()
         .map(|i| (i.reference.clone(), i.name.clone()))
         .collect();
-    // A second bundle with a fragment of the same short name comes in, and the profile names it.
-    let other = folder.join(".ctxloom/content/bundles/v2/project");
+    // A second bundle whose last name is the same (`team/project`) has a fragment of the same short name, and the profile names it.
+    let own = folder.join(".ctxloom/content/bundles/v2/project");
     put(
-        &other.join("profiles/writing.yaml"),
-        "bundles: [project, other]\n",
+        &own.join("profiles/writing.yaml"),
+        "bundles: [project, team/project]\n",
     );
-    let twin = folder.join(".ctxloom/content/bundles/v2/other");
+    let twin = folder.join(".ctxloom/content/bundles/v2/team/project");
     put(
         &twin.join("bundle.yaml"),
         "schema_version: 4\nversion: 1.0.0\n",
     );
     put(&twin.join("fragments/tone.md"), "TWIN-BODY\n");
-    put(&other.join("fragments/tone.md"), "TONE-CORRECTED\n");
+    put(&own.join("fragments/tone.md"), "TONE-CORRECTED\n");
+    // Without what the agent was given, the two have the same short name, so each is given its full reference.
+    let fresh = libraries
+        .items("scribe", &folder, &Default::default())
+        .expect("items");
+    assert!(
+        fresh.iter().all(|i| i.name != "project#tone"),
+        "{:?}",
+        fresh.iter().map(|i| &i.name).collect::<Vec<_>>()
+    );
     let now = libraries.items("scribe", &folder, &kept).expect("items");
     let corrected = now
         .iter()

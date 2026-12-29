@@ -319,6 +319,9 @@ async fn a_mother_is_closed_only_after_the_run_of_each_child_has_ended() {
     let (person, _) = open_terminal(&node, "boss", "planner").await;
     let boss = open_child(&world, &person, "c0", "dev").await;
     let leaf = open_child(&world, &boss, "c1", "dev").await;
+    // The leaf's run takes the stop that its close asks, and does not end until the test lets it.
+    let mut runner = Runner::start(&world, "runner.db").await;
+    runner.listen(&format!("{leaf}.1")).await;
     // The mother has no run that lives; the child's runs on. The runners are started (the reactors are quiet) before one is made to
     // exit: an exit before its start is no exit.
     quiet(&node).await;
@@ -353,6 +356,7 @@ async fn a_mother_is_closed_only_after_the_run_of_each_child_has_ended() {
     quiet(&node).await;
     assert!(closed(&worker_events(&node, &leaf).await));
     assert!(closed(&worker_events(&node, &boss).await));
+    runner.shutdown().await;
     node.shutdown().await;
 }
 

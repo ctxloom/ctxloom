@@ -91,8 +91,9 @@ enum By {
     Tool,
 }
 
-/// The stop is held on its way from the worker's record to the run (the reactor that asks it), the answer comes, and then the turn
-/// ends: the message that waits must not be handed to the agent that is being stopped.
+/// The stop is held on its way from the worker's record to the run (the reactor that asks it): nothing is answered, for the run has not
+/// told that it took the stop. When the stop has come to the run and the run has told, the answer is made, and then the turn ends: the
+/// message that waits must not be handed to the agent that is being stopped.
 async fn a_turn_that_ends_after_the_stop_was_answered(by: By) {
     let world = World::new(match by {
         By::Person => "stop-first-person",
@@ -104,32 +105,45 @@ async fn a_turn_that_ends_after_the_stop_was_answered(by: By) {
     let moments = world.moments.clone();
     let on_its_way =
         tokio::task::spawn_blocking(move || moments.wait_held("daemon-stop-on-its-way", 1));
-    match by {
+    let asking = match by {
         By::Person => {
             let keeper = node.daemon().keeper();
             let worker = child.clone();
-            node.on(async move {
+            tokio::spawn(async move {
                 keeper
                     .stop_worker(CallId::from("stop"), worker.as_str().into())
                     .await
+                    .map(|_| ())
+                    .map_err(|e| format!("{e:?}"))
             })
-            .await
-            .expect("answered");
         }
         By::Tool => {
-            NatsAsks::new(world.nats().client().await, &planner)
-                .stop_child(
-                    "stop".to_owned(),
-                    StopChild {
-                        worker: child.clone(),
-                    },
-                )
-                .await
-                .expect("answered");
+            let asks = NatsAsks::new(world.nats().client().await, &planner);
+            let worker = child.clone();
+            tokio::spawn(async move {
+                asks.stop_child("stop".to_owned(), StopChild { worker })
+                    .await
+                    .map(|_| ())
+                    .map_err(|e| format!("{e:?}"))
+            })
         }
-    }
-    // The stop is held on its way; the agent lets go of its turn before the stop has come to the run by the way that is held.
+    };
+    // The stop is held on its way, and the run has not taken it: nothing is answered.
     on_its_way.await.expect("a task").expect("reached");
+    assert!(
+        !asking.is_finished(),
+        "answered while the stop was still on its way to the run"
+    );
+    world
+        .moments
+        .release("daemon-stop-on-its-way")
+        .expect("let go");
+    asking.await.expect("a task").expect("answered");
+    // The answer is made: the run holds the stop. The agent lets go of its turn now.
+    assert!(runner
+        .run_events(&run)
+        .await
+        .contains(&"StopAsked".to_owned()));
     runner
         .run()
         .record_turn_ended(root)
@@ -140,10 +154,6 @@ async fn a_turn_that_ends_after_the_stop_was_answered(by: By) {
         .send(&fact_id("turn-ended"), LIMIT)
         .await
         .expect("turn ended");
-    world
-        .moments
-        .release("daemon-stop-on-its-way")
-        .expect("let go");
     quiet(&node).await;
     let events = runner.run_events(&run).await;
     let ended = events
@@ -234,8 +244,8 @@ async fn a_close_by_the_tool_is_answered_when_the_run_of_the_child_has_ended_and
     node.shutdown().await;
 }
 
-/// The same for a close of a worker whose run lives: the close asks the run to stop, and nothing that happens after the answer of that
-/// (a turn that ends, a message that waits) can overtake the stop.
+/// The same for a close of a worker whose run lives: the close asks the run to stop, and waits for the run to have taken it, so that
+/// nothing that happens after (a turn that ends, a message that waits) can overtake the stop.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_turn_that_ends_after_the_close_was_answered_hands_nothing_to_the_agent_that_is_stopping()
 {
@@ -255,6 +265,12 @@ async fn a_turn_that_ends_after_the_close_was_answered_hands_nothing_to_the_agen
         }
     });
     on_its_way.await.expect("a task").expect("reached");
+    world
+        .moments
+        .release("daemon-stop-on-its-way")
+        .expect("let go");
+    // The run holds the stop, and has told its worker: the close goes on to wait for the run's end. The agent lets go of its turn now.
+    runner.until_event(&run, "StopAsked").await;
     runner
         .run()
         .record_turn_ended(root)
@@ -265,11 +281,6 @@ async fn a_turn_that_ends_after_the_close_was_answered_hands_nothing_to_the_agen
         .send(&fact_id("turn-ended"), LIMIT)
         .await
         .expect("turn ended");
-    world
-        .moments
-        .release("daemon-stop-on-its-way")
-        .expect("let go");
-    runner.until_event(&run, "StopAsked").await;
     let events = runner.run_events(&run).await;
     let ended = events
         .iter()

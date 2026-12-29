@@ -205,7 +205,7 @@ impl Core {
                                 _ => None,
                             });
                     if let Some(run) = wished {
-                        self.stop_taken(call, &run).await;
+                        self.stop_taken(&run).await;
                     }
                 }
                 Answer::Refused(CloseWorkerRefuses::NoSuchWorker(_)) => {

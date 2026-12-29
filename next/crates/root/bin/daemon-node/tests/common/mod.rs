@@ -998,6 +998,8 @@ pub struct Runner {
     pub app: Arc<App<Arc<SqliteStore>>>,
     pub nats: async_nats::Client,
     stop: Option<StopHandle>,
+    /// What tells the worker, as the real runner's policy does, that the run took a stop or a clear.
+    tellers: Vec<tokio::task::JoinHandle<()>>,
 }
 
 type Shop = App<Arc<SqliteStore>>;
@@ -1047,11 +1049,62 @@ impl Runner {
             app,
             nats,
             stop: None,
+            tellers: Vec::new(),
         }
     }
 
-    /// Listens for the commands of this run's stream only.
+    /// Listens for the commands of this run's stream only, and tells the worker that the run took a stop or a clear when its record holds
+    /// that it was asked, as the policy of a real runner does (`runner-app`'s `ToWorker`).
     pub async fn listen(&mut self, run: &str) {
+        self.listen_silently(run).await;
+        self.tells_when_taken(run);
+    }
+
+    /// What the real runner's policy does once the run's record holds `StopAsked` or `ClearAsked`: the worker is told, once each, under an
+    /// id of the fact's own. A test that is about a runner that never tells uses [`Runner::listen_silently`].
+    fn tells_when_taken(&mut self, run: &str) {
+        let (app, run) = (Arc::clone(&self.app), run.to_owned());
+        let worker = daemon_app::work::worker_of(&run).to_owned();
+        self.tellers.push(tokio::spawn(async move {
+            let client = WorkerClient::new(Arc::clone(&app));
+            let (mut stop, mut clear) = (false, false);
+            let at = angzarr_embedded::Timestamp::UNIX_EPOCH + Duration::from_secs(1_000_000);
+            while !(stop && clear) {
+                let names: Vec<String> = app
+                    .events(&run_cover(&run))
+                    .await
+                    .unwrap_or_default()
+                    .iter()
+                    .filter_map(page_event)
+                    .filter_map(|any| RunEvent::from_any(any).ok())
+                    .map(|e| format!("{e:?}").split('(').next().unwrap_or("").to_owned())
+                    .collect();
+                if !stop && names.iter().any(|n| n == "StopAsked") {
+                    stop = client
+                        .record_stop_taken(daemon_app::shop::root(&worker))
+                        .run(run.as_str())
+                        .at(at)
+                        .send(&format!("stop-taken-{run}"), LIMIT)
+                        .await
+                        .is_ok();
+                }
+                if !clear && names.iter().any(|n| n == "ClearAsked") {
+                    clear = client
+                        .record_clear_taken(daemon_app::shop::root(&worker))
+                        .run(run.as_str())
+                        .at(at)
+                        .send(&format!("clear-taken-{run}"), LIMIT)
+                        .await
+                        .is_ok();
+                }
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        }));
+    }
+
+    /// Listens for the commands of this run's stream only, and tells the worker nothing of a stop or a clear that it takes: a runner that
+    /// is killed between the run's record and its fact.
+    pub async fn listen_silently(&mut self, run: &str) {
         let (handle, stopped) = self.stop.take().map_or_else(stop, |s| {
             let (_, stopped) = stop();
             (s, stopped)
@@ -1162,6 +1215,9 @@ impl Runner {
     }
 
     pub async fn shutdown(self) {
+        for teller in &self.tellers {
+            teller.abort();
+        }
         if let Some(handle) = self.stop {
             handle.fire();
         }

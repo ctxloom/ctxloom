@@ -3,7 +3,8 @@
 
 use words::domain::{Text, Way};
 use worker::domain::{
-    AskEnded, Caller, MessageMaybeLost, Origin, RunEnded, SendToWorker, WorkerGivenUp,
+    AskEnded, Caller, ClearTaken, MessageMaybeLost, Origin, RunEnded, SendToWorker, StopTaken,
+    WorkerGivenUp,
 };
 
 use crate::core::times_of;
@@ -194,6 +195,30 @@ impl NoteEnd for DefaultNoteEnd {
     async fn ask_ended(
         &self,
         _: &AskEnded,
+        _: &ReactorContext,
+    ) -> Result<Outputs<NoteEndSends>, Bug> {
+        if let Some(work) = &self.work {
+            work.note_end();
+        }
+        Ok(nothing())
+    }
+
+    /// A run took the stop that was wished of it: the stop that waits to be answered is told.
+    async fn stop_taken(
+        &self,
+        _: &StopTaken,
+        _: &ReactorContext,
+    ) -> Result<Outputs<NoteEndSends>, Bug> {
+        if let Some(work) = &self.work {
+            work.note_end();
+        }
+        Ok(nothing())
+    }
+
+    /// A run took the clear that was wished of it: the clear that waits to be answered is told.
+    async fn clear_taken(
+        &self,
+        _: &ClearTaken,
         _: &ReactorContext,
     ) -> Result<Outputs<NoteEndSends>, Bug> {
         if let Some(work) = &self.work {

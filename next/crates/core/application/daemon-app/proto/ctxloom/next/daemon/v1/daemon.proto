@@ -135,6 +135,9 @@ message NoteEnd {
     ctxloom.next.worker.v1.MessageMaybeLost message_maybe_lost = 140;
     // A child was given up: its orchestrator is told once, beside the person's inbox entry.
     ctxloom.next.worker.v1.WorkerGivenUp worker_given_up = 3;
+    // The run took the stop or the clear that was wished of it: whoever waits to answer it is told.
+    ctxloom.next.worker.v1.StopTaken stop_taken = 4;
+    ctxloom.next.worker.v1.ClearTaken clear_taken = 5;
   }
   message Sends {
     ctxloom.next.worker.v1.RecordRunnerGone record_runner_gone = 1;

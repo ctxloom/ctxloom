@@ -306,7 +306,8 @@ async fn a_stop_that_is_not_confirmed_in_time_is_ended_by_force_and_is_then_over
     let (planner, _) = open_terminal(&node, "orchestrator", "planner").await;
     let child = open_child(&world, &planner, "c1", "dev").await;
     let run = format!("{child}.1");
-    let runner = Runner::start(&world, "runner.db").await;
+    let mut runner = Runner::start(&world, "runner.db").await;
+    runner.listen(&run).await;
     let _lock = world.take(&child);
     runner.connected(&child, &run, pid()).await;
     quiet(&node).await;
@@ -342,7 +343,8 @@ async fn a_stop_says_whether_the_worker_had_a_run_by_what_the_worker_holds() {
     let (planner, _) = open_terminal(&node, "orchestrator", "planner").await;
     let child = open_child(&world, &planner, "c1", "dev").await;
     let run = format!("{child}.1");
-    let runner = Runner::start(&world, "runner.db").await;
+    let mut runner = Runner::start(&world, "runner.db").await;
+    runner.listen(&run).await;
     let _lock = world.take(&child);
     runner.connected(&child, &run, pid()).await;
     quiet(&node).await;
@@ -378,7 +380,10 @@ async fn a_stop_with_agents_stops_a_child_whose_restart_is_due_and_goes_on_past_
         .fail
         .store(true, std::sync::atomic::Ordering::SeqCst);
     let node = world.start().await;
-    let (planner, _) = open_terminal(&node, "orchestrator", "planner").await;
+    let (planner, planner_run) = open_terminal(&node, "orchestrator", "planner").await;
+    // The orchestrator's run takes the stop that is asked of it, and does not end.
+    let mut runner = Runner::start(&world, "runner.db").await;
+    runner.listen(&planner_run).await;
     let due = open_child(&world, &planner, "c1", "dev").await;
     let closed = open_child(&world, &planner, "c2", "dev").await;
     quiet(&node).await;
@@ -423,6 +428,7 @@ async fn a_stop_with_agents_stops_a_child_whose_restart_is_due_and_goes_on_past_
         .filter(|n| *n == "RunWished")
         .count();
     assert_eq!(wished, 1, "no second run is wished for a stopped child");
+    runner.shutdown().await;
     node.shutdown().await;
 }
 
@@ -436,7 +442,10 @@ async fn a_stop_with_agents_waits_for_a_run_that_a_restart_wished_after_the_list
         .fail
         .store(true, std::sync::atomic::Ordering::SeqCst);
     let node = world.start().await;
-    let (planner, _) = open_terminal(&node, "orchestrator", "planner").await;
+    let (planner, planner_run) = open_terminal(&node, "orchestrator", "planner").await;
+    // The runs of the orchestrator and of the restart take the stop that is asked of them, and do not end.
+    let mut runner = Runner::start(&world, "runner.db").await;
+    runner.listen(&planner_run).await;
     let due = open_child(&world, &planner, "c1", "dev").await;
     quiet(&node).await;
     assert!(
@@ -460,6 +469,7 @@ async fn a_stop_with_agents_waits_for_a_run_that_a_restart_wished_after_the_list
         .expect("reached");
     world.advance(FIRST_WAIT + Duration::from_secs(1));
     wait_for_event(&node, &due, "RunWished", 2).await;
+    runner.listen(&format!("{due}.2")).await;
     world.moments.release("daemon-stop-listed").expect("let go");
     wait_for_event(&node, &due, "StopWished", 1).await;
     wait_for_event(&node, &planner, "StopWished", 1).await;
@@ -470,6 +480,7 @@ async fn a_stop_with_agents_waits_for_a_run_that_a_restart_wished_after_the_list
         2,
         "the child's new run and the orchestrator's were both waited for: {stopped:?}"
     );
+    runner.shutdown().await;
     node.shutdown().await;
 }
 
@@ -482,7 +493,8 @@ async fn a_second_clear_of_a_run_that_is_being_cleared_still_says_that_it_has_a_
     let (planner, _) = open_terminal(&node, "orchestrator", "planner").await;
     let child = open_child(&world, &planner, "c1", "dev").await;
     let run = format!("{child}.1");
-    let runner = Runner::start(&world, "runner.db").await;
+    let mut runner = Runner::start(&world, "runner.db").await;
+    runner.listen(&run).await;
     let _lock = world.take(&child);
     runner.connected(&child, &run, pid()).await;
     quiet(&node).await;
@@ -515,10 +527,12 @@ async fn a_second_clear_of_a_run_that_is_being_cleared_still_says_that_it_has_a_
 async fn a_stop_with_agents_waits_for_a_worker_that_is_already_stopping() {
     let world = World::new("stop-stopping");
     let node = world.start().await;
-    let (planner, _) = open_terminal(&node, "orchestrator", "planner").await;
+    let (planner, planner_run) = open_terminal(&node, "orchestrator", "planner").await;
     let child = open_child(&world, &planner, "c1", "dev").await;
     let run = format!("{child}.1");
-    let runner = Runner::start(&world, "runner.db").await;
+    let mut runner = Runner::start(&world, "runner.db").await;
+    runner.listen(&run).await;
+    runner.listen(&planner_run).await;
     let _lock = world.take(&child);
     runner.connected(&child, &run, pid()).await;
     quiet(&node).await;
@@ -948,6 +962,8 @@ async fn an_agent_stops_and_closes_its_own_children_and_nobody_elses() {
     let (boss, _) = open_terminal(&node, "boss", "planner").await;
     let (other, _) = open_terminal(&node, "other", "planner").await;
     let child = open_child(&world, &boss, "c1", "dev").await;
+    let mut runner = Runner::start(&world, "runner.db").await;
+    runner.listen(&format!("{child}.1")).await;
     let mine = NatsAsks::new(world.nats().client().await, &boss);
     let theirs = NatsAsks::new(world.nats().client().await, &other);
     let refused = theirs
@@ -988,6 +1004,7 @@ async fn an_agent_stops_and_closes_its_own_children_and_nobody_elses() {
     .expect("its own child");
     let workers = mine.list_workers().await.expect("a list");
     assert_eq!(workers.workers.len(), 3);
+    runner.shutdown().await;
     node.shutdown().await;
 }
 

@@ -188,7 +188,7 @@ fn test_what_a_role_brings_is_given_in_a_trusted_project_and_the_surfaces_hold_i
 }
 
 #[test]
-fn test_in_a_project_that_is_not_trusted_servers_and_hooks_are_held_back_and_named_and_the_rest_is_given(
+fn test_in_a_project_that_is_not_trusted_servers_hooks_commands_and_skills_are_held_back_and_named_and_only_guidance_text_is_given(
 ) {
     let dir = TestDir::new("brings-untrusted");
     let (library, materials, mut loadout) = gathered_with_library(dir.path());
@@ -202,19 +202,21 @@ fn test_in_a_project_that_is_not_trusted_servers_and_hooks_are_held_back_and_nam
     );
     let inputs = &carried.surfaces.0;
     assert!(
-        inputs.mcp.is_empty() && inputs.hooks.is_empty(),
+        inputs.mcp.is_empty()
+            && inputs.hooks.is_empty()
+            && inputs.commands.is_empty()
+            && inputs.skills.is_empty(),
         "{inputs:?}"
     );
-    assert_eq!((inputs.commands.len(), inputs.skills.len()), (1, 1));
     for (kind, name) in [
         (Kind::Server, "search"),
         (Kind::Hook, "pre_shell/check"),
         (Kind::Hook, "pre_shell/audit"),
+        (Kind::Command, "build"),
+        (Kind::Skill, "review"),
     ] {
         assert_eq!(state_of(&loadout, kind, name), State::HeldBack, "{name}");
     }
-    assert_eq!(state_of(&loadout, Kind::Command, "build"), State::Given);
-    assert_eq!(state_of(&loadout, Kind::Skill, "review"), State::Given);
     let said: Vec<String> = loadout
         .items
         .iter()

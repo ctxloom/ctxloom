@@ -81,9 +81,9 @@ fn the_runner_makes_what_the_daemon_said_is_given_from_the_files() {
     };
     let trusted = asked(true);
     assert_eq!((trusted.commands.len(), trusted.mcp.len()), (1, 1));
-    // The fact that rides the start decides: the same files, not trusted, bring no server.
+    // The fact that rides the start decides: the same files, not trusted, bring no server and no command.
     let held = asked(false);
-    assert_eq!((held.commands.len(), held.mcp.len()), (1, 0));
+    assert_eq!((held.commands.len(), held.mcp.len()), (0, 0));
 }
 
 #[test]

@@ -725,7 +725,7 @@ fn states(got: &daemon_app::ports::Admitted) -> Vec<(String, String, String)> {
 }
 
 #[test]
-fn test_in_a_project_that_is_not_trusted_a_servers_and_a_hook_are_held_back_named_and_the_program_starts_without_the_projects_settings(
+fn test_in_a_project_that_is_not_trusted_servers_hooks_commands_and_skills_are_held_back_named_and_the_program_starts_without_the_projects_settings(
 ) {
     let dir = TestDir::new("library-held-back");
     let folder = bringing(dir.path());
@@ -739,21 +739,20 @@ fn test_in_a_project_that_is_not_trusted_a_servers_and_a_hook_are_held_back_name
         states(&got).contains(&(kind.to_owned(), name.to_owned(), "held_back".to_owned()))
     };
     assert!(
-        held("server", "search") && held("hook", "pre_shell/check"),
+        held("server", "search")
+            && held("hook", "pre_shell/check")
+            && held("command", "build")
+            && held("skill", "review"),
         "{:?}",
         states(&got)
     );
-    for given in [("command", "build"), ("skill", "review")] {
-        assert!(
-            states(&got).contains(&(given.0.to_owned(), given.1.to_owned(), "given".to_owned())),
-            "{:?}",
-            states(&got)
-        );
-    }
     // The start names what is held back, and that the program is started without the project's own settings.
     let said = got.notes.join("\n");
     assert!(
-        said.contains("server search") && said.contains("hook pre_shell/check"),
+        said.contains("server search")
+            && said.contains("hook pre_shell/check")
+            && said.contains("command build")
+            && said.contains("skill review"),
         "{said}"
     );
     assert!(
@@ -1002,16 +1001,18 @@ fn test_the_runner_makes_what_the_agent_is_given_from_the_files_as_they_are_when
         after.surfaces.0.hooks["pre_shell"][0].command,
         "check-edited"
     );
-    // In a project that is not trusted the server and the hook are not launched, and the rest is.
+    // In a project that is not trusted none of what can run is launched: only guidance text goes without the yes.
     let held = libraries
         .launch_surfaces("scribe", &folder, false)
         .expect("the library is read");
     let inputs = &held.surfaces.0;
     assert!(
-        inputs.mcp.is_empty() && inputs.hooks.is_empty(),
+        inputs.mcp.is_empty()
+            && inputs.hooks.is_empty()
+            && inputs.commands.is_empty()
+            && inputs.skills.is_empty(),
         "{inputs:?}"
     );
-    assert_eq!((inputs.commands.len(), inputs.skills.len()), (1, 1));
     // A role that the library does not have is given nothing; a folder without a library has none to read.
     assert_eq!(
         libraries

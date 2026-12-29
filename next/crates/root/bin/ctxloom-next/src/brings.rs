@@ -21,11 +21,16 @@ fn kind_of(kind: Kind) -> Option<ItemKind> {
     }
 }
 
-/// The items of `loadout` that act on the machine: servers and hooks. In a project that is not trusted they are held back, and named.
-/// A companion's are not: registering a companion is the person's own consent.
+/// The items of `loadout` that can act on the machine, or make the agent act: servers, hooks, commands and skills (a skill's head can
+/// carry hooks and tools, and a command or a skill can hold a line that is run as a shell command). In a project that is not trusted
+/// they are held back, and named: only guidance text is given without the yes. A companion's are not: registering a companion is the
+/// person's own consent.
 pub(crate) fn hold_back(loadout: &mut Loadout) {
     for item in &mut loadout.items {
-        let acts = matches!(item.kind, Kind::Server | Kind::Hook);
+        let acts = matches!(
+            item.kind,
+            Kind::Server | Kind::Hook | Kind::Command | Kind::Skill
+        );
         if acts && item.state == State::Given && !item.source.starts_with("companion ") {
             item.state = State::HeldBack;
         }

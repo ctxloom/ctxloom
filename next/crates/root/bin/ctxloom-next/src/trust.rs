@@ -106,7 +106,7 @@ impl Libraries {
 
     /// What [`Libraries::shown`] shows, with the agent's `program` named: the files of the project that it reads by itself and that run something (for
     /// Claude Code `.mcp.json` and `.claude/settings.json`), each with what it would run. They are part of what the yes is for.
-    pub fn shown_with(
+    fn shown_with(
         &self,
         folder: &Path,
         home: &Path,

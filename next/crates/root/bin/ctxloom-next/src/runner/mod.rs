@@ -3,12 +3,10 @@
 mod aside;
 mod asked;
 mod brought;
-mod conversations;
 mod guidance;
 mod life;
 mod notices;
 mod one_off;
-mod plugins;
 pub(crate) mod store;
 mod surroundings;
 mod text;
@@ -39,7 +37,9 @@ pub fn agent_env(seams: &Seams, worker: &WorkerName) -> BTreeMap<String, String>
                 worker.as_str(),
             );
             env.insert(
-                engine_claude::RETRY_WATCHDOG.to_owned(),
+                crate::program::chosen()
+                    .waits_out_limit_variable()
+                    .to_owned(),
                 if waits { "1" } else { "0" }.to_owned(),
             );
         }

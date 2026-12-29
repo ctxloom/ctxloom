@@ -5,7 +5,7 @@
 
 use std::collections::BTreeMap;
 
-#[path = "../src/claude_mode.rs"]
+#[path = "../src/program/mode.rs"]
 mod claude_mode;
 
 use claude_mode::claude_mode;

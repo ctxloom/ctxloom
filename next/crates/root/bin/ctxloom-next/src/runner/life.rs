@@ -24,7 +24,6 @@ use angzarr_embedded::markup::AggregateRoot as _;
 use angzarr_embedded::v1::Cover;
 use angzarr_embedded::Payload as _;
 use bearer_token::Token;
-use engine_claude::{Claude, Processes};
 use file_system::Fs;
 use futures::future::BoxFuture;
 use host_launcher::HostLauncher;
@@ -38,18 +37,18 @@ use worker::domain::WorkerClient;
 use worker_bus::{client_options, endpoint_in, os_entropy, KeyFile, Keys as _};
 use worker_host::{FileLocks, HostEnding, Places, WorkerHomes};
 use worker_ports::{
-    AgentBody as _, ConversationAt, Conversations, DoorAddress, MessageId, Moment, RunId,
-    RunRecords as _, RunnerLock as _, WorkerAt, WorkerName,
+    AgentBody as _, ConversationAt, DoorAddress, MessageId, Moment, RunId, RunRecords as _,
+    RunnerLock as _, WorkerAt, WorkerName,
 };
 use worker_runner::{settle, ChildEnv, Equipment, Leftovers, RunnerBody, Trouble, TurnAfter};
 
 use super::brought::Brought;
-use super::conversations::ClaudeConversations;
 use super::notices::{Listener, Notices};
 use super::store::{self, Parts, Shop};
 use super::surroundings::HostSurroundings;
 use super::upgrade;
 use crate::error::{boxed, Failure, NextError};
+use crate::program::{self, program_folder};
 use crate::seams::Seams;
 
 /// The code of the error that says a run's record cannot be opened.
@@ -532,7 +531,7 @@ async fn tell_ending(
 
 fn leftovers(host: &Host<'_>) -> Leftovers {
     Leftovers::new(
-        Arc::new(Processes::new(Arc::clone(&host.fs))),
+        program::chosen().running(Arc::clone(&host.fs)),
         host.seams.ending(Arc::new(HostEnding::with_moments(
             Arc::clone(&host.fs),
             Arc::clone(&host.seams.moments),
@@ -998,16 +997,15 @@ async fn guidance_of(
     // A conversation that is resumed has the text it began with, whatever the library says now: what is in its own file is what it holds.
     let launched = match (resume.is_empty(), host.places.worker_home(&args.worker)) {
         (true, _) => items.clone(),
-        (false, Ok(home)) => engine_claude::system_prompt_of(
-            &*host.fs,
-            &home,
-            &super::conversations::program_folder(folder)
-                .display()
-                .to_string(),
-            &resume,
-        )
-        .map(|prompt| super::guidance::held_in(&prompt, &items))
-        .unwrap_or_default(),
+        (false, Ok(home)) => program::chosen()
+            .system_prompt_of(
+                &*host.fs,
+                &home,
+                &program_folder(folder).display().to_string(),
+                &resume,
+            )
+            .map(|prompt| super::guidance::held_in(&prompt, &items))
+            .unwrap_or_default(),
         (false, Err(_)) => Vec::new(),
     };
     // What hooks gave in the runs before of this conversation, as they recorded it: it is not given again, once for each change.
@@ -1111,14 +1109,13 @@ impl HookSink for BodyHooks {
             // The body tells the record from the thread it is on, which waits: not a thread of the runtime's.
             tokio::task::spawn_blocking(move || {
                 let payload = String::from_utf8_lossy(&payload);
-                let seen =
-                    engine_claude::terminal_observation(&event, &payload, &runner_app::ids_in);
+                let heard = program::chosen().hear(&event, &payload, &runner_app::ids_in);
                 // A new conversation begins empty: what the library says now is given into it, if it differs from what the agent has.
                 if event == "PreCompact" || event == "PostCompact" {
                     guidance.compacted.store(true, Ordering::SeqCst);
                 }
-                let cleared = engine_claude::context_lost(&event, &payload);
-                if let Some(seen) = seen {
+                let cleared = heard.context_lost;
+                if let Some(seen) = heard.seen {
                     body.observe(seen);
                 }
                 // The mark of a compaction is taken by the first hook that can give something, whichever it is.
@@ -1131,7 +1128,7 @@ impl HookSink for BodyHooks {
                         if let Some(held) = held {
                             record.held(held);
                         }
-                        text.map(|text| engine_claude::hook_answer_with(&event, &text))
+                        text.map(|text| program::chosen().hook_answer(&event, &text))
                             .unwrap_or_default()
                     }
                     false => Vec::new(),
@@ -1157,18 +1154,14 @@ async fn body_hooks(
     Arc::new(BodyHooks(Arc::clone(body), guidance, record))
 }
 
-/// Claude's adapter, its hooks and its tools calling this very program by its path: the name `ctxloom` is the installed one's, or
+/// The program's adapter, its hooks and its tools calling this very program by its path: the name `ctxloom` is the installed one's, or
 /// none, and the agent finds the program that runs it wherever its PATH goes.
-fn claude_here(host: &Host<'_>) -> Claude {
-    let engine = match std::env::current_exe() {
-        Ok(path) => Claude::calling(&path.display().to_string()).refusing_blocked_prompts(),
-        Err(_) => Claude::new(),
-    };
-    // Her own plugins are in every worker (AGENT-PLUGIN-001), read at each start so that one she installs later is in the next.
-    match super::plugins::of_person(host.env, host.fs.as_ref()) {
-        Some(plugins) => engine.with_person_plugins(plugins),
-        None => engine,
-    }
+fn adapter_here(host: &Host<'_>) -> program::Adapter {
+    program::chosen().adapter(
+        std::env::current_exe().ok().as_deref(),
+        host.env,
+        host.fs.as_ref(),
+    )
 }
 
 /// What the role brings besides its guidance, made from the library's files by this process at the launch: nothing of it, and no secret
@@ -1193,9 +1186,10 @@ fn make_body(
     brought: Option<Brought>,
 ) -> Arc<RunnerBody> {
     let user_home = host.env.home().map_or_else(PathBuf::new, PathBuf::from);
+    let adapter = adapter_here(host);
     let equipment = Equipment {
-        program: Arc::new(claude_here(host)),
-        wake: Arc::new(engine_claude::TerminalWake),
+        program: adapter.program,
+        wake: program::chosen().wake(),
         launcher: Arc::new(HostLauncher::default()),
         ending: Arc::new(HostEnding::with_moments(
             Arc::clone(&host.fs),
@@ -1205,7 +1199,7 @@ fn make_body(
             places: host.places.clone(),
             fs: Arc::clone(&host.fs),
             homes: WorkerHomes::new(host.places.clone(), Arc::clone(&host.fs)),
-            engine: Arc::new(claude_here(host)),
+            engine: adapter.engine,
             door: Arc::clone(door),
             user_home,
             more: host.agent_env.clone(),
@@ -1215,8 +1209,8 @@ fn make_body(
         moments: Arc::clone(&host.seams.moments),
         runtime: tokio::runtime::Handle::current(),
         env: ChildEnv::new(host.env.vars_utf8().into_iter().collect()),
-        prompts_off: engine_claude::prompts_off,
-        conversations: Arc::new(ClaudeConversations::new(Arc::clone(&host.fs))),
+        prompts_off: |settings| program::chosen().prompts_off(settings),
+        conversations: program::chosen().conversations(Arc::clone(&host.fs)),
     };
     Arc::new(if one_off {
         RunnerBody::one_off(equipment)
@@ -1792,11 +1786,11 @@ fn taking(
     let at = ConversationAt {
         worker: args.worker.clone(),
         home: host.places.worker_home(&args.worker).map_err(boxed)?,
-        directory: super::conversations::program_folder(&loadout.folder),
+        directory: program_folder(&loadout.folder),
         conversation: resume.into(),
     };
-    let conversations = ClaudeConversations::new(Arc::clone(&host.fs));
-    let settled = settle(&conversations as &dyn Conversations, &at, &given_before);
+    let conversations = program::chosen().conversations(Arc::clone(&host.fs));
+    let settled = settle(&*conversations, &at, &given_before);
     // A person's worker's program does not go on with a cut turn by itself: she is there, and what its conversation holds is done.
     let cut: Vec<String> = match args.at {
         worker_ports::WorkerAt::Terminal => settled.held.iter().map(ToString::to_string).collect(),
@@ -1834,10 +1828,10 @@ fn conversation_there(host: &Host<'_>, args: &Args, folder: &str, conversation: 
     let at = ConversationAt {
         worker: args.worker.clone(),
         home,
-        directory: super::conversations::program_folder(folder),
+        directory: program_folder(folder),
         conversation: conversation.into(),
     };
-    ClaudeConversations::new(Arc::clone(&host.fs)).is_there(&at)
+    program::chosen().conversation_is_there(Arc::clone(&host.fs), &at)
 }
 
 /// The run is begun by this process: the reactors act only in the run it began, so it says so before the record does.

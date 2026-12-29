@@ -8,9 +8,6 @@ use std::sync::Arc;
 
 use file_system::Fs;
 use process_env::EnvSnapshot;
-use worker_ports::Model as _;
-
-use crate::claude_model::ClaudeModel;
 
 /// The engine that Claude Code is called in a role.
 pub const CLAUDE: &str = "claude-code";
@@ -23,13 +20,15 @@ pub trait Models {
 
 /// The programs on this machine, asked as each is asked: Claude Code in an empty folder with nothing kept, the login handed on by name.
 pub struct Programs {
-    claude: ClaudeModel,
+    claude: Box<dyn worker_ports::Model>,
 }
 
 impl Programs {
     pub fn new(fs: Arc<dyn Fs>, env: EnvSnapshot) -> Programs {
         Programs {
-            claude: ClaudeModel::new(fs, env),
+            claude: crate::program::named(CLAUDE)
+                .expect("the program this one has")
+                .model(fs, env),
         }
     }
 }

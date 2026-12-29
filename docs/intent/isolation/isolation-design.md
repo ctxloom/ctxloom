@@ -22,7 +22,7 @@ run without asking, so also when the role says nothing (Agents).
 flowchart LR
   terminal[Person's terminal] <--> runner
   subgraph machine[The person's machine]
-    runner[Runner, one for each worker] <-->|NATS| daemon[Daemon]
+    runner[Runner, one for each worker] <-->|events over NATS, calls over gRPC| daemon[Daemon]
     protected[(.ctxloom, assistants' settings,<br/>version control's folder)]
     tree[(The agent's worktree)]
     rest[(Everything else)]
@@ -343,6 +343,6 @@ tried `[inferred]`, and so is every runtime that is not supported; the refusal s
 To be tried before it is built: whether each agent's program starts with all protected files and stand-ins read-only, opencode at a terminal too, and works for hours
 through the proxy with a real login.
 
-Later: iron-proxy as a second proxy, which would keep the login outside and give the login a second way; the daemon in a dev container, starting agents' containers beside its own; docker with
+Later: a proxy of ctxloom's family, a program of its own, with rules like a firewall's and a part for each agent's program that keeps the login outside (planned only, nothing decided); iron-proxy as a second proxy, which would keep the login outside and give the login a second way; the daemon in a dev container, starting agents' containers beside its own; docker with
 administrator's rights and other runtimes; macOS and Windows, where containers run in a virtual machine, a socket file may not cross into it, and an agent may reach more of the
 machine's services.

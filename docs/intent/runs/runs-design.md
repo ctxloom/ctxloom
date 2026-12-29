@@ -48,12 +48,17 @@ flowchart LR
 - **Who starts it.** For a worker that a person types into, `ctxloom run` is the runner, and the terminal is the agent's
   directly, with or without a container. A one-off request is its own runner. For a child and for ctxloom's own short runs
   (titles, distilling) the daemon starts it.
-- **It talks to the daemon over NATS**, and so does the daemon to it: the run takes wishes from its command bus, and the worker, whose
-  record is in the daemon, takes results from its own. NATS keeps nothing: what found nobody is set aside at the sender and sent again when both
-  are back. If NATS
-  or the daemon is away, the runner keeps the agent working, records as before, and connects again. The daemon and all
-  runners share one key, which no agent is given. Each message names its worker, and what is meant for another worker is refused. The key is
-  handed out and checked in one place only, so that a key for each runner can take its place later, which is likely.
+- **It is never called; it follows its worker.** What is wished of a run (a message, an answer to an ask, a stop, a clear) is an event in the worker's
+  record, in the daemon's store. The runner follows the events of that one worker over NATS and turns each wish into a command to its own run. The run knows
+  a message by its id and an ask by its call, so an event that comes twice changes nothing twice.
+- **What it reports and asks goes over gRPC**, to a door of the daemon's for runners only: its reports are facts in the worker's record, and its questions
+  are ctxloom's own service. "Stop taken" and "clear taken" are such facts, and the daemon waits for them before it answers the person. The runner looks up the daemon's address anew at each attempt, since it changes at each start.
+- **Each run follows under a name of its own at the bus**, which keeps its place, so that a broken connection is gone on with by itself. A controlled exit removes the name, so the runner shuts down in order,
+  also after a stop and at the end of a terminal's run. A name that a killed runner left is removed by the bus after a time without use `[inferred]`. If that happens to a run that only slept, or the bus lost its last events with the
+  power, the runner reads what it missed from the daemon's record, which is the truth.
+- **If NATS or the daemon is away**, the runner keeps the agent working, records as before, and connects again.
+- **Keys.** At the daemon's door each run shows a key of its own that names its worker, so that it can speak only for that worker and read only its record `[inferred]`. At NATS the daemon and all
+  runners share one key. No agent is given either. Each is handed out and checked in one place only, so that a key for each runner can come at NATS too.
 - **The two agree on a protocol version** when they connect. If it is compatible, the run goes on. If not, the runner lets the turn
   finish for a set time, then ends the run, and the worker goes on with the new version. Until then the daemon cannot speak to it: messages
   wait, and a stop ends its process.
@@ -168,7 +173,7 @@ ask nobody answers ends, with an exit code of its own, and names the ask. An ask
 | What | Then |
 |---|---|
 | **The daemon is gone** | The agent works on, results wait. After a crash its supervisor starts it again. |
-| **It is back** | The runner connects. The daemon has that runner's worker caught up and sends what was set aside for the runner; the runner does the same with its results. |
+| **It is back** | The runner connects. It reads what its worker's record holds beyond the place it had reached, and sends the results that were waiting. |
 | **The runner is gone** | The next runner of the worker records in the store that the run was lost, sends what was not sent, and asks whether to begin a run. If none is wanted, it exits. |
 | **The agent still works then** | It is ended first, with everything it started. If ctxloom cannot reach it to end it, nothing starts until it has exited, and the person is told where it runs. |
 | **The runner is silent, but its process is there** | It is not lost: the computer slept, or NATS is away. |
@@ -192,8 +197,9 @@ container is asked about at the container runtime. If the agent lives where ctxl
 log is no proof: a silent agent may be thinking or running a long command.
 
 ## Relies on
-- **angzarr**: wishes and results over NATS through `Registry::remote`, with a command bus for each side; reactors run at least once; catching
-  up and putting back are calls that ctxloom makes; a store of an older version can be read.
+- **angzarr**: following another program's events over NATS, limited to one stream, with a lasting place for each run; recording facts and reading the record over gRPC behind
+  a gate that knows the caller; reactors run at least once; catching up and putting back are calls that ctxloom makes; a store of an older version can be read. The first of these is
+  not on angzarr's main yet; until it is, wishes still go to the runner as commands over NATS.
 - **Workers** for the decision to launch and what follows an end. **Isolation** for the container and for keeping the store out of
   reach. **Agents** for starting, feeding and stopping one program, and for telling whether it still runs. **Asks** for the answer.
 
@@ -219,10 +225,14 @@ log is no proof: a silent agent may be thinking or running a long command.
 | An ask that nobody answers in time | Declined and closed | Kept open for a late answer; waiting without end | ctxloom would have to remember answers, which is the program's business. Accepted: no yes in the morning; the agent asks again |
 | "For this session" and "always" | Passed to the program | Kept by ctxloom | ctxloom only relays an answer |
 | How it is known that an agent still runs | The program's adapter is asked; for Claude Code it reads Claude's own file | A lock that the agent holds; the agent's log | Each program knows best. A silent log proves nothing |
-| How daemon and runner talk | Over NATS, which is always on | gRPC, alone or as a fallback | One road for everything. Accepted: without NATS no agent can be reached through ctxloom |
+| How a wish reaches the runner | As an event of its worker, which the runner follows over NATS; the daemon never calls a runner | A command over NATS, the design until 29 December 2026; the daemon calls the runner | A bus carries events only, as in angzarr, and the runner needs no address. Accepted: while NATS is away nothing new reaches an agent |
+| Over what the events travel | NATS | angzarr's gRPC stream, without NATS | The road that angzarr's distributed form uses and tests, though ctxloom is always embedded. Accepted: a second program beside the daemon |
+| How a runner reports and asks | gRPC, at a door of the daemon's for runners only | Over NATS | Facts and questions want an answer, and angzarr's distributed form does the same |
+| How a run keeps its place at the bus | A lasting name for each run, limited to its worker's stream; a controlled exit removes it | A name that the bus forgets, with the place kept by the runner | A run goes on by itself after a break. Accepted: a killed runner leaves its name until the bus removes it |
 | How the agent's hooks reach the runner | gRPC, a service of ctxloom's own | Through angzarr | The service simply has no call to stop a run or answer an ask |
 | How ctxloom's tools reach the daemon | Through the agent's runner, with the same key as its hooks | Straight to the daemon | One opening in a container's wall, and an agent cannot pose as another worker's. Accepted: the runner passes every call on |
-| How runners are kept apart on NATS | One key for the daemon and all runners; each message names its worker | A key for each runner | An agent in a container never reaches NATS, and one on the host could read any key. A key for each runner is likely later, so the place for it is kept. Accepted: a faulty runner could reach another worker |
+| How runners are kept apart at the daemon's door | A key for each run, which names its worker `[inferred]` | One key for all runners, with the worker's name in each call | angzarr's gate sees the key and not the name, so with one key it could not tell them apart |
+| How runners are kept apart on NATS | One key for the daemon and all runners; each follows its own worker only | A key for each runner | An agent in a container never reaches NATS, and one on the host could read any key. A key for each runner is likely later, so the place for it is kept. Accepted: a faulty runner could read another worker's events |
 | How the list of calls open to an agent is held to | A scenario, though it speaks of internals | A unit test | It stays visible with the requirement. Accepted: it may need review or revision when the service changes |
 | An upgrade | The protocol's version decides: compatible runs go on, others are ended and started again | Always ending runs | An upgrade should not cost a turn where it need not |
 | A turn that is running at an incompatible upgrade | May finish, for a set time | Cut at once; finish, however long | Little work is lost, and a person's terminal does not close in mid-sentence. Accepted: until then messages wait |
@@ -235,7 +245,7 @@ log is no proof: a silent agent may be thinking or running a long command.
 ## Open Questions & Future Decisions
 1. Do ctxloom's own short runs, for a title or a distilled form, keep a record as a one-off request does? Proposed: the same store and the same
    removal by age, since they are runs without a worker too.
-2. How large may a finished turn be? NATS limits the size of a message.
+2. How large may a finished turn be? It is reported over gRPC, where the limit is ctxloom's to set. An event too large for NATS is announced there and read from the daemon.
 
 To be tested with the real programs before it is built:
 - From which moment a text that reaches a worker at a terminal through a hook can be found in Claude Code's conversation file. Until that is known the

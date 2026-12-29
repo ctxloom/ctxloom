@@ -142,14 +142,15 @@ flowchart LR
     agent -->|hooks, asks for a permission, ctxloom's tools: gRPC| runner
   end
   cli <-->|gRPC| daemon
-  runner <-->|NATS| daemon
+  daemon -->|the worker's events: NATS| runner
+  runner -->|what it reports and asks: gRPC| daemon
   daemon[Daemon: aggregates, policies, projectors, on angzarr] <--> store[(Event store)]
   cli <--> files[(Library files)]
   runner <--> files
   runner <--> runstore[(The worker's run store)]
 ```
 
-The daemon is an application on **angzarr**, embedded. How aggregates, projectors, policies and reactors work, and how
+The daemon is an application on **angzarr**, embedded, and ctxloom always runs that way: never as angzarr's distributed form. How aggregates, projectors, policies and reactors work, and how
 messages travel between them, is in angzarr's high-level design and is not repeated here. The runner is a small angzarr
 application of its own. Every other process is the daemon's client. An agent calls only its runner: with its
 hooks, its asks for a permission, and the tools with which it starts children and sends messages. The runner passes the last on to
@@ -210,20 +211,24 @@ twice, and knows it by the id. A turn that was cut on purpose, by a stop or a cl
 
 ### One daemon, one record
 One daemon per user owns the event store for all projects. Only the runs are recorded elsewhere, by their runners. The first command that needs it starts it, and it runs
-until it is stopped or the computer shuts down. NATS, which carries what daemon and runners tell each other, is started with it. NATS is always on
+until it is stopped or the computer shuts down. NATS, which carries the workers' events to the runners, is started with it. NATS is always on
 and is restarted after growing waits for as long as it takes; the lists say when it is away. The daemon is event sourced: whatever it
 must still do is in its events, and a new one resumes from them. angzarr
-offers an event again only at its stream's next event, or when it is asked to. So each time a runner connects, the daemon asks for
-that runner's worker to be caught up, and for what was set aside while the runner was away to be sent. Runners connect again after
+offers an event again only at its stream's next event, or when it is asked to. So each time a runner connects, it asks for what its worker's record holds beyond the place it had reached. Runners connect again after
 the daemon restarts, so that is covered too. At its start it looks only at the runs that its events show
 as running, to see whether their processes still exist.
 
 ### A run is decided and recorded by its runner
-The runner keeps its run in a store of its own, one for each worker, open in one process at a time. The daemon sends it
-wishes (stop, post a turn); it sends back what came of them. Each side saves its own decision before it tells the other,
-so neither has to follow the other's events. Both travel over NATS: neither side listens on an address for the other. While NATS
-is away the agent works on and what it did is recorded, but nothing new reaches it. The runner listens only for its own agent: its hooks, its asks for a permission, and its use of ctxloom's tools, which the runner passes on to the daemon. The daemon keeps a copy
-of each finished turn, and watching a run live asks the runner, over NATS, for what was written since a given place. If a runner dies with something unsent, the worker's
+The runner keeps its run in a store of its own, one for each worker, open in one process at a time. The daemon
+never calls it. A wish (stop, post a turn) is an event in the worker's record; the runner follows the events of its own worker and turns each wish into a command to its run.
+What came of it the runner reports to the daemon as a fact, and it asks the daemon what it needs to know.
+
+**Events travel over the message bus, everything else is a call over gRPC**, and inside one process both are function calls. This is angzarr's own split between processes,
+so ctxloom, though always embedded, uses the roads that angzarr's distributed form uses and tests. Sending wishes and reports as commands over NATS was the alternative, and
+was the design until 29 December 2026: a road that only ctxloom used. Following the events over angzarr's gRPC stream, without NATS, was another: one program less, but again a road of
+ctxloom's own. Accepted: a second program runs beside the daemon. While NATS
+is away the agent works on and what it did is recorded and reported, but nothing new reaches it. The runner listens only for its own agent: its hooks, its asks for a permission, and its use of ctxloom's tools, which the runner passes on to the daemon. The daemon keeps a copy
+of each finished turn, and watching a run live shows what the runner sends over its own connection to the daemon, from a given place on `[inferred]`. If a runner dies with something unsent, the worker's
 next runner sends it, started for that alone if no new run is wanted. Keeping runs in the daemon was the alternative; the runner then had to be fed from another
 process's store.
 
@@ -282,7 +287,8 @@ token and send it away, until the person withdraws it.
 **The way out is a proxy.** Agent and proxy share a closed network made for that run, and only the proxy leads out. It lets the agent reach the internet, or only the sites that the user's
 own settings list for a project or a role; never the machine, and never a private network. If the proxy fails, nothing is reached. The runner keeps each connection with the run, and
 the person can read it. The proxy is a ready one, smokescreen, and which one is used is a setting of the user's own. Podman and docker hold the same wall, without administrator's
-rights, and ctxloom tries it from inside at each start. iron-proxy, which keeps the login outside, was the alternative and is the likely second proxy; it has to open the encrypted traffic.
+rights, and ctxloom tries it from inside at each start. iron-proxy, which keeps the login outside, was the alternative and stays a possible second proxy; it has to open the encrypted traffic.
+A proxy of ctxloom's family is wanted later, a program of its own with rules like a firewall's and a part for each agent's program that keeps the login outside. It is planned only, and nothing of it is decided.
 Accepted: programs that know no proxy have no network inside, an agent can send what it can read to any site that is open, and a company's network with public addresses looks
 like such a site unless the user names it.
 
@@ -380,7 +386,7 @@ has been agreed in detail, both exist.
 ### The Agent Client Protocol's words and shapes come first
 Where the Agent Client Protocol (ACP, agentclientprotocol.com) has a word or a message for something, ctxloom uses it. The
 protocol itself is spoken where ctxloom meets another program: the agents it runs that offer it, and later the editors
-that show its workers. ctxloom's own processes speak gRPC to each other, and the daemon and its runners NATS. Speaking ACP between them too was the
+that show its workers. ctxloom's own processes speak gRPC to each other, and the runners follow events over NATS. Speaking ACP between them too was the
 alternative; it is made for driving an agent and not for keeping a record, and would need many additions.
 
 | ACP | In ctxloom |

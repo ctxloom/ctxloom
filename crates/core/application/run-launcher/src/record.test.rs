@@ -23,6 +23,7 @@ fn hook(command: &str, tool: &str) -> Hook {
         is_async: true,
         tool: tool.to_string(),
         matcher: "Bash".to_string(),
+        on_failure: (command == "ltk").then_some(hook_entries::OnFailure::Deny),
     }
 }
 
@@ -173,6 +174,19 @@ fn an_order_written_as_a_spec_reads_back_whole() {
     assert_eq!(
         order_of(&launch(&order, Some(spec)), &TestSealing),
         Ok(order)
+    );
+}
+
+/// A hook recorded before its failure's meaning had a key reads back with none set (allow): the stored form only grew a key.
+#[test]
+fn a_hook_recorded_without_its_failure_reads_back_as_none_set() {
+    let old = r#"{"pre_tool":[{"kind":"command","command":"x","args":[],"prompt":"","timeout":1,"is_async":false,"tool":"","matcher":""}]}"#;
+    let hooks = super::hooks_of(old).unwrap();
+    assert_eq!(hooks["pre_tool"][0].on_failure, None);
+    let word = old.replace(r#""matcher":"""#, r#""matcher":"","on_failure":"sideways""#);
+    assert!(
+        super::hooks_of(&word).is_err(),
+        "an unknown word is no hook"
     );
 }
 

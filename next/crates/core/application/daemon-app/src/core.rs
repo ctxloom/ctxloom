@@ -165,7 +165,7 @@ pub fn times_of(settings: &Settings) -> Times {
     }
 }
 
-/// How long a clear is waited for to be taken by its run, on ctxloom's clock.
+/// How long a stop or a clear is waited for to be taken by its run (told by the run, as a fact of its worker), on ctxloom's clock.
 pub const CLEAR_WAIT: Duration = Duration::from_secs(5);
 
 impl Core {

@@ -193,7 +193,7 @@ impl Core {
                 .map_err(unavailable)?;
             match answer {
                 Answer::Accepted(accepted) => {
-                    // A close of a worker whose run lives asks the run to stop: the run is asked by the daemon itself and has taken the
+                    // A close of a worker whose run lives asks the run to stop: the run has told its worker that it took the
                     // stop before the close goes on, so that nothing after it (a turn that ends, a message that waits) overtakes it.
                     let wished =
                         accepted

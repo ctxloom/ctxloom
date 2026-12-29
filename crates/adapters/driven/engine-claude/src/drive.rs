@@ -351,6 +351,10 @@ impl Engine for Claude {
         crate::carry::carry(brings)
     }
 
+    fn without_project_settings(&self) -> Option<engine_ports::ProjectSwitch> {
+        Some(crate::carry::project_switch())
+    }
+
     fn workspace_patterns(&self, session_home: SessionHome) -> Vec<String> {
         match session_home {
             SessionHome::Session => Vec::new(),

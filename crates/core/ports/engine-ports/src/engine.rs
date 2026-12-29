@@ -492,6 +492,12 @@ pub trait Engine: Send + Sync {
         crate::Carried::all(brings)
     }
 
+    /// How this program is started without a project's own settings (AGENT-TRUST-001), or none when it has no such switch: a program
+    /// without one is named and refused in a project that is not trusted, never started with the project's files in force.
+    fn without_project_settings(&self) -> Option<crate::ProjectSwitch> {
+        None
+    }
+
     /// The command of the human's terminal run.
     fn drive_interactive(&self, request: &TurnRequest) -> Result<TurnCommand, EngineError>;
 

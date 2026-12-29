@@ -223,3 +223,15 @@ fn test_a_servers_secret_is_in_no_argument_list_no_debug_and_no_answer() {
         .unwrap();
     assert!(!mode.executable);
 }
+
+/// AGENT-TRUST-001: Claude Code's own switch leaves the project's settings out and keeps the person's own (`--setting-sources user`), and
+/// not `--strict-mcp-config`, which would take the servers of her plugins as well.
+#[test]
+fn test_claudes_switch_keeps_the_persons_own_settings_and_names_the_project_files_it_leaves_out() {
+    let switch = Claude::new().without_project_settings().unwrap();
+    assert_eq!(switch.args, ["--setting-sources", "user"]);
+    assert!(!switch.args.contains(&"--strict-mcp-config".to_string()));
+    for file in [".mcp.json", ".claude/"] {
+        assert!(switch.leaves_out.iter().any(|f| f == file), "{file}");
+    }
+}

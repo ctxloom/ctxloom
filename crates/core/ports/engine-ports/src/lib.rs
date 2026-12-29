@@ -41,6 +41,7 @@ mod native_env;
 mod permit;
 mod process;
 mod program;
+mod project_switch;
 mod running;
 #[cfg(any(test, feature = "test-support"))]
 mod scripted;
@@ -101,6 +102,7 @@ pub use permit::{
 pub use process::NeverStarted;
 pub use process::{PipedProcess, ProcessControl, ProcessError, Waited};
 pub use program::{check_batch_arguments, is_batch_file, BatchArguments, ProgramNotFound};
+pub use project_switch::ProjectSwitch;
 pub use running::{CannotTell, Leftover, RunningAgents};
 #[cfg(any(test, feature = "test-support"))]
 pub use scripted::{scripted_process, Handing, Peer, SCRIPTED_PID};

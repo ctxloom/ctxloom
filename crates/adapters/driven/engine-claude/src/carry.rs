@@ -65,6 +65,16 @@ pub(crate) fn carry(brings: &Brings) -> Carried {
     Carried::except(brings, gaps)
 }
 
+/// `--setting-sources user`: Claude reads the person's own settings, hooks, servers, skills, plugins and instruction files and leaves the
+/// project's own out (tried with the real program: no server, hook, skill, command or permission of the project, and the person's own
+/// server, hook, skill, command and plugins all there). `--strict-mcp-config` is not used: it would drop the servers of her plugins too.
+pub(crate) fn project_switch() -> engine_ports::ProjectSwitch {
+    engine_ports::ProjectSwitch {
+        args: vec!["--setting-sources".to_owned(), "user".to_owned()],
+        leaves_out: vec![".mcp.json".to_owned(), ".claude/".to_owned()],
+    }
+}
+
 #[cfg(test)]
 #[path = "carry.test.rs"]
 mod tests;

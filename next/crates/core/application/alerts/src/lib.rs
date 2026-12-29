@@ -5,7 +5,7 @@
 //! A line names the handler, the stream and the code of what failed. A cause's args are never read: they may hold another party's
 //! text (`ext_err_txt`), and an event's payload is never in a report at all.
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{BTreeSet, VecDeque};
 use std::fmt;
 use std::sync::{Mutex, PoisonError};
 
@@ -161,7 +161,7 @@ const REMEMBERED: usize = 1024;
 /// What was told: an event of a handler's stream, once. FIFO, so that it is bounded.
 #[derive(Default)]
 struct Remembered {
-    keys: HashSet<String>,
+    keys: BTreeSet<String>,
     order: VecDeque<String>,
 }
 

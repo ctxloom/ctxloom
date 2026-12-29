@@ -9,7 +9,7 @@ prefix: RUN
 ## Purpose
 A run is one life of an agent within a conversation, from its launch to its end. A worker has one conversation at a time, and a
 conversation one run at a time. A one-off request, and each of ctxloom's own short runs, is a run without a worker, and it belongs to none: it is never
-resumed, and nothing waits for it. Which role a one-off request runs is for the part Workers to say. ctxloom's own short runs, for a title or a distilled form, use no tools
+resumed, and nothing waits for it. Its record lies in a store of its own. Which role a one-off request runs is for the part Workers to say. ctxloom's own short runs, for a title or a distilled form, use no tools
 (Isolation). This part decides, while the agent lives, what
 it is given and when, and records what it did. It does **not** decide whether a run may start, or what follows its end
 (Workers), who may answer an ask (Asks), what the container lets through (Isolation), or how one program is spoken to
@@ -64,7 +64,8 @@ flowchart LR
 - **What comes in there is the agent's claim.** The exit, the conversation's id and a usage limit are taken from the program's
   process or stream where they can be.
 - **The store holds the worker's runs**, one stream for each. An agent in a container cannot reach it; outside one that is a
-  guard and not a wall. Only removing the worker deletes it.
+  guard and not a wall. Only removing the worker deletes it. A one-off request has a store of its own beside those of the workers, which the command that
+  removes old closed workers takes away by age.
 
 ## The life of a run
 | Step | What happens |
@@ -81,9 +82,8 @@ incompatible upgrade. A program that waits out a usage limit and resumes by itse
 time, and gives up after a set time, which it puts in the person's inbox and tells its orchestrator in one message; after a limit, until the limit lifts. In the new run the agent goes on
 with the turn that was cut, and is given only what its conversation does not hold (see "Handing something over"). So a crash, a limit and an upgrade need no states of their own in the run.
 
-A worker that a person types into waits for the person instead, and shows the same messages in their inbox. At a usage
-limit it is left to its program. A message that was handed over while the daemon was away, and of which nobody knows whether it arrived, is in their inbox
-too, as perhaps lost, and is not sent again. The orchestrator that sent such a message is told that it may have been lost.
+A worker that a person types into waits for the person instead: its next run starts when they resume it, and settles its messages as any other does. At a usage
+limit it is left to its program.
 
 A child that was idle had nothing cut off: its old agent is ended, and its next message starts the new run.
 
@@ -91,27 +91,33 @@ A one-off request has no next run. At a usage limit it ends at once, with an exi
 own short runs are tried again later.
 
 ## Handing something over
-1. The daemon wishes a message posted. The run records it as waiting. The same send is recognised by its id.
-2. When its turn comes, the run records **handed over**, and only then the reactor gives it to the agent.
+Messages, and guidance given while the agent runs, go the same way, the one that angzarr has for every act.
 
-There is no third step. A message is **answered** when a turn that it was given to has finished. If the run ends before that, the worker's next runner asks the
-program's adapter which of the unanswered messages the conversation holds, before it gives the agent anything:
+1. **Intent.** The daemon wishes a message posted, and the run records it as waiting. The same send is recognised by its id. When its turn comes, the run
+   records it as **handed over**.
+2. **Act.** Only then does the program's adapter give it to the agent.
+3. **Confirm.** The adapter says that the program has presented it to the agent. That a hook answered, or that a pipe took the text, is no proof.
+4. **Close.** The run records that it was taken, and is done with it.
 
-| In the conversation | What happens |
-|---|---|
-| yes | It was taken. It is recorded so and not given again; a child goes on with the turn that was cut. |
-| no | The resumed agent does not know it. It is given now, as if for the first time. |
-| the adapter cannot say | A child is given it again, marked as a retry; for a worker that a person types into it is in their inbox. |
+Before anything is given that was handed over once already, by this runner or by one before it, the program's adapter is asked whether the program has
+presented it. The adapter has two answers, as an angzarr reactor has:
+
+| Answer | When | What happens |
+|---|---|---|
+| **presented** | the program's own record of the conversation holds it, by its id | It is recorded as taken and not given again; a child goes on with the turn that was cut. |
+| **deliver** | the record does not hold it, or the adapter cannot say | It is given, under the same id and without a mark. |
+
+"Deliver" is the answer of every adapter that does not look for itself. The rule is one for every worker, a person's own too.
 
 For Claude Code the adapter looks for the message's id in the conversation's file, and starts the program with `CLAUDE_CODE_RESUME_INTERRUPTED_TURN`, so that it
 goes on by itself. That is left out when the turn was cut on purpose. Tried with version 2.1.358 on Linux, ended by force at different moments: the message
 was in the file exactly when the resumed agent knew it, and a turn that was cut in a tool call was finished without a word from ctxloom.
 
-Both are told to the daemon, so the part Workers knows what an ended run never took and what may have been lost.
+What was taken is told to the daemon, so the part Workers knows what an ended run never took.
 
 - **The more urgent goes first**, then the oldest. Nothing passes a clear that was sent before it.
-- **A second try gives nothing.** angzarr may offer a hand-over again. It is given again only when it is certain that nothing
-  left the runner. Only the process that began a run hands over in it.
+- **A second offer asks first.** angzarr may offer a hand-over again. What this runner has seen presented is skipped; for the rest the adapter is asked, as
+  above. Only the process that began a run hands over in it.
 - **What an agent refuses is offered again** when the agent next takes a prompt, and otherwise goes to the worker's next run. When that is, or
   whether it comes, is the agent's own affair; ctxloom promises no moment.
 - **What was cut on purpose is not given again.** A stop or a closed terminal cuts a turn; its message stays in the conversation,
@@ -121,7 +127,8 @@ Both are told to the daemon, so the part Workers knows what an ended run never t
   a clear, the program goes on; the runner sees it, and records the end of the one and the start of the other.
 - **Guidance that changed is given again**, once for each change, no later than the next message. Only the item that changed.
 - **Guidance that was removed is given again.** What a typed clear or a compaction removes differs from program to program; the
-  adapter says so. If the agent lost guidance that it should have, it gets that guidance again, once, and never the conversation.
+  adapter says so. If the agent lost guidance that it should have, it gets that guidance again, once, and never the conversation. This holds for guidance that
+  was corrected while the agent ran and is then removed by a compaction. It is ctxloom's own delivery and not the program's work.
 
 ### Ways of delivery in each program
 The four words are ctxloom's own. ACP's version 1 knows a prompt and a cancel and does not say what a second prompt does during a turn; its
@@ -195,16 +202,17 @@ log is no proof: a silent agent may be thinking or running a long command.
 | Who records a run | The run is recorded by its runner | in the daemon's store | Each side saves its own decision before telling the other |
 | Where the runner lives | One runner for each worker, a process of its own | in the daemon; one for all workers | One crash or upgrade must not end every agent's turn |
 | A closed terminal | Closing the terminal stops its agent | a separate runner that a terminal joins and leaves | Nothing stands between the person and the agent's screen. Accepted: a closed window ends the work |
-| Order of a hand-over | Recorded, then handed over | handed over, then recorded | A text is never given twice without saying so |
+| Order of a hand-over | Recorded, handed over by the program's adapter, confirmed by it, closed | Handed over, then recorded; closed without being confirmed | It is angzarr's order for every act, so that one mechanism serves messages and guidance |
 | Going on after a cut | One way back after a crash, a limit and an upgrade | a paused run | One mechanism. Accepted: the agent's background processes end |
 | A leftover agent | An agent without its runner is ended | a new runner picks it up | What it did unrecorded cannot be recovered |
 | What a clear is | A clear is a new conversation of the same worker | an emptied conversation; a new name for the worker | Nothing to order, and fresh guidance by itself. A clear takes as long as a start |
 | Unsent results | The next runner sends what is left | a helper process | No second kind of process |
 | Old run stores | Run stores are kept until the person removes the worker | deleted when the worker has ended | The end of a worker is no wish to lose its history. Accepted: disk use |
 | When a clear takes effect | When the running turn has ended | It cuts the turn | A clear should lose no work. Accepted: it can take long, and a turn that hangs must be stopped by hand |
-| How it is known after a crash whether a message arrived | The program's adapter looks in the program's own conversation | Never known: given again to a child as a retry, or put in the person's inbox | Only the conversation says what a resumed agent knows. Accepted: ctxloom depends on a file whose format is the program's; when it cannot be read, the alternative applies |
-| How a child goes on with a turn that was cut | By itself; the adapter starts the program so that it does | The messages again, as a retry; a short text of ctxloom's | Nothing is told twice, and ctxloom puts no words into the conversation |
-| A message whose turn was cut on purpose | Not given again | Given again, marked as a retry | Whoever stopped it had a reason, and the message is still in the conversation. Accepted: a resumed worker waits for a word |
+| How it is known after a crash whether a message arrived | The program's adapter looks in the program's own conversation | The run's own record alone | Only the conversation says what a resumed agent knows. Accepted: ctxloom depends on a record whose format is the program's |
+| What is done when the adapter cannot say | The text is given, under the same id. That is the default answer of every adapter, and one that can look for itself overrides it | Given again and marked as a retry; put in the person's inbox as perhaps lost; not given | At least once, as with angzarr, and one answer for every worker. Accepted: an agent can be told a thing twice, and knows it by the id |
+| How a child goes on with a turn that was cut | By itself; the adapter starts the program so that it does | The messages again; a short text of ctxloom's | Nothing is told twice, and ctxloom puts no words into the conversation |
+| A message whose turn was cut on purpose | Not given again | Given again | Whoever stopped it had a reason, and the message is still in the conversation. Accepted: a resumed worker waits for a word |
 | A message that the agent refuses | Offered again when the agent next takes a prompt, at a moment that ctxloom does not promise | Kept for the next run | The agent is alive and could take it a minute later |
 | An ask that nobody answers in time | Declined and closed | Kept open for a late answer; waiting without end | ctxloom would have to remember answers, which is the program's business. Accepted: no yes in the morning; the agent asks again |
 | "For this session" and "always" | Passed to the program | Kept by ctxloom | ctxloom only relays an answer |
@@ -217,21 +225,21 @@ log is no proof: a silent agent may be thinking or running a long command.
 | An upgrade | The protocol's version decides: compatible runs go on, others are ended and started again | Always ending runs | An upgrade should not cost a turn where it need not |
 | A turn that is running at an incompatible upgrade | May finish, for a set time | Cut at once; finish, however long | Little work is lost, and a person's terminal does not close in mid-sentence. Accepted: until then messages wait |
 | What ctxloom's own short runs may use | No tools | The agent's tools | They read what a contained agent wrote, and a misled agent could have left an instruction there. Accepted: none known |
-| Times after which ctxloom acts by itself | Each is a setting: an ask 5 minutes, giving up 24 hours, the longest wait before a new start 5 minutes, reacting to a stop 10 seconds, finishing a turn at an incompatible upgrade 10 minutes | Fixed times | Nobody can know beforehand what is right for each person's work. Accepted: five settings to document and test |
+| Times after which ctxloom acts by itself | Each is a setting: an ask 5 minutes, giving up 24 hours, the longest wait before a new start 5 minutes, reacting to a stop 10 seconds, finishing a turn at an incompatible upgrade 10 minutes, waiting at `daemon stop` for a daemon that is starting 15 seconds, making a title 90 seconds, waiting at a close for a child's run beyond its time to stop 3 seconds | Fixed times | Nobody can know beforehand what is right for each person's work. Accepted: eight settings to document and test |
+| Where the record of a one-off request lies, and when it goes | In a store of its own; it goes by age, with the command that removes old closed workers | In the store of a worker; deleted at its end | It belongs to no worker, and what happened can still be looked up. Accepted: disk use until the person removes it |
 | A role that says container when none can be had | Refused, naming the reason | Asking whether the host will do | A yes given in a hurry would take the wall away. Accepted: such children wait until it is repaired |
 | A stop of a run that has ended | Succeeds, and says that there was nothing to stop | Refused | What was wanted is already so, and an agent can always end a moment earlier. Accepted: stopping the wrong worker looks like success |
 
 ## Open Questions & Future Decisions
-1. Where does the store of a run without a worker lie, and when does it go? A run's store is one for each worker and goes with it, and a one-off request
-   has none. ctxloom deletes no record by itself (Workers). Proposed: a store of its own for each such run, beside those of the workers, kept until
-   the person removes it with the same command as closed workers, by age.
+1. Do ctxloom's own short runs, for a title or a distilled form, keep a record as a one-off request does? Proposed: the same store and the same
+   removal by age, since they are runs without a worker too.
 2. How large may a finished turn be? NATS limits the size of a message.
 3. How does opencode's adapter tell whether an agent still runs? Candidates: a file or a lock that ctxloom's plugin keeps, or asking
    opencode's own server.
 
 To be tested with the real programs before it is built:
-- Whether a text that reaches a worker at a terminal through a hook can be found in Claude Code's conversation file. Until then such a worker keeps the inbox entry
-  "may be lost". And how opencode's plugin says what the conversation holds.
+- From which moment a text that reaches a worker at a terminal through a hook can be found in Claude Code's conversation file. Until that is known the
+  adapter answers "deliver" for it. And how opencode's plugin says what the conversation holds.
 - What compaction and a typed clear do with guidance given in the conversation. Claude Code's documentation says that a
   compaction keeps the system prompt and summarises what hooks added; it says nothing about a clear. opencode is unknown.
 - Whether a child Claude Code waits out a usage limit when it is started with `CLAUDE_CODE_RETRY_WATCHDOG`, as documented, and

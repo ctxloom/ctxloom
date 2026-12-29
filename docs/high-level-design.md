@@ -48,10 +48,9 @@ The agent does the thinking. ctxloom decides what it is told, where it runs and 
    itself can be shown as long as version control or the file still has that version.
 3. **Leaving is easy.** Deleting `.ctxloom` and `~/.ctxloom` removes ctxloom, with the checkouts its agents worked in.
    Only what a person asked it to write elsewhere, and the branches of those checkouts, stay.
-4. **An agent is never told the same thing twice.** Each message or piece of guidance goes to it once at most.
-   After a crash ctxloom looks up what the agent's own conversation holds, and gives only what is not in it, so that each message arrives
-   exactly once. A child whose turn was cut off goes on with it by itself. Only a child whose program cannot say what it took
-   is given that turn's messages again, marked as a retry.
+4. **An agent is told each thing, and told it once.** After a crash ctxloom asks the program's adapter what the agent's own
+   conversation holds, and gives only what is not in it. A child whose turn was cut off goes on with it by itself. Only where the adapter
+   cannot say is a text given again, under the same id, by which the repeat can be known.
 5. **A crash loses nothing recorded.** The daemon is started again by its supervisor or, after the computer was restarted, by the
    next command, and work goes on from the record.
 6. **A cloned project cannot take over.** It runs nothing until the user agrees, and a dependency changes version only
@@ -81,8 +80,8 @@ The agent does the thinking. ctxloom decides what it is told, where it runs and 
 - **Small enough to hold in one head.** One person can know the whole design: this page and one short design per part.
 - **Cover the uncommon, not the far-fetched.** What will happen in real use gets machinery. A freak chain of events is
   written down and left for a person to repair.
-- **When it cannot be known, lose a message rather than repeat it.** An agent acts on what it is told, and a repeat costs tokens and may do the
-  work twice.
+- **When it cannot be known whether a text arrived, deliver it.** So does angzarr. A repeat carries the same id and can be known by it; a message
+  that is missing cannot.
 - **Refuse rather than weaken.** Isolation or trust that was asked for and is missing refuses the run. A missing login
   refuses a child, which nobody could help, and every start in a container; a person's own worker on the machine starts and says so.
 - **The agent's own way first.** ctxloom uses what an agent offers before adding anything of its own.
@@ -158,7 +157,7 @@ the daemon and says whose agent is calling, so a container has one opening, and 
 ### The parts
 
 A part makes decisions that no other part makes. It need not be an aggregate. The order is the order of design. Of the two parts that are designed and not
-built, the Library is built first, and Isolation's containers after it.
+built, the Library is built first, and Isolation's containers last; between them come opencode as a second program and the VS Code plugin.
 
 | Part | Decides | Leaves to others |
 |---|---|---|
@@ -197,15 +196,15 @@ Each worker has a home of its own for the agent's files. Writing into the agent'
 alternative; it would change the assistant for those who do not use ctxloom, and leaving would mean repairs. A person can
 ask for files in the project instead (materialize).
 
-### An agent is told a thing exactly once, where its program can say what it took
-Before anything goes to an agent, its runner records that it was given. A repeat is recognised and does nothing, and
-rebuilding a read model never feeds an agent. If the runner is killed around the hand-over, the record alone does not say whether the
-agent has the message. Its own conversation does: what is in it was taken, and what is not in it the resumed agent does not know, so it is
-given then. The program's adapter reads that, and has the agent go on with a turn that was cut. ctxloom writes no text for it.
-Recording afterwards was the alternative; after a crash the agent would do the same work
-twice without knowing. A program that cannot say what it took gets the messages of a child's cut turn once
-more, marked as a retry, so that it checks what is done already. After a crash of a worker that a person types into, they go on that
-inbox instead. A turn that was cut on purpose, by a stop or a closed terminal, is not repeated.
+### Whatever goes into an agent goes one way: intent, act, confirm, close
+A message, and guidance given while the agent runs, go to it in the order that angzarr has for every act: the intent is recorded, the
+program's adapter hands the text over, the adapter confirms that the program has presented it, and the intent is closed. A repeated call is recognised
+and does nothing, and rebuilding a read model never feeds an agent. If the runner is killed on the way, the next one asks the adapter before
+it gives anything. What the agent's own conversation holds is not given again; everything else is. An adapter that cannot say answers "deliver", and that is the answer of every
+adapter that does not look for itself. The adapter also has the agent go on with a turn that was cut; ctxloom writes no text for it.
+Recording afterwards was one alternative; after a crash the agent would do the same work twice, though its program could have said so. Another was to
+take what is not known for lost and leave it to the person in the inbox; the work then waits for them. Accepted: where the program cannot say, an agent can be told a thing
+twice, and knows it by the id. A turn that was cut on purpose, by a stop or a closed terminal, is not repeated.
 
 ### One daemon, one record
 One daemon per user owns the event store for all projects. Only the runs are recorded elsewhere, by their runners. The first command that needs it starts it, and it runs
@@ -320,7 +319,7 @@ continues until somebody looks. Limits that hold work back were the alternative;
 
 ### What needs the person is in one place: the inbox
 Permission asks and questions about the work ("which of these two designs?") are in the same inbox, whichever agent or
-project they come from, and so are messages that a crash may have lost and children that were given up. Each entry has a short name of its own,
+project they come from, and so are children that were given up (whether a message can still be "perhaps lost" is open, see Asks). Each entry has a short name of its own,
 and `ctxloom inbox` lists, shows, answers, resends or dismisses it. Each can be understood by somebody who has forgotten the matter.
 
 How it gets there depends on its kind. A permission ask comes straight to the person, and no agent can answer it. A
@@ -351,7 +350,7 @@ before anything ships. No secret is written to a log, a report, or anything an a
 Every `ctxloom` can remove a worker with its events, and make one secret unreadable by destroying its key. Two builds, an ordinary one
 without that code and `ctxloom-purge` with it, were the alternative; that is twice the work to build and test, for a program that nobody
 would use. Removing refuses a worker that is running, unless an option of its own overrides that, and one that ended a short time ago, is marked to be kept or holds unsaved work, and does not
-ask who runs the command. ctxloom deletes no record by itself, only on the person's word, by a command for closed workers, by name or age, that shows first what would go; it comes later. An agent on the host can run it, which is the accepted cost of the host. Accepted: an agent that runs directly on the machine can remove an older worker. Until the second build's removal
+ask who runs the command. ctxloom deletes no record by itself, only on the person's word, by a command for closed workers, by name or age, that shows first what would go; the records of one-off requests go with it, by age. It comes later. An agent on the host can run it, which is the accepted cost of the host. Accepted: an agent that runs directly on the machine can remove an older worker. Until the second build's removal
 has been agreed in detail, both exist.
 
 ### The Agent Client Protocol's words and shapes come first
@@ -385,7 +384,7 @@ with the same record.
 - The same profile gives each agent the same items, and any it cannot carry is named.
 - Starting a worker or a command takes hardly longer after a year of use than on the first day. A read model may grow a little; growth is
   avoided wherever it can be.
-- A daemon killed at any instant is followed by one that goes on, with nothing told twice.
+- A daemon killed at any instant is followed by one that goes on, and nothing is told twice that the agent's program can say it took.
 - Every moving part in the code traces to a rule, and every rule to these documents. One that does not is raised with the
   owner, in concept, before anything is removed.
 - The code gets much smaller.

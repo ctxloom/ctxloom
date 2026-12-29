@@ -174,7 +174,7 @@ that the person works in, so files that were never handed to version control sta
 control, and the agent can read it. Where a worktree starts and what becomes of it is in WORKER-TREE-001 and -002; ctxloom makes it outside, since adding a
 worktree fails inside.
 
-A role that says "same folder" gives a contained child its orchestrator's worktree, which the two then share. A project without version control, or
+A role that says "same folder" (Workers says from when it can) gives a contained child its orchestrator's worktree, which the two then share. A project without version control, or
 without a commit, allows no worktree at all: the start in a container is refused, and the refusal names the commands that make a repository and a first
 commit.
 

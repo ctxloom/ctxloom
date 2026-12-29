@@ -17,7 +17,7 @@ raises a permission ask, and how long its turn waits, is the run's matter (Runs)
 | **Question about the work** | an orchestrator, for itself or one of its children | answered; taken back by the orchestrator `[inferred]` |
 | **Request to change `.ctxloom`** | an orchestrator | agreed to or refused |
 | **Agreement to a less contained child** | the start of that child | agreed to, which holds for the worker until somebody stops it; declined when its time is over |
-| **Message that may be lost** | a worker that a person types into: a crash, or a message handed over while the daemon was away, of which nobody knows whether it arrived | sent again or dismissed |
+| **Message that may be lost** | open: see the open questions | sent again or dismissed |
 | **Child given up** | a child that kept crashing for the set time; its orchestrator gets one message that says so and why, beside this entry | the child is resumed, written to or closed; dismissed `[inferred]` |
 | **Notice** | unusual spending, very many children | dismissed |
 
@@ -77,3 +77,6 @@ tool would do may contain a secret; it is kept as the agent's program sent it an
 ## Open questions
 1. Does a question about the work have a time after which the orchestrator goes on by itself, or does it stay open? Proposed: it stays open, and the orchestrator
    goes on with something else, because no turn waits for it.
+2. What is a "message that may be lost" for? A message whose fate the program's adapter cannot tell is delivered (Runs, "Handing something over"), so for that reason none lies
+   here. What is left could be a message whose worker is closed before a next run took it. Proposed: look at what still raises the entry once
+   delivery is built, and if it is nothing, remove the kind with `resend`.

@@ -58,6 +58,12 @@ fn refused(why: &str) -> Failure {
     })
 }
 
+/// A start that does not go on because what a companion's guard would be judged by cannot be read at this moment: without that, nothing
+/// says that the run has its guards, so it is refused as a lost guard is, and the inbox says it.
+fn guard_unknown(why: &str) -> Failure {
+    refused(&format!("{}: {why}", worker_ports::GUARD_LOST))
+}
+
 /// What a lost guard of a companion says, when `failure` is that: the person is told in the inbox, as for any lost guard, and not only on
 /// this process's own output.
 pub(super) fn guard_lost(failure: &Failure) -> Option<String> {
@@ -100,9 +106,9 @@ pub(super) async fn start(host: &Host<'_>, order: &mut Order) -> Result<Held, Fa
         return Ok(Held::default());
     }
     let config = FileConfig::new(Arc::clone(&host.fs), host.places.root().to_owned());
-    let Ok(settings) = config.settings_read() else {
-        return Ok(Held::default());
-    };
+    let settings = config.settings_read().map_err(|_| {
+        guard_unknown("her settings cannot be read now, so it is not known which companions' hooks the run is to have")
+    })?;
     let role = loadout.role.clone();
     let leave_out = settings.leave_out_for(&role).to_vec();
     let folder = match loadout.library_folder.is_empty() {
@@ -150,8 +156,9 @@ pub(super) async fn start(host: &Host<'_>, order: &mut Order) -> Result<Held, Fa
         )
         .map_err(|why| refused(&why))?;
     let Some(given) = given else {
-        eprintln!("the library of {folder} cannot be read now, so the guidance of the companions is not given");
-        return Ok(held(Asked::default()));
+        return Err(guard_unknown(&format!(
+            "the library of {folder} cannot be read now, so what the companions bring, their hooks that can forbid something among it, cannot be given"
+        )));
     };
     let Some(guidance) = splice(&loadout.guidance, &given.plain, &given.guidance) else {
         eprintln!("the library of {folder} changed while the run began, so the guidance of the companions is not given at its start");

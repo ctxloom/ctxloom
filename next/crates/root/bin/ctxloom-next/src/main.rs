@@ -182,8 +182,7 @@ enum WorkerCommand {
 #[derive(Subcommand)]
 enum ProjectCommand {
     /// Shows what the project of this folder would run (what its roles may do, the servers, hooks and commands it brings), asks, and
-    /// keeps your yes in these settings with a digest of what you saw. A project that changed since is not trusted until the next
-    /// yes. Only you answer it: it needs your terminal, and no agent of ctxloom's can.
+    /// keeps your yes in these settings. The yes covers what the project brings later too, until you take it back. Only you answer it: it needs your terminal, and no agent of ctxloom's can.
     Trust,
 }
 

@@ -1,13 +1,12 @@
 //! What a project would run, shown to the person before they agree to it, and whether they have agreed to it as it is now.
 //!
-//! The yes is kept in ctxloom-next's own settings (`trust.projects`: the project's path and the digest of what was shown). A project
-//! counts as trusted only when its path is there **and** what it would run now has the digest it had then; one that changed since is
-//! untrusted again until the next yes. [inferred] The design says the agreement lasts "whatever those settings say later" and wants
-//! the difference shown "later"; the owner's brief for this step asks for the safe side, and that is built.
+//! The yes is kept in ctxloom-next's own settings (`trust.projects`: the project's path and the digest of what was shown, which is
+//! the record of the moment of the yes and is compared with nothing). A project counts as trusted when its path is there: the one yes
+//! covers what the project brings later too, until it is taken back (the owner's decision of 29 December). A project of which more
+//! program files are found than are read is not trusted, because something of it was never shown. [inferred]
 //!
 //! The path that is compared is the project's `.ctxloom` directory as the system resolves it (links followed). So a link to the project
-//! is the project; a moved folder, a copy and another worktree of the same repository are other paths, and are not trusted (they ask
-//! again). That is the safe side.
+//! is the project; a moved folder, a copy and another checkout of the same repository are other paths, and are not trusted.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -191,8 +190,8 @@ pub fn brought(inputs: &surface_ports::Inputs, program: &dyn engine_ports::Engin
     for skill in &inputs.skills {
         lines.push(format!("  skill {}", skill.name));
         for file in &skill.files {
-            // A file beside SKILL.md (a script it runs) is shown with a hash of its content: the digest of the yes holds it, so a changed
-            // script asks again. Its text is not shown: it can be long, and the hash is what a person compares.
+            // A file beside SKILL.md (a script it runs) is shown with a hash of its content, so that the record of the yes holds it. Its
+            // text is not shown: it can be long, and the hash is what a person compares.
             if file.path != "SKILL.md" {
                 lines.push(format!(
                     "    file {}/{} sha256 {}",
@@ -395,8 +394,8 @@ impl Libraries {
             .into_iter()
             .map(|line| format!("  program file {prefix}{line}"))
             .collect();
-        // A file that is no text for the agent and no settings (a script beside a skill) is held by its hash: the digest of the yes holds
-        // it, so a changed script asks again.
+        // A file that is no text for the agent and no settings (a script beside a skill) is shown with its hash, which the record of
+        // the yes holds.
         lines.extend(
             gathered
                 .hashes
@@ -584,15 +583,14 @@ impl Libraries {
         }
     }
 
-    /// Whether the person agreed to the project of `folder` as it is now: its path is among `trusted` and what it would run has the
-    /// digest it had when they said yes. A project that cannot be read is not trusted.
+    /// Whether the person agreed to the project of `folder`: its path is among `trusted`, whatever it would run now. A project that
+    /// cannot be read, or that holds more program files than are read, is not trusted.
     pub fn trusts(&self, folder: &Path, home: &Path, trusted: &[TrustedProject]) -> bool {
         self.trusts_at(folder, home, trusted, None)
     }
 
-    /// As [`Libraries::trusts`], for an agent that works in `working` (the folder itself when none is named): what was not shown to her,
-    /// the program's files of that folder and of those between it and the project's own, is not trusted. A yes counts when what is shown
-    /// now is what some yes of this project was said to.
+    /// As [`Libraries::trusts`], for an agent that works in `working` (the folder itself when none is named): the yes to the project
+    /// covers a subfolder and a worktree of it, whatever their files are; only what is not read of them (too many files) is not trusted.
     pub fn trusts_at(
         &self,
         folder: &Path,
@@ -610,9 +608,7 @@ impl Libraries {
         if shown.unread > 0 {
             return false;
         }
-        trusted
-            .iter()
-            .any(|t| Path::new(&t.path) == app.as_path() && t.digest == shown.digest)
+        trusted.iter().any(|t| Path::new(&t.path) == app.as_path())
     }
 }
 

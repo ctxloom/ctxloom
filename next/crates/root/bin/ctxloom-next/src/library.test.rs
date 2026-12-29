@@ -1020,3 +1020,34 @@ fn test_the_runner_makes_what_the_agent_is_given_from_the_files_as_they_are_when
     put(&bare.join("x"), "");
     assert!(libraries.launch_surfaces("scribe", &bare, true).is_none());
 }
+
+#[test]
+fn test_servers_that_are_all_given_are_one_line_and_one_that_is_not_has_a_line_of_its_own() {
+    let dir = TestDir::new("library-short-notes");
+    let folder = bringing(dir.path());
+    let bundle = folder.join(".ctxloom/content/bundles/v2/project");
+    put(&bundle.join("mcp/docs.yaml"), "command: docs\n");
+    put(&bundle.join("mcp/more.yaml"), "command: more\n");
+    let Ok(Found::Yes(got)) = admitted(&libraries(dir.path()), "scribe", &folder, false) else {
+        panic!("refused");
+    };
+    let servers: Vec<&String> = got.notes.iter().filter(|n| n.contains("server")).collect();
+    assert_eq!(servers.len(), 1, "{:?}", got.notes);
+    assert!(servers[0].contains("docs, more, search") && servers[0].contains("are given"));
+    // One that cannot work (it names a secret that no file holds) is said by itself, and the rest stay one line.
+    put(
+        &bundle.join("mcp/more.yaml"),
+        "command: more\nenv:\n  TOKEN: ${secret:env.TOKEN}\n",
+    );
+    let Ok(Found::Yes(got)) = admitted(&libraries(dir.path()), "scribe", &folder, false) else {
+        panic!("refused");
+    };
+    let servers: Vec<&String> = got.notes.iter().filter(|n| n.contains("server")).collect();
+    assert_eq!(servers.len(), 2, "{:?}", got.notes);
+    assert!(servers
+        .iter()
+        .any(|n| n.contains("docs, search") && n.contains("are given")));
+    assert!(servers
+        .iter()
+        .any(|n| n.contains("more") && n.contains("env.TOKEN")));
+}

@@ -256,6 +256,7 @@ impl Libraries {
     /// crash) is refused as a new one is: the daemon tells the person in the inbox.
     fn bring(
         &self,
+        library: &Library,
         (role, file): (&str, &str),
         materials: &Materials,
         loadout: &mut loadout::Loadout,
@@ -264,7 +265,8 @@ impl Libraries {
     ) -> Result<Option<ProjectSwitch>, Refusal> {
         let switch = ProjectSwitch::needed(self.program(), trust)
             .map_err(|e| invalid(role, file, "agents", &crate::messages::say(&e)))?;
-        let carried = crate::brings::carried(self.program(), materials, loadout, trust);
+        let carried =
+            crate::brings::carried(self.program(), library, materials, loadout, trust, false);
         if let GuardVerdict::Refuse(lost) = engine_ports::judge_guards(
             role,
             &carried.answers,
@@ -301,9 +303,11 @@ impl Libraries {
         let mut loadout = crate::gives::loadout_of(&materials);
         Some(crate::brings::carried(
             self.program(),
+            &library,
             &materials,
             &mut loadout,
             trusted,
+            true,
         ))
     }
 
@@ -371,6 +375,7 @@ impl Libraries {
             return Err(invalid(role, &file, "agents", &fatal.text));
         }
         let switch = self.bring(
+            &library,
             (role, &file),
             &materials,
             &mut gives.loadout,
@@ -502,13 +507,42 @@ fn refuse_mode(
 /// What the start says of what the role brings: each command, skill, server and hook, given or not, and why; whatever else is not simply
 /// given; and that the program is started without the project's own settings, where it is.
 fn bringing_notes(items: &[loadout::Item], switch: Option<&ProjectSwitch>) -> Vec<String> {
-    let mut notes: Vec<String> = items
-        .iter()
-        .filter(|item| {
-            item.state != loadout::State::LeftOut && (item.is_said() || brings_something(item.kind))
-        })
-        .map(loadout::Item::say)
-        .collect();
+    // What is simply given is one line for each kind (`the servers search and docs are given`); what is not given, or is said for another
+    // reason, has a line of its own.
+    let simply_given = |item: &&loadout::Item| {
+        brings_something(item.kind) && item.state == loadout::State::Given && !item.is_said()
+    };
+    let mut notes: Vec<String> = Vec::new();
+    for kind in [
+        loadout::Kind::Command,
+        loadout::Kind::Skill,
+        loadout::Kind::Server,
+        loadout::Kind::Hook,
+    ] {
+        let names: Vec<&str> = items
+            .iter()
+            .filter(simply_given)
+            .filter(|item| item.kind == kind)
+            .map(|item| item.name.as_str())
+            .collect();
+        match names.as_slice() {
+            [] => {}
+            [one] => notes.push(format!("the {} {one} is given", kind.word())),
+            many => notes.push(format!(
+                "the {}s {} are given",
+                kind.word(),
+                many.join(", ")
+            )),
+        }
+    }
+    notes.extend(
+        items
+            .iter()
+            .filter(|item| {
+                item.state != loadout::State::LeftOut && !simply_given(item) && item.is_said()
+            })
+            .map(loadout::Item::say),
+    );
     if let Some(switch) = switch {
         notes.push(format!(
             "the project is not trusted, so {PROGRAM} is started without the project's own settings ({}): see what it would run and say yes with `ctxloom-next project trust`",

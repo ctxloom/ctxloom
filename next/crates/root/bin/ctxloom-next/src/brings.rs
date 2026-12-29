@@ -6,7 +6,7 @@
 
 use engine_ports::{AuthoredHook, Brings, Carried, Engine, ItemKind, Named, Reason as Gap};
 use library::catalog::{Catalog, Entry};
-use library_application::Materials;
+use library_application::{Library, Materials};
 use loadout::{Item, Kind, Loadout, Reason, State};
 use surface_ports::{Command, Hook, McpServer, Skill, SkillFile};
 
@@ -78,17 +78,77 @@ fn skill_of(entry: &Entry, name: &str) -> Option<Skill> {
     })
 }
 
-/// A server as its file says it. One that the running session serves itself has nothing to register.
-fn server_of(entry: &Entry, name: &str) -> Option<McpServer> {
+/// A server as its file says it. One that the running session serves itself has nothing to register. With `secrets` (the runner that
+/// launches), the values that its secrets file holds are put where its entry has their references; without, the references stay.
+fn server_of(entry: &Entry, name: &str, secrets: Option<&Library>) -> Option<McpServer> {
     let server = entry.bundle.mcp.get(name)?;
+    let overlay = secrets
+        .and_then(|library| library.server_secrets(&entry.name, name).ok().flatten())
+        .unwrap_or_default();
+    let valued = |map: &std::collections::BTreeMap<String, String>, kind: &str| {
+        map.iter()
+            .map(|(key, value)| {
+                // The reference names `<map>.<name>`; what stands for it is the file's value, if the file has it.
+                let value = match secrets {
+                    Some(_) => library::mcp_secrets::resolve_value(value, &overlay),
+                    None => value.clone(),
+                };
+                let _ = kind;
+                (key.clone(), value)
+            })
+            .collect()
+    };
     server.served_by.is_empty().then(|| McpServer {
         name: name.to_owned(),
         command: server.command.clone(),
         args: server.args.clone(),
-        env: server.env.clone(),
+        env: valued(&server.env, "env"),
         url: server.url.clone(),
-        headers: server.headers.clone(),
+        headers: valued(&server.headers, "headers"),
     })
+}
+
+/// The names (`env.TOKEN`) that a server's entry takes from its secrets file, in the order they stand.
+fn references_of(server: &library::model::McpServer) -> Vec<String> {
+    let names = |map: &std::collections::BTreeMap<String, String>| -> Vec<String> {
+        map.values()
+            .filter_map(|value| {
+                value
+                    .strip_prefix(library::mcp_secrets::REFERENCE)
+                    .and_then(|rest| rest.strip_suffix('}'))
+                    .map(str::to_owned)
+            })
+            .collect()
+    };
+    [names(&server.env), names(&server.headers)].concat()
+}
+
+/// A server whose entry names a secret that its secrets file does not hold cannot work: it is not given, and says which name is missing.
+/// Only names are read here, never a value that leaves this function.
+fn mark_missing_secrets(library: &Library, materials: &Materials, loadout: &mut Loadout) {
+    for item in &mut loadout.items {
+        if item.kind != Kind::Server || item.state != State::Given {
+            continue;
+        }
+        let Some(entry) = entry_of(&materials.catalog, item) else {
+            continue;
+        };
+        let Some(server) = entry.bundle.mcp.get(&item.name) else {
+            continue;
+        };
+        let held = library
+            .server_secrets(&entry.name, &item.name)
+            .ok()
+            .flatten()
+            .unwrap_or_default();
+        if let Some(name) = references_of(server)
+            .into_iter()
+            .find(|name| !held.contains_key(name))
+        {
+            item.state = State::Missing;
+            item.reason = Reason::SecretMissing { name };
+        }
+    }
 }
 
 /// A hook of a bundle, named `<moment>/<name>`. Whether its failure forbids is the author's to say, and a bundle has no key for it yet:
@@ -117,7 +177,11 @@ fn hook_of(entry: &Entry, name: &str) -> Option<AuthoredHook> {
 
 /// The lists for the items of `loadout` that are given, in the order they are given. An item that the library no longer has (the files
 /// changed since the loadout was made) is left out of the lists, and so not given.
-pub(crate) fn brings_of(materials: &Materials, loadout: &Loadout) -> Brings {
+pub(crate) fn brings_of(
+    materials: &Materials,
+    loadout: &Loadout,
+    secrets: Option<&Library>,
+) -> Brings {
     let catalog = &materials.catalog;
     let mut brings = Brings::default();
     for item in loadout.given() {
@@ -137,7 +201,7 @@ pub(crate) fn brings_of(materials: &Materials, loadout: &Loadout) -> Brings {
                 }
             }
             Kind::Server => {
-                if let Some(server) = server_of(entry, &item.name) {
+                if let Some(server) = server_of(entry, &item.name, secrets) {
                     brings.servers.push(Named::new(&id, server));
                 }
             }
@@ -175,17 +239,22 @@ fn mark_gaps(loadout: &mut Loadout, carried: &Carried) {
 }
 
 /// What `program` is given of what the role brings: servers and hooks held back unless `trusted`, the lists made, the program asked
-/// (`carry`), and each item that is not given marked with the reason. The answer holds what rides the launch.
+/// (`carry`), and each item that is not given marked with the reason. The answer holds what rides the launch. `launching` is the runner
+/// that starts the agent: only there the values of a server's secrets file are put into its entry (never in the daemon, which only
+/// asks whether the file holds the names).
 pub(crate) fn carried(
     program: &dyn Engine,
+    library: &Library,
     materials: &Materials,
     loadout: &mut Loadout,
     trusted: bool,
+    launching: bool,
 ) -> Carried {
     if !trusted {
         hold_back(loadout);
     }
-    let carried = program.carry(&brings_of(materials, loadout));
+    mark_missing_secrets(library, materials, loadout);
+    let carried = program.carry(&brings_of(materials, loadout, launching.then_some(library)));
     mark_gaps(loadout, &carried);
     carried
 }

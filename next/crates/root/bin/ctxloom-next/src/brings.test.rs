@@ -89,6 +89,23 @@ fn gathered(dir: &Path) -> (Materials, Loadout) {
     (materials, loadout)
 }
 
+fn gathered_with_library(dir: &Path) -> (library_application::Library, Materials, Loadout) {
+    let folder = match dir.join("project/.ctxloom").exists() {
+        true => dir.join("project"),
+        false => project(dir),
+    };
+    let libraries = libraries(dir);
+    let (library, _) = libraries
+        .open(&folder, &libraries.home_for(""))
+        .expect("a library");
+    let materials = library
+        .materials(&flags(), "scribe")
+        .result
+        .expect("materials");
+    let loadout = crate::gives::gives(&materials, &BTreeMap::new()).loadout;
+    (library, materials, loadout)
+}
+
 fn state_of(loadout: &Loadout, kind: Kind, name: &str) -> State {
     loadout
         .items
@@ -102,7 +119,7 @@ fn state_of(loadout: &Loadout, kind: Kind, name: &str) -> State {
 fn test_every_kind_a_role_brings_is_made_into_the_lists_in_the_order_given() {
     let dir = TestDir::new("brings-lists");
     let (materials, loadout) = gathered(dir.path());
-    let brings = super::brings_of(&materials, &loadout);
+    let brings = super::brings_of(&materials, &loadout, None);
     let ids = |names: Vec<&String>| names.into_iter().cloned().collect::<Vec<_>>();
     assert_eq!(brings.commands.len(), 1, "{brings:?}");
     assert_eq!(brings.commands[0].item.name, "project/build");
@@ -143,8 +160,15 @@ fn test_every_kind_a_role_brings_is_made_into_the_lists_in_the_order_given() {
 #[test]
 fn test_what_a_role_brings_is_given_in_a_trusted_project_and_the_surfaces_hold_it() {
     let dir = TestDir::new("brings-trusted");
-    let (materials, mut loadout) = gathered(dir.path());
-    let carried = super::carried(&Claude::new(), &materials, &mut loadout, true);
+    let (library, materials, mut loadout) = gathered_with_library(dir.path());
+    let carried = super::carried(
+        &Claude::new(),
+        &library,
+        &materials,
+        &mut loadout,
+        true,
+        false,
+    );
     assert!(carried.not_given().is_empty(), "{:?}", carried.answers);
     let inputs = &carried.surfaces.0;
     assert_eq!(
@@ -167,8 +191,15 @@ fn test_what_a_role_brings_is_given_in_a_trusted_project_and_the_surfaces_hold_i
 fn test_in_a_project_that_is_not_trusted_servers_and_hooks_are_held_back_and_named_and_the_rest_is_given(
 ) {
     let dir = TestDir::new("brings-untrusted");
-    let (materials, mut loadout) = gathered(dir.path());
-    let carried = super::carried(&Claude::new(), &materials, &mut loadout, false);
+    let (library, materials, mut loadout) = gathered_with_library(dir.path());
+    let carried = super::carried(
+        &Claude::new(),
+        &library,
+        &materials,
+        &mut loadout,
+        false,
+        false,
+    );
     let inputs = &carried.surfaces.0;
     assert!(
         inputs.mcp.is_empty() && inputs.hooks.is_empty(),
@@ -201,8 +232,15 @@ fn test_a_server_the_program_cannot_take_is_not_given_with_the_reason() {
     // Named like the program's own server, which that one replaces; and one that has neither a command nor a URL.
     put(&own.join("mcp/ctxloom.yaml"), "command: other\n");
     put(&own.join("mcp/empty.yaml"), "notes: nothing to run\n");
-    let (materials, mut loadout) = gathered(dir.path());
-    let carried = super::carried(&Claude::new(), &materials, &mut loadout, true);
+    let (library, materials, mut loadout) = gathered_with_library(dir.path());
+    let carried = super::carried(
+        &Claude::new(),
+        &library,
+        &materials,
+        &mut loadout,
+        true,
+        false,
+    );
     let gap = |name: &str| {
         loadout
             .items
@@ -235,9 +273,16 @@ fn test_a_server_the_program_cannot_take_is_not_given_with_the_reason() {
 #[test]
 fn test_no_value_of_a_server_a_hook_or_a_skill_is_in_what_is_said_of_the_lists() {
     let dir = TestDir::new("brings-secret");
-    let (materials, mut loadout) = gathered(dir.path());
-    let brings = super::brings_of(&materials, &loadout);
-    let carried = super::carried(&Claude::new(), &materials, &mut loadout, true);
+    let (library, materials, mut loadout) = gathered_with_library(dir.path());
+    let brings = super::brings_of(&materials, &loadout, None);
+    let carried = super::carried(
+        &Claude::new(),
+        &library,
+        &materials,
+        &mut loadout,
+        true,
+        false,
+    );
     // The lists, the answer's surfaces and the items (which are what is recorded and said) name items and show no value.
     let shown = format!("{brings:?} {carried:?} {:?}", loadout.items);
     assert!(!shown.contains(SECRET), "{shown}");
@@ -255,8 +300,15 @@ fn test_no_value_of_a_server_a_hook_or_a_skill_is_in_what_is_said_of_the_lists()
 #[test]
 fn test_hooks_of_one_moment_from_two_bundles_are_all_in_the_programs_hooks_file() {
     let dir = TestDir::new("brings-prepare");
-    let (materials, mut loadout) = gathered(dir.path());
-    let carried = super::carried(&Claude::new(), &materials, &mut loadout, true);
+    let (library, materials, mut loadout) = gathered_with_library(dir.path());
+    let carried = super::carried(
+        &Claude::new(),
+        &library,
+        &materials,
+        &mut loadout,
+        true,
+        false,
+    );
     let program = Claude::new();
     let prepared = engine_ports::Engine::prepare(
         &program,
@@ -289,4 +341,90 @@ fn test_hooks_of_one_moment_from_two_bundles_are_all_in_the_programs_hooks_file(
             && files.iter().any(|f| f.contains("skills/")),
         "{files:?}"
     );
+}
+
+/// The server `search` names its token by reference, as a bundle with a secrets file keeps it.
+fn with_a_secret_reference(dir: &Path) {
+    let own = dir.join("project/.ctxloom/content/bundles/v2/project");
+    put(
+        &own.join("mcp/search.yaml"),
+        "command: search\nenv:\n  TOKEN: ${secret:env.TOKEN}\n",
+    );
+}
+
+#[test]
+fn test_a_secret_is_put_back_where_the_agent_is_launched_and_nowhere_else() {
+    let dir = TestDir::new("brings-overlay");
+    let (_, _) = gathered(dir.path());
+    with_a_secret_reference(dir.path());
+    put(
+        &dir.path()
+            .join("project/.ctxloom/secrets/project/search.yaml"),
+        &format!("env:\n  TOKEN: {SECRET}\n"),
+    );
+    let (library, materials, mut loadout) = gathered_with_library(dir.path());
+    // The daemon judges the start and never holds a value: the reference stays where it is.
+    let judged = super::carried(
+        &Claude::new(),
+        &library,
+        &materials,
+        &mut loadout,
+        true,
+        false,
+    );
+    assert_eq!(state_of(&loadout, Kind::Server, "search"), State::Given);
+    assert_eq!(judged.surfaces.0.mcp[0].env["TOKEN"], "${secret:env.TOKEN}");
+    // The runner that launches has the value from the file, and only in what rides the launch.
+    let mut launched = loadout.clone();
+    let carried = super::carried(
+        &Claude::new(),
+        &library,
+        &materials,
+        &mut launched,
+        true,
+        true,
+    );
+    assert_eq!(carried.surfaces.0.mcp[0].env["TOKEN"], SECRET);
+    let shown = format!("{carried:?} {:?} {:?}", launched.items, judged);
+    assert!(!shown.contains(SECRET), "{shown}");
+}
+
+#[test]
+fn test_a_server_whose_secret_is_not_in_its_file_is_not_given_and_says_which_name() {
+    let dir = TestDir::new("brings-no-overlay");
+    let (_, _) = gathered(dir.path());
+    with_a_secret_reference(dir.path());
+    for overlay in [None, Some("env:\n  OTHER: x\n")] {
+        let secrets = dir
+            .path()
+            .join("project/.ctxloom/secrets/project/search.yaml");
+        if let Some(text) = overlay {
+            put(&secrets, text);
+        }
+        let (library, materials, mut loadout) = gathered_with_library(dir.path());
+        let carried = super::carried(
+            &Claude::new(),
+            &library,
+            &materials,
+            &mut loadout,
+            true,
+            false,
+        );
+        let item = loadout
+            .items
+            .iter()
+            .find(|i| i.kind == Kind::Server && i.name == "search")
+            .expect("the item");
+        assert_eq!(
+            (item.state, item.reason.clone()),
+            (
+                State::Missing,
+                Reason::SecretMissing {
+                    name: "env.TOKEN".to_owned()
+                }
+            ),
+            "{overlay:?}"
+        );
+        assert!(carried.surfaces.0.mcp.is_empty());
+    }
 }

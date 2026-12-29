@@ -118,6 +118,11 @@ pub enum Reason {
     ReplacedByOwn {
         name: String,
     },
+    /// A server whose entry names a secret (`env.TOKEN`) that its secrets file does not hold, or has no file: it cannot work, so it is
+    /// not given.
+    SecretMissing {
+        name: String,
+    },
 }
 
 impl Reason {
@@ -134,6 +139,7 @@ impl Reason {
             Reason::NoSuchTool { .. } => "no_such_tool",
             Reason::ServerWithoutCommandOrUrl => "server_empty",
             Reason::ReplacedByOwn { .. } => "replaced_by_own",
+            Reason::SecretMissing { .. } => "secret_missing",
         }
     }
 
@@ -144,7 +150,7 @@ impl Reason {
             Reason::Claimed { held_by } => held_by,
             Reason::NoSuchMoment { moment } => moment,
             Reason::NoSuchTool { tool } => tool,
-            Reason::ReplacedByOwn { name } => name,
+            Reason::ReplacedByOwn { name } | Reason::SecretMissing { name } => name,
             _ => "",
         }
     }
@@ -168,6 +174,9 @@ impl Reason {
             },
             "server_empty" => Reason::ServerWithoutCommandOrUrl,
             "replaced_by_own" => Reason::ReplacedByOwn {
+                name: arg.to_owned(),
+            },
+            "secret_missing" => Reason::SecretMissing {
                 name: arg.to_owned(),
             },
             _ => Reason::None,
@@ -229,6 +238,9 @@ impl Item {
         };
         match (&self.state, &self.reason) {
             (State::Missing, Reason::NoCarrier) => format!("{what}: no fragment carries it"),
+            (State::Missing, Reason::SecretMissing { name }) => {
+                format!("{what}{of} is not given: its secrets file does not hold {name}")
+            }
             (State::Missing, Reason::Claimed { held_by }) => {
                 format!("{what}{of} is not given: the bundle {held_by} brings a server of that name too")
             }

@@ -343,6 +343,9 @@ fn the_words_that_are_stored_come_back_as_the_same_kind_state_and_reason() {
         Reason::ReplacedByOwn {
             name: "ctxloom".into(),
         },
+        Reason::SecretMissing {
+            name: "env.TOKEN".into(),
+        },
     ] {
         assert_eq!(Reason::from_parts(reason.word(), reason.arg()), reason);
     }
@@ -378,6 +381,17 @@ fn an_item_that_the_program_cannot_carry_says_why() {
     })
     .say()
     .contains("ctxloom"));
+    let missing = Item {
+        state: State::Missing,
+        ..item(Reason::SecretMissing {
+            name: "env.TOKEN".into(),
+        })
+    };
+    assert!(
+        missing.say().contains("env.TOKEN") && missing.say().contains("secrets"),
+        "{}",
+        missing.say()
+    );
     // A held back item says how it is let in.
     let held = Item {
         state: State::HeldBack,

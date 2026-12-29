@@ -19,6 +19,7 @@ pub mod default_title;
 pub mod default_watch_runner;
 mod facts;
 pub mod items;
+pub mod judge;
 pub mod keeper;
 pub mod open_text;
 pub mod ports;

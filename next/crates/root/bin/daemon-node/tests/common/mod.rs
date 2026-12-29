@@ -254,6 +254,12 @@ pub struct FakeConfig {
     /// What the library says now of what the roles give: the fragment `testing` is gone from it, or a guard cannot be carried.
     pub testing_gone: AtomicBool,
     pub guard_lost: AtomicBool,
+    /// The role's prompts-off refusal, as the library gives it where the person's setting does not allow a role with its prompts off.
+    pub refuse_prompts_off: AtomicBool,
+    /// How many of the next asks for a role find its library unreadable (a file half written): each answers an error, then it reads.
+    pub unreadable: std::sync::atomic::AtomicUsize,
+    /// How many times a role was asked for.
+    pub admits: std::sync::atomic::AtomicUsize,
     /// The model that makes titles: none unless a test names one, so that the other tests see no call.
     pub title_model: Mutex<String>,
     /// The folders that roles were asked for in, in order: where the daemon looked for each library.
@@ -297,6 +303,25 @@ impl Config for FakeConfig {
 
     fn admit(&self, role: &str, folder: &std::path::Path) -> Result<Admitted, Refusal> {
         self.asked_in.lock().unwrap().push(folder.to_path_buf());
+        self.admits.fetch_add(1, Ordering::SeqCst);
+        if self
+            .unreadable
+            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+            .is_ok()
+        {
+            return Err(Refusal::RoleInvalid {
+                role: role.to_owned(),
+                file: "config.yaml".to_owned(),
+                key: "library".to_owned(),
+                allowed: Vec::new(),
+                problem: "library-unreadable: the file is half written".to_owned(),
+            });
+        }
+        if self.refuse_prompts_off.load(Ordering::SeqCst) {
+            return Err(Refusal::PromptsOff {
+                role: role.to_owned(),
+            });
+        }
         if self.guard_lost.load(Ordering::SeqCst) && role != "bold" {
             return Err(Refusal::RoleInvalid {
                 role: role.to_owned(),
@@ -729,6 +754,9 @@ impl World {
                 trusted: AtomicBool::new(false),
                 testing_gone: AtomicBool::new(false),
                 guard_lost: AtomicBool::new(false),
+                refuse_prompts_off: AtomicBool::new(false),
+                unreadable: std::sync::atomic::AtomicUsize::new(0),
+                admits: std::sync::atomic::AtomicUsize::new(0),
                 title_model: Mutex::new(String::new()),
                 asked_in: Mutex::default(),
             }),

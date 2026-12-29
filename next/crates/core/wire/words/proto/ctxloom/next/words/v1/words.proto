@@ -101,6 +101,9 @@ enum Ending {
   // The run did not go on: a hook that can forbid something, which the role's program cannot carry, would have been lost. Nothing starts
   // until the person has dealt with it (an addition).
   ENDING_GUARD_LOST = 63;
+  // The run did not go on: the role is refused at this start for a reason that is no lost guard (the person's setting no longer allows its
+  // prompts off, the library cannot be read, a role that is gone). Nothing starts until the person has dealt with it (an addition).
+  ENDING_START_REFUSED = 64;
 }
 
 // How a turn ended.

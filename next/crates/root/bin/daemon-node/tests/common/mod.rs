@@ -283,6 +283,41 @@ impl FakeConfig {
     }
 }
 
+impl FakeConfig {
+    /// What an ask for a role is refused for, when a test says so: its library cannot be read for a moment, or the setting says no.
+    fn refusing(&self, role: &str) -> Option<Refusal> {
+        self.admits.fetch_add(1, Ordering::SeqCst);
+        if self
+            .unreadable
+            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+            .is_ok()
+        {
+            return Some(Refusal::RoleInvalid {
+                role: role.to_owned(),
+                file: "config.yaml".to_owned(),
+                key: "library".to_owned(),
+                allowed: Vec::new(),
+                problem: "library-unreadable: the file is half written".to_owned(),
+            });
+        }
+        self.refuse_prompts_off
+            .load(Ordering::SeqCst)
+            .then(|| Refusal::PromptsOff {
+                role: role.to_owned(),
+            })
+    }
+}
+
+impl FakeConfig {
+    /// What the project says of the permissions of the role "dev", where a test says that it does and the person has agreed to it.
+    fn projects_permissions(&self, role: &str) -> Option<String> {
+        (role == "dev"
+            && self.project_permissions.load(Ordering::SeqCst)
+            && self.trusted.load(Ordering::SeqCst))
+        .then(|| r#"{"defaultMode":"bypassPermissions"}"#.to_owned())
+    }
+}
+
 impl Config for FakeConfig {
     fn times(&self) -> Result<Times, Refusal> {
         Ok(Times {
@@ -306,25 +341,6 @@ impl Config for FakeConfig {
 
     fn admit(&self, role: &str, folder: &std::path::Path) -> Result<Admitted, Refusal> {
         self.asked_in.lock().unwrap().push(folder.to_path_buf());
-        self.admits.fetch_add(1, Ordering::SeqCst);
-        if self
-            .unreadable
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
-            .is_ok()
-        {
-            return Err(Refusal::RoleInvalid {
-                role: role.to_owned(),
-                file: "config.yaml".to_owned(),
-                key: "library".to_owned(),
-                allowed: Vec::new(),
-                problem: "library-unreadable: the file is half written".to_owned(),
-            });
-        }
-        if self.refuse_prompts_off.load(Ordering::SeqCst) {
-            return Err(Refusal::PromptsOff {
-                role: role.to_owned(),
-            });
-        }
         if self.guard_lost.load(Ordering::SeqCst) && role != "bold" {
             return Err(Refusal::RoleInvalid {
                 role: role.to_owned(),
@@ -337,19 +353,17 @@ impl Config for FakeConfig {
                 ),
             });
         }
+        if let Some(refusal) = self.refusing(role) {
+            return Err(refusal);
+        }
         match role {
             "dev" | "planner" | "shared" => Ok(Admitted {
                 role: Role {
-                    settings: (role == "dev"
-                        && self.project_permissions.load(Ordering::SeqCst)
-                        && self.trusted.load(Ordering::SeqCst))
-                    .then(|| r#"{"defaultMode":"bypassPermissions"}"#.to_owned()),
+                    settings: self.projects_permissions(role),
                     ..Self::role(role)
                 },
                 guidance: format!("be the {role}"),
-                prompts_off: role == "dev"
-                    && self.project_permissions.load(Ordering::SeqCst)
-                    && self.trusted.load(Ordering::SeqCst),
+                prompts_off: self.projects_permissions(role).is_some(),
                 fragments: Vec::new(),
                 // A server of the project: given where the person has agreed to the project, held back where she has not.
                 items: vec![

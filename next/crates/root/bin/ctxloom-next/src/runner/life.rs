@@ -258,7 +258,7 @@ const JUDGED_AGAIN: usize = 3;
 /// What the daemon says to start, and the files say the same of what can run or forbid.
 pub(super) enum Asked {
     Nothing,
-    Order(runner_wire::wire::Order),
+    Order(Box<runner_wire::wire::Order>),
     /// The files differed from the judgement every time it was asked: each difference of the last.
     Changed(Vec<String>),
 }
@@ -277,7 +277,7 @@ async fn ask_judged(
             return Ok(Asked::Nothing);
         };
         match differences(&order) {
-            None => return Ok(Asked::Order(order)),
+            None => return Ok(Asked::Order(Box::new(order))),
             Some(changes) => last = changes,
         }
     }
@@ -423,6 +423,30 @@ async fn tell_damaged(
         {
             Ok(_) | Err(AskError::Refused(_)) => return,
             Err(_) => until_daemon(hearing).await,
+        }
+    }
+}
+
+/// The order for this run, as the daemon judged it and the files still are: none where the daemon says that there is nothing to start. A
+/// start whose files changed under the judgement every time is told to the person and fails.
+async fn ordered(
+    host: &Host<'_>,
+    args: &Args,
+    asks: &dyn RunnerAsks,
+    hearing: &mut Listener,
+) -> Result<Option<Order>, Failure> {
+    match ask_judged(asks, hearing, &args.run, &|order| differences(host, order)).await? {
+        Asked::Order(order) => Ok(Some(*order)),
+        Asked::Nothing => Ok(None),
+        Asked::Changed(changes) => {
+            tell_changed(asks, hearing, args, &changes).await;
+            Err(failed(
+                "what the role brings",
+                format!(
+                    "the files changed after the daemon judged them, each time it was asked again: {}",
+                    changes.join("; ")
+                ),
+            ))
         }
     }
 }
@@ -1412,23 +1436,8 @@ async fn go(args: Args, host: Host<'_>) -> Result<Ended, Failure> {
 
     settle_first(&host, &args, &nats, &names, &mut hearing, asks.as_ref()).await?;
 
-    let order = match ask_judged(asks.as_ref(), &mut hearing, &args.run, &|order| {
-        differences(&host, order)
-    })
-    .await?
-    {
-        Asked::Order(order) => order,
-        Asked::Nothing => return Ok(Ended::nothing()),
-        Asked::Changed(changes) => {
-            tell_changed(asks.as_ref(), &mut hearing, &args, &changes).await;
-            return Err(failed(
-                "what the role brings",
-                format!(
-                    "the files changed after the daemon judged them, each time it was asked again: {}",
-                    changes.join("; ")
-                ),
-            ));
-        }
+    let Some(order) = ordered(&host, &args, asks.as_ref(), &mut hearing).await? else {
+        return Ok(Ended::nothing());
     };
 
     // This run's own store, with the reactors that act in it.

@@ -22,9 +22,9 @@ fn the_files_that_can_hold_a_secret_go_and_the_others_and_a_missing_one_are_no_m
     }
     clear_secret_files(fs.as_ref(), dir.path());
     for file in SECRET_FILES {
-        assert!(!dir.path().join(file).exists(), "{file}");
+        assert!(!fs.exists(&dir.path().join(file)).unwrap(), "{file}");
     }
-    assert!(dir.path().join("settings.json").exists());
+    assert!(fs.exists(&dir.path().join("settings.json")).unwrap());
     // Again, with nothing there.
     clear_secret_files(fs.as_ref(), dir.path());
 }

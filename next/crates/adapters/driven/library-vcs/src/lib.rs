@@ -4,8 +4,8 @@
 //! control: a repository is ctxloom's own only if ctxloom made it (its own git config says `ctxloom.owned`) and the library's folder is
 //! its root. Anywhere else nothing is committed.
 //!
-//! The git calls run no hook, no filter and no watcher of a repository: the hooks path is the null device, the file system monitor is
-//! off, and what is committed is made from the bytes that the change wrote, stored with `--no-filters` in an index of its own, so a
+//! The git calls run no hook, no filter and no watcher of a repository: the runner is the contained one of `git-cli` (the one policy of
+//! every git call of ctxloom-next), and what is committed is made from the bytes that the change wrote, stored with `--no-filters` in an index of its own, so a
 //! `.gitattributes` or a config of the repository can run nothing of the user's. Nothing is signed.
 
 use std::fmt;
@@ -84,7 +84,7 @@ impl LibraryVcs {
     pub fn new(fs: Arc<dyn Fs>, env: Arc<EnvSnapshot>) -> LibraryVcs {
         LibraryVcs {
             fs,
-            runner: Runner::new("git", Duration::from_secs(30), env),
+            runner: Runner::new("git", Duration::from_secs(30), env).contained(),
         }
     }
 
@@ -105,19 +105,9 @@ impl LibraryVcs {
         args: &[&str],
         (extra, stdin): (&[(std::ffi::OsString, std::ffi::OsString)], Option<&[u8]>),
     ) -> Result<String, VcsError> {
-        let hooks = format!("core.hooksPath={}", Self::no_hooks());
-        let mut full: Vec<&str> = vec![
-            "-c",
-            hooks.as_str(),
-            "-c",
-            "core.fsmonitor=false",
-            "-c",
-            "core.untrackedCache=false",
-            "-c",
-            "commit.gpgsign=false",
-            "-c",
-            "core.attributesFile=/dev/null",
-        ];
+        // The policy of every git call (no hook, watcher, filter, signing, pager...) is the runner's: `Runner::contained`. What is the
+        // library's own: no attributes of the person's, and no configuration of the person or the system (below).
+        let mut full: Vec<&str> = vec!["-c", "core.attributesFile=/dev/null"];
         full.extend(args);
         // No git config of the user or of the system counts: what ctxloom commits is made by ctxloom's own rules.
         let mut env: Vec<(std::ffi::OsString, std::ffi::OsString)> = extra.to_vec();

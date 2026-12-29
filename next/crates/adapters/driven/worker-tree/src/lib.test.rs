@@ -985,6 +985,57 @@ fn the_hooks_and_the_commands_of_a_repository_never_run() {
     );
 }
 
+// A filter that an attribute of the repository selects and its configuration names: plain git runs it, the daemon's git never does.
+#[test]
+fn a_filter_and_a_converter_of_a_repository_never_run_and_plain_git_runs_them() {
+    let w = world();
+    let proj = w.project();
+    let marks = w.dir("marks");
+    let program = |name: &str| {
+        let path = w.root.path().join(name);
+        let text = format!("#!/bin/sh\necho {name} >> '{}/ran'\ncat\n", marks.display());
+        w.fs.write_atomic(&path, text.as_bytes(), Perms::Exact(Mode::DIR))
+            .unwrap();
+        path.to_string_lossy().into_owned()
+    };
+    w.put(&proj.join(".gitattributes"), "*.txt filter=spy diff=spy\n");
+    for (key, value) in [
+        ("filter.spy.clean", program("clean")),
+        ("filter.spy.smudge", program("smudge")),
+        ("filter.spy.required", "true".to_owned()),
+        ("diff.spy.textconv", program("textconv")),
+    ] {
+        w.run(&proj, &["config", key, &value]);
+    }
+    w.commit_all(&proj, "with a filter");
+    let ran = || w.fs.exists(&marks.join("ran")).unwrap();
+    let _ = w.fs.remove_file(&marks.join("ran"));
+
+    // The control: a person's git, in the same repository, on the same files, runs the filter.
+    w.run(&proj, &["worktree", "add", "-q", "../control"]);
+    w.put(&proj.join("a.txt"), "changed\n");
+    w.run(&proj, &["hash-object", "a.txt"]);
+    assert!(
+        ran(),
+        "plain git did not run the filter: this test proves nothing"
+    );
+    let _ = w.fs.remove_file(&marks.join("ran"));
+    w.put(&proj.join("a.txt"), "a\n");
+
+    let site = w.site(AMBER, &proj);
+    let t = w.tree(&site);
+    w.put(&t.folder.join("a.txt"), "changed in the tree\n");
+    w.put(&t.folder.join("b.txt"), "new\n");
+    let _ = w.trees.close(&site).unwrap();
+    let _ = w.trees.close_with(&site, &IgnoredRule::default()).unwrap();
+
+    assert!(
+        !ran(),
+        "a filter of the repository ran in the daemon's git: {}",
+        w.fs.read_to_string(&marks.join("ran")).unwrap_or_default()
+    );
+}
+
 #[test]
 fn the_daemons_environment_is_cut_down_to_what_git_needs() {
     let env = EnvSnapshot::from_parts(

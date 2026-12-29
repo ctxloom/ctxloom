@@ -12,7 +12,7 @@ use ctxloom_ports::{Base, Operated, Operation};
 use file_system::Fs;
 use serde_json::{json, Value};
 
-use super::apply::Making;
+use super::apply::{replaces, Making};
 use super::error::ChangeError;
 use super::shape::{content_id, Lands, Shaped, Step, Touch};
 
@@ -259,6 +259,18 @@ pub fn settle(making: &Making<'_>, intent: &Intent) -> Result<Settled, ChangeErr
         path: path.to_string(),
         why: worker_cli::plain::line(&crate::messages::say(why.as_ref())),
     };
+    // A sequence that puts something in the place of what it took away goes forward only when it came to its end; else the old goes back.
+    let replacing = replaces(&intent.steps);
+    let placed = intent
+        .touches
+        .iter()
+        .filter(|t| !t.after.is_empty())
+        .all(|t| measure(making.fs, tree, &t.file) == t.after);
+    if replacing && !placed {
+        making.restore(&intent.steps)?;
+        let _ = making.ops.sweep_staging(&tree_text);
+        return Ok(measured(making, intent));
+    }
     // A sequence that was cut after its first trash is gone as far as it went: what is still there, as it was read, goes too.
     let started = intent.touches.iter().any(|t| {
         !t.before.is_empty() && t.after.is_empty() && measure(making.fs, tree, &t.file).is_empty()
@@ -292,6 +304,12 @@ pub fn settle(making: &Making<'_>, intent: &Intent) -> Result<Settled, ChangeErr
         .purge_slot(&tree_text, &intent.id)
         .map_err(|why| failed("state/trash", &why))?;
     let _ = making.ops.sweep_staging(&tree_text);
+    Ok(measured(making, intent))
+}
+
+/// What the intent's files are now, and whether that is what the change meant.
+fn measured(making: &Making<'_>, intent: &Intent) -> Settled {
+    let tree = making.tree;
     let touches: Vec<Touch> = intent
         .touches
         .iter()
@@ -307,7 +325,7 @@ pub fn settle(making: &Making<'_>, intent: &Intent) -> Result<Settled, ChangeErr
             .iter()
             .zip(&touches)
             .all(|(meant, now)| meant.after == now.after);
-    Ok(Settled { made, touches })
+    Settled { made, touches }
 }
 
 #[cfg(test)]

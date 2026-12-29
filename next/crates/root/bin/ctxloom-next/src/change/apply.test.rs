@@ -118,6 +118,31 @@ impl Rig {
         }
     }
 
+    /// The change that puts a new bundle in the place of the old one: the old taken away, then the new made.
+    fn replace_bundle(&self) -> Shaped {
+        let base = |rel: &str| Base {
+            path: rel.to_string(),
+            oid: self.id_of(rel),
+        };
+        Shaped {
+            lands: Lands::Content,
+            steps: vec![
+                Step::Trash {
+                    path: "content/bundles/v2/house".to_string(),
+                    bases: vec![base(RULES), base(RULES_DISTILLED)],
+                },
+                Step::Create {
+                    path: "content/bundles/v2/house".to_string(),
+                    files: vec![Put {
+                        path: "fragments/rules.md".to_string(),
+                        bytes: b"RULES-BRAND-NEW\n".to_vec(),
+                        executable: false,
+                    }],
+                },
+            ],
+        }
+    }
+
     fn read(&self, rel: &str) -> Option<String> {
         read(&self.tree.join(rel))
     }
@@ -335,4 +360,62 @@ fn test_a_new_bundle_is_not_made_over_one_that_appeared_meanwhile() {
         rig.read("content/bundles/v2/new/bundle.yaml").as_deref(),
         Some("THEIRS\n")
     );
+}
+
+#[test]
+fn test_a_bundle_replaced_and_killed_anywhere_is_the_old_one_or_the_new_one_whole_never_none() {
+    // The old is taken into the slot and the new is made in its place: a kill between them must not lose both.
+    for (moment, new_one) in [
+        (Moment::Trashed, false),
+        (Moment::Made(0), false),
+        (Moment::Staged, false),
+        (Moment::Made(1), true),
+        (Moment::Stepped, true),
+    ] {
+        let rig = rig("change-apply-kill-replace");
+        let shaped = rig.replace_bundle();
+
+        assert!(rig.make_killed(&shaped, "one", Some(moment)), "{moment:?}");
+        let settled = rig.next_use();
+
+        assert_eq!(settled.len(), 1, "{moment:?}");
+        assert_eq!(settled[0].1.made, new_one, "{moment:?}");
+        let rules = rig.read(RULES);
+        match new_one {
+            true => {
+                assert_eq!(rules.as_deref(), Some("RULES-BRAND-NEW\n"), "{moment:?}");
+                assert_eq!(rig.read(RULES_DISTILLED), None, "{moment:?}");
+            }
+            false => {
+                assert_eq!(rules.as_deref(), Some("RULES-OLD\n"), "{moment:?}");
+                assert_eq!(
+                    rig.read(RULES_DISTILLED).as_deref(),
+                    Some("DISTILLED-OLD\n"),
+                    "{moment:?}"
+                );
+            }
+        }
+        assert!(!rig.trash_left("one"), "{moment:?}: no trash is left");
+        assert_eq!(rig.next_use(), vec![], "{moment:?}: settled once");
+    }
+}
+
+#[test]
+fn test_a_replace_that_fails_after_the_old_was_taken_puts_the_old_back() {
+    // A name that the file layer refuses once the old one is already in the slot: no kill, and the old one is still there whole.
+    let rig = rig("change-apply-fail-replace");
+    let mut shaped = rig.replace_bundle();
+    if let Step::Create { files, .. } = &mut shaped.steps[1] {
+        files[0].path = "../outside".to_string();
+    }
+
+    let failed = rig.making("one", &Quiet).make(&shaped);
+
+    assert!(failed.is_err());
+    assert_eq!(rig.read(RULES).as_deref(), Some("RULES-OLD\n"));
+    assert_eq!(
+        rig.read(RULES_DISTILLED).as_deref(),
+        Some("DISTILLED-OLD\n")
+    );
+    assert!(!rig.trash_left("one"), "no trash is left");
 }

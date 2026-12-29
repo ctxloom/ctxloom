@@ -2,13 +2,14 @@
 //! one that says first what a removal takes (LIB-REMOVE-001), and the names that are kept (LIB-NAME-001).
 
 use std::io::Write as _;
-use std::path::PathBuf;
+use std::os::unix::fs::OpenOptionsExt as _;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Stdio};
 
 use super::library::{files_of, text_of};
 use super::{sentence, Sentence};
-use crate::driver::Ran;
-use crate::reasons::{expect, wrong, Check};
+use crate::driver::{deadline, Ran};
+use crate::reasons::{expect, wrong, Check, Failure};
 use crate::world::World;
 
 /// A command of Alice's whose editor waits on a pipe until she lets it go, and writes `HERS` then.
@@ -16,6 +17,35 @@ pub struct HeldEdit {
     child: Child,
     go: std::fs::File,
     line: String,
+}
+
+/// The writing end of `pipe`, once the editor has opened it to read: the command has read the file then, and waits for her. A program
+/// that ends without having opened an editor, or opens none in time, is said to: it does not hold the run.
+fn editor_opened(child: &mut Child, pipe: &Path) -> Result<std::fs::File, Failure> {
+    let until = std::time::Instant::now() + deadline();
+    loop {
+        // Without a reader an opening that does not block is refused (ENXIO).
+        let refused = match std::fs::OpenOptions::new()
+            .write(true)
+            .custom_flags(libc::O_NONBLOCK)
+            .open(pipe)
+        {
+            Ok(go) => return Ok(go),
+            Err(e) => e,
+        };
+        let ended = child.try_wait().map_err(|e| wrong(e.to_string()))?;
+        let late = std::time::Instant::now() >= until;
+        if refused.raw_os_error() == Some(libc::ENXIO) && ended.is_none() && !late {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            continue;
+        }
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(wrong(match ended {
+            Some(status) => format!("the command ended without opening her editor: {status}"),
+            None => format!("her editor was not opened: {refused}"),
+        }));
+    }
 }
 
 fn fragment_file(w: &World, bundle: &str, name: &str) -> PathBuf {
@@ -100,7 +130,7 @@ fn editing(t: &mut Vec<Sentence>) {
             w.d.write_files();
             let program = w.d.program_path()?.to_owned();
             let reference = format!("house#fragments/{name}");
-            let child = std::process::Command::new(program)
+            let mut child = std::process::Command::new(program)
                 .args(["fragment", "edit", &reference])
                 .env_clear()
                 .envs(w.d.env())
@@ -111,11 +141,7 @@ fn editing(t: &mut Vec<Sentence>) {
                 .stderr(Stdio::piped())
                 .spawn()
                 .map_err(|e| wrong(format!("cannot start the program: {e}")))?;
-            // Opening the pipe for writing returns when the editor opens it to read: the command has read the file, and waits for her.
-            let go = std::fs::OpenOptions::new()
-                .write(true)
-                .open(&pipe)
-                .map_err(|e| wrong(e.to_string()))?;
+            let go = editor_opened(&mut child, &pipe)?;
             w.held_edit = Some(HeldEdit {
                 child,
                 go,

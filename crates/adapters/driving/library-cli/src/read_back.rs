@@ -1090,6 +1090,8 @@ pub(crate) fn dry_run(run: &v1::Run) -> library_application::DryRun {
         engine: id_in(&run.engine, "engines").to_string(),
         profiles: shorts(&run.profiles),
         fragments: run.fragments.clone(),
+        // The fragments one by one are the daemon's own; a plan read back from the wire has none.
+        fragment_texts: Vec::new(),
         context: run.context.clone(),
         tokens: u64::from(run.tokens),
         prompt: run.prompt.clone(),

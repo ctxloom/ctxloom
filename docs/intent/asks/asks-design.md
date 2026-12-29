@@ -49,8 +49,8 @@ stateDiagram-v2
 | `ctxloom inbox answer NAME OPTION` | answers it with one of its options; for a question also with a text of one's own |
 | `ctxloom inbox resend NAME`, `dismiss NAME` | for a message that may be lost; `dismiss` also for what only tells |
 
-A command that does not fit the entry's kind is refused and names the ones that do. The opencode and VS Code plugins and the watch screen
-show the same inbox over the daemon's service.
+A command that does not fit the entry's kind is refused and names the ones that do. The opencode plugin and the watch screen
+show the same inbox over the daemon's service, and the VS Code extension by calling these commands (User interfaces).
 
 ## Who may answer
 **The person only.** What an agent is given to report with has no call that answers (RUN-PLACE-004). An agent in a container therefore cannot

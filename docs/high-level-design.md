@@ -172,7 +172,7 @@ built, the Library is built first, and Isolation's containers last; between them
 | **Daemon** | Starting, stopping and replacing itself; who may call it | Any business decision |
 | **User interfaces** | How a person or an agent sees and asks: the command line and its watch screen, the opencode plugin, the VS Code plugin, the tools an agent calls | Every rule another part owns |
 
-Every user interface talks to the daemon, and may start a runner. What binds all parts (lifting old records, destroying history) stays on this page.
+Every user interface talks to the daemon, the VS Code plugin by way of the command line, and may start a runner. What binds all parts (lifting old records, destroying history) stays on this page.
 
 ## Key Design Decisions
 

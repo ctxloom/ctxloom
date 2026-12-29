@@ -12,6 +12,7 @@ use content_fs::ContentFs;
 use daemon_app::ports::Admitted;
 use engine_ports::{Declared, Engine as _};
 use file_system::Fs;
+use library::config::engines::DEFAULT_ENV;
 use library_application::{AgentRow, DryRun, Library};
 use worker_config::TrustedProject;
 use worker_ports::{Mode, Place, Refusal, Role};
@@ -298,6 +299,21 @@ fn check(
             .any(|key| key.ends_with("session_home"))
     {
         return Err(no("session_home", &["session"]));
+    }
+    // What the role says of its environment, the program that is its agent and the ports it may reach is not done by ctxloom-next yet:
+    // refused by its key, never passed over. (A project that is not trusted has those held back by the library, which says so.)
+    if plan.drive.env.iter().any(|e| {
+        !DEFAULT_ENV
+            .iter()
+            .any(|(variable, _)| *variable == e.variable)
+    }) {
+        return Err(no("env", &[]));
+    }
+    if !plan.drive.command.is_empty() && plan.drive.command != PROGRAM {
+        return Err(no("command", &[]));
+    }
+    if !plan.drive.host_ports.is_empty() {
+        return Err(no("network", &[]));
     }
     let mut notes = Vec::new();
     let held_back =

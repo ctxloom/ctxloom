@@ -50,6 +50,8 @@ struct Gathered {
     unknown: Vec<String>,
     /// Entries not looked at, past the most that is read.
     unread: usize,
+    /// Folders (below the project's, each with no trailing slash) that hold other checkouts and are no program files of the project.
+    checkouts: Vec<String>,
 }
 
 /// The digest of the lines: SHA-256 over each line and a newline, in hex.
@@ -304,7 +306,14 @@ impl Libraries {
         let Some(switch) = program.without_project_settings() else {
             return (Vec::new(), 0);
         };
-        let mut gathered = Gathered::default();
+        let mut gathered = Gathered {
+            checkouts: switch
+                .holds_checkouts
+                .iter()
+                .map(|f| f.trim_end_matches('/').to_owned())
+                .collect(),
+            ..Gathered::default()
+        };
         for rel in &switch.leaves_out {
             self.collect_program_files(
                 root,
@@ -385,6 +394,9 @@ impl Libraries {
         /// The most that is read of one file, and how deep and how many: a project that holds more than that is not read whole, and says so.
         const LARGEST: u64 = 256 * 1024;
         const DEEPEST: usize = 8;
+        if gathered.checkouts.iter().any(|c| c == rel) {
+            return;
+        }
         let path = root.join(rel);
         let Ok(meta) = self.fs().symlink_metadata(&path) else {
             return;

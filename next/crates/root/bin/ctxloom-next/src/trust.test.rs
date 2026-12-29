@@ -1041,3 +1041,50 @@ fn a_project_that_holds_more_program_files_than_are_read_says_so_and_is_not_trus
     };
     assert!(!trusts_now(&libraries, dir.path(), &folder, &yes));
 }
+
+// ---- the checkouts that the program keeps under the project are no program files of the project ----
+
+#[test]
+fn whole_checkouts_under_claude_worktrees_are_no_program_files_and_a_skill_beside_them_is_shown() {
+    let dir = TestDir::new("trust-checkouts-folder");
+    let folder = project(dir.path(), ROLE);
+    for n in 0..3000 {
+        put(
+            &folder.join(format!(".claude/worktrees/w1/src/f{n:04}.md")),
+            "x\n",
+        );
+    }
+    put(&folder.join(".claude/commands/tidy.md"), "tidy\n");
+    let libraries = libraries(dir.path());
+    let program = engine_claude::Claude::new();
+
+    let shown = libraries
+        .shown_with(&folder, &home(dir.path()), &folder, Some(&program))
+        .unwrap()
+        .unwrap();
+
+    assert_eq!(shown.unread, 0, "{:?}", shown.lines.last());
+    assert!(shown.lines.iter().any(|l| l.contains("tidy.md")));
+    assert!(!shown.lines.iter().any(|l| l.contains("worktrees")));
+    let yes = TrustedProject {
+        path: shown.app.clone(),
+        folder: String::new(),
+        digest: shown.digest.clone(),
+    };
+    assert!(trusts_now(&libraries, dir.path(), &folder, &yes));
+}
+
+#[test]
+fn an_agent_in_a_checkout_under_claude_worktrees_has_that_folders_settings_looked_at_as_its_own() {
+    let dir = TestDir::new("trust-checkouts-agent");
+    let folder = project(dir.path(), ROLE);
+    let l = libraries(dir.path());
+    let yes = entry(&l, dir.path(), &folder);
+    let there = folder.join(".claude/worktrees/x");
+    put(&there.join(".claude/settings.json"), SUB_HOOK);
+
+    let got = admit_working(&l, dir.path(), &there, std::slice::from_ref(&yes));
+
+    assert!(!got.trusted, "its settings were not shown at the yes");
+    assert!(got.notes.join("\n").contains("were not shown"));
+}

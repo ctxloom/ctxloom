@@ -7,6 +7,7 @@ fn after<'a>(args: &'a [String], flag: &str) -> Option<&'a str> {
         .map(String::as_str)
 }
 
+/// A question's arguments name the model and give the program no tools, no MCP servers, no kept session, no slash commands, no setting sources and no hooks.
 #[test]
 fn a_question_has_no_tools_no_servers_no_session_and_no_settings_of_the_user() {
     let args = question_args("haiku");
@@ -26,6 +27,7 @@ fn a_question_has_no_tools_no_servers_no_session_and_no_settings_of_the_user() {
     assert_eq!(settings["hooks"], serde_json::json!({}), "no hook");
 }
 
+/// A question's arguments carry no flag that lets a tool run unasked, resumes a session, or adds to the system prompt.
 #[test]
 fn a_question_is_never_given_a_way_to_make_a_tool_run_without_asking() {
     let args = question_args("haiku").join(" ");

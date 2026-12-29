@@ -16,7 +16,7 @@ use library::write::archive::{self, Entry, Limits};
 use library_application::write::views::{Preview, Removal};
 use serde::Serialize;
 use serde_json::{json, Value};
-use surface_ports::{Command as SurfaceCommand, Hook, Inputs, McpServer, Skill, SkillFile};
+use surface_ports::{Command as SurfaceCommand, Inputs, McpServer, Skill, SkillFile};
 use worker_cli::plain;
 
 use super::super::shape::{bundle_path, content_id, Lands, Shaped, Step};

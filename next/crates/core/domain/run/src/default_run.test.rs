@@ -30,6 +30,7 @@ fn loadout(ways: &[Way]) -> Loadout {
         library_folder: String::new(),
         library_home: String::new(),
         items: Vec::new(),
+        trusted: false,
     }
 }
 

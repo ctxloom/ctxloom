@@ -1014,6 +1014,17 @@ fn claude_here(host: &Host<'_>) -> Claude {
     }
 }
 
+/// What the role brings besides its guidance, made from the library's files by this process at the launch: nothing of it, and no secret
+/// that a server's entry holds, travels with the order or stands in an event.
+fn brought_of(host: &Host<'_>, order: &Order) -> Option<Brought> {
+    order.loadout.as_ref().map(|loadout| {
+        Brought::of(
+            crate::real::libraries_of(&host.fs, host.env, &loadout.library_home),
+            loadout,
+        )
+    })
+}
+
 /// The body of this run's agent, on what the host has: Claude's adapter, the real launcher and ending, the door's record.
 fn make_body(
     host: &Host<'_>,
@@ -1353,14 +1364,7 @@ async fn go(args: Args, host: Host<'_>) -> Result<Ended, Failure> {
     let address: DoorAddress = door.address();
 
     let record = gathered(&host, &facts, &tail, &desk, &args.run);
-    // What the role brings besides its guidance is made from the library's files by this process, at the launch: nothing of it, and
-    // no secret that a server's entry holds, travels with the order or stands in an event.
-    let brought = order.loadout.as_ref().map(|loadout| {
-        Brought::of(
-            crate::real::libraries_of(&host.fs, host.env, &loadout.library_home),
-            loadout,
-        )
-    });
+    let brought = brought_of(&host, &order);
     let body = make_body(&host, args.at, args.one_off, record, &door, brought);
     // What the agent's hooks report is read by the program's adapter, and told to the body: a terminal's turns are known by it alone.
     let _ = hooks.set(body_hooks(&host, &args, &order, &body, &app).await);

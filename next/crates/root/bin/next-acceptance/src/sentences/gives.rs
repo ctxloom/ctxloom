@@ -44,6 +44,12 @@ fn servers_of(w: &World, name: &str) -> Vec<String> {
 }
 
 pub fn add(t: &mut Vec<Sentence>) {
+    profiles(t);
+    commands(t);
+}
+
+/// A role with profiles that reach bundles, single items, tags and parents.
+fn profiles(t: &mut Vec<Sentence>) {
     sentence(
         t,
         r#"the bundle @Q with the fragments @Q, @Q and @Q, and the server @Q"#,
@@ -106,6 +112,11 @@ pub fn add(t: &mut Vec<Sentence>) {
             start_own(w, "developer")
         },
     );
+    what_was_given(t);
+}
+
+/// What the agent of a role with profiles was, and was not, given.
+fn what_was_given(t: &mut Vec<Sentence>) {
     sentence(
         t,
         r#"the agent was given @Q, @Q, @Q and the server @Q, each once"#,
@@ -150,6 +161,10 @@ pub fn add(t: &mut Vec<Sentence>) {
             format!("a file of the bundle {} changed", a.get(1))
         })
     });
+}
+
+/// A role whose profiles pick commands.
+fn commands(t: &mut Vec<Sentence>) {
     sentence(t, r#"the bundle @Q with the commands @Q and @Q"#, |w, a| {
         if a.get(1) == "house" {
             w.d.library = Default::default();

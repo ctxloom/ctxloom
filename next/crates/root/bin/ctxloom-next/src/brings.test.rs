@@ -251,3 +251,42 @@ fn test_no_value_of_a_server_a_hook_or_a_skill_is_in_what_is_said_of_the_lists()
     // The values are where they belong: in the surfaces, which become files of the worker's own home.
     assert!(carried.surfaces.0.mcp[0].env.values().any(|v| v == SECRET));
 }
+
+#[test]
+fn test_hooks_of_one_moment_from_two_bundles_are_all_in_the_programs_hooks_file() {
+    let dir = TestDir::new("brings-prepare");
+    let (materials, mut loadout) = gathered(dir.path());
+    let carried = super::carried(&Claude::new(), &materials, &mut loadout, true);
+    let program = Claude::new();
+    let prepared = engine_ports::Engine::prepare(
+        &program,
+        &engine_ports::PrepareRequest {
+            home: "/home-of-the-worker".to_owned(),
+            context: "CONTEXT".to_owned(),
+            offered: Vec::new(),
+            interactive: false,
+            cwd: None,
+            existing: BTreeMap::new(),
+            permissions: None,
+            session_home: engine_ports::SessionHome::Session,
+            surfaces: carried.surfaces,
+        },
+    )
+    .expect("prepared");
+    let hooks = prepared
+        .files
+        .iter()
+        .find(|f| f.rel == "ctxloom-hooks.json")
+        .map(|f| String::from_utf8_lossy(&f.bytes).into_owned())
+        .expect("the hooks file");
+    assert!(
+        hooks.contains("check-one") && hooks.contains("check-two"),
+        "both hooks of the moment are given, none replaces the other: {hooks}"
+    );
+    let files: Vec<&str> = prepared.files.iter().map(|f| f.rel.as_str()).collect();
+    assert!(
+        files.iter().any(|f| f.starts_with("commands/"))
+            && files.iter().any(|f| f.contains("skills/")),
+        "{files:?}"
+    );
+}

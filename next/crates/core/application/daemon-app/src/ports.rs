@@ -72,6 +72,9 @@ pub struct Admitted {
 /// The settings and the roles, as the files of the data directory say them. A fault in a file is a typed refusal that names it.
 pub trait Config: Send + Sync {
     fn times(&self) -> Result<Times, Refusal>;
+    /// Whether these settings (the permission document the program will run with) leave its prompts off. The one reading of that text,
+    /// the program's own: what a start is judged by is what the program is given, never a flag carried beside the settings.
+    fn prompts_off(&self, settings: Option<&str>) -> bool;
     /// The settings in force, each with where it comes from.
     fn listing(&self) -> Result<Vec<Setting>, Refusal>;
     /// What a close does with the files that version control ignores: which folders are build output, and how much is kept.

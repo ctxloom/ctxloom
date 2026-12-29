@@ -68,6 +68,7 @@ impl Core {
             Err(Refusal::PromptsOff { .. }) => Admitted {
                 role: stored_role(stored),
                 guidance: stored.guidance.clone(),
+                // Judged below from the settings that will run, like every other arm.
                 prompts_off: false,
                 fragments: stored.fragments.clone(),
                 items: stored.items.iter().filter_map(crate::items::item).collect(),
@@ -82,22 +83,23 @@ impl Core {
         // person had agreed to the project, and count at a later start only while she has. Without it the role has what the library
         // says of it now (the person's own, or none), and its prompts are as that says.
         let lapsed = stored.trusted && !admitted.trusted;
+        let settings_to_run = match lapsed {
+            true => admitted.role.settings.clone(),
+            false => Some(stored.settings.clone()).filter(|s| !s.is_empty()),
+        };
+        // Whether the prompts are off is read from the settings that will run, never from a flag that the library or an arm carried
+        // beside them: the arm that goes on after the library's refusal carries none that is true.
+        let prompts_off = config.prompts_off(settings_to_run.as_deref());
         let admitted = Admitted {
             role: worker_ports::Role {
                 name: stored.role.clone(),
                 program: stored.program.clone(),
                 model: stored.model.clone(),
                 effort: stored.effort.clone(),
-                settings: match lapsed {
-                    true => admitted.role.settings.clone(),
-                    false => Some(stored.settings.clone()).filter(|s| !s.is_empty()),
-                },
+                settings: settings_to_run,
                 ..admitted.role
             },
-            prompts_off: match lapsed {
-                true => admitted.prompts_off,
-                false => !stored.prompts_on,
-            },
+            prompts_off,
             ..admitted
         };
         if admitted.prompts_off && !settings.allow_prompts_off_on_host {

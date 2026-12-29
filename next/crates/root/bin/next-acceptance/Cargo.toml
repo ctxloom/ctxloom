@@ -8,6 +8,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+runner-wire.workspace = true
 angzarr-store-sqlite.workspace = true
 cucumber.workspace = true
 file-system.workspace = true

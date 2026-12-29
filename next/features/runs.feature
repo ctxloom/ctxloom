@@ -213,7 +213,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       When the agent of "brisk-copper-moth" sends their orchestrator a message that claims to come from "quiet-silver-fern"
       Then no message from "quiet-silver-fern" reaches their orchestrator
 
-    @pending
     Scenario: An agent is not given the key with which its runner speaks to the daemon
       # new: that key opens every worker. An agent on the host can still find it by searching, which this rule does not cover.
       When a child "brisk-copper-moth" is launched

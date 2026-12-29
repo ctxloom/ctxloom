@@ -397,7 +397,26 @@ impl Core {
                 &branch,
                 &library_folder.display().to_string(),
             );
-            loadout.notes = child_notes(&opening, &name, &notice, &admitted);
+            // What the library says of the folder where the child will work (a worktree of its own): the notes of that start, which the
+            // admission of the role alone cannot see. The role as it is admitted for the open stays; only what is said of the folder is added.
+            let admitted_there = match &opening {
+                Opening::Child { .. } => self
+                    .work
+                    .outside
+                    .config
+                    .admit_working(
+                        role,
+                        &library_folder,
+                        std::path::Path::new(&folder),
+                        opening.degraded(),
+                    )
+                    .ok(),
+                _ => None,
+            };
+            let notes_here = admitted_there
+                .as_ref()
+                .map_or(&admitted.notes, |a| &a.notes);
+            loadout.notes = child_notes(&opening, &name, &notice, &admitted, notes_here);
             let (kind, orchestrator, title) = match &opening {
                 Opening::Terminal { title, .. } => (Kind::Terminal, String::new(), title.clone()),
                 Opening::OneOff { .. } => (Kind::OneOff, String::new(), String::new()),
@@ -435,7 +454,7 @@ impl Core {
                         name,
                         admitted: admitted.clone(),
                         loadout,
-                        notice: [notice, admitted.notes.clone()].concat(),
+                        notice: [notice, notes_here.clone()].concat(),
                     });
                 }
                 Answer::Refused(OpenWorkerRefuses::NameTaken(_)) => {
@@ -573,11 +592,12 @@ fn child_notes(
     name: &str,
     notice: &[String],
     admitted: &Admitted,
+    said: &[String],
 ) -> Vec<String> {
     if !matches!(opening, Opening::Child { .. }) {
         return Vec::new();
     }
-    let mut notes = [notice, admitted.notes.as_slice()].concat();
+    let mut notes = [notice, said].concat();
     if admitted.prompts_off {
         notes.push(format!(
             "{name} runs with its permission prompts off: the setting allows it on the host"

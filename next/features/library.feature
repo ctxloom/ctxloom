@@ -401,7 +401,7 @@ Feature: What guidance there is, and what a run is given of it
         | an edit by hand                | somebody else |
         | a change to another branch     | somebody else |
 
-  @LIB-SHOW-001 @pending
+  @LIB-SHOW-001
   Rule: Fragments, commands, skills and servers can be listed, found by name or tag, and shown exactly as their files have them.
 
     An agent is told what its guidance is called; Alice has to be able to read

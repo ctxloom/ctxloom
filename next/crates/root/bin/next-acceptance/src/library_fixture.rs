@@ -32,6 +32,8 @@ pub struct Fixture {
     pub prompts_off: bool,
     /// A command that a bundle of the scenario brings: the bundle and the command's name.
     pub commands: Vec<(String, String)>,
+    /// A skill that a bundle of the scenario brings: the bundle and the skill's name.
+    pub skills: Vec<(String, String)>,
     /// Profiles that the scenario writes whole (their name and the YAML of the file), and which profiles a role names (all of its own
     /// name where it says none).
     pub profiles: Vec<(String, String)>,
@@ -165,6 +167,12 @@ impl Fixture {
                 put(
                     &dir.join(format!("prompts/{command}.md")),
                     &format!("BODY-OF-{command}\n"),
+                );
+            }
+            for (_, skill) in self.skills.iter().filter(|(b, _)| b == name) {
+                put(
+                    &dir.join(format!("skills/{skill}/SKILL.md")),
+                    &format!("---\nname: {skill}\ndescription: the skill {skill}\n---\nBODY-OF-{skill}\n"),
                 );
             }
             for (_, server) in self.servers.iter().filter(|(b, _)| b == name) {

@@ -45,6 +45,7 @@ fn remember(w: &mut World) {
 }
 
 pub fn add(t: &mut Vec<Sentence>) {
+    committing(t);
     editing(t);
     removing(t);
     names(t);
@@ -310,4 +311,127 @@ fn names(t: &mut Vec<Sentence>) {
             || format!("it shows {shown}"),
         )
     });
+}
+
+/// The folder of Alice's home library: where her own settings keep it.
+fn home_library(w: &World) -> PathBuf {
+    w.d.home.join(".ctxloom/library")
+}
+
+/// How many commits the repository at `tree` has, none where it has no repository.
+fn commits(w: &World, tree: &std::path::Path) -> usize {
+    w.d.git(tree, &["rev-list", "--count", "HEAD"])
+        .ok()
+        .and_then(|n| n.trim().parse().ok())
+        .unwrap_or(0)
+}
+
+fn committing(t: &mut Vec<Sentence>) {
+    sentence(t, r#"a home library that ctxloom created"#, |w, _| {
+        house(w, &["rules"])?;
+        // ctxloom makes it with the first change that lands there: none is there before, and what it makes is not written over.
+        let _ = std::fs::remove_dir_all(home_library(w));
+        w.d.leave_home_library = true;
+        w.cmd("ctxloom role create first --engine claude-code --home")?;
+        expect(w.last()?.code == Some(0), || {
+            format!(
+                "the home library was not made: {}",
+                w.last().map_or(String::new(), |r| r.stderr.clone())
+            )
+        })?;
+        let tree = home_library(w);
+        w.changing = Some((tree.clone(), commits(w, &tree)));
+        Ok(())
+    });
+    sentence(
+        t,
+        r#"a home library in a repository of Alice's own"#,
+        |w, _| {
+            house(w, &["rules"])?;
+            w.d.leave_home_library = true;
+            let tree = home_library(w);
+            std::fs::create_dir_all(&tree).map_err(|e| wrong(e.to_string()))?;
+            std::fs::write(tree.join("config.yaml"), "schema_version: 11\n")
+                .map_err(|e| wrong(e.to_string()))?;
+            w.d.git(&tree, &["init", "-q", "--initial-branch=main"])?;
+            w.d.git(&tree, &["add", "-A"])?;
+            w.d.git(&tree, &["commit", "-q", "-m", "alice's own"])?;
+            w.changing = Some((tree.clone(), commits(w, &tree)));
+            Ok(())
+        },
+    );
+    sentence(
+        t,
+        r#"the library of a project under version control"#,
+        |w, _| {
+            house(w, &["rules"])?;
+            // The library as the generation that this program writes, so that a role can be made in it; then it is Alice's, committed.
+            std::fs::write(
+            w.d.project.join(".ctxloom/config.yaml"),
+            "schema_version: 11\nagents:\n  developer:\n    engine:\n      use: claude-code\n    profiles: [developer]\n    runtime:\n      use: host\n",
+        )
+        .map_err(|e| wrong(e.to_string()))?;
+            w.d.git(&w.d.project, &["add", "-A"])?;
+            w.d.git(&w.d.project, &["commit", "-q", "-m", "the library"])?;
+            let tree = w.d.project.clone();
+            w.changing = Some((tree.clone(), commits(w, &tree)));
+            Ok(())
+        },
+    );
+    sentence(
+        t,
+        r#"Alice creates a role with a command that writes there"#,
+        |w, _| {
+            let (tree, _) = w
+                .changing
+                .clone()
+                .ok_or_else(|| wrong("no library was named"))?;
+            let home = if tree == home_library(w) {
+                " --home"
+            } else {
+                ""
+            };
+            w.cmd(&format!(
+                "ctxloom role create alices --engine claude-code{home}"
+            ))
+        },
+    );
+    sentence(t, r#"the role is in its files"#, |w, _| {
+        let (tree, _) = w
+            .changing
+            .clone()
+            .ok_or_else(|| wrong("no library was named"))?;
+        let config = if tree == w.d.project {
+            tree.join(".ctxloom/config.yaml")
+        } else {
+            tree.join("config.yaml")
+        };
+        let text = std::fs::read_to_string(&config).unwrap_or_default();
+        expect(text.contains("alices:"), || {
+            format!(
+                "{}: {text}",
+                w.last().map_or(String::new(), |r| r.stderr.clone())
+            )
+        })
+    });
+    sentence(
+        t,
+        r#"version control there has (one new commit, by ctxloom|no new commit)"#,
+        |w, a| {
+            let (tree, before) = w
+                .changing
+                .clone()
+                .ok_or_else(|| wrong("no library was named"))?;
+            let now = commits(w, &tree);
+            let by =
+                w.d.git(&tree, &["log", "-1", "--format=%an"])
+                    .unwrap_or_default();
+            match a.get(1) {
+                "no new commit" => expect(now == before, || format!("{before} commits, now {now}")),
+                _ => expect(now == before + 1 && by.trim() == "ctxloom", || {
+                    format!("{before} commits, now {now}, the last by {by:?}")
+                }),
+            }
+        },
+    );
 }

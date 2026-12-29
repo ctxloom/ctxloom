@@ -88,6 +88,8 @@ pub struct World {
     /// The next child's start is held before its agent is launched: what is waited for is the start reaching the moment, not the agent.
     pub start_held: bool,
     /// A command of Alice's whose editor is held open: the program, and the pipe that lets the editor go.
+    /// The library that a command of Alice's is to change: its folder, and how many commits it had.
+    pub changing: Option<(std::path::PathBuf, usize)>,
     pub held_edit: Option<crate::sentences::files::HeldEdit>,
     /// The worker whose agent sent a message that claims another's name.
     pub forger: Option<String>,
@@ -137,6 +139,7 @@ impl World {
             limit_lifts_at: None,
             start_held: false,
             held_edit: None,
+            changing: None,
             forger: None,
             armed_runners: Vec::new(),
             only_the_prompt: false,

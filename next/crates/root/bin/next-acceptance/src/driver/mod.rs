@@ -175,6 +175,8 @@ pub struct Driver {
     pub pass_login: bool,
     /// More variables of the programs' environment, as a scenario sets them (an editor).
     pub extra_env: Vec<(String, String)>,
+    /// The person's own library is not written again before each command: a scenario that changes it by command keeps what it made.
+    pub leave_home_library: bool,
 }
 
 /// The built program that sits beside this one (`target/debug/<name>`, from `target/debug/deps/<test>` too).
@@ -245,6 +247,7 @@ impl Driver {
             project_ready: false,
             pass_login: false,
             extra_env: Vec::new(),
+            leave_home_library: false,
         }
     }
 
@@ -514,13 +517,15 @@ impl Driver {
         for role in &self.roles {
             self.write_wrapper(&role.name);
         }
-        crate::library_fixture::write_roles(
-            &self.home,
-            &self.project,
-            &self.roles,
-            &self.library_roles,
-            &self.companions,
-        );
+        if !self.leave_home_library {
+            crate::library_fixture::write_roles(
+                &self.home,
+                &self.project,
+                &self.roles,
+                &self.library_roles,
+                &self.companions,
+            );
+        }
         crate::library_fixture::write_companions(&self.bin, &self.companions);
         let mut settings: serde_json::Map<String, serde_json::Value> = self
             .settings

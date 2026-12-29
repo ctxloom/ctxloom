@@ -314,7 +314,7 @@ Feature: What guidance there is, and what a run is given of it
         | a project whose version control ignores ".ctxloom" |
         | a project without version control                  |
 
-  @LIB-FILES-002 @pending
+  @LIB-FILES-002
   Rule: ctxloom commits only in the home library that it created itself; everywhere else the user commits.
 
     What goes into a project's history is the user's decision, and so is a home

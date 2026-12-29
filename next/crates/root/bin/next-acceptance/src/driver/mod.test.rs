@@ -306,3 +306,16 @@ fn two_roles_with_one_model_and_two_programs_fail_loudly_and_are_not_dropped() {
     }
     driver.write_files();
 }
+
+/// Without the stand-in the `claude` of the person's own path was started, the real program, and nothing said so (found 29 December).
+#[test]
+#[should_panic(expected = "the stand-in agent is not built")]
+fn no_test_goes_on_without_the_stand_in_agent() {
+    stand_in_of(None);
+}
+
+#[test]
+#[should_panic(expected = "the stand-in agent is not built")]
+fn a_stand_in_agent_that_is_named_and_not_there_ends_the_test_too() {
+    stand_in_of(Some("/nowhere/stand-in-agent".into()));
+}

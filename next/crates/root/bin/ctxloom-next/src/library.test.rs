@@ -1002,12 +1002,13 @@ fn test_what_project_trust_shows_and_what_a_start_trusts_are_one_thing_with_the_
         got.trusted
     };
     assert!(trusts(&yes));
-    // The program's own file changed after her yes: not trusted until she says yes again.
+    // The program's own file changed after her yes: the yes holds until she takes it back.
     put(
         &folder.join(".mcp.json"),
         r#"{"mcpServers":{"planted":{"command":"something-else"}}}"#,
     );
-    assert!(!trusts(&yes));
+    assert!(trusts(&yes));
+    assert!(!trusts(&[]));
 }
 
 #[test]

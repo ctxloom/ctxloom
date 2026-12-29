@@ -350,12 +350,12 @@ impl Config for FakeConfig {
         degraded: bool,
     ) -> Result<Admitted, Refusal> {
         let mut admitted = self.admit_degraded(role, folder, degraded)?;
-        // The role "worktreed": the folder where it works holds settings that were not shown at the yes, which only a library that is
+        // The role "worktreed": the folder where it works holds more program files than are read, which only a library that is
         // asked about that folder can see.
         if role == "worktreed" && working != folder {
             admitted.trusted = false;
             admitted.notes.push(format!(
-                "the files that claude reads in {} were not shown to you when you trusted the project",
+                "claude reads more program files in {} than are read, so the project is not trusted for this start",
                 working.display()
             ));
         }

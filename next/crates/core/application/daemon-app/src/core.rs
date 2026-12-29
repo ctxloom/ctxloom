@@ -351,7 +351,7 @@ impl Core {
     }
 
     /// What the library says of the folder where a child will work: the notes of a start there, which the admission of the role alone
-    /// cannot see (a worktree whose settings were not shown). The opening's own notes stand for what is no child, and where the role
+    /// cannot see (a worktree whose files are too many to be read). The opening's own notes stand for what is no child, and where the role
     /// cannot be admitted for that folder now.
     async fn notes_where_it_works(
         &self,

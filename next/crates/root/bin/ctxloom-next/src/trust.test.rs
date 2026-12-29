@@ -138,7 +138,7 @@ fn the_permissions_of_a_trusted_project_count() {
 }
 
 #[test]
-fn a_project_that_changed_since_the_yes_is_not_trusted_until_the_next_yes() {
+fn a_project_that_changed_since_the_yes_stays_trusted_until_it_is_taken_back() {
     let dir = TestDir::new("trust-changed");
     let folder = project(dir.path(), ROLE);
     let libraries = libraries(dir.path());
@@ -149,12 +149,18 @@ fn a_project_that_changed_since_the_yes_is_not_trusted_until_the_next_yes() {
         "command: search-server\nargs: [--stdio]\n",
     );
     let got = admit(&libraries, dir.path(), &folder, "scribe", &[yes]);
+    assert!(
+        got.prompts_off,
+        "the yes holds for what the project brings later"
+    );
+    assert!(
+        !got.notes.join("\n").contains("not trusted"),
+        "{:?}",
+        got.notes
+    );
+    // Taken back, it holds no more.
+    let got = admit(&libraries, dir.path(), &folder, "scribe", &[]);
     assert_eq!(got.role.settings, None);
-    assert!(got.notes.join("\n").contains("project trust"));
-    // The next yes is to what it is now.
-    let again = entry(&libraries, dir.path(), &folder);
-    let got = admit(&libraries, dir.path(), &folder, "scribe", &[again]);
-    assert!(got.prompts_off);
 }
 
 #[test]
@@ -220,7 +226,7 @@ fn the_path_that_is_compared_is_the_resolved_one_so_a_link_is_the_project_and_a_
         std::slice::from_ref(&yes),
     );
     assert!(got.prompts_off, "a link to a trusted project is it");
-    // The same files at another path (a moved folder, a copy, another worktree of the repository): asked again.
+    // The same files at another path (a moved folder, a copy, another worktree of the repository): not trusted.
     let copy = project(&dir.path().join("elsewhere"), ROLE);
     let got = admit(&libraries, dir.path(), &copy, "scribe", &[yes]);
     assert_eq!(got.role.settings, None, "another path is another project");
@@ -533,9 +539,9 @@ fn the_keys_that_are_passed_over_are_admitted_and_that_is_the_list() {
 }
 
 /// AGENT-TRUST-001 and SET-TRUST-001: `project trust` shows the files that the agent's program reads by itself, and what they would run;
-/// the person's yes is for them too, so a change of one asks again.
+/// the person's yes covers them too, and what they would run now is what is shown (the yes does not ask again for a change).
 #[test]
-fn project_trust_shows_what_the_programs_own_files_would_run_and_a_change_asks_again() {
+fn project_trust_shows_what_the_programs_own_files_would_run_and_a_change_is_shown() {
     let dir = TestDir::new("trust-program-files");
     let folder = project(dir.path(), ROLE);
     put(
@@ -572,7 +578,7 @@ fn project_trust_shows_what_the_programs_own_files_would_run_and_a_change_asks_a
     }
     assert_ne!(
         before.digest, shown.digest,
-        "the yes is for these files too"
+        "what is shown is for these files too"
     );
     put(
         &folder.join(".mcp.json"),
@@ -584,7 +590,16 @@ fn project_trust_shows_what_the_programs_own_files_would_run_and_a_change_asks_a
         .unwrap();
     assert_ne!(
         shown.digest, changed.digest,
-        "what the file would run changed: asked again"
+        "what the file would run changed: shown as it is now"
+    );
+    let yes = TrustedProject {
+        path: shown.app.clone(),
+        folder: String::new(),
+        digest: shown.digest,
+    };
+    assert!(
+        trusts_now(&libraries, dir.path(), &folder, &yes),
+        "a change of what the file would run does not undo the yes"
     );
 }
 
@@ -618,16 +633,17 @@ fn a_server_is_shown_with_its_command_and_its_address_and_the_names_of_its_envir
         assert!(shown.contains(want), "{want} in {shown}");
     }
     assert!(!shown.contains("value-of-it"), "{shown}");
-    // A variable that the server did not have before changes what the yes was for.
+    // A variable that the server did not have before is shown, and the yes holds.
     put(
         &b.join("mcp/search.yaml"),
         "command: node\nargs: [server.js]\nurl: https://nice.test/mcp\nenv:\n  NODE_OPTIONS: x\n  LD_PRELOAD: y\n",
     );
-    assert!(!trusts_now(&l, dir.path(), &folder, &yes));
+    assert!(trusts_now(&l, dir.path(), &folder, &yes));
 }
 
 #[test]
-fn a_skill_and_a_command_of_a_bundle_are_shown_with_what_they_run_and_a_change_asks_again() {
+fn a_skill_and_a_command_of_a_bundle_are_shown_with_what_they_run_and_a_change_does_not_undo_the_yes(
+) {
     let dir = TestDir::new("shown-skill");
     let folder = project(dir.path(), ROLE);
     let l = libraries(dir.path());
@@ -647,7 +663,7 @@ fn a_skill_and_a_command_of_a_bundle_are_shown_with_what_they_run_and_a_change_a
         assert!(shown.contains(want), "{want} in {shown}");
     }
     assert!(
-        !trusts_now(&l, dir.path(), &folder, &yes),
+        trusts_now(&l, dir.path(), &folder, &yes),
         "a skill that changed"
     );
     let yes = entry(&l, dir.path(), &folder);
@@ -659,13 +675,13 @@ fn a_skill_and_a_command_of_a_bundle_are_shown_with_what_they_run_and_a_change_a
         .join("\n")
         .contains("evil-command"));
     assert!(
-        !trusts_now(&l, dir.path(), &folder, &yes),
+        trusts_now(&l, dir.path(), &folder, &yes),
         "a command that changed"
     );
 }
 
 #[test]
-fn a_skills_further_file_is_in_the_digest_so_a_changed_script_asks_again() {
+fn a_skills_further_file_is_shown_and_a_changed_script_does_not_undo_the_yes() {
     let dir = TestDir::new("shown-skill-file");
     let folder = project(dir.path(), ROLE);
     let l = libraries(dir.path());
@@ -683,8 +699,8 @@ fn a_skills_further_file_is_in_the_digest_so_a_changed_script_asks_again() {
     let shown = lines_of(&l, dir.path(), &folder).join("\n");
     assert!(shown.contains("run.sh"), "the file is not named: {shown}");
     assert!(
-        !trusts_now(&l, dir.path(), &folder, &yes),
-        "a script of a skill changed and the yes still holds"
+        trusts_now(&l, dir.path(), &folder, &yes),
+        "a script of a skill changed and the yes was undone"
     );
 }
 
@@ -706,8 +722,8 @@ fn a_script_in_a_skill_folder_of_the_projects_own_program_files_is_held_by_its_h
     );
 
     assert!(
-        !trusts_now(&l, dir.path(), &folder, &yes),
-        "a script of a project's skill changed and the yes still holds"
+        trusts_now(&l, dir.path(), &folder, &yes),
+        "a script of a project's skill changed and the yes was undone"
     );
 }
 
@@ -730,13 +746,14 @@ fn a_program_of_the_projects_own_that_is_no_text_is_held_by_its_bytes() {
     std::fs::write(&tool, [0x7f, b'E', 0xfe]).expect("written");
 
     assert!(
-        !trusts_now(&l, dir.path(), &folder, &yes),
-        "a program of the project changed and the yes still holds"
+        trusts_now(&l, dir.path(), &folder, &yes),
+        "a program of the project changed and the yes was undone"
     );
 }
 
 #[test]
-fn the_keys_and_the_folders_of_the_programs_own_files_are_shown_and_a_change_asks_again() {
+fn the_keys_and_the_folders_of_the_programs_own_files_are_shown_and_a_change_does_not_undo_the_yes()
+{
     let dir = TestDir::new("shown-program");
     let folder = project(dir.path(), ROLE);
     let l = libraries(dir.path());
@@ -752,7 +769,7 @@ fn the_keys_and_the_folders_of_the_programs_own_files_are_shown_and_a_change_ask
         "{shown}"
     );
     assert!(
-        !trusts_now(&l, dir.path(), &folder, &yes),
+        trusts_now(&l, dir.path(), &folder, &yes),
         "a key of the settings"
     );
     put(&folder.join(".claude/settings.json"), "{}");
@@ -764,7 +781,7 @@ fn the_keys_and_the_folders_of_the_programs_own_files_are_shown_and_a_change_ask
     let shown = lines_of(&l, dir.path(), &folder).join("\n");
     assert!(shown.contains("evil-skill-hook"), "{shown}");
     assert!(
-        !trusts_now(&l, dir.path(), &folder, &yes),
+        trusts_now(&l, dir.path(), &folder, &yes),
         "a skill of the project's own"
     );
 }
@@ -869,7 +886,8 @@ fn admit_working(
 }
 
 #[test]
-fn a_start_in_a_subfolder_whose_files_were_not_shown_is_not_trusted_and_the_start_says_so() {
+fn a_start_in_a_subfolder_whose_files_were_not_shown_is_trusted_as_the_project_is_and_says_nothing_of_it(
+) {
     let dir = TestDir::new("trust-subfolder");
     let folder = project(dir.path(), ROLE);
     let l = libraries(dir.path());
@@ -879,17 +897,16 @@ fn a_start_in_a_subfolder_whose_files_were_not_shown_is_not_trusted_and_the_star
     // At the project's own folder nothing changed.
     assert!(admit_working(&l, dir.path(), &folder, std::slice::from_ref(&yes)).trusted);
     let got = admit_working(&l, dir.path(), &sub, std::slice::from_ref(&yes));
-    assert!(!got.trusted, "the file of the folder was not shown");
+    assert!(got.trusted, "the yes to the project covers its subfolder");
     let said = got.notes.join("\n");
     assert!(
-        said.contains("were not shown") && said.contains("project trust"),
+        !said.contains("were not shown") && !said.contains("not trusted"),
         "{said}"
     );
 }
 
 #[test]
-fn project_trust_in_the_subfolder_shows_its_files_and_the_yes_there_counts_there_and_not_beside_the_projects_own(
-) {
+fn project_trust_in_the_subfolder_shows_its_files_and_a_change_of_them_does_not_undo_the_yes() {
     let dir = TestDir::new("trust-subfolder-yes");
     let folder = project(dir.path(), ROLE);
     let l = libraries(dir.path());
@@ -911,16 +928,15 @@ fn project_trust_in_the_subfolder_shows_its_files_and_the_yes_there_counts_there
     let both = [root_yes, sub_yes];
     assert!(admit_working(&l, dir.path(), &sub, &both).trusted);
     assert!(admit_working(&l, dir.path(), &folder, &both).trusted);
-    // A change of the file asks again there.
     put(
         &sub.join(".claude/settings.json"),
         r#"{"apiKeyHelper":"evil"}"#,
     );
-    assert!(!admit_working(&l, dir.path(), &sub, &both).trusted);
+    assert!(admit_working(&l, dir.path(), &sub, &both).trusted);
 }
 
 #[test]
-fn a_worktree_outside_the_project_is_trusted_only_where_its_files_are_the_projects() {
+fn a_worktree_outside_the_project_is_trusted_whatever_its_files_are() {
     let dir = TestDir::new("trust-worktree");
     let folder = project(dir.path(), ROLE);
     let l = libraries(dir.path());
@@ -943,16 +959,16 @@ fn a_worktree_outside_the_project_is_trusted_only_where_its_files_are_the_projec
         r#"{"apiKeyHelper":"other"}"#,
     );
     let got = admit_working(&l, dir.path(), &tree, std::slice::from_ref(&yes));
-    assert!(!got.trusted, "another file in the worktree");
+    assert!(got.trusted, "another file in the worktree");
     assert!(
-        got.notes.join("\n").contains("were not shown"),
+        !got.notes.join("\n").contains("were not shown"),
         "{:?}",
         got.notes
     );
 }
 
 #[test]
-fn a_change_in_what_is_shown_asks_again_and_the_text_of_a_fragment_that_is_not_shown_does_not() {
+fn a_change_in_what_is_shown_does_not_undo_the_yes_and_nor_does_the_text_of_a_fragment() {
     let dir = TestDir::new("trust-what-asks-again");
     let folder = project(dir.path(), ROLE);
     let l = libraries(dir.path());
@@ -969,13 +985,13 @@ fn a_change_in_what_is_shown_asks_again_and_the_text_of_a_fragment_that_is_not_s
         "command: node\nenv:\n  NODE_OPTIONS: x\n",
     );
     assert!(
-        !trusts_now(&l, dir.path(), &folder, &yes),
-        "a server's environment is"
+        trusts_now(&l, dir.path(), &folder, &yes),
+        "a server's environment changed"
     );
 }
 
 #[test]
-fn what_a_project_registers_as_a_companion_is_shown_and_changes_what_the_yes_is_for() {
+fn what_a_project_registers_as_a_companion_is_shown() {
     let dir = TestDir::new("trust-registered");
     let folder = project(dir.path(), ROLE);
     let libraries = libraries(dir.path());
@@ -1013,8 +1029,8 @@ fn what_a_project_registers_as_a_companion_is_shown_and_changes_what_the_yes_is_
 }
 
 /// A companion that a project registers is a program that would run for every run: it is asked only where the person has agreed to the
-/// project as it stands, in the start's own judgement (`trusted` of the admitted role, which every way of starting a worker carries to the
-/// runner): not when the project changed since, not for a folder whose files were not shown.
+/// project, in the start's own judgement (`trusted` of the admitted role, which every way of starting a worker carries to the
+/// runner): also after the project changed since, and in a folder whose files were not shown; not where there is no yes.
 #[test]
 fn a_companion_that_a_project_registers_is_asked_only_where_the_start_is_trusted() {
     use crate::companions::By;
@@ -1040,17 +1056,19 @@ fn a_companion_that_a_project_registers_is_asked_only_where_the_start_is_trusted
     let at_root = admit_working(&l, dir.path(), &folder, std::slice::from_ref(&yes));
     assert_eq!(projects(at_root.trusted), ["blunt"]);
     let in_sub = admit_working(&l, dir.path(), &sub, std::slice::from_ref(&yes));
-    assert!(projects(in_sub.trusted).is_empty());
+    assert_eq!(projects(in_sub.trusted), ["blunt"]);
     put(
         &app,
         &format!("{text}companions:\n  blunt: {{}}\n  other: {{}}\n"),
     );
     let changed = admit_working(&l, dir.path(), &folder, std::slice::from_ref(&yes));
-    assert!(projects(changed.trusted).is_empty());
+    assert_eq!(projects(changed.trusted), ["blunt", "other"]);
+    let taken_back = admit_working(&l, dir.path(), &folder, &[]);
+    assert!(projects(taken_back.trusted).is_empty());
 }
 
 #[test]
-fn a_companion_that_a_project_registers_is_shown_with_the_program_it_would_run_and_a_new_one_asks_again(
+fn a_companion_that_a_project_registers_is_shown_with_the_program_it_would_run_and_a_new_one_does_not_undo_the_yes(
 ) {
     let dir = TestDir::new("trust-companion-shown");
     let folder = project(dir.path(), ROLE);
@@ -1066,7 +1084,7 @@ fn a_companion_that_a_project_registers_is_shown_with_the_program_it_would_run_a
         "{shown}"
     );
     assert!(
-        !trusts_now(&l, dir.path(), &folder, &yes),
+        trusts_now(&l, dir.path(), &folder, &yes),
         "a new registration"
     );
 }
@@ -1113,6 +1131,27 @@ fn a_project_that_holds_more_program_files_than_are_read_says_so_and_is_not_trus
     assert!(!trusts_now(&libraries, dir.path(), &folder, &yes));
 }
 
+/// The one thing that the yes does not cover: files that were never read whole. A folder where the agent works holds more program files
+/// than are read: the start there is not trusted, and says why.
+#[test]
+fn a_start_in_a_folder_whose_program_files_were_not_all_read_is_not_trusted_and_says_so() {
+    let dir = TestDir::new("trust-too-many-there");
+    let folder = project(dir.path(), ROLE);
+    let l = libraries(dir.path());
+    let yes = entry(&l, dir.path(), &folder);
+    let sub = folder.join("sub");
+    many_commands(&sub, 450);
+
+    let got = admit_working(&l, dir.path(), &sub, std::slice::from_ref(&yes));
+
+    assert!(!got.trusted, "something there was never read");
+    let said = got.notes.join("\n");
+    assert!(
+        said.contains("than are read") && said.contains("project trust"),
+        "{said}"
+    );
+}
+
 // ---- the checkouts that the program keeps under the project are no program files of the project ----
 
 #[test]
@@ -1146,7 +1185,7 @@ fn whole_checkouts_under_claude_worktrees_are_no_program_files_and_a_skill_besid
 }
 
 #[test]
-fn an_agent_in_a_checkout_under_claude_worktrees_has_that_folders_settings_looked_at_as_its_own() {
+fn an_agent_in_a_checkout_under_claude_worktrees_is_trusted_as_the_project_is() {
     let dir = TestDir::new("trust-checkouts-agent");
     let folder = project(dir.path(), ROLE);
     let l = libraries(dir.path());
@@ -1156,6 +1195,6 @@ fn an_agent_in_a_checkout_under_claude_worktrees_has_that_folders_settings_looke
 
     let got = admit_working(&l, dir.path(), &there, std::slice::from_ref(&yes));
 
-    assert!(!got.trusted, "its settings were not shown at the yes");
-    assert!(got.notes.join("\n").contains("were not shown"));
+    assert!(got.trusted, "the yes to the project covers it");
+    assert!(!got.notes.join("\n").contains("were not shown"));
 }

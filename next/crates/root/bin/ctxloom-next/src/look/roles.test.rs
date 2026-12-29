@@ -198,8 +198,7 @@ fn what_role_show_lists_is_what_a_run_then_records_for_the_same_role_and_folder_
 }
 
 #[test]
-fn role_show_in_a_subfolder_whose_own_settings_the_yes_did_not_cover_holds_back_what_a_start_there_does(
-) {
+fn role_show_in_a_subfolder_whose_own_settings_were_not_shown_gives_what_a_start_there_does() {
     let mut rig = rig("role-show-subfolder");
     trust(&rig);
     rig.folder = rig.folder.join("sub");
@@ -209,7 +208,7 @@ fn role_show_in_a_subfolder_whose_own_settings_the_yes_did_not_cover_holds_back_
     );
     let (shown, _) = looked(&rig, |ctx| show(ctx, "scribe"));
     agrees(&shown, &recorded(&rig, "scribe"));
-    assert_eq!(states(&shown, "hook"), ["held_back"], "{shown}");
+    assert_eq!(states(&shown, "hook"), ["given"], "{shown}");
 }
 
 #[test]

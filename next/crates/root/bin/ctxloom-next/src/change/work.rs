@@ -212,33 +212,35 @@ impl Writing<'_> {
         value: T,
         notices: Vec<String>,
     ) -> Result<Made<T>, ChangeError> {
+        self.make_beside(app, shaped, value, notices, None)
+    }
+
+    /// As [`Writing::make`], with a write that goes with the change made first, under the same lock: it reads what it changes only once
+    /// the lock is held, and what it returns puts that back if the change is not made.
+    pub fn make_beside<T>(
+        &self,
+        app: &Path,
+        shaped: &Shaped,
+        value: T,
+        notices: Vec<String>,
+        beside: Option<&Beside<'_>>,
+    ) -> Result<Made<T>, ChangeError> {
         let tree = self.tree_of(shaped.lands, app);
         let ops = self.operations();
         let id = uuid::Uuid::now_v7().to_string();
         let created = matches!(shaped.lands, Lands::Layer(Scope::Home))
             && !self.fs.exists(&tree).unwrap_or(false);
         let hold = hold(&ops, &tree)?;
-        let intent = Intent::of(&id, &tree, shaped.lands, shaped);
-        intent.keep(self.fs.as_ref())?;
-        let making = Making {
-            ops: &ops,
-            fs: self.fs.as_ref(),
-            tree: &tree,
-            request_id: &id,
-            moments: self.moments,
-        };
-        let outcome = making.make(shaped);
-        if outcome.is_err() {
-            // Refused before anything moved is nothing to settle; a failure in the middle is settled at the next use.
-            let nothing_moved = shaped
-                .touches()
-                .iter()
-                .all(|t| t.before == measure_now(self.fs.as_ref(), &tree, &t.file));
-            if nothing_moved {
-                intent.drop_it(self.fs.as_ref());
+        let undo = beside.map(|b| (b.put)()).transpose()?;
+        let changed = match self.made_under(&ops, &tree, &id, shaped) {
+            Ok(changed) => changed,
+            Err(why) => {
+                if let Some(undo) = undo {
+                    undo();
+                }
+                return Err(why);
             }
-        }
-        let changed = outcome?;
+        };
         drop(hold);
         let mut notices = notices;
         if matches!(shaped.lands, Lands::Layer(Scope::Home)) {
@@ -259,7 +261,7 @@ impl Writing<'_> {
         match self.told.made(&tree.display().to_string(), &id, &changed) {
             Ok(()) => {
                 self.moments.at(Moment::Told);
-                intent.drop_it(self.fs.as_ref());
+                Intent::of(&id, &tree, shaped.lands, shaped).drop_it(self.fs.as_ref());
             }
             // The change is made, and its intent stays: the next use tells it again.
             Err(why) => notices.push(not_told(&why)),
@@ -271,6 +273,64 @@ impl Writing<'_> {
             tree,
         })
     }
+}
+
+impl Writing<'_> {
+    /// The intent kept, the steps made, with the lock held by the caller.
+    fn made_under(
+        &self,
+        ops: &TreeOperations,
+        tree: &Path,
+        id: &str,
+        shaped: &Shaped,
+    ) -> Result<Vec<Touch>, ChangeError> {
+        let intent = Intent::of(id, tree, shaped.lands, shaped);
+        intent.keep(self.fs.as_ref())?;
+        let making = Making {
+            ops,
+            fs: self.fs.as_ref(),
+            tree,
+            request_id: id,
+            moments: self.moments,
+        };
+        let outcome = making.make(shaped);
+        if outcome.is_err() {
+            // Refused before anything moved is nothing to settle; a failure in the middle is settled at the next use.
+            let nothing_moved = shaped
+                .touches()
+                .iter()
+                .all(|t| t.before == measure_now(self.fs.as_ref(), tree, &t.file));
+            if nothing_moved {
+                intent.drop_it(self.fs.as_ref());
+            }
+        }
+        outcome
+    }
+
+    /// `put`, alone, under the write lock of the tree `app`: a change that has no file to make but the write that goes with it.
+    pub fn alone_beside<T>(
+        &self,
+        app: &Path,
+        value: T,
+        notices: Vec<String>,
+        beside: &Beside<'_>,
+    ) -> Result<Made<T>, ChangeError> {
+        let ops = self.operations();
+        let _hold = hold(&ops, app)?;
+        (beside.put)()?;
+        Ok(Made {
+            value,
+            notices,
+            changed: Vec::new(),
+            tree: app.to_path_buf(),
+        })
+    }
+}
+
+/// A write that goes with a change and is made under its lock: the file of a server's secrets.
+pub struct Beside<'a> {
+    /// Made once the lock is held; answers what puts back what it changed.
+    pub put: &'a dyn Fn() -> Result<Box<dyn FnOnce() + 'a>, ChangeError>,
 }
 
 #[cfg(test)]

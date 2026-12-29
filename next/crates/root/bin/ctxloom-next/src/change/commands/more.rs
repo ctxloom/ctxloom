@@ -17,7 +17,7 @@ use super::{
     SkillChange,
 };
 use crate::change::shape::{bundle_path, content_id, Lands, Shaped, Step};
-use crate::change::work::{Made, Planned, Writing};
+use crate::change::work::{Beside, Made, Planned, Writing};
 
 /// The prefix of the bundles that the companions own.
 pub const KEPT: &str = "bin-companion-";
@@ -334,28 +334,43 @@ pub(super) fn server(
             }
             let planned = writing
                 .planned(|library, flags| library.mcp_set(flags, &reference_text, &patch))?;
-            // The secrets go first, into the file that only the person can read; the change that names them goes second, and if it is
-            // refused the file is as it was.
+            // The secrets go first, into the file that only the person can read, under the tree's write lock like the change that names them;
+            // if that is refused the file is as it was.
             let overlay = overlay_path(&planned.app, bundle, name);
-            let before = writing.fs.read(&overlay).ok();
             let given: Vec<(String, String)> = [("env", &secret_env), ("headers", &secret_header)]
                 .into_iter()
                 .flat_map(|(map, names)| names.iter().map(move |n| format!("{map}.{n}")))
                 .zip(values.iter().cloned())
                 .collect();
-            if !given.is_empty() {
-                keep_secrets(writing, &overlay, before.as_deref(), &given)?;
-            }
-            let made = match planned.shaped {
-                Some(shaped) => writing.make(&planned.app, &shaped, planned.value, planned.notices),
-                None => Ok(Made {
+            let put = || -> Result<Box<dyn FnOnce() + '_>, ChangeError> {
+                let held = secrets_held(writing, &planned.app, &overlay)?;
+                keep_secrets(writing, &overlay, held.as_deref(), &given)?;
+                writing.moments.at(crate::change::apply::Moment::Secrets);
+                let overlay = overlay.clone();
+                Ok(Box::new(move || {
+                    restore(writing, &overlay, held.as_deref());
+                }))
+            };
+            let beside = Beside { put: &put };
+            let beside = (!given.is_empty()).then_some(&beside);
+            let made = match (planned.shaped, beside) {
+                (Some(shaped), beside) => writing.make_beside(
+                    &planned.app,
+                    &shaped,
+                    planned.value,
+                    planned.notices,
+                    beside,
+                ),
+                (None, Some(beside)) => {
+                    writing.alone_beside(&planned.app, planned.value, planned.notices, beside)
+                }
+                (None, None) => Ok(Made {
                     value: planned.value,
                     notices: planned.notices,
                     changed: Vec::new(),
-                    tree: planned.app,
+                    tree: planned.app.clone(),
                 }),
-            };
-            let made = made.inspect_err(|_| restore(writing, &overlay, before.as_deref()))?;
+            }?;
             let text = format!("set server {}", plain::line(name));
             let result = json_of(&made.value);
             Ok(report(made, true, result, text))
@@ -483,6 +498,34 @@ fn keep_secrets(
             file_system::Perms::Exact(os::Mode::PRIVATE_FILE),
         )
         .map_err(failed)
+}
+
+/// The secrets file as it is now, read under the lock: none where there is none. A link on the way to it, or at it, is refused: what
+/// is written there would go where the link leads, which may be a folder that is committed and exported, and is not hers to say.
+fn secrets_held(
+    writing: &Writing<'_>,
+    app: &Path,
+    overlay: &Path,
+) -> Result<Option<Vec<u8>>, ChangeError> {
+    let folder = overlay.parent().unwrap_or(app);
+    for path in [folder.parent().unwrap_or(app), folder, overlay] {
+        if let Ok(meta) = writing.fs.symlink_metadata(path) {
+            if meta.kind == file_system::Kind::Symlink {
+                return Err(refused(format!(
+                    "{}: a link, so no secret is written there; make it a folder of its own",
+                    path.display()
+                )));
+            }
+        }
+    }
+    match writing.fs.read(overlay) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(ChangeError::Failed {
+            path: overlay.display().to_string(),
+            why: e.to_string(),
+        }),
+    }
 }
 
 /// The secrets' file as it was before: a change that was refused leaves no secret that nothing names.

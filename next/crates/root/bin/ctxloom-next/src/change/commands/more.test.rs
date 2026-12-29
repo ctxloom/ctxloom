@@ -278,6 +278,74 @@ fn test_a_secrets_file_that_is_not_empty_and_cannot_be_read_is_refused_and_left_
     assert_eq!(read(&overlay).as_deref(), Some(slip));
 }
 
+/// Says, at the moment the secrets file is written, whether the tree's write lock is held by somebody: a second `server set` at the same
+/// time is then kept out of the read-then-write of that file.
+struct LockSeen {
+    tree: std::path::PathBuf,
+    held: std::sync::atomic::AtomicBool,
+}
+
+impl crate::change::apply::Moments for LockSeen {
+    fn at(&self, moment: crate::change::apply::Moment) {
+        if moment == crate::change::apply::Moment::Secrets {
+            let lock = self.tree.join("state/locks/write.lock");
+            let taken = file_lock::lock_within(&*fs(), &lock, std::time::Duration::from_millis(30));
+            self.held
+                .store(taken.is_err(), std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+}
+
+#[test]
+fn test_the_secrets_file_is_changed_under_the_trees_write_lock() {
+    let rig = rig("change-more-secrets-lock");
+    let seen = LockSeen {
+        tree: rig.app.clone(),
+        held: std::sync::atomic::AtomicBool::new(false),
+    };
+
+    run(
+        &rig.writing(|t| t.to_string(), &seen),
+        Command::Server(
+            ServerChange::Set {
+                reference: "house#mcp/files".into(),
+                command: Some("files-server".into()),
+                args: None,
+                env: Vec::new(),
+                secret_env: vec!["TOKEN".into()],
+                secret_header: Vec::new(),
+                url: None,
+            },
+            vec!["V".into()],
+        ),
+        None,
+    )
+    .unwrap();
+
+    assert!(
+        seen.held.load(std::sync::atomic::Ordering::SeqCst),
+        "the secrets file was written while nobody held the write lock"
+    );
+}
+
+#[test]
+fn test_a_link_on_the_way_to_the_secrets_file_is_refused_and_nothing_is_written_through_it() {
+    let rig = rig("change-more-secrets-link");
+    let elsewhere = rig.dir.path().join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, rig.app.join("secrets")).unwrap();
+
+    let refused = set(&rig, &["ONE", "TWO"]);
+
+    assert!(refused.is_err(), "a secret was written through a link");
+    assert_eq!(
+        std::fs::read_dir(&elsewhere).unwrap().count(),
+        0,
+        "something was written where the link leads"
+    );
+    assert_eq!(read(&house(&rig).join("mcp/files.yaml")), None);
+}
+
 #[test]
 fn test_a_server_is_listed_before_it_goes_and_its_secrets_file_goes_with_it() {
     let rig = rig("change-more-server-remove");

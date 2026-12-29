@@ -20,6 +20,8 @@ use super::shape::{content_id, Shaped, Step, Touch};
 /// A moment of a change that a test may stop the process at: what a kill finds. In production nothing is done at one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Moment {
+    /// A server's secrets file is written, and its change not yet made: the tree's write lock is held.
+    Secrets,
     /// The files of a step are built under the staging, not yet renamed in.
     Staged,
     /// A path is in the trash slot of the request.

@@ -18,7 +18,7 @@ use library_application::{Library, Outcome};
 use super::apply::{Making, Moment, Moments};
 use super::error::ChangeError;
 use super::history::Versioned;
-use super::intent::{settle, Intent};
+use super::intent::{lands_word, settle, Intent};
 use super::models::Models;
 use super::shape::{shape, Lands, Shaped, Touch};
 use super::tell::{listing, Told};
@@ -97,17 +97,23 @@ impl Writing<'_> {
             {
                 let _hold = hold(&ops, &tree)?;
                 for intent in Intent::pending(self.fs.as_ref(), &tree)?.found {
+                    let through = self.through(&tree);
                     let making = Making {
                         ops: &ops,
                         fs: self.fs.as_ref(),
                         tree: &tree,
                         request_id: &intent.id,
                         moments: self.moments,
+                        through: through.as_deref(),
                     };
-                    match settle(&making, &intent)?.made {
-                        true => made.push(intent),
-                        false => intent.drop_it(self.fs.as_ref()),
+                    if !settle(&making, &intent)?.made {
+                        intent.drop_it(self.fs.as_ref());
+                        continue;
                     }
+                    // A change that was cut off before its history was kept has it kept now, under the lock; one that was kept is no
+                    // new commit.
+                    said.extend(self.history_of_settled(&tree, &intent));
+                    made.push(intent);
                 }
             }
             let library = tree.display().to_string();
@@ -122,6 +128,23 @@ impl Writing<'_> {
             }
         }
         Ok(said)
+    }
+
+    /// The history of a change that was found made and is settled, where it lands in the home library: what could not be kept, said.
+    fn history_of_settled(&self, tree: &Path, intent: &Intent) -> Option<String> {
+        if intent.lands != lands_word(Lands::Layer(Scope::Home)) {
+            return None;
+        }
+        let files: Vec<&str> = intent.touches.iter().map(|t| t.file.as_str()).collect();
+        self.versioned
+            .made(
+                tree,
+                false,
+                &intent.touches,
+                &format!("ctxloom: {}", files.join(", ")),
+            )
+            .err()
+            .map(|why| format!("the history of the home library could not be kept ({why})"))
     }
 
     /// The libraries that this command may change, as they are now: whatever differs from what the daemon holds was changed by somebody
@@ -227,34 +250,37 @@ impl Writing<'_> {
         value: T,
         notices: Vec<String>,
     ) -> Result<Made<T>, ChangeError> {
+        self.make_beside(app, shaped, value, notices, None)
+    }
+
+    /// As [`Writing::make`], with a write that goes with the change made first, under the same lock: it reads what it changes only once
+    /// the lock is held, and what it returns puts that back if the change is not made.
+    pub fn make_beside<T>(
+        &self,
+        app: &Path,
+        shaped: &Shaped,
+        value: T,
+        notices: Vec<String>,
+        beside: Option<&Beside<'_>>,
+    ) -> Result<Made<T>, ChangeError> {
         let tree = self.tree_of(shaped.lands, app);
         let ops = self.operations();
         let id = uuid::Uuid::now_v7().to_string();
         let created = matches!(shaped.lands, Lands::Layer(Scope::Home))
             && !self.fs.exists(&tree).unwrap_or(false);
         let hold = hold(&ops, &tree)?;
-        let intent = Intent::of(&id, &tree, shaped.lands, shaped);
-        intent.keep(self.fs.as_ref())?;
-        let making = Making {
-            ops: &ops,
-            fs: self.fs.as_ref(),
-            tree: &tree,
-            request_id: &id,
-            moments: self.moments,
-        };
-        let outcome = making.make(shaped);
-        if outcome.is_err() {
-            // Refused before anything moved is nothing to settle; a failure in the middle is settled at the next use.
-            let nothing_moved = shaped
-                .touches()
-                .iter()
-                .all(|t| t.before == measure_now(self.fs.as_ref(), &tree, &t.file));
-            if nothing_moved {
-                intent.drop_it(self.fs.as_ref());
+        let undo = beside.map(|b| (b.put)()).transpose()?;
+        let changed = match self.made_under(&ops, &tree, &id, shaped) {
+            Ok(changed) => changed,
+            Err(why) => {
+                if let Some(undo) = undo {
+                    undo();
+                }
+                return Err(why);
             }
-        }
-        let changed = outcome?;
-        drop(hold);
+        };
+        // The history is kept under the lock too: two changes at the same time do not race for the branch, and the commit is of the files as
+        // this change left them.
         let mut notices = notices;
         if matches!(shaped.lands, Lands::Layer(Scope::Home)) {
             let message = format!(
@@ -271,10 +297,11 @@ impl Writing<'_> {
                 ));
             }
         }
+        drop(hold);
         match self.told.made(&tree.display().to_string(), &id, &changed) {
             Ok(()) => {
                 self.moments.at(Moment::Told);
-                intent.drop_it(self.fs.as_ref());
+                Intent::of(&id, &tree, shaped.lands, shaped).drop_it(self.fs.as_ref());
             }
             // The change is made, and its intent stays: the next use tells it again.
             Err(why) => notices.push(not_told(&why)),
@@ -286,6 +313,75 @@ impl Writing<'_> {
             tree,
         })
     }
+}
+
+impl Writing<'_> {
+    /// Where a link in `tree` may lead and be written through: below the person's own folders (her home), and only in the home library.
+    fn through(&self, tree: &Path) -> Option<PathBuf> {
+        let own = self.libraries.user_home()?;
+        (tree == home_library(self.home))
+            .then(|| self.fs.canonicalize(own).ok())
+            .flatten()
+    }
+
+    /// The intent kept, the steps made, with the lock held by the caller.
+    fn made_under(
+        &self,
+        ops: &TreeOperations,
+        tree: &Path,
+        id: &str,
+        shaped: &Shaped,
+    ) -> Result<Vec<Touch>, ChangeError> {
+        let intent = Intent::of(id, tree, shaped.lands, shaped);
+        intent.keep(self.fs.as_ref())?;
+        let through = self.through(tree);
+        let making = Making {
+            ops,
+            fs: self.fs.as_ref(),
+            tree,
+            request_id: id,
+            moments: self.moments,
+            through: through.as_deref(),
+        };
+        let outcome = making.make(shaped);
+        if outcome.is_err() {
+            // Refused before anything moved is nothing to settle; a failure in the middle is settled at the next use.
+            let nothing_moved = shaped
+                .touches()
+                .iter()
+                .all(|t| t.before == measure_now(self.fs.as_ref(), tree, &t.file));
+            if nothing_moved {
+                intent.drop_it(self.fs.as_ref());
+            }
+        }
+        outcome
+    }
+
+    /// `put`, alone, under the write lock of the tree `app`: a change that has no file to make but the write that goes with it.
+    pub fn alone_beside<T>(
+        &self,
+        app: &Path,
+        value: T,
+        notices: Vec<String>,
+        beside: &Beside<'_>,
+    ) -> Result<Made<T>, ChangeError> {
+        let ops = self.operations();
+        let _hold = hold(&ops, app)?;
+        // Nothing is made after it, so there is nothing to put back.
+        let _undo = (beside.put)()?;
+        Ok(Made {
+            value,
+            notices,
+            changed: Vec::new(),
+            tree: app.to_path_buf(),
+        })
+    }
+}
+
+/// A write that goes with a change and is made under its lock: the file of a server's secrets.
+pub struct Beside<'a> {
+    /// Made once the lock is held; answers what puts back what it changed.
+    pub put: &'a dyn Fn() -> Result<Box<dyn FnOnce() + 'a>, ChangeError>,
 }
 
 #[cfg(test)]

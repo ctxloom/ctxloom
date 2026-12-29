@@ -331,6 +331,10 @@ impl Config for FakeConfig {
         })
     }
 
+    fn prompts_off(&self, settings: Option<&str>) -> bool {
+        settings.is_some_and(|s| s.contains("bypassPermissions"))
+    }
+
     fn listing(&self) -> Result<Vec<Setting>, Refusal> {
         Ok(vec![Setting {
             name: "title.model".to_owned(),
@@ -439,7 +443,11 @@ impl Config for FakeConfig {
                 notes: Vec::new(),
             }),
             "bold" => Ok(Admitted {
-                role: Self::role(role),
+                role: Role {
+                    settings: (!self.claim_prompts_on.load(Ordering::SeqCst))
+                        .then(|| r#"{"defaultMode":"bypassPermissions"}"#.to_owned()),
+                    ..Self::role(role)
+                },
                 guidance: "be bold".to_owned(),
                 prompts_off: !self.claim_prompts_on.load(Ordering::SeqCst),
                 fragments: Vec::new(),

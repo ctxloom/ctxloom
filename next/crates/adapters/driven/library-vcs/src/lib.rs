@@ -294,6 +294,8 @@ impl LibraryVcs {
                 self.git("commit", tree, &["read-tree", "--empty"], (env, None))?;
             }
         }
+        // What each file of the commit came to in the tree: its object, or none where it is gone.
+        let mut entries: Vec<(&str, Option<String>)> = Vec::new();
         for file in files {
             let path = file.path.as_str();
             let bytes = match file.there {
@@ -315,6 +317,7 @@ impl LibraryVcs {
                         &["update-index", "--add", "--cacheinfo", &info],
                         (env, None),
                     )?;
+                    entries.push((path, Some(object)));
                 }
                 None => {
                     self.git(
@@ -323,6 +326,7 @@ impl LibraryVcs {
                         &["update-index", "--force-remove", "--", path],
                         (env, None),
                     )?;
+                    entries.push((path, None));
                 }
             }
         }
@@ -343,10 +347,40 @@ impl LibraryVcs {
         }
         let commit = self.git("commit", tree, &args, (env, None))?;
         self.run("commit", tree, &["update-ref", "HEAD", &commit])?;
-        // The repository's own index is brought to the commit, so that it does not read as a change that nobody made.
-        // `read-tree` and not `reset`: a reset looks at the files, and that is where a filter of the repository would run.
-        self.run("commit", tree, &["read-tree", "HEAD"])?;
+        self.bring_index(tree, &entries)?;
         Ok(Some(commit))
+    }
+}
+
+impl LibraryVcs {
+    /// The repository's own index is brought to the commit for the entries that the commit is about, and no others: what the person staged
+    /// stays staged, and what she changed and did not stage stays a change. `update-index` and `read-tree` and not `add` or `reset`: those
+    /// look at the files, and that is where a filter of the repository would run. An index that is not there is made from the commit.
+    fn bring_index(&self, tree: &Path, entries: &[(&str, Option<String>)]) -> Result<(), VcsError> {
+        if self.fs.symlink_metadata(&tree.join(".git/index")).is_err() {
+            self.run("commit", tree, &["read-tree", "HEAD"])?;
+            return Ok(());
+        }
+        for (path, object) in entries {
+            match object {
+                Some(object) => {
+                    let info = format!("100644,{object},{path}");
+                    self.run(
+                        "commit",
+                        tree,
+                        &["update-index", "--add", "--cacheinfo", &info],
+                    )?;
+                }
+                None => {
+                    self.run(
+                        "commit",
+                        tree,
+                        &["update-index", "--force-remove", "--", path],
+                    )?;
+                }
+            }
+        }
+        Ok(())
     }
 }
 

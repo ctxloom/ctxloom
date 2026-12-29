@@ -160,3 +160,33 @@ fn test_a_fragment_a_profile_and_a_role_are_listed_before_they_go_too() {
         .unwrap()
         .contains("scribe"));
 }
+
+#[test]
+fn test_what_a_report_says_reaches_the_terminal_without_a_sign_that_turns_or_hides_text() {
+    let report = Report {
+        done: false,
+        changed: Vec::new(),
+        tree: std::path::PathBuf::from("/tree"),
+        notices: vec!["a notice\u{202e}evil".to_owned()],
+        result: json!({}),
+        text: "this would run:\n  curl \u{202e}moc.live\u{200b}\n".to_owned(),
+        would_go: Vec::new(),
+        used_by: Vec::new(),
+        refused: None,
+    };
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+
+    print(&report, false, &mut out, &mut err).unwrap();
+
+    let (out, err) = (
+        String::from_utf8(out).unwrap(),
+        String::from_utf8(err).unwrap(),
+    );
+    for shown in [&out, &err] {
+        assert!(
+            !shown.contains('\u{202e}') && !shown.contains('\u{200b}'),
+            "{shown:?}"
+        );
+    }
+    assert!(out.contains("curl") && out.contains('\n'), "{out:?}");
+}

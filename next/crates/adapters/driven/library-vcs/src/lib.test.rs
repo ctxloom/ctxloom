@@ -135,6 +135,39 @@ fn test_a_file_that_is_gone_is_gone_from_the_commit_and_a_change_of_nothing_is_n
     assert_eq!(git(&tree, &["ls-files"]), ".gitignore\nconfig.yaml");
 }
 
+/// What she staged in the library stays staged when ctxloom commits something else: the commit changes the entries it is about.
+#[test]
+fn test_what_the_person_staged_stays_staged_when_a_change_of_ctxloom_is_committed() {
+    let (_dir, tree) = home("library-vcs-staged");
+    put(&tree.join("notes.md"), "NOTES\n");
+    git(&tree, &["add", "notes.md"]);
+    put(&tree.join("a.md"), "A\n");
+
+    vcs().commit(&tree, &[kept("a.md", true)], "add").unwrap();
+
+    assert_eq!(
+        git(&tree, &["status", "--porcelain"]),
+        "A  notes.md",
+        "what she staged was unstaged by the commit"
+    );
+    assert_eq!(
+        git(&tree, &["ls-tree", "-r", "--name-only", "HEAD"]),
+        ".gitignore\na.md\nconfig.yaml"
+    );
+}
+
+/// A file that she changed after ctxloom wrote it, and has not staged, is not swept into the index or the commit.
+#[test]
+fn test_what_the_person_changed_and_did_not_stage_stays_unstaged() {
+    let (_dir, tree) = home("library-vcs-unstaged");
+    put(&tree.join("config.yaml"), "schema_version: 10\n# hers\n");
+    put(&tree.join("a.md"), "A\n");
+
+    vcs().commit(&tree, &[kept("a.md", true)], "add").unwrap();
+
+    assert_eq!(git(&tree, &["status", "--porcelain"]), "M config.yaml");
+}
+
 #[test]
 fn test_a_library_in_a_repository_of_somebody_else_s_is_never_committed_to() {
     let dir = TestDir::new("library-vcs-theirs");

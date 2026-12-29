@@ -229,7 +229,8 @@ pub enum SkillChange {
 /// What can be done to a server of a bundle.
 #[derive(Subcommand)]
 pub enum ServerChange {
-    /// Makes a server, or changes the fields that are named. A secret is never an argument: `--secret-env NAME` and
+    /// Makes a server, or changes the fields that are named: a name given with `--env`, `--secret-env` or `--secret-header` is joined into
+    /// the ones the server has, and the others stay. To take a name out, change the file with `server edit`. A secret is never an argument: `--secret-env NAME` and
     /// `--secret-header NAME` take its value from standard input (one line for each, in the order given), never at a terminal, where it would be shown as it is typed,
     /// and keep it in the server's secrets file, which only you can read. The server's own file holds a reference to it.
     Set {
@@ -441,7 +442,8 @@ pub(super) fn removal_with<T: serde::Serialize>(
     for (kind, user) in &used_by {
         listing.push_str(&format!("  used by {kind} {}\n", plain::line(user)));
     }
-    let told = yes || ask.is_some_and(|ask| ask(&format!("{listing}Go ahead? [y/N] ")));
+    let told =
+        yes || ask.is_some_and(|ask| ask(&plain::block(&format!("{listing}Go ahead? [y/N] "))));
     if !told {
         let mut report = Report {
             done: false,
@@ -704,7 +706,7 @@ fn print(
     err: &mut dyn Write,
 ) -> std::io::Result<()> {
     for notice in &report.notices {
-        writeln!(err, "{notice}")?;
+        writeln!(err, "{}", plain::block(notice))?;
     }
     if json {
         let changed: Vec<Value> = report
@@ -730,7 +732,7 @@ fn print(
         }
         return writeln!(out, "{shown}");
     }
-    writeln!(out, "{}", report.text)?;
+    writeln!(out, "{}", plain::block(&report.text))?;
     for t in &report.changed {
         writeln!(
             out,

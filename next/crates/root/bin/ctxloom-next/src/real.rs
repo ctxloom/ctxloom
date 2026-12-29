@@ -111,6 +111,10 @@ impl Config for FileConfig {
         })
     }
 
+    fn prompts_off(&self, settings: Option<&str>) -> bool {
+        crate::program::chosen().prompts_off(settings)
+    }
+
     fn listing(&self) -> Result<Vec<Setting>, Refusal> {
         self.settings().map(|s| s.listing())
     }

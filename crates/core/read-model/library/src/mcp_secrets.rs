@@ -177,19 +177,30 @@ pub fn overlay_text(overlay: &BTreeMap<String, String>) -> String {
 /// The names and values an overlay file holds; none for a file that does not
 /// read.
 pub fn parse_overlay(text: &str) -> BTreeMap<String, String> {
+    read_overlay(text).unwrap_or_default()
+}
+
+/// As [`parse_overlay`], but `None` for text that is not blank and does not
+/// read as a document of maps: a caller that is to write the file again must
+/// not take such text for an empty one.
+pub fn read_overlay(text: &str) -> Option<BTreeMap<String, String>> {
     let mut out = BTreeMap::new();
-    if let Ok(Value::Map(maps)) = angzarr_yaml::parse(text) {
-        for (map, inner) in maps {
-            if let Value::Map(entries) = inner {
-                for (name, value) in entries {
-                    if let Value::Scalar(value) = value {
-                        out.insert(format!("{map}.{name}"), value);
-                    }
+    if text.trim().is_empty() {
+        return Some(out);
+    }
+    let Ok(Value::Map(maps)) = angzarr_yaml::parse(text) else {
+        return None;
+    };
+    for (map, inner) in maps {
+        if let Value::Map(entries) = inner {
+            for (name, value) in entries {
+                if let Value::Scalar(value) = value {
+                    out.insert(format!("{map}.{name}"), value);
                 }
             }
         }
     }
-    out
+    Some(out)
 }
 
 #[cfg(test)]

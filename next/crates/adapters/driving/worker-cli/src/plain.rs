@@ -2,26 +2,40 @@
 //! control character becomes a space, so no text of an agent can move the cursor, set a title or the clipboard, overwrite a line or
 //! leave it. This is the one function for every text of another that is printed; a JSON output does not use it (JSON escapes the text).
 
-/// Whether `c` steers a terminal or what is read in it: a control character (the escape that begins a sequence, the one-character
-/// introducers of the C1 set that do the same, a carriage return, a backspace, a bell), and the characters that reorder what is shown
-/// (the bidirectional marks, embeddings, overrides and isolates). `[inferred]` The second kind is not a terminal's but it hides what
-/// the person reads, and is no part of an answer that a person needs.
-fn steers(c: char) -> bool {
-    c.is_control()
-        || matches!(
-            c,
-            '\u{061C}'
-                | '\u{200E}'
-                | '\u{200F}'
-                | '\u{202A}'..='\u{202E}'
-                | '\u{2066}'..='\u{2069}'
-        )
+/// Whether `c` is a sign that reorders what is shown or hides it, without being a control character: the bidirectional marks, embeddings,
+/// overrides and isolates, the zero-width signs, the byte-order mark and the line and paragraph separators. It hides what the person reads.
+fn turns_or_hides(c: char) -> bool {
+    matches!(
+        c,
+        '\u{061C}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2060}'..='\u{2069}'
+            | '\u{FEFF}'
+            | '\u{2028}'
+            | '\u{2029}'
+    )
 }
 
-/// `text` for one line of a terminal: every character that steers, a newline included, is a space.
+/// Whether `c` steers a terminal or what is read in it: a control character (the escape that begins a sequence, the one-character
+/// introducers of the C1 set, a carriage return, a backspace, a bell) or a sign that turns or hides text. The one list for everything shown.
+fn steers(c: char) -> bool {
+    c.is_control() || turns_or_hides(c)
+}
+
+fn written_out(c: char) -> String {
+    format!("\\u{{{:x}}}", u32::from(c))
+}
+
+/// `text` for one line of a terminal: every control character, a newline included, is a space, and a sign that turns or hides text is
+/// written out where it stands, so that a person reads it and it does not act.
 pub fn line(text: &str) -> String {
     text.chars()
-        .map(|c| if steers(c) { ' ' } else { c })
+        .map(|c| match c {
+            c if turns_or_hides(c) => written_out(c),
+            c if c.is_control() => " ".to_owned(),
+            c => c.to_string(),
+        })
         .collect()
 }
 
@@ -38,16 +52,13 @@ pub fn json(serialized: &str) -> String {
         .collect()
 }
 
-/// `text` for a block of lines (a message, a transcript): the same, except that a newline and a tab stay. `[inferred]` Today's
-/// ctxloom shows nothing of this length; the one change from `line` is that a transcript keeps its lines.
+/// `text` for a block of lines (a message, a transcript): the same, except that a newline and a tab stay.
 pub fn block(text: &str) -> String {
     text.chars()
-        .map(|c| {
-            if steers(c) && c != '\n' && c != '\t' {
-                ' '
-            } else {
-                c
-            }
+        .map(|c| match c {
+            c if turns_or_hides(c) => written_out(c),
+            c if c.is_control() && c != '\n' && c != '\t' => " ".to_owned(),
+            c => c.to_string(),
         })
         .collect()
 }
@@ -63,3 +74,7 @@ pub fn cut(text: &str, limit: usize) -> String {
         text.chars().count() - limit
     )
 }
+
+#[cfg(test)]
+#[path = "plain.test.rs"]
+mod tests;

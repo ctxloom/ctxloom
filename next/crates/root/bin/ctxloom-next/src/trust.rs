@@ -82,6 +82,8 @@ impl Gathered {
 #[derive(Default)]
 struct Gathered {
     files: std::collections::BTreeMap<String, String>,
+    /// The hash of each file's bytes: two files that are no text can read the same as text.
+    hashes: std::collections::BTreeMap<String, String>,
     /// What cannot be known, one line each.
     unknown: Vec<String>,
     /// Entries not looked at, past the most that is read.
@@ -90,6 +92,14 @@ struct Gathered {
     found_in: std::collections::BTreeMap<String, usize>,
     /// Folders (below the project's, each with no trailing slash) that hold other checkouts and are no program files of the project.
     checkouts: Vec<String>,
+}
+
+/// SHA-256 of the bytes, in hex.
+fn hash_of(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 /// The digest of the lines: SHA-256 over each line and a newline, in hex.
@@ -181,6 +191,16 @@ pub fn brought(inputs: &surface_ports::Inputs, program: &dyn engine_ports::Engin
     for skill in &inputs.skills {
         lines.push(format!("  skill {}", skill.name));
         for file in &skill.files {
+            // A file beside SKILL.md (a script it runs) is shown with a hash of its content: the digest of the yes holds it, so a changed
+            // script asks again. Its text is not shown: it can be long, and the hash is what a person compares.
+            if file.path != "SKILL.md" {
+                lines.push(format!(
+                    "    file {}/{} sha256 {}",
+                    skill.name,
+                    file.path,
+                    hash_of(&file.bytes)
+                ));
+            }
             texts.insert(
                 format!("skills/{}/{}", skill.name, file.path),
                 String::from_utf8_lossy(&file.bytes).into_owned(),
@@ -375,6 +395,15 @@ impl Libraries {
             .into_iter()
             .map(|line| format!("  program file {prefix}{line}"))
             .collect();
+        // A file that is no text for the agent and no settings (a script beside a skill) is held by its hash: the digest of the yes holds
+        // it, so a changed script asks again.
+        lines.extend(
+            gathered
+                .hashes
+                .iter()
+                .filter(|(path, _)| !path.ends_with(".md") && !path.ends_with(".json"))
+                .map(|(path, hash)| format!("  program file {prefix}{path}: sha256 {hash}")),
+        );
         lines.extend(
             gathered
                 .unknown
@@ -510,6 +539,7 @@ impl Libraries {
                 }
                 match self.fs().read(&path) {
                     Ok(bytes) => {
+                        gathered.hashes.insert(rel.to_owned(), hash_of(&bytes));
                         gathered
                             .files
                             .insert(rel.to_owned(), String::from_utf8_lossy(&bytes).into_owned());

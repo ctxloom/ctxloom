@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use ctxloom_ports::{Base, Put};
-use library::mcp_secrets::{overlay_text, parse_overlay, REFERENCE};
-use library::write::mcp::McpPatch;
+use library::mcp_secrets::{overlay_text, read_overlay, REFERENCE};
+use library::write::mcp::{parse_edited, McpPatch};
 use library_application::write::views::{Preview, Removal};
 use serde::Serialize;
 use serde_json::json;
@@ -17,7 +17,7 @@ use super::{
     SkillChange,
 };
 use crate::change::shape::{bundle_path, content_id, Lands, Shaped, Step};
-use crate::change::work::{Made, Planned, Writing};
+use crate::change::work::{Beside, Made, Planned, Writing};
 
 /// The prefix of the bundles that the companions own.
 pub const KEPT: &str = "bin-companion-";
@@ -327,68 +327,26 @@ pub(super) fn server(
 ) -> Result<Report, ChangeError> {
     match command {
         ServerChange::Set {
-            reference: reference_text,
+            reference,
             command,
             args,
             env,
             secret_env,
             secret_header,
             url,
-        } => {
-            let (bundle, name) = reference(&reference_text, "mcp")?;
-            let mut patch = McpPatch {
+        } => server_set(
+            writing,
+            Setting {
+                reference: &reference,
                 command,
                 args,
                 url,
-                ..McpPatch::default()
-            };
-            let mut plain_env: BTreeMap<String, String> = env
-                .iter()
-                .filter_map(|pair| pair.split_once('='))
-                .map(|(k, v)| (k.to_string(), v.to_string()))
-                .collect();
-            for name in &secret_env {
-                plain_env.insert(name.clone(), format!("{REFERENCE}env.{name}}}"));
-            }
-            if !plain_env.is_empty() {
-                patch.env = Some(plain_env);
-            }
-            if !secret_header.is_empty() {
-                patch.headers = Some(
-                    secret_header
-                        .iter()
-                        .map(|n| (n.clone(), format!("{REFERENCE}headers.{n}}}")))
-                        .collect(),
-                );
-            }
-            let planned = writing
-                .planned(|library, flags| library.mcp_set(flags, &reference_text, &patch))?;
-            // The secrets go first, into the file that only the person can read; the change that names them goes second, and if it is
-            // refused the file is as it was.
-            let overlay = overlay_path(&planned.app, bundle, name);
-            let before = writing.fs.read(&overlay).ok();
-            let given: Vec<(String, String)> = [("env", &secret_env), ("headers", &secret_header)]
-                .into_iter()
-                .flat_map(|(map, names)| names.iter().map(move |n| format!("{map}.{n}")))
-                .zip(values.iter().cloned())
-                .collect();
-            if !given.is_empty() {
-                keep_secrets(writing, &overlay, before.as_deref(), &given)?;
-            }
-            let made = match planned.shaped {
-                Some(shaped) => writing.make(&planned.app, &shaped, planned.value, planned.notices),
-                None => Ok(Made {
-                    value: planned.value,
-                    notices: planned.notices,
-                    changed: Vec::new(),
-                    tree: planned.app,
-                }),
-            };
-            let made = made.inspect_err(|_| restore(writing, &overlay, before.as_deref()))?;
-            let text = format!("set server {}", plain::line(name));
-            let result = json_of(&made.value);
-            Ok(report(made, true, result, text))
-        }
+                env: &env,
+                secret_env: &secret_env,
+                secret_header: &secret_header,
+            },
+            values,
+        ),
         ServerChange::Edit {
             reference: reference_text,
         } => {
@@ -425,6 +383,127 @@ pub(super) fn server(
             Ok(done)
         }
     }
+}
+
+/// What a `server set` was told.
+struct Setting<'a> {
+    reference: &'a str,
+    command: Option<String>,
+    args: Option<Vec<String>>,
+    url: Option<String>,
+    env: &'a [String],
+    secret_env: &'a [String],
+    secret_header: &'a [String],
+}
+
+/// A server made, or the fields that are named changed: each name is joined into what the server has, and its secrets are written under the
+/// tree's write lock like the change that names them.
+fn server_set(
+    writing: &Writing<'_>,
+    set: Setting<'_>,
+    values: &[String],
+) -> Result<Report, ChangeError> {
+    let Setting {
+        reference: reference_text,
+        command,
+        args,
+        url,
+        env,
+        secret_env,
+        secret_header,
+    } = set;
+    let (bundle, name) = reference(reference_text, "mcp")?;
+    let mut patch = McpPatch {
+        command,
+        args,
+        url,
+        ..McpPatch::default()
+    };
+    // A named field changes that field alone: what the server has is kept, and the names given are joined into it.
+    let app = writing.here()?;
+    let stored = match writing
+        .fs
+        .read(&app.join(format!("{}/mcp/{name}.yaml", bundle_path(bundle))))
+    {
+        Ok(bytes) => Some(
+            parse_edited(&String::from_utf8_lossy(&bytes)).map_err(|why| {
+                refused(format!("{reference_text}: its file cannot be read ({why})"))
+            })?,
+        ),
+        Err(_) => None,
+    };
+    let mut plain_env: BTreeMap<String, String> =
+        stored.as_ref().map(|s| s.env.clone()).unwrap_or_default();
+    for pair in env {
+        match pair.split_once('=') {
+            Some((key, value)) if !key.is_empty() => {
+                plain_env.insert(key.to_string(), value.to_string());
+            }
+            _ => {
+                return Err(refused(format!(
+                    "--env {}: say NAME=VALUE (a secret is given with --secret-env)",
+                    plain::line(pair)
+                )))
+            }
+        }
+    }
+    for name in secret_env {
+        plain_env.insert(name.clone(), format!("{REFERENCE}env.{name}}}"));
+    }
+    if !env.is_empty() || !secret_env.is_empty() {
+        patch.env = Some(plain_env);
+    }
+    if !secret_header.is_empty() {
+        let mut headers = stored.map(|s| s.headers).unwrap_or_default();
+        headers.extend(
+            secret_header
+                .iter()
+                .map(|n| (n.clone(), format!("{REFERENCE}headers.{n}}}"))),
+        );
+        patch.headers = Some(headers);
+    }
+    let planned =
+        writing.planned(|library, flags| library.mcp_set(flags, reference_text, &patch))?;
+    // The secrets go first, into the file that only the person can read, under the tree's write lock like the change that names them;
+    // if that is refused the file is as it was.
+    let overlay = overlay_path(&planned.app, bundle, name);
+    let given: Vec<(String, String)> = [("env", &secret_env), ("headers", &secret_header)]
+        .into_iter()
+        .flat_map(|(map, names)| names.iter().map(move |n| format!("{map}.{n}")))
+        .zip(values.iter().cloned())
+        .collect();
+    let put = || -> Result<Box<dyn FnOnce() + '_>, ChangeError> {
+        let held = secrets_held(writing, (&planned.app, bundle), &overlay)?;
+        keep_secrets(writing, &overlay, held.as_deref(), &given)?;
+        writing.moments.at(crate::change::apply::Moment::Secrets);
+        let overlay = overlay.clone();
+        Ok(Box::new(move || {
+            restore(writing, &overlay, held.as_deref());
+        }))
+    };
+    let beside = Beside { put: &put };
+    let beside = (!given.is_empty()).then_some(&beside);
+    let made = match (planned.shaped, beside) {
+        (Some(shaped), beside) => writing.make_beside(
+            &planned.app,
+            &shaped,
+            planned.value,
+            planned.notices,
+            beside,
+        ),
+        (None, Some(beside)) => {
+            writing.alone_beside(&planned.app, planned.value, planned.notices, beside)
+        }
+        (None, None) => Ok(Made {
+            value: planned.value,
+            notices: planned.notices,
+            changed: Vec::new(),
+            tree: planned.app.clone(),
+        }),
+    }?;
+    let text = format!("set server {}", plain::line(name));
+    let result = json_of(&made.value);
+    Ok(report(made, true, result, text))
 }
 
 /// The plan of a server's removal: its file taken away; made only if it is told to go.
@@ -489,9 +568,16 @@ fn keep_secrets(
         path: path.display().to_string(),
         why: why.to_string(),
     };
-    let mut overlay = held
-        .map(|bytes| parse_overlay(&String::from_utf8_lossy(bytes)))
-        .unwrap_or_default();
+    // A file that is not empty and does not read is left as it is: writing the new value over it would lose all the others.
+    let mut overlay = match held {
+        None => BTreeMap::new(),
+        Some(bytes) => read_overlay(&String::from_utf8_lossy(bytes)).ok_or_else(|| {
+            refused(format!(
+                "{}: the secrets file does not read, so no secret is written to it; mend or remove it",
+                path.display()
+            ))
+        })?,
+    };
     overlay.extend(given.iter().cloned());
     if let Some(dir) = path.parent() {
         writing
@@ -507,6 +593,35 @@ fn keep_secrets(
             file_system::Perms::Exact(os::Mode::PRIVATE_FILE),
         )
         .map_err(failed)
+}
+
+/// The secrets file as it is now, read under the lock: none where there is none. A link on the way to it, or at it, is refused: what
+/// is written there would go where the link leads, which may be a folder that is committed and exported, and is not hers to say.
+fn secrets_held(
+    writing: &Writing<'_>,
+    (app, bundle): (&Path, &str),
+    overlay: &Path,
+) -> Result<Option<Vec<u8>>, ChangeError> {
+    // The folders on the way: the one function that every command of secrets asks.
+    super::secrets::clear(writing, app, bundle)?;
+    if writing
+        .fs
+        .symlink_metadata(overlay)
+        .is_ok_and(|meta| meta.kind == file_system::Kind::Symlink)
+    {
+        return Err(refused(format!(
+            "{}: a link, so no secret is written there; make it a file of its own",
+            plain::line(&overlay.display().to_string())
+        )));
+    }
+    match writing.fs.read(overlay) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(ChangeError::Failed {
+            path: overlay.display().to_string(),
+            why: e.to_string(),
+        }),
+    }
 }
 
 /// The secrets' file as it was before: a change that was refused leaves no secret that nothing names.

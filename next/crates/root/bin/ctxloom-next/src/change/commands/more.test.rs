@@ -187,6 +187,169 @@ fn test_a_server_set_again_keeps_the_secrets_it_was_not_given_again() {
     );
 }
 
+fn set_only(
+    rig: &Rig,
+    env: &[&str],
+    secret_env: &[&str],
+    secret_header: &[&str],
+    values: &[&str],
+) -> Result<Report, ChangeError> {
+    run_it(
+        rig,
+        Command::Server(
+            ServerChange::Set {
+                reference: "house#mcp/files".into(),
+                command: None,
+                args: None,
+                env: env.iter().map(ToString::to_string).collect(),
+                secret_env: secret_env.iter().map(ToString::to_string).collect(),
+                secret_header: secret_header.iter().map(ToString::to_string).collect(),
+                url: None,
+            },
+            values.iter().map(ToString::to_string).collect(),
+        ),
+    )
+}
+
+#[test]
+fn test_a_name_in_env_or_a_secret_changes_that_name_alone_and_the_others_stay() {
+    let rig = rig("change-more-set-joins");
+    set(&rig, &["ONE", "TWO"]).unwrap();
+    let file = house(&rig).join("mcp/files.yaml");
+
+    set_only(&rig, &["DEBUG=1"], &[], &[], &[]).unwrap();
+    let server = read(&file).unwrap();
+    assert!(
+        server.contains("DEBUG")
+            && server.contains("MODE: read")
+            && server.contains("${secret:env.TOKEN}"),
+        "an env name that was not named is gone: {server}"
+    );
+    set_only(&rig, &[], &["EXTRA"], &[], &["THREE"]).unwrap();
+    let server = read(&file).unwrap();
+    assert!(
+        server.contains("DEBUG")
+            && server.contains("MODE: read")
+            && server.contains("${secret:env.TOKEN}")
+            && server.contains("${secret:env.EXTRA}"),
+        "{server}"
+    );
+    set_only(&rig, &[], &[], &["X-Key"], &["FOUR"]).unwrap();
+    let server = read(&file).unwrap();
+    assert!(
+        server.contains("${secret:headers.Authorization}")
+            && server.contains("${secret:headers.X-Key}"),
+        "a header that was not named is gone: {server}"
+    );
+}
+
+#[test]
+fn test_an_env_without_an_equals_sign_is_refused_and_nothing_is_written() {
+    let rig = rig("change-more-set-noequals");
+    set(&rig, &["ONE", "TWO"]).unwrap();
+    let file = house(&rig).join("mcp/files.yaml");
+    let overlay = rig.app.join("secrets/house/files.yaml");
+    let (before, secrets) = (read(&file), read(&overlay));
+
+    let refused = set_only(&rig, &["NOEQUALS"], &["MORE"], &[], &["X"]);
+
+    assert!(
+        matches!(&refused, Err(ChangeError::Refused { why }) if why.contains("NOEQUALS")),
+        "{:?}",
+        refused.map(|_| ())
+    );
+    assert_eq!((read(&file), read(&overlay)), (before, secrets));
+}
+
+#[test]
+fn test_a_secrets_file_that_is_not_empty_and_cannot_be_read_is_refused_and_left_as_it_is() {
+    let rig = rig("change-more-secrets-slip");
+    set(&rig, &["ONE", "TWO"]).unwrap();
+    let overlay = rig.app.join("secrets/house/files.yaml");
+    let slip = "env:\n  TOKEN: \"not closed\n  OTHER: x\n";
+    put(&overlay, slip);
+
+    let refused = set_only(&rig, &[], &["NEW"], &[], &["V"]);
+
+    assert!(
+        refused.is_err(),
+        "a secrets file that does not read was written over"
+    );
+    assert_eq!(read(&overlay).as_deref(), Some(slip));
+}
+
+/// Says, at the moment the secrets file is written, whether the tree's write lock is held by somebody: a second `server set` at the same
+/// time is then kept out of the read-then-write of that file.
+struct LockSeen {
+    tree: std::path::PathBuf,
+    held: std::sync::atomic::AtomicBool,
+}
+
+impl crate::change::apply::Moments for LockSeen {
+    fn at(&self, moment: crate::change::apply::Moment) {
+        if moment == crate::change::apply::Moment::Secrets {
+            let lock = self.tree.join("state/locks/write.lock");
+            let taken = file_lock::lock_within(&*fs(), &lock, std::time::Duration::from_millis(30));
+            self.held
+                .store(taken.is_err(), std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+}
+
+#[test]
+fn test_the_secrets_file_is_changed_under_the_trees_write_lock() {
+    let rig = rig("change-more-secrets-lock");
+    let seen = LockSeen {
+        tree: rig.app.clone(),
+        held: std::sync::atomic::AtomicBool::new(false),
+    };
+
+    run(
+        &rig.writing(|t| t.to_string(), &seen),
+        Command::Server(
+            ServerChange::Set {
+                reference: "house#mcp/files".into(),
+                command: Some("files-server".into()),
+                args: None,
+                env: Vec::new(),
+                secret_env: vec!["TOKEN".into()],
+                secret_header: Vec::new(),
+                url: None,
+            },
+            vec!["V".into()],
+        ),
+        None,
+    )
+    .unwrap();
+
+    assert!(
+        seen.held.load(std::sync::atomic::Ordering::SeqCst),
+        "the secrets file was written while nobody held the write lock"
+    );
+}
+
+#[test]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "a test makes a link in its own directory, and looks at what is below it"
+)]
+fn test_a_link_on_the_way_to_the_secrets_file_is_refused_and_nothing_is_written_through_it() {
+    let rig = rig("change-more-secrets-link");
+    let elsewhere = rig.dir.path().join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, rig.app.join("secrets")).unwrap();
+
+    let refused = set(&rig, &["ONE", "TWO"]);
+
+    assert!(refused.is_err(), "a secret was written through a link");
+    assert_eq!(
+        std::fs::read_dir(&elsewhere).unwrap().count(),
+        0,
+        "something was written where the link leads"
+    );
+    assert_eq!(read(&house(&rig).join("mcp/files.yaml")), None);
+}
+
 #[test]
 fn test_a_server_is_listed_before_it_goes_and_its_secrets_file_goes_with_it() {
     let rig = rig("change-more-server-remove");

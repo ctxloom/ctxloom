@@ -321,11 +321,10 @@ impl Core {
     ) -> Result<(PathBuf, Admitted), Denied> {
         let folder = self.library_folder_of(opening).await;
         let degraded = opening.degraded();
-        let admitted = self
-            .work
-            .outside
-            .config
-            .admit_degraded(role, &folder, degraded)?;
+        let config = &self.work.outside.config;
+        let mut admitted = config.admit_degraded(role, &folder, degraded)?;
+        // The prompts are judged from the settings the program will run with, the one reading of them, not from a flag beside them.
+        admitted.prompts_off = config.prompts_off(admitted.role.settings.as_deref());
         Ok((folder, admitted))
     }
 

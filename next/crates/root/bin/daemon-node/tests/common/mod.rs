@@ -906,6 +906,13 @@ impl World {
     }
 }
 
+/// Ends a runtime at once and joins its threads. Letting go of them while they end (`shutdown_background`) runs into glibc's
+/// `pthread_detach`, which reads a thread's memory after the thread may have freed it (glibc bug 19951: SIGSEGV, now and then). A thread
+/// that waits for something else is let go after a second: it is not ending then.
+fn end(rt: tokio::runtime::Runtime) {
+    tokio::task::block_in_place(|| rt.shutdown_timeout(Duration::from_secs(1)));
+}
+
 /// A daemon, in a runtime of its own.
 pub struct Node {
     rt: Option<tokio::runtime::Runtime>,
@@ -934,7 +941,7 @@ impl Node {
             daemon.crash();
         }
         if let Some(rt) = self.rt.take() {
-            rt.shutdown_background();
+            end(rt);
         }
     }
 
@@ -944,14 +951,14 @@ impl Node {
         let rt = self.rt.take().expect("a runtime");
         let ended = rt.spawn(async move { daemon.shutdown(Duration::ZERO).await });
         ended.await.expect("it ends");
-        rt.shutdown_background();
+        end(rt);
     }
 }
 
 impl Drop for Node {
     fn drop(&mut self) {
         if let Some(rt) = self.rt.take() {
-            rt.shutdown_background();
+            end(rt);
         }
     }
 }

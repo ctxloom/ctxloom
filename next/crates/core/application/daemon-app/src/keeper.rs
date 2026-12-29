@@ -176,6 +176,7 @@ impl Keeper {
             run: opened.run.as_str().into(),
             prompts_off: opened.admitted.prompts_off,
             order: Some(self.order_of(&opened, "", asked.directory)),
+            notes: opened.notice.clone(),
         })
     }
 
@@ -191,15 +192,19 @@ impl Keeper {
         // stored settings that ask.
         let stored = &facts.loadout;
         let settings = config.times()?;
-        let admitted = match config.admit(&stored.role) {
-            Ok(now) => now,
-            Err(Refusal::PromptsOff { .. }) => crate::ports::Admitted {
-                role: stored_role(stored),
-                guidance: stored.guidance.clone(),
-                prompts_off: false,
-            },
-            Err(other) => return Err(other.into()),
-        };
+        let admitted =
+            match config.admit(&stored.role, std::path::Path::new(&facts.library_folder())) {
+                Ok(now) => now,
+                Err(Refusal::PromptsOff { .. }) => crate::ports::Admitted {
+                    role: stored_role(stored),
+                    guidance: stored.guidance.clone(),
+                    prompts_off: false,
+                    fragments: stored.fragments.clone(),
+                    library_home: stored.library_home.clone(),
+                    notes: Vec::new(),
+                },
+                Err(other) => return Err(other.into()),
+            };
         let admitted = crate::ports::Admitted {
             role: Role {
                 name: stored.role.clone(),
@@ -211,6 +216,9 @@ impl Keeper {
             },
             guidance: admitted.guidance,
             prompts_off: !stored.prompts_on,
+            fragments: admitted.fragments,
+            library_home: admitted.library_home,
+            notes: admitted.notes,
         };
         // Refused as an opening is: the stored settings leave the prompts off and the setting does not allow it any more.
         if admitted.prompts_off && !settings.allow_prompts_off_on_host {
@@ -255,7 +263,7 @@ impl Keeper {
             run: wished.run,
             admitted: admitted.clone(),
             loadout: loadout_of(&admitted, &facts),
-            notice: Vec::new(),
+            notice: admitted.notes.clone(),
         };
         // [inferred] A child goes on in the background, as a child: the daemon starts its runner on pipes, and no terminal is given
         // an order. A worker of a person goes on in the terminal that asked.
@@ -265,6 +273,7 @@ impl Keeper {
             run: opened.run.as_str().into(),
             prompts_off: admitted.prompts_off,
             order,
+            notes: opened.notice.clone(),
         })
     }
 
@@ -1025,7 +1034,12 @@ fn loadout_of(
     admitted: &crate::ports::Admitted,
     facts: &crate::facts::WorkerFacts,
 ) -> words::domain::Loadout {
-    crate::core::loadout_of(admitted, &facts.folder(), &facts.loadout.branch)
+    crate::core::loadout_of(
+        admitted,
+        &facts.folder(),
+        &facts.loadout.branch,
+        &facts.library_folder(),
+    )
 }
 
 /// The role as the worker was opened with it.

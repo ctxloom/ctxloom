@@ -996,6 +996,7 @@ fn plan() -> DryRun {
         engine: st("claude-code"),
         profiles: sv(&["p"]),
         fragments: sv(&["f1", "f2"]),
+        fragment_texts: Vec::new(),
         context: st("CTX"),
         tokens: 7,
         prompt: st("go"),
@@ -1024,6 +1025,7 @@ fn test_a_dry_run_prints_its_sections_and_names_the_empty_ones() {
         agent: String::new(),
         profiles: Vec::new(),
         fragments: Vec::new(),
+        fragment_texts: Vec::new(),
         context: String::new(),
         prompt: String::new(),
         ..plan()

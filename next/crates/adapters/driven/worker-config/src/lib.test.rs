@@ -597,3 +597,116 @@ fn the_model_that_makes_titles_is_a_setting_and_an_empty_one_makes_none() {
         "title.model"
     );
 }
+
+#[test]
+fn the_directory_of_todays_ctxloom_is_a_setting_that_is_empty_unless_set_and_must_be_absolute() {
+    let dir = TestDir::new("worker-config-library-dir");
+    let none = read_settings(&fs(), dir.path()).unwrap();
+    assert_eq!(none.library_dir, "", "empty: ~/.ctxloom of the account");
+    write(&dir, "config.json", r#"{"library.dir":"/data/ctxloom"}"#);
+    let set = read_settings(&fs(), dir.path()).unwrap();
+    assert_eq!(set.library_dir, "/data/ctxloom");
+    let listed = set.listing();
+    let shown = listed.iter().find(|s| s.name == "library.dir").unwrap();
+    assert_eq!(shown.value, SettingValue::Text("/data/ctxloom".into()));
+    assert!(shown.file.is_some());
+    write(&dir, "config.json", r#"{"library.dir":"relative/dir"}"#);
+    assert!(
+        read_settings(&fs(), dir.path()).is_err(),
+        "a relative path means nothing to a daemon"
+    );
+}
+
+// --- the projects that the person trusts ---------------------------------------------------------------------------------------------
+
+#[test]
+fn a_trusted_project_is_read_with_its_path_and_the_digest_of_what_was_shown() {
+    let dir = TestDir::new("worker-config-trust-read");
+    let none = settings_with(&dir, None);
+    assert!(none.trusted.is_empty());
+    let set = settings_with(
+        &dir,
+        Some(r#"{"trust.projects":[{"path":"/p/.ctxloom","digest":"abc"}]}"#),
+    );
+    assert_eq!(
+        set.trusted,
+        [TrustedProject {
+            path: "/p/.ctxloom".into(),
+            digest: "abc".into()
+        }]
+    );
+    let listed = set.listing();
+    let shown = listed.iter().find(|s| s.name == "trust.projects").unwrap();
+    assert_eq!(shown.value, SettingValue::List(vec!["/p/.ctxloom".into()]));
+    assert!(shown.file.is_some());
+}
+
+#[test]
+fn a_trust_entry_that_is_not_a_path_and_a_digest_is_refused_by_its_key() {
+    let dir = TestDir::new("worker-config-trust-bad");
+    for text in [
+        r#"{"trust.projects":"/p"}"#,
+        r#"{"trust.projects":[{"path":"/p"}]}"#,
+        r#"{"trust.projects":[{"path":"","digest":"a"}]}"#,
+        r#"{"trust.projects":[{"path":"rel","digest":"a"}]}"#,
+        r#"{"trust.projects":[{"path":"/p","digest":"a","more":1}]}"#,
+    ] {
+        write(&dir, "config.json", text);
+        let got = read_settings(&fs(), dir.path());
+        let Err(ConfigError::BadValue { key, .. }) = got else {
+            panic!("{text}: {got:?}");
+        };
+        assert_eq!(key, "trust.projects", "{text}");
+    }
+}
+
+#[test]
+fn trusting_a_project_keeps_the_other_keys_and_replaces_the_entry_of_the_same_path() {
+    let dir = TestDir::new("worker-config-trust-write");
+    write(&dir, "config.json", r#"{"ask.wait":"2m","title.model":""}"#);
+    trust_project(&fs(), dir.path(), "/p/.ctxloom", "one").unwrap();
+    trust_project(&fs(), dir.path(), "/q/.ctxloom", "two").unwrap();
+    trust_project(&fs(), dir.path(), "/p/.ctxloom", "three").unwrap();
+    let got = read_settings(&fs(), dir.path()).unwrap();
+    assert_eq!(got.ask_wait, Duration::from_secs(120));
+    assert_eq!(got.title_model, "");
+    let digests: Vec<(&str, &str)> = got
+        .trusted
+        .iter()
+        .map(|t| (t.path.as_str(), t.digest.as_str()))
+        .collect();
+    assert_eq!(digests, [("/p/.ctxloom", "three"), ("/q/.ctxloom", "two")]);
+}
+
+#[test]
+fn trusting_does_not_overwrite_a_file_that_cannot_be_read_as_settings() {
+    let dir = TestDir::new("worker-config-trust-spoiled");
+    write(&dir, "config.json", "{\"ask.wait\":");
+    let got = trust_project(&fs(), dir.path(), "/p/.ctxloom", "one");
+    assert!(matches!(got, Err(ConfigError::NotJson { .. })), "{got:?}");
+    assert_eq!(
+        fs().read_to_string(&dir.path().join("config.json"))
+            .unwrap(),
+        "{\"ask.wait\":",
+        "the person's file is as it was"
+    );
+    write(&dir, "config.json", r#"{"modle":1}"#);
+    assert!(matches!(
+        trust_project(&fs(), dir.path(), "/p/.ctxloom", "one"),
+        Err(ConfigError::BadKey { .. })
+    ));
+}
+
+#[test]
+fn trusting_in_a_home_without_a_settings_file_makes_one() {
+    let dir = TestDir::new("worker-config-trust-new");
+    trust_project(
+        &fs(),
+        dir.path().join("fresh").as_path(),
+        "/p/.ctxloom",
+        "one",
+    )
+    .unwrap();
+    let got = read_settings(&fs(), &dir.path().join("fresh")).unwrap();
+    assert_eq!(got.trusted.len(), 1);
+}

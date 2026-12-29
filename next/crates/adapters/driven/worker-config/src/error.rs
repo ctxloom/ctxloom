@@ -7,6 +7,8 @@ use coded_diagnostic::{Arg, Diagnostic};
 pub enum ConfigError {
     /// The file could not be read.
     Unreadable { file: String, ext_err_txt: String },
+    /// The file could not be written.
+    Unwritable { file: String, ext_err_txt: String },
     /// The file is no JSON, or no object.
     NotJson { file: String, ext_err_txt: String },
     /// A key that the file may not have; `allowed` are the keys it may.
@@ -34,7 +36,9 @@ impl ConfigError {
     pub fn parts(&self) -> (&str, &str, Vec<String>) {
         let list = |text: &str| text.split(", ").map(str::to_owned).collect::<Vec<_>>();
         match self {
-            Self::Unreadable { file, .. } | Self::NotJson { file, .. } => (file, "", Vec::new()),
+            Self::Unreadable { file, .. }
+            | Self::Unwritable { file, .. }
+            | Self::NotJson { file, .. } => (file, "", Vec::new()),
             Self::BadKey { file, key, allowed }
             | Self::BadValue { file, key, allowed }
             | Self::MissingKey { file, key, allowed } => (file, key, list(allowed)),
@@ -46,6 +50,7 @@ impl Diagnostic for ConfigError {
     fn code(&self) -> &str {
         match self {
             Self::Unreadable { .. } => coded_diagnostic::code!("unreadable"),
+            Self::Unwritable { .. } => coded_diagnostic::code!("unwritable"),
             Self::NotJson { .. } => coded_diagnostic::code!("not-json"),
             Self::BadKey { .. } => coded_diagnostic::code!("bad-key"),
             Self::BadValue { .. } => coded_diagnostic::code!("bad-value"),
@@ -55,7 +60,9 @@ impl Diagnostic for ConfigError {
 
     fn args(&self) -> Vec<(&str, Arg)> {
         match self {
-            Self::Unreadable { file, ext_err_txt } | Self::NotJson { file, ext_err_txt } => vec![
+            Self::Unreadable { file, ext_err_txt }
+            | Self::Unwritable { file, ext_err_txt }
+            | Self::NotJson { file, ext_err_txt } => vec![
                 ("file", file.as_str().into()),
                 ("ext_err_txt", ext_err_txt.as_str().into()),
             ],

@@ -49,8 +49,8 @@ pub struct Library {
     /// ctxloom's built-in bundles join every project's catalog.
     pub(crate) builtins: bool,
     /// The engines a plan is shown to, for what they say of it (owner
-    /// ruling 168, [`run_ports::Engine::advise`]).
-    pub(crate) engines: Vec<Arc<dyn run_ports::Engine>>,
+    /// ruling 168, [`engine_ports::Engine::advise`]).
+    pub(crate) engines: Vec<Arc<dyn engine_ports::Engine>>,
     /// What each engine cannot carry ([`Library::with_hook_losses`]).
     pub(crate) hook_losses: crate::losses::HookLosses,
     /// Where the user's trust of the project is asked when a flag does not
@@ -93,7 +93,7 @@ pub struct Project {
     /// command and kept: `(registered name, bundle)`.
     pub(crate) companion_bundles: Option<Vec<(String, Bundle)>>,
     /// The engines a plan is shown to, for what they say of it.
-    pub(crate) engines: Vec<Arc<dyn run_ports::Engine>>,
+    pub(crate) engines: Vec<Arc<dyn engine_ports::Engine>>,
     /// What each engine cannot carry.
     pub(crate) hook_losses: crate::losses::HookLosses,
     /// Where the user's trust of the project is asked ([`TrustAsk`]).
@@ -156,7 +156,7 @@ impl Library {
     /// The library showing a run's plan to `engines`, each saying what it
     /// has to say of what the plan resolved for it as notices, on the dry
     /// run and at the launch (owner ruling 168): never a refusal.
-    pub fn with_engines(mut self, engines: Vec<Arc<dyn run_ports::Engine>>) -> Library {
+    pub fn with_engines(mut self, engines: Vec<Arc<dyn engine_ports::Engine>>) -> Library {
         self.engines = engines;
         self
     }

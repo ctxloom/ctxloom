@@ -1,6 +1,9 @@
 # The crates of the old workspace that next/ may depend on by path, one name
 # a line. A crate is free of angzarr by walking its dependencies; a new line is
 # that walk done again (scripts/path-deps-check.sh --next refuses any other).
+# The Library crates below bring ONE angzarr crate, angzarr-yaml (library and library-application name it):
+# it is at a pushed commit (0c8f5457), which the same script checks in next/Cargo.lock, so it is allowed;
+# the rest of their trees is free of angzarr.
 pty-ports
 pty-unix
 git-cli
@@ -20,3 +23,16 @@ hook-relay
 host-launcher
 scope-systemd
 surface-ports
+# The Library (step 1), each walked through every Cargo.toml of its tree for angzarr:
+# library              -> declared-engines, env-template, isolation-axes; angzarr-yaml (pushed 0c8f5457)
+# library-application  -> library, client-args, ctxloom-ports, deps-ports, engine-ports, surface-ports, isolation-axes, env-template; angzarr-yaml (own manifest as well)
+# content-fs           -> ctxloom-ports (no angzarr)
+# config-files         -> ctxloom-ports (no angzarr)
+# client-args, deps-ports, isolation-axes: no path dependency of their own, no angzarr
+client-args
+config-files
+content-fs
+deps-ports
+isolation-axes
+library
+library-application

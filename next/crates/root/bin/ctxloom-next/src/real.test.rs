@@ -78,3 +78,60 @@ fn settings_that_cannot_be_read_make_a_close_keep_whatever_is_ignored() {
     assert!(!rule.settings_unreadable);
     assert_eq!(rule.max_bytes, 2048);
 }
+
+#[test]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "a test writes a settings file and a library to its own directory"
+)]
+fn the_setting_library_dir_decides_where_the_home_layer_is_read_and_is_recorded_on_the_role() {
+    let dir = TestDir::new("real-library-dir");
+    let data = dir.path().join("data");
+    let project = dir.path().join("project");
+    let elsewhere = dir.path().join("elsewhere");
+    let app = project.join(".ctxloom");
+    std::fs::create_dir_all(&data).expect("a data directory");
+    std::fs::create_dir_all(app.join("content/bundles/v2/project/profiles")).expect("a bundle");
+    std::fs::create_dir_all(app.join("content/bundles/v2/project/fragments")).expect("a bundle");
+    std::fs::create_dir_all(elsewhere.join("library")).expect("a home layer");
+    std::fs::write(app.join("config.yaml"), "schema_version: 10\n").expect("config");
+    std::fs::write(
+        app.join("content/bundles/v2/project/bundle.yaml"),
+        "schema_version: 4\nversion: 1.0.0\n",
+    )
+    .expect("bundle");
+    std::fs::write(
+        app.join("content/bundles/v2/project/profiles/writing.yaml"),
+        "bundles: [project]\n",
+    )
+    .expect("profile");
+    std::fs::write(
+        app.join("content/bundles/v2/project/fragments/tone.md"),
+        "TONE\n",
+    )
+    .expect("fragment");
+    // A role that only the home layer named by the setting has.
+    std::fs::write(
+        elsewhere.join("library/config.yaml"),
+        "schema_version: 10\nagents:\n  homey:\n    engine: claude-code\n    profiles: [writing]\n    runtime: host\n    engines:\n      claude-code:\n        model: haiku\n        permissions:\n          defaultMode: acceptEdits\n",
+    )
+    .expect("home config");
+    let fs: Arc<dyn Fs> =
+        Arc::new(file_system::Os::new(os::host(), std::path::Path::new("/")).expect("fs"));
+    let env = EnvSnapshot::of([("HOME", "/nonexistent")]);
+    let config =
+        FileConfig::new(Arc::clone(&fs), data.clone()).with_libraries(libraries_of(&fs, &env, ""));
+    // Setting not made: `~/.ctxloom` of the account, which has nothing here.
+    assert!(matches!(
+        config.admit("homey", &project),
+        Err(Refusal::NoSuchRole { .. })
+    ));
+    std::fs::write(
+        data.join("config.json"),
+        format!("{{\"library.dir\":\"{}\"}}", elsewhere.display()),
+    )
+    .expect("settings");
+    let admitted = config.admit("homey", &project).expect("admitted");
+    assert_eq!(admitted.library_home, elsewhere.display().to_string());
+    assert!(admitted.guidance.contains("TONE"), "{}", admitted.guidance);
+}

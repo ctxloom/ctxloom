@@ -233,7 +233,7 @@ name = "angzarr-embedded-host-config"
 version = "0.1.0"
 source = "git+https://github.com/angzarr-io/angzarr?rev=573b4a6c2c9d4234937489d08538c175ef9d322b#573b4a6c2c9d4234937489d08538c175ef9d322b"
 dependencies = [
- "angzarr-yaml",
+ "angzarr-yaml 0.1.0 (git+https://github.com/angzarr-io/angzarr?rev=573b4a6c2c9d4234937489d08538c175ef9d322b)",
  "serde",
 ]
 
@@ -372,6 +372,15 @@ dependencies = [
  "serde",
  "serde_json",
  "tidemark",
+]
+
+[[package]]
+name = "angzarr-yaml"
+version = "0.1.0"
+source = "git+https://github.com/angzarr-io/angzarr?rev=0c8f5457d2c7eaacb4a7be86c8f9f052b55adf4f#0c8f5457d2c7eaacb4a7be86c8f9f052b55adf4f"
+dependencies = [
+ "coded-diagnostic",
+ "serde",
 ]
 
 [[package]]
@@ -1232,7 +1241,7 @@ dependencies = [
 name = "ctxloom-acceptance"
 version = "0.1.0"
 dependencies = [
- "angzarr-yaml",
+ "angzarr-yaml 0.1.0 (git+https://github.com/angzarr-io/angzarr?rev=0c8f5457d2c7eaacb4a7be86c8f9f052b55adf4f)",
  "cucumber",
  "daemon-api-contract",
  "daemon-client",
@@ -1285,7 +1294,7 @@ version = "0.1.0"
 dependencies = [
  "agent-feed-port",
  "angzarr-embedded",
- "angzarr-yaml",
+ "angzarr-yaml 0.1.0 (git+https://github.com/angzarr-io/angzarr?rev=0c8f5457d2c7eaacb4a7be86c8f9f052b55adf4f)",
  "auth-application",
  "base64 0.22.1",
  "bearer-token",
@@ -1736,7 +1745,7 @@ dependencies = [
  "agent-feed-port",
  "angzarr-coordinator",
  "angzarr-embedded",
- "angzarr-yaml",
+ "angzarr-yaml 0.1.0 (git+https://github.com/angzarr-io/angzarr?rev=0c8f5457d2c7eaacb4a7be86c8f9f052b55adf4f)",
  "approvals",
  "client-args",
  "coded-diagnostic",
@@ -1798,7 +1807,7 @@ name = "daemon-api-client"
 version = "0.1.0"
 dependencies = [
  "angzarr-embedded",
- "angzarr-yaml",
+ "angzarr-yaml 0.1.0 (git+https://github.com/angzarr-io/angzarr?rev=0c8f5457d2c7eaacb4a7be86c8f9f052b55adf4f)",
  "approvals",
  "coded-diagnostic",
  "daemon-api-contract",
@@ -1831,7 +1840,7 @@ name = "daemon-api-contract"
 version = "0.1.0"
 dependencies = [
  "angzarr-embedded",
- "angzarr-yaml",
+ "angzarr-yaml 0.1.0 (git+https://github.com/angzarr-io/angzarr?rev=0c8f5457d2c7eaacb4a7be86c8f9f052b55adf4f)",
  "coded-diagnostic",
  "daemon-ports",
  "daemon-proto",
@@ -2100,7 +2109,7 @@ dependencies = [
 name = "deps"
 version = "0.1.0"
 dependencies = [
- "angzarr-yaml",
+ "angzarr-yaml 0.1.0 (git+https://github.com/angzarr-io/angzarr?rev=0c8f5457d2c7eaacb4a7be86c8f9f052b55adf4f)",
  "coded-diagnostic",
  "library",
  "ply",
@@ -2134,7 +2143,7 @@ dependencies = [
 name = "deps-cli"
 version = "0.1.0"
 dependencies = [
- "angzarr-yaml",
+ "angzarr-yaml 0.1.0 (git+https://github.com/angzarr-io/angzarr?rev=0c8f5457d2c7eaacb4a7be86c8f9f052b55adf4f)",
  "clap",
  "cli-support",
  "coded-diagnostic",
@@ -2270,7 +2279,7 @@ dependencies = [
 name = "doctor-checks"
 version = "0.1.0"
 dependencies = [
- "angzarr-yaml",
+ "angzarr-yaml 0.1.0 (git+https://github.com/angzarr-io/angzarr?rev=0c8f5457d2c7eaacb4a7be86c8f9f052b55adf4f)",
  "auth-application",
  "client-args",
  "coded-diagnostic",
@@ -3814,7 +3823,7 @@ checksum = "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981"
 name = "library"
 version = "0.1.0"
 dependencies = [
- "angzarr-yaml",
+ "angzarr-yaml 0.1.0 (git+https://github.com/angzarr-io/angzarr?rev=0c8f5457d2c7eaacb4a7be86c8f9f052b55adf4f)",
  "coded-diagnostic",
  "crc32fast",
  "declared-engines",
@@ -3866,12 +3875,13 @@ dependencies = [
 name = "library-application"
 version = "0.1.0"
 dependencies = [
- "angzarr-yaml",
+ "angzarr-yaml 0.1.0 (git+https://github.com/angzarr-io/angzarr?rev=0c8f5457d2c7eaacb4a7be86c8f9f052b55adf4f)",
  "client-args",
  "coded-diagnostic",
  "ctxloom-ports",
  "deps-ports",
  "duration-text",
+ "engine-ports",
  "env-template",
  "exit-code",
  "isolation-axes",
@@ -3879,7 +3889,6 @@ dependencies = [
  "mutants",
  "ply",
  "presentation",
- "run-ports",
  "serde",
  "serde_json",
  "shell-words",

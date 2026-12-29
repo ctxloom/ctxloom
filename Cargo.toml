@@ -49,7 +49,7 @@ ply = { git = "https://github.com/benjaminabbitt/rust-support", rev = "044a56b15
 ply-macros = { git = "https://github.com/benjaminabbitt/rust-support", rev = "044a56b15a12aaa6a98244fb82430a8fe0bbaf00" }
 # angzarr-yaml, the one reader for every config and Go-written file (owner
 # ruling, 2026-10-31): versioned documents migrated on read, strict decode.
-angzarr-yaml = { git = "https://github.com/angzarr-io/angzarr", rev = "573b4a6c2c9d4234937489d08538c175ef9d322b" }
+angzarr-yaml = { git = "https://github.com/angzarr-io/angzarr", rev = "0c8f5457d2c7eaacb4a7be86c8f9f052b55adf4f" }
 # The store carry's export half (`ctxloom store export`) and its import: angzarr-store-transfer at
 # the rev the kernel is built with, so a build of the next generation can import what this one writes.
 angzarr-store-transfer = { git = "https://github.com/angzarr-io/angzarr", rev = "573b4a6c2c9d4234937489d08538c175ef9d322b" }

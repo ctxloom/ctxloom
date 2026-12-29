@@ -247,6 +247,7 @@ impl Planner for ScriptedPlan {
             engine: self.backend.clone(),
             profiles: vec!["dev".to_string()],
             fragments: vec!["demo#fragments/example".to_string()],
+            fragment_texts: Vec::new(),
             context: "THE-CONTEXT".to_string(),
             tokens: 0,
             prompt: self.prompt.clone(),

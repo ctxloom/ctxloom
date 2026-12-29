@@ -20,6 +20,7 @@ publish = false
 # This workspace's crates.
 pin-proof = { path = "crates/core/domain/pin-proof" }
 pin-proof-alarm = { path = "crates/core/domain/pin-proof-alarm" }
+loadout = { path = "crates/core/domain/loadout" }
 worker-rules = { path = "crates/core/domain/worker-rules" }
 worker = { path = "crates/core/domain/worker" }
 worker-alarms = { path = "crates/core/domain/worker-alarms" }
@@ -73,6 +74,13 @@ hook-relay = { path = "../crates/core/application/hook-relay" }
 engine-claude = { path = "../crates/adapters/driven/engine-claude" }
 host-launcher = { path = "../crates/adapters/driven/host-launcher" }
 scope-systemd = { path = "../crates/adapters/driven/scope-systemd" }
+# The Library (step 1 of the Library plan): the one that today's program reads; named by the root only (ctxloom-next).
+library = { path = "../crates/core/read-model/library" }
+library-application = { path = "../crates/core/application/library-application" }
+content-fs = { path = "../crates/adapters/driven/content-fs" }
+config-files = { path = "../crates/adapters/driven/config-files" }
+client-args = { path = "../crates/core/application/client-args" }
+ctxloom-ports = { path = "../crates/core/ports/ctxloom-ports" }
 
 # rust-support, at the commit the root workspace pins.
 coded-diagnostic = { git = "https://github.com/benjaminabbitt/rust-support", rev = "044a56b15a12aaa6a98244fb82430a8fe0bbaf00" }

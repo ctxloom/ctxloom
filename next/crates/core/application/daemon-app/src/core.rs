@@ -298,6 +298,29 @@ impl Core {
         }
     }
 
+    /// The folder whose library a worker's role is read from: the one the person's command ran in. A child reads that of the folder
+    /// where its orchestrator was started, with the edits there that are not committed, and not that of its own worktree (a grandchild
+    /// too: the orchestrator's own is what its opening recorded); sent to another project, that project's. [inferred]
+    async fn library_folder_of(&self, opening: &Opening) -> PathBuf {
+        match opening {
+            Opening::Terminal { directory, .. } | Opening::OneOff { directory } => {
+                directory.clone()
+            }
+            Opening::Child {
+                directory: Some(directory),
+                ..
+            } => directory.clone(),
+            Opening::Child {
+                orchestrator,
+                directory: None,
+                ..
+            } => match self.facts(orchestrator).await {
+                Ok(facts) if facts.opened => PathBuf::from(facts.library_folder()),
+                _ => PathBuf::new(),
+            },
+        }
+    }
+
     /// Opens a worker under a call: once, however often the call is repeated. A call whose worker is open (and perhaps closed since)
     /// is answered from the worker's record: no tree is made and no command is sent. A tree is given back only if this call made it,
     /// which is when the name was free: the folder of a name that is taken is its owner's.
@@ -332,7 +355,8 @@ impl Core {
             }
             return Ok(opened_from(&facts));
         }
-        let admitted = self.work.outside.config.admit(role)?;
+        let library_folder = self.library_folder_of(&opening).await;
+        let admitted = self.work.outside.config.admit(role, &library_folder)?;
         limits::check(limits::GUIDANCE, admitted.guidance.len())?;
         if let Some(task) = &task {
             limits::check(limits::TASK, task.text.len())?;
@@ -340,7 +364,12 @@ impl Core {
         loop {
             let (worktree, folder, branch, notice) = self.place(&name, &opening, &admitted).await?;
             self.work.outside.moments.reached(TREE_MADE);
-            let loadout = loadout_of(&admitted, &folder, &branch);
+            let loadout = loadout_of(
+                &admitted,
+                &folder,
+                &branch,
+                &library_folder.display().to_string(),
+            );
             let (kind, orchestrator, title) = match &opening {
                 Opening::Terminal { title, .. } => (Kind::Terminal, String::new(), title.clone()),
                 Opening::OneOff { .. } => (Kind::OneOff, String::new(), String::new()),
@@ -378,7 +407,7 @@ impl Core {
                         name,
                         admitted: admitted.clone(),
                         loadout,
-                        notice,
+                        notice: [notice, admitted.notes.clone()].concat(),
                     });
                 }
                 Answer::Refused(OpenWorkerRefuses::NameTaken(_)) => {
@@ -543,7 +572,12 @@ impl Core {
 }
 
 /// What a run is launched with, as the worker records it.
-pub fn loadout_of(admitted: &Admitted, folder: &str, branch: &str) -> Loadout {
+pub fn loadout_of(
+    admitted: &Admitted,
+    folder: &str,
+    branch: &str,
+    library_folder: &str,
+) -> Loadout {
     let role = &admitted.role;
     Loadout {
         role: role.name.clone(),
@@ -552,11 +586,14 @@ pub fn loadout_of(admitted: &Admitted, folder: &str, branch: &str) -> Loadout {
         effort: role.effort.clone(),
         settings: role.settings.clone().unwrap_or_default(),
         guidance: admitted.guidance.clone(),
+        fragments: admitted.fragments.clone(),
         place: "host".to_owned(),
         folder: folder.to_owned(),
         branch: branch.to_owned(),
         prompts_on: !admitted.prompts_off,
         ways: Vec::new(),
+        library_folder: library_folder.to_owned(),
+        library_home: admitted.library_home.clone(),
     }
 }
 
@@ -642,6 +679,9 @@ pub fn opened_from(facts: &WorkerFacts) -> Opened {
         },
         guidance: loadout.guidance.clone(),
         prompts_off: !loadout.prompts_on,
+        fragments: loadout.fragments.clone(),
+        library_home: loadout.library_home.clone(),
+        notes: Vec::new(),
     };
     Opened {
         name: facts.name.clone(),

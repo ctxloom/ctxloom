@@ -146,6 +146,8 @@ message Started {
   TerminalOrder order = 3;
   // The role has its prompts off and the setting allows it on the host: the opening says so.
   bool prompts_off = 4;
+  // What the person is told at the start, one thing to a line. Text that may come from a project.
+  repeated string notes = 5;
 }
 
 message OpenWorkerRequest {

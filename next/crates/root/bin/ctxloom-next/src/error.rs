@@ -74,6 +74,18 @@ pub enum NextError {
     HookFailed { why: String },
     /// The hook's input was cut short; what was read was passed on.
     HookInputCut { why: String },
+    /// `project trust` was run by an agent of ctxloom's: only the person agrees to a project. `variable` is what showed it.
+    TrustByAgent { variable: String },
+    /// `project trust` asks the person, so it needs their terminal: both its input and its output.
+    TrustNeedsTerminal,
+    /// The library of the project cannot be read, so there is nothing to show; `why` names the file and the key.
+    ProjectUnreadable { why: String },
+    /// What `project trust` shows could not be written to the terminal.
+    TrustTerminal { ext_err_txt: String },
+    /// `project trust` was run in a folder that is in no project.
+    NoProjectHere { folder: String },
+    /// The person did not say yes: the project is not trusted, and nothing was changed.
+    NotTrusted { project: String },
     /// The test home that the environment names cannot be used. Made only by a build with `test-support`.
     #[cfg_attr(not(feature = "test-support"), allow(dead_code))]
     TestHome { path: String, ext_err_txt: String },
@@ -103,6 +115,12 @@ impl Diagnostic for NextError {
             Self::RunEndedForUpgrade { .. } => code!("run-ended-for-upgrade"),
             Self::HookFailed { .. } => code!("hook-failed"),
             Self::HookInputCut { .. } => code!("hook-input-cut"),
+            Self::TrustByAgent { .. } => code!("trust-by-agent"),
+            Self::TrustNeedsTerminal => code!("trust-needs-terminal"),
+            Self::ProjectUnreadable { .. } => code!("project-unreadable"),
+            Self::TrustTerminal { .. } => code!("trust-terminal"),
+            Self::NoProjectHere { .. } => code!("no-project-here"),
+            Self::NotTrusted { .. } => code!("not-trusted"),
             Self::TestHome { .. } => code!("test-home"),
         }
     }
@@ -111,6 +129,7 @@ impl Diagnostic for NextError {
         match self {
             Self::WorkingDirectory { ext_err_txt }
             | Self::ThisProgram { ext_err_txt }
+            | Self::TrustTerminal { ext_err_txt }
             | Self::WatchFailed { ext_err_txt } => {
                 vec![("ext_err_txt", ext_err_txt.as_str().into())]
             }
@@ -118,6 +137,7 @@ impl Diagnostic for NextError {
             | Self::StopFailed { why }
             | Self::DaemonFailed { why }
             | Self::HookFailed { why }
+            | Self::ProjectUnreadable { why }
             | Self::RunnerFailed { why }
             | Self::HookInputCut { why } => vec![("why", why.as_str().into())],
             Self::CannotStartSupervisor {
@@ -164,7 +184,10 @@ impl Diagnostic for NextError {
             }
             Self::DaemonNotAsked { why } => vec![("why", why.as_str().into())],
             Self::AgentsNotStopped { seconds } => vec![("seconds", Arg::Uint(*seconds))],
-            Self::NoDaemonToEndAgents => Vec::new(),
+            Self::NoDaemonToEndAgents | Self::TrustNeedsTerminal => Vec::new(),
+            Self::TrustByAgent { variable } => vec![("variable", variable.as_str().into())],
+            Self::NoProjectHere { folder } => vec![("folder", folder.as_str().into())],
+            Self::NotTrusted { project } => vec![("project", project.as_str().into())],
             Self::TestHome { path, ext_err_txt } => vec![
                 ("path", path.as_str().into()),
                 ("ext_err_txt", ext_err_txt.as_str().into()),
@@ -253,6 +276,22 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(NextError::NoDaemonToEndAgents),
         Box::new(NextError::HookInputCut {
             why: some("it did not end within 5 s"),
+        }),
+        Box::new(NextError::TrustByAgent {
+            variable: some("CTXLOOM_DOOR"),
+        }),
+        Box::new(NextError::TrustNeedsTerminal),
+        Box::new(NextError::ProjectUnreadable {
+            why: some("/work/p/.ctxloom/config.yaml: agents: no such profile"),
+        }),
+        Box::new(NextError::TrustTerminal {
+            ext_err_txt: some("broken pipe"),
+        }),
+        Box::new(NextError::NoProjectHere {
+            folder: some("/work"),
+        }),
+        Box::new(NextError::NotTrusted {
+            project: some("/work/p/.ctxloom"),
         }),
         Box::new(NextError::TestHome {
             path: some("/t"),

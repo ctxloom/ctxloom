@@ -297,6 +297,9 @@ pub fn loadout() -> Loadout {
         guidance: "be kind".to_owned(),
         place: "host".to_owned(),
         ways: vec![Way::Wake, Way::Steer, Way::Urgent, Way::Interrupt],
+        fragments: Vec::new(),
+        library_folder: String::new(),
+        library_home: String::new(),
         ..Loadout::default()
     }
 }

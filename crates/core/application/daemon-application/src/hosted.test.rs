@@ -299,6 +299,7 @@ impl ChildPlans for Plans {
                 engine: engine.to_string(),
                 profiles: Vec::new(),
                 fragments: Vec::new(),
+                fragment_texts: Vec::new(),
                 context: "THE-CONTEXT".to_string(),
                 tokens: 0,
                 prompt: String::new(),

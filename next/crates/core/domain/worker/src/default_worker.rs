@@ -83,6 +83,9 @@ pub struct DefaultWorker {
     pub(crate) closed: bool,
     /// The stop that is waited for: its run and the moment it is ended by force.
     pub(crate) stop_by: Option<(String, Timestamp)>,
+    /// The run that has taken the stop wished of it, and the run that has taken the clear: the daemon's answer waits for each.
+    pub(crate) stop_taken: Option<String>,
+    pub(crate) clear_taken: Option<String>,
     pub(crate) streak: Streak,
     /// When the last run ended, which is when a crash of it counts from.
     pub(crate) ended_at: Option<Timestamp>,
@@ -241,6 +244,20 @@ impl Worker for DefaultWorker {
     fn record_asked(&self, fact: &RecordAsked, _: &Context) -> Result<RecordAskedEmits, Bug> {
         Ok(self.decide_asked(fact))
     }
+    fn record_stop_taken(
+        &self,
+        fact: &RecordStopTaken,
+        _: &Context,
+    ) -> Result<RecordStopTakenEmits, Bug> {
+        Ok(self.decide_stop_taken(fact))
+    }
+    fn record_clear_taken(
+        &self,
+        fact: &RecordClearTaken,
+        _: &Context,
+    ) -> Result<RecordClearTakenEmits, Bug> {
+        Ok(self.decide_clear_taken(fact))
+    }
     fn record_ask_ended(
         &self,
         fact: &RecordAskEnded,
@@ -305,6 +322,12 @@ impl Worker for DefaultWorker {
         state.fold_closed();
     }
     fn apply_start_noted(_: &mut Self, _: &StartNoted, _: &PageContext<'_>) {}
+    fn apply_stop_taken(state: &mut Self, event: &StopTaken, _: &PageContext<'_>) {
+        state.stop_taken = Some(event.run.clone());
+    }
+    fn apply_clear_taken(state: &mut Self, event: &ClearTaken, _: &PageContext<'_>) {
+        state.clear_taken = Some(event.run.clone());
+    }
     fn apply_runner_connected(state: &mut Self, event: &RunnerConnected, _: &PageContext<'_>) {
         state.fold_connected(event);
     }

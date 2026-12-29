@@ -45,6 +45,9 @@ mod runs_tests;
 #[path = "stop.test.rs"]
 mod stop_tests;
 #[cfg(test)]
+#[path = "taken.test.rs"]
+mod taken_tests;
+#[cfg(test)]
 mod testing;
 #[cfg(test)]
 #[path = "title.test.rs"]

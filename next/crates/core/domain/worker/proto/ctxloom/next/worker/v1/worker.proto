@@ -46,6 +46,8 @@ message Worker {
     RecordTitleCalled record_title_called = 44;
     RecordTreeEnded record_tree_ended = 160;
     RecordStartNoted record_start_noted = 161;
+    RecordStopTaken record_stop_taken = 162;
+    RecordClearTaken record_clear_taken = 163;
   }
 }
 
@@ -329,6 +331,29 @@ message RecordStartNoted {
   string text = 2;
 }
 
+// The run has taken the stop that was wished of it (it recorded that a stop was asked): the daemon answers a stop when it finds this, or
+// the run's end. Told once for each run; a run that is not the one whose stop was wished, or whose stop is not waited for any more,
+// records nothing.
+message RecordStopTaken {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    StopTaken stop_taken = 1;
+  }
+  string run = 1;
+  // When the run took it, by the clock of the one who saw it.
+  google.protobuf.Timestamp at = 2;
+}
+
+// The run has taken the clear that was wished of it: the daemon answers a clear when it finds this, or the run's end.
+message RecordClearTaken {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    ClearTaken clear_taken = 1;
+  }
+  string run = 1;
+  google.protobuf.Timestamp at = 2;
+}
+
 message RecordRunEnded {
   option (io.angzarr.v1.fact) = {};
   message Emits {
@@ -514,6 +539,16 @@ message TurnDone {
 message LimitWaiting {
   string run = 1;
   int64 until = 2;
+}
+
+message StopTaken {
+  string run = 1;
+  google.protobuf.Timestamp at = 2;
+}
+
+message ClearTaken {
+  string run = 1;
+  google.protobuf.Timestamp at = 2;
 }
 
 message RunEnded {

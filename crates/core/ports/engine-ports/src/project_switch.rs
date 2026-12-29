@@ -16,6 +16,10 @@ pub struct ProjectSwitch {
     /// The project's files, relative to the project's folder (a folder ends in a slash), that the program reads by itself and that run
     /// something. `project trust` shows them and what they would run, and a start without trust says they are left out.
     pub leaves_out: Vec<String>,
+    /// Folders below those of `leaves_out` (each ends in a slash) where the program keeps whole checkouts of other projects: no program file
+    /// of this project, since the program loads nothing from there for an agent that works outside them. An agent that works IN one has
+    /// that folder looked at as its own place. Every other folder below `leaves_out` is read, also those that are not known.
+    pub holds_checkouts: Vec<String>,
 }
 
 impl ProjectSwitch {

@@ -6,6 +6,7 @@ fn test_the_switch_goes_before_every_other_argument() {
     let switch = ProjectSwitch {
         args: vec!["--only".into(), "user".into()],
         leaves_out: vec![".mcp.json".into()],
+        holds_checkouts: Vec::new(),
     };
     let mut command = TurnCommand::new("claude");
     command.args = vec!["--settings".into(), "s.json".into(), "the prompt".into()];
@@ -44,6 +45,7 @@ fn switch() -> ProjectSwitch {
     ProjectSwitch {
         args: vec!["--only".into(), "user".into()],
         leaves_out: vec![".mcp.json".into()],
+        holds_checkouts: Vec::new(),
     }
 }
 

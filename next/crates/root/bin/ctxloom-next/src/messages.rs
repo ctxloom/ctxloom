@@ -26,7 +26,7 @@ pub fn sources() -> Vec<(&'static str, &'static str)> {
         worker_config::EN_US,
         agent_tools::EN_US,
         engine_ports::EN_US,
-        engine_claude::EN_US,
+        crate::program::chosen().messages(),
         scope_systemd::EN_US,
         file_system::EN_US,
         file_lock::EN_US,

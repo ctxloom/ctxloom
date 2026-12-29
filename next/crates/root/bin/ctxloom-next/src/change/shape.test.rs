@@ -164,3 +164,34 @@ fn test_a_new_bundle_is_a_directory_made_whole_with_the_ids_of_its_files() {
         ]
     );
 }
+
+#[test]
+fn test_a_file_that_is_taken_away_and_made_again_is_one_touch_from_what_it_was_to_what_it_is() {
+    let put = |text: &str| Put {
+        path: "a.md".to_string(),
+        bytes: text.as_bytes().to_vec(),
+        executable: false,
+    };
+    let shaped = Shaped {
+        lands: Lands::Content,
+        steps: vec![
+            Step::Trash {
+                path: "b".to_string(),
+                bases: vec![Base {
+                    path: "b/a.md".to_string(),
+                    oid: content_id(b"old"),
+                }],
+            },
+            Step::Create {
+                path: "b".to_string(),
+                files: vec![put("new")],
+            },
+        ],
+    };
+
+    let touches = shaped.touches();
+
+    assert_eq!(touches.len(), 1, "{touches:?}");
+    assert_eq!(touches[0].before, content_id(b"old"));
+    assert_eq!(touches[0].after, content_id(b"new"));
+}

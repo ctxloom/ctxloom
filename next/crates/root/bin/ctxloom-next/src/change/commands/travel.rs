@@ -16,7 +16,7 @@ use library::write::archive::{self, Entry, Limits};
 use library_application::write::views::{Preview, Removal};
 use serde::Serialize;
 use serde_json::{json, Value};
-use surface_ports::{Command as SurfaceCommand, Hook, Inputs, McpServer, Skill, SkillFile};
+use surface_ports::{Command as SurfaceCommand, Inputs, McpServer, Skill, SkillFile};
 use worker_cli::plain;
 
 use super::super::shape::{bundle_path, content_id, Lands, Shaped, Step};
@@ -85,10 +85,26 @@ pub fn vet(bytes: &[u8]) -> Result<Vetted, ChangeError> {
         archive::unpack(bytes, &limits).map_err(|e| refused_archive(crate::messages::say(&e)))?;
     let name = unpacked.top.clone();
     may_be_made(&name)?;
+    // A bundle of ctxloom's own name would hide it, with no word: a copy of it in the project (`bundle copy`) is the way.
+    if library::builtin::files(&name).is_some() {
+        return Err(ChangeError::BuiltIn { name });
+    }
     if let Some(long) = unpacked.entries.iter().find(|e| e.path.len() > MAX_PATH) {
         return Err(ChangeError::ArchiveBadPath {
             path: plain::line(&long.path),
             why: format!("longer than {MAX_PATH} bytes"),
+        });
+    }
+    // What `content-fs` asks of a path when it writes, asked here, before the old bundle is taken away to make room.
+    if let Some(bad) = unpacked
+        .entries
+        .iter()
+        .find(|e| !ctxloom_ports::is_plain_relative(&e.path) || e.path.contains('\0'))
+    {
+        return Err(ChangeError::ArchiveBadPath {
+            path: plain::line(&bad.path),
+            why: "a name that cannot be written on every file system (a device name, a trailing dot or space, a colon, an empty part)"
+                .to_string(),
         });
     }
     let paths: Vec<&str> = unpacked.entries.iter().map(|e| e.path.as_str()).collect();
@@ -96,6 +112,16 @@ pub fn vet(bytes: &[u8]) -> Result<Vetted, ChangeError> {
         return Err(ChangeError::ArchiveCase {
             first: plain::line(&first),
             second: plain::line(&second),
+        });
+    }
+    if let Some(stray) = unpacked
+        .entries
+        .iter()
+        .find(|e| !belongs_to_a_bundle(&e.path))
+    {
+        return Err(ChangeError::ArchiveBadPath {
+            path: plain::line(&stray.path),
+            why: "a bundle holds bundle.yaml and the folders of its items, and no hidden name but a skill's .meta.yaml".to_string(),
         });
     }
     let held: library::tree::Files = unpacked
@@ -134,6 +160,26 @@ pub fn vet(bytes: &[u8]) -> Result<Vetted, ChangeError> {
         files,
         bundle,
     })
+}
+
+/// The folders of a bundle that hold its items.
+const BUNDLE_FOLDERS: [&str; 6] = ["fragments", "prompts", "mcp", "profiles", "skills", "hooks"];
+
+/// Whether an archive's path is a file of a bundle: `bundle.yaml`, or below one of its folders; no part of it begins with a dot, but a
+/// skill's `.meta.yaml` at the end.
+fn belongs_to_a_bundle(path: &str) -> bool {
+    if path == library::tree::MANIFEST {
+        return true;
+    }
+    let parts: Vec<&str> = path.split('/').collect();
+    let Some((last, folders)) = parts.split_last() else {
+        return false;
+    };
+    let hidden = |part: &&str| part.starts_with('.');
+    parts.len() > 1
+        && BUNDLE_FOLDERS.contains(&parts[0])
+        && !folders.iter().any(hidden)
+        && (!hidden(last) || *last == library::tree::SKILL_META)
 }
 
 /// What a server's file names as its secrets, by server: the names, never a value.
@@ -206,17 +252,17 @@ pub fn runs_of(
             .hooks
             .entry(hook.event.clone())
             .or_default()
-            .push(Hook {
-                kind: hook.kind.clone(),
-                command: hook.command.clone(),
-                args: hook.args.clone(),
-                prompt: hook.prompt.clone(),
-                timeout: hook.timeout,
-                is_async: hook.is_async,
-                tool: hook.tool.clone(),
-                matcher: String::new(),
-                on_failure: None,
-            });
+            .push(crate::brings::surface_hook(hook));
+    }
+    // A hook that a profile brings by itself stands in no bundle, and a role whose profile names it is given it at the launch.
+    for profile in bundle.profiles.values() {
+        for (moment, hooks) in profile.hooks.read().unified {
+            inputs
+                .hooks
+                .entry(moment)
+                .or_default()
+                .extend(hooks.iter().map(crate::brings::surface_hook));
+        }
     }
     crate::trust::brought(&inputs, program)
 }
@@ -249,7 +295,7 @@ pub(super) fn export(writing: &Writing<'_>, name: &str, to: &str) -> Result<Repo
     let app = writing.here()?;
     let source = app.join(bundle_path(name));
     let mut files = Vec::new();
-    tree_of(writing, &source, "", &mut files);
+    tree_of(writing, &source, "", &mut files)?;
     if files.is_empty() {
         return Err(refused(format!(
             "{name}: there is no such bundle in the project to export"
@@ -413,7 +459,11 @@ pub(super) fn import(
     }
     let runs = runs_of(&vetted.bundle, &name, writing.libraries.program());
     let needed = secrets_needed(&vetted.bundle);
-    let shown = shown_of(&name, &runs, &needed);
+    // What the project already holds for a bundle of this name would go to this one's servers: said, and it goes only with the word.
+    let inherited =
+        super::secrets::inherited(&super::secrets::held(writing, &app, &name)?, &vetted.bundle);
+    let mut shown = shown_of(&name, &runs, &needed);
+    shown.extend(inherited.iter().map(|l| plain::line(l)));
     let files = vetted.files.len();
     let create = Step::Create {
         path: bundle_path(&name),
@@ -422,7 +472,7 @@ pub(super) fn import(
     let result =
         json!({ "name": name, "files": files, "would_run": runs, "secrets_missing": needed });
     // The bundle is brought in at the person's word when it would run anything, or replaces what is there.
-    let needs_word = there || !runs.is_empty();
+    let needs_word = there || !runs.is_empty() || !inherited.is_empty();
     if !needs_word {
         let made = writing.make(
             &app,
@@ -481,7 +531,7 @@ fn import_with_word(
     let (name, there, yes, files) = (*name, *there, *yes, *files);
     let existing = if there {
         let mut old = Vec::new();
-        tree_of(writing, &app.join(bundle_path(name)), "", &mut old);
+        tree_of(writing, &app.join(bundle_path(name)), "", &mut old)?;
         old
     } else {
         Vec::new()
@@ -514,7 +564,7 @@ fn import_with_word(
                             "bundle \"{name}\" brought in from {}",
                             plain::line(archive_path)
                         ),
-                        shown.clone(),
+                        Vec::new(),
                         apply_words.apply.clone(),
                     )),
                     notices: Vec::new(),
@@ -561,6 +611,41 @@ fn same_files(a: &[Put], b: &[Put]) -> bool {
     id(a) == id(b)
 }
 
+/// The library that a bundle moves into: the `.ctxloom` of another project that has one and holds no bundle of that name.
+fn target_of(
+    writing: &Writing<'_>,
+    (name, to): (&str, &str),
+    app: &Path,
+) -> Result<std::path::PathBuf, ChangeError> {
+    let there = Path::new(to).join(".ctxloom");
+    let canon = |p: &Path| {
+        writing
+            .fs
+            .canonicalize(p)
+            .unwrap_or_else(|_| p.to_path_buf())
+    };
+    if !writing.fs.exists(&there).unwrap_or(false) {
+        return Err(refused(format!(
+            "{to} has no .ctxloom: a bundle is moved into a project that has a library, and this makes none"
+        )));
+    }
+    if canon(&there) == canon(app) {
+        return Err(refused(format!(
+            "{name} is in {to} already: a move goes to another project"
+        )));
+    }
+    if writing
+        .fs
+        .exists(&there.join(bundle_path(name)))
+        .unwrap_or(false)
+    {
+        return Err(ChangeError::Exists {
+            path: there.join(bundle_path(name)).display().to_string(),
+        });
+    }
+    Ok(there)
+}
+
 /// `bundle move NAME --to FOLDER`: the project's own bundle goes into the library of the project at `FOLDER`, and leaves its old place only
 /// when the new one is whole: it is made there first, read back and compared, and only then taken away here. A kill between the two
 /// leaves both whole. It goes only with the word, which says who uses it here.
@@ -576,38 +661,13 @@ pub(super) fn move_to(
     }
     let app = writing.here()?;
     let mut files = Vec::new();
-    tree_of(writing, &app.join(bundle_path(name)), "", &mut files);
+    tree_of(writing, &app.join(bundle_path(name)), "", &mut files)?;
     if files.is_empty() {
         return Err(refused(format!(
             "{name}: there is no such bundle in the project to move; ctxloom's own cannot be moved"
         )));
     }
-    let there = Path::new(to).join(".ctxloom");
-    let canon = |p: &Path| {
-        writing
-            .fs
-            .canonicalize(p)
-            .unwrap_or_else(|_| p.to_path_buf())
-    };
-    if !writing.fs.exists(&there).unwrap_or(false) {
-        return Err(refused(format!(
-            "{to} has no .ctxloom: a bundle is moved into a project that has a library, and this makes none"
-        )));
-    }
-    if canon(&there) == canon(&app) {
-        return Err(refused(format!(
-            "{name} is in {to} already: a move goes to another project"
-        )));
-    }
-    if writing
-        .fs
-        .exists(&there.join(bundle_path(name)))
-        .unwrap_or(false)
-    {
-        return Err(ChangeError::Exists {
-            path: there.join(bundle_path(name)).display().to_string(),
-        });
-    }
+    let there = target_of(writing, (name, to), &app)?;
     let words = Words {
         verb: "move out of this project",
         done: "moved",
@@ -629,7 +689,7 @@ pub(super) fn move_to(
         writing.make(&there, &lands, (), Vec::new())?;
         // Whole before anything is taken away: what is there is read back and compared with what was read here.
         let mut back = Vec::new();
-        tree_of(writing, &there.join(bundle_path(name)), "", &mut back);
+        tree_of(writing, &there.join(bundle_path(name)), "", &mut back)?;
         match same_files(&files, &back) {
             true => Ok(()),
             false => Err(refused(format!(
@@ -657,12 +717,19 @@ pub(super) fn move_to(
                 preview
                     .detail
                     .push(format!("it goes to {}", plain::line(to)));
+                let held = super::secrets::held(writing, &writing.here()?, name)?;
+                preview
+                    .detail
+                    .extend(super::secrets::missing_there(&held, to));
             }
             Ok(planned)
         },
         &arrive,
         |_| format!("moved bundle {} to {}", plain::line(name), plain::line(to)),
     )?;
+    if moved.done_flag() {
+        super::secrets::take_away(writing, &writing.here()?, name)?;
+    }
     moved = moved.with_result(json!({ "name": name, "to": to, "files": files.len() }));
     Ok(moved)
 }

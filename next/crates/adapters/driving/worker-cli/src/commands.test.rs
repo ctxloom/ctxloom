@@ -1084,6 +1084,53 @@ async fn control_characters_of_what_an_agent_wrote_never_reach_the_terminal() {
     assert!(!out.stdout.chars().any(|c| c.is_control() && c != '\n'));
 }
 
+/// A transcript that sets the clipboard: shown in a terminal (`transcript`, `transcript show`, `transcript watch`) it carries no sign that
+/// steers; in JSON it is kept as it is, escaped by JSON, so that a program that reads it gets what the agent wrote.
+#[tokio::test]
+async fn a_transcript_that_sets_the_clipboard_sets_nothing_in_a_terminal_and_is_whole_in_json() {
+    let evil = "done\u{1b}]52;c;c2VjcmV0\u{7}\u{9d}52;c;c2VjcmV0\u{9c}\rover\u{202e}drawn";
+    let steering = |c: char| c.is_control() && c != '\n' && c != '\t' || c == '\u{202e}';
+    let mut r = Run::new();
+    *r.desk.turns.lock().unwrap() = vec![turn(evil, false)];
+    let out = worker(
+        &r.context(),
+        WorkerCommand::Transcript {
+            name: Some("amber-quiet-heron".into()),
+            how: None,
+        },
+    )
+    .await;
+    assert!(!out.stdout.chars().any(steering), "{:?}", out.stdout);
+    assert!(out.stdout.contains("]52;c;c2VjcmV0"), "the words stay");
+    r.desk
+        .watches
+        .lock()
+        .unwrap()
+        .push_back(watched(vec![piece(evil)], 0, 1, 0));
+    let watching = watch_x(&r).await;
+    assert!(
+        !watching.stdout.chars().any(steering),
+        "{:?}",
+        watching.stdout
+    );
+    r.json = true;
+    let out = worker(
+        &r.context(),
+        WorkerCommand::Transcript {
+            name: Some("amber-quiet-heron".into()),
+            how: None,
+        },
+    )
+    .await;
+    assert!(
+        !out.stdout.chars().any(|c| c.is_control() && c != '\n'),
+        "JSON escapes it: {:?}",
+        out.stdout
+    );
+    let json: serde_json::Value = serde_json::from_str(&out.stdout).expect("JSON");
+    assert_eq!(json["turns"][0]["text"], evil, "JSON keeps the text");
+}
+
 /// What an ask would do is an agent's text: `inbox show` makes it safe too, and a list that cuts it for length says so, in text and
 /// in JSON, while `inbox show` has the whole.
 #[tokio::test]

@@ -290,4 +290,17 @@ fn test_no_hook_no_filter_and_no_watcher_of_the_repository_is_run() {
         std::fs::read_to_string(&log)
     );
     assert_eq!(git(&tree, &["show", "HEAD:a.md"]), "FILTER-ME");
+
+    // The control: plain git in the same repository runs the hook, the watcher and the filter, so the empty log above says something.
+    put(&tree.join("a.md"), "FILTER-ME-AGAIN\n");
+    git(&tree, &["add", "-A"]);
+    git(&tree, &["commit", "--quiet", "-m", "control"]);
+    let ran = std::fs::read_to_string(&log).unwrap_or_default();
+    for mark in ["post-commit", "reference-transaction"] {
+        assert!(ran.contains(mark), "plain git did not run {mark}: {ran:?}");
+    }
+    assert!(
+        ran.contains("spy.sh"),
+        "plain git did not run the filter: {ran:?}"
+    );
 }

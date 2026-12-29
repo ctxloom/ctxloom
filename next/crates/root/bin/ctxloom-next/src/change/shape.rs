@@ -123,9 +123,17 @@ impl Step {
 }
 
 impl Shaped {
-    /// Every file the change touches, in the order of its steps.
+    /// Every file the change touches, in the order of its steps, one entry for each file: what it was before the first step that
+    /// touches it and what it is after the last (a file that is taken away and made again is one entry).
     pub fn touches(&self) -> Vec<Touch> {
-        self.steps.iter().flat_map(Step::touches).collect()
+        let mut found: Vec<Touch> = Vec::new();
+        for touch in self.steps.iter().flat_map(Step::touches) {
+            match found.iter_mut().find(|t| t.file == touch.file) {
+                Some(there) => there.after = touch.after,
+                None => found.push(touch),
+            }
+        }
+        found
     }
 }
 

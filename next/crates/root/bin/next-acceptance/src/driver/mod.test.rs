@@ -1,6 +1,6 @@
 use super::*;
 
-#[path = "../../../ctxloom-next/src/claude_mode.rs"]
+#[path = "../../../ctxloom-next/src/program/mode.rs"]
 mod claude_mode;
 use claude_mode::claude_mode;
 

@@ -82,51 +82,62 @@ impl Writing<'_> {
         let ops = self.operations();
         let mut said = Vec::new();
         for tree in [app.to_path_buf(), home_library(self.home)] {
-            if Intent::pending(self.fs.as_ref(), &tree).is_empty() {
+            let first = Intent::pending(self.fs.as_ref(), &tree)?;
+            for name in &first.left {
+                said.push(format!(
+                    "{}: not an intent of ctxloom's, left where it is",
+                    tree.join("state/intents").join(name).display()
+                ));
+            }
+            if first.found.is_empty() {
                 continue;
             }
-            let _hold = hold(&ops, &tree)?;
-            for intent in Intent::pending(self.fs.as_ref(), &tree) {
-                let through = self.through(&tree);
-                let making = Making {
-                    ops: &ops,
-                    fs: self.fs.as_ref(),
-                    tree: &tree,
-                    request_id: &intent.id,
-                    moments: self.moments,
-                    through: through.as_deref(),
-                };
-                let settled = settle(&making, &intent)?;
-                if !settled.made {
-                    intent.drop_it(self.fs.as_ref());
-                    continue;
-                }
-                // A change that was cut off before its history was kept has it kept now; one that was kept is no new commit.
-                if intent.lands == lands_word(Lands::Layer(Scope::Home)) {
-                    if let Err(why) = self.versioned.made(
-                        &tree,
-                        false,
-                        &intent.touches,
-                        &format!(
-                            "ctxloom: {}",
-                            intent
-                                .touches
-                                .iter()
-                                .map(|t| t.file.as_str())
-                                .collect::<Vec<_>>()
-                                .join(", ")
-                        ),
-                    ) {
-                        said.push(format!(
-                            "the history of the home library could not be kept ({why})"
-                        ));
+            // Made good under the tree's lock; told after it is let go, so that a daemon that is slow to answer holds nobody's writes.
+            let mut made = Vec::new();
+            {
+                let _hold = hold(&ops, &tree)?;
+                for intent in Intent::pending(self.fs.as_ref(), &tree)?.found {
+                    let through = self.through(&tree);
+                    let making = Making {
+                        ops: &ops,
+                        fs: self.fs.as_ref(),
+                        tree: &tree,
+                        request_id: &intent.id,
+                        moments: self.moments,
+                        through: through.as_deref(),
+                    };
+                    if !settle(&making, &intent)?.made {
+                        intent.drop_it(self.fs.as_ref());
+                        continue;
                     }
+                    // A change that was cut off before its history was kept has it kept now, under the lock; one that was kept is no
+                    // new commit.
+                    if intent.lands == lands_word(Lands::Layer(Scope::Home)) {
+                        let files: Vec<&str> =
+                            intent.touches.iter().map(|t| t.file.as_str()).collect();
+                        if let Err(why) = self.versioned.made(
+                            &tree,
+                            false,
+                            &intent.touches,
+                            &format!("ctxloom: {}", files.join(", ")),
+                        ) {
+                            said.push(format!(
+                                "the history of the home library could not be kept ({why})"
+                            ));
+                        }
+                    }
+                    made.push(intent);
                 }
-                let library = tree.display().to_string();
-                match self.told.made(&library, &intent.id, &intent.touches) {
-                    Ok(()) => intent.drop_it(self.fs.as_ref()),
-                    Err(why) => said.push(not_told(&why)),
+            }
+            let library = tree.display().to_string();
+            for intent in made {
+                // The first that cannot be told ends the telling: a daemon that does not answer is asked once, and what is left is told at
+                // the next use.
+                if let Err(why) = self.told.made(&library, &intent.id, &intent.touches) {
+                    said.push(not_told(&why));
+                    return Ok(said);
                 }
+                intent.drop_it(self.fs.as_ref());
             }
         }
         Ok(said)

@@ -7,7 +7,6 @@ use std::time::Duration;
 
 use coded_diagnostic::Diagnostic;
 use daemon_app::ports::{Admitted, Config, CouldNotStart, Exited, Layout, Outside, Runners, Times};
-use engine_claude::{Processes, CHILD_CREDENTIAL_ENV};
 use file_system::Fs;
 use process_env::EnvSnapshot;
 use scope_systemd::settings::Settings as ScopeSettings;
@@ -113,7 +112,7 @@ impl Config for FileConfig {
     }
 
     fn prompts_off(&self, settings: Option<&str>) -> bool {
-        engine_claude::prompts_off(settings)
+        crate::program::chosen().prompts_off(settings)
     }
 
     fn listing(&self) -> Result<Vec<Setting>, Refusal> {
@@ -246,7 +245,7 @@ impl Layout for RealLayout {
 }
 
 /// A runner is `ctxloom-next runner WORKER RUN` in a process of its own. The login of a child comes from the daemon's own environment,
-/// by the names that Claude's adapter allows (`CHILD_CREDENTIAL_ENV`), and goes into the runner's environment and nowhere else:
+/// by the names that the program's adapter allows, and goes into the runner's environment and nowhere else:
 /// no event, no message on the bus, no log line and no argument holds one.
 pub struct RealRunners {
     spawner: RunnerSpawner,
@@ -254,7 +253,7 @@ pub struct RealRunners {
 
 /// The names of the variables a runner is given besides what finds a program and a home.
 pub fn credential_names() -> &'static [&'static str] {
-    CHILD_CREDENTIAL_ENV
+    crate::program::chosen().credential_names()
 }
 
 impl RealRunners {
@@ -353,11 +352,8 @@ pub fn outside(
             Arc::clone(fs),
             Arc::clone(&seams.moments),
         ))),
-        running: Arc::new(Processes::new(Arc::clone(fs))),
-        model: Arc::new(crate::claude_model::ClaudeModel::new(
-            Arc::clone(fs),
-            copy_of(env),
-        )),
+        running: crate::program::chosen().running(Arc::clone(fs)),
+        model: Arc::from(crate::program::chosen().model(Arc::clone(fs), copy_of(env))),
         records: {
             let places = places.clone();
             Arc::new(run_records::FileRunRecords::new(Box::new(

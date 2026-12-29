@@ -19,7 +19,6 @@ use library_application::{AgentRow, DryRun, Library, Materials};
 use worker_config::{TrustedProject, GUARDS_ALLOW_LOST_FOR};
 use worker_ports::{Mode, Place, Refusal, Role, GUARD_LOST};
 
-use crate::claude_mode::claude_mode;
 use crate::companions::{Asked, By, Registered};
 
 /// The only engine ctxloom-next drives.
@@ -197,7 +196,7 @@ impl Libraries {
             home,
             user_home,
             temp,
-            program: Arc::new(engine_claude::Claude::calling("ctxloom-next")),
+            program: crate::program::chosen().engine_calling("ctxloom-next"),
         }
     }
 
@@ -742,7 +741,7 @@ impl Libraries {
                 working.map_or_else(String::new, |w| w.display().to_string())
             ));
         }
-        let mode = claude_mode(permissions.as_deref());
+        let mode = crate::program::chosen().mode(permissions.as_deref());
         refuse_mode(role, file, &mode, allow_prompts_off)?;
         notes.extend(bringing_notes(&gives.loadout.items, switch.as_ref()));
         notes.extend(passed_over_keys(&self.layer_texts(folder, home), role).into_iter().map(|key| {

@@ -84,6 +84,14 @@ pub fn trust(
 If anything shown above changes after your yes (a file, a key, a server, a hook, a command, or a skill with each file of it: a script that it runs is held by its hash), the project is not trusted for a start until you say yes again. What is not shown above, such as the text of a fragment, is not part of your yes, and a change in it does not ask you again."
     )
     .map_err(said)?;
+    if shown.unread > 0 {
+        return Err(boxed(NextError::TrustPartlyRead {
+            project: plain::line(&shown.app),
+            found: shown.found,
+            folder: plain::line(&shown.busiest.0),
+            held: shown.busiest.1,
+        }));
+    }
     write!(io.output, "{QUESTION}").map_err(said)?;
     io.output.flush().map_err(said)?;
     let mut answer = String::new();

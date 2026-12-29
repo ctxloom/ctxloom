@@ -343,6 +343,26 @@ impl Config for FakeConfig {
         }])
     }
 
+    fn admit_working(
+        &self,
+        role: &str,
+        folder: &std::path::Path,
+        working: &std::path::Path,
+        degraded: bool,
+    ) -> Result<Admitted, Refusal> {
+        let mut admitted = self.admit_degraded(role, folder, degraded)?;
+        // The role "worktreed": the folder where it works holds settings that were not shown at the yes, which only a library that is
+        // asked about that folder can see.
+        if role == "worktreed" && working != folder {
+            admitted.trusted = false;
+            admitted.notes.push(format!(
+                "the files that claude reads in {} were not shown to you when you trusted the project",
+                working.display()
+            ));
+        }
+        Ok(admitted)
+    }
+
     fn admit(&self, role: &str, folder: &std::path::Path) -> Result<Admitted, Refusal> {
         self.asked_in.lock().unwrap().push(folder.to_path_buf());
         if self.guard_lost.load(Ordering::SeqCst) && role != "bold" {
@@ -361,7 +381,7 @@ impl Config for FakeConfig {
             return Err(refusal);
         }
         match role {
-            "dev" | "planner" | "shared" => Ok(Admitted {
+            "dev" | "planner" | "shared" | "worktreed" => Ok(Admitted {
                 role: Role {
                     settings: self.projects_permissions(role),
                     ..Self::role(role)
@@ -914,6 +934,13 @@ impl World {
     }
 }
 
+/// Ends a runtime at once and joins its threads. Letting go of them while they end (`shutdown_background`) runs into glibc's
+/// `pthread_detach`, which reads a thread's memory after the thread may have freed it (glibc bug 19951: SIGSEGV, now and then). A thread
+/// that waits for something else is let go after a second: it is not ending then.
+fn end(rt: tokio::runtime::Runtime) {
+    tokio::task::block_in_place(|| rt.shutdown_timeout(Duration::from_secs(1)));
+}
+
 /// A daemon, in a runtime of its own.
 pub struct Node {
     rt: Option<tokio::runtime::Runtime>,
@@ -942,7 +969,7 @@ impl Node {
             daemon.crash();
         }
         if let Some(rt) = self.rt.take() {
-            rt.shutdown_background();
+            end(rt);
         }
     }
 
@@ -952,14 +979,14 @@ impl Node {
         let rt = self.rt.take().expect("a runtime");
         let ended = rt.spawn(async move { daemon.shutdown(Duration::ZERO).await });
         ended.await.expect("it ends");
-        rt.shutdown_background();
+        end(rt);
     }
 }
 
 impl Drop for Node {
     fn drop(&mut self) {
         if let Some(rt) = self.rt.take() {
-            rt.shutdown_background();
+            end(rt);
         }
     }
 }

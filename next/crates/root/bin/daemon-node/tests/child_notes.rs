@@ -56,3 +56,34 @@ async fn the_notes_of_a_start_are_in_the_answer_and_wake_the_orchestrator_for_no
     assert!(messages.is_empty(), "{messages:?}");
     node.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_note_of_the_folder_where_the_child_works_is_in_the_answer_of_the_launch() {
+    // The child works in a worktree of its own, whose settings the yes did not show: the library can say so only when asked about that
+    // folder, and the orchestrator reads it in the answer of its tool.
+    let world = World::new("child-notes-worktree");
+    let node = world.start().await;
+    let (boss, _) = open_terminal(&node, "boss", "planner").await;
+    let asks = NatsAsks::new(world.nats().client().await, &boss);
+
+    let opened = asks
+        .open_child(
+            "launch-w".to_owned(),
+            OpenChild {
+                role: "worktreed".to_owned(),
+                ..ask()
+            },
+        )
+        .await
+        .expect("opened");
+
+    assert!(
+        opened
+            .notes
+            .iter()
+            .any(|n| n.contains("were not shown to you")),
+        "{:?}",
+        opened.notes
+    );
+    node.shutdown().await;
+}

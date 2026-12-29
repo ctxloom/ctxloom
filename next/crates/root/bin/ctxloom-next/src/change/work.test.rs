@@ -468,6 +468,8 @@ fn test_a_change_that_alters_nothing_that_would_run_keeps_the_yes() {
 struct Spy {
     calls: std::sync::Mutex<Vec<String>>,
     down: std::sync::atomic::AtomicBool,
+    /// How many times it was asked to record a change, answered or not.
+    attempts: std::sync::atomic::AtomicUsize,
 }
 
 impl Spy {
@@ -497,6 +499,8 @@ impl Told for Spy {
     }
 
     fn made(&self, _library: &str, change: &str, files: &[Touch]) -> Result<(), String> {
+        self.attempts
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         if self.down.load(std::sync::atomic::Ordering::SeqCst) {
             return Err("no daemon".to_string());
         }
@@ -654,6 +658,36 @@ fn test_a_daemon_that_cannot_be_reached_leaves_the_change_made_and_told_at_the_n
     spy.down(false);
     at_next_use_again(&rig, &spy);
     assert_eq!(spy.made().len(), 2, "{:?}", spy.calls());
+}
+
+#[test]
+fn test_a_daemon_that_cannot_be_reached_is_asked_once_for_the_changes_that_wait_not_once_for_each()
+{
+    use crate::change::apply::Moment;
+    let rig = rig("change-told-down-many");
+    let spy = Spy::default();
+    // Two changes made and not told: killed after the last step of each.
+    spy.down(true);
+    kill_while_removing(&rig, &spy, Moment::Stepped);
+    let dies = DiesAt(Moment::Stepped);
+    let killed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        rig.telling(|t| t.to_string(), &dies, &spy)
+            .change(|library, flags| {
+                library.item_create(flags, ItemKind::Fragment, "house", "tone")
+            })
+    }));
+    assert!(killed.is_err());
+    spy.attempts.store(0, std::sync::atomic::Ordering::SeqCst);
+
+    at_next_use_again(&rig, &spy);
+
+    // One try for what waits, which fails, and one for the change itself: a daemon that does not answer is not asked again for each.
+    assert_eq!(
+        spy.attempts.load(std::sync::atomic::Ordering::SeqCst),
+        2,
+        "{:?}",
+        spy.calls()
+    );
 }
 
 #[test]

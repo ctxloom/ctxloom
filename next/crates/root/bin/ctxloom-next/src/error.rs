@@ -70,6 +70,8 @@ pub enum NextError {
     /// The worker's run was ended because the daemon was replaced by a version that this runner cannot talk to. Said to the person whose
     /// terminal it was; nothing failed.
     RunEndedForUpgrade { worker: String },
+    /// A file that an agent made is, or lies behind, a link: it is not read.
+    ConversationLink { link: String },
     /// The hook could not be run at all.
     HookFailed { why: String },
     /// The hook's input was cut short; what was read was passed on.
@@ -86,6 +88,13 @@ pub enum NextError {
     NoProjectHere { folder: String },
     /// The person did not say yes: the project is not trusted, and nothing was changed.
     NotTrusted { project: String },
+    /// The project holds more program files than are read: what is shown is not all of it, so no yes is asked.
+    TrustPartlyRead {
+        project: String,
+        found: usize,
+        folder: String,
+        held: usize,
+    },
     /// What a command printed could not be written to standard output.
     OutputFailed { ext_err_txt: String },
     /// A search was asked for nothing: no word and no tag.
@@ -129,6 +138,7 @@ impl Diagnostic for NextError {
             Self::SetAsideInUse { .. } => code!("set-aside-in-use"),
             Self::NothingDamaged { .. } => code!("nothing-damaged"),
             Self::RunEndedForUpgrade { .. } => code!("run-ended-for-upgrade"),
+            Self::ConversationLink { .. } => code!("conversation-link"),
             Self::HookFailed { .. } => code!("hook-failed"),
             Self::HookInputCut { .. } => code!("hook-input-cut"),
             Self::TrustByAgent { .. } => code!("trust-by-agent"),
@@ -137,6 +147,7 @@ impl Diagnostic for NextError {
             Self::TrustTerminal { .. } => code!("trust-terminal"),
             Self::NoProjectHere { .. } => code!("no-project-here"),
             Self::NotTrusted { .. } => code!("not-trusted"),
+            Self::TrustPartlyRead { .. } => code!("trust-partly-read"),
             Self::OutputFailed { .. } => code!("output-failed"),
             Self::SearchNothing => code!("search-nothing"),
             Self::NoSuchItem { .. } => code!("no-such-item"),
@@ -205,6 +216,7 @@ impl Diagnostic for NextError {
             | Self::RunEndedForUpgrade { worker } => {
                 vec![("worker", worker.as_str().into())]
             }
+            Self::ConversationLink { link } => vec![("link", link.as_str().into())],
             Self::DaemonNotAsked { why } => vec![("why", why.as_str().into())],
             Self::AgentsNotStopped { seconds } => vec![("seconds", Arg::Uint(*seconds))],
             Self::NoDaemonToEndAgents | Self::TrustNeedsTerminal | Self::SearchNothing => {
@@ -217,6 +229,17 @@ impl Diagnostic for NextError {
             Self::TrustByAgent { variable } => vec![("variable", variable.as_str().into())],
             Self::NoProjectHere { folder } => vec![("folder", folder.as_str().into())],
             Self::NotTrusted { project } => vec![("project", project.as_str().into())],
+            Self::TrustPartlyRead {
+                project,
+                found,
+                folder,
+                held,
+            } => vec![
+                ("project", project.as_str().into()),
+                ("found", found.to_string().into()),
+                ("folder", folder.as_str().into()),
+                ("held", held.to_string().into()),
+            ],
             Self::TestHome { path, ext_err_txt } => vec![
                 ("path", path.as_str().into()),
                 ("ext_err_txt", ext_err_txt.as_str().into()),
@@ -362,6 +385,9 @@ fn earlier_samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(NextError::RunEndedForUpgrade {
             worker: some("amber-quiet-heron"),
         }),
+        Box::new(NextError::ConversationLink {
+            link: some("/data/workers/amber-quiet-heron/home/projects"),
+        }),
         Box::new(NextError::DaemonNotAsked {
             why: some("it did not serve within 15 seconds"),
         }),
@@ -385,6 +411,12 @@ fn earlier_samples() -> Vec<Box<dyn Diagnostic>> {
         }),
         Box::new(NextError::NotTrusted {
             project: some("/work/p/.ctxloom"),
+        }),
+        Box::new(NextError::TrustPartlyRead {
+            project: some("/work/p/.ctxloom"),
+            found: 3,
+            folder: some(".claude/commands"),
+            held: 2,
         }),
         Box::new(NextError::TestHome {
             path: some("/t"),

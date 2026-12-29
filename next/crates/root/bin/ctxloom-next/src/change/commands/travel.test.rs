@@ -87,6 +87,22 @@ fn test_a_path_that_the_file_layer_would_refuse_is_refused_by_vet_by_name() {
 }
 
 #[test]
+fn test_a_bundle_with_every_kind_of_item_is_taken_in_by_the_folders_the_library_reads() {
+    // The command's folder is `prompts`, which the library reads; the check of the folders is the library's own list.
+    let mut entries = house();
+    entries.push(entry(
+        "prompts/brief.md",
+        "---\ndescription: brief\n---\nB\n",
+    ));
+    entries.push(entry("mcp/search.yaml", "command: search-tool\n"));
+    entries.push(entry("profiles/dev.yaml", "description: dev\n"));
+
+    let got = vet(&packed("house", &entries)).expect("taken in");
+
+    assert_eq!(got.files.len(), entries.len());
+}
+
+#[test]
 fn test_an_archive_holds_the_bundles_files_and_nothing_else_and_no_hidden_name_but_the_skills_meta()
 {
     // A `.git` that runs a program at her next `git status`, a hidden file anywhere, and a file in no folder of a bundle.

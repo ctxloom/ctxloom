@@ -163,14 +163,7 @@ pub fn vet(bytes: &[u8]) -> Result<Vetted, ChangeError> {
 }
 
 /// The folders of a bundle that hold its items.
-const BUNDLE_FOLDERS: [&str; 6] = [
-    "fragments",
-    "commands",
-    "mcp",
-    "profiles",
-    "skills",
-    "hooks",
-];
+const BUNDLE_FOLDERS: [&str; 6] = ["fragments", "prompts", "mcp", "profiles", "skills", "hooks"];
 
 /// Whether an archive's path is a file of a bundle: `bundle.yaml`, or below one of its folders; no part of it begins with a dot, but a
 /// skill's `.meta.yaml` at the end.

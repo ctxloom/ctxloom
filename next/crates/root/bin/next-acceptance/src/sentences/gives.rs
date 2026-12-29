@@ -3,7 +3,7 @@
 
 use super::library::{alice_trusts_her_project, files_of, start_own, text_of};
 use super::{sentence, Sentence};
-use crate::reasons::expect;
+use crate::reasons::{expect, wrong};
 use crate::world::World;
 
 /// Every file of the home of the worker `name`, by its path under the home.
@@ -46,6 +46,7 @@ fn servers_of(w: &World, name: &str) -> Vec<String> {
 pub fn add(t: &mut Vec<Sentence>) {
     profiles(t);
     commands(t);
+    crash(t);
 }
 
 /// A role with profiles that reach bundles, single items, tags and parents.
@@ -235,4 +236,81 @@ fn commands(t: &mut Vec<Sentence>) {
             || format!("the command {name} was given: {files:?}"),
         )
     });
+}
+
+/// A child that goes on after a crash, when what its role gives has changed since it was opened.
+fn crash(t: &mut Vec<Sentence>) {
+    sentence(
+        t,
+        r#"a child @Q in a role whose profile names the fragments @Q and @Q"#,
+        |w, a| {
+            w.d.library = Default::default();
+            for name in [a.get(2), a.get(3)] {
+                w.d.library.fragment("house", name, &text_of(name));
+            }
+            w.d.library.role("developer", &["house"]);
+            w.d.library.profile_extra.push((
+                "developer".to_owned(),
+                format!(
+                    "fragments:\n  - house#fragments/{}\n  - house#fragments/{}\n",
+                    a.get(2),
+                    a.get(3)
+                ),
+            ));
+            w.write_library("developer")?;
+            w.cur = a.get(1).to_owned();
+            Ok(())
+        },
+    );
+    sentence(t, r#"the fragment @Q has been removed since"#, |w, a| {
+        let file = w.d.project.join(format!(
+            ".ctxloom/content/bundles/v2/house/fragments/{}.md",
+            a.get(1)
+        ));
+        std::fs::remove_file(&file).map_err(|e| wrong(e.to_string()))
+    });
+    sentence(
+        t,
+        r#"a new run of @Q was started, whose agent was given @Q"#,
+        |w, a| {
+            let _ = w.agent(a.get(1)).wait("a new run's start", |events| {
+                crate::world::runs_from(events).len() >= 2
+            });
+            w.settle();
+            let given = w.given_to(a.get(1))?;
+            expect(
+                w.runs_of(a.get(1)).len() >= 2 && given.contains(&text_of(a.get(2))),
+                || {
+                    format!(
+                        "{} runs; the last was given: {given}",
+                        w.runs_of(a.get(1)).len()
+                    )
+                },
+            )
+        },
+    );
+    sentence(
+        t,
+        r#"Alice's inbox says that @Q goes on without @Q"#,
+        |w, a| {
+            let until = std::time::Instant::now() + w.list_wait;
+            loop {
+                let entries = w.inbox()?;
+                let found = entries.iter().any(|e| {
+                    e.from == a.get(1)
+                        && e.what.contains("goes on without")
+                        && e.what.contains(a.get(2))
+                });
+                if found || std::time::Instant::now() >= until {
+                    return expect(found, || {
+                        format!(
+                            "the inbox does not say it: {:?}",
+                            entries.iter().map(|e| e.what.clone()).collect::<Vec<_>>()
+                        )
+                    });
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+        },
+    );
 }

@@ -45,6 +45,9 @@ async fn opened(world: &World, node: &Node) -> String {
 }
 
 async fn inbox(node: &Node) -> Vec<worker_ports::Entry> {
+    // The projections have what was recorded when the application is quiet.
+    let app = std::sync::Arc::clone(&node.daemon().app);
+    node.on(async move { app.quiet().await }).await;
     let keeper = node.daemon().keeper();
     node.on(async move { keeper.list_inbox(false).await.expect("the inbox") })
         .await

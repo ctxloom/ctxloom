@@ -44,12 +44,6 @@ for line in sys.stdin:
     sys.stdout.flush()
 "#;
 
-fn say(world: &mut World, line: &str) -> String {
-    world.cmd(line).expect("a command");
-    let ran = world.last().expect("ran");
-    format!("{}{}", ran.stdout, ran.stderr)
-}
-
 fn until(what: &str, limit: u64, mut holds: impl FnMut() -> bool) {
     let end = Instant::now() + Duration::from_secs(limit);
     while Instant::now() < end {

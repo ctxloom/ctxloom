@@ -93,8 +93,6 @@ Feature: What guidance there is, and what a run is given of it
         | has the parent "gone", which does not exist         | "gone"                           |
         | names two bundles that each bring a server "search" | "search" and both of the bundles |
 
-    # pending: what a worker goes on without reaches the inbox, which needs the entry of its own; the worker itself goes on without (unit tests).
-    @pending
     Scenario: A child that crashed goes on although its profile was broken meanwhile
       # new: from the owner's answer. The worker had started with a whole profile.
       Given a child "brisk-copper-moth" in a role whose profile names the fragments "naming" and "testing"

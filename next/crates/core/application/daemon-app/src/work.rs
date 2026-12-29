@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use angzarr_embedded::v1::Uuid;
-use angzarr_embedded::{SendOptions, Timestamp};
+use angzarr_embedded::Timestamp;
 use words::domain::Ending as RunEnding;
 use worker::domain::WorkerClient;
 use worker_ports::{At, WorkerName};
@@ -393,7 +393,7 @@ impl Work {
             .record_start_noted(crate::shop::root(worker_of(run)))
             .run(run)
             .text(text)
-            .send_with(SendOptions::new(id.as_str(), LIMIT).wait_for([worker_list::INBOX]))
+            .send(&id, LIMIT)
             .await
             .map(|_| ())
             .map_err(|e| e.to_string())
@@ -446,7 +446,7 @@ impl Work {
             .at(stamp(self.outside.clock.now()))
             .limit_until(Timestamp::UNIX_EPOCH)
             .detail(why)
-            .send_with(SendOptions::new(id.as_str(), LIMIT).wait_for([worker_list::INBOX]))
+            .send(&id, LIMIT)
             .await
             .map(|_| ())
             .map_err(|e| e.to_string())

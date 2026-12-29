@@ -13,7 +13,6 @@ bearer-token.workspace = true
 coded-diagnostic.workspace = true
 declared-engines.workspace = true
 env-template.workspace = true
-hook-entries.workspace = true
 local-record.workspace = true
 surface-ports.workspace = true
 

@@ -474,9 +474,9 @@ async fn test_a_sender_with_put_back_after_has_nothing_to_put_back_for_a_receive
     runner.quit().await;
 }
 
-/// What the receiving process had recorded and not yet handled when it was killed (the reactor's hand-over and
-/// the projector's rows) is NOT resumed at its start: the runner asks for `catch_up` of each of its own
-/// handlers, with its own store.
+/// What was recorded with NO entry in the outbox for a handler (here by a process that had not the handler registered; a store from
+/// before angzarr `2649d59c`, an import and a write beside the kernel are the same) is NOT given at the next start: the runner asks
+/// for `catch_up` of each of its own handlers, once, with its own store.
 #[tokio::test(flavor = "multi_thread")]
 async fn test_what_a_killed_receiver_left_unhandled_needs_its_own_catch_up_at_its_start() {
     let dir = TestDir::new("pin-proof-catch-up");
@@ -520,7 +520,7 @@ async fn test_what_a_killed_receiver_left_unhandled_needs_its_own_catch_up_at_it
     assert_eq!(
         runner.ask("events run run1").await,
         "events run run1: Posted",
-        "nothing is resumed at a start"
+        "an event with no entry is not given at a start"
     );
     assert_eq!(runner.ask("list").await, "list: ");
 
@@ -544,6 +544,187 @@ async fn test_what_a_killed_receiver_left_unhandled_needs_its_own_catch_up_at_it
         "list: 0:posted:hello,1:handed_over:hello"
     );
     assert_eq!(runner.ask("agent").await, "agent: hello");
+    daemon.quit().await;
+    runner.quit().await;
+}
+
+/// What a process has written so far, from the system's own count: write calls and bytes.
+fn written(pid: u32) -> (u64, u64) {
+    let io = std::fs::read_to_string(format!("/proc/{pid}/io")).expect("its io");
+    let field = |name: &str| -> u64 {
+        io.lines()
+            .find_map(|l| l.strip_prefix(name))
+            .and_then(|v| v.trim().parse().ok())
+            .expect("a count")
+    };
+    (field("syscw:"), field("wchar:"))
+}
+
+/// What a message costs: 200 posts to one run, each answered when recorded, and the runner and the daemon at rest. Said, not judged:
+/// write calls and bytes written by each process for each message, and the time for each message to be answered and to be handled.
+#[tokio::test(flavor = "multi_thread")]
+async fn test_what_a_message_costs() {
+    const MESSAGES: u32 = 200;
+    let dir = TestDir::new("pin-proof-cost");
+    let nats = Nats::start(dir.path()).await;
+    let (mut runner, mut daemon) = pair(&nats, dir.path(), vec![]).await;
+    // One message first, so that what a start does is not counted.
+    assert_eq!(daemon.ask("post run1 c0 hello").await, "answer post c0: ok");
+    runner.ask("quiet").await;
+    let (r0, d0) = (
+        written(runner.child.id().expect("a pid")),
+        written(daemon.child.id().expect("a pid")),
+    );
+    let begun = std::time::Instant::now();
+    for n in 1..=MESSAGES {
+        assert_eq!(
+            daemon.ask(&format!("post run1 c{n} hello")).await,
+            format!("answer post c{n}: ok")
+        );
+    }
+    let answered = begun.elapsed();
+    runner.ask("quiet").await;
+    let handled = begun.elapsed();
+    let (r1, d1) = (
+        written(runner.child.id().expect("a pid")),
+        written(daemon.child.id().expect("a pid")),
+    );
+    let per = |a: u64, b: u64| (b - a) as f64 / f64::from(MESSAGES);
+    eprintln!(
+        "COST per message: answered {:.2} ms, handled {:.2} ms; runner writes {:.1} calls {:.0} bytes; daemon writes {:.1} calls {:.0} bytes",
+        answered.as_secs_f64() * 1000.0 / f64::from(MESSAGES),
+        handled.as_secs_f64() * 1000.0 / f64::from(MESSAGES),
+        per(r0.0, r1.0),
+        per(r0.1, r1.1),
+        per(d0.0, d1.0),
+        per(d0.1, d1.1),
+    );
+    daemon.quit().await;
+    runner.quit().await;
+}
+
+// (b2) the outbox: what a crash cut off is given at the next start, with no call --------------------------
+
+/// A runner that is started on the directory, with these arguments, and the daemon.
+async fn node(nats: &Nats, dir: &Path, role: &'static str, extra: &[&str]) -> Node {
+    Node::start(
+        nats,
+        Start {
+            role,
+            dir,
+            extra: extra.iter().map(|a| (*a).to_string()).collect(),
+        },
+    )
+    .await
+}
+
+/// `list` until it says `want`.
+async fn until_list(node: &mut Node, want: &str) {
+    let wanted = format!("list: {want}");
+    let got = tokio::time::timeout(SAFETY_NET, async {
+        loop {
+            let now = node.ask("list").await;
+            if now == wanted {
+                return now;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    })
+    .await;
+    got.unwrap_or_else(|_| panic!("never: {wanted}"));
+}
+
+/// The runner is killed while its reactor is in the middle of its act: the event is recorded, and its entry in the outbox with it. The
+/// next runner on the file is given the event at its start: no `catch_up`, no put-back, no other event. The act is done once (the
+/// agent is given the text once) and what it sends is sent.
+#[tokio::test(flavor = "multi_thread")]
+async fn test_a_runner_killed_in_its_reactor_has_the_event_given_at_its_next_start() {
+    let dir = TestDir::new("pin-proof-outbox-reactor");
+    let nats = Nats::start(dir.path()).await;
+    let mut first = node(&nats, dir.path(), "runner", &["--stall", "feeder"]).await;
+    let mut daemon = node(&nats, dir.path(), "daemon", &[]).await;
+    assert_eq!(daemon.ask("post run1 c1 hello").await, "answer post c1: ok");
+    assert_eq!(
+        first.ask("events run run1").await,
+        "events run run1: Posted"
+    );
+    assert_eq!(first.ask("agent").await, "agent: ", "nothing was handled");
+    first.kill().await;
+
+    let mut runner = node(&nats, dir.path(), "runner", &[]).await;
+    runner
+        .until_events("run", "run1", "Posted,HandedOver")
+        .await;
+    assert_eq!(runner.ask("agent").await, "agent: hello");
+    until_list(&mut runner, "0:posted:hello,1:handed_over:hello").await;
+    daemon.quit().await;
+    runner.quit().await;
+}
+
+/// The same for the projector: its rows are written at the next start, with no call.
+#[tokio::test(flavor = "multi_thread")]
+async fn test_a_runner_killed_in_its_projector_has_the_rows_written_at_its_next_start() {
+    let dir = TestDir::new("pin-proof-outbox-projector");
+    let nats = Nats::start(dir.path()).await;
+    let mut first = node(&nats, dir.path(), "runner", &["--stall", "list"]).await;
+    let mut daemon = node(&nats, dir.path(), "daemon", &[]).await;
+    assert_eq!(daemon.ask("post run1 c1 hello").await, "answer post c1: ok");
+    first.until_events("run", "run1", "Posted,HandedOver").await;
+    assert_eq!(first.ask("list").await, "list: ", "the rows wait");
+    first.kill().await;
+
+    let mut runner = node(&nats, dir.path(), "runner", &[]).await;
+    until_list(&mut runner, "0:posted:hello,1:handed_over:hello").await;
+    daemon.quit().await;
+    runner.quit().await;
+}
+
+/// The daemon is killed while its policy is at work on an event: the next daemon on the file hands the event to the policy, and the
+/// command goes to the run in the other process, which is there all the while.
+#[tokio::test(flavor = "multi_thread")]
+async fn test_a_daemon_killed_in_its_policy_has_the_event_given_at_its_next_start() {
+    let dir = TestDir::new("pin-proof-outbox-policy");
+    let nats = Nats::start(dir.path()).await;
+    let mut runner = node(&nats, dir.path(), "runner", &[]).await;
+    let mut first = node(&nats, dir.path(), "daemon", &["--stall", "policy"]).await;
+    assert_eq!(first.ask("open s6 4102444800").await, "answer open s6: ok");
+    assert_eq!(
+        first.ask("events worker s6").await,
+        "events worker s6: Opened"
+    );
+    assert_eq!(runner.ask("events run s6").await, "events run s6: ");
+    first.kill().await;
+
+    let daemon = node(&nats, dir.path(), "daemon", &[]).await;
+    runner.until_events("run", "s6", "Posted,HandedOver").await;
+    daemon.quit().await;
+    runner.quit().await;
+}
+
+/// A reactor that fails for good on an event: the event is its dead letter, and the event recorded after it waits behind. The next
+/// runner on the file (the fault mended) is given the failed event first and then the one behind it, at its start, with no call: the
+/// dead letter is gone, and the agent is given the texts in order.
+#[tokio::test(flavor = "multi_thread")]
+async fn test_a_dead_letter_is_given_first_and_then_what_waits_behind_it_at_the_next_start() {
+    let dir = TestDir::new("pin-proof-outbox-dead");
+    let nats = Nats::start(dir.path()).await;
+    let mut first = node(&nats, dir.path(), "runner", &["--stall", "feeder-fails"]).await;
+    let mut daemon = node(&nats, dir.path(), "daemon", &[]).await;
+    assert_eq!(daemon.ask("post run1 c1 one").await, "answer post c1: ok");
+    assert_eq!(daemon.ask("post run1 c2 two").await, "answer post c2: ok");
+    first.until_events("run", "run1", "Posted,Posted").await;
+    first.ask("quiet").await;
+    assert_eq!(first.ask("dead-letters").await, "dead-letters: 1");
+    assert_eq!(first.ask("agent").await, "agent: ");
+    first.kill().await;
+
+    let mut runner = node(&nats, dir.path(), "runner", &[]).await;
+    runner
+        .until_events("run", "run1", "Posted,Posted,HandedOver,HandedOver")
+        .await;
+    runner.ask("quiet").await;
+    assert_eq!(runner.ask("agent").await, "agent: one,two");
+    assert_eq!(runner.ask("dead-letters").await, "dead-letters: 0");
     daemon.quit().await;
     runner.quit().await;
 }

@@ -28,6 +28,7 @@ macro_rules! run_ports_code {
 }
 
 mod argv;
+mod brings;
 mod child;
 mod engine;
 mod env_apply;
@@ -40,6 +41,7 @@ mod native_env;
 mod permit;
 mod process;
 mod program;
+mod project_switch;
 mod running;
 #[cfg(any(test, feature = "test-support"))]
 mod scripted;
@@ -51,6 +53,10 @@ mod version;
 mod wake;
 
 pub use argv::{check_command_line, CommandTooLong, Measure, MAX_ARG_STRLEN, WINDOWS_COMMAND_LINE};
+pub use brings::{
+    judge_guards, Answer, AuthoredHook, Brings, Carried, GuardLost, GuardVerdict, ItemKind, Named,
+    NotGiven, Reason, Verdict,
+};
 pub use child::{
     ChildControl, ChildEngine, ChildError, ChildObservation, ChildPermissions, ChildSpec, Ended,
     NativeTool, StartedChild,
@@ -96,6 +102,7 @@ pub use permit::{
 pub use process::NeverStarted;
 pub use process::{PipedProcess, ProcessControl, ProcessError, Waited};
 pub use program::{check_batch_arguments, is_batch_file, BatchArguments, ProgramNotFound};
+pub use project_switch::{NoProjectSwitch, ProjectSwitch};
 pub use running::{CannotTell, Leftover, RunningAgents};
 #[cfg(any(test, feature = "test-support"))]
 pub use scripted::{scripted_process, Handing, Peer, SCRIPTED_PID};
@@ -133,6 +140,8 @@ pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
     samples.push(Box::new(BatchArguments {
         program: r"C:\Users\a\AppData\Roaming\npm\claude.cmd".to_string(),
     }));
+    samples.extend(brings::diagnostic_samples());
+    samples.extend(project_switch::diagnostic_samples());
     samples.extend(tls::diagnostic_samples());
     samples.extend(child::diagnostic_samples());
     samples.extend(process::diagnostic_samples());

@@ -188,16 +188,16 @@ async fn a_read_and_the_next_runners_open_at_once_each_succeed_and_the_record_is
     }
 }
 
-/// The record of the build 4f3deac18 (the first that says "worker") is read by this one, whole and in order, and its ledger is the
-/// newest of this build before anything touched it: no migration came between, so the read leaves the file as it was.
+/// The record of the build 4f3deac18 (the first that says "worker") is read by this one, whole and in order. Its ledger is older than
+/// this build's (the outbox came between, and angzarr migrates at an OPEN), so the read of a runner that is gone brings it forward, once.
 #[tokio::test]
-async fn a_run_record_of_the_earlier_build_needs_no_migration_and_is_read() {
+async fn a_run_record_of_the_earlier_build_is_migrated_by_the_read_and_read() {
     let dir = TestDir::new("run-records-same-ledger");
     let file = copy_of("worker-4f3deac18-run.db", &dir);
-    assert_eq!(
-        newest(&file).await,
-        newest_of_build(),
-        "a migration came between"
+    let before = newest(&file).await;
+    assert!(
+        before < newest_of_build(),
+        "the outbox's migration came between"
     );
     let at = file.clone();
     let records = FileRunRecords::new(Box::new(move |_, _| Some(at.clone())));
@@ -213,5 +213,9 @@ async fn a_run_record_of_the_earlier_build_needs_no_migration_and_is_read() {
         matches!(read, Record::Pages(ref p) if p.len() == 13),
         "the record is whole"
     );
-    assert_eq!(newest(&file).await, newest_of_build());
+    assert_eq!(
+        newest(&file).await,
+        newest_of_build(),
+        "the read migrated it"
+    );
 }

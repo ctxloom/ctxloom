@@ -29,6 +29,10 @@ pub const LIBRARY_DIR: &str = "library.dir";
 /// digest of what the person was shown when they agreed. Written by `ctxloom-next project trust` and by nothing else. `[inferred]` name.
 pub const TRUST_PROJECTS: &str = "trust.projects";
 
+/// The roles that the person lets start without a guard that their program cannot carry (a hook that can forbid something). Her own
+/// file only: a project's settings never allow it. Empty: none. `[inferred]` name.
+pub const GUARDS_ALLOW_LOST_FOR: &str = "guards.allow-lost-for";
+
 pub const ASK_WAIT: &str = "ask.wait";
 pub const GIVE_UP_AFTER: &str = "child.give-up-after";
 pub const LONGEST_WAIT: &str = "child.longest-wait";
@@ -69,6 +73,8 @@ pub struct Settings {
     pub library_dir: String,
     /// The projects that the person trusts.
     pub trusted: Vec<TrustedProject>,
+    /// The roles that may start without a guard that their program cannot carry.
+    pub allow_lost_guards_for: Vec<String>,
     file: PathBuf,
     set: Vec<&'static str>,
 }
@@ -86,6 +92,7 @@ impl Settings {
             title_model: "haiku".to_owned(),
             library_dir: String::new(),
             trusted: Vec::new(),
+            allow_lost_guards_for: Vec::new(),
             file,
             set: Vec::new(),
         }
@@ -105,17 +112,19 @@ impl Settings {
             value: SettingValue::Time(value),
             file: from(name),
         };
+        let list = |name: &'static str, items: Vec<String>| Setting {
+            name: name.to_owned(),
+            value: SettingValue::List(items),
+            file: from(name),
+        };
+        let trusted = self.trusted.iter().map(|t| t.path.clone()).collect();
         vec![
             time(ASK_WAIT, self.ask_wait),
             time(GIVE_UP_AFTER, self.child_give_up_after),
             time(LONGEST_WAIT, self.child_longest_wait),
             time(STOP_WAIT, self.stop_wait),
             time(TURN_WAIT, self.upgrade_turn_wait),
-            Setting {
-                name: BUILD_FOLDERS.to_owned(),
-                value: SettingValue::List(self.ignored.build_folders.clone()),
-                file: from(BUILD_FOLDERS),
-            },
+            list(BUILD_FOLDERS, self.ignored.build_folders.clone()),
             Setting {
                 name: IGNORED_SIZE.to_owned(),
                 value: SettingValue::Bytes(self.ignored.max_bytes),
@@ -126,16 +135,13 @@ impl Settings {
                 value: SettingValue::Flag(self.allow_prompts_off_on_host),
                 file: from(ALLOW_PROMPTS_OFF_ON_HOST),
             },
-            Setting {
-                name: TRUST_PROJECTS.to_owned(),
-                value: SettingValue::List(self.trusted.iter().map(|t| t.path.clone()).collect()),
-                file: from(TRUST_PROJECTS),
-            },
+            list(TRUST_PROJECTS, trusted),
             Setting {
                 name: LIBRARY_DIR.to_owned(),
                 value: SettingValue::Text(self.library_dir.clone()),
                 file: from(LIBRARY_DIR),
             },
+            list(GUARDS_ALLOW_LOST_FOR, self.allow_lost_guards_for.clone()),
             Setting {
                 name: TITLE_MODEL.to_owned(),
                 value: SettingValue::Text(self.title_model.clone()),
@@ -191,6 +197,7 @@ pub fn read_settings(fs: &dyn Fs, data: &Path) -> Result<Settings, ConfigError> 
         TITLE_MODEL,
         LIBRARY_DIR,
         TRUST_PROJECTS,
+        GUARDS_ALLOW_LOST_FOR,
     ]);
     for (key, value) in &object {
         let Some(name) = known.iter().copied().find(|k| k == key) else {
@@ -216,27 +223,22 @@ pub fn read_settings(fs: &dyn Fs, data: &Path) -> Result<Settings, ConfigError> 
         } else if name == TITLE_MODEL {
             settings.title_model = value
                 .as_str()
-                .ok_or_else(|| ConfigError::BadValue {
-                    file: file.clone(),
-                    key: key.clone(),
-                    allowed: "a model's name, or \"\" for none".into(),
-                })?
+                .ok_or_else(|| bad("a model's name, or \"\" for none"))?
                 .trim()
                 .to_owned();
         } else if name == TRUST_PROJECTS {
             settings.trusted = trusted_projects(value).ok_or_else(|| {
                 bad("a list of {\"path\": an absolute path, \"digest\": text}, as `project trust` writes it")
             })?;
+        } else if name == GUARDS_ALLOW_LOST_FOR {
+            settings.allow_lost_guards_for = folder_names(value)
+                .ok_or_else(|| bad("a list of role names, such as [\"developer\"]"))?;
         } else if name == LIBRARY_DIR {
             settings.library_dir = library_dir(value)
                 .ok_or_else(|| bad("an absolute path, or \"\" for ~/.ctxloom"))?;
         } else if name == ALLOW_PROMPTS_OFF_ON_HOST {
             settings.allow_prompts_off_on_host =
-                value.as_bool().ok_or_else(|| ConfigError::BadValue {
-                    file: file.clone(),
-                    key: key.clone(),
-                    allowed: "true, false".into(),
-                })?;
+                value.as_bool().ok_or_else(|| bad("true, false"))?;
         } else {
             let time = value
                 .as_str()

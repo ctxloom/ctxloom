@@ -1,6 +1,8 @@
 //! The daemon's store as the build 4f3deac18 (the first that says "worker") wrote it (the file `worker-4f3deac18-daemon-store.db`, from the
 //! acceptance scenario RUN-PLACE-002), opened by the daemon of this build: its records are read, the daemon goes on with them, and
-//! a message that was pending in the file is delivered once.
+//! a message that was pending in the file is delivered once. The file was written before the outbox: its events have no entries, so
+//! what was pending in it is given by the one catch-up of every handler that the daemon asks at its start (without it, nothing is: the
+//! test of the pending wish is red).
 
 mod common;
 

@@ -12,10 +12,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use angzarr_bus_nats::{CommandReceiver, CommandSender};
-use angzarr_embedded::angzarr_bus::{stop, Stop, StopHandle};
+use angzarr_embedded::angzarr_bus::{stop, Backoff, Stop, StopHandle};
 use angzarr_embedded::angzarr_ports::BoxFuture;
 use angzarr_embedded::angzarr_proto_transport_distributed::v1::catch_up_request::Scope;
-use angzarr_embedded::angzarr_proto_transport_distributed::v1::replay_dead_letters_request::Which;
 use angzarr_embedded::angzarr_proto_transport_distributed::v1::CatchUpBehind;
 use angzarr_embedded::{Registry, Remote, Time, Timestamp};
 use angzarr_embedded_host::{TokioSpawn, TokioTime};
@@ -25,7 +24,7 @@ use angzarr_store_sqlite::sqlx::SqlitePool;
 use angzarr_store_sqlite::{connect, SqliteStore};
 use daemon_app::answerer::Answerer;
 use daemon_app::core::Core;
-use daemon_app::default_watch_runner::{to_run, watch};
+use daemon_app::default_watch_runner::watch;
 use daemon_app::keeper::Keeper;
 use daemon_app::ports::Outside;
 use daemon_app::recover::recover;
@@ -46,10 +45,9 @@ pub struct Settings {
     /// The connection to the bus, made by `worker-bus` with the one key.
     pub nats: async_nats::Client,
     pub outside: Outside,
-    /// How old a dead letter is when it is put back by itself, the App's own repeated look. [inferred] Since angzarr `d6363c09` a runner
-    /// that is away leaves no dead letter (its event waits and is sent again), so this serves the dead letters of an older store and
-    /// of a message that was given and failed.
-    pub put_back_after: Duration,
+    /// The pauses before an event that is held (its target is away) is sent again. The invariant: a runner that is back waits no
+    /// longer than the largest of them for what was held for it.
+    pub held_retry: Backoff,
 }
 
 /// ctxloom's clock as angzarr's [`Time`]: the instant and the steady count are the clock's, and a sleep ends when the clock reaches
@@ -111,7 +109,6 @@ pub struct Daemon {
     answerer: Arc<Answerer>,
     stop: Option<StopHandle>,
     tasks: Vec<JoinHandle<()>>,
-    putting_back: Mutex<Vec<JoinHandle<()>>>,
     serving: Option<runner_wire_nats::Serving>,
 }
 
@@ -154,7 +151,7 @@ impl Daemon {
         let app: Arc<Shop> = Arc::new(
             Shop::builder(Arc::clone(&store), registry, TokioTime::new())
                 .spawn_on(Arc::new(TokioSpawn::current()))
-                .retry_on(put_back::HELD_RETRY)
+                .retry_on(settings.held_retry)
                 .on_serve_report(alerts::listener(move |line| log.line(line)))
                 .start()
                 .await?,
@@ -171,20 +168,6 @@ impl Daemon {
             eprintln!("alarm clock: {e}");
         })));
         tasks.push(receive(&settings.nats, &app, &stopped).await?);
-        // What an event that failed left waiting is put back now and then, for a runner that never said it was back.
-        tasks.push(tokio::spawn(put_back::every(
-            Arc::clone(&app),
-            Arc::new(TokioTime::new()),
-            settings.put_back_after,
-            components(),
-            // The daemon is told by its own reactions that a runner is back: nothing else wakes it.
-            Arc::new(tokio::sync::Notify::new()),
-            stopped.clone(),
-            {
-                let work = work.clone();
-                move |line| work.log("a put-back by the clock", line)
-            },
-        )));
         ping(&settings.nats).await?;
 
         catch_up(&app, &work).await;
@@ -204,7 +187,6 @@ impl Daemon {
         let serving =
             runner_wire_nats::serve(settings.nats.clone(), Arc::clone(&answerer) as _).await?;
         runner_wire_nats::announce(&settings.nats).await?;
-        let putting_back = put_back_all(&app, &work);
         Ok(Daemon {
             app,
             pool,
@@ -213,22 +195,8 @@ impl Daemon {
             answerer,
             stop: Some(stop_all),
             tasks,
-            putting_back: Mutex::new(putting_back),
             serving: Some(serving),
         })
-    }
-
-    /// Until the put-back that the start began is through: what was set aside is handled, or failed again.
-    pub async fn put_back_done(&self) {
-        let tasks = std::mem::take(
-            &mut *self
-                .putting_back
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner),
-        );
-        for task in tasks {
-            let _ = task.await;
-        }
     }
 
     /// Ends in the order of the start, backwards: what takes work in, then the application, then the pool.
@@ -287,23 +255,6 @@ async fn catch_up(app: &Arc<Shop>, work: &Work) {
             Err(why) => work.log(&format!("catching up {component} could not begin"), why),
         }
     }
-}
-
-/// What was set aside for a runner is put back now, for every worker: dead letters of a store from before angzarr `d6363c09` (an event
-/// for a runner that is away waits now and is never set aside), and of a message that was given and failed. On tasks: the runners may be
-/// away still, and a put-back that finds none ends with the call's limit. Kept, not shortened: the owner is asked before it goes.
-fn put_back_all(app: &Arc<Shop>, work: &Work) -> Vec<JoinHandle<()>> {
-    to_run()
-        .into_iter()
-        .map(|handler| {
-            let (app, work) = (Arc::clone(app), work.clone());
-            tokio::spawn(async move {
-                for line in put_back::put_back(&app, Which::Handler(handler.to_owned())).await {
-                    work.log(&format!("what was set aside for {handler}"), line);
-                }
-            })
-        })
-        .collect()
 }
 
 /// One request and its answer on `nats`, which a second subscription of this connection answers: the server has taken what was

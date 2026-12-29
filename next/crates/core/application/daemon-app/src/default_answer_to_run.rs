@@ -1,7 +1,6 @@
 //! DefaultAnswerToRun: the person's answer, recorded by the worker, is passed on to the run that holds the ask. It is sent from the
-//! record, as messages and stops are, so that what cannot be sent (the runner is away) is set aside and put back when the runner is
-//! there, and a daemon that died after the record and before the sending sends it when it is back. A repeat changes nothing: the run
-//! ends an ask once.
+//! record, as messages and stops are, so that what cannot be sent (the runner is away) is held by angzarr and sent again by itself,
+//! and a daemon that died after the record and before the sending sends it when it is back. A repeat changes nothing: the run ends an ask once.
 //!
 //! The verdict reads the worker's record before each try: a run that ended, an ask that ended, or a worker that is closed needs nothing,
 //! and is handled with nothing so that the stream goes on.

@@ -16,6 +16,7 @@
 //! ship, and no file is conjured for none.
 
 mod advice;
+mod carry;
 mod child;
 mod codec;
 mod commands;
@@ -105,6 +106,16 @@ pub fn statusline_setting(program: &str) -> Json {
     ])
 }
 
+/// The person's own plugins of Claude Code, which every worker's home is given (AGENT-PLUGIN-001): where her installed plugins and
+/// marketplaces are, and her own settings file, of which only `enabledPlugins` and `extraKnownMarketplaces` are ever read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PersonPlugins {
+    /// Her plugins folder (`<her config dir>/plugins`), which the program reads in place and never writes (its own seed).
+    pub plugins_dir: String,
+    /// Her `settings.json`, as found; none, there is none. Its other keys (hooks, environment) are not read.
+    pub settings: Option<Vec<u8>>,
+}
+
 /// Claude Code.
 pub struct Claude {
     codec: Codec,
@@ -117,6 +128,8 @@ pub struct Claude {
     /// A prompt that a hook of the agent blocked is the end of its turn, as a refusal that says why (measured, Claude Code, Haiku: a
     /// `result` that is no error, with no echo before it). Off: such a `result` ends nothing, as today's program has it.
     refuses_blocked_prompts: bool,
+    /// Her plugins, when every home is to have them.
+    person_plugins: Option<PersonPlugins>,
 }
 
 impl Default for Claude {
@@ -126,6 +139,7 @@ impl Default for Claude {
             program: surface_ports::CALLBACK_PROGRAM.to_string(),
             user_settings: None,
             refuses_blocked_prompts: false,
+            person_plugins: None,
         }
     }
 }
@@ -150,6 +164,16 @@ impl Claude {
     pub fn refusing_blocked_prompts(self) -> Claude {
         Claude {
             refuses_blocked_prompts: true,
+            ..self
+        }
+    }
+
+    /// Claude, whose every home has the plugins that the person set up for herself: her plugins folder is the program's seed (read in
+    /// place, never written), her `enabledPlugins` and `extraKnownMarketplaces` are laid into the home's settings, and what is answered
+    /// about a plugin in a home is kept at the next launch. Her other settings stay hers.
+    pub fn with_person_plugins(self, plugins: PersonPlugins) -> Claude {
+        Claude {
+            person_plugins: Some(plugins),
             ..self
         }
     }

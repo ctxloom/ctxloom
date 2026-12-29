@@ -82,6 +82,61 @@ async fn a_stop_that_fell_overdue_while_the_daemon_was_dead_is_ended_by_force_on
     node.shutdown().await;
 }
 
+/// The same, with the alarm gone from the list (so that only the start's own look at what is overdue acts): the stop is on record as
+/// overdue all the same, once, and before the run's end, whichever of the two comes first.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_overdue_stop_is_on_record_whether_the_alarm_or_the_start_finds_it_first() {
+    use angzarr_store_sqlite::sqlx::{
+        self, sqlite::SqliteConnectOptions, Connection as _, SqliteConnection,
+    };
+    let world = World::new("crash-stop-no-alarm");
+    let node = world.start().await;
+    let (planner, planner_run) = open_terminal(&node, "orchestrator", "planner").await;
+    let child = open_child(&world, &planner, "c1", "dev").await;
+    let run = format!("{child}.1");
+    let mut runner = Runner::start(&world, "runner.db").await;
+    runner.listen(&run).await;
+    runner.listen(&planner_run).await;
+    let runner_pid = pid();
+    world.ending.holds(runner_pid, world.take(&child));
+    runner.connected(&child, &run, runner_pid).await;
+    runner.begin(&child, &run).await;
+    quiet(&node).await;
+    let keeper = node.daemon().keeper();
+    let worker = child.clone();
+    node.on(async move {
+        keeper
+            .stop_worker(CallId::from("stop"), worker.as_str().into())
+            .await
+    })
+    .await
+    .expect("asked");
+    quiet(&node).await;
+    node.kill();
+    let mut file =
+        SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(world.db()))
+            .await
+            .expect("the store opens");
+    let gone = sqlx::query("DELETE FROM \"projector-scheduler-list\"")
+        .execute(&mut file)
+        .await
+        .expect("the list is emptied");
+    assert_eq!(gone.rows_affected(), 1, "the stop's alarm was there");
+    file.close().await.expect("closed");
+    world.advance(STOP_WAIT + Duration::from_secs(1));
+    let node = world.start().await;
+    wait_for_event(&node, &child, "RunEnded", 1).await;
+    quiet(&node).await;
+    let events = worker_events(&node, &child).await;
+    assert_eq!(count(&events, "StopOverdue"), 1, "{:?}", names(&events));
+    let all = names(&events);
+    let at = |name: &str| all.iter().position(|n| n == name).expect("on record");
+    assert!(at("StopOverdue") < at("RunEnded"), "{all:?}");
+    assert_eq!(world.ending.ended(), [runner_pid], "ended once");
+    runner.shutdown().await;
+    node.shutdown().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_runner_that_ended_while_the_daemon_was_dead_is_seen_by_its_lock_when_it_is_back() {
     let world = World::new("crash-lock");

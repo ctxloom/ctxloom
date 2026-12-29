@@ -46,10 +46,10 @@ fn newest_of_build() -> u64 {
         .expect("a migration")
 }
 
-/// The daemon's store of the build 4f3deac18 (the first that says "worker") has the newest ledger of this build: no migration came
-/// between, and the workers in it decode.
+/// The daemon's store of the build 4f3deac18 (the first that says "worker") has an older ledger than this build's (the outbox came
+/// between): the open that writes migrates it, once, and the workers in it decode.
 #[tokio::test]
-async fn the_store_of_the_earlier_build_needs_no_migration_and_decodes() {
+async fn the_store_of_the_earlier_build_is_migrated_at_open_and_decodes() {
     let dir = TestDir::new("daemon-stored-same-ledger");
     let file = dir.path().join("store.db");
     let kept = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -57,7 +57,10 @@ async fn the_store_of_the_earlier_build_needs_no_migration_and_decodes() {
     let bytes = fs().read(&kept).expect("the fixture");
     fs().write_atomic(&file, &bytes, Perms::Exact(os::Mode::PRIVATE_FILE))
         .expect("a copy of the fixture");
-    assert_eq!(newest(&file).await, newest_of_build());
+    assert!(
+        newest(&file).await < newest_of_build(),
+        "the outbox's migration came between"
+    );
     let connections = connect::to_write(&file, &Settings::default())
         .await
         .expect("the store of the earlier build opens");
@@ -85,6 +88,6 @@ async fn the_store_of_the_earlier_build_needs_no_migration_and_decodes() {
     assert_eq!(
         newest(&file).await,
         newest_of_build(),
-        "opening migrated nothing"
+        "the open brought the ledger forward"
     );
 }

@@ -15,10 +15,15 @@ pub const CREATE: &str = "CREATE TABLE IF NOT EXISTS run_list (root BLOB NOT NUL
 #[derive(Clone, Debug, Default)]
 pub struct DefaultRunList {
     pub pool: Option<SqlitePool>,
+    /// The row is never written: the process is killed in the middle of the handling, its entry in the outbox still there.
+    pub stall: bool,
 }
 
 impl DefaultRunList {
     async fn row(&self, ctx: &ProjectionContext, kind: &str, text: &str) -> Result<(), Bug> {
+        if self.stall {
+            std::future::pending::<()>().await;
+        }
         let pool = self
             .pool
             .as_ref()

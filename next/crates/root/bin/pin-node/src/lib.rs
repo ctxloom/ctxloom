@@ -68,6 +68,9 @@ pub struct Settings {
     /// Only the aggregates (and the scheduler): no policy, reactor or projector runs in it, as in a process that crashed
     /// after an event was recorded and before its handlers ran.
     pub aggregates_only: bool,
+    /// A handler of this process whose handling never ends, so that the process can be killed in the middle of it: `feeder`,
+    /// `list` or `policy`; `feeder-fails` makes the feeder's act fail for good (a dead letter). Its entry in the outbox is saved with the event, and nothing is handled.
+    pub stall: Option<String>,
 }
 
 /// The shared test clock as angzarr's [`Time`]: the instant and the steady count are the test clock's, and a
@@ -214,7 +217,12 @@ pub async fn run(s: Settings) -> Result<(), Box<dyn std::error::Error>> {
         Role::Daemon => {
             pin_proof::register_worker(&mut registry, DefaultWorker::default)?;
             if !s.aggregates_only {
-                pin_proof::register_to_run(&mut registry, DefaultToRun)?;
+                pin_proof::register_to_run(
+                    &mut registry,
+                    DefaultToRun {
+                        stall: s.stall.as_deref() == Some("policy"),
+                    },
+                )?;
                 pin_proof_alarm::register_worker_alarm(&mut registry, DefaultWorkerAlarm)?;
             }
             let sender = CommandSender::new(nats.clone(), Arc::new(app_time.clone()));
@@ -234,12 +242,15 @@ pub async fn run(s: Settings) -> Result<(), Box<dyn std::error::Error>> {
                     &mut registry,
                     DefaultFeeder {
                         agent: Arc::clone(&agent),
+                        stall: s.stall.as_deref() == Some("feeder"),
+                        fail: s.stall.as_deref() == Some("feeder-fails"),
                     },
                 )?;
                 pin_proof::register_run_list(
                     &mut registry,
                     DefaultRunList {
                         pool: Some(pool.clone()),
+                        stall: s.stall.as_deref() == Some("list"),
                     },
                 )?;
             }

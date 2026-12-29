@@ -75,7 +75,7 @@ fn prepared(carried: &engine_ports::Carried, interactive: bool) -> engine_ports:
         .unwrap()
 }
 
-fn file<'a>(prepared: &'a engine_ports::Prepared, rel: &str) -> String {
+fn file(prepared: &engine_ports::Prepared, rel: &str) -> String {
     let file = prepared
         .files
         .iter()
@@ -385,12 +385,11 @@ fn test_the_program_is_given_her_plugins_as_a_seed_and_the_home_settings_are_rea
             Some("/home/a/.claude/plugins")
         );
     }
-    assert!(Claude::new()
+    assert!(!Claude::new()
         .drive_turn(&request)
         .unwrap()
         .env
-        .get("CLAUDE_CODE_PLUGIN_SEED_DIR")
-        .is_none());
+        .contains_key("CLAUDE_CODE_PLUGIN_SEED_DIR"));
     assert!(with.merges().contains(&"settings.json"));
 }
 

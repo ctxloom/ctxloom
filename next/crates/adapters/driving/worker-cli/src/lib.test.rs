@@ -50,6 +50,41 @@ fn a_line_has_no_control_character_and_a_block_keeps_only_its_lines_and_tabs() {
     assert_eq!(block(evil), "a [31mb\nc\td  ");
 }
 
+#[test]
+fn a_json_text_keeps_every_character_and_leaves_none_that_steers_raw() {
+    let text = serde_json::to_string(&serde_json::json!({ "t": STEERING })).unwrap();
+    let safe = crate::plain::json(&text);
+    assert!(!safe.chars().any(steers), "{safe:?}");
+    let back: serde_json::Value = serde_json::from_str(&safe).unwrap();
+    assert_eq!(back["t"], STEERING, "the same text to a reader");
+}
+
+/// A transcript that sets the clipboard (OSC 52, spelt with the escape character and with the one-character introducers of the C1 set),
+/// sets the title, overwrites what came before with a carriage return, and reorders what follows with a bidirectional override.
+const STEERING: &str =
+    "ok\u{1b}]52;c;c2VjcmV0\u{7}\u{9d}52;c;c2VjcmV0\u{9c}\u{1b}]0;title\u{7}\u{9b}2J\u{90}q\u{9c}\u{85}\rover\u{8}\u{202e}drawn\u{2066}x\u{2069}\u{200f}";
+
+fn steers(c: char) -> bool {
+    c.is_control()
+        || matches!(c, '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
+}
+
+#[test]
+fn nothing_that_steers_a_terminal_survives_a_line_or_a_block() {
+    assert!(!line(STEERING).chars().any(steers), "{:?}", line(STEERING));
+    assert!(
+        !block(STEERING)
+            .chars()
+            .any(|c| steers(c) && c != '\n' && c != '\t'),
+        "{:?}",
+        block(STEERING)
+    );
+    assert!(
+        line(STEERING).starts_with("ok"),
+        "what is not steering stays"
+    );
+}
+
 // --- the real desk -----------------------------------------------------------------------------------------------------------------
 
 /// A daemon that only counts: its first `fail` answers to a stop are lost, as an answer is that never arrives.

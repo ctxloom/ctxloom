@@ -17,6 +17,7 @@ mod health;
 mod hook_input;
 mod keeper;
 mod library;
+mod look;
 mod messages;
 mod person;
 mod project;
@@ -30,6 +31,8 @@ mod status;
 mod supervise;
 mod switch;
 mod trust;
+mod verbs;
+mod version;
 mod wake;
 
 use std::path::PathBuf;
@@ -98,42 +101,49 @@ enum Command {
         #[command(subcommand)]
         command: ProjectCommand,
     },
-    /// The fragments of the library: create, edit, remove, copy. They write the files beside the files and need no daemon.
-    Fragment {
-        #[command(subcommand)]
-        command: change::FragmentChange,
-    },
-    /// The commands of the bundles of the library: create, edit, remove, copy.
-    #[command(name = "command")]
-    Item {
-        #[command(subcommand)]
-        command: change::FragmentChange,
-    },
-    /// The skills of the library: create, remove, copy.
-    Skill {
-        #[command(subcommand)]
-        command: change::SkillChange,
-    },
-    /// The servers of the library: set, edit, remove, copy. A secret is given on standard input or at a terminal, never as an argument.
-    Server {
-        #[command(subcommand)]
-        command: change::ServerChange,
-    },
-    /// The bundles of the library: create, remove, copy.
-    Bundle {
-        #[command(subcommand)]
-        command: change::BundleChange,
-    },
-    /// The profiles of the library: create, edit, remove, copy.
-    Profile {
-        #[command(subcommand)]
-        command: change::ProfileChange,
-    },
-    /// The roles of the library (`agents:` of the configuration): create, edit, remove, copy.
+    /// The roles of this folder: `list`, `show`. Nothing is started, and the daemon is not asked.
     Role {
         #[command(subcommand)]
-        command: change::RoleChange,
+        command: verbs::RoleVerbs,
     },
+    /// The profiles of the library: `list`, `show`.
+    Profile {
+        #[command(subcommand)]
+        command: verbs::ProfileVerbs,
+    },
+    /// The bundles of the library: `list`.
+    Bundle {
+        #[command(subcommand)]
+        command: verbs::BundleVerbs,
+    },
+    /// The programs that a role can name: `list`.
+    Program {
+        #[command(subcommand)]
+        command: look::ProgramCommand,
+    },
+    /// The fragments of the library: `list`, `search`, `show`.
+    Fragment {
+        #[command(subcommand)]
+        command: verbs::ItemVerbs,
+    },
+    /// The commands that the library's bundles bring for the agent's program: `list`, `search`, `show`.
+    #[command(name = "command")]
+    Prompt {
+        #[command(subcommand)]
+        command: verbs::ItemVerbs,
+    },
+    /// The skills of the library: `list`, `search`, `show`.
+    Skill {
+        #[command(subcommand)]
+        command: verbs::SkillVerbs,
+    },
+    /// The servers that the library's bundles bring: `list`, `search`, `show`.
+    Server {
+        #[command(subcommand)]
+        command: verbs::ServerVerbs,
+    },
+    /// The version of this program and the number of the form of its JSON.
+    Version,
     /// The settings.
     Config {
         #[command(subcommand)]
@@ -455,12 +465,33 @@ fn project_trust(
     Ok(ExitCode::SUCCESS)
 }
 
-/// `daemon status`: says what runs, since when and whether the bus is there.
-async fn daemon_status(fs: &Arc<dyn Fs>, places: &Places) -> Result<ExitCode, Failure> {
-    for line in status::lines(fs, places).await? {
-        println!("{line}");
-    }
-    Ok(ExitCode::SUCCESS)
+/// Whether the command is one of the person's own that change the library, or `project trust`: they need no daemon to be run.
+fn is_own(command: &Command) -> bool {
+    matches!(
+        command,
+        Command::Project { .. }
+            | Command::Role {
+                command: verbs::RoleVerbs::Change(_)
+            }
+            | Command::Profile {
+                command: verbs::ProfileVerbs::Change(_)
+            }
+            | Command::Bundle {
+                command: verbs::BundleVerbs::Change(_)
+            }
+            | Command::Fragment {
+                command: verbs::ItemVerbs::Change(_)
+            }
+            | Command::Prompt {
+                command: verbs::ItemVerbs::Change(_)
+            }
+            | Command::Skill {
+                command: verbs::SkillVerbs::Change(_)
+            }
+            | Command::Server {
+                command: verbs::ServerVerbs::Change(_)
+            }
+    )
 }
 
 /// A secret, as it is given: at a terminal it is asked for, and otherwise it is the next line of standard input. Never an argument.
@@ -473,21 +504,6 @@ fn hear_secret(question: &str) -> Option<String> {
     let mut line = String::new();
     let read = std::io::stdin().lock().read_line(&mut line).ok()?;
     (read > 0).then(|| line.trim_end_matches(['\r', '\n']).to_string())
-}
-
-/// Whether the command is one of the person's own, which need no daemon to be run.
-fn is_own(command: &Command) -> bool {
-    matches!(
-        command,
-        Command::Project { .. }
-            | Command::Fragment { .. }
-            | Command::Item { .. }
-            | Command::Skill { .. }
-            | Command::Server { .. }
-            | Command::Bundle { .. }
-            | Command::Profile { .. }
-            | Command::Role { .. }
-    )
 }
 
 /// A question put to the person at her terminal, and whether her answer is a yes.
@@ -516,13 +532,27 @@ async fn own(
         Command::Project {
             command: ProjectCommand::Trust,
         } => return project_trust(fs, places, env),
-        Command::Fragment { command } => change::Command::Fragment(command),
-        Command::Item { command } => change::Command::Item(command),
-        Command::Skill { command } => change::Command::Skill(command),
-        Command::Server { command } => change::Command::Server(command, Vec::new()),
-        Command::Bundle { command } => change::Command::Bundle(command),
-        Command::Profile { command } => change::Command::Profile(command),
-        Command::Role { command } => change::Command::Role(command),
+        Command::Fragment {
+            command: verbs::ItemVerbs::Change(c),
+        } => change::Command::Fragment(c),
+        Command::Prompt {
+            command: verbs::ItemVerbs::Change(c),
+        } => change::Command::Item(c),
+        Command::Skill {
+            command: verbs::SkillVerbs::Change(c),
+        } => change::Command::Skill(c),
+        Command::Server {
+            command: verbs::ServerVerbs::Change(c),
+        } => change::Command::Server(c, Vec::new()),
+        Command::Bundle {
+            command: verbs::BundleVerbs::Change(c),
+        } => change::Command::Bundle(c),
+        Command::Profile {
+            command: verbs::ProfileVerbs::Change(c),
+        } => change::Command::Profile(c),
+        Command::Role {
+            command: verbs::RoleVerbs::Change(c),
+        } => change::Command::Role(c),
         _ => unreachable!("only the commands that change the library are handed here"),
     };
     // The daemon records what is changed; one that cannot be had is no reason to leave the files as they were.
@@ -548,6 +578,67 @@ async fn own(
     )
 }
 
+/// A command that looks at the library: in this process, from the files, with no daemon.
+fn look_at(
+    fs: &Arc<dyn Fs>,
+    places: &Places,
+    env: &EnvSnapshot,
+    json: bool,
+    run: impl FnOnce(&look::Ctx<'_>) -> Result<look::Looked, Failure>,
+) -> Result<ExitCode, Failure> {
+    let ctx = look::Ctx {
+        fs,
+        places,
+        env,
+        json,
+        terminal: std::io::IsTerminal::is_terminal(&std::io::stdout()),
+    };
+    run(&ctx)?.print()
+}
+
+/// The commands that look at the library.
+fn look_command(
+    command: Command,
+    fs: &Arc<dyn Fs>,
+    places: &Places,
+    env: &EnvSnapshot,
+    json: bool,
+) -> Result<ExitCode, Failure> {
+    use look::Which;
+    look_at(fs, places, env, json, |ctx| match command {
+        Command::Role {
+            command: verbs::RoleVerbs::Look(command),
+        } => look::roles_run(ctx, command),
+        Command::Profile {
+            command: verbs::ProfileVerbs::Look(look::ProfileCommand::List),
+        } => look::profiles::list(ctx),
+        Command::Profile {
+            command: verbs::ProfileVerbs::Look(look::ProfileCommand::Show { name }),
+        } => look::profiles::show(ctx, &name),
+        Command::Program { command } => look::profiles::programs(ctx, command),
+        Command::Bundle {
+            command: verbs::BundleVerbs::Look(look::BundleCommand::List),
+        } => look::bundles::list(ctx),
+        Command::Fragment {
+            command: verbs::ItemVerbs::Look(command),
+        } => look::items::run(ctx, Which::Fragment, command),
+        Command::Prompt {
+            command: verbs::ItemVerbs::Look(command),
+        } => look::items::run(ctx, Which::Command, command),
+        Command::Skill {
+            command: verbs::SkillVerbs::Look(command),
+        } => look::items::run(ctx, Which::Skill, command),
+        Command::Server {
+            command: verbs::ServerVerbs::Look(command),
+        } => look::items::run(ctx, Which::Server, command),
+        _ => unreachable!("only the commands that look are handed here"),
+    })
+}
+
+#[allow(
+    clippy::too_many_lines,
+    reason = "one arm for each command of the program, each handing over at once"
+)]
 /// The commands that the daemon and the supervisor are, which wait on a runtime of their own making.
 async fn dispatch(cli: Cli, env: &EnvSnapshot, fs: Arc<dyn Fs>) -> Result<ExitCode, Failure> {
     let places = Places::resolve(cli.data.as_deref(), env).map_err(boxed)?;
@@ -587,7 +678,12 @@ async fn dispatch(cli: Cli, env: &EnvSnapshot, fs: Arc<dyn Fs>) -> Result<ExitCo
         } => daemon_start(&fs, &places, wait_s, nats_server.as_deref()).await,
         Command::Daemon {
             command: DaemonCommand::Status,
-        } => daemon_status(&fs, &places).await,
+        } => {
+            for line in status::lines(&fs, &places).await? {
+                println!("{line}");
+            }
+            Ok(ExitCode::SUCCESS)
+        }
         Command::Daemon {
             command:
                 DaemonCommand::Stop {
@@ -614,7 +710,9 @@ async fn dispatch(cli: Cli, env: &EnvSnapshot, fs: Arc<dyn Fs>) -> Result<ExitCo
             )
             .await
         }
-        command if is_own(&command) => own(command, json, (&fs, &places, &seams), env).await,
+        Command::Project {
+            command: ProjectCommand::Trust,
+        } => project_trust(&fs, &places, env),
         Command::Inbox { command } => {
             person(
                 person::Command::Inbox(command),
@@ -637,8 +735,21 @@ async fn dispatch(cli: Cli, env: &EnvSnapshot, fs: Arc<dyn Fs>) -> Result<ExitCo
             )
             .await
         }
-        _ => {
-            unreachable!("run before the runtime, or above")
+        command if is_own(&command) => own(command, json, (&fs, &places, &seams), env).await,
+        Command::Role { .. }
+        | Command::Profile { .. }
+        | Command::Program { .. }
+        | Command::Bundle { .. }
+        | Command::Fragment { .. }
+        | Command::Prompt { .. }
+        | Command::Skill { .. }
+        | Command::Server { .. } => look_command(cli.command, &fs, &places, env, json),
+        Command::Version => {
+            print!("{}", version::say(json));
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Mcp { .. } | Command::Hook { .. } | Command::Runner { .. } => {
+            unreachable!("the agent's commands are run before the runtime")
         }
     }
 }

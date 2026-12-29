@@ -12,15 +12,19 @@ fn a_time_of_day_is_hours_and_minutes_of_utc() {
     assert_eq!(clock(&at(86_400 + 60), &FixedZone(0)), "00:01");
 }
 
-/// The times of a person are the zone's, whatever the zone is; JSON stays in UTC with its offset.
+/// The times of a person are the zone's, whatever the zone is; JSON stays in UTC, written as angzarr writes a time (`Z`).
 #[test]
 fn a_time_of_day_is_the_zones_and_json_is_utc_with_its_offset() {
     let stamp = at(18 * 3600 + 42 * 60);
     assert_eq!(clock(&stamp, &FixedZone(2 * 3600)), "20:42");
     assert_eq!(clock(&stamp, &FixedZone(-5 * 3600 - 1800)), "13:12");
     assert_eq!(clock(&at(23 * 3600), &FixedZone(3600)), "00:00");
-    assert_eq!(rfc3339(&stamp), "1970-01-01T18:42:00+00:00");
-    assert_eq!(rfc3339(&at(1_798_000_000)), "2026-12-23T04:26:40+00:00");
+    assert_eq!(rfc3339(&stamp), "1970-01-01T18:42:00Z");
+    assert_eq!(rfc3339(&at(1_798_000_000)), "2026-12-23T04:26:40Z");
+    // [inferred] The form of every time in JSON is the form that angzarr gives a `Timestamp`: its own text, whole seconds as they are.
+    for seconds in [0, 86_399, 951_782_400, 1_798_000_000, 4_102_444_800] {
+        assert_eq!(rfc3339(&at(seconds)), at(seconds).to_string());
+    }
     let state = wire::State {
         kind: wire::StateKind::StateUsageLimit as i32,
         until: Some(stamp),

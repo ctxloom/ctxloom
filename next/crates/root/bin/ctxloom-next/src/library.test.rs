@@ -156,13 +156,16 @@ fn test_what_a_role_says_that_ctxloom_next_cannot_do_is_refused_by_its_key() {
     let with = |extra: &str| {
         format!("  scribe:\n    engine: claude-code\n    profiles: [writing]\n    runtime: host\n{extra}")
     };
-    // An engine that ctxloom-next does not drive is not declared to the library, which refuses it.
-    let Refusal::RoleInvalid { problem, .. } =
+    // A program that ctxloom-next does not drive is refused for that role alone, by the key that names it.
+    let Refusal::RoleInvalid { key, problem, .. } =
         refused("  scribe:\n    engine: opencode\n    profiles: [writing]\n    runtime: host\n")
     else {
         panic!("not refused as a role that is wrong");
     };
-    assert!(problem.contains("opencode"), "{problem}");
+    assert_eq!(
+        (key.as_str(), problem.as_str()),
+        ("agents.scribe.engine", "library-not-supported")
+    );
     // A key that today's schema does not know (`env`, `command`...) is refused by the library, naming it.
     let Refusal::RoleInvalid { problem, .. } = refused(&with(
         "    engines:\n      claude-code:\n        command: other\n",
@@ -1109,6 +1112,64 @@ fn test_servers_that_are_all_given_are_one_line_and_one_that_is_not_has_a_line_o
     assert!(servers
         .iter()
         .any(|n| n.contains("more") && n.contains("env.TOKEN")));
+}
+
+/// The shape of this repository's `agents:`: a role of the program that ctxloom-next has, and a role of one that it does not.
+const OPENCODE: &str = "  titler:\n    engine: opencode\n    engines:\n      opencode:\n        model: ollama/qwen\n    runtime: host\n";
+
+#[test]
+fn test_a_role_of_a_program_that_is_not_here_is_refused_by_itself_and_the_others_start() {
+    let dir = TestDir::new("library-unknown-program");
+    let folder = project(dir.path(), &format!("{SCRIBE}{OPENCODE}"));
+    let libs = libraries(dir.path());
+    // The role of the program that is here is admitted, whatever its neighbour names.
+    assert!(matches!(
+        admitted(&libs, "scribe", &folder, false),
+        Ok(Found::Yes(_))
+    ));
+    // The other is refused by name, with the reason that it names a program that ctxloom-next does not have, for a first start and for
+    // one that goes on (a resume, a child's launch).
+    for degraded in [false, true] {
+        let got = libs.admit(
+            "titler",
+            &folder,
+            &Standing {
+                allow_prompts_off: true,
+                ..Standing::default()
+            },
+            degraded,
+        );
+        match got {
+            Err(Refusal::RoleInvalid {
+                role,
+                key,
+                allowed,
+                problem,
+                ..
+            }) => {
+                assert_eq!(role, "titler");
+                assert_eq!(key, "agents.titler.engine");
+                assert_eq!(allowed, [super::ENGINE]);
+                assert_eq!(problem, "library-not-supported");
+            }
+            Ok(_) => panic!("degraded {degraded}: admitted"),
+            Err(other) => panic!("degraded {degraded}: {other:?}"),
+        }
+    }
+    // The rows of the file are all there, so that a list can show both.
+    let names: Vec<String> = libs
+        .rows(&folder, &libs.home_for(""))
+        .expect("the file is read")
+        .into_iter()
+        .map(|r| r.name)
+        .collect();
+    assert_eq!(names, ["scribe", "titler"]);
+    // A name of a program that nobody knows is still an error of the file.
+    let unknown = project(
+        dir.path(),
+        &format!("{SCRIBE}  odd:\n    engine: nothing-known\n    runtime: host\n"),
+    );
+    assert!(libs.rows(&unknown, &libs.home_for("")).is_err());
 }
 
 // ---- Companions --------------------------------------------------------------------------------------------------------------

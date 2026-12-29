@@ -86,6 +86,22 @@ pub enum NextError {
     NoProjectHere { folder: String },
     /// The person did not say yes: the project is not trusted, and nothing was changed.
     NotTrusted { project: String },
+    /// What a command printed could not be written to standard output.
+    OutputFailed { ext_err_txt: String },
+    /// A search was asked for nothing: no word and no tag.
+    SearchNothing,
+    /// No item of the kind is named so.
+    NoSuchItem { kind: String, ask: String },
+    /// The name fits more than one item of the kind: the references that fit are named.
+    ItemAmbiguous {
+        kind: String,
+        ask: String,
+        found: String,
+    },
+    /// The item does not stand in a file of its own (its bundle is one document), so there is no file to show.
+    ItemHasNoFile { kind: String, name: String },
+    /// No profile is named so.
+    NoSuchProfile { name: String, profiles: String },
     /// The test home that the environment names cannot be used. Made only by a build with `test-support`.
     #[cfg_attr(not(feature = "test-support"), allow(dead_code))]
     TestHome { path: String, ext_err_txt: String },
@@ -121,6 +137,12 @@ impl Diagnostic for NextError {
             Self::TrustTerminal { .. } => code!("trust-terminal"),
             Self::NoProjectHere { .. } => code!("no-project-here"),
             Self::NotTrusted { .. } => code!("not-trusted"),
+            Self::OutputFailed { .. } => code!("output-failed"),
+            Self::SearchNothing => code!("search-nothing"),
+            Self::NoSuchItem { .. } => code!("no-such-item"),
+            Self::ItemAmbiguous { .. } => code!("item-ambiguous"),
+            Self::ItemHasNoFile { .. } => code!("item-has-no-file"),
+            Self::NoSuchProfile { .. } => code!("no-such-profile"),
             Self::TestHome { .. } => code!("test-home"),
         }
     }
@@ -130,6 +152,7 @@ impl Diagnostic for NextError {
             Self::WorkingDirectory { ext_err_txt }
             | Self::ThisProgram { ext_err_txt }
             | Self::TrustTerminal { ext_err_txt }
+            | Self::OutputFailed { ext_err_txt }
             | Self::WatchFailed { ext_err_txt } => {
                 vec![("ext_err_txt", ext_err_txt.as_str().into())]
             }
@@ -184,7 +207,13 @@ impl Diagnostic for NextError {
             }
             Self::DaemonNotAsked { why } => vec![("why", why.as_str().into())],
             Self::AgentsNotStopped { seconds } => vec![("seconds", Arg::Uint(*seconds))],
-            Self::NoDaemonToEndAgents | Self::TrustNeedsTerminal => Vec::new(),
+            Self::NoDaemonToEndAgents | Self::TrustNeedsTerminal | Self::SearchNothing => {
+                Vec::new()
+            }
+            Self::NoSuchItem { .. }
+            | Self::ItemAmbiguous { .. }
+            | Self::ItemHasNoFile { .. }
+            | Self::NoSuchProfile { .. } => self.looking_args(),
             Self::TrustByAgent { variable } => vec![("variable", variable.as_str().into())],
             Self::NoProjectHere { folder } => vec![("folder", folder.as_str().into())],
             Self::NotTrusted { project } => vec![("project", project.as_str().into())],
@@ -192,6 +221,33 @@ impl Diagnostic for NextError {
                 ("path", path.as_str().into()),
                 ("ext_err_txt", ext_err_txt.as_str().into()),
             ],
+        }
+    }
+}
+
+impl NextError {
+    /// The arguments of what a command that looks at the library says is not there.
+    fn looking_args(&self) -> Vec<(&str, Arg)> {
+        match self {
+            Self::NoSuchItem { kind, ask } => {
+                vec![("kind", kind.as_str().into()), ("ask", ask.as_str().into())]
+            }
+            Self::ItemAmbiguous { kind, ask, found } => vec![
+                ("kind", kind.as_str().into()),
+                ("ask", ask.as_str().into()),
+                ("found", found.as_str().into()),
+            ],
+            Self::ItemHasNoFile { kind, name } => {
+                vec![
+                    ("kind", kind.as_str().into()),
+                    ("name", name.as_str().into()),
+                ]
+            }
+            Self::NoSuchProfile { name, profiles } => vec![
+                ("name", name.as_str().into()),
+                ("profiles", profiles.as_str().into()),
+            ],
+            _ => Vec::new(),
         }
     }
 }
@@ -207,13 +263,43 @@ impl std::error::Error for NextError {}
 /// One value of every error, for the catalog test.
 #[cfg(test)]
 pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
-    let mut samples = crate::change::diagnostic_samples();
-    samples.extend(own_samples());
+    let mut samples = earlier_samples();
+    samples.extend(looking_samples());
+    samples.extend(crate::change::diagnostic_samples());
     samples
 }
 
+/// The errors of a command that looks at the library, one of each.
 #[cfg(test)]
-fn own_samples() -> Vec<Box<dyn Diagnostic>> {
+fn looking_samples() -> Vec<Box<dyn Diagnostic>> {
+    let some = |s: &str| s.to_string();
+    vec![
+        Box::new(NextError::OutputFailed {
+            ext_err_txt: some("broken pipe"),
+        }),
+        Box::new(NextError::SearchNothing),
+        Box::new(NextError::NoSuchItem {
+            kind: some("fragment"),
+            ask: some("plum"),
+        }),
+        Box::new(NextError::ItemAmbiguous {
+            kind: some("fragment"),
+            ask: some("plum"),
+            found: some("house#fragments/plum, farm#fragments/plum"),
+        }),
+        Box::new(NextError::ItemHasNoFile {
+            kind: some("server"),
+            name: some("plum"),
+        }),
+        Box::new(NextError::NoSuchProfile {
+            name: some("dev"),
+            profiles: some("base, writing"),
+        }),
+    ]
+}
+
+#[cfg(test)]
+fn earlier_samples() -> Vec<Box<dyn Diagnostic>> {
     let some = |s: &str| s.to_string();
     vec![
         Box::new(NextError::WorkingDirectory {

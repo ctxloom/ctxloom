@@ -1,7 +1,7 @@
 //! What the commands print: text for a person, and with `--json` one object for each entry with the same names (the proposal of
 //! what the commands print; every form is `[inferred]`). Everything an agent wrote goes through [`plain`] first.
 //!
-//! A time of day is `HH:MM` in UTC `[inferred]`: no time zone database is read, and the test home has none.
+//! A time of day is `HH:MM` in the zone handed in; every time in JSON is one text, RFC 3339 in UTC (`rfc3339`).
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -14,10 +14,6 @@ use crate::plain;
 pub(crate) fn time_of(stamp: &Timestamp) -> SystemTime {
     let seconds = u64::try_from(stamp.seconds).unwrap_or(0);
     UNIX_EPOCH + Duration::new(seconds, u32::try_from(stamp.nanos).unwrap_or(0))
-}
-
-fn seconds_of(stamp: &Timestamp) -> i64 {
-    stamp.seconds
 }
 
 /// The machine's time zone, read once by the program and handed in: what a time of day is for the person.
@@ -43,30 +39,10 @@ pub fn clock(stamp: &Timestamp, zone: &dyn Zone) -> String {
     format!("{:02}:{:02}", day / 3600, day % 3600 / 60)
 }
 
-/// `2026-12-26T18:42:00+00:00`: JSON stays in UTC, with its offset.
+/// `2026-12-26T18:42:00Z`: the one form of a time in all JSON. [inferred] RFC 3339 in UTC with a trailing `Z`, which is the text angzarr
+/// gives a `Timestamp` (its `Display`, which the deadline of a call is written in): the same text, from the same code.
 pub fn rfc3339(stamp: &Timestamp) -> String {
-    let days = stamp.seconds.div_euclid(86_400);
-    let day = stamp.seconds.rem_euclid(86_400);
-    // The civil date of a day count (days from 1970-01-01), by the days-from-civil algorithm run backwards.
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let of_era = z.rem_euclid(146_097);
-    let year_of_era = (of_era - of_era / 1_460 + of_era / 36_524 - of_era / 146_096) / 365;
-    let of_year = of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
-    let shifted = (5 * of_year + 2) / 153;
-    let date = of_year - (153 * shifted + 2) / 5 + 1;
-    let month = if shifted < 10 {
-        shifted + 3
-    } else {
-        shifted - 9
-    };
-    let year = year_of_era + era * 400 + i64::from(month <= 2);
-    format!(
-        "{year:04}-{month:02}-{date:02}T{:02}:{:02}:{:02}+00:00",
-        day / 3600,
-        day % 3600 / 60,
-        day % 60
-    )
+    stamp.to_string()
 }
 
 /// How long ago: `<1 min`, `4 min`, `3 h`, `2 d`.
@@ -248,9 +224,9 @@ pub fn worker_row_json(row: &wire::WorkerRow, zone: &dyn Zone) -> Value {
         "role": row.role,
         "state": state_words(&state, zone),
         "state_kind": state_kind(&state),
-        "since": state.since.as_ref().map(seconds_of),
-        "at": state.at.as_ref().map(seconds_of),
-        "until": state.until.as_ref().map(seconds_of),
+        "since": state.since.as_ref().map(rfc3339),
+        "at": state.at.as_ref().map(rfc3339),
+        "until": state.until.as_ref().map(rfc3339),
         "tries": state.tries,
         "orchestrator": nothing_if_empty(&row.orchestrator),
         "title": nothing_if_empty(&row.title),
@@ -303,9 +279,7 @@ pub fn worker_show(
                 json!({
                     "number": r.number,
                     "since": r.since.as_ref().map(rfc3339),
-                    "since_at": r.since.as_ref().map(seconds_of),
                     "until": r.until.as_ref().map(rfc3339),
-                    "until_at": r.until.as_ref().map(seconds_of),
                     "how": plain::line(&end_words(&r.end.clone().unwrap_or_default())),
                 })
             })

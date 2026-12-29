@@ -428,3 +428,57 @@ fn test_a_server_whose_secret_is_not_in_its_file_is_not_given_and_says_which_nam
         assert!(carried.surfaces.0.mcp.is_empty());
     }
 }
+
+/// The profile itself brings a hook, as today's composing gives it to an agent.
+fn with_a_hook_of_the_profile(dir: &Path) {
+    put(
+        &dir.join("project/.ctxloom/content/bundles/v2/project/profiles/writing.yaml"),
+        "bundles: [project, extra]\nhooks:\n  unified:\n    pre_shell:\n      - command: profile-check\n        type: command\n",
+    );
+}
+
+#[test]
+fn test_a_hook_that_a_profile_brings_is_collected_like_a_bundles_and_needs_the_same_trust() {
+    let dir = TestDir::new("brings-profile-hook");
+    let (_, _) = gathered(dir.path());
+    with_a_hook_of_the_profile(dir.path());
+    let (library, materials, mut loadout) = gathered_with_library(dir.path());
+    let hook = loadout
+        .items
+        .iter()
+        .find(|i| i.kind == Kind::Hook && i.bundle.starts_with("profile:"))
+        .unwrap_or_else(|| panic!("no hook of the profile in {:?}", loadout.items))
+        .clone();
+    assert_eq!(
+        (hook.name.as_str(), hook.source.as_str()),
+        ("pre_shell/1", "profile")
+    );
+    let mut untrusted = loadout.clone();
+    let carried = super::carried(
+        &Claude::new(),
+        &library,
+        &materials,
+        &mut loadout,
+        true,
+        false,
+    );
+    let commands: Vec<&str> = carried.surfaces.0.hooks["pre_shell"]
+        .iter()
+        .map(|h| h.command.as_str())
+        .collect();
+    assert!(commands.contains(&"profile-check"), "{commands:?}");
+    // Not trusted: held back and named, like the hooks of the bundles.
+    let held = super::carried(
+        &Claude::new(),
+        &library,
+        &materials,
+        &mut untrusted,
+        false,
+        false,
+    );
+    assert!(held.surfaces.0.hooks.is_empty());
+    assert_eq!(
+        state_of(&untrusted, Kind::Hook, "pre_shell/1"),
+        State::HeldBack
+    );
+}

@@ -175,6 +175,31 @@ fn hook_of(entry: &Entry, name: &str) -> Option<AuthoredHook> {
     })
 }
 
+/// A hook that a profile brings by itself (`profile:<name>`, `<moment>/<place>`), as the profile's file says it.
+fn profile_hook_of(materials: &Materials, item: &Item) -> Option<AuthoredHook> {
+    let profile = item.bundle.strip_prefix("profile:")?;
+    let (moment, at) = item.name.split_once('/')?;
+    let resolved = materials.profiles.iter().find(|p| p.name == profile)?;
+    let hooks = resolved.hooks.read().unified;
+    let hook = hooks
+        .get(moment)?
+        .get(at.parse::<usize>().ok()?.checked_sub(1)?)?;
+    Some(AuthoredHook {
+        moment: moment.to_owned(),
+        hook: Hook {
+            kind: hook.kind.clone(),
+            command: hook.command.clone(),
+            args: hook.args.clone(),
+            prompt: hook.prompt.clone(),
+            timeout: hook.timeout,
+            is_async: hook.is_async,
+            tool: hook.tool.clone(),
+            matcher: String::new(),
+            on_failure: None,
+        },
+    })
+}
+
 /// The lists for the items of `loadout` that are given, in the order they are given. An item that the library no longer has (the files
 /// changed since the loadout was made) is left out of the lists, and so not given.
 pub(crate) fn brings_of(
@@ -185,10 +210,17 @@ pub(crate) fn brings_of(
     let catalog = &materials.catalog;
     let mut brings = Brings::default();
     for item in loadout.given() {
+        let id = item.reference();
+        // A hook that a profile brings by itself stands in no bundle.
+        if item.kind == Kind::Hook {
+            if let Some(hook) = profile_hook_of(materials, item) {
+                brings.hooks.push(Named::new(&id, hook));
+                continue;
+            }
+        }
         let Some(entry) = entry_of(catalog, item) else {
             continue;
         };
-        let id = item.reference();
         match item.kind {
             Kind::Command => {
                 if let Some(command) = command_of(catalog, entry, &item.name) {

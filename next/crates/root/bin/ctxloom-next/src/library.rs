@@ -24,7 +24,7 @@ use crate::claude_mode::claude_mode;
 /// The only engine ctxloom-next drives.
 pub(crate) const ENGINE: &str = "claude-code";
 /// The program that engine is run as, when the role names none.
-const PROGRAM: &str = "claude";
+pub(crate) const PROGRAM: &str = "claude";
 
 /// Where the libraries are looked for: the user's data directory of today's program (its home library) and the folders given.
 pub struct Libraries {
@@ -92,6 +92,24 @@ pub(crate) fn passed_over_keys(layers: &[String], role: &str) -> Vec<&'static st
         .collect()
 }
 
+/// Whether a layer's text names `role` directly under `agents:`.
+fn says_role(text: &str, role: &str) -> bool {
+    let header = format!("  {role}:");
+    let mut in_agents = false;
+    for line in text.lines() {
+        let body = line.trim_start();
+        if body.is_empty() || body.starts_with('#') {
+            continue;
+        }
+        match line.len() - body.len() {
+            0 => in_agents = body == "agents:",
+            2 if in_agents && line.trim_end() == header => return true,
+            _ => {}
+        }
+    }
+    false
+}
+
 /// Which layers of the folder's configuration are read.
 pub(crate) enum View {
     /// All of them.
@@ -135,6 +153,10 @@ impl Libraries {
 
     pub(crate) fn fs(&self) -> &dyn Fs {
         self.fs.as_ref()
+    }
+
+    pub(crate) fn fs_arc(&self) -> &Arc<dyn Fs> {
+        &self.fs
     }
 
     pub fn new(
@@ -222,6 +244,22 @@ impl Libraries {
             .and_then(|(files, _)| files.layers().ok())
             .map(|layers| layers.into_iter().map(|l| l.text).collect())
             .unwrap_or_default()
+    }
+
+    /// Whether the project's own configuration file says the role under its `agents:`, as its text says it.
+    pub(crate) fn project_says(&self, folder: &Path, home: &Path, role: &str) -> bool {
+        let Some((files, _)) = self.files_of(folder, home) else {
+            return false;
+        };
+        let Some(project) = files.project_layer_path() else {
+            return false;
+        };
+        files.layers().is_ok_and(|layers| {
+            layers
+                .iter()
+                .filter(|layer| layer.path == project)
+                .any(|layer| says_role(&layer.text, role))
+        })
     }
 
     /// The folder's `agents:`, as the binding of each says it; a library that cannot be read is an error naming its file.

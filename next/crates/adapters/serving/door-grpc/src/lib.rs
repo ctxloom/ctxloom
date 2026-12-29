@@ -19,7 +19,7 @@ mod person;
 mod running;
 
 pub use error::DoorGrpcError;
-pub use person::{person_door, PersonService};
+pub use person::{person_door, refused, PersonService};
 pub use running::{open, DoorSetup, RunningDoor, CERT_LIFETIME, REQUEST_TIMEOUT};
 
 /// This crate's en-US messages, its name first.

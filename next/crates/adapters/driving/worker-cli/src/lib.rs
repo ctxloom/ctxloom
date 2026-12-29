@@ -19,16 +19,17 @@ mod render;
 mod script;
 
 pub use commands::{
-    config, daemon_stop, inbox, run, watch, watch_on, worker, ConfigCommand, Context, Following,
-    Format, InboxCommand, OneOffEnd, OneOffHow, Outcome, RunArgs, Runner, Stdin, TranscriptCommand,
-    WayArg, WorkerCommand, EXIT_CODES, REFUSED, UNANSWERED_ASK, USAGE_LIMIT, WRITTEN_WRONGLY,
+    config, daemon_stop, inbox, refusal, run, watch, watch_on, worker, ConfigCommand, Context,
+    Following, Format, InboxCommand, OneOffEnd, OneOffHow, Outcome, RunArgs, Runner, Stdin,
+    TranscriptCommand, WayArg, WorkerCommand, EXIT_CODES, REFUSED, UNANSWERED_ASK, USAGE_LIMIT,
+    WRITTEN_WRONGLY,
 };
 pub use desk::{new_call_id, Desk, GrpcDesk, Patience};
 pub use door_proto::person::v1::TerminalOrder;
 pub use error::CliError;
 pub use names::{resolve, Resolved};
 pub use plain::{block, line};
-pub use render::{FixedZone, Zone};
+pub use render::{pretty, table, FixedZone, Zone};
 
 /// This crate's en-US messages, its name first.
 pub const EN_US: (&str, &str) = (

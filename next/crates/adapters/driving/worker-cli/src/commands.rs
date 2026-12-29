@@ -83,6 +83,12 @@ pub trait Runner: Send + Sync {
     /// Runs the agent on this terminal until it ends; the answer is the program's exit code.
     fn run(&self, order: wire::TerminalOrder) -> Result<i32, CliError>;
 
+    /// Says `text` on the person's terminal now, before the agent takes it over, and whether it did: a runner that does not leaves the
+    /// text to the command's own output, which is shown when the agent has ended.
+    fn say(&self, _text: &str) -> bool {
+        false
+    }
+
     /// Runs the agent of a one-off request, in this process, until its first turn ends or something ends it first: how it ended,
     /// and what it answered. [inferred] A runner that cannot says so.
     fn run_one_off(&self, order: wire::TerminalOrder) -> Result<OneOffEnd, CliError> {
@@ -536,6 +542,10 @@ fn hand_over(ctx: &Context<'_>, started: wire::Started) -> Result<Outcome, CliEr
             stderr,
         });
     };
+    // What the person is told at the start is said at the start, not when the agent has ended.
+    if !stderr.is_empty() && ctx.runner.say(&stderr) {
+        stderr.clear();
+    }
     let code = ctx.runner.run(order)?;
     Ok(Outcome {
         code: u8::try_from(code).unwrap_or(REFUSED),

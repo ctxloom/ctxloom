@@ -245,7 +245,8 @@ fn the_order_is_tags_then_single_then_bundles_each_by_name_and_no_priority_count
 }
 
 #[test]
-fn an_item_reached_in_two_ways_is_given_once_by_the_strongest() {
+fn an_item_reached_in_two_ways_is_given_once_and_naming_singly_what_a_bundle_brings_names_nothing_new(
+) {
     let p = Profile {
         fragments: vec![Ask::of("house", "naming")],
         ..profile("p", &["house"])
@@ -253,7 +254,13 @@ fn an_item_reached_in_two_ways_is_given_once_by_the_strongest() {
     let got = run(&library(), &[p]);
     let count = got.items.iter().filter(|i| i.name == "naming").count();
     assert_eq!(count, 1);
-    assert_eq!(given(&got, Kind::Fragment)[0], "naming");
+    // It stays among those of the bundle: by name with them, not ahead of them as a single one would be.
+    let p = Profile {
+        fragments: vec![Ask::of("house", "testing")],
+        ..profile("p", &["house"])
+    };
+    let got = run(&library(), &[p]);
+    assert_eq!(given(&got, Kind::Fragment), ["errors", "naming", "testing"]);
 }
 
 #[test]

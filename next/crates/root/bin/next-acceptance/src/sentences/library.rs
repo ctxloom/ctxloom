@@ -5,11 +5,11 @@ use super::{sentence, Sentence};
 use crate::reasons::{expect, wrong, Check};
 use crate::world::World;
 
-const OWN: &str = "amber-quiet-heron";
+pub(super) const OWN: &str = "amber-quiet-heron";
 const CHILD: &str = "brisk-copper-moth";
 
 /// The text each fragment has in these scenarios, and the text Alice leaves it with when she edits it.
-fn text_of(name: &str) -> String {
+pub(super) fn text_of(name: &str) -> String {
     format!("TEXT-OF-{}", name.to_uppercase())
 }
 
@@ -19,7 +19,7 @@ fn edited_text_of(name: &str) -> String {
 
 impl World {
     /// Writes the project's library, whole, and says that its role is the project's and no file of the data directory's.
-    fn write_library(&mut self, role: &str) -> Check {
+    pub(super) fn write_library(&mut self, role: &str) -> Check {
         self.d.ensure_project();
         self.role(role);
         if !self.d.library_roles.iter().any(|r| r == role) {
@@ -37,7 +37,7 @@ impl World {
     }
 
     /// The text of what the agent of `worker` was given at its start, as its last life says it.
-    fn given_to(&self, worker: &str) -> Result<String, crate::reasons::Failure> {
+    pub(super) fn given_to(&self, worker: &str) -> Result<String, crate::reasons::Failure> {
         let runs = self.runs_of(worker);
         let run = runs
             .last()
@@ -47,7 +47,7 @@ impl World {
 }
 
 /// The blocks of a text that was given, as `(name, text)`: `<fragment name="...">`, a newline, the text, a newline, `</fragment>`.
-fn blocks(given: &str) -> Vec<(String, String)> {
+pub(super) fn blocks(given: &str) -> Vec<(String, String)> {
     let mut found = Vec::new();
     let mut rest = given;
     while let Some(at) = rest.find("<fragment name=\"") {
@@ -66,7 +66,7 @@ fn blocks(given: &str) -> Vec<(String, String)> {
 }
 
 /// The part of a block's name that names the fragment: after `#`, without the folder `fragments/` of a full reference.
-fn item_of(name: &str) -> &str {
+pub(super) fn item_of(name: &str) -> &str {
     let item = name.rsplit_once('#').map_or(name, |(_, item)| item);
     item.strip_prefix("fragments/").unwrap_or(item)
 }
@@ -86,7 +86,7 @@ fn project_kind(w: &mut World, kind: &str) -> Check {
     }
 }
 
-fn start_own(w: &mut World, role: &str) -> Check {
+pub(super) fn start_own(w: &mut World, role: &str) -> Check {
     w.cur = OWN.to_owned();
     w.start_own_asking(OWN, role)
 }

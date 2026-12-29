@@ -10,6 +10,7 @@ mod library;
 mod limits;
 mod more;
 mod one_off;
+mod profiles;
 mod shown;
 mod then;
 mod titles;
@@ -86,6 +87,7 @@ fn table() -> &'static [Sentence] {
         let mut table = Vec::new();
         // The specific first: what looks at (then), what does (when), and last what sets up, whose "its agent ..." takes the rest.
         library::add(&mut table);
+        profiles::add(&mut table);
         titles::add(&mut table);
         clear::add(&mut table);
         upgrades::add(&mut table);

@@ -1,4 +1,4 @@
-//! What an agent is given of its role's guidance, as items. Each fragment is one item: a block that carries the fragment's name,
+//! What an agent is given of its role's guidance, as blocks. Each fragment is one block that carries the fragment's name,
 //!
 //! ```text
 //! <fragment name="testing#tdd">

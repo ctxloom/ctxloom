@@ -335,10 +335,17 @@ impl World {
     /// As [`World::start_own`], for a run that may be refused: the terminal is kept when its command ends before the agent is
     /// ready, so that what it said is there to read, and the wait ends at once with no error. A refusal is a check's, not a step's.
     pub fn start_own_asking(&mut self, name: &str, role: &str) -> Check {
+        self.start_own_with(name, role, &[])
+    }
+
+    /// As [`World::start_own_asking`], with the options `flags` after the role (`--degraded`).
+    pub fn start_own_with(&mut self, name: &str, role: &str, flags: &[&str]) -> Check {
         self.name_worker(name);
         self.role(role);
         self.flush_plan(name)?;
-        let terminal = self.d.terminal(&["run".into(), role.into()])?;
+        let mut words: Vec<String> = vec!["run".into(), role.into()];
+        words.extend(flags.iter().map(|f| (*f).to_owned()));
+        let terminal = self.d.terminal(&words)?;
         self.workers.insert(
             name.into(),
             Worker {

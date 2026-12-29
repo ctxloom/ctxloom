@@ -107,7 +107,13 @@ impl Reaches<'_> {
     fn single(&mut self, kind: Kind, asks: &[Ask]) {
         for ask in asks {
             match find(self.catalog, kind, ask) {
-                Some((bundle, piece)) => self.reach(key(kind, bundle, piece), Reach::Single),
+                // Naming singly what a whole bundle of this profile (or a tag) brings names nothing new: it keeps its way of being reached.
+                Some((bundle, piece)) => {
+                    let key = key(kind, bundle, piece);
+                    if !self.mine.contains_key(&key) {
+                        self.reach(key, Reach::Single);
+                    }
+                }
                 None => self.said.push(missing(
                     kind,
                     &ask.name,

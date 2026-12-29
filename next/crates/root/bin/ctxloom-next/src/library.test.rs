@@ -482,3 +482,201 @@ fn test_every_kind_of_item_a_role_reaches_is_on_the_admitted_role_with_its_state
     let tone = got.items.iter().find(|i| i.name == "tone").expect("tone");
     assert!(!tone.id.is_empty() && tone.source == "project", "{tone:?}");
 }
+
+/// Evidence for step 3, not a gate: for each role of the library of this repository, what the library's own composing gives (as it
+/// is before this step) against what `loadout` gives, kind by kind, and how long a role takes to be put together. With
+/// `STEP3_COMPARE_OUT=FILE` it writes the table there.
+#[test]
+#[ignore = "evidence: run with STEP3_COMPARE_OUT=FILE"]
+#[allow(
+    clippy::disallowed_methods,
+    clippy::too_many_lines,
+    reason = "evidence, not a gate: it reads this repository's own library as it is on disk and writes a table"
+)]
+fn evidence_the_old_composing_against_the_new_for_every_role_of_this_repository() {
+    use std::collections::BTreeSet;
+    use std::fmt::Write as _;
+    use std::time::Instant;
+
+    let Some(out) = std::env::var_os("STEP3_COMPARE_OUT") else {
+        return;
+    };
+    let dir = TestDir::new("library-compare");
+    // A copy of the repository's library without the roles of an engine that ctxloom-next does not drive (opencode): the library
+    // refuses the whole file for one of them.
+    let own = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../../.ctxloom");
+    let folder = dir.path().join("this-repository");
+    let copy = |from: &Path, to: &Path| {
+        let mut todo = vec![(from.to_path_buf(), to.to_path_buf())];
+        while let Some((from, to)) = todo.pop() {
+            std::fs::create_dir_all(&to).unwrap();
+            for entry in std::fs::read_dir(&from).unwrap().flatten() {
+                let (src, dst) = (entry.path(), to.join(entry.file_name()));
+                match src.is_dir() {
+                    true => todo.push((src, dst)),
+                    false => {
+                        std::fs::copy(&src, &dst).unwrap();
+                    }
+                }
+            }
+        }
+    };
+    copy(&own, &folder.join(".ctxloom"));
+    let config = std::fs::read_to_string(folder.join(".ctxloom/config.yaml")).unwrap();
+    let mut kept = String::new();
+    let mut dropping = false;
+    for line in config.lines() {
+        if line.starts_with("  ") && !line.starts_with("   ") && line.ends_with(':') {
+            dropping = ["  opencode-container:", "  titler:"].contains(&line);
+        } else if !line.starts_with(' ') {
+            dropping = false;
+        }
+        if !dropping {
+            kept.push_str(line);
+            kept.push('\n');
+        }
+    }
+    std::fs::write(folder.join(".ctxloom/config.yaml"), kept).unwrap();
+    let libraries = libraries(dir.path());
+    let home = libraries.home_for("");
+    let rows = libraries.rows(&folder, &home).expect("rows");
+    let (library, _) = libraries.open(&folder, &home).expect("library");
+    let local = |bundle: &str| {
+        bundle
+            .strip_prefix("ctxloom+local:")
+            .unwrap_or(bundle)
+            .to_owned()
+    };
+    let mut table = String::from(
+        "| role | kind | old | new | only old | only new |\n|---|---|---|---|---|---|\n",
+    );
+    let mut times = String::new();
+    for row in &rows {
+        let request = client_args::RunRequest {
+            agent: row.name.clone(),
+            ..client_args::RunRequest::default()
+        };
+        let started = Instant::now();
+        let old = library
+            .dry_run(&super::flags(), &request)
+            .result
+            .map(|p| p.plan)
+            .expect("old");
+        let old_time = started.elapsed();
+        let started = Instant::now();
+        let materials = library
+            .materials(&super::flags(), &row.name)
+            .result
+            .expect("materials");
+        let new = crate::gives::gives(&materials, &Default::default());
+        let new_time = started.elapsed();
+        let _ = writeln!(
+            times,
+            "| {} | {} ms | {} ms |",
+            row.name,
+            old_time.as_millis(),
+            new_time.as_millis()
+        );
+        let given = |kind: loadout::Kind| -> BTreeSet<String> {
+            new.loadout
+                .given()
+                .filter(|i| i.kind == kind)
+                .map(|i| match kind {
+                    loadout::Kind::Fragment => i.reference(),
+                    loadout::Kind::Hook => format!("{}/{}", local(&i.bundle), i.name),
+                    _ => format!("{}/{}", local(&i.bundle), i.name),
+                })
+                .collect()
+        };
+        let mut sets: Vec<(&str, BTreeSet<String>, BTreeSet<String>)> = vec![
+            (
+                "fragment",
+                old.fragment_texts
+                    .iter()
+                    .map(|f| f.reference.clone())
+                    .collect(),
+                given(loadout::Kind::Fragment),
+            ),
+            (
+                "command",
+                old.surfaces
+                    .commands
+                    .iter()
+                    .map(|c| c.name.clone())
+                    .collect(),
+                given(loadout::Kind::Command),
+            ),
+            (
+                "skill",
+                old.surfaces.skills.iter().map(|s| s.name.clone()).collect(),
+                given(loadout::Kind::Skill)
+                    .into_iter()
+                    .map(|s| s.rsplit('/').next().unwrap_or(&s).to_owned())
+                    .collect(),
+            ),
+            (
+                "server",
+                old.surfaces.mcp.iter().map(|m| m.name.clone()).collect(),
+                given(loadout::Kind::Server)
+                    .into_iter()
+                    .map(|s| s.rsplit('/').next().unwrap_or(&s).to_owned())
+                    .collect(),
+            ),
+        ];
+        // A hook has no name in the old surfaces: they are compared by how many there are, ctxloom's own two among them.
+        let old_hooks: usize = old.surfaces.hooks.values().map(Vec::len).sum();
+        sets.push((
+            "hook (count)",
+            (0..old_hooks).map(|i| format!("{i:03}")).collect(),
+            (0..new
+                .loadout
+                .given()
+                .filter(|i| i.kind == loadout::Kind::Hook)
+                .count())
+                .map(|i| format!("{i:03}"))
+                .collect(),
+        ));
+        for (kind, old, new) in sets {
+            let only_old: Vec<&String> = old.difference(&new).collect();
+            let only_new: Vec<&String> = new.difference(&old).collect();
+            let _ = writeln!(
+                table,
+                "| {} | {} | {} | {} | {} | {} |",
+                row.name,
+                kind,
+                old.len(),
+                new.len(),
+                if kind.starts_with("hook") {
+                    String::new()
+                } else {
+                    format!("{only_old:?}")
+                },
+                if kind.starts_with("hook") {
+                    String::new()
+                } else {
+                    format!("{only_new:?}")
+                },
+            );
+        }
+    }
+    let text = format!(
+        "{table}\n\nTime to put a role together (old: `dry_run`, whole plan; new: `materials` + `gives`):\n\n| role | old | new |\n|---|---|---|\n{times}"
+    );
+    std::fs::write(out, text).expect("write the evidence");
+}
+
+#[test]
+fn test_each_key_that_is_passed_over_but_description_is_named_at_the_start() {
+    for (key, line) in super::PASSED_OVER {
+        let dir = TestDir::new("library-passed-over");
+        let folder = project(
+            dir.path(),
+            &format!("  scribe:\n    engine: claude-code\n    profiles: [writing]\n    runtime: host\n    {line}"),
+        );
+        let Ok(Found::Yes(got)) = admitted(&libraries(dir.path()), "scribe", &folder, false) else {
+            panic!("{key}: refused");
+        };
+        let said = got.notes.iter().any(|n| n.contains(key));
+        assert_eq!(said, key != "description", "{key}: {:?}", got.notes);
+    }
+}

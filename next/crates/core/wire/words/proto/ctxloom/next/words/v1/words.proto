@@ -11,7 +11,8 @@ message Text {
   Way way = 3;
   // The sender's name: a person, a worker, or the daemon.
   string from = 4;
-  // Given before and not answered (a crash of the run): the agent is told so.
+  // Given before and not answered (a crash of the run). Only recorded: nothing tells the agent so any more; a text that is given again is
+  // given as it was, in its old place.
   bool retry = 5;
 }
 

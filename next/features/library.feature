@@ -139,7 +139,7 @@ Feature: What guidance there is, and what a run is given of it
       When Alice distils "rules" again, and starts a third worker in the role "developer"
       Then that agent was given the new distilled form of "rules"
 
-  @LIB-ROLE-001 @pending
+  @LIB-ROLE-001
   Rule: A role shows everything that a run of it would be given, where each item comes from and what is left out; the role can leave out any item.
 
     Hooks and servers act on the machine, so nothing may bring one unseen,
@@ -156,6 +156,7 @@ Feature: What guidance there is, and what a run is given of it
       When Alice starts a worker of her own in the role "developer"
       Then the agent was given what the output lists, and no more
 
+    @pending
     Scenario Outline: The role leaves out one item, and only that
       # new: the kinds that act on the machine, from both sources.
       # Built when today's ctxloom has gone: it refuses a role with an entry that it does not know.
@@ -234,8 +235,6 @@ Feature: What guidance there is, and what a run is given of it
       And Alice starts another worker in the role "developer"
       Then that agent was given "tasks-2" and not "tasks"
 
-    # pending: its last step runs `ctxloom role show`, which is step 5's.
-    @pending
     Scenario: The user's settings say which roles get a companion
       # new: from the owner's answer, which replaces the naming of companions in profiles. The setting is in ctxloom-next's own settings, which today's ctxloom never reads.
       Given a registered companion "acme" that brings the fragment "tasks"

@@ -240,7 +240,8 @@ pub fn show(ctx: &Ctx<'_>, name: &str) -> Result<Looked, Failure> {
     let (items, tokens, notes) = match &seen.admitted {
         Some(admitted) => {
             let mut notes = admitted.notes.clone();
-            let (items, tokens) = items_of(&roles, name, admitted, (&mut faults, &mut notes));
+            let (mut items, tokens) = items_of(&roles, name, admitted, (&mut faults, &mut notes));
+            items.extend(roles.left_out_companions(name, admitted));
             (items, tokens, notes)
         }
         None => (Vec::new(), 0, Vec::new()),
@@ -313,6 +314,41 @@ fn items_of(
 }
 
 impl Roles<'_> {
+    /// The companions that she registered and that her own settings leave out of `role`, each as an item that is left out, and why: a run
+    /// asks none of them, so no run records them, and the person is told here.
+    fn left_out_companions(&self, role: &str, admitted: &Admitted) -> Vec<Value> {
+        let home = self.home();
+        let left_out = self.settings.companions_left_out_for(role);
+        if left_out.is_empty() {
+            return Vec::new();
+        }
+        let (all, _) =
+            self.libraries
+                .registered_companions(&self.folder, &home, admitted.trusted, &[]);
+        all.into_iter()
+            .filter(|r| left_out.contains(&r.name))
+            .map(|r| {
+                let bundle = companions::bundle_name(&r.name);
+                json!({
+                    "kind": "companion",
+                    "name": plain::line(&r.name),
+                    "bundle": plain::line(&bundle),
+                    "reference": plain::line(&bundle),
+                    "source": "companion",
+                    "file": Value::Null,
+                    "id": Value::Null,
+                    "tags": Vec::<String>::new(),
+                    "runs": Value::Null,
+                    "state": "left_out",
+                    "why": plain::line(&format!(
+                        "the companion {} is left out of the role {role} by your settings (companions.left-out)",
+                        r.name
+                    )),
+                })
+            })
+            .collect()
+    }
+
     /// The companions that a run of `role` would ask, asked now: none where none is registered for it, none of a project's own
     /// registrations in a project that is not trusted, and none by the lists. What could not be had is said in `notes`.
     fn ask_companions(

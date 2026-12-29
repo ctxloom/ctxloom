@@ -80,6 +80,230 @@ pub fn add(t: &mut Vec<Sentence>) {
     given(t);
     when(t);
     then(t);
+    roles(t);
+}
+
+/// `role show NAME` as a reader reads it: its items.
+fn role_items(w: &mut World, role: &str) -> Result<Vec<Value>, Failure> {
+    let ran = w.look(&["role", "show", role], "json")?;
+    expect(ran.succeeded(), || {
+        format!("role show failed: {}", ran.said())
+    })?;
+    let shown: Value = serde_json::from_str(&ran.stdout)
+        .map_err(|e| wrong(format!("role show is no JSON ({e}): {}", ran.stdout)))?;
+    Ok(shown["items"].as_array().cloned().unwrap_or_default())
+}
+
+fn find<'a>(items: &'a [Value], kind: &str, name: &str) -> Option<&'a Value> {
+    items
+        .iter()
+        .find(|i| i["kind"] == kind && i["name"].as_str().is_some_and(|n| n.ends_with(name)))
+}
+
+/// The file that an agent's program was started with after `flag`, as text.
+fn started_with(w: &World, worker: &str, flag: &str) -> String {
+    let starts = w.agent(worker).events_of("start");
+    let args: Vec<String> = starts
+        .last()
+        .and_then(|e| e["args"].as_array())
+        .map(|a| {
+            a.iter()
+                .filter_map(|v| v.as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default();
+    args.iter()
+        .position(|a| a == flag)
+        .and_then(|i| args.get(i + 1))
+        .and_then(|file| std::fs::read_to_string(file).ok())
+        .unwrap_or_default()
+}
+
+/// The files of the home of `worker`, by path under it.
+fn home_of(w: &World, worker: &str) -> Vec<String> {
+    let home = w.d.data.join("workers").join(worker).join("home");
+    let mut found = Vec::new();
+    let mut todo = vec![home.clone()];
+    while let Some(dir) = todo.pop() {
+        for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+            let path = entry.path();
+            match path.is_dir() {
+                true => todo.push(path),
+                false => found.push(
+                    path.strip_prefix(&home)
+                        .unwrap_or(&path)
+                        .display()
+                        .to_string(),
+                ),
+            }
+        }
+    }
+    found
+}
+
+fn roles(t: &mut Vec<Sentence>) {
+    sentence(
+        t,
+        r#"a registered companion @Q that brings a fragment and a hook"#,
+        |w, a| {
+            if !w.d.companions.iter().any(|c| c.name == a.get(1)) {
+                w.d.companions
+                    .push(crate::library_fixture::Companion::new(a.get(1)));
+            }
+            let c =
+                w.d.companions
+                    .iter_mut()
+                    .find(|c| c.name == a.get(1))
+                    .expect("just made");
+            c.fragments = vec![("tasks".to_owned(), super::library::text_of("tasks"))];
+            c.more =
+                "  hooks:\n    pre_shell:\n      - command: acme-check\n        args: [--fast]\n"
+                    .to_owned();
+            Ok(())
+        },
+    );
+    sentence(
+        t,
+        r#"a role @Q whose profile names a bundle that brings a command, a skill and a server"#,
+        |w, a| {
+            w.d.library = Default::default();
+            w.d.library
+                .fragment("house", "naming", &super::library::text_of("naming"));
+            w.d.library
+                .commands
+                .push(("house".to_owned(), "plan".to_owned()));
+            w.d.library
+                .skills
+                .push(("house".to_owned(), "review".to_owned()));
+            w.d.library
+                .servers
+                .push(("house".to_owned(), "search".to_owned()));
+            w.d.library.role(a.get(1), &["house"]);
+            w.write_library(a.get(1))
+        },
+    );
+    sentence(
+        t,
+        r#"the output lists these five items, each with the bundle it comes from"#,
+        |w, _| {
+            let items = role_items(w, "developer")?;
+            for (kind, name, bundle) in [
+                ("fragment", "tasks", "bin-companion-acme"),
+                ("hook", "pre_shell/0", "bin-companion-acme"),
+                ("command", "plan", "house"),
+                ("skill", "review", "house"),
+                ("server", "search", "house"),
+            ] {
+                let item = find(&items, kind, name)
+                    .ok_or_else(|| wrong(format!("the {kind} {name} is not listed: {items:?}")))?;
+                expect(
+                    item["bundle"].as_str().is_some_and(|b| b.ends_with(bundle)),
+                    || format!("the {kind} {name} is not of the bundle {bundle}: {item}"),
+                )?;
+            }
+            Ok(())
+        },
+    );
+    sentence(t, r#"it says what the hook and the server run"#, |w, _| {
+        let items = role_items(w, "developer")?;
+        let runs = |kind: &str, name: &str| {
+            find(&items, kind, name)
+                .and_then(|i| i["runs"].as_str())
+                .map(str::to_owned)
+        };
+        expect(
+            runs("hook", "pre_shell/0").as_deref() == Some("acme-check --fast"),
+            || format!("the hook does not say what it runs: {items:?}"),
+        )?;
+        expect(
+            runs("server", "search").as_deref() == Some("touch never-run"),
+            || format!("the server does not say what it runs: {items:?}"),
+        )
+    });
+    sentence(
+        t,
+        r#"the agent was given what the output lists, and no more"#,
+        |w, _| {
+            let worker = w.cur.clone();
+            let items = role_items(w, "developer")?;
+            let given = |kind: &str| -> Vec<String> {
+                items
+                    .iter()
+                    .filter(|i| i["kind"] == kind && i["state"] == "given")
+                    .filter_map(|i| i["name"].as_str().map(str::to_owned))
+                    .collect()
+            };
+            // The fragments: the blocks of its guidance, by their names.
+            let text = w.given_to(&worker)?;
+            let mut blocks: Vec<String> = super::library::blocks(&text)
+                .into_iter()
+                .map(|(name, _)| super::library::item_of(&name).to_owned())
+                .collect();
+            let mut listed = given("fragment");
+            blocks.sort();
+            listed.sort();
+            expect(blocks == listed, || {
+                format!("the agent was given the fragments {blocks:?}, the output lists {listed:?}")
+            })?;
+            // The servers, the hooks, the commands and the skills: what its program's files hold.
+            let servers = started_with(w, &worker, "--mcp-config");
+            for item in items.iter().filter(|i| i["kind"] == "server") {
+                let name = item["name"].as_str().unwrap_or_default();
+                expect(
+                    servers.contains(&format!("\"{name}\"")) == (item["state"] == "given"),
+                    || {
+                        format!(
+                            "the server {name} is {} and the agent's servers are {servers}",
+                            item["state"]
+                        )
+                    },
+                )?;
+            }
+            let hooks = started_with(w, &worker, "--settings");
+            expect(
+                hooks.contains("acme-check") == !given("hook").is_empty(),
+                || {
+                    format!(
+                        "the hooks listed as given: {:?}; the agent's hooks: {hooks}",
+                        given("hook")
+                    )
+                },
+            )?;
+            let files = home_of(w, &worker);
+            for (kind, folder, name) in [
+                ("command", "commands/", "plan"),
+                ("skill", "skills/", "review"),
+            ] {
+                let has = files
+                    .iter()
+                    .any(|f| f.starts_with(folder) && f.contains(name));
+                expect(has == !given(kind).is_empty(), || {
+                    format!("the {kind} {name}: listed as given {:?}, in the agent's home {has}: {files:?}", given(kind))
+                })?;
+            }
+            Ok(())
+        },
+    );
+    sentence(
+        t,
+        r#"@Q says that @Q is left out, by her settings"#,
+        |w, a| {
+            let role = a
+                .get(1)
+                .strip_prefix("ctxloom role show ")
+                .unwrap_or(a.get(1))
+                .to_owned();
+            let items = role_items(w, &role)?;
+            let item = find(&items, "companion", a.get(2)).ok_or_else(|| {
+                wrong(format!("{} is not listed as left out: {items:?}", a.get(2)))
+            })?;
+            expect(
+                item["state"] == "left_out"
+                    && item["why"].as_str().is_some_and(|w| w.contains("settings")),
+                || format!("the companion is not said left out by her settings: {item}"),
+            )
+        },
+    );
 }
 
 fn given(t: &mut Vec<Sentence>) {

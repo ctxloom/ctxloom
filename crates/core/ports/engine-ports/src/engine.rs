@@ -485,6 +485,13 @@ pub trait Engine: Send + Sync {
         Vec::new()
     }
 
+    /// What this engine is given of the commands, skills, servers and hooks that `brings` lists, and the answer for each item: given, or
+    /// not given and why. Pure: nothing is written; what is given rides the launch ([`PrepareRequest::surfaces`]) and `prepare` writes
+    /// it into the worker's own home. By default an engine gives everything.
+    fn carry(&self, brings: &crate::Brings) -> crate::Carried {
+        crate::Carried::all(brings)
+    }
+
     /// The command of the human's terminal run.
     fn drive_interactive(&self, request: &TurnRequest) -> Result<TurnCommand, EngineError>;
 

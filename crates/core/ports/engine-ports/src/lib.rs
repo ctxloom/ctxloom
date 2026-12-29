@@ -28,6 +28,7 @@ macro_rules! run_ports_code {
 }
 
 mod argv;
+mod brings;
 mod child;
 mod engine;
 mod env_apply;
@@ -51,6 +52,10 @@ mod version;
 mod wake;
 
 pub use argv::{check_command_line, CommandTooLong, Measure, MAX_ARG_STRLEN, WINDOWS_COMMAND_LINE};
+pub use brings::{
+    judge_guards, Answer, AuthoredHook, Brings, Carried, GuardLost, GuardVerdict, ItemKind, Named,
+    NotGiven, Reason, Verdict,
+};
 pub use child::{
     ChildControl, ChildEngine, ChildError, ChildObservation, ChildPermissions, ChildSpec, Ended,
     NativeTool, StartedChild,
@@ -133,6 +138,7 @@ pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
     samples.push(Box::new(BatchArguments {
         program: r"C:\Users\a\AppData\Roaming\npm\claude.cmd".to_string(),
     }));
+    samples.extend(brings::diagnostic_samples());
     samples.extend(tls::diagnostic_samples());
     samples.extend(child::diagnostic_samples());
     samples.extend(process::diagnostic_samples());

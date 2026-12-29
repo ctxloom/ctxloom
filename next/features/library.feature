@@ -21,9 +21,7 @@ Feature: What guidance there is, and what a run is given of it
     A profile is a choice and holds no text. Leaving an item out changes nothing
     in its bundle, which may be somebody else's.
 
-    # pending: the server is given to the agent with step 2; what a profile reaches and leaves out is step 3's and is proved by the unit tests of loadout.
     @every-agent
-    @pending
     Scenario: Bundles, single items, tags and parents all count, and nothing comes twice
       # new: one role that reaches items in each way, one of them in two ways.
       Given the bundle "house" with the fragments "naming", "errors" and "testing", and the server "search"
@@ -60,8 +58,6 @@ Feature: What guidance there is, and what a run is given of it
         | the fragment "errors" |
         | the server "search"   |
 
-    # pending: commands are given with step 2, and one profile's pick limiting only that profile is step 3's.
-    @pending
     Scenario: Naming single commands in one profile limits that profile only
       # new: from the owner's answer. Today the pick drops the commands of every other profile's bundles in the role.
       Given the bundle "house" with the commands "build" and "deploy"

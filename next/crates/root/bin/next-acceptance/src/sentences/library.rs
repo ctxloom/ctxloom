@@ -273,7 +273,7 @@ fn child_folder(w: &World, name: &str) -> Result<std::path::PathBuf, crate::reas
 }
 
 /// Every file under `.ctxloom` of the project, with what it holds: to see that nothing of the project was changed.
-fn files_of(project: &std::path::Path) -> Vec<(std::path::PathBuf, Vec<u8>)> {
+pub(super) fn files_of(project: &std::path::Path) -> Vec<(std::path::PathBuf, Vec<u8>)> {
     let mut found = Vec::new();
     let mut todo = vec![project.join(".ctxloom")];
     while let Some(dir) = todo.pop() {
@@ -299,6 +299,25 @@ fn trusted_projects(w: &World) -> Vec<String> {
         .iter()
         .filter_map(|e| e["path"].as_str().map(str::to_owned))
         .collect()
+}
+
+/// Alice answers `project trust` for the project that she made herself, as she would: the command shows what the project would run and she
+/// says yes.
+pub(super) fn alice_trusts_her_project(w: &mut World) -> Check {
+    let deadline = crate::driver::deadline();
+    let terminal = w.d.terminal(&["project".into(), "trust".into()])?;
+    w.extra_terminals.push(terminal);
+    let terminal = w.extra_terminals.last_mut().expect("just pushed");
+    terminal
+        .wait(deadline, |s| s.contains("[y/N]"))
+        .map_err(wrong)?;
+    terminal.type_line("y").map_err(|e| wrong(e.to_string()))?;
+    let pid = terminal.child.id();
+    expect(w.d.wait_gone(pid, deadline), || {
+        "`project trust` did not end after the answer".to_owned()
+    })?;
+    w.extra_terminals.pop();
+    Ok(())
 }
 
 fn trust_given(t: &mut Vec<Sentence>) {
@@ -364,7 +383,17 @@ fn trust_given(t: &mut Vec<Sentence>) {
             "`project trust` did not end after the answer".to_owned()
         })?;
         // The command is over, and its end is no failure of what comes next: the terminal goes.
+        let screen = w
+            .extra_terminals
+            .last()
+            .map(|t| t.screen())
+            .unwrap_or_default();
         w.extra_terminals.pop();
+        if a.get(1) == "agrees" {
+            expect(screen.contains("Trusted:"), || {
+                format!("`project trust` did not say that it trusted the project: {screen}")
+            })?;
+        }
         Ok(())
     });
     sentence(
@@ -403,8 +432,9 @@ fn then(t: &mut Vec<Sentence>) {
             let given = hooks.contains("touch") && servers.contains(a.get(2));
             expect(given == (a.get(1) == "was"), || {
                 format!(
-                    "the agent {} the hook and the server (this step of ctxloom-next gives neither, and says so: hooks and servers come with step 2); its hooks: {hooks}; its servers: {servers}",
-                    if given { "was given" } else { "was not given" }
+                    "the agent {} the hook and the server; the projects her settings name: {:?}; its hooks: {hooks}; its servers: {servers}",
+                    if given { "was given" } else { "was not given" },
+                    trusted_projects(w)
                 )
             })
         },

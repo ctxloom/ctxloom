@@ -27,8 +27,6 @@ Feature: What a project may do, and who says so
       And Alice's own settings <name or do not name> the project as trusted
       And the files of the project are unchanged
 
-      # pending: the hook and the server are given to the agent with step 2; this step gives the agent neither, and says so.
-      @pending
       Examples: Alice agrees
         | answers | was or was not | name or do not name |
         | agrees  | was            | name                |

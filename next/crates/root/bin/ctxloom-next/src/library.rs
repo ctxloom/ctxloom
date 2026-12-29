@@ -153,6 +153,7 @@ impl Libraries {
     }
 
     /// These, for another program.
+    #[cfg(test)]
     #[must_use]
     pub fn with_program(mut self, program: Arc<dyn engine_ports::Engine>) -> Libraries {
         self.program = program;

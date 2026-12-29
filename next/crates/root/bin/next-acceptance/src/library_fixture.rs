@@ -30,6 +30,12 @@ pub struct Fixture {
     pub profile_extra: Vec<(String, String)>,
     /// The permissions the roles say: prompts off, which only a trusted project may bring.
     pub prompts_off: bool,
+    /// A command that a bundle of the scenario brings: the bundle and the command's name.
+    pub commands: Vec<(String, String)>,
+    /// Profiles that the scenario writes whole (their name and the YAML of the file), and which profiles a role names (all of its own
+    /// name where it says none).
+    pub profiles: Vec<(String, String)>,
+    pub role_profiles: Vec<(String, Vec<String>)>,
     /// The model the roles name (`engines.claude-code.model`), when a scenario runs a real one.
     pub model: Option<String>,
 }
@@ -82,8 +88,13 @@ impl Fixture {
                 .model
                 .as_ref()
                 .map_or_else(String::new, |m| format!("        model: {m}\n"));
+            let named = self
+                .role_profiles
+                .iter()
+                .find(|(r, _)| r == role)
+                .map_or_else(|| role.clone(), |(_, profiles)| profiles.join(", "));
             config.push_str(&format!(
-                "  {role}:\n    engine: claude-code\n    profiles: [{role}]\n    runtime: host\n    engines:\n      claude-code:\n{model}        permissions:\n          defaultMode: {}\n",
+                "  {role}:\n    engine: claude-code\n    profiles: [{named}]\n    runtime: host\n    engines:\n      claude-code:\n{model}        permissions:\n          defaultMode: {}\n",
                 if self.prompts_off { "bypassPermissions" } else { "acceptEdits" }
             ));
         }
@@ -94,7 +105,14 @@ impl Fixture {
             &own.join("bundle.yaml"),
             "schema_version: 4\nversion: 1.0.0\n",
         );
-        for (role, bundles) in &self.roles {
+        for (name, yaml) in &self.profiles {
+            put(&own.join(format!("profiles/{name}.yaml")), yaml);
+        }
+        for (role, bundles) in self
+            .roles
+            .iter()
+            .filter(|(r, _)| !self.role_profiles.iter().any(|(own, _)| own == r))
+        {
             // What the project itself brings (its hook, its server) is in its own bundle, which the profile names too.
             let mut named = bundles.clone();
             if self.hook.is_some() || self.server.is_some() {
@@ -142,6 +160,12 @@ impl Fixture {
                     false => format!("---\n{front}---\n{}\n", f.text),
                 };
                 put(&dir.join(format!("fragments/{}.md", f.name)), &text);
+            }
+            for (_, command) in self.commands.iter().filter(|(b, _)| b == name) {
+                put(
+                    &dir.join(format!("prompts/{command}.md")),
+                    &format!("BODY-OF-{command}\n"),
+                );
             }
             for (_, server) in self.servers.iter().filter(|(b, _)| b == name) {
                 put(

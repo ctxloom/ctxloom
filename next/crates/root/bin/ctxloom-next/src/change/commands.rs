@@ -162,6 +162,14 @@ pub enum BundleChange {
         #[arg(long, short = 'd', default_value = "")]
         description: String,
     },
+    /// Changes the description or the version of a bundle. Told to change nothing, it says so and writes nothing.
+    Edit {
+        name: String,
+        #[arg(long, short = 'd')]
+        description: Option<String>,
+        #[arg(long)]
+        version: Option<String>,
+    },
     /// Says what would go and who uses it, and goes only with `--yes`: off a terminal it is refused, and the answer lists it.
     Remove {
         name: String,

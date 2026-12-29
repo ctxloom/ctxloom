@@ -619,6 +619,9 @@ fn look_command(
         Command::Bundle {
             command: verbs::BundleVerbs::Look(look::BundleCommand::List),
         } => look::bundles::list(ctx),
+        Command::Bundle {
+            command: verbs::BundleVerbs::Look(look::BundleCommand::Show { name }),
+        } => look::bundles::show(ctx, &name),
         Command::Fragment {
             command: verbs::ItemVerbs::Look(command),
         } => look::items::run(ctx, Which::Fragment, command),

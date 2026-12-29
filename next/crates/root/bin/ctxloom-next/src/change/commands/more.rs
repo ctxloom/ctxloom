@@ -78,11 +78,29 @@ fn tree_of(writing: &Writing<'_>, dir: &Path, below: &str, into: &mut Vec<Put>) 
     into.sort_by(|a, b| a.path.cmp(&b.path));
 }
 
+/// A bundle that only ctxloom brings: the project has none of the name, and what ships has one.
+fn only_built_in(writing: &Writing<'_>, name: &str) -> Result<(), ChangeError> {
+    let app = writing.here()?;
+    let in_project = writing
+        .fs
+        .exists(&app.join(bundle_path(name)).join("bundle.yaml"))
+        .unwrap_or(false);
+    match !in_project && library::builtin::files(name).is_some() {
+        true => Err(ChangeError::BuiltIn {
+            name: name.to_string(),
+        }),
+        false => Ok(()),
+    }
+}
+
 pub(super) fn bundle(
     writing: &Writing<'_>,
     command: BundleChange,
     ask: Ask<'_>,
 ) -> Result<Report, ChangeError> {
+    if let BundleChange::Edit { name, .. } | BundleChange::Remove { name, .. } = &command {
+        only_built_in(writing, name)?;
+    }
     match command {
         BundleChange::Create { name, description } => {
             may_be_made(&name)?;
@@ -91,6 +109,24 @@ pub(super) fn bundle(
             let text = format!("created bundle {}", plain::line(&name));
             let result = json_of(&made.value);
             Ok(report(made, true, result, text))
+        }
+        BundleChange::Edit {
+            name,
+            description,
+            version,
+        } => {
+            let request = library_application::write::requests::BundleEditRequest {
+                name: name.clone(),
+                description,
+                version,
+                ..Default::default()
+            };
+            let made = writing.change(|library, flags| library.bundle_edit(flags, &request))?;
+            let text = match made.changed.is_empty() {
+                true => format!("{}: nothing was changed", plain::line(&name)),
+                false => format!("changed bundle {}", plain::line(&name)),
+            };
+            Ok(report(made, true, json!({ "name": name }), text))
         }
         BundleChange::Remove { name, yes } => removal(
             writing,

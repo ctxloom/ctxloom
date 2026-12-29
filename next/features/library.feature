@@ -333,7 +333,7 @@ Feature: What guidance there is, and what a run is given of it
         | a home library in a repository of Alice's own  | no new commit              |
         | the library of a project under version control | no new commit              |
 
-  @LIB-FILES-003 @pending
+  @LIB-FILES-003
   Rule: A command that changes the library changes what it was told to and nothing else; if a file has changed since the command read it, nothing is written.
 
     Alice may have the same file open in an editor, and another agent may be at
@@ -433,7 +433,7 @@ Feature: What guidance there is, and what a run is given of it
       When Alice searches for "no-such-thing"
       Then the output says that nothing was found
 
-  @LIB-REMOVE-001 @pending
+  @LIB-REMOVE-001
   Rule: A command that removes or overwrites something says first what would be lost and who uses it, and does it only when told to.
 
     A profile that names a bundle which is gone cannot start (LIB-PROFILE-002).
@@ -448,6 +448,7 @@ Feature: What guidance there is, and what a run is given of it
       When Alice does as the output says
       Then "house" is gone
 
+    @pending
     Scenario: Importing a bundle does not overwrite one of the same name
       # new: the other way of losing something.
       Given a bundle "house" that Alice has edited, and an older copy of it that was exported
@@ -481,7 +482,6 @@ Feature: What guidance there is, and what a run is given of it
     names are the companions', and a bundle that took one could bring hooks
     in a companion's name.
 
-    @pending
     Scenario: The project's own copy of ctxloom's bundle is the one that counts
       # new: from the design.
       Given a trusted project without bundles of its own

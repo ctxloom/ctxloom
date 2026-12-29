@@ -173,6 +173,8 @@ pub struct Driver {
     /// The environment of the programs carries the login that the machine's own environment holds, by the name a child is allowed
     /// (for the one probe that runs a real agent). Never read back, logged or written.
     pub pass_login: bool,
+    /// More variables of the programs' environment, as a scenario sets them (an editor).
+    pub extra_env: Vec<(String, String)>,
 }
 
 /// The built program that sits beside this one (`target/debug/<name>`, from `target/debug/deps/<test>` too).
@@ -242,6 +244,7 @@ impl Driver {
             started_pids: Vec::new(),
             project_ready: false,
             pass_login: false,
+            extra_env: Vec::new(),
         }
     }
 
@@ -564,6 +567,7 @@ impl Driver {
             ("LANG".into(), "C.UTF-8".into()),
             ("NO_COLOR".into(), "1".into()),
         ];
+        env.extend(self.extra_env.iter().cloned());
         if self.pass_login {
             let login = std::env::var("CLAUDE_CODE_OAUTH_TOKEN")
                 .or_else(|_| std::env::var("CTXLOOM_CHILD_CLAUDE_CODE_OAUTH_TOKEN"));
@@ -580,7 +584,7 @@ impl Driver {
         env
     }
 
-    fn program_path(&self) -> Result<&Path, Failure> {
+    pub fn program_path(&self) -> Result<&Path, Failure> {
         self.program.as_deref().ok_or_else(|| {
             no_daemon(format!("{PROGRAM} is not built: no such program beside this one, and CTXLOOM_NEXT_BIN is not set"))
         })

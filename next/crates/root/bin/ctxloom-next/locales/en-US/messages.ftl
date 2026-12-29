@@ -44,3 +44,4 @@ ctxloom-next-no-such-item = there is no { $kind } called { $ask } in this librar
 ctxloom-next-item-ambiguous = { $ask } fits more than one { $kind }: say which, by its reference: { $found }
 ctxloom-next-item-has-no-file = the { $kind } { $name } does not stand in a file of its own (its bundle is one document), so there is no file to show
 ctxloom-next-no-such-profile = there is no profile called { $name } in this library (the profiles are: { $profiles })
+ctxloom-next-change-built-in = the bundle { $name } is ctxloom's own and cannot be changed or removed; nothing was written. Make a copy of it in the project, which hides it, and change that: ctxloom-next bundle copy { $name }

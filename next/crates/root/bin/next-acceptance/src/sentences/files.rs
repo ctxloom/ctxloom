@@ -1,0 +1,313 @@
+//! The sentences of the rules that are about changing the library by command: one that holds a file while an editor is open (LIB-FILES-003),
+//! one that says first what a removal takes (LIB-REMOVE-001), and the names that are kept (LIB-NAME-001).
+
+use std::io::Write as _;
+use std::path::PathBuf;
+use std::process::{Child, Stdio};
+
+use super::library::{files_of, text_of};
+use super::{sentence, Sentence};
+use crate::driver::Ran;
+use crate::reasons::{expect, wrong, Check};
+use crate::world::World;
+
+/// A command of Alice's whose editor waits on a pipe until she lets it go, and writes `HERS` then.
+pub struct HeldEdit {
+    child: Child,
+    go: std::fs::File,
+    line: String,
+}
+
+fn fragment_file(w: &World, bundle: &str, name: &str) -> PathBuf {
+    w.d.project.join(format!(
+        ".ctxloom/content/bundles/v2/{bundle}/fragments/{name}.md"
+    ))
+}
+
+fn bundle_dir(w: &World, name: &str) -> PathBuf {
+    w.d.project
+        .join(format!(".ctxloom/content/bundles/v2/{name}"))
+}
+
+/// A project whose role `developer` is given the bundle `house`, which has `items`.
+fn house(w: &mut World, items: &[&str]) -> Check {
+    w.d.library = Default::default();
+    for item in items {
+        w.d.library.fragment("house", item, &text_of(item));
+    }
+    w.d.library.role("developer", &["house"]);
+    w.write_library("developer")
+}
+
+/// The files of the project's library, as they are, to see that a command changed none.
+fn remember(w: &mut World) {
+    w.library_before = files_of(&w.d.project);
+}
+
+pub fn add(t: &mut Vec<Sentence>) {
+    editing(t);
+    removing(t);
+    names(t);
+}
+
+fn editing(t: &mut Vec<Sentence>) {
+    sentence(t, r#"a fragment @Q"#, |w, a| house(w, &[a.get(1)]));
+    sentence(t, r#"a bundle @Q"#, |w, a| {
+        let name = a.get(1).to_owned();
+        w.d.library = Default::default();
+        w.d.library.fragment(&name, "plum", &text_of("plum"));
+        w.d.library.role("developer", &[&name]);
+        w.write_library("developer")
+    });
+    sentence(
+        t,
+        r#"Alice opens @Q with ctxloom's edit command"#,
+        |w, a| {
+            let name = a.get(1).to_owned();
+            let pipe = w.d.test.join("editor-go");
+            let script = w.d.test.join("editor.sh");
+            let _ = std::fs::remove_file(&pipe);
+            let made = std::process::Command::new("mkfifo")
+                .arg(&pipe)
+                .status()
+                .map_err(|e| wrong(e.to_string()))?;
+            expect(made.success(), || {
+                "the pipe of the editor was not made".to_owned()
+            })?;
+            std::fs::write(
+                &script,
+                format!(
+                    "#!/bin/sh\nread go < '{}'\nprintf 'HERS\\n' > \"$1\"\n",
+                    pipe.display()
+                ),
+            )
+            .map_err(|e| wrong(e.to_string()))?;
+            std::os::unix::fs::PermissionsExt::set_mode(
+                &mut std::fs::metadata(&script)
+                    .map_err(|e| wrong(e.to_string()))?
+                    .permissions(),
+                0o755,
+            );
+            std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+                .map_err(|e| wrong(e.to_string()))?;
+            w.d.ensure_project();
+            w.d.write_files();
+            let program = w.d.program_path()?.to_owned();
+            let reference = format!("house#fragments/{name}");
+            let child = std::process::Command::new(program)
+                .args(["fragment", "edit", &reference])
+                .env_clear()
+                .envs(w.d.env())
+                .env("EDITOR", &script)
+                .current_dir(&w.d.project)
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .map_err(|e| wrong(format!("cannot start the program: {e}")))?;
+            // Opening the pipe for writing returns when the editor opens it to read: the command has read the file, and waits for her.
+            let go = std::fs::OpenOptions::new()
+                .write(true)
+                .open(&pipe)
+                .map_err(|e| wrong(e.to_string()))?;
+            w.held_edit = Some(HeldEdit {
+                child,
+                go,
+                line: format!("ctxloom fragment edit {reference}"),
+            });
+            Ok(())
+        },
+    );
+    sentence(
+        t,
+        r#"somebody else changes the file of @Q while her editor is open"#,
+        |w, a| {
+            std::fs::write(fragment_file(w, "house", a.get(1)), "THEIRS\n")
+                .map_err(|e| wrong(e.to_string()))
+        },
+    );
+    sentence(t, r#"she saves and closes her editor"#, |w, _| {
+        let mut held = w
+            .held_edit
+            .take()
+            .ok_or_else(|| wrong("no editor of hers is open"))?;
+        held.go
+            .write_all(b"go\n")
+            .map_err(|e| wrong(e.to_string()))?;
+        drop(held.go);
+        let out = held
+            .child
+            .wait_with_output()
+            .map_err(|e| wrong(e.to_string()))?;
+        w.last = Some(Ran {
+            line: held.line,
+            code: out.status.code(),
+            signal: None,
+            stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
+            stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+        });
+        Ok(())
+    });
+    sentence(
+        t,
+        r#"the command is refused, saying that @Q has changed since"#,
+        |w, a| {
+            let ran = w.last()?;
+            let said = ran.stderr.clone();
+            expect(
+                ran.code != Some(0)
+                    && said.contains("has changed since it was read")
+                    && said.contains(&format!("fragments/{}.md", a.get(1))),
+                || {
+                    format!(
+                        "the command was not refused for a changed file: {:?} {said}",
+                        ran.code
+                    )
+                },
+            )
+        },
+    );
+    sentence(
+        t,
+        r#"the file has the other change, and not hers"#,
+        |w, _| {
+            let text =
+                std::fs::read_to_string(fragment_file(w, "house", "rules")).unwrap_or_default();
+            expect(text == "THEIRS\n", || format!("the file holds {text:?}"))
+        },
+    );
+    sentence(
+        t,
+        r#"Alice edits the bundle @Q by command, giving the description that it has"#,
+        |w, a| {
+            // The description the bundle has now: the fixture's envelope has none, so it is given as the empty one it has.
+            remember(w);
+            w.cmd(&format!(
+                "ctxloom bundle edit {} --description ''",
+                a.get(1)
+            ))
+        },
+    );
+    sentence(
+        t,
+        r#"the command succeeds, and says that nothing was changed"#,
+        |w, _| {
+            let ran = w.last()?;
+            expect(
+                ran.code == Some(0) && ran.stdout.contains("nothing was changed"),
+                || format!("{:?} {} {}", ran.code, ran.stdout, ran.stderr),
+            )
+        },
+    );
+    sentence(t, r#"no file has changed"#, |w, _| {
+        expect(files_of(&w.d.project) == w.library_before, || {
+            "a file of the project's library changed".to_owned()
+        })
+    });
+}
+
+fn removing(t: &mut Vec<Sentence>) {
+    sentence(
+        t,
+        r#"a bundle @Q with two items, and a profile @Q that names it"#,
+        |w, a| {
+            w.d.library = Default::default();
+            for item in ["plum", "pear"] {
+                w.d.library.fragment(a.get(1), item, &text_of(item));
+            }
+            w.d.library.role(a.get(2), &[a.get(1)]);
+            w.write_library(a.get(2))
+        },
+    );
+    sentence(t, r#"Alice removes @Q by command"#, |w, a| {
+        w.cmd(&format!("ctxloom bundle remove {}", a.get(1)))
+    });
+    sentence(
+        t,
+        r#"the output names both items and the profile @Q, and how to go ahead"#,
+        |w, a| {
+            let ran = w.last()?;
+            let shown = format!("{}{}", ran.stdout, ran.stderr);
+            expect(
+                ran.code != Some(0)
+                    && shown.contains("plum.md")
+                    && shown.contains("pear.md")
+                    && shown.contains(&format!("used by profile {}", a.get(1)))
+                    && shown.contains("--yes"),
+                || format!("it does not name both items, the profile and the way: {shown}"),
+            )
+        },
+    );
+    sentence(t, r#"@Q is still there"#, |w, a| {
+        expect(bundle_dir(w, a.get(1)).join("bundle.yaml").exists(), || {
+            format!("{} is gone", a.get(1))
+        })
+    });
+    sentence(t, r#"Alice does as the output says"#, |w, _| {
+        let shown = w.last()?.stdout.clone();
+        let apply = shown
+            .lines()
+            .find_map(|line| {
+                line.split_once("To go ahead: ")
+                    .map(|(_, rest)| rest.trim().to_owned())
+            })
+            .ok_or_else(|| wrong("the output has no command to go ahead with"))?;
+        w.cmd(&apply.replacen("ctxloom-next", "ctxloom", 1))
+    });
+    sentence(t, r#"@Q is gone"#, |w, a| {
+        expect(!bundle_dir(w, a.get(1)).exists(), || {
+            format!("{} is still there", a.get(1))
+        })
+    });
+}
+
+fn names(t: &mut Vec<Sentence>) {
+    sentence(
+        t,
+        r#"a trusted project without bundles of its own"#,
+        |w, _| {
+            w.d.library = Default::default();
+            w.d.library.role("developer", &[]);
+            w.write_library("developer")?;
+            super::library::alice_trusts_her_project(w)
+        },
+    );
+    sentence(t, r#"Alice changes the bundle @Q by command"#, |w, a| {
+        w.cmd(&format!(
+            "ctxloom bundle edit {} --description changed",
+            a.get(1)
+        ))
+    });
+    sentence(
+        t,
+        r#"it is refused, saying how to make a copy in the project"#,
+        |w, _| {
+            let ran = w.last()?;
+            expect(
+                ran.code != Some(0) && ran.stderr.contains("bundle copy ctxloom"),
+                || format!("{:?} {}", ran.code, ran.stderr),
+            )
+        },
+    );
+    sentence(t, r#"she makes that copy and changes it"#, |w, _| {
+        w.cmd("ctxloom bundle copy ctxloom")?;
+        expect(w.last()?.code == Some(0), || {
+            "the copy was not made".to_owned()
+        })?;
+        w.cmd("ctxloom bundle edit ctxloom --description 'her own copy'")?;
+        expect(w.last()?.code == Some(0), || {
+            "the copy was not changed".to_owned()
+        })
+    });
+    sentence(t, r#"@Q shows her copy"#, |w, a| {
+        w.cmd(&a.get(1).to_owned())?;
+        let shown = w.last()?.stdout.clone();
+        expect(
+            shown.lines().any(|l| {
+                let mut cells = l.split_whitespace();
+                cells.next() == Some("ctxloom") && cells.next() == Some("project")
+            }),
+            || format!("it shows {shown}"),
+        )
+    });
+}

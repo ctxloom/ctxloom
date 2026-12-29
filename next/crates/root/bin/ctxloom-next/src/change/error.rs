@@ -24,6 +24,8 @@ pub enum ChangeError {
     Refused { why: String },
     /// A bundle named for a companion: the name is kept for them, and nothing was written.
     KeptName { name: String },
+    /// A bundle that ctxloom brings, which cannot be changed: a copy of it in the project can.
+    BuiltIn { name: String },
     /// A removal that was not told to go ahead: what would go is listed, and nothing went.
     NotConfirmed { what: String, apply: String },
 }
@@ -40,6 +42,7 @@ impl Diagnostic for ChangeError {
             Self::Refused { .. } => code!("change-refused"),
             Self::NotConfirmed { .. } => code!("change-not-confirmed"),
             Self::KeptName { .. } => code!("change-kept-name"),
+            Self::BuiltIn { .. } => code!("change-built-in"),
         }
     }
 
@@ -54,7 +57,9 @@ impl Diagnostic for ChangeError {
             }
             Self::NoLibrary { folder } => vec![("folder", folder.as_str().into())],
             Self::Refused { why } => vec![("why", why.as_str().into())],
-            Self::KeptName { name } => vec![("name", name.as_str().into())],
+            Self::KeptName { name } | Self::BuiltIn { name } => {
+                vec![("name", name.as_str().into())]
+            }
             Self::NotConfirmed { what, apply } => vec![
                 ("what", what.as_str().into()),
                 ("apply", apply.as_str().into()),
@@ -97,6 +102,9 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         }),
         Box::new(ChangeError::Refused {
             why: some("no such profile"),
+        }),
+        Box::new(ChangeError::BuiltIn {
+            name: some("ctxloom"),
         }),
         Box::new(ChangeError::KeptName {
             name: some("bin-companion-acme"),

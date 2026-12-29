@@ -10,6 +10,8 @@
     reason = "a test is files, a runtime, a bus and a clock"
 )]
 
+use angzarr_embedded::angzarr_bus::Backoff;
+use angzarr_embedded::SignedDuration;
 use std::collections::BTreeMap;
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -725,10 +727,22 @@ impl World {
 
     /// A daemon, started: its own runtime, so that a kill is a runtime dropped.
     pub async fn start(&self) -> Node {
+        self.start_held(Backoff {
+            initial: SignedDuration::from_secs(1),
+            multiplier: 1.6,
+            max: SignedDuration::from_secs(3),
+            jitter: 0.2,
+        })
+        .await
+    }
+
+    /// The same, with these pauses for an event that is held because its target is away.
+    pub async fn start_held(&self, held_retry: Backoff) -> Node {
         let settings = Settings {
             file: self.db(),
             nats: self.nats().client().await,
             outside: self.outside(),
+            held_retry,
         };
         tokio::task::spawn_blocking(move || {
             std::thread::spawn(move || {

@@ -415,6 +415,7 @@ async fn settle_earlier(
             .map_err(boxed)?;
         names.add(args.worker.clone(), earlier.clone());
         let parts = Parts {
+            held_retry: store::held_retry(),
             nats,
             names: Arc::clone(names),
             handling: None,
@@ -1269,6 +1270,7 @@ async fn open_own(
         host.places.make_dir(&*host.fs, dir).map_err(boxed)?;
     }
     let parts = Parts {
+        held_retry: store::held_retry(),
         nats,
         names: Arc::clone(names),
         handling: Some(Arc::clone(handling)),

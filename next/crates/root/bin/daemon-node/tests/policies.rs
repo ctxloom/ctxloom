@@ -361,3 +361,52 @@ async fn an_event_held_for_a_run_that_is_away_is_a_line_of_the_log_that_holds_no
     );
     node.shutdown().await;
 }
+
+/// The invariant of the settings' pauses (`Settings::held_retry`): a runner that is back is sent what was held for it within the
+/// largest of them, however long it was away. Here the largest is 0.2 s and the window 1 s, so that angzarr's own curve (1 s, each
+/// 1.6 times the one before, up to 120 s), which is what a daemon gets without `retry_on`, is too slow. The pauses are timed on the real clock, which a test cannot move.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_held_for_a_runner_that_is_away_is_sent_within_the_largest_pause_of_the_settings_once_it_listens(
+) {
+    use angzarr_embedded::angzarr_bus::Backoff;
+    use angzarr_embedded::SignedDuration;
+    let world = World::new("held-largest-pause");
+    let node = world
+        .start_held(Backoff {
+            initial: SignedDuration::from_millis(50),
+            multiplier: 1.6,
+            max: SignedDuration::from_millis(200),
+            jitter: 0.0,
+        })
+        .await;
+    let (planner, _) = open_terminal(&node, "orchestrator", "planner").await;
+    let child = open_child(&world, &planner, "c1", "dev").await;
+    let run = format!("{child}.1");
+    let keeper = node.daemon().keeper();
+    let worker = child.clone();
+    node.on(async move {
+        keeper
+            .send(CallId::from("m1"), sending(&worker, "hello"))
+            .await
+            .expect("accepted by the worker")
+    })
+    .await;
+    // Held, its few quick tries spent. The runner stays away for 3 s: by the settings its pauses are at their largest by then, by
+    // angzarr's own curve (tries 1, 2.6 and 5.2 s after the alert) the next try is more than 1 s after this moment.
+    world.held().await;
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    let mut back = Runner::start(&world, "back.db").await;
+    back.listen(&run).await;
+    let _lock = world.take(&child);
+    let posted = tokio::time::timeout(
+        Duration::from_secs(1),
+        back.until_event(&run, "MessagePosted"),
+    )
+    .await;
+    assert!(
+        posted.is_ok(),
+        "the message waited for more than the largest pause"
+    );
+    back.shutdown().await;
+    node.shutdown().await;
+}

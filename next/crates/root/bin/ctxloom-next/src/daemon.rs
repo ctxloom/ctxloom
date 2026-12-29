@@ -203,6 +203,7 @@ pub async fn serve(
                     file: places.daemon_dir().join("store.db"),
                     nats: client,
                     outside: real::outside(&fs, &places, &seams, &env)?,
+                    held_retry: crate::runner::store::held_retry(),
                 };
                 let daemon = Daemon::start(settings)
                     .await

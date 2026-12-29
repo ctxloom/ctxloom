@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use angzarr_bus_nats::{CommandReceiver, CommandSender};
-use angzarr_embedded::angzarr_bus::{stop, Stop, StopHandle};
+use angzarr_embedded::angzarr_bus::{stop, Backoff, Stop, StopHandle};
 use angzarr_embedded::angzarr_ports::BoxFuture;
 use angzarr_embedded::angzarr_proto_transport_distributed::v1::catch_up_request::Scope;
 use angzarr_embedded::angzarr_proto_transport_distributed::v1::CatchUpBehind;
@@ -45,6 +45,9 @@ pub struct Settings {
     /// The connection to the bus, made by `worker-bus` with the one key.
     pub nats: async_nats::Client,
     pub outside: Outside,
+    /// The pauses before an event that is held (its target is away) is sent again. The invariant: a runner that is back waits no
+    /// longer than the largest of them for what was held for it.
+    pub held_retry: Backoff,
 }
 
 /// ctxloom's clock as angzarr's [`Time`]: the instant and the steady count are the clock's, and a sleep ends when the clock reaches
@@ -148,6 +151,7 @@ impl Daemon {
         let app: Arc<Shop> = Arc::new(
             Shop::builder(Arc::clone(&store), registry, TokioTime::new())
                 .spawn_on(Arc::new(TokioSpawn::current()))
+                .retry_on(settings.held_retry)
                 .on_serve_report(alerts::listener(move |line| log.line(line)))
                 .start()
                 .await?,

@@ -6,7 +6,7 @@ mod guidance;
 mod life;
 mod notices;
 mod one_off;
-mod store;
+pub(crate) mod store;
 mod surroundings;
 mod text;
 mod upgrade;

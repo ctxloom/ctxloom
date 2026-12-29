@@ -442,7 +442,8 @@ pub(super) fn removal_with<T: serde::Serialize>(
     for (kind, user) in &used_by {
         listing.push_str(&format!("  used by {kind} {}\n", plain::line(user)));
     }
-    let told = yes || ask.is_some_and(|ask| ask(&format!("{listing}Go ahead? [y/N] ")));
+    let told =
+        yes || ask.is_some_and(|ask| ask(&plain::block(&format!("{listing}Go ahead? [y/N] "))));
     if !told {
         let mut report = Report {
             done: false,
@@ -705,7 +706,7 @@ fn print(
     err: &mut dyn Write,
 ) -> std::io::Result<()> {
     for notice in &report.notices {
-        writeln!(err, "{notice}")?;
+        writeln!(err, "{}", plain::block(notice))?;
     }
     if json {
         let changed: Vec<Value> = report
@@ -731,7 +732,7 @@ fn print(
         }
         return writeln!(out, "{shown}");
     }
-    writeln!(out, "{}", report.text)?;
+    writeln!(out, "{}", plain::block(&report.text))?;
     for t in &report.changed {
         writeln!(
             out,

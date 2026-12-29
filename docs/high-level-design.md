@@ -346,19 +346,27 @@ reports and files was the alternative; the person must then hunt for them.
 
 ### A cloned project runs nothing until the user trusts it
 Until then only what is known to be safe applies: its guidance text, and settings that cannot run a program, reach a
-credential or loosen a protection. Everything else is held back and named: hooks, MCP servers, companions, the editor
-command, which program an agent is, turning prompts off, leaving a container. The agent's program reads settings in the project by itself; until then it is
+credential or loosen a protection. Everything else is held back and named: hooks, MCP servers, commands and skills (both can hold a line that
+the program runs, and a skill can bring hooks), companions that the project registers, the editor command, which program an agent is, turning prompts off, leaving a container. The agent's program reads settings in the project by itself; until then it is
 started without them, by its own switch, and the start says so. A new kind of item or setting is held until
-it is known to be safe. A command of its own, `ctxloom project trust`, shows the user what the project would run, the files that the agent's program reads by itself included; the user agrees once for the project, and the yes
-stands in the user's own settings. Letting hooks and
+it is known to be safe. A command of its own, `ctxloom project trust`, shows the user what the project would run, the files that the agent's program reads by itself included, also those of the folder where the agent will work `[inferred]`; the user agrees once for
+the project, and the yes stands in the user's own settings. Letting hooks and
 servers run without asking was the alternative; opening a stranger's project could then run their code.
 
 The agreement lasts until the user takes it back, whatever those settings say later. Accepted for now: a commit in a
 trusted project can bring a hook that runs unseen. Asking again when what runs has changed, and showing only the
-difference, is wanted later. A dependency is different: each new version is shown before its pin moves.
+difference, is wanted later; whether some of it comes sooner is open (Settings and trust). A dependency is different: each new version is shown before its pin moves.
+
+### Every start is judged anew, in one place `[inferred]`
+A worker can go on for weeks, and its role, the user's settings and her trust in the project can change meanwhile. So one judgement decides whether a
+worker may start as things stand, whatever began the start: the first run, a resume, a clear, a crash, a message. If the role is refused, nothing
+starts, and the inbox says why and what to do. What is only missing does not refuse a worker that goes on (Library). Judging only the first start was the
+alternative; a worker could then go on with its prompts off, or without its guard, although neither is allowed any more. Accepted: such a worker's work
+stops until the user acts, also at night.
 
 ### Secrets are referred to, never copied
-Files under version control name a secret; its value stays outside them. Before ctxloom ships, what must pass through the record is encrypted, with angzarr's
+Files under version control name a secret; its value stays outside them. So does a bundle that is exported: it names what it needs, and whoever takes
+it in gives the values. Before ctxloom ships, what must pass through the record is encrypted, with angzarr's
 sealing. Until then launch values are recorded as they are, on the developer's own machine only, and those stores are wiped
 before anything ships. No secret is written to a log, a report, or anything an agent reads as context.
 

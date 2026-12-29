@@ -48,6 +48,25 @@ setting of the person's own allows it for a role that it names; the start then s
 so a hook counts as a guard by its place: before a tool, before a shell command, and at an ask `[inferred: the list]`. Hooks at the start and end of a turn are not counted, though some
 programs let them forbid too: most of them only add a text, and every role with such a companion would be refused.
 
+**Tools that a profile denies** (`deny_tools`) are a guard too: the adapter writes them into the program's settings, and a program that cannot take them has
+lost a guard `[inferred]`. They hold in a project that is not trusted as well, since they only forbid.
+
+A worker that goes on, after a resume, a clear or a crash, is judged like a new one, and is refused for a guard that its program cannot carry; the person's inbox
+says so `[inferred]`. `--degraded` does not change that: it is for guidance that is missing.
+
+### Several hooks for one moment
+Several bundles and profiles can bring a hook for the same moment. **All of them are given to the program, and none replaces another**; the role's list names each. The
+adapter hands them over in the order of the role's items. In what order they run is the program's matter: Claude Code runs them side by side, so ctxloom
+promises none.
+
+**What a hook's own failure means is its author's to say**: `on_failure: allow` or `on_failure: deny`. A hook that crashes, is missing or takes too long then either lets the
+act pass or forbids it. If nothing is said it is `allow`, and the failure is noted. The adapter says it to the program in the program's own way, for Claude Code as
+`onFailure: "block"`. A program that cannot be told `deny` has lost a guard `[inferred]`. In a bundle the key can stand only once today's ctxloom is gone, which
+refuses a key that it does not know; until then every hook of a bundle or profile counts as `allow` `[inferred]`.
+
+A hook that is written so that it cannot be given is named at the start, with the reason: a folder whose name is no moment of ctxloom's, an entry that cannot be
+read, a key in it that nothing reads, and a hook that a profile brings for one program only, under `ext`, which is not supported `[inferred]`.
+
 ### What opencode does not carry
 | Of a role | opencode |
 |---|---|
@@ -124,7 +143,8 @@ Every rule of Runs and Workers that is not named here does not touch the program
 
 ## A project that is not trusted
 A program reads files of the project by itself, past ctxloom, and some of them run something: a server, a plugin, a hook. "A cloned project runs nothing" is
-true only if the program is kept from them. **Until the person has trusted the project, every program is started without the project's own settings, by its own
+true only if the program is kept from them. What ctxloom itself would hand over of the project's servers, hooks, commands and skills is held back as well
+(high-level design). **Until the person has trusted the project, every program is started without the project's own settings, by its own
 switch, and the start says so.** `ctxloom project trust` shows these files too, with what they would run (SET-TRUST-001). In a trusted project the program reads the
 project's files as it always does. A program without such a switch is named at the start; both that ctxloom drives have one.
 
@@ -166,6 +186,10 @@ runner has the process's number and its start time from the moment it started it
 | How the runner speaks to opencode at a terminal | The plugin calls the runner and stays connected `[inferred]` | The runner calls the program's local server, whose address the plugin tells it, as today | One road for the host and for a container, which has one opening, outwards. Accepted: a plugin that is not loaded cannot be told anything |
 | What happens to an item that the program cannot carry | It is named, with the reason, wherever the role's items are shown | Left out in silence | Nothing fails silently |
 | A guard that the program cannot carry | The start is refused, naming guard and program; a setting of the person's own allows it for a role that it names | Named like the rest, and the start goes on | Whoever wrote a guard relies on it. Accepted: a role with such a guard does not start with that program until the person says so |
+| Several hooks for one moment | All are given, none replaces another, and the role's list names each | The last one wins; one for each moment | Each bundle's author relies on their own. Accepted: ctxloom does not promise in what order they run |
+| What it means when a hook itself fails | What its author says with `on_failure: allow` or `deny`; not set is allow, with a note | Always a no; always a yes; a mark `required: true` | The author knows whether the hook is a guard or a help. Accepted: a guard whose author said nothing fails open |
+| A profile's denied tools when the program cannot carry them | Like a lost guard: the start is refused, unless the person's own settings allow it for that role `[inferred]` | Named like the rest, and the start goes on | It forbids, so somebody relies on it |
+| A guard that is lost when a worker goes on | Refused as at a first start, and the person's inbox says so `[inferred]` | It goes on without the guard, and says so | A guard that is gone at night is what it was written against. Accepted: that worker's work stops until the person acts |
 | When a role for opencode has its prompts off | When a shell command or an edit that the role does not name would run without asking | Only when the role says so in a word; when anything at all would run unasked | opencode allows by default, so a role that says nothing would act unasked. Accepted: such a role has to say what it allows, or run in a container |
 | How the project's own files are kept from the program in a project that is not trusted | By the program's own switch, for every program; the start says so, and `project trust` shows these files too. A program without a switch is named | Refusing every start there; leaving them, as today; the program's own question | A person can look at a cloned project with an agent, and nothing of it runs. Accepted: the instruction files have to be given by the adapter |
 | Plugins of Claude Code | Supported: the program goes on managing them, and what the person has set up or answered holds for every worker | Each worker asks anew, as today; plugins as a kind of item in ctxloom's library | ctxloom does not replace what the program does. Accepted: what a plugin brings is not in the role's list `[inferred]` |
@@ -173,8 +197,8 @@ runner has the process's number and its start time from the moment it started it
 ## Open Questions & Future Decisions
 1. How does an opencode child go on with a turn that was cut? It does not by itself. Candidate: a prompt without content, on which it takes up the conversation as it stands; ctxloom
    would add no word. If that fails, the adapter needs a short text of ctxloom's, which Runs has decided against, or the child waits for its next message.
-2. Is a worker that goes on, after a crash or a resume, also refused when a guard cannot be carried? It happens when the role was changed meanwhile. Proposed: yes, and the
-   person's inbox has it; a guard that is gone at night is what it was written against. The cost: that child's work stops until the morning.
+2. Is a worker that goes on, after a crash or a resume, also refused when a guard cannot be carried? It happens when the role was changed meanwhile. Taken until the owner
+   has answered: yes, as the table says. The cost: that child's work stops until the morning.
 3. Does the measure for "prompts off" hold for Claude Code too? In its mode `acceptEdits` edits run unasked that no entry names, and the mode counts as asking today. Proposed: leave it; the answer
    was given for opencode, and the shell is still asked about.
 4. Where are the person's answers about plugins kept? Proposed: by ctxloom, in one place for all her workers, read together with her own files; nothing is written into the program's own configuration.

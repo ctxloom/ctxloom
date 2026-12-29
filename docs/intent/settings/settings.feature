@@ -32,6 +32,19 @@ Feature: What a project may do, and who says so
         | agrees  | was            | name                |
         | refuses | was not        | do not name         |
 
+    @pending
+    Scenario Outline: A command and a skill are held back like a hook, and guidance is not
+      # new: from the high-level design: until the yes only what is known to be safe applies. Both kinds can hold a line that the program runs.
+      Given a cloned project that Alice does not trust, whose role "developer" brings the fragment "naming" and <an item>
+      When Alice starts a worker of her own in the role "developer"
+      Then its agent was given "naming", and not <an item>
+      And her terminal says that <an item> is held back until she trusts the project
+
+      Examples:
+        | an item            |
+        | the command "ship" |
+        | the skill "deploy" |
+
     @every-agent @pending
     Scenario: What an agent's program would run from the project's own files is shown too
       # new: from the owner's answer. The program reads these files by itself, past ctxloom, so the yes has to cover them.

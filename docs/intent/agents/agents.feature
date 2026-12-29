@@ -58,6 +58,20 @@ Feature: What the program of an agent makes of its role
         | the settings of the project, which Alice trusts, allow it for "developer" | it is refused, naming "no-push", the program and the setting             |
         | Alice's own settings allow it for the role "developer"                    | the child runs, and its orchestrator is told that "no-push" is not given |
 
+  @AGENT-HOOKS-001 @pending
+  Rule: Every hook that a role brings for one moment is given to its agent; none takes the place of another.
+
+    Two bundles can each bring a hook before a shell command, and neither author
+    knows of the other. In what order they run is the program's matter.
+
+    @every-agent
+    Scenario: Two bundles and a profile bring a hook for the same moment, and all three run
+      # new: from the owner's word that several hooks for one call are to be managed.
+      Given a role "developer" whose profile brings a hook before a shell command, and names the bundles "house" and "extra", which bring one each
+      When a child in the role "developer" is started and runs a shell command
+      Then each of the three hooks has run once
+      And "ctxloom role show developer" lists all three as given
+
   @AGENT-TRUST-001 @pending
   Rule: In a project that Alice has not trusted, an agent's program does not run what the project's own files would have it run, and the start says so.
 

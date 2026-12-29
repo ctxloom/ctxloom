@@ -197,7 +197,7 @@ pub enum SkillChange {
 #[derive(Subcommand)]
 pub enum ServerChange {
     /// Makes a server, or changes the fields that are named. A secret is never an argument: `--secret-env NAME` and
-    /// `--secret-header NAME` take its value from standard input (one line for each, in the order given) or ask for it at a terminal,
+    /// `--secret-header NAME` take its value from standard input (one line for each, in the order given), never at a terminal, where it would be shown as it is typed,
     /// and keep it in the server's secrets file, which only you can read. The server's own file holds a reference to it.
     Set {
         /// `BUNDLE#mcp/NAME`.
@@ -652,7 +652,7 @@ fn print(
     Ok(())
 }
 
-/// Where a secret is heard from: a line of standard input, or the person's answer to a question at a terminal. None: there was none.
+/// Where a secret is heard from: a line of standard input. None: there was none.
 pub type Hear<'a> = &'a mut dyn FnMut(&str) -> Option<String>;
 
 /// The value of each secret that the command names, in order; one that is not given is a refusal, and nothing is written.
@@ -663,7 +663,7 @@ fn hear_secrets(change: &ServerChange, hear: Hear<'_>) -> Result<Vec<String>, Ch
         .map(|(_, name)| {
             hear(&format!("the value of {name}: ")).filter(|v| !v.is_empty()).ok_or_else(|| {
                 ChangeError::Refused {
-                    why: format!("no value was given for the secret {name}, on standard input or at a terminal; nothing was written"),
+                    why: format!("no value was given for the secret {name}: it is read from standard input and never asked for at a terminal, where it would be shown as it is typed, so give it as a line of input (printf '%s\\n' \"$VALUE\" | ctxloom-next server set ...); nothing was written"),
                 }
             })
         })

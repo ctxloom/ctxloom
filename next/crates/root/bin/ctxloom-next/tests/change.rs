@@ -434,6 +434,11 @@ fn test_a_secret_that_is_not_given_is_a_refusal_and_nothing_is_written() {
     );
 
     assert!(!out.status.success());
+    let said = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert!(
+        said.contains("standard input") && said.contains("never asked for at a terminal"),
+        "{said}"
+    );
     assert!(!rig.bundle().join("mcp/files.yaml").exists());
     assert!(!rig.project().join(".ctxloom/secrets").exists());
 }

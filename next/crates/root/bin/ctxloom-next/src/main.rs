@@ -494,12 +494,12 @@ fn is_own(command: &Command) -> bool {
     )
 }
 
-/// A secret, as it is given: at a terminal it is asked for, and otherwise it is the next line of standard input. Never an argument.
-fn hear_secret(question: &str) -> Option<String> {
-    use std::io::{BufRead, IsTerminal, Write};
+/// A secret, as it is given: the next line of standard input, never an argument. At a terminal it is not asked for: this tree has no way
+/// to turn the echo off, and a secret that is shown as it is typed is not one, so the command is refused there and says how to give it.
+fn hear_secret(_question: &str) -> Option<String> {
+    use std::io::{BufRead, IsTerminal};
     if std::io::stdin().is_terminal() {
-        eprint!("{question}");
-        let _ = std::io::stderr().flush();
+        return None;
     }
     let mut line = String::new();
     let read = std::io::stdin().lock().read_line(&mut line).ok()?;

@@ -3602,6 +3602,13 @@ dependencies = [
 name = "runner-wire-grpc"
 version = "0.1.0"
 dependencies = [
+ "angzarr-coordinator",
+ "angzarr-embedded",
+ "angzarr-embedded-host",
+ "angzarr-embedded-serve",
+ "angzarr-proto-status",
+ "angzarr-store-sqlite",
+ "bearer-token",
  "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
  "futures",
  "local-dial",
@@ -3613,7 +3620,10 @@ dependencies = [
  "test-dir",
  "tokio",
  "tonic",
+ "words",
+ "worker",
  "worker-ports",
+ "worker-rules",
 ]
 
 [[package]]

@@ -96,7 +96,7 @@ pub fn show(ctx: &Ctx<'_>, name: &str) -> Result<Looked, Failure> {
             (r.bundle.clone(), r.display_name.clone())
         });
     // As it works out: the library as a role that names this profile alone would be given it.
-    let materials = library.materials_of_profiles(&flags(), &[shown.name.clone()]);
+    let materials = library.materials_of_profiles(&flags(), std::slice::from_ref(&shown.name));
     faults.extend(faults_of(library, &materials.notices));
     let (items, tokens) = match materials.result {
         Ok(materials) => {

@@ -210,6 +210,25 @@ impl Diagnostic for NextError {
             Self::NoDaemonToEndAgents | Self::TrustNeedsTerminal | Self::SearchNothing => {
                 Vec::new()
             }
+            Self::NoSuchItem { .. }
+            | Self::ItemAmbiguous { .. }
+            | Self::ItemHasNoFile { .. }
+            | Self::NoSuchProfile { .. } => self.looking_args(),
+            Self::TrustByAgent { variable } => vec![("variable", variable.as_str().into())],
+            Self::NoProjectHere { folder } => vec![("folder", folder.as_str().into())],
+            Self::NotTrusted { project } => vec![("project", project.as_str().into())],
+            Self::TestHome { path, ext_err_txt } => vec![
+                ("path", path.as_str().into()),
+                ("ext_err_txt", ext_err_txt.as_str().into()),
+            ],
+        }
+    }
+}
+
+impl NextError {
+    /// The arguments of what a command that looks at the library says is not there.
+    fn looking_args(&self) -> Vec<(&str, Arg)> {
+        match self {
             Self::NoSuchItem { kind, ask } => {
                 vec![("kind", kind.as_str().into()), ("ask", ask.as_str().into())]
             }
@@ -228,13 +247,7 @@ impl Diagnostic for NextError {
                 ("name", name.as_str().into()),
                 ("profiles", profiles.as_str().into()),
             ],
-            Self::TrustByAgent { variable } => vec![("variable", variable.as_str().into())],
-            Self::NoProjectHere { folder } => vec![("folder", folder.as_str().into())],
-            Self::NotTrusted { project } => vec![("project", project.as_str().into())],
-            Self::TestHome { path, ext_err_txt } => vec![
-                ("path", path.as_str().into()),
-                ("ext_err_txt", ext_err_txt.as_str().into()),
-            ],
+            _ => Vec::new(),
         }
     }
 }
@@ -250,6 +263,42 @@ impl std::error::Error for NextError {}
 /// One value of every error, for the catalog test.
 #[cfg(test)]
 pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
+    let mut samples = earlier_samples();
+    samples.extend(looking_samples());
+    samples
+}
+
+/// The errors of a command that looks at the library, one of each.
+#[cfg(test)]
+fn looking_samples() -> Vec<Box<dyn Diagnostic>> {
+    let some = |s: &str| s.to_string();
+    vec![
+        Box::new(NextError::OutputFailed {
+            ext_err_txt: some("broken pipe"),
+        }),
+        Box::new(NextError::SearchNothing),
+        Box::new(NextError::NoSuchItem {
+            kind: some("fragment"),
+            ask: some("plum"),
+        }),
+        Box::new(NextError::ItemAmbiguous {
+            kind: some("fragment"),
+            ask: some("plum"),
+            found: some("house#fragments/plum, farm#fragments/plum"),
+        }),
+        Box::new(NextError::ItemHasNoFile {
+            kind: some("server"),
+            name: some("plum"),
+        }),
+        Box::new(NextError::NoSuchProfile {
+            name: some("dev"),
+            profiles: some("base, writing"),
+        }),
+    ]
+}
+
+#[cfg(test)]
+fn earlier_samples() -> Vec<Box<dyn Diagnostic>> {
     let some = |s: &str| s.to_string();
     vec![
         Box::new(NextError::WorkingDirectory {
@@ -335,27 +384,6 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         }),
         Box::new(NextError::NotTrusted {
             project: some("/work/p/.ctxloom"),
-        }),
-        Box::new(NextError::OutputFailed {
-            ext_err_txt: some("broken pipe"),
-        }),
-        Box::new(NextError::SearchNothing),
-        Box::new(NextError::NoSuchItem {
-            kind: some("fragment"),
-            ask: some("plum"),
-        }),
-        Box::new(NextError::ItemAmbiguous {
-            kind: some("fragment"),
-            ask: some("plum"),
-            found: some("house#fragments/plum, farm#fragments/plum"),
-        }),
-        Box::new(NextError::ItemHasNoFile {
-            kind: some("server"),
-            name: some("plum"),
-        }),
-        Box::new(NextError::NoSuchProfile {
-            name: some("dev"),
-            profiles: some("base, writing"),
         }),
         Box::new(NextError::TestHome {
             path: some("/t"),

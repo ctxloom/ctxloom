@@ -132,10 +132,7 @@ impl Looked {
 pub(crate) struct Opened {
     pub libraries: Libraries,
     pub library: Library,
-    pub folder: PathBuf,
     pub app: PathBuf,
-    pub home: PathBuf,
-    pub settings: worker_config::Settings,
 }
 
 impl Ctx<'_> {
@@ -165,10 +162,7 @@ impl Ctx<'_> {
         Ok(Opened {
             libraries,
             library,
-            folder,
             app,
-            home,
-            settings,
         })
     }
 }

@@ -2,6 +2,11 @@
 //! start nothing and ask nothing (no daemon, no bus). Each runs in a folder of the test's own, with a home and a data directory of its
 //! own and an environment that holds nothing of the person's.
 
+#![allow(
+    clippy::disallowed_methods,
+    reason = "a test of what is on a disk: it reads and writes the files of its own folder as they are"
+)]
+
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 

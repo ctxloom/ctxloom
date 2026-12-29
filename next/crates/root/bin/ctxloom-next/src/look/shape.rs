@@ -6,6 +6,7 @@ use serde_json::{json, Value};
 use worker_cli::plain;
 
 /// Where an item comes from.
+#[cfg(test)]
 pub const SOURCES: [&str; 4] = ["project", "pulled", "builtin", "companion"];
 
 #[derive(Clone, Debug, PartialEq, Eq)]

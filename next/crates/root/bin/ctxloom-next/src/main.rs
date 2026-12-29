@@ -475,6 +475,36 @@ fn look_at(
     run(&ctx)?.print()
 }
 
+/// The commands that look at the library.
+fn look_command(
+    command: Command,
+    fs: &Arc<dyn Fs>,
+    places: &Places,
+    env: &EnvSnapshot,
+    json: bool,
+) -> Result<ExitCode, Failure> {
+    use look::Which;
+    look_at(fs, places, env, json, |ctx| match command {
+        Command::Role { command } => look::roles_run(ctx, command),
+        Command::Profile {
+            command: look::ProfileCommand::List,
+        } => look::profiles::list(ctx),
+        Command::Profile {
+            command: look::ProfileCommand::Show { name },
+        } => look::profiles::show(ctx, &name),
+        Command::Program { command } => look::profiles::programs(ctx, command),
+        Command::Fragment { command } => look::items::run(ctx, Which::Fragment, command),
+        Command::Prompt { command } => look::items::run(ctx, Which::Command, command),
+        Command::Skill { command } => look::items::run(ctx, Which::Skill, command),
+        Command::Server { command } => look::items::run(ctx, Which::Server, command),
+        _ => unreachable!("only the commands that look are handed here"),
+    })
+}
+
+#[allow(
+    clippy::too_many_lines,
+    reason = "one arm for each command of the program, each handing over at once"
+)]
 /// The commands that the daemon and the supervisor are, which wait on a runtime of their own making.
 async fn dispatch(cli: Cli, env: &EnvSnapshot, fs: Arc<dyn Fs>) -> Result<ExitCode, Failure> {
     let places = Places::resolve(cli.data.as_deref(), env).map_err(boxed)?;
@@ -571,28 +601,13 @@ async fn dispatch(cli: Cli, env: &EnvSnapshot, fs: Arc<dyn Fs>) -> Result<ExitCo
             )
             .await
         }
-        Command::Role { command } => {
-            look_at(&fs, &places, env, json, |ctx| look::roles_run(ctx, command))
-        }
-        Command::Profile { command } => look_at(&fs, &places, env, json, |ctx| match command {
-            look::ProfileCommand::List => look::profiles::list(ctx),
-            look::ProfileCommand::Show { name } => look::profiles::show(ctx, &name),
-        }),
-        Command::Program { command } => look_at(&fs, &places, env, json, |ctx| {
-            look::profiles::programs(ctx, command)
-        }),
-        Command::Fragment { command } => look_at(&fs, &places, env, json, |ctx| {
-            look::items::run(ctx, look::Which::Fragment, command)
-        }),
-        Command::Prompt { command } => look_at(&fs, &places, env, json, |ctx| {
-            look::items::run(ctx, look::Which::Command, command)
-        }),
-        Command::Skill { command } => look_at(&fs, &places, env, json, |ctx| {
-            look::items::run(ctx, look::Which::Skill, command)
-        }),
-        Command::Server { command } => look_at(&fs, &places, env, json, |ctx| {
-            look::items::run(ctx, look::Which::Server, command)
-        }),
+        Command::Role { .. }
+        | Command::Profile { .. }
+        | Command::Program { .. }
+        | Command::Fragment { .. }
+        | Command::Prompt { .. }
+        | Command::Skill { .. }
+        | Command::Server { .. } => look_command(cli.command, &fs, &places, env, json),
         Command::Version => {
             print!("{}", version::say(json));
             Ok(ExitCode::SUCCESS)

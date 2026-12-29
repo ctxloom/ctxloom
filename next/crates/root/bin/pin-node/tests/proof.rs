@@ -474,9 +474,9 @@ async fn test_a_sender_with_put_back_after_has_nothing_to_put_back_for_a_receive
     runner.quit().await;
 }
 
-/// What the receiving process had recorded and not yet handled when it was killed (the reactor's hand-over and
-/// the projector's rows) is NOT resumed at its start: the runner asks for `catch_up` of each of its own
-/// handlers, with its own store.
+/// What was recorded with NO entry in the outbox for a handler (here by a process that had not the handler registered; a store from
+/// before angzarr `2649d59c`, an import and a write beside the kernel are the same) is NOT given at the next start: the runner asks
+/// for `catch_up` of each of its own handlers, once, with its own store.
 #[tokio::test(flavor = "multi_thread")]
 async fn test_what_a_killed_receiver_left_unhandled_needs_its_own_catch_up_at_its_start() {
     let dir = TestDir::new("pin-proof-catch-up");
@@ -520,7 +520,7 @@ async fn test_what_a_killed_receiver_left_unhandled_needs_its_own_catch_up_at_it
     assert_eq!(
         runner.ask("events run run1").await,
         "events run run1: Posted",
-        "nothing is resumed at a start"
+        "an event with no entry is not given at a start"
     );
     assert_eq!(runner.ask("list").await, "list: ");
 
@@ -544,6 +544,61 @@ async fn test_what_a_killed_receiver_left_unhandled_needs_its_own_catch_up_at_it
         "list: 0:posted:hello,1:handed_over:hello"
     );
     assert_eq!(runner.ask("agent").await, "agent: hello");
+    daemon.quit().await;
+    runner.quit().await;
+}
+
+/// What a process has written so far, from the system's own count: write calls and bytes.
+fn written(pid: u32) -> (u64, u64) {
+    let io = std::fs::read_to_string(format!("/proc/{pid}/io")).expect("its io");
+    let field = |name: &str| -> u64 {
+        io.lines()
+            .find_map(|l| l.strip_prefix(name))
+            .and_then(|v| v.trim().parse().ok())
+            .expect("a count")
+    };
+    (field("syscw:"), field("wchar:"))
+}
+
+/// What a message costs: 200 posts to one run, each answered when recorded, and the runner and the daemon at rest. Said, not judged:
+/// write calls and bytes written by each process for each message, and the time for each message to be answered and to be handled.
+#[tokio::test(flavor = "multi_thread")]
+async fn test_what_a_message_costs() {
+    const MESSAGES: u32 = 200;
+    let dir = TestDir::new("pin-proof-cost");
+    let nats = Nats::start(dir.path()).await;
+    let (mut runner, mut daemon) = pair(&nats, dir.path(), vec![]).await;
+    // One message first, so that what a start does is not counted.
+    assert_eq!(daemon.ask("post run1 c0 hello").await, "answer post c0: ok");
+    runner.ask("quiet").await;
+    let (r0, d0) = (
+        written(runner.child.id().expect("a pid")),
+        written(daemon.child.id().expect("a pid")),
+    );
+    let begun = std::time::Instant::now();
+    for n in 1..=MESSAGES {
+        assert_eq!(
+            daemon.ask(&format!("post run1 c{n} hello")).await,
+            format!("answer post c{n}: ok")
+        );
+    }
+    let answered = begun.elapsed();
+    runner.ask("quiet").await;
+    let handled = begun.elapsed();
+    let (r1, d1) = (
+        written(runner.child.id().expect("a pid")),
+        written(daemon.child.id().expect("a pid")),
+    );
+    let per = |a: u64, b: u64| (b - a) as f64 / f64::from(MESSAGES);
+    eprintln!(
+        "COST per message: answered {:.2} ms, handled {:.2} ms; runner writes {:.1} calls {:.0} bytes; daemon writes {:.1} calls {:.0} bytes",
+        answered.as_secs_f64() * 1000.0 / f64::from(MESSAGES),
+        handled.as_secs_f64() * 1000.0 / f64::from(MESSAGES),
+        per(r0.0, r1.0),
+        per(r0.1, r1.1),
+        per(d0.0, d1.0),
+        per(d0.1, d1.1),
+    );
     daemon.quit().await;
     runner.quit().await;
 }

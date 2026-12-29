@@ -51,18 +51,19 @@ The clock: `alarms.clock(SchedulerAggregateClient::new(app.clone()), time).run(s
 
 **Start-up**: store (`connect::to_write`, `SqliteStore::over`) -> pool of the same file -> registry -> `App::start` -> clock task -> `CommandReceiver` and its task -> one request and its answer on the
 connection (`ping`; a flush proves nothing) -> `ready`. **Shutdown**: `stop.fire()`, await the clock and the receiver, then `app.shutdown(within)`, then drop the App and the pool.
-**Reconnect** (all proved, `pin-node/tests/proof.rs`): nothing resumes at a start.
+**Reconnect** (all proved, `pin-node/tests/proof.rs`): what a crash cut off is given at the next start (since `2649d59c`).
 - The SENDER owns what it sent while the receiver was dead. A direct call fails at once, `ANGZARR_REASON_HANDLER_UNAVAILABLE cause=transport` ("no responders"): its caller sends again under the same id; nothing is held.
   A policy's or reactor's send to a target that is away (not reachable, stopping, overloaded, its store or upcaster unreachable) is NO failure of its event since angzarr `d6363c09`:
-  the event is held, tried again with growing pauses (1 s, each 1.6 times the one before, at most 120 s; ours at most 3 s, `put_back::HELD_RETRY`), raises its alert once the few quick tries are spent, and
-  leaves no dead letter, in a quiet stream too (nothing is "quiet" while it waits). When the target is back it is sent by itself: nothing is put back.
-  A target that was given the message and failed is a failure as before: a dead letter. Dead letters that an older store holds (from before `d6363c09`) are put back by
-  `app.put_back(&(), Some(Which::Handler("policy-to-run".into())))` (`None` is refused), which the daemon still calls at its start and when it learns a runner is back,
-  or by `put_back_after(age)`.
-- The RECEIVER owns what it recorded and had not handled when killed: at its start `app.catch_up(&(), "feeder", Scope::Behind(CatchUpBehind { aggregate: None }))` and the same for each reactor and projector, polled to the end.
+  the event is held, tried again with growing pauses (1 s, each 1.6 times the one before, at most 120 s: angzarr's own, ours since `2649d59c`; a target that comes back after a long outage is reached at the next try, up to 120 s later),
+  raises its alert once the few quick tries are spent, and leaves no dead letter, in a quiet stream too (nothing is "quiet" while it waits). When the target is back it is sent by itself: nothing is put back, and nothing of ours wakes it.
+  A target that was given the message and failed is a failure as before: a dead letter. Since `2649d59c` the next start of the process that owns the handler gives the dead letter's event again, first, and then what waited behind it
+  (proved: `pin-node`, the test of the dead letter): a corrected release mends it with no call. `app.put_back` (`None` is refused) and `put_back_after(age)` stay angzarr's, for an operator; ctxloom calls neither.
+- The RECEIVER owns what it recorded and had not handled when killed, and since `2649d59c` it is given at the next start, with no call: every save writes one entry in the outbox for each handler that has to hear of the event, in the
+  same write (proved for a reactor, a projector and a policy killed in the middle of their act: `pin-node`, `stall`). The exceptions, each proved: events with NO entries (a store from before `2649d59c`, an import, a write beside the kernel, a process
+  that had not the handler registered) wake nobody, and take `app.catch_up(&(), "feeder", Scope::Behind(CatchUpBehind { aggregate: None }))` of the handler, polled to the end; ctxloom asks it of every component at every start (see below why it stays).
 - Alarms: a row in the list fires from the clock's first look, with no call. Only the window between the worker's event and its alarm policy needs `catch_up` of that policy.
 **Clocks**: `Alarms::clock(client, time)` takes its own `Time`: give it the test clock (`TestClockTime` over `SharedClock`: `now`, `steady` and `sleep` all the test clock's). The App and the `CommandSender` get the REAL
-`TokioTime`: on the test clock a call's limit is over the moment the clock moves (`ANGZARR_REASON_DEADLINE_PASSED`); on the real one it holds through ten days of the test clock. `put_back_after` ages count on the App's time.
+`TokioTime`: on the test clock a call's limit is over the moment the clock moves (`ANGZARR_REASON_DEADLINE_PASSED`); on the real one it holds through ten days of the test clock. 
 **Test setup**: `just nats-server` fetches the pinned server to `target/nats-server/<v>/`; `Bus::prepare` writes its config with the one key, `answers(url, &key)` says when it serves; each process
 is `CARGO_BIN_EXE_pin-node` with `env_clear`, HOME and `--dir` in a `TestDir`, `kill_on_drop`; a kill is SIGKILL; a node says `ready`, takes a command a line and `quit`.
 
@@ -78,16 +79,15 @@ is `CARGO_BIN_EXE_pin-node` with `env_clear`, HOME and `--dir` in a `TestDir`, `
 - *One store for each run*, a SQLite file at `Places::run_store(worker, run)` (`worker-host`), one `App` for each, opened by `ctxloom-next/src/runner/store.rs`:
   the run aggregate, the policy `policy-to-worker` with `registry.remote("worker", ..)`, and for the run this process began the reactors.
   At a start `catch_up` is asked of every component of its own (`runner/life.rs`); a run before this one that has reports to send is opened the same way,
-  its agent ended, its end recorded as `LOST`, caught up and put back until the dead letters are none, and then marked (`Places::run_reported`).
+  its agent ended, its end recorded as `LOST`, caught up until nothing is held, and then marked (`Places::run_reported`).
 - *Reactors that only start* (`core/application/runner-app`): their verdict is `Skip` whenever this process did not begin the run (`Handling::began`, set BEFORE `BeginRun`
   is sent, since the reactors run as soon as the event is recorded) or already tried the id; the work is `spawn_blocking`; what came of it is a fact from the body's report
   (`RunFacts`, one id for each report, kept when the record refused it, so that it is sent again as the same fact).
 - *The policy generated with the reactors*: `angzarr_build::policies` generates reactors as it does policies, in one crate that depends on `run` and `worker`; a reactor's `Sends` may be a fact of its own aggregate.
   The event's `recorded_at` is the clock of the fact `RecordRunEnded` (`PolicyContext::recorded_at`), so the policy reads no clock.
 - *Roots*: `worker_rules::worker_root` and `run_root`; the id of a run is the worker's (`NAME.N`) and the runner never makes one.
-- *Away and back*: a policy's send to an away daemon is held by angzarr (growing pauses, an alert in the runner's log) and sent by itself; the daemon's notice
-  (`runner-wire-nats::hear`) still calls `put_back(&(), Some(Which::Handler("policy-to-worker")))` and `put_back_after(30 s)` repeats it, for the dead letters of a store
-  from before `d6363c09`. The end of the process waits until nothing is held and no dead letter is left (a person's terminal and a one-off request give up after a bound).
+- *Away and back*: a policy's send to an away daemon is held by angzarr (growing pauses, an alert in the runner's log) and sent by itself, with no call of ours. The end of the process waits until nothing is held and no dead letter
+  is left (a person's terminal and a one-off request give up after a bound).
 - *Alerts*: neither App's `on_serve_report` was heard before; both now hand a report to a log line (`core/application/alerts`: `Alert::of`, `listener`): the daemon's `Log` port,
   the runner's standard error. Only what angzarr marks as an alert is a line: `Held { alert: true }` (an event waits, its quick tries spent), `DeadLettered`, `Suspended`.
   A line names the handler, the stream (domain and root) and the code of the cause; never the cause's args (they may hold another party's text), never a message.

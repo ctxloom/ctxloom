@@ -114,6 +114,7 @@ async fn before_the_restart(file: &Path) -> Vec<RunEvent> {
         ways: vec![Way::Wake, Way::Steer],
         fragments: Vec::new(),
         library_folder: String::new(),
+        library_home: String::new(),
         ..Loadout::default()
     };
     let begun = c

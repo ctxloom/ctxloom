@@ -47,6 +47,10 @@ message Loadout {
   // The folder whose library the role was read from: where the person's command ran, and for a child its orchestrator's. Empty for a
   // worker opened before this field: it reads the library of its own folder.
   string library_folder = 13;
+  // Where the user's home layer of the library was read from (today's data directory, `~/.ctxloom` unless a setting says another), as
+  // the daemon read it when it admitted the role: the runner reads the same place, whatever its own home is. Empty for a worker opened
+  // before this field, and for guidance that does not come from a library: the runner then takes the home of its own process.
+  string library_home = 14;
 }
 
 // How a run ended.

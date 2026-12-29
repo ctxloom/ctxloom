@@ -46,6 +46,11 @@ async fn a_child_and_a_grandchild_read_the_library_of_the_folder_where_the_orche
         .await
         .expect("opened");
     let boss = started.worker.to_string();
+    // Where the home layer was read from is recorded on every opening, for the runner to read the same place.
+    assert_eq!(
+        loadout_of(&world, &boss).await.library_home,
+        "/the/daemons/home/.ctxloom"
+    );
     assert_eq!(
         loadout_of(&world, &boss).await.library_folder,
         "/work/project"
@@ -53,6 +58,7 @@ async fn a_child_and_a_grandchild_read_the_library_of_the_folder_where_the_orche
     let child = open_child(&world, &boss, "c1", "dev").await;
     let in_child = loadout_of(&world, &child).await;
     assert_eq!(in_child.library_folder, "/work/project");
+    assert_eq!(in_child.library_home, "/the/daemons/home/.ctxloom");
     assert_ne!(
         in_child.folder, "/work/project",
         "the child works in a tree of its own"

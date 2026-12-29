@@ -21,6 +21,9 @@ pub const BUILD_FOLDERS: &str = "tree.build-folders";
 pub const IGNORED_SIZE: &str = "tree.ignored-size";
 /// The model that makes the title of a conversation; empty: none is made, and no call is paid for. `config show` lists it.
 pub const TITLE_MODEL: &str = "title.model";
+/// The directory of today's ctxloom (its home layer of the library): an absolute path, or empty for `~/.ctxloom` of the account the
+/// daemon runs as. The daemon reads it and hands the place on to every runner. `[inferred]` name.
+pub const LIBRARY_DIR: &str = "library.dir";
 
 pub const ASK_WAIT: &str = "ask.wait";
 pub const GIVE_UP_AFTER: &str = "child.give-up-after";
@@ -49,6 +52,8 @@ pub struct Settings {
     ignored: IgnoredRule,
     /// The model that makes titles, as the program names it; empty: no title is made.
     pub title_model: String,
+    /// Today's data directory, where the home layer of the library is; empty: `~/.ctxloom`.
+    pub library_dir: String,
     file: PathBuf,
     set: Vec<&'static str>,
 }
@@ -64,6 +69,7 @@ impl Settings {
             allow_prompts_off_on_host: false,
             ignored: IgnoredRule::default(),
             title_model: "haiku".to_owned(),
+            library_dir: String::new(),
             file,
             set: Vec::new(),
         }
@@ -103,6 +109,11 @@ impl Settings {
                 name: ALLOW_PROMPTS_OFF_ON_HOST.to_owned(),
                 value: SettingValue::Flag(self.allow_prompts_off_on_host),
                 file: from(ALLOW_PROMPTS_OFF_ON_HOST),
+            },
+            Setting {
+                name: LIBRARY_DIR.to_owned(),
+                value: SettingValue::Text(self.library_dir.clone()),
+                file: from(LIBRARY_DIR),
             },
             Setting {
                 name: TITLE_MODEL.to_owned(),
@@ -157,6 +168,7 @@ pub fn read_settings(fs: &dyn Fs, data: &Path) -> Result<Settings, ConfigError> 
         IGNORED_SIZE,
         ALLOW_PROMPTS_OFF_ON_HOST,
         TITLE_MODEL,
+        LIBRARY_DIR,
     ]);
     for (key, value) in &object {
         let Some(name) = known.iter().copied().find(|k| k == key) else {
@@ -188,6 +200,13 @@ pub fn read_settings(fs: &dyn Fs, data: &Path) -> Result<Settings, ConfigError> 
                     allowed: "a model's name, or \"\" for none".into(),
                 })?
                 .trim()
+                .to_owned();
+        } else if name == LIBRARY_DIR {
+            let text = value.as_str().map(str::trim).filter(|t| {
+                t.is_empty() || (std::path::Path::new(t).is_absolute() && !t.contains('\0'))
+            });
+            settings.library_dir = text
+                .ok_or_else(|| bad("an absolute path, or \"\" for ~/.ctxloom"))?
                 .to_owned();
         } else if name == ALLOW_PROMPTS_OFF_ON_HOST {
             settings.allow_prompts_off_on_host =

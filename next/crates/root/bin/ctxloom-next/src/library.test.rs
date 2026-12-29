@@ -6,6 +6,7 @@ use test_dir::TestDir;
 use worker_ports::{Place, Refusal};
 
 use super::{Found, Libraries};
+use process_env::EnvSnapshot;
 
 fn fs() -> Arc<dyn Fs> {
     Arc::new(file_system::Os::new(os::host(), Path::new("/")).unwrap())
@@ -56,7 +57,7 @@ fn admitted(
     folder: &Path,
     allow: bool,
 ) -> Result<Found, Refusal> {
-    libraries.admit(role, folder, allow)
+    libraries.admit(role, folder, allow, "")
 }
 
 #[test]
@@ -262,4 +263,68 @@ fn test_session_home_host_is_refused_by_name() {
         panic!("{:?}", got.err());
     };
     assert_eq!(key, "agents.scribe.session_home");
+}
+
+/// A role that only the user's home layer has: `homey`, with the profile `writing` of the project. The home layer is the data
+/// directory of today's program, `account/.ctxloom`, its `library/config.yaml`.
+fn home_layer_role(dir: &Path) {
+    put(
+        &dir.join("account/.ctxloom/library/config.yaml"),
+        "schema_version: 10\nagents:\n  homey:\n    engine: claude-code\n    profiles: [writing]\n    runtime: host\n    engines:\n      claude-code:\n        model: haiku\n        permissions:\n          defaultMode: acceptEdits\n",
+    );
+}
+
+/// The environment of a process whose home is `home` (none: a cleaned environment), looking from `dir/tmp`.
+fn env_of(dir: &Path, home: Option<&Path>) -> EnvSnapshot {
+    let vars: Vec<(std::ffi::OsString, std::ffi::OsString)> = home
+        .map(|h| ("HOME".into(), h.as_os_str().to_owned()))
+        .into_iter()
+        .collect();
+    let flavor = EnvSnapshot::of([("X", "y")]).flavor();
+    EnvSnapshot::from_parts(flavor, Ok(dir.to_path_buf()), dir.join("tmp"), vars)
+}
+
+#[test]
+fn test_a_runner_reads_the_home_layer_the_daemon_read_whatever_its_own_home_is() {
+    let dir = TestDir::new("library-home-layer");
+    let folder = project(dir.path(), SCRIBE);
+    home_layer_role(dir.path());
+    let account = dir.path().join("account");
+    // The daemon's environment: the account's home. It admits the role of the home layer and records where it read it.
+    let daemon = super::super::real::libraries_of(&fs(), &env_of(dir.path(), Some(&account)), "");
+    let Ok(Found::Yes(got)) = admitted(&daemon, "homey", &folder, false) else {
+        panic!("the home layer's role is not admitted");
+    };
+    assert!(got.guidance.contains("TONE-BODY"), "{}", got.guidance);
+    assert_eq!(
+        got.library_home,
+        account.join(".ctxloom").display().to_string()
+    );
+    // A child's runner: the worker's own home. A terminal's: a cleaned environment. Both read the recorded place, and see the
+    // same fragments (so none looks changed, gone or new).
+    let seen_by_daemon = daemon.items("homey", &folder, &Default::default());
+    assert!(seen_by_daemon.is_some());
+    for (who, env) in [
+        (
+            "a child",
+            env_of(dir.path(), Some(&dir.path().join("worker-home"))),
+        ),
+        ("a terminal", env_of(dir.path(), None)),
+    ] {
+        let runner = super::super::real::libraries_of(&fs(), &env, &got.library_home);
+        let seen = runner.items("homey", &folder, &Default::default());
+        assert_eq!(
+            seen.as_ref()
+                .map(|items| items.iter().map(|i| i.block.clone()).collect::<Vec<_>>()),
+            seen_by_daemon
+                .as_ref()
+                .map(|items| items.iter().map(|i| i.block.clone()).collect::<Vec<_>>()),
+            "{who} reads another library than the daemon"
+        );
+    }
+    // A worker opened before the place was recorded has none: it falls back to the home of its own process, as before.
+    let before = super::super::real::libraries_of(&fs(), &env_of(dir.path(), Some(&account)), "");
+    assert!(before
+        .items("homey", &folder, &Default::default())
+        .is_some());
 }

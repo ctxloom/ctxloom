@@ -793,6 +793,11 @@ async fn guidance_of(host: &Host<'_>, args: &Args, order: &Order) -> Arc<Guidanc
         .with_libraries(crate::real::libraries_of(
             &host.fs,
             &process_env::EnvSnapshot::from_process(),
+            // The place the daemon read the home layer from, as the opening recorded it.
+            order
+                .loadout
+                .as_ref()
+                .map_or("", |l| l.library_home.as_str()),
         ));
     let role = order.loadout.as_ref().map_or("", |l| l.role.as_str());
     // The library of the folder it was read from at the opening; a worker opened before that was recorded reads that of its own.

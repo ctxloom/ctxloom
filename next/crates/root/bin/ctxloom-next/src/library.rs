@@ -56,25 +56,25 @@ impl Libraries {
     }
 
     /// The library as the folder `folder` has it now: read afresh at every call, so an edit counts at the next one.
-    fn open(&self, folder: &Path) -> Option<(Library, PathBuf)> {
+    fn open(&self, folder: &Path, home: &Path) -> Option<(Library, PathBuf)> {
         let around = Surroundings {
             root_env: None,
             cwd: folder.to_path_buf(),
-            home: self.home.clone(),
+            home: home.to_path_buf(),
             user_home: self.user_home.clone(),
             root_pinned: false,
             temp_root: self.temp.clone(),
         };
         let place = find_app_dir(self.fs.as_ref(), &around);
         // The home library is the app dir when there is no project: that is not a project's library.
-        if place.path == config_files::home_library(&self.home) {
+        if place.path == config_files::home_library(home) {
             return None;
         }
         let path = place.path.clone();
         let declared = Declared {
             engines: vec![engine_claude::Claude::calling("ctxloom-next").declared()],
         };
-        let mut files = ConfigFilesFs::new(Arc::clone(&self.fs), place, &self.home);
+        let mut files = ConfigFilesFs::new(Arc::clone(&self.fs), place, home);
         if let Some(user_home) = &self.user_home {
             files = files.with_user_home(user_home);
         }
@@ -88,8 +88,8 @@ impl Libraries {
     }
 
     /// The folder's `agents:`, as the binding of each says it; a library that cannot be read is an error naming its file.
-    fn rows(&self, folder: &Path) -> Result<Vec<AgentRow>, Refusal> {
-        let Some((library, app)) = self.open(folder) else {
+    fn rows(&self, folder: &Path, home: &Path) -> Result<Vec<AgentRow>, Refusal> {
+        let Some((library, app)) = self.open(folder, home) else {
             return Ok(Vec::new());
         };
         let file = app.join("config.yaml").display().to_string();
@@ -107,7 +107,7 @@ impl Libraries {
         folder: &Path,
         kept: &BTreeMap<String, String>,
     ) -> Option<Vec<loadout::Item>> {
-        let (library, _) = self.open(folder)?;
+        let (library, _) = self.open(folder, &self.home)?;
         let request = RunRequest {
             agent: role.to_owned(),
             ..RunRequest::default()
@@ -116,21 +116,29 @@ impl Libraries {
         Some(items_of(&planned.plan, kept))
     }
 
-    /// The role `role` of the folder's library, admitted: its guidance is the text of its profiles.
+    /// The role `role` of the folder's library, admitted: its guidance is the text of its profiles. `home` is the setting of the
+    /// directory of today's program (`library.dir`); empty: the home this was made with. What is read from is recorded on the result,
+    /// for the runner to read the same place.
     pub fn admit(
         &self,
         role: &str,
         folder: &Path,
         allow_prompts_off: bool,
+        home: &str,
     ) -> Result<Found, Refusal> {
-        let rows = self.rows(folder)?;
+        let home = if home.is_empty() {
+            self.home.as_path()
+        } else {
+            Path::new(home)
+        };
+        let rows = self.rows(folder, home)?;
         let Some(row) = rows.iter().find(|row| row.name == role) else {
             return Ok(Found::No {
                 roles: rows.iter().map(|row| row.name.clone()).collect(),
             });
         };
         let roles: Vec<String> = rows.iter().map(|row| row.name.clone()).collect();
-        let Some((library, app)) = self.open(folder) else {
+        let Some((library, app)) = self.open(folder, home) else {
             return Ok(Found::No { roles });
         };
         let file = app.join("config.yaml").display().to_string();
@@ -181,6 +189,7 @@ impl Libraries {
                 .join("\n\n"),
             prompts_off: mode == Mode::NoPrompts,
             fragments: items.into_iter().map(|item| item.name).collect(),
+            library_home: home.display().to_string(),
         })))
     }
 }

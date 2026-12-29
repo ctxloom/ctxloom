@@ -593,6 +593,7 @@ pub fn loadout_of(
         prompts_on: !admitted.prompts_off,
         ways: Vec::new(),
         library_folder: library_folder.to_owned(),
+        library_home: admitted.library_home.clone(),
     }
 }
 
@@ -679,6 +680,7 @@ pub fn opened_from(facts: &WorkerFacts) -> Opened {
         guidance: loadout.guidance.clone(),
         prompts_off: !loadout.prompts_on,
         fragments: loadout.fragments.clone(),
+        library_home: loadout.library_home.clone(),
     };
     Opened {
         name: facts.name.clone(),

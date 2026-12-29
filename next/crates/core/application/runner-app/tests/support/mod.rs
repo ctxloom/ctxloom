@@ -299,6 +299,7 @@ pub fn loadout() -> Loadout {
         ways: vec![Way::Wake, Way::Steer, Way::Urgent, Way::Interrupt],
         fragments: Vec::new(),
         library_folder: String::new(),
+        library_home: String::new(),
         ..Loadout::default()
     }
 }

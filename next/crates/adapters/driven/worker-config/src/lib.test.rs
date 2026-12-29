@@ -597,3 +597,22 @@ fn the_model_that_makes_titles_is_a_setting_and_an_empty_one_makes_none() {
         "title.model"
     );
 }
+
+#[test]
+fn the_directory_of_todays_ctxloom_is_a_setting_that_is_empty_unless_set_and_must_be_absolute() {
+    let dir = TestDir::new("worker-config-library-dir");
+    let none = read_settings(&fs(), dir.path()).unwrap();
+    assert_eq!(none.library_dir, "", "empty: ~/.ctxloom of the account");
+    write(&dir, "config.json", r#"{"library.dir":"/data/ctxloom"}"#);
+    let set = read_settings(&fs(), dir.path()).unwrap();
+    assert_eq!(set.library_dir, "/data/ctxloom");
+    let listed = set.listing();
+    let shown = listed.iter().find(|s| s.name == "library.dir").unwrap();
+    assert_eq!(shown.value, SettingValue::Text("/data/ctxloom".into()));
+    assert!(shown.file.is_some());
+    write(&dir, "config.json", r#"{"library.dir":"relative/dir"}"#);
+    assert!(
+        read_settings(&fs(), dir.path()).is_err(),
+        "a relative path means nothing to a daemon"
+    );
+}

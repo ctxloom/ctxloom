@@ -293,6 +293,7 @@ impl Config for FakeConfig {
                 guidance: format!("be the {role}"),
                 prompts_off: false,
                 fragments: Vec::new(),
+                library_home: "/the/daemons/home/.ctxloom".to_owned(),
             }),
             // A role whose guidance is one byte more than a text may be.
             "windy" => Ok(Admitted {
@@ -300,12 +301,14 @@ impl Config for FakeConfig {
                 guidance: "g".repeat(runner_wire::limits::TEXT_LIMIT + 1),
                 prompts_off: false,
                 fragments: Vec::new(),
+                library_home: String::new(),
             }),
             "bold" => Ok(Admitted {
                 role: Self::role(role),
                 guidance: "be bold".to_owned(),
                 prompts_off: !self.claim_prompts_on.load(Ordering::SeqCst),
                 fragments: Vec::new(),
+                library_home: String::new(),
             }),
             other => Err(Refusal::NoSuchRole {
                 role: other.to_owned(),

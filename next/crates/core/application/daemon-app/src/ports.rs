@@ -54,6 +54,9 @@ pub struct Admitted {
     pub prompts_off: bool,
     /// The names in the blocks of the fragments given, in order; none where the guidance does not come from a library.
     pub fragments: Vec<String>,
+    /// Where the home layer of the library was read from, as the runner is to read it too; empty where the guidance does not come from
+    /// a library.
+    pub library_home: String,
 }
 
 /// The settings and the roles, as the files of the data directory say them. A fault in a file is a typed refusal that names it.

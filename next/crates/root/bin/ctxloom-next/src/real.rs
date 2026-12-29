@@ -155,12 +155,18 @@ impl Config for FileConfig {
                 role: admitted.file.role,
                 prompts_off: admitted.prompts_off,
                 fragments: Vec::new(),
+                library_home: String::new(),
             }),
             Err(Refusal::NoSuchRole { role, mut roles }) => {
                 let Some(libraries) = &self.libraries else {
                     return Err(Refusal::NoSuchRole { role, roles });
                 };
-                match libraries.admit(&role, folder, settings.allow_prompts_off_on_host)? {
+                match libraries.admit(
+                    &role,
+                    folder,
+                    settings.allow_prompts_off_on_host,
+                    &settings.library_dir,
+                )? {
                     Found::Yes(admitted) => Ok(*admitted),
                     Found::No { roles: library } => {
                         // Both kinds are named, so that the person sees where the role could have been.
@@ -303,7 +309,7 @@ pub fn outside(
         trees,
         config: Arc::new(
             FileConfig::new(Arc::clone(fs), places.root().to_owned())
-                .with_libraries(libraries_of(fs, env)),
+                .with_libraries(libraries_of(fs, env, "")),
         ),
         layout: Arc::new(RealLayout(places.clone(), Arc::clone(fs))),
         log: Arc::new(StderrLog),
@@ -330,14 +336,20 @@ pub fn outside(
 #[path = "real.test.rs"]
 mod tests;
 
-/// Where today's libraries are: the home layer is `~/.ctxloom` of the account the daemon runs as.
-/// [inferred] A setting of its own comes later; `CTXLOOM_DATA_DIR` is not read, for the two programs mean two directories by it.
-pub fn libraries_of(fs: &Arc<dyn Fs>, env: &EnvSnapshot) -> Libraries {
+/// Where today's libraries are: the home layer is the directory of today's program. The daemon reads it from the setting
+/// `library.dir`, else `~/.ctxloom` of the account it runs as, and records the place on the opening of every worker; a runner is
+/// given that place as `handed` and reads the same one, whatever its own home is (a worker's own home, a cleaned environment).
+/// `handed` empty (a worker opened before it was recorded): the home of this process. `CTXLOOM_DATA_DIR` is not read, for the two
+/// programs mean two directories by it. [inferred]
+pub fn libraries_of(fs: &Arc<dyn Fs>, env: &EnvSnapshot, handed: &str) -> Libraries {
     let user_home = env.var("HOME").map(PathBuf::from);
-    let home = user_home
-        .clone()
-        .unwrap_or_else(|| PathBuf::from("/nonexistent"))
-        .join(".ctxloom");
+    let home = match handed.is_empty() {
+        false => PathBuf::from(handed),
+        true => user_home
+            .clone()
+            .unwrap_or_else(|| PathBuf::from("/nonexistent"))
+            .join(".ctxloom"),
+    };
     Libraries::new(
         Arc::clone(fs),
         home,

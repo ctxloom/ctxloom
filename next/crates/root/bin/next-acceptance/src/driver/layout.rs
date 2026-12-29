@@ -128,6 +128,8 @@ pub const PROMPTS_OFF_ON_HOST: &str = worker_config::ALLOW_PROMPTS_OFF_ON_HOST;
 pub fn setting_json(key: &str, value: &str) -> Value {
     if key == PROMPTS_OFF_ON_HOST {
         Value::Bool(value == "true")
+    } else if key == worker_config::TITLE_MODEL {
+        Value::String(value.to_owned())
     } else {
         Value::String(format!("{value}s"))
     }

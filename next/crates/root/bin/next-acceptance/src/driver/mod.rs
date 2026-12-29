@@ -160,6 +160,9 @@ pub struct Driver {
     pub roles: Vec<RoleSpec>,
     /// Roles that the project's library has, and no file of the data directory: nothing is written for them there, or it would count first.
     pub library_roles: Vec<String>,
+    /// The program that a role names as `claude` is the real one: the stand-in of the model that ctxloom asks for itself is not put first on
+    /// the path (for a probe that spends real turns).
+    pub real_agent: bool,
     pub guidance_dir: PathBuf,
     commands: u32,
     started_pids: Vec<u32>,
@@ -230,6 +233,7 @@ impl Driver {
             settings: BTreeMap::new(),
             roles: Vec::new(),
             library_roles: Vec::new(),
+            real_agent: false,
             commands: 0,
             started_pids: Vec::new(),
             project_ready: false,
@@ -277,6 +281,9 @@ impl Driver {
         let Some(stand_in) = &self.stand_in else {
             return;
         };
+        if self.real_agent {
+            return;
+        }
         let script = format!(
             "#!/bin/sh\nCTXLOOM_NEXT_TEST_HOME='{}'\nexport CTXLOOM_NEXT_TEST_HOME\nexec '{}' \"$@\"\n",
             self.test.display(),

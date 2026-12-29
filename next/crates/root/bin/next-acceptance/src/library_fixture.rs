@@ -23,6 +23,8 @@ pub struct Fixture {
     pub server: Option<(String, String, String)>,
     /// The permissions the roles say: prompts off, which only a trusted project may bring.
     pub prompts_off: bool,
+    /// The model the roles name (`engines.claude-code.model`), when a scenario runs a real one.
+    pub model: Option<String>,
 }
 
 impl Fixture {
@@ -68,8 +70,12 @@ impl Fixture {
         let app = project.join(".ctxloom");
         let mut config = String::from("schema_version: 10\nagents:\n");
         for (role, _) in &self.roles {
+            let model = self
+                .model
+                .as_ref()
+                .map_or_else(String::new, |m| format!("        model: {m}\n"));
             config.push_str(&format!(
-                "  {role}:\n    engine: claude-code\n    profiles: [{role}]\n    runtime: host\n    engines:\n      claude-code:\n        permissions:\n          defaultMode: {}\n",
+                "  {role}:\n    engine: claude-code\n    profiles: [{role}]\n    runtime: host\n    engines:\n      claude-code:\n{model}        permissions:\n          defaultMode: {}\n",
                 if self.prompts_off { "bypassPermissions" } else { "acceptEdits" }
             ));
         }

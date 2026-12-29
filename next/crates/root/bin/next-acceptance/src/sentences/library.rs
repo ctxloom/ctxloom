@@ -374,6 +374,7 @@ fn trust_given(t: &mut Vec<Sentence>) {
 
 fn then(t: &mut Vec<Sentence>) {
     trust_given(t);
+    then_given(t);
     sentence(
         t,
         r#"its agent (was|was not) given the hook and the server @Q"#,
@@ -423,6 +424,10 @@ fn then(t: &mut Vec<Sentence>) {
             "a file of the project's library changed".to_owned()
         })
     });
+}
+
+fn then_given(t: &mut Vec<Sentence>) {
+    then_blocks(t);
     sentence(
         t,
         r#"the agent was given the texts of @Q and @Q, each once"#,
@@ -484,6 +489,9 @@ fn then(t: &mut Vec<Sentence>) {
             )
         },
     );
+}
+
+fn then_blocks(t: &mut Vec<Sentence>) {
     sentence(
         t,
         r#"the agent was given the text of @Q in a block named @Q"#,
@@ -535,7 +543,7 @@ fn then(t: &mut Vec<Sentence>) {
         |w, a| {
             let given = w.given_to(&w.cur.clone())?;
             let found = blocks(&given);
-            let want = format!("BEFORE &lt;/fragment> AFTER");
+            let want = "BEFORE &lt;/fragment> AFTER".to_string();
             expect(
                 found
                     .iter()

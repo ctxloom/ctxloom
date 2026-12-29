@@ -139,15 +139,6 @@ impl Daemon {
         let pool =
             SqlitePool::connect_with(SqliteConnectOptions::new().filename(&settings.file)).await?;
         worker_list::create(&pool).await?;
-        // A run that ended while no daemon was there to say so has no key; the others are in the table already. Before anything runs:
-        // a run that is wished and not projected yet is wished again by its event, which makes the key anew.
-        let live: std::collections::BTreeSet<String> = worker_list::list(&pool)
-            .await?
-            .into_iter()
-            .filter(|row| row.live)
-            .map(|row| row.run)
-            .collect();
-        settings.door.keep_only(&live);
         Core::create(&pool).await?;
         let handle = Handle::default();
         let work = Work::new(handle.clone(), settings.outside.clone());
@@ -171,6 +162,20 @@ impl Daemon {
                 .await?,
         );
         handle.fill(Arc::clone(&app));
+        // A run that ended while no daemon was there to say so has no key. Whether a run lives is read from its worker's own record, the
+        // truth: the list is a projection, and a run that was wished and not yet projected lives all the same (and a key that is taken
+        // from a run that lives leaves its runner unable to ask anything). A record that cannot be read leaves the key where it is.
+        {
+            use worker_ports::RunDoor as _;
+            for (worker, run) in settings.door.runs() {
+                if let Ok(facts) = work.facts(&worker).await {
+                    if facts.ended.contains(&run) || !facts.wished.contains(&run) {
+                        settings.door.revoke(&run);
+                    }
+                }
+            }
+            settings.door.sweep_records();
+        }
 
         let (stop_all, stopped) = stop();
         let mut tasks = Vec::new();

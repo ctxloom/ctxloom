@@ -3,7 +3,7 @@
 //! runner has it, and how a daemon that was killed has it again. The record holds the address too, which is new at each start of the
 //! daemon, so every record is written again then. No key is in an argument, a log or an error.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -127,25 +127,24 @@ impl RunDoorKeys {
         Ok(())
     }
 
-    /// Only the runs in `live` keep their keys: a run that ended while no daemon was there to say so has none.
-    pub fn keep_only(&self, live: &BTreeSet<String>) {
-        let ended: Vec<String> = self
-            .state()
+    /// The runs that hold a key, with their workers: for the daemon to judge, from the workers' own records, which of them still live.
+    /// A list that the daemon projects is not the judge: a run that was wished and not yet projected lives all the same.
+    pub fn runs(&self) -> Vec<(String, String)> {
+        self.state()
             .runs
-            .keys()
-            .filter(|run| !live.contains(*run))
-            .cloned()
-            .collect();
-        for run in ended {
-            self.revoke(&run);
-        }
-        // A record that no key of ours has (damaged, or of a run that is no more) is of no use to anybody.
-        if let Ok(entries) = self.fs.read_dir(&self.dir) {
-            for entry in entries {
-                let name = entry.name.to_string_lossy().into_owned();
-                let Some(run) = name.strip_suffix(".door") else {
-                    continue;
-                };
+            .iter()
+            .map(|(run, held)| (held.worker.clone(), run.clone()))
+            .collect()
+    }
+
+    /// Records in the directory that no key of ours has (damaged, or of a run that is no more) are of no use to anybody: they go.
+    pub fn sweep_records(&self) {
+        let Ok(entries) = self.fs.read_dir(&self.dir) else {
+            return;
+        };
+        for entry in entries {
+            let name = entry.name.to_string_lossy().into_owned();
+            if let Some(run) = name.strip_suffix(".door") {
                 if !self.keys.has(run) {
                     let _ = self.fs.remove_file(&self.dir.join(&entry.name));
                 }

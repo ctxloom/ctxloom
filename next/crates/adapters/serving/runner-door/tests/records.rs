@@ -162,16 +162,34 @@ fn the_key_of_a_run_ends_with_it_and_its_record_goes() {
     );
 }
 
-/// A run that ended while no daemon was there to say so has no key at the next start.
+/// The daemon judges, from the workers' own records, which runs live: it is told which hold a key, and revokes those that do not.
 #[test]
-fn what_is_not_alive_at_the_start_loses_its_key() {
+fn the_runs_that_hold_a_key_are_told_and_a_record_that_no_key_has_is_swept() {
     let dir = TestDir::new("keys-swept");
     let keys = keys_in(&dir);
     keys.opened("https://127.0.0.1:4433", cert()).expect("open");
     keys.ensure_key("a-b", "a-b.1").expect("made");
     keys.ensure_key("c-d", "c-d.1").expect("made");
-    keys.keep_only(&["c-d.1".to_owned()].into_iter().collect());
-    assert!(record_of(&dir, "a-b.1").is_none());
+    let mut runs = keys.runs();
+    runs.sort();
+    assert_eq!(
+        runs,
+        [
+            ("a-b".to_owned(), "a-b.1".to_owned()),
+            ("c-d".to_owned(), "c-d.1".to_owned())
+        ]
+    );
+    keys.revoke("a-b.1");
+    // A record that was left by a run whose key is gone.
+    let stale = dir.path().join("runners").join("e-f.1.door");
+    fs().write_atomic(
+        &stale,
+        b"x",
+        file_system::Perms::Exact(os::Mode::PRIVATE_FILE),
+    )
+    .expect("written");
+    keys.sweep_records();
+    assert!(!stale.exists());
     assert!(record_of(&dir, "c-d.1").is_some());
 }
 

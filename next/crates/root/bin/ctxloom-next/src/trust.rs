@@ -218,7 +218,7 @@ impl ConfigFiles for WithoutProject {
         self.files.write_layer(scope, text)
     }
     fn project_layer_path(&self) -> Option<String> {
-        None
+        self.files.project_layer_path()
     }
     fn ignored_root(&self) -> Option<String> {
         self.files.ignored_root()

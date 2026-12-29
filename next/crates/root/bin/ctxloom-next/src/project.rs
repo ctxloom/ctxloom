@@ -87,7 +87,9 @@ If anything shown above changes after your yes (a file, a key, a server, a hook,
     if shown.unread > 0 {
         return Err(boxed(NextError::TrustPartlyRead {
             project: plain::line(&shown.app),
-            count: shown.unread,
+            found: shown.found,
+            folder: plain::line(&shown.busiest.0),
+            held: shown.busiest.1,
         }));
     }
     write!(io.output, "{QUESTION}").map_err(said)?;

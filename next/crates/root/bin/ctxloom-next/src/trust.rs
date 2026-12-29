@@ -40,6 +40,42 @@ pub struct Shown {
     /// How many entries of the project's program files were not read because the project holds more than is read (at least: a folder
     /// not entered counts as one). Not nought: what is shown is not all of it, and no yes covers it.
     pub unread: usize,
+    /// How many files were found in all where `unread` is not nought, and the folder that holds most of them, with its count.
+    pub found: usize,
+    pub busiest: (String, usize),
+}
+
+/// What was left unread in the program files of the folders that are shown.
+#[derive(Default)]
+struct Left {
+    unread: usize,
+    found: usize,
+    busiest: (String, usize),
+}
+
+impl Left {
+    fn add(&mut self, more: Left) {
+        self.unread += more.unread;
+        self.found += more.found;
+        if more.busiest.1 > self.busiest.1 {
+            self.busiest = more.busiest;
+        }
+    }
+}
+
+impl Gathered {
+    fn count_found(&mut self, rel: &str) {
+        let top: Vec<&str> = rel.split('/').take(2).collect();
+        *self.found_in.entry(top.join("/")).or_default() += 1;
+    }
+
+    /// The folder that holds most of the files found, and how many.
+    fn busiest(&self) -> (String, usize) {
+        self.found_in
+            .iter()
+            .max_by_key(|(_, n)| **n)
+            .map_or((String::new(), 0), |(f, n)| (f.clone(), *n))
+    }
 }
 
 /// What reading the program files of a project found and left.
@@ -50,6 +86,8 @@ struct Gathered {
     unknown: Vec<String>,
     /// Entries not looked at, past the most that is read.
     unread: usize,
+    /// Files found, by the folder that holds them (the first two parts of their path): what a person acts on when too many are found.
+    found_in: std::collections::BTreeMap<String, usize>,
     /// Folders (below the project's, each with no trailing slash) that hold other checkouts and are no program files of the project.
     checkouts: Vec<String>,
 }
@@ -250,7 +288,7 @@ impl Libraries {
             ),
         }
         let mut shown_folder = String::new();
-        let mut unread = 0;
+        let mut left = Left::default();
         // A companion that the project registers is a program that it would have run for every run: part of what the yes is for. One that
         // the person registered herself is hers, and the project's saying so too adds nothing.
         let (registered, _) = self.registered_companions(folder, home, true, &[]);
@@ -268,8 +306,8 @@ impl Libraries {
             let (dirs, rel) = self.program_dirs(root, folder, working);
             shown_folder = rel;
             for (dir, prefix) in dirs {
-                let (found, left) = self.program_files(program, &dir, &prefix);
-                unread += left;
+                let (found, more) = self.program_files(program, &dir, &prefix);
+                left.add(more);
                 for line in found {
                     // The same file seen from two places is one line.
                     if !lines.contains(&line) {
@@ -278,9 +316,10 @@ impl Libraries {
                 }
             }
         }
-        if unread > 0 {
+        if left.unread > 0 {
             lines.push(format!(
-                "  program files not read: at least {unread} more than the {MOST_PROGRAM_FILES} that are read; what they would run is not shown, so this project cannot be trusted as shown"
+                "  program files not read: {} files found, at least {} more than the {MOST_PROGRAM_FILES} that are read; {} holds most ({}); what they would run is not shown, so this project cannot be trusted as shown",
+                left.found, left.unread, left.busiest.0, left.busiest.1
             ));
         }
         let digest = digest_of(&lines);
@@ -289,7 +328,9 @@ impl Libraries {
             lines,
             digest,
             folder: shown_folder,
-            unread,
+            unread: left.unread,
+            found: left.found,
+            busiest: left.busiest,
         }))
     }
 
@@ -302,9 +343,9 @@ impl Libraries {
         program: &dyn engine_ports::Engine,
         root: &Path,
         prefix: &str,
-    ) -> (Vec<String>, usize) {
+    ) -> (Vec<String>, Left) {
         let Some(switch) = program.without_project_settings() else {
-            return (Vec::new(), 0);
+            return (Vec::new(), Left::default());
         };
         let mut gathered = Gathered {
             checkouts: switch
@@ -323,6 +364,12 @@ impl Libraries {
                 0,
             );
         }
+        let (folder, held) = gathered.busiest();
+        let left = Left {
+            unread: gathered.unread,
+            found: gathered.found_in.values().sum(),
+            busiest: (format!("{prefix}{folder}"), held),
+        };
         let mut lines: Vec<String> = program
             .project_runs(&gathered.files)
             .into_iter()
@@ -334,7 +381,7 @@ impl Libraries {
                 .into_iter()
                 .map(|line| format!("  program file {prefix}{line}")),
         );
-        (lines, gathered.unread)
+        (lines, left)
     }
 
     /// The folders whose program files count for an agent that is told about `folder` and works in `working`: the project's own, each
@@ -402,7 +449,7 @@ impl Libraries {
             return;
         };
         if gathered.files.len() + gathered.unknown.len() >= MOST_PROGRAM_FILES {
-            gathered.unread += 1;
+            self.count_unread(root, rel, gathered, depth);
             return;
         }
         match meta.kind {
@@ -454,6 +501,7 @@ impl Libraries {
                 }
             }
             file_system::Kind::File => {
+                gathered.count_found(rel);
                 if meta.len > LARGEST {
                     gathered.unknown.push(format!(
                         "{rel}: too large to be read, so what it would run is not known"
@@ -474,6 +522,35 @@ impl Libraries {
             _ => gathered.unknown.push(format!(
                 "{rel}: neither a file nor a folder, so what it would run is not known"
             )),
+        }
+    }
+
+    /// What is left past the most that is read: the files below `rel` counted, not read (a folder is entered, a link is not followed).
+    fn count_unread(&self, root: &Path, rel: &str, gathered: &mut Gathered, depth: usize) {
+        let path = root.join(rel);
+        let Ok(meta) = self.fs().symlink_metadata(&path) else {
+            return;
+        };
+        match meta.kind {
+            file_system::Kind::Dir if depth < 8 => {
+                let names: Vec<String> = self
+                    .fs()
+                    .read_dir(&path)
+                    .map(|entries| {
+                        entries
+                            .into_iter()
+                            .map(|e| e.name.to_string_lossy().into_owned())
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                for name in names {
+                    self.count_unread(root, &format!("{rel}/{name}"), gathered, depth + 1);
+                }
+            }
+            _ => {
+                gathered.unread += 1;
+                gathered.count_found(rel);
+            }
         }
     }
 

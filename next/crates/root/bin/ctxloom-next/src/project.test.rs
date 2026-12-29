@@ -187,7 +187,8 @@ fn a_folder_in_no_project_has_nothing_to_trust() {
 }
 
 #[test]
-fn a_project_with_more_files_than_are_read_is_refused_the_yes_with_the_count() {
+fn a_project_with_more_files_than_are_read_is_refused_the_yes_with_the_count_and_the_folder_that_holds_most(
+) {
     let rig = rig("trust-too-many-files");
     let folder = project(rig.dir.path());
     for n in 0..450 {
@@ -195,6 +196,9 @@ fn a_project_with_more_files_than_are_read_is_refused_the_yes_with_the_count() {
             &folder.join(format!(".claude/commands/c{n:04}.md")),
             "tidy\n",
         );
+    }
+    for n in 0..10 {
+        put(&folder.join(format!(".claude/skills/s{n}/SKILL.md")), "x\n");
     }
     let env = env(&rig, &[]);
 
@@ -206,5 +210,10 @@ fn a_project_with_more_files_than_are_read_is_refused_the_yes_with_the_count() {
         "{shown}"
     );
     assert!(shown.contains("not read"), "{shown}");
+    assert!(shown.contains("460 files found"), "{shown}");
+    assert!(
+        shown.contains(".claude/commands holds most (450)"),
+        "{shown}"
+    );
     assert_eq!(trusted(&rig), Vec::<String>::new(), "nothing is kept");
 }

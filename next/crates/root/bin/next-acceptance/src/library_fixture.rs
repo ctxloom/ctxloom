@@ -17,6 +17,10 @@ pub enum How {
     Errors,
     /// It does not end.
     Hangs,
+    /// It writes for ever.
+    Endless,
+    /// It starts a helper that does not end, answers and exits.
+    Leaves,
 }
 
 /// A companion of a scenario: the program (`ctxloom-companion-NAME`, in the folder that the programs of the test are found in), and who
@@ -31,6 +35,10 @@ pub struct Companion {
     pub registered_by_alice: bool,
     /// The program is run where it ran: a file `NAME.ran` beside it holds a line for each time.
     pub ran: bool,
+    /// More of the `run:` section that its loadout holds, indented by two (a server, a hook).
+    pub more: String,
+    /// What the program prints, on both outputs, before it does what `how` says.
+    pub prints: String,
 }
 
 impl Companion {
@@ -41,7 +49,14 @@ impl Companion {
             how: How::Brings,
             registered_by_alice: true,
             ran: false,
+            more: String::new(),
+            prints: String::new(),
         }
+    }
+
+    /// The file that holds the process numbers of the helpers that its program started.
+    pub fn pids_file(&self, bin: &Path) -> std::path::PathBuf {
+        bin.join(format!("{}.pids", self.name))
     }
 
     /// The file that holds how many times it was run: one line each.
@@ -62,15 +77,29 @@ pub fn write_companions(bin: &Path, companions: &[Companion]) {
         for (name, text) in &c.fragments {
             yaml.push_str(&format!("    {name}:\n      content: \"{text}\"\n"));
         }
+        yaml.push_str(&c.more);
         let loadout = bin.join(format!("{}.loadout", c.name));
         put(&loadout, &yaml);
         let body = match c.how {
             How::Errors => "exit 3\n".to_owned(),
-            How::Hangs => "sleep 600\n".to_owned(),
+            How::Hangs => format!(
+                "sleep 600 &\necho $! >> '{}'\nwait\n",
+                c.pids_file(bin).display()
+            ),
+            How::Endless => "exec yes\n".to_owned(),
+            How::Leaves => format!(
+                "sleep 600 >/dev/null 2>&1 &\necho $! >> '{}'\ncat '{}'\n",
+                c.pids_file(bin).display(),
+                loadout.display()
+            ),
             _ => format!("cat '{}'\n", loadout.display()),
         };
+        let prints = match c.prints.is_empty() {
+            true => String::new(),
+            false => format!("echo '{0}'\necho '{0}' >&2\n", c.prints),
+        };
         let script = format!(
-            "#!/bin/sh\necho ran >> '{}'\n{body}",
+            "#!/bin/sh\necho ran >> '{}'\n{prints}{body}",
             c.ran_file(bin).display()
         );
         if std::fs::read_to_string(&program).is_ok_and(|now| now == script) {

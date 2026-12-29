@@ -52,6 +52,10 @@ pub fn add(t: &mut Vec<Sentence>) {
     names(t);
 }
 
+#[allow(
+    clippy::too_many_lines,
+    reason = "one sentence after another, each of a few lines"
+)]
 fn editing(t: &mut Vec<Sentence>) {
     sentence(t, r#"a fragment @Q"#, |w, a| house(w, &[a.get(1)]));
     sentence(t, r#"a bundle @Q"#, |w, a| {
@@ -302,7 +306,7 @@ fn names(t: &mut Vec<Sentence>) {
         })
     });
     sentence(t, r#"@Q shows her copy"#, |w, a| {
-        w.cmd(&a.get(1).to_owned())?;
+        w.cmd(a.get(1))?;
         let shown = w.last()?.stdout.clone();
         expect(
             shown.lines().any(|l| {
@@ -327,6 +331,10 @@ fn commits(w: &World, tree: &std::path::Path) -> usize {
         .unwrap_or(0)
 }
 
+#[allow(
+    clippy::too_many_lines,
+    reason = "one sentence after another, each of a few lines"
+)]
 fn committing(t: &mut Vec<Sentence>) {
     sentence(t, r#"a home library that ctxloom created"#, |w, _| {
         house(w, &["rules"])?;
@@ -482,6 +490,10 @@ fn read_it(w: &mut World) -> Check {
     })
 }
 
+#[allow(
+    clippy::too_many_lines,
+    reason = "one sentence after another, each of a few lines"
+)]
 fn recording(t: &mut Vec<Sentence>) {
     sentence(
         t,

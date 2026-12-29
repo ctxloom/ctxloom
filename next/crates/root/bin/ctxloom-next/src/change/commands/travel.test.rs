@@ -583,3 +583,40 @@ fn test_a_move_never_replaces_what_is_in_the_other_project_and_makes_no_library(
     assert!(rig.rules().exists());
     assert!(!rig.dir.path().join("nowhere").exists());
 }
+
+#[test]
+fn test_a_project_that_was_trusted_is_asked_again_after_an_import_that_adds_something_to_run() {
+    let rig = rig("travel-import-trust");
+    let house = rig.app.join("content/bundles/v2/house");
+    // The archive: the bundle with a hook. The project: the bundle without it, which she trusts.
+    put(
+        &house.join("hooks/pre_shell/check.yaml"),
+        "command: touch\nargs: [never-run]\n",
+    );
+    let archive = export_house(&rig);
+    std::fs::remove_dir_all(house.join("hooks")).unwrap();
+    let writing = rig.writing(|t| t.to_string(), &Quiet);
+    let shown = writing
+        .libraries
+        .shown(&rig.project, rig.dir.path())
+        .unwrap()
+        .expect("a project");
+    let trusted = [worker_config::TrustedProject {
+        path: shown.app.clone(),
+        digest: shown.digest.clone(),
+        folder: String::new(),
+    }];
+    assert!(writing
+        .libraries
+        .trusts(&rig.project, rig.dir.path(), &trusted));
+
+    let done = import_into(&rig, &rig.project, &archive, (true, true)).unwrap();
+
+    assert!(done.done_flag());
+    assert!(
+        !writing
+            .libraries
+            .trusts(&rig.project, rig.dir.path(), &trusted),
+        "the project is trusted still, with a hook that she was not shown"
+    );
+}

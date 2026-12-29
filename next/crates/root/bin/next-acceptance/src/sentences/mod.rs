@@ -19,6 +19,7 @@ mod profiles;
 mod shown;
 mod then;
 mod titles;
+mod travel;
 mod upgrades;
 mod watch;
 mod when;
@@ -96,6 +97,7 @@ fn table() -> &'static [Sentence] {
         files::add(&mut table);
         library::add(&mut table);
         distil::add(&mut table);
+        travel::add(&mut table);
         profiles::add(&mut table);
         gives::add(&mut table);
         titles::add(&mut table);

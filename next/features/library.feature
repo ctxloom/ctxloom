@@ -448,7 +448,6 @@ Feature: What guidance there is, and what a run is given of it
       When Alice does as the output says
       Then "house" is gone
 
-    @pending
     Scenario: Importing a bundle does not overwrite one of the same name
       # new: the other way of losing something.
       Given a bundle "house" that Alice has edited, and an older copy of it that was exported
@@ -456,7 +455,7 @@ Feature: What guidance there is, and what a run is given of it
       Then it is refused, naming "house" and how to overwrite it
       And "house" is as she edited it
 
-  @LIB-TRAVEL-001 @pending
+  @LIB-TRAVEL-001
   Rule: A bundle that is exported, imported, moved or pushed arrives whole, and is gone from its old place only after a move that has succeeded.
 
     A bundle that arrives without its skill's script looks complete and does not
@@ -472,8 +471,13 @@ Feature: What guidance there is, and what a run is given of it
       Examples:
         | sends   | a place                               | still or no longer |
         | exports | a directory, and imports it elsewhere | still              |
-        | pushes  | a registered remote                   | still              |
         | moves   | another project                       | no longer          |
+
+      # Pending: a push belongs to the part "Dependencies", which has no design yet (no network, no forge, no remote here).
+      @pending
+      Examples:
+        | sends   | a place                               | still or no longer |
+        | pushes  | a registered remote                   | still              |
 
   @LIB-NAME-001
   Rule: A name leads to one bundle: the project's own hides ctxloom's of that name, and a name that begins with "bin-companion-" is refused.

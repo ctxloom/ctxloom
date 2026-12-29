@@ -300,6 +300,15 @@ impl Config for FakeConfig {
                 notes: Vec::new(),
             }),
             // A role whose guidance is one byte more than a text may be.
+            // A role whose start has something to say: what was held back, what is not given.
+            "noted" => Ok(Admitted {
+                role: Self::role(role),
+                guidance: "be noted".to_owned(),
+                prompts_off: false,
+                fragments: Vec::new(),
+                library_home: String::new(),
+                notes: vec!["the project is not trusted".to_owned()],
+            }),
             "windy" => Ok(Admitted {
                 role: Self::role(role),
                 guidance: "g".repeat(runner_wire::limits::TEXT_LIMIT + 1),

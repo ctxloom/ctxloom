@@ -879,3 +879,26 @@ fn a_worktree_outside_the_project_is_trusted_only_where_its_files_are_the_projec
         got.notes
     );
 }
+
+#[test]
+fn a_change_in_what_is_shown_asks_again_and_the_text_of_a_fragment_that_is_not_shown_does_not() {
+    let dir = TestDir::new("trust-what-asks-again");
+    let folder = project(dir.path(), ROLE);
+    let l = libraries(dir.path());
+    let b = folder.join(".ctxloom/content/bundles/v2/project");
+    put(&b.join("mcp/search.yaml"), "command: node\n");
+    let yes = entry(&l, dir.path(), &folder);
+    put(&b.join("fragments/tone.md"), "ANOTHER TONE\n");
+    assert!(
+        trusts_now(&l, dir.path(), &folder, &yes),
+        "a fragment's text is not part of the yes"
+    );
+    put(
+        &b.join("mcp/search.yaml"),
+        "command: node\nenv:\n  NODE_OPTIONS: x\n",
+    );
+    assert!(
+        !trusts_now(&l, dir.path(), &folder, &yes),
+        "a server's environment is"
+    );
+}

@@ -1,0 +1,202 @@
+//! A command that changes the library: the use case is planned over recording ports, what it planned is shaped, and the change is made
+//! under the tree's write lock, whole or not at all.
+//!
+//! Reading happens before the lock and may take as long as an editor is open; the lock is taken for the change alone, and the files are
+//! compared with what the plan read under it. Whatever a kill left from an earlier command is settled first ([`Writing::settle`]).
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use client_args::Flags;
+use config_files::{home_library, ScaffoldFs};
+use content_fs::{TreeOperations, UserFilesFs};
+use ctxloom_ports::{Editor, Operations, Scope};
+use file_system::Fs;
+use library_application::write::WritePorts;
+use library_application::{Library, Outcome};
+
+use super::apply::{Making, Moments};
+use super::error::ChangeError;
+use super::intent::{settle, Intent};
+use super::shape::{shape, Lands, Shaped, Touch};
+use crate::library::Libraries;
+
+/// Where a change is made and by what it is read.
+pub struct Writing<'a> {
+    pub fs: &'a Arc<dyn Fs>,
+    pub libraries: &'a Libraries,
+    /// The folder the command was run in, and the home directory of today's program.
+    pub folder: &'a Path,
+    pub home: &'a Path,
+    /// `VISUAL` and `EDITOR` as the person has them: where the editor of a change is looked for.
+    pub environ: Vec<(String, String)>,
+    pub editor: Arc<dyn Editor>,
+    pub moments: &'a dyn Moments,
+}
+
+/// What a change came to.
+pub struct Made<T> {
+    /// What the use case answered.
+    pub value: T,
+    /// What it said on the way.
+    pub notices: Vec<String>,
+    /// The files it changed, each below `tree`, with the id before and after. Empty where nothing was changed.
+    pub changed: Vec<Touch>,
+    pub tree: PathBuf,
+}
+
+impl Writing<'_> {
+    fn operations(&self) -> TreeOperations {
+        TreeOperations::new(Arc::clone(self.fs))
+    }
+
+    /// The tree a change lands in: the project's `.ctxloom`, or the home library.
+    fn tree_of(&self, lands: Lands, app: &Path) -> PathBuf {
+        match lands {
+            Lands::Layer(Scope::Home) => home_library(self.home),
+            Lands::Content | Lands::Layer(Scope::Project) => app.to_path_buf(),
+        }
+    }
+
+    /// What earlier commands left cut short, made good, in the trees that this one may change.
+    pub fn settle(&self, app: &Path) -> Result<(), ChangeError> {
+        let ops = self.operations();
+        for tree in [app.to_path_buf(), home_library(self.home)] {
+            if Intent::pending(self.fs.as_ref(), &tree).is_empty() {
+                continue;
+            }
+            let _hold = hold(&ops, &tree)?;
+            for intent in Intent::pending(self.fs.as_ref(), &tree) {
+                let making = Making {
+                    ops: &ops,
+                    fs: self.fs.as_ref(),
+                    tree: &tree,
+                    request_id: &intent.id,
+                    moments: self.moments,
+                };
+                settle(&making, &intent)?;
+                intent.drop_it(self.fs.as_ref());
+            }
+        }
+        Ok(())
+    }
+
+    /// The `.ctxloom` of the folder's library, after what earlier commands left cut short is made good.
+    pub fn here(&self) -> Result<PathBuf, ChangeError> {
+        let (_, app) = self
+            .libraries
+            .open_changing(self.folder, self.home, self.environ.clone())
+            .ok_or_else(|| ChangeError::NoLibrary {
+                folder: self.folder.display().to_string(),
+            })?;
+        self.settle(&app)?;
+        Ok(app)
+    }
+
+    /// Runs the use case, and makes what it planned.
+    pub fn change<T>(
+        &self,
+        use_case: impl FnOnce(&Library, &Flags) -> Outcome<T>,
+    ) -> Result<Made<T>, ChangeError> {
+        let (library, app) = self
+            .libraries
+            .open_changing(self.folder, self.home, self.environ.clone())
+            .ok_or_else(|| ChangeError::NoLibrary {
+                folder: self.folder.display().to_string(),
+            })?;
+        self.settle(&app)?;
+        let ports = WritePorts {
+            user: Arc::new(UserFilesFs::new(Arc::clone(self.fs))),
+            scaffold: Arc::new(ScaffoldFs::new(
+                Arc::clone(self.fs),
+                app.parent().unwrap_or(&app),
+            )),
+            editor: Arc::clone(&self.editor),
+        };
+        let (library, recorder) = library
+            .with_words(Arc::new(|d| crate::messages::say(d)))
+            .with_write_ports(ports)
+            .recording();
+        let Outcome { result, notices } = use_case(&library, &Flags::default());
+        let notices: Vec<String> = notices
+            .iter()
+            .map(|notice| worker_cli::plain::line(&library.say(notice)))
+            .collect();
+        let value = result.map_err(|error| ChangeError::Refused {
+            why: worker_cli::plain::line(&library.say(&error)),
+        })?;
+        let planned = recorder.take();
+        let Some(shaped) = shape(planned)? else {
+            return Ok(Made {
+                value,
+                notices,
+                changed: Vec::new(),
+                tree: app,
+            });
+        };
+        self.make(&app, &shaped, value, notices)
+    }
+
+    /// A shaped change made in the tree it lands in, under that tree's lock, with its intent kept beside the files until it is made.
+    pub fn make<T>(
+        &self,
+        app: &Path,
+        shaped: &Shaped,
+        value: T,
+        notices: Vec<String>,
+    ) -> Result<Made<T>, ChangeError> {
+        let tree = self.tree_of(shaped.lands, app);
+        let ops = self.operations();
+        let id = uuid::Uuid::now_v7().to_string();
+        let hold = hold(&ops, &tree)?;
+        let intent = Intent::of(&id, &tree, shaped.lands, shaped);
+        intent.keep(self.fs.as_ref())?;
+        let making = Making {
+            ops: &ops,
+            fs: self.fs.as_ref(),
+            tree: &tree,
+            request_id: &id,
+            moments: self.moments,
+        };
+        let outcome = making.make(shaped);
+        if outcome.is_err() {
+            // Refused before anything moved is nothing to settle; a failure in the middle is settled at the next use.
+            let nothing_moved = shaped
+                .touches()
+                .iter()
+                .all(|t| t.before == measure_now(self.fs.as_ref(), &tree, &t.file));
+            if nothing_moved {
+                intent.drop_it(self.fs.as_ref());
+            }
+        }
+        let changed = outcome?;
+        intent.drop_it(self.fs.as_ref());
+        drop(hold);
+        Ok(Made {
+            value,
+            notices,
+            changed,
+            tree,
+        })
+    }
+}
+
+#[cfg(test)]
+#[path = "work.test.rs"]
+pub(in crate::change) mod tests;
+
+/// The id of the file now (empty: none).
+fn measure_now(fs: &dyn Fs, tree: &Path, file: &str) -> String {
+    fs.read(&tree.join(file))
+        .map(|bytes| super::shape::content_id(&bytes))
+        .unwrap_or_default()
+}
+
+/// The tree's write lock, taken for as long as the guard lives.
+fn hold(ops: &TreeOperations, tree: &Path) -> Result<ctxloom_ports::WriteHold, ChangeError> {
+    ops.hold(&tree.display().to_string())
+        .map_err(|why| ChangeError::Failed {
+            path: "state/locks/write.lock".to_string(),
+            why: worker_cli::plain::line(&crate::messages::say(why.as_ref())),
+        })
+}

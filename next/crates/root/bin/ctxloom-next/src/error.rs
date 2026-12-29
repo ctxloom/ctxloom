@@ -207,6 +207,13 @@ impl std::error::Error for NextError {}
 /// One value of every error, for the catalog test.
 #[cfg(test)]
 pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
+    let mut samples = crate::change::diagnostic_samples();
+    samples.extend(own_samples());
+    samples
+}
+
+#[cfg(test)]
+fn own_samples() -> Vec<Box<dyn Diagnostic>> {
     let some = |s: &str| s.to_string();
     vec![
         Box::new(NextError::WorkingDirectory {

@@ -6,6 +6,7 @@
 
 mod agent;
 mod brings;
+mod change;
 mod claude_mode;
 mod claude_model;
 mod companions;
@@ -96,6 +97,21 @@ enum Command {
     Project {
         #[command(subcommand)]
         command: ProjectCommand,
+    },
+    /// The fragments of the library: create, edit, remove, copy. They write the files beside the files and need no daemon.
+    Fragment {
+        #[command(subcommand)]
+        command: change::FragmentChange,
+    },
+    /// The profiles of the library: create, edit, remove, copy.
+    Profile {
+        #[command(subcommand)]
+        command: change::ProfileChange,
+    },
+    /// The roles of the library (`agents:` of the configuration): create, edit, remove, copy.
+    Role {
+        #[command(subcommand)]
+        command: change::RoleChange,
     },
     /// The settings.
     Config {
@@ -418,6 +434,31 @@ fn project_trust(
     Ok(ExitCode::SUCCESS)
 }
 
+/// The person's own commands, which need no daemon: `project trust`, and those that change the library, in the folder they are in.
+fn own(
+    command: Command,
+    json: bool,
+    fs: &Arc<dyn Fs>,
+    places: &Places,
+    env: &EnvSnapshot,
+) -> Result<ExitCode, Failure> {
+    let folder = env.cwd().map_err(|e| {
+        boxed(NextError::WorkingDirectory {
+            ext_err_txt: e.to_string(),
+        })
+    })?;
+    let command = match command {
+        Command::Project {
+            command: ProjectCommand::Trust,
+        } => return project_trust(fs, places, env),
+        Command::Fragment { command } => change::Command::Fragment(command),
+        Command::Profile { command } => change::Command::Profile(command),
+        Command::Role { command } => change::Command::Role(command),
+        _ => unreachable!("only the commands that change the library are handed here"),
+    };
+    change::execute(command, json, (fs, places, env), &folder)
+}
+
 /// The commands that the daemon and the supervisor are, which wait on a runtime of their own making.
 async fn dispatch(cli: Cli, env: &EnvSnapshot, fs: Arc<dyn Fs>) -> Result<ExitCode, Failure> {
     let places = Places::resolve(cli.data.as_deref(), env).map_err(boxed)?;
@@ -489,9 +530,10 @@ async fn dispatch(cli: Cli, env: &EnvSnapshot, fs: Arc<dyn Fs>) -> Result<ExitCo
             )
             .await
         }
-        Command::Project {
-            command: ProjectCommand::Trust,
-        } => project_trust(&fs, &places, env),
+        command @ (Command::Project { .. }
+        | Command::Fragment { .. }
+        | Command::Profile { .. }
+        | Command::Role { .. }) => own(command, json, &fs, &places, env),
         Command::Inbox { command } => {
             person(
                 person::Command::Inbox(command),

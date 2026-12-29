@@ -31,6 +31,7 @@ surface-ports
 # content-fs           -> ctxloom-ports (no angzarr)
 # config-files         -> ctxloom-ports (no angzarr)
 # client-args, deps-ports, isolation-axes: no path dependency of their own, no angzarr
+# editor-process       -> ctxloom-ports, coded-diagnostic, file-system, os (rust-support); no angzarr
 # companion-probe      -> ctxloom-ports, file-system, os, process-env, run-within (rust-support, pinned in next/Cargo.toml); no angzarr
 companion-probe
 client-args
@@ -40,3 +41,4 @@ deps-ports
 isolation-axes
 library
 library-application
+editor-process

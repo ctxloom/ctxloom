@@ -1,0 +1,417 @@
+//! The commands that change the library, through the use cases of `library-application` and the real files: what each writes, what it
+//! refuses, and what it leaves a file as when somebody else changed it meanwhile.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use ctxloom_ports::{EditorCommand, Failure};
+use file_system::{Fs, Perms};
+use library_application::write::requests::{AgentRequest, ProfileCreateRequest};
+use library_application::write::views::Removal;
+use library_application::ItemKind;
+use library_application::ProfileEdit;
+use test_dir::TestDir;
+
+use super::*;
+use crate::change::apply::Quiet;
+
+fn fs() -> Arc<dyn Fs> {
+    Arc::new(file_system::Os::new(os::host(), Path::new("/")).unwrap())
+}
+
+pub(in crate::change) fn put(path: &Path, text: &str) {
+    let fs = fs();
+    fs.create_dir_all(path.parent().unwrap(), os::Mode::DIR)
+        .unwrap();
+    fs.write_atomic(path, text.as_bytes(), Perms::Exact(os::Mode::FILE))
+        .unwrap();
+}
+
+pub(in crate::change) fn read(path: &Path) -> Option<String> {
+    fs().read(path)
+        .ok()
+        .map(|bytes| String::from_utf8(bytes).unwrap())
+}
+
+const CONFIG: &str = "schema_version: 10\nagents:\n  scribe:\n    engine: claude-code\n    profiles: [writing]\n    runtime: host\n";
+
+/// What the person's editor does with the text it is handed: the new text.
+struct Scripted(Box<dyn Fn(&str) -> String + Send + Sync>);
+
+impl ctxloom_ports::Editor for Scripted {
+    fn edit(&self, _: &EditorCommand, _: &str, content: &str) -> Result<String, Failure> {
+        Ok((self.0)(content))
+    }
+
+    fn open(&self, _: &EditorCommand, _: &str) -> Result<(), Failure> {
+        Ok(())
+    }
+}
+
+pub(in crate::change) struct Rig {
+    pub(in crate::change) dir: TestDir,
+    pub(in crate::change) project: PathBuf,
+    pub(in crate::change) app: PathBuf,
+    libraries: Libraries,
+}
+
+pub(in crate::change) fn rig(name: &str) -> Rig {
+    let dir = TestDir::new(name);
+    let project = dir.path().join("project");
+    let app = project.join(".ctxloom");
+    put(&app.join("config.yaml"), CONFIG);
+    let bundle = app.join("content/bundles/v2/house");
+    put(
+        &bundle.join("bundle.yaml"),
+        "schema_version: 4\nversion: 1.0.0\n",
+    );
+    put(&bundle.join("profiles/writing.yaml"), "bundles: [house]\n");
+    put(&bundle.join("fragments/rules.md"), "RULES-OLD\n");
+    put(
+        &bundle.join("fragments/rules.distilled.md"),
+        "RULES-DISTILLED\n",
+    );
+    let libraries = Libraries::new(
+        fs(),
+        dir.path().join("home"),
+        Some(dir.path().join("user")),
+        dir.path().join("tmp"),
+    );
+    Rig {
+        dir,
+        project,
+        app,
+        libraries,
+    }
+}
+
+impl Rig {
+    pub(in crate::change) fn writing<'a>(
+        &'a self,
+        editor: impl Fn(&str) -> String + Send + Sync + 'static,
+        moments: &'a dyn Moments,
+    ) -> Writing<'a> {
+        // The type of the fs is a field of the rig's caller: the writing borrows it for as long as it is used.
+        Writing {
+            fs: Box::leak(Box::new(fs())),
+            libraries: &self.libraries,
+            folder: &self.project,
+            home: self.dir.path(),
+            environ: vec![("EDITOR".to_string(), "true".to_string())],
+            editor: Arc::new(Scripted(Box::new(editor))),
+            moments,
+        }
+    }
+
+    pub(in crate::change) fn rules(&self) -> PathBuf {
+        self.app.join("content/bundles/v2/house/fragments/rules.md")
+    }
+}
+
+#[test]
+fn test_a_fragment_is_created_and_the_file_with_its_ids_is_named() {
+    let rig = rig("change-work-create");
+
+    let made = rig
+        .writing(|t| t.to_string(), &Quiet)
+        .change(|library, flags| library.item_create(flags, ItemKind::Fragment, "house", "tone"))
+        .unwrap();
+
+    let path = rig.app.join("content/bundles/v2/house/fragments/tone.md");
+    assert!(read(&path).is_some());
+    assert_eq!(made.changed.len(), 1);
+    assert_eq!(
+        made.changed[0].file,
+        "content/bundles/v2/house/fragments/tone.md"
+    );
+    assert_eq!(made.changed[0].before, "");
+    assert_eq!(made.changed[0].after, content_id_of(&path));
+}
+
+pub(in crate::change) fn content_id_of(path: &Path) -> String {
+    crate::change::shape::content_id(&fs().read(path).unwrap())
+}
+
+#[test]
+fn test_an_edit_that_changes_nothing_says_so_and_writes_nothing() {
+    let rig = rig("change-work-edit-same");
+    let before = content_id_of(&rig.rules());
+
+    let made = rig
+        .writing(|text| text.to_string(), &Quiet)
+        .change(|library, flags| {
+            library.item_edit(flags, ItemKind::Fragment, "house#fragments/rules", false)
+        })
+        .unwrap();
+
+    assert_eq!(made.changed, vec![]);
+    assert_eq!(content_id_of(&rig.rules()), before);
+}
+
+#[test]
+fn test_a_file_changed_while_the_editor_was_open_keeps_the_other_change() {
+    let rig = rig("change-work-edit-stale");
+    let rules = rig.rules();
+    let somebody_else = rules.clone();
+
+    let refused = rig
+        .writing(
+            move |_| {
+                put(&somebody_else, "THEIRS\n");
+                "HERS\n".to_string()
+            },
+            &Quiet,
+        )
+        .change(|library, flags| {
+            library.item_edit(flags, ItemKind::Fragment, "house#fragments/rules", false)
+        })
+        .err()
+        .unwrap();
+
+    assert!(
+        matches!(&refused, ChangeError::Stale { path } if path.ends_with("fragments/rules.md")),
+        "{refused:?}"
+    );
+    assert_eq!(read(&rules).as_deref(), Some("THEIRS\n"));
+}
+
+#[test]
+fn test_a_removal_says_first_and_removes_only_when_told_to() {
+    let rig = rig("change-work-remove");
+    let rules = rig.rules();
+    let distilled = rig
+        .app
+        .join("content/bundles/v2/house/fragments/rules.distilled.md");
+
+    let first = rig
+        .writing(|t| t.to_string(), &Quiet)
+        .change(|library, flags| {
+            library.item_remove(flags, ItemKind::Fragment, "house#fragments/rules", false)
+        })
+        .unwrap();
+    assert!(matches!(first.value, Removal::Preview(_)));
+    assert!(read(&rules).is_some());
+
+    let then = rig
+        .writing(|t| t.to_string(), &Quiet)
+        .change(|library, flags| {
+            library.item_remove(flags, ItemKind::Fragment, "house#fragments/rules", true)
+        })
+        .unwrap();
+
+    assert!(matches!(then.value, Removal::Done(_)));
+    assert_eq!(read(&rules), None);
+    assert_eq!(read(&distilled), None);
+    assert_eq!(then.changed.len(), 2);
+    assert!(
+        !fs().exists(&rig.app.join("state/trash")).unwrap()
+            || fs()
+                .read_dir(&rig.app.join("state/trash"))
+                .unwrap()
+                .is_empty()
+    );
+}
+
+#[test]
+fn test_a_profile_is_created_edited_and_removed() {
+    let rig = rig("change-work-profile");
+    let profile = rig
+        .app
+        .join("content/bundles/v2/house/profiles/review.yaml");
+
+    rig.writing(|t| t.to_string(), &Quiet)
+        .change(|library, flags| {
+            library.profile_create(
+                flags,
+                &ProfileCreateRequest {
+                    name: "review".into(),
+                    description: "reviews".into(),
+                    bundles: vec!["house".into()],
+                    target: "house".into(),
+                    ..ProfileCreateRequest::default()
+                },
+            )
+        })
+        .unwrap();
+    assert!(read(&profile).unwrap().contains("house"));
+
+    let edited = rig
+        .writing(|t| t.to_string(), &Quiet)
+        .change(|library, flags| {
+            library.profile_modify(
+                flags,
+                "house#profiles/review",
+                &ProfileEdit {
+                    description: Some("reviews all".into()),
+                    ..ProfileEdit::default()
+                },
+            )
+        })
+        .unwrap();
+    assert_eq!(edited.changed.len(), 1);
+    assert!(read(&profile).unwrap().contains("reviews all"));
+
+    rig.writing(|t| t.to_string(), &Quiet)
+        .change(|library, flags| library.profile_remove(flags, "house#profiles/review", true))
+        .unwrap();
+    assert_eq!(read(&profile), None);
+}
+
+#[test]
+fn test_a_role_is_created_edited_and_removed_in_the_configuration() {
+    let rig = rig("change-work-role");
+    let config = rig.app.join("config.yaml");
+
+    let created = rig
+        .writing(|t| t.to_string(), &Quiet)
+        .change(|library, flags| {
+            library.agent_write(
+                flags,
+                "checker",
+                &AgentRequest {
+                    engine: Some("claude-code".into()),
+                    profiles: Some(vec!["writing".into()]),
+                    runtime: Some("host".into()),
+                    ..AgentRequest::default()
+                },
+                false,
+            )
+        })
+        .unwrap();
+    assert_eq!(created.changed.len(), 1);
+    assert_eq!(created.changed[0].file, "config.yaml");
+    assert!(read(&config).unwrap().contains("checker"));
+
+    rig.writing(|t| t.to_string(), &Quiet)
+        .change(|library, flags| library.agent_remove(flags, "checker", true))
+        .unwrap();
+    assert!(!read(&config).unwrap().contains("checker"));
+    assert!(read(&config).unwrap().contains("scribe"));
+}
+
+#[test]
+fn test_a_change_of_the_homes_configuration_lands_in_the_home_library() {
+    let rig = rig("change-work-home");
+    let home_config = config_files::home_library(rig.dir.path()).join("config.yaml");
+    put(&home_config, "schema_version: 10\n");
+
+    let made = rig
+        .writing(|t| t.to_string(), &Quiet)
+        .change(|library, flags| {
+            library.agent_write(
+                flags,
+                "mine",
+                &AgentRequest {
+                    engine: Some("claude-code".into()),
+                    home: true,
+                    ..AgentRequest::default()
+                },
+                false,
+            )
+        })
+        .unwrap();
+
+    assert_eq!(made.tree, config_files::home_library(rig.dir.path()));
+    assert!(read(&home_config).unwrap().contains("mine"));
+    assert!(!read(&rig.app.join("config.yaml")).unwrap().contains("mine"));
+}
+
+#[test]
+fn test_every_change_takes_the_lock_that_todays_program_takes() {
+    let rig = rig("change-work-lock");
+
+    rig.writing(|t| t.to_string(), &Quiet)
+        .change(|library, flags| library.item_create(flags, ItemKind::Fragment, "house", "tone"))
+        .unwrap();
+
+    assert!(fs()
+        .exists(&rig.app.join("state/locks/write.lock"))
+        .unwrap());
+}
+
+#[test]
+fn test_what_a_kill_left_is_made_good_at_the_next_command() {
+    let rig = rig("change-work-settle");
+    let rules = rig.rules();
+    let distilled = rig
+        .app
+        .join("content/bundles/v2/house/fragments/rules.distilled.md");
+    // The removal of both, killed after the first path went to the trash.
+    struct Dies;
+    impl Moments for Dies {
+        fn at(&self, moment: crate::change::apply::Moment) {
+            assert!(moment != crate::change::apply::Moment::Made(0), "killed");
+        }
+    }
+    let killed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        rig.writing(|t| t.to_string(), &Dies)
+            .change(|library, flags| {
+                library.item_remove(flags, ItemKind::Fragment, "house#fragments/rules", true)
+            })
+    }));
+    assert!(killed.is_err());
+    assert_eq!(read(&rules), None);
+    assert!(read(&distilled).is_some());
+
+    rig.writing(|t| t.to_string(), &Quiet)
+        .change(|library, flags| library.item_create(flags, ItemKind::Fragment, "house", "tone"))
+        .unwrap();
+
+    assert_eq!(read(&distilled), None, "the removal was made whole");
+    assert!(
+        !fs().exists(&rig.app.join("state/intents")).unwrap()
+            || fs()
+                .read_dir(&rig.app.join("state/intents"))
+                .unwrap()
+                .is_empty()
+    );
+}
+
+/// What `project trust` keeps of a yes, for the project of the rig as it is now.
+fn trusted_now(rig: &Rig) -> Vec<worker_config::TrustedProject> {
+    let home = rig.dir.path().join("home");
+    let shown = rig.libraries.shown(&rig.project, &home).unwrap().unwrap();
+    vec![worker_config::TrustedProject {
+        path: shown.app,
+        digest: shown.digest,
+    }]
+}
+
+#[test]
+fn test_a_change_that_alters_what_the_project_would_run_asks_for_the_yes_again() {
+    let rig = rig("change-work-trust");
+    let home = rig.dir.path().join("home");
+    let trusted = trusted_now(&rig);
+    assert!(rig.libraries.trusts(&rig.project, &home, &trusted));
+
+    // A role of the project's, made by command: what a start of it runs is new to the person who said yes.
+    rig.writing(|t| t.to_string(), &Quiet)
+        .change(|library, flags| {
+            library.agent_write(
+                flags,
+                "checker",
+                &AgentRequest {
+                    engine: Some("claude-code".into()),
+                    runtime: Some("host".into()),
+                    ..AgentRequest::default()
+                },
+                false,
+            )
+        })
+        .unwrap();
+
+    assert!(!rig.libraries.trusts(&rig.project, &home, &trusted));
+}
+
+#[test]
+fn test_a_change_that_alters_nothing_that_would_run_keeps_the_yes() {
+    let rig = rig("change-work-trust-kept");
+    let home = rig.dir.path().join("home");
+    let trusted = trusted_now(&rig);
+
+    rig.writing(|t| t.to_string(), &Quiet)
+        .change(|library, flags| library.item_create(flags, ItemKind::Fragment, "house", "tone"))
+        .unwrap();
+
+    assert!(rig.libraries.trusts(&rig.project, &home, &trusted));
+}

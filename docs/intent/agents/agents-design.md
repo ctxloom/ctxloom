@@ -128,11 +128,12 @@ true only if the program is kept from them. **Until the person has trusted the p
 switch, and the start says so.** `ctxloom project trust` shows these files too, with what they would run (SET-TRUST-001). In a trusted project the program reads the
 project's files as it always does. A program without such a switch is named at the start; both that ctxloom drives have one.
 
-The text of instruction files loads without trust. Both switches leave it out too, so the adapter gives it to the program itself, by its path.
+The text of instruction files loads without trust. Claude Code still reads the project's own with its switch (tried, 29 December 2026), so nothing is done for
+it; opencode's switch leaves it out, so its adapter gives it to the program, by its path.
 
 | | Claude Code | opencode |
 |---|---|---|
-| **The switch leaves out** | the project's settings, hooks, servers, skills, commands, helpers and instruction files | the project's configuration, with its servers, plugins, permissions and commands (tried), and its instruction file |
+| **The switch leaves out** | the project's settings, hooks, servers, skills, commands and helpers (tried); not its instruction file | the project's configuration, with its servers, plugins, permissions and commands (tried), and its instruction file |
 | **It does not leave out** | the person's own settings and plugins, which is right. `--strict-mcp-config` is not used: it would drop the servers of her plugins too | skills in the project's `.claude/skills` and `.agents/skills` (tried). They are text for the agent, but one that a person calls by name can run a command. `OPENCODE_DISABLE_EXTERNAL_SKILLS` keeps them out too `[inferred: that it is set]` |
 | **Why its own question is not enough** | it asks at a terminal only; started as a child it loads the project's servers unasked | it does not ask |
 

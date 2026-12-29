@@ -112,20 +112,7 @@ impl Writing<'_> {
                     }
                     // A change that was cut off before its history was kept has it kept now, under the lock; one that was kept is no
                     // new commit.
-                    if intent.lands == lands_word(Lands::Layer(Scope::Home)) {
-                        let files: Vec<&str> =
-                            intent.touches.iter().map(|t| t.file.as_str()).collect();
-                        if let Err(why) = self.versioned.made(
-                            &tree,
-                            false,
-                            &intent.touches,
-                            &format!("ctxloom: {}", files.join(", ")),
-                        ) {
-                            said.push(format!(
-                                "the history of the home library could not be kept ({why})"
-                            ));
-                        }
-                    }
+                    said.extend(self.history_of_settled(&tree, &intent));
                     made.push(intent);
                 }
             }
@@ -141,6 +128,23 @@ impl Writing<'_> {
             }
         }
         Ok(said)
+    }
+
+    /// The history of a change that was found made and is settled, where it lands in the home library: what could not be kept, said.
+    fn history_of_settled(&self, tree: &Path, intent: &Intent) -> Option<String> {
+        if intent.lands != lands_word(Lands::Layer(Scope::Home)) {
+            return None;
+        }
+        let files: Vec<&str> = intent.touches.iter().map(|t| t.file.as_str()).collect();
+        self.versioned
+            .made(
+                tree,
+                false,
+                &intent.touches,
+                &format!("ctxloom: {}", files.join(", ")),
+            )
+            .err()
+            .map(|why| format!("the history of the home library could not be kept ({why})"))
     }
 
     /// The libraries that this command may change, as they are now: whatever differs from what the daemon holds was changed by somebody

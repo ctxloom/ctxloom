@@ -84,7 +84,8 @@ fn bundles_single_items_tags_and_parents_all_count_and_nothing_comes_twice() {
     let got = run(&library(), &[dev]);
     assert_eq!(
         given(&got, Kind::Fragment),
-        ["speed", "testing", "naming"],
+        // `testing` is named singly and is also in the bundle the profile names: it stays among the bundle's, by name.
+        ["speed", "naming", "testing"],
         "{got:?}"
     );
     assert_eq!(given(&got, Kind::Server), ["search"]);

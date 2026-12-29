@@ -216,6 +216,7 @@ fn without_a_file_every_setting_is_ctxlooms_own_choice() {
             ("child.longest-wait".to_owned(), Duration::from_secs(300)),
             ("stop.wait".to_owned(), Duration::from_secs(10)),
             ("upgrade.turn-wait".to_owned(), Duration::from_secs(600)),
+            ("companions.within".to_owned(), Duration::from_secs(3)),
         ]
     );
     assert!(listed.iter().all(|s| s.file.is_none()));
@@ -757,5 +758,91 @@ fn a_guards_setting_that_is_no_list_of_role_names_is_an_error_naming_the_key() {
         let error = read_settings(&fs(), dir.path()).unwrap_err();
         assert_eq!(error.code(), "worker-config-bad-value", "{text}");
         assert_eq!(error.parts().1, "guards.allow-lost-for", "{text}");
+    }
+}
+
+#[test]
+fn the_companion_settings_default_to_every_role_and_three_seconds_and_say_where_they_are_set() {
+    let dir = TestDir::new("worker-config-companions");
+    let settings = read_settings(&fs(), dir.path()).unwrap();
+    assert_eq!(
+        settings.companions_within,
+        std::time::Duration::from_secs(3)
+    );
+    assert!(settings.companions_left_out_for("developer").is_empty());
+    assert!(settings.leave_out_for("developer").is_empty());
+    write(
+        &dir,
+        "config.json",
+        r#"{"companions.within":"500ms","companions.left-out":{"reviewer":["acme","ltk"]},"leave-out.by-role":{"developer":["bin-companion-acme#fragments/tasks","house#mcp/search"]}}"#,
+    );
+    let settings = read_settings(&fs(), dir.path()).unwrap();
+    assert_eq!(
+        settings.companions_within,
+        std::time::Duration::from_millis(500)
+    );
+    assert_eq!(
+        settings.companions_left_out_for("reviewer"),
+        ["acme", "ltk"]
+    );
+    assert!(settings.companions_left_out_for("developer").is_empty());
+    assert_eq!(
+        settings.leave_out_for("developer"),
+        ["bin-companion-acme#fragments/tasks", "house#mcp/search"]
+    );
+    let listed = settings.listing();
+    for name in [
+        "companions.within",
+        "companions.left-out",
+        "leave-out.by-role",
+    ] {
+        let line = listed
+            .iter()
+            .find(|s| s.name == name)
+            .unwrap_or_else(|| panic!("{name}"));
+        assert_eq!(
+            line.file.as_deref(),
+            Some(dir.path().join("config.json").as_path()),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn a_companion_setting_that_says_what_it_may_not_is_an_error_naming_the_key() {
+    let dir = TestDir::new("worker-config-companions-bad");
+    for (key, text) in [
+        ("companions.within", r#"{"companions.within":"soon"}"#),
+        ("companions.within", r#"{"companions.within":3}"#),
+        ("companions.left-out", r#"{"companions.left-out":["acme"]}"#),
+        (
+            "companions.left-out",
+            r#"{"companions.left-out":{"developer":"acme"}}"#,
+        ),
+        (
+            "companions.left-out",
+            r#"{"companions.left-out":{"a/b":["acme"]}}"#,
+        ),
+        (
+            "companions.left-out",
+            r#"{"companions.left-out":{"developer":["a/b"]}}"#,
+        ),
+        (
+            "leave-out.by-role",
+            r#"{"leave-out.by-role":{"developer":["no-hash"]}}"#,
+        ),
+        (
+            "leave-out.by-role",
+            r#"{"leave-out.by-role":{"developer":["house#hooks/x"]}}"#,
+        ),
+        (
+            "leave-out.by-role",
+            r#"{"leave-out.by-role":{"developer":[1]}}"#,
+        ),
+    ] {
+        write(&dir, "config.json", text);
+        let error = read_settings(&fs(), dir.path()).unwrap_err();
+        assert_eq!(error.code(), "worker-config-bad-value", "{text}");
+        assert_eq!(error.parts().1, key, "{text}");
     }
 }

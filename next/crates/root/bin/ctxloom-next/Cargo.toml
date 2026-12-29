@@ -18,6 +18,7 @@ editor-process.workspace = true
 ctxloom-ports.workspace = true
 library.workspace = true
 library-application.workspace = true
+library-vcs.workspace = true
 alerts.workspace = true
 agent-tools.workspace = true
 daemon-app.workspace = true

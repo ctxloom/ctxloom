@@ -17,6 +17,7 @@ use library_application::{Library, Outcome};
 
 use super::apply::{Making, Moment, Moments};
 use super::error::ChangeError;
+use super::history::Versioned;
 use super::intent::{settle, Intent};
 use super::shape::{shape, Lands, Shaped, Touch};
 use super::tell::{listing, Told};
@@ -35,6 +36,8 @@ pub struct Writing<'a> {
     pub moments: &'a dyn Moments,
     /// Where what is done is told: the daemon records it.
     pub told: &'a dyn Told,
+    /// The history of the home library, which ctxloom keeps only where it made the library itself.
+    pub versioned: &'a dyn Versioned,
 }
 
 /// What a use case planned, and nothing of it made.
@@ -207,6 +210,8 @@ impl Writing<'_> {
         let tree = self.tree_of(shaped.lands, app);
         let ops = self.operations();
         let id = uuid::Uuid::now_v7().to_string();
+        let created = matches!(shaped.lands, Lands::Layer(Scope::Home))
+            && !self.fs.exists(&tree).unwrap_or(false);
         let hold = hold(&ops, &tree)?;
         let intent = Intent::of(&id, &tree, shaped.lands, shaped);
         intent.keep(self.fs.as_ref())?;
@@ -231,6 +236,21 @@ impl Writing<'_> {
         let changed = outcome?;
         drop(hold);
         let mut notices = notices;
+        if matches!(shaped.lands, Lands::Layer(Scope::Home)) {
+            let message = format!(
+                "ctxloom: {}",
+                changed
+                    .iter()
+                    .map(|t| t.file.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            );
+            if let Err(why) = self.versioned.made(&tree, created, &changed, &message) {
+                notices.push(format!(
+                    "the history of the home library could not be kept ({why})"
+                ));
+            }
+        }
         match self.told.made(&tree.display().to_string(), &id, &changed) {
             Ok(()) => {
                 self.moments.at(Moment::Told);

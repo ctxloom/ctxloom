@@ -1,0 +1,21 @@
+[package]
+name = "library-vcs"
+version = "0.1.0"
+description = "The history of the home library that ctxloom made itself, in git: one commit for each change, made without running a hook, a filter or a watcher of the repository. A library of anybody else's is never committed to."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+coded-diagnostic.workspace = true
+file-system.workspace = true
+git-cli.workspace = true
+os.workspace = true
+process-env.workspace = true
+
+[dev-dependencies]
+test-dir.workspace = true
+
+[lints]
+workspace = true

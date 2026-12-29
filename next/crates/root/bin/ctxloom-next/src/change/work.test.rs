@@ -14,6 +14,7 @@ use test_dir::TestDir;
 
 use super::*;
 use crate::change::apply::Quiet;
+use crate::change::history::NoHistory;
 use crate::change::shape::Touch;
 use crate::change::tell::{Nobody, Told};
 
@@ -103,6 +104,16 @@ impl Rig {
         moments: &'a dyn Moments,
         told: &'a dyn Told,
     ) -> Writing<'a> {
+        self.with_history(editor, (moments, told), &NoHistory)
+    }
+
+    /// As [`Rig::writing`], with a history that is kept.
+    pub(in crate::change) fn with_history<'a>(
+        &'a self,
+        editor: impl Fn(&str) -> String + Send + Sync + 'static,
+        (moments, told): (&'a dyn Moments, &'a dyn Told),
+        versioned: &'a dyn crate::change::history::Versioned,
+    ) -> Writing<'a> {
         // The type of the fs is a field of the rig's caller: the writing borrows it for as long as it is used.
         Writing {
             fs: Box::leak(Box::new(fs())),
@@ -113,6 +124,7 @@ impl Rig {
             editor: Arc::new(Scripted(Box::new(editor))),
             moments,
             told,
+            versioned,
         }
     }
 

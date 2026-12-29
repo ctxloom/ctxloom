@@ -40,6 +40,7 @@ pub fn sources() -> Vec<(&'static str, &'static str)> {
         content_fs::EN_US,
         config_files::EN_US,
         editor_process::EN_US,
+        library_vcs::EN_US,
     ]
 }
 

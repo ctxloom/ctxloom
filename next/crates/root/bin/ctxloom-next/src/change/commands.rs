@@ -23,6 +23,7 @@ use worker_host::Places;
 
 use super::apply::Quiet;
 use super::error::ChangeError;
+use super::history::Git;
 use super::shape::Touch;
 use super::tell::Told;
 use super::work::{Made, Writing};
@@ -558,6 +559,7 @@ pub fn execute(
         editor,
         moments: &Quiet,
         told,
+        versioned: &Git::new(Arc::clone(fs), Arc::new(crate::real::copy_of(env))),
     };
     let said = run(&writing, command, ask).map_err(boxed)?;
     print(

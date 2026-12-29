@@ -604,9 +604,7 @@ async fn dispatch(cli: Cli, env: &EnvSnapshot, fs: Arc<dyn Fs>) -> Result<ExitCo
         | Command::Bundle { .. }
         | Command::Profile { .. }
         | Command::Role { .. } => {
-            unreachable!(
-                "the agent's commands are run before the runtime, and the person's own just above"
-            )
+            unreachable!("run before the runtime, or above")
         }
     }
 }

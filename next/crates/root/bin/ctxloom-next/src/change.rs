@@ -11,6 +11,7 @@ mod commands;
 mod copy;
 mod door;
 mod error;
+mod history;
 mod intent;
 mod shape;
 mod tell;

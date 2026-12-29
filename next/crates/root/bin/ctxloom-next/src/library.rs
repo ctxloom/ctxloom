@@ -367,6 +367,10 @@ fn check(
     if plan.engine != ENGINE {
         return Err(no("engine", &[ENGINE]));
     }
+    // A role that names no place is refused like one that names a wrong one: neither is taken by accident (RUN-ROLE-PLACE).
+    if row.runtime.is_empty() {
+        return Err(no("runtime", &["host", "container"]));
+    }
     if row.runtime.starts_with("container") {
         return Err(Refusal::NoContainer {
             role: role.to_owned(),

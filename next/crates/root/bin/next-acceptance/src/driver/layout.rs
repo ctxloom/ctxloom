@@ -1,6 +1,6 @@
-//! Where the program under test keeps what a test sets, and what it is called. Everything here is `[inferred]`: the program does
-//! not exist yet, the plan (question 5) recommends roles as JSON files in the data directory, and no document names the
-//! settings' keys. One place, so the program's owner changes a line here and no step.
+//! Where the program under test keeps what a test sets, and what it is called. A role is written under `agents:` of the person's own
+//! library (`library_fixture::write_roles`), as a person writes one; only a role that says "same folder" is still a JSON file of the
+//! data directory, until those files go (the key goes with them). One place, so the program's owner changes a line here and no step.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 /// The program's name in a command line of a scenario (`ctxloom ...` runs this).
 pub const PROGRAM: &str = "ctxloom-next";
 
-/// `[inferred]` The role files: `<data>/roles/<name>.json`.
+/// The role files, which only a role that says "same folder" still has: `<data>/roles/<name>.json`.
 pub fn role_file(data: &Path, name: &str) -> PathBuf {
     data.join("roles").join(format!("{name}.json"))
 }
@@ -64,6 +64,38 @@ impl RoleSpec {
             // not a settings file that holds them; the mode that leaves the prompts off is the same text's `defaultMode`.
             self.permissions.clone().unwrap_or(Value::Null)
         }
+    }
+
+    /// Whether the role is a JSON file of the data directory (it says "same folder", which `agents:` has no key for) and not an entry of
+    /// `agents:`.
+    pub fn is_json_file(&self) -> bool {
+        self.same_folder
+    }
+
+    /// The role's entry under `agents:`: its engine, the place it runs, its model and its permissions. What `agents:` cannot say is not
+    /// written: the program (`claude`, found by the path of the test home) and "same folder".
+    pub fn agents_entry(&self) -> String {
+        let mut entry = format!("  {}:\n    engine: claude-code\n", self.name);
+        let profiles = if self.guidance.is_empty() {
+            "[]".to_owned()
+        } else {
+            format!("[{}]", self.name)
+        };
+        entry.push_str(&format!("    profiles: {profiles}\n"));
+        if self.container {
+            entry.push_str("    runtime:\n      use: container-rootless\n");
+        } else if !self.no_place {
+            entry.push_str("    runtime: host\n");
+        }
+        entry.push_str(&format!(
+            "    engines:\n      claude-code:\n        model: {}\n",
+            self.model
+        ));
+        let permissions = self.settings();
+        if !permissions.is_null() {
+            entry.push_str(&format!("        permissions: {permissions}\n"));
+        }
+        entry
     }
 
     /// `[inferred]` The JSON of the role file. The program's own permission words (`settings`) are claude's: the mode that leaves

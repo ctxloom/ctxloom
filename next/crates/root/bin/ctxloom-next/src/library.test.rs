@@ -348,3 +348,41 @@ fn test_a_runner_reads_the_home_layer_the_daemon_read_whatever_its_own_home_is()
         .items("homey", &folder, &Default::default())
         .is_some());
 }
+
+#[test]
+fn test_a_role_that_does_not_say_where_its_agent_runs_is_refused_naming_the_key() {
+    let dir = TestDir::new("library-no-place");
+    let folder = project(
+        dir.path(),
+        "  scribe:\n    engine: claude-code\n    profiles: [writing]\n",
+    );
+    match admitted(&libraries(dir.path()), "scribe", &folder, false) {
+        Err(Refusal::RoleInvalid { key, allowed, .. }) => {
+            assert_eq!(key, "agents.scribe.runtime");
+            assert_eq!(allowed, ["host", "container"]);
+        }
+        other => panic!(
+            "not refused as a role that does not name its place: {:?}",
+            other.err()
+        ),
+    }
+}
+
+#[test]
+fn test_a_role_of_the_persons_own_layer_is_admitted_with_the_guidance_of_its_profile() {
+    let dir = TestDir::new("library-person");
+    // The project has the profile (its bundle); the role is the person's, in the home library's own `config.yaml`.
+    let folder = project(dir.path(), SCRIBE);
+    fs().remove_file(&folder.join(".ctxloom/config.yaml"))
+        .unwrap();
+    put(
+        &dir.path().join("account/.ctxloom/library/config.yaml"),
+        &format!("schema_version: 10\nagents:\n{SCRIBE}"),
+    );
+    let got = match admitted(&libraries(dir.path()), "scribe", &folder, false) {
+        Ok(Found::Yes(got)) => got,
+        Ok(Found::No { roles }) => panic!("not found among {roles:?}"),
+        Err(refused) => panic!("{refused:?}"),
+    };
+    assert!(got.guidance.contains("TONE-BODY"), "{}", got.guidance);
+}

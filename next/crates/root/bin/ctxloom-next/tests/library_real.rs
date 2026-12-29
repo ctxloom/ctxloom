@@ -56,27 +56,27 @@ fn a_real_agent_names_the_fragments_it_was_given_and_gets_an_edited_one_under_th
     world.d.real_agent = true;
     // No title is asked of a model: this probe spends its turns on the question alone.
     world.set_setting("title.model", "");
-    world.library.model = Some(MODEL.to_owned());
-    world.library.fragment(
+    world.d.library.model = Some(MODEL.to_owned());
+    world.d.library.fragment(
         "house",
         "naming",
         "Naming: call every variable after what it holds. The code word of this fragment is NAMING-ORIGINAL-71.",
     );
-    world.library.fragment(
+    world.d.library.fragment(
         "house",
         "errors",
         "Errors: say what failed and what to do next. The code word of this fragment is ERRORS-83.",
     );
-    world.library.fragment(
+    world.d.library.fragment(
         "extra",
         "speed",
         "Speed: measure before you change. The code word of this fragment is SPEED-95.",
     );
-    world.library.role("scribe", &["house", "extra"]);
+    world.d.library.role("scribe", &["house", "extra"]);
     world.d.ensure_project();
     world.role("scribe");
     world.d.library_roles.push("scribe".to_owned());
-    world.library.write(&world.d.project);
+    world.d.library.write(&world.d.project);
     let orchestrator = world.some_orchestrator().expect("an orchestrator");
     world.name_worker(CHILD);
     let order = json!({"op":"mcp","server":"","tool":"child_launch","args":{"role":"scribe","task":"Reply only READY."},"label":"launch"});

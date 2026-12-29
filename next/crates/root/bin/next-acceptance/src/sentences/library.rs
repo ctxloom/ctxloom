@@ -25,7 +25,7 @@ impl World {
         if !self.d.library_roles.iter().any(|r| r == role) {
             self.d.library_roles.push(role.to_owned());
         }
-        self.library.write(&self.d.project);
+        self.d.library.write(&self.d.project);
         Ok(())
     }
 
@@ -93,12 +93,12 @@ fn start_own(w: &mut World, role: &str) -> Check {
 
 fn edit(w: &mut World, fragment: &str) -> Check {
     let text = edited_text_of(fragment);
-    for (_, fragments) in &mut w.library.bundles {
+    for (_, fragments) in &mut w.d.library.bundles {
         for f in fragments.iter_mut().filter(|f| f.name == fragment) {
             f.text = text.clone();
         }
     }
-    w.library.write(&w.d.project);
+    w.d.library.write(&w.d.project);
     Ok(())
 }
 
@@ -120,16 +120,17 @@ fn given(t: &mut Vec<Sentence>) {
                 a.get(4).to_owned(),
                 a.get(5).to_owned(),
             );
-            w.library = Default::default();
+            w.d.library = Default::default();
             for name in [first, second] {
-                w.library.fragment("house", name, &text_of(name));
+                w.d.library.fragment("house", name, &text_of(name));
             }
-            if let Some((_, fragments)) = w.library.bundles.iter_mut().find(|(n, _)| n == "house") {
+            if let Some((_, fragments)) = w.d.library.bundles.iter_mut().find(|(n, _)| n == "house")
+            {
                 for f in fragments.iter_mut().filter(|f| f.name == premised) {
                     f.premise = Some(premise.clone());
                 }
             }
-            w.library.role(role, &["house"]);
+            w.d.library.role(role, &["house"]);
             w.write_library(role)
         },
     );
@@ -138,9 +139,9 @@ fn given(t: &mut Vec<Sentence>) {
         r#"(a project under version control|a project whose version control ignores "\.ctxloom"|a project without version control) with a role @Q that has the fragment @Q"#,
         |w, a| {
             let (kind, role, fragment) = (a.get(1).to_owned(), a.get(2), a.get(3));
-            w.library = Default::default();
-            w.library.fragment("house", fragment, &text_of(fragment));
-            w.library.role(role, &["house"]);
+            w.d.library = Default::default();
+            w.d.library.fragment("house", fragment, &text_of(fragment));
+            w.d.library.role(role, &["house"]);
             w.write_library(role)?;
             project_kind(w, &kind)
         },
@@ -163,9 +164,10 @@ fn given(t: &mut Vec<Sentence>) {
         r#"Alice's own worker @Q in a project whose role @Q has the fragment @Q"#,
         |w, a| {
             let (role, fragment) = (a.get(2).to_owned(), a.get(3).to_owned());
-            w.library = Default::default();
-            w.library.fragment("house", &fragment, &text_of(&fragment));
-            w.library.role(&role, &["house"]);
+            w.d.library = Default::default();
+            w.d.library
+                .fragment("house", &fragment, &text_of(&fragment));
+            w.d.library.role(&role, &["house"]);
             w.write_library(&role)?;
             w.commit_all("the library")?;
             start_own(w, &role)
@@ -175,12 +177,12 @@ fn given(t: &mut Vec<Sentence>) {
         t,
         r#"the bundle @Q with the fragments @Q and @Q, and the bundle @Q with the fragment @Q"#,
         |w, a| {
-            w.library = Default::default();
+            w.d.library = Default::default();
             for (bundle, fragment) in [(1, 2), (1, 3), (4, 5)] {
                 let (bundle, fragment) = (a.get(bundle).to_owned(), a.get(fragment).to_owned());
                 // The same fragment name in two bundles has a text of its own in each.
                 let text = format!("{}-IN-{}", text_of(&fragment), bundle.to_uppercase());
-                w.library.fragment(&bundle, &fragment, &text);
+                w.d.library.fragment(&bundle, &fragment, &text);
             }
             Ok(())
         },
@@ -189,9 +191,9 @@ fn given(t: &mut Vec<Sentence>) {
         t,
         r#"a role @Q with a profile that names both bundles"#,
         |w, a| {
-            let names: Vec<String> = w.library.bundles.iter().map(|(n, _)| n.clone()).collect();
+            let names: Vec<String> = w.d.library.bundles.iter().map(|(n, _)| n.clone()).collect();
             let names: Vec<&str> = names.iter().map(String::as_str).collect();
-            w.library.role(a.get(1), &names);
+            w.d.library.role(a.get(1), &names);
             w.write_library(a.get(1))
         },
     );
@@ -199,12 +201,12 @@ fn given(t: &mut Vec<Sentence>) {
         t,
         r#"a role @Q with the fragments @Q, whose text has @Q in the middle, and @Q"#,
         |w, a| {
-            w.library = Default::default();
+            w.d.library = Default::default();
             let middle = a.get(3).to_owned();
-            w.library
+            w.d.library
                 .fragment("house", a.get(2), &format!("BEFORE {middle} AFTER"));
-            w.library.fragment("house", a.get(4), &text_of(a.get(4)));
-            w.library.role(a.get(1), &["house"]);
+            w.d.library.fragment("house", a.get(4), &text_of(a.get(4)));
+            w.d.library.role(a.get(1), &["house"]);
             w.write_library(a.get(1))
         },
     );
@@ -304,13 +306,13 @@ fn trust_given(t: &mut Vec<Sentence>) {
         t,
         r#"a cloned project that Alice does not trust, whose role @Q brings a hook and the server @Q"#,
         |w, a| {
-            w.library = Default::default();
-            w.library.fragment("house", "naming", &text_of("naming"));
-            w.library.role(a.get(1), &["house"]);
+            w.d.library = Default::default();
+            w.d.library.fragment("house", "naming", &text_of("naming"));
+            w.d.library.role(a.get(1), &["house"]);
             // What they would run is a command that leaves a mark: a mark that is there means that it ran.
             let mark = |what: &str| w.d.test.join(format!("ran-{what}")).display().to_string();
-            w.library.hook = Some(("touch".to_owned(), mark("hook")));
-            w.library.server = Some((a.get(2).to_owned(), "touch".to_owned(), mark("server")));
+            w.d.library.hook = Some(("touch".to_owned(), mark("hook")));
+            w.d.library.server = Some((a.get(2).to_owned(), "touch".to_owned(), mark("server")));
             w.write_library(a.get(1))?;
             w.library_before = files_of(&w.d.project);
             Ok(())

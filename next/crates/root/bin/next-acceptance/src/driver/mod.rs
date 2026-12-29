@@ -160,6 +160,8 @@ pub struct Driver {
     pub roles: Vec<RoleSpec>,
     /// Roles that the project's library has, and no file of the data directory: nothing is written for them there, or it would count first.
     pub library_roles: Vec<String>,
+    /// The project's library, as a scenario about guidance sets it: written under the project before a program runs.
+    pub library: crate::library_fixture::Fixture,
     /// The program that a role names as `claude` is the real one: the stand-in of the model that ctxloom asks for itself is not put first on
     /// the path (for a probe that spends real turns).
     pub real_agent: bool,
@@ -233,6 +235,7 @@ impl Driver {
             settings: BTreeMap::new(),
             roles: Vec::new(),
             library_roles: Vec::new(),
+            library: crate::library_fixture::Fixture::default(),
             real_agent: false,
             commands: 0,
             started_pids: Vec::new(),
@@ -403,23 +406,33 @@ impl Driver {
         std::fs::create_dir_all(&self.guidance_dir).expect("guidance folder");
         self.write_model_wrapper();
         for role in &self.roles {
-            self.write_wrapper(&role.name);
+            if role.is_json_file() {
+                self.write_wrapper(&role.name);
+            }
             for (i, text) in role.guidance.iter().enumerate() {
                 // Written whole or not at all: the runner reads these files while a step changes them, and a half-written one is no change.
+                if role.is_json_file() {
+                    write_whole(
+                        &self.guidance_dir.join(format!("{}-{i}.md", role.name)),
+                        text,
+                    );
+                }
+            }
+            if role.is_json_file() {
                 write_whole(
-                    &self.guidance_dir.join(format!("{}-{i}.md", role.name)),
-                    text,
+                    &layout::role_file(&self.data, &role.name),
+                    &role.json(&self.guidance_dir).to_string(),
                 );
-            }
-            if self.library_roles.contains(&role.name) {
+            } else {
                 let _ = std::fs::remove_file(layout::role_file(&self.data, &role.name));
-                continue;
             }
-            write_whole(
-                &layout::role_file(&self.data, &role.name),
-                &role.json(&self.guidance_dir).to_string(),
-            );
         }
+        crate::library_fixture::write_roles(
+            &self.home,
+            &self.project,
+            &self.roles,
+            &self.library_roles,
+        );
         let settings: serde_json::Map<String, serde_json::Value> = self
             .settings
             .iter()

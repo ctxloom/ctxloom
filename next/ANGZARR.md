@@ -54,7 +54,7 @@ connection (`ping`; a flush proves nothing) -> `ready`. **Shutdown**: `stop.fire
 **Reconnect** (all proved, `pin-node/tests/proof.rs`): nothing resumes at a start.
 - The SENDER owns what it sent while the receiver was dead. A direct call fails at once, `ANGZARR_REASON_HANDLER_UNAVAILABLE cause=transport` ("no responders"): its caller sends again under the same id; nothing is held.
   A policy's or reactor's send to a target that is away (not reachable, stopping, overloaded, its store or upcaster unreachable) is NO failure of its event since angzarr `d6363c09`:
-  the event is held, tried again with growing pauses (1 s, each 1.6 times the one before, at most 120 s), raises its alert once the few quick tries are spent, and
+  the event is held, tried again with growing pauses (1 s, each 1.6 times the one before, at most 120 s; ours at most 3 s, `put_back::HELD_RETRY`), raises its alert once the few quick tries are spent, and
   leaves no dead letter, in a quiet stream too (nothing is "quiet" while it waits). When the target is back it is sent by itself: nothing is put back.
   A target that was given the message and failed is a failure as before: a dead letter. Dead letters that an older store holds (from before `d6363c09`) are put back by
   `app.put_back(&(), Some(Which::Handler("policy-to-run".into())))` (`None` is refused), which the daemon still calls at its start and when it learns a runner is back,

@@ -85,6 +85,10 @@ pub fn vet(bytes: &[u8]) -> Result<Vetted, ChangeError> {
         archive::unpack(bytes, &limits).map_err(|e| refused_archive(crate::messages::say(&e)))?;
     let name = unpacked.top.clone();
     may_be_made(&name)?;
+    // A bundle of ctxloom's own name would hide it, with no word: a copy of it in the project (`bundle copy`) is the way.
+    if library::builtin::files(&name).is_some() {
+        return Err(ChangeError::BuiltIn { name });
+    }
     if let Some(long) = unpacked.entries.iter().find(|e| e.path.len() > MAX_PATH) {
         return Err(ChangeError::ArchiveBadPath {
             path: plain::line(&long.path),

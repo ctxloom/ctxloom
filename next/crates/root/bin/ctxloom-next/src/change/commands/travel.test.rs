@@ -504,6 +504,20 @@ fn test_an_import_of_a_kept_name_writes_nothing() {
     assert_eq!(files_in(&other), before);
 }
 
+#[test]
+fn test_an_import_named_like_a_bundle_of_ctxloom_is_refused_and_writes_nothing() {
+    let rig = rig("travel-import-builtin");
+    let other = other_project(&rig);
+    let archive = rig.dir.path().join("own.zip");
+    std::fs::write(&archive, packed("ctxloom", &house())).unwrap();
+    let before = files_in(&other);
+
+    let refused = import_into(&rig, &other, &archive, (false, true));
+
+    assert!(matches!(refused, Err(ChangeError::BuiltIn { ref name }) if name == "ctxloom"));
+    assert_eq!(files_in(&other), before);
+}
+
 /// The program is killed at the `n`th moment that it reaches, counted from zero over the whole command.
 struct DiesAtNth {
     n: usize,

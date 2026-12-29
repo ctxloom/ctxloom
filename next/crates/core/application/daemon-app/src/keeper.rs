@@ -266,12 +266,14 @@ impl Keeper {
                 _ => None,
             })
             .ok_or_else(|| unavailable("the worker wished no run"))?;
+        // What the role brings is the library's as it is now; where that is not what the worker was opened with, the person is told.
+        let changed = crate::items::changed_since(&stored.items, &admitted.items);
         let opened = Opened {
             name: worker.to_owned(),
             run: wished.run,
             admitted: admitted.clone(),
             loadout: loadout_of(&admitted, &facts),
-            notice: admitted.notes.clone(),
+            notice: [admitted.notes.clone(), changed].concat(),
         };
         // [inferred] A child goes on in the background, as a child: the daemon starts its runner on pipes, and no terminal is given
         // an order. A worker of a person goes on in the terminal that asked.

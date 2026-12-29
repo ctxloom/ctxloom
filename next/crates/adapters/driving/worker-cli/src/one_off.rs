@@ -91,6 +91,10 @@ pub(crate) async fn run(
             plain::line(role)
         ));
     }
+    // What the role brings that is held back, or not given, is said here as at any start: on the error channel, never in the answer.
+    for note in &started.notes {
+        notes.push_str(&format!("note: {}\n", plain::line(note)));
+    }
     let end = ctx.runner.run_one_off(order)?;
     Ok(outcome(ctx, end, notes).await)
 }

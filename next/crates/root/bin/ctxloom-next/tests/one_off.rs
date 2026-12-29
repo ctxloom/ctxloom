@@ -176,3 +176,36 @@ fn an_empty_standard_input_and_one_over_the_limit_are_refused_with_a_sentence_an
     // Nothing was started: no agent of the request ever began.
     assert!(world.agent(AGENT).events_of("start").is_empty());
 }
+
+#[test]
+fn a_one_off_request_says_at_its_start_what_the_project_holds_back_and_what_it_gives() {
+    let mut world = World::new();
+    world.d.library.fragment("house", "naming", "NAMING");
+    world
+        .d
+        .library
+        .servers
+        .push(("house".to_owned(), "search".to_owned()));
+    world.d.library.role("default", &["house"]);
+    world.d.ensure_project();
+    world.role("default");
+    world.d.library_roles.push("default".to_owned());
+    world.d.library.write(&world.d.project);
+    world.plan(AGENT)["held"] = json!(true);
+    world.flush_plan(AGENT).expect("planned");
+    world
+        .start_cmd(r#"ctxloom run --one-shot "check the tests""#)
+        .expect("started");
+    world.wait_event(AGENT, "turn-begun", 1).expect("in a turn");
+    answers(&world, "the tests pass");
+    let ran = world.started[0].wait();
+    assert_eq!(ran.stdout, "the tests pass\n", "{}", ran.said());
+    // The project is not trusted: the server is held back and named, and the answer alone is on the standard output.
+    assert!(
+        ran.stderr.contains("note: ")
+            && ran.stderr.contains("server search")
+            && ran.stderr.contains("held back"),
+        "{}",
+        ran.stderr
+    );
+}

@@ -146,6 +146,15 @@ impl Answerer {
         ) {
             loadout.guidance = admitted.guidance;
             loadout.fragments = admitted.fragments;
+            // A start after a crash or a clear goes on with what the role brings now. Nobody is at a terminal to be told, so it is said in
+            // the daemon's log, by item and never by content.
+            for line in crate::items::changed_since(&loadout.items, &admitted.items) {
+                self.core
+                    .work
+                    .outside
+                    .log
+                    .line(&format!("{worker} starts again, and {line}"));
+            }
             loadout.items = admitted.items.iter().map(crate::items::record).collect();
             loadout.trusted = admitted.trusted;
         }

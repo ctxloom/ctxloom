@@ -287,6 +287,44 @@ impl Libraries {
         Ok(switch)
     }
 
+    /// The folders of `hooks/` in the bundles that the role's profiles name whose name is no moment of ctxloom (a program's own word, say
+    /// `PreToolUse`): nothing in them is read, and whoever wrote them believes to have hooks.
+    fn hook_folder_notes(&self, materials: &Materials) -> Vec<String> {
+        let catalog = &materials.catalog;
+        let mut notes: Vec<String> = Vec::new();
+        for written in materials.profiles.iter().flat_map(|p| &p.bundles) {
+            if library::refs::item_selector(written).is_some() {
+                continue;
+            }
+            let Ok(entry) = catalog.lookup(written) else {
+                continue;
+            };
+            let Some(bundle_dir) = Path::new(&entry.manifest_path).parent() else {
+                continue;
+            };
+            let Ok(folders) = self.fs().read_dir(&bundle_dir.join("hooks")) else {
+                continue;
+            };
+            let mut unknown: Vec<String> = folders
+                .into_iter()
+                .filter(|f| f.kind == file_system::Kind::Dir)
+                .filter_map(|f| f.name.to_str().map(str::to_owned))
+                .filter(|name| !library::model::HOOK_EVENTS.contains(&name.as_str()))
+                .collect();
+            unknown.sort();
+            for name in unknown {
+                notes.push(format!(
+                    "the bundle {} has hooks in the folder {name}, which is not a moment of ctxloom ({}): they are not given",
+                    entry.name,
+                    library::model::HOOK_EVENTS.join(", ")
+                ));
+            }
+        }
+        notes.sort();
+        notes.dedup();
+        notes
+    }
+
     /// What the role's profiles deny the agent. A program that cannot carry the denial loses a guard: the start is refused, unless the
     /// person's own settings allow that for this role, and then it is said at the start.
     fn denials(
@@ -436,6 +474,7 @@ impl Libraries {
         let (permissions, role_body, mut notes) = check(role, &file, row, &plan, held)?;
         notes.extend(self.denials(role, &file, &materials, allowed_guards)?);
         notes.extend(crate::gives::profile_hook_notes(&materials, ENGINE));
+        notes.extend(self.hook_folder_notes(&materials));
         notes.extend(self.held_back_notes(&library, &plan, trust));
         // A yes that was said to the project as it is, and not to the files of the folder where the agent works.
         if !trust && working.is_some() && self.trusts(folder, home, trusted) {

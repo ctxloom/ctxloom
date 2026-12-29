@@ -1170,3 +1170,44 @@ fn trusted_for(libraries: &Libraries, folder: &Path) -> worker_config::TrustedPr
         folder: String::new(),
     }
 }
+
+#[test]
+fn test_a_profile_hook_with_a_key_that_nothing_reads_and_one_that_cannot_be_read_are_named_at_the_start(
+) {
+    let dir = TestDir::new("library-unread-hooks");
+    let folder = bringing(dir.path());
+    put(
+        &folder.join(".ctxloom/content/bundles/v2/project/profiles/writing.yaml"),
+        "bundles: [project]\nhooks:\n  unified:\n    pre_tool:\n      - command: guard\n        timeoutt: 3\n      - command: other\n        tool: nosuch\n",
+    );
+    let Ok(Found::Yes(got)) = admitted(&libraries(dir.path()), "scribe", &folder, false) else {
+        panic!("refused");
+    };
+    let said = got.notes.join("\n");
+    assert!(
+        said.contains("timeoutt") && said.contains("hooks.unified.pre_tool[0]"),
+        "the key that nothing reads: {said}"
+    );
+    assert!(
+        said.contains("hooks.unified.pre_tool[1]") && said.contains("cannot be read"),
+        "the hook that cannot be read: {said}"
+    );
+}
+
+#[test]
+fn test_a_hook_in_a_folder_that_is_no_moment_of_ctxloom_is_not_given_and_the_start_says_so() {
+    let dir = TestDir::new("library-hook-folder");
+    let folder = bringing(dir.path());
+    put(
+        &folder.join(".ctxloom/content/bundles/v2/project/hooks/PreToolUse/no-push.yaml"),
+        "command: guard\n",
+    );
+    let Ok(Found::Yes(got)) = admitted(&libraries(dir.path()), "scribe", &folder, false) else {
+        panic!("refused");
+    };
+    let said = got.notes.join("\n");
+    assert!(
+        said.contains("PreToolUse") && said.contains("not a moment") && said.contains("not given"),
+        "{said}"
+    );
+}

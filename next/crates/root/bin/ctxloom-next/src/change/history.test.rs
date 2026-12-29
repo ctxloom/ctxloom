@@ -85,7 +85,7 @@ fn test_a_home_library_that_ctxloom_made_is_committed_to_once_for_each_change_by
 fn test_a_home_library_in_a_repository_of_alice_s_own_is_not_committed_to() {
     let rig = rig("change-history-theirs");
     let tree = config_files::home_library(rig.dir.path());
-    put(&tree.join("config.yaml"), "schema_version: 10\n");
+    put(&tree.join("config.yaml"), "schema_version: 11\n");
     git(&tree, &["init", "--quiet", "--initial-branch=main"]);
     git(&tree, &["add", "-A"]);
     git(&tree, &["commit", "--quiet", "-m", "alice's"]);

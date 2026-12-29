@@ -37,6 +37,9 @@ pub(in crate::change) fn read(path: &Path) -> Option<String> {
         .map(|bytes| String::from_utf8(bytes).unwrap())
 }
 
+/// The same project's configuration at the generation that this build writes.
+pub(in crate::change) const CONFIG11: &str = "schema_version: 11\nagents:\n  scribe:\n    engine:\n      use: claude-code\n    profiles: [writing]\n    runtime:\n      use: host\n";
+
 const CONFIG: &str = "schema_version: 10\nagents:\n  scribe:\n    engine: claude-code\n    profiles: [writing]\n    runtime: host\n";
 
 /// What the person's editor does with the text it is handed: the new text.
@@ -302,6 +305,7 @@ fn test_a_profile_is_created_edited_and_removed() {
 fn test_a_role_is_created_edited_and_removed_in_the_configuration() {
     let rig = rig("change-work-role");
     let config = rig.app.join("config.yaml");
+    put(&config, CONFIG11);
 
     let created = rig
         .writing(|t| t.to_string(), &Quiet)
@@ -334,7 +338,7 @@ fn test_a_role_is_created_edited_and_removed_in_the_configuration() {
 fn test_a_change_of_the_homes_configuration_lands_in_the_home_library() {
     let rig = rig("change-work-home");
     let home_config = config_files::home_library(rig.dir.path()).join("config.yaml");
-    put(&home_config, "schema_version: 10\n");
+    put(&home_config, "schema_version: 11\n");
 
     let made = rig
         .writing(|t| t.to_string(), &Quiet)
@@ -421,6 +425,7 @@ fn trusted_now(rig: &Rig) -> Vec<worker_config::TrustedProject> {
 #[test]
 fn test_a_change_that_alters_what_the_project_would_run_asks_for_the_yes_again() {
     let rig = rig("change-work-trust");
+    put(&rig.app.join("config.yaml"), CONFIG11);
     let home = rig.dir.path().join("home");
     let trusted = trusted_now(&rig);
     assert!(rig.libraries.trusts(&rig.project, &home, &trusted));
@@ -671,4 +676,45 @@ fn test_a_change_that_was_refused_is_not_told() {
 
     assert!(refused.is_err());
     assert_eq!(spy.made(), Vec::<String>::new());
+}
+
+#[test]
+fn test_a_file_of_an_older_version_keeps_its_version_and_what_it_cannot_hold_is_refused_with_the_reason(
+) {
+    let rig = rig("change-work-version");
+    let config = rig.app.join("config.yaml");
+    let before = read(&config).unwrap();
+    assert!(before.contains("schema_version: 10"));
+
+    let refused = rig
+        .writing(|t| t.to_string(), &Quiet)
+        .change(|library, flags| {
+            library.agent_write(
+                flags,
+                "checker",
+                &AgentRequest {
+                    engine: Some("claude-code".into()),
+                    ..AgentRequest::default()
+                },
+                false,
+            )
+        })
+        .err()
+        .unwrap();
+
+    assert!(
+        matches!(&refused, ChangeError::Refused { why } if why.contains("format version 10") && why.contains("needs version 11")),
+        "{refused:?}"
+    );
+    assert_eq!(read(&config).unwrap(), before, "the file is as it was");
+
+    // What the older form holds is written, and the version stays.
+    rig.writing(|t| t.to_string(), &Quiet)
+        .change(|library, flags| library.agent_remove(flags, "scribe", true))
+        .unwrap();
+    let after = read(&config).unwrap();
+    assert!(
+        after.contains("schema_version: 10") && !after.contains("scribe"),
+        "{after}"
+    );
 }

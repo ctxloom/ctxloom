@@ -161,6 +161,7 @@ impl Writing<'_> {
         };
         let (library, recorder) = library
             .with_builtins()
+            .keeping_format()
             .with_words(Arc::new(|d| crate::messages::say(d)))
             .with_write_ports(ports)
             .recording();

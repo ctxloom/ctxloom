@@ -50,7 +50,7 @@ fn rig(name: &str) -> Rig {
     let app = dir.path().join("project/.ctxloom");
     write(
         &app.join("config.yaml"),
-        "schema_version: 10\nagents:\n  scribe:\n    engine: claude-code\n    profiles: [writing]\n    runtime: host\n",
+        "schema_version: 11\nagents:\n  scribe:\n    engine:\n      use: claude-code\n    profiles: [writing]\n    runtime:\n      use: host\n",
     );
     let bundle = app.join("content/bundles/v2/house");
     write(

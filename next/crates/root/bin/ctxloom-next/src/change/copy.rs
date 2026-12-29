@@ -3,7 +3,7 @@
 //! role's entry set again under the new name in the configuration it stands in.
 //! `[inferred]` The design names a copy only of a bundle (LIB-NAME-001); the others are made the same way.
 
-use library::write::section::{section, set_section, stamped, upgraded};
+use library::write::section::{section, set_section, stamped};
 
 use super::error::ChangeError;
 use super::shape::{bundle_path, content_id, Lands, Shaped, Step, CONFIG};
@@ -85,7 +85,7 @@ impl Writing<'_> {
         let held = self.fs.read(&tree.join(CONFIG)).unwrap_or_default();
         let original = String::from_utf8_lossy(&held).into_owned();
         let broken = |e: &dyn std::fmt::Display| refused(format!("{CONFIG}: {e}"));
-        let text = upgraded(&original).map_err(|e| broken(&e))?;
+        let text = original.clone();
         let mut agents = section(&text, "agents")
             .map_err(|e| broken(&e))?
             .ok_or_else(|| refused(format!("{from}: this configuration has no roles")))?;

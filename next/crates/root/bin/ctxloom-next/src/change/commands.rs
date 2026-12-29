@@ -23,6 +23,7 @@ use worker_host::Places;
 use super::apply::Quiet;
 use super::error::ChangeError;
 use super::shape::Touch;
+use super::tell::Told;
 use super::work::{Made, Writing};
 use crate::error::{boxed, Failure, NextError};
 use crate::real::libraries_of;
@@ -419,7 +420,7 @@ pub fn execute(
     command: Command,
     json: bool,
     (fs, places, env): (&Arc<dyn Fs>, &Places, &EnvSnapshot),
-    folder: &Path,
+    (folder, told): (&Path, &dyn Told),
 ) -> Result<ExitCode, Failure> {
     let settings = worker_config::read_settings(fs.as_ref(), places.root()).map_err(boxed)?;
     let libraries = libraries_of(fs, env, "");
@@ -445,6 +446,7 @@ pub fn execute(
         environ,
         editor,
         moments: &Quiet,
+        told,
     };
     let said = run(&writing, command).map_err(boxed)?;
     print(

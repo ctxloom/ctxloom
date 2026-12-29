@@ -28,6 +28,8 @@ pub enum Moment {
     Made(usize),
     /// Every step is made and the trash slot is not yet purged.
     Stepped,
+    /// The daemon has been told of the change, and the intent is not yet taken away.
+    Told,
 }
 
 /// Where the moments are told.

@@ -15,10 +15,11 @@ use file_system::Fs;
 use library_application::write::WritePorts;
 use library_application::{Library, Outcome};
 
-use super::apply::{Making, Moments};
+use super::apply::{Making, Moment, Moments};
 use super::error::ChangeError;
 use super::intent::{settle, Intent};
 use super::shape::{shape, Lands, Shaped, Touch};
+use super::tell::{listing, Told};
 use crate::library::Libraries;
 
 /// Where a change is made and by what it is read.
@@ -32,6 +33,8 @@ pub struct Writing<'a> {
     pub environ: Vec<(String, String)>,
     pub editor: Arc<dyn Editor>,
     pub moments: &'a dyn Moments,
+    /// Where what is done is told: the daemon records it.
+    pub told: &'a dyn Told,
 }
 
 /// What a change came to.
@@ -58,9 +61,11 @@ impl Writing<'_> {
         }
     }
 
-    /// What earlier commands left cut short, made good, in the trees that this one may change.
-    pub fn settle(&self, app: &Path) -> Result<(), ChangeError> {
+    /// What earlier commands left cut short, made good, in the trees that this one may change; and told, where the change had been made
+    /// and the daemon not told. What cannot be told yet is said, and stays for the next use.
+    pub fn settle(&self, app: &Path) -> Result<Vec<String>, ChangeError> {
         let ops = self.operations();
+        let mut said = Vec::new();
         for tree in [app.to_path_buf(), home_library(self.home)] {
             if Intent::pending(self.fs.as_ref(), &tree).is_empty() {
                 continue;
@@ -74,11 +79,35 @@ impl Writing<'_> {
                     request_id: &intent.id,
                     moments: self.moments,
                 };
-                settle(&making, &intent)?;
-                intent.drop_it(self.fs.as_ref());
+                let settled = settle(&making, &intent)?;
+                if !settled.made {
+                    intent.drop_it(self.fs.as_ref());
+                    continue;
+                }
+                let library = tree.display().to_string();
+                match self.told.made(&library, &intent.id, &intent.touches) {
+                    Ok(()) => intent.drop_it(self.fs.as_ref()),
+                    Err(why) => said.push(not_told(&why)),
+                }
             }
         }
-        Ok(())
+        Ok(said)
+    }
+
+    /// The libraries that this command may change, as they are now: whatever differs from what the daemon holds was changed by somebody
+    /// else. Said, not failed, when the daemon cannot be told.
+    fn looked(&self, app: &Path) -> Vec<String> {
+        let mut said = Vec::new();
+        for tree in [app.to_path_buf(), home_library(self.home)] {
+            let files = listing(self.fs.as_ref(), &tree);
+            if files.is_empty() {
+                continue;
+            }
+            if let Err(why) = self.told.looked(&tree.display().to_string(), &files) {
+                said.push(not_told(&why));
+            }
+        }
+        said
     }
 
     /// The `.ctxloom` of the folder's library, after what earlier commands left cut short is made good.
@@ -90,6 +119,7 @@ impl Writing<'_> {
                 folder: self.folder.display().to_string(),
             })?;
         self.settle(&app)?;
+        self.looked(&app);
         Ok(app)
     }
 
@@ -104,7 +134,8 @@ impl Writing<'_> {
             .ok_or_else(|| ChangeError::NoLibrary {
                 folder: self.folder.display().to_string(),
             })?;
-        self.settle(&app)?;
+        let mut said = self.settle(&app)?;
+        said.extend(self.looked(&app));
         let ports = WritePorts {
             user: Arc::new(UserFilesFs::new(Arc::clone(self.fs))),
             scaffold: Arc::new(ScaffoldFs::new(
@@ -118,10 +149,11 @@ impl Writing<'_> {
             .with_write_ports(ports)
             .recording();
         let Outcome { result, notices } = use_case(&library, &Flags::default());
-        let notices: Vec<String> = notices
+        let mut notices: Vec<String> = notices
             .iter()
             .map(|notice| worker_cli::plain::line(&library.say(notice)))
             .collect();
+        notices.extend(said);
         let value = result.map_err(|error| ChangeError::Refused {
             why: worker_cli::plain::line(&library.say(&error)),
         })?;
@@ -170,8 +202,16 @@ impl Writing<'_> {
             }
         }
         let changed = outcome?;
-        intent.drop_it(self.fs.as_ref());
         drop(hold);
+        let mut notices = notices;
+        match self.told.made(&tree.display().to_string(), &id, &changed) {
+            Ok(()) => {
+                self.moments.at(Moment::Told);
+                intent.drop_it(self.fs.as_ref());
+            }
+            // The change is made, and its intent stays: the next use tells it again.
+            Err(why) => notices.push(not_told(&why)),
+        }
         Ok(Made {
             value,
             notices,
@@ -184,6 +224,11 @@ impl Writing<'_> {
 #[cfg(test)]
 #[path = "work.test.rs"]
 pub(in crate::change) mod tests;
+
+/// What is said when the daemon could not be told of a change that was made.
+fn not_told(why: &str) -> String {
+    format!("the daemon was not told of a change to the library ({why}); it is made, and is told at the next use")
+}
 
 /// The id of the file now (empty: none).
 fn measure_now(fs: &dyn Fs, tree: &Path, file: &str) -> String {

@@ -9,12 +9,15 @@
 mod apply;
 mod commands;
 mod copy;
+mod door;
 mod error;
 mod intent;
 mod shape;
+mod tell;
 mod work;
 
 pub use commands::{execute, Command, FragmentChange, ProfileChange, RoleChange};
+pub use door::ByDoor;
 
 #[cfg(test)]
 pub use error::diagnostic_samples;

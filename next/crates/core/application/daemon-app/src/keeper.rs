@@ -1112,6 +1112,37 @@ impl PersonKeeper for Keeper {
         self.do_close(scoped(call), worker, true).boxed()
     }
 
+    fn observe_library(
+        &self,
+        call: CallId,
+        library: String,
+        files: Vec<worker_ports::LibraryFile>,
+    ) -> BoxFuture<'_, Reply<worker_ports::LibraryObserved>> {
+        async move {
+            let shop = self.core.shop().ok_or_else(|| unavailable("not started"))?;
+            crate::library_changes::observe(shop, scoped(call).as_str(), &library, files)
+                .await
+                .map_err(unavailable)
+        }
+        .boxed()
+    }
+
+    fn record_library_change(
+        &self,
+        _call: CallId,
+        library: String,
+        change: String,
+        files: Vec<worker_ports::LibraryChange>,
+    ) -> BoxFuture<'_, Reply<worker_ports::LibraryChangeRecorded>> {
+        async move {
+            let shop = self.core.shop().ok_or_else(|| unavailable("not started"))?;
+            crate::library_changes::record(shop, &library, &change, files)
+                .await
+                .map_err(unavailable)
+        }
+        .boxed()
+    }
+
     fn list_workers(&self) -> BoxFuture<'_, Reply<Vec<WorkerRow>>> {
         async move {
             let rows = list(self.pool()).await.map_err(unavailable)?;

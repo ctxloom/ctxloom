@@ -133,7 +133,7 @@ impl Stdin for RealStdin {
 }
 
 /// The desk of the daemon that serves at `places`, started if none does.
-async fn desk(
+pub(crate) async fn desk(
     fs: &Arc<dyn Fs>,
     places: &Places,
     seams: &Seams,

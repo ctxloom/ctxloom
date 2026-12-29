@@ -200,6 +200,18 @@ impl PersonDoor for Daemon {
     ) -> Result<Response<wire::ShowSettingsAnswer>, Status> {
         Err(Status::unimplemented("not in this test"))
     }
+    async fn observe_library(
+        &self,
+        _: Request<wire::ObserveLibraryRequest>,
+    ) -> Result<Response<wire::ObserveLibraryAnswer>, Status> {
+        Err(Status::unimplemented("not in this test"))
+    }
+    async fn record_library_change(
+        &self,
+        _: Request<wire::RecordLibraryChangeRequest>,
+    ) -> Result<Response<wire::RecordLibraryChangeAnswer>, Status> {
+        Err(Status::unimplemented("not in this test"))
+    }
 }
 
 async fn serve(daemon: Daemon, key: &Token) -> (LocalServer, Record) {

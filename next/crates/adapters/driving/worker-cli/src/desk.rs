@@ -58,6 +58,8 @@ desk! {
     dismiss_entry(DismissEntryRequest) -> EntryAnswer;
     stop_daemon(StopDaemonRequest) -> StopDaemonAnswer;
     show_settings(ShowSettingsRequest) -> ShowSettingsAnswer;
+    observe_library(ObserveLibraryRequest) -> ObserveLibraryAnswer;
+    record_library_change(RecordLibraryChangeRequest) -> RecordLibraryChangeAnswer;
 }
 
 /// A call id: made once, by the command, for one call.

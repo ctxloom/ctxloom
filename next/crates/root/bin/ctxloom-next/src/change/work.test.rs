@@ -14,6 +14,8 @@ use test_dir::TestDir;
 
 use super::*;
 use crate::change::apply::Quiet;
+use crate::change::shape::Touch;
+use crate::change::tell::{Nobody, Told};
 
 fn fs() -> Arc<dyn Fs> {
     Arc::new(file_system::Os::new(os::host(), Path::new("/")).unwrap())
@@ -91,6 +93,16 @@ impl Rig {
         editor: impl Fn(&str) -> String + Send + Sync + 'static,
         moments: &'a dyn Moments,
     ) -> Writing<'a> {
+        self.telling(editor, moments, &Nobody)
+    }
+
+    /// As [`Rig::writing`], with the daemon that is told what is done.
+    pub(in crate::change) fn telling<'a>(
+        &'a self,
+        editor: impl Fn(&str) -> String + Send + Sync + 'static,
+        moments: &'a dyn Moments,
+        told: &'a dyn Told,
+    ) -> Writing<'a> {
         // The type of the fs is a field of the rig's caller: the writing borrows it for as long as it is used.
         Writing {
             fs: Box::leak(Box::new(fs())),
@@ -100,6 +112,7 @@ impl Rig {
             environ: vec![("EDITOR".to_string(), "true".to_string())],
             editor: Arc::new(Scripted(Box::new(editor))),
             moments,
+            told,
         }
     }
 
@@ -414,4 +427,220 @@ fn test_a_change_that_alters_nothing_that_would_run_keeps_the_yes() {
         .unwrap();
 
     assert!(rig.libraries.trusts(&rig.project, &home, &trusted));
+}
+
+/// A daemon that is told: what it was told, in order; and whether it can be reached.
+#[derive(Default)]
+struct Spy {
+    calls: std::sync::Mutex<Vec<String>>,
+    down: std::sync::atomic::AtomicBool,
+}
+
+impl Spy {
+    fn calls(&self) -> Vec<String> {
+        self.calls.lock().unwrap().clone()
+    }
+
+    fn down(&self, down: bool) {
+        self.down.store(down, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    fn made(&self) -> Vec<String> {
+        self.calls()
+            .into_iter()
+            .filter(|call| call.starts_with("made"))
+            .collect()
+    }
+}
+
+impl Told for Spy {
+    fn looked(&self, library: &str, files: &[(String, String)]) -> Result<(), String> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("looked {library} {}", files.len()));
+        Ok(())
+    }
+
+    fn made(&self, _library: &str, change: &str, files: &[Touch]) -> Result<(), String> {
+        if self.down.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err("no daemon".to_string());
+        }
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("made {change} {files:?}"));
+        Ok(())
+    }
+}
+
+/// The program is killed when `moment` is reached.
+struct DiesAt(crate::change::apply::Moment);
+
+impl Moments for DiesAt {
+    fn at(&self, moment: crate::change::apply::Moment) {
+        assert!(moment != self.0, "killed at {moment:?}");
+    }
+}
+
+fn kill_while_removing(rig: &Rig, spy: &Spy, moment: crate::change::apply::Moment) {
+    let dies = DiesAt(moment);
+    let killed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        rig.telling(|t| t.to_string(), &dies, spy)
+            .change(|library, flags| {
+                library.item_remove(flags, ItemKind::Fragment, "house#fragments/rules", true)
+            })
+    }));
+    assert!(killed.is_err(), "{moment:?}");
+}
+
+fn at_next_use(rig: &Rig, spy: &Spy) {
+    rig.telling(|t| t.to_string(), &Quiet, spy)
+        .change(|library, flags| library.item_create(flags, ItemKind::Fragment, "house", "tone"))
+        .unwrap();
+}
+
+#[test]
+fn test_a_change_is_told_once_with_the_ids_after_the_library_was_looked_at() {
+    let rig = rig("change-told-once");
+    let spy = Spy::default();
+
+    rig.telling(|t| t.to_string(), &Quiet, &spy)
+        .change(|library, flags| library.item_create(flags, ItemKind::Fragment, "house", "tone"))
+        .unwrap();
+
+    let calls = spy.calls();
+    assert!(calls[0].starts_with("looked "), "{calls:?}");
+    assert_eq!(spy.made().len(), 1, "{calls:?}");
+    assert!(spy.made()[0].contains("fragments/tone.md"), "{calls:?}");
+    assert!(
+        !fs().exists(&rig.app.join("state/intents")).unwrap()
+            || fs()
+                .read_dir(&rig.app.join("state/intents"))
+                .unwrap()
+                .is_empty()
+    );
+}
+
+#[test]
+fn test_what_is_told_holds_ids_and_paths_and_no_text() {
+    let rig = rig("change-told-no-text");
+    let spy = Spy::default();
+
+    rig.telling(|_| "SECRET-PLUM\n".to_string(), &Quiet, &spy)
+        .change(|library, flags| {
+            library.item_edit(flags, ItemKind::Fragment, "house#fragments/rules", false)
+        })
+        .unwrap();
+
+    let told = spy.calls().join("\n");
+    assert!(told.contains("fragments/rules.md"), "{told}");
+    assert!(
+        !told.contains("SECRET-PLUM") && !told.contains("RULES-OLD"),
+        "{told}"
+    );
+}
+
+#[test]
+fn test_a_kill_between_the_write_and_the_telling_is_told_at_the_next_use_and_once() {
+    use crate::change::apply::Moment;
+    for moment in [Moment::Made(0), Moment::Made(1), Moment::Stepped] {
+        let rig = rig("change-told-kill-before");
+        let spy = Spy::default();
+
+        kill_while_removing(&rig, &spy, moment);
+        assert_eq!(spy.made(), Vec::<String>::new(), "{moment:?}");
+        at_next_use(&rig, &spy);
+        at_next_use_again(&rig, &spy);
+
+        let made = spy.made();
+        assert_eq!(
+            made.len(),
+            3,
+            "{moment:?}: the removal, once, and the two new fragments: {made:?}"
+        );
+        assert!(
+            made[0].contains("rules.md") && made[0].contains("rules.distilled.md"),
+            "{moment:?}: {made:?}"
+        );
+    }
+}
+
+fn at_next_use_again(rig: &Rig, spy: &Spy) {
+    rig.telling(|t| t.to_string(), &Quiet, spy)
+        .change(|library, flags| {
+            library.item_create(flags, ItemKind::Fragment, "house", "tone-too")
+        })
+        .unwrap();
+}
+
+#[test]
+fn test_a_kill_after_the_telling_tells_the_same_change_again_under_its_name() {
+    let rig = rig("change-told-kill-after");
+    let spy = Spy::default();
+
+    // Killed when the daemon has the change and the intent is not yet taken away: the next use cannot know, and tells it again.
+    let dies = DiesAt(crate::change::apply::Moment::Told);
+    let killed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        rig.telling(|t| t.to_string(), &dies, &spy)
+            .change(|library, flags| {
+                library.item_create(flags, ItemKind::Fragment, "house", "tone")
+            })
+    }));
+    assert!(killed.is_err());
+    at_next_use_again(&rig, &spy);
+
+    let made = spy.made();
+    let name = |call: &str| call.split(' ').nth(1).unwrap().to_string();
+    assert_eq!(made.len(), 3, "{made:?}");
+    assert_eq!(
+        name(&made[0]),
+        name(&made[1]),
+        "the same name, so the daemon has one record"
+    );
+}
+
+#[test]
+fn test_a_daemon_that_cannot_be_reached_leaves_the_change_made_and_told_at_the_next_use() {
+    let rig = rig("change-told-down");
+    let spy = Spy::default();
+    spy.down(true);
+
+    let made = rig
+        .telling(|t| t.to_string(), &Quiet, &spy)
+        .change(|library, flags| library.item_create(flags, ItemKind::Fragment, "house", "tone"))
+        .unwrap();
+
+    assert_eq!(made.changed.len(), 1);
+    assert!(
+        made.notices.iter().any(|n| n.contains("not told")),
+        "{:?}",
+        made.notices
+    );
+    spy.down(false);
+    at_next_use_again(&rig, &spy);
+    assert_eq!(spy.made().len(), 2, "{:?}", spy.calls());
+}
+
+#[test]
+fn test_a_change_that_was_refused_is_not_told() {
+    let rig = rig("change-told-refused");
+    let spy = Spy::default();
+    let somebody_else = rig.rules();
+
+    let refused = rig
+        .telling(
+            move |_| {
+                put(&somebody_else, "THEIRS\n");
+                "HERS\n".to_string()
+            },
+            &Quiet,
+            &spy,
+        )
+        .change(|library, flags| {
+            library.item_edit(flags, ItemKind::Fragment, "house#fragments/rules", false)
+        });
+
+    assert!(refused.is_err());
+    assert_eq!(spy.made(), Vec::<String>::new());
 }

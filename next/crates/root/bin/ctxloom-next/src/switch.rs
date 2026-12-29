@@ -121,6 +121,25 @@ impl PersonKeeper for Switch {
         of_daemon!(self, close_worker_with_children(call, worker))
     }
 
+    fn observe_library(
+        &self,
+        call: CallId,
+        library: String,
+        files: Vec<worker_ports::LibraryFile>,
+    ) -> BoxFuture<'_, Reply<worker_ports::LibraryObserved>> {
+        of_daemon!(self, observe_library(call, library, files))
+    }
+
+    fn record_library_change(
+        &self,
+        call: CallId,
+        library: String,
+        change: String,
+        files: Vec<worker_ports::LibraryChange>,
+    ) -> BoxFuture<'_, Reply<worker_ports::LibraryChangeRecorded>> {
+        of_daemon!(self, record_library_change(call, library, change, files))
+    }
+
     fn list_workers(&self) -> BoxFuture<'_, Reply<Vec<WorkerRow>>> {
         of_daemon!(self, list_workers())
     }

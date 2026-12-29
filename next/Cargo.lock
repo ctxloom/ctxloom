@@ -1123,6 +1123,7 @@ dependencies = [
  "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
  "futures",
  "harp-core",
+ "library-changes",
  "loadout",
  "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
  "prost",
@@ -2503,6 +2504,21 @@ dependencies = [
  "shell-words",
  "surface-ports",
  "tidemark-files",
+]
+
+[[package]]
+name = "library-changes"
+version = "0.1.0"
+dependencies = [
+ "angzarr-build",
+ "angzarr-embedded",
+ "angzarr-embedded-host",
+ "angzarr-store-sqlite",
+ "prost",
+ "prost-types",
+ "test-dir",
+ "tokio",
+ "uuid",
 ]
 
 [[package]]

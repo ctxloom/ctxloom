@@ -124,6 +124,34 @@ impl PersonKeeper for Keeper {
             })
         })
     }
+    fn observe_library(
+        &self,
+        call: CallId,
+        library: String,
+        files: Vec<worker_ports::LibraryFile>,
+    ) -> Reply<worker_ports::LibraryObserved> {
+        let noted = self.note(format!("observe {call} {library} {}", files.len()));
+        Box::pin(async move { noted.map(|()| worker_ports::LibraryObserved { found: 2 }) })
+    }
+    fn record_library_change(
+        &self,
+        call: CallId,
+        library: String,
+        change: String,
+        files: Vec<worker_ports::LibraryChange>,
+    ) -> Reply<worker_ports::LibraryChangeRecorded> {
+        let noted = self.note(format!(
+            "record {call} {library} {change} {}",
+            files
+                .iter()
+                .map(|f| f.file.as_str())
+                .collect::<Vec<_>>()
+                .join(",")
+        ));
+        Box::pin(
+            async move { noted.map(|()| worker_ports::LibraryChangeRecorded { recorded: true }) },
+        )
+    }
     fn stop_worker(&self, call: CallId, worker: WorkerName) -> Reply<Stopped> {
         let noted = self.note(format!("stop {call} {worker}"));
         Box::pin(async move { noted.map(|()| Stopped { had_run: true }) })
@@ -852,4 +880,86 @@ async fn a_watch_carries_the_cursor_and_brings_back_items_and_the_next_cursor() 
         .lock()
         .unwrap()
         .contains(&"watch amber-quiet-heron true 1 2 1".to_owned()));
+}
+
+/// What a command tells of a library goes through the door as ids and paths, under the call's id, and what the keeper answers comes back.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_look_at_a_library_and_a_change_are_passed_to_the_keeper_under_their_ids() {
+    let keeper = Arc::new(Keeper::default());
+    let served = serve(&keeper, &key(1)).await;
+    let mut client = person(&served, &key(1)).await;
+
+    let looked = client
+        .observe_library(wire::ObserveLibraryRequest {
+            call_id: "c1".into(),
+            library: "/work/.ctxloom".into(),
+            files: vec![wire::LibraryFile {
+                path: "config.yaml".into(),
+                id: "abc".into(),
+            }],
+        })
+        .await
+        .unwrap()
+        .into_inner();
+    let Some(wire::observe_library_answer::Answer::Done(done)) = looked.answer else {
+        panic!("not done");
+    };
+    assert_eq!(done.found, 2);
+
+    let told = client
+        .record_library_change(wire::RecordLibraryChangeRequest {
+            call_id: "c2".into(),
+            library: "/work/.ctxloom".into(),
+            change: "ch1".into(),
+            files: vec![wire::LibraryChange {
+                file: "config.yaml".into(),
+                before: "abc".into(),
+                after: "def".into(),
+            }],
+        })
+        .await
+        .unwrap()
+        .into_inner();
+    let Some(wire::record_library_change_answer::Answer::Done(done)) = told.answer else {
+        panic!("not done");
+    };
+    assert!(done.recorded);
+    let seen = keeper.asked.lock().unwrap().clone();
+    assert!(
+        seen.contains(&"observe c1 /work/.ctxloom 1".to_string()),
+        "{seen:?}"
+    );
+    assert!(
+        seen.contains(&"record c2 /work/.ctxloom ch1 config.yaml".to_string()),
+        "{seen:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_look_with_no_call_id_or_no_library_is_refused_before_it_reaches_the_keeper() {
+    let keeper = Arc::new(Keeper::default());
+    let served = serve(&keeper, &key(1)).await;
+    let mut client = person(&served, &key(1)).await;
+
+    let no_id = client
+        .observe_library(wire::ObserveLibraryRequest {
+            call_id: String::new(),
+            library: "/w".into(),
+            files: Vec::new(),
+        })
+        .await
+        .unwrap_err();
+    let no_library = client
+        .record_library_change(wire::RecordLibraryChangeRequest {
+            call_id: "c".into(),
+            library: String::new(),
+            change: "x".into(),
+            files: Vec::new(),
+        })
+        .await
+        .unwrap_err();
+
+    assert_eq!(no_id.code(), tonic::Code::InvalidArgument);
+    assert_eq!(no_library.code(), tonic::Code::InvalidArgument);
+    assert_eq!(keeper.asked.lock().unwrap().clone(), Vec::<String>::new());
 }

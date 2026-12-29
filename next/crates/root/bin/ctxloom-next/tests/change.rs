@@ -15,6 +15,31 @@ struct Rig {
     dir: TestDir,
 }
 
+/// The nats-server the daemon runs on: the pinned one, fetched by `just nats-server`.
+fn real_nats() -> PathBuf {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../../target/nats-server");
+    std::fs::read_dir(&root)
+        .ok()
+        .and_then(|entries| {
+            entries
+                .flatten()
+                .map(|e| e.path().join("nats-server"))
+                .find(|p| p.exists())
+        })
+        .unwrap_or_else(|| {
+            panic!(
+                "no nats-server under {}: run `just nats-server`",
+                root.display()
+            )
+        })
+}
+
+impl Drop for Rig {
+    fn drop(&mut self) {
+        let _ = self.run(&["daemon", "stop"]);
+    }
+}
+
 fn write(path: &Path, text: &str) {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(path, text).unwrap();
@@ -38,7 +63,21 @@ fn rig(name: &str) -> Rig {
     let editor = dir.path().join("editor.sh");
     write(&editor, "#!/bin/sh\nprintf 'RULES-EDITED\\n' > \"$1\"\n");
     std::fs::set_permissions(&editor, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
-    Rig { dir }
+    let rig = Rig { dir };
+    // The daemon records what is changed: it is started as a person's first command would start it, on the test's own data directory.
+    let started = Command::new(env!("CARGO_BIN_EXE_ctxloom-next"))
+        .args(["daemon", "start", "--nats-server"])
+        .arg(real_nats())
+        .arg("--data")
+        .arg(rig.dir.path().join("data"))
+        .output()
+        .expect("the daemon starts");
+    assert!(
+        started.status.success(),
+        "{}",
+        String::from_utf8_lossy(&started.stderr)
+    );
+    rig
 }
 
 impl Rig {
@@ -71,6 +110,11 @@ impl Rig {
             out.status.success(),
             "{args:?}: {}{}",
             String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(
+            !String::from_utf8_lossy(&out.stderr).contains("not told"),
+            "{args:?}: the daemon was told: {}",
             String::from_utf8_lossy(&out.stderr)
         );
         serde_json::from_slice(&out.stdout).expect("json")
@@ -180,4 +224,68 @@ fn test_a_refusal_is_a_sentence_that_ends_in_a_code_and_changes_nothing() {
     let said = String::from_utf8_lossy(&out.stderr).into_owned();
     assert!(said.trim_end().ends_with(']'), "{said}");
     assert!(rig.bundle().join("fragments/rules.md").exists());
+}
+
+/// What the daemon holds of the library's changes: each event of its record, as the bytes of its page, in order.
+fn record_of(rig: &Rig) -> Vec<String> {
+    use angzarr_store_sqlite::sqlx::{self, sqlite::SqliteConnectOptions, Row, SqlitePool};
+    let file = rig.dir.path().join("data/daemon/store.db");
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let pool = SqlitePool::connect_with(SqliteConnectOptions::new().filename(&file).read_only(true))
+            .await
+            .expect("the daemon's store");
+        let rows = sqlx::query("SELECT page FROM events WHERE domain = 'library-changes' ORDER BY recorded_at, sequence")
+            .fetch_all(&pool)
+            .await
+            .expect("the events");
+        rows.iter()
+            .map(|row| String::from_utf8_lossy(&row.get::<Vec<u8>, _>(0)).into_owned())
+            .collect()
+    })
+}
+
+fn recorded_by(record: &[String], by: &str) -> usize {
+    record
+        .iter()
+        // The word `by` stands in its field (the second, a string of that length) of the record: not in the names of the types.
+        .filter(|page| {
+            page.contains("ChangeRecorded")
+                && page.contains(&format!(
+                    "\u{12}{}{by}",
+                    char::from(u8::try_from(by.len()).unwrap())
+                ))
+        })
+        .count()
+}
+
+#[test]
+fn test_each_change_is_on_record_once_whoever_made_it_and_never_with_its_text() {
+    let rig = rig("change-cli-record");
+    let rules = rig.bundle().join("fragments/rules.md");
+
+    // By command: the library is looked at first (its first sight is the baseline), then the change is told.
+    rig.json(&["fragment", "edit", "house#fragments/rules"]);
+    let first = record_of(&rig);
+    assert_eq!(recorded_by(&first, "ctxloom"), 1, "{first:?}");
+    assert_eq!(recorded_by(&first, "other"), 0, "{first:?}");
+
+    // By hand: found at the next look, once, as somebody else's, however often the library is looked at after.
+    std::fs::write(&rules, "BY-HAND-PLUM\n").unwrap();
+    rig.json(&["fragment", "create", "house", "tone"]);
+    rig.json(&["fragment", "create", "house", "tone-too"]);
+    let then = record_of(&rig);
+    assert_eq!(recorded_by(&then, "other"), 1, "{then:?}");
+    assert_eq!(recorded_by(&then, "ctxloom"), 3, "{then:?}");
+
+    // Nothing of any text is in the record.
+    for page in &then {
+        assert!(
+            !page.contains("PLUM") && !page.contains("RULES-EDITED") && !page.contains("RULES-OLD"),
+            "{page}"
+        );
+    }
 }

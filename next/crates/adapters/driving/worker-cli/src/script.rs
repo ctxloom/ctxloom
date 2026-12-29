@@ -426,6 +426,45 @@ impl Desk for Script {
             })
         })
     }
+
+    fn observe_library(
+        &self,
+        request: wire::ObserveLibraryRequest,
+    ) -> BoxFuture<'_, Result<wire::ObserveLibraryAnswer, CliError>> {
+        self.note(format!(
+            "observe_library id={} library={} files={}",
+            request.call_id,
+            request.library,
+            request.files.len()
+        ));
+        Box::pin(async {
+            Ok(wire::ObserveLibraryAnswer {
+                answer: Some(wire::observe_library_answer::Answer::Done(
+                    wire::observe_library_answer::Done { found: 0 },
+                )),
+            })
+        })
+    }
+
+    fn record_library_change(
+        &self,
+        request: wire::RecordLibraryChangeRequest,
+    ) -> BoxFuture<'_, Result<wire::RecordLibraryChangeAnswer, CliError>> {
+        self.note(format!(
+            "record_library_change id={} library={} change={} files={}",
+            request.call_id,
+            request.library,
+            request.change,
+            request.files.len()
+        ));
+        Box::pin(async {
+            Ok(wire::RecordLibraryChangeAnswer {
+                answer: Some(wire::record_library_change_answer::Answer::Done(
+                    wire::record_library_change_answer::Done { recorded: true },
+                )),
+            })
+        })
+    }
 }
 
 impl Script {

@@ -435,11 +435,10 @@ fn project_trust(
 }
 
 /// The person's own commands, which need no daemon: `project trust`, and those that change the library, in the folder they are in.
-fn own(
+async fn own(
     command: Command,
     json: bool,
-    fs: &Arc<dyn Fs>,
-    places: &Places,
+    (fs, places, seams): (&Arc<dyn Fs>, &Places, &Seams),
     env: &EnvSnapshot,
 ) -> Result<ExitCode, Failure> {
     let folder = env.cwd().map_err(|e| {
@@ -456,7 +455,15 @@ fn own(
         Command::Role { command } => change::Command::Role(command),
         _ => unreachable!("only the commands that change the library are handed here"),
     };
-    change::execute(command, json, (fs, places, env), &folder)
+    // The daemon records what is changed; one that cannot be had is no reason to leave the files as they were.
+    let told = match person::desk(fs, places, seams, true).await {
+        Ok(desk) => change::ByDoor::Serving {
+            desk: Arc::new(desk.expect("a desk of a daemon that was started")),
+            runtime: tokio::runtime::Handle::current(),
+        },
+        Err(failure) => change::ByDoor::Down(messages::say(&*failure)),
+    };
+    change::execute(command, json, (fs, places, env), (&folder, &told))
 }
 
 /// The commands that the daemon and the supervisor are, which wait on a runtime of their own making.
@@ -533,7 +540,7 @@ async fn dispatch(cli: Cli, env: &EnvSnapshot, fs: Arc<dyn Fs>) -> Result<ExitCo
         command @ (Command::Project { .. }
         | Command::Fragment { .. }
         | Command::Profile { .. }
-        | Command::Role { .. }) => own(command, json, &fs, &places, env),
+        | Command::Role { .. }) => own(command, json, (&fs, &places, &seams), env).await,
         Command::Inbox { command } => {
             person(
                 person::Command::Inbox(command),

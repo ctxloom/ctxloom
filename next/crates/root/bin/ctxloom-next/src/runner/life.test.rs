@@ -365,3 +365,18 @@ fn the_names_an_agent_was_given_are_found_again_from_the_opening_by_short_name_o
         "a worker opened before names were recorded"
     );
 }
+
+/// An earlier run whose report the daemon failed on (a dead letter is left) is not marked as reported: the next run opens its store
+/// again, which is what a corrected daemon is waiting for.
+#[test]
+fn a_store_that_still_has_something_to_tell_is_not_marked_and_one_that_has_nothing_is() {
+    let marked = std::cell::Cell::new(0);
+    let write = || {
+        marked.set(marked.get() + 1);
+        Ok(())
+    };
+    assert!(!super::mark_when(false, write).expect("no failure"));
+    assert_eq!(marked.get(), 0, "a dead letter is left: nothing is written");
+    assert!(super::mark_when(true, write).expect("no failure"));
+    assert_eq!(marked.get(), 1);
+}

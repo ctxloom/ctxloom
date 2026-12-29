@@ -402,6 +402,15 @@ fn leftovers(host: &Host<'_>) -> Leftovers {
     )
 }
 
+/// Writes the mark that a run's store has nothing left to tell, when `told` says that all of it was told; not otherwise. Whether it was
+/// marked.
+fn mark_when(told: bool, write: impl FnOnce() -> Result<(), Failure>) -> Result<bool, Failure> {
+    match told {
+        true => write().map(|()| true),
+        false => Ok(false),
+    }
+}
+
 /// The run before this one: its agent is ended, its end is recorded if it has none, and its worker is told what was not told.
 async fn settle_earlier(
     host: &Host<'_>,
@@ -452,14 +461,17 @@ async fn settle_earlier(
                 .map_err(|e| failed("the end of the run before", e))?;
         }
         catch_up(&app).await;
-        reported(&app, None).await;
-        let marked = host
-            .places
-            .run_reported(&args.worker, earlier.as_str())
-            .map_err(boxed)?;
-        host.places
-            .write_private(&*host.fs, &marked, b"")
-            .map_err(boxed)?;
+        // Marked only when all of it was told: a dead letter that is left is for the next run to open this store for again.
+        let told = reported(&app, None).await;
+        mark_when(told, || {
+            let marked = host
+                .places
+                .run_reported(&args.worker, earlier.as_str())
+                .map_err(boxed)?;
+            host.places
+                .write_private(&*host.fs, &marked, b"")
+                .map_err(boxed)
+        })?;
         fire.fire();
         let _ = receiving.await;
         app.shutdown(WITHIN).await;
@@ -1526,15 +1538,16 @@ async fn finish(host: &Host<'_>, args: &Args, mut end: Ending) -> Result<(), Fai
     // next run of the worker tells it (`settle_earlier`).
     // A one-off request is a person's command as well: it does not wait for ever for a daemon that is away either.
     let bound = (args.at == WorkerAt::Terminal || args.one_off).then_some(TELL_WITHIN);
-    if reported(&end.app, bound).await {
+    let told = reported(&end.app, bound).await;
+    if !mark_when(told, || {
         let marked = host
             .places
             .run_reported(&args.worker, args.run.as_str())
             .map_err(boxed)?;
         host.places
             .write_private(&*host.fs, &marked, b"")
-            .map_err(boxed)?;
-    } else {
+            .map_err(boxed)
+    })? {
         if args.one_off {
             // A one-off request has no next run: what is left is in its run's store, and is not told to the daemon.
             eprintln!(

@@ -286,7 +286,7 @@ impl Config for FakeConfig {
         }])
     }
 
-    fn admit(&self, role: &str) -> Result<Admitted, Refusal> {
+    fn admit(&self, role: &str, _folder: &std::path::Path) -> Result<Admitted, Refusal> {
         match role {
             "dev" | "planner" | "shared" => Ok(Admitted {
                 role: Self::role(role),

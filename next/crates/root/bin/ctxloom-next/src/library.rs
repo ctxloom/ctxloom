@@ -1,0 +1,218 @@
+//! The library of a project folder, as today's program keeps it (`.ctxloom/config.yaml`, bundles, profiles), read here by the same
+//! crates: a role of its `agents:` is admitted to a start, with the guidance of its profiles. Files are not converted and not written.
+//! What a role says that ctxloom-next cannot do yet is refused, one thing at a time, and never passed over.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use client_args::{Flags, RunRequest};
+use config_files::{find_app_dir, ConfigFilesFs, Surroundings};
+use content_fs::ContentFs;
+use daemon_app::ports::Admitted;
+use engine_ports::{Declared, Engine as _};
+use file_system::Fs;
+use library_application::{AgentRow, DryRun, Library};
+use worker_ports::{Mode, Place, Refusal, Role};
+
+use crate::claude_mode::claude_mode;
+
+/// The only engine ctxloom-next drives.
+const ENGINE: &str = "claude-code";
+/// The program that engine is run as, when the role names none.
+const PROGRAM: &str = "claude";
+
+/// Where the libraries are looked for: the user's data directory of today's program (its home library) and the folders given.
+pub struct Libraries {
+    fs: Arc<dyn Fs>,
+    /// Today's data directory (`~/.ctxloom`): its home layer. [inferred] Not `CTXLOOM_DATA_DIR`, which the daemon does not see.
+    home: PathBuf,
+    user_home: Option<PathBuf>,
+    temp: PathBuf,
+}
+
+/// What a folder's library says of one role.
+pub enum Found {
+    /// The folder has no library, or its `agents:` do not name the role.
+    No {
+        roles: Vec<String>,
+    },
+    Yes(Box<Admitted>),
+}
+
+impl Libraries {
+    pub fn new(
+        fs: Arc<dyn Fs>,
+        home: PathBuf,
+        user_home: Option<PathBuf>,
+        temp: PathBuf,
+    ) -> Libraries {
+        Libraries {
+            fs,
+            home,
+            user_home,
+            temp,
+        }
+    }
+
+    /// The library as the folder `folder` has it now: read afresh at every call, so an edit counts at the next one.
+    fn open(&self, folder: &Path) -> Option<(Library, PathBuf)> {
+        let around = Surroundings {
+            root_env: None,
+            cwd: folder.to_path_buf(),
+            home: self.home.clone(),
+            user_home: self.user_home.clone(),
+            root_pinned: false,
+            temp_root: self.temp.clone(),
+        };
+        let place = find_app_dir(self.fs.as_ref(), &around);
+        // The home library is the app dir when there is no project: that is not a project's library.
+        if place.path == config_files::home_library(&self.home) {
+            return None;
+        }
+        let path = place.path.clone();
+        let declared = Declared {
+            engines: vec![engine_claude::Claude::calling("ctxloom-next").declared()],
+        };
+        let mut files = ConfigFilesFs::new(Arc::clone(&self.fs), place, &self.home);
+        if let Some(user_home) = &self.user_home {
+            files = files.with_user_home(user_home);
+        }
+        let library = Library::new(
+            Arc::new(ContentFs::new(Arc::clone(&self.fs), &path)),
+            Arc::new(files),
+            Vec::new(),
+            declared,
+        );
+        Some((library, path))
+    }
+
+    /// The folder's `agents:`, as the binding of each says it; a library that cannot be read is an error naming its file.
+    fn rows(&self, folder: &Path) -> Result<Vec<AgentRow>, Refusal> {
+        let Some((library, app)) = self.open(folder) else {
+            return Ok(Vec::new());
+        };
+        let file = app.join("config.yaml").display().to_string();
+        library
+            .agent_list(&Flags::default())
+            .result
+            .map_err(|e| invalid("", &file, "agents", &library.say(&e)))
+    }
+
+    /// The role `role` of the folder's library, admitted: its guidance is the text of its profiles.
+    pub fn admit(
+        &self,
+        role: &str,
+        folder: &Path,
+        allow_prompts_off: bool,
+    ) -> Result<Found, Refusal> {
+        let rows = self.rows(folder)?;
+        let Some(row) = rows.iter().find(|row| row.name == role) else {
+            return Ok(Found::No {
+                roles: rows.iter().map(|row| row.name.clone()).collect(),
+            });
+        };
+        let roles: Vec<String> = rows.iter().map(|row| row.name.clone()).collect();
+        let Some((library, app)) = self.open(folder) else {
+            return Ok(Found::No { roles });
+        };
+        let file = app.join("config.yaml").display().to_string();
+        let request = RunRequest {
+            agent: role.to_owned(),
+            ..RunRequest::default()
+        };
+        let planned = library.dry_run(&Flags::default(), &request);
+        let previewed = planned
+            .result
+            .map_err(|e| invalid(role, &file, "agents", &library.say(&e)))?;
+        if let Some(fatal) = previewed.fatal.first() {
+            return Err(invalid(role, &file, "agents", &fatal.text));
+        }
+        let plan = previewed.plan;
+        let (permissions, role_body) = check(role, &file, row, &plan)?;
+        let mode = claude_mode(permissions.as_deref());
+        match &mode {
+            Mode::Unknown { allowed } => {
+                return Err(Refusal::RoleInvalid {
+                    role: role.to_owned(),
+                    file,
+                    key: format!("agents.{role}.engines.{ENGINE}.permissions.defaultMode"),
+                    allowed: allowed.clone(),
+                    problem: "library-mode-unknown".to_owned(),
+                })
+            }
+            Mode::Unsupported(mode) => {
+                return Err(Refusal::ModeNotSupported {
+                    role: role.to_owned(),
+                    mode: mode.clone(),
+                })
+            }
+            Mode::NoPrompts if !allow_prompts_off => {
+                return Err(Refusal::PromptsOff {
+                    role: role.to_owned(),
+                })
+            }
+            _ => {}
+        }
+        Ok(Found::Yes(Box::new(Admitted {
+            role: role_body,
+            guidance: plan.context,
+            prompts_off: mode == Mode::NoPrompts,
+        })))
+    }
+}
+
+fn invalid(role: &str, file: &str, key: &str, problem: &str) -> Refusal {
+    Refusal::RoleInvalid {
+        role: role.to_owned(),
+        file: file.to_owned(),
+        key: key.to_owned(),
+        allowed: Vec::new(),
+        problem: problem.to_owned(),
+    }
+}
+
+/// What the role says that ctxloom-next does not do: each is a refusal that names the key. Else the role and its permissions.
+fn check(
+    role: &str,
+    file: &str,
+    row: &AgentRow,
+    plan: &DryRun,
+) -> Result<(Option<String>, Role), Refusal> {
+    let no = |key: &str, allowed: &[&str]| Refusal::RoleInvalid {
+        role: role.to_owned(),
+        file: file.to_owned(),
+        key: format!("agents.{role}.{key}"),
+        allowed: allowed.iter().map(|a| (*a).to_owned()).collect(),
+        problem: "library-not-supported".to_owned(),
+    };
+    if plan.engine != ENGINE {
+        return Err(no("engine", &[ENGINE]));
+    }
+    if row.runtime.starts_with("container") {
+        return Err(Refusal::NoContainer {
+            role: role.to_owned(),
+        });
+    }
+    if !row.runtime.is_empty() && row.runtime != "host" {
+        return Err(no("runtime", &["host"]));
+    }
+    // `env`, `auth`, `command`, `network` and `session_home` are not keys that today's schema knows (it refuses them itself, naming
+    // the key, above): so nothing is left to pass over here.
+    let permissions = plan.permissions.clone();
+    Ok((
+        permissions.clone(),
+        Role {
+            name: role.to_owned(),
+            program: PROGRAM.to_owned(),
+            model: plan.model.clone(),
+            effort: plan.effort.clone(),
+            settings: permissions,
+            same_folder: false,
+            place: Place::Host,
+        },
+    ))
+}
+
+#[cfg(test)]
+#[path = "library.test.rs"]
+mod tests;

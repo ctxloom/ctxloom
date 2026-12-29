@@ -17,6 +17,7 @@ use worker_host::{FileLocks, HostEnding, Places, RunnerSpawner};
 use worker_ports::{Refusal, RunId, Setting, WorkerName};
 
 use crate::claude_mode::claude_mode;
+use crate::library::{Found, Libraries};
 use crate::scope::SystemdScope;
 use crate::seams::Seams;
 
@@ -30,6 +31,7 @@ const FIRST_WAIT: Duration = Duration::from_secs(5);
 pub struct FileConfig {
     fs: Arc<dyn Fs>,
     data: PathBuf,
+    libraries: Option<Libraries>,
 }
 
 fn refused(e: &ConfigError) -> Refusal {
@@ -44,7 +46,18 @@ fn refused(e: &ConfigError) -> Refusal {
 
 impl FileConfig {
     pub fn new(fs: Arc<dyn Fs>, data: PathBuf) -> FileConfig {
-        FileConfig { fs, data }
+        FileConfig {
+            fs,
+            data,
+            libraries: None,
+        }
+    }
+
+    /// This, also reading the roles of a folder's library (`agents:` of today's program).
+    #[must_use]
+    pub fn with_libraries(mut self, libraries: Libraries) -> FileConfig {
+        self.libraries = Some(libraries);
+        self
     }
 
     fn settings(&self) -> Result<worker_config::Settings, Refusal> {
@@ -114,14 +127,32 @@ impl Config for FileConfig {
         )
     }
 
-    fn admit(&self, role: &str) -> Result<Admitted, Refusal> {
+    fn admit(&self, role: &str, folder: &std::path::Path) -> Result<Admitted, Refusal> {
         let settings = self.settings()?;
-        let admitted = admit_role(self.fs.as_ref(), &self.data, role, &settings, claude_mode)?;
-        Ok(Admitted {
-            guidance: self.guidance(role, &admitted.file.guidance)?,
-            role: admitted.file.role,
-            prompts_off: admitted.prompts_off,
-        })
+        // A role file of the data directory counts before a role of the library, as it did before the library was read.
+        match admit_role(self.fs.as_ref(), &self.data, role, &settings, claude_mode) {
+            Ok(admitted) => Ok(Admitted {
+                guidance: self.guidance(role, &admitted.file.guidance)?,
+                role: admitted.file.role,
+                prompts_off: admitted.prompts_off,
+            }),
+            Err(Refusal::NoSuchRole { role, mut roles }) => {
+                let Some(libraries) = &self.libraries else {
+                    return Err(Refusal::NoSuchRole { role, roles });
+                };
+                match libraries.admit(&role, folder, settings.allow_prompts_off_on_host)? {
+                    Found::Yes(admitted) => Ok(*admitted),
+                    Found::No { roles: library } => {
+                        // Both kinds are named, so that the person sees where the role could have been.
+                        roles.extend(library);
+                        roles.sort();
+                        roles.dedup();
+                        Err(Refusal::NoSuchRole { role, roles })
+                    }
+                }
+            }
+            Err(other) => Err(other),
+        }
     }
 }
 
@@ -250,7 +281,10 @@ pub fn outside(
             copy_of(env),
         )),
         trees,
-        config: Arc::new(FileConfig::new(Arc::clone(fs), places.root().to_owned())),
+        config: Arc::new(
+            FileConfig::new(Arc::clone(fs), places.root().to_owned())
+                .with_libraries(libraries_of(fs, env)),
+        ),
         layout: Arc::new(RealLayout(places.clone(), Arc::clone(fs))),
         log: Arc::new(StderrLog),
         names: seams.names(),
@@ -275,3 +309,19 @@ pub fn outside(
 #[cfg(test)]
 #[path = "real.test.rs"]
 mod tests;
+
+/// Where today's libraries are: the home layer is `~/.ctxloom` of the account the daemon runs as.
+/// [inferred] A setting of its own comes later; `CTXLOOM_DATA_DIR` is not read, for the two programs mean two directories by it.
+fn libraries_of(fs: &Arc<dyn Fs>, env: &EnvSnapshot) -> Libraries {
+    let user_home = env.var("HOME").map(PathBuf::from);
+    let home = user_home
+        .clone()
+        .unwrap_or_else(|| PathBuf::from("/nonexistent"))
+        .join(".ctxloom");
+    Libraries::new(
+        Arc::clone(fs),
+        home,
+        user_home,
+        env.temp_dir().to_path_buf(),
+    )
+}

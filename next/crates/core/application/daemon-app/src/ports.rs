@@ -65,7 +65,9 @@ pub trait Config: Send + Sync {
     }
     /// The role, if it may be opened here: refused when it is not there, when its file is wrong, when it says container and when its
     /// prompts are off and the setting does not allow it.
-    fn admit(&self, role: &str) -> Result<Admitted, Refusal>;
+    /// `folder` is the folder whose library the role is looked for in (the one the person's command ran in; a child's: its
+    /// orchestrator's), as well as among the role files of the data directory.
+    fn admit(&self, role: &str, folder: &std::path::Path) -> Result<Admitted, Refusal>;
     /// The model that makes titles, as the program names it; empty: none is made and no call is paid for. Read from the listing, so
     /// that a composition lists it and nothing more.
     fn title_model(&self) -> String {

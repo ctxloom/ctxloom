@@ -8,6 +8,13 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+# The Library of today's program: the root builds it and hands the rest a port (src/library.rs).
+client-args.workspace = true
+config-files.workspace = true
+content-fs.workspace = true
+ctxloom-ports.workspace = true
+library.workspace = true
+library-application.workspace = true
 alerts.workspace = true
 agent-tools.workspace = true
 daemon-app.workspace = true
@@ -61,13 +68,6 @@ serde_json.workspace = true
 words.workspace = true
 
 [dev-dependencies]
-# The Library, opened beside this program (tests/library.rs); step 1 moves them into [dependencies].
-client-args.workspace = true
-config-files.workspace = true
-content-fs.workspace = true
-ctxloom-ports.workspace = true
-library.workspace = true
-library-application.workspace = true
 next-acceptance = { path = "../next-acceptance" }
 local-dial.workspace = true
 local-record.workspace = true

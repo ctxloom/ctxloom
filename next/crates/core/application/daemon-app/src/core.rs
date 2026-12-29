@@ -332,7 +332,13 @@ impl Core {
             }
             return Ok(opened_from(&facts));
         }
-        let admitted = self.work.outside.config.admit(role)?;
+        let library_folder = match &opening {
+            Opening::Terminal { directory, .. } | Opening::OneOff { directory } => {
+                directory.clone()
+            }
+            Opening::Child { directory, .. } => directory.clone().unwrap_or_default(),
+        };
+        let admitted = self.work.outside.config.admit(role, &library_folder)?;
         limits::check(limits::GUIDANCE, admitted.guidance.len())?;
         if let Some(task) = &task {
             limits::check(limits::TASK, task.text.len())?;

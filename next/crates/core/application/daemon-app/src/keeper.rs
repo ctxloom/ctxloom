@@ -191,7 +191,7 @@ impl Keeper {
         // stored settings that ask.
         let stored = &facts.loadout;
         let settings = config.times()?;
-        let admitted = match config.admit(&stored.role) {
+        let admitted = match config.admit(&stored.role, std::path::Path::new(&facts.folder())) {
             Ok(now) => now,
             Err(Refusal::PromptsOff { .. }) => crate::ports::Admitted {
                 role: stored_role(stored),

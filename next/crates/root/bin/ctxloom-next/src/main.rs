@@ -12,6 +12,7 @@ mod error;
 mod health;
 mod hook_input;
 mod keeper;
+mod library;
 mod messages;
 mod person;
 mod real;

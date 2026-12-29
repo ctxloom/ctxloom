@@ -309,13 +309,13 @@ async fn a_daemon_killed_between_the_record_and_the_sending_has_its_successor_pa
     node.shutdown().await;
 }
 
-/// An answer that is passed twice (the put-back and a catch-up, or a daemon that sends it again) ends the ask once.
+/// An answer that is passed twice (a daemon that sends it again) ends the ask once.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_answer_that_is_passed_twice_ends_the_ask_once() {
     let world = World::new("answer-twice");
     let node = world.start().await;
     let mut runner = Runner::start(&world, "runner.db").await;
-    let (worker, run, _lock) = asking(&world, &node, &mut runner, true).await;
+    let (_, run, _lock) = asking(&world, &node, &mut runner, true).await;
     let name = the_name(&node).await;
     let _call = answering(&node, "a1", &name).await;
     run_ended_the_ask(&runner, &node, &run).await;
@@ -329,10 +329,7 @@ async fn an_answer_that_is_passed_twice_ends_the_ask_once() {
         .await
         .expect("the kernel answers");
     assert!(again.accepted().is_some());
-    // And the daemon, put back and caught up, sends nothing that changes the record.
-    let (work, back) = (node.daemon().work.clone(), worker.clone());
-    node.on(async move { daemon_app::default_watch_runner::put_back_worker(&work, &back).await })
-        .await;
+    // And the daemon sends nothing that changes the record.
     quiet(&node).await;
     let ended = runner
         .run_events(&run)

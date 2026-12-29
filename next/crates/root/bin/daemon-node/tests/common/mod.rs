@@ -729,7 +729,6 @@ impl World {
             file: self.db(),
             nats: self.nats().client().await,
             outside: self.outside(),
-            put_back_after: Duration::from_secs(3600),
         };
         tokio::task::spawn_blocking(move || {
             std::thread::spawn(move || {

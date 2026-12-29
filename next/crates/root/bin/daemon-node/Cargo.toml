@@ -17,7 +17,6 @@ angzarr-store-sqlite.workspace = true
 async-nats.workspace = true
 daemon-app.workspace = true
 futures.workspace = true
-put-back.workspace = true
 runner-wire-nats.workspace = true
 worker-list.workspace = true
 worker-ports.workspace = true

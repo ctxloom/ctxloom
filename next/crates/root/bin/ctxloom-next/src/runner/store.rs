@@ -5,7 +5,6 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use super::notices::Listener;
 use angzarr_bus_nats::{CommandReceiver, CommandSender};
 use angzarr_embedded::angzarr_bus::Stop;
 use angzarr_embedded::angzarr_proto_transport_distributed::v1::{
@@ -26,7 +25,6 @@ use runner_app::default_starter::DefaultStarter;
 use runner_app::default_stopper::DefaultStopper;
 use runner_app::default_to_worker::DefaultToWorker;
 use runner_app::{Handling, Names};
-use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 use worker_ports::WorkerName;
 
@@ -37,10 +35,6 @@ pub type Shop = App<Arc<SqliteStore>>;
 /// How long a call to the daemon's worker is given before it fails. The runner's own: the daemon may be away (a send to a daemon that
 /// is away is held and sent again; a call that is given and does not answer in time is a failure of the event, as before).
 const WORKER_WITHIN: Duration = Duration::from_secs(10);
-
-/// How often what was set aside is put back by the task of [`receive`], besides at each notice of the daemon.
-/// [inferred] The notice does it at once; this is for a daemon whose notice was missed.
-pub const PUT_BACK_AFTER: Duration = Duration::from_secs(30);
 
 fn failed(what: &str, e: impl std::fmt::Display) -> Failure {
     boxed(NextError::RunnerFailed {
@@ -204,7 +198,6 @@ pub async fn open(
     let alert = Arc::clone(&parts.alert);
     let app = App::builder(store, registry, TokioTime::new())
         .spawn_on(Arc::new(TokioSpawn::current()))
-        .retry_on(put_back::HELD_RETRY)
         .on_serve_report(alerts::listener(move |line| alert(line)))
         .start()
         .await
@@ -295,41 +288,14 @@ pub async fn receive(
     cover: &Cover,
     stopped: Stop,
     on_stop: Arc<dyn Fn() + Send + Sync>,
-    mut hearing: Listener,
 ) -> Result<JoinHandle<()>, Failure> {
     let acting = ActsOnStop::over(Arc::clone(app), on_stop);
     let commands = CommandReceiver::new(nats.clone(), acting)
         .stream(cover)
         .await
         .map_err(|e| failed("the daemon's commands", e))?;
-    // What was set aside for the worker is put back at each notice of the daemon and now and then.
-    let notice = Arc::new(Notify::new());
-    let forwarding = {
-        let (notice, stopped) = (Arc::clone(&notice), stopped.clone());
-        async move {
-            loop {
-                tokio::select! {
-                    heard = hearing.next() => if heard.is_none() { return } else { notice.notify_one() },
-                    () = stopped.fired() => return,
-                }
-            }
-        }
-    };
-    let putting_back = put_back::every(
-        Arc::clone(app),
-        Arc::new(TokioTime::new()),
-        PUT_BACK_AFTER,
-        vec!["policy-to-worker"],
-        notice,
-        stopped.clone(),
-        |line| eprintln!("a put-back of the run's reports: {line}"),
-    );
     Ok(tokio::spawn(async move {
-        tokio::join!(
-            commands.serve(async move { stopped.fired().await }),
-            forwarding,
-            putting_back
-        );
+        commands.serve(async move { stopped.fired().await }).await;
     }))
 }
 

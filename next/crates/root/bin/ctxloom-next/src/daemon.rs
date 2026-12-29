@@ -146,10 +146,6 @@ async fn serve_local(
     Ok(server)
 }
 
-/// How often what was set aside for a runner is put back and caught up by the daemon's own task, for a runner that comes back with
-/// no notice (one that was frozen). [inferred] Five seconds: a person waits for a message that a thawed runner has not received.
-const PUT_BACK_AFTER: Duration = Duration::from_secs(5);
-
 /// Serves until told to end by a signal, and ends cleanly.
 pub async fn serve(
     fs: Arc<dyn Fs>,
@@ -207,7 +203,6 @@ pub async fn serve(
                     file: places.daemon_dir().join("store.db"),
                     nats: client,
                     outside: real::outside(&fs, &places, &seams, &env)?,
-                    put_back_after: PUT_BACK_AFTER,
                 };
                 let daemon = Daemon::start(settings)
                     .await

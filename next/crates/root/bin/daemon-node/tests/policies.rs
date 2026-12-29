@@ -8,7 +8,6 @@ use std::time::Duration;
 
 use angzarr_embedded::markup::AggregateRoot as _;
 use common::*;
-use daemon_app::work::Work;
 use worker_ports::{CallId, PersonKeeper as _, SendTo, Way};
 
 fn sending(worker: &str, text: &str) -> SendTo {
@@ -275,17 +274,13 @@ fn posted(events: &[String]) -> usize {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_put_back_of_a_worker_does_no_harm_and_both_waiting_messages_are_posted_in_order_once_the_runner_listens(
-) {
-    let world = World::new("put-back-behind");
+async fn both_waiting_messages_are_posted_in_order_once_the_runner_listens() {
+    let world = World::new("waiting-behind");
     let node = world.start().await;
-    let (child, run, _lock) = two_set_aside(&world, &node).await;
+    let (_, run, _lock) = two_set_aside(&world, &node).await;
     let mut back = Runner::start(&world, "back.db").await;
     back.listen(&run).await;
-    let work = Work::new(daemon_app::shop::Handle::default(), world.outside());
-    work.handle.fill(std::sync::Arc::clone(&node.daemon().app));
-    // Nothing was set aside, so the put-back finds nothing to do; what the stream holds is sent again by angzarr itself.
-    daemon_app::default_watch_runner::put_back_worker(&work, &child).await;
+    // What the stream holds is sent again by angzarr itself, with no call of ours.
     // angzarr goes on with the stream by itself, as the bus's ordinary work and not part of the call: the App's quiet is its end.
     let app = std::sync::Arc::clone(&node.daemon().app);
     node.on(async move { app.quiet().await }).await;
@@ -306,10 +301,9 @@ async fn a_daemon_that_starts_with_two_messages_waiting_leaves_none_waiting_once
     let mut back = Runner::start(&world, "back.db").await;
     back.listen(&run).await;
     let node = world.start().await;
-    // The daemon's own put-back at its start runs on tasks: their end is the call's.
+    // What the start finds waiting is given with no call of ours.
     let app = std::sync::Arc::clone(&node.daemon().app);
     node.on(async move { app.quiet().await }).await;
-    node.daemon().put_back_done().await;
     let events = back.run_events(&run).await;
     assert_eq!(posted(&events), 2, "{events:?}");
     back.shutdown().await;
@@ -365,44 +359,5 @@ async fn an_event_held_for_a_run_that_is_away_is_a_line_of_the_log_that_holds_no
         lines.iter().all(|l| !l.contains("test-")),
         "nothing of the message is in the log: {lines:?}"
     );
-    node.shutdown().await;
-}
-
-/// A message held for a runner that is away, whose pauses have grown, is sent within the largest pause once the runner listens:
-/// `put_back::HELD_RETRY`, which says why it is small, and not the 120 s of angzarr's own curve.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_message_held_for_a_runner_that_is_away_is_sent_within_the_largest_pause_once_it_listens()
-{
-    let world = World::new("held-then-connects");
-    let node = world.start().await;
-    let (planner, _) = open_terminal(&node, "orchestrator", "planner").await;
-    let child = open_child(&world, &planner, "c1", "dev").await;
-    let run = format!("{child}.1");
-    let keeper = node.daemon().keeper();
-    let worker = child.clone();
-    node.on(async move {
-        keeper
-            .send(CallId::from("m1"), sending(&worker, "hello"))
-            .await
-            .expect("accepted by the worker")
-    })
-    .await;
-    // The pauses have grown to their largest (put_back::HELD_RETRY, 3 s). Only the first try is told (the listener tells an event once).
-    world.held().await;
-    // angzarr's pauses are timed on the real clock, which a test cannot move: they are 1, 1.6, 2.6 and 3 s, and then 3 s.
-    tokio::time::sleep(Duration::from_secs(10)).await;
-    let mut back = Runner::start(&world, "back.db").await;
-    back.listen(&run).await;
-    let _lock = world.take(&child);
-    let posted = tokio::time::timeout(
-        Duration::from_secs(8),
-        back.until_event(&run, "MessagePosted"),
-    )
-    .await;
-    assert!(
-        posted.is_ok(),
-        "the message waited for more than the largest pause"
-    );
-    back.shutdown().await;
     node.shutdown().await;
 }

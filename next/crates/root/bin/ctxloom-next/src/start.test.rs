@@ -90,13 +90,29 @@ async fn a_daemon_that_does_not_come_is_given_the_time_and_then_named() {
     assert!(said.contains("supervisor.log"), "{said}");
 }
 
+/// The value `read` gives once it gives one: what another process is still writing is waited for, never read half-written.
+fn eventually<T>(read: impl Fn() -> Option<T>) -> T {
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+    loop {
+        if let Some(value) = read() {
+            return value;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the other process never wrote it"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
 /// A supervisor started is in a session of its own, and its output is in the log, not on this process's streams.
 #[tokio::test]
 async fn the_supervisor_is_in_a_session_of_its_own_with_its_output_in_a_file() {
     let (dir, places) = home("start-detached");
     let mine = dir.path().join("session");
     let body = format!(
-        "ps -o sid= -p $$ > {} ; echo said-in-the-log; exit 0",
+        // The file exists and is empty for a second, as it is for the moment of any slow `ps`: the race is forced.
+        ": > {0} ; sleep 1 ; ps -o sid= -p $$ > {0} ; echo said-in-the-log; exit 0",
         mine.display()
     );
     let _ = ensure(
@@ -106,7 +122,12 @@ async fn the_supervisor_is_in_a_session_of_its_own_with_its_output_in_a_file() {
         Duration::from_millis(300),
     )
     .await;
-    let sid: u32 = fs().read_to_string(&mine).unwrap().trim().parse().unwrap();
+    // `ensure` returns when its wait ends, not when the script has written: the file is created (empty) by the shell before `ps` has
+    // said anything, so it is read when it holds a number, and the log when it holds the line.
+    let sid: u32 = eventually(|| fs().read_to_string(&mine).ok()?.trim().parse().ok());
+    eventually(|| {
+        (fs().read_to_string(&places.supervisor_log()).ok()? == "said-in-the-log\n").then_some(())
+    });
     let own = std::process::id();
     let session_of = |pid: u32| {
         let stat = fs()

@@ -9,7 +9,8 @@
 #![allow(
     clippy::disallowed_methods,
     clippy::print_stdout,
-    reason = "a probe of a real program: its commands, waits and report are its own"
+    clippy::too_many_lines,
+    reason = "a probe of a real program: its commands, waits and report are its own, and the loop is told in one piece"
 )]
 
 use std::time::{Duration, Instant};

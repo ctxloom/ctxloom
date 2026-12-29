@@ -22,12 +22,12 @@ use crate::change::work::{Made, Planned, Writing};
 /// The prefix of the bundles that the companions own.
 pub const KEPT: &str = "bin-companion-";
 
-fn refused(why: impl Into<String>) -> ChangeError {
+pub(super) fn refused(why: impl Into<String>) -> ChangeError {
     ChangeError::Refused { why: why.into() }
 }
 
 /// A bundle name that may be made: an id, and not one that is kept for the companions.
-fn may_be_made(name: &str) -> Result<(), ChangeError> {
+pub(super) fn may_be_made(name: &str) -> Result<(), ChangeError> {
     if name.starts_with(KEPT) {
         return Err(ChangeError::KeptName {
             name: name.to_string(),
@@ -42,7 +42,7 @@ fn may_be_made(name: &str) -> Result<(), ChangeError> {
 }
 
 /// Every file below `dir`, by path below it, with whether it runs; links are not followed.
-fn tree_of(writing: &Writing<'_>, dir: &Path, below: &str, into: &mut Vec<Put>) {
+pub(super) fn tree_of(writing: &Writing<'_>, dir: &Path, below: &str, into: &mut Vec<Put>) {
     let here = if below.is_empty() {
         dir.to_path_buf()
     } else {
@@ -98,7 +98,10 @@ pub(super) fn bundle(
     command: BundleChange,
     ask: Ask<'_>,
 ) -> Result<Report, ChangeError> {
-    if let BundleChange::Edit { name, .. } | BundleChange::Remove { name, .. } = &command {
+    if let BundleChange::Edit { name, .. }
+    | BundleChange::Remove { name, .. }
+    | BundleChange::Move { name, .. } = &command
+    {
         only_built_in(writing, name)?;
     }
     match command {
@@ -135,6 +138,15 @@ pub(super) fn bundle(
             |library, flags, yes| library.bundle_remove(flags, &name, yes),
             |gone| format!("removed bundle {}", plain::line(&gone.name)),
         ),
+        BundleChange::Export { name, to } => super::travel::export(writing, &name, &to),
+        BundleChange::Import {
+            archive,
+            force,
+            yes,
+        } => super::travel::import(writing, (&archive, force, yes), ask),
+        BundleChange::Move { name, to, yes } => {
+            super::travel::move_to(writing, (&name, &to, yes), ask)
+        }
         BundleChange::Copy { from, to } => {
             let to = to.unwrap_or_else(|| from.clone());
             may_be_made(&to)?;

@@ -13,7 +13,7 @@ pub(super) fn text_of(name: &str) -> String {
     format!("TEXT-OF-{}", name.to_uppercase())
 }
 
-fn edited_text_of(name: &str) -> String {
+pub(super) fn edited_text_of(name: &str) -> String {
     format!("TEXT-OF-{}-AS-ALICE-LEFT-IT", name.to_uppercase())
 }
 
@@ -91,7 +91,7 @@ pub(super) fn start_own(w: &mut World, role: &str) -> Check {
     w.start_own_asking(OWN, role)
 }
 
-fn edit(w: &mut World, fragment: &str) -> Check {
+pub(super) fn edit(w: &mut World, fragment: &str) -> Check {
     let text = edited_text_of(fragment);
     for (_, fragments) in &mut w.d.library.bundles {
         for f in fragments.iter_mut().filter(|f| f.name == fragment) {

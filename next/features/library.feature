@@ -122,9 +122,7 @@ Feature: What guidance there is, and what a run is given of it
         | names the skill "gone" of a bundle that is there       | "gone"          |
         | names the tag "nothing" which no fragment carries      | "nothing"       |
 
-  # Pending: the sentences that start three workers and read the terminal's notice of an old form, and one that distils through a model
-  # (the command `fragment distill` is built and tested with a stand-in model, src/change/commands/distill.test.rs), are not written yet.
-  @LIB-DISTIL-001 @pending
+  @LIB-DISTIL-001
   Rule: A distilled form is given only while it was made from the text as it is now; otherwise the original is given, and that is said.
 
     A distilled form is a shorter text that a model made. After the original
@@ -450,7 +448,6 @@ Feature: What guidance there is, and what a run is given of it
       When Alice does as the output says
       Then "house" is gone
 
-    @pending
     Scenario: Importing a bundle does not overwrite one of the same name
       # new: the other way of losing something.
       Given a bundle "house" that Alice has edited, and an older copy of it that was exported
@@ -458,7 +455,7 @@ Feature: What guidance there is, and what a run is given of it
       Then it is refused, naming "house" and how to overwrite it
       And "house" is as she edited it
 
-  @LIB-TRAVEL-001 @pending
+  @LIB-TRAVEL-001
   Rule: A bundle that is exported, imported, moved or pushed arrives whole, and is gone from its old place only after a move that has succeeded.
 
     A bundle that arrives without its skill's script looks complete and does not
@@ -474,8 +471,13 @@ Feature: What guidance there is, and what a run is given of it
       Examples:
         | sends   | a place                               | still or no longer |
         | exports | a directory, and imports it elsewhere | still              |
-        | pushes  | a registered remote                   | still              |
         | moves   | another project                       | no longer          |
+
+      # Pending: a push belongs to the part "Dependencies", which has no design yet (no network, no forge, no remote here).
+      @pending
+      Examples:
+        | sends   | a place                               | still or no longer |
+        | pushes  | a registered remote                   | still              |
 
   @LIB-NAME-001
   Rule: A name leads to one bundle: the project's own hides ctxloom's of that name, and a name that begins with "bin-companion-" is refused.
@@ -502,10 +504,13 @@ Feature: What guidance there is, and what a run is given of it
       Then her terminal says that the name is kept for companions
       And the agent was given the bundle "house", and not that hook
 
-      @pending
       Examples:
         | gets                    | at once                                                                 |
         | creates by command      | it is refused, and nothing was written                                  |
+
+      @pending
+      Examples:
+        | gets                    | at once                                                                 |
         | pulls a repository with | it says that the name is kept for companions, and the other bundles are there |
 
       Examples:

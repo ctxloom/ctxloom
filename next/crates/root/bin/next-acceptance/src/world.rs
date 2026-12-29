@@ -109,6 +109,11 @@ pub struct World {
     pub one_off_request: Option<String>,
     /// The files of the project's library as the scenario wrote them, to see that nothing changed them.
     pub library_before: Vec<(std::path::PathBuf, Vec<u8>)>,
+    /// A bundle that travels: its files as they were before, and the project it was sent to.
+    pub travelled: Option<(
+        std::collections::BTreeMap<String, Vec<u8>>,
+        std::path::PathBuf,
+    )>,
 }
 
 /// A run record that the scenario spoilt.
@@ -151,6 +156,7 @@ impl World {
             aside_said: String::new(),
             one_off_request: None,
             library_before: Vec::new(),
+            travelled: None,
             last_launch: None,
             folders: BTreeMap::new(),
             limit_waits: Vec::new(),

@@ -150,6 +150,8 @@ pub struct Fixture {
     pub model: Option<String>,
     /// The companions that the project's own file registers, each with its state word (`enabled`, `disabled`).
     pub project_companions: Vec<(String, String)>,
+    /// The library asks for the distilled form of a fragment where there is one (`config.content_form`).
+    pub distilled_form: bool,
 }
 
 impl Fixture {
@@ -203,6 +205,21 @@ impl Fixture {
             .map(|f| f.text.as_str())
     }
 
+    /// What follows the roles in the project's configuration: the companions it registers, and how fragments are given.
+    fn config_tail(&self) -> String {
+        let mut config = String::new();
+        if !self.project_companions.is_empty() {
+            config.push_str("companions:\n");
+            for (name, state) in &self.project_companions {
+                config.push_str(&format!("  {name}:\n    state: {state}\n"));
+            }
+        }
+        if self.distilled_form {
+            config.push_str("config:\n  content_form: distilled\n");
+        }
+        config
+    }
+
     /// Writes the library under `project/.ctxloom`, whole.
     pub fn write(&self, project: &Path) {
         let app = project.join(".ctxloom");
@@ -222,12 +239,7 @@ impl Fixture {
                 if self.prompts_off { "bypassPermissions" } else { "acceptEdits" }
             ));
         }
-        if !self.project_companions.is_empty() {
-            config.push_str("companions:\n");
-            for (name, state) in &self.project_companions {
-                config.push_str(&format!("  {name}:\n    state: {state}\n"));
-            }
-        }
+        config.push_str(&self.config_tail());
         put(&app.join("config.yaml"), &config);
         // The profiles are in a bundle of their own, `project`, beside the bundles they name.
         let own = app.join("content/bundles/v2/project");

@@ -179,6 +179,31 @@ pub enum BundleChange {
     /// Makes a bundle again under a new name in the project: of one of the project's, or of ctxloom's own, which cannot be changed and
     /// is hidden by a copy of its name. `TO` is `FROM` when it is not given.
     Copy { from: String, to: Option<String> },
+    /// Makes the archive `DIR/NAME.zip` of a bundle of the project, whole, without any secret: it says which secrets the one who takes it
+    /// in has to give. Never over a file that is there.
+    Export {
+        name: String,
+        #[arg(long)]
+        to: String,
+    },
+    /// Takes the bundle of an archive into the project, after the archive has been checked whole; says what it would run, and goes only with
+    /// your yes where it runs anything or replaces a bundle. Over a bundle that is there it is refused unless `--force`.
+    Import {
+        archive: String,
+        #[arg(long)]
+        force: bool,
+        #[arg(long)]
+        yes: bool,
+    },
+    /// Moves a bundle of the project into another project (its folder, which has a library): it is there whole before it is gone from here.
+    /// Says what it leaves and who uses it, and goes only with `--yes` or your yes.
+    Move {
+        name: String,
+        #[arg(long)]
+        to: String,
+        #[arg(long)]
+        yes: bool,
+    },
 }
 
 /// What can be done to a skill: a folder of a bundle, with its script.
@@ -286,6 +311,24 @@ pub(super) struct Report {
     refused: Option<ChangeError>,
 }
 
+impl Report {
+    /// Whether the change was made.
+    pub(super) fn done_flag(&self) -> bool {
+        self.done
+    }
+
+    /// More that was said on the way.
+    pub(super) fn add_notices(&mut self, more: Vec<String>) {
+        self.notices.extend(more);
+    }
+
+    /// The command's own answer, in place of the use case's.
+    pub(super) fn with_result(mut self, result: Value) -> Report {
+        self.result = result;
+        self
+    }
+}
+
 pub(super) fn report<T>(made: Made<T>, done: bool, result: Value, text: String) -> Report {
     Report {
         done,
@@ -330,6 +373,42 @@ pub(super) fn removal_of<T: serde::Serialize>(
     plan: impl Fn(&Writing<'_>, bool) -> Result<Planned<Removal<T>>, ChangeError>,
     said: impl Fn(&T) -> String,
 ) -> Result<Report, ChangeError> {
+    let words = Words {
+        verb: "remove",
+        done: "removed",
+        apply: format!("ctxloom-next {noun} remove {name} --yes"),
+    };
+    removal_with(
+        writing,
+        (noun, name, yes),
+        &words,
+        ask,
+        plan,
+        &|_| Ok(()),
+        said,
+    )
+}
+
+/// What a command that takes something out of its place says of itself: the verb of the question, the word for what was not done, and the
+/// command that goes ahead.
+pub(super) struct Words {
+    pub verb: &'static str,
+    pub done: &'static str,
+    pub apply: String,
+}
+
+/// [`removal_of`] for a command whose going ahead is more than the removal (a move lands the bundle in its new place first; an import
+/// that replaces puts the new one in), told in `words`. `before` is made after the word and before what is taken away, and a failure of it
+/// leaves the old place as it was.
+pub(super) fn removal_with<T: serde::Serialize>(
+    writing: &Writing<'_>,
+    (noun, name, yes): (&str, &str, bool),
+    words: &Words,
+    ask: Ask<'_>,
+    plan: impl Fn(&Writing<'_>, bool) -> Result<Planned<Removal<T>>, ChangeError>,
+    before: &dyn Fn(&Writing<'_>) -> Result<(), ChangeError>,
+    said: impl Fn(&T) -> String,
+) -> Result<Report, ChangeError> {
     let first = plan(writing, false)?;
     let (used_by, detail, target) = match &first.value {
         Removal::Preview(preview) => (
@@ -350,11 +429,12 @@ pub(super) fn removal_of<T: serde::Serialize>(
         shaped
             .touches()
             .iter()
+            .filter(|t| !t.before.is_empty())
             .map(|t| tree.join(&t.file).display().to_string())
             .collect()
     });
-    let apply = format!("ctxloom-next {noun} remove {name} --yes");
-    let mut listing = format!("this would remove {target}:\n");
+    let apply = words.apply.clone();
+    let mut listing = format!("this would {} {target}:\n", words.verb);
     for line in detail.iter().chain(&would_go) {
         listing.push_str(&format!("  {line}\n"));
     }
@@ -369,7 +449,7 @@ pub(super) fn removal_of<T: serde::Serialize>(
             tree: dry.app,
             notices: dry.notices,
             result: json_of(&first.value),
-            text: format!("{listing}Nothing was removed. To go ahead: {apply}"),
+            text: format!("{listing}Nothing was {}. To go ahead: {apply}", words.done),
             would_go,
             used_by,
             refused: None,
@@ -380,6 +460,7 @@ pub(super) fn removal_of<T: serde::Serialize>(
         });
         return Ok(report);
     }
+    before(writing)?;
     let made = match dry.shaped {
         Some(shaped) => writing.make(&dry.app, &shaped, dry.value, dry.notices)?,
         None => Made {
@@ -746,6 +827,7 @@ mod more;
 #[cfg(test)]
 #[path = "commands/more.test.rs"]
 mod more_tests;
+mod travel;
 
 #[cfg(test)]
 #[path = "commands.test.rs"]

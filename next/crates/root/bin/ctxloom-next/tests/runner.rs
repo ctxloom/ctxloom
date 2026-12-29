@@ -1075,8 +1075,7 @@ async fn a_report_that_waits_for_a_daemon_that_is_away_is_a_line_of_the_runners_
 }
 
 /// The daemon is away until the pauses of the held reports have grown to the largest, and comes back: the facts reach it within that
-/// largest pause (`put_back::HELD_RETRY`), not after the 120 s that angzarr's own curve would reach. angzarr `d6363c09` has no call
-/// that makes a held stream try now, so the pause is what is set.
+/// largest pause (`put_back::HELD_RETRY`), not after the 120 s that angzarr's own curve would reach.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_facts_of_a_runner_reach_a_daemon_that_comes_back_within_the_largest_pause() {
     use angzarr_embedded::markup::AggregateRoot as _;

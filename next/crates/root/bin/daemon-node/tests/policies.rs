@@ -368,9 +368,8 @@ async fn an_event_held_for_a_run_that_is_away_is_a_line_of_the_log_that_holds_no
     node.shutdown().await;
 }
 
-/// A message held for a runner that is away, whose pauses have grown, is sent within the largest pause once the runner listens. angzarr
-/// `d6363c09` has no call that makes a held stream try now (a catch-up, by stream or behind, does not), so the largest pause is set
-/// small (`put_back::HELD_RETRY`, [inferred]) instead of 120 s.
+/// A message held for a runner that is away, whose pauses have grown, is sent within the largest pause once the runner listens:
+/// `put_back::HELD_RETRY`, which says why it is small, and not the 120 s of angzarr's own curve.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_message_held_for_a_runner_that_is_away_is_sent_within_the_largest_pause_once_it_listens()
 {

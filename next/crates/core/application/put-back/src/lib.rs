@@ -14,9 +14,9 @@ use angzarr_store_sqlite::SqliteStore;
 use tokio::sync::Notify;
 
 /// How long angzarr waits before it sends again an event that is held because what it needs is away: 1 s, each wait 1.6 times the one
-/// before, at most 3 s (angzarr's own is 120 s at most). [inferred] angzarr `d6363c09` has no call that makes a held stream try now (a
-/// catch-up of a held stream waits for its pause as well), so the largest pause is kept small: a runner or a daemon that comes back
-/// is told within seconds, and nothing of ours waits or polls.
+/// before, at most 3 s (angzarr's own is 120 s at most). [inferred] A catch-up of the stream, driven to its end, sends a held event at
+/// once, but at angzarr `d6363c09` the stream's next event still waits out the old pause. So the largest pause is kept small: a runner
+/// or a daemon that comes back is told within seconds, and nothing of ours waits or polls.
 pub const HELD_RETRY: Backoff = Backoff {
     initial: SignedDuration::from_secs(1),
     multiplier: 1.6,

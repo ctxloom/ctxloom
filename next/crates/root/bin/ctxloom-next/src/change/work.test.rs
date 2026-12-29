@@ -419,6 +419,7 @@ fn trusted_now(rig: &Rig) -> Vec<worker_config::TrustedProject> {
     vec![worker_config::TrustedProject {
         path: shown.app,
         digest: shown.digest,
+        folder: String::new(),
     }]
 }
 

@@ -106,8 +106,8 @@ async fn a_stop_is_not_behind_a_message_that_cannot_be_delivered_and_no_other_wo
         }
     })
     .await;
-    quiet(&node).await;
-    // The message to `b` found nobody: set aside, and the stream of `b` is blocked for that policy.
+    // The message to `b` found nobody: it WAITS, and is sent again with growing pauses (angzarr d6363c09); no dead letter is made.
+    world.held().await;
     let dead = node
         .on({
             let app = std::sync::Arc::clone(&node.daemon().app);
@@ -119,7 +119,7 @@ async fn a_stop_is_not_behind_a_message_that_cannot_be_delivered_and_no_other_wo
             }
         })
         .await;
-    assert_eq!(dead, 1, "one message set aside");
+    assert_eq!(dead, 0, "the message waits; nothing is set aside");
 
     // A message to `a` goes through: no other worker is blocked.
     node.on({
@@ -132,11 +132,8 @@ async fn a_stop_is_not_behind_a_message_that_cannot_be_delivered_and_no_other_wo
         }
     })
     .await;
-    quiet(&node).await;
-    assert!(runner
-        .run_events(&run_a)
-        .await
-        .contains(&"MessagePosted".to_owned()));
+    // Not `quiet`: the stream of `b` waits, and nothing is quiet while it does.
+    runner.until_event(&run_a, "MessagePosted").await;
 
     // A stop of `b` is asked of its run at once, though the stream of its messages is blocked: a runner that listens again gets it.
     let mut back = Runner::start(&world, "back.db").await;
@@ -148,7 +145,7 @@ async fn a_stop_is_not_behind_a_message_that_cannot_be_delivered_and_no_other_wo
     })
     .await
     .expect("stopped");
-    quiet(&node).await;
+    back.until_event(&run_b, "StopAsked").await;
     let events = back.run_events(&run_b).await;
     assert!(events.contains(&"StopAsked".to_owned()), "{events:?}");
     back.shutdown().await;
@@ -242,8 +239,8 @@ async fn a_post_refused_by_an_ended_run_is_given_by_the_next_when_the_post_was_m
     refused_and_given_by_the_next(false).await;
 }
 
-/// Two messages to a run that nobody serves: the first is set aside, the second is recorded behind it and waits there. Neither is
-/// handled again by itself; the stream stays quiet from here on.
+/// Two messages to a run that nobody serves: the first WAITS, held and sent again with growing pauses (angzarr d6363c09; no dead
+/// letter is made), the second is recorded behind it and waits there. Nothing is "quiet" from here on, until a runner listens.
 async fn two_set_aside(world: &World, node: &Node) -> (String, String, worker_ports::Held) {
     let (planner, _) = open_terminal(node, "orchestrator", "planner").await;
     let child = open_child(world, &planner, "c1", "dev").await;
@@ -265,7 +262,10 @@ async fn two_set_aside(world: &World, node: &Node) -> (String, String, worker_po
                 .expect("accepted by the worker")
         })
         .await;
-        quiet(node).await;
+        // The first is held with its alert; the second is behind it in the same stream and is not tried.
+        if call == "m1" {
+            world.held().await;
+        }
     }
     (child, run, lock)
 }
@@ -275,7 +275,8 @@ fn posted(events: &[String]) -> usize {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_put_back_of_a_worker_leaves_no_message_waiting_behind_the_one_that_was_set_aside() {
+async fn a_put_back_of_a_worker_does_no_harm_and_both_waiting_messages_are_posted_in_order_once_the_runner_listens(
+) {
     let world = World::new("put-back-behind");
     let node = world.start().await;
     let (child, run, _lock) = two_set_aside(&world, &node).await;
@@ -283,6 +284,7 @@ async fn a_put_back_of_a_worker_leaves_no_message_waiting_behind_the_one_that_wa
     back.listen(&run).await;
     let work = Work::new(daemon_app::shop::Handle::default(), world.outside());
     work.handle.fill(std::sync::Arc::clone(&node.daemon().app));
+    // Nothing was set aside, so the put-back finds nothing to do; what the stream holds is sent again by angzarr itself.
     daemon_app::default_watch_runner::put_back_worker(&work, &child).await;
     // angzarr goes on with the stream by itself, as the bus's ordinary work and not part of the call: the App's quiet is its end.
     let app = std::sync::Arc::clone(&node.daemon().app);
@@ -295,7 +297,7 @@ async fn a_put_back_of_a_worker_leaves_no_message_waiting_behind_the_one_that_wa
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_daemon_that_starts_with_two_messages_set_aside_leaves_none_waiting_once_the_runner_listens(
+async fn a_daemon_that_starts_with_two_messages_waiting_leaves_none_waiting_once_the_runner_listens(
 ) {
     let world = World::new("start-behind");
     let node = world.start().await;
@@ -310,6 +312,98 @@ async fn a_daemon_that_starts_with_two_messages_set_aside_leaves_none_waiting_on
     node.daemon().put_back_done().await;
     let events = back.run_events(&run).await;
     assert_eq!(posted(&events), 2, "{events:?}");
+    back.shutdown().await;
+    node.shutdown().await;
+}
+
+/// The daemon's log hears angzarr's alert: a message to a run that nobody serves is held, and when its few quick tries are spent the
+/// log has one line that names the handler, the stream and the code, and nothing of the message, and no dead letter is made.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_event_held_for_a_run_that_is_away_is_a_line_of_the_log_that_holds_no_word_of_the_message(
+) {
+    let world = World::new("alert-line");
+    let node = world.start().await;
+    let (planner, _) = open_terminal(&node, "orchestrator", "planner").await;
+    let child = open_child(&world, &planner, "c1", "dev").await;
+    let run = format!("{child}.1");
+    let mut gone = Runner::start(&world, "gone.db").await;
+    gone.listen(&run).await;
+    let _lock = world.take(&child);
+    gone.connected(&child, &run, pid()).await;
+    gone.begin(&child, &run).await;
+    quiet(&node).await;
+    gone.shutdown().await;
+    let keeper = node.daemon().keeper();
+    let worker = child.clone();
+    node.on(async move {
+        keeper
+            .send(
+                CallId::from("m1"),
+                sending(&worker, "test-secret-prompt-text"),
+            )
+            .await
+            .expect("accepted by the worker")
+    })
+    .await;
+    world.held().await;
+    let lines: Vec<String> = world
+        .log
+        .0
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone();
+    let held: Vec<&String> = lines.iter().filter(|l| l.contains(HOLDS)).collect();
+    assert!(!held.is_empty(), "{lines:?}");
+    assert!(
+        held[0].contains("reactor-post-to-run")
+            && held[0].contains("worker/")
+            && held[0].contains("ANGZARR_REASON_HANDLER_UNAVAILABLE"),
+        "{}",
+        held[0]
+    );
+    assert!(
+        lines.iter().all(|l| !l.contains("test-")),
+        "nothing of the message is in the log: {lines:?}"
+    );
+    node.shutdown().await;
+}
+
+/// A message held for a runner that is away, whose pauses have grown, is sent within the largest pause once the runner listens. angzarr
+/// `d6363c09` has no call that makes a held stream try now (a catch-up, by stream or behind, does not), so the largest pause is set
+/// small (`put_back::HELD_RETRY`, [inferred]) instead of 120 s.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_held_for_a_runner_that_is_away_is_sent_within_the_largest_pause_once_it_listens()
+{
+    let world = World::new("held-then-connects");
+    let node = world.start().await;
+    let (planner, _) = open_terminal(&node, "orchestrator", "planner").await;
+    let child = open_child(&world, &planner, "c1", "dev").await;
+    let run = format!("{child}.1");
+    let keeper = node.daemon().keeper();
+    let worker = child.clone();
+    node.on(async move {
+        keeper
+            .send(CallId::from("m1"), sending(&worker, "hello"))
+            .await
+            .expect("accepted by the worker")
+    })
+    .await;
+    // The pauses have grown to their largest (put_back::HELD_RETRY, 3 s). Only the first try is told (the listener tells an event once).
+    world.held().await;
+    // angzarr's pauses are timed on the real clock, which a test cannot move: they are 1, 1.6, 2.6 and 3 s, and then 3 s.
+    tokio::time::sleep(Duration::from_secs(10)).await;
+    let mut back = Runner::start(&world, "back.db").await;
+    back.listen(&run).await;
+    let _lock = world.take(&child);
+    let posted = tokio::time::timeout(
+        Duration::from_secs(8),
+        back.until_event(&run, "MessagePosted"),
+    )
+    .await;
+    assert!(
+        posted.is_ok(),
+        "the message waited for more than the largest pause"
+    );
     back.shutdown().await;
     node.shutdown().await;
 }

@@ -415,9 +415,9 @@ impl Ending for FakeEnding {
     }
 }
 
-/// The daemon's log, kept: what it said, for a test to read.
+/// The daemon's log, kept: what it said, for a test to read, and a bell that rings at each line.
 #[derive(Default)]
-pub struct FakeLog(pub Mutex<Vec<String>>);
+pub struct FakeLog(pub Mutex<Vec<String>>, pub tokio::sync::Notify);
 
 impl daemon_app::ports::Log for FakeLog {
     fn line(&self, text: &str) {
@@ -425,8 +425,37 @@ impl daemon_app::ports::Log for FakeLog {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .push(text.to_owned());
+        self.1.notify_waiters();
     }
 }
+
+impl FakeLog {
+    /// How many lines hold `what`.
+    pub fn count(&self, what: &str) -> usize {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .filter(|line| line.contains(what))
+            .count()
+    }
+
+    /// Until `times` lines hold `what`: the log's own bell, no looking on a timer.
+    pub async fn until(&self, what: &str, times: usize) {
+        loop {
+            let rung = self.1.notified();
+            tokio::pin!(rung);
+            rung.as_mut().enable();
+            if self.count(what) >= times {
+                return;
+            }
+            rung.await;
+        }
+    }
+}
+
+/// What the daemon's log says of an event that waits for a runner that is away (the alerts' line: `alerts-held`).
+pub const HOLDS: &str = "holds an event";
 
 /// The agents that a worker's files claim.
 #[derive(Default)]
@@ -659,6 +688,13 @@ impl World {
 
     pub fn db(&self) -> PathBuf {
         self.dir.path().join("daemon.db")
+    }
+
+    /// Until the daemon has said that an event waits for what is away, once more than it had said when this was called: angzarr
+    /// holds such an event, sends it again with growing pauses and leaves no dead letter, so that nothing is ever "quiet" then.
+    pub async fn held(&self) {
+        let before = self.log.count(HOLDS);
+        self.log.until(HOLDS, before + 1).await;
     }
 
     pub fn advance(&self, by: Duration) {
@@ -915,6 +951,18 @@ impl Runner {
             .collect()
     }
 
+    /// Until the run's store holds an event named `name`: what a daemon that holds an event and sends it again does is no `quiet` of
+    /// anybody's, so the run's own record is looked at; a backstop that fails the test ends the wait.
+    pub async fn until_event(&self, run: &str, name: &str) {
+        let got = tokio::time::timeout(Duration::from_secs(60), async {
+            while !self.run_events(run).await.iter().any(|e| e == name) {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await;
+        assert!(got.is_ok(), "the run {run} never recorded {name}");
+    }
+
     pub async fn shutdown(self) {
         if let Some(handle) = self.stop {
             handle.fire();
@@ -1028,7 +1076,12 @@ pub async fn wait_for_event(node: &Node, worker: &str, name: &str, count: usize)
         // The application is quiet when no handler owes anything; the alarm clock's next look comes from the clock, which a test
         // moves, so the loop ends in the number of moves that the test made.
         loop {
-            app.quiet().await;
+            // Quiet where it can be; an event that waits for a runner that is away (held, angzarr d6363c09) is never quiet, so a short
+            // look at the stream is taken all the same.
+            tokio::select! {
+                () = app.quiet() => {}
+                () = tokio::time::sleep(Duration::from_millis(300)) => {}
+            }
             let events = daemon_app::shop::events(&app, &cover)
                 .await
                 .unwrap_or_default();
@@ -1043,6 +1096,34 @@ pub async fn wait_for_event(node: &Node, worker: &str, name: &str, count: usize)
                 })
                 .collect();
             if names.iter().filter(|n| **n == name).count() >= count {
+                return;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await;
+}
+
+/// Until the worker's stream holds an event named any of `wanted`: [`wait_for_event`], for a race whose two sides leave different events.
+pub async fn wait_for_any_event(node: &Node, worker: &str, wanted: &[&str]) {
+    let app = Arc::clone(&node.daemon().app);
+    let cover = worker_cover(worker);
+    let wanted: Vec<String> = wanted.iter().map(|w| (*w).to_owned()).collect();
+    node.on(async move {
+        loop {
+            tokio::select! {
+                () = app.quiet() => {}
+                () = tokio::time::sleep(Duration::from_millis(300)) => {}
+            }
+            let events = daemon_app::shop::events(&app, &cover)
+                .await
+                .unwrap_or_default();
+            let found = events.iter().any(|e| {
+                let name = format!("{e:?}");
+                let name = name.split(['(', ' ']).next().unwrap_or("").to_owned();
+                wanted.contains(&name)
+            });
+            if found {
                 return;
             }
             tokio::task::yield_now().await;

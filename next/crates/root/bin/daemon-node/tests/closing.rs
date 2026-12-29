@@ -128,13 +128,15 @@ async fn a_child_that_is_being_started_when_the_close_begins_is_closed_with_the_
     });
     world.moments.release("tree-made").expect("let go");
     let opened = opening.await.expect("a task").expect("the child opened");
-    // The new child's run may not have come up when the close stops it: such a stop is ended by force when its time is over.
-    quiet(&node).await;
+    // The new child's run may not have come up when the close stops it: such a stop is sent to a run that nobody serves and WAITS (held,
+    // angzarr d6363c09), so nothing is quiet; it is ended by force when its time is over.
+    wait_for_any_event(&node, &opened.worker, &["StopWished", "WorkerStopped"]).await;
     world.advance(STOP_WAIT + std::time::Duration::from_secs(1));
     let done = closing.await.expect("a task").expect("closed");
     let order: Vec<String> = done.children.iter().map(|c| c.worker.to_string()).collect();
     assert_eq!(order, vec![opened.worker.clone()]);
-    quiet(&node).await;
+    wait_for_event(&node, &opened.worker, "WorkerClosed", 1).await;
+    wait_for_event(&node, &boss, "WorkerClosed", 1).await;
     assert!(closed(&worker_events(&node, &opened.worker).await));
     assert!(closed(&worker_events(&node, &boss).await));
     node.shutdown().await;

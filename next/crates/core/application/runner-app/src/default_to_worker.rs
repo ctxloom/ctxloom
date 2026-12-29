@@ -373,7 +373,7 @@ impl ToWorker for DefaultToWorker {
     }
 }
 
-/// How long a report waits for the worker's answer before it is a dead letter to put back. The runner's own limit, not angzarr's.
+/// How long a report waits for the worker's answer before the call fails. The runner's own limit, not angzarr's.
 pub const REPORT_WITHIN: Duration = Duration::from_secs(10);
 
 #[cfg(test)]

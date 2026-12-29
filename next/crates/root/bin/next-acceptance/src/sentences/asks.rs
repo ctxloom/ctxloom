@@ -412,7 +412,7 @@ fn waiting_under(t: &mut Vec<Sentence>) {
                 a.get(1)
             )
         })?;
-        // What the runner decided while no daemon served reaches the daemon that serves again by its own way (a dead letter put back):
+        // What the runner decided while no daemon served reaches the daemon that serves again by its own way (the report that the runner could not give waits, held and sent again by angzarr itself, and the daemon's notice brings it at once):
         // it is looked at again, for a bounded time, before an ask is said to wait.
         let open = |w: &mut World| -> Result<Vec<Entry>, Failure> {
             Ok(w.inbox()?

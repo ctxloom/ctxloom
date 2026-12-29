@@ -135,7 +135,8 @@ async fn a_clear_that_the_run_cannot_take_says_that_it_is_recorded_and_not_confi
         }
     });
     wait_for_event(&node, &child, "ClearWished", 1).await;
-    quiet(&node).await;
+    // The clear cannot be passed to a run that nobody serves: it WAITS, held with its alert (angzarr d6363c09).
+    world.held().await;
     world.advance(daemon_app::core::CLEAR_WAIT + std::time::Duration::from_secs(1));
     let cleared = asking.await.expect("a task").expect("answered");
     assert!(cleared.had_run && cleared.waits, "{cleared:?}");

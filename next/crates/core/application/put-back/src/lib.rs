@@ -5,12 +5,24 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use angzarr_embedded::angzarr_bus::Stop;
+use angzarr_embedded::angzarr_bus::{Backoff, Stop};
 use angzarr_embedded::angzarr_proto_transport_distributed::v1::replay_dead_letters_request::Which;
+use angzarr_embedded::SignedDuration;
 use angzarr_embedded::Time;
 use angzarr_embedded_host::App;
 use angzarr_store_sqlite::SqliteStore;
 use tokio::sync::Notify;
+
+/// How long angzarr waits before it sends again an event that is held because what it needs is away: 1 s, each wait 1.6 times the one
+/// before, at most 3 s (angzarr's own is 120 s at most). [inferred] angzarr `d6363c09` has no call that makes a held stream try now (a
+/// catch-up of a held stream waits for its pause as well), so the largest pause is kept small: a runner or a daemon that comes back
+/// is told within seconds, and nothing of ours waits or polls.
+pub const HELD_RETRY: Backoff = Backoff {
+    initial: SignedDuration::from_secs(1),
+    multiplier: 1.6,
+    max: SignedDuration::from_secs(3),
+    jitter: 0.2,
+};
 
 /// The application that both programs host.
 pub type Shop = App<Arc<SqliteStore>>;

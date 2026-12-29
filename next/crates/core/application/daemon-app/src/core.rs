@@ -192,6 +192,28 @@ impl Core {
         }
     }
 
+    /// The run is told to stop and the answer waits until it has taken it (its record holds `StopAsked`), so that nothing that happens
+    /// after the answer (a turn that ends, a message that waits) can overtake the stop: it is the last word. As [`Core::clear_taken`]:
+    /// the run is asked by the daemon itself, the reactor that asks it after the record may come first or after (a run stops once), and
+    /// the wait is [`CLEAR_WAIT`] of ctxloom's clock. `false`: the run did not take it in that time, or nobody serves it; the stop is
+    /// recorded in the worker, its reactor carries it to the run, and its force ends the agent all the same.
+    pub async fn stop_taken(&self, call: &str, run: &str) -> bool {
+        use angzarr_embedded::markup::AggregateRoot as _;
+        let Some(shop) = self.shop() else {
+            return false;
+        };
+        let clock = self.work.outside.clock.clone();
+        let now = clock.now();
+        let until = now.checked_add(CLEAR_WAIT).unwrap_or(now);
+        let told = run::domain::RunClient::new(shop)
+            .stop_run(run::domain::RunRoot::of(crate::work::run_uuid(run)))
+            .send(command_id(call, &format!("stop-run/{run}")), LIMIT);
+        tokio::select! {
+            told = told => told.is_ok(),
+            () = clock.sleep_until(until) => false,
+        }
+    }
+
     /// Makes the table of the calls, if there is none.
     pub async fn create(pool: &SqlitePool) -> Result<(), sqlx::Error> {
         sqlx::query(

@@ -45,11 +45,14 @@ async fn a_restart_that_fell_due_while_the_daemon_was_dead_is_wished_once_when_i
 async fn a_stop_that_fell_overdue_while_the_daemon_was_dead_is_ended_by_force_once() {
     let world = World::new("crash-stop");
     let node = world.start().await;
-    let (planner, _) = open_terminal(&node, "orchestrator", "planner").await;
+    let (planner, planner_run) = open_terminal(&node, "orchestrator", "planner").await;
     let child = open_child(&world, &planner, "c1", "dev").await;
     let run = format!("{child}.1");
     let mut runner = Runner::start(&world, "runner.db").await;
     runner.listen(&run).await;
+    // What is told to the orchestrator (that its child is stopped) goes to a run that is served: a message to a run that nobody serves
+    // waits, and nothing is quiet while it does.
+    runner.listen(&planner_run).await;
     let runner_pid = pid();
     world.ending.holds(runner_pid, world.take(&child));
     runner.connected(&child, &run, runner_pid).await;

@@ -9,7 +9,7 @@ use library::distill::DistilledState;
 use library::profile::ResolvedProfile;
 use library::refs::ItemKind;
 use library_application::Materials;
-use loadout::{Ask, Item, Kind, Loadout, Piece};
+use loadout::{Ask, Besides, Item, Kind, Loadout, Piece};
 
 /// The content id of some text: its hash, never the text.
 fn id_of(parts: &[&str]) -> String {
@@ -192,28 +192,55 @@ fn profile_of(
     profile
 }
 
-/// The library as `loadout` takes it: every bundle, and the role's profiles, with the registered companions' bundles reached first
-/// (they are given whatever the profiles say, as today's program gives them; and they hold a server's name before a profile's bundle).
-pub(crate) fn input_of(materials: &Materials) -> (loadout::Catalog, Vec<loadout::Profile>) {
+/// What the person's own settings leave out of a role, as `loadout` takes it: the fragments and the servers that her entries
+/// (`BUNDLE#fragments/NAME`, `BUNDLE#mcp/NAME`) name, in the spelling that the catalog gives the bundle. An entry of another shape, or of
+/// a bundle that is not there, names nothing and is no error.
+fn leaving(catalog: &Catalog, entries: &[String]) -> (Vec<Ask>, Vec<Ask>) {
+    let (mut fragments, mut servers) = (Vec::new(), Vec::new());
+    for entry in entries {
+        let Some((bundle, item)) = entry.split_once('#') else {
+            continue;
+        };
+        let bundle = bundle_ref(catalog, bundle);
+        if let Some(name) = item.strip_prefix("fragments/") {
+            fragments.push(Ask::of(&bundle, name));
+        } else if let Some(name) = item.strip_prefix("mcp/") {
+            servers.push(Ask::of(&bundle, name));
+        }
+    }
+    (fragments, servers)
+}
+
+/// The library as `loadout` takes it: every bundle, and the role's profiles. The bundles of the registered companions are one more
+/// source of bundles, `bin-companion-NAME`, which every profile reaches and any profile or the person's own entries leave out of as of any
+/// bundle; a bundle of any other source whose name is kept for companions is given to nobody, and a profile that names it is told so.
+/// `leave_out` is what the person's own settings leave out of this role.
+pub(crate) fn input_of(
+    materials: &Materials,
+    leave_out: &[String],
+) -> (loadout::Catalog, Vec<loadout::Profile>, Besides) {
     let catalog = &materials.catalog;
-    let bundles = catalog
-        .entries()
-        .iter()
-        .map(|entry| bundle_of(catalog, entry))
-        .collect();
-    let mut profiles = Vec::new();
-    let companions: Vec<String> = catalog
+    let mut bundles = Vec::new();
+    let mut reserved = Vec::new();
+    for entry in catalog.entries() {
+        match catalog.companion_of(&entry.name).is_none() && crate::companions::is_kept(&entry.name)
+        {
+            true => reserved.push(catalog.source_of(entry)),
+            false => bundles.push(bundle_of(catalog, entry)),
+        }
+    }
+    let registered: Vec<String> = catalog
         .companion_entries()
         .into_iter()
         .map(|(_, entry)| catalog.source_of(entry))
         .collect();
-    if !companions.is_empty() {
-        profiles.push(loadout::Profile {
-            name: "companions".to_owned(),
-            bundles: companions,
-            ..loadout::Profile::default()
-        });
-    }
+    let (leave_out_fragments, leave_out_servers) = leaving(catalog, leave_out);
+    let besides = Besides {
+        registered,
+        leave_out_fragments,
+        leave_out_servers,
+    };
+    let mut profiles = Vec::new();
     let mut own: Vec<loadout::Bundle> = Vec::new();
     for (i, resolved) in materials.profiles.iter().enumerate() {
         let missing = materials
@@ -228,14 +255,15 @@ pub(crate) fn input_of(materials: &Materials) -> (loadout::Catalog, Vec<loadout:
         }
         profiles.push(profile);
     }
-    let mut bundles: Vec<loadout::Bundle> = bundles;
     bundles.extend(own);
     (
         loadout::Catalog {
             bundles,
             prefer_distilled: materials.prefer_distilled,
+            reserved,
         },
         profiles,
+        besides,
     )
 }
 
@@ -272,9 +300,9 @@ fn hooks_of_profile(resolved: &ResolvedProfile) -> Option<loadout::Bundle> {
 }
 
 /// What the role's profiles give of `materials`: every kind of item, collected, left out and ordered; no text is put together.
-pub(crate) fn loadout_of(materials: &Materials) -> Loadout {
-    let (catalog, profiles) = input_of(materials);
-    loadout::collect(&catalog, &profiles, loadout::by_tag_single_bundle)
+pub(crate) fn loadout_of(materials: &Materials, leave_out: &[String]) -> Loadout {
+    let (catalog, profiles, besides) = input_of(materials, leave_out);
+    loadout::collect_with(&catalog, &profiles, &besides, loadout::by_tag_single_bundle)
 }
 
 /// What a role gives: the loadout whole, and the fragments in blocks, in the order given.
@@ -285,8 +313,12 @@ pub(crate) struct Gives {
 
 /// What the role's profiles give of `materials`: collected, left out and ordered, every kind of item; its fragments put into words.
 /// `kept` is what a running agent was given before (the names its blocks have).
-pub(crate) fn gives(materials: &Materials, kept: &BTreeMap<String, String>) -> Gives {
-    let loadout = loadout_of(materials);
+pub(crate) fn gives(
+    materials: &Materials,
+    kept: &BTreeMap<String, String>,
+    leave_out: &[String],
+) -> Gives {
+    let loadout = loadout_of(materials, leave_out);
     let references: Vec<String> = loadout
         .given()
         .filter(|item| item.kind == Kind::Fragment)

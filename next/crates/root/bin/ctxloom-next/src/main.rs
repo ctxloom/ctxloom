@@ -8,6 +8,7 @@ mod agent;
 mod brings;
 mod claude_mode;
 mod claude_model;
+mod companions;
 mod daemon;
 mod error;
 mod gives;

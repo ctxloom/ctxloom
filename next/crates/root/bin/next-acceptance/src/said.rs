@@ -166,16 +166,12 @@ pub fn short_time(text: &str) -> Option<u64> {
 pub fn settings(ran: &Ran) -> Result<Vec<Setting>, Failure> {
     ran.stdout
         .lines()
-        // The flag that lets a role with its prompts off run on the host is a line too, `name on|off source`: no time.
+        // The settings that are no times are lines too (`name on|off source`, lists, names). Which ones are times is the product's own list, so a new
+        // setting of another kind needs no change here.
         .filter(|l| {
-            !l.trim().is_empty()
-                && !l.starts_with(worker_config::ALLOW_PROMPTS_OFF_ON_HOST)
-                && !l.starts_with(worker_config::TITLE_MODEL)
-                && !l.starts_with(worker_config::LIBRARY_DIR)
-                && !l.starts_with(worker_config::TRUST_PROJECTS)
-                && !l.starts_with(worker_config::BUILD_FOLDERS)
-                && !l.starts_with(worker_config::IGNORED_SIZE)
-                && !l.starts_with(worker_config::GUARDS_ALLOW_LOST_FOR)
+            l.split_whitespace()
+                .next()
+                .is_some_and(|name| worker_config::TIMES.contains(&name))
         })
         .map(|line| {
             let words: Vec<&str> = line.split_whitespace().collect();

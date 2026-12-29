@@ -31,8 +31,13 @@ Feature: Where a child works, and what it may do there
 
       Examples:
         | a project                         | says                 |
-        | a project under version control   | says "same folder"   |
         | a project without version control | says nothing of this |
+
+      # pending: a role that says "same folder" is not built until today's ctxloom is gone: `agents:` has no key for it, and the JSON role files that had one are removed.
+      @pending
+      Examples:
+        | a project                         | says                 |
+        | a project under version control   | says "same folder"   |
 
   @WORKER-CHILD-TOLD
   Rule: A child is told at its start, in the approved words, who it is, that only message_send reaches its orchestrator, and where it works.
@@ -45,6 +50,8 @@ Feature: Where a child works, and what it may do there
       When its agent launches a child
       Then the guidance of "brisk-copper-moth" is the approved text for a child of "amber-quiet-heron" with a worktree of its own
 
+    # pending: a role that says "same folder" is not built until today's ctxloom is gone (see WORKER-TREE-001).
+    @pending
     Scenario: A child that shares its orchestrator's folder
       # new: from the design.
       Given Alice's own worker "amber-quiet-heron" in a project under version control

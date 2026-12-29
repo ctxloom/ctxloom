@@ -16,24 +16,15 @@ use super::shape::{self, Shown};
 /// The catalog and the places of its bundles.
 pub(crate) struct Index<'a> {
     materials: &'a Materials,
-    /// The bundles of the loadout's input, in the order of the catalog's entries.
+    /// The bundles of the loadout's input: those of the catalog but the ones kept for companions that no companion is.
     pieces: Vec<loadout::Bundle>,
     dirs: Vec<PathBuf>,
     fs: &'a dyn Fs,
 }
 
-/// A kind of item as the shape names it, and where its file lies below the bundle.
+/// A kind of item as the shape names it.
 fn kind_word(kind: Kind) -> &'static str {
-    match kind {
-        Kind::Fragment => "fragment",
-        Kind::Command => "command",
-        Kind::Skill => "skill",
-        Kind::Server => "server",
-        Kind::Hook => "hook",
-        Kind::Bundle => "bundle",
-        Kind::Profile => "profile",
-        Kind::Tag => "tag",
-    }
+    kind.word()
 }
 
 fn file_below(kind: Kind, name: &str) -> Option<String> {
@@ -54,7 +45,7 @@ impl<'a> Index<'a> {
         bundle_dir: &dyn Fn(&str) -> PathBuf,
         fs: &'a dyn Fs,
     ) -> Index<'a> {
-        let (input, _) = crate::gives::input_of(materials);
+        let (input, _, _) = crate::gives::input_of(materials, &[]);
         let dirs = materials
             .catalog
             .entries()
@@ -71,14 +62,17 @@ impl<'a> Index<'a> {
 
     /// The bundle a reference names, as the library spells it (`ctxloom+local:house`, or the plain name), with its pieces and its place.
     fn bundle(&self, ask: &str) -> Option<(&Entry, &loadout::Bundle, &Path)> {
-        let entry = self.materials.catalog.lookup(ask).ok()?;
-        let at = self
-            .materials
-            .catalog
+        let catalog = &self.materials.catalog;
+        let entry = catalog.lookup(ask).ok()?;
+        let at = catalog
             .entries()
             .iter()
             .position(|e| e.name == entry.name)?;
-        Some((entry, self.pieces.get(at)?, self.dirs.get(at)?))
+        let pieces = self
+            .pieces
+            .iter()
+            .find(|b| b.reference == catalog.source_of(entry))?;
+        Some((entry, pieces, self.dirs.get(at)?))
     }
 
     /// The word of a bundle's source: its own, from the catalog.

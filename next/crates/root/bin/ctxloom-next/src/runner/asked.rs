@@ -1,0 +1,139 @@
+//! What the runner does about companions at the start of its run: asks each registered one once, all at the same time, joins what they
+//! brought to the guidance and the items that the daemon put into the order, and says what could not be had. The daemon asks none: it
+//! does not know the answers, and a run's record holds them as the run was given them.
+//!
+//! The answer is held for the run, in memory, and is what the hooks of the run and its launch read from: a companion is not asked again
+//! when a hook looks for changed guidance, and nothing of its answer is kept after the run.
+
+use std::path::Path;
+use std::sync::Arc;
+
+use runner_wire::wire::Order;
+
+use super::life::Host;
+use crate::companions::{self, Asked};
+use crate::error::{boxed, Failure, NextError};
+use crate::real::{libraries_of, FileConfig};
+
+/// What a run's runner holds of its companions and of what her settings leave out of the role.
+#[derive(Clone, Default)]
+pub(super) struct Held {
+    pub asked: Arc<Asked>,
+    /// What her own settings leave out of the role: references of fragments and servers.
+    pub leave_out: Vec<String>,
+}
+
+/// The guidance of the order with the text of the blocks that the daemon put there (`plain`) replaced by `with` (the same with the
+/// companions' blocks among them). None where the order's guidance does not end with `plain`: the library changed between the daemon's
+/// reading and this one, and the order is left as it is.
+pub(super) fn splice(guidance: &str, plain: &str, with: &str) -> Option<String> {
+    let head = guidance.strip_suffix(plain)?;
+    // A child's guidance begins with what it is told of its place, which the blocks follow after a blank line.
+    let sep = match head.is_empty() || with.is_empty() || head.ends_with("\n\n") {
+        true => "",
+        false => "\n\n",
+    };
+    Some(format!("{head}{sep}{with}"))
+}
+
+/// A start that does not go on because of its companions.
+fn refused(why: &str) -> Failure {
+    boxed(NextError::RunnerFailed {
+        why: format!("the companions of the run: {why}"),
+    })
+}
+
+fn recorded(item: &loadout::Item) -> words::wire::LoadoutItem {
+    words::wire::LoadoutItem {
+        kind: item.kind.word().to_owned(),
+        name: item.name.clone(),
+        bundle: item.bundle.clone(),
+        source: item.source.clone(),
+        id: item.id.clone(),
+        state: item.state.word().to_owned(),
+        reason: item.reason.word().to_owned(),
+        reason_of: item.reason.arg().to_owned(),
+    }
+}
+
+/// Asks the companions of the run that `order` begins, and amends the order with what they brought. What could not be had is said on
+/// the terminal (the standard error of this process, which a terminal's runner shares with the person) and is among the items of the
+/// order, and so in the run's record. An `Err` is a start that does not go on, and why.
+///
+/// What the companions brought is in the order from here on: in the record that the run begins with, in the text that the agent is
+/// launched with, and in what its hooks compare the library with.
+pub(super) async fn start(host: &Host<'_>, order: &mut Order) -> Result<Held, Failure> {
+    let Some(loadout) = order.loadout.as_mut() else {
+        return Ok(Held::default());
+    };
+    // Guidance that does not come from a library has no companions: they are the library's.
+    if loadout.library_home.is_empty() {
+        return Ok(Held::default());
+    }
+    let config = FileConfig::new(Arc::clone(&host.fs), host.places.root().to_owned());
+    let Ok(settings) = config.settings_read() else {
+        return Ok(Held::default());
+    };
+    let role = loadout.role.clone();
+    let leave_out = settings.leave_out_for(&role).to_vec();
+    let folder = match loadout.library_folder.is_empty() {
+        true => loadout.folder.clone(),
+        false => loadout.library_folder.clone(),
+    };
+    let libraries = libraries_of(&host.fs, host.env, &loadout.library_home);
+    let (registered, said) = libraries.registered_companions(
+        Path::new(&folder),
+        &libraries.home_for(""),
+        loadout.trusted,
+        settings.companions_left_out_for(&role),
+    );
+    let held = |asked: Asked| Held {
+        asked: Arc::new(asked),
+        leave_out: leave_out.clone(),
+    };
+    if registered.is_empty() && said.is_empty() {
+        return Ok(held(Asked::default()));
+    }
+    let path = host.env.utf8("PATH").unwrap_or_default().to_owned();
+    let (fs, within, at) = (
+        Arc::clone(&host.fs),
+        settings.companions_within,
+        folder.clone(),
+    );
+    let mut asked = tokio::task::spawn_blocking(move || {
+        companions::ask(&companions::probe(within, fs), &registered, &path, &at)
+    })
+    .await
+    .map_err(|e| refused(&format!("the companions could not be asked: {e}")))?;
+    asked.said.extend(said);
+    for note in asked.notes() {
+        eprintln!("{note}");
+    }
+    if asked.bundles.is_empty() && asked.said.is_empty() {
+        return Ok(held(asked));
+    }
+    let given = libraries
+        .run_gives(
+            &role,
+            Path::new(&folder),
+            loadout.trusted,
+            (&asked, &leave_out, &settings.allow_lost_guards_for),
+        )
+        .map_err(|why| refused(&why))?;
+    let Some(given) = given else {
+        eprintln!("the library of {folder} cannot be read now, so the guidance of the companions is not given");
+        return Ok(held(Asked::default()));
+    };
+    let Some(guidance) = splice(&loadout.guidance, &given.plain, &given.guidance) else {
+        eprintln!("the library of {folder} changed while the run began, so the guidance of the companions is not given at its start");
+        return Ok(held(asked));
+    };
+    loadout.guidance = guidance;
+    loadout.fragments = given.fragments;
+    loadout.items = given.items.iter().map(recorded).collect();
+    Ok(held(asked))
+}
+
+#[cfg(test)]
+#[path = "asked.test.rs"]
+mod tests;

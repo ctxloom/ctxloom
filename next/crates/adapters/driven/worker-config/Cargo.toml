@@ -1,7 +1,7 @@
 [package]
 name = "worker-config"
 version = "0.1.0"
-description = "Reads roles/NAME.json and config.json of the data directory, strictly: the daemon's, and what tests read the same way."
+description = "Reads config.json of the data directory, strictly: the daemon's, and what tests read the same way."
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

@@ -15,7 +15,9 @@ use worker_ports::{Place, Refusal};
 use super::index::{dirs_of, Index};
 use super::profiles::text_of;
 use super::{faults_of, flags, table_or_json, Ctx, Looked, RoleCommand};
+use crate::companions::{self, Asked};
 use crate::error::Failure;
+use crate::library::flags_for;
 use crate::library::Libraries;
 use crate::real::{libraries_of, FileConfig};
 
@@ -55,7 +57,6 @@ struct Roles<'a> {
     libraries: Libraries,
     config: FileConfig,
     folder: PathBuf,
-    data: PathBuf,
     settings: worker_config::Settings,
 }
 
@@ -67,10 +68,9 @@ impl<'a> Roles<'a> {
         Ok(Roles {
             ctx,
             libraries: libraries_of(ctx.fs, ctx.env, ""),
-            config: FileConfig::new(std::sync::Arc::clone(ctx.fs), data.clone())
+            config: FileConfig::new(std::sync::Arc::clone(ctx.fs), data)
                 .with_libraries(libraries_of(ctx.fs, ctx.env, "")),
             folder,
-            data,
             settings,
         })
     }
@@ -79,14 +79,10 @@ impl<'a> Roles<'a> {
         self.libraries.home_for(&self.settings.library_dir)
     }
 
-    /// Every role there is: the files of `roles/` of the data directory first (they count before a role of the library), then
-    /// the library's `agents:`.
+    /// Every role there is: the library's `agents:`.
     fn names(&self) -> (Vec<(String, &'static str)>, Vec<String>) {
         let mut out: Vec<(String, &'static str)> = Vec::new();
         let mut faults = Vec::new();
-        for name in worker_config::role_names(self.ctx.fs.as_ref(), &self.data) {
-            out.push((name, "user"));
-        }
         let home = self.home();
         match self.libraries.rows(&self.folder, &home) {
             Ok(rows) => {
@@ -107,12 +103,8 @@ impl<'a> Roles<'a> {
         (out, faults)
     }
 
-    fn file_of(&self, name: &str, from: &str) -> String {
+    fn file_of(&self, from: &str) -> String {
         let home = self.home();
-        let json = self.data.join("roles").join(format!("{name}.json"));
-        if self.ctx.fs.exists(&json).unwrap_or(false) {
-            return json.display().to_string();
-        }
         match (from, self.libraries.open(&self.folder, &home)) {
             ("project", Some((_, app))) => app.join("config.yaml").display().to_string(),
             _ => config_files::home_library(&home)
@@ -136,7 +128,7 @@ impl<'a> Roles<'a> {
         let mut seen = Seen {
             name: name.to_owned(),
             from,
-            file: self.file_of(name, from),
+            file: self.file_of(from),
             program: String::new(),
             model: String::new(),
             effort: String::new(),
@@ -160,18 +152,6 @@ impl<'a> Roles<'a> {
             seen.effort.clone_from(&admitted.role.effort);
             seen.place = place_word(&admitted.role.place);
             seen.prompts_off = admitted.prompts_off;
-        } else if let Ok(Some(file)) = worker_config::read_role(
-            self.ctx.fs.as_ref(),
-            &self.data,
-            name,
-            crate::claude_mode::claude_mode,
-        ) {
-            // A role of a file of its own that a start refuses is still the role its file says.
-            seen.program = file.role.program;
-            seen.model = file.role.model;
-            seen.effort = file.role.effort;
-            seen.place = place_word(&file.role.place);
-            seen.prompts_off = file.mode == worker_ports::Mode::NoPrompts;
         } else if let Some(row) = self.row_of(name) {
             // A role that no start can admit says what its own entry says: the program its engine stands for, and where it is to run.
             seen.program = match row.engine.as_str() {
@@ -257,14 +237,14 @@ pub fn show(ctx: &Ctx<'_>, name: &str) -> Result<Looked, Failure> {
     };
     let seen = roles.see(name, from);
     let prompts_off = seen.prompts_off;
-    let (items, tokens, mut notes) = match &seen.admitted {
+    let (items, tokens, notes) = match &seen.admitted {
         Some(admitted) => {
-            let (items, tokens) = items_of(&roles, name, admitted, &mut faults);
-            (items, tokens, admitted.notes.clone())
+            let mut notes = admitted.notes.clone();
+            let (items, tokens) = items_of(&roles, name, admitted, (&mut faults, &mut notes));
+            (items, tokens, notes)
         }
         None => (Vec::new(), 0, Vec::new()),
     };
-    notes.extend(companion_note(&roles));
     let mut value = Roles::list_json(&seen);
     let object = value.as_object_mut().expect("an object");
     object.insert("prompts_off".into(), json!(prompts_off));
@@ -284,33 +264,86 @@ pub fn show(ctx: &Ctx<'_>, name: &str) -> Result<Looked, Failure> {
     })
 }
 
-/// The items of an admitted role, each with where it comes from, and an estimate of the tokens of its guidance.
+/// What `role show` has of a role beside its text: the items, each with where it comes from, and an estimate of the tokens of its
+/// guidance. The registered companions are asked here, as a run's runner asks them (`runner::asked`: the same function, the person's own
+/// time limit), because what a run is given is not true without them; a project's own registrations only once she trusts it. Lists never
+/// ask.
 fn items_of(
     roles: &Roles<'_>,
     name: &str,
     admitted: &Admitted,
-    faults: &mut Vec<String>,
+    (faults, notes): (&mut Vec<String>, &mut Vec<String>),
 ) -> (Vec<Value>, usize) {
     let home = roles.home();
     let tokens = library::tokens::estimate(&admitted.guidance);
-    // An item of the library gets its file, its tags and what it runs from the catalog; a role of a file has no items.
     let Some((library, app)) = roles.libraries.open(&roles.folder, &home) else {
-        return (shape_all(admitted, None), tokens);
+        return (shape_all(&admitted.items, None), tokens);
     };
     let outcome = library.materials(&flags(), name);
     faults.extend(faults_of(&library, &outcome.notices));
-    let Ok(materials) = outcome.result else {
-        return (shape_all(admitted, None), tokens);
+    let Ok(mut materials) = outcome.result else {
+        return (shape_all(&admitted.items, None), tokens);
     };
+    let mut items = admitted.items.clone();
+    let mut tokens = tokens;
+    if let Some((asked, leave_out)) = roles.ask_companions(name, admitted, notes) {
+        let flags = flags_for(admitted.trusted, true);
+        if let Some(joined) = roles.libraries.materials_of(&library, &flags, name, &asked) {
+            materials = joined;
+        }
+        let guards = &roles.settings.allow_lost_guards_for;
+        match roles.libraries.run_gives(
+            name,
+            &roles.folder,
+            admitted.trusted,
+            (&asked, &leave_out, guards),
+        ) {
+            Ok(Some(given)) => {
+                items = given.items;
+                tokens = library::tokens::estimate(&given.guidance);
+            }
+            Ok(None) => {}
+            Err(why) => notes.push(why),
+        }
+    }
     let content = ContentFs::new(std::sync::Arc::clone(roles.ctx.fs), &app);
     let dirs = dirs_of(&content);
     let index = Index::of(&materials, &dirs, roles.ctx.fs.as_ref());
-    (shape_all(admitted, Some(&index)), tokens)
+    (shape_all(&items, Some(&index)), tokens)
 }
 
-fn shape_all(admitted: &Admitted, index: Option<&Index<'_>>) -> Vec<Value> {
-    admitted
-        .items
+impl Roles<'_> {
+    /// The companions that a run of `role` would ask, asked now: none where none is registered for it, none of a project's own
+    /// registrations in a project that is not trusted, and none by the lists. What could not be had is said in `notes`.
+    fn ask_companions(
+        &self,
+        role: &str,
+        admitted: &Admitted,
+        notes: &mut Vec<String>,
+    ) -> Option<(Asked, Vec<String>)> {
+        let home = self.home();
+        let left_out = self.settings.companions_left_out_for(role);
+        let (registered, said) =
+            self.libraries
+                .registered_companions(&self.folder, &home, admitted.trusted, left_out);
+        if registered.is_empty() && said.is_empty() {
+            return None;
+        }
+        let path = self.ctx.env.utf8("PATH").unwrap_or_default().to_owned();
+        let at = self.folder.display().to_string();
+        let probe = companions::probe(
+            self.settings.companions_within,
+            std::sync::Arc::clone(self.ctx.fs),
+        );
+        let mut asked = companions::ask(&probe, &registered, &path, &at);
+        asked.said.extend(said);
+        notes.extend(asked.notes());
+        Some((asked, self.settings.leave_out_for(role).to_vec()))
+    }
+}
+
+fn shape_all(items: &[Item], index: Option<&Index<'_>>) -> Vec<Value> {
+    items
         .iter()
         .map(|item: &Item| match index {
             Some(index) => index.of_item(item).json(),
@@ -334,22 +367,6 @@ fn bare(item: &Item) -> Value {
         "state": item.state.word(),
         "why": item.is_said().then(|| plain::line(&item.say())),
     })
-}
-
-/// A registered companion is asked at the start of each run, by the runner, not here: what it brings is not in this list, and the answer
-/// says so.
-fn companion_note(roles: &Roles<'_>) -> Option<String> {
-    let home = roles.home();
-    let (library, _) = roles.libraries.open(&roles.folder, &home)?;
-    let registered = library.companion_list(&flags()).result.ok()?;
-    if registered.is_empty() {
-        return None;
-    }
-    let names: Vec<String> = registered.iter().map(|c| c.name.clone()).collect();
-    Some(format!(
-        "the companions {} are asked at the start of each run for what they bring; this command does not run them, so what they bring is not listed here",
-        names.join(", ")
-    ))
 }
 
 pub fn run(ctx: &Ctx<'_>, command: RoleCommand) -> Result<Looked, Failure> {

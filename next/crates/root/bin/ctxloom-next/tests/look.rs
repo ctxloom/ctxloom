@@ -401,12 +401,13 @@ fn a_person_reads_a_role_as_a_table_and_a_role_that_is_not_there_is_refused_with
 }
 
 #[test]
-fn the_list_of_roles_has_the_roles_of_both_kinds_and_why_one_cannot_start() {
+fn the_list_of_roles_has_the_roles_of_the_project_and_of_the_person_and_why_one_cannot_start() {
     let place = Place::new("look-role-list");
     house(&place);
+    // A role of her own library, which says the project's profile and has its prompts off.
     write(
-        &place.data().join("roles/scribe.json"),
-        "{\"program\": \"claude\", \"model\": \"opus\", \"place\": \"host\", \"settings\": {\"defaultMode\": \"bypassPermissions\"}}",
+        &place.home().join(".ctxloom/library/config.yaml"),
+        "schema_version: 10\nagents:\n  scribe:\n    engine: claude-code\n    profiles: [dev]\n    runtime: host\n    engines:\n      claude-code:\n        model: opus\n        permissions:\n          defaultMode: bypassPermissions\n",
     );
     let list = place.json(&["role", "list"]);
     let by = |name: &str| {
@@ -432,7 +433,11 @@ fn the_list_of_roles_has_the_roles_of_both_kinds_and_why_one_cannot_start() {
     assert_eq!(own["from"], "user");
     assert_eq!(
         own["file"],
-        place.data().join("roles/scribe.json").display().to_string()
+        place
+            .home()
+            .join(".ctxloom/library/config.yaml")
+            .display()
+            .to_string()
     );
     assert_eq!(own["model"], "opus");
     // Its prompts are off, which the person's settings do not allow on the host: it cannot start now, and the list says why.

@@ -106,7 +106,7 @@ pub fn show(ctx: &Ctx<'_>, name: &str) -> Result<Looked, Failure> {
             );
             let dirs = dirs_of(&content);
             let index = Index::of(&materials, &dirs, opened.libraries.fs());
-            let gives = crate::gives::gives(&materials, &BTreeMap::new());
+            let gives = crate::gives::gives(&materials, &BTreeMap::new(), &[]);
             let items: Vec<Value> = gives
                 .loadout
                 .items

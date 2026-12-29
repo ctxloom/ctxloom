@@ -7,7 +7,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::input::{Ask, Bundle, Catalog, Piece, Profile};
+use crate::input::{Ask, Besides, Bundle, Catalog, Piece, Profile};
 use crate::item::{Item, Kind, Reason, State};
 use crate::order::{Order, Reach, Reached};
 
@@ -45,7 +45,7 @@ fn kind_pieces(kind: Kind, bundle: &Bundle) -> &[Piece] {
         Kind::Skill => &bundle.skills,
         Kind::Server => &bundle.servers,
         Kind::Hook => &bundle.hooks,
-        Kind::Bundle | Kind::Profile | Kind::Tag => &[],
+        Kind::Bundle | Kind::Profile | Kind::Tag | Kind::Companion => &[],
     }
 }
 
@@ -163,7 +163,11 @@ impl Reaches<'_> {
 }
 
 /// What one profile reaches of the catalog, less what it leaves out, with what it left out and what it names that is not there.
-fn reach_of<'a>(catalog: &'a Catalog, profile: &Profile) -> (Reaches<'a>, Vec<Key>) {
+fn reach_of<'a>(
+    catalog: &'a Catalog,
+    profile: &Profile,
+    registered: &[String],
+) -> (Reaches<'a>, Vec<Key>) {
     let mut reaches = Reaches {
         catalog,
         mine: BTreeMap::new(),
@@ -177,12 +181,23 @@ fn reach_of<'a>(catalog: &'a Catalog, profile: &Profile) -> (Reaches<'a>, Vec<Ke
     // A profile that names single commands (or skills) gives those of its bundles that it names, and no others.
     let (picks_commands, picks_skills) = (!profile.commands.is_empty(), !profile.skills.is_empty());
     for reference in &profile.bundles {
+        if catalog.reserved.contains(reference) {
+            reaches
+                .said
+                .push(missing(Kind::Bundle, reference, "", Reason::NameKept));
+            continue;
+        }
         match catalog.bundle(reference) {
             Some(bundle) => reaches.whole(bundle, !picks_commands, !picks_skills),
             None => reaches
                 .said
                 .push(missing(Kind::Bundle, reference, "", Reason::NotThere)),
         }
+    }
+    // What the role is given besides: reached like a bundle of the profile, but no pick of the profile limits it. One that is not in the
+    // catalog was not had, and is said where it was asked for.
+    for bundle in registered.iter().filter_map(|r| catalog.bundle(r)) {
+        reaches.whole(bundle, true, true);
     }
     for tag in &profile.tags {
         reaches.tagged(tag);
@@ -215,12 +230,28 @@ fn given_item(catalog: &Catalog, kind: Kind, bundle_ref: &str, name: &str) -> Op
 
 /// What the role's `profiles` give of `catalog`, in the order `order` gives.
 pub fn collect(catalog: &Catalog, profiles: &[Profile], order: Order) -> Loadout {
+    collect_with(catalog, profiles, &Besides::default(), order)
+}
+
+/// As [`collect`], with what the role is given besides its profiles' and what the person leaves out of it.
+pub fn collect_with(
+    catalog: &Catalog,
+    profiles: &[Profile],
+    besides: &Besides,
+    order: Order,
+) -> Loadout {
     // Each given item with the way it was reached and when it was first reached (which bundle holds a server's name).
     let mut given: BTreeMap<Key, (Reach, usize)> = BTreeMap::new();
     let mut left_out: BTreeMap<Key, String> = BTreeMap::new();
     let mut said: Vec<Item> = Vec::new();
+    // A role with no profile is still given what it is given besides.
+    let alone = [Profile::default()];
+    let profiles = match profiles.is_empty() && !besides.registered.is_empty() {
+        true => &alone[..],
+        false => profiles,
+    };
     for profile in profiles {
-        let (mut reaches, gone) = reach_of(catalog, profile);
+        let (mut reaches, gone) = reach_of(catalog, profile, &besides.registered);
         for key in gone {
             left_out.entry(key).or_insert_with(|| profile.name.clone());
         }
@@ -231,6 +262,27 @@ pub fn collect(catalog: &Catalog, profiles: &[Profile], order: Order) -> Loadout
                 .entry(key)
                 .and_modify(|(held, _)| *held = (*held).min(reach))
                 .or_insert((reach, seen));
+        }
+    }
+    // What the person's own settings leave out comes out of everything that any profile reached; an entry that finds nothing is no error.
+    let mut by_person: BTreeSet<Key> = BTreeSet::new();
+    for (kind, asks) in [
+        (Kind::Fragment, &besides.leave_out_fragments),
+        (Kind::Server, &besides.leave_out_servers),
+    ] {
+        let gone: Vec<Key> = given
+            .keys()
+            .filter(|(k, bundle, name)| {
+                *k == kind && asks.iter().any(|ask| ask.matches(bundle, name))
+            })
+            .cloned()
+            .collect();
+        for key in gone {
+            given.remove(&key);
+            // Said once: a profile that left it out says it already.
+            if !left_out.contains_key(&key) {
+                by_person.insert(key);
+            }
         }
     }
     let mut out = Loadout::default();
@@ -272,6 +324,13 @@ pub fn collect(catalog: &Catalog, profiles: &[Profile], order: Order) -> Loadout
         if let Some(mut item) = given_item(catalog, key.0, &key.1, &key.2) {
             item.state = State::LeftOut;
             item.reason = Reason::LeftOutBy { profile };
+            out.items.push(item);
+        }
+    }
+    for (kind, bundle_ref, name) in by_person {
+        if let Some(mut item) = given_item(catalog, kind, &bundle_ref, &name) {
+            item.state = State::LeftOut;
+            item.reason = Reason::LeftOutByPerson;
             out.items.push(item);
         }
     }

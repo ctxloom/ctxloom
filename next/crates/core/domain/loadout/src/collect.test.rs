@@ -39,6 +39,7 @@ fn catalog(bundles: Vec<Bundle>) -> Catalog {
     Catalog {
         bundles,
         prefer_distilled: true,
+        ..Catalog::default()
     }
 }
 
@@ -312,6 +313,7 @@ fn the_words_that_are_stored_come_back_as_the_same_kind_state_and_reason() {
         Kind::Bundle,
         Kind::Profile,
         Kind::Tag,
+        Kind::Companion,
     ] {
         assert_eq!(Kind::from_word(kind.word()), Some(kind));
     }
@@ -346,6 +348,14 @@ fn the_words_that_are_stored_come_back_as_the_same_kind_state_and_reason() {
         Reason::SecretMissing {
             name: "env.TOKEN".into(),
         },
+        Reason::LeftOutByPerson,
+        Reason::NameKept,
+        Reason::CompanionNotInstalled,
+        Reason::CompanionFailed,
+        Reason::CompanionDidNotEnd,
+        Reason::CompanionSilent,
+        Reason::CompanionUnreadable,
+        Reason::ProjectCannotSay,
     ] {
         assert_eq!(Reason::from_parts(reason.word(), reason.arg()), reason);
     }
@@ -399,4 +409,138 @@ fn an_item_that_the_program_cannot_carry_says_why() {
         ..item(Reason::None)
     };
     assert!(held.say().contains("project trust"), "{}", held.say());
+}
+
+/// `house` and a registered companion's bundle `bin-companion-acme`, which brings the fragments `tasks` and `notes` and a command.
+fn with_companion() -> Catalog {
+    let mut acme = bundle("bin-companion-acme", &[piece("tasks"), piece("notes")]);
+    acme.commands = vec![piece("plan")];
+    acme.hooks = vec![piece("pre_shell/guard")];
+    catalog(vec![bundle("house", &[piece("errors")]), acme])
+}
+
+fn besides() -> Besides {
+    Besides {
+        registered: vec!["bin-companion-acme".to_owned()],
+        ..Besides::default()
+    }
+}
+
+fn run_with(catalog: &Catalog, profiles: &[Profile], besides: &Besides) -> Loadout {
+    collect_with(catalog, profiles, besides, by_tag_single_bundle)
+}
+
+#[test]
+fn a_registered_bundle_is_given_to_a_role_whose_profiles_do_not_name_it_and_is_placed_among_the_bundles_by_name(
+) {
+    let got = run_with(&with_companion(), &[profile("dev", &["house"])], &besides());
+    // `errors` of house and `notes`, `tasks` of the companion: all bundle items, by name, whoever brought them.
+    assert_eq!(
+        given(&got, Kind::Fragment),
+        ["errors", "notes", "tasks"],
+        "{got:?}"
+    );
+    assert_eq!(given(&got, Kind::Hook), ["pre_shell/guard"]);
+    let tasks = got.items.iter().find(|i| i.name == "tasks").expect("tasks");
+    assert_eq!(tasks.bundle, "bin-companion-acme");
+}
+
+#[test]
+fn a_role_with_no_profile_is_given_a_registered_bundle_too() {
+    let got = run_with(&with_companion(), &[], &besides());
+    assert_eq!(given(&got, Kind::Fragment), ["notes", "tasks"], "{got:?}");
+}
+
+#[test]
+fn a_profile_that_picks_single_commands_does_not_limit_a_registered_bundle() {
+    let picking = Profile {
+        commands: vec![Ask::of("house", "build")],
+        ..profile("dev", &["house"])
+    };
+    let mut library = with_companion();
+    library.bundles[0].commands = vec![piece("build"), piece("deploy")];
+    let got = run_with(&library, &[picking], &besides());
+    assert_eq!(given(&got, Kind::Command), ["build", "plan"], "{got:?}");
+}
+
+#[test]
+fn a_profile_leaves_out_a_single_item_of_a_registered_bundle_as_of_any_bundle() {
+    let lean = Profile {
+        leave_out_fragments: vec![Ask::of("bin-companion-acme", "tasks")],
+        // An entry that finds nothing is no error.
+        leave_out_servers: vec![Ask::of("house", "gone")],
+        ..profile("dev", &["house"])
+    };
+    let got = run_with(&with_companion(), &[lean], &besides());
+    assert_eq!(given(&got, Kind::Fragment), ["errors", "notes"], "{got:?}");
+    assert_eq!(names(&got, Kind::Fragment, State::LeftOut), ["tasks"]);
+    assert!(
+        !got.items.iter().any(|i| i.state == State::Missing),
+        "{got:?}"
+    );
+}
+
+#[test]
+fn the_persons_settings_leave_out_of_every_profile_and_say_so() {
+    let two = [profile("a", &["house"]), profile("b", &["house"])];
+    let mut mine = besides();
+    mine.leave_out_fragments = vec![
+        Ask::of("bin-companion-acme", "tasks"),
+        // Names nothing: no error, no item.
+        Ask::of("house", "gone"),
+    ];
+    let got = run_with(&with_companion(), &two, &mine);
+    assert_eq!(given(&got, Kind::Fragment), ["errors", "notes"], "{got:?}");
+    let tasks = got.items.iter().find(|i| i.name == "tasks").expect("tasks");
+    assert_eq!(tasks.state, State::LeftOut);
+    assert_eq!(tasks.reason, Reason::LeftOutByPerson);
+    assert!(!got.items.iter().any(|i| i.name == "gone"), "{got:?}");
+}
+
+#[test]
+fn a_bundle_whose_name_is_kept_is_given_to_nobody_and_a_profile_that_names_it_is_told_so() {
+    let mut library = with_companion();
+    library.bundles.remove(1);
+    library.reserved = vec!["bin-companion-acme".to_owned()];
+    let got = run(
+        &library,
+        &[profile("dev", &["house", "bin-companion-acme"])],
+    );
+    assert_eq!(given(&got, Kind::Fragment), ["errors"]);
+    let kept = got
+        .items
+        .iter()
+        .find(|i| i.kind == Kind::Bundle)
+        .expect("the bundle is said");
+    assert_eq!(
+        (kept.state, &kept.reason),
+        (State::Missing, &Reason::NameKept)
+    );
+    assert!(kept.say().contains("kept for companions"), "{}", kept.say());
+    // Refused, like a bundle that is not there: `--degraded` goes on without it.
+    assert!(kept.refuses());
+}
+
+#[test]
+fn a_companion_that_could_not_be_had_is_said_and_refuses_nothing() {
+    let item = |reason| Item {
+        kind: Kind::Companion,
+        name: "acme".to_owned(),
+        bundle: String::new(),
+        source: String::new(),
+        id: String::new(),
+        state: State::Missing,
+        reason,
+    };
+    for (reason, why) in [
+        (Reason::CompanionNotInstalled, "not installed"),
+        (Reason::CompanionFailed, "ended with an error"),
+        (Reason::CompanionDidNotEnd, "did not end in time"),
+        (Reason::CompanionSilent, "printed nothing"),
+        (Reason::CompanionUnreadable, "no loadout"),
+    ] {
+        let said = item(reason).say();
+        assert!(said.contains("acme") && said.contains(why), "{said}");
+        assert!(!item(Reason::CompanionSilent).refuses());
+    }
 }

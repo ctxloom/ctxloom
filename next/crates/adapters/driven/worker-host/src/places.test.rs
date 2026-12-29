@@ -69,7 +69,6 @@ fn a_worker_has_one_folder_and_no_name_leaves_it() {
         let err = places.worker_dir(&WorkerName::from(bad)).unwrap_err();
         assert_eq!(err, HostError::BadName { name: bad.into() });
     }
-    assert!(places.role_file("../etc").is_err());
 }
 
 fn mode(fs: &dyn Fs, path: &Path) -> u32 {

@@ -208,21 +208,34 @@ fn a_conversation_that_was_never_written_is_not_given_its_guidance_twice() {
     use std::sync::Arc;
     let dir = test_dir::TestDir::new("life-guidance");
     let data = dir.path().join("data");
-    std::fs::create_dir_all(data.join("roles")).expect("a data directory");
-    let rules = dir.path().join("rules.md");
-    std::fs::write(&rules, "always say hello").expect("guidance");
-    std::fs::write(
-        data.join("roles/dev.json"),
-        format!(
-            r#"{{"program":"/bin/agent","place":"host","guidance":["{}"]}}"#,
-            rules.display()
-        ),
-    )
-    .expect("a role");
+    std::fs::create_dir_all(&data).expect("a data directory");
+    // The role is an entry of the project's `agents:`, its guidance one fragment of a bundle that its profile names.
+    let put = |path: &str, text: &str| {
+        let path = dir.path().join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    let own = "project/.ctxloom/content/bundles/v2/project";
+    put(
+        "project/.ctxloom/config.yaml",
+        "schema_version: 10\nagents:\n  dev:\n    engine: claude-code\n    profiles: [writing]\n    runtime: host\n    engines:\n      claude-code:\n        model: haiku\n        permissions:\n          defaultMode: acceptEdits\n",
+    );
+    put(
+        &format!("{own}/bundle.yaml"),
+        "schema_version: 4\nversion: 1.0.0\n",
+    );
+    put(
+        &format!("{own}/profiles/writing.yaml"),
+        "bundles: [project]\n",
+    );
+    put(&format!("{own}/fragments/rules.md"), "always say hello\n");
     let places = worker_host::Places::at(&data).expect("places");
     let fs: Arc<dyn file_system::Fs> =
         Arc::new(file_system::Os::new(os::host(), std::path::Path::new("/")).expect("fs"));
-    let env = process_env::EnvSnapshot::of([("PATH", "/usr/bin:/bin"), ("HOME", "/nonexistent")]);
+    let env = process_env::EnvSnapshot::of([
+        ("PATH", "/usr/bin:/bin"),
+        ("HOME", dir.path().join("account").to_str().unwrap()),
+    ]);
     let seams = crate::seams::Seams::real();
     let host = super::Host {
         env: &env,
@@ -242,6 +255,7 @@ fn a_conversation_that_was_never_written_is_not_given_its_guidance_twice() {
         loadout: Some(words::wire::Loadout {
             role: "dev".into(),
             folder: "/work".into(),
+            library_folder: dir.path().join("project").display().to_string(),
             ..Default::default()
         }),
         ..Default::default()

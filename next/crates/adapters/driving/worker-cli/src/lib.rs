@@ -83,7 +83,7 @@ pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
         }),
         Box::new(CliError::RoleInvalid {
             role: s("dev"),
-            file: s("/d/roles/dev.json"),
+            file: s("/d/.ctxloom/config.yaml"),
             key: s("place"),
             allowed: s("host, container"),
             problem: s("worker-config-bad-value"),

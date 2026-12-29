@@ -13,21 +13,7 @@ use claude_mode::claude_mode;
 use engine_claude::Claude;
 use engine_ports::{Engine, LaunchSurfaces, PrepareRequest, SessionHome};
 use test_dir::TestDir;
-use worker_config::{admit_role, read_settings};
-use worker_ports::Refusal;
-
-fn fs() -> file_system::Os {
-    file_system::Os::new(os::host(), Path::new("/")).unwrap()
-}
-
-fn put(dir: &TestDir, name: &str, text: &str) {
-    use file_system::{Fs, Perms};
-    let path = dir.path().join(name);
-    fs().create_dir_all(path.parent().unwrap(), os::Mode::DIR)
-        .unwrap();
-    fs().write_atomic(&path, text.as_bytes(), Perms::Exact(os::Mode::FILE))
-        .unwrap();
-}
+use worker_ports::Mode;
 
 /// The modes of claude that never ask the person: `bypassPermissions` runs all, `auto` lets a classifier approve, `dontAsk`
 /// denies what is not allowed.
@@ -61,7 +47,6 @@ fn mode_given_to_claude(settings: &str) -> Option<String> {
 
 #[test]
 fn the_check_and_the_file_claude_is_given_agree_for_every_mode() {
-    let dir = TestDir::new("prompts-agree");
     let mut forms: Vec<(String, String)> = [
         "default",
         "manual",
@@ -81,46 +66,27 @@ fn the_check_and_the_file_claude_is_given_agree_for_every_mode() {
         r#"{"permissions":{"defaultMode":"bypassPermissions"}}"#.into(),
     ));
     for (name, settings) in forms {
-        put(
-            &dir,
-            "roles/r.json",
-            &format!(r#"{{"program":"p","place":"host","settings":{settings}}}"#),
-        );
         let given = mode_given_to_claude(&settings);
         let never_asks = given.as_deref().is_some_and(|m| NEVER_ASKS.contains(&m));
-        for allow in [false, true] {
-            put(
-                &dir,
-                "config.json",
-                &format!(r#"{{"allow_prompts_off_on_host":{allow}}}"#),
-            );
-            let config = read_settings(&fs(), dir.path()).unwrap();
-            let outcome = admit_role(&fs(), dir.path(), "r", &config, claude_mode);
-            match outcome {
-                Ok(admitted) => {
-                    assert_eq!(
-                        admitted.prompts_off, never_asks,
-                        "{name}: claude is given {given:?}"
-                    );
-                    assert!(
-                        !never_asks || allow,
-                        "{name}: a role whose prompts are off was admitted without the setting"
-                    );
-                    // What the person is told is what claude does.
-                    assert_eq!(admitted.file.prompts_off(), never_asks, "{name}");
-                }
-                Err(Refusal::PromptsOff { .. } | Refusal::ModeNotSupported { .. }) => {
-                    assert!(never_asks, "{name}: refused, but claude is given {given:?}");
-                }
-                // A form that cannot be told is refused outright: nothing starts on it.
-                Err(Refusal::RoleInvalid { .. }) => {
-                    assert!(
-                        name == "yolo" || name == "inside permissions",
-                        "{name} was refused as invalid"
-                    );
-                }
-                Err(other) => panic!("{name}: {other:?}"),
-            }
+        // What the start is refused on, for a role of `agents:` (`library::refuse_mode`), is what this says of the same text.
+        match claude_mode(Some(&settings)) {
+            Mode::NoPrompts => assert!(
+                never_asks,
+                "{name}: the check says prompts off, but claude is given {given:?}"
+            ),
+            Mode::Unsupported(_) => assert!(
+                never_asks,
+                "{name}: refused as not supported, but claude is given {given:?}"
+            ),
+            Mode::Asks | Mode::Unset => assert!(
+                !never_asks,
+                "{name}: the check says it asks, but claude is given {given:?}: its prompts are off and nothing says so"
+            ),
+            // A form that cannot be told is refused outright: nothing starts on it.
+            Mode::Unknown { .. } => assert!(
+                name == "yolo" || name == "inside permissions",
+                "{name} was refused as invalid"
+            ),
         }
     }
 }

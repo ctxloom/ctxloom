@@ -382,7 +382,7 @@ Feature: What guidance there is, and what a run is given of it
       When the agent of "amber-quiet-heron" launches another child in the role "developer"
       Then the agent of that child was given "rules" as it is in the folder of "amber-quiet-heron"
 
-  @LIB-CHANGE-001 @pending
+  @LIB-CHANGE-001
   Rule: Each change to a library is on record once, with the files that changed and whether ctxloom or somebody else changed them, and never their contents.
 
     The record is there to say what an agent was given and when that changed.

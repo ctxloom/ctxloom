@@ -45,6 +45,7 @@ fn remember(w: &mut World) {
 }
 
 pub fn add(t: &mut Vec<Sentence>) {
+    recording(t);
     committing(t);
     editing(t);
     removing(t);
@@ -434,4 +435,141 @@ fn committing(t: &mut Vec<Sentence>) {
             }
         },
     );
+}
+
+/// What the daemon holds of the library's changes: each event of its record, as the bytes of its page, in order. Read from the daemon's
+/// own store, which only the program writes.
+fn record_of(w: &World) -> Vec<Vec<u8>> {
+    use angzarr_store_sqlite::sqlx::{self, sqlite::SqliteConnectOptions, Row, SqlitePool};
+    let file = w.d.data.join("daemon/store.db");
+    let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    else {
+        return Vec::new();
+    };
+    runtime.block_on(async {
+        let Ok(pool) =
+            SqlitePool::connect_with(SqliteConnectOptions::new().filename(&file).read_only(true)).await
+        else {
+            return Vec::new();
+        };
+        sqlx::query("SELECT page FROM events WHERE domain = 'library-changes' ORDER BY recorded_at, sequence")
+            .fetch_all(&pool)
+            .await
+            .map(|rows| rows.iter().map(|r| r.get::<Vec<u8>, _>(0)).collect())
+            .unwrap_or_default()
+    })
+}
+
+fn has(page: &[u8], needle: &[u8]) -> bool {
+    page.windows(needle.len()).any(|w| w == needle)
+}
+
+/// The changes on record: the events that are a change, not the first sight.
+fn changes_of(w: &World) -> Vec<Vec<u8>> {
+    record_of(w)
+        .into_iter()
+        .filter(|page| has(page, b"library.changes.v1.ChangeRecorded"))
+        .collect()
+}
+
+/// A look at the library by a command that changes nothing: it is the reading that the daemon is told of.
+fn read_it(w: &mut World) -> Check {
+    w.cmd("ctxloom bundle edit house --description ''")?;
+    expect(w.last()?.code == Some(0), || {
+        "the library was not read".to_owned()
+    })
+}
+
+fn recording(t: &mut Vec<Sentence>) {
+    sentence(
+        t,
+        r#"a bundle @Q with the fragment @Q, which ctxloom has read"#,
+        |w, a| {
+            let (bundle, fragment) = (a.get(1).to_owned(), a.get(2).to_owned());
+            w.d.library = Default::default();
+            w.d.library
+                .fragment(&bundle, &fragment, &text_of(&fragment));
+            w.d.library.role("developer", &[&bundle]);
+            w.write_library("developer")?;
+            w.d.git(&w.d.project, &["add", "-A"])?;
+            w.d.git(&w.d.project, &["commit", "-q", "-m", "the library"])?;
+            read_it(w)?;
+            w.record_before = changes_of(w).len();
+            Ok(())
+        },
+    );
+    sentence(
+        t,
+        r#"(an edit with ctxloom's command|an edit by hand|a change to another branch) puts @Q into @Q"#,
+        |w, a| {
+            let (kind, text, fragment) = (
+                a.get(1).to_owned(),
+                a.get(2).to_owned(),
+                a.get(3).to_owned(),
+            );
+            let file = fragment_file(w, "house", &fragment);
+            match kind.as_str() {
+                "an edit by hand" => {
+                    std::fs::write(&file, format!("{text}\n")).map_err(|e| wrong(e.to_string()))
+                }
+                "a change to another branch" => {
+                    w.d.git(&w.d.project, &["checkout", "-q", "-b", "other"])?;
+                    std::fs::write(&file, format!("{text}\n")).map_err(|e| wrong(e.to_string()))?;
+                    w.d.git(&w.d.project, &["add", "-A"])?;
+                    w.d.git(&w.d.project, &["commit", "-q", "-m", "the other branch"])
+                        .map(drop)
+                }
+                _ => {
+                    let script = w.d.test.join("editor-plum.sh");
+                    std::fs::write(&script, format!("#!/bin/sh\nprintf '{text}\\n' > \"$1\"\n"))
+                        .map_err(|e| wrong(e.to_string()))?;
+                    std::fs::set_permissions(
+                        &script,
+                        std::os::unix::fs::PermissionsExt::from_mode(0o755),
+                    )
+                    .map_err(|e| wrong(e.to_string()))?;
+                    w.d.extra_env
+                        .push(("EDITOR".to_owned(), script.display().to_string()));
+                    w.cmd(&format!("ctxloom fragment edit house#fragments/{fragment}"))
+                }
+            }
+        },
+    );
+    sentence(t, r#"the library is read twice"#, |w, _| {
+        read_it(w)?;
+        read_it(w)
+    });
+    sentence(
+        t,
+        r#"the record has one new change, of the file of @Q, made by (ctxloom|somebody else)"#,
+        |w, a| {
+            let (fragment, whom) = (a.get(1).to_owned(), a.get(2).to_owned());
+            let changes = changes_of(w);
+            let new = &changes[w.record_before.min(changes.len())..];
+            let by: &[u8] = if whom == "ctxloom" {
+                b"\x12\x07ctxloom"
+            } else {
+                b"\x12\x05other"
+            };
+            expect(
+                new.len() == 1
+                    && has(&new[0], format!("fragments/{fragment}.md").as_bytes())
+                    && has(&new[0], by),
+                || {
+                    format!(
+                        "{} new changes on record, expected one by {whom}",
+                        new.len()
+                    )
+                },
+            )
+        },
+    );
+    sentence(t, r#"no record holds @Q"#, |w, a| {
+        let held = record_of(w)
+            .iter()
+            .any(|page| has(page, a.get(1).as_bytes()));
+        expect(!held, || format!("a record holds {}", a.get(1)))
+    });
 }

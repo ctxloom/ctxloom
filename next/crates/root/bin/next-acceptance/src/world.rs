@@ -90,6 +90,8 @@ pub struct World {
     /// A command of Alice's whose editor is held open: the program, and the pipe that lets the editor go.
     /// The library that a command of Alice's is to change: its folder, and how many commits it had.
     pub changing: Option<(std::path::PathBuf, usize)>,
+    /// How many changes the daemon's record of the library held when a scenario last looked.
+    pub record_before: usize,
     pub held_edit: Option<crate::sentences::files::HeldEdit>,
     /// The worker whose agent sent a message that claims another's name.
     pub forger: Option<String>,
@@ -139,6 +141,7 @@ impl World {
             limit_lifts_at: None,
             start_held: false,
             held_edit: None,
+            record_before: 0,
             changing: None,
             forger: None,
             armed_runners: Vec::new(),

@@ -2722,6 +2722,7 @@ dependencies = [
 name = "next-acceptance"
 version = "0.1.0"
 dependencies = [
+ "angzarr-store-sqlite",
  "cucumber",
  "engine-claude",
  "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
@@ -2730,6 +2731,7 @@ dependencies = [
  "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
  "serde_json",
  "test-dir",
+ "tokio",
  "worker-config",
  "worker-ports",
  "worker-test-support",

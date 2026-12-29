@@ -96,25 +96,27 @@ impl Brings {
     /// The surfaces of the items of `self` that `given` lets through (by kind and id), in the order handed over; the hooks of one moment
     /// stay in that order, side by side, and none replaces another.
     pub fn surfaces_of(&self, given: impl Fn(ItemKind, &str) -> bool) -> LaunchSurfaces {
-        let mut inputs = surface_ports::Inputs::default();
-        inputs.commands = self
-            .commands
-            .iter()
-            .filter(|n| given(ItemKind::Command, &n.id))
-            .map(|n| n.item.clone())
-            .collect();
-        inputs.skills = self
-            .skills
-            .iter()
-            .filter(|n| given(ItemKind::Skill, &n.id))
-            .map(|n| n.item.clone())
-            .collect();
-        inputs.mcp = self
-            .servers
-            .iter()
-            .filter(|n| given(ItemKind::Server, &n.id))
-            .map(|n| n.item.clone())
-            .collect();
+        let mut inputs = surface_ports::Inputs {
+            commands: self
+                .commands
+                .iter()
+                .filter(|n| given(ItemKind::Command, &n.id))
+                .map(|n| n.item.clone())
+                .collect(),
+            skills: self
+                .skills
+                .iter()
+                .filter(|n| given(ItemKind::Skill, &n.id))
+                .map(|n| n.item.clone())
+                .collect(),
+            mcp: self
+                .servers
+                .iter()
+                .filter(|n| given(ItemKind::Server, &n.id))
+                .map(|n| n.item.clone())
+                .collect(),
+            ..surface_ports::Inputs::default()
+        };
         for named in self.hooks.iter().filter(|n| given(ItemKind::Hook, &n.id)) {
             inputs
                 .hooks

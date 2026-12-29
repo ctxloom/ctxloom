@@ -87,6 +87,27 @@ fn test_a_path_that_the_file_layer_would_refuse_is_refused_by_vet_by_name() {
 }
 
 #[test]
+fn test_an_archive_holds_the_bundles_files_and_nothing_else_and_no_hidden_name_but_the_skills_meta()
+{
+    // A `.git` that runs a program at her next `git status`, a hidden file anywhere, and a file in no folder of a bundle.
+    for path in [
+        ".git/config",
+        "fragments/.git/hooks/pre-commit",
+        ".hidden",
+        "fragments/.env",
+        "notes.txt",
+        "elsewhere/a.md",
+    ] {
+        let mut entries = house();
+        entries.push(entry(path, "x"));
+
+        let said = refused_with(&entries, "house");
+
+        assert!(said.contains(path), "{path}: {said}");
+    }
+}
+
+#[test]
 fn test_an_absolute_path_and_a_backslash_are_refused() {
     for path in ["/etc/passwd", "fragments\\evil.md"] {
         let mut entries = house();

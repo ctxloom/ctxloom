@@ -110,6 +110,16 @@ pub fn vet(bytes: &[u8]) -> Result<Vetted, ChangeError> {
             second: plain::line(&second),
         });
     }
+    if let Some(stray) = unpacked
+        .entries
+        .iter()
+        .find(|e| !belongs_to_a_bundle(&e.path))
+    {
+        return Err(ChangeError::ArchiveBadPath {
+            path: plain::line(&stray.path),
+            why: "a bundle holds bundle.yaml and the folders of its items, and no hidden name but a skill's .meta.yaml".to_string(),
+        });
+    }
     let held: library::tree::Files = unpacked
         .entries
         .iter()
@@ -146,6 +156,33 @@ pub fn vet(bytes: &[u8]) -> Result<Vetted, ChangeError> {
         files,
         bundle,
     })
+}
+
+/// The folders of a bundle that hold its items.
+const BUNDLE_FOLDERS: [&str; 6] = [
+    "fragments",
+    "commands",
+    "mcp",
+    "profiles",
+    "skills",
+    "hooks",
+];
+
+/// Whether an archive's path is a file of a bundle: `bundle.yaml`, or below one of its folders; no part of it begins with a dot, but a
+/// skill's `.meta.yaml` at the end.
+fn belongs_to_a_bundle(path: &str) -> bool {
+    if path == library::tree::MANIFEST {
+        return true;
+    }
+    let parts: Vec<&str> = path.split('/').collect();
+    let Some((last, folders)) = parts.split_last() else {
+        return false;
+    };
+    let hidden = |part: &&str| part.starts_with('.');
+    parts.len() > 1
+        && BUNDLE_FOLDERS.contains(&parts[0])
+        && !folders.iter().any(|p| hidden(&p))
+        && (!hidden(&last) || *last == library::tree::SKILL_META)
 }
 
 /// What a server's file names as its secrets, by server: the names, never a value.

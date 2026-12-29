@@ -147,6 +147,12 @@ fn real_trial_2_after_the_yes_the_skill_is_given_and_what_claude_runs_of_it() {
         "Use the skill named trial-skill now. Answer in one line.",
     );
     println!("{said}");
+    // What the run waits for, if it does: the person's inbox and her list of workers say it.
+    for line in ["ctxloom inbox list", "ctxloom worker list"] {
+        world.cmd(line).expect("a command");
+        let ran = world.last().expect("it ran");
+        println!("{line}:\n{}{}", ran.stdout, ran.stderr);
+    }
     println!(
         "TRIAL 2: skill hook ran: {}; skill shell line ran: {}",
         marks.join("ran-skill-hook").exists(),

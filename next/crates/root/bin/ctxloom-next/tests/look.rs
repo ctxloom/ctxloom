@@ -107,6 +107,10 @@ fn house(place: &Place) {
     write(&house.join("skills/plum/SKILL.md"), PLUM_SKILL);
     write(&house.join("mcp/plum.yaml"), PLUM_SERVER);
     write(
+        &house.join("hooks/pre_shell/check.yaml"),
+        "command: check\nargs: [--fast]\n",
+    );
+    write(
         &app.join("secrets/house/plum.yaml"),
         "env:\n  KEY: PLANTED-SECRET-VALUE\n",
     );
@@ -315,6 +319,186 @@ fn looking_starts_nothing_and_asks_nothing() {
         })
         .unwrap_or_default();
     assert!(held.is_empty(), "{held:?}");
+}
+
+fn item<'a>(shown: &'a Value, kind: &str, name: &str) -> &'a Value {
+    shown["items"]
+        .as_array()
+        .expect("items")
+        .iter()
+        .find(|i| i["kind"] == kind && i["name"] == name)
+        .unwrap_or_else(|| panic!("no {kind} {name} in {shown}"))
+}
+
+#[test]
+fn a_role_is_shown_with_every_item_where_it_comes_from_and_what_is_held_back_until_she_trusts_the_project(
+) {
+    let place = Place::new("look-role");
+    house(&place);
+    let shown = place.json(&["role", "show", "developer"]);
+    assert_eq!(shown["name"], "developer");
+    assert_eq!(shown["from"], "project");
+    assert_eq!(shown["program"], "claude");
+    assert_eq!(shown["place"], "host");
+    assert_eq!(shown["profiles"], serde_json::json!(["dev"]));
+    assert_eq!(shown["refused"], Value::Null);
+    assert_eq!(shown["prompts_off"], false);
+    assert!(shown["tokens"].as_u64().unwrap() > 0, "{shown}");
+    for (kind, name) in [
+        ("fragment", "plum"),
+        ("fragment", "rust-colours"),
+        ("command", "plum"),
+        ("skill", "plum"),
+    ] {
+        let one = item(&shown, kind, name);
+        assert_eq!(one["state"], "given", "{one}");
+        assert_eq!(one["bundle"], "ctxloom+local:house");
+        assert_eq!(one["source"], "project");
+        assert!(
+            one["file"].as_str().is_some_and(|f| f.contains("/house/")),
+            "{one}"
+        );
+    }
+    // The project is not trusted: what acts on the machine is held back, named with what it would run, and the answer says why.
+    let server = item(&shown, "server", "plum");
+    assert_eq!(server["state"], "held_back");
+    assert_eq!(server["runs"], "plum-server --serve ${secret:env.KEY}");
+    assert!(
+        server["why"].as_str().unwrap().contains("trust"),
+        "{server}"
+    );
+    let hook = item(&shown, "hook", "pre_shell/check");
+    assert_eq!(hook["state"], "held_back");
+    assert_eq!(hook["runs"], "check --fast");
+    assert!(!shown.to_string().contains("PLANTED-SECRET-VALUE"));
+    // Nothing was started to say it.
+    assert!(!place.data().join("daemon").exists());
+}
+
+#[test]
+fn a_person_reads_a_role_as_a_table_and_a_role_that_is_not_there_is_refused_with_the_names_there_are(
+) {
+    let place = Place::new("look-role-text");
+    house(&place);
+    let out = place.run(&["role", "show", "developer", "--format", "text"]);
+    assert!(out.status.success());
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    for want in ["name: developer", "items (", "held_back", "plum"] {
+        assert!(text.contains(want), "{want} in {text}");
+    }
+    let none = place.run(&["role", "show", "nobody"]);
+    assert_eq!(none.status.code(), Some(1));
+    let said = String::from_utf8_lossy(&none.stderr).into_owned();
+    assert!(
+        said.contains("nobody") && said.contains("developer"),
+        "{said}"
+    );
+}
+
+#[test]
+fn the_list_of_roles_has_the_roles_of_both_kinds_and_why_one_cannot_start() {
+    let place = Place::new("look-role-list");
+    house(&place);
+    write(
+        &place.data().join("roles/scribe.json"),
+        "{\"program\": \"claude\", \"model\": \"opus\", \"place\": \"host\", \"settings\": {\"defaultMode\": \"bypassPermissions\"}}",
+    );
+    let list = place.json(&["role", "list"]);
+    let by = |name: &str| {
+        list.as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["name"] == name)
+            .unwrap_or_else(|| panic!("{name} in {list}"))
+            .clone()
+    };
+    let dev = by("developer");
+    assert_eq!(dev["from"], "project");
+    assert_eq!(
+        dev["file"],
+        place
+            .project()
+            .join(".ctxloom/config.yaml")
+            .display()
+            .to_string()
+    );
+    assert_eq!(dev["refused"], Value::Null);
+    let own = by("scribe");
+    assert_eq!(own["from"], "user");
+    assert_eq!(
+        own["file"],
+        place.data().join("roles/scribe.json").display().to_string()
+    );
+    assert_eq!(own["model"], "opus");
+    // Its prompts are off, which the person's settings do not allow on the host: it cannot start now, and the list says why.
+    assert!(
+        own["refused"]
+            .as_str()
+            .is_some_and(|why| why.contains("scribe")),
+        "{own}"
+    );
+}
+
+#[test]
+fn a_profile_is_listed_and_shown_as_it_is_written_and_as_it_works_out() {
+    let place = Place::new("look-profile");
+    house(&place);
+    let list = place.json(&["profile", "list"]);
+    let dev = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["name"] == "dev")
+        .unwrap_or_else(|| panic!("dev in {list}"));
+    assert!(
+        dev["file"]
+            .as_str()
+            .unwrap()
+            .ends_with("project/profiles/dev.yaml"),
+        "{dev}"
+    );
+    assert!(
+        dev["reference"]
+            .as_str()
+            .unwrap()
+            .ends_with("#profiles/dev"),
+        "{dev}"
+    );
+    let shown = place.json(&["profile", "show", "dev"]);
+    assert_eq!(shown["takes"], serde_json::json!(["house"]));
+    assert_eq!(shown["parents"], serde_json::json!([]));
+    assert_eq!(item(&shown, "fragment", "plum")["state"], "given");
+    assert!(shown["tokens"].as_u64().unwrap() > 0);
+    let none = place.run(&["profile", "show", "nobody"]);
+    assert_eq!(none.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&none.stderr).contains("dev"));
+}
+
+#[test]
+fn the_programs_a_role_can_name_are_listed_with_whether_each_is_on_this_machine() {
+    let place = Place::new("look-program");
+    let missing = place.json(&["program", "list"]);
+    assert_eq!(
+        missing,
+        serde_json::json!([{"name": "claude", "found": false}])
+    );
+    let bin = place.dir.path().join("bin");
+    write(&bin.join("claude"), "#!/bin/sh\n");
+    std::fs::set_permissions(
+        bin.join("claude"),
+        std::os::unix::fs::PermissionsExt::from_mode(0o755),
+    )
+    .unwrap();
+    let out = place
+        .command(&["program", "list", "--format", "json"])
+        .env("PATH", &bin)
+        .output()
+        .unwrap();
+    let found: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(
+        found,
+        serde_json::json!([{"name": "claude", "found": true}])
+    );
 }
 
 #[test]

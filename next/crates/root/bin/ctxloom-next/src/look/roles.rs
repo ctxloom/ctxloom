@@ -31,6 +31,8 @@ struct Seen {
     profiles: Vec<String>,
     refused: Option<String>,
     admitted: Option<Admitted>,
+    /// What the role's own words say of its prompts: that they are off.
+    prompts_off: bool,
 }
 
 fn place_word(place: &Place) -> &'static str {
@@ -143,6 +145,7 @@ impl<'a> Roles<'a> {
             profiles: self.profiles_of(name),
             refused: None,
             admitted: None,
+            prompts_off: false,
         };
         match self.config.admit(name, &self.folder) {
             Ok(admitted) => seen.admitted = Some(admitted),
@@ -167,6 +170,19 @@ impl<'a> Roles<'a> {
             seen.model.clone_from(&admitted.role.model);
             seen.effort.clone_from(&admitted.role.effort);
             seen.place = place_word(&admitted.role.place);
+            seen.prompts_off = admitted.prompts_off;
+        } else if let Ok(Some(file)) = worker_config::read_role(
+            self.ctx.fs.as_ref(),
+            &self.data,
+            name,
+            crate::claude_mode::claude_mode,
+        ) {
+            // A role of a file of its own that a start refuses is still the role its file says.
+            seen.program = file.role.program;
+            seen.model = file.role.model;
+            seen.effort = file.role.effort;
+            seen.place = place_word(&file.role.place);
+            seen.prompts_off = file.mode == worker_ports::Mode::NoPrompts;
         }
         seen
     }
@@ -241,12 +257,13 @@ pub fn show(ctx: &Ctx<'_>, name: &str) -> Result<Looked, Failure> {
         });
     };
     let seen = roles.see(name, from);
-    let (items, tokens, prompts_off, mut notes) = match &seen.admitted {
+    let prompts_off = seen.prompts_off;
+    let (items, tokens, mut notes) = match &seen.admitted {
         Some(admitted) => {
             let (items, tokens) = items_of(&roles, name, admitted, &mut faults);
-            (items, tokens, admitted.prompts_off, admitted.notes.clone())
+            (items, tokens, admitted.notes.clone())
         }
-        None => (Vec::new(), 0, false, Vec::new()),
+        None => (Vec::new(), 0, Vec::new()),
     };
     notes.extend(companion_note(&roles));
     let mut value = Roles::list_json(&seen);
@@ -342,3 +359,7 @@ pub fn run(ctx: &Ctx<'_>, command: RoleCommand) -> Result<Looked, Failure> {
         RoleCommand::Show { name } => show(ctx, &name),
     }
 }
+
+#[cfg(test)]
+#[path = "roles.test.rs"]
+mod tests;

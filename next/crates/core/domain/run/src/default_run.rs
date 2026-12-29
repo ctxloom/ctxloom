@@ -212,11 +212,8 @@ impl DefaultRun {
 
     fn accept(&mut self, text: &Text) {
         let id = MessageId::from(text.id.as_str());
-        self.mail.accept(
-            id,
-            worker_rules::Way::from_wire(i32::from(text.way)),
-            text.retry,
-        );
+        self.mail
+            .accept(id, worker_rules::Way::from_wire(i32::from(text.way)));
     }
 
     fn give(&mut self, handed: &MessageHandedOver) {
@@ -390,7 +387,7 @@ impl DefaultRun {
         }
         // The mailbox remembers every id it took in, so it knows a repeat; a copy of it is asked, so that this stays a question.
         let id = MessageId::from(cmd.text.id.as_str());
-        if self.mail.clone().accept(id, worker_rules::Way::Wake, false) == Accepted::Known {
+        if self.mail.clone().accept(id, worker_rules::Way::Wake) == Accepted::Known {
             return Ok(Vec::new());
         }
         // What waits is not decided on here: the runner says when it can take a hand-over (`ready_for_hand_over`), and the most

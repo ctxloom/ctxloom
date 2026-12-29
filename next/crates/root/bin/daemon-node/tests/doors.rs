@@ -883,7 +883,7 @@ async fn a_finished_turn_is_in_the_transcript_with_the_messages_it_answered() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn the_runner_is_given_the_loadout_the_conversation_and_the_texts_and_which_are_a_retry() {
+async fn the_runner_is_given_the_loadout_the_conversation_and_the_texts_and_none_is_marked() {
     let world = World::new("what-to-start");
     let node = world.start().await;
     let (boss, _) = open_terminal(&node, "boss", "planner").await;
@@ -907,7 +907,7 @@ async fn the_runner_is_given_the_loadout_the_conversation_and_the_texts_and_whic
     assert_eq!(order.texts.len(), 1);
     assert_eq!(order.texts[0].text, "check the tests");
     assert!(!order.texts[0].retry);
-    // The run was handed the task and was cut off in its turn: the next run is given it again, as a retry.
+    // The run was handed the task and was cut off in its turn: the next run is given it again, the same text under the same id.
     let runner = Runner::start(&world, "runner.db").await;
     let lock = world.take(&child);
     runner.connected(&child, &run, pid()).await;
@@ -933,7 +933,11 @@ async fn the_runner_is_given_the_loadout_the_conversation_and_the_texts_and_whic
         panic!("nothing to start")
     };
     assert_eq!(next.texts.len(), 1);
-    assert!(next.texts[0].retry, "given again after a crash");
+    assert_eq!(
+        next.texts[0].id, order.texts[0].id,
+        "given again after a crash, by the same id"
+    );
+    assert!(!next.texts[0].retry, "and no mark says so");
     // The first run is not the worker's any more.
     let old = asks
         .what_to_start(WhatToStart { run })

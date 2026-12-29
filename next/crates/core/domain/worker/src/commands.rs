@@ -242,7 +242,7 @@ impl DefaultWorker {
         }
         let Text { id, way, .. } = &cmd.text;
         let mut mail = self.mail.clone();
-        if mail.accept(MessageId::from(id.as_str()), rule_way(*way), false) == Accepted::Known {
+        if mail.accept(MessageId::from(id.as_str()), rule_way(*way)) == Accepted::Known {
             return Ok(SendToWorkerEmits::none());
         }
         let mut emits = SendToWorkerEmits::none();

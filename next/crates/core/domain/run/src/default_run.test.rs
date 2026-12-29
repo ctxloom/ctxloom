@@ -205,9 +205,10 @@ fn a_run_begins_once() {
     assert_eq!(s.0.begin(&begin(vec![], ALL)), Err(AlreadyBegun {}));
 }
 
-/// Texts that a run begins with (a retry after a crash) wait, keep their mark, and go in the order they came.
+/// Texts that a run begins with (given again after a crash) wait and go in the order they came; a mark that an older record carries is
+/// read and kept in the record, and changes nothing.
 #[test]
-fn the_texts_a_run_begins_with_wait_for_the_agent_and_keep_their_retry_mark() {
+fn the_texts_a_run_begins_with_wait_for_the_agent_and_an_old_retry_mark_is_only_read() {
     let mut a = text("m1", Way::Wake);
     a.retry = true;
     let mut s = Scene::new();
@@ -216,7 +217,7 @@ fn the_texts_a_run_begins_with_wait_for_the_agent_and_keep_their_retry_mark() {
             .expect("begins");
     assert!(
         matches!(&begun[..], [RunEvent::RunBegun(b)] if b.texts[0].retry),
-        "the mark is on record in the texts"
+        "an old mark is read from the record"
     );
     s.take(begun);
     assert_eq!(s.0.waiting(), [id("m1"), id("m2")]);

@@ -183,7 +183,6 @@ fn wake(id: &str, text: &str) -> HandOver {
         message: MessageId::from(id),
         text: text.to_string(),
         way: Way::Wake,
-        retry: false,
     }
 }
 

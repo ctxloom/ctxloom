@@ -73,7 +73,7 @@ fn given_before(ids: &[&str]) -> Taking {
                 text: format!("words of {id}"),
                 way: words::domain::Way::Wake,
                 from: "alice".to_owned(),
-                retry: true,
+                retry: false,
             })
             .collect(),
         taken: Vec::new(),
@@ -99,7 +99,7 @@ fn settled(
     }
 }
 
-/// RUN-FEED-002 after a stop: what the conversation lacks is given as new; what it holds and the stop cut is done, and the agent is not
+/// RUN-FEED-002 after a stop: what the conversation lacks is given; what it holds and the stop cut is done, and the agent is not
 /// told to go on with that turn. After a crash the same held message is gone on with.
 #[test]
 fn a_held_message_that_a_stop_cut_is_done_and_one_that_a_crash_lost_is_gone_on_with() {
@@ -120,8 +120,6 @@ fn a_held_message_that_a_stop_cut_is_done_and_one_that_a_crash_lost_is_gone_on_w
         stop.answered[0].text, "[this turn was cut by a stop, and has no answer]",
         "said as it was: cut by the stop"
     );
-    assert!(!stop.texts[1].retry, "m2 was never taken: given as new");
-    assert!(stop.texts[0].retry);
 
     let mut crash = given_before(&["m1"]);
     crash.settle_with(settled(&["m1"], &[], worker_runner::TurnAfter::GoesOn), &[]);

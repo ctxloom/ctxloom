@@ -21,8 +21,6 @@ pub enum Turn {
 pub struct Offer {
     pub id: MessageId,
     pub way: Way,
-    /// Given before and not answered: the agent is told so.
-    pub retry: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,7 +38,6 @@ enum State {
 struct Entry {
     id: MessageId,
     way: Way,
-    retry: bool,
     /// The order of acceptance: the age.
     age: u64,
     state: State,
@@ -71,8 +68,8 @@ impl Mailbox {
     }
 
     /// Takes a message in. An id seen before, in whatever state, is `Known` and changes nothing; the same words under another
-    /// id are another message. `retry` marks one that is given again after a crash.
-    pub fn accept(&mut self, id: MessageId, way: Way, retry: bool) -> Accepted {
+    /// id are another message.
+    pub fn accept(&mut self, id: MessageId, way: Way) -> Accepted {
         if self.find(&id).is_some() {
             return Accepted::Known;
         }
@@ -80,7 +77,6 @@ impl Mailbox {
         self.entries.push(Entry {
             id,
             way,
-            retry,
             age,
             state: State::Waiting { held: false },
         });
@@ -102,7 +98,6 @@ impl Mailbox {
         Some(Offer {
             id: head.id.clone(),
             way,
-            retry: head.retry,
         })
     }
 
@@ -170,7 +165,7 @@ impl Mailbox {
         self.release();
     }
 
-    /// The run was lost in a turn: what was given and not answered waits again, in the order it was given, marked as a retry.
+    /// The run was lost in a turn: what was given and not answered waits again, in the order it was given.
     /// A new agent has no turn to join, so each is a wake [inferred]; its age is kept, so it goes before what came later.
     /// Returns what it gave back.
     pub fn crashed(&mut self) -> Vec<MessageId> {
@@ -179,14 +174,13 @@ impl Mailbox {
             if matches!(e.state, State::Given { .. }) {
                 e.state = State::Waiting { held: false };
                 e.way = Way::Wake;
-                e.retry = true;
             }
         }
         self.release();
         back
     }
 
-    /// These were handed over and no turn took them (the run was ended on purpose first): they wait again, marked as a retry, in the order
+    /// These were handed over and no turn took them (the run was ended on purpose first): they wait again, in the order
     /// they were given. Returns what it gave back.
     pub fn give_back(&mut self, ids: &[MessageId]) -> Vec<MessageId> {
         let mut back: Vec<(u64, MessageId)> = Vec::new();
@@ -196,7 +190,6 @@ impl Mailbox {
                     back.push((order, e.id.clone()));
                     e.state = State::Waiting { held: false };
                     e.way = Way::Wake;
-                    e.retry = true;
                 }
             }
         }

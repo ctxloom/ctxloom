@@ -59,13 +59,12 @@ pub struct StartOrder {
     pub ask_wait: std::time::Duration,
 }
 
-/// One message to give the agent. The caller has recorded it already; `retry` says it was offered before.
+/// One message to give the agent. The caller has recorded it already.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HandOver {
     pub message: MessageId,
     pub text: String,
     pub way: Way,
-    pub retry: bool,
 }
 
 failure!(
@@ -81,7 +80,7 @@ failure!(
 failure!(
     /// Not certain that nothing of the message left us: the agent may have it, now or later. The caller must neither
     /// give it again as new (the agent might do it twice) nor take it for answered: it keeps the message recorded as
-    /// given, and what it does about one that may be lost is the worker's (marked as a retry for the next run, or put
+    /// given, and what it does about one that may be lost is the worker's (given again by the next run, or put
     /// in the person's inbox as perhaps lost).
     MaybeGiven,
     "maybe-given"

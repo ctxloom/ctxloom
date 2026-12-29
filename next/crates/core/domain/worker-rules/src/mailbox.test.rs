@@ -30,7 +30,7 @@ fn five_waiting_messages_go_in_the_order_of_their_urgency_and_age() {
         ("four", Way::Urgent),
         ("five", Way::Interrupt),
     ] {
-        assert_eq!(mail.accept(id(name), way, false), Accepted::New);
+        assert_eq!(mail.accept(id(name), way), Accepted::New);
     }
     assert_eq!(
         mail.waiting(),
@@ -47,24 +47,23 @@ fn five_waiting_messages_go_in_the_order_of_their_urgency_and_age() {
 #[test]
 fn the_same_id_is_known_and_the_same_words_under_two_ids_are_two() {
     let mut mail = Mailbox::default();
-    assert_eq!(mail.accept(id("m1"), Way::Wake, false), Accepted::New);
-    assert_eq!(mail.accept(id("m1"), Way::Interrupt, true), Accepted::Known);
-    assert_eq!(mail.accept(id("m2"), Way::Wake, false), Accepted::New);
+    assert_eq!(mail.accept(id("m1"), Way::Wake), Accepted::New);
+    assert_eq!(mail.accept(id("m1"), Way::Interrupt), Accepted::Known);
+    assert_eq!(mail.accept(id("m2"), Way::Wake), Accepted::New);
     assert_eq!(mail.waiting(), ids(&["m1", "m2"]));
     assert_eq!(
         mail.next(Turn::None, &ALL),
         Some(Offer {
             id: id("m1"),
             way: Way::Wake,
-            retry: false
         })
     );
     // still known once given, once answered, and once cut
     let one = id("m1");
     assert!(mail.given(&one));
-    assert_eq!(mail.accept(id("m1"), Way::Wake, false), Accepted::Known);
+    assert_eq!(mail.accept(id("m1"), Way::Wake), Accepted::Known);
     mail.answered(&[one]);
-    assert_eq!(mail.accept(id("m1"), Way::Wake, false), Accepted::Known);
+    assert_eq!(mail.accept(id("m1"), Way::Wake), Accepted::Known);
     assert_eq!(mail.waiting(), ids(&["m2"]));
 }
 
@@ -72,16 +71,15 @@ fn the_same_id_is_known_and_the_same_words_under_two_ids_are_two() {
 #[test]
 fn a_running_turn_holds_a_wake_and_takes_the_rest_lowered() {
     let mut mail = Mailbox::default();
-    mail.accept(id("w"), Way::Wake, false);
+    mail.accept(id("w"), Way::Wake);
     assert_eq!(mail.next(Turn::Running, &ALL), None);
     assert_eq!(mail.next(Turn::None, &ALL).map(|o| o.way), Some(Way::Wake));
-    mail.accept(id("u"), Way::Urgent, false);
+    mail.accept(id("u"), Way::Urgent);
     assert_eq!(
         mail.next(Turn::Running, &[Way::Wake, Way::Steer]),
         Some(Offer {
             id: id("u"),
             way: Way::Steer,
-            retry: false
         })
     );
     // an agent that has only a wake: the urgent one waits, as a wake does
@@ -99,8 +97,8 @@ fn a_running_turn_holds_a_wake_and_takes_the_rest_lowered() {
 #[test]
 fn a_refused_message_is_offered_again_when_the_next_turn_is_taken() {
     let mut mail = Mailbox::default();
-    mail.accept(id("docs"), Way::Steer, false);
-    mail.accept(id("later"), Way::Wake, false);
+    mail.accept(id("docs"), Way::Steer);
+    mail.accept(id("later"), Way::Wake);
     assert!(mail.given(&id("docs")));
     mail.refused(&id("docs"));
     assert!(mail.unanswered().is_empty());
@@ -113,14 +111,14 @@ fn a_refused_message_is_offered_again_when_the_next_turn_is_taken() {
     assert_eq!(mail.next(Turn::None, &ALL).map(|o| o.id), Some(id("docs")));
 }
 
-/// RUN-FEED-002 and WORKER-LOST: a crash gives again what was given and not answered, in the order given, marked as a retry, and not what a finished turn answered.
+/// RUN-FEED-002 and WORKER-LOST: a crash gives again what was given and not answered, in the order given, and not what a finished turn answered.
 #[test]
 fn a_crash_gives_again_what_no_turn_answered() {
     let mut mail = Mailbox::default();
-    mail.accept(id("plan"), Way::Wake, false);
-    mail.accept(id("tests"), Way::Wake, false);
-    mail.accept(id("docs"), Way::Steer, false);
-    mail.accept(id("fresh"), Way::Wake, false);
+    mail.accept(id("plan"), Way::Wake);
+    mail.accept(id("tests"), Way::Wake);
+    mail.accept(id("docs"), Way::Steer);
+    mail.accept(id("fresh"), Way::Wake);
     assert!(mail.given(&id("plan")));
     mail.answered(&[id("plan")]);
     assert!(mail.given(&id("tests")));
@@ -128,30 +126,23 @@ fn a_crash_gives_again_what_no_turn_answered() {
     assert_eq!(mail.unanswered(), ids(&["tests", "docs"]));
     assert_eq!(mail.crashed(), ids(&["tests", "docs"]));
     assert!(mail.unanswered().is_empty());
-    // the retried ones come, oldest first, before the one that was only waiting, and each is marked
-    let offers: Vec<(MessageId, bool)> = std::iter::from_fn(|| {
+    // the retried ones come, oldest first, before the one that was only waiting
+    let offers: Vec<MessageId> = std::iter::from_fn(|| {
         let o = mail.next(Turn::None, &ALL)?;
         mail.given(&o.id);
-        Some((o.id, o.retry))
+        Some(o.id)
     })
     .collect();
-    assert_eq!(
-        offers,
-        vec![
-            (id("tests"), true),
-            (id("docs"), true),
-            (id("fresh"), false)
-        ]
-    );
+    assert_eq!(offers, ids(&["tests", "docs", "fresh"]));
 }
 
 /// RUN-FEED-002: a turn that was cut on purpose leaves nothing to give again; what only waited still waits.
 #[test]
 fn a_turn_cut_on_purpose_leaves_nothing_to_give_again() {
     let mut mail = Mailbox::default();
-    mail.accept(id("tests"), Way::Wake, false);
-    mail.accept(id("docs"), Way::Steer, false);
-    mail.accept(id("waits"), Way::Wake, false);
+    mail.accept(id("tests"), Way::Wake);
+    mail.accept(id("docs"), Way::Steer);
+    mail.accept(id("waits"), Way::Wake);
     mail.refused(&id("docs")); // refused before it was given changes nothing
     assert!(mail.given(&id("tests")));
     assert!(mail.given(&id("docs")));
@@ -159,7 +150,7 @@ fn a_turn_cut_on_purpose_leaves_nothing_to_give_again() {
     assert!(mail.unanswered().is_empty());
     assert!(mail.crashed().is_empty());
     assert_eq!(mail.waiting(), ids(&["waits"]));
-    assert_eq!(mail.accept(id("tests"), Way::Wake, false), Accepted::Known);
+    assert_eq!(mail.accept(id("tests"), Way::Wake), Accepted::Known);
 }
 
 /// A turn cut on purpose settles the messages of that turn only: an interrupt that was given before the cut turn's end was told is
@@ -167,8 +158,8 @@ fn a_turn_cut_on_purpose_leaves_nothing_to_give_again() {
 #[test]
 fn a_cut_turn_settles_only_its_own_messages() {
     let mut mail = Mailbox::default();
-    mail.accept(id("work"), Way::Wake, false);
-    mail.accept(id("stop-it"), Way::Interrupt, false);
+    mail.accept(id("work"), Way::Wake);
+    mail.accept(id("stop-it"), Way::Interrupt);
     assert!(mail.given(&id("work")));
     assert!(mail.given(&id("stop-it")));
     mail.turn_cut_of(&[id("work")]);
@@ -180,7 +171,7 @@ fn a_cut_turn_settles_only_its_own_messages() {
 #[test]
 fn only_a_waiting_message_can_be_given() {
     let mut mail = Mailbox::default();
-    mail.accept(id("a"), Way::Wake, false);
+    mail.accept(id("a"), Way::Wake);
     assert!(!mail.given(&id("nobody")));
     assert!(mail.given(&id("a")));
     assert!(!mail.given(&id("a")));
@@ -265,7 +256,7 @@ fn run(ops: &[Op], ways: &[Way]) {
         match *op {
             Op::Accept(n) => {
                 let known = m.accepted.iter().any(|(i, _)| *i == id(names[n]));
-                let got = mail.accept(id(names[n]), kinds[n], false);
+                let got = mail.accept(id(names[n]), kinds[n]);
                 assert_eq!(
                     got,
                     if known {
@@ -298,7 +289,6 @@ fn run(ops: &[Op], ways: &[Way]) {
                             !(running && o.way == Way::Wake),
                             "{ops:?}: a wake joined a running turn"
                         );
-                        assert_eq!(o.retry, m.retried.contains(&h), "{ops:?}: retry mark");
                         assert!(!m.finished.contains(&o.id), "{ops:?}: finished given");
                         assert!(
                             m.given_this_run.insert(o.id.clone()),
@@ -416,7 +406,7 @@ fn ids_not_words_tell_messages_apart() {
         ("m3", "now the docs"),
     ] {
         texts.insert(id(i), t);
-        mail.accept(id(i), Way::Wake, false);
+        mail.accept(id(i), Way::Wake);
     }
     let order: Vec<&str> = give_all(&mut mail, Turn::None, &ALL)
         .iter()

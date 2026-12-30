@@ -115,6 +115,9 @@ pub enum NextError {
     ItemHasNoFile { kind: String, name: String },
     /// No profile is named so.
     NoSuchProfile { name: String, profiles: String },
+    /// The library asked the remotes for something that needs the network or writes: ctxloom-next only reads what `ctxloom deps pull`
+    /// of today's program installed, so it is refused by name (`what` is the port call).
+    RemoteRefused { what: String },
     /// The test home that the environment names cannot be used. Made only by a build with `test-support`.
     #[cfg_attr(not(feature = "test-support"), allow(dead_code))]
     TestHome { path: String, ext_err_txt: String },
@@ -160,6 +163,7 @@ impl Diagnostic for NextError {
             Self::ItemAmbiguous { .. } => code!("item-ambiguous"),
             Self::ItemHasNoFile { .. } => code!("item-has-no-file"),
             Self::NoSuchProfile { .. } => code!("no-such-profile"),
+            Self::RemoteRefused { .. } => code!("remote-refused"),
             Self::TestHome { .. } => code!("test-home"),
         }
     }
@@ -223,6 +227,7 @@ impl Diagnostic for NextError {
                 vec![("worker", worker.as_str().into())]
             }
             Self::ConversationLink { link } => vec![("link", link.as_str().into())],
+            Self::RemoteRefused { what } => vec![("what", what.as_str().into())],
             Self::DaemonNotAsked { why } => vec![("why", why.as_str().into())],
             Self::AgentsNotStopped { seconds } => vec![("seconds", Arg::Uint(*seconds))],
             Self::NoDaemonToEndAgents
@@ -333,6 +338,9 @@ fn looking_samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(NextError::NoSuchProfile {
             name: some("dev"),
             profiles: some("base, writing"),
+        }),
+        Box::new(NextError::RemoteRefused {
+            what: some("refresh"),
         }),
     ]
 }

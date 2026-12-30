@@ -115,6 +115,13 @@ impl Containers {
                 build.tag
             }
         };
+        // The check's boxes, and a start's probe, are made from ctxloom's own base and from no project's: it is there whatever the
+        // images are built on.
+        if handle != "own" {
+            say("Building ctxloom's own base image ...");
+            let own = base_build(request, None, &folder, "own", version);
+            runtime.build(&own, log).map_err(boxed)?;
+        }
         let mut images = Vec::new();
         for program in &request.programs {
             say(&format!(

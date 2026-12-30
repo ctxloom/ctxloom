@@ -86,7 +86,7 @@ One life of the agent. Its aggregate lives in the runner, in the worker's run st
 |---|---|---|---|---|
 | **BeginRun** | session (policy); the runner itself after a typed clear | all of StartMade; after a typed clear without its messages, and with the run it takes over from, the process and the program's new id | RunBegun; after a stop that came first, also RunEnded | AlreadyBegun, RunIsOver |
 | **PostMessage** | session (policy); reactor `start-maker`, for guidance | a message, or guidance: items with content ids, or none after a typed clear | MessageHandedOver, or MessagePosted if it has to wait | RunIsOver |
-| **StopRun** | session (policy) | | StopAsked | RunIsOver |
+| **StopRun** | session (policy) | | StopAsked; with it RunEnded, if the agent is not being started yet | RunIsOver |
 | **EndRun** | session (policy), as cleared; the runner | why: cleared; a limit that the program does not wait out and until when, a new version of ctxloom, a way out that is gone, an ask of a one-off request that nobody answered | EndAsked, AskEnded*, EndBegun? | RunIsOver |
 | **AskPermission** | the agent's program, at the runner's door | call, tool, input, options, when, until when | AskRaised | RunIsOver |
 | **SendMessage** | the agent's tool, at the runner's door | to whom, id, text, urgency | MessageSent | RunIsOver |
@@ -95,13 +95,13 @@ One life of the agent. Its aggregate lives in the runner, in the worker's run st
 | Fact | From | Carries | Records |
 |---|---|---|---|
 | **RecordPrepared** | reactor `prepare` | servers by content id; which messages the conversation holds, and of these which it has answered; which server is not the one that was judged | RunPrepared; or RunEnded, if a server differs |
-| **RecordAgentStarted** | reactor `start` | the program's id for the conversation, process | AgentStarted, MessageHandedOver? |
+| **RecordAgentStarted** | reactor `start` | the program's id for the conversation, process | AgentStarted, MessageHandedOver?; with it EndBegun, if a stop or another end came while it was being started |
 | **RecordMessageGiven** | reactor `feed` | id | MessageGiven, MessageHandedOver? |
 | **RecordMessageNotTaken** | reactor `feed` | id, why: refused, or it cannot be told | MessageNotTaken |
 | **RecordReadyForHandOver** | the agent's program: a hook or its stream | the hook's call, if it is one | MessageHandedOver?, EndBegun?; a repeated call gets the same answer |
 | **RecordTurnStarted** | the agent's program | the ids it took, what the person typed | TurnStarted |
 | **RecordTurnEnded** | the agent's program; the runner, for a turn that was cut, from the program's own record | how: completed, interrupted by the person, cut, or stopped by a limit; text, whether it goes on by itself | TurnEnded, AskEnded*, EndBegun?; MessageHandedOver? only if it was completed or interrupted |
-| **RecordConversationShortened** | the agent's program: a compaction or a typed clear | which guidance it lost, by content id | ConversationShortened, MessageHandedOver? |
+| **RecordConversationShortened** | the agent's program: a compaction or a typed clear | that it was compacted or cleared; and, from the engine's adapter, which of the guidance the conversation holds no more, by content id | ConversationShortened, MessageHandedOver? |
 | **RecordTitle** | the agent's program, if it makes titles | title | TitleMade; nothing if it is the one on record |
 | **RecordLimitReached** | the agent's program, one that waits out a limit by itself | until when | LimitReached |
 | **RecordAskAnswered** | the person's door, from what the inbox shows | call, option, who | AskEnded; nothing if it is over, and the door says how it ended |
@@ -124,14 +124,16 @@ One life of the agent. Its aggregate lives in the runner, in the worker's run st
 | **TitleMade** | title | | session |
 | **MessageSent** | to whom, id, text, urgency | | worker |
 | **LimitReached** | until when | | projectors |
-| **StopAsked** | nothing | nothing is handed over any more; what is not answered was cut on purpose | `stop`; projectors |
+| **StopAsked** | whether an agent is there to be ended | nothing is handed over any more; what is not answered was cut on purpose | `stop`, if one is there; projectors |
 | **EndAsked** | why, until when a limit holds | nothing is handed over any more; ends when the turn has | projectors; the clear command returns on it |
 | **EndBegun** | why: cleared, a limit, a new version, a way out that is gone, a one-off request that is answered | the agent is being ended | `stop` |
 | **AskRaised** | call, tool, input, options, when, until when | an open ask, without its input | projectors |
 | **AskEnded** | call, how, option, and who answered: user, terminal and process | keeps how, for a call that is repeated | the program that waits at the runner's door; projectors |
 | **RunEnded** | how, code or signal, until when a limit holds, which server differs; the run that goes on after a typed clear; for the session: ids handed over and not answered, whether they were cut on purpose, and the one that was on its way, which no agent has seen for certain; whether a turn was completed in it, and whether one was cut | over: every later command is refused | session |
 
-An event that is sent on also names its run, since the policy sees nothing else; the name holds worker and session (`brisk-copper-moth.2.1`). What can be given at once is recorded once, as MessageHandedOver; only what had to wait has its text twice, because `feed` acts on that one event. **Guidance goes the same way as a message**: handed over, then given; a hook is one of the ways.
+An event that is sent on also names its run, since the policy sees nothing else; the name holds worker and session (`brisk-copper-moth.2.1`). What can be given at once is recorded once, as MessageHandedOver; only what had to wait has its text twice, because `feed` acts on that one event. **What a compaction or a typed clear costs, the engine's adapter says**, not the run: only the adapter knows by which way each item came in and what its program does with that way. Guidance in Claude Code's system prompt survives both, so for that nothing is lost.
+
+**Guidance goes the same way as a message**: handed over, then given; a hook is one of the ways.
 
 ### What goes out to another domain
 One policy of the runner, `ToDaemon`, follows `run`: one and not two, so that a last report arrives before the end of its run. It sees the event alone, and gives each fact the time at which the event was recorded, since it can be told hours later. All of it goes to the daemon over gRPC.

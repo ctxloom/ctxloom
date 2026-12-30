@@ -14,6 +14,7 @@ use futures::future::BoxFuture;
 use run_app::{Desk, Driving, Facts};
 use run_v2::domain::{RunClient, RunRoot, TookOver};
 use runner_wire_grpc::GrpcAsks;
+use words_v2::domain::Launch;
 use worker_ports::{ConversationId, Process, RecordError, RunRecord, Seen};
 
 use super::life::Host;
@@ -87,6 +88,71 @@ pub(super) fn record_of(before: &Path, run: &str) -> PathBuf {
     before.with_file_name(format!("{run}.door"))
 }
 
+/// What the run that goes on holds.
+struct NextRun {
+    facts: Arc<Facts>,
+    desk: Arc<Desk>,
+    driving: Arc<Driving>,
+    launch: Launch,
+}
+
+/// What the run that goes on holds: its facts, its desk, and its hold of the agent that is there, which began with the launch of the run
+/// before, as it was kept, for the new run and the new session.
+fn driving_of(
+    host: &Host<'_>,
+    from: &Life,
+    params: &Params,
+    opened: &Arc<Opened>,
+    (hold, act): (&Cell, &Cell),
+    conversation: &ConversationId,
+) -> Result<NextRun, Failure> {
+    let (run, session) = (&params.run, &params.session);
+    let facts = Arc::new(Facts::new(
+        RunClient::new(Arc::clone(&opened.app)),
+        run,
+        false,
+        Arc::clone(&host.seams.clock),
+    ));
+    let desk = Arc::new(Desk::new(
+        RunClient::new(Arc::clone(&opened.app)),
+        Arc::clone(&facts),
+        Arc::clone(&host.seams.clock),
+        params.ask_wait,
+        tokio::runtime::Handle::current(),
+    ));
+    let launch = from
+        .driving
+        .launched()
+        .ok_or_else(|| failed("a typed clear", "the run that was cleared had no launch"))?;
+    let mut launch = launch.clone();
+    launch.run.clone_from(run);
+    launch.conversation = conversation.to_string();
+    launch.owed = Vec::new();
+    launch.given_before = Vec::new();
+    launch.opening.name.clone_from(session);
+    let driving = Arc::new(
+        Driving::new(
+            Arc::clone(&from.driving.body),
+            Arc::clone(&facts),
+            Arc::clone(&desk),
+            from.driving.setting.clone(),
+            tokio::runtime::Handle::current(),
+        )
+        .reading(Arc::clone(&from.driving.reading)),
+    );
+    driving.took_over(&launch);
+    let _ = hold.set(Arc::clone(&driving));
+    let _ = act.set(Arc::clone(&driving));
+    let _ = hold.set(Arc::clone(&driving));
+    let _ = act.set(Arc::clone(&driving));
+    Ok(NextRun {
+        facts,
+        desk,
+        driving,
+        launch,
+    })
+}
+
 /// The run `from` ends as cleared, and its successor begins in this process with the agent that is there.
 pub(super) async fn take_over(
     host: &Host<'_>,
@@ -131,42 +197,12 @@ pub(super) async fn take_over(
         )
         .await?,
     );
-    let facts = Arc::new(Facts::new(
-        RunClient::new(Arc::clone(&opened.app)),
-        &run,
-        false,
-        Arc::clone(&host.seams.clock),
-    ));
-    let desk = Arc::new(Desk::new(
-        RunClient::new(Arc::clone(&opened.app)),
-        Arc::clone(&facts),
-        Arc::clone(&host.seams.clock),
-        params.ask_wait,
-        tokio::runtime::Handle::current(),
-    ));
-    let launch = from
-        .driving
-        .launched()
-        .ok_or_else(|| failed("a typed clear", "the run that was cleared had no launch"))?;
-    let mut launch = launch.clone();
-    launch.run.clone_from(&run);
-    launch.conversation = conversation.to_string();
-    launch.owed = Vec::new();
-    launch.given_before = Vec::new();
-    launch.opening.name.clone_from(&session);
-    let driving = Arc::new(
-        Driving::new(
-            Arc::clone(&from.driving.body),
-            Arc::clone(&facts),
-            Arc::clone(&desk),
-            from.driving.setting.clone(),
-            tokio::runtime::Handle::current(),
-        )
-        .reading(Arc::clone(&from.driving.reading)),
-    );
-    driving.took_over(&launch);
-    let _ = hold.set(Arc::clone(&driving));
-    let _ = act.set(Arc::clone(&driving));
+    let NextRun {
+        facts,
+        desk,
+        driving,
+        launch,
+    } = driving_of(host, from, &params, &opened, (&hold, &act), &conversation)?;
     // What the agent does from here on is told to the new run.
     shared.current.switch(Arc::clone(&facts));
     shared.door.switch(desk);

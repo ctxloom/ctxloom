@@ -1317,47 +1317,103 @@ async fn between(
         asks: Arc::clone(asks),
         _lock: None,
     }];
+    let waited = wait_through_clears(
+        host,
+        &shared,
+        (&mut lives, &mut attached),
+        (&over_rx, &mut clears),
+        (refused, heard),
+    )
+    .await;
+    conclude(
+        params,
+        &lives,
+        waited,
+        &signalled,
+        (over_tx, signals, attached, door),
+    )
+    .await
+}
+
+/// Waits for the end of the last run of this process; a clear that she types on the way ends the run that is current and goes on in the
+/// next, which the wait then follows. `None`: a signal was heard and the record did not take the stop in time.
+async fn wait_through_clears(
+    host: &Host<'_>,
+    shared: &Shared,
+    (lives, attached): (&mut Vec<Life>, &mut Vec<tokio::task::JoinHandle<()>>),
+    (over_rx, clears): (
+        &tokio::sync::watch::Receiver<bool>,
+        &mut tokio::sync::mpsc::UnboundedReceiver<(
+            worker_ports::ConversationId,
+            worker_ports::Process,
+        )>,
+    ),
+    (refused, heard): (
+        BoxFuture<'_, StartRefused>,
+        tokio::sync::watch::Receiver<u32>,
+    ),
+) -> Option<Waited> {
     let mut refused = Some(refused);
-    let waited = {
-        let lives = &mut lives;
-        until_over_or_given_up(
-            async {
-                loop {
-                    let now = lives.last().expect("a run");
-                    let (opened_now, run_now, facts_now) =
-                        (Arc::clone(&now.opened), now.params.run.clone(), Arc::clone(&now.facts));
-                    let refusal: BoxFuture<'_, StartRefused> = refused
-                        .take()
-                        .unwrap_or_else(|| Box::pin(std::future::pending()));
-                    tokio::select! {
-                        done = until_over(&opened_now, &run_now, &facts_now, refusal) => return done,
-                        Some(cleared) = clears.recv() => {
-                            let next = {
-                                let from = lives.last().expect("a run");
-                                take_over(host, &shared, from, cleared).await
-                            };
-                            match next {
-                                Ok(next) => {
-                                    attached.push(tokio::spawn(stay_attached(
-                                        Arc::clone(&next.asks),
-                                        Arc::clone(&next.opened),
-                                        next.params.run.clone(),
-                                        Arc::clone(&host.seams.clock),
-                                        over_rx.clone(),
-                                    )));
-                                    lives.push(next);
-                                }
-                                Err(e) => return Err(e),
-                            }
-                        }
+    until_over_or_given_up(
+        async {
+            loop {
+                let now = lives.last().expect("a run");
+                let (opened_now, run_now, facts_now) = (
+                    Arc::clone(&now.opened),
+                    now.params.run.clone(),
+                    Arc::clone(&now.facts),
+                );
+                let refusal: BoxFuture<'_, StartRefused> = refused
+                    .take()
+                    .unwrap_or_else(|| Box::pin(std::future::pending()));
+                tokio::select! {
+                    done = until_over(&opened_now, &run_now, &facts_now, refusal) => return done,
+                    Some(cleared) = clears.recv() => {
+                        let next = {
+                            let from = lives.last().expect("a run");
+                            take_over(host, shared, from, cleared).await
+                        };
+                        let next = match next {
+                            Ok(next) => next,
+                            Err(e) => return Err(e),
+                        };
+                        attached.push(tokio::spawn(stay_attached(
+                            Arc::clone(&next.asks),
+                            Arc::clone(&next.opened),
+                            next.params.run.clone(),
+                            Arc::clone(&host.seams.clock),
+                            over_rx.clone(),
+                        )));
+                        lives.push(next);
                     }
                 }
-            },
-            heard,
-            SIGNAL_RECORD_WITHIN,
-        )
-        .await
-    };
+            }
+        },
+        heard,
+        SIGNAL_RECORD_WITHIN,
+    )
+    .await
+}
+
+/// What the wait for the run's end comes to: the last run's events, and the refusal if the start was refused and no run began.
+type Waited = Result<(Vec<RunEvent>, Option<StartRefused>), Failure>;
+
+/// What `between` started and has to stop: the word that the run is over, the signals, the attachments, and the agent's door.
+type Started = (
+    tokio::sync::watch::Sender<bool>,
+    tokio::task::JoinHandle<()>,
+    Vec<tokio::task::JoinHandle<()>>,
+    Arc<door_grpc::RunningDoor>,
+);
+
+/// What came of the request, once the wait is over: the last run's events, what the daemon took, and the end of everything that was started.
+async fn conclude(
+    params: &Params,
+    lives: &[Life],
+    waited: Option<Waited>,
+    signalled: &Arc<std::sync::Mutex<Option<i32>>>,
+    parts: Started,
+) -> Result<Done, Failure> {
     let (opened, facts, driving) = {
         let last = lives.last().expect("a run");
         (
@@ -1375,27 +1431,7 @@ async fn between(
         None => Ok((opened.events(&run).await.unwrap_or_default(), None)),
     };
 
-    // What the run has to tell the daemon is told, for a bound.
-    let told = match &waited {
-        _ if given_up => false,
-        Ok((_, Some(_))) | Err(_) => true,
-        Ok((_, None)) => {
-            let all = futures::future::join_all(lives.iter().map(|l| l.opened.app.quiet()));
-            tokio::time::timeout(params.tell_within, all).await.is_ok()
-        }
-    };
-    let _ = over_tx.send(true);
-    for life in &lives {
-        life.facts.close();
-    }
-    signals.abort();
-    for attached in attached {
-        attached.abort();
-        let _ = attached.await;
-    }
-    if let Ok(door) = Arc::try_unwrap(door) {
-        let _ = door.stop_within(Duration::from_secs(1)).await;
-    }
+    let told = wind_up(params, lives, &waited, given_up, parts).await;
     // A read that failed has left the wait without the run's end: the agent is ended and waited for before the failure is handed on. It
     // must not run on in a person's machine after the request has said that it failed.
     if waited.is_err() {
@@ -1417,6 +1453,38 @@ async fn between(
                 .unwrap_or_else(|| "the end of the run was not on record in time".to_owned())
         }),
     })
+}
+
+/// What the runs of this process have yet to tell the daemon is told, for a bound, and what was started is stopped: the runs' facts,
+/// the signals, the attachments and the agent's door. Whether the daemon took it all.
+async fn wind_up(
+    params: &Params,
+    lives: &[Life],
+    waited: &Waited,
+    given_up: bool,
+    (over_tx, signals, attached, door): Started,
+) -> bool {
+    let told = match waited {
+        _ if given_up => false,
+        Ok((_, Some(_))) | Err(_) => true,
+        Ok((_, None)) => {
+            let all = futures::future::join_all(lives.iter().map(|l| l.opened.app.quiet()));
+            tokio::time::timeout(params.tell_within, all).await.is_ok()
+        }
+    };
+    let _ = over_tx.send(true);
+    for life in lives {
+        life.facts.close();
+    }
+    signals.abort();
+    for attached in attached {
+        attached.abort();
+        let _ = attached.await;
+    }
+    if let Ok(door) = Arc::try_unwrap(door) {
+        let _ = door.stop_within(Duration::from_secs(1)).await;
+    }
+    told
 }
 
 /// Waits until the run says that it is over, or the session says that the start was refused (and the run never began). The events are

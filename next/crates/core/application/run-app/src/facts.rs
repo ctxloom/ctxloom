@@ -252,6 +252,22 @@ impl Facts {
     }
 
     async fn ended(&self, how: Ending, code: i32, signal: i32) -> Result<(), RecordError> {
+        self.ended_going_on(how, code, signal, "").await
+    }
+
+    /// The person typed a clear: this run ends as cleared, and `goes_on_as` is the run that goes on in the same process. The agent is not
+    /// ended.
+    pub async fn cleared(&self, goes_on_as: &str) -> Result<(), RecordError> {
+        self.ended_going_on(Ending::Cleared, 0, 0, goes_on_as).await
+    }
+
+    async fn ended_going_on(
+        &self,
+        how: Ending,
+        code: i32,
+        signal: i32,
+        goes_on_as: &str,
+    ) -> Result<(), RecordError> {
         let id = format!("{}/ended", self.run);
         self.until_taken(|| async {
             self.client
@@ -259,7 +275,7 @@ impl Facts {
                 .how(how)
                 .code(code)
                 .signal(signal)
-                .goes_on_as(String::new())
+                .goes_on_as(goes_on_as)
                 .run(self.run.clone())
                 .send(&id, WITHIN)
                 .await

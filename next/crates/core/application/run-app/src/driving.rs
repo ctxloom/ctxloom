@@ -168,6 +168,11 @@ impl Driving {
         let _ = self.launch.set(launch.clone());
     }
 
+    /// What the run was launched with, once it has begun here.
+    pub fn launched(&self) -> Option<&Launch> {
+        self.launch.get()
+    }
+
     pub(crate) fn launch(&self) -> Option<&Launch> {
         self.launch.get()
     }

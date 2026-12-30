@@ -850,3 +850,32 @@ async fn a_run_that_took_over_starts_no_agent_and_its_stop_ends_the_one_that_is_
     );
     assert_eq!(rig.body.started(), 0);
 }
+
+/// A clear that the person types ends the run as cleared and names the run that goes on in the same process; the agent is not stopped.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_typed_clear_ends_the_run_as_cleared_naming_the_run_that_goes_on_and_stops_no_agent() {
+    let rig = rig("typed-clear", true).await;
+    rig.begin(1).await;
+    rig.until(|events| {
+        events
+            .iter()
+            .any(|e| matches!(e, RunEvent::AgentStarted(_)))
+    })
+    .await;
+    rig.driving.facts.cleared("call-1.2").await.expect("told");
+    let events = rig.until_over().await;
+    let ended = events
+        .iter()
+        .find_map(|e| match e {
+            RunEvent::RunEnded(ended) => Some(ended),
+            _ => None,
+        })
+        .expect("the run ended");
+    assert_eq!(ended.how, Ending::Cleared);
+    assert_eq!(ended.goes_on_as, "call-1.2");
+    assert_eq!(
+        rig.body.stops.load(Ordering::SeqCst),
+        0,
+        "the agent was stopped"
+    );
+}

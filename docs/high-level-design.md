@@ -136,6 +136,20 @@ Each fact has one home. The home is the thing whose end is also the end of the f
 A policy or a reactor follows one domain. What one domain wants of another a policy sends as a command or a fact. Each reactor does something outside that neither a policy nor an aggregate can do, and its defence is written in its part's design. `session` in one
 aggregate with `worker` is how it was built first, without having been decided: the worker's stream then holds every start of its whole life.
 
+**What crosses from one domain to another is always an event there, a policy, and a command or a fact here.** No domain reads another's stream.
+
+| From | To | What the policy carries | Over |
+|---|---|---|---|
+| worker | session | open, message, stop, clear | inside the daemon |
+| session | worker | opened, ended, a message is done | inside the daemon |
+| session | run | begin, message, stop, clear, an answer | gRPC |
+| run | session | started, handed over, a turn's end, asked, ended | gRPC |
+| worker | another worker | child opened, message, close | inside the daemon |
+
+**How an agent gets its context:** the session wants a start; a reactor reads the role, its profiles and their items, judges them and puts the text together; the session records it as ready, *with everything the start needs, the text included*; a policy turns that event into the run's first command; the run records it, and a reactor starts
+the agent with it. The runner puts nothing together. It adds two things that no event may or can hold: the entries of servers, which can hold secrets and which it reads from the files, and what companions bring, which it asks them for. The text named by an id and kept in a file was the alternative: smaller events, but content that travels
+beside the record, files to be cleaned up, and an event that is worth nothing without its file. Accepted: about 65 KB for each start of a large role.
+
 A worker is one use of a role: three developers at work are one role and three workers. The role is edited; the worker is written to, stopped,
 resumed and closed. A worker has the same role for its whole life; another role needs another worker. A command takes one kind of name, never both:
 `ctxloom run developer` starts a worker, and `ctxloom worker stop copper-moth` ends its agent. A one-off request makes no worker and belongs to none: a role runs once, and only the
@@ -189,7 +203,7 @@ Every user interface talks to the daemon, the VS Code extension by way of the co
 ## Key Design Decisions
 
 ### The library is files, and version control is its history
-The files are the truth, under version control or not; version control, today git, is what keeps their older versions. The event store records what changed, by content id, and never their contents. Keeping the
+The files are the truth, under version control or not; version control, today git, is what keeps their older versions. Of a change to the library the event store records what changed, by content id, and never the contents. A start is another matter: its event holds the text that the agent is given. Keeping the
 contents in events was the alternative; two copies could disagree, and secrets in files would be stored for good.
 ctxloom commits only in the home library it created itself. In a project it changes files, and the user commits.
 

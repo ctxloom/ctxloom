@@ -427,6 +427,46 @@ async fn a_one_off_request_begins_its_run_in_the_runner_that_attaches_and_the_li
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn the_transcript_of_a_one_off_session_is_found_by_the_name_of_its_session_or_of_its_run() {
+    let rig = rig("flow-transcript-door").await;
+    rig.quiet().await;
+    rig.script_turn().await;
+    let root = || RunRoot::of(Uuid::from_bytes(worker_rules::run_root(RUN)));
+    RunClient::new(Arc::clone(&rig.runner))
+        .record_turn_started(root())
+        .took(vec![SESSION.to_owned()])
+        .typed(String::new())
+        .send("turn-started", LIMIT)
+        .await
+        .expect("started");
+    RunClient::new(Arc::clone(&rig.runner))
+        .record_turn_ended(root())
+        .how(words_v2::domain::TurnHow::Completed)
+        .text("the tests pass".to_owned())
+        .goes_on(false)
+        .send("turn-ended", LIMIT)
+        .await
+        .expect("ended");
+    rig.quiet().await;
+    let keeper = rig.core.keeper();
+    for name in [SESSION, RUN] {
+        let said = keeper.transcript(name.to_owned()).await.expect("found");
+        assert_eq!(said.turns.len(), 1, "{said:?}");
+        assert_eq!(said.turns[0].text, "the tests pass");
+        assert_eq!(said.turns[0].messages[0].text, "check the tests");
+    }
+    let none = keeper
+        .transcript("nobody".to_owned())
+        .await
+        .expect_err("none");
+    assert!(matches!(
+        none,
+        worker_ports::PersonFailure::Refused(worker_ports::Refusal::NoSuchWorker { .. })
+    ));
+    rig.end().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_daemon_stop_counts_the_runs_of_the_new_core_and_with_agents_ends_them_through_the_session(
 ) {
     let rig = rig("flow-daemon-stop").await;

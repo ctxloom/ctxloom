@@ -124,3 +124,45 @@ pub(crate) async fn answer(
         late: events.is_empty(),
     })
 }
+
+/// What was said in the session that `name` names (the session's own name, or its run's): the messages that were handed over, each turn
+/// with the answer that ended it. A name that no session of the new core has is no such worker.
+pub(crate) async fn transcript(views: &Views, name: String) -> Reply<worker_ports::Transcript> {
+    use worker_ports::{Transcript, Turn, TurnHow, TurnMessage};
+    let session = worker_rules::session_of(&name).to_owned();
+    let known = views
+        .list()
+        .await
+        .map_err(unavailable)?
+        .iter()
+        .any(|row| row.session == session);
+    if !known {
+        return Err(Refusal::NoSuchWorker { worker: name }.into());
+    }
+    let said = views.transcript(&session).await.map_err(unavailable)?;
+    let mut turns = Vec::new();
+    let mut messages = Vec::new();
+    for piece in said {
+        match piece.kind.as_str() {
+            "given" => messages.push(TurnMessage {
+                id: worker_rules::MessageId::from(
+                    format!("{session}.{}", messages.len() + 1).as_str(),
+                ),
+                from: None,
+                way: worker_rules::Way::Wake,
+                text: piece.text,
+                again: false,
+            }),
+            _ => turns.push(Turn {
+                messages: std::mem::take(&mut messages),
+                text: piece.text,
+                how: TurnHow::Answered,
+                cut: false,
+            }),
+        }
+    }
+    Ok(Transcript {
+        turns,
+        behind: false,
+    })
+}

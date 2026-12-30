@@ -5,7 +5,9 @@ use std::path::PathBuf;
 use futures::future::BoxFuture;
 use futures::stream::BoxStream;
 
-use crate::person::{DaemonStopped, Entry, EntryDetail, EntryDone, PersonFailure, Refusal, Reply};
+use crate::person::{
+    DaemonStopped, Entry, EntryDetail, EntryDone, PersonFailure, Refusal, Reply, Transcript,
+};
 use crate::CallId;
 
 /// A one-off request, as the command line gives it.
@@ -97,6 +99,16 @@ pub trait SessionKeeper: Send + Sync {
                 ended: 0,
                 running: 0,
             })
+        })
+    }
+
+    /// What was said in a session of the new core, by the name of the session or of its run, as `worker transcript show` shows it;
+    /// refused as `NoSuchWorker` when it has none of that name. Until the old core goes, the person's door asks it after the old one.
+    fn transcript(&self, name: String) -> BoxFuture<'_, Reply<Transcript>> {
+        Box::pin(async move {
+            Err(PersonFailure::Refused(Refusal::NoSuchWorker {
+                worker: name,
+            }))
         })
     }
 }

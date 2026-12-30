@@ -453,6 +453,13 @@ fn row_of(listed: &session_views::Listed) -> SessionRow {
 }
 
 impl SessionKeeper for Keeper {
+    fn transcript(
+        &self,
+        name: String,
+    ) -> BoxFuture<'_, worker_ports::Reply<worker_ports::Transcript>> {
+        Box::pin(async move { crate::new_core_inbox::transcript(&self.views, name).await })
+    }
+
     fn stop_all(
         &self,
         call: CallId,

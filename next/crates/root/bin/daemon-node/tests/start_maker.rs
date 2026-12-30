@@ -182,6 +182,7 @@ async fn a_start_that_is_refused_ends_a_one_off_session_and_says_why() {
         &dir,
         Err(Refused::Role {
             detail: "no-such-role".into(),
+            roles: vec![],
         }),
     )
     .await;

@@ -51,6 +51,11 @@ pub fn session_root(name: &str) -> [u8; 16] {
     *Uuid::new_v5(&NAMESPACE, format!("session:{name}").as_bytes()).as_bytes()
 }
 
+/// The id of the command that a call makes: the same call is the same command, so that a call repeated counts once.
+pub fn call_command(call: &str, what: &str) -> [u8; 16] {
+    *Uuid::new_v5(&NAMESPACE, format!("call:{call}:{what}").as_bytes()).as_bytes()
+}
+
 /// The root of the stream of a run, by its id.
 pub fn run_root(run: &str) -> [u8; 16] {
     *Uuid::new_v5(&NAMESPACE, format!("run:{run}").as_bytes()).as_bytes()

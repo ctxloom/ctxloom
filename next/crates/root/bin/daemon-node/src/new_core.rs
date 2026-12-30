@@ -1,0 +1,360 @@
+//! The daemon's second application, the new core: the session and its policies and reactor, the runs that live in the runners' processes
+//! behind the way to them, and a door of its own for those runners. Its own store file, its own keys, its own door: nothing is shared with
+//! the old core and nothing translates between them.
+//!
+//! The person's door asks it for one thing: to open the session of a one-off request ([`NewCore::keeper`]).
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::{Duration, SystemTime};
+
+use angzarr_coordinator::{Exposure, Reach};
+use angzarr_embedded::markup::AggregateRoot as _;
+use angzarr_embedded::v1::Uuid;
+use angzarr_embedded::{Registry, Remote, Spawn, Time, Timestamp};
+use angzarr_embedded_host::{App, TokioSpawn, TokioTime};
+use angzarr_embedded_serve::{edge, reads, ServedApp};
+use angzarr_store_sqlite::{connect, SqliteStore};
+use file_system::Fs;
+use futures::future::BoxFuture;
+use runner_door::{
+    angzarr_services, open_with, Attached, Entropy, RunDoorKeys, RunnersDoor, SessionGate, ToRuns,
+};
+use session::default_session::DefaultSession;
+use session::domain::{OpensAs, SessionClient, SessionRoot, StartWanted};
+use session_app::default_start_maker::DefaultStartMaker;
+use session_app::default_stop_to_run::DefaultStopToRun;
+use session_app::default_to_run::DefaultToRun;
+use session_app::{Making, Refused, StartMaking};
+use words_v2::domain::{Kind, Message, Opening, Setup, StartWhy, Urgency};
+use worker_ports::{CallId, OpenSession, SessionKeeper, SessionOpened, SessionRefusal};
+
+use crate::Failure;
+
+type Shop = App<Arc<SqliteStore>>;
+
+/// How long a command of the person's door is waited for.
+const LIMIT: Duration = Duration::from_secs(30);
+
+/// What the new core is started with.
+pub struct NewCoreSettings {
+    /// Its one file: its events.
+    pub file: PathBuf,
+    /// Where the records of its runs' doors lie.
+    pub doors: PathBuf,
+    pub fs: Arc<dyn Fs>,
+    pub entropy: Entropy,
+    /// The reading of a start: the library, the settings and the trust, as the host has them.
+    pub making: Arc<dyn Making>,
+}
+
+/// The new core, serving.
+pub struct NewCore {
+    app: Arc<Shop>,
+    keys: Arc<RunDoorKeys>,
+    door: Option<RunnersDoor>,
+    making: Arc<dyn Making>,
+}
+
+/// The session of a one-off request is named by its call, and its one run by the session's name [inferred]. A dot in the call is
+/// the separator of a run's number, so it is not kept.
+pub fn session_name(call: &str) -> String {
+    call.replace('.', "-")
+}
+
+impl NewCore {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the daemon's composition: the one place that opens the store and hosts the application"
+    )]
+    pub async fn start(settings: NewCoreSettings) -> Result<NewCore, Failure> {
+        let keys = Arc::new(RunDoorKeys::new(
+            Arc::clone(&settings.fs),
+            settings.doors,
+            settings.entropy,
+            std::process::id(),
+        ));
+        // The keys of the runs that lived when the last daemon ended: their runners go on, and report to this one.
+        keys.restore();
+        let attached = Attached::new();
+        let mut registry = Registry::new();
+        session::register_session(&mut registry, DefaultSession::default)?;
+        session_app::register_to_run(&mut registry, DefaultToRun)?;
+        session_app::register_stop_to_run(&mut registry, DefaultStopToRun)?;
+        session_app::register_start_maker(
+            &mut registry,
+            DefaultStartMaker {
+                making: Some(StartMaking::new(Arc::clone(&settings.making))),
+            },
+        )?;
+        // A run that holds no key is over (its end is on record), or never began: what is meant for it is answered, and held no longer.
+        let held = Arc::clone(&keys);
+        registry.remote(
+            "run",
+            Remote::new(ToRuns::new(
+                attached.clone(),
+                Arc::new(move |root: &[u8]| !held.holds_run_with_root(root)),
+            ))
+            .limit(LIMIT),
+        )?;
+        let connections = connect::to_write(&settings.file, &connect::Settings::default()).await?;
+        let store = Arc::new(SqliteStore::over(connections));
+        let app: Arc<Shop> = Arc::new(
+            App::builder(Arc::clone(&store), registry, TokioTime::new())
+                .spawn_on(Arc::new(TokioSpawn::current()))
+                // The session's stream is the runners' door's to serve, to this machine only.
+                .exposed(Exposure::new([("session", Reach::Loopback)]))
+                .start()
+                .await?,
+        );
+        let spawn: Arc<dyn Spawn> = Arc::new(TokioSpawn::current());
+        let time: Arc<dyn Time> = Arc::new(TokioTime::new());
+        let served = edge(
+            ServedApp::new(Arc::clone(&app)),
+            reads(Arc::clone(&store), app.exposure().clone(), &app),
+            SessionGate(keys.keys()),
+            spawn,
+            time,
+        );
+        let door = open_with(
+            attached,
+            keys.keys(),
+            Arc::new(NoQuestions),
+            SystemTime::now(),
+            |door| angzarr_services(door, served),
+        )
+        .await?;
+        if let Err(failed) = keys.opened(&door.endpoint(), door.cert().clone()) {
+            return Err(failed
+                .into_iter()
+                .map(|e| e.to_string())
+                .collect::<Vec<_>>()
+                .join("; ")
+                .into());
+        }
+        Ok(NewCore {
+            app,
+            keys,
+            door: Some(door),
+            making: settings.making,
+        })
+    }
+
+    /// What the person's door asks of it.
+    pub fn keeper(&self) -> Arc<dyn SessionKeeper> {
+        Arc::new(Keeper {
+            app: Arc::clone(&self.app),
+            keys: Arc::clone(&self.keys),
+            making: Arc::clone(&self.making),
+        })
+    }
+
+    /// The application, for a test that waits for it to be quiet.
+    pub fn app(&self) -> Arc<Shop> {
+        Arc::clone(&self.app)
+    }
+
+    pub async fn shutdown(mut self, within: Duration) {
+        if let Some(door) = self.door.take() {
+            let _ = door.stop_within(Duration::from_secs(1)).await;
+        }
+        let _ = self.app.shutdown(within).await;
+    }
+}
+
+/// The runners of the new core ask the daemon nothing in this step: a start is a record of the session, and what an agent asks of the
+/// daemon (children, messages) is for the steps that follow.
+struct NoQuestions;
+
+macro_rules! unasked {
+    ($name:ident, $ask:ty, $answer:ty) => {
+        fn $name(
+            &self,
+            _: runner_wire::Who,
+            _: $ask,
+        ) -> BoxFuture<'_, Result<$answer, runner_wire::Refusal>> {
+            Box::pin(async {
+                Err(runner_wire::Refusal::Unavailable {
+                    why: "the new core answers no question yet".to_owned(),
+                })
+            })
+        }
+    };
+}
+
+impl runner_wire::DaemonAnswers for NoQuestions {
+    unasked!(
+        what_to_start,
+        runner_wire::wire::WhatToStart,
+        runner_wire::ToStart
+    );
+    unasked!(
+        open_child,
+        runner_wire::wire::OpenChild,
+        runner_wire::wire::ChildOpened
+    );
+    unasked!(
+        send_message,
+        runner_wire::wire::SendMessage,
+        runner_wire::wire::Sent
+    );
+    unasked!(
+        stop_child,
+        runner_wire::wire::StopChild,
+        runner_wire::wire::ChildStopped
+    );
+    unasked!(
+        clear_child,
+        runner_wire::wire::ClearChild,
+        runner_wire::wire::ChildCleared
+    );
+    unasked!(
+        close_child,
+        runner_wire::wire::CloseChild,
+        runner_wire::wire::ChildClosed
+    );
+    fn list_workers(
+        &self,
+        _: runner_wire::Who,
+    ) -> BoxFuture<'_, Result<runner_wire::wire::Workers, runner_wire::Refusal>> {
+        Box::pin(async {
+            Err(runner_wire::Refusal::Unavailable {
+                why: "the new core answers no question yet".to_owned(),
+            })
+        })
+    }
+}
+
+struct Keeper {
+    app: Arc<Shop>,
+    keys: Arc<RunDoorKeys>,
+    making: Arc<dyn Making>,
+}
+
+/// What the session wants of a start, as far as the person's request says it: the reading is asked the same.
+fn wanted(session: &str, run: &str, asked: &OpenSession) -> StartWanted {
+    let directory = asked.directory.display().to_string();
+    StartWanted {
+        run: run.to_owned(),
+        why: StartWhy::First,
+        opening: opening(session, asked, &directory),
+        setup: Setup {
+            program: String::new(),
+            model: String::new(),
+            effort: String::new(),
+            permissions: String::new(),
+            project_gave: vec![],
+        },
+        yes: false,
+        may_miss: asked.degraded,
+        conversation: String::new(),
+        resumes_cut_turn: false,
+        until: Timestamp::UNIX_EPOCH,
+    }
+}
+
+fn opening(session: &str, asked: &OpenSession, directory: &str) -> Opening {
+    Opening {
+        name: session.to_owned(),
+        worker: String::new(),
+        kind: Kind::OneOff,
+        role: asked.role.clone(),
+        orchestrator: String::new(),
+        orchestrator_in_container: false,
+        project: directory.to_owned(),
+        directory: directory.to_owned(),
+        own_directory: true,
+        branch: String::new(),
+    }
+}
+
+/// The moment of the person's request, on the machine's clock: the daemon's door is the edge, where a clock may be read.
+fn now() -> Timestamp {
+    let since = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .unwrap_or_default();
+    Timestamp::UNIX_EPOCH
+        .checked_add(since)
+        .unwrap_or(Timestamp::UNIX_EPOCH)
+}
+
+fn unavailable(why: impl std::fmt::Display) -> SessionRefusal {
+    SessionRefusal::Unavailable {
+        why: why.to_string(),
+    }
+}
+
+impl SessionKeeper for Keeper {
+    fn open_session(
+        &self,
+        call: CallId,
+        asked: OpenSession,
+    ) -> BoxFuture<'_, Result<SessionOpened, SessionRefusal>> {
+        Box::pin(async move {
+            let session = session_name(call.as_str());
+            let run = format!("{session}.1");
+            // The role is judged here too, so that a request for a role that is not there is told so at once, with the roles that are.
+            // The start-maker reads again when the session wants the start: the first result counts.
+            let making = Arc::clone(&self.making);
+            let pre = wanted(&session, &run, &asked);
+            let read = tokio::task::spawn_blocking(move || making.admit(&pre))
+                .await
+                .map_err(unavailable)?;
+            let admission = read.map_err(|refused| match refused {
+                Refused::Role { roles, .. } if !roles.is_empty() => SessionRefusal::NoSuchRole {
+                    role: asked.role.clone(),
+                    roles,
+                },
+                Refused::Role { detail, .. }
+                | Refused::NeedsTheHost { detail }
+                | Refused::Other { detail } => SessionRefusal::Refused {
+                    code: detail.clone(),
+                    detail,
+                },
+            })?;
+            // The key and its record first: the runner that is started when the start is made reads them.
+            self.keys
+                .ensure_session_key(&session, &run)
+                .map_err(unavailable)?;
+            let directory = asked.directory.display().to_string();
+            SessionClient::new(Arc::clone(&self.app))
+                .open_session(SessionRoot::of(Uuid::from_bytes(
+                    worker_rules::session_root(&session),
+                )))
+                .opening(opening(&session, &asked, &directory))
+                .setup(Setup {
+                    program: String::new(),
+                    model: String::new(),
+                    effort: String::new(),
+                    permissions: String::new(),
+                    project_gave: vec![],
+                })
+                .title(String::new())
+                .messages(vec![Message {
+                    id: call.as_str().to_owned(),
+                    text: asked.text,
+                    urgency: Urgency::Wake,
+                    from: "you".to_owned(),
+                    accepted: now(),
+                    may_wake: true,
+                }])
+                .yes(false)
+                .may_miss(asked.degraded)
+                .opens_as(OpensAs::AtOnce)
+                .until(Timestamp::UNIX_EPOCH)
+                .run_goes_on(String::new())
+                .send(
+                    Uuid::from_bytes(worker_rules::call_command(call.as_str(), "open")),
+                    LIMIT,
+                )
+                .await
+                .map_err(unavailable)?;
+            Ok(SessionOpened {
+                record: self.keys.record_path(&run),
+                session,
+                run,
+                notes: admission.missing,
+            })
+        })
+    }
+}

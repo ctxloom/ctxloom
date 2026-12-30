@@ -32,7 +32,7 @@ pub struct Admission {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Refused {
     /// The role is refused by what judged it: the detail holds its code.
-    Role { detail: String },
+    Role { detail: String, roles: Vec<String> },
     /// The start needs the person's yes to run on the host.
     NeedsTheHost { detail: String },
     /// None of these.

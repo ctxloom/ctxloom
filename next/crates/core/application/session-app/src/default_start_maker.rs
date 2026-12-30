@@ -17,7 +17,7 @@ pub struct DefaultStartMaker {
 /// The fact that refuses the start.
 pub fn refusal(run: &str, refused: Refused) -> RecordStartRefused {
     let (why, detail, yes_would_allow) = match refused {
-        Refused::Role { detail } => (RefusedWhy::RoleRefused, detail, false),
+        Refused::Role { detail, .. } => (RefusedWhy::RoleRefused, detail, false),
         Refused::NeedsTheHost { detail } => (RefusedWhy::NeedsTheHost, detail, true),
         Refused::Other { detail } => (RefusedWhy::Other, detail, false),
     };

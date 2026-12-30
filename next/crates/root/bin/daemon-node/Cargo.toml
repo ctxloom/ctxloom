@@ -18,8 +18,14 @@ angzarr-scheduler.workspace = true
 angzarr-store-sqlite.workspace = true
 async-nats.workspace = true
 daemon-app.workspace = true
+file-system.workspace = true
 futures.workspace = true
+session.workspace = true
+session-app.workspace = true
+words-v2.workspace = true
+worker-rules.workspace = true
 runner-door.workspace = true
+runner-wire = { workspace = true, features = ["server"] }
 worker-list.workspace = true
 worker-ports.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time"] }
@@ -46,7 +52,6 @@ angzarr-embedded-host.workspace = true
 async-nats.workspace = true
 nats-test-support.workspace = true
 run.workspace = true
-runner-wire.workspace = true
 worker.workspace = true
 worker-rules.workspace = true
 worker-ports = { workspace = true, features = ["test-support"] }

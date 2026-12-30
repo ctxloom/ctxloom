@@ -142,16 +142,16 @@ An event that is sent on also names its run, since the policy sees nothing else;
 ### What goes out to another domain
 One policy of the runner, `ToDaemon`, follows `run`: one and not two, so that a last report arrives before the end of its run. It sees the event alone, and gives each fact the time at which the event was recorded, since it can be told hours later. All of it goes to the daemon over gRPC.
 
-| Event | becomes | in |
-|---|---|---|
-| RunBegun, if it took over after a typed clear | fact RecordRunTakenOver, with all that a session opens with | the new session |
-| AgentStarted | fact RecordRunStarted | session |
-| RunPrepared and TurnEnded, if they settle messages | fact RecordMessagesSettled | session |
-| TitleMade | fact RecordTitle | session |
-| ModelChosen | fact RecordModelChosen | session |
-| TurnStarted, with first words | fact RecordFirstWords | session |
-| RunEnded | fact RecordRunEnded | session |
-| MessageSent | command SendMessage; who is out of reach is no refusal there, so the worker tells its agent | worker |
+| Policy | Event | becomes | in |
+|---|---|---|---|
+| `ToDaemon` | RunBegun, if it took over after a typed clear | fact RecordRunTakenOver, with all that a session opens with | the new session |
+| | AgentStarted | fact RecordRunStarted | session |
+| | RunPrepared and TurnEnded, if they settle messages | fact RecordMessagesSettled | session |
+| | TitleMade | fact RecordTitle | session |
+| | ModelChosen | fact RecordModelChosen | session |
+| | TurnStarted, with first words | fact RecordFirstWords | session |
+| | RunEnded | fact RecordRunEnded | session |
+| | MessageSent | command SendMessage; who is out of reach is no refusal there, so the worker tells its agent | worker |
 
 **What the program knows about the conversation goes up to the session:** its own id for it, its title, the first words that were typed, the model that a person switched to. The way is always the same: the engine's adapter hears it from its program, in whatever way that program has (a hook, its stream, its file), and reports it as a fact; the run records it, and this policy sends it on. An engine that has no titles sends none, and nothing else changes. A new thing of this kind needs a fact, an event and a row here, and it goes up only if the session decides something by it or keeps it beyond the run.
 

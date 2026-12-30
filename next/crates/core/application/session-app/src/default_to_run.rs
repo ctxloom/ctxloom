@@ -1,7 +1,7 @@
 //! DefaultToRun: a start that was made is the command that begins its run. The policy sees the event alone, which names the run.
 
 use run_v2::domain::{BeginRun, EndRun, PostMessage, RunRoot, TookOver};
-use session::domain::{ClearAsked, MessageTaken, StartMade};
+use session::domain::{ClearAsked, MessageTaken, RunTakenOver, StartMade};
 use words_v2::domain::Ending;
 use words_v2::domain::Item;
 
@@ -21,23 +21,44 @@ pub fn begin(event: &StartMade) -> (RunRoot, BeginRun) {
     )
 }
 
+/// The item that a message is, as the run holds it.
+fn item_of(message: &words_v2::domain::Message) -> Item {
+    Item {
+        id: message.id.clone(),
+        text: message.text.clone(),
+        urgency: message.urgency,
+        guidance: false,
+        from: message.from.clone(),
+        accepted: message.accepted,
+    }
+}
+
+/// The commands that a take-over makes: each message that the session owes goes to the run that took over, which holds it until the
+/// guidance is complete.
+pub fn taken_over(event: &RunTakenOver) -> Vec<(RunRoot, PostMessage)> {
+    event
+        .owed
+        .iter()
+        .map(|message| {
+            (
+                RunRoot::of(crate::run_root(&event.run)),
+                PostMessage {
+                    items: vec![item_of(message)],
+                },
+            )
+        })
+        .collect()
+}
+
 /// The command that a message makes, if the session took it for a run that is to have it now: the message as the run holds it.
 pub fn post(event: &MessageTaken) -> Option<(RunRoot, PostMessage)> {
     if event.run.is_empty() {
         return None;
     }
-    let message = &event.message;
     Some((
         RunRoot::of(crate::run_root(&event.run)),
         PostMessage {
-            items: vec![Item {
-                id: message.id.clone(),
-                text: message.text.clone(),
-                urgency: message.urgency,
-                guidance: false,
-                from: message.from.clone(),
-                accepted: message.accepted,
-            }],
+            items: vec![item_of(&event.message)],
         },
     ))
 }
@@ -66,6 +87,18 @@ impl ToRun for DefaultToRun {
             Some((root, command)) => Outputs::new().send_to(root, command),
             None => Outputs::new(),
         })
+    }
+
+    fn run_taken_over(
+        &self,
+        event: &RunTakenOver,
+        _: &PolicyContext,
+    ) -> Result<Outputs<ToRunSends>, Bug> {
+        Ok(taken_over(event)
+            .into_iter()
+            .fold(Outputs::new(), |sent, (root, command)| {
+                sent.send_to(root, command)
+            }))
     }
 
     fn start_made(&self, event: &StartMade, _: &PolicyContext) -> Result<Outputs<ToRunSends>, Bug> {

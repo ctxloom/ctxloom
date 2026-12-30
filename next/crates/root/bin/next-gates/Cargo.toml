@@ -1,0 +1,27 @@
+[package]
+name = "next-gates"
+version = "0.1.0"
+description = "The gate checks of the designs against the code of this workspace: a design's mark, the messages of the pages against the protos, the components, and what a handler holds. Tests only; its exceptions are in next/gates."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+angzarr-proto.workspace = true
+prost.workspace = true
+file-system.workspace = true
+os.workspace = true
+# The crates whose generated `descriptors` the checks read: every crate of this workspace that declares a component.
+daemon-app.workspace = true
+library-changes.workspace = true
+pin-proof.workspace = true
+pin-proof-alarm.workspace = true
+run.workspace = true
+runner-app.workspace = true
+worker.workspace = true
+worker-alarms.workspace = true
+worker-list.workspace = true
+
+[lints]
+workspace = true

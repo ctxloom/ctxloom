@@ -51,6 +51,7 @@ runner-door = { path = "crates/adapters/serving/runner-door" }
 worker-config = { path = "crates/adapters/driven/worker-config" }
 worker-cli = { path = "crates/adapters/driving/worker-cli" }
 agent-tools = { path = "crates/adapters/driving/agent-tools" }
+next-gates = { path = "crates/root/bin/next-gates" }
 
 # angzarr, one commit of its main (a package cargo fetched from there by commit, with
 # no [patch] in force, can only be pushed). Its rust-support is b0581c82.

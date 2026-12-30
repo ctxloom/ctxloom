@@ -120,7 +120,8 @@ pub fn compose(wanted: &StartWanted, admitted: Admission) -> Launch {
         program: first(&wanted.setup.program, admitted.program),
         model: first(&wanted.setup.model, admitted.model),
         effort: first(&wanted.setup.effort, admitted.effort),
-        permissions: first(&wanted.setup.permissions, admitted.permissions),
+        // Kept nowhere: each start takes the permissions from the role as it is now (the worker's page, "What may start again").
+        permissions: admitted.permissions,
         resumes_cut_turn: wanted.resumes_cut_turn,
         program_titles: admitted.program_titles,
         model_for_titles: admitted.model_for_titles,

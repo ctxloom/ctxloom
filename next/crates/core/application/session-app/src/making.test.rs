@@ -86,3 +86,23 @@ fn what_the_first_start_chose_wins_over_the_role() {
     assert_eq!(launch.program, "opencode");
     assert_eq!(launch.model, "haiku");
 }
+
+#[test]
+fn the_permissions_are_the_roles_as_it_is_now_and_not_what_the_first_start_had() {
+    let mut first = setup("");
+    first.permissions = "allowed then".into();
+    let launch = compose(&wanted(first), admission());
+    assert_eq!(launch.permissions, "p");
+}
+
+#[test]
+fn the_model_and_effort_stay_as_at_the_opening_though_the_role_has_changed() {
+    let mut first = setup("");
+    first.model = "opus".into();
+    first.effort = "high".into();
+    let launch = compose(&wanted(first), admission());
+    assert_eq!(
+        (launch.model.as_str(), launch.effort.as_str()),
+        ("opus", "high")
+    );
+}

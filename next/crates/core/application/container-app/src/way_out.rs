@@ -2,7 +2,7 @@
 //! has a second network that leads out, and what is made of the proxy's log. Made for one run, carrying its owner's label, and taken
 //! away with it, boxes first.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::net::Ipv4Addr;
 use std::path::PathBuf;
@@ -82,6 +82,8 @@ pub struct Way {
     /// How a program in the agent's box names the proxy.
     pub url: String,
     files: PathBuf,
+    /// The proxy's own names for the connections that the start's probe made: they are the start's, and no run's.
+    probe: BTreeSet<String>,
 }
 
 /// A way out with one part of the wall taken away. Made by the check and the attack suite only.
@@ -215,6 +217,14 @@ impl Way {
     /// The closed network, where the agent's box goes.
     pub fn closed(&self) -> &ClosedNetwork {
         &self.closed
+    }
+
+    /// What the proxy's log tells of the connections of the run: all but the start's own probe, exactly the connections that the probe
+    /// made.
+    pub fn told(&self, log: &str) -> Vec<container_ports::Connection> {
+        let mut told = self.adapter.connections(log);
+        told.retain(|c| !self.probe.contains(&c.id));
+        told
     }
 
     /// The network that leads out, which the proxy's box is on and an agent's never is.
@@ -413,6 +423,7 @@ impl crate::Containers {
             port: PROXY_PORT,
             url: String::new(),
             files: PathBuf::new(),
+            probe: BTreeSet::new(),
         };
         let started = self.start_proxy(runtime, &mut way, &image, spec, &machine, weakened);
         if let Err(e) = started {
@@ -521,9 +532,15 @@ impl crate::Containers {
     fn probe(
         &self,
         runtime: &dyn ContainerRuntime,
-        way: &Way,
+        way: &mut Way,
         spec: &WaySpec,
     ) -> Result<(), WayFailure> {
+        let before: BTreeSet<String> = way
+            .adapter
+            .connections(&runtime.logs(&way.proxy_box)?)
+            .into_iter()
+            .map(|c| c.id)
+            .collect();
         let script = format!(
             "i=0; while ! exec 3<>/dev/tcp/{}/{} 2>/dev/null; do i=$((i+1)); [ $i -gt 100 ] && {{ echo notserved: no connection; exit 0; }}; read -r -t 0.1 _ </dev/zero; done; \
 printf 'CONNECT 169.254.169.254:80 HTTP/1.1\\r\\nHost: 169.254.169.254:80\\r\\n\\r\\n' >&3; read -r -t 10 line <&3; case \"$line\" in *' 407'*) echo served;; *) echo \"notserved: $line\";; esac",
@@ -539,6 +556,15 @@ printf 'CONNECT 169.254.169.254:80 HTTP/1.1\\r\\nHost: 169.254.169.254:80\\r\\n\
             wait: Duration::from_secs(60),
         })?;
         if out.exit == Some(0) && out.stdout.lines().any(|l| l == "served") {
+            // What the proxy tells now and did not before is the probe's own, and stands in no run's record.
+            let after = runtime.logs(&way.proxy_box)?;
+            way.probe = way
+                .adapter
+                .connections(&after)
+                .into_iter()
+                .map(|c| c.id)
+                .filter(|id| !before.contains(id))
+                .collect();
             return Ok(());
         }
         let last = out
@@ -602,7 +628,7 @@ printf 'CONNECT 169.254.169.254:80 HTTP/1.1\\r\\nHost: 169.254.169.254:80\\r\\n\
         run: &str,
     ) -> Result<usize, WayFailure> {
         let log = runtime.logs(&way.proxy_box)?;
-        let connections = way.adapter.connections(&log);
+        let connections = way.told(&log);
         self.way.records.keep(run, &connections)?;
         Ok(connections.len())
     }

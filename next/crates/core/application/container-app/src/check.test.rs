@@ -789,3 +789,27 @@ fn only_a_full_yes_of_the_wall_and_of_the_way_is_a_yes() {
         assert!(!report.holds());
     }
 }
+
+#[test]
+fn a_proxy_whose_only_record_is_the_starts_own_probe_has_no_record_of_the_run() {
+    let (rig, podman) = runtime_with_image();
+    the_proxy_image(&rig, &podman);
+    // What the proxy tells is the probe's connection alone: it was asked nothing of the check's.
+    podman.state().logs.clear();
+    podman.state().said_when_run = vec![(
+        "-probe".into(),
+        "ctxloom-next-owner-live-proxy".into(),
+        "p0 169.254.169.254 80 refused".into(),
+    )];
+    podman.state().on_box = Some(boxes_asking_the_proxy(&rig.ears, |prefix, _| prefix == "c"));
+    let report = rig.containers.check(None).unwrap();
+    assert!(!report.holds());
+    assert!(
+        matches!(
+            way_of(&report),
+            WayTried::Failed(WayFailure::App(AppError::WayNoRecord { .. }))
+        ),
+        "{:?}",
+        report.runtimes[0].way
+    );
+}

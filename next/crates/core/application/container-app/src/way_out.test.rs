@@ -108,8 +108,10 @@ fn the_way_is_made_in_order_two_networks_the_files_then_the_proxy_which_is_waite
     let way = open(&rig, &runtime).unwrap();
 
     let state = runtime.state();
+    // The log that is read for the probe is not an act of making.
+    let made: Vec<_> = state.calls.iter().filter(|c| *c != "logs").collect();
     assert_eq!(
-        state.calls,
+        made,
         vec![
             "make_network",
             "make_network",
@@ -739,7 +741,11 @@ fn the_probe_is_made_on_the_closed_network_from_the_image_it_is_given() {
     assert_eq!(probe.image, "sha256:base");
     assert!(matches!(&probe.network, BoxNetwork::Closed(n) if n.name().ends_with("-in")));
     assert_eq!(
-        state.calls.last().map(String::as_str),
+        state
+            .calls
+            .iter()
+            .rfind(|c| *c != "logs")
+            .map(String::as_str),
         Some("run_box"),
         "the probe is the last thing of the start"
     );
@@ -784,4 +790,31 @@ fn a_leftover_proxy_while_the_settings_name_an_unknown_proxy_stays_and_says_why(
     let kept = containers.keep_before_removal(&*runtime, &proxy);
     let why = kept.expect_err("not kept, so not removed");
     assert!(why.contains("nobody"), "{why}");
+}
+
+#[test]
+fn the_starts_own_probe_is_no_connection_of_the_run_and_stands_in_no_record() {
+    let rig = rig();
+    let runtime = podman(&rig);
+    the_proxy_image(&rig, &runtime, PROGRAM_SHA);
+    // The probe asks for the metadata address and the proxy tells of it, as it does of every connection.
+    runtime.state().said_when_run = vec![(
+        "-probe".into(),
+        "ctxloom-next-o1-proxy".into(),
+        "p0 169.254.169.254 80 refused".into(),
+    )];
+    let way = open(&rig, &runtime).unwrap();
+    // The agent asks for the same address later: that one is the run's.
+    runtime
+        .state()
+        .logs
+        .get_mut("ctxloom-next-o1-proxy")
+        .unwrap()
+        .push_str("c1 169.254.169.254 80 refused\nc2 crates.io 443 allowed\n");
+    rig.containers.close_way(&*runtime, &way).unwrap();
+    let kept = rig.fakes.records.kept.lock().unwrap()["o1"]
+        .iter()
+        .map(|c| c.id.clone())
+        .collect::<Vec<_>>();
+    assert_eq!(kept, vec!["c1", "c2"], "all but the probe's own connection");
 }

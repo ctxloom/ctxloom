@@ -354,7 +354,7 @@ impl Containers {
                 return Err(AppError::WayBoxDidNotFinish { proxy }.into());
             }
             if let Some(record) = record {
-                let told = way.adapter.connections(&record?);
+                let told = way.told(&record?);
                 if told.is_empty() {
                     return Err(AppError::WayNoRecord { proxy }.into());
                 }

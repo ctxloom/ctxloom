@@ -28,6 +28,8 @@ pub struct FakeState {
     /// Containers and networks that carry the label, as another command left them.
     pub leftovers: Vec<Labelled>,
     pub removed: Vec<Labelled>,
+    /// The names of the containers that are not there now: removed, and not made again.
+    pub gone: BTreeSet<String>,
     pub removed_images: Vec<String>,
     /// Every call, in order, as one word: `build`, `run_box`, `make_network`, `remove`, `remove_image`.
     pub calls: Vec<String>,
@@ -48,6 +50,8 @@ pub struct FakeState {
     pub ready: bool,
     /// The names of the boxes that were ended at once.
     pub killed: Vec<String>,
+    /// What a box says when another box runs: (the end of the running box's name, the box that says it, the line it adds to its log).
+    pub said_when_run: Vec<(String, String, String)>,
     /// The ranges that the runtime's networks have.
     pub subnets: Vec<String>,
     /// The words of a refusal to make a network that has a range, one for each make that is to be refused, in order: the way a runtime
@@ -149,6 +153,19 @@ impl ContainerRuntime for FakeRuntime {
         let mut state = self.state();
         state.calls.push("run_box".into());
         state.boxes.push(run.clone());
+        let said: Vec<_> = state
+            .said_when_run
+            .iter()
+            .filter(|(suffix, ..)| run.name.ends_with(suffix.as_str()))
+            .cloned()
+            .collect();
+        for (_, speaker, line) in said {
+            state
+                .logs
+                .entry(speaker)
+                .or_default()
+                .push_str(&format!("{line}\n"));
+        }
         match state.on_box.as_mut() {
             Some(on_box) => on_box(run),
             None => Ok(BoxOutcome {
@@ -192,6 +209,8 @@ impl ContainerRuntime for FakeRuntime {
     fn start_service(&self, service: &ServiceBox) -> Result<(), RuntimeError> {
         let mut state = self.state();
         state.calls.push("start_service".into());
+        // A name that is made again is a box again, whatever one of that name was before.
+        state.gone.remove(&service.name);
         state.services.push(service.clone());
         Ok(())
     }
@@ -211,11 +230,7 @@ impl ContainerRuntime for FakeRuntime {
         let mut state = self.state();
         state.calls.push("logs".into());
         // A box that was removed has no log: the runtime says there is no such box.
-        if state
-            .removed
-            .iter()
-            .any(|gone| gone.kind == Kind::Container && (gone.id == name || gone.name == name))
-        {
+        if state.gone.contains(name) {
             return Err(RuntimeError::Refused {
                 runtime: self.runtime.name().into(),
                 asked: "read what a box said".into(),
@@ -244,6 +259,10 @@ impl ContainerRuntime for FakeRuntime {
         let mut state = self.state();
         state.calls.push("remove".into());
         state.removed.push(thing.clone());
+        if thing.kind == Kind::Container {
+            state.gone.insert(thing.id.clone());
+            state.gone.insert(thing.name.clone());
+        }
         state.leftovers.retain(|left| left != thing);
         Ok(())
     }

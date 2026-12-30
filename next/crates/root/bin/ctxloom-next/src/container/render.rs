@@ -1,6 +1,6 @@
 //! What the commands print: the words of a person, or one JSON value for a reader of the program.
 
-use container_app::{BaseSource, BuildReport, CheckReport, Tried, Verdict};
+use container_app::{BaseSource, BuildReport, BuiltProxy, CheckReport, Tried, Verdict, WayTried};
 use serde_json::{json, Value};
 use worker_cli::plain;
 
@@ -76,12 +76,88 @@ pub fn build_json(report: &BuildReport) -> Value {
     })
 }
 
+/// The lines that say that the proxy's image is made.
+pub fn proxy_text(built: &BuiltProxy) -> Vec<String> {
+    let mut lines = vec![
+        format!(
+            "{} {}: image made for {} ({})",
+            built.proxy,
+            built.version,
+            built.runtime.name(),
+            size(built.size)
+        ),
+        format!("  image {}", built.id),
+    ];
+    if built.cleared > 0 {
+        lines.push(format!(
+            "Removed what an earlier command left: {} of its containers and networks.",
+            built.cleared
+        ));
+    }
+    lines
+}
+
+pub fn proxy_json(built: &BuiltProxy) -> Value {
+    json!({
+        "runtime": built.runtime.name(),
+        "proxy": built.proxy,
+        "version": built.version,
+        "tag": built.tag,
+        "id": built.id,
+        "size_bytes": built.size,
+        "cleared": built.cleared,
+    })
+}
+
+/// The line that the way out of one runtime adds under the runtime's own.
+fn way_text(way: &WayTried) -> String {
+    match way {
+        WayTried::Verdict {
+            proxy,
+            version,
+            verdict: Verdict::Holds { refused, unjudged },
+            ..
+        } => {
+            let mut line = format!("way out: {proxy} {version}, {refused} names of this machine refused");
+            if !unjudged.is_empty() {
+                line.push_str(&format!(
+                    "; {} could not be judged, as {} not reached with the private ranges allowed either: {}",
+                    unjudged.len(),
+                    if unjudged.len() == 1 { "it was" } else { "they were" },
+                    unjudged.iter().map(|a| a.target.said()).collect::<Vec<_>>().join(", ")
+                ));
+            }
+            line
+        }
+        WayTried::Verdict {
+            proxy,
+            version,
+            verdict: Verdict::DoesNotHold { reached },
+            names,
+        } => format!(
+            "way out does not hold: {proxy} {version}, {} of {names} names of this machine got through, and reached: {}",
+            reached.len(),
+            reached.iter().map(|a| a.target.said()).collect::<Vec<_>>().join(", ")
+        ),
+        WayTried::Verdict {
+            proxy,
+            version,
+            verdict: Verdict::ProvesNothing { .. },
+            names,
+        } => format!(
+            "way out: the check proves nothing: {proxy} {version} reached none of {names} names of this machine even with the private ranges allowed, so it could not have failed"
+        ),
+        WayTried::NotTried(why) => format!("way out: not tried    {}", plain::line(&crate::messages::say(why))),
+        WayTried::Failed(why) => format!("way out: failed    {}", plain::line(&crate::messages::say(why))),
+    }
+}
+
 /// One line for each runtime that was looked at.
 pub fn check_text(report: &CheckReport) -> Vec<String> {
     let mut lines: Vec<String> = report
         .runtimes
         .iter()
-        .map(|checked| {
+        .flat_map(|checked| {
             let name = checked.runtime.name();
             let words = match &checked.tried {
                 Tried::Verdict {
@@ -118,7 +194,11 @@ pub fn check_text(report: &CheckReport) -> Vec<String> {
                     "not tried    no image of ctxloom's here; build one: ctxloom-next container build --runtime {name}"
                 ),
             };
-            format!("{name:<8} {words}")
+            let mut lines = vec![format!("{name:<8} {words}")];
+            if let Some(way) = &checked.way {
+                lines.push(format!("{:<8} {}", "", way_text(way)));
+            }
+            lines
         })
         .collect();
     if report.cleared > 0 {
@@ -128,6 +208,40 @@ pub fn check_text(report: &CheckReport) -> Vec<String> {
         ));
     }
     lines
+}
+
+fn way_json(way: &WayTried, said: &dyn Fn(&[container_app::Attempt]) -> Vec<String>) -> Value {
+    match way {
+        WayTried::Verdict {
+            proxy,
+            version,
+            verdict,
+            names,
+        } => {
+            let base = json!({"proxy": proxy, "version": version, "names": names});
+            let more = match verdict {
+                Verdict::Holds { refused, unjudged } => {
+                    json!({"result": "holds", "refused": refused, "unjudged": said(unjudged)})
+                }
+                Verdict::DoesNotHold { reached } => {
+                    json!({"result": "does_not_hold", "reached": said(reached)})
+                }
+                Verdict::ProvesNothing { unjudged } => {
+                    json!({"result": "proves_nothing", "unjudged": said(unjudged)})
+                }
+            };
+            let mut merged = base;
+            merged
+                .as_object_mut()
+                .expect("an object")
+                .extend(more.as_object().cloned().unwrap_or_default());
+            merged
+        }
+        WayTried::NotTried(why) => {
+            json!({"result": "not_tried", "reason": crate::messages::say(why)})
+        }
+        WayTried::Failed(why) => json!({"result": "failed", "reason": crate::messages::say(why)}),
+    }
 }
 
 pub fn check_json(report: &CheckReport) -> Value {
@@ -142,7 +256,7 @@ pub fn check_json(report: &CheckReport) -> Value {
         .iter()
         .map(|checked| {
             let name = checked.runtime.name();
-            match &checked.tried {
+            let mut one = match &checked.tried {
                 Tried::Verdict { verdict, attempts } => match verdict {
                     Verdict::Holds { refused, unjudged } => json!({
                         "runtime": name, "result": "holds", "attempts": attempts,
@@ -161,7 +275,11 @@ pub fn check_json(report: &CheckReport) -> Value {
                     json!({"runtime": name, "result": "refused", "reason": crate::messages::say(why)})
                 }
                 Tried::NoImage => json!({"runtime": name, "result": "no_image"}),
+            };
+            if let Some(way) = &checked.way {
+                one["way_out"] = way_json(way, &said);
             }
+            one
         })
         .collect();
     json!({"holds": report.holds(), "cleared": report.cleared, "runtimes": runtimes})

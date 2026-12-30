@@ -6,10 +6,14 @@ use std::net::Ipv4Addr;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use std::path::Path;
+use std::time::Duration;
+
 use crate::{
-    Beacon, Beacons, BoxOutcome, BoxRun, Claim, ContainerRuntime, DevcontainerFile, ImageBuild,
-    ImageFacts, Kind, Labelled, MachineAddresses, NetworkFacts, NetworkMake, Owners, ProjectFiles,
-    Runtime, RuntimeError, RuntimeFacts, Runtimes,
+    Beacon, Beacons, BoxOutcome, BoxRun, Claim, Connection, ConnectionRecords, ContainerRuntime,
+    DevcontainerFile, Fetched, ImageBuild, ImageFacts, Kind, Labelled, MachineAddresses,
+    NetworkFacts, NetworkMake, Owners, Placed, PlanFile, ProjectFiles, ProxyError, ReleasePin,
+    Releases, RunFiles, Runtime, RuntimeError, RuntimeFacts, Runtimes, ServiceBox,
 };
 
 type OnBox = Box<dyn FnMut(&BoxRun) -> Result<BoxOutcome, RuntimeError> + Send>;
@@ -36,6 +40,19 @@ pub struct FakeState {
     /// The same, in a network that was made without the wall.
     pub open_gateway: Option<Ipv4Addr>,
     pub default_gateway: Option<Ipv4Addr>,
+    /// The services that were started.
+    pub services: Vec<ServiceBox>,
+    /// What each box has said, by its name.
+    pub logs: BTreeMap<String, String>,
+    /// Whether a box says what it is waited for to say.
+    pub ready: bool,
+    /// The names of the boxes that were ended at once.
+    pub killed: Vec<String>,
+    /// The ranges that the runtime's networks have.
+    pub subnets: Vec<String>,
+    /// The words of a refusal to make a network that has a range, one for each make that is to be refused, in order: the way a runtime
+    /// refuses a range that another network has.
+    pub refuse_networks: Vec<String>,
 }
 
 pub struct FakeRuntime {
@@ -145,6 +162,14 @@ impl ContainerRuntime for FakeRuntime {
     fn make_network(&self, make: &NetworkMake) -> Result<NetworkFacts, RuntimeError> {
         let mut state = self.state();
         state.calls.push("make_network".into());
+        if make.subnet.is_some() && !state.refuse_networks.is_empty() {
+            let last = state.refuse_networks.remove(0);
+            return Err(RuntimeError::Refused {
+                runtime: self.runtime.name().into(),
+                asked: "make a network".into(),
+                last,
+            });
+        }
         state.networks.push(make.clone());
         let gateway = match make.walled {
             true => state.closed_gateway,
@@ -152,7 +177,7 @@ impl ContainerRuntime for FakeRuntime {
         };
         Ok(NetworkFacts {
             gateway,
-            subnet: "10.99.0.0/24".into(),
+            subnet: make.subnet.clone().unwrap_or_else(|| "10.99.0.0/24".into()),
         })
     }
 
@@ -161,6 +186,39 @@ impl ContainerRuntime for FakeRuntime {
             gateway: self.state().default_gateway,
             subnet: "10.88.0.0/16".into(),
         })
+    }
+
+    fn start_service(&self, service: &ServiceBox) -> Result<(), RuntimeError> {
+        let mut state = self.state();
+        state.calls.push("start_service".into());
+        state.services.push(service.clone());
+        Ok(())
+    }
+
+    fn wait_logged(
+        &self,
+        _name: &str,
+        _mark: &str,
+        _within: Duration,
+    ) -> Result<bool, RuntimeError> {
+        let mut state = self.state();
+        state.calls.push("wait_logged".into());
+        Ok(state.ready)
+    }
+
+    fn logs(&self, name: &str) -> Result<String, RuntimeError> {
+        Ok(self.state().logs.get(name).cloned().unwrap_or_default())
+    }
+
+    fn kill(&self, name: &str) -> Result<(), RuntimeError> {
+        let mut state = self.state();
+        state.calls.push("kill".into());
+        state.killed.push(name.to_owned());
+        Ok(())
+    }
+
+    fn subnets_in_use(&self) -> Result<Vec<String>, RuntimeError> {
+        Ok(self.state().subnets.clone())
     }
 
     fn labelled(&self, _label: &str) -> Result<Vec<Labelled>, RuntimeError> {
@@ -256,6 +314,83 @@ pub struct FakeAddresses(pub Vec<Ipv4Addr>);
 impl MachineAddresses for FakeAddresses {
     fn ipv4(&self) -> Result<Vec<Ipv4Addr>, RuntimeError> {
         Ok(self.0.clone())
+    }
+}
+
+/// Files that are kept in memory: what was put is what is read back, unless the test says another.
+#[derive(Default)]
+pub struct FakeRunFiles {
+    pub put: Mutex<Vec<Vec<PlanFile>>>,
+    /// Files that are read back as another text, by name.
+    pub altered: Mutex<BTreeMap<String, String>>,
+    pub dropped: Mutex<Vec<PathBuf>>,
+}
+
+impl RunFiles for FakeRunFiles {
+    fn put(&self, owner: &str, files: &[PlanFile]) -> Result<Placed, RuntimeError> {
+        let mut put = self.put.lock().expect("a fake");
+        put.push(files.to_vec());
+        let altered = self.altered.lock().expect("a fake");
+        let read_back = files
+            .iter()
+            .map(|file| PlanFile {
+                name: file.name.clone(),
+                text: altered
+                    .get(&file.name)
+                    .cloned()
+                    .unwrap_or_else(|| file.text.clone()),
+            })
+            .collect();
+        Ok(Placed {
+            dir: PathBuf::from(format!("/run-files/{owner}/{}", put.len())),
+            read_back,
+        })
+    }
+
+    fn drop_dir(&self, dir: &Path) -> Result<(), RuntimeError> {
+        self.dropped.lock().expect("a fake").push(dir.to_path_buf());
+        Ok(())
+    }
+}
+
+/// A release that is "fetched" without a network: the pin that was asked for is kept, and a refusal when the test says so.
+#[derive(Default)]
+pub struct FakeReleases {
+    pub fetched: Mutex<Vec<(ReleasePin, String)>>,
+    pub refuse: Mutex<Option<ProxyError>>,
+}
+
+impl Releases for FakeReleases {
+    fn fetch(&self, pin: &ReleasePin, containerfile: &str) -> Result<Fetched, ProxyError> {
+        if let Some(why) = self.refuse.lock().expect("a fake").clone() {
+            return Err(why);
+        }
+        self.fetched
+            .lock()
+            .expect("a fake")
+            .push((*pin, containerfile.to_owned()));
+        Ok(Fetched {
+            dir: PathBuf::from("/fetched"),
+            containerfile: PathBuf::from("/fetched/Containerfile"),
+        })
+    }
+}
+
+/// A record kept in memory, by run.
+#[derive(Default)]
+pub struct FakeRecords {
+    pub kept: Mutex<BTreeMap<String, Vec<Connection>>>,
+}
+
+impl ConnectionRecords for FakeRecords {
+    fn keep(&self, run: &str, connections: &[Connection]) -> Result<(), RuntimeError> {
+        let mut kept = self.kept.lock().expect("a fake");
+        let held = kept.entry(run.to_owned()).or_default();
+        for connection in connections {
+            held.retain(|c| c.id != connection.id);
+            held.push(connection.clone());
+        }
+        Ok(())
     }
 }
 

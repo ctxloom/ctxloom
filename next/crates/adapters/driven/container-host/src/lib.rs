@@ -7,6 +7,10 @@ mod beacon;
 mod exec;
 mod owners;
 mod parse;
+mod records;
+mod releases;
+mod routes;
+mod run_files;
 mod runtime_cli;
 
 use std::path::PathBuf;
@@ -22,6 +26,9 @@ pub use beacon::HostBeacons;
 use exec::Program;
 pub use exec::KEPT as RUNTIME_ENVIRONMENT;
 pub use owners::FileOwners;
+pub use records::FileRecords;
+pub use releases::HostReleases;
+pub use run_files::FileRunFiles;
 use runtime_cli::CliRuntime;
 
 /// How long a runtime has to answer a question about itself.

@@ -26,6 +26,14 @@ pub enum RulesError {
     DevcontainerNoImage { found: String },
     /// A file of the dev container lies outside the project.
     DevcontainerOutside { path: String },
+    /// A site that a list names is no name of a site.
+    SiteInvalid { site: String },
+    /// A list of sites that names none.
+    SitesEmpty,
+    /// The pool that ctxloom takes its networks' ranges from has no two free ranges.
+    NoFreeRange,
+    /// An address that the person gave for the machine is no IPv4 address.
+    AddressInvalid { text: String },
 }
 
 impl fmt::Display for RulesError {
@@ -46,6 +54,10 @@ impl Diagnostic for RulesError {
             RulesError::DevcontainerServices { .. } => code!("devcontainer-services"),
             RulesError::DevcontainerNoImage { .. } => code!("devcontainer-no-image"),
             RulesError::DevcontainerOutside { .. } => code!("devcontainer-outside"),
+            RulesError::SiteInvalid { .. } => code!("site-invalid"),
+            RulesError::SitesEmpty => code!("sites-empty"),
+            RulesError::NoFreeRange => code!("no-free-range"),
+            RulesError::AddressInvalid { .. } => code!("address-invalid"),
         }
     }
 
@@ -62,6 +74,9 @@ impl Diagnostic for RulesError {
                 vec![("found", found.as_str().into())]
             }
             RulesError::DevcontainerOutside { path } => vec![("path", path.as_str().into())],
+            RulesError::SiteInvalid { site } => vec![("site", site.as_str().into())],
+            RulesError::SitesEmpty | RulesError::NoFreeRange => vec![],
+            RulesError::AddressInvalid { text } => vec![("text", text.as_str().into())],
         }
     }
 }
@@ -87,6 +102,14 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         }),
         Box::new(RulesError::DevcontainerOutside {
             path: "../../etc/Dockerfile".into(),
+        }),
+        Box::new(RulesError::SiteInvalid {
+            site: "http://crates.io".into(),
+        }),
+        Box::new(RulesError::SitesEmpty),
+        Box::new(RulesError::NoFreeRange),
+        Box::new(RulesError::AddressInvalid {
+            text: "router".into(),
         }),
     ]
 }

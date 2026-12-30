@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 coded-diagnostic.workspace = true
 container-rules.workspace = true
+serde_json.workspace = true
 
 [features]
 # Stand-ins for the ports, for the tests of what is built on them.

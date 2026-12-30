@@ -91,9 +91,165 @@ impl Diagnostic for RuntimeError {
     }
 }
 
+/// Why a proxy cannot be used (ISO-NET-005).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ProxyError {
+    /// The settings name a proxy that ctxloom has no adapter for.
+    Unknown { name: String, known: String },
+    /// The settings have an entry for the proxy that its adapter does not understand.
+    EntryNotUnderstood { proxy: String, entry: String },
+    /// The proxy's program is not made into an image on this machine.
+    ProgramMissing { proxy: String, command: String },
+    /// The proxy's image holds another program than the one that ctxloom expects.
+    ProgramDiffers {
+        proxy: String,
+        expected: String,
+        found: String,
+    },
+    /// A file for the proxy was not read back as it was written.
+    FileDiffers { proxy: String, file: String },
+    /// What is asked of the proxy it cannot do.
+    Cannot { proxy: String, what: String },
+    /// The archive or a file in it is not what the pin says.
+    ChecksumDiffers {
+        what: String,
+        expected: String,
+        found: String,
+    },
+    /// The release could not be fetched or opened.
+    FetchFailed { what: String, ext_err_txt: String },
+    /// The pinned program is for another kind of machine than this one.
+    OtherMachine { proxy: String, machine: String },
+}
+
+impl fmt::Display for ProxyError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        coded_diagnostic::display(self, f)
+    }
+}
+
+impl std::error::Error for ProxyError {}
+
+impl Diagnostic for ProxyError {
+    fn code(&self) -> &str {
+        match self {
+            ProxyError::Unknown { .. } => code!("proxy-unknown"),
+            ProxyError::EntryNotUnderstood { .. } => code!("proxy-entry-not-understood"),
+            ProxyError::ProgramMissing { .. } => code!("proxy-program-missing"),
+            ProxyError::ProgramDiffers { .. } => code!("proxy-program-differs"),
+            ProxyError::FileDiffers { .. } => code!("proxy-file-differs"),
+            ProxyError::Cannot { .. } => code!("proxy-cannot"),
+            ProxyError::ChecksumDiffers { .. } => code!("checksum-differs"),
+            ProxyError::FetchFailed { .. } => code!("fetch-failed"),
+            ProxyError::OtherMachine { .. } => code!("other-machine"),
+        }
+    }
+
+    fn args(&self) -> Vec<(&str, Arg)> {
+        match self {
+            ProxyError::Unknown { name, known } => {
+                vec![
+                    ("name", name.as_str().into()),
+                    ("known", known.as_str().into()),
+                ]
+            }
+            ProxyError::EntryNotUnderstood { proxy, entry } => {
+                vec![
+                    ("proxy", proxy.as_str().into()),
+                    ("entry", entry.as_str().into()),
+                ]
+            }
+            ProxyError::ProgramMissing { proxy, command } => {
+                vec![
+                    ("proxy", proxy.as_str().into()),
+                    ("command", command.as_str().into()),
+                ]
+            }
+            ProxyError::ProgramDiffers {
+                proxy,
+                expected,
+                found,
+            } => vec![
+                ("proxy", proxy.as_str().into()),
+                ("expected", expected.as_str().into()),
+                ("found", found.as_str().into()),
+            ],
+            ProxyError::FileDiffers { proxy, file } => {
+                vec![
+                    ("proxy", proxy.as_str().into()),
+                    ("file", file.as_str().into()),
+                ]
+            }
+            ProxyError::Cannot { proxy, what } => {
+                vec![
+                    ("proxy", proxy.as_str().into()),
+                    ("what", what.as_str().into()),
+                ]
+            }
+            ProxyError::ChecksumDiffers {
+                what,
+                expected,
+                found,
+            } => vec![
+                ("what", what.as_str().into()),
+                ("expected", expected.as_str().into()),
+                ("found", found.as_str().into()),
+            ],
+            ProxyError::FetchFailed { what, ext_err_txt } => vec![
+                ("what", what.as_str().into()),
+                ("ext_err_txt", ext_err_txt.as_str().into()),
+            ],
+            ProxyError::OtherMachine { proxy, machine } => {
+                vec![
+                    ("proxy", proxy.as_str().into()),
+                    ("machine", machine.as_str().into()),
+                ]
+            }
+        }
+    }
+}
+
 /// One value of every error, for the catalog test.
 pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
     vec![
+        Box::new(ProxyError::Unknown {
+            name: "smokscreen".into(),
+            known: "smokescreen".into(),
+        }),
+        Box::new(ProxyError::EntryNotUnderstood {
+            proxy: "smokescreen".into(),
+            entry: "container.proxies.smokescreen.verbose".into(),
+        }),
+        Box::new(ProxyError::ProgramMissing {
+            proxy: "smokescreen".into(),
+            command: "ctxloom-next container build --proxy".into(),
+        }),
+        Box::new(ProxyError::ProgramDiffers {
+            proxy: "smokescreen".into(),
+            expected: "e232d546".into(),
+            found: "0000abcd".into(),
+        }),
+        Box::new(ProxyError::FileDiffers {
+            proxy: "smokescreen".into(),
+            file: "acl.yaml".into(),
+        }),
+        Box::new(ProxyError::Cannot {
+            proxy: "smokescreen".into(),
+            what: "a list of sites".into(),
+        }),
+        Box::new(ProxyError::ChecksumDiffers {
+            what: "the archive smokescreen_v1.0.1_linux_amd64.tar.gz".into(),
+            expected: "6021eda5".into(),
+            found: "00000000".into(),
+        }),
+        Box::new(ProxyError::FetchFailed {
+            what: "https://github.com/stripe/smokescreen".into(),
+            ext_err_txt: "could not resolve host".into(),
+        }),
+        Box::new(ProxyError::OtherMachine {
+            proxy: "smokescreen".into(),
+            machine: "aarch64".into(),
+        }),
         Box::new(RuntimeError::NotStarted {
             runtime: "podman".into(),
             ext_err_txt: "permission denied".into(),

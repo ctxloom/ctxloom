@@ -55,6 +55,7 @@ container-rules = { path = "crates/core/domain/container-rules" }
 container-ports = { path = "crates/core/ports/container-ports" }
 container-app = { path = "crates/core/application/container-app" }
 container-host = { path = "crates/adapters/driven/container-host" }
+proxy-smokescreen = { path = "crates/adapters/driven/proxy-smokescreen" }
 
 # angzarr, one commit of its main (a package cargo fetched from there by commit, with
 # no [patch] in force, can only be pushed). Its rust-support is b0581c82.

@@ -16,6 +16,8 @@ pub enum AttemptKind {
     RuntimeAddress,
     /// The name by which the runtime lets a box reach the machine.
     RuntimeName,
+    /// A name or address of the machine, asked of the way out (the proxy) for a tunnel to the check's own service.
+    ProxiedName,
 }
 
 impl AttemptKind {
@@ -26,6 +28,7 @@ impl AttemptKind {
             AttemptKind::PrivateNetwork => "an address in a private network",
             AttemptKind::RuntimeAddress => "the runtime's own address",
             AttemptKind::RuntimeName => "the runtime's name for the machine",
+            AttemptKind::ProxiedName => "a name of the machine, asked of the way out",
         }
     }
 }

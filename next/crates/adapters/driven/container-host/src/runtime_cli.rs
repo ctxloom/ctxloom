@@ -3,11 +3,11 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use container_ports::{
     BoxOutcome, BoxRun, BuildContext, ContainerRuntime, Containerfile, ImageBuild, ImageFacts,
-    Kind, Labelled, NetworkFacts, NetworkMake, Runtime, RuntimeError,
+    Kind, Labelled, NetworkFacts, NetworkMake, Runtime, RuntimeError, ServiceBox,
 };
 use file_system::{Fs, Perms};
 use os::Mode;
@@ -22,6 +22,9 @@ const ASK_WITHIN: Duration = Duration::from_secs(60);
 const BUILD_WITHIN: Duration = Duration::from_secs(3600);
 /// How long the removal of a box may take.
 const REMOVE_WITHIN: Duration = Duration::from_secs(60);
+
+/// How often a log is looked at for what a box is waited for to say.
+const POLL: Duration = Duration::from_millis(100);
 
 /// The file that a build of text is given.
 const CONTAINERFILE: &str = "Containerfile";
@@ -255,6 +258,54 @@ impl ContainerRuntime for CliRuntime {
 
     fn default_network(&self) -> Result<NetworkFacts, RuntimeError> {
         self.network_facts(args::default_network(self.program.runtime))
+    }
+
+    fn start_service(&self, service: &ServiceBox) -> Result<(), RuntimeError> {
+        for command in args::service_commands(self.program.runtime, service) {
+            self.program
+                .ok(&command, ASK_WITHIN, "start a box that stays")?;
+        }
+        Ok(())
+    }
+
+    fn wait_logged(&self, name: &str, mark: &str, within: Duration) -> Result<bool, RuntimeError> {
+        let end = Instant::now() + within;
+        loop {
+            if self.logs(name)?.contains(mark) {
+                return Ok(true);
+            }
+            if Instant::now() >= end {
+                return Ok(false);
+            }
+            std::thread::sleep(POLL);
+        }
+    }
+
+    fn logs(&self, name: &str) -> Result<String, RuntimeError> {
+        let ran = self
+            .program
+            .ok(&args::logs(name), ASK_WITHIN, "read what a box said")?;
+        // A box's two streams are told apart by the runtime: what was said last is not known to be last, and the log is read as a whole.
+        Ok(format!("{}{}", ran.stdout, ran.stderr))
+    }
+
+    fn kill(&self, name: &str) -> Result<(), RuntimeError> {
+        self.program
+            .ok(&args::kill(name), ASK_WITHIN, "end a box")
+            .map(|_| ())
+    }
+
+    fn subnets_in_use(&self) -> Result<Vec<String>, RuntimeError> {
+        let ids = self.ids(args::networks_all(), "list networks")?;
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut inspect = vec!["network".to_owned(), "inspect".to_owned()];
+        inspect.extend(ids);
+        let ran = self
+            .program
+            .ok(&inspect, ASK_WITHIN, "look at the networks")?;
+        parse::subnets(&ran.stdout).map_err(|e| self.unexpected(e))
     }
 
     fn labelled(&self, label: &str) -> Result<Vec<Labelled>, RuntimeError> {

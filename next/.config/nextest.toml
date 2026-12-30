@@ -26,3 +26,9 @@ slow-timeout = { period = "60s", terminate-after = 20 }
 [[profile.default.overrides]]
 filter = 'binary(trust_real)'
 slow-timeout = { period = "60s", terminate-after = 2, grace-period = "10s" }
+
+# The attack suite of the way out (run only when asked, `NEXT_REAL_CONTAINERS=1`): it fetches the proxy's release, builds two images and
+# makes real networks and boxes on each runtime, and holds 300 connections open for a while: minutes, each waiting for a box or a proxy.
+[[profile.default.overrides]]
+filter = 'package(ctxloom-next) & binary(way_out)'
+slow-timeout = { period = "120s", terminate-after = 10 }

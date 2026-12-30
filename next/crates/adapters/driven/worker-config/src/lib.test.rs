@@ -595,3 +595,85 @@ fn a_companion_setting_that_says_what_it_may_not_is_an_error_naming_the_key() {
         assert_eq!(error.parts().1, key, "{text}");
     }
 }
+
+// --- the way out of an agent in a container ----------------------------------------------------------------------------------------
+
+#[test]
+fn the_proxy_and_the_machines_own_public_addresses_are_the_persons_settings_and_default_to_nothing()
+{
+    let dir = TestDir::new("worker-config-way-defaults");
+    let settings = settings_with(&dir, None);
+    assert_eq!(settings.container_proxy, "");
+    assert!(settings.container_own_public.is_empty());
+    assert!(settings.container_proxies.is_empty());
+    let listed = settings.listing();
+    for name in [
+        "container.proxy",
+        "container.own-public-addresses",
+        "container.proxies",
+    ] {
+        let one = listed
+            .iter()
+            .find(|s| s.name == name)
+            .unwrap_or_else(|| panic!("{name} is not listed"));
+        assert!(one.file.is_none(), "{name}");
+    }
+}
+
+#[test]
+fn the_way_out_settings_are_read_and_name_their_file_in_the_listing() {
+    let dir = TestDir::new("worker-config-way-read");
+    let settings = settings_with(
+        &dir,
+        Some(
+            r#"{"container.proxy":" smokescreen ","container.own-public-addresses":["203.0.113.9"],"container.proxies":{"smokescreen":{"verbose":true}}}"#,
+        ),
+    );
+    assert_eq!(settings.container_proxy, "smokescreen");
+    assert_eq!(
+        settings.container_own_public,
+        vec!["203.0.113.9".parse::<std::net::Ipv4Addr>().unwrap()]
+    );
+    assert_eq!(
+        settings.container_proxies["smokescreen"]["verbose"],
+        serde_json::json!(true)
+    );
+    let listed = settings.listing();
+    let proxies = listed
+        .iter()
+        .find(|s| s.name == "container.proxies")
+        .unwrap();
+    assert_eq!(
+        proxies.value,
+        SettingValue::List(vec![r#"smokescreen: {"verbose":true}"#.to_owned()])
+    );
+    assert!(proxies.file.is_some());
+}
+
+#[test]
+fn a_way_out_setting_that_says_what_it_may_not_is_an_error_naming_the_key() {
+    for (text, key) in [
+        (r#"{"container.proxy":3}"#, "container.proxy"),
+        (
+            r#"{"container.own-public-addresses":["router"]}"#,
+            "container.own-public-addresses",
+        ),
+        (
+            r#"{"container.own-public-addresses":"203.0.113.9"}"#,
+            "container.own-public-addresses",
+        ),
+        (
+            r#"{"container.proxies":{"smokescreen":3}}"#,
+            "container.proxies",
+        ),
+        (r#"{"container.proxies":[]}"#, "container.proxies"),
+    ] {
+        let dir = TestDir::new("worker-config-way-bad");
+        write(&dir, "config.json", text);
+        assert_eq!(
+            read_settings(&fs(), dir.path()).expect_err(text).parts().1,
+            key,
+            "{text}"
+        );
+    }
+}

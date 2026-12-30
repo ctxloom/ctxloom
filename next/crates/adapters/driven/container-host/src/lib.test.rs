@@ -326,6 +326,8 @@ esac"#,
             name: "n1".into(),
             labels: vec![],
             walled: true,
+            subnet: None,
+            outward: false,
         })
         .unwrap();
     assert_eq!(facts.gateway, Some("172.30.0.1".parse().unwrap()));

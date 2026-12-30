@@ -14,25 +14,27 @@ Feature: Workers: who is asked for an answer, and how a person's own worker is u
     Given an initialized ctxloom project
 
   @WORKER-ANSWER-001 @pending
-  Rule: When a spawned worker has not answered a message of its spawning worker in the time set, its agent is asked for its status; after the same time again it is asked a second time, and after the same time once more the spawning worker is told that there was no answer, and nothing more is done until it writes again.
+  Rule: When the agent of a spawned worker that owes its spawning worker an answer is silent for the time set, it is asked for its status, or, if its turn is over with a plain answer, that answer goes to the spawning worker; after the same silence again it is asked a second time, and after the same silence once more the spawning worker is told that there was no answer, and nothing more is done until it writes again.
 
-    The spawning agent has no turn that waits for its child, and a child that
-    ends its turn without a message would be silent for ever. What the agent of
-    the child does with the question is its own affair.
+    Silence is the time since the agent's last output: text, a tool call or a
+    tool result. An agent that shows such signs of life is never asked, however
+    long it works. The spawning agent has no turn that waits for its child, and
+    a child that ends its turn without a message would be silent for ever. What
+    the agent of the child does with the question is its own affair.
 
     Scenario Outline: The child is asked twice, and then the spawning worker is told how it stands
       # new: from the owner's answer. The time is set to a value that ctxloom does not use itself; the state in the message is one row for each kind.
       Given the time for an answer is set to 20 minutes
       And "brisk-copper-moth" <is in this state>
       When "amber-quiet-heron" sends it "now the docs"
-      And 20 minutes pass, and it has sent nothing to "amber-quiet-heron"
+      And 20 minutes pass, in silence
       Then its agent is asked for its status, as a message from ctxloom, at its next step if it is in a turn
       And the message says "ctxloom, for amber-quiet-heron: nothing from you has reached amber-quiet-heron for 20 minutes. Send amber-quiet-heron your status with message_send: done, still working on what, or blocked by what. Then go on."
       And "amber-quiet-heron" is told nothing yet
-      When 20 minutes pass again, and it has sent nothing
+      When 20 minutes pass again, in silence
       Then its agent is asked a second time, in the same words but for 40 minutes
       And "amber-quiet-heron" is told nothing yet
-      When 20 minutes pass again, and it has sent nothing
+      When 20 minutes pass again, in silence
       Then "amber-quiet-heron" is told that "brisk-copper-moth" has not answered, and <what it says>
       And nothing more is said to "amber-quiet-heron" or to "brisk-copper-moth" until "amber-quiet-heron" writes to it again
 
@@ -47,13 +49,51 @@ Feature: Workers: who is asked for an answer, and how a person's own worker is u
       # new: from the owner's answer. The last answer comes from the transcript, and a child that never answered has none.
       Given the time for an answer is set to 20 minutes
       And "brisk-copper-moth" has written "tests are red" as its last plain answer
-      When "amber-quiet-heron" sends it "now the docs", and 60 minutes pass with no message from it
+      When "amber-quiet-heron" sends it "now the docs", and 60 minutes pass in silence
       Then "amber-quiet-heron" is told that it has not answered, and that its last plain answer was "tests are red"
+
+    Scenario: A sign of life begins the count anew
+      # new: from the owner's answer: aliveness resets the timer, and there is no upper limit.
+      Given the time for an answer is set to 20 minutes
+      When "amber-quiet-heron" sends "brisk-copper-moth" "now the docs"
+      And 15 minutes pass, and the agent of "brisk-copper-moth" writes a tool call
+      And 15 minutes pass in silence
+      Then its agent has not been asked for its status
+      When 5 more minutes pass in silence
+      Then its agent is asked for its status
+      When its agent writes a tool result every 10 minutes for 10 hours
+      Then it is not asked again, and "amber-quiet-heron" is told nothing
+
+    Scenario: A turn that is over with a plain answer passes that answer on, and asks nothing
+      # new: from the owner's answer. Whole, marked, and never twice.
+      Given the time for an answer is set to 20 minutes
+      And the turn of "brisk-copper-moth" is over, with the plain answer "tests are red"
+      When "amber-quiet-heron" sends it "now the docs", and 20 minutes pass in silence
+      Then "amber-quiet-heron" is told "tests are red", whole, as the last answer of "brisk-copper-moth" that it did not send itself
+      And its agent has not been asked for its status
+      When 100 minutes pass in silence
+      Then "amber-quiet-heron" is not told the same answer again
+
+    @pending
+    Scenario: The agent works again later and has still sent nothing
+      # new: marked [inferred] in the design. Woken by one of its own children, say.
+      Given the answer "tests are red" was passed on to "amber-quiet-heron"
+      When the agent of "brisk-copper-moth" works again, ends the turn with the plain answer "tests are green", and is silent for 20 minutes
+      Then "amber-quiet-heron" is told "tests are green", whole, as the last answer that it did not send itself
+
+    Scenario: The runner cannot be reached
+      # new: marked [inferred] in the design.
+      Given the time for an answer is set to 20 minutes
+      And the runner of "brisk-copper-moth" cannot be reached
+      When "amber-quiet-heron" sends it "now the docs", and 20 minutes pass
+      Then its agent has not been asked for its status
+      When 20 more minutes pass, and the runner is still out of reach
+      Then its agent is asked for its status
 
     Scenario: Without a setting the time is 30 minutes
       # new: what ctxloom uses unless changed, stated once.
       When "amber-quiet-heron" sends "brisk-copper-moth" "now the docs"
-      And 29 minutes pass with no message from it
+      And 29 minutes pass in silence
       Then its agent has not been asked for its status
       When 1 more minute passes
       Then its agent is asked for its status
@@ -93,10 +133,12 @@ Feature: Workers: who is asked for an answer, and how a person's own worker is u
       Given the time for an answer is set to 20 minutes
       When "amber-quiet-heron" sends "brisk-copper-moth" "now the docs"
       And the daemon is away for 50 minutes and then comes back
-      Then its agent is asked for its status once, and not twice
-      When 20 minutes pass with no message from it
+      Then its agent has not been asked for its status, since the time that the daemon was away counts nothing
+      When 20 minutes pass in silence
+      Then its agent is asked for its status
+      When 20 minutes pass in silence
       Then its agent is asked a second time
-      When 20 minutes pass with no message from it
+      When 20 minutes pass in silence
       Then "amber-quiet-heron" is told that it has not answered
 
   @WORKER-ANSWER-003 @pending
@@ -110,7 +152,7 @@ Feature: Workers: who is asked for an answer, and how a person's own worker is u
       Given the time for an answer is set to 20 minutes
       When "amber-quiet-heron" sends "brisk-copper-moth" "now the docs"
       And 15 minutes pass, and "amber-quiet-heron" sends it "and the tests"
-      And 15 minutes pass with no message from it
+      And 15 minutes pass in silence
       Then its agent has not been asked for its status
       When 5 more minutes pass
       Then its agent is asked for its status
@@ -119,7 +161,7 @@ Feature: Workers: who is asked for an answer, and how a person's own worker is u
       # new: from the owner's answer: a message of the spawning agent.
       Given the time for an answer is set to 20 minutes
       When Alice sends "brisk-copper-moth" "how far are you?"
-      And 100 minutes pass with no message from it
+      And 100 minutes pass in silence
       Then its agent has not been asked for its status
 
   @WORKER-SESSION-001 @pending

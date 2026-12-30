@@ -262,18 +262,19 @@ Session and worker take no part. If the runner cannot be reached, the person is 
 
 **A spawned worker that is asked, and does not answer** (the timer, Workers)
 ```
-the spawning agent       (SendToWorker)        -> worker C   MessageAccepted       it starts the timer
-policy Alarms            MessageAccepted       sets the alarm `answer`, round 1, for the time that is set
-the alarm `answer`       round 1, no answer    -> worker C   MessageAccepted       the status question, steer, from ctxloom
-policy ToSession         MessageAccepted       -> session    MessageTaken          the agent is asked at its next step
-policy Alarms            MessageAccepted       sets the alarm `answer`, round 2
-the alarm `answer`       round 2, no answer    -> worker C   MessageAccepted       the question a second time
-policy ToSession         MessageAccepted       -> session    MessageTaken          the agent is asked again
-policy Alarms            MessageAccepted       sets the alarm `answer`, round 3
-the alarm `answer`       round 3, no answer    -> worker C   AnswerMissed          the end of the wait
+the spawning agent       (SendToWorker)        -> worker C   MessageAccepted       it starts the timer, with its time
+policy Alarms            MessageAccepted       sets the alarm `answer` for that time
+the alarm `answer`       the application asks the runner: a sign of life in time
+                         CheckAnswer           -> worker C   AnswerDeferred        the time of the sign plus 30 minutes
+policy Alarms            AnswerDeferred        sets the alarm `answer` for it
+the alarm `answer`       silent, in a turn     -> worker C   MessageAccepted       the status question, steer, may wake
+policy ToSession         MessageAccepted       -> session    MessageTaken          the agent is asked
+policy Alarms            MessageAccepted       sets the alarm `answer`
+the alarm `answer`       silent still          -> worker C   MessageAccepted       the question a second time
+the alarm `answer`       silent still          -> worker C   AnswerMissed          the end of the wait
 policy Family            AnswerMissed          -> worker P   MessageAccepted       from ctxloom: no answer, its state, its last answer
 ```
-An answer in time: the agent of C (message_send) -> worker C MessageSent, which ends the timer; policy Family: MessageSent -> worker P MessageAccepted, and the alarms find nothing. The policy that sends the news looks up the state in the lists and the last plain answer in the transcript's projection: what surrounds an aggregate may read projections, the aggregate never.
+The turn over, silent, with a plain answer: CheckAnswer -> worker C AnswerPassedOn; policy Family: AnswerPassedOn -> worker P MessageAccepted, the answer whole and marked as not sent by the agent itself; no question. An answer in time: the agent of C (message_send) -> worker C MessageSent, which ends the timer; policy Family: MessageSent -> worker P MessageAccepted, and the alarms find nothing. A sign of life is no event: the runner keeps its time in memory, and the application asks for it at each alarm. The policy that sends the news looks up the state in the lists and the last plain answer in the transcript's projection: what surrounds an aggregate may read projections, the aggregate never.
 
 **A child that needs the person's yes to run on the host**
 ```

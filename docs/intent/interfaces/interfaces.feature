@@ -60,7 +60,7 @@ Feature: What a program that reads ctxloom's output can rely on
 
     Scenario: The number is there without a project and without a daemon
       # new: it is the first thing that an extension asks.
-      Given a folder without a ctxloom project, and no daemon that serves
+      Given a directory without a ctxloom project, and no daemon that serves
       When I run "ctxloom version --format json"
       Then the output gives the program's version and the number of the form
       And no daemon was started

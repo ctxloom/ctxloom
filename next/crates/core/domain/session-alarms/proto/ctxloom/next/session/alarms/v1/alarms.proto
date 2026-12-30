@@ -11,9 +11,9 @@ import "ctxloom/next/session/v1/session.proto";
 import "io/angzarr/scheduler/v1/scheduler.proto";
 import "io/angzarr/v1/options.proto";
 
-message SessionAlarms {
+message Alarms {
   option (io.angzarr.v1.component) = {
-    component_name: "policy-session-alarms"
+    component_name: "policy-alarms"
     policy: {}
   };
   message Follows {

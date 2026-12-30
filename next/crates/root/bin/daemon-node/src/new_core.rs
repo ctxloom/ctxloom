@@ -509,10 +509,7 @@ async fn registry_of(
     session::register_session(&mut registry, DefaultSession::default)?;
     session_app::register_to_run(&mut registry, DefaultToRun)?;
     session_app::register_stop_to_run(&mut registry, DefaultStopToRun)?;
-    session_alarms::register_session_alarms(
-        &mut registry,
-        session_alarms::default_session_alarms::DefaultSessionAlarms,
-    )?;
+    session_alarms::register_alarms(&mut registry, session_alarms::default_alarms::DefaultAlarms)?;
     session_app::register_runner_processes(
         &mut registry,
         DefaultRunnerProcesses {

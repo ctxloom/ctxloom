@@ -462,7 +462,8 @@ fn a_resume_whose_directory_is_gone_is_refused_and_names_it() {
     let ran = resume.peek().expect("it ended");
     assert_eq!(ran.code, Some(1), "{}", ran.said());
     assert!(
-        ran.said().contains(&work.display().to_string()),
+        ran.said().contains(&work.display().to_string())
+            && ran.said().contains("worker-cli-directory-gone"),
         "{}",
         ran.said()
     );

@@ -203,3 +203,4 @@ Feature: Workers: who is asked for an answer, and how a person's own worker is u
         | a hook that says `on_failure: deny` is lost | nothing starts, and the inbox says why and what to do |
         | its prompts are off where that is refused   | nothing starts, and the inbox says why and what to do |
         | a fragment of its profile is gone           | it starts without it, and the inbox says so           |
+        | its role is gone                            | nothing starts, and the refusal names the role        |

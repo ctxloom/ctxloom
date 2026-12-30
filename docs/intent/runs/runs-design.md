@@ -8,8 +8,8 @@ approved: 2026-12-29
 `[inferred]` marks what the owner has not confirmed.
 
 ## Purpose
-A run is one life of an agent within a session, from its launch to its end. A worker has one session at a time, and a
-session one run at a time. A one-off request has a session without a worker, which ends with its one run: it is never
+A run is one life of an agent within a session, from its launch to its end. A worker has one live session at a time, for now: that is a rule of the worker's aggregate, in one place (Workers), and nothing stored counts on it. A
+session has one run at a time. A one-off request has a session without a worker, which ends with its one run: it is never
 resumed, and nothing waits for it. The record of its run lies in a store of its own. Which role a one-off request runs is for the part Workers to say. ctxloom's own short runs, for a title or a distilled form, have neither worker nor session and use no tools
 (Isolation). This part decides, while the agent lives, what
 it is given and when, and records what it did. It does **not** decide whether a run may start, or what follows its end
@@ -68,12 +68,12 @@ flowchart LR
   answer an ask; a test holds it to its list of calls. Each run's agent has one key of its own, for all of these, refused everywhere else. A repeated call has the same id and gets the same answer.
 - **What comes in there is the agent's claim.** The exit, the program's own id for the conversation and a usage limit are taken from the program's
   process or stream where they can be.
-- **The store holds the worker's runs**, one stream for each. An agent in a container cannot reach it; outside one that is a
-  guard and not a wall. Only removing the worker deletes it. A one-off request has a store of its own beside those of the workers, which the command that
+- **Each run has a store file of its own** (RUN-STORE-001), with one stream, the run's. A worker that was resumed or cleared has one for each of its runs; a one-off request has one too. An agent in a container cannot reach it; outside one that is a
+  guard and not a wall. Only removing the worker deletes those of its runs. The file of a one-off request is not a worker's, and the command that
   removes old closed workers takes away by age.
 
 ## The domain `run`
-One life of the agent. Its aggregate lives in the runner, in the worker's run store, so that it decides while the daemon is away. The owner approved this page on 29 December 2026; what is marked `[inferred]` he has not confirmed singly.
+One life of the agent. Its aggregate lives in the runner, in the store file of this run, so that it decides while the daemon is away. The owner approved this page on 29 December 2026; what is marked `[inferred]` he has not confirmed singly.
 
 **It decides:** what the agent is given and when; when a turn is over; which comes first, an answer to an ask or its end; when the agent has to be ended.
 
@@ -195,7 +195,7 @@ The text of a turn while it is written is passed on to whoever watches; what a c
 **One way back to work.** A child's run may be cut off in a turn by a crash of its runner or its agent (any end in a turn that nobody asked for,
 whatever the exit code), by a usage limit, or by an
 incompatible upgrade. A program that waits out a usage limit and resumes by itself keeps its run; the adapter says which do. Otherwise the session wants a new run, which resumes it. After a crash it waits a little longer each
-time, and gives up when the next try would come after a set time, which is then in the person's inbox and is told to its orchestrator in one message; after a limit it waits until the limit lifts. In the new run the agent goes on
+time, and gives up when the next try would come after a set time, which is then in the person's inbox and is told to its spawning worker in one message; after a limit it waits until the limit lifts. In the new run the agent goes on
 with the turn that was cut, and is given only what its own conversation does not hold (see "Handing something over"). So a crash, a limit and an upgrade need no states of their own in the run.
 
 A worker that a person types into waits for the person instead: its next run starts when they resume it, and settles its messages as any other does. At a usage
@@ -261,6 +261,8 @@ it has, and does the rest; what else an adapter answers is in [Agents](../agents
 | **Urgent** | priority `now` | priority `now` | a steer | a steer or a wake |
 | **Interrupt** | an interrupt request, then a new turn | urgent | `session/cancel`, then a prompt | the same |
 
+Claude Code at a terminal takes its messages through Claude's own message socket (RUN-TERMINAL-004), which Claude does not document and a new version may change; not through hooks, which cannot wake a program that waits. Outside a turn a message starts one at the prompt; in a turn a wake comes after it, a steer at the next step, an urgent message and an interrupt at once.
+
 ## Stopping
 A stop does not wait behind a start or a hand-over that hangs: the reactor begins each act and returns. It comes after the start that it belongs to
 and ends whatever has been started; if there is nothing yet, the run ends at once. A stop asks the agent to end, and after a time ends it with everything it started. It
@@ -321,6 +323,9 @@ log is no proof: a silent agent may be thinking or running a long command.
 | Files that change between the judgement and the launch | What was judged is launched: the event of the start holds the text, the hooks and the denials whole. Only server entries are read by the runner and compared by content id `[inferred]` | Ids alone, with everything read and compared again by the runner, the design until 29 December 2026; the text in a file named by its content | An event is complete for whoever acts on it, a guard cannot vanish unseen, and no secret is copied. Accepted: about 65 KB for each start of a large role |
 | Where the runner lives | One runner for each worker, a process of its own | in the daemon; one for all workers | One crash or upgrade must not end every agent's turn |
 | A closed terminal | Closing the terminal stops its agent | a separate runner that a terminal joins and leaves | Nothing stands between the person and the agent's screen. Accepted: a closed window ends the work |
+| How long the start of a worker's agent at a terminal may take | No time limit until the program has started: she may be sitting before a login or a dialog | The time of a child's start | A person's wait is her own. As today (RUN-TERMINAL-001) |
+| Ctrl-C, and a signal to `ctxloom run` | Ctrl-C is the program's, and ctxloom does nothing with it. SIGTERM and SIGHUP to the command are a stop, as a closed terminal is | Ctrl-C ends the run | The program knows what Ctrl-C means at its screen. As today (RUN-TERMINAL-002) |
+| What `ctxloom run` says and returns when the agent ends | At every end but her own closing of the terminal: one line that says why it ended and how to resume. The exit code is the program's; after a stop by a signal 128 and the signal; a refusal 1 | Silence; always 0 | She learns at the shell what happened and what to type. As today (RUN-TERMINAL-003) |
 | Order of a hand-over | Recorded, handed over by the program's adapter, confirmed by it, closed | Handed over, then recorded; closed without being confirmed | It is angzarr's order for every act, so that one mechanism serves messages and guidance |
 | Going on after a cut | One way back after a crash, a limit and an upgrade | a paused run | One mechanism. Accepted: the agent's background processes end |
 | A leftover agent | An agent without its runner is ended | a new runner picks it up | What it did unrecorded cannot be recovered |
@@ -349,8 +354,8 @@ log is no proof: a silent agent may be thinking or running a long command.
 | An upgrade | The protocol's version decides: compatible runs go on, others are ended and started again | Always ending runs | An upgrade should not cost a turn where it need not |
 | A turn that is running at an incompatible upgrade | May finish, for a set time | Cut at once; finish, however long | Little work is lost, and a person's terminal does not close in mid-sentence. Accepted: until then messages wait |
 | What ctxloom's own short runs may use | No tools | The agent's tools | They read what a contained agent wrote, and a misled agent could have left an instruction there. Accepted: none known |
-| Times after which ctxloom acts by itself | Each is a setting: an ask 5 minutes, giving up 24 hours, the longest wait before a new start 5 minutes, reacting to a stop 10 seconds, finishing a turn at an incompatible upgrade 10 minutes, waiting at `daemon stop` for a daemon that is starting 15 seconds, making a title 90 seconds, waiting at a close for a child's run beyond its time to stop 3 seconds | Fixed times | Nobody can know beforehand what is right for each person's work. Accepted: eight settings to document and test |
-| Where the record of a one-off request lies, and when it goes | Its run in a store of its own, its session in the daemon's; both go by age, with the command that removes old closed workers | In the store of a worker; deleted at its end | It belongs to no worker, and what happened can still be looked up. Accepted: disk use until the person removes it |
+| Times after which ctxloom acts by itself | Each is a setting: an ask 5 minutes, giving up 24 hours, the longest wait before a new start 5 minutes, reacting to a stop 10 seconds, finishing a turn at an incompatible upgrade 10 minutes, waiting at `daemon stop` for a daemon that is starting 15 seconds, making a title 90 seconds, waiting at a close for a child's run beyond its time to stop 3 seconds, waiting for a spawned worker's answer 30 minutes, and the same time again for the second question (Workers) | Fixed times | Nobody can know beforehand what is right for each person's work. Accepted: nine settings to document and test |
+| Where the record of a one-off request lies, and when it goes | Its run in a store file of its own, as every run, its session in the daemon's; both go by age, with the command that removes old closed workers | Among a worker's runs; deleted at its end | It belongs to no worker, and what happened can still be looked up. Accepted: disk use until the person removes it |
 | A role that says container when none can be had | Refused, naming the reason | Asking whether the host will do | A yes given in a hurry would take the wall away. Accepted: such children wait until it is repaired |
 | A stop of a run that has ended | Succeeds, and says that there was nothing to stop | Refused | What was wanted is already so, and an agent can always end a moment earlier. Accepted: stopping the wrong worker looks like success |
 
@@ -360,7 +365,7 @@ log is no proof: a silent agent may be thinking or running a long command.
 2. How large may a finished turn be? It is delivered to the daemon's projectors over gRPC, where the limit is ctxloom's to set.
 
 To be tested with the real programs before it is built:
-- From which moment a text that reaches a worker at a terminal through a hook can be found in Claude Code's conversation file. Until that is known the
+- From which moment a text that reaches a worker at a terminal through Claude's message socket can be found in Claude Code's conversation file. Until that is known the
   adapter answers "deliver" for it. The same for opencode (Agents has the list for that program).
 - What compaction and a typed clear do with guidance given in the conversation. Claude Code's documentation says that a
   compaction keeps the system prompt and summarises what hooks added; it says nothing about a clear. opencode reads its guidance from a file at every step,

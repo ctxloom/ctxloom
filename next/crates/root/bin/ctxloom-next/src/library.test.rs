@@ -1641,3 +1641,82 @@ fn test_in_a_project_that_is_not_trusted_what_a_pulled_bundle_brings_is_held_bac
         );
     }
 }
+
+/// A pulled profile whose references are short ones, as a profile of a repository writes them: to a fragment of a sibling bundle, to a
+/// whole sibling bundle, and to a profile of the same repository.
+fn short_references(dir: &Path) -> PathBuf {
+    let folder = project(dir, SCRIBE);
+    let app = folder.join(".ctxloom");
+    put(
+        &app.join("content/bundles/v2/project/profiles/writing.yaml"),
+        &format!("parents: [{REPO}/base@branch:main#profiles/base]\n"),
+    );
+    pulled_bundle(
+        &app,
+        "base",
+        &[(
+            "profiles/base.yaml",
+            "parents: [inner#profiles/inner]\nbundles: [extra#fragments/wanted, other]\n",
+        )],
+    );
+    pulled_bundle(
+        &app,
+        "extra",
+        &[
+            ("fragments/wanted.md", "WANTED-BODY\n"),
+            ("fragments/unwanted.md", "UNWANTED-BODY\n"),
+        ],
+    );
+    pulled_bundle(&app, "other", &[("fragments/whole.md", "WHOLE-BODY\n")]);
+    pulled_bundle(
+        &app,
+        "inner",
+        &[
+            ("profiles/inner.yaml", "bundles: [inner]\n"),
+            ("fragments/deep.md", "DEEP-BODY\n"),
+        ],
+    );
+    lock_of(&app, &["base", "extra", "other", "inner"]);
+    folder
+}
+
+#[test]
+fn test_a_pulled_profiles_short_references_to_a_fragment_a_bundle_and_a_profile_of_its_repository_are_given(
+) {
+    let dir = TestDir::new("library-short");
+    let folder = short_references(dir.path());
+    let got = match admitted(&libraries(dir.path()), "scribe", &folder, false) {
+        Ok(Found::Yes(got)) => got,
+        Ok(Found::No { roles }) => panic!("not found among {roles:?}"),
+        Err(refused) => panic!("{refused:?}"),
+    };
+    for body in ["WANTED-BODY", "WHOLE-BODY", "DEEP-BODY"] {
+        assert!(got.guidance.contains(body), "{body} in {}", got.guidance);
+    }
+    assert!(
+        !got.guidance.contains("UNWANTED-BODY"),
+        "a single fragment brings its fragment alone: {}",
+        got.guidance
+    );
+}
+
+#[test]
+fn test_a_fragment_that_is_missing_in_a_bundle_that_is_there_is_said_as_that_and_does_not_send_to_deps_pull(
+) {
+    let dir = TestDir::new("library-missing-fragment");
+    let folder = short_references(dir.path());
+    put(
+        &folder
+            .join(".ctxloom/cache/bundles/example.org/owner/repo/base")
+            .join(SHA)
+            .join("profiles/base.yaml"),
+        "bundles: [extra#fragments/gone]\n",
+    );
+    match admitted(&libraries(dir.path()), "scribe", &folder, false) {
+        Err(Refusal::RoleInvalid { problem, .. }) => {
+            assert!(problem.contains("gone"), "{problem}");
+            assert!(!problem.contains("deps pull"), "{problem}");
+        }
+        other => panic!("not refused: {:?}", other.err()),
+    }
+}

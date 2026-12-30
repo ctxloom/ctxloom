@@ -121,6 +121,9 @@ tokio-stream = { version = "0.1", features = ["net"] }
 futures = "0.3"
 tonic = { version = "0.14", default-features = false, features = ["codegen"] }
 tonic-prost = "0.14"
+# Already in the lock through tonic, and only wraps the IO: the one wrapper (`TokioIo`) that lets a tokio byte stream be a connection of
+# tonic's client (the attached runner's). No package is added to the build; the owner is told of the direct line.
+hyper-util = { version = "0.1", default-features = false, features = ["tokio"] }
 tonic-health = "0.14"
 tonic-prost-build = { version = "0.14", default-features = false }
 prost = "0.14"

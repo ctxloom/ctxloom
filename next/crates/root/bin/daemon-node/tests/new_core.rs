@@ -4,8 +4,10 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use angzarr_embedded::angzarr_bus::Backoff;
 use angzarr_embedded::v1::{Cover, Uuid};
 use angzarr_embedded::Payload as _;
+use angzarr_embedded::SignedDuration;
 use daemon_node::new_core::{session_name, NewCore, NewCoreSettings};
 use session::domain::SessionEvent;
 use session_app::{Admission, Making, Refused};
@@ -56,6 +58,12 @@ async fn core(dir: &TestDir, making: Result<Admission, Refused>) -> NewCore {
         fs: fs(),
         entropy: Arc::new(move || Ok([next.fetch_add(1, std::sync::atomic::Ordering::SeqCst); 32])),
         making: Arc::new(Fake(making)),
+        held_retry: Backoff {
+            initial: SignedDuration::from_millis(50),
+            multiplier: 1.6,
+            max: SignedDuration::from_millis(200),
+            jitter: 0.0,
+        },
     })
     .await
     .expect("the new core")

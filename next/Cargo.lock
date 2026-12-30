@@ -1294,6 +1294,7 @@ dependencies = [
  "runner-wire-grpc",
  "session",
  "session-app",
+ "session-views",
  "test-dir",
  "tokio",
  "tonic",
@@ -4134,6 +4135,17 @@ dependencies = [
  "session",
  "tokio",
  "words-v2",
+ "worker-rules",
+]
+
+[[package]]
+name = "session-views"
+version = "0.1.0"
+dependencies = [
+ "angzarr-embedded",
+ "angzarr-store-sqlite",
+ "run-v2",
+ "tokio",
  "worker-rules",
 ]
 

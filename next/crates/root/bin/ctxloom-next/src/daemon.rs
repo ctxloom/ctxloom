@@ -207,6 +207,7 @@ async fn start_new_core(
         fs: Arc::clone(fs),
         entropy: Arc::new(move || entropy().map_err(|e| e.to_string())),
         making: Arc::new(ConfigMaking::new(Arc::clone(&outside.config))),
+        held_retry: crate::runner::store::held_retry(),
     })
     .await
     .map_err(|e| boxed(NextError::DaemonFailed { why: e.to_string() }))?;

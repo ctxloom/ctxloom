@@ -5,8 +5,4 @@ angzarr_embedded::include_generated!();
 
 pub mod default_to_daemon;
 
-/// The session a run belongs to: its name without the run's number (`brisk-copper-moth.2.1` is of `brisk-copper-moth.2`, `call-1.1` of
-/// `call-1`). The events say the run and nothing else, and a policy sees the event alone.
-pub fn session_of(run: &str) -> &str {
-    run.rsplit_once('.').map_or(run, |(session, _)| session)
-}
+pub use worker_rules::session_of;

@@ -1,0 +1,237 @@
+//! What the daemon reads of the runs of the new core, which live in the runners' processes: the list of sessions and the transcript.
+//! Each is a projector, called by the runner's application over the runners' door under its own name, with a table of its own. Every row
+//! has the sequence of its event, so that an event told again changes nothing, and a row is moved on only by a later one.
+
+use std::sync::Arc;
+
+use angzarr_embedded::angzarr_router::cpb::{ProjectRequest, ProjectResponse, ProjectorService};
+use angzarr_embedded::angzarr_router::error::{CodedError, RetryableStatus};
+use angzarr_embedded::angzarr_router::page_event;
+use angzarr_embedded::{BoxFuture, Deadline, Payload as _};
+use angzarr_store_sqlite::sqlx::{self, Row as _, SqlitePool};
+use run_v2::domain::RunEvent;
+
+/// The names under which the runners' applications call the two projectors (the names of the page).
+pub const LIST: &str = "worker-list";
+pub const TRANSCRIPT: &str = "transcript";
+
+const TABLES: [&str; 2] = [
+    "CREATE TABLE IF NOT EXISTS new_runs (root BLOB PRIMARY KEY, run TEXT NOT NULL, session TEXT NOT NULL, state TEXT NOT NULL, \
+     how TEXT NOT NULL DEFAULT '', seq INTEGER NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS new_transcript (root BLOB NOT NULL, seq INTEGER NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL, \
+     PRIMARY KEY (root, seq))",
+];
+
+/// One run in the list.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Listed {
+    pub session: String,
+    pub run: String,
+    /// `starting`, `working`, `idle` or `ended`.
+    pub state: String,
+    /// How it ended, once it has.
+    pub how: String,
+}
+
+/// One thing said in a session, in the order in which it happened.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Said {
+    /// `given` (handed to the agent) or `answer` (what a turn ended with).
+    pub kind: String,
+    pub text: String,
+}
+
+/// The two read models, over the daemon's pool.
+#[derive(Clone)]
+pub struct Views {
+    pool: SqlitePool,
+}
+
+impl Views {
+    pub async fn create(pool: SqlitePool) -> Result<Views, sqlx::Error> {
+        for table in TABLES {
+            sqlx::query(table).execute(&pool).await?;
+        }
+        Ok(Views { pool })
+    }
+
+    /// The handler of the projector `name`, or none if there is no such projector.
+    pub fn handler(&self, name: &str) -> Option<Arc<dyn ProjectorService>> {
+        match name {
+            LIST => Some(Arc::new(ListHandler(self.clone()))),
+            TRANSCRIPT => Some(Arc::new(TranscriptHandler(self.clone()))),
+            _ => None,
+        }
+    }
+
+    /// Every run, by its name.
+    pub async fn list(&self) -> Result<Vec<Listed>, sqlx::Error> {
+        let rows = sqlx::query("SELECT session, run, state, how FROM new_runs ORDER BY run")
+            .fetch_all(&self.pool)
+            .await?;
+        Ok(rows
+            .iter()
+            .map(|r| Listed {
+                session: r.get("session"),
+                run: r.get("run"),
+                state: r.get("state"),
+                how: r.get("how"),
+            })
+            .collect())
+    }
+
+    /// What was said in the session, run by run and in the order of the events.
+    pub async fn transcript(&self, session: &str) -> Result<Vec<Said>, sqlx::Error> {
+        let rows = sqlx::query(
+            "SELECT t.kind AS kind, t.text AS text FROM new_transcript t JOIN new_runs r ON r.root = t.root \
+             WHERE r.session = ?1 ORDER BY r.run, t.seq",
+        )
+        .bind(session)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .iter()
+            .map(|r| Said {
+                kind: r.get("kind"),
+                text: r.get("text"),
+            })
+            .collect())
+    }
+
+    async fn move_on(
+        &self,
+        root: &[u8],
+        seq: i64,
+        state: &str,
+        how: &str,
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            "UPDATE new_runs SET state = ?1, how = ?2, seq = ?3 WHERE root = ?4 AND seq < ?3",
+        )
+        .bind(state)
+        .bind(how)
+        .bind(seq)
+        .bind(root)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    async fn say(&self, root: &[u8], seq: i64, kind: &str, text: &str) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            "INSERT OR REPLACE INTO new_transcript (root, seq, kind, text) VALUES (?1, ?2, ?3, ?4)",
+        )
+        .bind(root)
+        .bind(seq)
+        .bind(kind)
+        .bind(text)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    async fn listed(&self, root: &[u8], seq: i64, event: &RunEvent) -> Result<(), sqlx::Error> {
+        match event {
+            RunEvent::RunBegun(begun) => {
+                let run = &begun.launch.run;
+                sqlx::query(
+                    "INSERT OR IGNORE INTO new_runs (root, run, session, state, seq) VALUES (?1, ?2, ?3, 'starting', ?4)",
+                )
+                .bind(root)
+                .bind(run)
+                .bind(worker_rules::session_of(run))
+                .bind(seq)
+                .execute(&self.pool)
+                .await?;
+            }
+            RunEvent::AgentStarted(_) | RunEvent::TurnEnded(_) => {
+                self.move_on(root, seq, "idle", "").await?;
+            }
+            RunEvent::TurnStarted(_) => self.move_on(root, seq, "working", "").await?,
+            RunEvent::RunEnded(ended) => {
+                self.move_on(root, seq, "ended", &format!("{:?}", ended.how))
+                    .await?;
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    async fn transcribed(
+        &self,
+        root: &[u8],
+        seq: i64,
+        event: &RunEvent,
+    ) -> Result<(), sqlx::Error> {
+        match event {
+            RunEvent::MessageHandedOver(handed) => {
+                self.say(root, seq, "given", &handed.item.text).await?;
+            }
+            RunEvent::TurnEnded(ended) if !ended.text.is_empty() => {
+                self.say(root, seq, "answer", &ended.text).await?;
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Which {
+    List,
+    Transcript,
+}
+
+struct ListHandler(Views);
+struct TranscriptHandler(Views);
+
+fn failed(why: &sqlx::Error) -> CodedError {
+    let _ = why;
+    // The store is there again soon, or the daemon is ending: the event is told again.
+    CodedError::retryable_bug(RetryableStatus::Unavailable, "session-views-store", [])
+}
+
+async fn project(
+    views: &Views,
+    which: Which,
+    request: &ProjectRequest,
+) -> Result<ProjectResponse, CodedError> {
+    let book = request.events.clone().unwrap_or_default();
+    let root = book
+        .cover
+        .and_then(|c| c.root)
+        .map(|r| r.value.to_vec())
+        .unwrap_or_default();
+    for page in &book.pages {
+        let Some(any) = page_event(page) else {
+            continue;
+        };
+        let Ok(event) = RunEvent::from_any(any) else {
+            continue;
+        };
+        let seq = i64::try_from(page.plain_sequence()).unwrap_or(i64::MAX);
+        match which {
+            Which::List => views.listed(&root, seq, &event).await,
+            Which::Transcript => views.transcribed(&root, seq, &event).await,
+        }
+        .map_err(|e| failed(&e))?;
+    }
+    Ok(ProjectResponse::default())
+}
+
+macro_rules! handler {
+    ($name:ident, $which:expr) => {
+        impl ProjectorService for $name {
+            fn project<'a>(
+                &'a self,
+                request: &'a ProjectRequest,
+                _: Deadline,
+            ) -> BoxFuture<'a, Result<ProjectResponse, CodedError>> {
+                Box::pin(project(&self.0, $which, request))
+            }
+        }
+    };
+}
+
+handler!(ListHandler, Which::List);
+handler!(TranscriptHandler, Which::Transcript);

@@ -9,16 +9,20 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use angzarr_coordinator::{Exposure, Reach};
+use angzarr_embedded::angzarr_bus::Backoff;
 use angzarr_embedded::markup::AggregateRoot as _;
 use angzarr_embedded::v1::Uuid;
 use angzarr_embedded::{Registry, Remote, Spawn, Time, Timestamp};
 use angzarr_embedded_host::{App, TokioSpawn, TokioTime};
 use angzarr_embedded_serve::{edge, reads, ServedApp};
+use angzarr_store_sqlite::sqlx::sqlite::SqliteConnectOptions;
+use angzarr_store_sqlite::sqlx::SqlitePool;
 use angzarr_store_sqlite::{connect, SqliteStore};
 use file_system::Fs;
 use futures::future::BoxFuture;
 use runner_door::{
-    angzarr_services, open_with, Attached, Entropy, RunDoorKeys, RunnersDoor, SessionGate, ToRuns,
+    angzarr_services, open_with, projector_service, Attached, Entropy, RunDoorKeys, RunnersDoor,
+    SessionGate, ToRuns,
 };
 use session::default_session::DefaultSession;
 use session::domain::{OpensAs, SessionClient, SessionRoot, StartWanted};
@@ -28,6 +32,8 @@ use session_app::default_to_run::DefaultToRun;
 use session_app::{Making, Refused, StartMaking};
 use words_v2::domain::{Kind, Message, Opening, Setup, StartWhy, Urgency};
 use worker_ports::{CallId, OpenSession, SessionKeeper, SessionOpened, SessionRefusal};
+
+use session_views::Views;
 
 use crate::Failure;
 
@@ -46,6 +52,8 @@ pub struct NewCoreSettings {
     pub entropy: Entropy,
     /// The reading of a start: the library, the settings and the trust, as the host has them.
     pub making: Arc<dyn Making>,
+    /// The pauses before an event that is held (its runner is away) is sent again.
+    pub held_retry: Backoff,
 }
 
 /// The new core, serving.
@@ -53,6 +61,8 @@ pub struct NewCore {
     app: Arc<Shop>,
     keys: Arc<RunDoorKeys>,
     door: Option<RunnersDoor>,
+    pool: SqlitePool,
+    views: Views,
     making: Arc<dyn Making>,
 }
 
@@ -102,11 +112,20 @@ impl NewCore {
         let app: Arc<Shop> = Arc::new(
             App::builder(Arc::clone(&store), registry, TokioTime::new())
                 .spawn_on(Arc::new(TokioSpawn::current()))
+                .retry_on(settings.held_retry)
                 // The session's stream is the runners' door's to serve, to this machine only.
                 .exposed(Exposure::new([("session", Reach::Loopback)]))
                 .start()
                 .await?,
         );
+        // What the daemon reads of the runs, by projectors that the runners' applications call by name: a table of their own, in this file.
+        let pool =
+            SqlitePool::connect_with(SqliteConnectOptions::new().filename(&settings.file)).await?;
+        let views = Views::create(pool.clone()).await?;
+        let handlers = [session_views::LIST, session_views::TRANSCRIPT]
+            .into_iter()
+            .filter_map(|name| views.handler(name).map(|h| (name.to_owned(), h)))
+            .collect::<Vec<_>>();
         let spawn: Arc<dyn Spawn> = Arc::new(TokioSpawn::current());
         let time: Arc<dyn Time> = Arc::new(TokioTime::new());
         let served = edge(
@@ -121,7 +140,7 @@ impl NewCore {
             keys.keys(),
             Arc::new(NoQuestions),
             SystemTime::now(),
-            |door| angzarr_services(door, served),
+            |door| projector_service(angzarr_services(door, served), handlers),
         )
         .await?;
         if let Err(failed) = keys.opened(&door.endpoint(), door.cert().clone()) {
@@ -136,6 +155,8 @@ impl NewCore {
             app,
             keys,
             door: Some(door),
+            pool,
+            views,
             making: settings.making,
         })
     }
@@ -149,6 +170,11 @@ impl NewCore {
         })
     }
 
+    /// What the daemon reads of the runs: the list of sessions and the transcript.
+    pub fn views(&self) -> Views {
+        self.views.clone()
+    }
+
     /// The application, for a test that waits for it to be quiet.
     pub fn app(&self) -> Arc<Shop> {
         Arc::clone(&self.app)
@@ -159,6 +185,7 @@ impl NewCore {
             let _ = door.stop_within(Duration::from_secs(1)).await;
         }
         let _ = self.app.shutdown(within).await;
+        self.pool.close().await;
     }
 }
 

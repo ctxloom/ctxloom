@@ -79,15 +79,7 @@ impl WorkerService {
                     over: done.over,
                 })
             }
-            Err(WorkerFailure::Refused(r)) => Answer::Refused(wire::Refused {
-                code: r.code,
-                advice: r.advice,
-                worker: r.worker,
-                names: r.names,
-                since: r.since,
-                place: r.place,
-                detail: r.detail,
-            }),
+            Err(WorkerFailure::Refused(r)) => Answer::Refused(refused_of(*r)),
             Err(WorkerFailure::Unavailable { why }) => return Err(Status::unavailable(why)),
         };
         Ok(Response::new(wire::WorkerAnswer {
@@ -147,7 +139,7 @@ impl WorkerDoor for WorkerService {
                 }),
                 None => return Err(Status::internal("no worker shown")),
             },
-            Err(WorkerFailure::Refused(r)) => Answer::Refused(refused_of(r)),
+            Err(WorkerFailure::Refused(r)) => Answer::Refused(refused_of(*r)),
             Err(WorkerFailure::Unavailable { why }) => return Err(Status::unavailable(why)),
         };
         Ok(Response::new(wire::ShowWorkerAnswer {

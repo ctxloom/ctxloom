@@ -135,7 +135,7 @@ pub struct WorkerRefusal {
 /// Why nothing was done.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WorkerFailure {
-    Refused(WorkerRefusal),
+    Refused(Box<WorkerRefusal>),
     /// The daemon cannot answer now: the client repeats the call under the same id.
     Unavailable {
         why: String,

@@ -495,7 +495,7 @@ fn state_of_line(line: &workers::WorkerLine) -> wire::State {
     };
     wire::State {
         kind: kind as i32,
-        since: (line.since > 0).then(|| prost_types::Timestamp {
+        since: (line.since > 0).then_some(prost_types::Timestamp {
             seconds: line.since,
             nanos: 0,
         }),

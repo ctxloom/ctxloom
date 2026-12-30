@@ -79,7 +79,7 @@ fn unavailable(why: impl std::fmt::Display) -> WorkerFailure {
 }
 
 fn refusal(code: &str, advice: &str, worker: &str, names: Vec<String>) -> WorkerFailure {
-    WorkerFailure::Refused(WorkerRefusal {
+    WorkerFailure::Refused(Box::new(WorkerRefusal {
         code: code.to_owned(),
         advice: advice.to_owned(),
         worker: worker.to_owned(),
@@ -87,7 +87,7 @@ fn refusal(code: &str, advice: &str, worker: &str, names: Vec<String>) -> Worker
         since: 0,
         place: String::new(),
         detail: String::new(),
-    })
+    }))
 }
 
 /// What a refusal of the aggregate is called, and what to do about it. [inferred] The words.
@@ -273,7 +273,7 @@ fn refused_start(worker: &str, refused: &session::domain::StartRefused) -> Worke
         .next()
         .unwrap_or_default()
         .to_owned();
-    WorkerFailure::Refused(WorkerRefusal {
+    WorkerFailure::Refused(Box::new(WorkerRefusal {
         code: if code.is_empty() {
             "start-refused".to_owned()
         } else {
@@ -285,7 +285,7 @@ fn refused_start(worker: &str, refused: &session::domain::StartRefused) -> Worke
         since: 0,
         place: String::new(),
         detail,
-    })
+    }))
 }
 
 /// The names of what was recorded, each the name of its event.
@@ -694,13 +694,9 @@ impl Keeper {
     /// Resumes the worker that she types into, and answers with the run that her command serves once its start is made, or why it was
     /// refused. A worker whose session lives is refused at once, saying since when and where, and how to follow it: the door reads the
     /// session, which is the one that decides it; a resume that crosses with a start changes nothing.
-    async fn start_own(
-        &self,
-        call: &CallId,
-        worker: &str,
-        may_miss: bool,
-        mut recorded: Vec<String>,
-    ) -> Result<WorkerDone, WorkerFailure> {
+    /// What must hold before a resume is sent: the worker's directory is there, and no run lives (one that is being ended is waited for, and
+    /// said). Gives how many starts the present session has had, and the notes for the person.
+    async fn ready_to_resume(&self, worker: &str) -> Result<(usize, Vec<String>), WorkerFailure> {
         // She works in the directory that the worker has, wherever she resumes from: if that is gone, nothing is started and the refusal
         // names it.
         if let Some(own) = self
@@ -749,7 +745,7 @@ impl Keeper {
                     .rev()
                     .find(|(e, _)| matches!(e, SessionEvent::StartWanted(_)))
                     .map_or(0, |(_, at)| *at);
-                return Err(WorkerFailure::Refused(WorkerRefusal {
+                return Err(WorkerFailure::Refused(Box::new(WorkerRefusal {
                     code: "worker-in-use".to_owned(),
                     advice: format!("follow it with ctxloom worker transcript watch {worker}, or stop it with ctxloom worker stop {worker}"),
                     worker: worker.to_owned(),
@@ -757,7 +753,7 @@ impl Keeper {
                     since,
                     place: "this machine".to_owned(),
                     detail: String::new(),
-                }));
+                })));
             }
             if state.in_use() {
                 if notes.is_empty() {
@@ -778,6 +774,17 @@ impl Keeper {
                 .count();
             break;
         }
+        Ok((before, notes))
+    }
+
+    async fn start_own(
+        &self,
+        call: &CallId,
+        worker: &str,
+        may_miss: bool,
+        mut recorded: Vec<String>,
+    ) -> Result<WorkerDone, WorkerFailure> {
+        let (before, mut notes) = self.ready_to_resume(worker).await?;
         let n = self.present_session(worker).await?;
         let resumed = match self
             .client()
@@ -842,6 +849,99 @@ impl Keeper {
             // A change of the views is a change somewhere: the look is made again. A backstop of a second looks once more if the views said
             // nothing (a projection that is behind).
             let _ = tokio::time::timeout(Duration::from_secs(1), changed.changed()).await;
+        }
+    }
+
+    /// The person stops the worker: answered when its run is over, or when its time to end is.
+    async fn stop(
+        &self,
+        call: &CallId,
+        worker: &str,
+        person: Caller,
+    ) -> Result<WorkerDone, WorkerFailure> {
+        let worker = worker.to_owned();
+        let call = call.clone();
+        let until = now().checked_add(STOP_WITHIN).unwrap_or(Timestamp::MAX);
+        let had_run = self
+            .present_state(&worker)
+            .await?
+            .is_some_and(|s| s.in_use() || s.run_is_ending());
+        match self
+            .client()
+            .stop_worker(root(&worker))
+            .caller(person)
+            .until(until)
+            .send(command(&call, "stop"), LIMIT)
+            .await
+            .map_err(unavailable)?
+        {
+            Answer::Accepted(a) => {
+                let mut stopped = done(&worker, &a.events().map_err(unavailable)?)?;
+                stopped.had_run = had_run;
+                // The stop is over when its run is: the person's command says so when it is.
+                stopped.over = !had_run
+                    || self
+                        .until_no_run(&worker, STOP_WITHIN + Duration::from_secs(10))
+                        .await?;
+                Ok(stopped)
+            }
+            Answer::Refused(r) => Err(refused_stop(&r, &worker)),
+        }
+    }
+
+    /// The person clears the worker: its run ends with its turn, and its next conversation begins empty.
+    async fn clear(
+        &self,
+        call: &CallId,
+        worker: &str,
+        person: Caller,
+    ) -> Result<WorkerDone, WorkerFailure> {
+        let worker = worker.to_owned();
+        let call = call.clone();
+        match self
+            .client()
+            .clear_worker(root(&worker))
+            .caller(person)
+            .send(command(&call, "clear"), LIMIT)
+            .await
+            .map_err(unavailable)?
+        {
+            Answer::Accepted(a) => {
+                let mut cleared = done(&worker, &a.events().map_err(unavailable)?)?;
+                cleared.had_run = self
+                    .present_state(&worker)
+                    .await?
+                    .is_some_and(|s| s.in_use() || s.run_is_ending());
+                Ok(cleared)
+            }
+            Answer::Refused(r) => Err(refused_clear(&r, &worker)),
+        }
+    }
+
+    /// The person closes the worker, with its children if she says so.
+    async fn close(
+        &self,
+        call: &CallId,
+        worker: &str,
+        with_children: bool,
+        person: Caller,
+    ) -> Result<WorkerDone, WorkerFailure> {
+        let worker = worker.to_owned();
+        let call = call.clone();
+        let until = now().checked_add(STOP_WITHIN).unwrap_or(Timestamp::MAX);
+        match self
+            .client()
+            .close_worker(root(&worker))
+            .name(worker.clone())
+            .caller(person)
+            .with_children(with_children)
+            .until(until)
+            .send(command(&call, "close"), LIMIT)
+            .await
+            .map_err(unavailable)?
+        {
+            Answer::Accepted(a) => done(&worker, &a.events().map_err(unavailable)?),
+            Answer::Refused(r) => Err(refused_close(&r, &worker)),
         }
     }
 
@@ -910,74 +1010,12 @@ impl Keeper {
                 }
             }
             WorkerCall::Send { worker, text, way } => self.send(&call, worker, text, &way).await,
-            WorkerCall::Stop { worker } => {
-                let until = now().checked_add(STOP_WITHIN).unwrap_or(Timestamp::MAX);
-                let had_run = self
-                    .present_state(&worker)
-                    .await?
-                    .is_some_and(|s| s.in_use() || s.run_is_ending());
-                match self
-                    .client()
-                    .stop_worker(root(&worker))
-                    .caller(person)
-                    .until(until)
-                    .send(command(&call, "stop"), LIMIT)
-                    .await
-                    .map_err(unavailable)?
-                {
-                    Answer::Accepted(a) => {
-                        let mut stopped = done(&worker, &a.events().map_err(unavailable)?)?;
-                        stopped.had_run = had_run;
-                        // The stop is over when its run is: the person's command says so when it is.
-                        stopped.over = !had_run
-                            || self
-                                .until_no_run(&worker, STOP_WITHIN + Duration::from_secs(10))
-                                .await?;
-                        Ok(stopped)
-                    }
-                    Answer::Refused(r) => Err(refused_stop(&r, &worker)),
-                }
-            }
-            WorkerCall::Clear { worker } => {
-                match self
-                    .client()
-                    .clear_worker(root(&worker))
-                    .caller(person)
-                    .send(command(&call, "clear"), LIMIT)
-                    .await
-                    .map_err(unavailable)?
-                {
-                    Answer::Accepted(a) => {
-                        let mut cleared = done(&worker, &a.events().map_err(unavailable)?)?;
-                        cleared.had_run = self
-                            .present_state(&worker)
-                            .await?
-                            .is_some_and(|s| s.in_use() || s.run_is_ending());
-                        Ok(cleared)
-                    }
-                    Answer::Refused(r) => Err(refused_clear(&r, &worker)),
-                }
-            }
+            WorkerCall::Stop { worker } => self.stop(&call, &worker, person).await,
+            WorkerCall::Clear { worker } => self.clear(&call, &worker, person).await,
             WorkerCall::Close {
                 worker,
                 with_children,
-            } => {
-                let until = now().checked_add(STOP_WITHIN).unwrap_or(Timestamp::MAX);
-                match self
-                    .client()
-                    .close_worker(root(&worker))
-                    .name(worker.clone())
-                    .caller(person)
-                    .with_children(with_children)
-                    .until(until)
-                    .send(command(&call, "close"), LIMIT)
-                    .await
-                    .map_err(unavailable)?
-                {
-                    Answer::Accepted(a) => done(&worker, &a.events().map_err(unavailable)?),
-                    Answer::Refused(r) => Err(refused_close(&r, &worker)),
-                }
-            }
+            } => self.close(&call, &worker, with_children, person).await,
             WorkerCall::SetStoreAside { worker } => {
                 match self
                     .client()

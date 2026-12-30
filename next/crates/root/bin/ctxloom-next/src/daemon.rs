@@ -224,6 +224,11 @@ async fn start_new_core(
         making: Arc::new(ConfigMaking::new(Arc::clone(&outside.config))),
         held_retry: crate::runner::store::held_retry(),
         clock: Arc::clone(&outside.clock),
+        // A settings file that cannot be read is told to the person by each request that needs it: here ctxloom's own choice stands.
+        runner_wait: outside
+            .config
+            .times()
+            .map_or(std::time::Duration::from_secs(30), |t| t.runner_wait),
         moments: Arc::clone(&outside.moments),
     })
     .await

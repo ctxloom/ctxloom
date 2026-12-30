@@ -106,6 +106,9 @@ pub struct NewCoreSettings {
     pub held_retry: Backoff,
     /// ctxloom's clock, which the session's alarms are waited on (a test moves it).
     pub clock: Arc<dyn worker_ports::Clock>,
+    /// The short time that the runners of the runs that live have, after a start of the daemon, to connect before an alarm of the
+    /// sessions counts.
+    pub runner_wait: Duration,
     /// The named moments of the process, which a scenario holds or kills at.
     pub moments: Arc<dyn worker_ports::Moments>,
 }
@@ -184,9 +187,26 @@ impl NewCore {
             SchedulerAggregateClient::new(Arc::clone(&app)),
             crate::ClockTime::new(Arc::clone(&settings.clock)),
         );
-        let clock_task = tokio::spawn(clock.run(stopped, |e| {
-            eprintln!("session alarm clock: {e}");
-        }));
+        // After a start of the daemon the runners get a short time to connect before an alarm counts: what they tell on connecting (a run
+        // that began, an agent that started) is recorded first, and an alarm that falls due on that finds it. The time is waited on
+        // ctxloom's clock, from the moment of this start.
+        let wait = settings.clock.clone();
+        let until = wait
+            .now()
+            .checked_add(settings.runner_wait)
+            .unwrap_or_else(|| wait.now());
+        let clock_task = tokio::spawn(async move {
+            tokio::select! {
+                biased;
+                () = stopped.fired() => return,
+                () = wait.sleep_until(until) => {}
+            }
+            clock
+                .run(stopped, |e| {
+                    eprintln!("session alarm clock: {e}");
+                })
+                .await;
+        });
         let handlers = [session_views::LIST, session_views::TRANSCRIPT]
             .into_iter()
             .filter_map(|name| views.handler(name).map(|h| (name.to_owned(), h)))

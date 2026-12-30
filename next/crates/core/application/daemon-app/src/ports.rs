@@ -41,6 +41,8 @@ pub struct Times {
     /// How long a turn that runs has to finish when the daemon and its runner speak versions that cannot talk, before the runner ends
     /// the run.
     pub turn_wait: Duration,
+    /// How long the runners of the runs that live have, after a start of the daemon, to connect before the time of a start counts.
+    pub runner_wait: Duration,
     pub allow_prompts_off_on_host: bool,
 }
 

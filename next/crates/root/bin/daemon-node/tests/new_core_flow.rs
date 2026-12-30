@@ -35,6 +35,8 @@ use worker_ports::{CallId, OpenSession, SessionOpened};
 type Shop = App<Arc<SqliteStore>>;
 
 const LIMIT: Duration = Duration::from_secs(10);
+/// The short time that runners have, after a start of the daemon, to connect before the time of a start counts.
+const CONNECT_WAIT: Duration = Duration::from_secs(30);
 const SESSION: &str = "call-1";
 const RUN: &str = "call-1.1";
 
@@ -235,6 +237,7 @@ async fn rig_with(name: &str, making: Arc<dyn Making>, attaches: bool) -> Rig {
                 worker_test_support::TestMoments::open(&clock_home).expect("moments"),
             ),
             clock: Arc::new(worker_test_support::SharedClock::open(&clock_home).expect("a clock")),
+            runner_wait: CONNECT_WAIT,
         }
     });
     let core = NewCore::start(settings()).await.expect("the new core");
@@ -521,6 +524,44 @@ async fn the_transcript_and_the_list_follow_the_turns_of_the_run() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_daemon_that_is_back_is_told_the_rest_of_the_turn_that_it_missed_by_the_projectors_too() {
+    let rig = rig("flow-projected-after").await;
+    rig.quiet().await;
+    rig.script_turn().await;
+    let client = || RunClient::new(Arc::clone(&rig.runner));
+    let root = || RunRoot::of(Uuid::from_bytes(worker_rules::run_root(RUN)));
+    client()
+        .record_turn_started(root())
+        .took(vec![SESSION.to_owned()])
+        .typed(String::new())
+        .send("turn-started", LIMIT)
+        .await
+        .expect("started");
+    rig.quiet().await;
+    let rig = rig.restart_after(Duration::from_secs(600)).await;
+    let client = || RunClient::new(Arc::clone(&rig.runner));
+    client()
+        .record_turn_ended(root())
+        .how(words_v2::domain::TurnHow::Completed)
+        .text("the tests pass".to_owned())
+        .goes_on(false)
+        .send("turn-ended", LIMIT)
+        .await
+        .expect("ended");
+    tokio::time::timeout(LIMIT, rig.quiet())
+        .await
+        .expect("all that the run recorded is told to the daemon that is back");
+    let said = rig
+        .core
+        .views()
+        .transcript(SESSION)
+        .await
+        .expect("transcript");
+    assert!(said.iter().any(|s| s.text == "the tests pass"), "{said:?}");
+    rig.end().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_daemon_that_ends_before_the_run_is_begun_is_back_and_the_run_is_begun_once() {
     // The runner is not attached when the daemon ends: what was recorded waits, and is sent when the runner is there.
     let dir_name = "flow-killed-before";
@@ -747,17 +788,67 @@ async fn an_alarm_that_comes_after_the_run_has_begun_changes_nothing() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_daemon_that_is_away_while_the_time_falls_due_does_it_when_it_is_back() {
+async fn a_daemon_that_is_away_while_the_time_falls_due_gives_the_runner_a_short_time_and_then_does_it(
+) {
     let rig = rig_with("alarm-away", Fake::boxed(), false).await;
     rig.settle().await;
-    // The daemon is away while the time passes.
+    // The daemon is away while the time passes, and no runner is alive.
     let rig = rig.restart_after(Duration::from_secs(130)).await;
     rig.settle().await;
+    let events = rig.session_events().await;
+    assert_eq!(
+        has(&events, |e| matches!(e, SessionEvent::RunEnded(_))),
+        0,
+        "the runners have their short time first"
+    );
+    rig.pass(CONNECT_WAIT - Duration::from_secs(1)).await;
+    assert_eq!(
+        has(&rig.session_events().await, |e| matches!(
+            e,
+            SessionEvent::RunEnded(_)
+        )),
+        0,
+        "not before it is over"
+    );
+    rig.pass(Duration::from_secs(1)).await;
+    // The alarm clock begins when the time is over: the list says when the session has ended.
+    tokio::time::timeout(
+        LIMIT,
+        rig.core
+            .views()
+            .until(|rows| rows.iter().any(|r| r.state == "ended")),
+    )
+    .await
+    .expect("the session ends")
+    .expect("the list");
     let events = rig.session_events().await;
     assert_eq!(has(&events, |e| matches!(e, SessionEvent::RunEnded(_))), 1);
     assert_eq!(
         has(&events, |e| matches!(e, SessionEvent::SessionEnded(_))),
         1
+    );
+    rig.end().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_daemon_that_is_away_longer_than_the_time_of_a_start_finds_its_runner_alive_and_ends_nothing(
+) {
+    let rig = rig("alarm-alive").await;
+    rig.quiet().await;
+    // The daemon is away past the time of the start; its runner lives and tells the agent started when the daemon is back.
+    let rig = rig.restart_after(Duration::from_secs(600)).await;
+    rig.script_turn().await;
+    rig.settle().await;
+    rig.pass(CONNECT_WAIT).await;
+    let events = rig.session_events().await;
+    assert_eq!(
+        has(&events, |e| matches!(e, SessionEvent::RunStarted(_))),
+        1
+    );
+    assert_eq!(has(&events, |e| matches!(e, SessionEvent::RunEnded(_))), 0);
+    assert_eq!(
+        has(&events, |e| matches!(e, SessionEvent::SessionEnded(_))),
+        0
     );
     rig.end().await;
 }

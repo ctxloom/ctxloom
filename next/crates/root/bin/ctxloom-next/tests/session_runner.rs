@@ -107,6 +107,7 @@ impl Rig {
                 jitter: 0.0,
             },
             clock: Arc::new(worker_host::SystemClock),
+            runner_wait: std::time::Duration::from_secs(30),
             moments: Arc::new(worker_ports::NoMoments),
         })
         .await

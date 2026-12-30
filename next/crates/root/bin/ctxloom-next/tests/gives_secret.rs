@@ -2,6 +2,12 @@
 //! program reads it, and nowhere else: in no event, message, log or record of ctxloom-next's data directory, and in no argument list of
 //! a process. The runner makes these things from the library's files at the launch; the daemon and the bus never hold them.
 //!
+//! Two kinds of text are told apart (the owner's decision of 29 December: the context's text stands whole in the event of the start, and
+//! only the secrets of SERVER entries stay out). The server's literal values, its header and its secrets file are checked as strictly as
+//! ever: in no event, log or record, in no argument list; only the agent's home holds them. The text of a hook's arguments and of a skill is
+//! committed text of the context: it may stand in the start's event and in the stores (`.db` files), but it is still in no log and no
+//! record outside the stores, and in no argument list of ctxloom's.
+//!
 //! What it cannot show: a hook's own command, run by the program, holds what its author wrote in it, and the process that runs it is seen
 //! with that text while it runs (a hook that is run by `sh -c`, or with its arguments, carries its author's words). That is the author's
 //! text and not something that ctxloom-next puts into an argument list; the hook of this test is never run, so none is seen. The value is
@@ -89,6 +95,7 @@ fn holding(dir: &Path, secret: &str, found: &mut Vec<String>) {
 #[test]
 fn a_planted_secret_is_in_the_agents_home_and_in_no_event_message_log_or_argument_list() {
     let secret = fresh_secret();
+    let committed = fresh_secret();
     let mut world = World::new();
     world.d.library.fragment("house", "naming", "NAMING");
     world.d.library.role("scribe", &["house"]);
@@ -118,11 +125,11 @@ fn a_planted_secret_is_in_the_agents_home_and_in_no_event_message_log_or_argumen
     );
     write(
         &bundle.join("hooks/pre_shell/check.yaml"),
-        &format!("command: check\nargs: [--key, {secret}]\n"),
+        &format!("command: check\nargs: [--key, {committed}]\n"),
     );
     write(
         &bundle.join("skills/review/SKILL.md"),
-        &format!("---\nname: review\ndescription: d\n---\nThe key is {secret}\n"),
+        &format!("---\nname: review\ndescription: d\n---\nThe key is {committed}\n"),
     );
     // She has said yes to the project, so that the servers and the hook are given.
     let mut terminal = world
@@ -151,8 +158,14 @@ fn a_planted_secret_is_in_the_agents_home_and_in_no_event_message_log_or_argumen
     let mut leaked = Vec::new();
     holding(&world.d.data, &secret, &mut leaked);
     assert!(leaked.is_empty(), "the secret is in {leaked:?}");
+    // The committed text may stand in the stores, nowhere else (no log, no file of a record).
+    let mut held = Vec::new();
+    holding(&world.d.data, &committed, &mut held);
+    held.retain(|f| !(f.ends_with(".db") || f.ends_with(".db-wal") || f.ends_with(".db-shm")));
+    assert!(held.is_empty(), "the committed text is in {held:?}");
     // No argument list of any process on this machine has it: a process that does is named, never shown.
-    let holders = holders_of(&secret);
+    let mut holders = holders_of(&secret);
+    holders.extend(holders_of(&committed));
     assert!(
         holders.is_empty(),
         "argument lists hold the secret (pid, parent, program): {holders:?}"
@@ -162,7 +175,8 @@ fn a_planted_secret_is_in_the_agents_home_and_in_no_event_message_log_or_argumen
     assert!(
         !starts
             .iter()
-            .any(|s| s["args"].to_string().contains(&secret)),
+            .any(|s| s["args"].to_string().contains(&secret)
+                || s["args"].to_string().contains(&committed)),
         "the program's arguments hold the secret"
     );
     // What the person was told at the start names the items and none of their values, and says what is not given and why.

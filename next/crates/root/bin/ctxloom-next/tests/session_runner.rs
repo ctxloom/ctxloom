@@ -18,7 +18,6 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use angzarr_embedded::angzarr_bus::Backoff;
-use angzarr_embedded::markup::AggregateRoot as _;
 use angzarr_embedded::v1::{Cover, Uuid};
 use angzarr_embedded::{Payload as _, SignedDuration};
 use daemon_node::new_core::{NewCore, NewCoreSettings};
@@ -243,7 +242,7 @@ fn alive(pid: u32) -> bool {
                 .next()
                 .map(|rest| rest.trim_start().starts_with('Z'))
         })
-        .map_or(false, |zombie| !zombie)
+        .is_some_and(|zombie| !zombie)
 }
 
 /// Blocks, off the runtime's threads, until the process is gone, by its process file descriptor: no polling.

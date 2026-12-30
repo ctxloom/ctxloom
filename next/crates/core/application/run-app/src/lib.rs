@@ -11,6 +11,6 @@ mod driving;
 mod facts;
 
 pub use desk::{Desk, Settled, Unasked};
-pub use driving::{way_of, Driving, Hold, Judged, Reading, Setting};
+pub use driving::{way_of, Driving, Judged, Reading, Setting};
 pub use facts::{timestamp, Facts};
 pub use worker_rules::session_of;

@@ -1185,6 +1185,11 @@ fn brought_of(host: &Host<'_>, order: &Order, held: &super::asked::Held) -> Opti
     })
 }
 
+/// What is brought, in the cell that the surroundings read it from at the launch: this one is filled already.
+fn brought_cell(brought: Brought) -> Arc<std::sync::OnceLock<Brought>> {
+    Arc::new(std::sync::OnceLock::from(brought))
+}
+
 /// The body of this run's agent, on what the host has: Claude's adapter, the real launcher and ending, the door's record.
 pub(super) fn make_body(
     host: &Host<'_>,
@@ -1533,15 +1538,8 @@ async fn go(args: Args, host: Host<'_>) -> Result<Ended, Failure> {
     let address: DoorAddress = door.address();
 
     let record = gathered(&host, &facts, &tail, &desk, &args.run);
-    let brought = brought_of(&host, &order, &held);
-    let body = make_body(
-        &host,
-        args.at,
-        args.one_off,
-        record,
-        &door,
-        brought.map(|brought| Arc::new(std::sync::OnceLock::from(brought))),
-    );
+    let brought = brought_of(&host, &order, &held).map(brought_cell);
+    let body = make_body(&host, args.at, args.one_off, record, &door, brought);
     // What the agent's hooks report is read by the program's adapter, and told to the body: a terminal's turns are known by it alone.
     let _ = hooks.set(body_hooks(&host, &args, &order, &body, &app, &held).await);
     let signalled = Arc::new(std::sync::Mutex::new(None));

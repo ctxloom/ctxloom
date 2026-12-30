@@ -41,6 +41,14 @@ impl Clock for TestClock {
     }
 }
 
+/// The store that refuses a fact `refusals` times, and then takes it.
+async fn busy_until(tries: &AtomicUsize, refusals: usize) -> Result<(), String> {
+    match tries.fetch_add(1, Ordering::SeqCst) < refusals {
+        true => Err("busy".to_owned()),
+        false => Ok(()),
+    }
+}
+
 async fn facts(name: &str) -> (TestDir, Arc<Facts>, Arc<TestClock>) {
     let dir = TestDir::new(name);
     let store = Arc::new(SqliteStore::over(
@@ -84,20 +92,7 @@ async fn a_fact_that_the_store_refuses_is_told_again_until_it_is_taken() {
     let tries = Arc::new(AtomicUsize::new(0));
     let told = {
         let (facts, tries) = (Arc::clone(&facts), Arc::clone(&tries));
-        tokio::spawn(async move {
-            facts
-                .until_taken(|| {
-                    let n = tries.fetch_add(1, Ordering::SeqCst);
-                    async move {
-                        if n < 3 {
-                            Err("busy".to_owned())
-                        } else {
-                            Ok(())
-                        }
-                    }
-                })
-                .await
-        })
+        tokio::spawn(async move { facts.until_taken(|| busy_until(&tries, 3)).await })
     };
     assert!(passing(&clock, told).await.is_ok());
     assert_eq!(tries.load(Ordering::SeqCst), 4);
@@ -118,14 +113,7 @@ async fn a_fact_that_waits_to_be_taken_holds_back_those_after_it() {
             facts
                 .until_taken(|| {
                     seen.lock().unwrap().push("first");
-                    let n = tries.fetch_add(1, Ordering::SeqCst);
-                    async move {
-                        if n < 2 {
-                            Err("busy".to_owned())
-                        } else {
-                            Ok(())
-                        }
-                    }
+                    busy_until(&tries, 2)
                 })
                 .await
         })

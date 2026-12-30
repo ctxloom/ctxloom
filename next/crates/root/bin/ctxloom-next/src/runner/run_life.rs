@@ -31,7 +31,7 @@ use angzarr_embedded_host::{App, TokioSpawn, TokioTime};
 use angzarr_embedded_serve::{edge, reads, ServedApp};
 use angzarr_store_sqlite::{connect, SqliteStore};
 use run_app::default_agent_driver::DefaultAgentDriver;
-use run_app::{Desk, Driving, Facts, Hold, Reading, Setting};
+use run_app::{Desk, Driving, Facts, Reading, Setting};
 use run_v2::default_run::DefaultRun;
 use run_v2::domain::{
     BeginRun, EndRun, PostMessage, RecordAskAnswered, RunClient, RunEvent, RunRoot, StopRun,
@@ -50,6 +50,8 @@ use super::store;
 use crate::error::{boxed, Failure, NextError};
 
 type Shop = App<Arc<SqliteStore>>;
+/// The hold of the agent as the reactor and the process have it: filled once.
+type Cell = Arc<OnceLock<Arc<Driving>>>;
 
 /// How long an ask of the agent waits for an answer before the run declines it: five minutes, a setting of the program `[inferred]`.
 pub const ASK_WAIT: Duration = Duration::from_secs(300);
@@ -369,7 +371,7 @@ struct Opened {
 async fn open_store(
     host: &Host<'_>,
     params: &Params,
-    hold: &Hold,
+    hold: &Cell,
     act_on_stop: Arc<dyn Fn() + Send + Sync>,
 ) -> Result<Opened, Failure> {
     let worker = WorkerName::from(params.session.as_str());
@@ -389,7 +391,7 @@ async fn open_store(
     run_app::register_agent_driver(
         &mut registry,
         DefaultAgentDriver {
-            driving: hold.clone(),
+            driving: Arc::clone(hold),
         },
     )
     .map_err(|e| failed("the agent-driver", e))?;
@@ -525,6 +527,144 @@ fn turn_running(events: &[RunEvent]) -> bool {
         .unwrap_or(false)
 }
 
+/// A run that was begun and has not ended, found by a runner that did not begin it: its agent may still run, and is ended, with all it
+/// started, first; the turn that it had is cut; the run is lost.
+async fn settle_lost(
+    host: &Host<'_>,
+    params: &Params,
+    facts: &Facts,
+    earlier: &[RunEvent],
+) -> Result<(), Failure> {
+    let worker = WorkerName::from(params.session.as_str());
+    let home = host.places.worker_home(&worker).map_err(boxed)?;
+    leftovers(host)
+        .end_all(&home, LEFTOVER_GRACE)
+        .map_err(|e| match e {
+            worker_runner::Leftover::CannotEnd(cannot) => boxed(NextError::OldAgentRuns {
+                worker: params.session.clone(),
+                place: format!("process {} on this machine", cannot.pid),
+                why: cannot.ext_err_txt,
+            }),
+            other => failed("the agent of the runner before", other),
+        })?;
+    facts
+        .lost(turn_running(earlier))
+        .await
+        .map_err(|e| failed("the end of the run", e))
+}
+
+/// The agent's door and the hold of the agent: what the reactor `agent-driver` acts with, and the door that the agent calls back.
+async fn assemble(
+    host: &Host<'_>,
+    params: &Params,
+    opened: &Arc<Opened>,
+    facts: &Arc<Facts>,
+    asks: &Arc<GrpcAsks>,
+    (hold, act): (&Cell, &Cell),
+    begins: bool,
+) -> Result<(Arc<Driving>, Arc<door_grpc::RunningDoor>), Failure> {
+    let fs = Arc::clone(&host.fs);
+    let runtime = tokio::runtime::Handle::current();
+    let desk = Arc::new(Desk::new(
+        RunClient::new(Arc::clone(&opened.app)),
+        Arc::clone(facts),
+        Arc::clone(&host.seams.clock),
+        params.ask_wait,
+        runtime.clone(),
+    ));
+    let asks_door: Arc<dyn RunnerAsks> = asks.clone();
+    let keeper = Arc::new(RunDoor::new(asks_door, Arc::clone(&desk)));
+    let entropy = os_entropy(Arc::clone(&fs))().map_err(|e| failed("the door's key", e))?;
+    let door = door_grpc::open(
+        keeper,
+        door_grpc::DoorSetup::new(entropy, SystemTime::now()),
+    )
+    .await
+    .map_err(boxed)?;
+    let address: DoorAddress = door.address();
+    let door = Arc::new(door);
+
+    // What the launch brings is read when the run begins and is the launch's own: the agent is given what was read and compared.
+    let brought = Arc::new(OnceLock::new());
+    let body = make_body(
+        host,
+        WorkerAt::Pipes,
+        true,
+        facts.clone(),
+        &door,
+        Some(Arc::clone(&brought)),
+    );
+    let reader = Reader {
+        fs,
+        places: crate::real::library_places(host.env, &params.library_home),
+        trusted: params.trusted,
+        brought,
+    };
+    let driving = Arc::new(
+        Driving::new(
+            body,
+            Arc::clone(facts),
+            desk,
+            Setting {
+                worker: WorkerName::from(params.session.as_str()),
+                at: WorkerAt::Pipes,
+                door: address,
+                grace: GRACE,
+                ask_wait: params.ask_wait,
+                trusted: params.trusted,
+            },
+            runtime,
+        )
+        .reading(Arc::new(reader)),
+    );
+    if begins {
+        // Set before the run is begun: the reactor runs as soon as the event is recorded.
+        driving.began();
+    }
+    let _ = hold.set(Arc::clone(&driving));
+    let _ = act.set(Arc::clone(&driving));
+    Ok((driving, door))
+}
+
+/// A hang-up, Ctrl-C or a terminate is a stop. It is recorded, and the agent is ended at once whether or not the record takes it: a
+/// disk with no room never keeps an agent running. The signal is told in `signalled`.
+fn stop_on_signals(
+    opened: &Opened,
+    run: &str,
+    driving: &Arc<Driving>,
+    signalled: &Arc<std::sync::Mutex<Option<i32>>>,
+) -> Result<tokio::task::JoinHandle<()>, Failure> {
+    use tokio::signal::unix::SignalKind;
+    let heard = signal_heard(&[
+        SignalKind::hangup(),
+        SignalKind::interrupt(),
+        SignalKind::terminate(),
+    ])?;
+    let (client, run, driving, signalled) = (
+        RunClient::new(Arc::clone(&opened.app)),
+        run.to_owned(),
+        Arc::clone(driving),
+        Arc::clone(signalled),
+    );
+    Ok(tokio::spawn(async move {
+        let Some(number) = heard.await else { return };
+        *signalled
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(number);
+        let id = uuid::Uuid::new_v5(
+            &uuid::Uuid::NAMESPACE_OID,
+            format!("{run}/signal").as_bytes(),
+        );
+        let recorded = client
+            .stop_run(RunRoot::of(Uuid::from_bytes(worker_rules::run_root(&run))))
+            .send(Uuid::from_bytes(*id.as_bytes()), WITHIN)
+            .await;
+        if recorded.is_err() {
+            driving.end(Ending::Stopped);
+        }
+    }))
+}
+
 /// The run's life, to its answer. `refused` comes when the session says that the start was refused: a run that never began is then no
 /// run to wait for.
 pub async fn serve(
@@ -544,10 +684,9 @@ pub async fn serve(
         params.record.clone(),
         params.session.clone(),
     ));
-    let runtime = tokio::runtime::Handle::current();
-    let hold = Hold::default();
+    let hold = Arc::new(OnceLock::new());
     // A stop that cannot be recorded acts all the same: what it acts with is filled in once the agent's hold is made.
-    let act = Arc::new(OnceLock::<Arc<Driving>>::new());
+    let act = Cell::default();
     let acting = Arc::clone(&act);
     let opened = Arc::new(
         open_store(
@@ -574,122 +713,23 @@ pub async fn serve(
     let finished = earlier.iter().any(|e| matches!(e, RunEvent::RunEnded(_)));
     let lost = !finished && earlier.iter().any(|e| matches!(e, RunEvent::RunBegun(_)));
     if lost {
-        // Its agent may still run: it is ended, with all it started, first. Its turn is cut, and the run is lost.
-        let home = host.places.worker_home(&worker).map_err(boxed)?;
-        leftovers(&host)
-            .end_all(&home, LEFTOVER_GRACE)
-            .map_err(|e| match e {
-                worker_runner::Leftover::CannotEnd(cannot) => boxed(NextError::OldAgentRuns {
-                    worker: params.session.clone(),
-                    place: format!("process {} on this machine", cannot.pid),
-                    why: cannot.ext_err_txt,
-                }),
-                other => failed("the agent of the runner before", other),
-            })?;
-        facts
-            .lost(turn_running(&earlier))
-            .await
-            .map_err(|e| failed("the end of the run", e))?;
+        settle_lost(&host, &params, &facts, &earlier).await?;
     }
 
-    let desk = Arc::new(Desk::new(
-        RunClient::new(Arc::clone(&opened.app)),
-        Arc::clone(&facts),
-        Arc::clone(&host.seams.clock),
-        params.ask_wait,
-        runtime.clone(),
-    ));
-    let asks_door: Arc<dyn RunnerAsks> = asks.clone();
-    let keeper = Arc::new(RunDoor::new(asks_door, Arc::clone(&desk)));
-    let entropy = os_entropy(Arc::clone(&fs))().map_err(|e| failed("the door's key", e))?;
-    let door = door_grpc::open(
-        keeper,
-        door_grpc::DoorSetup::new(entropy, SystemTime::now()),
-    )
-    .await
-    .map_err(boxed)?;
-    let address: DoorAddress = door.address();
-    let door = Arc::new(door);
-
-    // What the launch brings is read when the run begins and is the launch's own: the agent is given what was read and compared.
-    let brought = Arc::new(OnceLock::new());
-    let body = make_body(
+    let (driving, door) = assemble(
         &host,
-        WorkerAt::Pipes,
-        true,
-        facts.clone(),
-        &door,
-        Some(Arc::clone(&brought)),
-    );
-    let reader = Reader {
-        fs: Arc::clone(&fs),
-        places: crate::real::library_places(host.env, &params.library_home),
-        trusted: params.trusted,
-        brought,
-    };
-    let driving = Arc::new(
-        Driving::new(
-            body,
-            Arc::clone(&facts),
-            Arc::clone(&desk),
-            Setting {
-                worker: worker.clone(),
-                at: WorkerAt::Pipes,
-                door: address,
-                grace: GRACE,
-                ask_wait: params.ask_wait,
-                trusted: params.trusted,
-            },
-            runtime,
-        )
-        .reading(Arc::new(reader)),
-    );
-    if earlier.is_empty() {
-        // Set before the run is begun: the reactor runs as soon as the event is recorded.
-        driving.began();
-    }
-    hold.fill(Arc::clone(&driving));
-    let _ = act.set(Arc::clone(&driving));
+        &params,
+        &opened,
+        &facts,
+        &asks,
+        (&hold, &act),
+        earlier.is_empty(),
+    )
+    .await?;
 
     // Hang-up, Ctrl-C and a terminate are a stop: the request ends, and so does the agent with all it started.
     let signalled = Arc::new(std::sync::Mutex::new(None));
-    let signals = {
-        use tokio::signal::unix::SignalKind;
-        let heard = signal_heard(&[
-            SignalKind::hangup(),
-            SignalKind::interrupt(),
-            SignalKind::terminate(),
-        ])?;
-        let (client, run, driving, signalled) = (
-            RunClient::new(Arc::clone(&opened.app)),
-            params.run.clone(),
-            Arc::clone(&driving),
-            Arc::clone(&signalled),
-        );
-        tokio::spawn(async move {
-            let Some(number) = heard.await else { return };
-            *signalled
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(number);
-            // At once, whether or not the record takes it: a disk with no room never keeps an agent running.
-            let recorded = client
-                .stop_run(RunRoot::of(Uuid::from_bytes(worker_rules::run_root(&run))))
-                .send(
-                    Uuid::from_bytes(
-                        *uuid::Uuid::new_v5(
-                            &uuid::Uuid::NAMESPACE_OID,
-                            format!("{run}/signal").as_bytes(),
-                        )
-                        .as_bytes(),
-                    ),
-                    WITHIN,
-                )
-                .await;
-            if recorded.is_err() {
-                driving.end(Ending::Stopped);
-            }
-        })
-    };
+    let signals = stop_on_signals(&opened, &params.run, &driving, &signalled)?;
 
     let (over_tx, over_rx) = tokio::sync::watch::channel(false);
     let attached = (!finished && !lost).then(|| {

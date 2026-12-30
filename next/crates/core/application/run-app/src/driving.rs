@@ -15,22 +15,6 @@ use worker_rules::Way;
 
 use crate::{Desk, Facts};
 
-/// The hold of the agent as the reactor has it, filled once the run's App is up: the reactor is registered before the App starts, and
-/// the facts that the body tells are sent through the App. Cloned, it is the same hold.
-#[derive(Clone, Default)]
-pub struct Hold(Arc<OnceLock<Arc<Driving>>>);
-
-impl Hold {
-    /// Says what the process has. Once; a later call is ignored.
-    pub fn fill(&self, driving: Arc<Driving>) {
-        let _ = self.0.set(driving);
-    }
-
-    pub(crate) fn get(&self) -> Option<&Arc<Driving>> {
-        self.0.get()
-    }
-}
-
 /// What the runner reads of the launch before the program is started: the entries of servers, which are not in the event since one can hold
 /// a secret, compared with those that were judged by the content id.
 pub trait Reading: Send + Sync {

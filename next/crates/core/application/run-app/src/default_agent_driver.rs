@@ -2,7 +2,7 @@
 //! returns, and what comes of it arrives later as a fact (the body's own report, `Facts`). A stop is therefore never behind a text that
 //! hangs. It acts only in the process that began the run, so that a repeat in another one does nothing.
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use angzarr_embedded::Timestamp;
 use run_v2::domain::{
@@ -13,11 +13,13 @@ use worker_ports::{HandOver, MessageId, NotGiven};
 
 use crate::domain::*;
 use crate::driving::way_of;
-use crate::{Driving, Hold};
+use crate::Driving;
 
 #[derive(Clone, Default)]
 pub struct DefaultAgentDriver {
-    pub driving: Hold,
+    /// The page's one private state: the hold of the agent, filled once the run's App is up (the reactor is registered before the App
+    /// starts, and the facts that the body tells are sent through the App). A clone of it is the same hold.
+    pub driving: Arc<OnceLock<Arc<Driving>>>,
 }
 
 type Said = Result<Outputs<AgentDriverSends>, Bug>;

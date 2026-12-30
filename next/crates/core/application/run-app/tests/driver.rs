@@ -18,7 +18,7 @@ use angzarr_embedded::{Payload as _, Registry};
 use angzarr_embedded_host::{App, TokioSpawn, TokioTime};
 use angzarr_store_sqlite::{connect, SqliteStore};
 use run_app::default_agent_driver::DefaultAgentDriver;
-use run_app::{Desk, Driving, Facts, Hold, Setting};
+use run_app::{Desk, Driving, Facts, Setting};
 use run_v2::default_run::DefaultRun;
 use run_v2::domain::{AskHow, RunClient, RunEvent, RunRoot};
 use test_dir::TestDir;
@@ -242,7 +242,7 @@ async fn rig_reading(name: &str, began: bool, reading: Option<Arc<dyn run_app::R
             .await
             .expect("the store opens"),
     ));
-    let cell = Hold::default();
+    let cell = Arc::new(std::sync::OnceLock::new());
     let mut registry = Registry::new();
     run_v2::register_run(&mut registry, DefaultRun::default).expect("registered");
     run_app::register_agent_driver(
@@ -301,7 +301,7 @@ async fn rig_reading(name: &str, began: bool, reading: Option<Arc<dyn run_app::R
     if began {
         driving.began();
     }
-    cell.fill(Arc::clone(&driving));
+    let _ = cell.set(Arc::clone(&driving));
     Rig {
         _dir: dir,
         app,

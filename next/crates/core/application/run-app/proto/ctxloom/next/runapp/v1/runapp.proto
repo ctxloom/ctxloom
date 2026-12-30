@@ -23,6 +23,7 @@ message ToDaemon {
     ctxloom.next.run.v2.ModelChosen model_chosen = 5;
     ctxloom.next.run.v2.TurnStarted turn_started = 6;
     ctxloom.next.run.v2.RunEnded run_ended = 7;
+    ctxloom.next.run.v2.RunBegun run_begun = 8;
   }
   message Sends {
     ctxloom.next.session.v1.RecordRunStarted record_run_started = 1;
@@ -31,6 +32,7 @@ message ToDaemon {
     ctxloom.next.session.v1.RecordModelChosen record_model_chosen = 4;
     ctxloom.next.session.v1.RecordFirstWords record_first_words = 5;
     ctxloom.next.session.v1.RecordRunEnded record_run_ended = 6;
+    ctxloom.next.session.v1.RecordRunTakenOver record_run_taken_over = 7;
   }
 }
 

@@ -2,12 +2,14 @@
 //! event was recorded (it can be told hours later). It sees the event alone; what it sends stands in the event.
 
 use run_v2::domain::{
-    AgentStarted, ModelChosen, RunEnded, RunPrepared, TitleMade, TurnEnded, TurnStarted,
+    AgentStarted, ModelChosen, RunBegun, RunEnded, RunPrepared, TitleMade, TookOver, TurnEnded,
+    TurnStarted,
 };
 use session::domain::{
     RecordFirstWords, RecordMessagesSettled, RecordModelChosen, RecordRunEnded, RecordRunStarted,
-    RecordTitle, SessionRoot, TitleBy,
+    RecordRunTakenOver, RecordTitle, SessionRoot, TitleBy,
 };
+use words_v2::domain::Setup;
 
 use crate::domain::*;
 use crate::session_of;
@@ -27,6 +29,28 @@ pub fn started(event: &AgentStarted) -> RecordRunStarted {
         run: event.run.clone(),
         conversation: event.conversation.clone(),
     }
+}
+
+/// The fact that a run goes on in the process of the one before it, after the person typed a clear: what the new session is opened with if
+/// it is not open, and what the run holds, by content id. None for a run that began by a launch.
+pub fn taken_over(event: &RunBegun) -> Option<RecordRunTakenOver> {
+    if event.took_over == TookOver::default() {
+        return None;
+    }
+    let launch = &event.launch;
+    Some(RecordRunTakenOver {
+        run: launch.run.clone(),
+        conversation: event.took_over.conversation.clone(),
+        guidance: launch.guidance.iter().map(|g| g.id.clone()).collect(),
+        opening: launch.opening.clone(),
+        setup: Setup {
+            program: launch.program.clone(),
+            model: launch.model.clone(),
+            effort: launch.effort.clone(),
+            permissions: launch.permissions.clone(),
+            project_gave: launch.project_gave.clone(),
+        },
+    })
 }
 
 /// The fact that these messages are done with, or none if there are none.
@@ -58,6 +82,17 @@ pub fn ended(event: &RunEnded, when: angzarr_embedded::Timestamp) -> RecordRunEn
 }
 
 impl ToDaemon for DefaultToDaemon {
+    fn run_begun(
+        &self,
+        event: &RunBegun,
+        _: &PolicyContext,
+    ) -> Result<Outputs<ToDaemonSends>, Bug> {
+        Ok(match taken_over(event) {
+            Some(fact) => Outputs::new().send_to(root_of(&event.launch.run), fact),
+            None => Outputs::new(),
+        })
+    }
+
     fn agent_started(
         &self,
         event: &AgentStarted,

@@ -124,7 +124,15 @@ impl TerminalRunner {
             self.runtime.block_on(runner::serve(params, host, refusal))
         });
         match ended {
-            Ok(done) => Ok(runner::one_off_end::end_of(&order.run, &done)),
+            Ok(done) => {
+                if !done.told {
+                    // A request has no next run to tell it later: what is left is in its run's own store.
+                    eprintln!(
+                        "the daemon is away: the record of this run is kept in its own store, and is not told to the daemon"
+                    );
+                }
+                Ok(runner::one_off_end::end_of(&order.run, &done))
+            }
             Err(failure) => Err(CliError::RunnerFailed {
                 worker: order.session,
                 ext_err_txt: format!("{} [{}]", crate::messages::say(&*failure), failure.code()),

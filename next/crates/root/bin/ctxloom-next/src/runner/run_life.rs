@@ -140,6 +140,9 @@ pub struct Done {
     pub reasons: Vec<String>,
     /// The signal that ended this process's wait, and with it the request.
     pub signalled: Option<i32>,
+    /// Whether the daemon took all that the run had to tell it, in the time that was given: a daemon that is away does not hold the
+    /// request, and what is left stays in the run's own store.
+    pub told: bool,
 }
 
 impl Done {
@@ -732,9 +735,12 @@ pub async fn serve(
     let (events, start_refused) = until_over(&opened, &params.run, &facts, refused).await?;
 
     // What the run has to tell the daemon is told, for a bound.
-    if start_refused.is_none() {
-        let _ = tokio::time::timeout(params.tell_within, opened.app.quiet()).await;
-    }
+    let told = match start_refused {
+        Some(_) => true,
+        None => tokio::time::timeout(params.tell_within, opened.app.quiet())
+            .await
+            .is_ok(),
+    };
     let _ = over_tx.send(true);
     facts.close();
     signals.abort();
@@ -757,6 +763,7 @@ pub async fn serve(
         refused: start_refused,
         reasons: facts.reasons(),
         signalled,
+        told,
     })
 }
 

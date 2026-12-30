@@ -43,6 +43,7 @@ fn done(events: Vec<RunEvent>) -> Done {
         refused: None,
         reasons: vec![],
         signalled: None,
+        told: true,
     }
 }
 

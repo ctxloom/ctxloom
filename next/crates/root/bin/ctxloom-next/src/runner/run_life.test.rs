@@ -277,6 +277,7 @@ fn session_ended(events: &[SessionEvent]) -> usize {
 async fn a_start_that_was_made_runs_the_agent_and_ends_the_session_with_the_answer() {
     let rig = Rig::new("life-way").await;
     let done = rig.serve().await;
+    assert!(done.told, "the daemon took all that the run told");
     assert_eq!(done.ending(), Some(Ending::Closed), "{:?}", done.events);
     let answer = done.answer().expect("an answer");
     assert!(!answer.is_empty(), "{:?}", done.events);
@@ -352,6 +353,8 @@ async fn the_answer_does_not_wait_for_a_daemon_that_is_away() {
     );
     assert_eq!(done.answer().as_deref(), Some("the tests pass"));
     assert_eq!(done.ending(), Some(Ending::Closed));
+    // What the daemon did not take is said, and kept: the request does not wait for it.
+    assert!(!done.told);
     drop(rig.dir);
 }
 

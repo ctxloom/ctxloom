@@ -56,19 +56,31 @@ where
     }
 }
 
-/// The daemon's projectors as ONE service of this door: the runners' coordinators run a projector whose handler is the daemon, over plain
-/// calls of the runner's (`ProjectorService.Project`, angzarr's own). The request names no projector, so what stands behind this is one
-/// handler for the events of every run, which the daemon fans out to its read models itself.
+/// The daemon's projectors as one service of this door, each a handler of its own: the runners' coordinators run a projector for each
+/// name, whose handler is the daemon, over plain calls of the runner's (`ProjectorService.Project`, angzarr's own). The request names no
+/// projector, so each call carries its name in the header [`runner_wire::PROJECTOR_HEADER`] and is routed by it; a name that is not
+/// here, or none, is refused with [`RunnerDoorError::UnknownProjector`]. Each name has its own position, kept by the runner.
 pub fn projector_service(
     builder: DoorBuilder,
-    handler: impl angzarr_embedded::angzarr_router::cpb::ProjectorService + 'static,
+    handlers: Vec<(
+        String,
+        Arc<dyn angzarr_embedded::angzarr_router::cpb::ProjectorService>,
+    )>,
 ) -> DoorBuilder {
     use angzarr_embedded::angzarr_router::cpb::{projector_service_grpc, projector_service_server};
-    let served = projector_service_server::ProjectorServiceServer::new(
-        projector_service_grpc::Server(Arc::new(handler)),
-    )
-    .max_decoding_message_size(crate::MAX_MESSAGE)
-    .max_encoding_message_size(crate::MAX_MESSAGE);
+    let routed = crate::projectors::Routed::new(
+        handlers
+            .into_iter()
+            .map(|(name, handler)| {
+                let served: Arc<dyn projector_service_server::ProjectorService> =
+                    Arc::new(projector_service_grpc::Server(handler));
+                (name, served)
+            })
+            .collect(),
+    );
+    let served = projector_service_server::ProjectorServiceServer::new(routed)
+        .max_decoding_message_size(crate::MAX_MESSAGE)
+        .max_encoding_message_size(crate::MAX_MESSAGE);
     DoorBuilder {
         server: builder.server.add_service(served),
         cert: builder.cert,

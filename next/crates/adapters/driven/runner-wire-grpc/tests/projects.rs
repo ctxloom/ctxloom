@@ -37,6 +37,8 @@ type Shop = App<Arc<SqliteStore>>;
 
 const LIMIT: Duration = Duration::from_secs(10);
 const WORKER: &str = "amber-quiet-heron";
+/// The daemon's projectors, each with a handler and a position of its own.
+const NAMES: [&str; 3] = ["worker-list", "transcript", "inbox"];
 const RUN: &str = "amber-quiet-heron.1";
 
 /// What the test does to a call that the daemon's handler has taken: it says so, and waits to be let go.
@@ -168,6 +170,7 @@ struct Rig {
     keys: Arc<RunDoorKeys>,
     door: Option<RunnersDoor>,
     view: View,
+    views: BTreeMap<String, View>,
     app: Arc<Shop>,
     counts: Counts,
 }
@@ -193,8 +196,9 @@ async fn rig(name: &str) -> Rig {
         Arc::new(move || Ok([u8::try_from(next.fetch_add(1, Ordering::SeqCst)).unwrap(); 32])),
         1,
     ));
-    let view = View::new();
-    let door = start_door(&keys, view.clone()).await;
+    let views = new_views();
+    let view = views[NAMES[0]].clone();
+    let door = start_door(&keys, &views).await;
     keys.ensure_key(WORKER, RUN).expect("a key");
     let store = Arc::new(SqliteStore::over(
         connect::to_write(&dir.path().join("run.db"), &connect::Settings::default())
@@ -216,22 +220,24 @@ async fn rig(name: &str) -> Rig {
             counts.clone(),
         )
         .expect("the policy");
-    registry
-        .described_projector(
-            descriptor(
-                "daemon-views",
-                component_descriptor::Kind::Projector(ProjectorDescriptor {
-                    input_aggregates: vec!["run".to_owned()],
-                }),
-            ),
-            GrpcProjector::new(
-                fs(),
-                dir.path().join("runners").join(format!("{RUN}.door")),
-                WORKER,
-                "daemon-views",
-            ),
-        )
-        .expect("the projector");
+    for name in NAMES {
+        registry
+            .described_projector(
+                descriptor(
+                    name,
+                    component_descriptor::Kind::Projector(ProjectorDescriptor {
+                        input_aggregates: vec!["run".to_owned()],
+                    }),
+                ),
+                GrpcProjector::new(
+                    fs(),
+                    dir.path().join("runners").join(format!("{RUN}.door")),
+                    WORKER,
+                    name,
+                ),
+            )
+            .expect("the projector");
+    }
     let app = Arc::new(
         App::builder(store, registry, TokioTime::new())
             .spawn_on(Arc::new(TokioSpawn::current()))
@@ -244,14 +250,29 @@ async fn rig(name: &str) -> Rig {
         keys,
         door: Some(door),
         view,
+        views,
         app,
         counts,
     }
 }
 
-async fn start_door(keys: &Arc<RunDoorKeys>, view: View) -> RunnersDoor {
+fn new_views() -> BTreeMap<String, View> {
+    NAMES
+        .iter()
+        .map(|name| ((*name).to_owned(), View::new()))
+        .collect()
+}
+
+async fn start_door(keys: &Arc<RunDoorKeys>, views: &BTreeMap<String, View>) -> RunnersDoor {
+    let handlers = views
+        .iter()
+        .map(|(name, view)| {
+            let handler: Arc<dyn ProjectorService> = Arc::new(view.clone());
+            (name.clone(), handler)
+        })
+        .collect();
     let door = open(keys.keys(), Arc::new(Silent), SystemTime::now(), |b| {
-        projector_service(b, view)
+        projector_service(b, handlers)
     })
     .await
     .expect("a door");
@@ -286,9 +307,10 @@ impl Rig {
     }
 
     /// A daemon is back, on another port, with a handler of its own.
-    async fn daemon_back(&mut self, view: View) {
-        self.door = Some(start_door(&self.keys, view.clone()).await);
-        self.view = view;
+    async fn daemon_back(&mut self, views: BTreeMap<String, View>) {
+        self.door = Some(start_door(&self.keys, &views).await);
+        self.view = views[NAMES[0]].clone();
+        self.views = views;
     }
 
     async fn close(mut self) {
@@ -337,8 +359,8 @@ async fn a_daemon_that_is_away_is_waited_for_and_misses_nothing() {
     rig.post(2).await;
     rig.post(3).await;
     // The daemon is back, as a new process with nothing in memory: the position is the runner's, so it is told 1 and 2, not 0.
-    let back = View::new();
-    rig.daemon_back(back.clone()).await;
+    rig.daemon_back(new_views()).await;
+    let back = rig.view.clone();
     back.until_handed(2).await;
     assert_eq!(back.calls(), vec![1, 2]);
     rig.post(4).await;
@@ -372,5 +394,75 @@ async fn a_stuck_projector_holds_up_neither_the_runs_policies_nor_its_commands()
     held.release.notify_one();
     rig.view.until_handed(4).await;
     assert_eq!(rig.view.calls(), vec![0, 1, 2, 3]);
+    rig.close().await;
+}
+
+/// One projector that is held holds up neither of the others: each has its own handler and its own position in the runner.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_held_projector_holds_up_neither_of_the_others() {
+    let rig = rig("projects-own").await;
+    let held = rig.views["transcript"].held();
+    for n in 1..=3 {
+        rig.post(n).await;
+    }
+    held.reached.notified().await;
+    rig.views["worker-list"].until_handed(3).await;
+    rig.views["inbox"].until_handed(3).await;
+    assert_eq!(rig.views["worker-list"].calls(), vec![0, 1, 2]);
+    assert_eq!(rig.views["inbox"].calls(), vec![0, 1, 2]);
+    assert_eq!(
+        rig.views["transcript"].calls(),
+        vec![0],
+        "held at the first"
+    );
+    *rig.views["transcript"].block.lock().unwrap() = None;
+    held.release.notify_one();
+    rig.views["transcript"].until_handed(3).await;
+    assert_eq!(rig.views["transcript"].calls(), vec![0, 1, 2]);
+    rig.close().await;
+}
+
+/// After the daemon is started again each projector goes on from its own position: the two that were through are told only what is new,
+/// the one that was held is told everything it had not answered for.
+#[tokio::test(flavor = "multi_thread")]
+async fn each_projector_goes_on_from_its_own_position_after_the_daemon_restarts() {
+    let mut rig = rig("projects-positions").await;
+    let held = rig.views["transcript"].held();
+    rig.post(1).await;
+    rig.post(2).await;
+    held.reached.notified().await;
+    rig.views["worker-list"].until_handed(2).await;
+    rig.views["inbox"].until_handed(2).await;
+    rig.daemon_away().await;
+    rig.post(3).await;
+    rig.daemon_back(new_views()).await;
+    let back = rig.views.clone();
+    back["worker-list"].until_handed(1).await;
+    back["inbox"].until_handed(1).await;
+    back["transcript"].until_handed(3).await;
+    assert_eq!(back["worker-list"].calls(), vec![2]);
+    assert_eq!(back["inbox"].calls(), vec![2]);
+    assert_eq!(back["transcript"].calls(), vec![0, 1, 2]);
+    rig.close().await;
+}
+
+/// A call that names no projector the daemon has is refused with the door's code, and nothing is projected.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_name_that_the_door_does_not_know_is_a_coded_refusal() {
+    let rig = rig("projects-unknown").await;
+    let nobody = GrpcProjector::new(
+        fs(),
+        rig.dir.path().join("runners").join(format!("{RUN}.door")),
+        WORKER,
+        "nobody",
+    );
+    let refused = nobody
+        .project(&ProjectRequest::default(), Deadline::NONE)
+        .await
+        .expect_err("refused");
+    assert!(
+        format!("{refused:?}").contains("runner-door-unknown-projector"),
+        "{refused:?}"
+    );
     rig.close().await;
 }

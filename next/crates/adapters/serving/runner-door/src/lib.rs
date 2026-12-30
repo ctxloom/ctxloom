@@ -9,6 +9,7 @@ mod door;
 mod error;
 mod gate;
 mod keys;
+mod projectors;
 mod records;
 mod service;
 mod to_runs;
@@ -45,6 +46,9 @@ pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
         }),
         Box::new(RunnerDoorError::CannotMakeKey {
             ext_err_txt: "no entropy".into(),
+        }),
+        Box::new(RunnerDoorError::UnknownProjector {
+            name: "worker-list".into(),
         }),
         Box::new(RunnerDoorError::CannotWriteRecord {
             path: "/data/daemon/runners/a.1.door".into(),

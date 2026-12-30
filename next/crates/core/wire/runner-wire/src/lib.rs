@@ -71,6 +71,10 @@ pub fn compatible(runner: u32, daemon: u32) -> bool {
     runner == daemon
 }
 
+/// The header by which a call of the projectors' service says which of the daemon's projectors it is for: the request of angzarr's
+/// `ProjectorService` names none. The door routes by it, and a name it does not know is refused.
+pub const PROJECTOR_HEADER: &str = "x-ctxloom-projector";
+
 /// The most a message of the runners' door may be, either way: the order to a run holds its guidance whole, and a turn's text crosses whole.
 pub const MAX_MESSAGE: usize = 64 * 1024 * 1024;
 

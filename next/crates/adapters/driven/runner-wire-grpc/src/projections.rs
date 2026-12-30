@@ -22,6 +22,25 @@ use runner_wire::MAX_MESSAGE;
 
 use crate::link::Link;
 
+/// The bearer, and the name of the projector that the call is for.
+#[derive(Clone)]
+struct Naming {
+    bearer: BearerInterceptor,
+    name: tonic::metadata::MetadataValue<tonic::metadata::Ascii>,
+}
+
+impl tonic::service::Interceptor for Naming {
+    fn call(
+        &mut self,
+        mut request: tonic::Request<()>,
+    ) -> Result<tonic::Request<()>, tonic::Status> {
+        request
+            .metadata_mut()
+            .insert(runner_wire::PROJECTOR_HEADER, self.name.clone());
+        self.bearer.call(request)
+    }
+}
+
 /// The runner's way to the daemon's projector.
 #[derive(Clone)]
 pub struct GrpcProjector {
@@ -62,6 +81,9 @@ impl ProjectorService for GrpcProjector {
             let away = || unavailable(&self.name, TRANSPORT);
             let (channel, key) = self.link.channel().await.map_err(|_| away())?;
             let bearer = BearerInterceptor::new(&key.to_text()).map_err(|_| away())?;
+            let name: tonic::metadata::MetadataValue<tonic::metadata::Ascii> =
+                self.name.parse().map_err(|_| away())?;
+            let bearer = Naming { bearer, name };
             let client = projector_service_grpc::Client::new(
                 self.name.clone(),
                 ProjectorServiceClient::with_interceptor(channel, bearer)

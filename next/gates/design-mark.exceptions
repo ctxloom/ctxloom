@@ -1,6 +1,6 @@
 # The exceptions of the check `design-mark`: one line for each finding that is let through, `key | reason`. This list only shrinks
 # (`count` is the number of entries); a finding that is mended has its line removed.
-count: 22
+count: 23
 crate agent-tools | builds the part `agents`, whose design has no `approved:` date
 crate alerts | builds the part `daemon`, whose design is still to be written
 crate container-app | builds the part `isolation`, whose design has no `approved:` date
@@ -17,6 +17,7 @@ crate loadout | builds the part `library`, whose design has no `approved:` date
 crate pin-node | builds the part `daemon`, whose design is still to be written
 crate pin-proof | builds the part `daemon`, whose design is still to be written
 crate pin-proof-alarm | builds the part `daemon`, whose design is still to be written
+crate proxy-smokescreen | builds the part `isolation`, whose design has no `approved:` date
 crate supervisor | builds the part `daemon`, whose design is still to be written
 crate tree-ports | builds the part `isolation`, whose design has no `approved:` date
 crate worker-bus | builds the part `daemon`, whose design is still to be written

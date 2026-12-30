@@ -289,6 +289,41 @@ fn an_image_that_only_carries_the_labels_is_not_the_proxy_whatever_its_age() {
 }
 
 #[test]
+fn a_recorded_image_of_another_program_than_the_pin_is_not_started_and_says_what_to_run() {
+    let rig = rig();
+    let runtime = podman(&rig);
+    // The pin was raised after the image was built: the recorded image holds the old program.
+    the_proxy_image(
+        &rig,
+        &runtime,
+        "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    );
+    let failed = open(&rig, &runtime).err().unwrap();
+    assert_eq!(
+        failed,
+        WayFailure::Proxy(ProxyError::ProgramDiffers {
+            proxy: "stand-in".into(),
+            expected: PROGRAM_SHA.into(),
+            found: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb".into(),
+        })
+    );
+    assert!(runtime.state().calls.is_empty(), "nothing was made");
+}
+
+#[test]
+fn a_recorded_image_with_no_checksum_label_is_not_the_pinned_program_either() {
+    let rig = rig();
+    let runtime = podman(&rig);
+    the_proxy_image(&rig, &runtime, PROGRAM_SHA);
+    runtime.state().images[0].labels.remove(LABEL_PROXY_SHA256);
+    let failed = open(&rig, &runtime).err().unwrap();
+    assert!(
+        matches!(failed, WayFailure::Proxy(ProxyError::ProgramDiffers { .. })),
+        "{failed:?}"
+    );
+}
+
+#[test]
 fn with_no_image_recorded_a_lookalike_is_not_started_and_nothing_is_made() {
     let rig = rig();
     let runtime = podman(&rig);

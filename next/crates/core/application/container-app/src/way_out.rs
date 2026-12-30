@@ -168,7 +168,23 @@ pub fn proxy_image(
     let id = images
         .recorded(runtime.runtime(), adapter.name())?
         .ok_or_else(missing)?;
-    Ok(runtime.image(&id)?.ok_or_else(missing)?)
+    let image = runtime.image(&id)?.ok_or_else(missing)?;
+    // The id is ctxloom's, and an id fixes its labels: the one it was built with says which program it holds. A pin that was raised
+    // since leaves the old image where it is, and it is not started.
+    let expected = adapter.release().program.sha256;
+    let found = image
+        .labels
+        .get(LABEL_PROXY_SHA256)
+        .map_or("none", String::as_str);
+    if found != expected {
+        return Err(ProxyError::ProgramDiffers {
+            proxy: adapter.name().to_owned(),
+            expected: expected.to_owned(),
+            found: found.to_owned(),
+        }
+        .into());
+    }
+    Ok(image)
 }
 
 /// A number from the owner's name, to start the search for a free range at a different place for each run.

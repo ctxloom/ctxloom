@@ -41,7 +41,7 @@ flowchart LR
 | **Order** | One function sorts the chosen fragments: see "The order". |
 | **Shorten** | A fragment or command can have a distilled form, a shorter text made by a model. It is given as long as it was made from the present text; otherwise the original is given, and that is said. |
 | **Fill in** | `{{name}}` in a fragment is replaced by the profile's variable. A name without a value stays as it is written, and that is said `[inferred]`. |
-| **Check** | A profile that names a fragment, a bundle or a parent that is not there, or that brings two servers of the same name, refuses the first start of a worker and says which. A worker that goes on starts without what is missing, says so, and the person's inbox has it. A single command or skill that is not there, a tag that nothing carries, and a companion that fails are said and refuse no start. A hook that can forbid something and that the agent's program cannot carry refuses the start (AGENT-GUARD-001). |
+| **Check** | A profile that names a fragment, a bundle or a parent that is not there, or that brings two servers of the same name, refuses the first start of a worker and says which. A worker that goes on starts without what is missing, says so, and the person's inbox has it. A single command or skill that is not there, a tag that nothing carries, and a companion that fails are said and refuse no start. A hook that says `on_failure: deny` and that the agent's program cannot carry refuses the start (AGENT-GUARD-001). |
 
 In a project that is not trusted its servers, hooks, commands and skills are held back and named; a companion that the person registered herself is
 given, since registering it is her consent. The tools that a profile denies (`deny_tools`) are written into the program's settings; if the program cannot take them, that is a
@@ -88,7 +88,7 @@ register them, not to assign their bundles to profiles.
 | **For containers** | the directories that the companion needs inside, each as a finished path and writable or not, and variables with their values | at every start in a container |
 
 The companion works out the paths and values itself, for the project where it is asked; ctxloom fills in nothing. What is mounted of it, and what is refused, is told by Isolation
-(ISO-WALL-005).
+(ISO-WALL-005): directories are mounted only for a companion that the user registered in her own settings, and nothing for one that she has left out for the role.
 
 - Its bundle is called `bin-companion-` and the program's name. No other bundle may have such a name.
 - Every run is given the bundles of the registered companions that the user's settings do not leave out for its role. That setting stands in ctxloom-next's
@@ -172,7 +172,7 @@ settings, which today's program never reads.
 ## Relies on
 - **Sessions** for putting a start together by these rules (`start-maker`) and recording it. **Runs** for giving a changed item again. **Agents** for each program's form, and for naming what it cannot carry (AGENT-CARRY-001).
 - **Dependencies** for pulled bundles. **Settings and trust** for reading the configuration and holding back what an untrusted project would run.
-- **Isolation** where the agent is in a container: `.ctxloom` is read-only there, and a companion's program is mounted there, with the directories that it asks for.
+- **Isolation** where the agent is in a container: `.ctxloom` is read-only there, and a companion's program is mounted there, with the directories that it asks for if the user registered it herself.
 
 ## Decisions & Alternatives
 | Decision | Chosen | Alternatives Considered | Rationale |
@@ -180,7 +180,7 @@ settings, which today's program never reads.
 | Which roles get a companion | Said in the user's own settings of this machine, by role, in ctxloom-next's own settings; none is left out by default. Shared files may register a companion, once the project is trusted, and never say which roles get it. `init` runs the companions to register them | Profiles name them, which was decided in the belief that profiles are local; into every run, past the roles | Profiles and a project's roles are shared, and whom a companion is for differs from machine to machine. Accepted: a profile does not show all that a run is given, and the role's listing does |
 | The name of a companion's bundle | Computed: `bin-companion-{binary-name}` | The companion names it; one reserved bundle for all | Nothing to agree on, and unlikely to meet another bundle's name |
 | Where that bundle is kept | Nowhere: it is asked of the program each time it is needed | A copy, renewed at a launch | It always fits the installed program. Accepted: an update that adds a hook brings it unseen; without the program there is no bundle |
-| What it brings | Everything it holds, hooks and servers too, each shown in the role, which can leave any out | Guidance only | Registering a companion is the consent |
+| What it brings | Everything it holds, hooks and servers too, each shown in the role, which can leave any out | Guidance only | Registering a companion is the consent. For the directories that it asks for in a container only the user's own registering is (Isolation) |
 | How a companion says what it needs in a container | In the document that it prints at each start: finished paths, writable or not, and variables, worked out by itself | Paths with places that ctxloom fills in; its documentation, by which the user adds a directory | ctxloom knows nothing special of any companion |
 | A written or pulled bundle whose name begins with `bin-companion-` | Refused | Allowed | It could pass for a companion's and bring hooks. Accepted: whoever uses such a name must change it |
 | The bundle of a program named `ctxloom-companion-<name>` | `bin-companion-<name>` | The full program name | The word stands there once |

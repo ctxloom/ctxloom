@@ -55,7 +55,7 @@ A **one-off request in a container**, with Claude Code and podman: `ctxloom run 
 - the check before a start, and the steps under "A one-off request in a container"
 - the worktree, version control's directory and the protected files, as told below
 - a fresh home that goes afterwards, the person's own Claude plugins, a token, the name for commits
-- the registered companions: their programs, their hooks and servers, and the directories and variables that they ask for
+- the registered companions that the person has not left out for the role: their programs, their hooks and servers, and what they ask for
 - the closed network with smokescreen, and the whole internet through it
 - two commands: `ctxloom run` with `--one-shot`, and `ctxloom container build`
 
@@ -64,10 +64,11 @@ A **one-off request in a container**, with Claude Code and podman: `ctxloom run 
   program in the container
 - a worker of the person's own, children, resuming
 - directories and ports that the user adds, and a list of sites
-- docker, and opencode
+- docker, opencode, and the setting for another proxy
 - an ask for a change of a protected file
 
-Since nothing inside can ask, what the role's permissions do not allow is declined at once, and the agent goes on without it.
+Since nothing inside can ask, what the role's permissions do not allow is declined at once, and the agent goes on without it. That holds for the
+first layer; how an ask is answered later is told by Runs and Asks.
 
 ## What an agent in a container has
 | What | How | Why |
@@ -81,8 +82,8 @@ Since nothing inside can ask, what the role's permissions do not allow is declin
 | **Environment** | the token, the proxy's address, the name for version control, what else ctxloom needs, and the variables that the role and the registered companions name; nothing else | the rest of the person's environment may hold secrets |
 | **The network** | the internet, through a proxy, or only the sites on a list in the user's own settings; never a private network, and no service of the machine, ctxloom's daemon included, except the ports above | see "The way out" |
 | **The person's own plugins of the agent's program** | read-only (AGENT-PLUGIN-001); what a plugin starts, such as a language's server, has to be in the image | they are hers, for every worker |
-| **Registered companions' programs** | read-only, whichever they are; a start says if one cannot run there | their hooks and servers run inside |
-| **What a registered companion asks for** | directories, read-only or writable as it says, and variables | see "What a companion asks for" |
+| **Registered companions' programs** | read-only, whichever they are, but for those that the person has left out for the role; a start says if one cannot run there | their hooks and servers run inside |
+| **What a registered companion asks for** | variables; and directories, read-only or writable as it says, if the person registered it herself | see "What a companion asks for" |
 | **A name for version control** | the user's name and e-mail address, and no keys | agents commit; pushing is the user's, or done by a role with a token of its own |
 | **ctxloom's program** | read-only, the same build as the daemon's | hooks and tools call it, and versions cannot differ |
 | **Rights and limits** | the person's own user, without an administrator's rights; the system is read-only; for memory and processes the runtime's defaults hold | with more rights it could undo the wall |
@@ -104,8 +105,12 @@ A companion that keeps data outside the project says itself what it needs in a c
 each as a finished path and writable or not, and variables. It works them out for the project at hand; ctxloom knows nothing special of any companion. taskloom, for example, asks for
 its directory of this project, writable, and for two variables: where its data lies and the project's name.
 
-- **Registering is the yes.** Nobody is asked again, and each start lists what was mounted, with what is writable.
-- **ctxloom's own directory, and what lies above it, is refused by name.** The start goes on without it and says so.
+- **The user's own registering is the yes.** Nobody is asked again, and each start lists what was mounted, with what is writable.
+- **What only the project registers gets no directory.** A companion that stands only in the shared settings of a trusted project brings its texts, hooks and servers, and its
+  program is mounted. The directories that it asks for are mounted only once the user has registered it in her own settings; until then each start names them as not mounted.
+- **A companion that the user has left out for a role is not in that role's container at all**: neither its program nor directories nor variables.
+- **ctxloom's own directory, what lies in it and what lies above it is refused by name.** The start goes on without it and says so. A directory that does not exist is named, and the
+  start goes on without it too.
 - **A companion's hooks and servers run inside.** If the program of one is not there, the start says so. If it is a hook whose failure forbids the act
   (`on_failure: deny`, Agents), the start is refused.
 
@@ -188,15 +193,16 @@ kept: branch ctxloom/swift-otter in ~/.ctxloom-next/trees/swift-otter, 1 commit
 ```
 Everything but the answer goes to standard error. The exit code is that of a one-off request on the host.
 
-1. **Check.** Before anything is made: the container runtime, the image, the proxy's program, the token, and the role itself. Everything that is missing is
+1. **Check.** Before anything is made: the container runtime, the image, the proxy's program, the token, which is taken from the command's environment as on the host, and the role itself. Everything that is missing is
    named at once, with what to do. Nothing is built or fetched; at a terminal the build of the image is offered.
 2. **Read.** The role, the library and the trust are those of the directory where the person is, not of the worktree. The companions are asked there.
 3. **Make.** The session and the run, as on the host; then the worktree from the last commit, the closed network and the proxy.
 4. **Start.** The agent's program starts in the container, with the guidance in its system prompt and the request on its input, as on the host. The program's settings hold the
    role's permissions.
 5. **Work.** In the first layer nobody is asked: what the permissions do not allow is declined at once. A role with its prompts off needs no leave in a container.
-6. **End.** The answer goes out. Container, proxy, network and home go. The worktree goes if nothing changed in it and nothing was committed; else it stays, and
-   the command names its branch and its directory.
+6. **End.** The answer goes out. Container, proxy, network and home go. The worktree goes, and its branch with it, if nothing changed in it and nothing was
+   committed; else both stay, and the command names the branch and the directory. A file that version control ignores counts as at a worker's close (Workers): a small one outside the
+   build directories is a change; build output and larger ones are not.
 
 Closing the command or pressing Ctrl-C ends the container, by its name. What a killed command left is cleared by the next start, which finds it by ctxloom's label;
 what was committed stays.
@@ -252,7 +258,7 @@ commit.
 ## The login
 A child in a container gets a token from the daemon's environment. Which one is the person's choice for each role: the token of their plan unless the role
 says otherwise, or an API key, whose spending the provider can limit. The start says which one goes in. For Claude Code the person makes the plan's token
-with `claude setup-token`. The program's login file never enters a container. For a person's own worker the token is taken from the terminal's environment, else from the daemon's. Without a token every
+with `claude setup-token`. The program's login file never enters a container. For a person's own worker the token is taken from the terminal's environment, else from the daemon's; for a one-off request, from the environment of the command. Without a token every
 start in a container of a program that has to log in is refused, and the refusal says how to make one.
 
 **The agent can read the token**, and while the internet is open it can send it to any site. Whoever has it can use the plan, or spend the money of the API key,
@@ -288,7 +294,8 @@ prove nothing about that refusal. A name that changes where it points, and a cha
 - **It all goes together.** Proxy and networks are made and removed with the run, and carry its label, by which the runner that settles a lost run finds what a dead one left and
   removes it. While the runtime does not answer, nothing is started.
 - **A proxy that dies is started again**, and the run goes on. Until it is there the agent reaches nothing. How the agent's program gets on meanwhile, and whether it connects again, is its own
-  affair; if it fails, that is an end like any other.
+  affair; if it fails, that is an end like any other. After 3 failed starts in a row ctxloom gives up and says so, with the reason. It does not end the run for it: the agent
+  is without a connection, and ends as it ends.
 - **What stays of the connections is the proxy's own log**, as the proxy writes it. It is kept beside the run's record and goes with it. ctxloom does not translate it and has no
   command for it. An agent in a container cannot reach it, as it cannot reach the record.
 
@@ -351,7 +358,7 @@ allowed; until then it is refused. A runtime that is not supported is refused `[
 | Which token goes in | The person's choice for each role, the plan's token by default; the start says which | API keys only; the plan's token only | An API key can have a limit in money, and the plan is paid for already. Accepted: whoever takes the plan's token can use the plan until it is withdrawn |
 | A role that does not say where its agent runs | Refused, naming both places | A container; the host, as today | Neither place is chosen by accident. Accepted: a role without the entry has to be edited once |
 | How a companion that keeps data outside the project works in a container | It says itself, at each start, which directories it needs, as finished paths and writable or not, and which variables | The user adds its directory in their settings, by the companion's documentation; paths with places that ctxloom fills in; knowledge of particular companions in ctxloom; no companions inside | It has to work and must not be special. Accepted: whatever is writable can be changed from inside |
-| Who agrees to what a companion asks for | Registering it is the yes; each start lists what was mounted. ctxloom's own directory and what lies above it is refused by name, and the start goes on without | A yes of the person's to each directory | The person has registered it for its hooks and servers already. What follows: a newer version of a companion can ask for more, which the next start lists |
+| Who agrees to the directories that a companion asks for | The user, by registering it in her own settings; each start lists what was mounted. For one that only a trusted project registers they are named as not mounted. ctxloom's own directory, what lies in it and above it is refused by name, and the start goes on without | A yes of the person's to each directory; the project's registering as well | She has registered it for its hooks and servers already, and a project must not open its own wall. What follows: a newer version of a companion can ask for more, which the next start lists |
 | A companion's hook or server whose program is not in the container | The start says so; for a hook with `on_failure: deny` it is refused | Refused always; said only | Such a hook is a guard, and a guard is not lost unseen |
 | Which image a container is made from | The project's dev container, else one that ctxloom brings; the project can choose the latter. A Dockerfile or the name of an image is taken, anything else refused by name `[inferred]` | Always ctxloom's; only a Dockerfile; all of it, through a program that runs the project's commands | The project's tools are there already |
 | An image that is missing at a start | Refused, naming the command that builds it; at a terminal ctxloom offers to run it. Never built or fetched unasked | Built at the start | A start would take minutes without a word. Accepted: one more step the first time |
@@ -371,21 +378,21 @@ allowed; until then it is refused. A runtime that is not supported is refused `[
 | What a transcript shows of an agent's terminal signs | A transcript is shown without control signs; the live screen is left as it is | Stripped on the live screen too | The programs use the signs for copying. Accepted: a misled agent can put a command into the clipboard |
 | Empty stand-ins and version control inside | ctxloom excludes them from version control in that container | Left to the agent | `git add -A` would commit them. Accepted: a real new file of that name has to come by an ask |
 | What "less contained" compares | Only the host with a container. **For now**; it may be reworked | Also the directories, ports and projects that are reached | Simple, and work across projects goes on at night. Accepted: an orchestrator can reach, through a child, every project that the user trusts |
-| Companions' programs in a container | Every registered one is mounted, read-only | Installed in the image; only certain ones | The same version inside and outside, and none is special. Accepted: a companion has to be built so that it runs in any image |
+| Companions' programs in a container | Every registered one is mounted, read-only, but for those that the user has left out for the role | Installed in the image; only certain ones | The same version inside and outside, and none is special. Accepted: a companion has to be built so that it runs in any image |
 | A login for a person's own worker in a container | As for a child: a token, or the start is refused | Starting, and logging in there | One rule, and the full login never lies inside. Accepted: one step before the first worker |
 | Git's name and keys | The name and e-mail address, no keys | The keys as well; neither | A misled agent could push wherever the user can. Accepted: nothing is pushed at night unless a role has a token for it |
 | Which container runtime | Podman and docker, with the same wall; podman alone in the first layer. Podman before docker, both without administrator's rights; docker with them is tried first and then allowed; never the weaker one in place of the stronger | Podman alone for good; a setting only | Many people have docker. Rootless is the stronger wall |
 | How an added directory is mounted | Read-only, unless its entry says otherwise | Writable | The safe one is what one gets by saying nothing |
 | What of the network an agent in a container reaches | The internet, or a list of sites for a project or a role from the user's own settings; never the machine or a private network | The local network as well; closed, with a list for everybody | The programs need the internet, and hardly ever the local network, where other machines trust their neighbours. Accepted: it can send out what it can read, its token included; a server in the local network is not reached |
 | How an agent in a container reaches the internet | Through a proxy in a container of its own, on a closed network made for the run | No network, and a socket file to a proxy on the machine; the runtime's own network with rules; a filter that ctxloom writes | It holds on docker and podman alike, with what they bring, and if the proxy fails nothing is reached. Accepted: programs that know no proxy have no network; a start takes about a second more |
-| What follows for a run when its proxy dies, or the machine gets another public address | Only the proxy is started again, with the list as it is now. What the agent's program does when the network beneath it changes is not ctxloom's concern | The run ends and goes on | Nothing has to be known of any program. Accepted: open connections break, and the agent adapts or fails |
+| What follows for a run when its proxy dies, or the machine gets another public address | Only the proxy is started again, with the list as it is now; after 3 failed starts in a row ctxloom gives up and says so, and the run is not ended for it. What the agent's program does when the network beneath it changes is not ctxloom's concern | The run ends and goes on | Nothing has to be known of any program. Accepted: open connections break, and the agent adapts or fails |
 | Which proxy | smokescreen, with strict settings and nothing of ctxloom's around it. It is a setting of the user's own; an adapter for each | iron-proxy, the likely second one: it keeps the login outside the agent's container and logs each request, but it opens the encrypted traffic and so holds the login itself; one written by ctxloom | It is enough for the wall, and leaves encrypted traffic closed. Accepted: the gaps named under "The proxy", and that the token is inside |
 | Which file of smokescreen | The makers' released version 1.0.1, fixed by checksum, its origin verified, and compared once with a build of the source that was read, for each kind of processor | A build of ctxloom's own, in a repository of its own | The two are equal byte for byte on amd64, and nothing has to be kept up. Accepted: a mended version is waited for |
 | Where the daemon and the runner are | On the machine, always, also for an orchestrator in a container; the runner is reached by a socket file mounted into the agent's container | In the container; through the proxy, with an exception for the machine | Nothing on the agent's network leads to them, and the proxy needs no exception |
 | Services of the machine that listen on every address | Closed off too | Left open | They could be reached at the machine's address in the local network |
 | What stays of where an agent connected | Only the proxy's own log, as the proxy writes it, beside the run's record and gone with it; no command for it | A record in ctxloom's own words for every proxy, with a command, whose failure ends the run; events of the daemon's; measures that the proxy sends | Nothing has to be translated or watched. What follows: another proxy writes another log, and it shows where, not what was sent |
 | Where it is shown that the wall holds | In ctxloom's own tests; a start checks only that what it needs is there | A command `container check` that makes every attack; a few attacks at each start | Attacks belong in testing and not in the program that people use. What follows: a start does not notice a runtime whose wall has a hole |
-| Where a one-off request in a container works | In a worktree of its own from the last commit. It goes if nothing changed in it and nothing was committed; else it stays, and the command names branch and directory | The person's own directory; a worktree that always stays | As for every agent in a container. What follows: what is not committed is not in it, which the start says |
+| Where a one-off request in a container works | In a worktree of its own from the last commit. It goes with its branch if nothing changed in it and nothing was committed; else both stay, and the command names them | The person's own directory; a worktree that always stays | As for every agent in a container. What follows: what is not committed is not in it, which the start says |
 | What of a home stays from run to run | A worker's conversation and memory; the adapter of the agent's program names the places. A one-off request keeps neither | Nothing; the whole home | A session has to be resumed, and each program keeps these in places of its own |
 | Rights inside a container | None of an administrator's, and never the container runtime. The runtime may call the agent the administrator inside, if that name has no right | A setting for more; only runtimes that make it an ordinary user | There is no use that is worth the machine. With docker the name is what gives the files to the user, and nothing of ctxloom's is needed for it. Accepted: a few programs refuse to run under that name |
 | What an agent in a container may read of other workers | Its own record and its children's | All workers, as on the host | What other projects talk about is not its business |

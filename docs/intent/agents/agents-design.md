@@ -44,10 +44,9 @@ A role is written once, and not every program can take all of it. The start name
 `ctxloom role show` and in the run's record, beside what was left out by choice; it is one list with one form for every program. What is missing refuses no start `[inferred]`, except a guard.
 
 ### A guard
-A guard is a hook that can forbid something. If the program cannot carry it, **the start is refused**, and the refusal names the guard and the program. A
+A guard is a hook that says `on_failure: deny`, wherever it stands. If the program cannot carry it, **the start is refused**, and the refusal names the guard and the program. A
 setting of the person's own allows it for a role that it names; the start then says that the guard is not given. ctxloom cannot know what a hook's program will answer,
-so a hook counts as a guard by its place: before a tool, before a shell command, and at an ask `[inferred: the list]`. Hooks at the start and end of a turn are not counted, though some
-programs let them forbid too: most of them only add a text, and every role with such a companion would be refused.
+so its author says it; a hook that says nothing or `allow` and cannot be carried is named like the rest.
 
 **Tools that a profile denies** (`deny_tools`) are a guard too: the adapter writes them into the program's settings, and a program that cannot take them has
 lost a guard `[inferred]`. They hold in a project that is not trusted as well, since they only forbid.
@@ -63,7 +62,7 @@ promises none.
 **What a hook's own failure means is its author's to say**: `on_failure: allow` or `on_failure: deny`. A hook that crashes, is missing or takes too long then either lets the
 act pass or forbids it. If nothing is said it is `allow`, and the failure is noted. The adapter says it to the program in the program's own way, for Claude Code as
 `onFailure: "block"`. In a container the start is refused already if the program of a hook with `deny` is not inside (ISO-GUARD-001). A program that cannot be told `deny` has lost a guard `[inferred]`. In a bundle the key can stand only once today's ctxloom is gone, which
-refuses a key that it does not know; until then every hook of a bundle or profile counts as `allow` `[inferred]`.
+refuses a key that it does not know; until then every hook of a bundle or profile counts as `allow` `[inferred]`. ISO-GUARD-001 goes by the key where it stands.
 
 A hook that is written so that it cannot be given is named at the start, with the reason: a directory whose name is no moment of ctxloom's, an entry that cannot be
 read, a key in it that nothing reads, and a hook that a profile brings for one program only, under `ext`, which is not supported `[inferred]`.

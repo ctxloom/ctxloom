@@ -82,7 +82,7 @@ The agent does the thinking. ctxloom decides what it is told, where it runs and 
   written down and left for a person to repair.
 - **When it cannot be known whether a text arrived, deliver it.** So does angzarr. A repeat carries the same id and can be known by it; a message
   that is missing cannot.
-- **Refuse rather than weaken.** Isolation or trust that was asked for and is missing refuses the run. So does a hook that can forbid something and that the
+- **Refuse rather than weaken.** Isolation or trust that was asked for and is missing refuses the run. So does a hook whose failure forbids the act (`on_failure: deny`) and that the
   agent's program cannot carry, unless the user's own settings allow it for that role. A missing login
   refuses a child, which nobody could help, and every start in a container; a person's own worker on the machine starts and says so.
 - **The agent's own way first.** ctxloom uses what an agent offers before adding anything of its own.
@@ -332,7 +332,8 @@ worker's files acts on a guess.
 ### A container is the wall
 An agent in a container has a fresh home, a worktree of the project that it works on, and the directories and ports of the machine that the user's own settings add;
 nothing else of the machine, not ctxloom's record or keys either. Any directory may be added by the user, the whole home too, and the start then warns, naming what it opens. The one exception is a flag for developing ctxloom itself, off unless the person gives it at that start. A companion that keeps data outside the project says itself, at each start,
-which directories and variables it needs inside; registering it is the yes, each start lists what was mounted, and ctxloom's own directory is refused. If the container cannot be had, the run is refused, and the reason is named. The wall also holds
+which directories and variables it needs inside; the user's own registering is the yes, each start lists what was mounted, and ctxloom's own directory is refused. One that only a trusted project registers
+gets no directory, and one that the user has left out for a role is not in that role's container. If the container cannot be had, the run is refused, and the reason is named. The wall also holds
 for ctxloom's own part: a child of a contained agent is in a container too, unless the person agrees to that child (it may reach another project that the user trusts), and the project's `.ctxloom` is mounted read-only,
 so it cannot leave a hook, server or setting there for a later worker outside to run. An edit there is refused, and the
 refusal says what to do: ask the orchestrator for the change, which asks the person before making it. Letting the agent
@@ -349,7 +350,7 @@ collection and adding a worktree fail. Giving the agent a separate clone was the
 editor shows no change until the merge, and unsaved work in it is not in the worktree; a misled agent can still move a branch, remove its name, drop a stash or damage what version
 control keeps, and what was never pushed anywhere else is then lost.
 
-A one-off request in a container has such a worktree too. It goes at the end if nothing changed in it and nothing was committed; else it stays, and the command names it. A worker's
+A one-off request in a container has such a worktree too. It goes at the end, with its branch, if nothing changed in it and nothing was committed; else both stay, and the command names them. A worker's
 conversation and memory stay from run to run, and the rest of the home goes.
 
 The login is a token made for this purpose. The program's own login file stays outside: it holds more, and a copy that cannot be renewed ends a
@@ -357,7 +358,7 @@ long run. The person chooses for each role which token goes in: that of their pl
 token and send it away, until the person withdraws it.
 
 **The way out is a proxy.** Agent and proxy share a closed network made for that run, and only the proxy leads out. It lets the agent reach the internet, or only the sites that the user's
-own settings list for a project or a role; never the machine, and never a private network. If the proxy fails, nothing is reached; it is started again, and how the agent gets on meanwhile is its own affair. What stays of
+own settings list for a project or a role; never the machine, and never a private network. If the proxy fails, nothing is reached; it is started again, until 3 starts in a row have failed, and how the agent gets on meanwhile is its own affair. What stays of
 the connections is the proxy's own log, as it writes it. The proxy is a ready one, smokescreen, and which one is used is a setting of the user's own. Podman and docker hold the same wall, without administrator's
 rights. That it holds is shown by ctxloom's own tests; a start checks only that what it needs is there. iron-proxy, which keeps the login outside, was the alternative and stays a possible second proxy; it has to open the encrypted traffic.
 A proxy of ctxloom's family is wanted later, a program of its own with rules like a firewall's and a part for each agent's program that keeps the login outside. It is planned only, and nothing of it is decided.

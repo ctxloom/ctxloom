@@ -95,6 +95,43 @@ impl SessionDesk for GrpcDesk {
     }
 }
 
+impl GrpcDesk {
+    /// The rows of the session's entry in the list, as the daemon sends them, until one of them is what `wanted` asks for (or the daemon
+    /// ends them: the session has ended or its start was refused). That row, or the last one. One connection, and no retry: a command that
+    /// follows its session is made again by the command.
+    pub async fn follow_session_until(
+        &self,
+        session: &str,
+        wanted: impl Fn(&sessions::SessionRow) -> bool,
+    ) -> Result<Option<sessions::SessionRow>, CliError> {
+        let failed = |why: String| CliError::CallFailed {
+            status: "follow".to_owned(),
+            ext_err_txt: why,
+        };
+        let mut client = self.connect_sessions().await.map_err(failed)?;
+        let mut rows = client
+            .follow_session(sessions::FollowSessionRequest {
+                session: session.to_owned(),
+            })
+            .await
+            .map_err(|e| failed(e.message().to_owned()))?
+            .into_inner();
+        let mut last = None;
+        while let Some(row) = rows
+            .message()
+            .await
+            .map_err(|e| failed(e.message().to_owned()))?
+        {
+            let done = wanted(&row);
+            last = Some(row);
+            if done {
+                break;
+            }
+        }
+        Ok(last)
+    }
+}
+
 /// A call id: made once, by the command, for one call.
 pub fn new_call_id() -> String {
     uuid::Uuid::now_v7().to_string()

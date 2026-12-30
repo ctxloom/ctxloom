@@ -149,6 +149,31 @@ async fn an_ended_run_whose_runner_is_not_attached_loses_its_key_at_once() {
     assert!(!has_record(&keys));
 }
 
+/// A daemon that was away and is back: the runner has spoken to it with its key, and attaches again a moment later. The end of the run
+/// that it reports in between does not take away the key that its last deliveries need.
+#[tokio::test]
+async fn an_ended_run_whose_runner_has_spoken_and_is_not_attached_yet_keeps_its_key_until_it_has_gone(
+) {
+    let dir = TestDir::new("keys-heard");
+    let keys = keys(&dir);
+    let attached = Attached::new();
+    keys.attached_to(&attached);
+    put_record(&keys);
+    let key = key_of(&keys);
+    assert!(keys.keys().identify(&key.to_text()).is_some(), "it speaks");
+    keys.ended(RUN);
+    assert!(
+        keys.keys().identify(&key.to_text()).is_some(),
+        "its deliveries are let through"
+    );
+    assert!(has_record(&keys));
+    // It attaches, and goes: then the key goes.
+    let _runner = attach(&attached);
+    keys.detached(RUN);
+    assert!(keys.keys().identify(&key.to_text()).is_none());
+    assert!(!has_record(&keys));
+}
+
 #[tokio::test]
 async fn a_daemon_started_after_one_that_was_killed_drops_the_keys_of_the_runs_that_had_ended() {
     let dir = TestDir::new("keys-restore");

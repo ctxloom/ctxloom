@@ -100,7 +100,8 @@ impl RunDoorKeys {
 
     /// The run has ended. Its key goes on naming it, so that what its runner has yet to deliver is let through, and opens nothing else;
     /// commands to it are answered as over. A mark on the disk says so to a daemon that is started next. The key and its record go at
-    /// once if no runner is attached, and else when the runner has gone ([`RunDoorKeys::detached`]). Asked twice, it does nothing.
+    /// once if no runner is attached and none has spoken to this daemon, and else when the runner has gone ([`RunDoorKeys::detached`]).
+    /// Asked twice, it does nothing.
     pub fn ended(&self, run: &str) {
         if !self.keys.has(run) {
             return;
@@ -109,10 +110,13 @@ impl RunDoorKeys {
         let _ = self
             .fs
             .write_atomic(&self.marker(run), b"", Perms::Exact(os::Mode::PRIVATE_FILE));
-        let there = match (self.attached.get(), self.attached_as(run)) {
+        let attached = match (self.attached.get(), self.attached_as(run)) {
             (Some(attached), Some(name)) => attached.attachment(&name).is_some(),
             _ => false,
         };
+        // A runner that spoke to this daemon is alive, though it may be on its way back from the daemon that was away and not attached
+        // yet: its last deliveries need the key. It goes when the runner has gone, or at the next start of the daemon.
+        let there = attached || self.keys.was_heard(run);
         if !there {
             self.revoke(run);
         }

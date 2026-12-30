@@ -41,7 +41,18 @@ message Item {
 message Piece {
   string name = 1;
   string id = 2;
+  // The content that the id was made of, as its kind has it: guidance and a denied tool are their text; a command, a hook are the
+  // fields that the id covers and the few that the program needs besides, as a JSON object; a skill has its files instead.
   string text = 3;
+  // A skill's files, each by its path in the package: what the id was made of.
+  repeated File files = 4;
+}
+
+// One file of a skill.
+message File {
+  string path = 1;
+  bytes content = 2;
+  bool executable = 3;
 }
 
 // A server entry: by name and content id only, since an entry can hold a secret.
@@ -70,6 +81,9 @@ message Waits {
   uint32 first_retry = 4;
   uint32 longest_retry = 5;
   uint32 give_up_after = 6;
+  // How long an ask of the agent waits for an answer before the run declines it: the setting, as it was when the start was judged. Nought:
+  // the program's own default `[inferred]`.
+  uint32 ask = 7;
 }
 
 // What a run is launched with: the one large thing, whole, so that the run needs no earlier event.

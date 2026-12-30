@@ -6,7 +6,6 @@ mod brought;
 mod guidance;
 mod life;
 mod notices;
-mod one_off;
 pub mod one_off_end;
 #[allow(
     dead_code,
@@ -24,8 +23,7 @@ mod text;
 mod upgrade;
 
 pub use aside::set_aside;
-pub use life::{one_off, run, Args, Host};
-pub use one_off::end_of;
+pub use life::{run, Args, Host};
 #[allow(
     unused_imports,
     reason = "the daemon's half of a one-off request calls `serve`; nothing in this program does yet"

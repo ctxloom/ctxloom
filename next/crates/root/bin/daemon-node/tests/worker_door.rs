@@ -41,6 +41,7 @@ impl Making for Fake {
                 first_retry: 5,
                 longest_retry: 300,
                 give_up_after: 3600,
+                ask: 60,
             },
             program_titles: false,
             model_for_titles: false,
@@ -73,6 +74,7 @@ async fn core(dir: &TestDir, role_there: bool) -> NewCore {
         clock: Arc::new(clock),
         moments: Arc::new(worker_test_support::TestMoments::open(dir.path()).expect("moments")),
         files: Arc::new(worker_app::NoFiles),
+        runner_wait: Duration::from_secs(30),
         held_retry: Backoff {
             initial: SignedDuration::from_millis(50),
             multiplier: 1.6,
@@ -401,6 +403,7 @@ async fn a_call_that_is_repeated_after_the_role_is_gone_gets_the_answer_it_got()
         clock: Arc::new(worker_test_support::SharedClock::open(dir.path()).expect("a clock")),
         moments: Arc::new(worker_test_support::TestMoments::open(dir.path()).expect("moments")),
         files: Arc::new(worker_app::NoFiles),
+        runner_wait: Duration::from_secs(30),
         held_retry: Backoff {
             initial: SignedDuration::from_millis(50),
             multiplier: 1.6,

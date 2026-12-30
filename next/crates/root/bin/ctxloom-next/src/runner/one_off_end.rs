@@ -58,6 +58,7 @@ pub fn end_of(run: &str, done: &Done) -> OneOffEnd {
     } else if done.ending() == Some(Ending::AskUnanswered) {
         let asked = done.unanswered();
         OneOffHow::UnansweredAsk {
+            call: asked.as_ref().map(|a| a.call.clone()).unwrap_or_default(),
             tool: asked.as_ref().map(|a| a.tool.clone()).unwrap_or_default(),
             input: asked.map(|a| a.input).unwrap_or_default(),
         }

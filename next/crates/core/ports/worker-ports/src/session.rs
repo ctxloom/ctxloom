@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use futures::future::BoxFuture;
 use futures::stream::BoxStream;
 
+use crate::person::{Entry, EntryDetail, EntryDone, PersonFailure, Refusal, Reply};
 use crate::CallId;
 
 /// A one-off request, as the command line gives it.
@@ -65,4 +66,26 @@ pub trait SessionKeeper: Send + Sync {
 
     /// The row of `session`, once there is one and each time it changes, up to its last: from the projection, with no poll.
     fn follow(&self, session: String) -> BoxStream<'static, SessionRow>;
+
+    /// The entries of the inbox that come from the runs of the new core, oldest first; with `ended` also those that have ended. Each of
+    /// them is an ask of a run: a permission. Until the old core goes, the person's door reads this list after the old one's.
+    fn list_inbox(&self, _ended: bool) -> BoxFuture<'_, Reply<Vec<Entry>>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
+    /// One entry of that list, by its name; refused as `NoSuchEntry` when this list has none of that name.
+    fn show_entry(&self, name: String) -> BoxFuture<'_, Reply<EntryDetail>> {
+        Box::pin(async move { Err(PersonFailure::Refused(Refusal::NoSuchEntry { entry: name })) })
+    }
+
+    /// The person's answer to the ask of an entry, as the fact RecordAskAnswered to its run, under the client's call; refused as
+    /// `NoSuchEntry` when this list has none of that name. A runner that cannot be reached is told, and nothing is kept.
+    fn answer_entry(
+        &self,
+        _call: CallId,
+        name: String,
+        _answer: String,
+    ) -> BoxFuture<'_, Reply<EntryDone>> {
+        Box::pin(async move { Err(PersonFailure::Refused(Refusal::NoSuchEntry { entry: name })) })
+    }
 }

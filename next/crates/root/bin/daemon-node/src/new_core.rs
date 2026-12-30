@@ -41,6 +41,69 @@ use crate::Failure;
 
 pub(crate) type Shop = App<Arc<SqliteStore>>;
 
+/// The alarm clock, begun when the runners have had their short time to connect after a start of the daemon: what they tell on connecting
+/// (a run that began, an agent that started) is recorded first, and an alarm that falls due on that finds it. The time is waited on
+/// ctxloom's clock, from the moment of this start.
+async fn after_the_start(
+    clock: Arc<dyn worker_ports::Clock>,
+    wait: Duration,
+    alarms: angzarr_scheduler::Clock,
+    stopped: angzarr_embedded::angzarr_bus::Stop,
+) {
+    let until = clock.now().checked_add(wait).unwrap_or_else(|| clock.now());
+    tokio::select! {
+        biased;
+        () = stopped.fired() => return,
+        () = clock.sleep_until(until) => {}
+    }
+    alarms
+        .run(stopped, |e| {
+            eprintln!("session alarm clock: {e}");
+        })
+        .await;
+}
+
+/// angzarr's time as the new core has it: the moment that stamps an event is the one clock that ctxloom reads (a test moves it, and it
+/// stands at another day), so what an event says and what an alarm waits on are the same time. The pauses and the steady count are the
+/// machine's: a retry is not held until a test moves the clock.
+struct Stamped {
+    clock: Arc<dyn worker_ports::Clock>,
+    own: TokioTime,
+}
+
+impl Stamped {
+    fn new(clock: Arc<dyn worker_ports::Clock>) -> Stamped {
+        Stamped {
+            clock,
+            own: TokioTime::new(),
+        }
+    }
+}
+
+impl Time for Stamped {
+    fn sleep(&self, after: Duration) -> BoxFuture<'_, ()> {
+        self.own.sleep(after)
+    }
+
+    fn now(&self) -> Timestamp {
+        timestamp(self.clock.now())
+    }
+
+    fn steady(&self) -> Duration {
+        self.own.steady()
+    }
+
+    fn draw(&self) -> f64 {
+        self.own.draw()
+    }
+}
+
+fn timestamp(at: worker_rules::At) -> Timestamp {
+    Timestamp::UNIX_EPOCH
+        .checked_add(at.since_epoch())
+        .unwrap_or(Timestamp::UNIX_EPOCH)
+}
+
 /// Reached when the start-maker is about to read for a start that the session wants: the session is opened, the start is not made. A
 /// scenario holds or kills the daemon here.
 pub const MAKING: worker_ports::Moment = worker_ports::Moment::new("new-core-making");
@@ -70,6 +133,9 @@ pub struct NewCoreSettings {
     pub held_retry: Backoff,
     /// ctxloom's clock, which the session's alarms are waited on (a test moves it).
     pub clock: Arc<dyn worker_ports::Clock>,
+    /// The short time that the runners of the runs that live have, after a start of the daemon, to connect before an alarm of the
+    /// sessions counts.
+    pub runner_wait: Duration,
     /// The named moments of the process, which a scenario holds or kills at.
     pub moments: Arc<dyn worker_ports::Moments>,
     /// The worker's work with files: its worktree, its damaged record, the text that was agreed to.
@@ -101,9 +167,6 @@ impl NewCore {
         reason = "the daemon's composition: the one place that opens the store and hosts the application"
     )]
     pub async fn start(settings: NewCoreSettings) -> Result<NewCore, Failure> {
-        // The clock of the alarms and of the person's request is the machine's, moved as the clock given is moved.
-        let clock_of: Arc<dyn worker_ports::Clock> =
-            Arc::new(Anchored::on(Arc::clone(&settings.clock)));
         let keys = Arc::new(RunDoorKeys::new(
             Arc::clone(&settings.fs),
             settings.doors,
@@ -138,25 +201,32 @@ impl NewCore {
         )
         .await?;
         let app: Arc<Shop> = Arc::new(
-            App::builder(Arc::clone(&store), registry, TokioTime::new())
-                .spawn_on(Arc::new(TokioSpawn::current()))
-                .retry_on(settings.held_retry)
-                // What angzarr marks as an alert (an event held with its alert, a dead letter, a suspended handler) is a line of the log.
-                .on_serve_report(alerts::listener(|line| eprintln!("new core: {line}")))
-                // The session's stream is the runners' door's to serve, to this machine only.
-                .exposed(Exposure::new([("session", Reach::Loopback)]))
-                .start()
-                .await?,
+            App::builder(
+                Arc::clone(&store),
+                registry,
+                Stamped::new(Arc::clone(&settings.clock)),
+            )
+            .spawn_on(Arc::new(TokioSpawn::current()))
+            .retry_on(settings.held_retry)
+            // What angzarr marks as an alert (an event held with its alert, a dead letter, a suspended handler) is a line of the log.
+            .on_serve_report(alerts::listener(|line| eprintln!("new core: {line}")))
+            // The session's stream is the runners' door's to serve, to this machine only.
+            .exposed(Exposure::new([("session", Reach::Loopback)]))
+            .start()
+            .await?,
         );
         let (stop_all, stopped) = stop();
         let clock = alarms.clock(
             SchedulerAggregateClient::new(Arc::clone(&app)),
-            crate::ClockTime::new(Arc::clone(&clock_of)),
+            crate::ClockTime::new(Arc::clone(&settings.clock)),
         );
-        let clock_task = tokio::spawn(clock.run(stopped, |e| {
-            eprintln!("session alarm clock: {e}");
-        }));
-        let handlers = [session_views::LIST, session_views::TRANSCRIPT]
+        let clock_task = tokio::spawn(after_the_start(
+            Arc::clone(&settings.clock),
+            settings.runner_wait,
+            clock,
+            stopped,
+        ));
+        let handlers = session_views::NAMES
             .into_iter()
             .filter_map(|name| views.handler(name).map(|h| (name.to_owned(), h)))
             .collect::<Vec<_>>();
@@ -196,7 +266,7 @@ impl NewCore {
             stop: Some(stop_all),
             clock_task: Some(clock_task),
             making: settings.making,
-            clock: clock_of,
+            clock: settings.clock,
         })
     }
 
@@ -211,11 +281,11 @@ impl NewCore {
     /// What the person's door asks of it.
     pub fn keeper(&self) -> Arc<dyn SessionKeeper> {
         Arc::new(Keeper {
-            clock: Arc::clone(&self.clock),
             views: self.views.clone(),
             app: Arc::clone(&self.app),
             keys: Arc::clone(&self.keys),
             making: Arc::clone(&self.making),
+            clock: Arc::clone(&self.clock),
         })
     }
 
@@ -310,11 +380,11 @@ impl runner_wire::DaemonAnswers for NoQuestions {
 }
 
 struct Keeper {
-    clock: Arc<dyn worker_ports::Clock>,
     views: Views,
     app: Arc<Shop>,
     keys: Arc<RunDoorKeys>,
     making: Arc<dyn Making>,
+    clock: Arc<dyn worker_ports::Clock>,
 }
 
 /// The start that a worker of a person's own would want first: the reading is asked the same.
@@ -368,14 +438,6 @@ fn opening(session: &str, asked: &OpenSession, directory: &str) -> Opening {
     }
 }
 
-/// The moment of the person's request, on ctxloom's clock (the machine's, and a test's own where a test moves it): the daemon's door is the edge, where a clock may be read.
-fn now(clock: &dyn worker_ports::Clock) -> Timestamp {
-    let since = clock.now().since_epoch();
-    Timestamp::UNIX_EPOCH
-        .checked_add(since)
-        .unwrap_or(Timestamp::UNIX_EPOCH)
-}
-
 fn unavailable(why: impl std::fmt::Display) -> SessionRefusal {
     SessionRefusal::Unavailable {
         why: why.to_string(),
@@ -423,6 +485,31 @@ impl SessionKeeper for Keeper {
                 Some((row.clone(), (views, session, Some(row), done)))
             },
         ))
+    }
+
+    fn list_inbox(
+        &self,
+        ended: bool,
+    ) -> BoxFuture<'_, worker_ports::Reply<Vec<worker_ports::Entry>>> {
+        Box::pin(async move { crate::new_core_inbox::list(&self.views, ended).await })
+    }
+
+    fn show_entry(
+        &self,
+        name: String,
+    ) -> BoxFuture<'_, worker_ports::Reply<worker_ports::EntryDetail>> {
+        Box::pin(async move { crate::new_core_inbox::show(&self.views, name).await })
+    }
+
+    fn answer_entry(
+        &self,
+        call: CallId,
+        name: String,
+        answer: String,
+    ) -> BoxFuture<'_, worker_ports::Reply<worker_ports::EntryDone>> {
+        Box::pin(async move {
+            crate::new_core_inbox::answer(&self.views, &self.app, &call, name, answer).await
+        })
     }
 
     fn open_session(
@@ -480,7 +567,7 @@ impl SessionKeeper for Keeper {
                     text: asked.text,
                     urgency: Urgency::Wake,
                     from: "you".to_owned(),
-                    accepted: now(self.clock.as_ref()),
+                    accepted: timestamp(self.clock.now()),
                     may_wake: true,
                 }])
                 .yes(false)
@@ -622,52 +709,6 @@ impl Making for Staged {
         self.inner.admit(wanted)
     }
 }
-
-/// ctxloom's clock as the new core reads it: starting from the machine's own time, and moving as the clock given moves. The events of the
-/// new core are stamped by the machine (angzarr's own time), and the alarms that follow from them are waited on this clock: a test's clock,
-/// which stands at another day, must not make every alarm due at once. A clock that is the machine's own is read as it is.
-pub struct Anchored {
-    clock: Arc<dyn worker_ports::Clock>,
-    /// The machine's time and the clock's, read together once.
-    base: (Duration, worker_rules::At),
-}
-
-impl Anchored {
-    pub fn on(clock: Arc<dyn worker_ports::Clock>) -> Anchored {
-        let machine = SystemTime::now()
-            .duration_since(SystemTime::UNIX_EPOCH)
-            .unwrap_or_default();
-        let base = (machine, clock.now());
-        Anchored { clock, base }
-    }
-
-    /// The clock's own moment of the time `at` on this clock.
-    fn of(&self, at: worker_rules::At) -> worker_rules::At {
-        let (machine, start) = self.base;
-        let since = at.since_epoch().saturating_sub(machine);
-        start.checked_add(since).unwrap_or(start)
-    }
-}
-
-impl worker_ports::Clock for Anchored {
-    fn now(&self) -> worker_rules::At {
-        let (machine, start) = self.base;
-        let moved = self
-            .clock
-            .now()
-            .since_epoch()
-            .saturating_sub(start.since_epoch());
-        worker_rules::At::from_unix(machine + moved)
-    }
-
-    fn sleep_until(&self, at: worker_rules::At) -> BoxFuture<'_, ()> {
-        self.clock.sleep_until(self.of(at))
-    }
-}
-
-#[cfg(test)]
-#[path = "anchored.test.rs"]
-mod anchored_tests;
 
 /// The files of the workers: the moments are reached around the making of a worktree, where a kill leaves it made and not recorded.
 struct StagedFiles {

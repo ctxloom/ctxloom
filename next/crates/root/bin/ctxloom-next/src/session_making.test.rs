@@ -71,6 +71,16 @@ fn project(root: &Path) -> std::path::PathBuf {
         "bundles: [project]\ndeny_tools: [Bash, \"WebFetch\"]\n",
     );
     put(&bundle.join("fragments/tone.md"), "TONE-TEXT\n");
+    put(&bundle.join("prompts/greet.md"), "GREET-TEXT\n");
+    put(
+        &bundle.join("skills/tidy/SKILL.md"),
+        "---\nname: tidy\ndescription: tidies\n---\nTIDY\n",
+    );
+    put(&bundle.join("skills/tidy/run.sh"), "echo tidy\n");
+    put(
+        &bundle.join("hooks/pre_shell/check.yaml"),
+        "command: guard-command\nargs: [--fast]\n",
+    );
     put(
         &bundle.join("mcp/search.yaml"),
         &format!("command: search\nenv:\n  TOKEN: {SECRET}\nheaders:\n  Authorization: {SECRET}\n"),
@@ -111,6 +121,94 @@ fn a_role_of_the_library_is_read_into_a_launch_with_its_guidance_and_no_text_of_
     // that carries a launch is made from these.
     let launch = session_app::making::compose(&wanted(&project, "scribe"), admission);
     assert!(!format!("{launch:?}").contains(SECRET));
+}
+
+/// The person's yes to the project, as `project trust` keeps it.
+fn trust(root: &Path, project: &Path) {
+    let fs: Arc<dyn Fs> =
+        Arc::new(file_system::Os::new(os::host(), std::path::Path::new("/")).expect("fs"));
+    let env = EnvSnapshot::of([("HOME", "/nonexistent")]);
+    let libraries = libraries_of(&fs, &env, "");
+    let shown = libraries
+        .shown(project, &libraries.home_for(""))
+        .expect("read")
+        .expect("a project");
+    worker_config::trust_project(fs.as_ref(), &root.join("data"), &shown.app, &shown.digest)
+        .expect("kept");
+}
+
+#[test]
+fn the_commands_skills_and_hooks_of_a_trusted_project_stand_in_the_launch_whole_each_with_its_content_id(
+) {
+    let dir = TestDir::new("session-making-whole");
+    let project = project(dir.path());
+    std::fs::create_dir_all(dir.path().join("data")).unwrap();
+    trust(dir.path(), &project);
+    let admission = making(dir.path())
+        .admit(&wanted(&project, "scribe"))
+        .expect("admitted");
+    let launch = session_app::making::compose(&wanted(&project, "scribe"), admission);
+    assert!(launch.trusted);
+    assert_eq!(launch.commands.len(), 1);
+    assert!(launch.commands[0].text.contains("GREET-TEXT"));
+    assert!(!launch.commands[0].id.is_empty());
+    assert_eq!(launch.skills.len(), 1);
+    let files: Vec<&str> = launch.skills[0]
+        .files
+        .iter()
+        .map(|f| f.path.as_str())
+        .collect();
+    assert_eq!(files, ["SKILL.md", "run.sh"], "a skill with all its files");
+    assert_eq!(launch.hooks.len(), 1);
+    assert!(launch.hooks[0].text.contains("guard-command"));
+    // What stands in the start is what its ids say, by the functions that the runner checks them with.
+    assert!(crate::start_pieces::to_command(&launch.commands[0]).is_ok());
+    assert!(crate::start_pieces::to_skill("tidy", &launch.skills[0]).is_ok());
+    assert!(crate::start_pieces::to_hook(&launch.hooks[0]).is_ok());
+    // A server is still a name and a content id, and its entry is in no piece.
+    assert_eq!(launch.servers.len(), 1);
+    assert!(!format!("{launch:?}").contains(SECRET));
+}
+
+#[test]
+fn a_start_that_holds_a_text_over_the_limit_or_is_over_it_whole_is_refused_naming_what_is_large() {
+    let dir = TestDir::new("session-making-limits");
+    let project = project(dir.path());
+    std::fs::create_dir_all(dir.path().join("data")).unwrap();
+    trust(dir.path(), &project);
+    let bundle = project.join(".ctxloom/content/bundles/v2/project");
+    // One text over the limit of a text.
+    put(
+        &bundle.join("prompts/huge.md"),
+        &"x".repeat(runner_wire::limits::TEXT_LIMIT + 1),
+    );
+    let refused = making(dir.path())
+        .admit(&wanted(&project, "scribe"))
+        .expect_err("refused");
+    let Refused::Other { detail } = refused else {
+        panic!("{refused:?}")
+    };
+    assert!(detail.starts_with("too-large"), "{detail}");
+    assert!(detail.contains("huge"), "{detail}");
+    std::fs::remove_file(bundle.join("prompts/huge.md")).unwrap();
+    // Many files, each under the limit of a text, and all of them over the limit of a whole start.
+    for n in 0..=(START_LIMIT / (400 * 1024)) {
+        std::fs::write(
+            bundle.join(format!("skills/tidy/part-{n}.bin")),
+            vec![7u8; 400 * 1024],
+        )
+        .unwrap();
+    }
+    let refused = making(dir.path())
+        .admit(&wanted(&project, "scribe"))
+        .expect_err("refused");
+    let Refused::Other { detail } = refused else {
+        panic!("{refused:?}")
+    };
+    assert!(
+        detail.starts_with("too-large") && detail.contains("tidy"),
+        "{detail}"
+    );
 }
 
 #[test]

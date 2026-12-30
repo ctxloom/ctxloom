@@ -70,6 +70,7 @@ impl Making for Fake {
                 first_retry: 5,
                 longest_retry: 300,
                 give_up_after: 3600,
+                ask: 0,
             },
             program_titles: false,
             model_for_titles: false,
@@ -106,6 +107,7 @@ impl Rig {
                 jitter: 0.0,
             },
             clock: Arc::new(worker_host::SystemClock),
+            runner_wait: std::time::Duration::from_secs(30),
             moments: Arc::new(worker_ports::NoMoments),
         })
         .await

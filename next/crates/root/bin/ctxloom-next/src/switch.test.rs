@@ -102,3 +102,191 @@ async fn a_call_that_comes_while_the_bus_is_held_for_a_moment_gets_the_answer_of
         .expect("answered by the daemon");
     assert!(rows.is_empty());
 }
+
+// ---- the inbox, from the two cores, one after the other
+
+use worker_ports::{EntryKind, Refusal, SessionKeeper};
+
+fn entry(name: &str) -> Entry {
+    Entry {
+        name: name.to_owned(),
+        kind: EntryKind::Permission,
+        from: WorkerName::from("w"),
+        until: None,
+        what: format!("Bash: {name}"),
+        how: None,
+    }
+}
+
+fn no_such(name: &str) -> PersonFailure {
+    PersonFailure::Refused(Refusal::NoSuchEntry {
+        entry: name.to_owned(),
+    })
+}
+
+/// The old core's inbox: one entry, `old-entry`.
+struct OldInbox(Answering);
+
+impl PersonKeeper for OldInbox {
+    fn list_workers(&self) -> BoxFuture<'_, Reply<Vec<WorkerRow>>> {
+        self.0.list_workers()
+    }
+    fn open_worker(&self, c: CallId, a: OpenWorker) -> BoxFuture<'_, Reply<Started>> {
+        self.0.open_worker(c, a)
+    }
+    fn resume_worker(&self, c: CallId, a: ResumeWorker) -> BoxFuture<'_, Reply<Started>> {
+        self.0.resume_worker(c, a)
+    }
+    fn send(&self, c: CallId, a: SendTo) -> BoxFuture<'_, Reply<Sent>> {
+        self.0.send(c, a)
+    }
+    fn stop_worker(&self, c: CallId, s: WorkerName) -> BoxFuture<'_, Reply<Stopped>> {
+        self.0.stop_worker(c, s)
+    }
+    fn clear_worker(&self, c: CallId, s: WorkerName) -> BoxFuture<'_, Reply<Cleared>> {
+        self.0.clear_worker(c, s)
+    }
+    fn close_worker(&self, c: CallId, s: WorkerName) -> BoxFuture<'_, Reply<Closed>> {
+        self.0.close_worker(c, s)
+    }
+    fn close_worker_with_children(&self, c: CallId, s: WorkerName) -> BoxFuture<'_, Reply<Closed>> {
+        self.0.close_worker_with_children(c, s)
+    }
+    fn show_worker(&self, s: WorkerName) -> BoxFuture<'_, Reply<WorkerDetail>> {
+        self.0.show_worker(s)
+    }
+    fn transcript(&self, s: WorkerName) -> BoxFuture<'_, Reply<Transcript>> {
+        self.0.transcript(s)
+    }
+    fn wait_stopped(&self, s: WorkerName) -> BoxFuture<'_, Reply<bool>> {
+        self.0.wait_stopped(s)
+    }
+    fn resend_entry(&self, c: CallId, n: String) -> BoxFuture<'_, Reply<EntryDone>> {
+        self.0.resend_entry(c, n)
+    }
+    fn dismiss_entry(&self, c: CallId, n: String) -> BoxFuture<'_, Reply<EntryDone>> {
+        self.0.dismiss_entry(c, n)
+    }
+    fn stop_daemon(&self, c: CallId, w: bool) -> BoxFuture<'_, Reply<DaemonStopped>> {
+        self.0.stop_daemon(c, w)
+    }
+    fn settings(&self) -> BoxFuture<'_, Reply<Vec<Setting>>> {
+        self.0.settings()
+    }
+    fn list_inbox(&self, _: bool) -> BoxFuture<'_, Reply<Vec<Entry>>> {
+        Box::pin(std::future::ready(Ok(vec![entry("old-entry")])))
+    }
+    fn show_entry(&self, n: String) -> BoxFuture<'_, Reply<EntryDetail>> {
+        Box::pin(std::future::ready(match n.as_str() {
+            "old-entry" => Ok(EntryDetail {
+                entry: entry("old-entry"),
+                detail: "old".into(),
+                options: vec![],
+            }),
+            _ => Err(no_such(&n)),
+        }))
+    }
+    fn answer_entry(&self, c: CallId, n: String, _: String) -> BoxFuture<'_, Reply<EntryDone>> {
+        let _ = c;
+        Box::pin(std::future::ready(match n.as_str() {
+            "old-entry" => Ok(EntryDone {
+                name: n,
+                waits: false,
+                late: false,
+            }),
+            _ => Err(no_such(&n)),
+        }))
+    }
+}
+
+/// The new core's inbox: one entry, `new-entry`.
+struct NewInbox;
+
+impl SessionKeeper for NewInbox {
+    fn open_session(
+        &self,
+        _: CallId,
+        _: worker_ports::OpenSession,
+    ) -> BoxFuture<'_, Result<worker_ports::SessionOpened, worker_ports::SessionRefusal>> {
+        unreachable!("the inbox opens no session")
+    }
+    fn follow(&self, _: String) -> futures::stream::BoxStream<'static, worker_ports::SessionRow> {
+        Box::pin(futures::stream::empty())
+    }
+    fn list_inbox(&self, _: bool) -> BoxFuture<'_, Reply<Vec<Entry>>> {
+        Box::pin(std::future::ready(Ok(vec![entry("new-entry")])))
+    }
+    fn show_entry(&self, n: String) -> BoxFuture<'_, Reply<EntryDetail>> {
+        Box::pin(std::future::ready(match n.as_str() {
+            "new-entry" => Ok(EntryDetail {
+                entry: entry("new-entry"),
+                detail: "new".into(),
+                options: vec![],
+            }),
+            _ => Err(no_such(&n)),
+        }))
+    }
+    fn answer_entry(&self, _: CallId, n: String, _: String) -> BoxFuture<'_, Reply<EntryDone>> {
+        Box::pin(std::future::ready(match n.as_str() {
+            "new-entry" => Ok(EntryDone {
+                name: n,
+                waits: false,
+                late: true,
+            }),
+            _ => Err(no_such(&n)),
+        }))
+    }
+}
+
+fn both() -> Switch {
+    let switch =
+        Switch::waiting(interim(), Duration::from_secs(60)).with_sessions(Arc::new(NewInbox));
+    switch.fill(Arc::new(OldInbox(Answering(interim()))));
+    switch
+}
+
+#[tokio::test]
+async fn the_inbox_lists_the_old_cores_entries_and_then_the_new_cores() {
+    let listed = both().list_inbox(false).await.expect("listed");
+    let names: Vec<&str> = listed.iter().map(|e| e.name.as_str()).collect();
+    assert_eq!(names, ["old-entry", "new-entry"]);
+}
+
+#[tokio::test]
+async fn an_entry_is_shown_and_answered_by_the_core_that_has_it() {
+    let switch = both();
+    assert_eq!(
+        switch.show_entry("old-entry".into()).await.unwrap().detail,
+        "old"
+    );
+    assert_eq!(
+        switch.show_entry("new-entry".into()).await.unwrap().detail,
+        "new"
+    );
+    let old = switch
+        .answer_entry(CallId::from("c1"), "old-entry".into(), "allow".into())
+        .await
+        .unwrap();
+    assert!(!old.late);
+    let new = switch
+        .answer_entry(CallId::from("c2"), "new-entry".into(), "allow".into())
+        .await
+        .unwrap();
+    assert!(new.late, "the answer of the new core is the new core's");
+}
+
+#[tokio::test]
+async fn a_name_that_neither_core_has_is_no_such_entry() {
+    let switch = both();
+    assert_eq!(
+        switch.show_entry("none".into()).await.unwrap_err(),
+        no_such("none")
+    );
+    assert_eq!(
+        switch
+            .answer_entry(CallId::from("c3"), "none".into(), "allow".into())
+            .await
+            .unwrap_err(),
+        no_such("none")
+    );
+}

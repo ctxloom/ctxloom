@@ -78,6 +78,7 @@ impl Core {
                 notes: Vec::new(),
 
                 denied: Vec::new(),
+                whole: Vec::new(),
             },
             Err(other) => return Err(other),
         };

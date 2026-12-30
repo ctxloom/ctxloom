@@ -28,6 +28,7 @@ mod scope;
 mod seams;
 mod session_making;
 mod start;
+mod start_pieces;
 mod status;
 mod supervise;
 mod switch;
@@ -824,7 +825,6 @@ fn run() -> Result<ExitCode, Failure> {
             } else {
                 worker_ports::WorkerAt::Pipes
             },
-            one_off: false,
         };
         let host = runner::Host {
             env: &env,

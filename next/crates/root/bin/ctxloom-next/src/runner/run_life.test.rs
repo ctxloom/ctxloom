@@ -108,6 +108,7 @@ impl Making for Fake {
                 first_retry: 5,
                 longest_retry: 300,
                 give_up_after: 3600,
+                ask: 0,
             },
             program_titles: false,
             model_for_titles: false,
@@ -169,6 +170,7 @@ impl Rig {
             making: Arc::new(making),
             held_retry: held(),
             clock: Arc::new(worker_host::SystemClock),
+            runner_wait: std::time::Duration::from_secs(30),
             moments: Arc::new(worker_ports::NoMoments),
         })
         .await
@@ -547,33 +549,51 @@ fn library_of(work: &std::path::Path) {
     put(&bundle.join("mcp/search.yaml"), "command: search\n");
 }
 
-/// The guard and the server of that library, as the daemon's reading judges them: by name and the id of their content.
+/// The guard and the server of that library, as the daemon's reading makes them: the guard whole, with its content id, and the server by
+/// name and content id; with the person's yes to the project, as only a trusted project's are given.
 fn judged(
     env: &EnvSnapshot,
     work: &std::path::Path,
 ) -> (Vec<words_v2::domain::Piece>, Vec<words_v2::domain::Server>) {
-    let libraries = crate::real::libraries_of(&fs(), env, "");
-    let (_, items) = libraries
-        .launch_items("scribe", work, true, (&Default::default(), &[]))
-        .expect("the library is read");
-    let hooks = items
-        .iter()
-        .filter(|i| i.kind == loadout::Kind::Hook && i.state == loadout::State::Given)
-        .map(|i| words_v2::domain::Piece {
-            name: i.name.clone(),
-            id: i.id.clone(),
-            text: String::new(),
-        })
-        .collect();
-    let servers = items
-        .iter()
-        .filter(|i| i.kind == loadout::Kind::Server && i.state == loadout::State::Given)
-        .map(|i| words_v2::domain::Server {
-            name: i.name.clone(),
-            id: i.id.clone(),
-        })
-        .collect();
-    (hooks, servers)
+    use session_app::Making as _;
+    let fs = fs();
+    let data = work.parent().expect("a parent").join("data");
+    std::fs::create_dir_all(&data).expect("a data directory");
+    let libraries = crate::real::libraries_of(&fs, env, "");
+    let shown = libraries
+        .shown(work, &libraries.home_for(""))
+        .expect("read")
+        .expect("a project");
+    worker_config::trust_project(fs.as_ref(), &data, &shown.app, &shown.digest).expect("kept");
+    let config = crate::real::FileConfig::new(Arc::clone(&fs), data).with_libraries(libraries);
+    let directory = work.display().to_string();
+    let wanted = session::domain::StartWanted {
+        run: "call-1.1".into(),
+        why: words_v2::domain::StartWhy::First,
+        opening: words_v2::domain::Opening {
+            name: "call-1".into(),
+            worker: String::new(),
+            kind: words_v2::domain::Kind::OneOff,
+            role: "scribe".into(),
+            orchestrator: String::new(),
+            orchestrator_in_container: false,
+            project: directory.clone(),
+            directory,
+            own_directory: true,
+            branch: String::new(),
+        },
+        setup: words_v2::domain::Setup::default(),
+        yes: false,
+        may_miss: false,
+        conversation: String::new(),
+        resumes_cut_turn: false,
+        until: angzarr_embedded::Timestamp::constant(0, 0),
+    };
+    let admission = crate::session_making::ConfigMaking::new(Arc::new(config))
+        .admit(&wanted)
+        .expect("admitted");
+    let launch = session_app::making::compose(&wanted, admission);
+    (launch.hooks, launch.servers)
 }
 
 #[tokio::test(flavor = "multi_thread")]

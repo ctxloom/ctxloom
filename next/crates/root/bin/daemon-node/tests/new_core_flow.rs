@@ -35,6 +35,8 @@ use worker_ports::{CallId, OpenSession, SessionOpened};
 type Shop = App<Arc<SqliteStore>>;
 
 const LIMIT: Duration = Duration::from_secs(10);
+/// The short time that runners have, after a start of the daemon, to connect before the time of a start counts.
+const CONNECT_WAIT: Duration = Duration::from_secs(30);
 const SESSION: &str = "call-1";
 const RUN: &str = "call-1.1";
 
@@ -71,6 +73,7 @@ impl Making for Fake {
                 first_retry: 5,
                 longest_retry: 300,
                 give_up_after: 3600,
+                ask: 0,
             },
             program_titles: false,
             model_for_titles: false,
@@ -97,7 +100,8 @@ impl Gate for TheDaemon {
     ) -> BoxFuture<'a, Result<Principal<()>, Unauthenticated>> {
         let allowed = Allowlist::none()
             .send(BodyKind::Command, url::<BeginRun>())
-            .send(BodyKind::Command, url::<StopRun>());
+            .send(BodyKind::Command, url::<StopRun>())
+            .send(BodyKind::Fact, url::<run_v2::domain::RecordAskAnswered>());
         Box::pin(std::future::ready(Ok(Principal::new((), allowed))))
     }
 
@@ -134,7 +138,7 @@ async fn runner_app(dir: &TestDir, record: &std::path::Path) -> (Arc<Shop>, Arc<
             Remote::new(GrpcReports::for_session(fs(), record.to_owned(), SESSION)).limit(LIMIT),
         )
         .expect("the session is remote");
-    for name in [session_views::LIST, session_views::TRANSCRIPT] {
+    for name in session_views::NAMES {
         registry
             .described_projector(
                 ComponentDescriptor {
@@ -219,8 +223,6 @@ async fn rig_with(name: &str, making: Arc<dyn Making>, attaches: bool) -> Rig {
     );
     let home = dir.path().to_owned();
     let clock_home = home.clone();
-    // The clock is set to the moment once; a daemon that is started again finds it where it was moved to.
-    let _ = real_time_clock(&home);
     let settings: Arc<dyn Fn() -> NewCoreSettings> = Arc::new(move || {
         let next = std::sync::atomic::AtomicU8::new(1);
         NewCoreSettings {
@@ -237,6 +239,7 @@ async fn rig_with(name: &str, making: Arc<dyn Making>, attaches: bool) -> Rig {
                 worker_test_support::TestMoments::open(&clock_home).expect("moments"),
             ),
             clock: Arc::new(worker_test_support::SharedClock::open(&clock_home).expect("a clock")),
+            runner_wait: CONNECT_WAIT,
         }
     });
     let core = NewCore::start(settings()).await.expect("the new core");
@@ -380,6 +383,34 @@ fn count(events: &[RunEvent], f: fn(&RunEvent) -> bool) -> usize {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn what_the_new_core_records_is_stamped_by_the_clock_that_ctxloom_reads() {
+    // The test home's clock stands in 2027, not at the machine's day: the one clock is the one that stamps, and that alarms wait on.
+    let rig = rig("stamped").await;
+    rig.settle().await;
+    let cover = Cover {
+        aggregate: "session".to_owned(),
+        root: Some(Uuid::from_bytes(worker_rules::session_root(SESSION))),
+        edition: None,
+    };
+    let pages = rig.core.app().events(&cover).await.expect("the events");
+    assert!(!pages.is_empty());
+    let clock = worker_ports::Clock::now(&rig.clock).since_epoch().as_secs();
+    for page in &pages {
+        let at = page
+            .meta
+            .as_ref()
+            .and_then(|m| m.recorded_at.as_ref())
+            .expect("a time")
+            .seconds as u64;
+        assert!(
+            at.abs_diff(clock) < 60,
+            "{at} is not near the clock's {clock}"
+        );
+    }
+    rig.end().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_one_off_request_begins_its_run_in_the_runner_that_attaches_and_the_list_shows_it() {
     let rig = rig("flow-begins").await;
     rig.quiet().await;
@@ -494,6 +525,210 @@ async fn the_transcript_and_the_list_follow_the_turns_of_the_run() {
     rig.end().await;
 }
 
+/// The agent of the run asks to run a tool: what the runner's door records for it.
+async fn ask(rig: &Rig, call: &str) {
+    let root = RunRoot::of(Uuid::from_bytes(worker_rules::run_root(RUN)));
+    let now = worker_ports::Clock::now(&rig.clock).since_epoch();
+    let at = |plus: u64| angzarr_embedded::Timestamp::constant((now.as_secs() + plus) as i64, 0);
+    RunClient::new(Arc::clone(&rig.runner))
+        .ask_permission(root)
+        .call(call.to_owned())
+        .tool("Bash".to_owned())
+        .input(r#"{"command":"touch hi.txt"}"#.to_owned())
+        .options(vec!["allow once".to_owned(), "deny".to_owned()])
+        .when(at(0))
+        .until(at(300))
+        .send(
+            Uuid::from_bytes(worker_rules::call_command(call, "ask")),
+            LIMIT,
+        )
+        .await
+        .expect("asked");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_ask_of_a_run_is_in_the_inbox_and_the_person_answers_it_from_there() {
+    let rig = rig("inbox-answered").await;
+    rig.quiet().await;
+    rig.script_turn().await;
+    ask(&rig, "ask-1").await;
+    // A repeated call of the agent is the same ask.
+    ask(&rig, "ask-1").await;
+    rig.quiet().await;
+    let keeper = rig.core.keeper();
+    let listed = keeper.list_inbox(false).await.expect("the inbox");
+    assert_eq!(listed.len(), 1, "{listed:?}");
+    let entry = &listed[0];
+    assert_eq!(entry.what, "Bash: touch hi.txt");
+    assert_eq!(entry.kind, worker_ports::EntryKind::Permission);
+    assert_eq!(entry.how, None);
+    let shown = keeper.show_entry(entry.name.clone()).await.expect("shown");
+    assert_eq!(shown.options, ["allow once", "deny"]);
+    // An answer that is none of the options is refused, and nothing is recorded.
+    let refused = keeper
+        .answer_entry(CallId::from("answer-0"), entry.name.clone(), "maybe".into())
+        .await
+        .expect_err("not an option");
+    assert!(matches!(
+        refused,
+        worker_ports::PersonFailure::Refused(worker_ports::Refusal::NotAnOption { .. })
+    ));
+    let done = keeper
+        .answer_entry(
+            CallId::from("answer-1"),
+            entry.name.clone(),
+            "allow once".into(),
+        )
+        .await
+        .expect("answered");
+    assert_eq!((done.waits, done.late), (false, false));
+    let ended = rig
+        .runner_events()
+        .await
+        .into_iter()
+        .filter(|e| matches!(e, RunEvent::AskEnded(a) if a.how == run_v2::domain::AskHow::Answered && a.option == "allow once"))
+        .count();
+    assert_eq!(ended, 1, "the run recorded the answer once");
+    rig.quiet().await;
+    assert!(keeper.list_inbox(false).await.expect("open").is_empty());
+    let all = keeper.list_inbox(true).await.expect("all");
+    assert_eq!(all[0].how.as_deref(), Some("answered"));
+    // A second answer, by the same call or another, finds the entry ended and is told how: it changes nothing.
+    for call in ["answer-1", "answer-2"] {
+        let again = keeper
+            .answer_entry(CallId::from(call), entry.name.clone(), "deny".into())
+            .await
+            .expect_err("it has ended");
+        assert!(matches!(
+            again,
+            worker_ports::PersonFailure::Refused(worker_ports::Refusal::EntryEnded { ref how, .. }) if how == "answered"
+        ));
+    }
+    let late = keeper
+        .answer_entry(CallId::from("answer-3"), entry.name.clone(), "deny".into())
+        .await
+        .expect_err("it has ended");
+    assert!(matches!(
+        late,
+        worker_ports::PersonFailure::Refused(worker_ports::Refusal::EntryEnded { ref how, .. }) if how == "answered"
+    ));
+    rig.end().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_name_that_is_not_an_entry_of_the_new_core_is_no_such_entry_and_an_ask_that_the_run_declined_meanwhile_says_so(
+) {
+    let rig = rig("inbox-late").await;
+    rig.quiet().await;
+    rig.script_turn().await;
+    ask(&rig, "ask-1").await;
+    rig.quiet().await;
+    let keeper = rig.core.keeper();
+    let none = keeper
+        .show_entry("calm-amber-otter".into())
+        .await
+        .expect_err("none");
+    assert!(matches!(
+        none,
+        worker_ports::PersonFailure::Refused(worker_ports::Refusal::NoSuchEntry { .. })
+    ));
+    let name = keeper.list_inbox(false).await.expect("inbox")[0]
+        .name
+        .clone();
+    // The run declines the ask in its time; the projection has not told the daemon yet when the person answers.
+    RunClient::new(Arc::clone(&rig.runner))
+        .record_ask_overdue(RunRoot::of(Uuid::from_bytes(worker_rules::run_root(RUN))))
+        .call("ask-1".to_owned())
+        .send("overdue", LIMIT)
+        .await
+        .expect("overdue");
+    let told = keeper
+        .answer_entry(CallId::from("answer-1"), name, "allow once".into())
+        .await;
+    // Told that it came too late: either by what the entry says already, or by the run, which recorded nothing.
+    match told {
+        Ok(done) => assert!(done.late, "{done:?}"),
+        Err(worker_ports::PersonFailure::Refused(worker_ports::Refusal::EntryEnded {
+            how,
+            ..
+        })) => {
+            assert_eq!(how, "declined");
+        }
+        Err(other) => panic!("{other:?}"),
+    }
+    rig.end().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_runner_that_cannot_be_reached_is_told_to_the_person_and_nothing_is_kept() {
+    let rig = rig_with("inbox-away", Fake::boxed(), true).await;
+    rig.quiet().await;
+    rig.script_turn().await;
+    ask(&rig, "ask-1").await;
+    rig.quiet().await;
+    let keeper = rig.core.keeper();
+    let name = keeper.list_inbox(false).await.expect("inbox")[0]
+        .name
+        .clone();
+    // The runner goes away: its connection is cut.
+    rig.attached.abort();
+    rig.quiet().await;
+    let told = tokio::time::timeout(
+        Duration::from_secs(20),
+        keeper.answer_entry(CallId::from("answer-1"), name.clone(), "allow once".into()),
+    )
+    .await
+    .expect("the person is not kept waiting");
+    assert!(
+        matches!(told, Err(worker_ports::PersonFailure::Unavailable(_))),
+        "{told:?}"
+    );
+    assert_eq!(
+        keeper.list_inbox(false).await.expect("inbox").len(),
+        1,
+        "the entry is open still"
+    );
+    rig.end().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_daemon_that_is_back_is_told_the_rest_of_the_turn_that_it_missed_by_the_projectors_too() {
+    let rig = rig("flow-projected-after").await;
+    rig.quiet().await;
+    rig.script_turn().await;
+    let client = || RunClient::new(Arc::clone(&rig.runner));
+    let root = || RunRoot::of(Uuid::from_bytes(worker_rules::run_root(RUN)));
+    client()
+        .record_turn_started(root())
+        .took(vec![SESSION.to_owned()])
+        .typed(String::new())
+        .send("turn-started", LIMIT)
+        .await
+        .expect("started");
+    rig.quiet().await;
+    let rig = rig.restart_after(Duration::from_secs(600)).await;
+    let client = || RunClient::new(Arc::clone(&rig.runner));
+    client()
+        .record_turn_ended(root())
+        .how(words_v2::domain::TurnHow::Completed)
+        .text("the tests pass".to_owned())
+        .goes_on(false)
+        .send("turn-ended", LIMIT)
+        .await
+        .expect("ended");
+    tokio::time::timeout(LIMIT, rig.quiet())
+        .await
+        .expect("all that the run recorded is told to the daemon that is back");
+    let said = rig
+        .core
+        .views()
+        .transcript(SESSION)
+        .await
+        .expect("transcript");
+    assert!(said.iter().any(|s| s.text == "the tests pass"), "{said:?}");
+    rig.end().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_daemon_that_ends_before_the_run_is_begun_is_back_and_the_run_is_begun_once() {
     // The runner is not attached when the daemon ends: what was recorded waits, and is sent when the runner is there.
@@ -582,19 +817,6 @@ async fn a_daemon_that_ends_after_the_run_began_begins_nothing_twice_and_the_sto
         1
     );
     rig.end().await;
-}
-
-/// The clock of a test home, set to the machine's moment: angzarr stamps its events with the real time, so an alarm falls due on this clock
-/// when the test moves it past the time the event says (the home's own clock starts in 2027, which is after every alarm of today).
-fn real_time_clock(home: &std::path::Path) -> worker_test_support::SharedClock {
-    let clock = worker_test_support::SharedClock::open(home).expect("a clock");
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .expect("a time");
-    clock
-        .set(worker_ports::At::from_unix(now))
-        .expect("the clock is set");
-    clock
 }
 
 // ---- the alarms: what falls due when nobody comes, and what does not count any more
@@ -734,17 +956,67 @@ async fn an_alarm_that_comes_after_the_run_has_begun_changes_nothing() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_daemon_that_is_away_while_the_time_falls_due_does_it_when_it_is_back() {
+async fn a_daemon_that_is_away_while_the_time_falls_due_gives_the_runner_a_short_time_and_then_does_it(
+) {
     let rig = rig_with("alarm-away", Fake::boxed(), false).await;
     rig.settle().await;
-    // The daemon is away while the time passes.
+    // The daemon is away while the time passes, and no runner is alive.
     let rig = rig.restart_after(Duration::from_secs(130)).await;
     rig.settle().await;
+    let events = rig.session_events().await;
+    assert_eq!(
+        has(&events, |e| matches!(e, SessionEvent::RunEnded(_))),
+        0,
+        "the runners have their short time first"
+    );
+    rig.pass(CONNECT_WAIT - Duration::from_secs(1)).await;
+    assert_eq!(
+        has(&rig.session_events().await, |e| matches!(
+            e,
+            SessionEvent::RunEnded(_)
+        )),
+        0,
+        "not before it is over"
+    );
+    rig.pass(Duration::from_secs(1)).await;
+    // The alarm clock begins when the time is over: the list says when the session has ended.
+    tokio::time::timeout(
+        LIMIT,
+        rig.core
+            .views()
+            .until(|rows| rows.iter().any(|r| r.state == "ended")),
+    )
+    .await
+    .expect("the session ends")
+    .expect("the list");
     let events = rig.session_events().await;
     assert_eq!(has(&events, |e| matches!(e, SessionEvent::RunEnded(_))), 1);
     assert_eq!(
         has(&events, |e| matches!(e, SessionEvent::SessionEnded(_))),
         1
+    );
+    rig.end().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_daemon_that_is_away_longer_than_the_time_of_a_start_finds_its_runner_alive_and_ends_nothing(
+) {
+    let rig = rig("alarm-alive").await;
+    rig.quiet().await;
+    // The daemon is away past the time of the start; its runner lives and tells the agent started when the daemon is back.
+    let rig = rig.restart_after(Duration::from_secs(600)).await;
+    rig.script_turn().await;
+    rig.settle().await;
+    rig.pass(CONNECT_WAIT).await;
+    let events = rig.session_events().await;
+    assert_eq!(
+        has(&events, |e| matches!(e, SessionEvent::RunStarted(_))),
+        1
+    );
+    assert_eq!(has(&events, |e| matches!(e, SessionEvent::RunEnded(_))), 0);
+    assert_eq!(
+        has(&events, |e| matches!(e, SessionEvent::SessionEnded(_))),
+        0
     );
     rig.end().await;
 }

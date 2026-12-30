@@ -54,24 +54,30 @@ fn command_of(catalog: &Catalog, entry: &Entry, name: &str) -> Option<Command> {
 }
 
 /// A skill package as its files say it: the name and the description are those of its `SKILL.md`'s front matter, the name its own where
-/// that says none.
-fn skill_of(entry: &Entry, name: &str) -> Option<Skill> {
-    let skill = entry.bundle.skills.get(name)?;
-    let (declared, description) = skill
-        .files
+/// that says none. The one function that the launch and a start's pieces both use.
+pub(crate) fn skill_from_files(name: &str, files: Vec<SkillFile>) -> Skill {
+    let (declared, description) = files
         .iter()
         .find(|f| f.path == "SKILL.md")
         .and_then(|f| std::str::from_utf8(&f.bytes).ok())
         .map(library::frontmatter::skill_declared)
         .unwrap_or_default();
-    Some(Skill {
+    Skill {
         name: if declared.is_empty() {
             name.to_owned()
         } else {
             declared
         },
         description,
-        files: skill
+        files,
+    }
+}
+
+fn skill_of(entry: &Entry, name: &str) -> Option<Skill> {
+    let skill = entry.bundle.skills.get(name)?;
+    Some(skill_from_files(
+        name,
+        skill
             .files
             .iter()
             .map(|f| SkillFile {
@@ -80,7 +86,7 @@ fn skill_of(entry: &Entry, name: &str) -> Option<Skill> {
                 executable: f.executable,
             })
             .collect(),
-    })
+    ))
 }
 
 /// A server as its file says it. One that the running session serves itself has nothing to register. With `secrets` (the runner that
@@ -130,7 +136,11 @@ fn references_of(server: &library::model::McpServer) -> Vec<String> {
 
 /// A server whose entry names a secret that its secrets file does not hold cannot work: it is not given, and says which name is missing.
 /// Only names are read here, never a value that leaves this function.
-fn mark_missing_secrets(library: &Library, materials: &Materials, loadout: &mut Loadout) {
+pub(crate) fn mark_missing_secrets(
+    library: &Library,
+    materials: &Materials,
+    loadout: &mut Loadout,
+) {
     for item in &mut loadout.items {
         if item.kind != Kind::Server || item.state != State::Given {
             continue;
@@ -259,6 +269,35 @@ pub(crate) fn brings_of(
         }
     }
     brings
+}
+
+/// What the given commands, skills and hooks of `loadout` are, whole: for each, the content that its id was made of, as a start carries
+/// it. An item that the library no longer has is left out, and so not given.
+pub(crate) fn wholes_of(materials: &Materials, loadout: &Loadout) -> Vec<daemon_app::ports::Whole> {
+    use crate::start_pieces::{command_whole, hook_whole, skill_whole};
+    let catalog = &materials.catalog;
+    let mut wholes = Vec::new();
+    for item in loadout.given() {
+        if item.kind == Kind::Hook {
+            if let Some(hook) = profile_hook_of(materials, item) {
+                wholes.push(hook_whole(&item.name, true, &hook));
+                continue;
+            }
+        }
+        let Some(entry) = entry_of(catalog, item) else {
+            continue;
+        };
+        let whole = match item.kind {
+            Kind::Command => {
+                command_of(catalog, entry, &item.name).map(|c| command_whole(&item.name, &c))
+            }
+            Kind::Skill => skill_of(entry, &item.name).map(|s| skill_whole(&item.name, &s)),
+            Kind::Hook => hook_of(entry, &item.name).map(|h| hook_whole(&item.name, false, &h)),
+            _ => None,
+        };
+        wholes.extend(whole);
+    }
+    wholes
 }
 
 /// Marks the items that `carried` says the program is not given: not carried, with the reason.

@@ -1721,20 +1721,15 @@ async fn at_a_limit_with_no_time_it_says_that_this_is_not_known() {
 async fn an_ask_nobody_answered_ends_with_its_own_code_and_names_the_ask_and_what_it_wanted() {
     let r = ending(ends(
         OneOffHow::UnansweredAsk {
+            call: "toolu_9".into(),
             tool: "Bash".into(),
             input: "touch hi.txt".into(),
         },
         "",
     ));
-    *r.desk.entries.lock().unwrap() = vec![wire::Entry {
-        name: "calm-amber-otter".into(),
-        kind: wire::EntryKind::EntryPermission as i32,
-        from: "amber-quiet-heron-1".into(),
-        ..wire::Entry::default()
-    }];
     let out = run(&r.context(), one_shot("touch hi.txt")).await;
     assert_eq!(out.code, UNANSWERED_ASK);
-    assert!(out.stderr.contains("calm-amber-otter"));
+    assert!(out.stderr.contains("toolu_9"));
     assert!(out.stderr.contains("Bash"));
     assert!(out.stderr.contains("touch hi.txt"));
     assert_eq!(out.stdout, "");

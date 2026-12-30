@@ -35,6 +35,9 @@ pub struct RunKeys {
     /// The runs whose end is on record: their key still names them, so that what the runner has yet to deliver of the run is let through,
     /// and it opens nothing else.
     ended: Arc<Mutex<BTreeSet<String>>>,
+    /// The runs whose key was shown to this daemon: their runner is alive, whether it is attached just now or not (it is on its way back
+    /// to a daemon that was away). Of this daemon's life only: nothing of it is kept.
+    heard: Arc<Mutex<BTreeSet<String>>>,
 }
 
 impl RunKeys {
@@ -76,8 +79,20 @@ impl RunKeys {
             .contains_key(run)
     }
 
+    /// Whether the run's key was shown to this daemon: its runner is alive.
+    pub fn was_heard(&self, run: &str) -> bool {
+        self.heard
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .contains(run)
+    }
+
     /// The run's key ends: what it opened is shut at the next call.
     pub fn revoke(&self, run: &str) {
+        self.heard
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(run);
         self.ended
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -103,6 +118,12 @@ impl RunKeys {
             if digest.matches(&token) {
                 found = Some(caller.clone());
             }
+        }
+        if let Some(caller) = &found {
+            self.heard
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .insert(caller.run.clone());
         }
         found
     }

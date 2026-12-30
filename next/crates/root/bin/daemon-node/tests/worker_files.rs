@@ -340,6 +340,7 @@ impl Making for Fake {
                 first_retry: 5,
                 longest_retry: 300,
                 give_up_after: 3600,
+                ask: 60,
             },
             program_titles: false,
             model_for_titles: false,
@@ -372,6 +373,7 @@ async fn a_child_that_needs_a_worktree_has_it_made_and_is_set_up() {
         clock: Arc::new(clock),
         moments: Arc::new(worker_test_support::TestMoments::open(&home).expect("moments")),
         files: Arc::new(world.files()),
+        runner_wait: Duration::from_secs(30),
         held_retry: Backoff {
             initial: SignedDuration::from_millis(50),
             multiplier: 1.6,
@@ -453,6 +455,7 @@ async fn a_daemon_that_ends_between_making_a_worktree_and_recording_it_finds_it_
             clock: Arc::new(worker_test_support::SharedClock::open(&home).expect("a clock")),
             moments: Arc::new(worker_test_support::TestMoments::open(&home).expect("moments")),
             files: Arc::new(world.files()),
+            runner_wait: Duration::from_secs(30),
             held_retry: Backoff {
                 initial: SignedDuration::from_millis(50),
                 multiplier: 1.6,
@@ -557,6 +560,7 @@ async fn a_record_that_cannot_be_moved_is_told_with_its_reason_and_the_person_ca
         clock: Arc::new(clock),
         moments: Arc::new(worker_test_support::TestMoments::open(&home).expect("moments")),
         files: Arc::new(world.files()),
+        runner_wait: Duration::from_secs(30),
         held_retry: Backoff {
             initial: SignedDuration::from_millis(50),
             multiplier: 1.6,

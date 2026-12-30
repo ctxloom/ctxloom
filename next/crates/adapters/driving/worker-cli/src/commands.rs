@@ -97,7 +97,7 @@ pub trait Runner: Send + Sync {
         order: OneOffOrder,
         refused: futures::future::BoxFuture<'_, StartRefusal>,
     ) -> Result<OneOffEnd, CliError> {
-        let _ = refused;
+        drop(refused);
         Err(CliError::RunnerFailed {
             worker: order.session,
             ext_err_txt: "this runner has no one-off requests".to_owned(),
@@ -133,7 +133,11 @@ pub enum OneOffHow {
     /// The provider's usage limit; `lifts_at` is when it lifts, when the provider said.
     UsageLimit { lifts_at: Option<SystemTime> },
     /// The ask `call` was not answered in time: what the agent asked to run, as it asked.
-    UnansweredAsk { tool: String, input: String },
+    UnansweredAsk {
+        call: String,
+        tool: String,
+        input: String,
+    },
     /// Ended by a signal that this process got.
     Signalled { signal: i32 },
     /// The start was refused, and no run began.

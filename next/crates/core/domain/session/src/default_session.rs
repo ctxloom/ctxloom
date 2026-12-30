@@ -452,6 +452,7 @@ impl DefaultSession {
             first_retry: DEFAULT_FIRST_RETRY,
             longest_retry: DEFAULT_LONGEST_RETRY,
             give_up_after: DEFAULT_GIVE_UP_AFTER,
+            ask: 0,
         })
     }
 

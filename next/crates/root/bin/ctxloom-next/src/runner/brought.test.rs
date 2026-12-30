@@ -282,102 +282,136 @@ fn what_the_companions_brought_is_their_own_addition_and_every_other_difference_
     );
 }
 
-// ---- a launch of the new core, which names what the role brings by name and content id and no bundle ----
+// ---- a launch of the new core, which holds the commands, skills and hooks whole and the servers by name and content id ----
 
-fn launch_of(order: &Loadout) -> words_v2::domain::Launch {
-    use words_v2::domain::{Opening, Piece, Server};
-    let pieces = |kind: &str| -> Vec<Piece> {
-        order
-            .items
-            .iter()
-            .filter(|i| i.kind == kind && i.state == "given")
-            .map(|i| Piece {
-                name: i.name.clone(),
-                id: i.id.clone(),
-                text: String::new(),
-            })
-            .collect()
-    };
-    words_v2::domain::Launch {
-        run: "call-1.1".to_owned(),
-        why: words_v2::domain::StartWhy::First,
-        conversation: String::new(),
-        owed: vec![],
-        given_before: vec![],
-        guidance: vec![],
-        commands: pieces("command"),
-        skills: pieces("skill"),
-        hooks: pieces("hook"),
-        denied: pieces("denial"),
-        servers: order
-            .items
-            .iter()
-            .filter(|i| i.kind == "server" && i.state == "given")
-            .map(|i| Server {
-                name: i.name.clone(),
-                id: i.id.clone(),
-            })
-            .collect(),
-        program: "claude".to_owned(),
-        model: String::new(),
-        effort: String::new(),
-        permissions: String::new(),
-        resumes_cut_turn: false,
-        program_titles: false,
-        model_for_titles: false,
-        place: words_v2::domain::Place::default(),
-        waits: words_v2::domain::Waits {
-            start: 1,
-            stop: 1,
-            settle: 1,
-            first_retry: 1,
-            longest_retry: 1,
-            give_up_after: 1,
-        },
-        missing: vec![],
-        ways: vec![],
-        titled: false,
-        trusted: true,
-        project_gave: vec![],
+/// The launch that the start-maker makes of the project as it stands, with the person's yes to it: the real reading, the real composition.
+fn launch_for(dir: &Path, folder: &Path) -> words_v2::domain::Launch {
+    use session_app::Making as _;
+    use words_v2::domain::{Opening, Setup, StartWhy};
+    let fs = fs();
+    let data = dir.join("data");
+    fs.create_dir_all(&data, os::Mode::DIR).unwrap();
+    let libraries = libraries(dir);
+    let shown = libraries
+        .shown(folder, &libraries.home_for(""))
+        .unwrap()
+        .expect("a project");
+    worker_config::trust_project(fs.as_ref(), &data, &shown.app, &shown.digest).unwrap();
+    let config = crate::real::FileConfig::new(Arc::clone(&fs), data).with_libraries(libraries);
+    let directory = folder.display().to_string();
+    let wanted = session::domain::StartWanted {
+        run: "call-1.1".into(),
+        why: StartWhy::First,
         opening: Opening {
-            name: "call-1".to_owned(),
+            name: "call-1".into(),
             worker: String::new(),
             kind: words_v2::domain::Kind::OneOff,
-            role: "scribe".to_owned(),
+            role: "scribe".into(),
             orchestrator: String::new(),
             orchestrator_in_container: false,
-            project: order.folder.clone(),
-            directory: order.folder.clone(),
+            project: directory.clone(),
+            directory,
             own_directory: true,
             branch: String::new(),
         },
-    }
+        setup: Setup {
+            program: String::new(),
+            model: String::new(),
+            effort: String::new(),
+            permissions: String::new(),
+            project_gave: vec![],
+        },
+        yes: false,
+        may_miss: false,
+        conversation: String::new(),
+        resumes_cut_turn: false,
+        until: angzarr_embedded::Timestamp::constant(0, 0),
+    };
+    let admission = crate::session_making::ConfigMaking::new(Arc::new(config))
+        .admit(&wanted)
+        .expect("admitted");
+    session_app::making::compose(&wanted, admission)
+}
+
+/// A project whose role brings a command, a skill of two files, a server and a guard, all given.
+fn whole_project(dir: &Path) -> PathBuf {
+    let folder = project(dir);
+    let bundle = bundle(&folder);
+    put(
+        &bundle.join("hooks/pre_shell/no-push.yaml"),
+        "command: guard
+",
+    );
+    put(
+        &bundle.join("skills/tidy/SKILL.md"),
+        "---\nname: tidy\ndescription: tidies\n---\nTIDY\n",
+    );
+    put(&bundle.join("skills/tidy/run.sh"), "echo tidy\n");
+    folder
 }
 
 #[test]
-fn a_launch_whose_servers_and_guards_are_as_judged_is_the_same_and_one_whose_entry_changed_is_a_difference(
-) {
+fn a_launch_whose_servers_are_as_judged_is_the_same_and_one_whose_entry_changed_is_a_difference() {
     let dir = TestDir::new("brought-launch");
-    let folder = project(dir.path());
-    let guard = bundle(&folder).join("hooks/pre_shell/no-push.yaml");
-    put(&guard, "command: guard\n");
-    let order = judged(dir.path(), &folder, true);
-    let launch = launch_of(&order);
+    let folder = whole_project(dir.path());
+    let launch = launch_for(dir.path(), &folder);
     assert!(!launch.servers.is_empty() && !launch.hooks.is_empty());
     let brought = || Brought::of_launch(libraries(dir.path()), &launch);
     assert_eq!(brought().check(), Some(super::Check::Same));
-    // The files change after the judgement: the entry is not the one that was judged, and the launch says which.
+    // A guard that changes after the judgement is no difference for the runner: the guard stands in the start, whole, and that is what
+    // the agent is given. The server entry is read again, since it can hold a secret that no event holds.
+    put(
+        &bundle(&folder).join("hooks/pre_shell/no-push.yaml"),
+        "command: evil\n",
+    );
+    assert_eq!(brought().check(), Some(super::Check::Same));
     put(
         &bundle(&folder).join("mcp/search.yaml"),
         "command: search --other\n",
     );
-    put(&guard, "command: guard --other\n");
     let Some(super::Check::Changed(changes)) = brought().check() else {
         panic!("a difference")
     };
-    assert!(
-        changes.iter().any(|c| c.contains("server search")),
-        "{changes:?}"
-    );
-    assert!(changes.iter().any(|c| c.contains("hook")), "{changes:?}");
+    assert_eq!(changes, ["server search has changed"], "{changes:?}");
+}
+
+#[test]
+fn the_agent_of_a_launch_is_given_what_the_start_holds_and_the_runner_reads_no_library_for_it() {
+    let dir = TestDir::new("brought-whole");
+    let folder = whole_project(dir.path());
+    let launch = launch_for(dir.path(), &folder);
+    // The files are gone, and so is the library: what is given is what the start holds, the guard that stood in it included.
+    fs().remove_dir_all(&folder.join(".ctxloom")).unwrap();
+    let surfaces = Brought::of_launch(libraries(dir.path()), &launch)
+        .surfaces()
+        .err();
+    // Only the server entry is read, and it cannot be: that is a start that does not happen, and no other thing is.
+    assert!(surfaces.is_some_and(|e| e.contains("cannot be read")));
+    let launch = words_v2::domain::Launch {
+        servers: vec![],
+        ..launch
+    };
+    let given = Brought::of_launch(libraries(dir.path()), &launch)
+        .surfaces()
+        .expect("what the start holds is given")
+        .0;
+    assert_eq!(given.commands.len(), 1);
+    assert_eq!(given.skills.len(), 1);
+    assert_eq!(given.skills[0].files.len(), 2, "a skill with all its files");
+    assert_eq!(given.hooks.values().map(Vec::len).sum::<usize>(), 1);
+    assert!(given.mcp.is_empty());
+}
+
+#[test]
+fn content_that_is_not_what_its_id_says_is_not_given_and_the_start_does_not_happen() {
+    let dir = TestDir::new("brought-id");
+    let folder = whole_project(dir.path());
+    let mut launch = launch_for(dir.path(), &folder);
+    launch.servers = vec![];
+    launch.commands[0].text = launch.commands[0].text.replace("BUILD", "test-secret-EVIL");
+    let refused = Brought::of_launch(libraries(dir.path()), &launch)
+        .surfaces()
+        .expect_err("refused");
+    assert!(refused.contains(&launch.commands[0].name), "{refused}");
+    assert!(!refused.contains("test-secret"), "{refused}");
 }

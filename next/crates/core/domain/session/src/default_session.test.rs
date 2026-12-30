@@ -1572,11 +1572,11 @@ fn a_runner_found_gone_is_lost_and_the_third_time_for_one_run_is_given_up() {
 }
 
 #[test]
-fn a_runner_that_is_not_looked_at_in_starting_or_for_another_run_is_not_lost() {
+fn a_runner_of_another_run_is_not_lost_and_one_in_starting_is() {
     let starting = then(resting(), vec![wanted_ev(1, StartWhy::First), made_ev(1)]);
     assert_eq!(
-        s(starting).runner_gone(&RecordRunnerGone { run: run_name(1) }, at(0)),
-        vec![]
+        names(&s(starting).runner_gone(&RecordRunnerGone { run: run_name(1) }, at(0))),
+        ["RunnerLost"]
     );
     assert_eq!(
         s(running()).runner_gone(&RecordRunnerGone { run: run_name(5) }, at(0)),
@@ -2012,11 +2012,13 @@ fn a_stop_that_crosses_a_typed_clear_stops_the_run_in_either_order() {
 
 #[test]
 fn a_late_end_of_an_old_run_and_a_healthy_start_are_not_taken_for_a_lost_runner() {
-    // cut C1: in starting a free lock means nothing; C2: the id of the conversation of a lost run is kept.
+    // The owner's word of 30 December: a run is looked at from the moment its runner holds the lock, so a runner that is gone in the
+    // starting phase is lost, and the daemon sees to it that a runner that has not come yet is not told as gone. The id of the
+    // conversation of a lost run is kept.
     let starting = then(resting(), vec![wanted_ev(1, StartWhy::First), made_ev(1)]);
     assert_eq!(
-        s(starting.clone()).runner_gone(&RecordRunnerGone { run: run_name(1) }, at(0)),
-        vec![]
+        names(&s(starting.clone()).runner_gone(&RecordRunnerGone { run: run_name(1) }, at(0))),
+        ["RunnerLost"]
     );
     let lost = then(
         starting,

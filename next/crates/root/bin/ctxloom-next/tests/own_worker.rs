@@ -562,3 +562,26 @@ fn a_conversation_that_is_half_written_starts_empty_and_her_terminal_says_so() {
         std::fs::write(file, "{\"type\":\"user\"}\n{\"type\":\"assis").expect("spoilt");
     });
 }
+
+#[test]
+fn a_command_killed_before_its_run_has_started_is_looked_for_too_and_the_worker_rests() {
+    let mut world = world();
+    // Its program calls no hook: the run is begun and its agent up, and nothing has told the daemon that the agent started.
+    world.plan(PLACE)["hooks"] = json!(false);
+    world.flush_plan(PLACE).expect("planned");
+    let (terminal, agent) = running(&mut world);
+    World::signal(&[terminal.child.id()], libc::SIGKILL);
+    assert!(
+        world
+            .d
+            .wait_gone(agent, next_acceptance::agent_handle::deadline()),
+        "the agent of a command that was killed in its start is left running"
+    );
+    let second = world
+        .d
+        .terminal(&["worker".into(), "resume".into(), WORKER.into()])
+        .expect("a terminal");
+    world
+        .wait_event(PLACE, "ready", 2)
+        .unwrap_or_else(|e| panic!("{e:?}; the resume showed: {}", second.screen()));
+}

@@ -53,7 +53,7 @@ async fn watch(
         // A run that is settling is looked at only at the daemon's start.
         let fresh = |(run, _, phase): &(String, String, String)| {
             !watched.contains(run)
-                && (matches!(phase.as_str(), "running" | "ending")
+                && (matches!(phase.as_str(), "starting" | "running" | "ending")
                     || (first && phase == "settling"))
         };
         let looks = tokio::select! {
@@ -76,6 +76,7 @@ async fn watch(
                 Arc::clone(&app),
                 Arc::clone(&runners),
                 Arc::clone(&clock),
+                views.clone(),
                 session,
                 run,
             ));
@@ -83,14 +84,30 @@ async fn watch(
     }
 }
 
+/// How often a run that is starting is asked whether its runner has taken the lock yet.
+const TOOK_LOOK: std::time::Duration = std::time::Duration::from_millis(200);
+
 /// Waits for the lock of `session` to be free, and says that the runner of `run` is gone.
 async fn lost(
     app: Arc<Shop>,
     runners: Arc<dyn Runners>,
     clock: Arc<dyn worker_ports::Clock>,
+    views: Views,
     session: String,
     run: String,
 ) {
+    // A run that is starting has no runner to lose until one has taken the lock: it is looked at from then on, for as long as the run is
+    // looked at at all. The system tells when the lock is let go of; what tells that it was taken is what the runner writes of itself.
+    while !runners.runner_took_lock(&session, &run) {
+        let still = views
+            .looks()
+            .await
+            .is_ok_and(|looks| looks.iter().any(|(r, _, _)| *r == run));
+        if !still {
+            return;
+        }
+        tokio::time::sleep(TOOK_LOOK).await;
+    }
     let waited = {
         let session = session.clone();
         tokio::task::spawn_blocking(move || runners.wait_until_free(&session)).await

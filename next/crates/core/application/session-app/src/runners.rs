@@ -30,6 +30,11 @@ pub trait Runners: Send + Sync {
     fn lock_is_free(&self, _session: &str) -> bool {
         false
     }
+    /// Whether a runner of `run` has taken the lock of `session`: what it says of itself beside the lock names the run. A runner that is
+    /// not yet there is not lost; one that has taken the lock and let go of it is. `true` where this host cannot tell.
+    fn runner_took_lock(&self, _session: &str, _run: &str) -> bool {
+        true
+    }
     /// Blocks until nobody holds the lock of `session`'s runner, which the system lets go of the moment its holder is gone, however it
     /// went (nothing polls). `false`: this host cannot tell, and the loss of a runner is not noticed.
     fn wait_until_free(&self, _session: &str) -> bool {

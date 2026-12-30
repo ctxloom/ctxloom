@@ -156,6 +156,11 @@ impl Runners for HostRunners {
             .is_ok_and(|held| !held)
     }
 
+    fn runner_took_lock(&self, session: &str, run: &str) -> bool {
+        held::holder(&*self.fs, &self.places, &held::place_of(session))
+            .is_some_and(|h| h.run == run)
+    }
+
     /// A lock file that is not there says nothing of a runner: it is not taken for a runner that is gone.
     fn wait_until_free(&self, session: &str) -> bool {
         let worker = held::place_of(session);

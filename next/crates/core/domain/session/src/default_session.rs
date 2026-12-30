@@ -945,7 +945,10 @@ impl DefaultSession {
 
     /// RecordRunnerGone: the third time for one run is given up.
     pub fn runner_gone(&self, fact: &RecordRunnerGone, now: Timestamp) -> Vec<SessionEvent> {
-        let looked = matches!(self.phase, Phase::Running | Phase::Ending | Phase::Settling);
+        let looked = matches!(
+            self.phase,
+            Phase::Starting | Phase::Running | Phase::Ending | Phase::Settling
+        );
         if !self.is_present(&fact.run) || !looked {
             return Vec::new();
         }

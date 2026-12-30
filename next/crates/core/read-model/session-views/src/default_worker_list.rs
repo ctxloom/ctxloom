@@ -61,6 +61,8 @@ impl WorkerList for DefaultWorkerList {
     }
 
     async fn start_made(&mut self, e: &StartMade, ctx: &ProjectionContext) -> Result<(), Bug> {
+        // The run is looked at from its start: its runner is lost the moment it has held the lock and let go of it.
+        self.look(&e.launch.run, "starting", ctx).await?;
         let views = self
             .views
             .as_ref()

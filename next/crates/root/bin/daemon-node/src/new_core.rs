@@ -31,7 +31,9 @@ use session_app::default_runner_processes::DefaultRunnerProcesses;
 use session_app::default_start_maker::DefaultStartMaker;
 use session_app::default_stop_to_run::DefaultStopToRun;
 use session_app::default_to_run::DefaultToRun;
-use session_app::{Making, Refused, RunKeys, StartMaking, TakesBack};
+use session_app::{
+    Making, NoRunners, Refused, RunKeys, RunnerHost, Runners, StartMaking, TakesBack,
+};
 use words_v2::domain::{Kind, Message, Opening, Setup, StartWhy, Urgency};
 use worker_ports::{CallId, OpenSession, SessionKeeper, SessionOpened, SessionRefusal, SessionRow};
 
@@ -162,11 +164,19 @@ pub fn session_name(call: &str) -> String {
 }
 
 impl NewCore {
+    pub async fn start(settings: NewCoreSettings) -> Result<NewCore, Failure> {
+        NewCore::start_with(settings, Arc::new(NoRunners)).await
+    }
+
+    /// The same, with the host that starts and ends the runners of children: [`NewCore::start`] has one that starts and ends nothing.
     #[expect(
         clippy::disallowed_methods,
         reason = "the daemon's composition: the one place that opens the store and hosts the application"
     )]
-    pub async fn start(settings: NewCoreSettings) -> Result<NewCore, Failure> {
+    pub async fn start_with(
+        settings: NewCoreSettings,
+        runners: Arc<dyn Runners>,
+    ) -> Result<NewCore, Failure> {
         let keys = Arc::new(RunDoorKeys::new(
             Arc::clone(&settings.fs),
             settings.doors,
@@ -187,6 +197,7 @@ impl NewCore {
         let (registry, alarms) = registry_of(
             &keys,
             &attached,
+            runners,
             Arc::clone(&settings.moments),
             Arc::new(StagedFiles {
                 inner: Arc::clone(&settings.files),
@@ -595,6 +606,12 @@ impl SessionKeeper for Keeper {
 struct Ended(Arc<RunDoorKeys>);
 
 impl TakesBack for Ended {
+    fn make(&self, session: &str, run: &str) -> Result<(), String> {
+        self.0
+            .ensure_session_key(session, run)
+            .map_err(|e| e.to_string())
+    }
+
     fn take_back(&self, run: &str) {
         self.0.ended(run);
     }
@@ -627,6 +644,7 @@ async fn catch_up(app: &Arc<Shop>) {
 async fn registry_of(
     keys: &Arc<RunDoorKeys>,
     attached: &Attached,
+    runners: Arc<dyn Runners>,
     moments: Arc<dyn worker_ports::Moments>,
     files: Arc<dyn worker_app::Files>,
     making: Arc<dyn Making>,
@@ -666,6 +684,7 @@ async fn registry_of(
         &mut registry,
         DefaultRunnerProcesses {
             keys: Some(RunKeys::new(Arc::new(Ended(Arc::clone(keys))))),
+            runners: Some(RunnerHost::new(runners)),
         },
     )?;
     session_views::register_worker_list(

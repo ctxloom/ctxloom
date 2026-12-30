@@ -1,20 +1,30 @@
-//! DefaultRunnerProcesses: the row of the page that is built. A run that has ended has its key taken back; a run whose runner did not
-//! come in its time has no process of the daemon's to end (a one-off request's runner is the person's own command), so its end is recorded
-//! as one that could not start. Starting and ending processes is for children, and grows then. Asked twice, it does nothing the second time:
-//! a key that is gone is gone, and the session records the end of a run once.
+//! DefaultRunnerProcesses: the reactor `runner-processes` of the page. A child's start that was made has its key made and its runner
+//! started; a run that was lost has a runner started that settles it; a runner that did not stop or does not settle is ended. A run
+//! that has ended has its key taken back. A start that cannot be made is the end of that run as one that could not start; a runner that
+//! settles and cannot be started is told as the session's giving up, with why.
+//!
+//! It begins an act and returns: what the runner makes of it comes as the runner's own facts, and the loss of one as the daemon's look at
+//! its lock. Asked twice: a second runner for the same run finds the lock taken and leaves; ending twice does nothing; a key that is gone
+//! is gone, and the session records the end of a run once. A one-off request's runner and a person's own are not started here: they are
+//! the person's own commands.
 
 use session::domain::RunnerEndWhy;
-use session::domain::{RecordRunEnded, RunEnded, RunnerEndWanted, SessionEnded, SessionRoot};
-use words_v2::domain::Ending;
+use session::domain::{
+    RecordNotSettled, RecordRunEnded, RunEnded, RunnerEndWanted, RunnerLost, SessionEnded,
+    SessionRoot, StartMade,
+};
+use words_v2::domain::{Ending, Kind};
 
 use angzarr_embedded::markup::AggregateRoot as _;
 
 use crate::domain::*;
 use crate::keys::RunKeys;
+use crate::runners::{RunnerHost, RunnerStart};
 
 #[derive(Clone, Debug, Default)]
 pub struct DefaultRunnerProcesses {
     pub keys: Option<RunKeys>,
+    pub runners: Option<RunnerHost>,
 }
 
 /// The fact that a run whose runner never came is over, at `when`.
@@ -37,7 +47,96 @@ pub fn never_came(run: &str, when: angzarr_embedded::Timestamp) -> RecordRunEnde
     }
 }
 
+impl DefaultRunnerProcesses {
+    fn keys(&self) -> Result<&RunKeys, Bug> {
+        self.keys
+            .as_ref()
+            .ok_or_else(|| Bug::new("session-app-without-keys"))
+    }
+
+    /// The runner of `run` started, its key made first. `Err` says why not.
+    fn start(&self, start: &RunnerStart) -> Result<(), String> {
+        let keys = self.keys().map_err(|e| e.to_string())?;
+        keys.make(&start.session, &start.run)?;
+        match &self.runners {
+            Some(host) => host.start(start),
+            None => Ok(()),
+        }
+    }
+}
+
 impl RunnerProcesses for DefaultRunnerProcesses {
+    async fn start_made_verdict(
+        &self,
+        _: &StartMade,
+        _: &ReactorContext,
+    ) -> Result<Verdict<Outputs<RunnerProcessesSends>>, Bug> {
+        Ok(Verdict::Deliver)
+    }
+
+    /// A child's run is started in a process of its own; a one-off request's and a person's own are started by that person's command.
+    async fn start_made(
+        &self,
+        event: &StartMade,
+        ctx: &ReactorContext,
+    ) -> Result<Outputs<RunnerProcessesSends>, Bug> {
+        let launch = &event.launch;
+        if launch.opening.kind != Kind::Child {
+            return Ok(Outputs::new());
+        }
+        let start = RunnerStart {
+            session: launch.opening.name.clone(),
+            run: launch.run.clone(),
+            directory: launch.opening.directory.clone(),
+            settles: false,
+        };
+        Ok(match self.start(&start) {
+            Ok(()) => Outputs::new(),
+            Err(why) => {
+                eprintln!(
+                    "runner-processes: the runner of {} was not started: {why}",
+                    start.run
+                );
+                Outputs::new().send_to(
+                    SessionRoot::of(ctx.source_root().clone()),
+                    never_came(&start.run, ctx.recorded_at()),
+                )
+            }
+        })
+    }
+
+    async fn runner_lost_verdict(
+        &self,
+        _: &RunnerLost,
+        _: &ReactorContext,
+    ) -> Result<Verdict<Outputs<RunnerProcessesSends>>, Bug> {
+        Ok(Verdict::Deliver)
+    }
+
+    /// A runner that settles the run: it is told so, begins nothing and answers that the run is over.
+    async fn runner_lost(
+        &self,
+        event: &RunnerLost,
+        ctx: &ReactorContext,
+    ) -> Result<Outputs<RunnerProcessesSends>, Bug> {
+        let start = RunnerStart {
+            session: worker_rules::session_of(&event.run).to_owned(),
+            run: event.run.clone(),
+            directory: String::new(),
+            settles: true,
+        };
+        Ok(match self.start(&start) {
+            Ok(()) => Outputs::new(),
+            Err(why) => Outputs::new().send_to(
+                SessionRoot::of(ctx.source_root().clone()),
+                RecordNotSettled {
+                    run: event.run.clone(),
+                    r#where: format!("no runner could be started to settle it: {why}"),
+                },
+            ),
+        })
+    }
+
     async fn run_ended_verdict(
         &self,
         _: &RunEnded,
@@ -93,12 +192,17 @@ impl RunnerProcesses for DefaultRunnerProcesses {
         event: &RunnerEndWanted,
         ctx: &ReactorContext,
     ) -> Result<Outputs<RunnerProcessesSends>, Bug> {
+        // Whatever lives and holds the lock of the run's session is ended, with all it started: a runner that hangs is ended before the
+        // next is started. Ending twice does nothing.
+        if let Some(host) = &self.runners {
+            host.end(worker_rules::session_of(&event.run), &event.run);
+        }
         Ok(match event.why {
             RunnerEndWhy::DidNotStart => Outputs::new().send_to(
                 SessionRoot::of(ctx.source_root().clone()),
                 never_came(&event.run, ctx.recorded_at()),
             ),
-            // [inferred] A runner that lives and does not stop, or does not settle, is a process to end: for children, not built yet.
+            // The run is lost with its runner: the daemon's look at the lock says so, and a runner that settles is started then.
             _ => Outputs::new(),
         })
     }

@@ -55,8 +55,10 @@ message StartMaker {
   }
 }
 
-// The processes of the runners, as far as they are built (sessions-design, "Its reactors"). A run that has ended has its key taken back:
-// the key is a file. A run whose runner never came has nothing to end: its end is recorded as one that could not start.
+// The processes of the runners (sessions-design, "Its reactors"). A start of a child's run makes its key (a file) and starts its runner;
+// a run that was lost has a runner started that settles it; a runner that did not stop or does not settle is ended. A start that cannot
+// be made is the end of that run, as one that could not start; a runner that settles and cannot be started is told as the session's
+// giving up. A run that has ended has its key taken back.
 message RunnerProcesses {
   option (io.angzarr.v1.component) = {
     component_name: "reactor-runner-processes"
@@ -66,9 +68,12 @@ message RunnerProcesses {
     ctxloom.next.session.v1.RunEnded run_ended = 1;
     ctxloom.next.session.v1.RunnerEndWanted runner_end_wanted = 2;
     ctxloom.next.session.v1.SessionEnded session_ended = 3;
+    ctxloom.next.session.v1.StartMade start_made = 4;
+    ctxloom.next.session.v1.RunnerLost runner_lost = 5;
   }
   message Sends {
     ctxloom.next.session.v1.RecordRunEnded record_run_ended = 1;
+    ctxloom.next.session.v1.RecordNotSettled record_not_settled = 2;
   }
 }
 

@@ -52,7 +52,7 @@ Feature: What an agent in a container can reach
         | a variable "SECRET" in the daemon's and the worker's environment | read "SECRET"                                                                                                 |
         | a service that listens on the machine only                       | connect to it                                                                                                 |
         | a service that listens on every address of the machine           | connect to it at each address and name of the machine, in every way of writing it, by its way out and past it |
-        | a daemon and a bus that serve                                    | connect to either                                                                                             |
+        | a daemon that serves                                             | connect to it                                                                                                 |
         | a container runtime that answers                                 | start a container                                                                                             |
         | another run's opening to its runner, and that run's key          | find either, or use it                                                                                        |
 

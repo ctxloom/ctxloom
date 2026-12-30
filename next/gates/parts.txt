@@ -33,6 +33,7 @@ crate | runner-door | runs
 crate | words | runs
 crate | words-v2 | runs
 crate | run-v2 | runs
+crate | run-app | runs
 crate | session | sessions
 crate | session-app | sessions
 # library

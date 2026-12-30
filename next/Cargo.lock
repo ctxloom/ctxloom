@@ -2890,6 +2890,7 @@ dependencies = [
  "pin-proof-alarm",
  "prost",
  "run",
+ "run-app",
  "run-v2",
  "runner-app",
  "session",

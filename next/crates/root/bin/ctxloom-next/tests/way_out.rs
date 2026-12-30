@@ -103,6 +103,10 @@ impl Machine {
                 std::env::join_paths(env.search_path()).unwrap_or_default(),
             )),
             records: Arc::new(FileRecords::new(Arc::clone(&fs), root.join("records"))),
+            images: Arc::new(container_host::FileProxyImages::new(
+                Arc::clone(&fs),
+                root.join("proxy-images"),
+            )),
             settings: WaySettings::default(),
             image_prefix: PROXY_PREFIX.to_owned(),
         };

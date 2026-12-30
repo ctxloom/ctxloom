@@ -11,7 +11,8 @@ use std::sync::Arc;
 use clap::{Args, Subcommand, ValueEnum};
 use container_app::{BuildRequest, Containers, WayPorts, WaySettings};
 use container_host::{
-    FileOwners, FileRecords, FileRunFiles, HostAddresses, HostBeacons, HostReleases, HostRuntimes,
+    FileOwners, FileProxyImages, FileRecords, FileRunFiles, HostAddresses, HostBeacons,
+    HostReleases, HostRuntimes,
 };
 use container_ports::{Proxies, Runtime};
 use file_system::Fs;
@@ -104,6 +105,10 @@ pub fn run(
             std::env::join_paths(own.search_path()).unwrap_or_default(),
         )),
         records: Arc::new(FileRecords::new(Arc::clone(fs), root.join("records"))),
+        images: Arc::new(FileProxyImages::new(
+            Arc::clone(fs),
+            root.join("proxy-images"),
+        )),
         image_prefix: "ctxloom-next-proxy".to_owned(),
         settings: WaySettings {
             proxy: Some(settings.container_proxy.clone()).filter(|p| !p.is_empty()),

@@ -25,6 +25,7 @@ struct Rig {
     owners: Arc<FakeOwners>,
     ears: Ears,
     containers: Containers,
+    fakes: crate::stand_in::Fakes,
 }
 
 fn rig(runtimes: FakeRuntimes) -> Rig {
@@ -32,6 +33,7 @@ fn rig(runtimes: FakeRuntimes) -> Rig {
     let owners = Arc::new(FakeOwners::default());
     let beacons = FakeBeacons::default();
     let ears = Arc::clone(&beacons.ears);
+    let (way, fakes) = crate::stand_in::way();
     let containers = Containers {
         runtimes: runtimes.clone(),
         owners: owners.clone(),
@@ -45,13 +47,14 @@ fn rig(runtimes: FakeRuntimes) -> Rig {
             "81.2.69.142".parse().unwrap(),
         ])),
         beacons: Arc::new(beacons),
-        way: crate::stand_in::way().0,
+        way,
     };
     Rig {
         runtimes,
         owners,
         ears,
         containers,
+        fakes,
     }
 }
 
@@ -408,7 +411,14 @@ fn what_a_killed_check_left_is_cleared_before_a_new_one_begins() {
 const NAMES: usize = 21;
 
 /// The proxy's image is there, and its box says that it is ready.
-fn the_proxy_image(runtime: &FakeRuntime) {
+fn the_proxy_image(rig: &Rig, runtime: &FakeRuntime) {
+    container_ports::ProxyImages::record(
+        &*rig.fakes.images,
+        Runtime::Podman,
+        "stand-in",
+        "sha256:feed",
+    )
+    .unwrap();
     runtime.state().ready = true;
     runtime.state().images.push(ImageFacts {
         id: "sha256:feed".to_owned(),
@@ -463,7 +473,7 @@ fn way_of(report: &CheckReport) -> &WayTried {
 #[test]
 fn a_way_out_that_refuses_what_the_control_reaches_holds_and_is_removed_after_each_run() {
     let (rig, podman) = runtime_with_image();
-    the_proxy_image(&podman);
+    the_proxy_image(&rig, &podman);
     podman.state().on_box = Some(boxes_asking_the_proxy(&rig.ears, |prefix, _| prefix == "c"));
     let report = rig.containers.check(None).unwrap();
 
@@ -519,7 +529,7 @@ fn a_way_out_that_refuses_what_the_control_reaches_holds_and_is_removed_after_ea
 #[test]
 fn a_name_of_the_machine_that_gets_through_the_proxy_is_named_and_the_check_fails() {
     let (rig, podman) = runtime_with_image();
-    the_proxy_image(&podman);
+    the_proxy_image(&rig, &podman);
     podman.state().on_box = Some(boxes_asking_the_proxy(&rig.ears, |_, index| index != 5));
     let report = rig.containers.check(None).unwrap();
 
@@ -538,7 +548,7 @@ fn a_name_of_the_machine_that_gets_through_the_proxy_is_named_and_the_check_fail
 #[test]
 fn a_control_that_reaches_nothing_means_the_check_of_the_way_proves_nothing() {
     let (rig, podman) = runtime_with_image();
-    the_proxy_image(&podman);
+    the_proxy_image(&rig, &podman);
     podman.state().on_box = Some(boxes_asking_the_proxy(&rig.ears, |_, _| false));
     let report = rig.containers.check(None).unwrap();
     assert!(!report.holds());
@@ -554,7 +564,7 @@ fn a_control_that_reaches_nothing_means_the_check_of_the_way_proves_nothing() {
 #[test]
 fn what_the_control_could_not_reach_is_unjudged_and_not_counted_as_refused() {
     let (rig, podman) = runtime_with_image();
-    the_proxy_image(&podman);
+    the_proxy_image(&rig, &podman);
     // The control reaches all but the first three names (which no proxy can reach), the wall none.
     podman.state().on_box = Some(boxes_asking_the_proxy(&rig.ears, |prefix, index| {
         prefix == "c" && index >= 3
@@ -596,7 +606,7 @@ fn a_machine_without_the_proxys_image_has_the_way_not_tried_and_says_what_to_run
 #[test]
 fn a_way_that_cannot_be_made_is_a_failure_and_containers_are_not_said_to_hold() {
     let (rig, podman) = runtime_with_image();
-    the_proxy_image(&podman);
+    the_proxy_image(&rig, &podman);
     podman.state().ready = false;
     podman.state().on_box = Some(boxes_asking_the_proxy(&rig.ears, |prefix, _| prefix == "c"));
     let report = rig.containers.check(None).unwrap();

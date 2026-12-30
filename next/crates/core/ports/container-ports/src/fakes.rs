@@ -382,6 +382,31 @@ impl Releases for FakeReleases {
     }
 }
 
+/// The ids that were recorded, in memory.
+#[derive(Default)]
+pub struct FakeProxyImages {
+    pub ids: Mutex<BTreeMap<(Runtime, String), String>>,
+}
+
+impl crate::ProxyImages for FakeProxyImages {
+    fn record(&self, runtime: Runtime, proxy: &str, id: &str) -> Result<(), RuntimeError> {
+        self.ids
+            .lock()
+            .expect("a fake")
+            .insert((runtime, proxy.to_owned()), id.to_owned());
+        Ok(())
+    }
+
+    fn recorded(&self, runtime: Runtime, proxy: &str) -> Result<Option<String>, RuntimeError> {
+        Ok(self
+            .ids
+            .lock()
+            .expect("a fake")
+            .get(&(runtime, proxy.to_owned()))
+            .cloned())
+    }
+}
+
 /// A record kept in memory, by run.
 #[derive(Default)]
 pub struct FakeRecords {

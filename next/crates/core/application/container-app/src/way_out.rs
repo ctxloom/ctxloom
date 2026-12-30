@@ -12,8 +12,8 @@ use std::time::Duration;
 use coded_diagnostic::{Arg, Diagnostic};
 use container_ports::{
     ConnectionRecords, ContainerRuntime, ImageBuild, ImageFacts, Kind, Labelled, MachineAddresses,
-    NetworkMake, PlanFile, Proxies, ProxyAdapter, ProxyError, ProxyNeeds, Releases, RunFiles,
-    RuntimeError, ServiceBox, ServiceNetwork, Sites, Weakening, LABEL_OWNER, LABEL_PROXY,
+    NetworkMake, PlanFile, Proxies, ProxyAdapter, ProxyError, ProxyImages, ProxyNeeds, Releases,
+    RunFiles, RuntimeError, ServiceBox, ServiceNetwork, Sites, Weakening, LABEL_OWNER, LABEL_PROXY,
     LABEL_PROXY_SHA256, LABEL_VERSION,
 };
 use container_rules::way_out::{deny_ranges, pick_subnets, proxy_address, Cidr};
@@ -47,6 +47,7 @@ pub struct WayPorts {
     pub files: Arc<dyn RunFiles>,
     pub releases: Arc<dyn Releases>,
     pub records: Arc<dyn ConnectionRecords>,
+    pub images: Arc<dyn ProxyImages>,
     pub settings: WaySettings,
     /// What the proxy's image is tagged with before the proxy's name and version. A test that builds its own has another, and so never
     /// moves or removes the person's.
@@ -128,37 +129,21 @@ macro_rules! from {
 }
 from!(ProxyError => Proxy, RuntimeError => Runtime, RulesError => Rules, AppError => App);
 
-/// The proxy's image that this machine has, the newest of the adapter's.
+/// The proxy's image: the one that ctxloom built and recorded the id of, and no other. Its labels say what it is to a person; they decide
+/// nothing, for a Dockerfile of anybody's can write them.
 pub fn proxy_image(
     runtime: &dyn ContainerRuntime,
+    images: &dyn ProxyImages,
     adapter: &dyn ProxyAdapter,
 ) -> Result<ImageFacts, WayFailure> {
-    let mut images: Vec<ImageFacts> = runtime
-        .images_labelled(LABEL_PROXY)?
-        .into_iter()
-        .filter(|image| image.labels.get(LABEL_PROXY).map(String::as_str) == Some(adapter.name()))
-        .collect();
-    images.sort_by(|a, b| a.created.cmp(&b.created));
-    let image = images.pop().ok_or_else(|| ProxyError::ProgramMissing {
+    let missing = || ProxyError::ProgramMissing {
         proxy: adapter.name().to_owned(),
         command: "ctxloom-next container build --proxy".to_owned(),
-    })?;
-    // The image holds the program that ctxloom has the checksum of, or it is not started.
-    let expected = adapter.release().program.sha256;
-    let found = image
-        .labels
-        .get(LABEL_PROXY_SHA256)
-        .cloned()
-        .unwrap_or_default();
-    if found != expected {
-        return Err(ProxyError::ProgramDiffers {
-            proxy: adapter.name().to_owned(),
-            expected: expected.to_owned(),
-            found,
-        }
-        .into());
-    }
-    Ok(image)
+    };
+    let id = images
+        .recorded(runtime.runtime(), adapter.name())?
+        .ok_or_else(missing)?;
+    Ok(runtime.image(&id)?.ok_or_else(missing)?)
 }
 
 /// A number from the owner's name, to start the search for a free range at a different place for each run.
@@ -258,6 +243,10 @@ impl crate::Containers {
             .drop_dir(fetched.dir.parent().unwrap_or(&fetched.dir));
         let built = built?;
         gone?;
+        // From now on this id is the proxy, and no image that merely says it is.
+        self.way
+            .images
+            .record(runtime.runtime(), adapter.name(), &built.id)?;
         Ok(built)
     }
 
@@ -273,7 +262,7 @@ impl crate::Containers {
     ) -> Result<Way, WayFailure> {
         let settings = &self.way.settings;
         let adapter = self.way.proxies.pick(settings.proxy.as_deref())?;
-        let image = proxy_image(runtime, &*adapter)?;
+        let image = proxy_image(runtime, &*self.way.images, &*adapter)?;
         let machine = self.addresses.ipv4()?;
         let mut used: Vec<Cidr> = runtime
             .subnets_in_use()?

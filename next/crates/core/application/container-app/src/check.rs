@@ -264,7 +264,7 @@ impl Containers {
             Ok(adapter) => adapter,
             Err(e) => return WayTried::NotTried(e),
         };
-        match proxy_image(runtime, &*adapter) {
+        match proxy_image(runtime, &*self.way.images, &*adapter) {
             Ok(_) => {}
             Err(WayFailure::Proxy(e)) => return WayTried::NotTried(e),
             Err(e) => return WayTried::Failed(e),

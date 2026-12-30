@@ -549,6 +549,7 @@ async fn a_start_that_was_refused_ends_the_wait_with_the_reason_and_no_run_begin
             refusal_tx
                 .send(StartRefused {
                     why: "no-such-role".to_owned(),
+                    detail: String::new(),
                     advice: "default".to_owned(),
                 })
                 .expect("told");

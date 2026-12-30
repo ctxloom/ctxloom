@@ -95,9 +95,14 @@ fn ends(t: &mut Vec<Sentence>) {
     );
     sentence(t, r#"its output names the ask and @Q"#, |w, a| {
         let said = w.last()?.said();
-        // [inferred] The ask is named by its call: the inbox does not hold the asks of a run of the new core.
-        expect(said.contains("the ask "), || {
-            format!("the output does not name the ask: {said}")
+        let asks = w.inbox_all()?;
+        let ask = asks
+            .iter()
+            .rev()
+            .find(|e| e.kind == crate::said::KIND_ASK)
+            .ok_or_else(|| wrong("the inbox holds no ask of the request"))?;
+        expect(said.contains(&ask.name), || {
+            format!("the output does not name the ask {}: {said}", ask.name)
         })?;
         expect(said.contains(a.get(1)), || {
             format!("the output does not say {:?}: {said}", a.get(1))

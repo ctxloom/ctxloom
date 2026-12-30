@@ -143,6 +143,7 @@ fn a_signal_and_a_refused_start_come_before_what_the_run_recorded() {
     let mut refused = done(vec![]);
     refused.refused = Some(StartRefused {
         why: "no-such-role".to_owned(),
+        detail: String::new(),
         advice: "write the role".to_owned(),
     });
     assert_eq!(

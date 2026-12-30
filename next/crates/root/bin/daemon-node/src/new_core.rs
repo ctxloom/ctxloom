@@ -547,7 +547,7 @@ impl SessionKeeper for Keeper {
                 | Refused::Other { detail } => SessionRefusal::Refused {
                     // The code is the first word of what refuses; the rest is what it is about, as the judge said it.
                     code: detail
-                        .split(|c: char| c == ':' || c.is_whitespace())
+                        .split(|c: char| c == ':' || c == '\u{1f}' || c.is_whitespace())
                         .next()
                         .unwrap_or_default()
                         .to_owned(),

@@ -188,7 +188,7 @@ fn a_start_that_holds_a_text_over_the_limit_or_is_over_it_whole_is_refused_namin
     let Refused::Other { detail } = refused else {
         panic!("{refused:?}")
     };
-    assert!(detail.starts_with("too-large"), "{detail}");
+    assert!(detail.starts_with("start-too-large"), "{detail}");
     assert!(detail.contains("huge"), "{detail}");
     std::fs::remove_file(bundle.join("prompts/huge.md")).unwrap();
     // Many files, each under the limit of a text, and all of them over the limit of a whole start.
@@ -206,7 +206,7 @@ fn a_start_that_holds_a_text_over_the_limit_or_is_over_it_whole_is_refused_namin
         panic!("{refused:?}")
     };
     assert!(
-        detail.starts_with("too-large") && detail.contains("tidy"),
+        detail.starts_with("start-too-large") && detail.contains("tidy"),
         "{detail}"
     );
 }

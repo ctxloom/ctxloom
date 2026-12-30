@@ -69,7 +69,7 @@ pub fn advice_of(why: &str, detail: &str) -> String {
         ("NeedsTheHost", _) => {
             "the project needs your yes to run on the host: ctxloom project trust".to_owned()
         }
-        ("Other", detail) if detail.starts_with("too-large") => {
+        ("Other", detail) if detail.starts_with("start-too-large") => {
             "the role brings more than a start can hold: take the large item out of the role, or make it smaller".to_owned()
         }
         ("StartNotMade", _) => "the start was not made in its time: ask again".to_owned(),

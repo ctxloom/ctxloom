@@ -124,6 +124,8 @@ impl Params {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StartRefused {
     pub why: String,
+    /// What it is about, as the judge said it: a refusal with fields keeps them.
+    pub detail: String,
     pub advice: String,
 }
 

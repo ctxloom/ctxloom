@@ -67,23 +67,27 @@ fn refused(refusal: Refusal) -> Refused {
                 roles,
             }
         }
-        // What is wrong in a file keeps the file, the key, what it may be and the code of the problem: the person is told them as they were.
+        // What is wrong in a file keeps its fields, as the person is told them (`role-invalid`, `config-invalid`): the unit separator
+        // splits them, and the record separator the names that it may be.
         Refusal::RoleInvalid {
             role,
             file,
             key,
             allowed,
             problem,
-        } => format!(
-            "{problem}: the role {role}, {file}, {key}{}",
-            allowed_words(&allowed)
+        } => fields(
+            "role-invalid",
+            &[&role, &file, &key, &problem, &allowed.join(RS)],
         ),
         Refusal::ConfigInvalid {
             file,
             key,
             allowed,
             problem,
-        } => format!("{problem}: {file}, {key}{}", allowed_words(&allowed)),
+        } => fields(
+            "config-invalid",
+            &[&file, &key, &problem, &allowed.join(RS)],
+        ),
         Refusal::PromptsOff { role } => format!(
             "prompts-off: the role {role} has its permission prompts off, and the setting that allows that on the host is off"
         ),
@@ -104,12 +108,16 @@ fn refused(refusal: Refusal) -> Refused {
     }
 }
 
-fn allowed_words(allowed: &[String]) -> String {
-    if allowed.is_empty() {
-        String::new()
-    } else {
-        format!(" (it may be {})", allowed.join(", "))
-    }
+/// The unit and the record separator of a refusal that carries fields.
+const US: &str = "\u{1f}";
+const RS: &str = "\u{1e}";
+
+/// A refusal with fields: its code, then each field after the unit separator.
+fn fields(code: &str, fields: &[&str]) -> String {
+    std::iter::once(code)
+        .chain(fields.iter().copied())
+        .collect::<Vec<_>>()
+        .join(US)
 }
 
 /// A start that cannot cross whole is refused, naming what is large: a text over the limit of a text (a skill's files count with the
@@ -131,11 +139,13 @@ fn within_limits(admission: &Admission) -> Result<(), Refused> {
         for piece in pieces {
             if piece.text.len() > runner_wire::limits::TEXT_LIMIT {
                 return Err(Refused::Other {
-                    detail: format!(
-                        "too-large: the {kind} {} is {} bytes, over the {} of one text",
-                        piece.name,
-                        piece.text.len(),
-                        runner_wire::limits::TEXT_LIMIT
+                    detail: fields(
+                        "start-too-large",
+                        &[
+                            &format!("the {kind} {}", piece.name),
+                            &piece.text.len().to_string(),
+                            &runner_wire::limits::TEXT_LIMIT.to_string(),
+                        ],
                     ),
                 });
             }
@@ -146,9 +156,14 @@ fn within_limits(admission: &Admission) -> Result<(), Refused> {
         }
     }
     match largest {
-        Some((name, most)) if whole > START_LIMIT => Err(Refused::Other {
-            detail: format!(
-                "too-large: the start holds {whole} bytes, over the {START_LIMIT} of a start; the largest is {name} with {most}"
+        Some((name, _)) if whole > START_LIMIT => Err(Refused::Other {
+            detail: fields(
+                "start-too-large",
+                &[
+                    &format!("the start, whose largest is {name}"),
+                    &whole.to_string(),
+                    &START_LIMIT.to_string(),
+                ],
             ),
         }),
         _ => Ok(()),

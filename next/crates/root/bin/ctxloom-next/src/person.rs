@@ -116,6 +116,7 @@ impl TerminalRunner {
             let said = refused.await;
             runner::StartRefused {
                 why: said.why,
+                detail: said.detail,
                 advice: said.advice,
             }
         });

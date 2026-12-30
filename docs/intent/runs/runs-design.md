@@ -260,8 +260,8 @@ it has, and does the rest; what else an adapter answers is in [Agents](../agents
 | **Interrupt** | an interrupt request, then a new turn | urgent | `session/cancel`, then a prompt | the same |
 
 ## Stopping
-A stop does not wait behind a start or a hand-over that hangs: each has a reactor of its own. A stop that comes before
-the agent is started ends the run at once; one that comes while it is being started ends the agent as soon as it is there. A stop asks the agent to end, and after a time ends it with everything it started. It
+A stop does not wait behind a start or a hand-over that hangs: the reactor begins each act and returns. It comes after the start that it belongs to
+and ends whatever has been started; if there is nothing yet, the run ends at once. A stop asks the agent to end, and after a time ends it with everything it started. It
 acts even if it cannot be recorded, as on a full disk, and is recorded afterwards.
 
 If the run has not ended within a set time, the daemon ends the runner's process, and a runner that settles the run ends the agent (Sessions). A run that has

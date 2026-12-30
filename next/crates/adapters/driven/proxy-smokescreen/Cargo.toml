@@ -1,0 +1,15 @@
+[package]
+name = "proxy-smokescreen"
+version = "0.1.0"
+description = "smokescreen, as its makers released it (v1.0.1, Stripe, MIT), behind the seam of the way out: the two files of a run, the check that they were read back as meant, and its log in ctxloom's words."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+container-ports.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

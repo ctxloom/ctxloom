@@ -13,6 +13,10 @@ pub const LABEL_IMAGE: &str = "io.ctxloom.next.image";
 pub const LABEL_PROGRAM: &str = "io.ctxloom.next.program";
 /// The label on an image: the version of ctxloom-next that built it.
 pub const LABEL_VERSION: &str = "io.ctxloom.next.version";
+/// The label on a proxy's image: the proxy's adapter, by name.
+pub const LABEL_PROXY: &str = "io.ctxloom.next.proxy";
+/// The label on a proxy's image: the checksum (sha256, hexadecimal) of the proxy's program that is in it.
+pub const LABEL_PROXY_SHA256: &str = "io.ctxloom.next.proxy-sha256";
 
 /// Where the instructions of a build are.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -92,6 +96,10 @@ pub struct BoxOutcome {
 pub struct NetworkMake {
     pub name: String,
     pub labels: Vec<(String, String)>,
+    /// The range that the network has, `a.b.c.d/n`; the runtime's own when none.
+    pub subnet: Option<String>,
+    /// A network that leads out, as the runtime's default does: not closed. The wall's options do not apply to it.
+    pub outward: bool,
     /// With the options that take the runtime's own address away from the network. Without them it is a network that leads nowhere
     /// and still has the address, which a box can reach: the hole that the options close.
     pub walled: bool,
@@ -139,5 +147,75 @@ pub struct Claim {
 impl Claim {
     pub fn new(id: String, held: Box<dyn Send + Sync>) -> Claim {
         Claim { id, _held: held }
+    }
+}
+
+/// One network that a service is on, and its own address there.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ServiceNetwork {
+    pub name: String,
+    pub ip: Option<Ipv4Addr>,
+}
+
+/// A box that is started and left running (a proxy): the wall of every box, an empty environment, one folder of files read-only, and
+/// the networks that it is on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ServiceBox {
+    pub name: String,
+    pub image: String,
+    pub labels: Vec<(String, String)>,
+    /// The networks that it is on, the first with its address at the making of the box, the others joined before it starts.
+    pub networks: Vec<ServiceNetwork>,
+    /// Folders of the machine that the box sees, read-only: where on the machine, and where in the box.
+    pub read_only: Vec<(PathBuf, String)>,
+    /// What it is asked to do, after the image's own program.
+    pub command: Vec<String>,
+    pub memory_mb: u32,
+    pub cpus: u32,
+    pub pids: u32,
+    /// The box is given the runtime's name for the machine, as an agent's box in a check is.
+    pub host_name: bool,
+}
+
+/// One connection that a proxy was asked for, in ctxloom's own words (the names are those of OpenTelemetry's semantic conventions,
+/// v1.46.0, where they are stable, and are written by the sink that keeps it).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Connection {
+    /// The proxy's own name for it, which ties its lines together.
+    pub id: String,
+    /// `server.address`, `server.port`: what was asked for.
+    pub server_address: String,
+    pub server_port: Option<u16>,
+    /// `network.peer.address`: the real address, when it is known (not for a connection that is still open or was refused).
+    pub peer_address: Option<String>,
+    /// `network.transport`: always `tcp` for a tunnel.
+    pub transport: &'static str,
+    /// `network.protocol.name`: `http` for a request that is not a tunnel, none for a tunnel.
+    pub protocol: Option<String>,
+    /// Start and end as the proxy says them (RFC 3339); no end while it is open.
+    pub start: String,
+    pub end: Option<String>,
+    pub outcome: Outcome,
+    /// `error.type`: why it was refused or failed.
+    pub error_type: Option<String>,
+    pub bytes_in: Option<u64>,
+    pub bytes_out: Option<u64>,
+}
+
+/// What came of a connection (`ctxloom.outcome`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    Allowed,
+    Refused,
+    Failed,
+}
+
+impl Outcome {
+    pub fn word(self) -> &'static str {
+        match self {
+            Outcome::Allowed => "allowed",
+            Outcome::Refused => "refused",
+            Outcome::Failed => "failed",
+        }
     }
 }

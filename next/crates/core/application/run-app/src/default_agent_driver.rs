@@ -88,7 +88,7 @@ impl AgentDriver for DefaultAgentDriver {
         })
     }
 
-    async fn run_prepared(&self, _: &RunPrepared, _: &ReactorContext) -> Said {
+    async fn run_prepared(&self, event: &RunPrepared, _: &ReactorContext) -> Said {
         let Some(driving) = self.active() else {
             return Ok(nothing());
         };
@@ -99,7 +99,7 @@ impl AgentDriver for DefaultAgentDriver {
         let Some(launch) = driving.launch() else {
             return Err(Bug::new("run-app-without-launch"));
         };
-        let (body, order) = (Arc::clone(&driving.body), driving.order(launch));
+        let (body, order) = (Arc::clone(&driving.body), driving.order(launch, &event.cut));
         // The body tells what came of it (`CouldNotStart` included) to its record; the answer here is of no use.
         drop(driving.runtime.spawn_blocking(move || body.start(order)));
         Ok(nothing())

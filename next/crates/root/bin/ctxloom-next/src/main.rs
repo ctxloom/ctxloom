@@ -861,18 +861,10 @@ fn run() -> Result<ExitCode, Failure> {
         let places = Places::resolve(cli.data.as_deref(), &env).map_err(boxed)?;
         let seams = Seams::of(&env)?;
         let agent_env = runner::agent_env(&seams, &daemon_node::held::place_of(session));
-        let mut params = runner::Params::new(
-            run,
-            session,
-            record.clone().unwrap_or_else(|| places.run_door(run)),
-            directory.clone(),
-        );
-        if *child {
-            params = params.of_a_child();
-        }
-        if *settle {
-            params = params.settling();
-        }
+        let record = record.clone().unwrap_or_else(|| places.run_door(run));
+        let params = runner::Params::new(run, session, record, directory.clone())
+            .of_a_child_if(*child)
+            .settling_if(*settle);
         let host = runner::Host {
             env: &env,
             fs,

@@ -9,7 +9,8 @@ use std::time::Duration;
 use tokio::runtime::Handle;
 use words_v2::domain::{Ending, Launch, Urgency};
 use worker_ports::{
-    AgentBody, ConversationId, DoorAddress, Place, Role, RunId, StartOrder, WorkerAt, WorkerName,
+    AgentBody, ConversationId, DoorAddress, MessageId, Place, Role, RunId, StartOrder, WorkerAt,
+    WorkerName,
 };
 use worker_rules::Way;
 
@@ -149,7 +150,7 @@ impl Driving {
     }
 
     /// The order for the body, from what the run was launched with.
-    pub(crate) fn order(&self, launch: &Launch) -> StartOrder {
+    pub(crate) fn order(&self, launch: &Launch, cut: &[String]) -> StartOrder {
         let guidance: Vec<&str> = launch.guidance.iter().map(|g| g.text.as_str()).collect();
         StartOrder {
             run: RunId::from(self.facts.run()),
@@ -175,7 +176,13 @@ impl Driving {
             directory: PathBuf::from(&launch.opening.directory),
             at: self.setting.at,
             door: self.setting.door.clone(),
-            continues: Vec::new(),
+            // The turn that was cut goes on by the program's own way, unless the cut was on purpose (the launch says so): the messages that
+            // the conversation holds and has not answered are what it goes on with.
+            continues: if launch.resumes_cut_turn {
+                cut.iter().map(|id| MessageId::from(id.as_str())).collect()
+            } else {
+                Vec::new()
+            },
             ask_wait: Some(launch.waits.ask)
                 .filter(|ask| *ask > 0)
                 .map_or(self.setting.ask_wait, |ask| {

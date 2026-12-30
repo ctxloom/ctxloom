@@ -2,6 +2,12 @@
 //! starts (and only in a build for tests, and only with a test home) it reads `open-child.json` of the test home once and opens what it
 //! names, through the application, as the tool will: an orchestrator that works in `directory`, and a child of it in the same one.
 
+#![allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "a way for a test only: it reads a file of the test home"
+)]
+
 use std::time::Duration;
 
 use angzarr_embedded::markup::AggregateRoot as _;

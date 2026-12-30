@@ -529,9 +529,14 @@ async fn a_runner_that_is_killed_in_its_turn_is_noticed_its_agent_is_ended_and_t
     );
     // The child goes on in a new run, with a new agent; the turn that was cut is its own to go on with.
     rig.agent_did("start", 2).await;
-    // Its conversation holds the message, and the program finds the turn that was cut: the message is not given again.
-    rig.agent_did("cut-turn-left", 1).await;
+    // Its conversation holds the message, and the program goes on with the turn that was cut, by its own way: the message is not given
+    // again, and the turn finishes.
+    rig.agent_did("turn-continued", 1).await;
     assert_eq!(rig.given("words of first"), 1, "nothing is given twice");
+    rig.agent().write("done").expect("written");
+    rig.agent().end_turn().expect("ended");
+    rig.agent_did("turn-ended", 1).await;
+    rig.listed_as("idle").await;
     let events = rig.session_events().await;
     assert!(ends(&events).contains(&Ending::RunnerLost), "{events:?}");
     assert!(
@@ -784,7 +789,7 @@ async fn a_runner_that_is_killed_while_the_daemon_is_away_is_found_at_the_daemon
     // The new daemon looks at the run that lives, finds its lock free, and a runner settles it: the agent is ended, a new run goes on.
     assert!(gone(agents[0]).await, "the agent was left");
     rig.agent_did("start", 2).await;
-    rig.agent_did("cut-turn-left", 1).await;
+    rig.agent_did("turn-continued", 1).await;
     assert_eq!(rig.given("words of first"), 1, "nothing is given twice");
     let events = rig.session_events().await;
     assert_eq!(ends(&events), vec![Ending::RunnerLost], "{events:?}");

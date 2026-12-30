@@ -116,6 +116,26 @@ impl Params {
         self
     }
 
+    /// [`Params::of_a_child`] when `yes`.
+    #[must_use]
+    pub fn of_a_child_if(self, yes: bool) -> Params {
+        if yes {
+            self.of_a_child()
+        } else {
+            self
+        }
+    }
+
+    /// [`Params::settling`] when `yes`.
+    #[must_use]
+    pub fn settling_if(self, yes: bool) -> Params {
+        if yes {
+            self.settling()
+        } else {
+            self
+        }
+    }
+
     /// The runner that settles a run that was lost.
     #[must_use]
     pub fn settling(mut self) -> Params {
@@ -380,10 +400,16 @@ impl Reading for Reader {
 
     /// What the conversation that is resumed holds of what an earlier run gave: the agent knows it, and is not given it again.
     fn holds(&self, launch: &Launch) -> Held {
+        // Every text that is owed is asked about: one that a run before gave and did not see taken (it was on its way when the runner was
+        // lost) is in the conversation all the same.
         let given_before: Vec<worker_ports::MessageId> = launch
-            .given_before
+            .owed
             .iter()
-            .map(|id| worker_ports::MessageId::from(id.as_str()))
+            .map(|m| m.id.as_str())
+            .chain(launch.given_before.iter().map(String::as_str))
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .map(worker_ports::MessageId::from)
             .collect();
         let Some(home) = &self.home else {
             return Held::default();

@@ -75,6 +75,12 @@ impl Places {
         self.daemon_dir().join("runners")
     }
 
+    /// Where the new core writes the records of its runs' doors (the key and the address of each): its own directory, apart from the old
+    /// core's `runner_doors_dir`, whose daemon takes back every record that it does not know. The runner is given the path of its record.
+    pub fn session_doors_dir(&self) -> PathBuf {
+        self.daemon_dir().join("session-doors")
+    }
+
     /// The record of one run's door: its address, its certificate and its key.
     pub fn run_door(&self, run: &str) -> PathBuf {
         self.runner_doors_dir().join(format!("{run}.door"))

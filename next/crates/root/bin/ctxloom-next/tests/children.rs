@@ -147,7 +147,7 @@ impl Rig {
         NewCore::start_with(
             NewCoreSettings {
                 file: dir.path().join("sessions.db"),
-                doors: places.runner_doors_dir(),
+                doors: places.session_doors_dir(),
                 fs: fs(),
                 entropy: Arc::new(move || Ok([next.fetch_add(1, Ordering::SeqCst); 32])),
                 making: Arc::new(Fake),
@@ -582,6 +582,8 @@ async fn a_one_off_command_that_is_killed_in_its_turn_with_an_ask_open_is_settle
         .arg(&work)
         .arg("--data")
         .arg(dir.path().join("data"))
+        .arg("--record")
+        .arg(&opened.record)
         .env_clear()
         .env("PATH", "/usr/bin:/bin")
         .env("HOME", dir.path())
@@ -623,7 +625,9 @@ async fn a_one_off_command_that_is_killed_in_its_turn_with_an_ask_open_is_settle
         .iter()
         .filter_map(|e| e["pid"].as_u64().and_then(|p| u32::try_from(p).ok()))
         .collect();
-    let record = places.run_door(&opened.run);
+    let record = places
+        .session_doors_dir()
+        .join(format!("{}.door", opened.run));
     assert!(record.exists(), "the key stands");
     // The session has recorded that the run started.
     tokio::time::timeout(BACKSTOP, async {
@@ -993,7 +997,9 @@ async fn a_runner_that_cannot_end_the_old_agent_says_so_to_its_own_session() {
         .expect("a settling runner is held");
     let told = SessionClient::new(GrpcReports::for_session(
         fs(),
-        rig.places.run_door("brisk-copper-moth.1.1"),
+        rig.places
+            .session_doors_dir()
+            .join("brisk-copper-moth.1.1.door"),
         SESSION,
     ))
     .record_not_settled(SessionRoot::of(Uuid::from_bytes(

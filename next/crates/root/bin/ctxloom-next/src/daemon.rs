@@ -319,7 +319,7 @@ async fn start_new_core(
     let core = NewCore::start_with(
         NewCoreSettings {
             file: places.daemon_dir().join("sessions.db"),
-            doors: places.runner_doors_dir(),
+            doors: places.session_doors_dir(),
             fs: Arc::clone(fs),
             entropy: Arc::new(move || entropy().map_err(|e| e.to_string())),
             making: Arc::new(

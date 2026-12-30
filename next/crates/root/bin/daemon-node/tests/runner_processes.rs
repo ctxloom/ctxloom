@@ -121,8 +121,8 @@ impl Runners for Asked {
 struct NoKeys;
 
 impl session_app::TakesBack for NoKeys {
-    fn make(&self, _: &str, _: &str) -> Result<(), String> {
-        Ok(())
+    fn make(&self, _: &str, _: &str) -> Result<String, String> {
+        Ok(String::new())
     }
     fn runner_gone(&self, _: &str) {}
     fn take_back(&self, _: &str) {}

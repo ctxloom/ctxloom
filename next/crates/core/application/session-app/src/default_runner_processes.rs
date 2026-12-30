@@ -56,7 +56,9 @@ impl DefaultRunnerProcesses {
     /// The runner of `run` started, its key made first. `Err` says why not.
     fn start(&self, start: &RunnerStart) -> Result<(), String> {
         let keys = self.keys().map_err(|e| e.to_string())?;
-        keys.make(&start.session, &start.run)?;
+        let mut start = start.clone();
+        start.record = keys.make(&start.session, &start.run)?;
+        let start = &start;
         // A runner that has gone takes with it the key of a run that has ended: a runner that settles does not attach, and there is nothing
         // else to tell the door that it is gone.
         let (keys, run) = (keys.clone(), start.run.clone());
@@ -87,6 +89,7 @@ impl RunnerProcesses for DefaultRunnerProcesses {
         let start = RunnerStart {
             session: launch.opening.name.clone(),
             run: launch.run.clone(),
+            record: String::new(),
             directory: launch.opening.directory.clone(),
             settles: false,
         };
@@ -122,6 +125,7 @@ impl RunnerProcesses for DefaultRunnerProcesses {
         let start = RunnerStart {
             session: worker_rules::session_of(&event.run).to_owned(),
             run: event.run.clone(),
+            record: String::new(),
             directory: String::new(),
             settles: true,
         };

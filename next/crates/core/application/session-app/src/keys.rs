@@ -7,7 +7,7 @@ use crate::runners::{RunnerStart, Runners};
 /// What takes back the key with which a runner attached, and the file that holds it. Asked twice, it does nothing the second time.
 pub trait TakesBack: Send + Sync {
     /// The run of a session has its key, made if there is none: the runner that is started reads it from its file.
-    fn make(&self, session: &str, run: &str) -> Result<(), String>;
+    fn make(&self, session: &str, run: &str) -> Result<String, String>;
     /// The process that was started for `run` has exited: the key of a run that has ended goes with its last runner.
     fn runner_gone(&self, run: &str);
     /// The run has ended: its key names it still, for what its runner has to deliver, and goes when the runner has.
@@ -38,7 +38,7 @@ impl RunKeys {
         self.1.end(session, run);
     }
 
-    pub(crate) fn make(&self, session: &str, run: &str) -> Result<(), String> {
+    pub(crate) fn make(&self, session: &str, run: &str) -> Result<String, String> {
         self.0.make(session, run)
     }
 

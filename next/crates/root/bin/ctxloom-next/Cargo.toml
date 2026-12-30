@@ -90,12 +90,12 @@ serde_json.workspace = true
 uuid.workspace = true
 words.workspace = true
 worker-rules.workspace = true
+worker-v2.workspace = true
 prost.workspace = true
 tonic = { workspace = true, features = ["channel", "router", "server"] }
 
 [dev-dependencies]
 worker-app.workspace = true
-worker-v2.workspace = true
 container-app = { workspace = true, features = ["test-support"] }
 proxy-smokescreen = { workspace = true, features = ["test-support"] }
 angzarr-proto-status.workspace = true

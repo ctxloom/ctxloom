@@ -318,7 +318,7 @@ async fn start_new_core(
     let core = NewCore::start_with(
         NewCoreSettings {
             file: places.daemon_dir().join("sessions.db"),
-            doors: places.daemon_dir().join("session-doors"),
+            doors: places.runner_doors_dir(),
             fs: Arc::clone(fs),
             entropy: Arc::new(move || entropy().map_err(|e| e.to_string())),
             making: Arc::new(ConfigMaking::new(Arc::clone(&outside.config))),
@@ -349,6 +349,8 @@ async fn start_new_core(
             ),
         })
     })?;
+    #[cfg(feature = "test-support")]
+    crate::test_children::open(&core).await;
     sessions.fill(core.keeper());
     *sessions
         .workers

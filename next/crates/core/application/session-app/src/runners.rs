@@ -6,6 +6,8 @@
 pub struct RunnerStart {
     pub session: String,
     pub run: String,
+    /// The file that holds the run's key and the door's address: the runner is given where it is, and looks nowhere else.
+    pub record: String,
     /// Where the agent works. Empty for a runner that settles: it begins nothing, and the host gives it the place it is started in.
     pub directory: String,
     /// The runner is told that the run is lost: it settles it, and begins nothing.

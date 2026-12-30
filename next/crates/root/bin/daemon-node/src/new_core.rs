@@ -612,10 +612,11 @@ impl TakesBack for Ended {
         self.0.detached(run);
     }
 
-    fn make(&self, session: &str, run: &str) -> Result<(), String> {
+    fn make(&self, session: &str, run: &str) -> Result<String, String> {
         self.0
             .ensure_session_key(session, run)
-            .map_err(|e| e.to_string())
+            .map_err(|e| e.to_string())?;
+        Ok(self.0.record_path(run).display().to_string())
     }
 
     fn take_back(&self, run: &str) {

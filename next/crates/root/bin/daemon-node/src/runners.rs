@@ -51,6 +51,8 @@ impl Runners for HostRunners {
             start.session.clone(),
             start.run.clone(),
             directory,
+            "--record".to_owned(),
+            start.record.clone(),
             "--child".to_owned(),
         ];
         if start.settles {

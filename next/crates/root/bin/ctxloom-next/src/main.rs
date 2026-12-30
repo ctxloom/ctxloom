@@ -32,6 +32,8 @@ mod start_pieces;
 mod status;
 mod supervise;
 mod switch;
+#[cfg(feature = "test-support")]
+mod test_children;
 mod trust;
 mod verbs;
 mod version;
@@ -178,6 +180,10 @@ enum Command {
         /// Told that the run is lost: it begins nothing, and settles it.
         #[arg(long)]
         settle: bool,
+        /// The file that holds the run's key and the door's address, as the daemon wrote it: the daemon says where, the runner looks
+        /// nowhere else. Without it, the place that a person's own command has for it.
+        #[arg(long)]
+        record: Option<std::path::PathBuf>,
     },
     /// The agent's tools.
     Mcp {
@@ -849,12 +855,18 @@ fn run() -> Result<ExitCode, Failure> {
         directory,
         child,
         settle,
+        record,
     } = &cli.command
     {
         let places = Places::resolve(cli.data.as_deref(), &env).map_err(boxed)?;
         let seams = Seams::of(&env)?;
         let agent_env = runner::agent_env(&seams, &daemon_node::held::place_of(session));
-        let mut params = runner::Params::new(run, session, places.run_door(run), directory.clone());
+        let mut params = runner::Params::new(
+            run,
+            session,
+            record.clone().unwrap_or_else(|| places.run_door(run)),
+            directory.clone(),
+        );
         if *child {
             params = params.of_a_child();
         }

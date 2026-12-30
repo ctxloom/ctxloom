@@ -266,3 +266,44 @@ async fn a_role_that_is_not_there_is_refused_at_the_door_with_the_roles_that_are
     );
     core.shutdown(Duration::ZERO).await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_name_that_no_worker_has_is_refused_by_every_command_and_makes_no_row() {
+    let dir = TestDir::new("worker-door-nobody");
+    let core = core(&dir, true).await;
+    let keeper = core.worker_keeper();
+    for (n, what) in [
+        WorkerCall::Stop {
+            worker: "nobody-here".into(),
+        },
+        WorkerCall::Resume {
+            worker: "nobody-here".into(),
+            may_miss: false,
+        },
+        WorkerCall::Clear {
+            worker: "nobody-here".into(),
+        },
+        WorkerCall::SetStoreAside {
+            worker: "nobody-here".into(),
+        },
+        WorkerCall::Close {
+            worker: "nobody-here".into(),
+            with_children: false,
+        },
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let Err(WorkerFailure::Refused(r)) =
+            keeper.call(CallId::from(format!("call-{n}")), what).await
+        else {
+            panic!("refused");
+        };
+        assert_eq!(r.code, "no-such-worker", "{r:?}");
+    }
+    assert!(
+        core.views().workers().await.expect("workers").is_empty(),
+        "no row for a name that nobody has"
+    );
+    core.shutdown(Duration::ZERO).await;
+}

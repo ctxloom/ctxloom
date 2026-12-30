@@ -595,6 +595,9 @@ impl DefaultWorker {
 
     /// StopWorker.
     pub fn stop(&self, cmd: &StopWorker) -> Result<Vec<WorkerEvent>, StopWorkerRefuses> {
+        if !self.opened {
+            return Err(NoSuchWorker {}.into());
+        }
         if self.closed {
             return Err(IsClosed {}.into());
         }
@@ -612,6 +615,9 @@ impl DefaultWorker {
 
     /// ResumeWorker.
     pub fn resume(&self, cmd: &ResumeWorker) -> Result<Vec<WorkerEvent>, ResumeWorkerRefuses> {
+        if !self.opened {
+            return Err(NoSuchWorker {}.into());
+        }
         if self.closed {
             return Err(IsClosed {}.into());
         }
@@ -635,6 +641,9 @@ impl DefaultWorker {
 
     /// ClearWorker.
     pub fn clear(&self, cmd: &ClearWorker) -> Result<Vec<WorkerEvent>, ClearWorkerRefuses> {
+        if !self.opened {
+            return Err(NoSuchWorker {}.into());
+        }
         if self.closed {
             return Err(IsClosed {}.into());
         }
@@ -689,6 +698,9 @@ impl DefaultWorker {
 
     /// SetStoreAside.
     pub fn set_store_aside(&self) -> Result<Vec<WorkerEvent>, SetStoreAsideRefuses> {
+        if !self.opened {
+            return Err(NoSuchWorker {}.into());
+        }
         if self.closed {
             return Err(IsClosed {}.into());
         }

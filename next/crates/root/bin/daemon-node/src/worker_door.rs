@@ -116,6 +116,12 @@ fn refused_send(r: &SendToWorkerRefuses, worker: &str) -> WorkerFailure {
 
 fn refused_stop(r: &StopWorkerRefuses, worker: &str) -> WorkerFailure {
     match r {
+        StopWorkerRefuses::NoSuchWorker(_) => refusal(
+            "no-such-worker",
+            "there is no worker of that name: ctxloom worker list",
+            worker,
+            vec![],
+        ),
         StopWorkerRefuses::NotYourChild(_) => refusal(
             "not-your-child",
             "only its orchestrator or the person stops it",
@@ -130,6 +136,12 @@ fn refused_stop(r: &StopWorkerRefuses, worker: &str) -> WorkerFailure {
 
 fn refused_resume(r: &ResumeWorkerRefuses, worker: &str) -> WorkerFailure {
     match r {
+        ResumeWorkerRefuses::NoSuchWorker(_) => refusal(
+            "no-such-worker",
+            "there is no worker of that name: ctxloom worker list",
+            worker,
+            vec![],
+        ),
         ResumeWorkerRefuses::StoreIsDamaged(_) => refusal(
             "store-is-damaged",
             "its record cannot be read: move it aside with ctxloom worker set-aside-record",
@@ -150,6 +162,12 @@ fn refused_resume(r: &ResumeWorkerRefuses, worker: &str) -> WorkerFailure {
 
 fn refused_clear(r: &ClearWorkerRefuses, worker: &str) -> WorkerFailure {
     match r {
+        ClearWorkerRefuses::NoSuchWorker(_) => refusal(
+            "no-such-worker",
+            "there is no worker of that name: ctxloom worker list",
+            worker,
+            vec![],
+        ),
         ClearWorkerRefuses::NotYourChild(_) => refusal(
             "not-your-child",
             "only its orchestrator or the person clears it",
@@ -170,6 +188,12 @@ fn refused_clear(r: &ClearWorkerRefuses, worker: &str) -> WorkerFailure {
 
 fn refused_aside(r: &SetStoreAsideRefuses, worker: &str) -> WorkerFailure {
     match r {
+        SetStoreAsideRefuses::NoSuchWorker(_) => refusal(
+            "no-such-worker",
+            "there is no worker of that name: ctxloom worker list",
+            worker,
+            vec![],
+        ),
         SetStoreAsideRefuses::StoreIsNotDamaged(_) => refusal(
             "store-is-not-damaged",
             "nothing is moved: its record can be read",

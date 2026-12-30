@@ -776,6 +776,22 @@ fn a_close_is_refused_to_a_stranger_and_when_closed_and_asked_again_while_it_clo
     );
 }
 
+// ---- a name that no worker has
+
+#[test]
+fn a_name_that_no_worker_has_is_refused_for_stop_resume_clear_and_set_aside() {
+    let nobody = || w(vec![]);
+    assert!(nobody()
+        .stop(&StopWorker {
+            caller: person(),
+            until: at(10),
+        })
+        .is_err());
+    assert!(nobody().resume(&ResumeWorker { may_miss: false }).is_err());
+    assert!(nobody().clear(&ClearWorker { caller: person() }).is_err());
+    assert!(nobody().set_store_aside().is_err());
+}
+
 // ---- SetStoreAside, SendMessage, OpenChild, AskPerson
 
 #[test]

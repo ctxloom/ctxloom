@@ -21,6 +21,13 @@ Ask what it does, not where its data comes from.
 
 - **No decision, no domain.** The inbox decides nothing. It is a projector over several domains; a *person* reads it, and the application injects the answer as a fact into the aggregate that needs it. It is not a reactor either: nothing there is automated or scripted.
 - **Every reactor is defended in writing:** why neither a policy nor the aggregate can do it, and what happens when it is asked twice or killed halfway. Most things that look like a reactor are a policy.
+- **How big is a reactor?** It gets the events of a stream one at a time and in order; while it is busy, the next one waits. So ask what may wait for what:
+  - B must wait until A is done (make a worktree, remove it): the **same** reactor, and the order comes for free.
+  - B must get through while A hangs (give the agent a text, stop it): **separate** reactors.
+  - Neither: one for each outside thing, since its events share how that thing is found again after a crash.
+
+  Inside, each event has its own small function. The same holds for policies.
+- **In go commands and facts, out come events.** An aggregate never reacts to an event, not even its own: a reactor reports a fact, and on that the aggregate records what is so now and what it wants next, in one step.
 - **Two lifetimes are two domains.** If one thing can end while the other goes on, they are separate. State belongs where its end is its own end.
 - A policy or reactor follows one domain and remembers nothing between events. What has to wait for several things is an aggregate that records what it waits for.
 

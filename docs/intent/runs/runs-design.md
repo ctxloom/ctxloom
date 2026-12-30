@@ -94,10 +94,10 @@ One life of the agent. Its aggregate lives in the runner, in the worker's run st
 ### Facts
 | Fact | From | Carries | Records |
 |---|---|---|---|
-| **RecordPrepared** | reactor `prepare` | servers by content id; which messages the conversation holds, and of these which it has answered; which server is not the one that was judged | RunPrepared; or RunEnded, if a server differs |
-| **RecordAgentStarted** | reactor `start` | the program's id for the conversation, process | AgentStarted, MessageHandedOver?; with it EndBegun, if a stop or another end came while it was being started |
-| **RecordMessageGiven** | reactor `feed` | id | MessageGiven, MessageHandedOver? |
-| **RecordMessageNotTaken** | reactor `feed` | id, why: refused, or it cannot be told | MessageNotTaken |
+| **RecordPrepared** | reactor `agent` | servers by content id; which messages the conversation holds, and of these which it has answered; which server is not the one that was judged | RunPrepared; or RunEnded, if a server differs |
+| **RecordAgentStarted** | reactor `agent` | the program's id for the conversation, process | AgentStarted, MessageHandedOver?; with it EndBegun, if a stop or another end came while it was being started |
+| **RecordMessageGiven** | reactor `agent` | id | MessageGiven, MessageHandedOver? |
+| **RecordMessageNotTaken** | reactor `agent` | id, why: refused, or it cannot be told | MessageNotTaken |
 | **RecordReadyForHandOver** | the agent's program: a hook or its stream | the hook's call, if it is one | MessageHandedOver?, EndBegun?; a repeated call gets the same answer |
 | **RecordTurnStarted** | the agent's program | the ids it took, what the person typed | TurnStarted |
 | **RecordTurnEnded** | the agent's program; the runner, for a turn that was cut, from the program's own record | how: completed, interrupted by the person, cut, or stopped by a limit; text, whether it goes on by itself | TurnEnded, AskEnded*, EndBegun?; MessageHandedOver? only if it was completed or interrupted |
@@ -111,13 +111,13 @@ One life of the agent. Its aggregate lives in the runner, in the worker's run st
 ### Events
 | Event | Carries | What the fold does with it | Who acts on it |
 |---|---|---|---|
-| **RunBegun** | StartMade's launch, whole; or, after a typed clear, that launch without its messages, the run it took over from, the process and the program's id | keeps the messages, whole, as waiting, and the guidance; **not** the other text. After a typed clear messages wait until the present guidance has come | `prepare`, unless it took over; session, if it took over |
-| **RunPrepared** | only what was added: servers by content id; ids that the conversation holds, answered or cut | answered ones off; cut ones count as handed over and not answered | `start`; session, for the answered ones |
+| **RunBegun** | StartMade's launch, whole; or, after a typed clear, that launch without its messages, the run it took over from, the process and the program's id | keeps the messages, whole, as waiting, and the guidance; **not** the other text. After a typed clear messages wait until the present guidance has come | `agent`, unless it took over; session, if it took over |
+| **RunPrepared** | only what was added: servers by content id; ids that the conversation holds, answered or cut | answered ones off; cut ones count as handed over and not answered | `agent`; session, for the answered ones |
 | **AgentStarted** | the program's id, process | the agent is there | session |
 | **MessagePosted** | the message or guidance, whole, that has to wait | adds it to what waits | |
-| **MessageHandedOver** | the message or guidance, whole, how it is given, and the hook's call, if one asked. The intent, before the agent is given anything | the one on its way; off what waits | `feed` |
+| **MessageHandedOver** | the message or guidance, whole, how it is given, and the hook's call, if one asked. The intent, before the agent is given anything | the one on its way; off what waits | `agent` |
 | **MessageGiven** | nothing | none is on its way. A message: handed over and not answered; guidance: the conversation holds it | |
-| **MessageNotTaken** | why: refused, or it cannot be told | back among what waits; it is offered at the next prompt, and `feed` first asks whether the conversation holds it | |
+| **MessageNotTaken** | why: refused, or it cannot be told | back among what waits; it is offered at the next prompt, and `agent` first asks whether the conversation holds it | |
 | **TurnStarted** | turn, ids it took, what the person typed; for the policy: whether these are the first words of a conversation that has no title | a turn runs | projectors; session, for first words |
 | **TurnEnded** | turn, how, the ids it settles, text, whether it goes on | no turn runs, unless it goes on. *Completed or interrupted:* settles every id handed over since the last turn that did not go on. *Cut, or stopped by a limit:* settles none; they stay handed over and not answered. **Not** the text | session |
 | **ConversationShortened** | guidance that is lost, by content id | the conversation holds it no more: what the start had goes among what waits | |
@@ -131,7 +131,7 @@ One life of the agent. Its aggregate lives in the runner, in the worker's run st
 | **AskEnded** | call, how, option, and who answered: user, terminal and process | keeps how, for a call that is repeated | the program that waits at the runner's door; projectors |
 | **RunEnded** | how, code or signal, until when a limit holds, which server differs; the run that goes on after a typed clear; for the session: ids handed over and not answered, whether they were cut on purpose, and the one that was on its way, which no agent has seen for certain; whether a turn was completed in it, and whether one was cut | over: every later command is refused | session |
 
-An event that is sent on also names its run, since the policy sees nothing else; the name holds worker and session (`brisk-copper-moth.2.1`). What can be given at once is recorded once, as MessageHandedOver; only what had to wait has its text twice, because `feed` acts on that one event. **What a compaction or a typed clear costs, the engine's adapter says**, not the run: only the adapter knows by which way each item came in and what its program does with that way. Guidance in Claude Code's system prompt survives both, so for that nothing is lost.
+An event that is sent on also names its run, since the policy sees nothing else; the name holds worker and session (`brisk-copper-moth.2.1`). What can be given at once is recorded once, as MessageHandedOver; only what had to wait has its text twice, because `agent` acts on that one event. **What a compaction or a typed clear costs, the engine's adapter says**, not the run: only the adapter knows by which way each item came in and what its program does with that way. Guidance in Claude Code's system prompt survives both, so for that nothing is lost.
 
 **Guidance goes the same way as a message**: handed over, then given; a hook is one of the ways.
 
@@ -161,10 +161,12 @@ Each acts only in the process that began the run, so a repeat never feeds an age
 
 | Reactor | On | Does outside | Why neither a policy nor the aggregate can | Asked twice, or killed |
 |---|---|---|---|---|
-| `prepare` | RunBegun | reads the server entries, asks the program's own record what the conversation holds | files, and answers from outside | does nothing in another process |
-| `start` | RunPrepared | starts the program: only after what it is launched with is on record | a process | the same; the agent ends with its runner, and the next run starts anew |
-| `feed` | MessageHandedOver | gives the agent one text | it writes to a program | the same; the next run looks in the program's own record |
+| `agent` | RunBegun | reads the server entries, asks the program's own record what the conversation holds | files, and answers from outside | acts only in the process that began the run, so a repeat in another one does nothing. The agent ends with its runner; the next run starts anew |
+| | RunPrepared | starts the program: only after what it is launched with is on record | a process | the same |
+| | MessageHandedOver | gives the agent one text | it writes to a program | the same; the next run looks in the program's own record |
 | `stop` | StopAsked, EndBegun | ends the program | a process | ending twice does nothing |
+
+**Two, by what may wait for what** `[inferred]`: looking up, starting and giving act on the same agent and one after the other anyway. `stop` is one of its own, because it has to get through while a giving hangs.
 
 ### What does not go through the record
 The text of a turn while it is written is passed on to whoever watches; what a cut turn had written is read from the program's own record by the runner, or by the one that settles; what cannot be read there is lost. A hook's answer that gives the agent nothing is given to it at once. A stop that the store cannot take is carried out all the same.

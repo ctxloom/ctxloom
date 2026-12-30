@@ -99,7 +99,7 @@ A fact about a run that is not the present one, or that comes after SessionEnded
 | **RunEnded** | how, code or signal, the cause as judged, when; whether a turn was cut, but never one that was cut on purpose; when the next try is due, if there is to be one; ids that are settled (cut on purpose), ids that are owed again; for the worker: a damaged store, and what cannot be read | no run; settled ones off, the others marked "given before"; one more end in a row by this cause, the first keeps its time; if a turn was completed in that run, it is the first again. Keeps whether a turn was cut. The one that was on its way counts as never given. While it sleeps, or with a damaged store: rests, and nothing is planned | worker, if the store is damaged; alarm `restart` |
 | **SessionGivenUp** | for the worker: run, since when, how many tries, the last cause; or why a run could not be settled, and where its agent still runs | sleeps; no ends in a row; phase "resting", but a run that is not settled stays the present one, and nothing starts before it has ended | worker |
 | **SessionEnded** | how; for the worker: the messages that were never handed over, with text; the run that goes on in the next session after a typed clear | over: every later command is refused | worker |
-| **TitleWanted** | the beginning of the first message, or of what the person typed | a title is wanted; one set by hand counts no more | `runner-processes` |
+| **TitleWanted** | the beginning of the first message, or of what the person typed | a title is wanted; one set by hand counts no more | `titles` |
 | **TitleCalled** | until when | asked: the model is not asked again for this try; failed if nothing has come by then | alarm `title` |
 | **TitleSet** | title; from the person, the program or ctxloom | keeps both | |
 | **TitleFailed** | why; when again, or never | due then, or wanted no more | alarm `title` |
@@ -175,9 +175,12 @@ For a one-off request `ToWorker` sends nothing. The stop has a policy of its own
 | Reactor | On | Does outside | Why neither a policy nor the aggregate can | Asked twice, or killed |
 |---|---|---|---|---|
 | `start-maker` | StartWanted; RunTakenOver: the present guidance that the run lacks, sent straight to the run, and always with an answer | reads library, settings and trust, asks the companions; judges the role; puts the text together | both see no files | reads again; the first result counts |
-| `runner-processes` | StartMade of a child, RunnerLost, TitleWanted; RunnerEndWanted | starts one process, or ends one | a run lives inside its runner: it cannot start itself, and one that hangs cannot end itself | a second process finds the runner's lock taken and leaves; which process to end stands in that lock `[inferred]`; ending twice does nothing |
+| `runner-processes` | StartMade of a child, RunnerLost, RunnerEndWanted | starts one process, or ends one | a run lives inside its runner: it cannot start itself, and one that hangs cannot end itself | a second process finds the runner's lock taken and leaves; which process to end stands in that lock `[inferred]`; ending twice does nothing |
+| `titles` | TitleWanted | runs the short run that asks a model for a title | it costs a call to a model | TitleCalled is on record before the model is asked; if that has come already, it is not asked again |
 
 **A runner that settles** is told so when it is started. It begins nothing and answers that the run is over; it ends an agent that was left over, records the text of a cut turn as the program's own record has it, has everything delivered that was not, and records the end of the run, also of one that never began. If it cannot open the store it still tells the end, and that the store is damaged; if the old agent cannot be ended, it says so, and nothing starts until the person resumes and that agent has gone. Then the session's fold has the end last.
+
+Three, by what may wait for what: a runner that hangs is ended before the next is started, so both are one reactor; a slow model must hold up neither.
 
 Looking whether a runner's lock is free is no reactor: it follows no event and changes nothing. It reports a fact. It looks at every run that is running, ending or settling; in "starting" a free lock means nothing, and only the time counts.
 
@@ -195,10 +198,10 @@ reactor start-maker      StartWanted           -> session    StartMade          
   reactor runner-processes                      starts the runner
   policy ToWorker                              -> worker C   WorkerSetUp
   policy ToRun           waits for the runner  -> run        RunBegun
-reactor prepare          RunBegun              -> run        RunPrepared
-reactor start            RunPrepared           -> run        AgentStarted, MessageHandedOver
+reactor agent            RunBegun              -> run        RunPrepared
+reactor agent            RunPrepared           -> run        AgentStarted, MessageHandedOver
 policy ToDaemon          AgentStarted          -> session    RunStarted            what a restart goes on with
-reactor feed             MessageHandedOver     -> run        MessageGiven
+reactor agent            MessageHandedOver     -> run        MessageGiven
 the agent's program                            -> run        TurnStarted ... TurnEnded
 policy ToDaemon          TurnEnded             -> session    MessagesSettled       nothing is owed any more
 projectors in the daemon follow run            the list shows "works", the transcript the text
@@ -213,7 +216,7 @@ from the person:         (SendToWorker)        -> worker     MessageAccepted
 policy ToSession         MessageAccepted       -> session    MessageTaken
 policy ToRun             MessageTaken          -> run        MessagePosted         waits for the turn's end
 the agent's program      the turn has ended    -> run        TurnEnded, MessageHandedOver
-reactor feed             MessageHandedOver     -> run        MessageGiven
+reactor agent            MessageHandedOver     -> run        MessageGiven
 the agent's program                            -> run        TurnStarted ... TurnEnded
 policy ToDaemon          TurnEnded             -> session    MessagesSettled
 ```
@@ -312,7 +315,7 @@ policy ToWorker          SessionEnded          -> worker     WorkerClosed
 reactor worker-files     WorkerClosed          -> worker     WorktreeEnded             removed, or kept and why
 ```
 
-**The same thing twice.** A command or fact that is sent again has the id of the first and records nothing; its answer is the first one's. A reactor that is asked again looks first whether it is done. An agent is never fed by a repeat: `feed` acts only in the process that began the run.
+**The same thing twice.** A command or fact that is sent again has the id of the first and records nothing; its answer is the first one's. A reactor that is asked again looks first whether it is done. An agent is never fed by a repeat: `agent` acts only in the process that began the run.
 
 ## Decisions & Alternatives
 | Decision | Chosen | Alternatives Considered | Rationale |

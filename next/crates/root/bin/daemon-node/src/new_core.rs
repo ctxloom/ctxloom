@@ -621,6 +621,10 @@ impl SessionKeeper for Keeper {
 struct Ended(Arc<RunDoorKeys>);
 
 impl TakesBack for Ended {
+    fn runner_gone(&self, run: &str) {
+        self.0.detached(run);
+    }
+
     fn make(&self, session: &str, run: &str) -> Result<(), String> {
         self.0
             .ensure_session_key(session, run)

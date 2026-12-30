@@ -6,6 +6,8 @@ use std::sync::Arc;
 pub trait TakesBack: Send + Sync {
     /// The run of a session has its key, made if there is none: the runner that is started reads it from its file.
     fn make(&self, session: &str, run: &str) -> Result<(), String>;
+    /// The process that was started for `run` has exited: the key of a run that has ended goes with its last runner.
+    fn runner_gone(&self, run: &str);
     /// The run has ended: its key names it still, for what its runner has to deliver, and goes when the runner has.
     fn take_back(&self, run: &str);
     /// Every run of the session has its key taken back.
@@ -23,6 +25,10 @@ impl RunKeys {
 
     pub(crate) fn make(&self, session: &str, run: &str) -> Result<(), String> {
         self.0.make(session, run)
+    }
+
+    pub(crate) fn runner_gone(&self, run: &str) {
+        self.0.runner_gone(run);
     }
 
     pub(crate) fn take_back(&self, run: &str) {

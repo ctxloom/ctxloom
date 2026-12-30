@@ -516,3 +516,153 @@ async fn a_runner_that_is_killed_in_its_turn_is_noticed_its_agent_is_ended_and_t
     );
     rig.end().await;
 }
+
+/// A one-off request's runner is the person's own command, and the daemon did not start it: its loss is noticed all the same.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_one_off_command_that_is_killed_in_its_turn_with_an_ask_open_is_settled_and_its_session_is_over(
+) {
+    use worker_ports::{OpenSession, SessionKeeper as _};
+    const ONE: &str = "call-1";
+    let dir = TestDir::new("children-one-off-killed");
+    let work = dir.path().join("work");
+    std::fs::create_dir_all(&work).expect("a work directory");
+    let places = Places::at(dir.path().join("data")).expect("the data directory");
+    let core = Rig::start_core(&dir, &places).await;
+    let agent = AgentHandle::new(&Rig::home(&dir), ONE);
+    agent.configure(&json!({"held": true})).expect("planned");
+    let opened = core
+        .keeper()
+        .open_session(
+            CallId::from(ONE),
+            OpenSession {
+                role: "default".into(),
+                directory: work.clone(),
+                text: "check the tests".into(),
+                degraded: false,
+            },
+        )
+        .await
+        .expect("opened");
+    let log = std::fs::File::create(dir.path().join("command.log")).expect("a log");
+    let mut command = std::process::Command::new(PROGRAM)
+        .args(["session-runner", ONE, &opened.run])
+        .arg(&work)
+        .arg("--data")
+        .arg(dir.path().join("data"))
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .env("HOME", dir.path())
+        .env(TEST_HOME_VARIABLE, Rig::home(&dir))
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(log)
+        .spawn()
+        .expect("the command starts");
+    let waited = |event: &'static str| {
+        let agent = AgentHandle::new(&Rig::home(&dir), ONE);
+        async move {
+            tokio::task::spawn_blocking(move || agent.wait_for(event, 1))
+                .await
+                .expect("joined")
+                .unwrap_or_else(|e| panic!("{e}"));
+        }
+    };
+    waited("turn-begun").await;
+    agent
+        .order(&json!({"op":"ask","tool":"Bash","input":{"command":"ls"}}))
+        .expect("ordered");
+    waited("asking").await;
+    let ask_listed = tokio::time::timeout(BACKSTOP, async {
+        loop {
+            let entries = core.keeper().list_inbox(false).await.expect("the inbox");
+            if !entries.is_empty() {
+                return entries.len();
+            }
+            // The inbox follows the run over the door: each change of the list is a look.
+            let _ = core.views().until(|_| true).await;
+            tokio::task::yield_now().await;
+        }
+    })
+    .await;
+    assert_eq!(ask_listed, Ok(1), "the ask is in the inbox");
+    let agents: Vec<u32> = agent
+        .events_of("start")
+        .iter()
+        .filter_map(|e| e["pid"].as_u64().and_then(|p| u32::try_from(p).ok()))
+        .collect();
+    let record = places.run_door(&opened.run);
+    assert!(record.exists(), "the key stands");
+    // The command is killed in its turn.
+    command.kill().expect("killed");
+    let _ = command.wait();
+    for pid in &agents {
+        assert!(gone(*pid).await, "the agent {pid} is left");
+    }
+    // The daemon found the lock free; a runner that the daemon started settled the run; the key goes with the end of the session. Nothing
+    // tells the test when: the file is looked at, at a backstop's pace.
+    let taken_back = tokio::time::timeout(BACKSTOP, async {
+        while record.exists() {
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    })
+    .await;
+    if taken_back.is_err() {
+        let log = std::fs::read_to_string(places.runner_log(&held::place_of(ONE)).unwrap())
+            .unwrap_or_default();
+        let events = core
+            .app()
+            .events(&Cover {
+                aggregate: "session".to_owned(),
+                root: Some(Uuid::from_bytes(worker_rules::session_root(ONE))),
+                edition: None,
+            })
+            .await
+            .unwrap_or_default()
+            .iter()
+            .filter_map(angzarr_embedded::angzarr_router::page_event)
+            .filter_map(|any| SessionEvent::from_any(any).ok())
+            .map(|e| format!("{e:?}").chars().take(150).collect::<String>())
+            .collect::<Vec<_>>();
+        panic!(
+            "the key is not gone\n{log}\n{events:#?}\n{:?}\n{:?}",
+            core.views().list().await,
+            held::holder(&*fs(), &places, &held::place_of(ONE))
+        );
+    }
+    let events = {
+        core.app()
+            .events(&Cover {
+                aggregate: "session".to_owned(),
+                root: Some(Uuid::from_bytes(worker_rules::session_root(ONE))),
+                edition: None,
+            })
+            .await
+            .unwrap_or_default()
+            .iter()
+            .filter_map(angzarr_embedded::angzarr_router::page_event)
+            .filter_map(|any| SessionEvent::from_any(any).ok())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(ends(&events), vec![Ending::RunnerLost], "{events:?}");
+    assert_eq!(
+        events
+            .iter()
+            .filter(|e| matches!(e, SessionEvent::StartWanted(_)))
+            .count(),
+        1,
+        "not started again: {events:?}"
+    );
+    assert!(
+        core.keeper()
+            .list_inbox(false)
+            .await
+            .expect("the inbox")
+            .is_empty(),
+        "the entry is closed"
+    );
+    core.views()
+        .until(|rows| rows.iter().any(|r| r.session == ONE && r.state == "ended"))
+        .await
+        .expect("the list");
+    core.shutdown(Duration::ZERO).await;
+}

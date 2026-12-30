@@ -35,7 +35,7 @@ impl HostRunners {
 }
 
 impl Runners for HostRunners {
-    fn start(&self, start: &RunnerStart) -> Result<(), String> {
+    fn start(&self, start: &RunnerStart, exited: Box<dyn FnOnce() + Send>) -> Result<(), String> {
         let worker = held::place_of(&start.session);
         let directory = if start.directory.is_empty() {
             self.places
@@ -57,10 +57,16 @@ impl Runners for HostRunners {
             args.push("--settle".to_owned());
         }
         // The process is the daemon's child until it exits: the spawner reaps it, so that no zombie stays behind.
-        self.spawner
+        let spawned = self
+            .spawner
             .spawn_with(&worker, &args)
-            .map(drop)
-            .map_err(|e| e.to_string())
+            .map_err(|e| e.to_string())?;
+        // A thread that waits for the exit, as the spawner's own does: what the daemon has to do when the process is gone is done then.
+        std::thread::spawn(move || {
+            let _ = spawned.wait();
+            exited();
+        });
+        Ok(())
     }
 
     fn wait_until_free(&self, session: &str) -> bool {

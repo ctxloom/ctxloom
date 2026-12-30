@@ -58,8 +58,11 @@ impl DefaultRunnerProcesses {
     fn start(&self, start: &RunnerStart) -> Result<(), String> {
         let keys = self.keys().map_err(|e| e.to_string())?;
         keys.make(&start.session, &start.run)?;
+        // A runner that has gone takes with it the key of a run that has ended: a runner that settles does not attach, and there is nothing
+        // else to tell the door that it is gone.
+        let (keys, run) = (keys.clone(), start.run.clone());
         match &self.runners {
-            Some(host) => host.start(start),
+            Some(host) => host.start(start, Box::new(move || keys.runner_gone(&run))),
             None => Ok(()),
         }
     }

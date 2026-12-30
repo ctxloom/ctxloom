@@ -83,7 +83,7 @@ impl Asked {
 }
 
 impl Runners for Asked {
-    fn start(&self, s: &RunnerStart) -> Result<(), String> {
+    fn start(&self, s: &RunnerStart, _: Box<dyn FnOnce() + Send>) -> Result<(), String> {
         self.calls
             .lock()
             .unwrap_or_else(PoisonError::into_inner)

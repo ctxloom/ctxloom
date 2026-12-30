@@ -18,7 +18,8 @@ pub struct RunnerStart {
 pub trait Runners: Send + Sync {
     /// Begins a runner as a process that outlives the daemon, and returns: what comes of it is a fact that the runner or the daemon's
     /// look at the runner's lock records. `Err` says why it could not be started.
-    fn start(&self, start: &RunnerStart) -> Result<(), String>;
+    /// `exited` is called once when that process has exited, however it went.
+    fn start(&self, start: &RunnerStart, exited: Box<dyn FnOnce() + Send>) -> Result<(), String>;
     /// Ends the runner that holds the lock of `session`, and all it started, by what stands in that lock. Ending twice does nothing.
     fn end(&self, session: &str, run: &str);
     /// Blocks until nobody holds the lock of `session`'s runner, which the system lets go of the moment its holder is gone, however it
@@ -32,7 +33,7 @@ pub trait Runners: Send + Sync {
 pub struct NoRunners;
 
 impl Runners for NoRunners {
-    fn start(&self, _: &RunnerStart) -> Result<(), String> {
+    fn start(&self, _: &RunnerStart, _: Box<dyn FnOnce() + Send>) -> Result<(), String> {
         Ok(())
     }
 
@@ -48,8 +49,12 @@ impl RunnerHost {
         RunnerHost(runners)
     }
 
-    pub(crate) fn start(&self, start: &RunnerStart) -> Result<(), String> {
-        self.0.start(start)
+    pub(crate) fn start(
+        &self,
+        start: &RunnerStart,
+        exited: Box<dyn FnOnce() + Send>,
+    ) -> Result<(), String> {
+        self.0.start(start, exited)
     }
 
     pub(crate) fn end(&self, session: &str, run: &str) {

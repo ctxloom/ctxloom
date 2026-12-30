@@ -4,7 +4,7 @@
 //! that fetch; here it is handed one that refuses by name, so that nothing in `next/` speaks to a network, pins or writes.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -73,10 +73,10 @@ impl Remotes for NoRemotes {
 
 /// What the library reads of the remotes for the project whose library is `app` (its `.ctxloom`): the lock, the registry and the trees
 /// installed, as files; and nothing else.
-pub(crate) fn pulled(fs: &Arc<dyn Fs>, app: &PathBuf) -> Rc<dyn RemoteLibrary> {
+pub(crate) fn pulled(fs: &Arc<dyn Fs>, app: &Path) -> Rc<dyn RemoteLibrary> {
     Rc::new(Deps::new(
         Arc::new(NoRemotes),
-        Arc::new(ProjectFiles::new(Arc::clone(fs), app.clone())),
+        Arc::new(ProjectFiles::new(Arc::clone(fs), app.to_path_buf())),
         Arc::new(ContentFs::new(Arc::clone(fs), app)),
     ))
 }

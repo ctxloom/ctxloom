@@ -12,7 +12,13 @@ const WORKER: &str = "brisk-copper-moth";
 
 /// A world whose role `scribe` has a profile with a pulled parent profile (which names a pulled bundle) and a pulled bundle of its own.
 fn world() -> World {
+    world_with(&[])
+}
+
+/// As [`world`]; the bundles `gone` are pinned in the lock and are not on the machine.
+fn world_with(gone: &[&str]) -> World {
     let mut world = World::new();
+    world.d.library.not_on_the_machine = gone.iter().map(|g| (*g).to_owned()).collect();
     let base = Fixture::pulled_ref("base");
     let extra = Fixture::pulled_ref("extra");
     world.d.library.fragment("house", "naming", "NAMING-OWN");
@@ -95,11 +101,7 @@ fn a_worker_at_the_terminal_is_given_the_text_of_the_pulled_bundles() {
 
 #[test]
 fn a_pinned_bundle_that_is_not_on_the_machine_refuses_the_start_and_names_deps_pull() {
-    let mut world = world();
-    let tree = world.d.project.join(format!(
-        ".ctxloom/cache/bundles/example.org/owner/repo/extra"
-    ));
-    std::fs::remove_dir_all(&tree).expect("the tree of a bundle");
+    let mut world = world_with(&["extra"]);
     world
         .start_cmd(r#"ctxloom run scribe --one-shot "check the tests""#)
         .expect("started");

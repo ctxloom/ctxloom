@@ -155,6 +155,8 @@ pub struct Fixture {
     /// The bundles that the project has pulled, as today's ctxloom leaves them: each with its files (path in the bundle, text). Written
     /// under `cache/bundles/` at one commit, with their identity, and named in `lock.yaml`.
     pub pulled: Vec<(String, Vec<(String, String)>)>,
+    /// Pulled bundles that the lock pins and whose trees are not on the machine.
+    pub not_on_the_machine: Vec<String>,
 }
 
 /// The repository that the pulled bundles of a scenario come from, as a reference names it.
@@ -200,6 +202,13 @@ impl Fixture {
         }
         let mut lock = String::from("schema_version: 3\nbundles:\n");
         for (name, files) in &self.pulled {
+            lock.push_str(&format!(
+                "  {}:\n    sha: {PULLED_COMMIT}\n    url: https://example.org/owner/repo\n    requested_version: branch:main\n    kind: branch\n",
+                Self::pulled_ref(name)
+            ));
+            if self.not_on_the_machine.contains(name) {
+                continue;
+            }
             let tree = app.join(format!(
                 "cache/bundles/example.org/owner/repo/{name}/{PULLED_COMMIT}"
             ));
@@ -214,10 +223,6 @@ impl Fixture {
             for (path, text) in files {
                 put(&tree.join(path), text);
             }
-            lock.push_str(&format!(
-                "  {}:\n    sha: {PULLED_COMMIT}\n    url: https://example.org/owner/repo\n    requested_version: branch:main\n    kind: branch\n",
-                Self::pulled_ref(name)
-            ));
         }
         put(&app.join("lock.yaml"), &lock);
     }

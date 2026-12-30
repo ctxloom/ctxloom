@@ -1548,6 +1548,11 @@ fn lock_of(app: &Path, names: &[&str]) {
 
 /// A project whose role `scribe` has a profile with a pulled parent profile and a pulled bundle.
 fn pulled_project(dir: &Path) -> PathBuf {
+    pulled_project_with(dir, true)
+}
+
+/// As [`pulled_project`]; `extra_on_the_machine` is whether the tree of the bundle `extra`, which the lock pins, is there.
+fn pulled_project_with(dir: &Path, extra_on_the_machine: bool) -> PathBuf {
     let folder = project(dir, SCRIBE);
     let app = folder.join(".ctxloom");
     put(
@@ -1564,7 +1569,9 @@ fn pulled_project(dir: &Path) -> PathBuf {
             ("fragments/manners.md", "MANNERS-BODY\n"),
         ],
     );
-    pulled_bundle(&app, "extra", &[("fragments/extra.md", "EXTRA-BODY\n")]);
+    if extra_on_the_machine {
+        pulled_bundle(&app, "extra", &[("fragments/extra.md", "EXTRA-BODY\n")]);
+    }
     lock_of(&app, &["base", "extra"]);
     folder
 }
@@ -1586,11 +1593,7 @@ fn test_the_guidance_of_a_pulled_parent_profile_and_a_pulled_bundle_is_given() {
 #[test]
 fn test_a_bundle_that_is_pinned_and_not_on_the_machine_refuses_the_start_and_names_deps_pull() {
     let dir = TestDir::new("library-not-pulled");
-    let folder = pulled_project(dir.path());
-    std::fs::remove_dir_all(folder.join(format!(
-        ".ctxloom/cache/bundles/example.org/owner/repo/extra/{SHA}"
-    )))
-    .unwrap();
+    let folder = pulled_project_with(dir.path(), false);
     match admitted(&libraries(dir.path()), "scribe", &folder, false) {
         Err(Refusal::RoleInvalid { problem, .. }) => {
             assert!(problem.contains("extra"), "{problem}");

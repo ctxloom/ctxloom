@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use container_ports::{BoxNetwork, BoxRun, ImageBuild, NetworkMake, Runtime};
+use container_ports::{BoxNetwork, BoxRun, ImageBuild, NetworkMake, Runtime, ServiceBox};
 
 /// The name by which a box of this runtime reaches the machine.
 pub fn host_name(runtime: Runtime) -> &'static str {
@@ -100,8 +100,11 @@ pub fn run(runtime: Runtime, run: &BoxRun) -> Vec<String> {
 /// `network create`: a network that leads nowhere and has no address of the runtime's own on it. Docker takes the address away by
 /// its gateway mode, podman by turning its name service off, which is what keeps its gateway answering.
 pub fn network_create(runtime: Runtime, make: &NetworkMake) -> Vec<String> {
-    let mut args = words(&["network", "create", "--internal"]);
-    match (runtime, make.walled) {
+    let mut args = words(&["network", "create"]);
+    if !make.outward {
+        args.push("--internal".to_owned());
+    }
+    match (runtime, make.walled && !make.outward) {
         (_, false) => {}
         (Runtime::Docker, true) => args.extend(words(&[
             "--opt",
@@ -109,11 +112,89 @@ pub fn network_create(runtime: Runtime, make: &NetworkMake) -> Vec<String> {
         ])),
         (Runtime::Podman, true) => args.push("--disable-dns".to_owned()),
     }
+    if let Some(subnet) = &make.subnet {
+        args.extend(["--subnet".to_owned(), subnet.clone()]);
+    }
     for (name, value) in &make.labels {
         args.extend(["--label".to_owned(), format!("{name}={value}")]);
     }
     args.push(make.name.clone());
     args
+}
+
+/// What it takes to start a box that stays, in the order that it is run: made, joined to its other networks (docker joins them one by
+/// one, podman names them all when it makes the box), started. It has the wall of every box and no environment at all; what it sees of
+/// the machine is the folders that it is given, read-only.
+pub fn service_commands(runtime: Runtime, service: &ServiceBox) -> Vec<Vec<String>> {
+    let mut create = words(&["create", "--name", &service.name]);
+    for (name, value) in &service.labels {
+        create.extend(["--label".to_owned(), format!("{name}={value}")]);
+    }
+    create.extend(words(&[
+        "--cap-drop=ALL",
+        "--security-opt=no-new-privileges",
+        "--read-only",
+        "--sysctl=net.ipv6.conf.all.disable_ipv6=1",
+    ]));
+    create.push(format!("--memory={}m", service.memory_mb));
+    create.push(format!("--cpus={}", service.cpus));
+    create.push(format!("--pids-limit={}", service.pids));
+    if runtime == Runtime::Podman {
+        create.push("--userns=keep-id".to_owned());
+    }
+    if service.host_name && runtime == Runtime::Docker {
+        create.push(format!("--add-host={}:host-gateway", host_name(runtime)));
+    }
+    for (outside, inside) in &service.read_only {
+        create.push(format!("--volume={}:{inside}:ro", outside.display()));
+    }
+    let mut more: Vec<Vec<String>> = Vec::new();
+    match runtime {
+        Runtime::Podman => {
+            for network in &service.networks {
+                create.push(match network.ip {
+                    Some(ip) => format!("--network={}:ip={ip}", network.name),
+                    None => format!("--network={}", network.name),
+                });
+            }
+        }
+        Runtime::Docker => {
+            for (index, network) in service.networks.iter().enumerate() {
+                if index == 0 {
+                    create.push(format!("--network={}", network.name));
+                    create.extend(network.ip.map(|ip| format!("--ip={ip}")));
+                } else {
+                    let mut join = words(&["network", "connect"]);
+                    if let Some(ip) = network.ip {
+                        join.extend(["--ip".to_owned(), ip.to_string()]);
+                    }
+                    join.extend([network.name.clone(), service.name.clone()]);
+                    more.push(join);
+                }
+            }
+        }
+    }
+    create.push(service.image.clone());
+    create.extend(service.command.iter().cloned());
+    let mut commands = vec![create];
+    commands.extend(more);
+    commands.push(words(&["start", &service.name]));
+    commands
+}
+
+/// What a box has said.
+pub fn logs(name: &str) -> Vec<String> {
+    words(&["logs", name])
+}
+
+/// Ends a box at once.
+pub fn kill(name: &str) -> Vec<String> {
+    words(&["kill", name])
+}
+
+/// The ids of every network, whoever made it.
+pub fn networks_all() -> Vec<String> {
+    words(&["network", "ls", "--quiet"])
 }
 
 /// The ids of the containers, running or not, that carry the label `label`.

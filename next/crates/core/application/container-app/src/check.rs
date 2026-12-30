@@ -113,6 +113,8 @@ impl Containers {
         let make = |name: String, walled: bool| NetworkMake {
             name,
             labels: vec![(LABEL_OWNER.to_owned(), owner.to_owned())],
+            subnet: None,
+            outward: false,
             walled,
         };
         let (walled, open) = (

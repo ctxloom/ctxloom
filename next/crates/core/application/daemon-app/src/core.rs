@@ -384,6 +384,7 @@ impl Core {
         task: Option<Text>,
     ) -> Result<Opened, Denied> {
         let _gate = self.child_gate(&opening).await;
+        let _one = self.work.one_at_a_time(call).await;
         let settings = self.work.outside.config.times()?;
         let shop = self
             .handle

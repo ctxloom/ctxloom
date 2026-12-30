@@ -16,8 +16,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use angzarr_bus_nats::{CommandReceiver, CommandSender};
-use angzarr_embedded::angzarr_bus::stop;
+use angzarr_bus_nats::CommandSender;
 use angzarr_embedded::v1::Cover;
 use angzarr_embedded::{Payload as _, Registry, Remote};
 use angzarr_embedded_host::{App, TokioSpawn, TokioTime};
@@ -233,14 +232,10 @@ struct World {
     url: String,
     daemon: Arc<Scripted>,
     worker_app: Arc<Shop>,
-    client: async_nats::Client,
     /// The keys of the runs and their records, and the runners' door once the daemon is up.
     keys: Arc<RunDoorKeys>,
     serving: Option<RunnersDoor>,
-    receiving: Option<(
-        angzarr_embedded::angzarr_bus::StopHandle,
-        tokio::task::JoinHandle<()>,
-    )>,
+    store: Arc<SqliteStore>,
     children: Vec<Child>,
 }
 
@@ -261,14 +256,24 @@ impl World {
         world
     }
 
-    /// The daemon's side up: the worker listens, the scripted daemon answers, and it says so.
+    /// The daemon's side up: the runners' door serves the scripted daemon's answers and the worker's record, over the keys of the runs.
     async fn serve(&mut self) {
-        self.listen().await;
+        let served = angzarr_embedded_serve::edge(
+            angzarr_embedded_serve::ServedApp::new(Arc::clone(&self.worker_app)),
+            angzarr_embedded_serve::reads(
+                Arc::clone(&self.store),
+                self.worker_app.exposure().clone(),
+                &self.worker_app,
+            ),
+            runner_door::RunGate(self.keys.keys()),
+            Arc::new(TokioSpawn::current()),
+            Arc::new(TokioTime::new()),
+        );
         let door = runner_door::open(
             self.keys.keys(),
             self.daemon.clone(),
             std::time::SystemTime::now(),
-            |door| door,
+            |door| runner_door::angzarr_services(door, served),
         )
         .await
         .expect("the daemon serves");
@@ -279,29 +284,16 @@ impl World {
         self.serving = Some(door);
     }
 
-    async fn listen(&mut self) {
-        let (fire, stopped) = stop();
-        let commands = CommandReceiver::new(self.client.clone(), Arc::clone(&self.worker_app))
-            .aggregate("worker")
-            .await
-            .expect("the worker listens");
-        self.receiving = Some((
-            fire,
-            tokio::spawn(commands.serve(async move { stopped.fired().await })),
-        ));
-    }
-
-    /// The worker stops listening: what a runner sends it finds nobody, as when the daemon is away.
+    /// The daemon is away: what a runner asks or says to it finds nobody.
     async fn pause_worker(&mut self) {
-        if let Some((fire, receiving)) = self.receiving.take() {
-            fire.fire();
-            let _ = receiving.await;
+        if let Some(door) = self.serving.take() {
+            let _ = door.stop_within(Duration::from_secs(1)).await;
         }
     }
 
-    /// The worker listens again and the daemon says so.
+    /// The daemon is back, at another address.
     async fn resume_worker(&mut self) {
-        self.listen().await;
+        self.serve().await;
     }
 
     /// A world whose daemon is not up: nothing answers the runner's request, nobody listens for its facts.
@@ -340,8 +332,12 @@ impl World {
             )
             .expect("the run is remote");
         let worker_app = Arc::new(
-            App::builder(store, registry, TokioTime::new())
+            App::builder(Arc::clone(&store), registry, TokioTime::new())
                 .spawn_on(Arc::new(TokioSpawn::current()))
+                .exposed(angzarr_coordinator::Exposure::new([(
+                    "worker",
+                    angzarr_coordinator::Reach::Loopback,
+                )]))
                 .start()
                 .await
                 .expect("the worker's app"),
@@ -363,7 +359,6 @@ impl World {
             url,
             daemon,
             worker_app,
-            client,
             keys: Arc::new(RunDoorKeys::new(
                 fs(),
                 worker_host::Places::at(dir_path.join("data"))
@@ -380,7 +375,7 @@ impl World {
                 std::process::id(),
             )),
             serving: None,
-            receiving: None,
+            store: Arc::clone(&store),
             children: Vec::new(),
         }
     }
@@ -562,9 +557,6 @@ impl Drop for World {
 impl World {
     async fn end(mut self) {
         self.pause_worker().await;
-        if let Some(serving) = self.serving.take() {
-            let _ = serving.stop_within(Duration::from_secs(1)).await;
-        }
         self.worker_app.shutdown(WITHIN).await;
     }
 }

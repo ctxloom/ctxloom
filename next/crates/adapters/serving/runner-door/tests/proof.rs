@@ -260,3 +260,86 @@ async fn one_door_one_key_that_names_a_run_answers_its_question_and_the_gates_re
         .expect("stopped");
     let _ = app.shutdown(Duration::ZERO).await;
 }
+
+/// A key opens the questions of its run, not those of an older run of its worker: the run that a request names is the key's.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_question_that_names_another_run_than_the_keys_is_refused() {
+    let dir = TestDir::new("runner-door-run");
+    let keys = RunKeys::new();
+    let a = token(1);
+    keys.admit(
+        &a,
+        RunCaller {
+            worker: "amber-quiet-heron".into(),
+            run: "amber-quiet-heron.2".into(),
+        },
+    );
+    let door = open(keys, Arc::new(Names), SystemTime::now(), |b| b)
+        .await
+        .expect("the door opens");
+    let channel = pinned_channel(
+        &door.endpoint(),
+        door.cert(),
+        Duration::from_secs(5),
+        Keepalive::new(Duration::from_secs(5), Duration::from_secs(5)),
+    )
+    .await
+    .expect("dialed");
+    let ask = |ask: Ask| {
+        let request = bearing(
+            Request {
+                protocol: runner_wire::spoken(),
+                worker: "amber-quiet-heron".into(),
+                call: String::new(),
+                ask: Some(ask),
+            },
+            &a,
+        );
+        let mut client = RunnerDoorClient::new(channel.clone());
+        async move { client.ask(request).await }
+    };
+    let older = "amber-quiet-heron.1".to_owned();
+    let own = "amber-quiet-heron.2".to_owned();
+    for (what, refused) in [
+        (
+            Ask::WhatToStart(runner_wire::wire::WhatToStart { run: older.clone() }),
+            true,
+        ),
+        (
+            Ask::Text(runner_wire::wire::Text {
+                run: older.clone(),
+                ..Default::default()
+            }),
+            true,
+        ),
+        (
+            Ask::RecordDamaged(runner_wire::wire::RecordDamaged {
+                run: older.clone(),
+                ..Default::default()
+            }),
+            true,
+        ),
+        (
+            Ask::RunEndedUnrecorded(runner_wire::wire::RunEndedUnrecorded {
+                run: older.clone(),
+                ..Default::default()
+            }),
+            true,
+        ),
+        (
+            Ask::WhatToStart(runner_wire::wire::WhatToStart { run: own.clone() }),
+            false,
+        ),
+    ] {
+        let answer = ask(what).await;
+        match (refused, answer) {
+            (true, Err(status)) => assert_eq!(status.code(), Code::PermissionDenied),
+            (false, Ok(_)) => {}
+            (expected, got) => panic!("refused: {expected}, answer: {got:?}"),
+        }
+    }
+    door.stop_within(Duration::from_secs(1))
+        .await
+        .expect("stopped");
+    drop(dir);
+}

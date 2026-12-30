@@ -1060,3 +1060,111 @@ fn the_daemons_environment_is_cut_down_to_what_git_needs() {
     names.sort();
     assert_eq!(names, ["HOME", "LC_ALL", "PATH"]);
 }
+
+// A close that is repeated (its answer was lost, or a kill cut it between taking the tree away and recording it) finds, perhaps, another
+// tree at the same path under the same branch, made by hand. Whatever is in it that is not committed stays, with its branch.
+
+/// The close that took the tree away is repeated after the person made a new tree at the path, on the branch of the same name, and wrote in it.
+#[test]
+fn a_close_repeated_after_a_new_tree_was_made_at_the_path_leaves_its_unsaved_work_and_its_branch() {
+    let w = world();
+    let proj = w.project();
+    let site = w.site("brisk-copper-moth", &proj);
+    let t = w.tree(&site);
+    w.put(&t.folder.join("done.md"), "done\n");
+    w.commit_all(&t.folder, "work");
+    assert!(matches!(
+        w.trees.close(&site).unwrap(),
+        Closed::Removed { .. }
+    ));
+    // By hand: the same path, the same branch, and work that is not committed.
+    w.run(
+        &proj,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            &t.folder.to_string_lossy(),
+            &t.branch,
+        ],
+    );
+    w.put(&t.folder.join("mine.txt"), "my work\n");
+    w.put(&t.folder.join("done.md"), "edited by me\n");
+    let again = w.trees.close(&site).unwrap();
+    assert_eq!(kept_files(again), ["done.md", "mine.txt"]);
+    assert_eq!(w.read(&t.folder.join("mine.txt")), "my work\n");
+    assert_eq!(w.read(&t.folder.join("done.md")), "edited by me\n");
+    assert!(w
+        .run(&proj, &["branch", "--list", &t.branch])
+        .contains(&t.branch));
+}
+
+/// A new tree with nothing unsaved is given back as the first was, and the branch, with what was committed on it, stays.
+#[test]
+fn a_close_repeated_after_a_new_tree_with_all_committed_leaves_the_branch_and_its_commits() {
+    let w = world();
+    let proj = w.project();
+    let site = w.site("brisk-copper-moth", &proj);
+    let t = w.tree(&site);
+    assert!(matches!(
+        w.trees.close(&site).unwrap(),
+        Closed::Removed { .. }
+    ));
+    w.run(
+        &proj,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            &t.folder.to_string_lossy(),
+            &t.branch,
+        ],
+    );
+    w.put(&t.folder.join("later.md"), "later\n");
+    w.commit_all(&t.folder, "later work");
+    let tip = w.head(&t.folder);
+    w.trees.close(&site).unwrap();
+    assert_eq!(
+        w.run(&proj, &["rev-parse", &t.branch]),
+        tip,
+        "the commits are on the branch"
+    );
+}
+
+/// A folder at the path that is no worktree of the repository (a clone, a plain folder with work in it) is left as it is.
+#[test]
+fn a_close_repeated_after_a_folder_that_is_no_worktree_took_the_path_leaves_it_alone() {
+    let w = world();
+    let proj = w.project();
+    let site = w.site("brisk-copper-moth", &proj);
+    let t = w.tree(&site);
+    assert!(matches!(
+        w.trees.close(&site).unwrap(),
+        Closed::Removed { .. }
+    ));
+    w.mkdir(&t.folder);
+    w.put(&t.folder.join("notes.txt"), "not git\n");
+    let again = w.trees.close(&site).unwrap();
+    assert!(matches!(again, Closed::Kept { .. }), "{again:?}");
+    assert_eq!(w.read(&t.folder.join("notes.txt")), "not git\n");
+}
+
+/// The close was cut after git took the tree away and before the record: the repeat finds nothing and says so, as it does after a close
+/// that was answered.
+#[test]
+fn a_close_repeated_after_the_tree_is_gone_finds_it_gone_and_deletes_no_branch() {
+    let w = world();
+    let proj = w.project();
+    let site = w.site("brisk-copper-moth", &proj);
+    let t = w.tree(&site);
+    w.trees.close(&site).unwrap();
+    for _ in 0..2 {
+        assert!(matches!(
+            w.trees.close(&site).unwrap(),
+            Closed::AlreadyGone { .. }
+        ));
+    }
+    assert!(w
+        .run(&proj, &["branch", "--list", &t.branch])
+        .contains(&t.branch));
+}

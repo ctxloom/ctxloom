@@ -85,6 +85,15 @@ impl StartRunner for DefaultStartRunner {
                     work.log("the key of a run could not be made", e);
                     Bug::new("the key of a run could not be made")
                 })?;
+            // The run may have ended between the look and the key: its end found no key to take, so the one just made goes again.
+            if work
+                .facts(worker_of(&event.run))
+                .await?
+                .ended
+                .contains(&event.run)
+            {
+                work.outside.door.revoke(&event.run);
+            }
         }
         Ok(match self.reason(work, &event.run).await? {
             Some(_) => Verdict::Skip(nothing()),

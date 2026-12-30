@@ -3,7 +3,7 @@
 //! runner has it, and how a daemon that was killed has it again. The record holds the address too, which is new at each start of the
 //! daemon, so every record is written again then. No key is in an argument, a log or an error.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -78,6 +78,13 @@ impl RunDoorKeys {
             if entry.kind != Kind::File {
                 continue;
             }
+            // What a daemon that was killed between staging a record and renaming it left: a key in a file that no run's record is.
+            // Only a name of the door's own staging (a dot, a record's name, a suffix, `.tmp`) goes.
+            let name = entry.name.to_string_lossy().into_owned();
+            if name.starts_with('.') && name.contains(".door.") && name.ends_with(".tmp") {
+                let _ = self.fs.remove_file(&self.dir.join(&entry.name));
+                continue;
+            }
             let Some(record) = self
                 .fs
                 .read(&self.dir.join(&entry.name))
@@ -110,8 +117,9 @@ impl RunDoorKeys {
     }
 
     /// The door is open at `endpoint`, which presents `cert`: every record is written again with them (the runners read them anew
-    /// at each attempt), and the records of the runs that are wished from now on say so too.
-    pub fn opened(&self, endpoint: &str, cert: PublicCert) -> Result<(), RunnerDoorError> {
+    /// at each attempt), and the records of the runs that are wished from now on say so too. The failures are all of those that could not be
+    /// written: the rest were.
+    pub fn opened(&self, endpoint: &str, cert: PublicCert) -> Result<(), Vec<RunnerDoorError>> {
         let runs: Vec<(String, String, Token)> = {
             let mut state = self.state();
             state.door = Some((endpoint.to_owned(), cert.clone()));
@@ -121,31 +129,36 @@ impl RunDoorKeys {
                 .map(|(run, held)| (run.clone(), held.worker.clone(), held.key.clone()))
                 .collect()
         };
-        for (run, worker, key) in runs {
-            self.write(&run, &worker, &key, endpoint, &cert)?;
+        // Each is tried, whatever came of the one before: one record that cannot be written leaves the others with the old address. A
+        // record that failed is written when its run's key is asked for again.
+        let failures: Vec<RunnerDoorError> = runs
+            .into_iter()
+            .filter_map(|(run, worker, key)| self.write(&run, &worker, &key, endpoint, &cert).err())
+            .collect();
+        match failures.is_empty() {
+            true => Ok(()),
+            false => Err(failures),
         }
-        Ok(())
     }
 
-    /// Only the runs in `live` keep their keys: a run that ended while no daemon was there to say so has none.
-    pub fn keep_only(&self, live: &BTreeSet<String>) {
-        let ended: Vec<String> = self
-            .state()
+    /// The runs that hold a key, with their workers: for the daemon to judge, from the workers' own records, which of them still live.
+    /// A list that the daemon projects is not the judge: a run that was wished and not yet projected lives all the same.
+    pub fn runs(&self) -> Vec<(String, String)> {
+        self.state()
             .runs
-            .keys()
-            .filter(|run| !live.contains(*run))
-            .cloned()
-            .collect();
-        for run in ended {
-            self.revoke(&run);
-        }
-        // A record that no key of ours has (damaged, or of a run that is no more) is of no use to anybody.
-        if let Ok(entries) = self.fs.read_dir(&self.dir) {
-            for entry in entries {
-                let name = entry.name.to_string_lossy().into_owned();
-                let Some(run) = name.strip_suffix(".door") else {
-                    continue;
-                };
+            .iter()
+            .map(|(run, held)| (held.worker.clone(), run.clone()))
+            .collect()
+    }
+
+    /// Records in the directory that no key of ours has (damaged, or of a run that is no more) are of no use to anybody: they go.
+    pub fn sweep_records(&self) {
+        let Ok(entries) = self.fs.read_dir(&self.dir) else {
+            return;
+        };
+        for entry in entries {
+            let name = entry.name.to_string_lossy().into_owned();
+            if let Some(run) = name.strip_suffix(".door") {
                 if !self.keys.has(run) {
                     let _ = self.fs.remove_file(&self.dir.join(&entry.name));
                 }
@@ -235,7 +248,13 @@ impl RunDoor for RunDoorKeys {
             )
         };
         if let (Some((endpoint, cert)), Some((worker, key))) = (door, held) {
-            if !self.fs.exists(&self.path(run)).unwrap_or(false) {
+            let current = self
+                .fs
+                .read(&self.path(run))
+                .ok()
+                .and_then(|bytes| DoorRecord::decode(&bytes))
+                .is_some_and(|record| record.endpoint == endpoint && record.cert == cert);
+            if !current {
                 self.write(run, &worker, &key, &endpoint, &cert)
                     .map_err(|e| DoorError::new(e.to_string()))?;
             }

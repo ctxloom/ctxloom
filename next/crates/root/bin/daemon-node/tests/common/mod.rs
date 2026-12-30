@@ -19,7 +19,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use angzarr_bus_nats::{CommandReceiver, CommandSender};
+use angzarr_bus_nats::CommandReceiver;
 use angzarr_embedded::angzarr_bus::{stop, StopHandle};
 use angzarr_embedded::angzarr_router::page_event;
 use angzarr_embedded::markup::AggregateRoot as _;
@@ -780,7 +780,13 @@ pub struct World {
     door: Mutex<Option<Arc<runner_door::RunDoorKeys>>>,
     /// The daemon that started last: its runtime, and its application, which is asked to be quiet before a test is given a key.
     settle: Mutex<Option<(tokio::runtime::Handle, Arc<Shop>)>>,
+    /// What the daemon's own parts see of the keys, if a test puts something around them (the raw keys stay the daemon's table).
+    pub wrap_door: Mutex<Option<WrapDoor>>,
 }
+
+/// Something put around the keys that the daemon's reactors make them by.
+pub type WrapDoor =
+    Box<dyn Fn(Arc<runner_door::RunDoorKeys>) -> Arc<dyn worker_ports::RunDoor> + Send + Sync>;
 
 impl World {
     pub fn new(name: &str) -> World {
@@ -827,6 +833,7 @@ impl World {
             places,
             door: Mutex::new(None),
             settle: Mutex::new(None),
+            wrap_door: Mutex::new(None),
         }
     }
 
@@ -965,11 +972,19 @@ impl World {
     /// The same, with these pauses for an event that is held because its target is away.
     pub async fn start_held(&self, held_retry: Backoff) -> Node {
         let door = self.new_door();
+        let seen: Arc<dyn worker_ports::RunDoor> = match &*self
+            .wrap_door
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+        {
+            Some(wrap) => wrap(Arc::clone(&door)),
+            None => Arc::clone(&door) as _,
+        };
         let settings = Settings {
             file: self.db(),
             nats: self.nats().client().await,
             outside: Outside {
-                door: Arc::clone(&door) as _,
+                door: seen,
                 ..self.outside()
             },
             door,
@@ -1117,9 +1132,13 @@ impl Runner {
         ));
         let mut registry = Registry::new();
         run::register_run(&mut registry, run::default_run::DefaultRun::default).expect("the run");
-        let sender = CommandSender::new(nats.clone(), Arc::new(TokioTime::new()));
+        // The worker is the daemon's, over the runners' door: what a runner says to it goes by the record of the run of that worker.
         registry
-            .remote("worker", Remote::new(sender).limit(Duration::from_secs(30)))
+            .remote(
+                "worker",
+                Remote::new(ScriptedReports::new(world.places.clone()))
+                    .limit(Duration::from_secs(30)),
+            )
             .expect("the worker is remote");
         let app = Arc::new(
             App::builder(store, registry, TokioTime::new())
@@ -1503,7 +1522,7 @@ pub async fn wait_for_any_event(node: &Node, worker: &str, wanted: &[&str]) {
 
 /// The words of the texts that the daemon would have a run begin with.
 pub async fn ask_texts(world: &World, worker: &str, run: &str) -> Vec<String> {
-    let asks = world.asks(worker).await;
+    let asks = world.asks_run(worker, run).await;
     match asks
         .what_to_start(WhatToStart {
             run: run.to_owned(),
@@ -1513,5 +1532,145 @@ pub async fn ask_texts(world: &World, worker: &str, run: &str) -> Vec<String> {
     {
         runner_wire::ToStart::Order(order) => order.texts.into_iter().map(|t| t.text).collect(),
         runner_wire::ToStart::Nothing(nothing) => panic!("nothing to start: {}", nothing.why),
+    }
+}
+
+// --- the scripted runner's reports -------------------------------------------------------------------------------------------
+
+/// What the scripted runner's application says to the worker: over the runners' door, as a real runner does, by the record of the run
+/// of the worker whose stream the fact is for (a test's runner speaks for the workers it is given, one run each). The record is waited
+/// for, as a runner that began early asks again.
+pub struct ScriptedReports {
+    places: Places,
+    ports: Mutex<BTreeMap<PathBuf, runner_wire_grpc::GrpcReports>>,
+}
+
+impl ScriptedReports {
+    pub fn new(places: Places) -> ScriptedReports {
+        ScriptedReports {
+            places,
+            ports: Mutex::new(BTreeMap::new()),
+        }
+    }
+
+    /// The port for the worker whose stream root is `root` (any, for a call that names none).
+    async fn port(
+        &self,
+        root: Option<Vec<u8>>,
+    ) -> Result<runner_wire_grpc::GrpcReports, angzarr_embedded::CodedError> {
+        let fs: Arc<dyn Fs> =
+            Arc::new(Os::new(os::host(), Path::new("/")).expect("the file system"));
+        let dir = self.places.runner_doors_dir();
+        let found = tokio::time::timeout(Duration::from_secs(30), async {
+            loop {
+                if let Some(found) = find_record(fs.as_ref(), &dir, root.as_deref()) {
+                    return found;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await;
+        let Ok((path, worker)) = found else {
+            return Err(angzarr_proto_status::call::unavailable(
+                "worker",
+                "no record of a run's door",
+            ));
+        };
+        let mut ports = self.ports.lock().unwrap_or_else(PoisonError::into_inner);
+        Ok(ports
+            .entry(path.clone())
+            .or_insert_with(|| runner_wire_grpc::GrpcReports::new(fs, path, worker))
+            .clone())
+    }
+}
+
+/// The record, in `dir`, of a run of the worker whose stream has root `root` (any worker's, for none).
+fn find_record(fs: &dyn Fs, dir: &Path, root: Option<&[u8]>) -> Option<(PathBuf, String)> {
+    fs.read_dir(dir)
+        .ok()?
+        .into_iter()
+        .map(|entry| dir.join(&entry.name))
+        .find_map(|path| {
+            let record = runner_wire::DoorRecord::decode(&fs.read(&path).ok()?)?;
+            let own = worker_root(&record.worker);
+            root.is_none_or(|r| r == own.as_slice())
+                .then_some((path, record.worker))
+        })
+}
+
+fn root_of(cover: Option<&Cover>) -> Option<Vec<u8>> {
+    cover
+        .and_then(|c| c.root.as_ref())
+        .map(|r| r.value.to_vec())
+}
+
+impl angzarr_embedded::CommandHandlerCoordinatorService for ScriptedReports {
+    fn handle<'a>(
+        &'a self,
+        book: &'a angzarr_embedded::v1::CommandBook,
+        deadline: angzarr_embedded::Deadline,
+    ) -> angzarr_embedded::BoxFuture<
+        'a,
+        Result<
+            angzarr_embedded::angzarr_proto_transport_distributed::v1::CommandResult,
+            angzarr_embedded::CodedError,
+        >,
+    > {
+        Box::pin(async move {
+            self.port(root_of(book.cover.as_ref()))
+                .await?
+                .handle(book, deadline)
+                .await
+        })
+    }
+
+    fn handle_sync<'a>(
+        &'a self,
+        request: &'a angzarr_embedded::angzarr_proto_transport_distributed::v1::HandleSyncRequest,
+        deadline: angzarr_embedded::Deadline,
+    ) -> angzarr_embedded::BoxFuture<
+        'a,
+        Result<
+            angzarr_embedded::angzarr_proto_transport_distributed::v1::CommandSyncResult,
+            angzarr_embedded::CodedError,
+        >,
+    > {
+        Box::pin(async move {
+            let root = root_of(request.command.as_ref().and_then(|c| c.cover.as_ref()));
+            self.port(root).await?.handle_sync(request, deadline).await
+        })
+    }
+
+    fn record<'a>(
+        &'a self,
+        book: &'a angzarr_embedded::v1::ReferenceBook,
+        deadline: angzarr_embedded::Deadline,
+    ) -> angzarr_embedded::BoxFuture<
+        'a,
+        Result<
+            angzarr_embedded::angzarr_proto_transport_distributed::v1::Accepted,
+            angzarr_embedded::CodedError,
+        >,
+    > {
+        Box::pin(async move {
+            self.port(root_of(book.cover.as_ref()))
+                .await?
+                .record(book, deadline)
+                .await
+        })
+    }
+
+    fn record_sync<'a>(
+        &'a self,
+        request: &'a angzarr_embedded::angzarr_proto_transport_distributed::v1::RecordSyncRequest,
+        deadline: angzarr_embedded::Deadline,
+    ) -> angzarr_embedded::BoxFuture<
+        'a,
+        Result<
+            angzarr_embedded::angzarr_proto_transport_distributed::v1::AcceptedSync,
+            angzarr_embedded::CodedError,
+        >,
+    > {
+        Box::pin(async move { self.port(None).await?.record_sync(request, deadline).await })
     }
 }

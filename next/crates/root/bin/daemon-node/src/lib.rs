@@ -11,8 +11,8 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use angzarr_bus_nats::{CommandReceiver, CommandSender};
-use angzarr_embedded::angzarr_bus::{stop, Backoff, Stop, StopHandle};
+use angzarr_bus_nats::CommandSender;
+use angzarr_embedded::angzarr_bus::{stop, Backoff, StopHandle};
 use angzarr_embedded::angzarr_ports::BoxFuture;
 use angzarr_embedded::angzarr_proto_transport_distributed::v1::catch_up_request::Scope;
 use angzarr_embedded::angzarr_proto_transport_distributed::v1::CatchUpBehind;
@@ -139,15 +139,6 @@ impl Daemon {
         let pool =
             SqlitePool::connect_with(SqliteConnectOptions::new().filename(&settings.file)).await?;
         worker_list::create(&pool).await?;
-        // A run that ended while no daemon was there to say so has no key; the others are in the table already. Before anything runs:
-        // a run that is wished and not projected yet is wished again by its event, which makes the key anew.
-        let live: std::collections::BTreeSet<String> = worker_list::list(&pool)
-            .await?
-            .into_iter()
-            .filter(|row| row.live)
-            .map(|row| row.run)
-            .collect();
-        settings.door.keep_only(&live);
         Core::create(&pool).await?;
         let handle = Handle::default();
         let work = Work::new(handle.clone(), settings.outside.clone());
@@ -166,11 +157,17 @@ impl Daemon {
             Shop::builder(Arc::clone(&store), registry, TokioTime::new())
                 .spawn_on(Arc::new(TokioSpawn::current()))
                 .retry_on(settings.held_retry)
+                // The workers' streams are the runners' door's to serve, to this machine only; every other aggregate to nobody.
+                .exposed(angzarr_coordinator::Exposure::new([(
+                    "worker",
+                    angzarr_coordinator::Reach::Loopback,
+                )]))
                 .on_serve_report(alerts::listener(move |line| log.line(line)))
                 .start()
                 .await?,
         );
         handle.fill(Arc::clone(&app));
+        take_keys_of_runs_that_ended(&settings.door, &work).await;
 
         let (stop_all, stopped) = stop();
         let mut tasks = Vec::new();
@@ -181,7 +178,6 @@ impl Daemon {
         tasks.push(tokio::spawn(clock.run(stopped.clone(), |e| {
             eprintln!("alarm clock: {e}");
         })));
-        tasks.push(receive(&settings.nats, &app, &stopped).await?);
         ping(&settings.nats).await?;
 
         catch_up(&app, &work).await;
@@ -192,6 +188,8 @@ impl Daemon {
             }
         }
 
+        make_keys_of_runs_that_live(&settings.door, &work, &pool).await?;
+
         // What a kill lost of the work of the outside world is done again, before the runners are answered.
         recover(&work, &pool).await;
 
@@ -200,16 +198,30 @@ impl Daemon {
         let answerer = Arc::new(Answerer::new(core));
         // The door's address and certificate are new at each start: they are written into the records of the runs that live, which
         // their runners read anew at each attempt.
+        // The runners' reports are facts into their workers' streams, through angzarr's served record, behind the same keys as their
+        // questions: a gate that lets through the facts that a runner reports into its own worker, and reads of it.
+        let spawn: Arc<dyn angzarr_embedded::Spawn> = Arc::new(TokioSpawn::current());
+        let time: Arc<dyn Time> = Arc::new(TokioTime::new());
+        let served = angzarr_embedded_serve::edge(
+            angzarr_embedded_serve::ServedApp::new(Arc::clone(&app)),
+            angzarr_embedded_serve::reads(Arc::clone(&store), app.exposure().clone(), &app),
+            runner_door::RunGate(settings.door.keys()),
+            spawn,
+            time,
+        );
         let door = runner_door::open(
             settings.door.keys(),
             Arc::clone(&answerer) as _,
             std::time::SystemTime::now(),
-            |door| door,
+            |door| runner_door::angzarr_services(door, served),
         )
         .await?;
-        settings
-            .door
-            .opened(&door.endpoint(), door.cert().clone())?;
+        // A record that cannot be written is said, and written when its run's key is asked for again: the daemon starts all the same.
+        if let Err(failed) = settings.door.opened(&door.endpoint(), door.cert().clone()) {
+            for why in failed {
+                work.log("a record of a run's door could not be written", why);
+            }
+        }
         Ok(Daemon {
             app,
             pool,
@@ -245,21 +257,6 @@ impl Daemon {
         drop(self.door.take());
         drop(self.stop.take());
     }
-}
-
-/// The receiver of the facts that the runners send to the workers of this daemon.
-async fn receive(
-    nats: &async_nats::Client,
-    app: &Arc<Shop>,
-    stopped: &Stop,
-) -> Result<JoinHandle<()>, Failure> {
-    let commands = CommandReceiver::new(nats.clone(), Arc::clone(app))
-        .aggregate("worker")
-        .await?;
-    let stopped = stopped.clone();
-    Ok(tokio::spawn(async move {
-        commands.serve(async move { stopped.fired().await }).await;
-    }))
 }
 
 /// Everything that was recorded and not handled when the daemon was killed is handled now: each component of its own, and the
@@ -309,4 +306,41 @@ pub async fn wait_for_bus(nats: &async_nats::Client) {
 /// A moment of the daemon's own clock, for the tests that move it.
 pub fn at(seconds: u64) -> At {
     At::from_unix(Duration::from_secs(seconds))
+}
+
+/// A run that ended while no daemon was there to say so has no key. Whether a run lives is read from its worker's own record, the truth:
+/// the list is a projection, and a run that was wished and not yet projected lives all the same (and a key that is taken from a run that
+/// lives leaves its runner unable to ask anything). A record that cannot be read leaves the key where it is.
+async fn take_keys_of_runs_that_ended(door: &runner_door::RunDoorKeys, work: &Work) {
+    use worker_ports::RunDoor as _;
+    for (worker, run) in door.runs() {
+        if let Ok(facts) = work.facts(&worker).await {
+            if facts.ended.contains(&run) || !facts.wished.contains(&run) {
+                door.revoke(&run);
+            }
+        }
+    }
+    door.sweep_records();
+}
+
+/// Every run that lives has a key: one that was lost (its record taken from the folder, a key that was never made) is made again.
+async fn make_keys_of_runs_that_live(
+    door: &runner_door::RunDoorKeys,
+    work: &Work,
+    pool: &SqlitePool,
+) -> Result<(), Failure> {
+    use worker_ports::RunDoor as _;
+    for row in worker_list::list(pool).await? {
+        if row.live
+            && work
+                .facts(&row.name)
+                .await
+                .is_ok_and(|f| f.live() == Some(row.run.as_str()))
+        {
+            if let Err(why) = door.ensure_key(&row.name, &row.run) {
+                work.log("the key of a run that lives could not be made", why);
+            }
+        }
+    }
+    Ok(())
 }

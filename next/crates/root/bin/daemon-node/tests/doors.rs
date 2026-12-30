@@ -946,8 +946,10 @@ async fn the_runner_is_given_the_loadout_the_conversation_and_the_texts_and_none
         "given again after a crash, by the same id"
     );
     assert!(!next.texts[0].retry, "and no mark says so");
-    // The first run is not the worker's any more.
-    let old = asks
+    // The first run is not the worker's any more (it asks by its own key: a key is of one run, and asks of no other).
+    let old = world
+        .asks_run(&child, &run)
+        .await
         .what_to_start(WhatToStart { run })
         .await
         .expect("an answer");

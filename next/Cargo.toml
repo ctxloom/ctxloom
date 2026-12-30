@@ -68,6 +68,7 @@ angzarr-ports = { git = "https://github.com/angzarr-io/angzarr", rev = "2649d59c
 angzarr-build = { git = "https://github.com/angzarr-io/angzarr", rev = "2649d59c01168f2bca0c49067d993c980a7662c2" }
 # The served half of angzarr (the runners' door serves its coordinator edges behind a gate of ours), at the same commit.
 angzarr-embedded-serve = { git = "https://github.com/angzarr-io/angzarr", rev = "2649d59c01168f2bca0c49067d993c980a7662c2" }
+angzarr-proto-status = { git = "https://github.com/angzarr-io/angzarr", rev = "2649d59c01168f2bca0c49067d993c980a7662c2" }
 angzarr-coordinator = { git = "https://github.com/angzarr-io/angzarr", rev = "2649d59c01168f2bca0c49067d993c980a7662c2" }
 angzarr-coordinator-grpc = { git = "https://github.com/angzarr-io/angzarr", rev = "2649d59c01168f2bca0c49067d993c980a7662c2", default-features = false, features = ["commands", "reads", "subscribe"] }
 

@@ -238,6 +238,8 @@ Which messages a turn has answered is told to the session, and at the run's end 
   whether it comes, is the agent's own affair; ctxloom promises no moment.
 - **What was cut on purpose is not given again.** A stop or a closed terminal cuts a turn; its message stays in the agent's own conversation,
   and the next run waits for a word.
+- **A closed terminal is a stop.** The runner sees that the terminal is gone and gives its own run StopRun; so StopAsked stands before RunEnded, which says that the turn was cut
+  on purpose. The session needs no message of its own for it: that of a person's own worker rests after every end, until she resumes it.
 - **A clear ends the session, and with it the run.** It waits until the turn that is running has ended. The worker stays, with its name and its role. Its next session begins empty,
   with the current guidance, and gets the messages that waited. When ctxloom clears, it starts the program anew. When a person types
   a clear, the program goes on; the runner sees it, and records the end of the one and the start of the other.

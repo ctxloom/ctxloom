@@ -297,6 +297,15 @@ policy ToWorker          SessionEnded          -> worker     SessionWanted 2    
 policy ToSession         SessionWanted         -> session 2  SessionOpened         a start only with a message
 ```
 
+**The person closes the terminal of her own worker**
+```
+the runner sees it       (StopRun)             -> run        StopAsked             the turn counts as cut on purpose
+reactor agent-driver     StopAsked             -> run        RunEnded              when the program has gone
+policy ToDaemon          RunEnded              -> session    RunEnded              it rests; her resume starts the next run, which waits for a word
+```
+
+**`ctxloom worker clear` for a person's own worker** goes as the clear above, but the next session rests: it starts with her resume, and with an empty conversation.
+
 **A clear that the person types at the agent's terminal**
 ```
 the runner sees it                             -> run 1.1    RunEnded              names 2.1, which goes on

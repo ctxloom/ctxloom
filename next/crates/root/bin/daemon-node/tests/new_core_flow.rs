@@ -743,3 +743,24 @@ async fn a_daemon_that_is_away_while_the_time_falls_due_does_it_when_it_is_back(
     );
     rig.end().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_command_to_a_run_that_ended_is_answered_as_over_also_after_the_daemon_is_started_again()
+{
+    let rig = rig_with("alarm-over", Fake::boxed(), false).await;
+    rig.settle().await;
+    rig.pass(Duration::from_secs(130)).await;
+    let rig = rig.restart().await;
+    // Nobody is attached and the key is gone: the command is not held for a runner that will never answer.
+    let answered = tokio::time::timeout(
+        Duration::from_secs(5),
+        RunClient::new(rig.core.app())
+            .stop_run(RunRoot::of(Uuid::from_bytes(worker_rules::run_root(RUN))))
+            .send(Uuid::from_bytes([7; 16]), LIMIT),
+    )
+    .await
+    .expect("answered at once, not held")
+    .expect("accepted");
+    assert!(answered.accepted().is_some());
+    rig.end().await;
+}

@@ -19,7 +19,7 @@ use tokio::runtime::Handle;
 use tokio::sync::watch;
 use worker_ports::Clock;
 
-use crate::facts::timestamp;
+use crate::facts::{timestamp, Facts};
 
 /// How long a call to the run's own App is given: the run's store is in this process.
 const WITHIN: Duration = Duration::from_secs(10);
@@ -48,38 +48,33 @@ pub struct Desk {
     client: RunClient,
     root: Uuid,
     run: String,
+    /// What tells the run that an ask is overdue, until the store takes it.
+    facts: Arc<Facts>,
     clock: Arc<dyn Clock>,
     wait: Duration,
     runtime: Handle,
     waiting: Mutex<Waiting>,
-    /// What a one-off request does when its ask was declined for want of an answer: the call of the first one.
-    declined: watch::Sender<Option<String>>,
 }
 
 impl Desk {
     /// The desk of `run`; an ask waits `wait`, by `clock`, for an answer.
     pub fn new(
         client: RunClient,
-        run: &str,
+        facts: Arc<Facts>,
         clock: Arc<dyn Clock>,
         wait: Duration,
         runtime: Handle,
     ) -> Desk {
         Desk {
             client,
-            root: Uuid::from_bytes(worker_rules::run_root(run)),
-            run: run.to_owned(),
+            root: Uuid::from_bytes(worker_rules::run_root(facts.run())),
+            run: facts.run().to_owned(),
+            facts,
             clock,
             wait,
             runtime,
             waiting: Mutex::new(Waiting::new()),
-            declined: watch::channel(None).0,
         }
-    }
-
-    /// Tells the call of the first ask that was declined for want of an answer, once there is one.
-    pub fn declined(&self) -> watch::Receiver<Option<String>> {
-        self.declined.subscribe()
     }
 
     fn waiting(&self) -> MutexGuard<'_, Waiting> {
@@ -110,14 +105,6 @@ impl Desk {
 
     /// The run recorded that the ask of `call` ended. Told by the reactor, once for each ask; the first end stands.
     pub fn settle(&self, call: &str, how: AskHow, option: &str) {
-        if how == AskHow::Declined {
-            self.declined.send_if_modified(|first| {
-                first
-                    .is_none()
-                    .then(|| *first = Some(call.to_owned()))
-                    .is_some()
-            });
-        }
         let sender = self
             .waiting()
             .entry(call.to_owned())
@@ -159,6 +146,7 @@ impl Desk {
             .send(self.command_id("ask", call), WITHIN)
             .await
             .map_err(|e| Unasked::NotRecorded(e.to_string()))?;
+        self.facts.notify();
         match recorded {
             Answer::Refused(_) => return Err(Unasked::RunOver),
             Answer::Accepted(accepted) => {
@@ -201,25 +189,9 @@ impl Desk {
         }));
     }
 
-    /// The time is over: the run is told, and it declines the ask if it is open still; the reactor then tells the call that waits.
-    /// A record that cannot take it now is tried again after the same time the ask was given, on the same clock.
+    /// The time is over: the run is told, until the store takes it, and it declines the ask if it is open still; the reactor then tells
+    /// the call that waits. The call is told nothing before the run has it on record.
     async fn overdue(&self, call: &str) {
-        loop {
-            let sent = self
-                .client
-                .record_ask_overdue(self.root())
-                .call(call)
-                .send(&format!("{}/overdue/{call}", self.run), WITHIN)
-                .await;
-            if sent.is_ok() {
-                return;
-            }
-            // The call that waits is told that nobody answered whatever the record does.
-            self.settle(call, AskHow::Declined, "");
-            let now = self.clock.now();
-            self.clock
-                .sleep_until(now.checked_add(Duration::from_secs(1)).unwrap_or(now))
-                .await;
-        }
+        let _ = self.facts.ask_overdue(call).await;
     }
 }

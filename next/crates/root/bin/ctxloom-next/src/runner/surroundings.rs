@@ -41,7 +41,7 @@ pub struct HostSurroundings {
     pub more: BTreeMap<String, String>,
     /// What the role brings besides its guidance, made from the library's files at the moment of the launch; none where the order has
     /// no library.
-    pub brought: Option<super::brought::Brought>,
+    pub brought: Option<Arc<std::sync::OnceLock<super::brought::Brought>>>,
 }
 
 impl Surroundings for HostSurroundings {
@@ -51,7 +51,7 @@ impl Surroundings for HostSurroundings {
         if let Ok(home) = self.places.worker_home(&order.worker) {
             clear_secret_files(&*self.fs, &home);
         }
-        let surfaces = match &self.brought {
+        let surfaces = match self.brought.as_ref().and_then(|brought| brought.get()) {
             Some(brought) => brought.surfaces().map_err(|e| failed(&e))?,
             None => engine_ports::LaunchSurfaces::default(),
         };

@@ -1147,6 +1147,7 @@ dependencies = [
  "serde_json",
  "session",
  "session-app",
+ "session-views",
  "sha2 0.10.9",
  "supervisor",
  "surface-ports",

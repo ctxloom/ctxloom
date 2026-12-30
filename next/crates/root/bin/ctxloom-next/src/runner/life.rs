@@ -529,7 +529,7 @@ async fn tell_ending(
     }
 }
 
-fn leftovers(host: &Host<'_>) -> Leftovers {
+pub(super) fn leftovers(host: &Host<'_>) -> Leftovers {
     Leftovers::new(
         program::chosen().running(Arc::clone(&host.fs)),
         host.seams.ending(Arc::new(HostEnding::with_moments(
@@ -736,6 +736,28 @@ async fn report_itself(app: &Arc<Shop>, args: &Args, host: &Host<'_>, hearing: &
     }
 }
 
+/// The first of `kinds` that this process is sent, as its number: waited for by the returned future, which is asked for before the signals
+/// can come. The one place that listens, for a person's own worker, for the old one-off request and for the new.
+pub(super) fn signal_heard(
+    kinds: &[tokio::signal::unix::SignalKind],
+) -> Result<futures::future::BoxFuture<'static, Option<i32>>, Failure> {
+    let mut streams = Vec::new();
+    for kind in kinds {
+        streams.push((
+            kind.as_raw_value(),
+            tokio::signal::unix::signal(*kind).map_err(|e| failed("the signals", e))?,
+        ));
+    }
+    Ok(Box::pin(async move {
+        futures::future::select_all(streams.iter_mut().map(|(number, stream)| {
+            let number = *number;
+            Box::pin(async move { stream.recv().await.map(|()| number) })
+        }))
+        .await
+        .0
+    }))
+}
+
 /// The terminal of a worker that a person types into is gone: nobody could see its agent or write to it any more, so it is stopped.
 /// The worker stays, and can be resumed.
 ///
@@ -749,23 +771,16 @@ fn stop_on_hangup(
     one_off: bool,
     signalled: &Arc<std::sync::Mutex<Option<i32>>>,
 ) -> Result<(), Failure> {
-    use tokio::signal::unix::{signal, SignalKind};
-    let kinds: &[SignalKind] = if one_off {
+    let kinds: &[tokio::signal::unix::SignalKind] = if one_off {
         &[
-            SignalKind::hangup(),
-            SignalKind::interrupt(),
-            SignalKind::terminate(),
+            tokio::signal::unix::SignalKind::hangup(),
+            tokio::signal::unix::SignalKind::interrupt(),
+            tokio::signal::unix::SignalKind::terminate(),
         ]
     } else {
-        &[SignalKind::hangup()]
+        &[tokio::signal::unix::SignalKind::hangup()]
     };
-    let mut streams = Vec::new();
-    for kind in kinds {
-        streams.push((
-            kind.as_raw_value(),
-            signal(*kind).map_err(|e| failed("the signals", e))?,
-        ));
-    }
+    let heard = signal_heard(kinds)?;
     let (body, app, facts, run) = (
         Arc::clone(body),
         Arc::clone(app),
@@ -774,13 +789,7 @@ fn stop_on_hangup(
     );
     let signalled = Arc::clone(signalled);
     drop(tokio::spawn(async move {
-        let heard = futures::future::select_all(streams.iter_mut().map(|(number, stream)| {
-            let number = *number;
-            Box::pin(async move { stream.recv().await.map(|()| number) })
-        }))
-        .await
-        .0;
-        let Some(number) = heard else {
+        let Some(number) = heard.await else {
             return;
         };
         if one_off {
@@ -1183,7 +1192,7 @@ pub(super) fn make_body(
     one_off: bool,
     record: Arc<dyn worker_ports::RunRecord>,
     door: &Arc<door_grpc::RunningDoor>,
-    brought: Option<Brought>,
+    brought: Option<Arc<std::sync::OnceLock<Brought>>>,
 ) -> Arc<RunnerBody> {
     let user_home = host.env.home().map_or_else(PathBuf::new, PathBuf::from);
     let adapter = adapter_here(host);
@@ -1525,7 +1534,14 @@ async fn go(args: Args, host: Host<'_>) -> Result<Ended, Failure> {
 
     let record = gathered(&host, &facts, &tail, &desk, &args.run);
     let brought = brought_of(&host, &order, &held);
-    let body = make_body(&host, args.at, args.one_off, record, &door, brought);
+    let body = make_body(
+        &host,
+        args.at,
+        args.one_off,
+        record,
+        &door,
+        brought.map(|brought| Arc::new(std::sync::OnceLock::from(brought))),
+    );
     // What the agent's hooks report is read by the program's adapter, and told to the body: a terminal's turns are known by it alone.
     let _ = hooks.set(body_hooks(&host, &args, &order, &body, &app, &held).await);
     let signalled = Arc::new(std::sync::Mutex::new(None));

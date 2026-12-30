@@ -7,7 +7,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use tokio::runtime::Handle;
-use words_v2::domain::{Launch, Urgency};
+use words_v2::domain::{Ending, Launch, Urgency};
 use worker_ports::{
     AgentBody, ConversationId, DoorAddress, Place, Role, RunId, StartOrder, WorkerAt, WorkerName,
 };
@@ -31,6 +31,22 @@ impl Hold {
     }
 }
 
+/// What the runner reads of the launch before the program is started: the entries of servers, which are not in the event since one can hold
+/// a secret, compared with those that were judged by the content id.
+pub trait Reading: Send + Sync {
+    /// The names of the servers whose entry is not the one that was judged; none if all are, and also where there is no server.
+    fn differs(&self, launch: &Launch) -> Vec<String>;
+}
+
+/// Reads nothing: what was judged is taken to be what is there. For a run that has no server in its launch.
+pub struct Judged;
+
+impl Reading for Judged {
+    fn differs(&self, _: &Launch) -> Vec<String> {
+        Vec::new()
+    }
+}
+
 /// What this process has for the run it began.
 pub struct Driving {
     /// The agent, which only this holds.
@@ -41,11 +57,12 @@ pub struct Driving {
     pub desk: Arc<Desk>,
     /// Where the agent runs and what it is told of the door.
     pub setting: Setting,
+    /// What reads the servers of the launch and compares them with those that were judged.
+    pub reading: Arc<dyn Reading>,
     /// Runs what the reactor starts: the body's calls wait on I/O and are not made on the reactor's own task.
     pub runtime: Handle,
     begun: AtomicBool,
     started: AtomicBool,
-    stopped: AtomicBool,
     /// What the run was launched with, kept from the event of its start: the event that says the agent is to be started does not carry it.
     launch: OnceLock<Launch>,
 }
@@ -78,12 +95,19 @@ impl Driving {
             facts,
             desk,
             setting,
+            reading: Arc::new(Judged),
             runtime,
             begun: AtomicBool::new(false),
             started: AtomicBool::new(false),
-            stopped: AtomicBool::new(false),
             launch: OnceLock::new(),
         }
+    }
+
+    /// The way the servers of the launch are read.
+    #[must_use]
+    pub fn reading(mut self, reading: Arc<dyn Reading>) -> Driving {
+        self.reading = reading;
+        self
     }
 
     /// This process began the run: set before the run is begun, since the reactor runs as soon as the event is recorded.
@@ -104,13 +128,18 @@ impl Driving {
         self.started.load(Ordering::SeqCst)
     }
 
-    /// True for the first call only: the agent is ended once.
-    pub(crate) fn first_stop(&self) -> bool {
-        !self.stopped.swap(true, Ordering::SeqCst)
-    }
-
-    pub(crate) fn stopped(&self) -> bool {
-        self.stopped.load(Ordering::SeqCst)
+    /// The agent is ended, and the run's end is told when the program has gone: `how` is what that end is. An end that is asked again is
+    /// taken again by the body and by the run, so nothing is remembered of it. If nothing has been started there is no program to end,
+    /// and the run ends at once. It does not wait: the program's exit is told as a fact.
+    pub fn end(&self, how: Ending) {
+        self.facts.ending(how);
+        if !self.started() {
+            let facts = Arc::clone(&self.facts);
+            drop(self.runtime.spawn(async move { facts.end_now(how).await }));
+            return;
+        }
+        let (body, grace) = (Arc::clone(&self.body), self.setting.grace);
+        drop(self.runtime.spawn_blocking(move || body.stop(grace)));
     }
 
     pub(crate) fn keep(&self, launch: &Launch) {

@@ -35,7 +35,7 @@ message ToDaemon {
 }
 
 // The one thing that holds the agent: it starts the program, gives it a text, ends it, and tells the call that waits at the agent's door
-// how its ask ended. It begins each act and returns; what came of it arrives as a fact. It acts only in the process that began the run.
+// how its ask ended. It begins each act and returns; what came of it arrives as a fact, told by the body's report (`Facts`), so that it has no `Sends` of its own. It acts only in the process that began the run.
 message AgentDriver {
   option (io.angzarr.v1.component) = {
     component_name: "reactor-agent-driver"
@@ -48,11 +48,5 @@ message AgentDriver {
     ctxloom.next.run.v2.StopAsked stop_asked = 4;
     ctxloom.next.run.v2.EndBegun end_begun = 5;
     ctxloom.next.run.v2.AskEnded ask_ended = 6;
-  }
-  message Sends {
-    ctxloom.next.run.v2.RecordPrepared record_prepared = 1;
-    ctxloom.next.run.v2.RecordMessageGiven record_message_given = 2;
-    ctxloom.next.run.v2.RecordRunEnded record_run_ended = 3;
-    ctxloom.next.run.v2.EndRun end_run = 4;
   }
 }

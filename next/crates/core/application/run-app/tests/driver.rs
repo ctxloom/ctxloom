@@ -257,16 +257,21 @@ async fn rig(name: &str, began: bool) -> Rig {
     );
     let body = Arc::new(FakeBody::default());
     let runtime = tokio::runtime::Handle::current();
-    let facts = Arc::new(Facts::new(RunClient::new(Arc::clone(&app)), RUN, true));
-    let record: Arc<dyn RunRecord> = facts.clone();
-    let _ = body.record.set(record);
-    let _ = body.runtime.set(runtime.clone());
     let clock = Arc::new(TestClock {
         now: tokio::sync::watch::channel(Duration::from_secs(1_000)).0,
     });
-    let desk = Arc::new(Desk::new(
+    let facts = Arc::new(Facts::new(
         RunClient::new(Arc::clone(&app)),
         RUN,
+        true,
+        clock.clone(),
+    ));
+    let record: Arc<dyn RunRecord> = facts.clone();
+    let _ = body.record.set(record);
+    let _ = body.runtime.set(runtime.clone());
+    let desk = Arc::new(Desk::new(
+        RunClient::new(Arc::clone(&app)),
+        Arc::clone(&facts),
         clock.clone(),
         ASK_WAIT,
         runtime.clone(),
@@ -527,7 +532,8 @@ async fn a_stop_does_not_wait_for_a_start_that_hangs() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn an_ask_that_nobody_answers_is_declined_when_its_time_is_over_and_ends_the_request() {
+async fn an_ask_that_nobody_answers_is_declined_when_its_time_is_over_and_the_end_is_on_record_before_the_agent_hears(
+) {
     let rig = rig("driver-ask", true).await;
     rig.begin(1).await;
     rig.body
@@ -538,15 +544,8 @@ async fn an_ask_that_nobody_answers_is_declined_when_its_time_is_over_and_ends_t
             .await
     });
     // The ask is on record; its time has not come.
-    let mut declined = rig.driving.desk.declined();
-    loop {
-        rig.app.quiet().await;
-        if count(&rig.events().await, "AskRaised") == 1 {
-            break;
-        }
-        tokio::task::yield_now().await;
-    }
-    assert!(declined.borrow().is_none());
+    rig.until(|events| count(events, "AskRaised") == 1).await;
+    assert!(!asking.is_finished());
     rig.clock.now.send_modify(|now| *now += ASK_WAIT);
     let settled = tokio::time::timeout(BACKSTOP, asking)
         .await
@@ -554,8 +553,9 @@ async fn an_ask_that_nobody_answers_is_declined_when_its_time_is_over_and_ends_t
         .expect("joined")
         .expect("settled");
     assert_eq!(settled.how, AskHow::Declined);
-    declined.changed().await.expect("told");
-    assert_eq!(declined.borrow().as_deref(), Some("call-9"));
+    // The agent has heard: the end of the request is on record already.
+    let events = rig.events().await;
+    assert_eq!(count(&events, "EndAsked"), 1, "{events:?}");
     // The request is ended at the ask nobody answered, and its agent with it.
     let events = rig.until_over().await;
     let Some(RunEvent::RunEnded(ended)) = events.last() else {
@@ -563,4 +563,136 @@ async fn an_ask_that_nobody_answers_is_declined_when_its_time_is_over_and_ends_t
     };
     assert_eq!(ended.how, Ending::AskUnanswered, "{events:?}");
     assert_eq!(rig.body.stops.load(Ordering::SeqCst), 1);
+}
+
+async fn started_and_given(name: &str) -> Rig {
+    let rig = rig(name, true).await;
+    rig.begin(1).await;
+    rig.body
+        .wait("the text is given", |b| b.handed.lock().unwrap().len() == 1);
+    rig.until(|events| count(events, "MessageGiven") == 1).await;
+    rig
+}
+
+fn turn(rig_text: &str) -> Seen {
+    Seen::TurnEnded {
+        messages: vec![worker_ports::MessageId::from("call-1")],
+        how: TurnEnd::Failed(rig_text.to_owned()),
+        text: String::new(),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_that_was_cut_is_recorded_as_cut_and_settles_nothing() {
+    let rig = started_and_given("driver-cut").await;
+    rig.body
+        .said(Seen::TurnStarted {
+            messages: vec![worker_ports::MessageId::from("call-1")],
+        })
+        .await;
+    rig.body
+        .said(Seen::TurnEnded {
+            messages: vec![worker_ports::MessageId::from("call-1")],
+            how: TurnEnd::Cut,
+            text: String::new(),
+        })
+        .await;
+    let events = rig.until_over().await;
+    let turn = events.iter().find_map(|e| match e {
+        RunEvent::TurnEnded(t) => Some(t.clone()),
+        _ => None,
+    });
+    let turn = turn.expect("a turn ended");
+    assert_eq!(turn.how, words_v2::domain::TurnHow::Cut);
+    assert!(turn.settles.is_empty(), "{turn:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_that_failed_has_its_own_word_and_its_reason_and_answers_nothing() {
+    let rig = started_and_given("driver-failed").await;
+    rig.body
+        .said(Seen::TurnStarted {
+            messages: vec![worker_ports::MessageId::from("call-1")],
+        })
+        .await;
+    rig.body.said(turn("the provider said no")).await;
+    let events = rig.until_over().await;
+    let turn = events
+        .iter()
+        .find_map(|e| match e {
+            RunEvent::TurnEnded(t) => Some(t.clone()),
+            _ => None,
+        })
+        .expect("a turn ended");
+    assert_eq!(turn.how, words_v2::domain::TurnHow::Failed);
+    assert_eq!(turn.text, "the provider said no");
+    assert!(turn.settles.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_limit_notice_without_a_time_keeps_the_time_that_was_named_and_the_exit_that_follows_is_the_limits(
+) {
+    let rig = started_and_given("driver-limit").await;
+    let at = worker_rules::At::from_unix(Duration::from_secs(4_000_000_000));
+    rig.body
+        .said(Seen::LimitReached {
+            until: Some(at),
+            waits_by_itself: false,
+        })
+        .await;
+    // The turn's end tells the limit again, and names no time.
+    rig.body
+        .said(Seen::LimitReached {
+            until: None,
+            waits_by_itself: false,
+        })
+        .await;
+    // The program is gone before the reactor has heard of the end that was asked.
+    rig.body
+        .said(Seen::AgentExited {
+            code: Some(0),
+            signal: None,
+            detail: String::new(),
+        })
+        .await;
+    let events = rig.until_over().await;
+    let Some(RunEvent::RunEnded(ended)) = events.last() else {
+        panic!("not ended")
+    };
+    assert_eq!(ended.how, Ending::Limit, "{events:?}");
+    assert_eq!(
+        ended.until,
+        angzarr_embedded::Timestamp::constant(4_000_000_000, 0)
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_that_the_agent_refused_is_offered_again_when_it_next_takes_a_prompt() {
+    let rig = rig("driver-refused", true).await;
+    rig.body
+        .answers
+        .lock()
+        .unwrap()
+        .push(Err(NotGiven::NotTaken(worker_ports::NotTaken::new("busy"))));
+    rig.begin(1).await;
+    rig.until(|events| count(events, "MessageNotTaken") == 1)
+        .await;
+    assert_eq!(rig.body.handed.lock().unwrap().len(), 1);
+    rig.body.said(Seen::TurnStarted { messages: vec![] }).await;
+    rig.body.wait("it is offered again", |b| {
+        b.handed.lock().unwrap().len() == 2
+    });
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_late_give_that_the_run_ignored_does_not_use_up_the_id_of_the_real_one() {
+    let rig = rig("driver-given-twice", true).await;
+    *rig.body.hold_start.lock().unwrap() = true;
+    rig.begin(1).await;
+    rig.body.wait("the start is held", |b| b.started() == 1);
+    // A give of a message that is not on its way is ignored by the run; it is told under an id of its own.
+    rig.driving.facts.given("call-1").await.expect("told");
+    *rig.body.hold_start.lock().unwrap() = false;
+    rig.body.released.notify_all();
+    rig.until(|events| count(events, "MessageGiven") == 1).await;
 }

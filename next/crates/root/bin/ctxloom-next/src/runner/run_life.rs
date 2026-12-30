@@ -1,42 +1,50 @@
-//! The life of the runner of a one-off request on `run-v2`: it opens its run's store, attaches to the daemon's door with the run's key
-//! and serves the run to it, waits until the run is over, tells the daemon all that is left to tell, and hands the answer on.
+//! The life of the runner of a one-off request on `run-v2`: it takes the runner's lock, opens its run's store and the agent's door,
+//! attaches to the daemon's door with the run's key and serves the run to it, waits until the run is over, tells the daemon what is left
+//! to tell (for a bound), and hands the answer on.
 //!
-//! In order: open the store and the agent's door; fill the hold of the reactor `agent-driver` (only a process that finds its run
-//! unbegun begins it); attach; wait for `RunEnded`; wait until what the run reports is delivered, for a bound; end the parts.
+//! In order: the lock; the store; what an earlier runner of this run left (its agent is ended, a turn it had is cut, the run is lost);
+//! the agent's door; the hold of the reactor `agent-driver` (only a process that finds its run unbegun begins it); the signals; attach;
+//! wait for `RunEnded` or for the word that the start was refused; the bounded telling; the parts end.
 //!
 //! It uses no NATS: the daemon's commands arrive over the connection that this process opens, and what the run tells the daemon goes
 //! over the same door as facts. What it never does: open the daemon's store, read a role or a setting, write a key into an event, a
 //! log or an argument list.
 
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, SystemTime};
 
+use angzarr_coordinator::angzarr_coordinator_base::{Answer, Answered};
 use angzarr_coordinator::{
-    Allowlist, Arrival, BodyKind, Credential, Exposure, Gate, Principal, Reach, Unauthenticated,
+    Allowlist, Arrival, BodyKind, Commands, Credential, Exposure, Gate,
+    Principal, Reach, Served, Synced, Unauthenticated,
 };
 use angzarr_coordinator_grpc::DeclareArrival;
 use angzarr_embedded::angzarr_proto_transport_distributed::v1::command_handler_coordinator_service_server::CommandHandlerCoordinatorServiceServer;
-use angzarr_embedded::markup::DomainMessage;
-use angzarr_embedded::v1::{Cover, Uuid};
+use angzarr_embedded::markup::{AggregateRoot as _, DomainMessage};
+use angzarr_embedded::v1::{
+    component_descriptor, CommandBook, ComponentDescriptor, Cover, ProjectorDescriptor,
+    ReferenceBook, Uuid,
+};
 use angzarr_embedded::{BoxFuture, Payload as _, Registry, Remote, Spawn, Time};
 use angzarr_embedded_host::{App, TokioSpawn, TokioTime};
 use angzarr_embedded_serve::{edge, reads, ServedApp};
 use angzarr_store_sqlite::{connect, SqliteStore};
 use run_app::default_agent_driver::DefaultAgentDriver;
-use run_app::{Desk, Driving, Facts, Hold, Setting};
+use run_app::{Desk, Driving, Facts, Hold, Reading, Setting};
 use run_v2::default_run::DefaultRun;
 use run_v2::domain::{
-    BeginRun, EndRun, PostMessage, RecordAskAnswered, RunClient, RunEvent, StopRun,
+    BeginRun, EndRun, PostMessage, RecordAskAnswered, RunClient, RunEvent, RunRoot, StopRun,
 };
 use runner_wire::{RunnerAsks, MAX_MESSAGE};
-use runner_wire_grpc::{GrpcAsks, GrpcReports};
+use runner_wire_grpc::{GrpcAsks, GrpcProjector, GrpcReports};
 use tonic::service::Routes;
-use words_v2::domain::{Ending, TurnHow};
+use words_v2::domain::{Ending, Launch, TurnHow};
 use worker_bus::os_entropy;
-use worker_ports::{Clock, DoorAddress, WorkerAt, WorkerName};
+use worker_ports::{Clock, DoorAddress, RunnerLock as _, WorkerAt, WorkerName};
 
-use super::life::{make_body, Host};
+use super::brought::{Brought, Check};
+use super::life::{leftovers, make_body, signal_heard, Host};
 use super::run_door::RunDoor;
 use super::store;
 use crate::error::{boxed, Failure, NextError};
@@ -47,11 +55,15 @@ type Shop = App<Arc<SqliteStore>>;
 pub const ASK_WAIT: Duration = Duration::from_secs(300);
 /// What a stop gives the agent to go before it is ended by force.
 const GRACE: Duration = Duration::from_secs(10);
+/// What an agent of a runner that was lost is given to go.
+const LEFTOVER_GRACE: Duration = Duration::from_secs(10);
 /// How long a call to the daemon's session is given.
 const SESSION_WITHIN: Duration = Duration::from_secs(10);
+/// How long a call to the run's own application is given.
+const WITHIN: Duration = Duration::from_secs(10);
 /// How long a one-off request waits, at its end, for the daemon to take what the run has to tell. A request does not wait for ever for a
 /// daemon that is away: what is left stays in the run's own store.
-const TELL_WITHIN: Duration = Duration::from_secs(10);
+pub const TELL_WITHIN: Duration = Duration::from_secs(10);
 /// How long before the runner attaches again when its attachment was lost or the daemon is away.
 const ATTACH_AGAIN: Duration = Duration::from_secs(1);
 
@@ -65,8 +77,14 @@ pub struct Params {
     pub record: PathBuf,
     /// The project's directory, where the agent works.
     pub directory: PathBuf,
+    /// Whether the person has agreed to the project. [inferred] The launch does not say yet, so the daemon's half does.
+    pub trusted: bool,
+    /// Where the user's layer of the library is, when it is not the default one. [inferred] The launch does not say; the daemon's half does.
+    pub library_home: String,
     /// How long an ask waits for the person: [`ASK_WAIT`].
     pub ask_wait: Duration,
+    /// How long, at its end, the request waits for the daemon to take what the run has to tell: [`TELL_WITHIN`].
+    pub tell_within: Duration,
 }
 
 impl Params {
@@ -76,7 +94,10 @@ impl Params {
             session: session.to_owned(),
             record,
             directory,
+            trusted: false,
+            library_home: String::new(),
             ask_wait: ASK_WAIT,
+            tell_within: TELL_WITHIN,
         }
     }
 
@@ -86,6 +107,27 @@ impl Params {
         self.ask_wait = wait;
         self
     }
+
+    /// The request waits `within` at its end for the daemon.
+    #[must_use]
+    pub fn telling_within(mut self, within: Duration) -> Params {
+        self.tell_within = within;
+        self
+    }
+
+    /// The person has agreed to the project.
+    #[must_use]
+    pub fn trusting(mut self, trusted: bool) -> Params {
+        self.trusted = trusted;
+        self
+    }
+}
+
+/// A start that was refused: why, and what to do. What the daemon's half knows of the session's row, told to the runner that waits.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StartRefused {
+    pub why: String,
+    pub advice: String,
 }
 
 /// An ask that nobody answered in time.
@@ -96,14 +138,20 @@ pub struct Unanswered {
     pub input: String,
 }
 
-/// What came of the request: the events of its run, from which its answer and its end are read.
+/// What came of the request: the events of its run, from which its answer and its end are read, and what only this process knows.
 #[derive(Clone, Debug)]
 pub struct Done {
     pub events: Vec<RunEvent>,
+    /// The start was refused, and the run never began: no event of it is here.
+    pub refused: Option<StartRefused>,
+    /// What the program said of why it could not start or has gone: in this process, and in no event.
+    pub reasons: Vec<String>,
+    /// The signal that ended this process's wait, and with it the request.
+    pub signalled: Option<i32>,
 }
 
 impl Done {
-    /// What the agent answered: the text of the turn that was completed, if one was.
+    /// What the agent answered: the text of the turn that was completed, if one was, and nothing else.
     pub fn answer(&self) -> Option<String> {
         self.events.iter().rev().find_map(|e| match e {
             RunEvent::TurnEnded(t) if t.how == TurnHow::Completed => Some(t.text.clone()),
@@ -115,6 +163,27 @@ impl Done {
     pub fn ending(&self) -> Option<Ending> {
         self.events.iter().find_map(|e| match e {
             RunEvent::RunEnded(ended) => Some(ended.how),
+            _ => None,
+        })
+    }
+
+    /// What the agent's turn said of why it failed, if a turn failed.
+    pub fn failed(&self) -> Option<String> {
+        self.events.iter().rev().find_map(|e| match e {
+            RunEvent::TurnEnded(t) if t.how == TurnHow::Failed => Some(t.text.clone()),
+            _ => None,
+        })
+    }
+
+    /// When the usage limit lifts, if the run ended at one that named a time.
+    pub fn limit_until(&self) -> Option<angzarr_embedded::Timestamp> {
+        self.events.iter().find_map(|e| match e {
+            RunEvent::RunEnded(ended)
+                if ended.how == Ending::Limit
+                    && ended.until != angzarr_embedded::Timestamp::UNIX_EPOCH =>
+            {
+                Some(ended.until)
+            }
             _ => None,
         })
     }
@@ -190,11 +259,107 @@ impl Gate for DaemonGate {
     }
 }
 
+/// The run's commands as the daemon's edge sees them, with one addition: a stop that the record cannot take is acted on all the same,
+/// once the record has said so. The page says a stop acts even if it cannot be recorded. A stop that is recorded is acted on by the
+/// reactor, after it is on record.
+struct ActsOnStop<S> {
+    inner: S,
+    act: Arc<dyn Fn() + Send + Sync>,
+}
+
+/// Whether the book is the command that stops a run.
+fn stops(book: &CommandBook) -> bool {
+    book.page
+        .as_ref()
+        .and_then(|page| page.payload.as_ref())
+        .is_some_and(|any| any.type_url == url::<StopRun>())
+}
+
+impl<S: Commands> Commands for ActsOnStop<S> {
+    type Failure = S::Failure;
+
+    fn unknown_aggregate(&self, aggregate: &str) -> S::Failure {
+        self.inner.unknown_aggregate(aggregate)
+    }
+
+    fn handle<'a>(&'a self, book: CommandBook) -> BoxFuture<'a, Result<Answer, S::Failure>> {
+        let stop = stops(&book);
+        let asked = self.inner.handle(book);
+        Box::pin(async move {
+            let answered = asked.await;
+            if stop && answered.is_err() {
+                (self.act)();
+            }
+            answered
+        })
+    }
+
+    fn handle_sync<'a>(
+        &'a self,
+        book: CommandBook,
+        handlers: Vec<String>,
+    ) -> BoxFuture<'a, Result<Answer<Synced>, S::Failure>> {
+        let stop = stops(&book);
+        let asked = self.inner.handle_sync(book, handlers);
+        Box::pin(async move {
+            let answered = asked.await;
+            if stop && answered.is_err() {
+                (self.act)();
+            }
+            answered
+        })
+    }
+
+    fn record<'a>(&'a self, book: ReferenceBook) -> BoxFuture<'a, Result<Answered, S::Failure>> {
+        self.inner.record(book)
+    }
+
+    fn record_sync<'a>(
+        &'a self,
+        book: ReferenceBook,
+        handlers: Vec<String>,
+    ) -> BoxFuture<'a, Result<Synced, S::Failure>> {
+        self.inner.record_sync(book, handlers)
+    }
+}
+
+impl<S: Served> Served for ActsOnStop<S> {
+    fn exposure(&self) -> &Exposure {
+        self.inner.exposure()
+    }
+}
+
+/// What reads the servers and the guards of a launch from the library, as the launch finds it now, and compares them with what was
+/// judged. What it read is kept for the launch itself: the agent is given that, and nothing that was not compared.
+struct Reader {
+    fs: Arc<dyn file_system::Fs>,
+    places: (PathBuf, Option<PathBuf>, PathBuf),
+    trusted: bool,
+    brought: Arc<OnceLock<Brought>>,
+}
+
+impl Reading for Reader {
+    fn differs(&self, launch: &Launch) -> Vec<String> {
+        let (home, user_home, temp) = self.places.clone();
+        let libraries = crate::library::Libraries::new(Arc::clone(&self.fs), home, user_home, temp);
+        let brought = Brought::of_launch(libraries, launch, self.trusted);
+        let differs = match brought.check() {
+            Some(Check::Same) => Vec::new(),
+            Some(Check::Changed(changes)) => changes,
+            // A library that cannot be read now, for a role that was to bring something, is a difference.
+            None if brought.expects => vec!["the library cannot be read".to_owned()],
+            None => Vec::new(),
+        };
+        let _ = self.brought.set(brought);
+        differs
+    }
+}
+
 /// The run's App, served to the daemon that attaches, and the pieces to serve it again at each attachment.
 struct Opened {
     app: Arc<Shop>,
     store: Arc<SqliteStore>,
-    hold: Hold,
+    act_on_stop: Arc<dyn Fn() + Send + Sync>,
 }
 
 #[expect(
@@ -205,7 +370,7 @@ async fn open_store(
     host: &Host<'_>,
     params: &Params,
     hold: &Hold,
-    reports: GrpcReports,
+    act_on_stop: Arc<dyn Fn() + Send + Sync>,
 ) -> Result<Opened, Failure> {
     let worker = WorkerName::from(params.session.as_str());
     let file = host.places.run_store(&worker, &params.run).map_err(boxed)?;
@@ -230,8 +395,36 @@ async fn open_store(
     .map_err(|e| failed("the agent-driver", e))?;
     // What the policy tells the session goes to the daemon over the runner's own connection, as the run's key says.
     registry
-        .remote("session", Remote::new(reports).limit(SESSION_WITHIN))
+        .remote(
+            "session",
+            Remote::new(GrpcReports::for_session(
+                Arc::clone(&host.fs),
+                params.record.clone(),
+                params.session.clone(),
+            ))
+            .limit(SESSION_WITHIN),
+        )
         .map_err(|e| failed("the session", e))?;
+    // The list and the transcript of the daemon follow the run over the same door: each is a handler of the daemon, called by name.
+    for name in [session_views::LIST, session_views::TRANSCRIPT] {
+        registry
+            .described_projector(
+                ComponentDescriptor {
+                    name: name.to_owned(),
+                    rules_version: "1".to_owned(),
+                    kind: Some(component_descriptor::Kind::Projector(ProjectorDescriptor {
+                        input_aggregates: vec!["run".to_owned()],
+                    })),
+                },
+                GrpcProjector::for_session(
+                    Arc::clone(&host.fs),
+                    params.record.clone(),
+                    params.session.clone(),
+                    name,
+                ),
+            )
+            .map_err(|e| failed("a projector", e))?;
+    }
     let alert = store::stderr_alert();
     let app = App::builder(Arc::clone(&sqlite), registry, TokioTime::new())
         .spawn_on(Arc::new(TokioSpawn::current()))
@@ -244,7 +437,7 @@ async fn open_store(
     Ok(Opened {
         app: Arc::new(app),
         store: sqlite,
-        hold: hold.clone(),
+        act_on_stop,
     })
 }
 
@@ -254,7 +447,10 @@ impl Opened {
         let spawn: Arc<dyn Spawn> = Arc::new(TokioSpawn::current());
         let time: Arc<dyn Time> = Arc::new(TokioTime::new());
         let served = edge(
-            ServedApp::new(Arc::clone(&self.app)),
+            ActsOnStop {
+                inner: ServedApp::new(Arc::clone(&self.app)),
+                act: Arc::clone(&self.act_on_stop),
+            },
             reads(
                 Arc::clone(&self.store),
                 self.app.exposure().clone(),
@@ -274,15 +470,18 @@ impl Opened {
         ))
     }
 
-    async fn events(&self, run: &str) -> Vec<RunEvent> {
-        self.app
+    /// The events of the run. A read that fails is no "no events": it is the store's trouble, and says so.
+    async fn events(&self, run: &str) -> Result<Vec<RunEvent>, Failure> {
+        let pages = self
+            .app
             .events(&run_cover(run))
             .await
-            .unwrap_or_default()
+            .map_err(|e| failed("the run's record", e))?;
+        Ok(pages
             .iter()
             .filter_map(angzarr_embedded::angzarr_router::page_event)
             .filter_map(|any| RunEvent::from_any(any).ok())
-            .collect()
+            .collect())
     }
 }
 
@@ -313,39 +512,89 @@ async fn wait_for_true(mut over: tokio::sync::watch::Receiver<bool>) {
     }
 }
 
-/// The run's life, to its answer.
-pub async fn serve(params: Params, host: Host<'_>) -> Result<Done, Failure> {
+/// A turn that began and has not ended in what a run recorded.
+fn turn_running(events: &[RunEvent]) -> bool {
+    events
+        .iter()
+        .rev()
+        .find_map(|e| match e {
+            RunEvent::TurnStarted(_) => Some(true),
+            RunEvent::TurnEnded(t) if !t.goes_on => Some(false),
+            _ => None,
+        })
+        .unwrap_or(false)
+}
+
+/// The run's life, to its answer. `refused` comes when the session says that the start was refused: a run that never began is then no
+/// run to wait for.
+pub async fn serve(
+    params: Params,
+    host: Host<'_>,
+    refused: BoxFuture<'static, StartRefused>,
+) -> Result<Done, Failure> {
     let fs = Arc::clone(&host.fs);
+    let worker = WorkerName::from(params.session.as_str());
+    // Held until this function ends; the agent does not inherit it. The daemon notices a killed runner by it.
+    let _lock = worker_host::FileLocks::new(host.places.clone(), Arc::clone(&fs))
+        .with_moments(Arc::clone(&host.seams.moments))
+        .take(&worker)
+        .map_err(boxed)?;
     let asks = Arc::new(GrpcAsks::for_session(
         Arc::clone(&fs),
         params.record.clone(),
         params.session.clone(),
     ));
-    let reports = GrpcReports::for_session(
-        Arc::clone(&fs),
-        params.record.clone(),
-        params.session.clone(),
-    );
-    let hold = Hold::default();
-    let opened = Arc::new(open_store(&host, &params, &hold, reports).await?);
     let runtime = tokio::runtime::Handle::current();
+    let hold = Hold::default();
+    // A stop that cannot be recorded acts all the same: what it acts with is filled in once the agent's hold is made.
+    let act = Arc::new(OnceLock::<Arc<Driving>>::new());
+    let acting = Arc::clone(&act);
+    let opened = Arc::new(
+        open_store(
+            &host,
+            &params,
+            &hold,
+            Arc::new(move || {
+                if let Some(driving) = acting.get() {
+                    driving.end(Ending::Stopped);
+                }
+            }),
+        )
+        .await?,
+    );
 
-    // A run that ended before is answered from what it recorded; a run that began before has lost its runner and its agent.
-    let earlier = opened.events(&params.run).await;
+    // A run that ended before is answered from what it recorded; a run that began before has lost its runner.
+    let earlier = opened.events(&params.run).await?;
     let facts = Arc::new(Facts::new(
         RunClient::new(Arc::clone(&opened.app)),
         &params.run,
         true,
+        Arc::clone(&host.seams.clock),
     ));
     let finished = earlier.iter().any(|e| matches!(e, RunEvent::RunEnded(_)));
-    if !finished && earlier.iter().any(|e| matches!(e, RunEvent::RunBegun(_))) {
-        // [inferred] The run's agent ended with its runner (its input is a pipe that this process held); the run is settled as lost.
-        let _ = facts.end_now(Ending::RunnerLost).await;
+    let lost = !finished && earlier.iter().any(|e| matches!(e, RunEvent::RunBegun(_)));
+    if lost {
+        // Its agent may still run: it is ended, with all it started, first. Its turn is cut, and the run is lost.
+        let home = host.places.worker_home(&worker).map_err(boxed)?;
+        leftovers(&host)
+            .end_all(&home, LEFTOVER_GRACE)
+            .map_err(|e| match e {
+                worker_runner::Leftover::CannotEnd(cannot) => boxed(NextError::OldAgentRuns {
+                    worker: params.session.clone(),
+                    place: format!("process {} on this machine", cannot.pid),
+                    why: cannot.ext_err_txt,
+                }),
+                other => failed("the agent of the runner before", other),
+            })?;
+        facts
+            .lost(turn_running(&earlier))
+            .await
+            .map_err(|e| failed("the end of the run", e))?;
     }
 
     let desk = Arc::new(Desk::new(
         RunClient::new(Arc::clone(&opened.app)),
-        &params.run,
+        Arc::clone(&facts),
         Arc::clone(&host.seams.clock),
         params.ask_wait,
         runtime.clone(),
@@ -362,69 +611,158 @@ pub async fn serve(params: Params, host: Host<'_>) -> Result<Done, Failure> {
     let address: DoorAddress = door.address();
     let door = Arc::new(door);
 
-    let body = make_body(&host, WorkerAt::Pipes, true, facts.clone(), &door, None);
-    let driving = Arc::new(Driving::new(
-        body,
-        Arc::clone(&facts),
-        Arc::clone(&desk),
-        Setting {
-            worker: WorkerName::from(params.session.as_str()),
-            at: WorkerAt::Pipes,
-            door: address,
-            grace: GRACE,
-            ask_wait: params.ask_wait,
-            // [inferred] The start's launch does not say whether the person agreed to the project: the agent is started without the
-            // project's own settings.
-            trusted: false,
-        },
-        runtime,
-    ));
+    // What the launch brings is read when the run begins and is the launch's own: the agent is given what was read and compared.
+    let brought = Arc::new(OnceLock::new());
+    let body = make_body(
+        &host,
+        WorkerAt::Pipes,
+        true,
+        facts.clone(),
+        &door,
+        Some(Arc::clone(&brought)),
+    );
+    let reader = Reader {
+        fs: Arc::clone(&fs),
+        places: crate::real::library_places(host.env, &params.library_home),
+        trusted: params.trusted,
+        brought,
+    };
+    let driving = Arc::new(
+        Driving::new(
+            body,
+            Arc::clone(&facts),
+            Arc::clone(&desk),
+            Setting {
+                worker: worker.clone(),
+                at: WorkerAt::Pipes,
+                door: address,
+                grace: GRACE,
+                ask_wait: params.ask_wait,
+                trusted: params.trusted,
+            },
+            runtime,
+        )
+        .reading(Arc::new(reader)),
+    );
     if earlier.is_empty() {
         // Set before the run is begun: the reactor runs as soon as the event is recorded.
         driving.began();
     }
     hold.fill(Arc::clone(&driving));
+    let _ = act.set(Arc::clone(&driving));
+
+    // Hang-up, Ctrl-C and a terminate are a stop: the request ends, and so does the agent with all it started.
+    let signalled = Arc::new(std::sync::Mutex::new(None));
+    let signals = {
+        use tokio::signal::unix::SignalKind;
+        let heard = signal_heard(&[
+            SignalKind::hangup(),
+            SignalKind::interrupt(),
+            SignalKind::terminate(),
+        ])?;
+        let (client, run, driving, signalled) = (
+            RunClient::new(Arc::clone(&opened.app)),
+            params.run.clone(),
+            Arc::clone(&driving),
+            Arc::clone(&signalled),
+        );
+        tokio::spawn(async move {
+            let Some(number) = heard.await else { return };
+            *signalled
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(number);
+            // At once, whether or not the record takes it: a disk with no room never keeps an agent running.
+            let recorded = client
+                .stop_run(RunRoot::of(Uuid::from_bytes(worker_rules::run_root(&run))))
+                .send(
+                    Uuid::from_bytes(
+                        *uuid::Uuid::new_v5(
+                            &uuid::Uuid::NAMESPACE_OID,
+                            format!("{run}/signal").as_bytes(),
+                        )
+                        .as_bytes(),
+                    ),
+                    WITHIN,
+                )
+                .await;
+            if recorded.is_err() {
+                driving.end(Ending::Stopped);
+            }
+        })
+    };
 
     let (over_tx, over_rx) = tokio::sync::watch::channel(false);
-    let attached = tokio::spawn(stay_attached(
-        Arc::clone(&asks),
-        Arc::clone(&opened),
-        params.run.clone(),
-        Arc::clone(&host.seams.clock),
-        over_rx,
-    ));
+    let attached = (!finished && !lost).then(|| {
+        tokio::spawn(stay_attached(
+            Arc::clone(&asks),
+            Arc::clone(&opened),
+            params.run.clone(),
+            Arc::clone(&host.seams.clock),
+            over_rx,
+        ))
+    });
 
-    let events = until_over(&opened, &params.run, &facts).await;
+    let (events, start_refused) = until_over(&opened, &params.run, &facts, refused).await?;
 
     // What the run has to tell the daemon is told, for a bound.
-    let _ = tokio::time::timeout(TELL_WITHIN, opened.app.quiet()).await;
+    if start_refused.is_none() {
+        let _ = tokio::time::timeout(params.tell_within, opened.app.quiet()).await;
+    }
     let _ = over_tx.send(true);
-    attached.abort();
-    let _ = attached.await;
-    if let Ok(home) = host
-        .places
-        .worker_home(&WorkerName::from(params.session.as_str()))
-    {
+    facts.close();
+    signals.abort();
+    if let Some(attached) = attached {
+        attached.abort();
+        let _ = attached.await;
+    }
+    if let Ok(home) = host.places.worker_home(&worker) {
         super::surroundings::clear_secret_files(&*host.fs, &home);
     }
     if let Ok(door) = Arc::try_unwrap(door) {
         let _ = door.stop_within(Duration::from_secs(1)).await;
     }
     opened.app.shutdown(SESSION_WITHIN).await;
-    Ok(Done { events })
+    let signalled = *signalled
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    Ok(Done {
+        events,
+        refused: start_refused,
+        reasons: facts.reasons(),
+        signalled,
+    })
 }
 
-/// Waits until the run says that it is over.
-async fn until_over(opened: &Opened, run: &str, facts: &Arc<Facts>) -> Vec<RunEvent> {
+/// Waits until the run says that it is over, or the session says that the start was refused (and the run never began). The events are
+/// read first and the waiting is for a change: what the run has recorded is never held back by what the daemon has not yet taken.
+async fn until_over(
+    opened: &Opened,
+    run: &str,
+    facts: &Arc<Facts>,
+    refused: BoxFuture<'static, StartRefused>,
+) -> Result<(Vec<RunEvent>, Option<StartRefused>), Failure> {
     let mut changed = facts.changed();
+    let mut refused = refused;
+    let mut told: Option<StartRefused> = None;
+    let mut waiting = true;
     loop {
-        // What the reactors and the policy cause is on record when the application is quiet.
-        opened.app.quiet().await;
-        let events = opened.events(run).await;
+        let events = opened.events(run).await?;
         if events.iter().any(|e| matches!(e, RunEvent::RunEnded(_))) {
-            return events;
+            return Ok((events, None));
         }
-        let _ = changed.changed().await;
+        if let Some(why) = told.take() {
+            // A start that was refused has no run: what began would have shown by now.
+            if !events.iter().any(|e| matches!(e, RunEvent::RunBegun(_))) {
+                return Ok((events, Some(why)));
+            }
+        }
+        tokio::select! {
+            _ = changed.changed() => {}
+            why = &mut refused, if waiting => {
+                waiting = false;
+                told = Some(why);
+            }
+        }
     }
 }
 

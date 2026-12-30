@@ -313,7 +313,7 @@ impl DefaultRun {
                 self.turn_cut = false;
             }
             TurnHow::Interrupted => self.turn_cut = false,
-            TurnHow::Cut | TurnHow::Limit => self.turn_cut = true,
+            TurnHow::Cut | TurnHow::Limit | TurnHow::Failed => self.turn_cut = true,
         }
     }
 

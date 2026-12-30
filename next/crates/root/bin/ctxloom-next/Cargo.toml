@@ -40,6 +40,7 @@ host-launcher.workspace = true
 run.workspace = true
 run-app.workspace = true
 run-v2.workspace = true
+session-views.workspace = true
 runner-app.workspace = true
 runner-wire.workspace = true
 runner-door.workspace = true

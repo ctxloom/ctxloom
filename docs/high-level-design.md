@@ -142,7 +142,9 @@ flowchart LR
     agent -->|hooks, asks for a permission, ctxloom's tools: gRPC| runner
   end
   cli <-->|gRPC| daemon
-  runner <-->|one gRPC connection, opened by the runner| daemon
+  runner <-->|commands, facts, questions: one gRPC connection, opened by the runner| daemon
+  daemon <-->|its events, out and back to its policies| bus[(JetStream, in NATS)]
+  runner <-->|its events, out and back to its policy| bus
   daemon[Daemon: aggregates, policies, projectors, on angzarr] <--> store[(Event store)]
   cli <--> files[(Library files)]
   runner <--> files
@@ -210,7 +212,8 @@ twice, and knows it by the id. A turn that was cut on purpose, by a stop or a cl
 
 ### One daemon, one record
 One daemon per user owns the event store for all projects. Only the runs are recorded elsewhere, by their runners. The first command that needs it starts it, and it runs
-until it is stopped or the computer shuts down. The daemon is event sourced: whatever it
+until it is stopped or the computer shuts down. NATS, whose JetStream carries the events to the policies, is started with it, is always on
+and is restarted after growing waits for as long as it takes; the lists say when it is away. The daemon is event sourced: whatever it
 must still do is in its events, and a new one resumes from them. angzarr
 offers an event again only at its stream's next event, or when it is asked to. What is meant for a runner that is away waits in the daemon, and goes on when the runner connects. Runners connect again after
 the daemon restarts, so that is covered too. At its start it looks only at the runs that its events show
@@ -222,9 +225,32 @@ aggregate of the runner's, the worker one of the daemon's. Each side owns its ev
 **A policy on each side carries what the other needs.** One in the daemon follows the worker and sends the run a command for each wish (stop, post a turn); one in the runner follows the run
 and sends the worker a fact for what happened, or a command where the daemon may refuse. A policy sees the event alone: it chooses which events matter and where they go, and decides nothing, so an event that is meant for a runner names its run.
 
-Both go over **one gRPC connection that the runner opened**; the daemon looks for no runner. No event costs a read over the network. While one side is away, what is meant for it waits at the other, and nothing is given up: the agent works on and what it did is recorded, but nothing new reaches it.
-A message bus between the two was the design until 29 December 2026: first for commands, then, for a few hours, for the worker's events, which each runner would have followed. It needed a second program beside the daemon, a lasting subscription for each run,
-and angzarr offers no following of a single stream over a bus. Accepted: ctxloom does not use the bus of angzarr's distributed form.
+```mermaid
+flowchart LR
+  subgraph D[Daemon]
+    W[Worker, aggregate] --> WS[(its store)]
+    DP[Policy: worker to run]
+  end
+  subgraph R[Runner, one for each worker]
+    A[Run, aggregate] --> RS[(its store)]
+    RP[Policy: run to worker]
+  end
+  W -->|its events| J[(JetStream)]
+  J -->|the worker's events| DP
+  A -->|its events| J
+  J -->|the run's events| RP
+  DP ==>|command: gRPC| A
+  RP ==>|fact, or command: gRPC| W
+```
+
+**Each road carries one kind of thing.** *Events* go from an aggregate over JetStream, angzarr's event bus, to the policies of its own side. *Commands and facts* go from a policy to the other side over **one gRPC connection that the runner opened**; the daemon looks for no runner.
+Questions of the runner go over it too. The store stays the truth: an event is recorded first and published then, and what the bus lost or brought twice is read from the store or dropped. A policy is brought the event itself, so no event costs a read over the network; missed events are read over gRPC, or from its own store.
+
+While one side is away, what is meant for it waits at the other. While NATS is away, nothing passes between the two. Either way nothing is given up: the agent works on, and what it did is recorded and passed on later.
+
+Sending the commands over NATS as well was the design until 29 December 2026: an answer is wanted for them, and angzarr's distributed form sends them over gRPC. Runners that follow the daemon's events, without a policy in between, was another: then each side would know the other's events.
+Feeding the policies by function calls inside each process, without NATS, would need no second program. It was turned down so that ctxloom, though always embedded, uses the event bus that angzarr's distributed form uses. Accepted: a second program beside the daemon, a way out of the process and back for each event, and
+standstill between the two while it is away. **Until angzarr can feed a policy from JetStream, the policies are fed by function calls**; what they do does not change with it.
 The runner listens only for its own agent: its hooks, its asks for a permission, and its use of ctxloom's tools, which the runner passes on to the daemon. The daemon keeps a copy
 of each finished turn, and watching a run live shows what the runner sends over its own connection to the daemon, from a given place on `[inferred]`. If a runner dies with something unsent, the worker's
 next runner sends it, started for that alone if no new run is wanted. Keeping runs in the daemon was the alternative; the runner then had to be fed from another
@@ -384,7 +410,7 @@ has been agreed in detail, both exist.
 ### The Agent Client Protocol's words and shapes come first
 Where the Agent Client Protocol (ACP, agentclientprotocol.com) has a word or a message for something, ctxloom uses it. The
 protocol itself is spoken where ctxloom meets another program: the agents it runs that offer it, and later the editors
-that show its workers. ctxloom's own processes speak gRPC to each other. Speaking ACP between them too was the
+that show its workers. ctxloom's own processes speak gRPC to each other, and their policies are fed over JetStream. Speaking ACP between them too was the
 alternative; it is made for driving an agent and not for keeping a record, and would need many additions.
 
 | ACP | In ctxloom |

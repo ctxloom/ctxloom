@@ -51,10 +51,11 @@ flowchart LR
 - **Run and worker are two aggregates, and policies carry messages between them.** What is wished of a run (a message, an answer to an ask, a stop, a clear) is an event of the worker, in the daemon's store; a policy
   there sends it to the run as a command. The event names the run, and the policy reads nothing else. Whether a wish still counts is the run's to decide: it knows a message by its id and an ask by its call, so what comes twice
   changes nothing twice, and what comes after its end it refuses. The other way a policy in the runner sends the worker facts.
-- **All of it goes over one gRPC connection that the runner opens** and opens again when it breaks. The daemon hands a command to the connection of the run that the command names. Where there is none, what is meant for that run waits in the daemon, and only that.
+- **The policies are fed from JetStream.** Daemon and runner each publish their events there once they are recorded, and each side's policies take only the events of their own side. The bus brings the event itself. Until angzarr can feed a policy so, it is fed by function calls inside its process.
+- **Commands, facts and questions go over one gRPC connection that the runner opens** and opens again when it breaks. The daemon hands a command to the connection of the run that the command names. Where there is none, what is meant for that run waits in the daemon, and only that.
 - **What it reports and asks goes over gRPC**, to a door of the daemon's for runners only: its reports are facts in the worker's record, and its questions
   are ctxloom's own service. "Stop taken" and "clear taken" are such facts, and the daemon waits for them before it answers the person. The runner looks up the daemon's address anew at each attempt, since it changes at each start.
-- **If the daemon is away**, the runner keeps the agent working, records as before, and connects again. A runner's store may go only when all its messages are delivered.
+- **If NATS or the daemon is away**, the runner keeps the agent working, records as before, and connects again. A runner's store may go only when all its messages are delivered.
 - **Keys.** At the daemon's door each run shows a key of its own that names its worker, so that it can speak only for that worker, read only its record and be given only its commands `[inferred]`. No agent is given one. Keys
   are handed out and checked in one place only.
 - **The two agree on a protocol version** when they connect. If it is compatible, the run goes on. If not, the runner lets the turn
@@ -174,7 +175,7 @@ ask nobody answers ends, with an exit code of its own, and names the ask. An ask
 | **It is back** | The runner connects. It is given what waited for it, and sends the results that were waiting. |
 | **The runner is gone** | The next runner of the worker records in the store that the run was lost, sends what was not sent, and asks whether to begin a run. If none is wanted, it exits. |
 | **The agent still works then** | It is ended first, with everything it started. If ctxloom cannot reach it to end it, nothing starts until it has exited, and the person is told where it runs. |
-| **The runner is silent, but its process is there** | It is not lost: the computer slept, or the daemon is away. |
+| **The runner is silent, but its process is there** | It is not lost: the computer slept, or NATS or the daemon is away. |
 | **The store cannot be opened** | Nothing starts and the person is told. On their word it is set aside, and the worker goes on with a new one. |
 | **The whole machine restarts** | The person's first ctxloom command starts the daemon, which then takes up the children that were cut off. |
 
@@ -195,7 +196,7 @@ container is asked about at the container runtime. If the agent lives where ctxl
 log is no proof: a silent agent may be thinking or running a long command.
 
 ## Relies on
-- **angzarr**: an aggregate whose streams another process has, reached through a connection that ctxloom hands in; policies that deliver at least once, wait while the other side cannot be reached and give nothing up then; recording facts and reading the record over gRPC behind
+- **angzarr**: publishing events on JetStream and feeding policies from it (the second is not on angzarr's main yet); an aggregate whose streams another process has, reached through a connection that ctxloom hands in; policies that deliver at least once, wait while the other side cannot be reached and give nothing up then; recording facts and reading the record over gRPC behind
   a gate that knows the caller; catching up and putting back are calls that ctxloom makes; a store of an older version can be read.
 - **Workers** for the decision to launch and what follows an end. **Isolation** for the container and for keeping the store out of
   reach. **Agents** for starting, feeding and stopping one program, and for telling whether it still runs. **Asks** for the answer.
@@ -222,9 +223,10 @@ log is no proof: a silent agent may be thinking or running a long command.
 | An ask that nobody answers in time | Declined and closed | Kept open for a late answer; waiting without end | ctxloom would have to remember answers, which is the program's business. Accepted: no yes in the morning; the agent asks again |
 | "For this session" and "always" | Passed to the program | Kept by ctxloom | ctxloom only relays an answer |
 | How it is known that an agent still runs | The program's adapter is asked; for Claude Code it reads Claude's own file | A lock that the agent holds; the agent's log | Each program knows best. A silent log proves nothing |
-| How a wish reaches the runner | A policy in the daemon follows the worker and sends the run a command, over the connection that the runner opened | The runner follows its worker's events over NATS, decided and withdrawn on 29 December 2026; a command over NATS, the design before; the daemon calls the runner | Run and worker are aggregates like any others, and a policy is the normal way between two. No second program, no subscription for each run, and no address of the runner's. Accepted: while the daemon is away nothing new reaches an agent |
+| How a wish reaches the runner | A policy in the daemon follows the worker and sends the run a command, over the connection that the runner opened | The runner follows its worker's events over NATS, decided and withdrawn on 29 December 2026; a command over NATS, the design before; the daemon calls the runner | Run and worker are aggregates like any others, and a policy is the normal way between two. No lasting subscription to the other side's events, and no address of the runner's. Accepted: while the daemon is away nothing new reaches an agent |
 | Who judges whether a wish still counts | The run, which refuses what is over or came twice | The policy, by a look at the worker's record for each event | A policy sees the event alone and decides nothing, and a look for each event grows with the worker's history |
-| Whether a message bus stands between daemon and runners | None | NATS, started and watched with the daemon | It would carry nothing. Accepted: ctxloom does not exercise the bus that angzarr's distributed form uses |
+| How a policy is fed | From JetStream, on which each side publishes its own events | By function calls inside its process, without NATS; JetStream on the daemon's side only | ctxloom is always embedded, and uses the event bus that angzarr's distributed form uses. Accepted: a second program, a way out of the process and back, and nothing passes while NATS is away. Until angzarr can do it: function calls |
+| Over what commands and facts travel | gRPC, over the runner's connection | angzarr's command bus over NATS, the design until 29 December 2026 | They want an answer, and angzarr's distributed form sends them over gRPC |
 | How recorded events are read from another process | angzarr's gRPC, which hands them out in books of limited size | Reading the other's store file; a service of ctxloom's own | One way for every reader, behind one gate, and only the daemon opens its store. It is for reading what is recorded, not for being told of what is new. One exception: the store of a run whose runner is dead is opened directly by whoever takes over, since nobody serves it. People's own programs, such as the command line and an editor, get ctxloom's answers and never raw events |
 | How a runner reports and asks | gRPC, at a door of the daemon's for runners only | Over NATS | Facts and questions want an answer |
 | How the agent's hooks reach the runner | gRPC, a service of ctxloom's own | Through angzarr | The service simply has no call to stop a run or answer an ask |
@@ -242,7 +244,12 @@ log is no proof: a silent agent may be thinking or running a long command.
 ## Open Questions & Future Decisions
 1. Do ctxloom's own short runs, for a title or a distilled form, keep a record as a one-off request does? Proposed: the same store and the same
    removal by age, since they are runs without a worker too.
-2. How large may a finished turn be? It is reported over gRPC, where the limit is ctxloom's to set. 
+2. How large may a finished turn be? It is reported over gRPC, where the limit is ctxloom's to set. An event too large for JetStream has to be read from its store.
+3. How is a runner's policy fed only its own run's events? angzarr gives each kind of handler one subscription, which its copies share, and offers no following of a single stream. In the daemon that fits; with many runners each would be
+   brought the others' events. To be settled with angzarr before the runners' policies are fed from JetStream.
+4. What waits for a runner that is away holds places in the daemon's subscription, and when all are taken the bus brings nothing for any runner. JetStream also forgets an event after a set time, seven days unless it is changed. How are the other
+   runners kept going, and who catches up for a runner that was away for longer? Proposed: the policy's place in the store decides, and the daemon catches up when a runner connects.
+5. May a runner's access to NATS be limited to its own run, as at the daemon's door? Today one key is shared by all.
 
 To be tested with the real programs before it is built:
 - From which moment a text that reaches a worker at a terminal through a hook can be found in Claude Code's conversation file. Until that is known the

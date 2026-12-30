@@ -77,18 +77,26 @@ pub fn add(t: &mut Vec<Sentence>) {
             Ok(())
         },
     );
-    sentence(t, r"a container runtime whose wall (.*)", |w, a| {
-        let reaches = reaches_of(a.get(1))
-            .ok_or_else(|| wrong(format!("no runtime has a wall that {}", a.get(1))))?;
-        install(&w.d.bin, reaches).map_err(|e| wrong(e.to_string()))?;
-        Ok(())
-    });
-    sentence(t, r"it says that (.*)", |w, a| match a.get(1) {
-        "the wall holds, and how many attempts were refused" => the_wall_holds(w),
-        "the wall does not hold, and what was reached" => the_wall_does_not_hold(w),
-        "the check proves nothing, and containers are refused" => the_check_proves_nothing(w),
-        other => Err(wrong(format!("the check is not said to say that {other}"))),
-    });
+    sentence(
+        t,
+        r"a container runtime whose wall (holds|leaves an address of the machine open to containers|cannot be judged, as nothing is reached without the wall either)",
+        |w, a| {
+            let reaches = reaches_of(a.get(1))
+                .ok_or_else(|| wrong(format!("no runtime has a wall that {}", a.get(1))))?;
+            install(&w.d.bin, reaches).map_err(|e| wrong(e.to_string()))?;
+            Ok(())
+        },
+    );
+    // Only the words of the check: another rule's "it says that ..." is its own.
+    sentence(
+        t,
+        r"it says that (the wall holds, and how many attempts were refused|the wall does not hold, and what was reached|the check proves nothing, and containers are refused)",
+        |w, a| match a.get(1) {
+            "the wall holds, and how many attempts were refused" => the_wall_holds(w),
+            "the wall does not hold, and what was reached" => the_wall_does_not_hold(w),
+            _ => the_check_proves_nothing(w),
+        },
+    );
     sentence(
         t,
         "a project with a dev container that is made of several services",

@@ -144,9 +144,15 @@ fn a_build_says_the_image_the_program_and_its_version_and_gives_the_runtime_noth
         "{probe}"
     );
     assert!(
-        !probe.contains("--volume") && !probe.contains("--env"),
+        !probe.contains("--volume") && !probe.contains("--mount"),
         "{probe}"
     );
+    assert_eq!(
+        probe.matches("--env").count(),
+        1,
+        "the home is the one variable that it is given: {probe}"
+    );
+    assert!(probe.contains("--env=HOME=/tmp"), "{probe}");
     let env = std::fs::read_to_string(place.seen_env()).unwrap();
     assert!(!env.contains(PLANTED) && !env.contains("OAUTH"), "{env}");
 }

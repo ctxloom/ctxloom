@@ -163,3 +163,41 @@ fn the_scan_finds_a_secret_that_was_recorded_once_on_purpose() {
         "the scan sees the event in the new store: {found:?}"
     );
 }
+
+/// A one-off request that is run to its end, with the agent held in its turn until the test lets it answer.
+fn run_to_its_end(world: &mut World) -> next_acceptance::driver::Ran {
+    const AGENT: &str = "one-off";
+    world.plan(AGENT)["held"] = serde_json::json!(true);
+    world.flush_plan(AGENT).expect("planned");
+    world
+        .start_cmd(r#"ctxloom run --one-shot "check the tests""#)
+        .expect("started");
+    world.wait_event(AGENT, "turn-begun", 1).expect("in a turn");
+    let agent = world.agent(AGENT);
+    agent
+        .order(&serde_json::json!({"op":"write","text":"the tests pass"}))
+        .expect("written");
+    world.wait_event(AGENT, "wrote", 1).expect("wrote");
+    agent
+        .order(&serde_json::json!({"op":"end"}))
+        .expect("ended");
+    world.started[0].wait()
+}
+
+#[test]
+fn a_secret_in_the_entry_of_a_server_is_in_no_file_of_the_runner_after_a_run_that_ran() {
+    let mut world = world();
+    let ran = run_to_its_end(&mut world);
+    assert_eq!(ran.code, Some(0), "{}", ran.said());
+    assert!(
+        !ran.said().contains(SECRET),
+        "what the request said and wrote"
+    );
+    // The runner's own store, its door and its home, as the run left them: the entry was read by the runner for the agent, and for nothing
+    // else.
+    assert_eq!(
+        found_in(&world),
+        Vec::<String>::new(),
+        "files that hold the secret"
+    );
+}

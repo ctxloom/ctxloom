@@ -141,6 +141,7 @@ fn typed_clear_begun() -> RunEvent {
                 name: "g".into(),
                 id: "g1".into(),
                 text: "rule g1".into(),
+                files: vec![],
             }],
             ..launch()
         },
@@ -1251,11 +1252,13 @@ fn with_guidance() -> Vec<RunEvent> {
                 name: "g".into(),
                 id: "g1".into(),
                 text: "rule g1".into(),
+                files: vec![],
             },
             Piece {
                 name: "h".into(),
                 id: "h1".into(),
                 text: "rule h1".into(),
+                files: vec![],
             },
         ],
         ..launch()

@@ -1,10 +1,10 @@
 //! The reading of a start for the new core: the role is admitted as every start admits it (the library, the settings, the trust), and what
-//! came of it is handed to the start-maker as plain data. An entry of a server is read for its name and its content id: the library's own
-//! judgement has no text of an entry to give, so none can reach an event.
+//! came of it is handed to the start-maker as plain data. The commands, skills and hooks stand whole, each with its content id; an entry of
+//! a server is read for its name and its content id alone, so that no secret of one reaches an event.
 
 use std::sync::Arc;
 
-use daemon_app::ports::{Admitted, Config};
+use daemon_app::ports::{Admitted, Config, Whole};
 use loadout::{Item, Kind, State};
 use session::domain::StartWanted;
 use session_app::{Admission, Making, Refused};
@@ -15,6 +15,10 @@ use worker_ports::Refusal;
 /// [inferred] The times a start is given; the settings hold no name for them yet.
 const START_WITHIN: u32 = 120;
 const SETTLE_WITHIN: u32 = 60;
+
+/// How much a start may hold whole, together: guidance, commands, skills (all their files), hooks and denied tools. [inferred] 48 MiB: what
+/// crosses to the runner may be 64 MiB, and the rest of the start, and the messages that are owed, need the room.
+pub const START_LIMIT: usize = 48 * 1024 * 1024;
 
 pub struct ConfigMaking {
     config: Arc<dyn Config>,
@@ -33,16 +37,13 @@ fn id_of(text: &str) -> String {
         .collect()
 }
 
-/// What the role gave of one kind, as pieces: the name and the content id, and no text (the runner reads the library for it).
-fn pieces(items: &[Item], kind: Kind) -> Vec<Piece> {
-    items
+/// What the role gave of one kind, whole: the name, the content id and exactly the content that the id was made of (a skill with its
+/// files). The runner turns them into what the program is given, and reads no library for them.
+fn pieces(whole: &[Whole], kind: Kind) -> Vec<Piece> {
+    whole
         .iter()
-        .filter(|i| i.kind == kind && i.state == State::Given)
-        .map(|i| Piece {
-            name: i.name.clone(),
-            id: i.id.clone(),
-            text: String::new(),
-        })
+        .filter(|w| w.kind == kind)
+        .map(crate::start_pieces::piece_of)
         .collect()
 }
 
@@ -111,6 +112,49 @@ fn allowed_words(allowed: &[String]) -> String {
     }
 }
 
+/// A start that cannot cross whole is refused, naming what is large: a text over the limit of a text (a skill's files count with the
+/// whole only), and the whole over the limit of a start, named by the item that is the largest.
+fn within_limits(admission: &Admission) -> Result<(), Refused> {
+    let size = |piece: &Piece| {
+        piece.text.len() + piece.files.iter().map(|f| f.content.len()).sum::<usize>()
+    };
+    let kinds = [
+        ("guidance", &admission.guidance),
+        ("command", &admission.commands),
+        ("skill", &admission.skills),
+        ("hook", &admission.hooks),
+        ("denied tool", &admission.denied),
+    ];
+    let mut whole = 0;
+    let mut largest: Option<(String, usize)> = None;
+    for (kind, pieces) in kinds {
+        for piece in pieces {
+            if piece.text.len() > runner_wire::limits::TEXT_LIMIT {
+                return Err(Refused::Other {
+                    detail: format!(
+                        "too-large: the {kind} {} is {} bytes, over the {} of one text",
+                        piece.name,
+                        piece.text.len(),
+                        runner_wire::limits::TEXT_LIMIT
+                    ),
+                });
+            }
+            whole += size(piece);
+            if largest.as_ref().is_none_or(|(_, most)| size(piece) > *most) {
+                largest = Some((format!("the {kind} {}", piece.name), size(piece)));
+            }
+        }
+    }
+    match largest {
+        Some((name, most)) if whole > START_LIMIT => Err(Refused::Other {
+            detail: format!(
+                "too-large: the start holds {whole} bytes, over the {START_LIMIT} of a start; the largest is {name} with {most}"
+            ),
+        }),
+        _ => Ok(()),
+    }
+}
+
 fn admission(admitted: Admitted, config: &dyn Config) -> Result<Admission, Refused> {
     let times = config.times().map_err(refused)?;
     let seconds = |d: std::time::Duration| u32::try_from(d.as_secs()).unwrap_or(u32::MAX);
@@ -121,17 +165,18 @@ fn admission(admitted: Admitted, config: &dyn Config) -> Result<Admission, Refus
             name: admitted.role.name.clone(),
             id: id_of(&admitted.guidance),
             text: admitted.guidance.clone(),
+            files: vec![],
         }]
     };
-    Ok(Admission {
+    let admission = Admission {
         program: admitted.role.program.clone(),
         model: admitted.role.model.clone(),
         effort: admitted.role.effort.clone(),
         permissions: admitted.role.settings.clone().unwrap_or_default(),
         guidance,
-        commands: pieces(&admitted.items, Kind::Command),
-        skills: pieces(&admitted.items, Kind::Skill),
-        hooks: pieces(&admitted.items, Kind::Hook),
+        commands: pieces(&admitted.whole, Kind::Command),
+        skills: pieces(&admitted.whole, Kind::Skill),
+        hooks: pieces(&admitted.whole, Kind::Hook),
         // The tools that the profiles deny, whole: a name each, with the id of the name. A guard that is lost silently is the worst case.
         denied: admitted
             .denied
@@ -140,6 +185,7 @@ fn admission(admitted: Admitted, config: &dyn Config) -> Result<Admission, Refus
                 name: tool.clone(),
                 id: id_of(tool),
                 text: tool.clone(),
+                files: vec![],
             })
             .collect(),
         servers: servers_of(&admitted.items),
@@ -157,7 +203,9 @@ fn admission(admitted: Admitted, config: &dyn Config) -> Result<Admission, Refus
         model_for_titles: !config.title_model().is_empty(),
         missing: admitted.notes,
         trusted: admitted.trusted,
-    })
+    };
+    within_limits(&admission)?;
+    Ok(admission)
 }
 
 impl Making for ConfigMaking {

@@ -544,6 +544,26 @@ impl Libraries {
         self.carried_with_items(&library, role, trusted, true, (asked, leave_out))
     }
 
+    /// The servers of the role that the launch gives, from the files as they are now, with the values of their secrets files put into
+    /// their entries: the runner that launches reads these and nothing else of the library for a start of the new core. `None` where the
+    /// library cannot be read now.
+    pub fn launch_servers(
+        &self,
+        role: &str,
+        folder: &Path,
+        trusted: bool,
+        (asked, leave_out): (&Asked, &[String]),
+    ) -> Option<Vec<engine_ports::Named<surface_ports::McpServer>>> {
+        let (library, _) = self.open(folder, &self.home)?;
+        let materials = self.materials_of(&library, &flags_for(trusted, true), role, asked)?;
+        let mut loadout = crate::gives::loadout_of(&materials, leave_out);
+        if !trusted {
+            crate::brings::hold_back(&mut loadout);
+        }
+        crate::brings::mark_missing_secrets(&library, &materials, &mut loadout);
+        Some(crate::brings::brings_of(&materials, &loadout, Some(&library)).servers)
+    }
+
     /// What the program is given of what `role` brings, as the launch works it out and as the person is shown it before her yes: from the
     /// files as they are, a profile that was broken since not stopping it, the companions that were asked joined. `launching` is the runner
     /// that starts the agent (only there the values of a server's secrets file are put into its entry). `None` where the role cannot be
@@ -751,6 +771,7 @@ impl Libraries {
         notes.extend(passed_over_keys(&self.layer_texts(folder, home), role).into_iter().map(|key| {
             format!("the role {role} says {key}: this version of ctxloom-next does not act on it")
         }));
+        let whole = crate::brings::wholes_of(&materials, &gives.loadout);
         Ok(Found::Yes(Box::new(Admitted {
             role: role_body,
             guidance: gives
@@ -766,6 +787,7 @@ impl Libraries {
             trusted: trust,
             notes,
             denied: crate::gives::deny_tools_of(&materials),
+            whole,
         })))
     }
 }

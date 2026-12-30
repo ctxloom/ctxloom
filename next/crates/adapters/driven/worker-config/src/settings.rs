@@ -130,6 +130,18 @@ pub struct Settings {
 }
 
 impl Settings {
+    /// The time that the setting `name` (one of [`TIMES`]) is set to.
+    fn set_time(&mut self, name: &str, time: Duration) {
+        match name {
+            ASK_WAIT => self.ask_wait = time,
+            GIVE_UP_AFTER => self.child_give_up_after = time,
+            LONGEST_WAIT => self.child_longest_wait = time,
+            STOP_WAIT => self.stop_wait = time,
+            RUNNER_CONNECT_WAIT => self.runner_connect_wait = time,
+            _ => self.upgrade_turn_wait = time,
+        }
+    }
+
     fn defaults(file: PathBuf) -> Self {
         Self {
             ask_wait: Duration::from_secs(5 * 60),
@@ -394,14 +406,7 @@ pub fn read_settings(fs: &dyn Fs, data: &Path) -> Result<Settings, ConfigError> 
                     key: key.clone(),
                     allowed: "a time such as 10s, 5m, 1h 30m or 24h".into(),
                 })?;
-            match name {
-                ASK_WAIT => settings.ask_wait = time,
-                GIVE_UP_AFTER => settings.child_give_up_after = time,
-                LONGEST_WAIT => settings.child_longest_wait = time,
-                STOP_WAIT => settings.stop_wait = time,
-                RUNNER_CONNECT_WAIT => settings.runner_connect_wait = time,
-                _ => settings.upgrade_turn_wait = time,
-            }
+            settings.set_time(name, time);
         }
         settings.set.push(name);
     }

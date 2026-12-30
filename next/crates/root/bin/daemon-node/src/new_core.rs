@@ -41,6 +41,28 @@ use crate::Failure;
 
 type Shop = App<Arc<SqliteStore>>;
 
+/// The alarm clock, begun when the runners have had their short time to connect after a start of the daemon: what they tell on connecting
+/// (a run that began, an agent that started) is recorded first, and an alarm that falls due on that finds it. The time is waited on
+/// ctxloom's clock, from the moment of this start.
+async fn after_the_start(
+    clock: Arc<dyn worker_ports::Clock>,
+    wait: Duration,
+    alarms: angzarr_scheduler::Clock,
+    stopped: angzarr_embedded::angzarr_bus::Stop,
+) {
+    let until = clock.now().checked_add(wait).unwrap_or_else(|| clock.now());
+    tokio::select! {
+        biased;
+        () = stopped.fired() => return,
+        () = clock.sleep_until(until) => {}
+    }
+    alarms
+        .run(stopped, |e| {
+            eprintln!("session alarm clock: {e}");
+        })
+        .await;
+}
+
 /// angzarr's time as the new core has it: the moment that stamps an event is the one clock that ctxloom reads (a test moves it, and it
 /// stands at another day), so what an event says and what an alarm waits on are the same time. The pauses and the steady count are the
 /// machine's: a retry is not held until a test moves the clock.
@@ -187,26 +209,12 @@ impl NewCore {
             SchedulerAggregateClient::new(Arc::clone(&app)),
             crate::ClockTime::new(Arc::clone(&settings.clock)),
         );
-        // After a start of the daemon the runners get a short time to connect before an alarm counts: what they tell on connecting (a run
-        // that began, an agent that started) is recorded first, and an alarm that falls due on that finds it. The time is waited on
-        // ctxloom's clock, from the moment of this start.
-        let wait = settings.clock.clone();
-        let until = wait
-            .now()
-            .checked_add(settings.runner_wait)
-            .unwrap_or_else(|| wait.now());
-        let clock_task = tokio::spawn(async move {
-            tokio::select! {
-                biased;
-                () = stopped.fired() => return,
-                () = wait.sleep_until(until) => {}
-            }
-            clock
-                .run(stopped, |e| {
-                    eprintln!("session alarm clock: {e}");
-                })
-                .await;
-        });
+        let clock_task = tokio::spawn(after_the_start(
+            Arc::clone(&settings.clock),
+            settings.runner_wait,
+            clock,
+            stopped,
+        ));
         let handlers = session_views::NAMES
             .into_iter()
             .filter_map(|name| views.handler(name).map(|h| (name.to_owned(), h)))

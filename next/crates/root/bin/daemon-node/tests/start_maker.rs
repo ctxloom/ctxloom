@@ -36,6 +36,7 @@ fn admission() -> Admission {
             name: "default".into(),
             id: "g1".into(),
             text: "be brief".into(),
+            files: vec![],
         }],
         commands: vec![],
         skills: vec![],

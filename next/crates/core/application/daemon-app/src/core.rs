@@ -742,6 +742,7 @@ pub fn opened_from(facts: &WorkerFacts) -> Opened {
         notes: Vec::new(),
 
         denied: Vec::new(),
+        whole: Vec::new(),
     };
     Opened {
         name: facts.name.clone(),

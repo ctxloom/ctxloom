@@ -41,7 +41,18 @@ message Item {
 message Piece {
   string name = 1;
   string id = 2;
+  // The content that the id was made of, as its kind has it: guidance and a denied tool are their text; a command, a hook are the
+  // fields that the id covers and the few that the program needs besides, as a JSON object; a skill has its files instead.
   string text = 3;
+  // A skill's files, each by its path in the package: what the id was made of.
+  repeated File files = 4;
+}
+
+// One file of a skill.
+message File {
+  string path = 1;
+  bytes content = 2;
+  bool executable = 3;
 }
 
 // A server entry: by name and content id only, since an entry can hold a secret.

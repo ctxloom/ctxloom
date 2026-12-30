@@ -1153,16 +1153,19 @@ impl DefaultSession {
 
     /// The cause of an end as the session judges it: what the session itself knows counts more than what a killed run could say.
     fn judge(&self, fact: &RecordRunEnded) -> Cause {
+        match (self.awaited, fact.how) {
+            (Some(Wait::Clear), _) | (_, Ending::Cleared) => return Cause::Cleared,
+            (Some(Wait::End), _) | (_, Ending::Closed) => return Cause::Closed,
+            _ => {}
+        }
         if self.run_stopping || fact.how == Ending::Stopped {
             return Cause::Stopped;
         }
-        match (fact.how, self.awaited) {
-            (Ending::Cleared, _) | (_, Some(Wait::Clear)) => Cause::Cleared,
-            (Ending::Closed, _) | (_, Some(Wait::End)) => Cause::Closed,
-            (Ending::Limit, _) => Cause::Limit,
-            (Ending::Upgrade, _) => Cause::Upgrade,
-            (Ending::ServerDiffers, _) => Cause::Server,
-            (Ending::AskUnanswered, _) => Cause::AskUnanswered,
+        match fact.how {
+            Ending::Limit => Cause::Limit,
+            Ending::Upgrade => Cause::Upgrade,
+            Ending::ServerDiffers => Cause::Server,
+            Ending::AskUnanswered => Cause::AskUnanswered,
             _ => Cause::Crash,
         }
     }

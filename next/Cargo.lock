@@ -4070,7 +4070,9 @@ dependencies = [
  "angzarr-scheduler",
  "prost",
  "prost-types",
+ "run-v2",
  "words-v2",
+ "worker-v2",
 ]
 
 [[package]]

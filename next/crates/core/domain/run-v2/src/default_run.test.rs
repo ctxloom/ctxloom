@@ -360,6 +360,45 @@ fn a_typed_clear_run_keeps_the_model_in_use_and_a_switch_back_records() {
     );
 }
 
+// ---- the traces of the reviews (time-4 sections 1, 3 and 4)
+
+#[test]
+fn a_run_that_took_over_after_a_typed_clear_has_the_agent_there_so_a_stop_has_one_to_end() {
+    let r = run(vec![typed_clear_begun()]);
+    // No agent is started for it: what the reporter says of a start records nothing, and the stop is only asked.
+    assert_eq!(
+        r.agent_started(&RecordAgentStarted {
+            conversation: "c".into(),
+            pid: 1,
+            process_started: "t".into()
+        }),
+        vec![]
+    );
+    assert_eq!(r.stop(&StopRun {}).unwrap(), vec![StopAsked {}.into()]);
+}
+
+#[test]
+fn a_text_that_hangs_on_its_way_is_given_up_as_not_taken_and_what_waits_goes_on() {
+    // The interrupt does not wait for it; and when the reactor reports "it cannot be told", the next one can be given.
+    let given = then(on_its_way(&["a", "b"]), vec![]);
+    let events = run(given).message_not_taken(&RecordMessageNotTaken {
+        id: "a".into(),
+        why: NotTaken::CannotBeTold,
+    });
+    assert_eq!(names_of(&events), ["MessageNotTaken", "MessageHandedOver"]);
+}
+
+fn names_of(events: &[RunEvent]) -> Vec<&'static str> {
+    events
+        .iter()
+        .map(|e| match e {
+            RunEvent::MessageNotTaken(_) => "MessageNotTaken",
+            RunEvent::MessageHandedOver(_) => "MessageHandedOver",
+            _ => "other",
+        })
+        .collect()
+}
+
 // ---- PostMessage
 
 #[test]

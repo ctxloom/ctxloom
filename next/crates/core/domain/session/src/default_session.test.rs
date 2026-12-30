@@ -1793,6 +1793,122 @@ fn a_stop_keeps_its_time_after_the_run_started_and_the_title_alarm_asks_again() 
     assert_eq!(s(failed).alarm("title", at(1400)), vec![]);
 }
 
+// ---- the traces of the reviews (time-2 N2 and N3, time-4 section 2, cut C1 to C3)
+
+#[test]
+fn the_four_of_the_first_start_and_the_yes_are_kept_for_the_second_start() {
+    // time-2 N2: a session opened with none of them keeps what its first start made, for every later start.
+    let mut opened = SessionOpened {
+        opening: opening(Kind::Child),
+        setup: Setup::default(),
+        yes: false,
+        may_miss: false,
+        sleeps: false,
+        run_goes_on: String::new(),
+    };
+    opened.setup = Setup::default();
+    let launch = Launch {
+        run: run_name(1),
+        waits: waits(),
+        program: "claude".into(),
+        model: "A".into(),
+        effort: "high".into(),
+        permissions: "p".into(),
+        ..bare_launch()
+    };
+    let given = vec![
+        opened.into(),
+        taken_ev("m1", ""),
+        StartWanted {
+            run: run_name(1),
+            why: StartWhy::Message,
+            opening: opening(Kind::Child),
+            setup: Setup::default(),
+            yes: true,
+            may_miss: true,
+            conversation: String::new(),
+            resumes_cut_turn: false,
+            until: at(1),
+        }
+        .into(),
+        StartMade {
+            launch,
+            until: at(2),
+        }
+        .into(),
+        started_ev(1, "c"),
+    ];
+    let mut f = ended_fact(1, Ending::Killed, 100);
+    f.turn_cut = true;
+    let (events, state) = after(given, f);
+    assert_eq!(names(&events), ["RunEnded"]);
+    let restart = state.alarm("restart", at(105));
+    let SessionEvent::StartWanted(w) = &restart[0] else {
+        panic!()
+    };
+    assert_eq!(
+        (
+            w.setup.model.as_str(),
+            w.setup.program.as_str(),
+            w.yes,
+            w.may_miss
+        ),
+        ("A", "claude", true, true)
+    );
+}
+
+#[test]
+fn a_stop_that_crosses_a_typed_clear_stops_the_run_in_either_order() {
+    // time-4 section 2: the opening that comes first records the stop, and the run that is taken over after it is stopped, too.
+    let mut cmd = open_cmd(Kind::Child, OpensAs::Sleeping, vec![]);
+    cmd.run_goes_on = run_name(1);
+    let first_open = s(vec![]).open(&cmd, at(0)).unwrap();
+    assert_eq!(names(&first_open), ["SessionOpened", "StopAsked"]);
+    let after_take_over = s(then(first_open, vec![]));
+    assert_eq!(
+        (after_take_over.phase_name(), after_take_over.sleeps()),
+        ("running", true)
+    );
+    // The run is taken over first: the session is opened by the fact, and the opening that follows stops the run that lives.
+    let taken = s(vec![]).run_taken_over(&RecordRunTakenOver {
+        run: run_name(1),
+        conversation: "c".into(),
+        guidance: vec![],
+        opening: opening(Kind::Child),
+        setup: setup(),
+    });
+    let open_after = s(taken.clone()).open(&cmd, at(0)).unwrap();
+    assert_eq!(names(&open_after), ["StopAsked"]);
+}
+
+#[test]
+fn a_late_end_of_an_old_run_and_a_healthy_start_are_not_taken_for_a_lost_runner() {
+    // cut C1: in starting a free lock means nothing; C2: the id of the conversation of a lost run is kept.
+    let starting = then(resting(), vec![wanted_ev(1, StartWhy::First), made_ev(1)]);
+    assert_eq!(
+        s(starting.clone()).runner_gone(&RecordRunnerGone { run: run_name(1) }, at(0)),
+        vec![]
+    );
+    let lost = then(
+        starting,
+        vec![RunnerLost {
+            run: run_name(1),
+            until: at(70),
+        }
+        .into()],
+    );
+    let events = s(lost.clone()).run_started(&RecordRunStarted {
+        run: run_name(1),
+        conversation: "kept".into(),
+    });
+    assert_eq!(names(&events), ["RunStarted"]);
+    let mut f = ended_fact(1, Ending::RunnerLost, 100);
+    f.turn_cut = true;
+    let (_, state) = after(then(lost, events), f);
+    let restart = state.alarm("restart", state.planned().unwrap_or(at(0)));
+    assert!(matches!(&restart[..], [SessionEvent::StartWanted(w)] if w.conversation == "kept"));
+}
+
 // ---- the table "The fold, step by step"
 
 #[test]

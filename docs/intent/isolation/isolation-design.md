@@ -137,7 +137,7 @@ an accepted cost, written down where users read about containers.
    the reason.
 3. The person finds it in the inbox, with the difference between old and new. The agent does not wait; it is told the answer in a message
    `[inferred]`.
-4. On a yes, the worker's runner writes exactly that into the worker's worktree, onto its branch, and it counts when the branch is merged. A changed role has
+4. On a yes, ctxloom writes exactly that, outside the container and whether or not a run lives (Workers, `worker-folders`), into the worker's worktree, onto its branch, and it counts when the branch is merged. A changed role has
    no effect before that. If the file has changed since, nothing is written and the agent is told to ask again.
 
 This goes through the inbox also when the person sits at that agent's terminal: a question on the agent's own screen could be answered by the program

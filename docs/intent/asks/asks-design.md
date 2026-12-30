@@ -67,10 +67,13 @@ run in containers, where none can answer.
 |---|---|---|
 | Permission ask | AskRaised, `session` | `session`, RecordAskAnswered; a policy passes it on to the run |
 | Question, change of a protected file, yes for a child on the host | PersonAsked, `worker` | `worker`, RecordPersonAnswered |
-| What only tells: no folder, not started, given up, a damaged store, a message turned down | the event of that name, `worker` | `worker`, RecordEntryDismissed, also after its close |
+| What only tells: no folder, not started, given up, a damaged store, a message turned down or left at a close, a close that does not end | the event of that name, `worker` | `worker`, RecordEntryDismissed, also after its close |
+| Goes on without something | StartReady, `session` | `worker`, RecordEntryDismissed |
 
-An entry's name is worked out from the event that raised it, so a projection that is built again gives the same names. A fact cannot be refused: whoever answers too late, or second, is told by the command how the entry ended and when, which it reads from the inbox.
- A permission ask is in the run's
+What settles which entry stands in Workers. A one-off request raises only asks; the rest it says at its terminal.
+
+An entry's name is worked out from the event that raised it, so a projection that is built again gives the same names; if two are alike, the later one gets a third word. A fact cannot be refused: whoever answers too late, or second, is told by the command how the entry ended and when, which it reads from the inbox.
+A permission ask is in the run's
 record first, then sent to the daemon as a fact, keyed by the call that raised it: a repeated call makes no second entry. What the
 tool would do may contain a secret; it is kept as the agent's program sent it and appears in no log.
 

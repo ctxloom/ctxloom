@@ -829,7 +829,9 @@ fn says(item: &loadout::Item) -> String {
             .iter()
             .any(|name| name.starts_with("ctxloom+git://"));
     match remote {
-        true => format!("{said}; pull it with `ctxloom deps pull`"),
+        true => format!(
+            "{said}; if it is pinned and not on this machine, `ctxloom deps pull` brings it"
+        ),
         false => said,
     }
 }

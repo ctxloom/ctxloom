@@ -9,7 +9,7 @@ use door_proto::person::v1 as wire;
 use door_proto::sessiondoor::v1 as sessions;
 use door_proto::workerdoor::v1 as workers;
 
-use crate::script::{refused, row, stamp, started, Script};
+use crate::script::{refused, row, stamp, Script};
 
 use super::*;
 

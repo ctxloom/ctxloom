@@ -141,7 +141,7 @@ async fn a_resume_starts_her_worker_and_a_message_to_it_waits_until_one() {
     let core = core(&dir, true).await;
     let keeper = core.worker_keeper();
     let worker = keeper
-        .call(CallId::from("call-1"), open_in(std::env::temp_dir()))
+        .call(CallId::from("call-1"), open_in(dir.path().to_path_buf()))
         .await
         .expect("opened")
         .worker;

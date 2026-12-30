@@ -775,3 +775,97 @@ fn what_the_conversation_shows_the_agent_took_is_not_given_again_after_her_comma
             .collect::<Vec<_>>()
     );
 }
+
+/// She closes the terminal of a running worker and waits until its agent is gone: the worker rests.
+fn rest(world: &mut World, mut terminal: next_acceptance::driver::Terminal, agent: u32) {
+    terminal.hang_up();
+    assert!(
+        world
+            .d
+            .wait_gone(agent, next_acceptance::agent_handle::deadline()),
+        "the agent of a closed terminal is left running"
+    );
+}
+
+/// Resumes the worker at a terminal and waits for the agent of its `n`th life.
+fn resume_for(world: &mut World, n: usize) -> next_acceptance::driver::Terminal {
+    let terminal = world
+        .d
+        .terminal(&["worker".into(), "resume".into(), WORKER.into()])
+        .expect("a terminal");
+    world
+        .wait_event(PLACE, "ready", n)
+        .unwrap_or_else(|e| panic!("{e:?}; the resume showed: {}", terminal.screen()));
+    terminal
+}
+
+/// The argument that follows `flag` in how the agent of its `n`th life was started (1 is the first).
+fn flag_of(world: &World, n: usize, flag: &str) -> Option<String> {
+    let args = args_of(&world.agent(PLACE).events_of("start")[n - 1]);
+    args.iter()
+        .position(|a| a == flag)
+        .and_then(|i| args.get(i + 1).cloned())
+}
+
+#[test]
+fn a_resume_takes_the_permissions_of_the_role_as_it_is_now_and_keeps_model_and_effort_of_the_opening(
+) {
+    let mut world = world();
+    world.role("developer").permissions = Some(json!({"allow": ["Read"]}));
+    world.d.write_files();
+    let (terminal, agent) = running(&mut world);
+    rest(&mut world, terminal, agent);
+    {
+        let role = world.role("developer");
+        role.model = "model-edited-later".to_owned();
+        role.permissions = Some(json!({"allow": ["Read"], "deny": ["Bash(rm:*)"]}));
+    }
+    world.d.write_files();
+    let _second = resume_for(&mut world, 2);
+    assert_eq!(
+        flag_of(&world, 2, "--model"),
+        flag_of(&world, 1, "--model"),
+        "the model is as at the opening"
+    );
+    assert_eq!(
+        flag_of(&world, 2, "--model").as_deref(),
+        Some("model-of-developer")
+    );
+    // The program's own settings are the home's, written at each start from the role as it is now.
+    let settings = std::fs::read_to_string(
+        world
+            .d
+            .data
+            .join("workers")
+            .join(format!("{WORKER}_1"))
+            .join("home/settings.json"),
+    )
+    .unwrap_or_default();
+    assert!(settings.contains("Bash(rm:*)"), "{settings}");
+}
+
+#[test]
+fn a_resume_whose_role_is_gone_is_refused_naming_the_role_and_the_worker_rests() {
+    let mut world = world();
+    let (terminal, agent) = running(&mut world);
+    rest(&mut world, terminal, agent);
+    world.d.roles.clear();
+    world.d.write_files();
+    let resume = world
+        .d
+        .terminal(&["worker".into(), "resume".into(), WORKER.into()])
+        .expect("a terminal");
+    assert!(world
+        .d
+        .wait_gone(resume.child.id(), next_acceptance::agent_handle::deadline()));
+    let ran = resume.peek().expect("it ended");
+    assert_ne!(ran.code, Some(0), "{}", ran.said());
+    assert!(ran.said().contains("developer"), "{}", ran.said());
+    assert_eq!(
+        world.agent(PLACE).events_of("start").len(),
+        1,
+        "nothing started"
+    );
+    let row = world.worker_row(WORKER).expect("listed");
+    assert_ne!(row.kind, "working", "{row:?}");
+}

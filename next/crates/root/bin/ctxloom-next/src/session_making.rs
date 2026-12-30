@@ -76,9 +76,10 @@ fn servers_of(items: &[Item]) -> Vec<Server> {
 
 fn refused(refusal: Refusal) -> Refused {
     let detail = match refusal {
-        Refusal::NoSuchRole { roles, .. } => {
+        // The role that is not there is named in the refusal, as a start that is refused later (a resume) tells it.
+        Refusal::NoSuchRole { role, roles } => {
             return Refused::Role {
-                detail: "no-such-role".to_owned(),
+                detail: fields("no-such-role", &[&role]),
                 roles,
             }
         }

@@ -274,7 +274,7 @@ fn a_role_that_is_not_there_is_refused_with_the_roles_that_are() {
     assert_eq!(
         refused,
         Refused::Role {
-            detail: "no-such-role".into(),
+            detail: "no-such-role\u{1f}default".into(),
             roles: vec!["scribe".into()]
         }
     );

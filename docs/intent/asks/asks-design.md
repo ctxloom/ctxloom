@@ -61,7 +61,16 @@ enforced only as far as a hook goes. The answer records from where it came: whic
 run in containers, where none can answer.
 
 ## Where it is kept
-One stream for each entry in the daemon's store `[inferred]`; the list is a projection of these, rebuilt from the events. A permission ask is in the run's
+**The inbox is a projection and no domain.** One projector follows every domain in which something can need the person, today `worker` and `session`, and folds their events into entries. `ctxloom inbox` reads it. An answer goes as a fact to the domain that raised the matter, and only to one that needs it:
+
+| Kind | Raised by | Answer goes to |
+|---|---|---|
+| Permission ask | AskRaised, `session` | `session`, RecordAskAnswered; a policy passes it on to the run |
+| Question, change of a protected file, yes for a child on the host | PersonAsked, `worker` | `worker`, RecordPersonAnswered |
+| What only tells: no folder, not started, given up, a damaged store, a message turned down | the event of that name, `worker` | `worker`, RecordEntryDismissed, also after its close |
+
+An entry's name is worked out from the event that raised it, so a projection that is built again gives the same names. A fact cannot be refused: whoever answers too late, or second, is told by the command how the entry ended and when, which it reads from the inbox.
+ A permission ask is in the run's
 record first, then sent to the daemon as a fact, keyed by the call that raised it: a repeated call makes no second entry. What the
 tool would do may contain a secret; it is kept as the agent's program sent it and appears in no log.
 
@@ -69,6 +78,7 @@ tool would do may contain a secret; it is kept as the agent's program sent it an
 | Decision | Chosen | Alternatives Considered | Rationale |
 |---|---|---|---|
 | Where the person finds what needs them | One inbox for all kinds | A list for each kind; the terminal of the worker concerned | One place to look in the morning. Accepted: kinds with different commands in one list |
+| Whether an entry is a domain of its own | No: a projector over the domains, and facts to those that need the answer | One stream for each entry | It would hold nothing that the domain concerned does not have, and each answer would take a step more |
 | How an entry is named | Words, as for workers; the beginning suffices | Numbers | Easy to say and to type, and never used twice |
 | An ask nobody answers in time | Declined, 5 minutes unless set otherwise | Kept open; waiting without end | See Runs. Accepted: nothing to agree to in the morning, the agent asks again |
 | "For this session" and "always" | Passed on to the agent's program | Remembered by ctxloom | It is the program's own permission system |

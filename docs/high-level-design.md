@@ -121,7 +121,7 @@ Each fact has one home. The home is the thing whose end is also the end of the f
 |---|---|---|---|---|
 | **Profile** | What is the agent told? | A choice of bundles, items and other profiles | Program, model, permissions, a name to write to | It is edited in the library |
 | **Role** | What is a worker started with? | Program, model, effort, permissions, profiles, tools, and whether it runs on the host or in a container | Anything about one particular worker | It is edited in the library |
-| **Worker** | Which one, and where? | Its name, waiting messages, orchestrator and children, its worktree, and which role it is a use of | What the agent is told or remembers | It is closed |
+| **Worker** | Which one, and where? | Its name, waiting messages (it lends them to the conversation, which gives back what was never given), orchestrator and children, its worktree, which role it is a use of and what it was opened with, and why it rests | What the agent is told or remembers | It is closed |
 | **Conversation** | What does the agent remember? | The program's own id for it, the transcript, what was said, its title; and, in the program, any yes given "for this session" | Waiting messages, the name | A clear |
 | **Run** | What is alive now? | The place it set up, the agent's input and output, the process, the loadout it was given, its turns, how it ended | Anything needed after its end, except as record | The program ends, or its conversation does |
 
@@ -129,7 +129,7 @@ Each fact has one home. The home is the thing whose end is also the end of the f
 
 | Domain | Program | One stream for each | Decides | Reactors on it |
 |---|---|---|---|---|
-| `worker` | daemon | worker | who may write to it and ask what of it; its family and closing | makes and removes its worktree |
+| `worker` | daemon | worker | who may write to it and ask what of it; whether it may work at all: stopped, given up, refused, a damaged store, the person's yes; what it was opened with; its family and closing | makes and removes its worktree |
 | `session` | daemon | conversation; the programs and ACP call it a session | what is owed to the agent; starting, starting again after a crash or a limit, giving up; its title | puts a start together from the files; starts the runner's process, and ends one that hangs |
 | `run` | runner | life of the agent | turns, what the agent is given and when, asks, its end | those that drive the agent |
 | `library-changes` | daemon | library | whether a change is new, and who made it | none |
@@ -141,11 +141,12 @@ aggregate with `worker` is how it was built first, without having been decided: 
 
 | From | To | What the policy carries | Over |
 |---|---|---|---|
-| worker | session | open, message, stop, clear, end | inside the daemon |
-| session | worker | ended, given up, start refused | inside the daemon |
+| worker | session | open, message, start, stop, clear, end | inside the daemon |
+| session | worker | what it was set up with, start refused, given up, ended | inside the daemon |
 | session | run | begin, message, stop, clear, an answer | gRPC |
-| run | session | agent started, a turn's end, stop and clear taken, asked, ended | gRPC |
-| worker | another worker | open, message, stop, clear, close; and back: not started, given up, closed | inside the daemon |
+| run | session | agent started, turns, stop and clear taken, asked, ended | gRPC |
+| run | worker | a message that its agent sends | gRPC |
+| worker | another worker | open, message, stop, clear, close; and back: news of it, closed | inside the daemon |
 
 Every command, fact and event, with what it carries and which one it becomes elsewhere, stands in the design of its domain: [`worker`](intent/workers/workers-design.md), [`session`](intent/sessions/sessions-design.md), [`run`](intent/runs/runs-design.md), [`library-changes`](intent/library/library-design.md). A crossing is written down once, with the domain that sends.
 
@@ -159,17 +160,18 @@ Every command, fact and event, with what it carries and which one it becomes els
 
 The launch is the one event that is large each time: it opens a run, which can know nothing from before.
 
+**What the person has to decide is a projection too.** The inbox is one projector over several domains; the application reads it and sends the answer as a fact to the domain that needs it (Asks).
+
 **There is no process manager.** angzarr has no kind of its own for one: what joins several streams is an aggregate that is told by policies, records how far the whole has got, and is followed by a policy that sends what comes next. Two of ours do that beside their own work: a session joins the start (wanted, put together, runner
 connected, begun), and a worker that closes joins the closing of its children. A policy that remembered something between two events would be a second record that a crash loses.
 
 **How an agent gets its context:** the session wants a start; a reactor reads the role, its profiles and their items, judges them and puts the text together; the session records it as ready, *with everything the start needs, the text included*; a policy turns that event into the run's first command; the run records it, and a reactor starts
-the agent with it. The runner puts nothing together. It adds two things that no event may or can hold: the entries of servers, which can hold secrets and which it reads from the files, and what companions bring, which it asks them for. The text named by an id and kept in a file was the alternative: smaller events, but content that travels
+the agent with it. The runner puts nothing together. It adds one thing that no event may hold: the entries of servers, which can hold secrets and which it reads from the files. Companions are asked by the same reactor, since what they bring is composed like all other items (Library). The text named by an id and kept in a file was the alternative: smaller events, but content that travels
 beside the record, files to be cleaned up, and an event that is worth nothing without its file. Accepted: about 65 KB for each start of a large role.
 
 A worker is one use of a role: three developers at work are one role and three workers. The role is edited; the worker is written to, stopped,
 resumed and closed. A worker has the same role for its whole life; another role needs another worker. A command takes one kind of name, never both:
-`ctxloom run developer` starts a worker, and `ctxloom worker stop copper-moth` ends its agent. A one-off request makes no worker and belongs to none: a role runs once, and only the
-run is recorded. Without a role it runs the role `default`, and if there is none it is refused and the roles are listed. A role and a profile are definitions: they can be used many times and know nothing of who uses them. A worker, a conversation and a run
+`ctxloom run developer` starts a worker, and `ctxloom worker stop copper-moth` ends its agent. A one-off request makes no worker and belongs to none: a role runs once, in a session of its own. Without a role it runs the role `default`, and if there is none it is refused and the roles are listed. A role and a profile are definitions: they can be used many times and know nothing of who uses them. A worker, a conversation and a run
 are particular: there is one of each at a time, one inside the other, and each keeps its record after its end. A definition that is
 edited changes no run by itself; the run's loadout says what it was really given.
 

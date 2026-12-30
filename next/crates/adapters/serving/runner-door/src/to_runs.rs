@@ -50,7 +50,7 @@ impl ToRuns {
 
 /// How a call finds its way: through a runner, or answered here.
 enum Way {
-    Through(RemoteCoordinator<Channel>),
+    Through(Box<RemoteCoordinator<Channel>>),
     Over,
 }
 
@@ -61,13 +61,13 @@ impl ToRuns {
             .map(|r| r.value.to_vec())
             .unwrap_or_default();
         if let Some(channel) = self.attached.runner_of_run(&root) {
-            return Ok(Way::Through(RemoteCoordinator::new(
+            return Ok(Way::Through(Box::new(RemoteCoordinator::new(
                 RUN,
                 CommandHandlerCoordinatorServiceClient::new(channel)
                     .max_decoding_message_size(MAX_MESSAGE)
                     .max_encoding_message_size(MAX_MESSAGE),
                 Arc::new(TokioTime::new()),
-            )));
+            ))));
         }
         if (self.over)(&root) {
             return Ok(Way::Over);

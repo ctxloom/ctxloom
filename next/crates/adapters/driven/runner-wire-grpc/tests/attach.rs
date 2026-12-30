@@ -3,7 +3,6 @@
 //! arrives and its answer returns; cut in the middle and sent again it counts once; 56 MiB pass; a second attachment of a worker
 //! replaces the first; a key speaks for its own worker alone; a command that waits for one runner holds up no other.
 
-use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
@@ -12,8 +11,6 @@ use angzarr_coordinator::{
     Allowlist, Arrival, BodyKind, Credential, Exposure, Gate, Principal, Reach, Unauthenticated,
 };
 use angzarr_coordinator_grpc::DeclareArrival;
-use angzarr_proto_status::call::{unavailable, TRANSPORT};
-use angzarr_embedded::angzarr_proto_transport_distributed::v1::command_handler_coordinator_service_client::CommandHandlerCoordinatorServiceClient;
 use angzarr_embedded::angzarr_proto_transport_distributed::v1::command_handler_coordinator_service_server::{
     CommandHandlerCoordinatorService as ServedCoordinator, CommandHandlerCoordinatorServiceServer,
 };
@@ -24,10 +21,8 @@ use angzarr_embedded::markup::{AggregateRoot as _, DomainMessage};
 use angzarr_embedded::Payload as _;
 use worker_ports::RunDoor as _;
 use angzarr_embedded::v1::{CommandBook, Cover, ReferenceBook, Uuid};
-use angzarr_embedded::{
-    BoxFuture, CodedError, CommandHandlerCoordinatorService, Deadline, Registry, Remote, Spawn, Time,
-};
-use angzarr_embedded_host::{App, RemoteCoordinator, TokioSpawn, TokioTime};
+use angzarr_embedded::{BoxFuture, Registry, Remote, Spawn, Time};
+use angzarr_embedded_host::{App, TokioSpawn, TokioTime};
 use angzarr_embedded_serve::{edge, reads, ServedApp};
 use angzarr_store_sqlite::{connect, SqliteStore};
 use runner_door::{open, RunDoorKeys, RunnersDoor, ToRuns};

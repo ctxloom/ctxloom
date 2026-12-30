@@ -48,11 +48,14 @@ struct Block {
     release: Notify,
 }
 
+/// Event types by stream root and sequence.
+type Model = BTreeMap<(Vec<u8>, u64), String>;
+
 /// The daemon's handler for the runs' events: a read model keyed by the event's stream and sequence, so that an event told twice
 /// shows once, and the calls it had, in order.
 #[derive(Clone, Default)]
 struct View {
-    model: Arc<Mutex<BTreeMap<(Vec<u8>, u64), String>>>,
+    model: Arc<Mutex<Model>>,
     calls: Arc<Mutex<Vec<u64>>>,
     arrived: Arc<watch::Sender<usize>>,
     /// Holds the next call, after it is taken.

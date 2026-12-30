@@ -1,0 +1,470 @@
+//! The daemon starts, settles and ends the runners of children, as processes of the real program with the stand-in agent: a child that
+//! is opened over the application is started, given a message, answers, is given another while it is idle, is stopped, resumed and closed;
+//! and what happens when the runner, the daemon or both are killed. Every process a test starts has a home and a data directory of its
+//! own and is ended by the test, also when it fails.
+//!
+//! Nothing waits for the clock: what is waited for tells when it is there (the agent's events, the list, a process file descriptor), and
+//! each wait has a backstop that fails the test.
+#![cfg(feature = "test-support")]
+#![allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    clippy::too_many_lines,
+    reason = "test code: its processes, stores and directories are the test's own"
+)]
+
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
+
+use angzarr_embedded::angzarr_bus::Backoff;
+use angzarr_embedded::markup::AggregateRoot as _;
+use angzarr_embedded::v1::{Cover, Uuid};
+use angzarr_embedded::{Payload as _, SignedDuration};
+use daemon_node::held;
+use daemon_node::new_core::{NewCore, NewCoreSettings};
+use daemon_node::runners::HostRunners;
+use file_system::Fs;
+use next_acceptance::agent_handle::AgentHandle;
+use process_env::EnvSnapshot;
+use serde_json::json;
+use session::domain::SessionEvent;
+use session_app::{Admission, Making, Refused};
+use test_dir::TestDir;
+use words_v2::domain::{Kind, Message, Place, Urgency, Waits};
+use worker_host::{InPlace, Places, RunnerSpawner};
+use worker_ports::{CallId, WorkerCall};
+use worker_test_support::TEST_HOME_VARIABLE;
+use worker_v2::domain::{WorkerClient, WorkerRoot};
+
+const PROGRAM: &str = env!("CARGO_BIN_EXE_ctxloom-next");
+const BACKSTOP: Duration = Duration::from_secs(30);
+const LIMIT: Duration = Duration::from_secs(10);
+const ORCHESTRATOR: &str = "amber-quiet-heron";
+const CHILD: &str = "brisk-copper-moth";
+/// The session of the child's first start.
+const SESSION: &str = "brisk-copper-moth.1";
+/// The name the child's session has among files, and the name the stand-in agent is told by.
+const PLACE: &str = "brisk-copper-moth_1";
+
+fn fs() -> Arc<dyn Fs> {
+    Arc::new(file_system::Os::new(os::host(), std::path::Path::new("/")).expect("a file system"))
+}
+
+fn stand_in_exe() -> PathBuf {
+    std::path::Path::new(PROGRAM)
+        .parent()
+        .expect("the target directory")
+        .join("stand-in-agent")
+}
+
+struct Fake;
+
+impl Making for Fake {
+    fn admit(&self, _: &session::domain::StartWanted) -> Result<Admission, Refused> {
+        Ok(Admission {
+            program: stand_in_exe().display().to_string(),
+            model: String::new(),
+            effort: String::new(),
+            permissions: String::new(),
+            guidance: vec![],
+            commands: vec![],
+            skills: vec![],
+            hooks: vec![],
+            denied: vec![],
+            servers: vec![],
+            place: Place::default(),
+            waits: Waits {
+                start: 120,
+                stop: 10,
+                settle: 60,
+                first_retry: 5,
+                longest_retry: 300,
+                give_up_after: 3600,
+                ask: 0,
+            },
+            program_titles: false,
+            model_for_titles: false,
+            missing: vec![],
+            trusted: false,
+        })
+    }
+}
+
+struct Rig {
+    dir: TestDir,
+    places: Places,
+    core: Option<NewCore>,
+}
+
+fn message(id: &str, from: &str) -> Message {
+    Message {
+        id: id.into(),
+        text: format!("words of {id}"),
+        urgency: Urgency::Wake,
+        from: from.into(),
+        accepted: angzarr_embedded::Timestamp::constant(1, 0),
+        may_wake: true,
+    }
+}
+
+impl Rig {
+    async fn new(name: &str) -> Rig {
+        let dir = TestDir::new(name);
+        std::fs::create_dir_all(dir.path().join("work")).expect("a work directory");
+        let places = Places::at(dir.path().join("data")).expect("the data directory");
+        let core = Rig::start_core(&dir, &places).await;
+        Rig {
+            dir,
+            places,
+            core: Some(core),
+        }
+    }
+
+    fn home(dir: &TestDir) -> PathBuf {
+        dir.path().join("test-home")
+    }
+
+    /// The daemon's half, in this process, starting runners of the real program as processes of their own.
+    async fn start_core(dir: &TestDir, places: &Places) -> NewCore {
+        let next = AtomicU8::new(1);
+        let env = EnvSnapshot::of([
+            ("PATH", std::ffi::OsStr::new("/usr/bin:/bin")),
+            ("HOME", dir.path().as_os_str()),
+            (TEST_HOME_VARIABLE, Rig::home(dir).as_os_str()),
+        ]);
+        let spawner = RunnerSpawner::new(
+            places.clone(),
+            fs(),
+            PathBuf::from(PROGRAM),
+            Arc::new(InPlace),
+            env,
+        )
+        .pass(TEST_HOME_VARIABLE);
+        NewCore::start_with(
+            NewCoreSettings {
+                file: dir.path().join("sessions.db"),
+                doors: places.runner_doors_dir(),
+                fs: fs(),
+                entropy: Arc::new(move || Ok([next.fetch_add(1, Ordering::SeqCst); 32])),
+                making: Arc::new(Fake),
+                held_retry: Backoff {
+                    initial: SignedDuration::from_millis(50),
+                    multiplier: 1.0,
+                    max: SignedDuration::from_millis(50),
+                    jitter: 0.0,
+                },
+                clock: Arc::new(worker_host::SystemClock),
+                runner_wait: Duration::from_secs(30),
+                files: Arc::new(worker_app::NoFiles),
+                moments: Arc::new(worker_ports::NoMoments),
+            },
+            Arc::new(HostRunners::new(places.clone(), fs(), spawner)),
+        )
+        .await
+        .expect("the new core")
+    }
+
+    fn core(&self) -> &NewCore {
+        self.core.as_ref().expect("the core")
+    }
+
+    fn agent(&self) -> AgentHandle {
+        AgentHandle::new(&Rig::home(&self.dir), PLACE)
+    }
+
+    /// An orchestrator that works in the work directory, and a child of it that works in the same one.
+    async fn open_child(&self) {
+        let work = self.dir.path().join("work").display().to_string();
+        let root = |name: &str| WorkerRoot::of(Uuid::from_bytes(worker_rules::worker_root(name)));
+        WorkerClient::new(self.core().app())
+            .open_worker(root(ORCHESTRATOR))
+            .name(ORCHESTRATOR.to_owned())
+            .kind(Kind::Child)
+            .role("default".to_owned())
+            .orchestrator("boss".to_owned())
+            .orchestrator_in_container(false)
+            .project(work.clone())
+            .title(String::new())
+            .message(message("m0", "boss"))
+            .has_message(false)
+            .directory(work)
+            .commit(String::new())
+            .may_miss(false)
+            .role_exists(true)
+            .send(Uuid::from_bytes([1; 16]), LIMIT)
+            .await
+            .expect("opened");
+        WorkerClient::new(self.core().app())
+            .open_child(root(ORCHESTRATOR))
+            .name(CHILD.to_owned())
+            .role("default".to_owned())
+            .message(message("first", ORCHESTRATOR))
+            .title(String::new())
+            .commit(String::new())
+            .same_directory(true)
+            .may_miss(false)
+            .role_exists(true)
+            .send(Uuid::from_bytes([2; 16]), LIMIT)
+            .await
+            .expect("a child is wanted");
+    }
+
+    /// A call of the person's door on the child.
+    async fn call(&self, id: &str, what: WorkerCall) {
+        self.core()
+            .worker_keeper()
+            .call(CallId::from(id), what)
+            .await
+            .unwrap_or_else(|e| panic!("{id}: {e:?}"));
+    }
+
+    async fn agent_did(&self, event: &'static str, count: usize) {
+        let agent = self.agent();
+        let waited = tokio::task::spawn_blocking(move || agent.wait_for(event, count))
+            .await
+            .expect("joined");
+        if let Err(e) = waited {
+            let events: Vec<String> = self
+                .session_events()
+                .await
+                .iter()
+                .map(|e| format!("{e:?}").chars().take(200).collect())
+                .collect();
+            let tree = std::process::Command::new("find")
+                .arg(self.dir.path().join("data"))
+                .output()
+                .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+                .unwrap_or_default();
+            panic!(
+                "{tree}\n{e}\nthe runner {:?} said:\n{}\nthe agent: {:?}\nthe session: {events:#?}\nthe list: {:?}\nsleeping on the clock until: {:?}",
+                self.runner(),
+                self.log(),
+                self.agent().events(),
+                self.core().views().list().await,
+                worker_test_support::SharedClock::open(&Rig::home(&self.dir)).map(|c| c.dues())
+            );
+        }
+    }
+
+    /// What the child's runners said on their output, over all their lives.
+    fn log(&self) -> String {
+        let worker = held::place_of(SESSION);
+        self.places
+            .runner_log(&worker)
+            .ok()
+            .and_then(|file| std::fs::read_to_string(file).ok())
+            .unwrap_or_default()
+    }
+
+    /// The pids of the agents that were started.
+    fn agents(&self) -> Vec<u32> {
+        self.agent()
+            .events_of("start")
+            .iter()
+            .filter_map(|e| e["pid"].as_u64().and_then(|p| u32::try_from(p).ok()))
+            .collect()
+    }
+
+    /// The process that holds the child's runner lock, by what it wrote of itself.
+    fn runner(&self) -> Option<u32> {
+        held::holder(&*fs(), &self.places, &held::place_of(SESSION)).map(|(who, _)| who.pid)
+    }
+
+    /// How many times the agents were given the text, over all their lives.
+    fn given(&self, text: &str) -> usize {
+        self.agent()
+            .events_of("received")
+            .iter()
+            .filter(|e| e["text"] == text)
+            .count()
+    }
+
+    async fn session_events(&self) -> Vec<SessionEvent> {
+        let core = self.core();
+        core.app()
+            .events(&Cover {
+                aggregate: "session".to_owned(),
+                root: Some(Uuid::from_bytes(worker_rules::session_root(SESSION))),
+                edition: None,
+            })
+            .await
+            .unwrap_or_default()
+            .iter()
+            .filter_map(angzarr_embedded::angzarr_router::page_event)
+            .filter_map(|any| SessionEvent::from_any(any).ok())
+            .collect()
+    }
+
+    /// The state of the child's session in the list, once it is `state`.
+    async fn listed_as(&self, state: &str) {
+        let waited = tokio::time::timeout(
+            BACKSTOP,
+            self.core().views().until(|rows| {
+                rows.iter()
+                    .any(|r| r.session == SESSION && r.state == state)
+            }),
+        )
+        .await;
+        assert!(
+            waited.is_ok(),
+            "never listed as {state}: {:?}",
+            self.core().views().list().await
+        );
+    }
+
+    /// Nothing of the test is left: no agent, no runner.
+    async fn assert_nothing_left(&self, what: &str) {
+        for pid in self.agents() {
+            assert!(gone(pid).await, "{what}: the agent {pid} is left");
+        }
+        if let Some(pid) = self.runner() {
+            assert!(gone(pid).await, "{what}: the runner {pid} is left");
+        }
+    }
+
+    async fn end(mut self) {
+        if let Some(pid) = self.runner() {
+            kill(pid);
+        }
+        for pid in self.agents() {
+            kill(pid);
+        }
+        if let Some(core) = self.core.take() {
+            core.shutdown(Duration::ZERO).await;
+        }
+        drop(self.dir);
+    }
+}
+
+fn kill(pid: u32) {
+    // SAFETY: a signal to a process that this test started (its runner or its stand-in agent), by its number, if it is still there.
+    unsafe { libc::kill(i32::try_from(pid).unwrap_or(0), libc::SIGKILL) };
+}
+
+/// Whether the process is there.
+fn alive(pid: u32) -> bool {
+    // SAFETY: signal 0 only asks whether the process can be signalled.
+    let sent = unsafe { libc::kill(i32::try_from(pid).unwrap_or(0), 0) };
+    if sent != 0 {
+        return false;
+    }
+    // A process that ended and has not been waited for is a zombie, which is gone for our purposes.
+    std::fs::read_to_string(format!("/proc/{pid}/stat"))
+        .ok()
+        .and_then(|stat| {
+            stat.rsplit(')')
+                .next()
+                .map(|rest| rest.trim_start().starts_with('Z'))
+        })
+        .is_some_and(|zombie| !zombie)
+}
+
+/// Blocks, off the runtime's threads, until the process is gone, by its process file descriptor: no polling.
+async fn gone(pid: u32) -> bool {
+    tokio::task::spawn_blocking(move || {
+        // SAFETY: `pidfd_open` takes a number and flags and returns a descriptor or -1; nothing is shared.
+        let fd = unsafe {
+            libc::syscall(
+                libc::SYS_pidfd_open,
+                libc::pid_t::try_from(pid).unwrap_or(0),
+                0,
+            )
+        };
+        if fd < 0 {
+            return !alive(pid);
+        }
+        let mut poll = libc::pollfd {
+            fd: i32::try_from(fd).unwrap_or(-1),
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        let millis = i32::try_from(BACKSTOP.as_millis()).unwrap_or(i32::MAX);
+        // SAFETY: one valid `pollfd`, which lives through the call; the descriptor is closed after.
+        let ready = unsafe { libc::poll(&mut poll, 1, millis) };
+        // SAFETY: the descriptor was opened above and is not used again.
+        unsafe { libc::close(poll.fd) };
+        ready > 0 || !alive(pid)
+    })
+    .await
+    .expect("joined")
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_child_is_started_answers_takes_a_message_while_idle_and_is_stopped_resumed_and_closed() {
+    let rig = Rig::new("children-life").await;
+    rig.agent()
+        .configure(&json!({"held": true}))
+        .expect("planned");
+    rig.open_child().await;
+
+    // Started by the daemon, given its first message, and it answers.
+    rig.agent_did("turn-begun", 1).await;
+    assert_eq!(rig.given("words of first"), 1);
+    rig.agent().write("one").expect("written");
+    rig.agent().end_turn().expect("ended");
+    rig.agent_did("turn-ended", 1).await;
+    rig.listed_as("idle").await;
+
+    // A message while it is idle: the agent takes it once.
+    rig.call(
+        "send-1",
+        WorkerCall::Send {
+            worker: CHILD.into(),
+            text: "second".into(),
+            way: String::new(),
+        },
+    )
+    .await;
+    rig.agent_did("turn-begun", 2).await;
+    rig.agent().end_turn().expect("ended");
+    rig.agent_did("turn-ended", 2).await;
+    assert_eq!(rig.given("second"), 1);
+
+    // Stopped: the agent and the runner are gone, and the list says so.
+    let (first_runner, first_agents) = (rig.runner().expect("a runner"), rig.agents());
+    rig.call(
+        "stop-1",
+        WorkerCall::Stop {
+            worker: CHILD.into(),
+        },
+    )
+    .await;
+    assert!(gone(first_runner).await, "the runner is left");
+    rig.assert_nothing_left("stopped").await;
+
+    // Resumed: a new runner, a new agent, and nothing is given twice.
+    rig.call(
+        "resume-1",
+        WorkerCall::Resume {
+            worker: CHILD.into(),
+            may_miss: false,
+        },
+    )
+    .await;
+    rig.agent_did("start", 2).await;
+    assert_ne!(rig.runner(), Some(first_runner));
+    assert_eq!(rig.agents().len(), first_agents.len() + 1);
+    assert_eq!(rig.given("second"), 1, "nothing is given twice");
+    assert_eq!(rig.given("words of first"), 1, "nothing is given twice");
+
+    // Closed: everything is gone.
+    rig.call(
+        "close-1",
+        WorkerCall::Close {
+            worker: CHILD.into(),
+            with_children: false,
+        },
+    )
+    .await;
+    rig.assert_nothing_left("closed").await;
+    let events = rig.session_events().await;
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, SessionEvent::SessionEnded(_))),
+        "{events:?}"
+    );
+    rig.end().await;
+}

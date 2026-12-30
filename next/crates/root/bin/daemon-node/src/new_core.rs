@@ -206,6 +206,7 @@ impl NewCore {
             Arc::new(Staged {
                 inner: Arc::clone(&settings.making),
                 moments: Arc::clone(&settings.moments),
+                keys: Arc::clone(&keys),
             }),
             &views,
             pool.clone(),
@@ -720,12 +721,24 @@ async fn registry_of(
 struct Staged {
     inner: Arc<dyn Making>,
     moments: Arc<dyn worker_ports::Moments>,
+    keys: Arc<RunDoorKeys>,
 }
 
 impl Making for Staged {
+    /// A start of a child that is made has its run's key and record made with it, before `StartMade` is recorded: `ToRun` meets the event
+    /// at once, and a run that holds no key is a run that is over, which is answered and held no longer. A one-off request's key is made
+    /// by the door that opens it. `[inferred]` The page does not say who makes the key of a child's run.
     fn admit(&self, wanted: &StartWanted) -> Result<session_app::Admission, Refused> {
         self.moments.reached(MAKING);
-        self.inner.admit(wanted)
+        let admitted = self.inner.admit(wanted)?;
+        if wanted.opening.kind == Kind::Child {
+            self.keys
+                .ensure_session_key(&wanted.opening.name, &wanted.run)
+                .map_err(|e| Refused::Other {
+                    detail: format!("the key of the run could not be made: {e}"),
+                })?;
+        }
+        Ok(admitted)
     }
 }
 

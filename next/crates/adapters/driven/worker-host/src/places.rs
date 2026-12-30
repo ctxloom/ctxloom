@@ -150,6 +150,12 @@ impl Places {
         Ok(self.worker_dir(worker)?.join("runner.lock"))
     }
 
+    /// Who holds the runner lock, written by the holder once it holds it: its number and start time, and the run it serves `[inferred]`.
+    /// A holder that is gone leaves it; it is believed only with the lock held and the start time the same.
+    pub fn runner_process(&self, worker: &WorkerName) -> Result<PathBuf, HostError> {
+        Ok(self.worker_dir(worker)?.join("runner.process"))
+    }
+
     /// What the worker's runner says on its output and its error output: appended to over its runs.
     pub fn runner_log(&self, worker: &WorkerName) -> Result<PathBuf, HostError> {
         Ok(self.worker_dir(worker)?.join("runner.log"))

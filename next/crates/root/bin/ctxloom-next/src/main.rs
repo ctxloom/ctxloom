@@ -172,6 +172,12 @@ enum Command {
         session: String,
         run: String,
         directory: std::path::PathBuf,
+        /// Started by the daemon for a child: the run goes on after its first turn, and waits for messages.
+        #[arg(long)]
+        child: bool,
+        /// Told that the run is lost: it begins nothing, and settles it.
+        #[arg(long)]
+        settle: bool,
     },
     /// The agent's tools.
     Mcp {
@@ -841,13 +847,20 @@ fn run() -> Result<ExitCode, Failure> {
         session,
         run,
         directory,
+        child,
+        settle,
     } = &cli.command
     {
         let places = Places::resolve(cli.data.as_deref(), &env).map_err(boxed)?;
         let seams = Seams::of(&env)?;
-        let agent_env =
-            runner::agent_env(&seams, &worker_ports::WorkerName::from(session.as_str()));
-        let params = runner::Params::new(run, session, places.run_door(run), directory.clone());
+        let agent_env = runner::agent_env(&seams, &daemon_node::held::place_of(session));
+        let mut params = runner::Params::new(run, session, places.run_door(run), directory.clone());
+        if *child {
+            params = params.of_a_child();
+        }
+        if *settle {
+            params = params.settling();
+        }
         let host = runner::Host {
             env: &env,
             fs,

@@ -40,6 +40,7 @@ use runner_wire::{RunnerAsks, MAX_MESSAGE};
 use runner_wire_grpc::{GrpcAsks, GrpcProjector, GrpcReports};
 use tonic::service::Routes;
 use words_v2::domain::{Ending, Launch, TurnHow};
+use daemon_node::held;
 use worker_bus::os_entropy;
 use worker_ports::{Clock, DoorAddress, RunnerLock as _, WorkerAt, WorkerName};
 
@@ -85,6 +86,12 @@ pub struct Params {
     pub ask_wait: Duration,
     /// How long, at its end, the request waits for the daemon to take what the run has to tell: [`TELL_WITHIN`].
     pub tell_within: Duration,
+    /// Started by the daemon for a child: the run does not end with its first turn, it waits for messages and ends as the run says; and a
+    /// lock that another runner holds is waited for, unless that runner serves this very run.
+    pub child: bool,
+    /// Told that the run is lost: it begins nothing, ends an agent that was left, and records the end of the run, also of one that never
+    /// began.
+    pub settles: bool,
 }
 
 impl Params {
@@ -97,7 +104,28 @@ impl Params {
             library_home: String::new(),
             ask_wait: ASK_WAIT,
             tell_within: TELL_WITHIN,
+            child: false,
+            settles: false,
         }
+    }
+
+    /// The runner of a child, started by the daemon.
+    #[must_use]
+    pub fn of_a_child(mut self) -> Params {
+        self.child = true;
+        self
+    }
+
+    /// The runner that settles a run that was lost.
+    #[must_use]
+    pub fn settling(mut self) -> Params {
+        self.settles = true;
+        self
+    }
+
+    /// The name that the session has among the worker's files.
+    fn worker(&self) -> WorkerName {
+        held::place_of(&self.session)
     }
 
     /// An ask waits `wait` for an answer.
@@ -366,7 +394,7 @@ async fn open_store(
     hold: &Cell,
     act_on_stop: Arc<dyn Fn() + Send + Sync>,
 ) -> Result<Opened, Failure> {
-    let worker = WorkerName::from(params.session.as_str());
+    let worker = params.worker();
     let file = host.places.run_store(&worker, &params.run).map_err(boxed)?;
     if let Some(dir) = file.parent() {
         host.places.make_dir(&*host.fs, dir).map_err(boxed)?;
@@ -527,7 +555,7 @@ async fn settle_lost(
     facts: &Facts,
     earlier: &[RunEvent],
 ) -> Result<(), Failure> {
-    let worker = WorkerName::from(params.session.as_str());
+    let worker = params.worker();
     let home = host.places.worker_home(&worker).map_err(boxed)?;
     leftovers(host)
         .end_all(&home, LEFTOVER_GRACE)
@@ -597,7 +625,7 @@ async fn assemble(
             Arc::clone(facts),
             desk,
             Setting {
-                worker: WorkerName::from(params.session.as_str()),
+                worker: params.worker(),
                 at: WorkerAt::Pipes,
                 door: address,
                 grace: GRACE,
@@ -655,6 +683,40 @@ fn stop_on_signals(
     }))
 }
 
+/// The runner's lock, with what the holder says of itself written beside it. A runner of a child that finds the lock held waits for the
+/// holder to let go, and leaves at once if the holder serves this very run: a second process for the same run does nothing, one for a
+/// later run waits for the one before. `None`: the holder serves this run.
+async fn take_the_lock(
+    host: &Host<'_>,
+    params: &Params,
+) -> Result<Option<worker_ports::Held>, Failure> {
+    let worker = params.worker();
+    let locks = worker_host::FileLocks::new(host.places.clone(), Arc::clone(&host.fs))
+        .with_moments(Arc::clone(&host.seams.moments));
+    loop {
+        match locks.take(&worker) {
+            Ok(lock) => {
+                held::record(&host.fs, host.places, &worker, &params.run)
+                    .map_err(|e| failed("what the runner says of itself", e))?;
+                return Ok(Some(lock));
+            }
+            Err(worker_ports::Taken::ByAnother { .. }) if params.child => {
+                let serves = held::holder(&*host.fs, host.places, &worker).map(|(_, run)| run);
+                if serves.as_deref() == Some(params.run.as_str()) {
+                    return Ok(None);
+                }
+                let waiting = locks.clone();
+                let waited = worker.clone();
+                tokio::task::spawn_blocking(move || waiting.wait_until_free(&waited))
+                    .await
+                    .map_err(|e| failed("the wait for the lock", e))?
+                    .map_err(|e| failed("the wait for the lock", e))?;
+            }
+            Err(other) => return Err(boxed(other)),
+        }
+    }
+}
+
 /// The run's life, to its answer. `refused` comes when the session says that the start was refused: a run that never began is then no
 /// run to wait for.
 pub async fn serve(
@@ -663,12 +725,18 @@ pub async fn serve(
     refused: BoxFuture<'_, StartRefused>,
 ) -> Result<Done, Failure> {
     let fs = Arc::clone(&host.fs);
-    let worker = WorkerName::from(params.session.as_str());
+    let worker = params.worker();
     // Held until this function ends; the agent does not inherit it. The daemon notices a killed runner by it.
-    let _lock = worker_host::FileLocks::new(host.places.clone(), Arc::clone(&fs))
-        .with_moments(Arc::clone(&host.seams.moments))
-        .take(&worker)
-        .map_err(boxed)?;
+    let Some(_lock) = take_the_lock(&host, &params).await? else {
+        // Another runner serves this very run: this one has nothing to do, and leaves.
+        return Ok(Done {
+            events: Vec::new(),
+            refused: None,
+            reasons: Vec::new(),
+            signalled: None,
+            told: true,
+        });
+    };
     let asks = Arc::new(GrpcAsks::for_session(
         Arc::clone(&fs),
         params.record.clone(),
@@ -697,11 +765,13 @@ pub async fn serve(
     let facts = Arc::new(Facts::new(
         RunClient::new(Arc::clone(&opened.app)),
         &params.run,
-        true,
+        !params.child,
         Arc::clone(&host.seams.clock),
     ));
     let finished = earlier.iter().any(|e| matches!(e, RunEvent::RunEnded(_)));
-    let lost = !finished && earlier.iter().any(|e| matches!(e, RunEvent::RunBegun(_)));
+    // A runner that is told to settle settles a run that never began too.
+    let lost =
+        !finished && (params.settles || earlier.iter().any(|e| matches!(e, RunEvent::RunBegun(_))));
     if lost {
         settle_lost(&host, &params, &facts, &earlier).await?;
     }
@@ -713,7 +783,7 @@ pub async fn serve(
         &facts,
         &asks,
         (&hold, &act),
-        earlier.is_empty(),
+        earlier.is_empty() && !params.settles,
     )
     .await?;
 

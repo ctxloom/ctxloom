@@ -1,7 +1,8 @@
 //! DefaultToRun: a start that was made is the command that begins its run. The policy sees the event alone, which names the run.
 
-use run_v2::domain::{BeginRun, RunRoot, TookOver};
-use session::domain::StartMade;
+use run_v2::domain::{BeginRun, PostMessage, RunRoot, TookOver};
+use session::domain::{MessageTaken, StartMade};
+use words_v2::domain::Item;
 
 use crate::domain::*;
 
@@ -19,10 +20,42 @@ pub fn begin(event: &StartMade) -> (RunRoot, BeginRun) {
     )
 }
 
+/// The command that a message makes, if the session took it for a run that is to have it now: the message as the run holds it.
+pub fn post(event: &MessageTaken) -> Option<(RunRoot, PostMessage)> {
+    if event.run.is_empty() {
+        return None;
+    }
+    let message = &event.message;
+    Some((
+        RunRoot::of(crate::run_root(&event.run)),
+        PostMessage {
+            items: vec![Item {
+                id: message.id.clone(),
+                text: message.text.clone(),
+                urgency: message.urgency,
+                guidance: false,
+                from: message.from.clone(),
+                accepted: message.accepted,
+            }],
+        },
+    ))
+}
+
 impl ToRun for DefaultToRun {
     fn start_made(&self, event: &StartMade, _: &PolicyContext) -> Result<Outputs<ToRunSends>, Bug> {
         let (root, command) = begin(event);
         Ok(Outputs::new().send_to(root, command))
+    }
+
+    fn message_taken(
+        &self,
+        event: &MessageTaken,
+        _: &PolicyContext,
+    ) -> Result<Outputs<ToRunSends>, Bug> {
+        Ok(match post(event) {
+            Some((root, command)) => Outputs::new().send_to(root, command),
+            None => Outputs::new(),
+        })
     }
 
     /// A run that has begun, or is over, refuses the command; nothing follows: the session has what it needs from what the run tells.
@@ -38,3 +71,7 @@ impl ToRun for DefaultToRun {
         Ok(Outputs::new())
     }
 }
+
+#[cfg(test)]
+#[path = "default_to_run.test.rs"]
+mod tests;

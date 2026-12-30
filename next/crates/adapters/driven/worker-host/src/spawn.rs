@@ -129,6 +129,12 @@ impl RunnerSpawner {
     }
 
     pub fn spawn(&self, worker: &WorkerName, run: &RunId) -> Result<Spawned, HostError> {
+        let args = ["runner", worker.as_str(), run.as_str()].map(String::from);
+        self.spawn_with(worker, &args)
+    }
+
+    /// The same for another command of the program: `ctxloom-next` is started with `args`, in the folder of `worker`, with its log.
+    pub fn spawn_with(&self, worker: &WorkerName, args: &[String]) -> Result<Spawned, HostError> {
         let dir = self.places.worker_dir(worker)?;
         self.places.make_dir(&*self.fs, &dir)?;
         let log = self.places.runner_log(worker)?;
@@ -139,7 +145,6 @@ impl RunnerSpawner {
         let err = out.try_clone().map_err(|e| HostError::files(&log, &e))?;
 
         let program = self.program.display().to_string();
-        let args = ["runner", worker.as_str(), run.as_str()].map(String::from);
         let mut env: Vec<(OsString, OsString)> = KEPT
             .iter()
             .map(|name| name.to_string())
@@ -151,7 +156,7 @@ impl RunnerSpawner {
             .collect();
         env.push((DATA_DIR_VARIABLE.into(), self.places.root().into()));
 
-        let placed = self.placement.place(&program, &args, &mut out);
+        let placed = self.placement.place(&program, args, &mut out);
         for (name, value) in placed.env_unless_set {
             if !env.iter().any(|(set, _)| *set == name) {
                 env.push((name, value));

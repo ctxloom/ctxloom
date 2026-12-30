@@ -193,6 +193,7 @@ impl NewCore {
         let attached = Attached::new();
         // A key of a run that has ended goes when its runner has gone: what it still delivers is let through.
         keys.attached_to(&attached);
+        let shop: Arc<std::sync::OnceLock<Arc<Shop>>> = Arc::default();
         let (registry, alarms) = registry_of(
             &keys,
             &attached,
@@ -208,6 +209,7 @@ impl NewCore {
                     moments: Arc::clone(&settings.moments),
                     keys: Arc::clone(&keys),
                 }),
+                shop: Arc::clone(&shop),
             },
             &views,
             pool.clone(),
@@ -228,6 +230,7 @@ impl NewCore {
             .start()
             .await?,
         );
+        let _ = shop.set(Arc::clone(&app));
         let (stop_all, stopped) = stop();
         let clock = alarms.clock(
             SchedulerAggregateClient::new(Arc::clone(&app)),
@@ -605,11 +608,48 @@ impl SessionKeeper for Keeper {
 }
 
 /// The keys of the runs, taken back by the reactor that follows their ends.
-struct Ended(Arc<RunDoorKeys>);
+struct Ended(
+    Arc<RunDoorKeys>,
+    Arc<std::sync::OnceLock<Arc<Shop>>>,
+    Arc<dyn Runners>,
+    tokio::runtime::Handle,
+);
 
 impl TakesBack for Ended {
+    /// The runner that was started for `run` has exited: the key of a run that has ended goes with it. A runner that settled the run and
+    /// has exited with the run not ended and nobody holding the lock was lost itself, which is told as a fact.
     fn runner_gone(&self, run: &str) {
         self.0.detached(run);
+    }
+
+    fn settler_gone(&self, run: &str) {
+        self.0.detached(run);
+        let session = worker_rules::session_of(run).to_owned();
+        let Some(app) = self.1.get().cloned() else {
+            return;
+        };
+        if !self.2.lock_is_free(&session) {
+            return;
+        }
+        let run = run.to_owned();
+        let id = format!(
+            "{run}/gone/exit/{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_nanos())
+        );
+        self.3.spawn(async move {
+            let sent = SessionClient::new(app)
+                .record_runner_gone(SessionRoot::of(Uuid::from_bytes(
+                    worker_rules::session_root(&session),
+                )))
+                .run(run.clone())
+                .send(&id, LIMIT)
+                .await;
+            if let Err(e) = sent {
+                eprintln!("the loss of the runner of {run} could not be recorded: {e}");
+            }
+        });
     }
 
     fn make(&self, session: &str, run: &str) -> Result<String, String> {
@@ -666,6 +706,8 @@ struct Hosts {
     moments: Arc<dyn worker_ports::Moments>,
     files: Arc<dyn worker_app::Files>,
     making: Arc<dyn Making>,
+    /// Filled when the application is made: what tells a runner that is gone needs it.
+    shop: Arc<std::sync::OnceLock<Arc<Shop>>>,
 }
 
 /// What the new core is made of: the session, its policies and reactors, the runs behind the way to them, and the alarms.
@@ -681,6 +723,7 @@ async fn registry_of(
         moments,
         files,
         making,
+        shop,
     } = hosts;
     let mut registry = Registry::new();
     session::register_session(&mut registry, DefaultSession::default)?;
@@ -714,7 +757,15 @@ async fn registry_of(
     session_app::register_runner_processes(
         &mut registry,
         DefaultRunnerProcesses {
-            keys: Some(RunKeys::new(Arc::new(Ended(Arc::clone(keys))), runners)),
+            keys: Some(RunKeys::new(
+                Arc::new(Ended(
+                    Arc::clone(keys),
+                    shop,
+                    Arc::clone(&runners),
+                    tokio::runtime::Handle::current(),
+                )),
+                runners,
+            )),
         },
     )?;
     session_views::register_worker_list(

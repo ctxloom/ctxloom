@@ -1,12 +1,14 @@
-//! The look at the lock of every run that is not over: it follows no event and changes nothing in its own right. It reports a fact. The
-//! lock is the one that the runner of the run holds, whoever started that runner (the daemon, or a person's own command for a one-off
-//! request): the system lets go of it the moment its holder is gone, however it went, and the wait is on the system, so nothing polls.
-//! A run that is listed as working or idle is watched once; a lock that is free then is a runner that is lost, and the session records
-//! `RunnerLost` (the third loss of one session is its giving up), which has a runner started that settles it. At a start of the daemon
-//! the list holds every run that lived, and each is looked at.
+//! The look at the lock of every run that the session has as running, ending or settling: it follows no event and changes nothing in its
+//! own right. It reports a fact. The lock is the one that the runner of the run holds, whoever started that runner (the daemon, or a
+//! person's own command for a one-off request): the system lets go of it the moment its holder is gone, however it went, and the wait is
+//! on the system, so nothing polls. The runs are those that the list `looks` has, which is made from the session's own phase, not from
+//! the runs that the runners told of themselves. A lock that is free is a runner that is lost, and the session records `RunnerLost` (the
+//! third loss of one session is its giving up), which has a runner started that settles it. At a start of the daemon every run that
+//! lived is looked at, a settling one too.
 //!
 //! A run that is settling is not looked at again while the daemon lives: the lock is free before the runner that settles has taken it,
-//! and a second look would count that as a loss. A settling runner that is lost too is found at the next start `[inferred]`.
+//! and a second look would count that as a loss. What the daemon started and has seen exit is told when it exits, and that covers a
+//! runner that settles and is lost itself; a runner that another daemon started is found at the next start `[inferred]`.
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -16,13 +18,9 @@ use angzarr_embedded::markup::AggregateRoot as _;
 use angzarr_embedded::v1::Uuid;
 use session::domain::{SessionClient, SessionRoot};
 use session_app::Runners;
-use session_views::{Listed, Views};
+use session_views::Views;
 
 use crate::new_core::Shop;
-
-fn lives(row: &Listed) -> bool {
-    !row.run.is_empty() && matches!(row.state.as_str(), "starting" | "working" | "idle")
-}
 
 /// Begins the watch, on a task of its own, until `stopped`.
 pub(crate) fn begin(
@@ -50,25 +48,36 @@ async fn watch(
     stopped: Stop,
 ) {
     let mut watched: HashSet<String> = HashSet::new();
+    let mut first = true;
     loop {
-        let rows = tokio::select! {
+        // A run that is settling is looked at only at the daemon's start.
+        let fresh = |(run, _, phase): &(String, String, String)| {
+            !watched.contains(run)
+                && (matches!(phase.as_str(), "running" | "ending")
+                    || (first && phase == "settling"))
+        };
+        let looks = tokio::select! {
             biased;
             () = stopped.fired() => return,
-            rows = views.until(|rows| rows.iter().any(|r| lives(r) && !watched.contains(&r.run))) => match rows {
-                Ok(rows) => rows,
+            looks = views.until_looks(|looks| looks.iter().any(fresh)) => match looks {
+                Ok(looks) => looks,
                 Err(_) => return,
             },
         };
-        for row in rows.iter().filter(|r| lives(r)) {
-            if !watched.insert(row.run.clone()) {
-                continue;
-            }
+        let wanted: Vec<(String, String)> = looks
+            .iter()
+            .filter(|look| fresh(look))
+            .map(|(run, session, _)| (run.clone(), session.clone()))
+            .collect();
+        first = false;
+        for (run, session) in wanted {
+            watched.insert(run.clone());
             tokio::spawn(lost(
                 Arc::clone(&app),
                 Arc::clone(&runners),
                 Arc::clone(&clock),
-                row.session.clone(),
-                row.run.clone(),
+                session,
+                run,
             ));
         }
     }
@@ -89,16 +98,23 @@ async fn lost(
     if !matches!(waited, Ok(true)) {
         return;
     }
-    // One fact for each loss: a loss that comes after a start of the daemon is another one.
+    // One fact for each loss: a loss that comes after a start of the daemon is another one. A fact that fails is tried again, a few times.
     let id = format!("{run}/gone/{}", clock.now().since_epoch().as_nanos());
-    let sent = SessionClient::new(app)
-        .record_runner_gone(SessionRoot::of(Uuid::from_bytes(
-            worker_rules::session_root(&session),
-        )))
-        .run(run.clone())
-        .send(&id, std::time::Duration::from_secs(10))
-        .await;
-    if let Err(e) = sent {
-        eprintln!("lock watch: the loss of the runner of {run} could not be recorded: {e}");
+    for attempt in 1..=5u32 {
+        let sent = SessionClient::new(Arc::clone(&app))
+            .record_runner_gone(SessionRoot::of(Uuid::from_bytes(
+                worker_rules::session_root(&session),
+            )))
+            .run(run.clone())
+            .send(&id, std::time::Duration::from_secs(10))
+            .await;
+        match sent {
+            Ok(_) => return,
+            Err(e) => {
+                eprintln!("lock watch: the loss of the runner of {run} could not be recorded ({attempt}): {e}");
+                tokio::time::sleep(std::time::Duration::from_millis(500 * u64::from(attempt)))
+                    .await;
+            }
+        }
     }
 }

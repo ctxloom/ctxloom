@@ -10,8 +10,8 @@
 
 use session::domain::RunnerEndWhy;
 use session::domain::{
-    RecordNotSettled, RecordRunEnded, RunEnded, RunnerEndWanted, RunnerLost, SessionEnded,
-    SessionRoot, StartMade,
+    RecordNotSettled, RecordRunEnded, RecordRunnerGone, RunEnded, RunnerEndWanted, RunnerLost,
+    SessionEnded, SessionRoot, StartMade,
 };
 use words_v2::domain::{Ending, Kind};
 
@@ -63,7 +63,17 @@ impl DefaultRunnerProcesses {
         // else to tell the door that it is gone.
         let (keys, run) = (keys.clone(), start.run.clone());
         let exited = keys.clone();
-        keys.start(start, Box::new(move || exited.runner_gone(&run)))
+        let settles = start.settles;
+        keys.start(
+            start,
+            Box::new(move || {
+                if settles {
+                    exited.settler_gone(&run);
+                } else {
+                    exited.runner_gone(&run);
+                }
+            }),
+        )
     }
 }
 
@@ -90,6 +100,7 @@ impl RunnerProcesses for DefaultRunnerProcesses {
             session: launch.opening.name.clone(),
             run: launch.run.clone(),
             record: String::new(),
+            until: event.until.as_second(),
             directory: launch.opening.directory.clone(),
             settles: false,
         };
@@ -126,6 +137,7 @@ impl RunnerProcesses for DefaultRunnerProcesses {
             session: worker_rules::session_of(&event.run).to_owned(),
             run: event.run.clone(),
             record: String::new(),
+            until: event.until.as_second(),
             directory: String::new(),
             settles: true,
         };
@@ -196,18 +208,26 @@ impl RunnerProcesses for DefaultRunnerProcesses {
         event: &RunnerEndWanted,
         ctx: &ReactorContext,
     ) -> Result<Outputs<RunnerProcessesSends>, Bug> {
-        // Whatever lives and holds the lock of the run's session is ended, with all it started: a runner that hangs is ended before the
-        // next is started. Ending twice does nothing.
-        if let Some(keys) = &self.keys {
-            keys.end(worker_rules::session_of(&event.run), &event.run);
-        }
+        // Whatever lives and holds the lock of the run's session is ended, with all it started, and so is the process that was started for
+        // the run; a runner that hangs is ended before the next is started.
+        let came = match &self.keys {
+            Some(keys) => keys.end(worker_rules::session_of(&event.run), &event.run),
+            None => false,
+        };
+        let session = SessionRoot::of(ctx.source_root().clone());
         Ok(match event.why {
-            RunnerEndWhy::DidNotStart => Outputs::new().send_to(
-                SessionRoot::of(ctx.source_root().clone()),
-                never_came(&event.run, ctx.recorded_at()),
+            // A runner that never held the lock and never made a store never came: the run is over, as one that could not start.
+            RunnerEndWhy::DidNotStart if !came => {
+                Outputs::new().send_to(session, never_came(&event.run, ctx.recorded_at()))
+            }
+            // Every other end finds nobody, or ends what it found, and the lock is free: the runner is gone, and a runner that settles is
+            // started. No phase is left that only a start of the daemon gets out of.
+            _ => Outputs::new().send_to(
+                session,
+                RecordRunnerGone {
+                    run: event.run.clone(),
+                },
             ),
-            // The run is lost with its runner: the daemon's look at the lock says so, and a runner that settles is started then.
-            _ => Outputs::new(),
         })
     }
 

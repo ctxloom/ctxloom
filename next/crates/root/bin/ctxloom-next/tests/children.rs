@@ -76,7 +76,7 @@ impl Making for Fake {
             servers: vec![],
             place: Place::default(),
             waits: Waits {
-                start: 120,
+                start: 10,
                 stop: 10,
                 settle: 60,
                 first_retry: 1,
@@ -277,7 +277,7 @@ impl Rig {
 
     /// The process that holds the child's runner lock, by what it wrote of itself.
     fn runner(&self) -> Option<u32> {
-        held::holder(&*fs(), &self.places, &held::place_of(SESSION)).map(|(who, _)| who.pid)
+        held::holder(&*fs(), &self.places, &held::place_of(SESSION)).map(|h| h.who.pid)
     }
 
     /// How many times the agents were given the text, over all their lives.
@@ -832,5 +832,236 @@ async fn a_conversation_whose_file_is_not_there_is_not_resumed_a_new_one_is_star
         !args.contains(&"--resume".to_owned()),
         "a conversation that is not there is resumed: {args:?}"
     );
+    rig.end().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_runner_that_settles_and_is_lost_itself_is_noticed_and_another_settles() {
+    let rig = Rig::new("children-settler-killed").await;
+    rig.agent()
+        .configure(&json!({"held": true}))
+        .expect("planned");
+    rig.open_child().await;
+    rig.agent_did("turn-begun", 1).await;
+    rig.listed_as("working").await;
+    rig.run_started().await;
+    let (runner, agents) = (rig.runner().expect("a runner"), rig.agents());
+    // The first runner that settles is killed as it begins; its lock is free again, and nothing else tells.
+    worker_test_support::TestMoments::open(&Rig::home(&rig.dir))
+        .expect("moments")
+        .kill("runner-settling")
+        .expect("the kill is set");
+    kill(runner);
+    assert!(gone(agents[0]).await, "the agent was left");
+    rig.agent_did("start", 2).await;
+    let events = rig.session_events().await;
+    let lost = events
+        .iter()
+        .filter(|e| matches!(e, SessionEvent::RunnerLost(_)))
+        .count();
+    assert_eq!(
+        lost, 2,
+        "the loss of the settling runner is told: {events:?}"
+    );
+    assert_eq!(ends(&events), vec![Ending::RunnerLost], "{events:?}");
+    rig.end().await;
+}
+
+/// A runner that is killed after its agent started and before the run was told to the daemon: the agent is left, and nobody has said the
+/// run runs. When the time of the start is over, the daemon finds that a runner of the run came, and has it settled: the agent that was
+/// left is ended before another starts, and the message is given to that one, once.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_runner_killed_after_its_agent_started_is_settled_when_its_time_is_over_and_no_two_agents_live(
+) {
+    let rig = Rig::new("children-killed-in-start").await;
+    rig.agent()
+        .configure(&json!({"held": true}))
+        .expect("planned");
+    worker_test_support::TestMoments::open(&Rig::home(&rig.dir))
+        .expect("moments")
+        .kill("hand-over-before-write")
+        .expect("the kill is set");
+    rig.open_child().await;
+    rig.agent_did("start", 1).await;
+    let first = rig.agents();
+    assert!(
+        gone(first[0]).await,
+        "the agent was left beside its successor"
+    );
+    rig.agent_did("start", 2).await;
+    rig.agent_did("turn-begun", 1).await;
+    assert_eq!(rig.given("words of first"), 1, "nothing is given twice");
+    let live = rig.agents().into_iter().filter(|pid| alive(*pid)).count();
+    assert_eq!(live, 1, "one agent for the session");
+    rig.end().await;
+}
+
+/// A runner for a later run that waits for the lock of the run before leaves when its time is over, and one whose record is gone leaves
+/// at once: neither takes the lock of a run that is over.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_runner_that_waits_for_the_lock_leaves_when_its_time_is_over_and_one_without_a_record_leaves_at_once(
+) {
+    use worker_ports::RunnerLock as _;
+    let rig = Rig::new("children-late-runner").await;
+    let worker = held::place_of(SESSION);
+    std::fs::create_dir_all(rig.places.worker_dir(&worker).expect("a place")).expect("made");
+    // Somebody else holds the lock: the run before.
+    let locks = worker_host::FileLocks::new(rig.places.clone(), fs());
+    let _held = locks.take(&worker).expect("the lock");
+    let record = rig.dir.path().join("a.door");
+    std::fs::write(&record, "x").expect("a record");
+    let clock = worker_test_support::SharedClock::open(&Rig::home(&rig.dir)).expect("clock");
+    use worker_ports::Clock as _;
+    let until = i64::try_from(clock.now().since_epoch().as_secs()).expect("seconds") + 10;
+    let runner = |record: &std::path::Path, until: i64| {
+        std::process::Command::new(PROGRAM)
+            .args(["session-runner", SESSION, "brisk-copper-moth.1.2"])
+            .arg(rig.dir.path().join("work"))
+            .arg("--data")
+            .arg(rig.dir.path().join("data"))
+            .arg("--record")
+            .arg(record)
+            .args(["--child", "--until", &until.to_string()])
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .env("HOME", rig.dir.path())
+            .env(TEST_HOME_VARIABLE, Rig::home(&rig.dir))
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(
+                std::fs::File::create(rig.dir.path().join(format!("late-{until}.log")))
+                    .expect("a log"),
+            )
+            .spawn()
+            .expect("the runner starts")
+    };
+    // Its time is over: the test moves the clock, and nothing sleeps.
+    let mut late = runner(&record, until);
+    let home = Rig::home(&rig.dir);
+    tokio::task::spawn_blocking(move || {
+        let clock = worker_test_support::SharedClock::open(&home).expect("clock");
+        clock.wait_for_sleepers(1).expect("a sleeper");
+        clock.advance(Duration::from_secs(20)).expect("advanced");
+    })
+    .await
+    .expect("joined");
+    let status = tokio::task::spawn_blocking(move || late.wait().expect("waited"))
+        .await
+        .expect("joined");
+    assert!(
+        status.success(),
+        "{status:?}: {}",
+        std::fs::read_to_string(rig.dir.path().join(format!("late-{until}.log")))
+            .unwrap_or_default()
+    );
+    // Its record is gone: it leaves without waiting.
+    let mut gone_record = runner(&rig.dir.path().join("missing.door"), until + 1000);
+    let status = tokio::task::spawn_blocking(move || gone_record.wait().expect("waited"))
+        .await
+        .expect("joined");
+    assert!(status.success(), "{status:?}");
+    drop(_held);
+    rig.end().await;
+}
+
+/// A runner may say, of its own session, that the agent that was left cannot be ended (`RecordNotSettled`): the door lets it through, and
+/// the session gives the run up with where the old agent runs.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_runner_that_cannot_end_the_old_agent_says_so_to_its_own_session() {
+    use runner_wire_grpc::GrpcReports;
+    use session::domain::{SessionClient, SessionRoot};
+    let rig = Rig::new("children-not-settled").await;
+    rig.agent()
+        .configure(&json!({"held": true}))
+        .expect("planned");
+    rig.open_child().await;
+    rig.agent_did("turn-begun", 1).await;
+    rig.listed_as("working").await;
+    rig.run_started().await;
+    // The settling runner is held where it begins, so that the session is settling when the fact comes.
+    worker_test_support::TestMoments::open(&Rig::home(&rig.dir))
+        .expect("moments")
+        .hold("runner-settling")
+        .expect("the hold is set");
+    let runner = rig.runner().expect("a runner");
+    kill(runner);
+    worker_test_support::TestMoments::open(&Rig::home(&rig.dir))
+        .expect("moments")
+        .wait_held("runner-settling", 1)
+        .expect("a settling runner is held");
+    let told = SessionClient::new(GrpcReports::for_session(
+        fs(),
+        rig.places.run_door("brisk-copper-moth.1.1"),
+        SESSION,
+    ))
+    .record_not_settled(SessionRoot::of(Uuid::from_bytes(
+        worker_rules::session_root(SESSION),
+    )))
+    .run("brisk-copper-moth.1.1")
+    .r#where("process 1 on this machine")
+    .send("not-settled", LIMIT)
+    .await;
+    assert!(told.is_ok(), "{told:?}");
+    let events = rig.session_events().await;
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, SessionEvent::SessionGivenUp(g) if g.r#where == "process 1 on this machine")),
+        "{events:?}"
+    );
+    rig.end().await;
+}
+
+/// A store that cannot be opened is no reason to say nothing: the settling runner tells the end of the run, and that the store is
+/// damaged.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_store_that_cannot_be_opened_is_told_as_damaged_with_the_end_of_the_run() {
+    let mut rig = Rig::new("children-damaged").await;
+    rig.agent()
+        .configure(&json!({"held": true}))
+        .expect("planned");
+    rig.open_child().await;
+    rig.agent_did("turn-begun", 1).await;
+    rig.listed_as("working").await;
+    rig.run_started().await;
+    let runner = rig.runner().expect("a runner");
+    if let Some(core) = rig.core.take() {
+        core.shutdown(Duration::ZERO).await;
+    }
+    kill(runner);
+    assert!(gone(runner).await);
+    let store = rig
+        .places
+        .run_store(&held::place_of(SESSION), "brisk-copper-moth.1.1")
+        .expect("the store");
+    for file in [
+        store.clone(),
+        store.with_extension("db-wal"),
+        store.with_extension("db-shm"),
+    ] {
+        let _ = std::fs::remove_file(file);
+    }
+    std::fs::write(
+        &store,
+        b"this is not a database, and it is long enough to be a header of one",
+    )
+    .expect("spoiled");
+    rig.core = Some(Rig::start_core(&rig.dir, &rig.places).await);
+    let damaged = tokio::time::timeout(BACKSTOP, async {
+        loop {
+            let events = rig.session_events().await;
+            if let Some(ended) = events.iter().find_map(|e| match e {
+                SessionEvent::RunEnded(ended) => Some(ended.clone()),
+                _ => None,
+            }) {
+                return ended;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    })
+    .await
+    .expect("the end is told");
+    assert!(damaged.store_damaged, "{damaged:?}");
+    assert!(!damaged.unreadable.is_empty(), "{damaged:?}");
     rig.end().await;
 }

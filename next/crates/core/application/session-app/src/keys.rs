@@ -10,6 +10,9 @@ pub trait TakesBack: Send + Sync {
     fn make(&self, session: &str, run: &str) -> Result<String, String>;
     /// The process that was started for `run` has exited: the key of a run that has ended goes with its last runner.
     fn runner_gone(&self, run: &str);
+    /// The runner that settled `run` has exited: as above, and if the run has not ended and nobody holds the lock, that runner was lost
+    /// too, which is told as a fact. (The loss of any other runner is told by the daemon's look at the lock, once.)
+    fn settler_gone(&self, run: &str);
     /// The run has ended: its key names it still, for what its runner has to deliver, and goes when the runner has.
     fn take_back(&self, run: &str);
     /// Every run of the session has its key taken back.
@@ -34,8 +37,8 @@ impl RunKeys {
         self.1.start(start, exited)
     }
 
-    pub(crate) fn end(&self, session: &str, run: &str) {
-        self.1.end(session, run);
+    pub(crate) fn end(&self, session: &str, run: &str) -> bool {
+        self.1.end(session, run)
     }
 
     pub(crate) fn make(&self, session: &str, run: &str) -> Result<String, String> {
@@ -44,6 +47,10 @@ impl RunKeys {
 
     pub(crate) fn runner_gone(&self, run: &str) {
         self.0.runner_gone(run);
+    }
+
+    pub(crate) fn settler_gone(&self, run: &str) {
+        self.0.settler_gone(run);
     }
 
     pub(crate) fn take_back(&self, run: &str) {

@@ -1,26 +1,29 @@
 //! The host's part of the reactor `runner-processes`: a runner is `ctxloom-next session-runner SESSION RUN DIRECTORY` in a process of its
 //! own, started beside the daemon where its placement puts it (a scope of its own, so that ending the daemon's ends no runner), and ended
-//! by what it wrote beside its lock. The key is in the file the daemon wrote for the run, which the runner reads: it is in no argument and
-//! no variable. The login comes by the names that the program's adapter allows, as the spawner has them.
+//! by what it wrote beside its lock and by what was started. The key is in the file the daemon wrote for the run, whose path the runner
+//! is given: it is in no argument and no variable. The login comes by the names that the program's adapter allows, as the spawner has them.
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use file_system::Fs;
 use session_app::{RunnerStart, Runners};
-use worker_host::{HostEnding, Places, RunnerSpawner};
-use worker_ports::{Ending as _, RunnerLock as _};
+use worker_host::{FileLocks, HostEnding, Places, RunnerSpawner};
+use worker_ports::{Ending as _, Process, RunnerLock as _};
 
 use crate::held;
 
 /// What a process that does not go is given to go before it is ended by force.
 const GRACE: Duration = Duration::from_secs(5);
 
-/// Starts and ends the runners of this machine.
+/// Starts and ends the runners of this machine. What it holds is the processes that it started and that have not exited, by their runs:
+/// the one that holds a process does everything with it.
 pub struct HostRunners {
     spawner: RunnerSpawner,
     places: Places,
     fs: Arc<dyn Fs>,
+    started: Arc<Mutex<HashMap<String, Process>>>,
 }
 
 impl HostRunners {
@@ -30,7 +33,12 @@ impl HostRunners {
             spawner,
             places,
             fs,
+            started: Arc::default(),
         }
+    }
+
+    fn locks(&self) -> FileLocks {
+        FileLocks::new(self.places.clone(), Arc::clone(&self.fs))
     }
 }
 
@@ -55,39 +63,90 @@ impl Runners for HostRunners {
             start.record.clone(),
             "--child".to_owned(),
         ];
+        if start.until > 0 {
+            args.push("--until".to_owned());
+            args.push(start.until.to_string());
+        }
         if start.settles {
             args.push("--settle".to_owned());
         }
-        // The process is the daemon's child until it exits: the spawner reaps it, so that no zombie stays behind.
         let spawned = self
             .spawner
             .spawn_with(&worker, &args)
             .map_err(|e| e.to_string())?;
+        // The process is known by its number and its start time, never by its number alone.
+        if let Ok(who) = HostEnding::new(Arc::clone(&self.fs)).identify(spawned.pid()) {
+            self.started
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .insert(start.run.clone(), who);
+        }
         // A thread that waits for the exit, as the spawner's own does: what the daemon has to do when the process is gone is done then.
+        let (started, run) = (Arc::clone(&self.started), start.run.clone());
         std::thread::spawn(move || {
             let _ = spawned.wait();
+            started
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .remove(&run);
             exited();
         });
         Ok(())
     }
 
-    fn wait_until_free(&self, session: &str) -> bool {
-        worker_host::FileLocks::new(self.places.clone(), Arc::clone(&self.fs))
-            .wait_until_free(&held::place_of(session))
-            .is_ok()
+    /// By what the holder of the lock wrote of itself (believed only with the lock held and in the boot it was written in, and only for
+    /// the process that has that number and start time), and by what was started for the run. It begins and returns: ending takes the
+    /// time that a process is given to go.
+    fn end(&self, session: &str, run: &str) -> bool {
+        let worker = held::place_of(session);
+        let holder = held::holder(&*self.fs, &self.places, &worker);
+        let made_a_store = self
+            .places
+            .run_store(&worker, run)
+            .is_ok_and(|file| self.fs.exists(&file).unwrap_or(false));
+        let came = made_a_store || holder.as_ref().is_some_and(|h| h.run == run);
+        let mut who: Vec<Process> = Vec::new();
+        if let Some(holder) = holder {
+            let held_now = self.locks().is_held(&worker).unwrap_or(false);
+            if held_now && holder.boot == held::boot_of(&*self.fs) {
+                who.push(holder.who);
+            }
+        }
+        if let Some(started) = self
+            .started
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(run)
+        {
+            if !who.iter().any(|p| p.pid == started.pid) {
+                who.push(started.clone());
+            }
+        }
+        let (fs, run) = (Arc::clone(&self.fs), run.to_owned());
+        // A thread of its own: a process is given its time to go, and nothing behind this waits for it.
+        std::thread::spawn(move || {
+            for process in who {
+                if let Err(e) = HostEnding::new(Arc::clone(&fs)).end(&process, GRACE) {
+                    eprintln!("runner-processes: the runner of {run} could not be ended: {e}");
+                }
+            }
+        });
+        came
     }
 
-    /// By what the holder of the lock wrote of itself, and only for the process that has that number and start time. It begins and
-    /// returns: ending takes the time that the process is given to go.
-    fn end(&self, session: &str, _run: &str) {
+    fn lock_is_free(&self, session: &str) -> bool {
+        self.locks()
+            .is_held(&held::place_of(session))
+            .is_ok_and(|held| !held)
+    }
+
+    /// A lock file that is not there says nothing of a runner: it is not taken for a runner that is gone.
+    fn wait_until_free(&self, session: &str) -> bool {
         let worker = held::place_of(session);
-        let Some((who, _)) = held::holder(&*self.fs, &self.places, &worker) else {
-            return;
-        };
-        let fs = Arc::clone(&self.fs);
-        // A thread of its own: the process is given its time to go, and nothing behind this waits for it.
-        std::thread::spawn(move || {
-            let _ = HostEnding::new(fs).end(&who, GRACE);
-        });
+        let there = self
+            .places
+            .runner_lock(&worker)
+            .is_ok_and(|file| self.fs.exists(&file).unwrap_or(false));
+        there && self.locks().wait_until_free(&worker).is_ok()
     }
 }

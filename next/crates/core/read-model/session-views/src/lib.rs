@@ -26,7 +26,7 @@ pub const INBOX: &str = "inbox";
 /// Every projector that the runners' applications call by name over the runners' door.
 pub const NAMES: [&str; 3] = [LIST, TRANSCRIPT, INBOX];
 
-const TABLES: [&str; 7] = [
+const TABLES: [&str; 8] = [
     "CREATE TABLE IF NOT EXISTS new_workers (name TEXT PRIMARY KEY, role TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL DEFAULT '', \
      orchestrator TEXT NOT NULL DEFAULT '', title TEXT NOT NULL DEFAULT '', state TEXT NOT NULL DEFAULT 'resting', \
      why TEXT NOT NULL DEFAULT '', session INTEGER NOT NULL DEFAULT 0, waits INTEGER NOT NULL DEFAULT 0, accepted INTEGER NOT NULL DEFAULT 0, directory TEXT NOT NULL DEFAULT '', seq INTEGER NOT NULL DEFAULT -1)",
@@ -41,6 +41,7 @@ const TABLES: [&str; 7] = [
      until INTEGER NOT NULL, UNIQUE (root, seq))",
     "CREATE TABLE IF NOT EXISTS new_inbox_marks (name TEXT PRIMARY KEY, how TEXT NOT NULL, at INTEGER NOT NULL)",
     "CREATE TABLE IF NOT EXISTS new_inbox_runs (root BLOB PRIMARY KEY, run TEXT NOT NULL, session TEXT NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS new_looks (run TEXT PRIMARY KEY, session TEXT NOT NULL, phase TEXT NOT NULL, seq INTEGER NOT NULL)",
 ];
 
 /// One worker in the list: who there is, whose child, why it rests, which session is the present one, and how many messages wait.
@@ -278,6 +279,78 @@ impl Views {
             .bind(c)
             .bind(d)
             .bind(directory)
+            .execute(&self.pool)
+            .await?;
+        self.changed();
+        Ok(())
+    }
+
+    /// The runs that the daemon looks at: those that the session has as running, ending or settling, with the phase. A run that is over, or
+    /// whose session is, is not here. The daemon's look at the runners' locks is made from this list, and from no other.
+    pub async fn looks(&self) -> Result<Vec<(String, String, String)>, sqlx::Error> {
+        let rows = sqlx::query("SELECT run, session, phase FROM new_looks ORDER BY run")
+            .fetch_all(&self.pool)
+            .await?;
+        Ok(rows
+            .iter()
+            .map(|r| (r.get("run"), r.get("session"), r.get("phase")))
+            .collect())
+    }
+
+    /// Returns once the runs that are looked at hold what `holds` asks of them: now, or when a run is looked at or is not any more.
+    pub async fn until_looks(
+        &self,
+        mut holds: impl FnMut(&[(String, String, String)]) -> bool,
+    ) -> Result<Vec<(String, String, String)>, sqlx::Error> {
+        let mut changed = self.changes.subscribe();
+        loop {
+            let looks = self.looks().await?;
+            if holds(&looks) {
+                return Ok(looks);
+            }
+            if changed.changed().await.is_err() {
+                return Ok(looks);
+            }
+        }
+    }
+
+    pub(crate) async fn look_is(
+        &self,
+        run: &str,
+        phase: &str,
+        seq: i64,
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            "INSERT OR IGNORE INTO new_looks (run, session, phase, seq) VALUES (?1, ?2, ?3, ?4)",
+        )
+        .bind(run)
+        .bind(worker_rules::session_of(run))
+        .bind(phase)
+        .bind(seq)
+        .execute(&self.pool)
+        .await?;
+        sqlx::query("UPDATE new_looks SET phase = ?2, seq = ?3 WHERE run = ?1 AND seq < ?3")
+            .bind(run)
+            .bind(phase)
+            .bind(seq)
+            .execute(&self.pool)
+            .await?;
+        self.changed();
+        Ok(())
+    }
+
+    pub(crate) async fn look_over(&self, run: &str, _seq: i64) -> Result<(), sqlx::Error> {
+        sqlx::query("DELETE FROM new_looks WHERE run = ?1")
+            .bind(run)
+            .execute(&self.pool)
+            .await?;
+        self.changed();
+        Ok(())
+    }
+
+    pub(crate) async fn looks_over_session(&self, session: &str) -> Result<(), sqlx::Error> {
+        sqlx::query("DELETE FROM new_looks WHERE session = ?1")
+            .bind(session)
             .execute(&self.pool)
             .await?;
         self.changed();

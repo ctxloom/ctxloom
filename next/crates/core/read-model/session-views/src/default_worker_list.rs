@@ -1,6 +1,9 @@
 //! The list of the sessions, from the session's own events: one row for each session, moved on by a later event only.
 
-use session::domain::{SessionEnded, SessionOpened, StartMade, StartRefused};
+use session::domain::{
+    RunEnded, RunStarted, RunnerEndWanted, RunnerLost, SessionEnded, SessionOpened, StartMade,
+    StartRefused,
+};
 use worker_v2::domain::{
     MessageAccepted, MessagesPassedOn, SessionWanted, StoreDamaged, StoreSetAside, WorkerClosed,
     WorkerHalted, WorkerOpened, WorkerResumed, WorkerSetUp, WorkerStopped, WorktreeMade,
@@ -26,6 +29,19 @@ fn failed(why: &angzarr_store_sqlite::sqlx::Error) -> Bug {
 
 fn sequence(ctx: &ProjectionContext) -> i64 {
     i64::try_from(ctx.sequence()).unwrap_or(i64::MAX)
+}
+
+impl DefaultWorkerList {
+    async fn look(&self, run: &str, phase: &str, ctx: &ProjectionContext) -> Result<(), Bug> {
+        let views = self
+            .views
+            .as_ref()
+            .ok_or_else(|| Bug::new("session-views-without-views"))?;
+        views
+            .look_is(run, phase, sequence(ctx))
+            .await
+            .map_err(|why| failed(&why))
+    }
 }
 
 impl WorkerList for DefaultWorkerList {
@@ -78,6 +94,34 @@ impl WorkerList for DefaultWorkerList {
             .map_err(|why| failed(&why))
     }
 
+    /// The runs whose runners the daemon looks at, by the session's phase: running, ending, settling.
+    async fn run_started(&mut self, e: &RunStarted, ctx: &ProjectionContext) -> Result<(), Bug> {
+        self.look(&e.run, "running", ctx).await
+    }
+
+    async fn runner_end_wanted(
+        &mut self,
+        e: &RunnerEndWanted,
+        ctx: &ProjectionContext,
+    ) -> Result<(), Bug> {
+        self.look(&e.run, "ending", ctx).await
+    }
+
+    async fn runner_lost(&mut self, e: &RunnerLost, ctx: &ProjectionContext) -> Result<(), Bug> {
+        self.look(&e.run, "settling", ctx).await
+    }
+
+    async fn run_ended(&mut self, e: &RunEnded, ctx: &ProjectionContext) -> Result<(), Bug> {
+        let views = self
+            .views
+            .as_ref()
+            .ok_or_else(|| Bug::new("session-views-without-views"))?;
+        views
+            .look_over(&e.run, sequence(ctx))
+            .await
+            .map_err(|why| failed(&why))
+    }
+
     async fn session_ended(
         &mut self,
         e: &SessionEnded,
@@ -87,6 +131,10 @@ impl WorkerList for DefaultWorkerList {
             .views
             .as_ref()
             .ok_or_else(|| Bug::new("session-views-without-views"))?;
+        views
+            .looks_over_session(&e.session)
+            .await
+            .map_err(|why| failed(&why))?;
         views
             .session_is(&e.session, sequence(ctx), ("ended", "", ""))
             .await

@@ -22,7 +22,8 @@ fn a_runner_writes_who_it_is_and_which_run_it_serves_and_it_is_read_back() {
     let worker = WorkerName::from("brisk-copper-moth_1");
     std::fs::create_dir_all(places.worker_dir(&worker).unwrap()).unwrap();
     record(&fs(), &places, &worker, "brisk-copper-moth.1.1").unwrap();
-    let (who, run) = holder(&*fs(), &places, &worker).expect("a record");
+    let Holder { who, run, boot } = holder(&*fs(), &places, &worker).expect("a record");
+    assert_eq!(boot, boot_of(&*fs()), "written in this boot");
     assert_eq!(who.pid, std::process::id());
     assert_eq!(run, "brisk-copper-moth.1.1");
     assert_eq!(

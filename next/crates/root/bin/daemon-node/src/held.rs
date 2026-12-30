@@ -29,13 +29,28 @@ pub fn record(
         .map_err(std::io::Error::other)?;
     fs.write_atomic(
         &file,
-        format!("{}\n{}\n{run}\n", me.pid, me.started).as_bytes(),
+        format!("{}\n{}\n{run}\n{}\n", me.pid, me.started, boot_of(&**fs)).as_bytes(),
         file_system::Perms::Exact(os::Mode::PRIVATE_FILE),
     )
 }
 
-/// The process that wrote itself as the holder of the lock of `worker`, and the run it serves; none for no record or a damaged one.
-pub fn holder(fs: &dyn Fs, places: &Places, worker: &WorkerName) -> Option<(Process, String)> {
+/// The boot of this machine, which a number and a start time in ticks since boot do not tell apart from a stranger's after a reboot.
+pub fn boot_of(fs: &dyn Fs) -> String {
+    fs.read_to_string(std::path::Path::new("/proc/sys/kernel/random/boot_id"))
+        .map(|id| id.trim().to_owned())
+        .unwrap_or_default()
+}
+
+/// What a runner wrote of itself: its process, the run it serves, and the boot it wrote it in.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Holder {
+    pub who: Process,
+    pub run: String,
+    pub boot: String,
+}
+
+/// The process that wrote itself as the holder of the lock of `worker`; none for no record or a damaged one.
+pub fn holder(fs: &dyn Fs, places: &Places, worker: &WorkerName) -> Option<Holder> {
     let text = fs
         .read_to_string(&places.runner_process(worker).ok()?)
         .ok()?;
@@ -43,14 +58,16 @@ pub fn holder(fs: &dyn Fs, places: &Places, worker: &WorkerName) -> Option<(Proc
     let pid = lines.next()?.parse().ok()?;
     let started = lines.next()?.to_owned();
     let run = lines.next()?.to_owned();
-    Some((
-        Process {
+    let boot = lines.next().unwrap_or_default().to_owned();
+    Some(Holder {
+        who: Process {
             pid,
             started,
             place: String::new(),
         },
         run,
-    ))
+        boot,
+    })
 }
 
 #[cfg(test)]

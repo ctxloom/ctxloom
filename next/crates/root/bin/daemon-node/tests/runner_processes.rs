@@ -63,6 +63,8 @@ struct Asked {
     calls: Mutex<Vec<String>>,
     fails: Mutex<Option<String>>,
     told: tokio::sync::Notify,
+    /// What the host says of a run that is ended: whether a runner of it ever came.
+    came: std::sync::atomic::AtomicBool,
 }
 
 impl Asked {
@@ -108,12 +110,13 @@ impl Runners for Asked {
         }
     }
 
-    fn end(&self, session: &str, run: &str) {
+    fn end(&self, session: &str, run: &str) -> bool {
         self.calls
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .push(format!("end {session} {run}"));
         self.told.notify_waiters();
+        self.came.load(std::sync::atomic::Ordering::SeqCst)
     }
 }
 
@@ -125,6 +128,7 @@ impl session_app::TakesBack for NoKeys {
         Ok(String::new())
     }
     fn runner_gone(&self, _: &str) {}
+    fn settler_gone(&self, _: &str) {}
     fn take_back(&self, _: &str) {}
     fn take_back_session(&self, _: &str) {}
 }
@@ -332,7 +336,7 @@ async fn a_run_that_is_lost_has_a_runner_started_that_settles_it() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_runner_that_does_not_stop_is_ended_by_its_session_and_the_run_is_not_ended_here() {
+async fn a_runner_that_does_not_stop_is_ended_by_its_session_and_the_loss_of_it_is_told() {
     let dir = TestDir::new("runner-processes-end");
     let host = Arc::new(Asked::default());
     let core = core(&dir, Arc::clone(&host)).await;
@@ -354,8 +358,8 @@ async fn a_runner_that_does_not_stop_is_ended_by_its_session_and_the_run_is_not_
         };
         let sent = ended_by(&reactor, &wanted).await;
         assert!(
-            sent,
-            "{why:?}: nothing is recorded: the loss of the runner is"
+            !sent,
+            "{why:?}: the runner is gone, and the session is told so: a runner that settles is started then"
         );
     }
     assert_eq!(
@@ -389,4 +393,59 @@ async fn ended_by(
         .await
         .expect("handled")
         .is_empty()
+}
+
+/// What the reactor sends for the wish to end, as the names of the facts.
+async fn sent_for(
+    reactor: &session_app::default_runner_processes::DefaultRunnerProcesses,
+    wanted: &session::domain::RunnerEndWanted,
+) -> String {
+    use session_app::domain::{PolicyContext, ReactorContext, RunnerProcesses as _};
+    let context = ReactorContext::new(
+        PolicyContext::of(
+            EventRef {
+                stream: Some(Cover::default()),
+                sequence: Some(angzarr_embedded::v1::Sequence { sequence: 1 }),
+            },
+            EventMeta::default(),
+        ),
+        Uuid::default(),
+    );
+    let outputs = reactor
+        .runner_end_wanted(wanted, &context)
+        .await
+        .expect("handled")
+        .into_outputs()
+        .expect("outputs");
+    format!("{outputs:?}")
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_that_did_not_come_in_time_is_never_come_only_if_no_runner_ever_held_the_lock_or_made_a_store(
+) {
+    use std::sync::atomic::Ordering;
+    let dir = TestDir::new("runner-processes-never");
+    let host = Arc::new(Asked::default());
+    let core = core(&dir, Arc::clone(&host)).await;
+    let reactor = session_app::default_runner_processes::DefaultRunnerProcesses {
+        keys: Some(session_app::RunKeys::new(
+            Arc::new(NoKeys),
+            Arc::clone(&host) as Arc<dyn Runners>,
+        )),
+    };
+    let wanted = session::domain::RunnerEndWanted {
+        run: "brisk-copper-moth.1.1".to_owned(),
+        why: session::domain::RunnerEndWhy::DidNotStart,
+    };
+    let (never, came) = {
+        host.came.store(false, Ordering::SeqCst);
+        let never = sent_for(&reactor, &wanted).await;
+        host.came.store(true, Ordering::SeqCst);
+        (never, sent_for(&reactor, &wanted).await)
+    };
+    // Both send one fact; what differs is which: the first ends the run as one that never came (the session's fold has it end), the
+    // second says the runner is gone and a runner settles the run, which a process that came may have left an agent of.
+    assert!(never.contains("RecordRunEnded"), "{never}");
+    assert!(came.contains("RecordRunnerGone"), "{came}");
+    core.shutdown(Duration::ZERO).await;
 }

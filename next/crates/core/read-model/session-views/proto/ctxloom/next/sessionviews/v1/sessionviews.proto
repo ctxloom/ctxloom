@@ -18,6 +18,10 @@ message WorkerList {
     ctxloom.next.session.v1.StartRefused start_refused = 2;
     ctxloom.next.session.v1.StartMade start_made = 4;
     ctxloom.next.session.v1.SessionEnded session_ended = 3;
+    ctxloom.next.session.v1.RunStarted run_started = 30;
+    ctxloom.next.session.v1.RunnerEndWanted runner_end_wanted = 31;
+    ctxloom.next.session.v1.RunnerLost runner_lost = 32;
+    ctxloom.next.session.v1.RunEnded run_ended = 33;
     ctxloom.next.worker.v2.WorkerOpened worker_opened = 10;
     ctxloom.next.worker.v2.SessionWanted session_wanted = 11;
     ctxloom.next.worker.v2.MessageAccepted message_accepted = 12;

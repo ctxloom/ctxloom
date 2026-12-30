@@ -33,6 +33,7 @@ use angzarr_store_sqlite::{connect, SqliteStore};
 use run_app::default_agent_driver::DefaultAgentDriver;
 use run_app::{Desk, Driving, Facts, Held, Reading, Setting};
 use run_v2::default_run::DefaultRun;
+use session::domain::{SessionClient, SessionRoot};
 use run_v2::domain::{
     BeginRun, EndRun, PostMessage, RecordAskAnswered, RunClient, RunEvent, RunRoot, StopRun,
 };
@@ -60,6 +61,8 @@ pub const ASK_WAIT: Duration = Duration::from_secs(300);
 const GRACE: Duration = Duration::from_secs(10);
 /// What an agent of a runner that was lost is given to go.
 const LEFTOVER_GRACE: Duration = Duration::from_secs(10);
+/// Reached when a runner that settles a run begins: a test kills or holds it here.
+pub const SETTLING: worker_ports::Moment = worker_ports::Moment::new("runner-settling");
 /// How long a call to the daemon's session is given.
 const SESSION_WITHIN: Duration = Duration::from_secs(10);
 /// How long a call to the run's own application is given.
@@ -92,6 +95,9 @@ pub struct Params {
     /// Told that the run is lost: it begins nothing, ends an agent that was left, and records the end of the run, also of one that never
     /// began.
     pub settles: bool,
+    /// Until when this start is waited for, in whole seconds of ctxloom's clock: a runner that is late leaves, and one that waits for the
+    /// lock of the run before waits no longer. `0`: no time is named.
+    pub until: i64,
 }
 
 impl Params {
@@ -106,6 +112,7 @@ impl Params {
             tell_within: TELL_WITHIN,
             child: false,
             settles: false,
+            until: 0,
         }
     }
 
@@ -134,6 +141,13 @@ impl Params {
         } else {
             self
         }
+    }
+
+    /// The start's time is over at `until` (seconds of ctxloom's clock).
+    #[must_use]
+    pub fn until(mut self, until: i64) -> Params {
+        self.until = until;
+        self
     }
 
     /// The runner that settles a run that was lost.
@@ -618,30 +632,142 @@ fn turn_running(events: &[RunEvent]) -> bool {
         .unwrap_or(false)
 }
 
+/// What came of ending what an earlier runner left.
+enum Left {
+    /// Nothing is left of it.
+    Ended,
+    /// The old agent still runs and cannot be ended: where it runs.
+    Runs(String),
+}
+
+/// Ends the agent that an earlier runner of this worker left, with all it started.
+fn end_left(host: &Host<'_>, params: &Params) -> Result<Left, Failure> {
+    let worker = params.worker();
+    let home = host.places.worker_home(&worker).map_err(boxed)?;
+    match leftovers(host).end_all(&home, LEFTOVER_GRACE) {
+        Ok(_) => Ok(Left::Ended),
+        Err(worker_runner::Leftover::CannotEnd(cannot)) => Ok(Left::Runs(format!(
+            "process {} on this machine: {}",
+            cannot.pid, cannot.ext_err_txt
+        ))),
+        Err(other) => Err(failed("the agent of the runner before", other)),
+    }
+}
+
+/// What the runner says to the session, over the record of its run: the facts that the page lets it say of its own session.
+fn session_client(host: &Host<'_>, params: &Params) -> SessionClient {
+    SessionClient::new(GrpcReports::for_session(
+        Arc::clone(&host.fs),
+        params.record.clone(),
+        params.session.clone(),
+    ))
+}
+
+fn session_root(params: &Params) -> SessionRoot {
+    SessionRoot::of(Uuid::from_bytes(worker_rules::session_root(
+        &params.session,
+    )))
+}
+
+/// The old agent cannot be ended: the session is told so, and nothing starts before the person has resumed and it has gone.
+async fn tell_not_settled(host: &Host<'_>, params: &Params, place: String) {
+    let told = session_client(host, params)
+        .record_not_settled(session_root(params))
+        .run(params.run.clone())
+        .r#where(place.clone())
+        .send(&format!("{}/not-settled", params.run), SESSION_WITHIN)
+        .await;
+    if let Err(e) = told {
+        eprintln!(
+            "the runner could not tell that {} cannot be settled ({place}): {e}",
+            params.run
+        );
+    }
+}
+
+/// The run's store cannot be opened: the end of the run is told all the same, with the damage and what cannot be read.
+async fn tell_damaged(host: &Host<'_>, params: &Params, why: &str) {
+    let told = session_client(host, params)
+        .record_run_ended(session_root(params))
+        .run(params.run.clone())
+        .how(Ending::RunnerLost)
+        .code(0)
+        .signal(0)
+        .goes_on_as(String::new())
+        .store_damaged(true)
+        .unreadable(why.to_owned())
+        .limit_until(angzarr_embedded::Timestamp::UNIX_EPOCH)
+        .differs(Vec::new())
+        .unanswered(Vec::new())
+        .cut_on_purpose(false)
+        .turn_completed(false)
+        .turn_cut(false)
+        .when(run_app::timestamp(host.seams.clock.now()))
+        .send(&format!("{}/damaged", params.run), SESSION_WITHIN)
+        .await;
+    if let Err(e) = told {
+        eprintln!(
+            "the runner could not tell that the store of {} is damaged: {e}",
+            params.run
+        );
+    }
+}
+
+fn nothing_to_do() -> Done {
+    Done {
+        events: Vec::new(),
+        refused: None,
+        reasons: Vec::new(),
+        signalled: None,
+        told: true,
+    }
+}
+
 /// A run that was begun and has not ended, found by a runner that did not begin it: its agent may still run, and is ended, with all it
-/// started, first; the turn that it had is cut; the run is lost.
+/// started, first; the turn that it had is cut; the run is lost. `Left::Runs` if the agent cannot be ended.
 async fn settle_lost(
     host: &Host<'_>,
     params: &Params,
     facts: &Facts,
     earlier: &[RunEvent],
-) -> Result<(), Failure> {
-    let worker = params.worker();
-    let home = host.places.worker_home(&worker).map_err(boxed)?;
-    leftovers(host)
-        .end_all(&home, LEFTOVER_GRACE)
-        .map_err(|e| match e {
-            worker_runner::Leftover::CannotEnd(cannot) => boxed(NextError::OldAgentRuns {
-                worker: params.session.clone(),
-                place: format!("process {} on this machine", cannot.pid),
-                why: cannot.ext_err_txt,
-            }),
-            other => failed("the agent of the runner before", other),
-        })?;
+) -> Result<Left, Failure> {
+    host.seams.moments.reached(SETTLING);
+    match end_left(host, params)? {
+        Left::Ended => {}
+        runs @ Left::Runs(_) => return Ok(runs),
+    }
     facts
         .lost(turn_running(earlier))
         .await
-        .map_err(|e| failed("the end of the run", e))
+        .map_err(|e| failed("the end of the run", e))?;
+    Ok(Left::Ended)
+}
+
+/// What is done before a run's agent is started: a run that lost its runner is settled; a new run of a child ends what the runs of its
+/// session before it left. `true`: the old agent cannot be ended, the session is told so, and nothing starts.
+async fn before_the_start(
+    host: &Host<'_>,
+    params: &Params,
+    opened: &Arc<Opened>,
+    facts: &Facts,
+    earlier: &[RunEvent],
+    lost: bool,
+) -> Result<bool, Failure> {
+    let left = if lost {
+        settle_lost(host, params, facts, earlier).await?
+    } else if params.child && earlier.is_empty() {
+        end_left(host, params)?
+    } else {
+        Left::Ended
+    };
+    match left {
+        Left::Ended => Ok(false),
+        Left::Runs(place) => {
+            tell_not_settled(host, params, place).await;
+            opened.app.shutdown(SESSION_WITHIN).await;
+            Ok(true)
+        }
+    }
 }
 
 /// The agent's door and the hold of the agent: what the reactor `agent-driver` acts with, and the door that the agent calls back.
@@ -680,7 +806,7 @@ async fn assemble(
     let body = make_body(
         host,
         WorkerAt::Pipes,
-        true,
+        !params.child,
         facts.clone(),
         &door,
         Some(Arc::clone(&brought)),
@@ -757,8 +883,9 @@ fn stop_on_signals(
 }
 
 /// The runner's lock, with what the holder says of itself written beside it. A runner of a child that finds the lock held waits for the
-/// holder to let go, and leaves at once if the holder serves this very run: a second process for the same run does nothing, one for a
-/// later run waits for the one before. `None`: the holder serves this run.
+/// holder to let go, until its start's time is over, and leaves at once if the holder serves this very run: a second process for the same
+/// run does nothing, one for a later run waits for the one before. It leaves too when the record of its run is gone (the run is over
+/// and its key taken back). `None`: this runner has nothing to do.
 async fn take_the_lock(
     host: &Host<'_>,
     params: &Params,
@@ -767,23 +894,49 @@ async fn take_the_lock(
     let locks = worker_host::FileLocks::new(host.places.clone(), Arc::clone(&host.fs))
         .with_moments(Arc::clone(&host.seams.moments));
     loop {
-        match locks.take(&worker) {
+        if params.child && !host.fs.exists(&params.record).unwrap_or(true) {
+            return Ok(None);
+        }
+        // `take` waits where another holds the lock: a runner that is to leave when its time is over looks first.
+        let taken = if params.child && locks.is_held(&worker).unwrap_or(false) {
+            Err(worker_ports::Taken::ByAnother {
+                worker: worker.clone(),
+            })
+        } else {
+            locks.take(&worker)
+        };
+        match taken {
             Ok(lock) => {
                 held::record(&host.fs, host.places, &worker, &params.run)
                     .map_err(|e| failed("what the runner says of itself", e))?;
                 return Ok(Some(lock));
             }
             Err(worker_ports::Taken::ByAnother { .. }) if params.child => {
-                let serves = held::holder(&*host.fs, host.places, &worker).map(|(_, run)| run);
+                let serves = held::holder(&*host.fs, host.places, &worker).map(|h| h.run);
                 if serves.as_deref() == Some(params.run.as_str()) {
                     return Ok(None);
                 }
-                let waiting = locks.clone();
-                let waited = worker.clone();
-                tokio::task::spawn_blocking(move || waiting.wait_until_free(&waited))
-                    .await
-                    .map_err(|e| failed("the wait for the lock", e))?
-                    .map_err(|e| failed("the wait for the lock", e))?;
+                let (waiting, waited) = (locks.clone(), worker.clone());
+                let free = tokio::task::spawn_blocking(move || waiting.wait_until_free(&waited));
+                let over = async {
+                    match params.until {
+                        0 => std::future::pending().await,
+                        until => {
+                            let at = worker_ports::At::from_unix(Duration::from_secs(
+                                u64::try_from(until).unwrap_or_default(),
+                            ));
+                            host.seams.clock.sleep_until(at).await;
+                        }
+                    }
+                };
+                tokio::select! {
+                    freed = free => {
+                        freed
+                            .map_err(|e| failed("the wait for the lock", e))?
+                            .map_err(|e| failed("the wait for the lock", e))?;
+                    }
+                    () = over => return Ok(None),
+                }
             }
             Err(other) => return Err(boxed(other)),
         }
@@ -801,14 +954,8 @@ pub async fn serve(
     let worker = params.worker();
     // Held until this function ends; the agent does not inherit it. The daemon notices a killed runner by it.
     let Some(_lock) = take_the_lock(&host, &params).await? else {
-        // Another runner serves this very run: this one has nothing to do, and leaves.
-        return Ok(Done {
-            events: Vec::new(),
-            refused: None,
-            reasons: Vec::new(),
-            signalled: None,
-            told: true,
-        });
+        // Another runner serves this very run, or this one's time is over, or its run is: it has nothing to do, and leaves.
+        return Ok(nothing_to_do());
     };
     let asks = Arc::new(GrpcAsks::for_session(
         Arc::clone(&fs),
@@ -819,19 +966,26 @@ pub async fn serve(
     // A stop that cannot be recorded acts all the same: what it acts with is filled in once the agent's hold is made.
     let act = Cell::default();
     let acting = Arc::clone(&act);
-    let opened = Arc::new(
-        open_store(
-            &host,
-            &params,
-            &hold,
-            Arc::new(move || {
-                if let Some(driving) = acting.get() {
-                    driving.end(Ending::Stopped);
-                }
-            }),
-        )
-        .await?,
-    );
+    let opened = match open_store(
+        &host,
+        &params,
+        &hold,
+        Arc::new(move || {
+            if let Some(driving) = acting.get() {
+                driving.end(Ending::Stopped);
+            }
+        }),
+    )
+    .await
+    {
+        Ok(opened) => Arc::new(opened),
+        // A store that cannot be opened is no reason to say nothing: the end of the run is told, and that the store is damaged.
+        Err(e) if params.child || params.settles => {
+            tell_damaged(&host, &params, &e.to_string()).await;
+            return Ok(nothing_to_do());
+        }
+        Err(e) => return Err(e),
+    };
 
     // A run that ended before is answered from what it recorded; a run that began before has lost its runner.
     let earlier = opened.events(&params.run).await?;
@@ -845,8 +999,8 @@ pub async fn serve(
     // A runner that is told to settle settles a run that never began too.
     let lost =
         !finished && (params.settles || earlier.iter().any(|e| matches!(e, RunEvent::RunBegun(_))));
-    if lost {
-        settle_lost(&host, &params, &facts, &earlier).await?;
+    if before_the_start(&host, &params, &opened, &facts, &earlier, lost).await? {
+        return Ok(nothing_to_do());
     }
 
     let (driving, door) = assemble(

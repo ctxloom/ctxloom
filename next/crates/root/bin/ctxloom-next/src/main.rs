@@ -184,6 +184,9 @@ enum Command {
         /// nowhere else. Without it, the place that a person's own command has for it.
         #[arg(long)]
         record: Option<std::path::PathBuf>,
+        /// Until when the start is waited for, in seconds of ctxloom's clock: a runner that is late leaves.
+        #[arg(long)]
+        until: Option<i64>,
     },
     /// The agent's tools.
     Mcp {
@@ -856,6 +859,7 @@ fn run() -> Result<ExitCode, Failure> {
         child,
         settle,
         record,
+        until,
     } = &cli.command
     {
         let places = Places::resolve(cli.data.as_deref(), &env).map_err(boxed)?;
@@ -864,7 +868,8 @@ fn run() -> Result<ExitCode, Failure> {
         let record = record.clone().unwrap_or_else(|| places.run_door(run));
         let params = runner::Params::new(run, session, record, directory.clone())
             .of_a_child_if(*child)
-            .settling_if(*settle);
+            .settling_if(*settle)
+            .until(until.unwrap_or_default());
         let host = runner::Host {
             env: &env,
             fs,
@@ -878,8 +883,10 @@ fn run() -> Result<ExitCode, Failure> {
             params,
             host,
             Box::pin(std::future::pending()),
-        ))?;
-        if let Some(answer) = done.answer() {
+        ));
+        // A wait for a lock is on a thread that nothing ends: the program ends with it, and does not wait for it.
+        runtime_end::end(runtime, runtime_end::GRACE);
+        if let Some(answer) = done?.answer() {
             println!("{answer}");
         }
         return Ok(ExitCode::SUCCESS);

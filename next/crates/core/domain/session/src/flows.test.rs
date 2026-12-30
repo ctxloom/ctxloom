@@ -611,11 +611,12 @@ fn route_session(n: u32, e: &s::SessionEvent, rec: i64) -> Vec<Msg> {
         E::RunnerEndWanted(e) => {
             let run = e.run.clone();
             vec![m(&q("runner-processes"), move |world| {
-                // A process that is ended leaves its lock free: the daemon's look finds it so.
-                if world.settler == Settler::Hangs {
-                    vec![runner_gone(&run)]
-                } else {
+                // The reactor ends what holds the lock and says the runner is gone, whether it found one or not: the session is not left
+                // in "ending" for the daemon's next start to find.
+                if world.settler == Settler::Manual {
                     Vec::new()
+                } else {
+                    vec![runner_gone(&run)]
                 }
             })]
         }
@@ -3179,6 +3180,65 @@ fn a_settling_runner_that_hangs_is_ended_when_its_time_is_over_and_the_run_is_gi
         check: hanging_runners_are_ended,
     }
     .play(WALKS);
+}
+
+/// No phase is left that only a restart of the daemon gets out of: a session that is not over is not "ending" or "settling" when
+/// everything that was to come has come (the reactor and the alarms have all done what they do).
+fn no_dead_end(world: &World, tag: &str) {
+    let se = world.session();
+    if se.is_over() {
+        return;
+    }
+    assert!(
+        !matches!(
+            se.phase_name(),
+            "ending" | "settling" | "starting" | "making"
+        ),
+        "{tag}: the phase {} waits for what never comes\n{}",
+        se.phase_name(),
+        dump(world)
+    );
+}
+
+/// A settling runner that is lost or hangs or cannot end the old agent, with a stop or a close at each step of it, or none.
+#[test]
+fn no_phase_is_a_dead_end_whatever_the_settling_runner_does_and_whenever_a_stop_or_a_close_comes() {
+    let first = run_name(1, 1);
+    for settler in [
+        Settler::Succeeds,
+        Settler::Lost,
+        Settler::Hangs,
+        Settler::CannotEnd,
+    ] {
+        for command in [None, Some(stop_cmd as fn() -> Msg), Some(close_cmd)] {
+            for at in 0..4 {
+                let mut stages = after_up(vec![
+                    stage(vec![turn_started(&first, &["task"])]),
+                    stage(vec![settler_is(settler)]),
+                ]);
+                let mut steps = vec![
+                    stage(vec![runner_gone(&first)]),
+                    late(100, vec![]),
+                    late(100, vec![]),
+                    late(100, vec![]),
+                ];
+                if let Some(command) = command {
+                    steps.insert(at, stage(vec![command()]));
+                }
+                stages.extend(steps);
+                // Time enough for every alarm that the steps set.
+                for _ in 0..8 {
+                    stages.push(late(400, vec![]));
+                }
+                Scenario {
+                    name: "no dead end",
+                    stages,
+                    check: no_dead_end,
+                }
+                .play(25);
+            }
+        }
+    }
 }
 
 // ======== A person's own worker

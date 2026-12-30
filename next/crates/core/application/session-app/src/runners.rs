@@ -8,6 +8,8 @@ pub struct RunnerStart {
     pub run: String,
     /// The file that holds the run's key and the door's address: the runner is given where it is, and looks nowhere else.
     pub record: String,
+    /// Until when the start is waited for, in seconds of ctxloom's clock; `0` for none.
+    pub until: i64,
     /// Where the agent works. Empty for a runner that settles: it begins nothing, and the host gives it the place it is started in.
     pub directory: String,
     /// The runner is told that the run is lost: it settles it, and begins nothing.
@@ -20,8 +22,14 @@ pub trait Runners: Send + Sync {
     /// look at the runner's lock records. `Err` says why it could not be started.
     /// `exited` is called once when that process has exited, however it went.
     fn start(&self, start: &RunnerStart, exited: Box<dyn FnOnce() + Send>) -> Result<(), String>;
-    /// Ends the runner that holds the lock of `session`, and all it started, by what stands in that lock. Ending twice does nothing.
-    fn end(&self, session: &str, run: &str);
+    /// Ends the runner that holds the lock of `session`, and the process that was started for `run` if it has not exited, with all they
+    /// started, by what stands in the lock and by what was started. Ending twice does nothing. Says whether a runner of `run` ever held the
+    /// lock or made a store: only a run for which none did can be said never to have come.
+    fn end(&self, session: &str, run: &str) -> bool;
+    /// Whether nobody holds the lock of `session`'s runner now. `false` also where this host cannot tell.
+    fn lock_is_free(&self, _session: &str) -> bool {
+        false
+    }
     /// Blocks until nobody holds the lock of `session`'s runner, which the system lets go of the moment its holder is gone, however it
     /// went (nothing polls). `false`: this host cannot tell, and the loss of a runner is not noticed.
     fn wait_until_free(&self, _session: &str) -> bool {
@@ -37,5 +45,7 @@ impl Runners for NoRunners {
         Ok(())
     }
 
-    fn end(&self, _: &str, _: &str) {}
+    fn end(&self, _: &str, _: &str) -> bool {
+        false
+    }
 }

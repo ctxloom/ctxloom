@@ -64,6 +64,7 @@ message RunnerProcesses {
   message Follows {
     ctxloom.next.session.v1.RunEnded run_ended = 1;
     ctxloom.next.session.v1.RunnerEndWanted runner_end_wanted = 2;
+    ctxloom.next.session.v1.SessionEnded session_ended = 3;
   }
   message Sends {
     ctxloom.next.session.v1.RecordRunEnded record_run_ended = 1;

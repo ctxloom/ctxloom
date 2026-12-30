@@ -418,6 +418,7 @@ impl Config for FakeConfig {
                 library_home: "/the/daemons/home/.ctxloom".to_owned(),
                 trusted: self.trusted.load(Ordering::SeqCst),
                 notes: Vec::new(),
+                denied: Vec::new(),
             }),
             // A role whose guidance is one byte more than a text may be.
             // A role whose start has something to say: what was held back, what is not given.
@@ -430,6 +431,8 @@ impl Config for FakeConfig {
                 library_home: String::new(),
                 trusted: false,
                 notes: vec!["the project is not trusted".to_owned()],
+
+                denied: Vec::new(),
             }),
             "windy" => Ok(Admitted {
                 role: Self::role(role),
@@ -440,6 +443,8 @@ impl Config for FakeConfig {
                 library_home: String::new(),
                 trusted: false,
                 notes: Vec::new(),
+
+                denied: Vec::new(),
             }),
             "bold" => Ok(Admitted {
                 role: Role {
@@ -454,6 +459,7 @@ impl Config for FakeConfig {
                 library_home: String::new(),
                 trusted: false,
                 notes: Vec::new(),
+                denied: Vec::new(),
             }),
             other => Err(Refusal::NoSuchRole {
                 role: other.to_owned(),

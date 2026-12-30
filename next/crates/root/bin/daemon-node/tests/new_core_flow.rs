@@ -75,6 +75,7 @@ impl Making for Fake {
             program_titles: false,
             model_for_titles: false,
             missing: vec![],
+            trusted: false,
         })
     }
 }

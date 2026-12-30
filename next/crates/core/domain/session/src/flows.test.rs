@@ -374,6 +374,7 @@ fn bare_launch(opening: &x::Opening) -> x::Launch {
         missing: vec![],
         ways: vec![],
         titled: false,
+        trusted: false,
         project_gave: vec![],
         opening: opening.clone(),
     }

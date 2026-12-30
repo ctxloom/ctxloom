@@ -46,24 +46,68 @@ fn pieces(items: &[Item], kind: Kind) -> Vec<Piece> {
         .collect()
 }
 
+/// The servers that are given, each a name and a content id and nothing of its entry.
+fn servers_of(items: &[Item]) -> Vec<Server> {
+    items
+        .iter()
+        .filter(|i| i.kind == Kind::Server && i.state == State::Given)
+        .map(|i| Server {
+            name: i.name.clone(),
+            id: i.id.clone(),
+        })
+        .collect()
+}
+
 fn refused(refusal: Refusal) -> Refused {
-    match refusal {
-        Refusal::NoSuchRole { roles, .. } => Refused::Role {
-            detail: "no-such-role".to_owned(),
-            roles,
-        },
-        other => {
-            let said = format!("{other:?}");
-            let word = said
-                .split(|c: char| !(c.is_alphanumeric() || c == '_'))
-                .next()
-                .unwrap_or("refused")
-                .to_owned();
-            Refused::Role {
-                detail: word,
-                roles: Vec::new(),
+    let detail = match refusal {
+        Refusal::NoSuchRole { roles, .. } => {
+            return Refused::Role {
+                detail: "no-such-role".to_owned(),
+                roles,
             }
         }
+        // What is wrong in a file keeps the file, the key, what it may be and the code of the problem: the person is told them as they were.
+        Refusal::RoleInvalid {
+            role,
+            file,
+            key,
+            allowed,
+            problem,
+        } => format!(
+            "{problem}: the role {role}, {file}, {key}{}",
+            allowed_words(&allowed)
+        ),
+        Refusal::ConfigInvalid {
+            file,
+            key,
+            allowed,
+            problem,
+        } => format!("{problem}: {file}, {key}{}", allowed_words(&allowed)),
+        Refusal::PromptsOff { role } => format!(
+            "prompts-off: the role {role} has its permission prompts off, and the setting that allows that on the host is off"
+        ),
+        Refusal::NoContainer { role } => {
+            format!("no-container: the role {role} says container, which is not built")
+        }
+        other => {
+            let said = format!("{other:?}");
+            said.split(|c: char| !(c.is_alphanumeric() || c == '_'))
+                .next()
+                .unwrap_or("refused")
+                .to_owned()
+        }
+    };
+    Refused::Role {
+        detail,
+        roles: Vec::new(),
+    }
+}
+
+fn allowed_words(allowed: &[String]) -> String {
+    if allowed.is_empty() {
+        String::new()
+    } else {
+        format!(" (it may be {})", allowed.join(", "))
     }
 }
 
@@ -88,16 +132,17 @@ fn admission(admitted: Admitted, config: &dyn Config) -> Result<Admission, Refus
         commands: pieces(&admitted.items, Kind::Command),
         skills: pieces(&admitted.items, Kind::Skill),
         hooks: pieces(&admitted.items, Kind::Hook),
-        denied: pieces(&admitted.items, Kind::Denial),
-        servers: admitted
-            .items
+        // The tools that the profiles deny, whole: a name each, with the id of the name. A guard that is lost silently is the worst case.
+        denied: admitted
+            .denied
             .iter()
-            .filter(|i| i.kind == Kind::Server && i.state == State::Given)
-            .map(|i| Server {
-                name: i.name.clone(),
-                id: i.id.clone(),
+            .map(|tool| Piece {
+                name: tool.clone(),
+                id: id_of(tool),
+                text: tool.clone(),
             })
             .collect(),
+        servers: servers_of(&admitted.items),
         place: Place::default(),
         waits: Waits {
             start: START_WITHIN,
@@ -110,6 +155,7 @@ fn admission(admitted: Admitted, config: &dyn Config) -> Result<Admission, Refus
         program_titles: false,
         model_for_titles: !config.title_model().is_empty(),
         missing: admitted.notes,
+        trusted: admitted.trusted,
     })
 }
 

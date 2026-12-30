@@ -76,6 +76,8 @@ impl Core {
                 // Not judged: the library refused before it could say, and a yes is never carried over from an earlier start.
                 trusted: false,
                 notes: Vec::new(),
+
+                denied: Vec::new(),
             },
             Err(other) => return Err(other),
         };

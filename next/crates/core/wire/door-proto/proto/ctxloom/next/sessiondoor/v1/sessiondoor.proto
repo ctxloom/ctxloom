@@ -7,6 +7,9 @@ package ctxloom.next.sessiondoor.v1;
 service SessionDoor {
   // Opens the session of a one-off request. A call repeated under the same id changes nothing twice and gets the same answer.
   rpc OpenSession(OpenSessionRequest) returns (OpenSessionAnswer);
+  // The row of the session in the list, now and each time it changes, until the session has ended or its start was refused: what a command
+  // that waits for its run follows, from the projection. Nothing is sent to a run that never began, and nobody polls.
+  rpc FollowSession(FollowSessionRequest) returns (stream SessionRow);
 }
 
 message OpenSessionRequest {
@@ -44,4 +47,20 @@ message Refused {
   // The roles there are, when the role is not one of them.
   repeated string roles = 3;
   string detail = 4;
+}
+
+message FollowSessionRequest {
+  string session = 1;
+}
+
+message SessionRow {
+  string session = 1;
+  // Empty while no run has begun.
+  string run = 2;
+  // `opened`, `starting`, `working`, `idle`, `ended` or `refused`.
+  string state = 3;
+  // For a start that was refused: why, what it is about, and what to do.
+  string why = 4;
+  string detail = 5;
+  string advice = 6;
 }

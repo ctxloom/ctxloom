@@ -5,6 +5,8 @@ use std::sync::Arc;
 /// What takes back the key with which a runner attached, and the file that holds it. Asked twice, it does nothing the second time.
 pub trait TakesBack: Send + Sync {
     fn take_back(&self, run: &str);
+    /// Every run of the session has its key taken back.
+    fn take_back_session(&self, session: &str);
 }
 
 /// The host's, held by the reactor: a named type, so that the reactor holds a field and no channel or table.
@@ -18,6 +20,10 @@ impl RunKeys {
 
     pub(crate) fn take_back(&self, run: &str) {
         self.0.take_back(run);
+    }
+
+    pub(crate) fn take_back_session(&self, session: &str) {
+        self.0.take_back_session(session);
     }
 }
 

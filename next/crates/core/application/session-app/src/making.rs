@@ -26,6 +26,8 @@ pub struct Admission {
     pub model_for_titles: bool,
     /// What is said to the person because something is missing or held back.
     pub missing: Vec<String>,
+    /// Whether the project was trusted when the role was admitted.
+    pub trusted: bool,
 }
 
 /// Why the outside refuses a start, in the page's words.
@@ -55,6 +57,23 @@ impl StartMaking {
 
     pub(crate) fn making(&self) -> Arc<dyn Making> {
         Arc::clone(&self.0)
+    }
+}
+
+/// The reading that refuses: what a handler made by the generated `register()` would have.
+struct Nothing;
+
+impl Making for Nothing {
+    fn admit(&self, _: &StartWanted) -> Result<Admission, Refused> {
+        Err(Refused::Other {
+            detail: "session-app-without-making".to_owned(),
+        })
+    }
+}
+
+impl Default for StartMaking {
+    fn default() -> StartMaking {
+        StartMaking(Arc::new(Nothing))
     }
 }
 
@@ -99,6 +118,7 @@ pub fn compose(wanted: &StartWanted, admitted: Admission) -> Launch {
         // [inferred] Every program takes a wake; the adapter says more where it can, and the run lowers to the least that serves.
         ways: vec![Urgency::Wake],
         titled: false,
+        trusted: admitted.trusted,
         opening: wanted.opening.clone(),
         project_gave: wanted.setup.project_gave.clone(),
     }

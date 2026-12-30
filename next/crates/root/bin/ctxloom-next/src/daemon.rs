@@ -70,6 +70,21 @@ impl SessionSwitch {
 }
 
 impl SessionKeeper for SessionSwitch {
+    fn follow(
+        &self,
+        session: String,
+    ) -> futures::stream::BoxStream<'static, worker_ports::SessionRow> {
+        let keeper = self
+            .keeper
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        match keeper {
+            Some(keeper) => keeper.follow(session),
+            None => Box::pin(futures::stream::empty()),
+        }
+    }
+
     fn open_session(
         &self,
         call: worker_ports::CallId,
@@ -211,7 +226,14 @@ async fn start_new_core(
         clock: Arc::clone(&outside.clock),
     })
     .await
-    .map_err(|e| boxed(NextError::DaemonFailed { why: e.to_string() }))?;
+    // [inferred] A new core that cannot start ends the daemon with it, the old core too: nobody is told that half of it serves. Said so.
+    .map_err(|e| {
+        boxed(NextError::DaemonFailed {
+            why: format!(
+                "the new core (sessions) could not be started, and the daemon ends with it: {e}"
+            ),
+        })
+    })?;
     sessions.fill(core.keeper());
     *sessions.core.lock().await = Some(core);
     Ok(())

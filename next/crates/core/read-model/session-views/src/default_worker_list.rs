@@ -1,6 +1,6 @@
 //! The list of the sessions, from the session's own events: one row for each session, moved on by a later event only.
 
-use session::domain::{SessionEnded, SessionOpened, StartRefused};
+use session::domain::{SessionEnded, SessionOpened, StartMade, StartRefused};
 
 use crate::domain::*;
 use crate::Views;
@@ -32,7 +32,22 @@ impl WorkerList for DefaultWorkerList {
             .as_ref()
             .ok_or_else(|| Bug::new("session-views-without-views"))?;
         views
-            .session_is(&e.opening.name, sequence(ctx), "opened", "")
+            .session_is(&e.opening.name, sequence(ctx), ("opened", "", ""))
+            .await
+            .map_err(|why| failed(&why))
+    }
+
+    async fn start_made(&mut self, e: &StartMade, ctx: &ProjectionContext) -> Result<(), Bug> {
+        let views = self
+            .views
+            .as_ref()
+            .ok_or_else(|| Bug::new("session-views-without-views"))?;
+        views
+            .session_is(
+                worker_rules::session_of(&e.launch.run),
+                sequence(ctx),
+                ("starting", "", ""),
+            )
             .await
             .map_err(|why| failed(&why))
     }
@@ -50,8 +65,7 @@ impl WorkerList for DefaultWorkerList {
             .session_is(
                 worker_rules::session_of(&e.run),
                 sequence(ctx),
-                "refused",
-                &format!("{:?}", e.why),
+                ("refused", &format!("{:?}", e.why), &e.detail),
             )
             .await
             .map_err(|why| failed(&why))
@@ -67,7 +81,7 @@ impl WorkerList for DefaultWorkerList {
             .as_ref()
             .ok_or_else(|| Bug::new("session-views-without-views"))?;
         views
-            .session_is(&e.session, sequence(ctx), "ended", "")
+            .session_is(&e.session, sequence(ctx), ("ended", "", ""))
             .await
             .map_err(|why| failed(&why))
     }

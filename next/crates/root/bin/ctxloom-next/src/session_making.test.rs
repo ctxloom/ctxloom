@@ -68,7 +68,7 @@ fn project(root: &Path) -> std::path::PathBuf {
     );
     put(
         &bundle.join("profiles/writing.yaml"),
-        "bundles: [project]\n",
+        "bundles: [project]\ndeny_tools: [Bash, \"WebFetch\"]\n",
     );
     put(&bundle.join("fragments/tone.md"), "TONE-TEXT\n");
     put(
@@ -129,14 +129,7 @@ fn a_server_that_is_given_is_a_name_and_a_content_id_and_nothing_of_its_entry() 
         name: "other".into(),
         ..item.clone()
     };
-    let servers: Vec<_> = [item, held]
-        .iter()
-        .filter(|i| i.kind == Kind::Server && i.state == State::Given)
-        .map(|i| Server {
-            name: i.name.clone(),
-            id: i.id.clone(),
-        })
-        .collect();
+    let servers = servers_of(&[item, held]);
     assert_eq!(
         servers,
         [Server {
@@ -160,4 +153,21 @@ fn a_role_that_is_not_there_is_refused_with_the_roles_that_are() {
             roles: vec!["scribe".into()]
         }
     );
+}
+
+#[test]
+fn the_tools_that_a_profile_denies_stand_in_the_launch_by_name_and_are_not_lost() {
+    let dir = TestDir::new("session-making-denied");
+    let project = project(dir.path());
+    let admission = making(dir.path())
+        .admit(&wanted(&project, "scribe"))
+        .expect("admitted");
+    let launch = session_app::making::compose(&wanted(&project, "scribe"), admission);
+    let denied: Vec<&str> = launch.denied.iter().map(|d| d.text.as_str()).collect();
+    assert_eq!(
+        denied,
+        ["Bash", "WebFetch"],
+        "a guard of the role is in the launch"
+    );
+    assert!(launch.denied.iter().all(|d| !d.id.is_empty()));
 }

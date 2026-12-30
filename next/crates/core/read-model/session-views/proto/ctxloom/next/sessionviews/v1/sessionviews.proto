@@ -15,6 +15,7 @@ message WorkerList {
   message Follows {
     ctxloom.next.session.v1.SessionOpened session_opened = 1;
     ctxloom.next.session.v1.StartRefused start_refused = 2;
+    ctxloom.next.session.v1.StartMade start_made = 4;
     ctxloom.next.session.v1.SessionEnded session_ended = 3;
   }
 }

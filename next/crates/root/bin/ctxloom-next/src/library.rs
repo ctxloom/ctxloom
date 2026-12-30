@@ -646,6 +646,10 @@ impl Libraries {
     /// The role `role` of the folder's library, admitted: its guidance is the text of its profiles. `home` is the setting of the
     /// directory of today's program (`library.dir`); empty: the home this was made with. What is read from is recorded on the result,
     /// for the runner to read the same place.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the one reading of a role, whole: what it gives, what it holds back, what it forbids"
+    )]
     pub fn admit(
         &self,
         role: &str,
@@ -761,6 +765,7 @@ impl Libraries {
             library_home: home.display().to_string(),
             trusted: trust,
             notes,
+            denied: crate::gives::deny_tools_of(&materials),
         })))
     }
 }

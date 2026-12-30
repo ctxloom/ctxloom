@@ -64,6 +64,7 @@ fn bare_launch() -> Launch {
         missing: vec![],
         ways: vec![],
         titled: false,
+        trusted: false,
         project_gave: vec![],
         opening: Opening {
             name: String::new(),

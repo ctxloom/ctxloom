@@ -4,7 +4,7 @@
 //! a key that is gone is gone, and the session records the end of a run once.
 
 use session::domain::RunnerEndWhy;
-use session::domain::{RecordRunEnded, RunEnded, RunnerEndWanted, SessionRoot};
+use session::domain::{RecordRunEnded, RunEnded, RunnerEndWanted, SessionEnded, SessionRoot};
 use words_v2::domain::Ending;
 
 use angzarr_embedded::markup::AggregateRoot as _;
@@ -56,6 +56,27 @@ impl RunnerProcesses for DefaultRunnerProcesses {
             .as_ref()
             .ok_or_else(|| Bug::new("session-app-without-keys"))?;
         keys.take_back(&event.run);
+        Ok(Outputs::new())
+    }
+
+    async fn session_ended_verdict(
+        &self,
+        _: &SessionEnded,
+        _: &ReactorContext,
+    ) -> Result<Verdict<Outputs<RunnerProcessesSends>>, Bug> {
+        Ok(Verdict::Deliver)
+    }
+
+    /// A session that ended with no run (its start was refused) has a key that no run's end takes back.
+    async fn session_ended(
+        &self,
+        event: &SessionEnded,
+        _: &ReactorContext,
+    ) -> Result<Outputs<RunnerProcessesSends>, Bug> {
+        self.keys
+            .as_ref()
+            .ok_or_else(|| Bug::new("session-app-without-keys"))?
+            .take_back_session(&event.session);
         Ok(Outputs::new())
     }
 

@@ -5,6 +5,20 @@ use worker_ports::SessionOpened;
 struct Keeper(Result<SessionOpened, SessionRefusal>);
 
 impl SessionKeeper for Keeper {
+    fn follow(
+        &self,
+        session: String,
+    ) -> futures::stream::BoxStream<'static, worker_ports::SessionRow> {
+        Box::pin(futures::stream::iter([worker_ports::SessionRow {
+            session,
+            run: String::new(),
+            state: "refused".into(),
+            why: "RoleRefused".into(),
+            detail: "no-such-role".into(),
+            advice: "choose a role that is".into(),
+        }]))
+    }
+
     fn open_session(
         &self,
         _: CallId,
@@ -84,4 +98,23 @@ async fn a_daemon_that_cannot_answer_is_unavailable_and_a_request_with_no_text_i
         .await
         .expect_err("no call");
     assert_eq!(empty.code(), tonic::Code::InvalidArgument);
+}
+
+#[tokio::test]
+async fn a_followed_session_is_sent_its_row_with_why_and_what_to_do() {
+    use futures::StreamExt as _;
+    let mut rows = service(Err(SessionRefusal::Unavailable { why: String::new() }))
+        .follow_session(Request::new(wire::FollowSessionRequest {
+            session: "call-1".into(),
+        }))
+        .await
+        .expect("followed")
+        .into_inner();
+    let row = rows.next().await.expect("a row").expect("ok");
+    assert_eq!(
+        (row.state.as_str(), row.detail.as_str()),
+        ("refused", "no-such-role")
+    );
+    assert_eq!(row.advice, "choose a role that is");
+    assert!(rows.next().await.is_none());
 }

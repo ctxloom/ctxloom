@@ -57,6 +57,7 @@ fn admission() -> Admission {
         program_titles: false,
         model_for_titles: false,
         missing: vec![],
+        trusted: false,
     }
 }
 
@@ -79,7 +80,7 @@ async fn app(dir: &TestDir, making: Result<Admission, Refused>) -> Arc<App<Arc<S
     session_app::register_start_maker(
         &mut registry,
         DefaultStartMaker {
-            making: Some(StartMaking::new(Arc::new(Fake(making)))),
+            making: StartMaking::new(Arc::new(Fake(making))),
         },
     )
     .expect("start maker");

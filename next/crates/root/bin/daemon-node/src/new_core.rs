@@ -34,7 +34,7 @@ use session_app::default_to_run::DefaultToRun;
 use session_app::{Making, Refused, RunKeys, StartMaking, TakesBack};
 use words_v2::domain::{Kind, Message, Opening, Setup, StartWhy, Urgency};
 use worker_ports::{
-    CallId, OpenSession, RunDoor as _, SessionKeeper, SessionOpened, SessionRefusal,
+    CallId, OpenSession, RunDoor as _, SessionKeeper, SessionOpened, SessionRefusal, SessionRow,
 };
 
 use session_views::Views;
@@ -174,6 +174,7 @@ impl NewCore {
     /// What the person's door asks of it.
     pub fn keeper(&self) -> Arc<dyn SessionKeeper> {
         Arc::new(Keeper {
+            views: self.views.clone(),
             app: Arc::clone(&self.app),
             keys: Arc::clone(&self.keys),
             making: Arc::clone(&self.making),
@@ -205,9 +206,19 @@ impl NewCore {
     }
 }
 
-/// The runners of the new core ask the daemon nothing in this step: a start is a record of the session, and what an agent asks of the
-/// daemon (children, messages) is for the steps that follow.
+/// The runners of the new core are answered no question yet. A one-off request has today (on the old core, as a worker of kind one-off) all
+/// the tools that ask the daemon: it opens, writes to, stops, clears and closes children, and lists the workers (itself not among them).
+/// Every one of them needs the workers of the new core, which are not built; to serve them through the old core would be a bridge between
+/// the two that a later step would delete. So each is refused, and says which it is and why, so that the agent tells the person.
 struct NoQuestions;
+
+fn not_yet(tool: &str) -> runner_wire::Refusal {
+    runner_wire::Refusal::Unavailable {
+        why: format!(
+            "the tool {tool} needs the workers of the new core, which are not built yet: a one-off request on the new core has no tool that asks the daemon"
+        ),
+    }
+}
 
 macro_rules! unasked {
     ($name:ident, $ask:ty, $answer:ty) => {
@@ -216,11 +227,7 @@ macro_rules! unasked {
             _: runner_wire::Who,
             _: $ask,
         ) -> BoxFuture<'_, Result<$answer, runner_wire::Refusal>> {
-            Box::pin(async {
-                Err(runner_wire::Refusal::Unavailable {
-                    why: "the new core answers no question yet".to_owned(),
-                })
-            })
+            Box::pin(async { Err(not_yet(stringify!($name))) })
         }
     };
 }
@@ -260,15 +267,12 @@ impl runner_wire::DaemonAnswers for NoQuestions {
         &self,
         _: runner_wire::Who,
     ) -> BoxFuture<'_, Result<runner_wire::wire::Workers, runner_wire::Refusal>> {
-        Box::pin(async {
-            Err(runner_wire::Refusal::Unavailable {
-                why: "the new core answers no question yet".to_owned(),
-            })
-        })
+        Box::pin(async { Err(not_yet("list_workers")) })
     }
 }
 
 struct Keeper {
+    views: Views,
     app: Arc<Shop>,
     keys: Arc<RunDoorKeys>,
     making: Arc<dyn Making>,
@@ -327,7 +331,49 @@ fn unavailable(why: impl std::fmt::Display) -> SessionRefusal {
     }
 }
 
+/// The row of a session in the list, as the keeper's door says it.
+fn row_of(listed: &session_views::Listed) -> SessionRow {
+    SessionRow {
+        session: listed.session.clone(),
+        run: listed.run.clone(),
+        state: listed.state.clone(),
+        why: if listed.state == "refused" {
+            listed.how.clone()
+        } else {
+            String::new()
+        },
+        detail: listed.detail.clone(),
+        advice: listed.advice.clone(),
+    }
+}
+
 impl SessionKeeper for Keeper {
+    fn follow(&self, session: String) -> futures::stream::BoxStream<'static, SessionRow> {
+        // The row, now or when there is one, and again each time it changes, up to its last. The projection tells when: nobody polls.
+        let start: (Views, String, Option<SessionRow>, bool) =
+            (self.views.clone(), session, None, false);
+        Box::pin(futures::stream::unfold(
+            start,
+            |(views, session, last, done)| async move {
+                if done {
+                    return None;
+                }
+                let seen = last.clone();
+                let rows = views
+                    .until(|rows| {
+                        rows.iter()
+                            .find(|r| r.session == session)
+                            .is_some_and(|r| Some(row_of(r)) != seen)
+                    })
+                    .await
+                    .ok()?;
+                let row = row_of(rows.iter().find(|r| r.session == session)?);
+                let done = row.is_final();
+                Some((row.clone(), (views, session, Some(row), done)))
+            },
+        ))
+    }
+
     fn open_session(
         &self,
         call: CallId,
@@ -351,7 +397,12 @@ impl SessionKeeper for Keeper {
                 Refused::Role { detail, .. }
                 | Refused::NeedsTheHost { detail }
                 | Refused::Other { detail } => SessionRefusal::Refused {
-                    code: detail.clone(),
+                    // The code is the first word of what refuses; the rest is what it is about, as the judge said it.
+                    code: detail
+                        .split(|c: char| c == ':' || c.is_whitespace())
+                        .next()
+                        .unwrap_or_default()
+                        .to_owned(),
                     detail,
                 },
             })?;
@@ -409,6 +460,10 @@ impl TakesBack for Ended {
     fn take_back(&self, run: &str) {
         self.0.revoke(run);
     }
+
+    fn take_back_session(&self, session: &str) {
+        self.0.revoke_session(session);
+    }
 }
 
 /// Everything that was recorded and not handled when the daemon was killed is handled now: each component of its own.
@@ -460,7 +515,7 @@ async fn registry_of(
     session_app::register_start_maker(
         &mut registry,
         DefaultStartMaker {
-            making: Some(StartMaking::new(making)),
+            making: StartMaking::new(making),
         },
     )?;
     // A run that holds no key is over (its end is on record), or never began: what is meant for it is answered, and held no longer.

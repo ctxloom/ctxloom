@@ -740,6 +740,8 @@ pub fn opened_from(facts: &WorkerFacts) -> Opened {
         library_home: loadout.library_home.clone(),
         trusted: loadout.trusted,
         notes: Vec::new(),
+
+        denied: Vec::new(),
     };
     Opened {
         name: facts.name.clone(),

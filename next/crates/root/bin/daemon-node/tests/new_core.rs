@@ -43,6 +43,7 @@ fn admission() -> Admission {
         program_titles: false,
         model_for_titles: false,
         missing: vec!["server search is held back".into()],
+        trusted: false,
     }
 }
 
@@ -95,10 +96,15 @@ async fn events(core: &NewCore, session: &str) -> Vec<SessionEvent> {
         .collect()
 }
 
-/// The application is quiet when nothing is owed, except what waits for a runner that is not attached, which is never quiet: a moment.
-async fn settled(core: &NewCore) {
-    let app = core.app();
-    let _ = tokio::time::timeout(Duration::from_secs(2), app.quiet()).await;
+/// Until the list says that the start of `session` was made: the projection tells, and nothing waits for a time.
+async fn started(core: &NewCore, session: &str) {
+    core.views()
+        .until(|rows| {
+            rows.iter()
+                .any(|r| r.session == session && r.state == "starting")
+        })
+        .await
+        .expect("the list");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -119,7 +125,7 @@ async fn a_one_off_request_opens_a_session_whose_start_is_made_and_whose_door_ha
         fs().read(&opened.record).is_ok(),
         "the record of the run's door is written"
     );
-    settled(&core).await;
+    started(&core, "call-7").await;
     let events = events(&core, "call-7").await;
     assert!(events
         .iter()
@@ -145,7 +151,7 @@ async fn the_same_call_twice_is_one_session_and_the_same_answer() {
         .await
         .expect("opened again");
     assert_eq!(first, second);
-    settled(&core).await;
+    started(&core, "call-8").await;
     let opened = events(&core, "call-8")
         .await
         .iter()
@@ -198,4 +204,58 @@ fn real_time_clock(home: &std::path::Path) -> worker_test_support::SharedClock {
         .set(worker_ports::At::from_unix(now))
         .expect("the clock is set");
     clock
+}
+
+/// The role is there for the first reading and gone for the second: the person's door judged it, and the start-maker finds it not there.
+struct Disappears(std::sync::atomic::AtomicBool);
+
+impl Making for Disappears {
+    fn admit(&self, _: &session::domain::StartWanted) -> Result<Admission, Refused> {
+        if !self.0.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            return Ok(admission());
+        }
+        Err(Refused::Role {
+            detail: "no-such-role".into(),
+            roles: vec!["developer".into()],
+        })
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_role_that_disappears_between_the_two_readings_is_told_with_why_and_what_to_do() {
+    use futures::StreamExt as _;
+    let dir = TestDir::new("new-core-disappears");
+    let next = std::sync::atomic::AtomicU8::new(1);
+    let core = NewCore::start(NewCoreSettings {
+        file: dir.path().join("sessions.db"),
+        doors: dir.path().join("session-doors"),
+        fs: fs(),
+        entropy: Arc::new(move || Ok([next.fetch_add(1, std::sync::atomic::Ordering::SeqCst); 32])),
+        making: Arc::new(Disappears(std::sync::atomic::AtomicBool::new(false))),
+        clock: Arc::new(real_time_clock(dir.path())),
+        held_retry: Backoff {
+            initial: SignedDuration::from_millis(50),
+            multiplier: 1.6,
+            max: SignedDuration::from_millis(200),
+            jitter: 0.0,
+        },
+    })
+    .await
+    .expect("the new core");
+    // The first reading passes: the session is opened. The follower is given the rows of its session up to the last.
+    let opened = core
+        .keeper()
+        .open_session(CallId::from("call-5"), asked())
+        .await
+        .expect("opened");
+    let rows: Vec<_> = core.keeper().follow(opened.session).collect().await;
+    let last = rows.last().expect("a row");
+    assert_eq!(last.state, "refused", "{rows:?}");
+    assert_eq!(
+        (last.why.as_str(), last.detail.as_str()),
+        ("RoleRefused", "no-such-role")
+    );
+    assert!(last.advice.contains("ctxloom role list"), "{}", last.advice);
+    // No message went to a run that never began: the run has no events at all.
+    core.shutdown(Duration::ZERO).await;
 }

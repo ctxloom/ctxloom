@@ -67,17 +67,8 @@ pub fn projector_service(
         Arc<dyn angzarr_embedded::angzarr_router::cpb::ProjectorService>,
     )>,
 ) -> DoorBuilder {
-    use angzarr_embedded::angzarr_router::cpb::{projector_service_grpc, projector_service_server};
-    let routed = crate::projectors::Routed::new(
-        handlers
-            .into_iter()
-            .map(|(name, handler)| {
-                let served: Arc<dyn projector_service_server::ProjectorService> =
-                    Arc::new(projector_service_grpc::Server(handler));
-                (name, served)
-            })
-            .collect(),
-    );
+    use angzarr_embedded::angzarr_router::cpb::projector_service_server;
+    let routed = crate::projectors::Routed::new(handlers.into_iter().collect());
     let served = projector_service_server::ProjectorServiceServer::new(routed)
         .max_decoding_message_size(crate::MAX_MESSAGE)
         .max_encoding_message_size(crate::MAX_MESSAGE);

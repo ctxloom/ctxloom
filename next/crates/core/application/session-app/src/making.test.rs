@@ -60,6 +60,7 @@ fn admission() -> Admission {
         program_titles: false,
         model_for_titles: false,
         missing: vec!["server x is held back".into()],
+        trusted: false,
     }
 }
 

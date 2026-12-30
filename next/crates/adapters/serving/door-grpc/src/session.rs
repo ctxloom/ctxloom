@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use door_proto::sessiondoor::v1 as wire;
 use door_proto::sessiondoor::v1::session_door_server::{SessionDoor, SessionDoorServer};
+use futures::StreamExt as _;
 use tonic::{Request, Response, Status};
 use worker_ports::{CallId, OpenSession, SessionKeeper, SessionRefusal};
 
@@ -51,6 +52,27 @@ pub fn refusal(refusal: SessionRefusal) -> wire::Refused {
 
 #[tonic::async_trait]
 impl SessionDoor for SessionService {
+    type FollowSessionStream =
+        std::pin::Pin<Box<dyn futures::Stream<Item = Result<wire::SessionRow, Status>> + Send>>;
+
+    async fn follow_session(
+        &self,
+        request: Request<wire::FollowSessionRequest>,
+    ) -> Result<Response<Self::FollowSessionStream>, Status> {
+        let session = required(request.into_inner().session, "session")?;
+        let rows = self.keeper.follow(session).map(|row| {
+            Ok(wire::SessionRow {
+                session: row.session,
+                run: row.run,
+                state: row.state,
+                why: row.why,
+                detail: row.detail,
+                advice: row.advice,
+            })
+        });
+        Ok(Response::new(Box::pin(rows)))
+    }
+
     async fn open_session(
         &self,
         request: Request<wire::OpenSessionRequest>,

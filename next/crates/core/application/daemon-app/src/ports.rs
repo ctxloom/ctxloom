@@ -67,6 +67,9 @@ pub struct Admitted {
     /// What the person is told at the start, one thing to a line: what the role brings that is not given, what does not count while
     /// the project is not trusted. Empty where there is nothing to say.
     pub notes: Vec<String>,
+    /// The tools that the role's profiles deny the agent, each once, in the order the profiles name them: a guard, which a start never
+    /// loses silently. Empty where the guidance does not come from a library.
+    pub denied: Vec<String>,
 }
 
 /// The settings and the roles, as the files of the data directory say them. A fault in a file is a typed refusal that names it.

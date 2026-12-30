@@ -9,9 +9,11 @@ use words_v2::domain::RefusedWhy;
 use crate::domain::*;
 use crate::making::{compose, Refused, StartMaking};
 
+/// The reading is a field that only a reading fills: there is no value without one but the one that angzarr's generated `register()`
+/// forces on every handler (it is never called by us), and that one refuses every start with its own code, so that it is never silent.
 #[derive(Clone, Debug, Default)]
 pub struct DefaultStartMaker {
-    pub making: Option<StartMaking>,
+    pub making: StartMaking,
 }
 
 /// The fact that refuses the start.
@@ -43,11 +45,7 @@ impl StartMaker for DefaultStartMaker {
         event: &StartWanted,
         ctx: &ReactorContext,
     ) -> Result<Outputs<StartMakerSends>, Bug> {
-        let making = self
-            .making
-            .as_ref()
-            .ok_or_else(|| Bug::new("session-app-without-making"))?
-            .making();
+        let making = self.making.making();
         let wanted = event.clone();
         let read = tokio::task::spawn_blocking(move || {
             making.admit(&wanted).map(|admitted| (wanted, admitted))

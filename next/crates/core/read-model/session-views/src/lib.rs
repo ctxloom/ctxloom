@@ -20,7 +20,8 @@ pub const LIST: &str = "worker-list";
 pub const TRANSCRIPT: &str = "transcript";
 
 const TABLES: [&str; 3] = [
-    "CREATE TABLE IF NOT EXISTS new_sessions (session TEXT PRIMARY KEY, state TEXT NOT NULL, why TEXT NOT NULL DEFAULT '', seq INTEGER NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS new_sessions (session TEXT PRIMARY KEY, state TEXT NOT NULL, why TEXT NOT NULL DEFAULT '', \
+     detail TEXT NOT NULL DEFAULT '', seq INTEGER NOT NULL)",
     "CREATE TABLE IF NOT EXISTS new_runs (root BLOB PRIMARY KEY, run TEXT NOT NULL, session TEXT NOT NULL, state TEXT NOT NULL, \
      how TEXT NOT NULL DEFAULT '', seq INTEGER NOT NULL)",
     "CREATE TABLE IF NOT EXISTS new_transcript (root BLOB NOT NULL, seq INTEGER NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL, \
@@ -34,8 +35,37 @@ pub struct Listed {
     pub run: String,
     /// `starting`, `working`, `idle` or `ended`.
     pub state: String,
-    /// How it ended, once it has.
+    /// How it ended, once it has; for a session that was refused, why.
     pub how: String,
+    /// For a session that was refused: what it is about (the code of the judge, the names of servers).
+    pub detail: String,
+    /// For a session that was refused: what to do about it.
+    pub advice: String,
+}
+
+/// What to do about a refused start, in the person's words: the reason is a word of the page, the detail is what it is about.
+/// [inferred] The words.
+pub fn advice_of(why: &str, detail: &str) -> String {
+    match (why, detail) {
+        ("RoleRefused", "no-such-role") => {
+            "the role is not in the library any more: choose a role that is (ctxloom role list)"
+                .to_owned()
+        }
+        ("RoleRefused", _) => format!(
+            "the role is refused ({detail}): see what it says with ctxloom role show, and mend it"
+        ),
+        ("NeedsTheHost", _) => {
+            "the project needs your yes to run on the host: ctxloom project trust".to_owned()
+        }
+        ("StartNotMade", _) => "the start was not made in its time: ask again".to_owned(),
+        ("ServersDiffer", _) => {
+            format!("the servers of the role changed since they were judged ({detail}): ask again")
+        }
+        ("NewVersion", _) => {
+            "a new version of ctxloom could not be used in time: ask again".to_owned()
+        }
+        _ => "ask again, or see the daemon's log".to_owned(),
+    }
 }
 
 /// One thing said in a session, in the order in which it happened.
@@ -50,6 +80,8 @@ pub struct Said {
 #[derive(Clone, Debug)]
 pub struct Views {
     pool: SqlitePool,
+    /// Bumped whenever a row changes: whoever follows a session looks again, and nobody polls.
+    changes: Arc<tokio::sync::watch::Sender<u64>>,
 }
 
 impl Views {
@@ -57,7 +89,32 @@ impl Views {
         for table in TABLES {
             sqlx::query(table).execute(&pool).await?;
         }
-        Ok(Views { pool })
+        Ok(Views {
+            pool,
+            changes: Arc::new(tokio::sync::watch::channel(0).0),
+        })
+    }
+
+    /// Returns once the list holds what `holds` asks of it: now, or when a row changes.
+    pub async fn until(
+        &self,
+        mut holds: impl FnMut(&[Listed]) -> bool,
+    ) -> Result<Vec<Listed>, sqlx::Error> {
+        let mut changed = self.changes.subscribe();
+        loop {
+            // The subscription is made before the look, so a change between the two is not missed.
+            let rows = self.list().await?;
+            if holds(&rows) {
+                return Ok(rows);
+            }
+            if changed.changed().await.is_err() {
+                return Ok(rows);
+            }
+        }
+    }
+
+    fn changed(&self) {
+        self.changes.send_modify(|n| *n += 1);
     }
 
     /// The handler of the projector `name`, or none if there is no such projector.
@@ -76,20 +133,31 @@ impl Views {
         // taken back with its end, and what its runner had still to tell is refused from then on.
         let rows = sqlx::query(
             "SELECT r.session AS session, r.run AS run, \
-             CASE WHEN s.state IN ('ended', 'refused') THEN s.state ELSE r.state END AS state, r.how AS how \
+             CASE WHEN s.state IN ('ended', 'refused') THEN s.state ELSE r.state END AS state, r.how AS how, \
+             COALESCE(s.detail, '') AS detail \
              FROM new_runs r LEFT JOIN new_sessions s ON s.session = r.session \
-             UNION ALL SELECT s.session, '', s.state, s.why FROM new_sessions s \
+             UNION ALL SELECT s.session, '', s.state, s.why, s.detail FROM new_sessions s \
              WHERE NOT EXISTS (SELECT 1 FROM new_runs r WHERE r.session = s.session) ORDER BY 2, 1",
         )
         .fetch_all(&self.pool)
         .await?;
         Ok(rows
             .iter()
-            .map(|r| Listed {
-                session: r.get("session"),
-                run: r.get("run"),
-                state: r.get("state"),
-                how: r.get("how"),
+            .map(|r| {
+                let (how, detail): (String, String) = (r.get("how"), r.get(4));
+                let state: String = r.get("state");
+                Listed {
+                    session: r.get("session"),
+                    run: r.get("run"),
+                    advice: if state == "refused" {
+                        advice_of(&how, &detail)
+                    } else {
+                        String::new()
+                    },
+                    state,
+                    how,
+                    detail,
+                }
             })
             .collect())
     }
@@ -136,25 +204,25 @@ impl Views {
         &self,
         session: &str,
         seq: i64,
-        state: &str,
-        why: &str,
+        (state, why, detail): (&str, &str, &str),
     ) -> Result<(), sqlx::Error> {
-        sqlx::query(
-            "INSERT OR IGNORE INTO new_sessions (session, state, why, seq) VALUES (?1, ?2, ?3, ?4)",
-        )
-        .bind(session)
-        .bind(state)
-        .bind(why)
-        .bind(seq)
-        .execute(&self.pool)
-        .await?;
-        sqlx::query("UPDATE new_sessions SET state = ?2, why = CASE WHEN ?3 = '' THEN why ELSE ?3 END, seq = ?4 WHERE session = ?1 AND seq < ?4")
+        sqlx::query("INSERT OR IGNORE INTO new_sessions (session, state, why, detail, seq) VALUES (?1, ?2, ?3, ?5, ?4)")
             .bind(session)
             .bind(state)
             .bind(why)
             .bind(seq)
+            .bind(detail)
             .execute(&self.pool)
             .await?;
+        sqlx::query("UPDATE new_sessions SET state = ?2, why = CASE WHEN ?3 = '' THEN why ELSE ?3 END, detail = CASE WHEN ?5 = '' THEN detail ELSE ?5 END, seq = ?4 WHERE session = ?1 AND seq < ?4")
+            .bind(session)
+            .bind(state)
+            .bind(why)
+            .bind(seq)
+            .bind(detail)
+            .execute(&self.pool)
+            .await?;
+        self.changed();
         Ok(())
     }
 

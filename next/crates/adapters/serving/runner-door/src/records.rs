@@ -73,6 +73,20 @@ impl RunDoorKeys {
         self.path(run)
     }
 
+    /// The keys of every run of `session` are taken back, with their records: the session has ended, with a run or without one.
+    pub fn revoke_session(&self, session: &str) {
+        let runs: Vec<String> = self
+            .state()
+            .runs
+            .iter()
+            .filter(|(_, held)| held.session == session)
+            .map(|(run, _)| run.clone())
+            .collect();
+        for run in runs {
+            self.revoke(&run);
+        }
+    }
+
     /// Whether a key is held for the run whose stream has `root`: a run that has none is over, or was never begun.
     pub fn holds_run_with_root(&self, root: &[u8]) -> bool {
         self.state()

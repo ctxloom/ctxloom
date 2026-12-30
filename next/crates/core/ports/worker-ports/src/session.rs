@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 
 use futures::future::BoxFuture;
+use futures::stream::BoxStream;
 
 use crate::CallId;
 
@@ -36,6 +37,24 @@ pub enum SessionRefusal {
     Unavailable { why: String },
 }
 
+/// The row of a session in the list, as the projection has it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SessionRow {
+    pub session: String,
+    pub run: String,
+    pub state: String,
+    pub why: String,
+    pub detail: String,
+    pub advice: String,
+}
+
+impl SessionRow {
+    /// Nothing changes in the row of a session that has ended or whose start was refused.
+    pub fn is_final(&self) -> bool {
+        self.state == "ended" || self.state == "refused"
+    }
+}
+
 /// The daemon's side of the sessions' door.
 pub trait SessionKeeper: Send + Sync {
     fn open_session(
@@ -43,4 +62,7 @@ pub trait SessionKeeper: Send + Sync {
         call: CallId,
         asked: OpenSession,
     ) -> BoxFuture<'_, Result<SessionOpened, SessionRefusal>>;
+
+    /// The row of `session`, once there is one and each time it changes, up to its last: from the projection, with no poll.
+    fn follow(&self, session: String) -> BoxStream<'static, SessionRow>;
 }

@@ -18,6 +18,7 @@ library-changes.workspace = true
 pin-proof.workspace = true
 pin-proof-alarm.workspace = true
 run.workspace = true
+run-v2.workspace = true
 runner-app.workspace = true
 worker.workspace = true
 worker-alarms.workspace = true

@@ -1,57 +1,6 @@
 # The exceptions of the check `messages`: one line for each finding that is let through, `key | reason`. This list only shrinks
 # (`count` is the number of entries); a finding that is mended has its line removed.
-count: 190
-runs: command AnswerPermission: not on the page | the descriptors have it, the page does not
-runs: command AskPermission: records | the page records [AskRaised] more, the descriptors [PermissionAsked] more
-runs: command BeginRun: records | the page records [RunEnded] more, the descriptors [ClearDue MessageHandedOver PermissionEnded RunOver] more
-runs: command ClearRun: not on the page | the descriptors have it, the page does not
-runs: command DeclinePermission: not on the page | the descriptors have it, the page does not
-runs: command EndRun: not in the protos | the page has it, the descriptors do not
-runs: command PostMessage: records | the page records [MessageHandedOver MessageNotTaken] more, the descriptors [] more
-runs: command SendMessage: not in the protos | the page has it, the descriptors do not
-runs: event AskEnded: not in the protos | the page has it, the descriptors do not
-runs: event AskRaised: not in the protos | the page has it, the descriptors do not
-runs: event ClearAsked: not on the page | the descriptors have it, the page does not
-runs: event ClearDue: not on the page | the descriptors have it, the page does not
-runs: event ConversationShortened: not in the protos | the page has it, the descriptors do not
-runs: event EndAsked: not in the protos | the page has it, the descriptors do not
-runs: event EndBegun: not in the protos | the page has it, the descriptors do not
-runs: event GuidanceGiven: not on the page | the descriptors have it, the page does not
-runs: event LimitReached: not in the protos | the page has it, the descriptors do not
-runs: event LimitWaiting: not on the page | the descriptors have it, the page does not
-runs: event MessageGiven: not in the protos | the page has it, the descriptors do not
-runs: event MessageMaybeGiven: not on the page | the descriptors have it, the page does not
-runs: event MessageNotTaken: not in the protos | the page has it, the descriptors do not
-runs: event MessageRefused: not on the page | the descriptors have it, the page does not
-runs: event MessageSent: not in the protos | the page has it, the descriptors do not
-runs: event ModelChosen: not in the protos | the page has it, the descriptors do not
-runs: event PermissionAsked: not on the page | the descriptors have it, the page does not
-runs: event PermissionEnded: not on the page | the descriptors have it, the page does not
-runs: event RunEnded: not in the protos | the page has it, the descriptors do not
-runs: event RunOver: not on the page | the descriptors have it, the page does not
-runs: event RunPrepared: not in the protos | the page has it, the descriptors do not
-runs: event TextWritten: not on the page | the descriptors have it, the page does not
-runs: event TitleMade: not in the protos | the page has it, the descriptors do not
-runs: fact RecordAgentStarted: records | the page records [] more, the descriptors [ClearDue PermissionEnded] more
-runs: fact RecordAskAnswered: not in the protos | the page has it, the descriptors do not
-runs: fact RecordAskOverdue: not in the protos | the page has it, the descriptors do not
-runs: fact RecordConversationShortened: not in the protos | the page has it, the descriptors do not
-runs: fact RecordGuidanceGiven: not on the page | the descriptors have it, the page does not
-runs: fact RecordLimitReached: not in the protos | the page has it, the descriptors do not
-runs: fact RecordLimitWaiting: not on the page | the descriptors have it, the page does not
-runs: fact RecordMessageGiven: not in the protos | the page has it, the descriptors do not
-runs: fact RecordMessageMaybeGiven: not on the page | the descriptors have it, the page does not
-runs: fact RecordMessageNotTaken: not in the protos | the page has it, the descriptors do not
-runs: fact RecordMessageRefused: not on the page | the descriptors have it, the page does not
-runs: fact RecordModelChosen: not in the protos | the page has it, the descriptors do not
-runs: fact RecordPrepared: not in the protos | the page has it, the descriptors do not
-runs: fact RecordReadyForHandOver: records | the page records [EndBegun] more, the descriptors [ClearDue PermissionEnded] more
-runs: fact RecordRunEnded: not in the protos | the page has it, the descriptors do not
-runs: fact RecordRunOver: not on the page | the descriptors have it, the page does not
-runs: fact RecordText: not on the page | the descriptors have it, the page does not
-runs: fact RecordTitle: not in the protos | the page has it, the descriptors do not
-runs: fact RecordTurnEnded: records | the page records [AskEnded EndBegun] more, the descriptors [ClearDue PermissionEnded] more
-runs: fact RecordTurnStarted: records | the page records [] more, the descriptors [ClearDue MessageHandedOver PermissionEnded] more
+count: 139
 sessions: command ClearSession: not in the protos | the page has it, the descriptors do not
 sessions: command EndSession: not in the protos | the page has it, the descriptors do not
 sessions: command OpenSession: not in the protos | the page has it, the descriptors do not

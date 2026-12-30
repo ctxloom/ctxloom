@@ -2879,6 +2879,7 @@ dependencies = [
  "pin-proof-alarm",
  "prost",
  "run",
+ "run-v2",
  "runner-app",
  "worker",
  "worker-alarms",
@@ -3613,6 +3614,17 @@ dependencies = [
  "tokio",
  "uuid",
  "worker-ports",
+]
+
+[[package]]
+name = "run-v2"
+version = "0.2.0"
+dependencies = [
+ "angzarr-build",
+ "angzarr-embedded",
+ "prost",
+ "prost-types",
+ "words-v2",
 ]
 
 [[package]]
@@ -5411,6 +5423,16 @@ dependencies = [
  "angzarr-build",
  "angzarr-embedded",
  "prost",
+]
+
+[[package]]
+name = "words-v2"
+version = "0.2.0"
+dependencies = [
+ "angzarr-build",
+ "angzarr-embedded",
+ "prost",
+ "prost-types",
 ]
 
 [[package]]

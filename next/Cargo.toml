@@ -28,6 +28,10 @@ daemon-app = { path = "crates/core/application/daemon-app" }
 worker-list = { path = "crates/core/read-model/worker-list" }
 door-proto = { path = "crates/core/wire/door-proto" }
 words = { path = "crates/core/wire/words" }
+words-v2 = { path = "crates/core/wire/words-v2" }
+run-v2 = { path = "crates/core/domain/run-v2" }
+session = { path = "crates/core/domain/session" }
+worker-v2 = { path = "crates/core/domain/worker-v2" }
 alerts = { path = "crates/core/application/alerts" }
 runner-app = { path = "crates/core/application/runner-app" }
 runner-wire = { path = "crates/core/wire/runner-wire" }

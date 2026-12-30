@@ -1,0 +1,425 @@
+syntax = "proto3";
+
+// A run: one life of an agent within a session, in the runner's store, one stream for each run (runs-design, "The domain `run`").
+package ctxloom.next.run.v2;
+
+import "ctxloom/next/words/v2/words.proto";
+import "google/protobuf/timestamp.proto";
+import "io/angzarr/v1/options.proto";
+
+message Run {
+  option (io.angzarr.v1.component) = {
+    component_name: "run"
+    aggregate: {aggregate: "run"}
+  };
+  message Takes {
+    BeginRun begin_run = 1;
+    PostMessage post_message = 2;
+    StopRun stop_run = 3;
+    EndRun end_run = 4;
+    AskPermission ask_permission = 5;
+    SendMessage send_message = 6;
+    RecordPrepared record_prepared = 20;
+    RecordAgentStarted record_agent_started = 21;
+    RecordMessageGiven record_message_given = 22;
+    RecordMessageNotTaken record_message_not_taken = 23;
+    RecordReadyForHandOver record_ready_for_hand_over = 24;
+    RecordTurnStarted record_turn_started = 25;
+    RecordTurnEnded record_turn_ended = 26;
+    RecordConversationShortened record_conversation_shortened = 27;
+    RecordTitle record_title = 28;
+    RecordModelChosen record_model_chosen = 29;
+    RecordLimitReached record_limit_reached = 30;
+    RecordAskAnswered record_ask_answered = 31;
+    RecordAskOverdue record_ask_overdue = 32;
+    RecordRunEnded record_run_ended = 33;
+  }
+}
+
+// ---- commands
+
+message BeginRun {
+  option (io.angzarr.v1.command) = {};
+  message Emits {
+    RunBegun run_begun = 1;
+    RunEnded run_ended = 2;
+  }
+  message Refuses {
+    AlreadyBegun already_begun = 1;
+    RunIsOver run_is_over = 2;
+  }
+  ctxloom.next.words.v2.Launch launch = 1;
+  // After a typed clear: where the run goes on.
+  TookOver took_over = 2;
+}
+
+message PostMessage {
+  option (io.angzarr.v1.command) = {};
+  message Emits {
+    MessagePosted message_posted = 1;
+    MessageHandedOver message_handed_over = 2;
+    MessageNotTaken message_not_taken = 3;
+  }
+  message Refuses {
+    RunIsOver run_is_over = 1;
+  }
+  // A message, or guidance: items with content ids, or none after a typed clear.
+  repeated ctxloom.next.words.v2.Item items = 1;
+}
+
+message StopRun {
+  option (io.angzarr.v1.command) = {};
+  message Emits {
+    StopAsked stop_asked = 1;
+  }
+  message Refuses {
+    RunIsOver run_is_over = 1;
+  }
+}
+
+message EndRun {
+  option (io.angzarr.v1.command) = {};
+  message Emits {
+    EndAsked end_asked = 1;
+    AskEnded ask_ended = 2;
+    EndBegun end_begun = 3;
+  }
+  message Refuses {
+    RunIsOver run_is_over = 1;
+  }
+  ctxloom.next.words.v2.Ending why = 1;
+  google.protobuf.Timestamp until = 2;
+}
+
+message AskPermission {
+  option (io.angzarr.v1.command) = {};
+  message Emits {
+    AskRaised ask_raised = 1;
+  }
+  message Refuses {
+    RunIsOver run_is_over = 1;
+  }
+  string call = 1;
+  string tool = 2;
+  string input = 3;
+  repeated string options = 4;
+  google.protobuf.Timestamp when = 5;
+  google.protobuf.Timestamp until = 6;
+}
+
+message SendMessage {
+  option (io.angzarr.v1.command) = {};
+  message Emits {
+    MessageSent message_sent = 1;
+  }
+  message Refuses {
+    RunIsOver run_is_over = 1;
+  }
+  string to = 1;
+  string id = 2;
+  string text = 3;
+  ctxloom.next.words.v2.Urgency urgency = 4;
+}
+
+// ---- facts
+
+message RecordPrepared {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    RunPrepared run_prepared = 1;
+    RunEnded run_ended = 2;
+  }
+  repeated ctxloom.next.words.v2.Server servers = 1;
+  // The messages that the conversation holds, and of these which it has answered.
+  repeated string held = 2;
+  repeated string answered = 3;
+  // Names of the servers that are not the one that was judged.
+  repeated string differs = 4;
+}
+
+message RecordAgentStarted {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    AgentStarted agent_started = 1;
+    MessageHandedOver message_handed_over = 2;
+  }
+  string conversation = 1;
+  uint32 pid = 2;
+  string process_started = 3;
+}
+
+message RecordMessageGiven {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    MessageGiven message_given = 1;
+    MessageHandedOver message_handed_over = 2;
+  }
+  string id = 1;
+}
+
+message RecordMessageNotTaken {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    MessageNotTaken message_not_taken = 1;
+    MessageHandedOver message_handed_over = 2;
+  }
+  string id = 1;
+  NotTaken why = 2;
+}
+
+message RecordReadyForHandOver {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    MessageHandedOver message_handed_over = 1;
+    EndBegun end_begun = 2;
+  }
+  // The hook's call, if it is one.
+  string call = 1;
+}
+
+message RecordTurnStarted {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    TurnStarted turn_started = 1;
+  }
+  repeated string took = 1;
+  string typed = 2;
+}
+
+message RecordTurnEnded {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    TurnEnded turn_ended = 1;
+    AskEnded ask_ended = 2;
+    EndBegun end_begun = 3;
+    MessageHandedOver message_handed_over = 4;
+  }
+  ctxloom.next.words.v2.TurnHow how = 1;
+  string text = 2;
+  bool goes_on = 3;
+}
+
+message RecordConversationShortened {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    ConversationShortened conversation_shortened = 1;
+    MessageHandedOver message_handed_over = 2;
+  }
+  Shortened how = 1;
+  // From the engine's adapter: the guidance that the conversation holds no more, by content id.
+  repeated string lost = 2;
+}
+
+message RecordTitle {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    TitleMade title_made = 1;
+  }
+  string title = 1;
+}
+
+message RecordModelChosen {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    ModelChosen model_chosen = 1;
+  }
+  string model = 1;
+  // Empty: the program does not say, and the effort stays.
+  string effort = 2;
+}
+
+message RecordLimitReached {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    LimitReached limit_reached = 1;
+  }
+  google.protobuf.Timestamp until = 1;
+}
+
+message RecordAskAnswered {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    AskEnded ask_ended = 1;
+  }
+  string call = 1;
+  string option = 2;
+  Who who = 3;
+}
+
+message RecordAskOverdue {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    AskEnded ask_ended = 1;
+  }
+  string call = 1;
+}
+
+message RecordRunEnded {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    AskEnded ask_ended = 1;
+    RunEnded run_ended = 2;
+  }
+  ctxloom.next.words.v2.Ending how = 1;
+  int32 code = 2;
+  int32 signal = 3;
+  // After a typed clear: the run that goes on.
+  string goes_on_as = 4;
+}
+
+// ---- events
+
+message RunBegun {
+  // The launch whole; after a typed clear without its messages.
+  ctxloom.next.words.v2.Launch launch = 1;
+  TookOver took_over = 2;
+}
+
+// Where a run goes on after a typed clear: the run it takes over from, the process and the program's new id.
+message TookOver {
+  string from_run = 1;
+  uint32 pid = 2;
+  string process_started = 3;
+  string conversation = 4;
+}
+
+// Only what was added.
+message RunPrepared {
+  repeated ctxloom.next.words.v2.Server servers = 1;
+  // Held by the conversation and answered: off what waits.
+  repeated string answered = 2;
+  // Held and not answered: handed over and not answered.
+  repeated string cut = 3;
+}
+
+message AgentStarted {
+  string conversation = 1;
+  uint32 pid = 2;
+  string process_started = 3;
+}
+
+message MessagePosted { ctxloom.next.words.v2.Item item = 1; }
+
+// The intent, before the agent is given anything. `way` is the urgency lowered to what the program has.
+message MessageHandedOver {
+  ctxloom.next.words.v2.Item item = 1;
+  ctxloom.next.words.v2.Urgency way = 2;
+  // The hook's call, if one asked.
+  string call = 3;
+}
+
+message MessageGiven {}
+
+message MessageNotTaken {
+  string id = 1;
+  NotTaken why = 2;
+}
+
+message TurnStarted {
+  uint32 turn = 1;
+  repeated string took = 2;
+  string typed = 3;
+  // For the policy: these are the first words of a conversation that has no title.
+  bool first_words = 4;
+}
+
+message TurnEnded {
+  uint32 turn = 1;
+  ctxloom.next.words.v2.TurnHow how = 2;
+  // The ids it settles.
+  repeated string settles = 3;
+  string text = 4;
+  bool goes_on = 5;
+}
+
+message ConversationShortened {
+  repeated string lost = 1;
+}
+
+message TitleMade { string title = 1; }
+
+message ModelChosen { string model = 1; string effort = 2; }
+
+message MessageSent {
+  string to = 1;
+  string id = 2;
+  string text = 3;
+  ctxloom.next.words.v2.Urgency urgency = 4;
+}
+
+message LimitReached { google.protobuf.Timestamp until = 1; }
+
+message StopAsked {}
+
+message EndAsked {
+  ctxloom.next.words.v2.Ending why = 1;
+  google.protobuf.Timestamp until = 2;
+}
+
+message EndBegun { ctxloom.next.words.v2.Ending why = 1; }
+
+message AskRaised {
+  string call = 1;
+  string tool = 2;
+  string input = 3;
+  repeated string options = 4;
+  google.protobuf.Timestamp when = 5;
+  google.protobuf.Timestamp until = 6;
+}
+
+message AskEnded {
+  string call = 1;
+  AskHow how = 2;
+  string option = 3;
+  Who who = 4;
+}
+
+message RunEnded {
+  ctxloom.next.words.v2.Ending how = 1;
+  int32 code = 2;
+  int32 signal = 3;
+  // Until when a limit holds.
+  google.protobuf.Timestamp until = 4;
+  repeated string differs = 5;
+  string goes_on_as = 6;
+  // For the session: ids handed over and not answered, whether they were cut on purpose, and the one that was on its way.
+  repeated string unanswered = 7;
+  bool cut_on_purpose = 8;
+  string on_its_way = 9;
+  bool turn_completed = 10;
+  bool turn_cut = 11;
+}
+
+// ---- refusals
+
+message AlreadyBegun {}
+message RunIsOver {}
+
+// ---- enums
+
+enum NotTaken {
+  NOT_TAKEN_UNSPECIFIED = 0;
+  NOT_TAKEN_REFUSED = 1;
+  NOT_TAKEN_CANNOT_BE_TOLD = 2;
+}
+
+enum Shortened {
+  SHORTENED_UNSPECIFIED = 0;
+  SHORTENED_COMPACTED = 1;
+  SHORTENED_CLEARED = 2;
+}
+
+enum AskHow {
+  ASK_HOW_UNSPECIFIED = 0;
+  ASK_HOW_ANSWERED = 1;
+  ASK_HOW_DECLINED = 2;
+  // Closed with the turn or the run.
+  ASK_HOW_CLOSED = 3;
+}
+
+enum Who {
+  WHO_UNSPECIFIED = 0;
+  WHO_USER = 1;
+  WHO_TERMINAL = 2;
+  WHO_PROCESS = 3;
+}

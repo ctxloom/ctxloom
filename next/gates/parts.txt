@@ -30,6 +30,8 @@ crate | runner-wire | runs
 crate | runner-wire-grpc | runs
 crate | runner-door | runs
 crate | words | runs
+crate | words-v2 | runs
+crate | run-v2 | runs
 # library
 crate | library-changes | library
 crate | library-vcs | library
@@ -56,6 +58,6 @@ crate | nats-test-support | -
 crate | worker-test-support | -
 
 domain | workers | worker | worker
-domain | runs | run | run
+domain | runs | run | run-v2
 domain | library | library-changes | library-changes
 domain | sessions | session | -

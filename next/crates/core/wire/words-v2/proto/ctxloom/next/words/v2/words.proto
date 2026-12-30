@@ -1,0 +1,126 @@
+syntax = "proto3";
+
+// What session, worker and run share. Messages and enums only: no component, no command. A secret has no field here.
+package ctxloom.next.words.v2;
+
+import "google/protobuf/timestamp.proto";
+
+// How urgently a message reaches a busy agent. The sender's word; the run lowers it to what the program can.
+enum Urgency {
+  URGENCY_UNSPECIFIED = 0;
+  URGENCY_WAKE = 1;
+  URGENCY_STEER = 2;
+  URGENCY_URGENT = 3;
+  URGENCY_INTERRUPT = 4;
+}
+
+// A message, everywhere the same (Sessions): the same id is the same message.
+message Message {
+  string id = 1;
+  string text = 2;
+  Urgency urgency = 3;
+  // Who sent it: a person, a worker, or ctxloom.
+  string from = 4;
+  google.protobuf.Timestamp accepted = 5;
+  // Whether it may wake a session that sleeps; the worker decides that.
+  bool may_wake = 6;
+}
+
+// A message or a piece of guidance, as the run holds it: the id of guidance is the id of its content.
+message Item {
+  string id = 1;
+  string text = 2;
+  Urgency urgency = 3;
+  bool guidance = 4;
+}
+
+// One thing the start carries whole, with the id of its content: guidance, a command, a skill, a hook, a denied tool.
+message Piece {
+  string name = 1;
+  string id = 2;
+  string text = 3;
+}
+
+// A server entry: by name and content id only, since an entry can hold a secret.
+message Server {
+  string name = 1;
+  string id = 2;
+}
+
+// Where the agent runs, as the start judged it.
+message Place {
+  // "host", or the image.
+  string image = 1;
+  repeated string directories = 2;
+  repeated string ports = 3;
+  repeated string sites = 4;
+  // The kind of login, never the login.
+  string login = 5;
+}
+
+// The waiting times of a start, in seconds.
+message Waits {
+  uint32 start = 1;
+  uint32 stop = 2;
+  uint32 settle = 3;
+}
+
+// What a run is launched with: the one large thing, whole, so that the run needs no earlier event.
+message Launch {
+  string run = 1;
+  string why = 2;
+  // The program's id to go on with, or none.
+  string conversation = 3;
+  // The messages that are owed, whole, and which of them were given before.
+  repeated Message owed = 4;
+  repeated string given_before = 5;
+  repeated Piece guidance = 6;
+  repeated Piece commands = 7;
+  repeated Piece skills = 8;
+  repeated Piece hooks = 9;
+  repeated Piece denied = 10;
+  repeated Server servers = 11;
+  string program = 12;
+  string model = 13;
+  string effort = 14;
+  string permissions = 15;
+  // Whether the run goes on with a turn that was cut.
+  bool resumes_cut_turn = 16;
+  // Whether the program makes titles by itself, and whether a model is set for them.
+  bool program_titles = 17;
+  bool model_for_titles = 18;
+  Place place = 19;
+  Waits waits = 20;
+  // What is said to the person because something is missing.
+  repeated string missing = 21;
+  // The ways of delivery the program has; the run lowers a message to the least of them that serves.
+  repeated Urgency ways = 22;
+  // Whether the conversation has a title already.
+  bool titled = 23;
+}
+
+// How a run ended.
+enum Ending {
+  ENDING_UNSPECIFIED = 0;
+  ENDING_EXITED = 1;
+  ENDING_KILLED = 2;
+  ENDING_STOPPED = 3;
+  ENDING_COULD_NOT_START = 4;
+  ENDING_LIMIT = 5;
+  ENDING_CLEARED = 6;
+  ENDING_UPGRADE = 7;
+  ENDING_RUNNER_LOST = 8;
+  ENDING_SERVER_DIFFERS = 9;
+  ENDING_CLOSED = 10;
+  ENDING_ASK_UNANSWERED = 11;
+  ENDING_WAY_OUT_GONE = 12;
+}
+
+// How a turn ended.
+enum TurnHow {
+  TURN_HOW_UNSPECIFIED = 0;
+  TURN_HOW_COMPLETED = 1;
+  TURN_HOW_INTERRUPTED = 2;
+  TURN_HOW_CUT = 3;
+  TURN_HOW_LIMIT = 4;
+}

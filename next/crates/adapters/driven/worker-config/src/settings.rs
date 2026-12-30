@@ -64,9 +64,18 @@ pub const GIVE_UP_AFTER: &str = "child.give-up-after";
 pub const LONGEST_WAIT: &str = "child.longest-wait";
 pub const STOP_WAIT: &str = "stop.wait";
 pub const TURN_WAIT: &str = "upgrade.turn-wait";
+/// How long the runners of the runs that live get, after a start of the daemon, to connect before the time of a start counts. `[inferred]` name.
+pub const RUNNER_CONNECT_WAIT: &str = "runner.connect-wait";
 
-/// The keys of the five times, in the order `config show` lists them.
-pub const TIMES: [&str; 5] = [ASK_WAIT, GIVE_UP_AFTER, LONGEST_WAIT, STOP_WAIT, TURN_WAIT];
+/// The keys of the six times, in the order `config show` lists them.
+pub const TIMES: [&str; 6] = [
+    ASK_WAIT,
+    GIVE_UP_AFTER,
+    LONGEST_WAIT,
+    STOP_WAIT,
+    TURN_WAIT,
+    RUNNER_CONNECT_WAIT,
+];
 
 /// A project that the person agreed to, and what they were shown then.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -93,6 +102,8 @@ pub struct Settings {
     pub stop_wait: Duration,
     /// What a turn has to finish at an incompatible upgrade.
     pub upgrade_turn_wait: Duration,
+    /// What the runners of the runs that live have, after a start of the daemon, to connect before the time of a start counts.
+    pub runner_connect_wait: Duration,
     pub allow_prompts_off_on_host: bool,
     /// What a close does with the files that version control ignores.
     ignored: IgnoredRule,
@@ -119,6 +130,18 @@ pub struct Settings {
 }
 
 impl Settings {
+    /// The time that the setting `name` (one of [`TIMES`]) is set to.
+    fn set_time(&mut self, name: &str, time: Duration) {
+        match name {
+            ASK_WAIT => self.ask_wait = time,
+            GIVE_UP_AFTER => self.child_give_up_after = time,
+            LONGEST_WAIT => self.child_longest_wait = time,
+            STOP_WAIT => self.stop_wait = time,
+            RUNNER_CONNECT_WAIT => self.runner_connect_wait = time,
+            _ => self.upgrade_turn_wait = time,
+        }
+    }
+
     fn defaults(file: PathBuf) -> Self {
         Self {
             ask_wait: Duration::from_secs(5 * 60),
@@ -126,6 +149,7 @@ impl Settings {
             child_longest_wait: Duration::from_secs(5 * 60),
             stop_wait: Duration::from_secs(10),
             upgrade_turn_wait: Duration::from_secs(10 * 60),
+            runner_connect_wait: Duration::from_secs(30),
             allow_prompts_off_on_host: false,
             ignored: IgnoredRule::default(),
             title_model: "haiku".to_owned(),
@@ -181,6 +205,7 @@ impl Settings {
             time(LONGEST_WAIT, self.child_longest_wait),
             time(STOP_WAIT, self.stop_wait),
             time(TURN_WAIT, self.upgrade_turn_wait),
+            time(RUNNER_CONNECT_WAIT, self.runner_connect_wait),
             list(BUILD_FOLDERS, self.ignored.build_folders.clone()),
             Setting {
                 name: IGNORED_SIZE.to_owned(),
@@ -381,13 +406,7 @@ pub fn read_settings(fs: &dyn Fs, data: &Path) -> Result<Settings, ConfigError> 
                     key: key.clone(),
                     allowed: "a time such as 10s, 5m, 1h 30m or 24h".into(),
                 })?;
-            match name {
-                ASK_WAIT => settings.ask_wait = time,
-                GIVE_UP_AFTER => settings.child_give_up_after = time,
-                LONGEST_WAIT => settings.child_longest_wait = time,
-                STOP_WAIT => settings.stop_wait = time,
-                _ => settings.upgrade_turn_wait = time,
-            }
+            settings.set_time(name, time);
         }
         settings.set.push(name);
     }

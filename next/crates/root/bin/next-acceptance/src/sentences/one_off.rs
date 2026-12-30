@@ -170,7 +170,7 @@ fn ends(t: &mut Vec<Sentence>) {
 fn record(t: &mut Vec<Sentence>) {
     sentence(
         t,
-        r"its run is on record, with what its agent was given",
+        r"its session and its run are on record, with what its agent was given",
         |w, _| {
             let request = w
                 .one_off_request
@@ -199,6 +199,29 @@ fn record(t: &mut Vec<Sentence>) {
                     "no run store under {} holds the request {request:?}",
                     workers.display()
                 )
+            })?;
+            // The session is on record too, in the daemon's own file of the new core (its events, and the write-ahead file beside them).
+            let mut session = false;
+            let mut folders = vec![w.d.data.clone()];
+            while let Some(folder) = folders.pop() {
+                for entry in std::fs::read_dir(&folder).into_iter().flatten().flatten() {
+                    let path = entry.path();
+                    if path.is_dir() {
+                        folders.push(path);
+                    } else if path
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .is_some_and(|n| n.starts_with("sessions.db"))
+                    {
+                        let bytes = std::fs::read(&path).unwrap_or_default();
+                        session |= bytes
+                            .windows(request.len())
+                            .any(|w| w == request.as_bytes());
+                    }
+                }
+            }
+            expect(session, || {
+                format!("no file of the new core's sessions holds the request {request:?}")
             })
         },
     );

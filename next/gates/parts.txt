@@ -1,0 +1,70 @@
+# Which part of docs/intent each crate of next/ builds, and which crate generates each domain that a page tabulates. Read by the gate
+# checks (next-gates). Every crate has a row; `-` is a crate that belongs to no part (a program that composes parts, test code).
+# Every row is [inferred] until the owner confirms it.
+#
+#   crate   | <name> | <part>
+#   domain  | <part> | <aggregate> | <crate that generates it, or - when none does>
+
+# workers: the named uses of roles
+crate | worker | workers
+crate | worker-v2 | workers
+crate | worker-alarms | workers
+crate | worker-rules | workers
+crate | worker-list | workers
+crate | worker-ports | workers
+crate | worker-runner | workers
+crate | worker-cli | workers
+crate | alerts | daemon
+crate | supervisor | daemon
+crate | daemon-app | daemon
+crate | daemon-node | daemon
+crate | worker-host | daemon
+crate | worker-bus | daemon
+crate | pin-proof | daemon
+crate | pin-proof-alarm | daemon
+crate | pin-node | daemon
+# runs: one life of an agent
+crate | run | runs
+crate | run-records | runs
+crate | runner-app | runs
+crate | runner-wire | runs
+crate | runner-wire-grpc | runs
+crate | runner-door | runs
+crate | words | runs
+crate | words-v2 | runs
+crate | run-v2 | runs
+crate | run-app | runs
+crate | session | sessions
+crate | session-alarms | sessions
+crate | session-app | sessions
+crate | session-views | sessions
+# library
+crate | library-changes | library
+crate | library-vcs | library
+crate | loadout | library
+# isolation: what an agent reaches, where it runs
+crate | tree-ports | isolation
+crate | worker-tree | isolation
+crate | container-rules | isolation
+crate | container-ports | isolation
+crate | container-app | isolation
+crate | container-host | isolation
+crate | proxy-smokescreen | isolation
+# settings
+crate | worker-config | settings
+# interfaces: how a person or an agent sees ctxloom
+crate | door-proto | interfaces
+crate | door-grpc | interfaces
+# agents: the adapters of the agents' programs
+crate | agent-tools | agents
+# no part
+crate | ctxloom-next | -
+crate | next-acceptance | -
+crate | next-gates | -
+crate | nats-test-support | -
+crate | worker-test-support | -
+
+domain | workers | worker | worker-v2
+domain | runs | run | run-v2
+domain | library | library-changes | library-changes
+domain | sessions | session | session

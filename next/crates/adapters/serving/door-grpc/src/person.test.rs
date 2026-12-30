@@ -94,12 +94,8 @@ type Reply<T> = BoxFuture<'static, worker_ports::Reply<T>>;
 
 impl PersonKeeper for Keeper {
     fn open_worker(&self, call: CallId, asked: OpenWorker) -> Reply<Started> {
-        let one_off = asked
-            .one_off
-            .as_ref()
-            .map_or_else(String::new, |text| format!(" one-off {text:?}"));
         let noted = self.note(format!(
-            "open {call} {} {:?} {:?}{one_off}",
+            "open {call} {} {:?} {:?}",
             asked.role, asked.title, asked.directory
         ));
         let refusal = self.refuse_open.lock().unwrap().clone();
@@ -411,37 +407,6 @@ async fn person(
 
 fn key(byte: u8) -> Token {
     Token::from_bytes([byte; 32])
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_one_off_request_reaches_the_keeper_with_its_text_and_a_worker_that_is_no_one_off_has_none(
-) {
-    let keeper = Arc::new(Keeper::default());
-    let served = serve(&keeper, &key(1)).await;
-    let mut client = person(&served, &key(1)).await;
-    for (one_off, text) in [
-        (true, "check the tests"),
-        (false, "ignored without the flag"),
-    ] {
-        client
-            .open_worker(wire::OpenWorkerRequest {
-                call_id: "c-1".into(),
-                role: "developer".into(),
-                directory: "/work".into(),
-                one_off,
-                text: text.into(),
-                ..wire::OpenWorkerRequest::default()
-            })
-            .await
-            .unwrap();
-    }
-    assert_eq!(
-        keeper.asked(),
-        vec![
-            "open c-1 developer None \"/work\" one-off \"check the tests\"",
-            "open c-1 developer None \"/work\"",
-        ]
-    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

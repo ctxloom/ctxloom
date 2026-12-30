@@ -21,6 +21,44 @@ fn id_of(parts: &[&str]) -> String {
     library::sha256::hex(&bytes)
 }
 
+/// The id of a command: its body and its description.
+pub(crate) fn command_id(body: &str, description: &str) -> String {
+    id_of(&[body, description])
+}
+
+/// The id of a skill: its files, each by its path and the hash of its bytes, in the order of the paths.
+pub(crate) fn skill_id(files: &[(&str, &[u8])]) -> String {
+    let mut lines: Vec<String> = files
+        .iter()
+        .map(|(path, bytes)| format!("{path}:{}", library::sha256::hex(bytes)))
+        .collect();
+    lines.sort();
+    id_of(&[&lines.join("\n")])
+}
+
+/// The id of a hook of a bundle: its moment and name, what it runs, and the tool it is narrowed to.
+pub(crate) fn hook_id(
+    event: &str,
+    name: &str,
+    command: &str,
+    args: &[String],
+    prompt: &str,
+    tool: &str,
+) -> String {
+    id_of(&[event, name, command, &args.join("\u{1}"), prompt, tool])
+}
+
+/// The id of a hook that a profile brings by itself: it has no name of its own.
+pub(crate) fn profile_hook_id(
+    event: &str,
+    command: &str,
+    args: &[String],
+    prompt: &str,
+    tool: &str,
+) -> String {
+    id_of(&[event, command, &args.join("\u{1}"), prompt, tool])
+}
+
 fn bundle_of(catalog: &Catalog, entry: &Entry) -> loadout::Bundle {
     let fragments = entry
         .bundle
@@ -51,20 +89,19 @@ fn bundle_of(catalog: &Catalog, entry: &Entry) -> loadout::Bundle {
         .bundle
         .commands
         .iter()
-        .map(|(name, c)| (name.clone(), id_of(&[&c.body.content, &c.description])))
+        .map(|(name, c)| (name.clone(), command_id(&c.body.content, &c.description)))
         .collect();
     let skills = entry
         .bundle
         .skills
         .iter()
         .map(|(name, skill)| {
-            let mut files: Vec<String> = skill
+            let files: Vec<(&str, &[u8])> = skill
                 .files
                 .iter()
-                .map(|f| format!("{}:{}", f.path, library::sha256::hex(&f.bytes)))
+                .map(|f| (f.path.as_str(), f.bytes.as_slice()))
                 .collect();
-            files.sort();
-            (name.clone(), id_of(&[&files.join("\n")]))
+            (name.clone(), skill_id(&files))
         })
         .collect();
     // A server's id is of what runs and where: the names of its variables and headers, never their values.
@@ -93,10 +130,9 @@ fn bundle_of(catalog: &Catalog, entry: &Entry) -> loadout::Bundle {
         .hooks
         .iter()
         .map(|h| {
-            let args = h.args.join("\u{1}");
             (
                 format!("{}/{}", h.event, h.name),
-                id_of(&[&h.event, &h.name, &h.command, &args, &h.prompt, &h.tool]),
+                hook_id(&h.event, &h.name, &h.command, &h.args, &h.prompt, &h.tool),
             )
         })
         .collect();
@@ -281,13 +317,10 @@ fn hooks_of_profile(resolved: &ResolvedProfile) -> Option<loadout::Bundle> {
         .unified
         .iter()
         .flat_map(|(event, hooks)| {
-            hooks.iter().enumerate().map(move |(at, h)| {
-                let args = h.args.join("\u{1}");
-                Piece {
-                    name: format!("{event}/{}", at + 1),
-                    id: id_of(&[event, &h.command, &args, &h.prompt, &h.tool]),
-                    ..Piece::default()
-                }
+            hooks.iter().enumerate().map(move |(at, h)| Piece {
+                name: format!("{event}/{}", at + 1),
+                id: profile_hook_id(event, &h.command, &h.args, &h.prompt, &h.tool),
+                ..Piece::default()
             })
         })
         .collect();

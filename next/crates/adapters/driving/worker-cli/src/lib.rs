@@ -20,11 +20,11 @@ mod script;
 
 pub use commands::{
     config, daemon_stop, inbox, refusal, run, watch, watch_on, worker, ConfigCommand, Context,
-    Following, Format, InboxCommand, OneOffEnd, OneOffHow, Outcome, RunArgs, Runner, Stdin,
-    TranscriptCommand, WayArg, WorkerCommand, EXIT_CODES, REFUSED, UNANSWERED_ASK, USAGE_LIMIT,
-    WRITTEN_WRONGLY,
+    Following, Format, InboxCommand, OneOffEnd, OneOffHow, OneOffOrder, Outcome, RunArgs, Runner,
+    StartRefusal, Stdin, TranscriptCommand, WayArg, WorkerCommand, EXIT_CODES, REFUSED,
+    UNANSWERED_ASK, USAGE_LIMIT, WRITTEN_WRONGLY,
 };
-pub use desk::{new_call_id, Desk, GrpcDesk, Patience};
+pub use desk::{new_call_id, Desk, GrpcDesk, Patience, SessionDesk};
 pub use door_proto::person::v1::TerminalOrder;
 pub use error::CliError;
 pub use names::{resolve, Resolved};
@@ -144,6 +144,11 @@ pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
         }),
         Box::new(CliError::OneOffFailed {
             why: s("its agent ended with code 1"),
+        }),
+        Box::new(CliError::StartRefused {
+            why: s("servers-differ"),
+            detail: s(" (search)"),
+            advice: s("ask again"),
         }),
         Box::new(CliError::Interrupted { signal: 2 }),
         Box::new(CliError::NoWorkerGiven),

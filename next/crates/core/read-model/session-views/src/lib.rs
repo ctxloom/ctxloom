@@ -1,0 +1,373 @@
+//! What the daemon reads of the runs of the new core, which live in the runners' processes: the list of sessions, the transcript and the inbox.
+//! Each is a projector, called by the runner's application over the runners' door under its own name, with a table of its own. Every row
+//! has the sequence of its event, so that an event told again changes nothing, and a row is moved on only by a later one.
+
+angzarr_embedded::include_generated!();
+
+pub mod default_worker_list;
+mod inbox;
+
+pub use inbox::InboxRow;
+
+use std::sync::Arc;
+
+use angzarr_embedded::angzarr_router::cpb::{ProjectRequest, ProjectResponse, ProjectorService};
+use angzarr_embedded::angzarr_router::error::{CodedError, RetryableStatus};
+use angzarr_embedded::angzarr_router::page_event;
+use angzarr_embedded::{BoxFuture, Deadline, Payload as _};
+use angzarr_store_sqlite::sqlx::{self, Row as _, SqlitePool};
+use run_v2::domain::RunEvent;
+
+/// The names under which the runners' applications call the two projectors (the names of the page).
+pub const LIST: &str = "worker-list";
+pub const TRANSCRIPT: &str = "transcript";
+/// The projector of the inbox: the asks of the runs, for the person to answer.
+pub const INBOX: &str = "inbox";
+/// Every projector that the runners' applications call by name over the runners' door.
+pub const NAMES: [&str; 3] = [LIST, TRANSCRIPT, INBOX];
+
+const TABLES: [&str; 6] = [
+    "CREATE TABLE IF NOT EXISTS new_sessions (session TEXT PRIMARY KEY, state TEXT NOT NULL, why TEXT NOT NULL DEFAULT '', \
+     detail TEXT NOT NULL DEFAULT '', seq INTEGER NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS new_runs (root BLOB PRIMARY KEY, run TEXT NOT NULL, session TEXT NOT NULL, state TEXT NOT NULL, \
+     how TEXT NOT NULL DEFAULT '', seq INTEGER NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS new_transcript (root BLOB NOT NULL, seq INTEGER NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL, \
+     PRIMARY KEY (root, seq))",
+    "CREATE TABLE IF NOT EXISTS new_inbox (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE, root BLOB NOT NULL, \
+     seq INTEGER NOT NULL, session TEXT NOT NULL, run TEXT NOT NULL, call TEXT NOT NULL, what TEXT NOT NULL, options TEXT NOT NULL, \
+     until INTEGER NOT NULL, UNIQUE (root, seq))",
+    "CREATE TABLE IF NOT EXISTS new_inbox_marks (name TEXT PRIMARY KEY, how TEXT NOT NULL, at INTEGER NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS new_inbox_runs (root BLOB PRIMARY KEY, run TEXT NOT NULL, session TEXT NOT NULL)",
+];
+
+/// One run in the list.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Listed {
+    pub session: String,
+    pub run: String,
+    /// `starting`, `working`, `idle` or `ended`.
+    pub state: String,
+    /// How it ended, once it has; for a session that was refused, why.
+    pub how: String,
+    /// For a session that was refused: what it is about (the code of the judge, the names of servers).
+    pub detail: String,
+    /// For a session that was refused: what to do about it.
+    pub advice: String,
+}
+
+/// What to do about a refused start, in the person's words: the reason is a word of the page, the detail is what it is about.
+/// [inferred] The words.
+pub fn advice_of(why: &str, detail: &str) -> String {
+    match (why, detail) {
+        ("RoleRefused", "no-such-role") => {
+            "the role is not in the library any more: choose a role that is (ctxloom role list)"
+                .to_owned()
+        }
+        ("RoleRefused", _) => format!(
+            "the role is refused ({detail}): see what it says with ctxloom role show, and mend it"
+        ),
+        ("NeedsTheHost", _) => {
+            "the project needs your yes to run on the host: ctxloom project trust".to_owned()
+        }
+        ("Other", detail) if detail.starts_with("start-too-large") => {
+            "the role brings more than a start can hold: take the large item out of the role, or make it smaller".to_owned()
+        }
+        ("StartNotMade", _) => "the start was not made in its time: ask again".to_owned(),
+        ("ServersDiffer", _) => {
+            format!("the servers of the role changed since they were judged ({detail}): ask again")
+        }
+        ("NewVersion", _) => {
+            "a new version of ctxloom could not be used in time: ask again".to_owned()
+        }
+        _ => "ask again, or see the daemon's log".to_owned(),
+    }
+}
+
+/// One thing said in a session, in the order in which it happened.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Said {
+    /// `given` (handed to the agent) or `answer` (what a turn ended with).
+    pub kind: String,
+    pub text: String,
+}
+
+/// The two read models, over the daemon's pool.
+#[derive(Clone, Debug)]
+pub struct Views {
+    pool: SqlitePool,
+    /// Bumped whenever a row changes: whoever follows a session looks again, and nobody polls.
+    changes: Arc<tokio::sync::watch::Sender<u64>>,
+}
+
+impl Views {
+    pub async fn create(pool: SqlitePool) -> Result<Views, sqlx::Error> {
+        for table in TABLES {
+            sqlx::query(table).execute(&pool).await?;
+        }
+        Ok(Views {
+            pool,
+            changes: Arc::new(tokio::sync::watch::channel(0).0),
+        })
+    }
+
+    /// Returns once the list holds what `holds` asks of it: now, or when a row changes.
+    pub async fn until(
+        &self,
+        mut holds: impl FnMut(&[Listed]) -> bool,
+    ) -> Result<Vec<Listed>, sqlx::Error> {
+        let mut changed = self.changes.subscribe();
+        loop {
+            // The subscription is made before the look, so a change between the two is not missed.
+            let rows = self.list().await?;
+            if holds(&rows) {
+                return Ok(rows);
+            }
+            if changed.changed().await.is_err() {
+                return Ok(rows);
+            }
+        }
+    }
+
+    fn changed(&self) {
+        self.changes.send_modify(|n| *n += 1);
+    }
+
+    /// The handler of the projector `name`, or none if there is no such projector.
+    pub fn handler(&self, name: &str) -> Option<Arc<dyn ProjectorService>> {
+        match name {
+            LIST => Some(Arc::new(ListHandler(self.clone()))),
+            TRANSCRIPT => Some(Arc::new(TranscriptHandler(self.clone()))),
+            INBOX => Some(Arc::new(InboxHandler(self.clone()))),
+            _ => None,
+        }
+    }
+
+    /// Every run, by its name; a session that has no run (it was refused, or its runner never came) is one row with no run, and what the
+    /// session says of it.
+    pub async fn list(&self) -> Result<Vec<Listed>, sqlx::Error> {
+        // A session that has ended is ended, whatever the last event of its run that came over the door said: the key of a run that ended is
+        // taken back with its end, and what its runner had still to tell is refused from then on.
+        let rows = sqlx::query(
+            "SELECT r.session AS session, r.run AS run, \
+             CASE WHEN s.state IN ('ended', 'refused') THEN s.state ELSE r.state END AS state, r.how AS how, \
+             COALESCE(s.detail, '') AS detail \
+             FROM new_runs r LEFT JOIN new_sessions s ON s.session = r.session \
+             UNION ALL SELECT s.session, '', s.state, s.why, s.detail FROM new_sessions s \
+             WHERE NOT EXISTS (SELECT 1 FROM new_runs r WHERE r.session = s.session) ORDER BY 2, 1",
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .iter()
+            .map(|r| {
+                let (how, detail): (String, String) = (r.get("how"), r.get(4));
+                let state: String = r.get("state");
+                Listed {
+                    session: r.get("session"),
+                    run: r.get("run"),
+                    advice: if state == "refused" {
+                        advice_of(&how, &detail)
+                    } else {
+                        String::new()
+                    },
+                    state,
+                    how,
+                    detail,
+                }
+            })
+            .collect())
+    }
+
+    /// What was said in the session, run by run and in the order of the events.
+    pub async fn transcript(&self, session: &str) -> Result<Vec<Said>, sqlx::Error> {
+        let rows = sqlx::query(
+            "SELECT t.kind AS kind, t.text AS text FROM new_transcript t JOIN new_runs r ON r.root = t.root \
+             WHERE r.session = ?1 ORDER BY r.run, t.seq",
+        )
+        .bind(session)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .iter()
+            .map(|r| Said {
+                kind: r.get("kind"),
+                text: r.get("text"),
+            })
+            .collect())
+    }
+
+    async fn move_on(
+        &self,
+        root: &[u8],
+        seq: i64,
+        state: &str,
+        how: &str,
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            "UPDATE new_runs SET state = ?1, how = ?2, seq = ?3 WHERE root = ?4 AND seq < ?3",
+        )
+        .bind(state)
+        .bind(how)
+        .bind(seq)
+        .bind(root)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// What the session says of itself: `opened`, `refused` (with why) and `ended`, by the sequence of the event.
+    pub(crate) async fn session_is(
+        &self,
+        session: &str,
+        seq: i64,
+        (state, why, detail): (&str, &str, &str),
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query("INSERT OR IGNORE INTO new_sessions (session, state, why, detail, seq) VALUES (?1, ?2, ?3, ?5, ?4)")
+            .bind(session)
+            .bind(state)
+            .bind(why)
+            .bind(seq)
+            .bind(detail)
+            .execute(&self.pool)
+            .await?;
+        sqlx::query("UPDATE new_sessions SET state = ?2, why = CASE WHEN ?3 = '' THEN why ELSE ?3 END, detail = CASE WHEN ?5 = '' THEN detail ELSE ?5 END, seq = ?4 WHERE session = ?1 AND seq < ?4")
+            .bind(session)
+            .bind(state)
+            .bind(why)
+            .bind(seq)
+            .bind(detail)
+            .execute(&self.pool)
+            .await?;
+        self.changed();
+        Ok(())
+    }
+
+    async fn say(&self, root: &[u8], seq: i64, kind: &str, text: &str) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            "INSERT OR REPLACE INTO new_transcript (root, seq, kind, text) VALUES (?1, ?2, ?3, ?4)",
+        )
+        .bind(root)
+        .bind(seq)
+        .bind(kind)
+        .bind(text)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    async fn listed(&self, root: &[u8], seq: i64, event: &RunEvent) -> Result<(), sqlx::Error> {
+        match event {
+            RunEvent::RunBegun(begun) => {
+                let run = &begun.launch.run;
+                sqlx::query(
+                    "INSERT OR IGNORE INTO new_runs (root, run, session, state, seq) VALUES (?1, ?2, ?3, 'starting', ?4)",
+                )
+                .bind(root)
+                .bind(run)
+                .bind(worker_rules::session_of(run))
+                .bind(seq)
+                .execute(&self.pool)
+                .await?;
+            }
+            RunEvent::AgentStarted(_) | RunEvent::TurnEnded(_) => {
+                self.move_on(root, seq, "idle", "").await?;
+            }
+            RunEvent::TurnStarted(_) => self.move_on(root, seq, "working", "").await?,
+            RunEvent::RunEnded(ended) => {
+                self.move_on(root, seq, "ended", &format!("{:?}", ended.how))
+                    .await?;
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    async fn transcribed(
+        &self,
+        root: &[u8],
+        seq: i64,
+        event: &RunEvent,
+    ) -> Result<(), sqlx::Error> {
+        match event {
+            RunEvent::MessageHandedOver(handed) => {
+                self.say(root, seq, "given", &handed.item.text).await?;
+            }
+            RunEvent::TurnEnded(ended) if !ended.text.is_empty() => {
+                self.say(root, seq, "answer", &ended.text).await?;
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Which {
+    List,
+    Transcript,
+    Inbox,
+}
+
+struct ListHandler(Views);
+struct TranscriptHandler(Views);
+struct InboxHandler(Views);
+
+fn failed(why: &sqlx::Error) -> CodedError {
+    let _ = why;
+    // The store is there again soon, or the daemon is ending: the event is told again.
+    CodedError::retryable_bug(RetryableStatus::Unavailable, "session-views-store", [])
+}
+
+async fn project(
+    views: &Views,
+    which: Which,
+    request: &ProjectRequest,
+) -> Result<ProjectResponse, CodedError> {
+    let book = request.events.clone().unwrap_or_default();
+    let root = book
+        .cover
+        .and_then(|c| c.root)
+        .map(|r| r.value.to_vec())
+        .unwrap_or_default();
+    for page in &book.pages {
+        let Some(any) = page_event(page) else {
+            continue;
+        };
+        let Ok(event) = RunEvent::from_any(any) else {
+            continue;
+        };
+        let seq = i64::try_from(page.plain_sequence()).unwrap_or(i64::MAX);
+        match which {
+            Which::List => views.listed(&root, seq, &event).await,
+            Which::Transcript => views.transcribed(&root, seq, &event).await,
+            Which::Inbox => {
+                let at = page
+                    .meta
+                    .as_ref()
+                    .and_then(|m| m.recorded_at.as_ref())
+                    .map_or(0, |t| t.seconds);
+                views.inboxed(&root, seq, at, &event).await
+            }
+        }
+        .map_err(|e| failed(&e))?;
+    }
+    Ok(ProjectResponse::default())
+}
+
+macro_rules! handler {
+    ($name:ident, $which:expr) => {
+        impl ProjectorService for $name {
+            fn project<'a>(
+                &'a self,
+                request: &'a ProjectRequest,
+                _: Deadline,
+            ) -> BoxFuture<'a, Result<ProjectResponse, CodedError>> {
+                Box::pin(project(&self.0, $which, request))
+            }
+        }
+    };
+}
+
+handler!(ListHandler, Which::List);
+handler!(TranscriptHandler, Which::Transcript);
+handler!(InboxHandler, Which::Inbox);

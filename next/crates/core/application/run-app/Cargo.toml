@@ -1,0 +1,36 @@
+[package]
+name = "run-app"
+version = "0.1.0"
+description = "The runner on angzarr: the policy that tells the daemon what the run recorded, and the reactor that holds the agent."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+angzarr-embedded.workspace = true
+run-v2.workspace = true
+session.workspace = true
+words-v2.workspace = true
+worker-rules.workspace = true
+worker-ports.workspace = true
+futures.workspace = true
+prost.workspace = true
+tokio = { workspace = true, features = ["rt", "sync", "time"] }
+uuid.workspace = true
+
+[dev-dependencies]
+angzarr-embedded-host.workspace = true
+angzarr-store-sqlite.workspace = true
+test-dir.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time"] }
+
+[build-dependencies]
+angzarr-build.workspace = true
+
+[lints]
+workspace = true
+
+# The generated code and the build script name these; machete reads neither.
+[package.metadata.cargo-machete]
+ignored = ["prost", "words-v2"]

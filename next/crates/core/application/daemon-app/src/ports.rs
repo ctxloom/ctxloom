@@ -41,6 +41,8 @@ pub struct Times {
     /// How long a turn that runs has to finish when the daemon and its runner speak versions that cannot talk, before the runner ends
     /// the run.
     pub turn_wait: Duration,
+    /// How long the runners of the runs that live have, after a start of the daemon, to connect before the time of a start counts.
+    pub runner_wait: Duration,
     pub allow_prompts_off_on_host: bool,
 }
 
@@ -67,6 +69,43 @@ pub struct Admitted {
     /// What the person is told at the start, one thing to a line: what the role brings that is not given, what does not count while
     /// the project is not trusted. Empty where there is nothing to say.
     pub notes: Vec<String>,
+    /// The tools that the role's profiles deny the agent, each once, in the order the profiles name them: a guard, which a start never
+    /// loses silently. Empty where the guidance does not come from a library.
+    pub denied: Vec<String>,
+    /// What the role gives of commands, skills and hooks, whole: the content that each id was made of. Only what is given; empty where the
+    /// guidance does not come from a library.
+    pub whole: Vec<Whole>,
+}
+
+/// What the role gives of one command, skill or hook, whole: its kind, its name, its content id and exactly the content that the id was
+/// made of. A command and a hook are `text` (a JSON object of the fields that the program needs, those that the id covers among them); a
+/// skill is its `files`.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Whole {
+    pub kind: loadout::Kind,
+    pub name: String,
+    pub id: String,
+    pub text: String,
+    pub files: Vec<WholeFile>,
+}
+
+/// One file of a skill.
+#[derive(Clone, PartialEq, Eq)]
+pub struct WholeFile {
+    pub path: String,
+    pub bytes: Vec<u8>,
+    pub executable: bool,
+}
+
+/// A hook's command can hold a secret: what is said of one names it and shows nothing of its content.
+impl std::fmt::Debug for Whole {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Whole")
+            .field("kind", &self.kind)
+            .field("name", &self.name)
+            .field("id", &self.id)
+            .finish_non_exhaustive()
+    }
 }
 
 /// The settings and the roles, as the files of the data directory say them. A fault in a file is a typed refusal that names it.

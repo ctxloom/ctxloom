@@ -6,6 +6,7 @@ use std::time::{Duration, UNIX_EPOCH};
 
 use coded_diagnostic::Diagnostic;
 use door_proto::person::v1 as wire;
+use door_proto::sessiondoor::v1 as sessions;
 
 use crate::script::{refused, row, stamp, started, Script};
 
@@ -37,6 +38,8 @@ impl Stdin for Terminal {
 #[derive(Default)]
 struct Seam {
     orders: Mutex<Vec<wire::TerminalOrder>>,
+    /// The sessions of one-off requests that were run, by the runner.
+    sessions: Mutex<Vec<OneOffOrder>>,
     code: i32,
     /// How the one-off request ends, when the runner is asked for one.
     one_off: Mutex<Option<OneOffEnd>>,
@@ -48,8 +51,20 @@ impl Runner for Seam {
         Ok(self.code)
     }
 
-    fn run_one_off(&self, order: wire::TerminalOrder) -> Result<OneOffEnd, CliError> {
-        self.orders.lock().unwrap().push(order);
+    fn run_one_off(
+        &self,
+        order: OneOffOrder,
+        refused: futures::future::BoxFuture<'_, StartRefusal>,
+    ) -> Result<OneOffEnd, CliError> {
+        self.sessions.lock().unwrap().push(order);
+        // A start that the daemon says was refused ends the wait: the scripted row is there at once, else the future is never ready.
+        if let Some(said) = futures::FutureExt::now_or_never(refused) {
+            return Ok(OneOffEnd {
+                run: String::new(),
+                how: OneOffHow::Refused(said),
+                answer: String::new(),
+            });
+        }
         Ok(self
             .one_off
             .lock()
@@ -90,6 +105,7 @@ impl Run {
         }));
         Context {
             desk: &self.desk,
+            sessions: &self.desk,
             runner: &self.runner,
             stdin: &*self.stdin,
             now: UNIX_EPOCH + Duration::from_secs(18 * 3600),
@@ -131,7 +147,7 @@ async fn run_without_a_terminal_is_refused_and_says_what_to_do_before_the_daemon
     assert_eq!(code_of(&out), "worker-cli-needs-terminal");
     assert!(out.stderr.contains("Run it in a terminal"));
     assert_eq!(r.desk.logged(), Vec::<String>::new());
-    assert!(r.runner.orders.lock().unwrap().is_empty());
+    assert!(r.runner.sessions.lock().unwrap().is_empty());
 }
 
 #[tokio::test]
@@ -1611,11 +1627,16 @@ async fn a_one_off_request_needs_no_terminal_opens_no_worker_for_a_person_and_pr
     // The role of a request that names none is `default`; the request goes with the call, and the daemon is asked for no list.
     assert_eq!(
         r.desk.logged(),
-        vec![
-            "open_worker id=id-1 role=default title= dir=/work/project one-off text=check the tests"
-        ]
+        vec!["open_session id=id-1 role=default dir=/work/project text=check the tests"]
     );
-    assert_eq!(r.runner.orders.lock().unwrap().len(), 1);
+    // The run is of the session that the daemon opened, and its runner is this process.
+    let sessions = r.runner.sessions.lock().unwrap();
+    assert_eq!(sessions.len(), 1);
+    assert_eq!(
+        (sessions[0].session.as_str(), sessions[0].run.as_str()),
+        ("id-1", "id-1.1")
+    );
+    assert_eq!(sessions[0].directory, PathBuf::from("/work/project"));
 }
 
 #[tokio::test]
@@ -1700,6 +1721,25 @@ async fn at_a_limit_with_no_time_it_says_that_this_is_not_known() {
 async fn an_ask_nobody_answered_ends_with_its_own_code_and_names_the_ask_and_what_it_wanted() {
     let r = ending(ends(
         OneOffHow::UnansweredAsk {
+            call: "toolu_9".into(),
+            tool: "Bash".into(),
+            input: "touch hi.txt".into(),
+        },
+        "",
+    ));
+    let out = run(&r.context(), one_shot("touch hi.txt")).await;
+    assert_eq!(out.code, UNANSWERED_ASK);
+    assert!(out.stderr.contains("toolu_9"));
+    assert!(out.stderr.contains("Bash"));
+    assert!(out.stderr.contains("touch hi.txt"));
+    assert_eq!(out.stdout, "");
+}
+
+#[tokio::test]
+async fn an_ask_nobody_answered_is_named_by_its_inbox_entry_as_the_person_finds_it_there() {
+    let r = ending(ends(
+        OneOffHow::UnansweredAsk {
+            call: "toolu_9".into(),
             tool: "Bash".into(),
             input: "touch hi.txt".into(),
         },
@@ -1708,15 +1748,14 @@ async fn an_ask_nobody_answered_ends_with_its_own_code_and_names_the_ask_and_wha
     *r.desk.entries.lock().unwrap() = vec![wire::Entry {
         name: "calm-amber-otter".into(),
         kind: wire::EntryKind::EntryPermission as i32,
+        // The entry of a one-off request is of its session, which is its run's name without the number of the run.
         from: "amber-quiet-heron-1".into(),
         ..wire::Entry::default()
     }];
     let out = run(&r.context(), one_shot("touch hi.txt")).await;
     assert_eq!(out.code, UNANSWERED_ASK);
-    assert!(out.stderr.contains("calm-amber-otter"));
-    assert!(out.stderr.contains("Bash"));
-    assert!(out.stderr.contains("touch hi.txt"));
-    assert_eq!(out.stdout, "");
+    assert!(out.stderr.contains("calm-amber-otter"), "{}", out.stderr);
+    assert!(!out.stderr.contains("toolu_9"), "{}", out.stderr);
 }
 
 #[tokio::test]
@@ -1772,13 +1811,38 @@ async fn with_json_standard_output_holds_one_object_with_the_answer_how_it_ended
 #[tokio::test]
 async fn a_refusal_of_the_daemon_is_a_refusal() {
     let r = ending(ends(OneOffHow::Answered, "x"));
-    *r.desk.open.lock().unwrap() = Some(wire::open_worker_answer::Answer::Refused(wire::Refused {
-        role: "developer".into(),
-        ..refused(wire::Reason::NoSuchRole)
-    }));
+    *r.desk.opened.lock().unwrap() = Some(sessions::open_session_answer::Answer::Refused(
+        sessions::Refused {
+            code: "no-such-role".into(),
+            role: "default".into(),
+            roles: vec!["developer".into(), "reviewer".into()],
+            detail: String::new(),
+        },
+    ));
     let out = run(&r.context(), one_shot("x")).await;
     assert_eq!(out.code, REFUSED);
-    assert!(r.runner.orders.lock().unwrap().is_empty());
+    assert!(out.stderr.contains("developer") && out.stderr.contains("reviewer"));
+    assert!(r.runner.sessions.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_start_that_the_daemon_refuses_after_the_session_is_open_is_a_refusal_with_its_why_and_what_to_do(
+) {
+    let r = ending(ends(OneOffHow::Answered, "never"));
+    *r.desk.refused_row.lock().unwrap() = Some(sessions::SessionRow {
+        session: "id-1".into(),
+        run: String::new(),
+        state: "refused".into(),
+        why: "servers-differ".into(),
+        detail: "search".into(),
+        advice: "ask again: the entry of the server has changed".into(),
+    });
+    let out = run(&r.context(), one_shot("x")).await;
+    assert_eq!(out.code, REFUSED);
+    assert_eq!(code_of(&out), "worker-cli-start-refused");
+    assert!(out.stderr.contains("servers-differ"), "{}", out.stderr);
+    assert!(out.stderr.contains("ask again"), "{}", out.stderr);
+    assert_eq!(out.stdout, "");
 }
 
 // The exit codes are one table: no number twice, each in the help of `run`.
@@ -1828,23 +1892,25 @@ async fn a_closed_standard_input_is_a_request_written_wrongly_with_a_sentence_an
     assert_eq!(code_of(&out), "worker-cli-stdin-unreadable");
     assert!(out.stderr.contains("could not be read"));
     assert_eq!(r.desk.logged(), Vec::<String>::new());
-    assert!(r.runner.orders.lock().unwrap().is_empty());
+    assert!(r.runner.sessions.lock().unwrap().is_empty());
 }
 
 #[tokio::test]
 async fn a_request_over_the_limit_is_refused_by_the_daemon_with_code_2_and_no_agent_is_run() {
     let r = ending(ends(OneOffHow::Answered, "x"));
-    *r.desk.open.lock().unwrap() = Some(wire::open_worker_answer::Answer::Refused(wire::Refused {
-        what: "task".into(),
-        size: 600_000,
-        limit: 524_288,
-        ..refused(wire::Reason::TooLarge)
-    }));
+    *r.desk.opened.lock().unwrap() = Some(sessions::open_session_answer::Answer::Refused(
+        sessions::Refused {
+            code: "too-large".into(),
+            role: String::new(),
+            roles: vec![],
+            detail: "600000 524288".into(),
+        },
+    ));
     let out = run(&r.context(), one_shot("x")).await;
     assert_eq!(out.code, WRITTEN_WRONGLY);
     assert_eq!(code_of(&out), "worker-cli-too-large");
     assert!(out.stderr.contains("524288"));
-    assert!(r.runner.orders.lock().unwrap().is_empty());
+    assert!(r.runner.sessions.lock().unwrap().is_empty());
 }
 
 // --- following a worker: `worker transcript watch` ---------------------------------------------------------------------------------------

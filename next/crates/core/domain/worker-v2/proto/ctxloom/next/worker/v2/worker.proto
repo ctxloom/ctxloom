@@ -1,0 +1,709 @@
+syntax = "proto3";
+
+// The worker: a name that one can write to, and what outlives every conversation, in the daemon's store, one stream for each worker
+// (workers-design, "The domain `worker`").
+package ctxloom.next.worker.v2;
+
+import "ctxloom/next/words/v2/words.proto";
+import "google/protobuf/timestamp.proto";
+import "io/angzarr/scheduler/v1/scheduler.proto";
+import "io/angzarr/v1/options.proto";
+
+message Worker {
+  option (io.angzarr.v1.component) = {
+    component_name: "worker"
+    aggregate: {aggregate: "worker"}
+  };
+  message Takes {
+    OpenWorker open_worker = 1;
+    SendToWorker send_to_worker = 2;
+    StopWorker stop_worker = 3;
+    ResumeWorker resume_worker = 4;
+    ClearWorker clear_worker = 5;
+    CloseWorker close_worker = 6;
+    SetStoreAside set_store_aside = 7;
+    SendMessage send_message = 8;
+    OpenChild open_child = 9;
+    AskPerson ask_person = 10;
+    RecordWorktreeMade record_worktree_made = 20;
+    RecordWorktreeRefused record_worktree_refused = 21;
+    RecordWorktreeEnded record_worktree_ended = 22;
+    RecordStoreSetAside record_store_set_aside = 23;
+    RecordWorkerSetUp record_worker_set_up = 24;
+    RecordStartRefused record_start_refused = 25;
+    RecordSessionGivenUp record_session_given_up = 26;
+    RecordSessionEnded record_session_ended = 27;
+    RecordMessagesReturned record_messages_returned = 28;
+    RecordMessageTurnedDown record_message_turned_down = 29;
+    RecordStoreDamaged record_store_damaged = 30;
+    RecordPersonAnswered record_person_answered = 31;
+    RecordChangeMade record_change_made = 32;
+    RecordEntryDismissed record_entry_dismissed = 33;
+    RecordChildNotOpened record_child_not_opened = 34;
+    RecordChildClosed record_child_closed = 35;
+    RecordNews record_news = 36;
+    io.angzarr.scheduler.v1.RecordAlarm record_alarm = 37;
+  }
+}
+
+// Who asks: the person, or a worker (an agent's tool, by its worker).
+message Caller {
+  bool person = 1;
+  string worker = 2;
+}
+
+// ---- commands
+
+message OpenWorker {
+  option (io.angzarr.v1.command) = {};
+  message Emits {
+    WorkerOpened worker_opened = 1;
+    MessageAccepted message_accepted = 2;
+    WorktreeWanted worktree_wanted = 3;
+    SessionWanted session_wanted = 4;
+  }
+  message Refuses {
+    NameTaken name_taken = 1;
+    BadName bad_name = 2;
+    NoSuchRole no_such_role = 3;
+  }
+  string name = 1;
+  ctxloom.next.words.v2.Kind kind = 2;
+  string role = 3;
+  string orchestrator = 4;
+  bool orchestrator_in_container = 5;
+  string project = 6;
+  string title = 7;
+  // The first message, if there is one.
+  ctxloom.next.words.v2.Message message = 8;
+  bool has_message = 9;
+  // The directory, if it needs no worktree; else the commit that a worktree is made from.
+  string directory = 10;
+  string commit = 11;
+  bool may_miss = 12;
+  // Whether the role exists, looked up at the door.
+  bool role_exists = 13;
+}
+
+message SendToWorker {
+  option (io.angzarr.v1.command) = {};
+  message Emits {
+    MessageAccepted message_accepted = 1;
+    MessagesPassedOn messages_passed_on = 2;
+    WorktreeWanted worktree_wanted = 3;
+  }
+  message Refuses {
+    IsClosed is_closed = 1;
+    IsClosing is_closing = 2;
+    NoSuchWorker no_such_worker = 3;
+  }
+  // id, text, urgency, who sends.
+  ctxloom.next.words.v2.Message message = 1;
+}
+
+message StopWorker {
+  option (io.angzarr.v1.command) = {};
+  message Emits {
+    WorkerStopped worker_stopped = 1;
+  }
+  message Refuses {
+    NotYourChild not_your_child = 1;
+    IsClosed is_closed = 2;
+  }
+  Caller caller = 1;
+  google.protobuf.Timestamp until = 2;
+}
+
+message ResumeWorker {
+  option (io.angzarr.v1.command) = {};
+  message Emits {
+    WorkerResumed worker_resumed = 1;
+    MessagesPassedOn messages_passed_on = 2;
+    WorktreeWanted worktree_wanted = 3;
+  }
+  message Refuses {
+    StoreIsDamaged store_is_damaged = 1;
+    IsClosed is_closed = 2;
+    IsClosing is_closing = 3;
+  }
+  bool may_miss = 1;
+}
+
+message ClearWorker {
+  option (io.angzarr.v1.command) = {};
+  message Emits {
+    ClearAsked clear_asked = 1;
+  }
+  message Refuses {
+    NotYourChild not_your_child = 1;
+    NotClearable not_clearable = 2;
+    IsClosed is_closed = 3;
+  }
+  Caller caller = 1;
+}
+
+message CloseWorker {
+  option (io.angzarr.v1.command) = {};
+  message Emits {
+    CloseAsked close_asked = 1;
+    SessionEndWanted session_end_wanted = 2;
+    WorkerClosed worker_closed = 3;
+    // Decided from the alarm `close` (`RecordAlarm`), which has no Emits of its own.
+    CloseFailed close_failed = 4;
+    CloseDelayed close_delayed = 5;
+  }
+  message Refuses {
+    NotYourChild not_your_child = 1;
+    OpenChildren open_children = 2;
+    IsClosed is_closed = 3;
+    NoSuchWorker no_such_worker = 4;
+  }
+  Caller caller = 1;
+  // With its children or not.
+  bool with_children = 2;
+  google.protobuf.Timestamp until = 3;
+}
+
+message SetStoreAside {
+  option (io.angzarr.v1.command) = {};
+  message Emits {
+    StoreAsideWanted store_aside_wanted = 1;
+  }
+  message Refuses {
+    StoreIsNotDamaged store_is_not_damaged = 1;
+  }
+}
+
+message SendMessage {
+  option (io.angzarr.v1.command) = {};
+  message Emits {
+    MessageSent message_sent = 1;
+    MessageAccepted message_accepted = 2;
+  }
+  message Refuses {
+    IsClosed is_closed = 1;
+  }
+  string to = 1;
+  string id = 2;
+  string text = 3;
+  ctxloom.next.words.v2.Urgency urgency = 4;
+}
+
+message OpenChild {
+  option (io.angzarr.v1.command) = {};
+  message Emits {
+    ChildWanted child_wanted = 1;
+  }
+  message Refuses {
+    NoSuchRole no_such_role = 1;
+    IsClosing is_closing = 2;
+  }
+  // The name is made at the door.
+  string name = 1;
+  string role = 2;
+  ctxloom.next.words.v2.Message message = 3;
+  string title = 4;
+  string commit = 5;
+  bool same_directory = 6;
+  bool may_miss = 7;
+  bool role_exists = 8;
+}
+
+message AskPerson {
+  option (io.angzarr.v1.command) = {};
+  message Emits {
+    PersonAsked person_asked = 1;
+  }
+  message Refuses {
+    NotInItsWorktree not_in_its_worktree = 1;
+    NotFromAChild not_from_a_child = 2;
+  }
+  string id = 1;
+  // A question about the work, with its choices; or a change to a protected file.
+  string text = 2;
+  repeated string choices = 3;
+  Change change = 4;
+}
+
+// A change to a protected file: which, the id of its present text, the new text, the reason.
+message Change {
+  string file = 1;
+  string old_id = 2;
+  string new_text = 3;
+  string reason = 4;
+}
+
+// ---- facts
+
+message RecordWorktreeMade {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    WorktreeMade worktree_made = 1;
+    SessionWanted session_wanted = 2;
+    WorkerClosed worker_closed = 3;
+  }
+  string directory = 1;
+  string branch = 2;
+  repeated string left_out = 3;
+}
+
+message RecordWorktreeRefused {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    WorktreeRefused worktree_refused = 1;
+    WorkerClosed worker_closed = 2;
+  }
+  string why = 1;
+  string todo = 2;
+}
+
+message RecordWorktreeEnded {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    WorktreeEnded worktree_ended = 1;
+  }
+  WorktreeHow how = 1;
+  string keeps = 2;
+  string why = 3;
+}
+
+message RecordStoreSetAside {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    StoreSetAside store_set_aside = 1;
+    MessagesPassedOn messages_passed_on = 2;
+  }
+  string where = 1;
+}
+
+message RecordWorkerSetUp {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    WorkerSetUp worker_set_up = 1;
+    MessagesPassedOn messages_passed_on = 2;
+  }
+  string run = 1;
+  // With the model alone, the rest is empty and stays.
+  ctxloom.next.words.v2.Setup setup = 2;
+  // Where it runs: the image, or none on the host.
+  string image = 3;
+}
+
+message RecordStartRefused {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    PersonAsked person_asked = 1;
+    WorkerHalted worker_halted = 2;
+  }
+  string run = 1;
+  ctxloom.next.words.v2.RefusedWhy why = 2;
+  // What it is about: the names of servers, or the code of the judge.
+  string detail = 3;
+  bool yes_would_allow = 4;
+  // Until when the question for the host stays open, if it is asked: the time comes with the fact, as for a permission.
+  google.protobuf.Timestamp until = 5;
+}
+
+message RecordSessionGivenUp {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    WorkerHalted worker_halted = 1;
+  }
+  string run = 1;
+  google.protobuf.Timestamp since = 2;
+  uint32 tries = 3;
+  string cause = 4;
+  // Or that a run could not be settled, and where its agent runs.
+  bool unsettled = 5;
+  string where = 6;
+}
+
+message RecordSessionEnded {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    SessionWanted session_wanted = 1;
+    SessionEndWanted session_end_wanted = 2;
+    WorkerClosed worker_closed = 3;
+    MessagesPassedOn messages_passed_on = 4;
+  }
+  uint32 session = 1;
+  repeated ctxloom.next.words.v2.Message never_handed = 3;
+  // The run that goes on in the next session after a typed clear.
+  string run_goes_on = 4;
+}
+
+message RecordMessagesReturned {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    MessagesPassedOn messages_passed_on = 1;
+    MessageTurnedDown message_turned_down = 2;
+  }
+  uint32 session = 1;
+  repeated ctxloom.next.words.v2.Message messages = 2;
+}
+
+message RecordMessageTurnedDown {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    MessageTurnedDown message_turned_down = 1;
+  }
+  ctxloom.next.words.v2.Message message = 1;
+  TurnDownWhy why = 2;
+}
+
+message RecordStoreDamaged {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    StoreDamaged store_damaged = 1;
+  }
+  string run = 1;
+  string unreadable = 2;
+}
+
+message RecordPersonAnswered {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    PersonAnswered person_answered = 1;
+    MessagesPassedOn messages_passed_on = 2;
+    WorkerHalted worker_halted = 3;
+    MessageAccepted message_accepted = 4;
+  }
+  string id = 1;
+  string answer = 2;
+  string who = 3;
+}
+
+message RecordChangeMade {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    MessageAccepted message_accepted = 1;
+  }
+  string id = 1;
+  // Written, or not since the file had changed.
+  bool written = 2;
+}
+
+message RecordEntryDismissed {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    EntryDismissed entry_dismissed = 1;
+  }
+  string entry = 1;
+}
+
+message RecordChildNotOpened {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    ChildNotOpened child_not_opened = 1;
+    MessageAccepted message_accepted = 2;
+  }
+  string child = 1;
+  string why = 2;
+}
+
+message RecordChildClosed {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    ChildClosed child_closed = 1;
+    SessionEndWanted session_end_wanted = 2;
+    WorkerClosed worker_closed = 3;
+  }
+  string child = 1;
+}
+
+message RecordNews {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    MessageAccepted message_accepted = 1;
+  }
+  // About whom, what happened, what to do.
+  string about = 1;
+  string what = 2;
+  string todo = 3;
+  string id = 4;
+}
+
+// ---- events
+
+message WorkerOpened {
+  string name = 1;
+  ctxloom.next.words.v2.Kind kind = 2;
+  string role = 3;
+  string orchestrator = 4;
+  bool orchestrator_in_container = 5;
+  string project = 6;
+  string title = 7;
+  // If it needs no worktree.
+  string directory = 8;
+  bool may_miss = 9;
+}
+
+message WorktreeWanted {
+  string name = 1;
+  string project = 2;
+  string commit = 3;
+}
+
+message WorktreeMade {
+  string directory = 1;
+  string branch = 2;
+  repeated string left_out = 3;
+}
+
+message WorktreeRefused {
+  string why = 1;
+  string todo = 2;
+  // For the policy.
+  string name = 3;
+  string orchestrator = 4;
+}
+
+message SessionWanted {
+  uint32 number = 1;
+  Starts starts = 2;
+  // Until when a stop may take, if it sleeps.
+  google.protobuf.Timestamp until = 3;
+  // For the session, which knows nothing yet: all of SessionOpened.
+  ctxloom.next.words.v2.Opening opening = 4;
+  ctxloom.next.words.v2.Setup setup = 5;
+  bool yes = 6;
+  bool may_miss = 7;
+  string run_goes_on = 8;
+  // For the first one: the title.
+  string title = 9;
+  // The messages held, whole.
+  repeated ctxloom.next.words.v2.Message messages = 10;
+}
+
+message MessageAccepted {
+  ctxloom.next.words.v2.Message message = 1;
+  // The session it goes to, or none.
+  uint32 session = 2;
+}
+
+message MessagesPassedOn {
+  repeated ctxloom.next.words.v2.Message messages = 1;
+  uint32 session = 2;
+}
+
+message MessageTurnedDown {
+  string id = 1;
+  string sender = 2;
+  TurnDownWhy why = 3;
+  // For the policy: this worker's name, which RecordNews names.
+  string name = 4;
+}
+
+message WorkerStopped {
+  uint32 session = 1;
+  google.protobuf.Timestamp until = 2;
+}
+
+message WorkerResumed {
+  uint32 session = 1;
+  bool may_miss = 2;
+  // For the session: the person's yes, and whether something still holds it.
+  bool yes = 3;
+  bool held = 4;
+}
+
+message WorkerSetUp {
+  string run = 1;
+  ctxloom.next.words.v2.Setup setup = 2;
+  string image = 3;
+}
+
+message WorkerHalted {
+  HaltWhy why = 1;
+  // For a refused start: why, and what it is about.
+  ctxloom.next.words.v2.RefusedWhy refused = 2;
+  string detail = 9;
+  // Kept crashing: since when and how many tries; the last cause. Or where an old agent still runs.
+  google.protobuf.Timestamp since = 3;
+  uint32 tries = 4;
+  string cause = 5;
+  string where = 6;
+  // For the policy.
+  string name = 7;
+  string orchestrator = 8;
+}
+
+message StoreDamaged {
+  string run = 1;
+  string unreadable = 2;
+  // For the policy.
+  string name = 3;
+  string orchestrator = 4;
+}
+
+message StoreAsideWanted { string name = 1; }
+
+message StoreSetAside {
+  string where = 1;
+  // For the policy.
+  uint32 session = 2;
+  string name = 3;
+  string orchestrator = 4;
+  bool still_waits = 5;
+}
+
+message PersonAsked {
+  string id = 1;
+  Asks what = 2;
+  string text = 3;
+  repeated string choices = 4;
+  // Only the question for the host has a time.
+  google.protobuf.Timestamp until = 5;
+  Change change = 6;
+  // For the policy, for the host.
+  string name = 7;
+  string orchestrator = 8;
+}
+
+message PersonAnswered {
+  string id = 1;
+  string answer = 2;
+  string who = 3;
+  // For policy and reactor: for a yes for the host the session, and whether something else still holds it; for a yes to a change
+  // the directory, file, old id and new text.
+  Asks what = 4;
+  uint32 session = 5;
+  bool held = 6;
+  string directory = 7;
+  Change change = 8;
+}
+
+message EntryDismissed { string entry = 1; }
+
+message ClearAsked { uint32 session = 1; }
+
+message CloseAsked {
+  Caller caller = 1;
+  repeated string children = 2;
+  google.protobuf.Timestamp until = 3;
+}
+
+message CloseFailed {
+  repeated string children = 1;
+  // For the policy.
+  Caller caller = 2;
+  string name = 3;
+}
+
+message CloseDelayed {
+  uint32 session = 1;
+  google.protobuf.Timestamp until = 2;
+  // For the policy: who asked, told the first time only, and this worker's name.
+  Caller caller = 3;
+  bool first = 4;
+  string name = 5;
+}
+
+message SessionEndWanted {
+  uint32 session = 1;
+  google.protobuf.Timestamp until = 2;
+}
+
+message WorkerClosed {
+  // For policy and reactor.
+  string name = 1;
+  string orchestrator = 2;
+  string directory = 3;
+  string branch = 4;
+  bool own_directory = 5;
+  // Senders of messages that nobody took.
+  repeated string senders = 6;
+}
+
+message WorktreeEnded {
+  WorktreeHow how = 1;
+  string directory = 2;
+  string keeps = 3;
+  string why = 4;
+  // For the policy.
+  string name = 5;
+  string orchestrator = 6;
+}
+
+message MessageSent {
+  string to = 1;
+  string id = 2;
+  string text = 3;
+  ctxloom.next.words.v2.Urgency urgency = 4;
+  // For the policy: its own name.
+  string from = 5;
+}
+
+message ChildWanted {
+  // What OpenWorker carries.
+  string name = 1;
+  string role = 2;
+  ctxloom.next.words.v2.Message message = 3;
+  string title = 4;
+  string commit = 5;
+  bool same_directory = 6;
+  bool may_miss = 7;
+  // From this worker, not from the agent.
+  ctxloom.next.words.v2.Kind kind = 8;
+  string orchestrator = 9;
+  bool orchestrator_in_container = 10;
+  string project = 11;
+  string directory = 12;
+}
+
+message ChildNotOpened { string child = 1; }
+message ChildClosed { string child = 1; }
+
+// ---- refusals
+
+message NameTaken {}
+message NoSuchWorker {}
+message BadName {}
+message NoSuchRole {}
+message IsClosed {}
+message IsClosing {}
+message NotYourChild {}
+message StoreIsDamaged {}
+message NotClearable {}
+message OpenChildren { string names = 1; }
+message StoreIsNotDamaged {}
+message NotInItsWorktree {}
+message NotFromAChild {}
+
+// ---- enums
+
+enum Starts {
+  STARTS_UNSPECIFIED = 0;
+  STARTS_RESTS = 1;
+  STARTS_WITH_MESSAGE = 2;
+  STARTS_AT_ONCE = 3;
+  STARTS_SLEEPS = 4;
+}
+
+enum Asks {
+  ASKS_UNSPECIFIED = 0;
+  ASKS_HOST = 1;
+  ASKS_QUESTION = 2;
+  ASKS_CHANGE = 3;
+}
+
+enum HaltWhy {
+  HALT_WHY_UNSPECIFIED = 0;
+  HALT_WHY_REFUSED = 1;
+  HALT_WHY_GIVEN_UP = 2;
+  HALT_WHY_OLD_AGENT_RUNS = 3;
+}
+
+enum WorktreeHow {
+  WORKTREE_HOW_UNSPECIFIED = 0;
+  WORKTREE_HOW_REMOVED = 1;
+  WORKTREE_HOW_ALREADY_GONE = 2;
+  WORKTREE_HOW_KEPT = 3;
+  WORKTREE_HOW_FAILED = 4;
+}
+
+enum TurnDownWhy {
+  TURN_DOWN_WHY_UNSPECIFIED = 0;
+  TURN_DOWN_WHY_TOO_MUCH_WAITING = 1;
+  TURN_DOWN_WHY_CLOSED = 2;
+}

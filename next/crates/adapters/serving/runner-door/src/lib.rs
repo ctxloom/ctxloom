@@ -12,17 +12,19 @@ mod keys;
 mod projectors;
 mod records;
 mod service;
+mod session_gate;
 mod to_runs;
 
-pub use attach::Attached;
+pub use attach::{Attached, Detached};
 pub use door::{
-    angzarr_services, open, projector_service, DoorBuilder, RunnersDoor, CERT_LIFETIME,
+    angzarr_services, open, open_with, projector_service, DoorBuilder, RunnersDoor, CERT_LIFETIME,
 };
 pub use error::RunnerDoorError;
 pub use gate::{RunGate, RunVerifier};
 pub use keys::{RunCaller, RunKeys};
 pub use records::{Entropy, RunDoorKeys};
 pub use service::{questions, Questions, MAX_MESSAGE};
+pub use session_gate::SessionGate;
 pub use to_runs::{IsOver, ToRuns};
 
 /// This crate's en-US messages, its name first.

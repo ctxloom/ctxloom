@@ -7,6 +7,8 @@ use std::time::Duration;
 
 use door_proto::person::v1 as wire;
 use door_proto::person::v1::person_door_client::PersonDoorClient;
+use door_proto::sessiondoor::v1 as sessions;
+use door_proto::sessiondoor::v1::session_door_client::SessionDoorClient;
 use door_proto::MAX_MESSAGE;
 use futures::future::BoxFuture;
 use local_dial::BearerInterceptor;
@@ -62,6 +64,158 @@ desk! {
     record_library_change(RecordLibraryChangeRequest) -> RecordLibraryChangeAnswer;
 }
 
+/// The person's calls for the sessions of the new core.
+pub trait SessionDesk: Send + Sync {
+    fn open_session(
+        &self,
+        request: sessions::OpenSessionRequest,
+    ) -> BoxFuture<'_, Result<sessions::OpenSessionAnswer, CliError>>;
+
+    /// Comes with the row of the session when its start is refused, and never otherwise: a session whose rows end for another reason, or
+    /// that cannot be followed, is not one that was refused. What a command that waits for its run waits beside.
+    fn refused_start(&self, session: String) -> BoxFuture<'_, sessions::SessionRow>;
+}
+
+/// Whether the row says that the session has come to its end without a run that could answer: its start was refused, or it ended with no
+/// run (the start was not made, or no runner came in its time). Whoever waits for a run waits for no more.
+pub fn ends_without_a_run(row: &sessions::SessionRow) -> bool {
+    row.state == "refused" || (row.state == "ended" && row.run.is_empty())
+}
+
+/// How long the follow of a session waits before it asks again when the daemon is away or its rows ended before a final one.
+const FOLLOW_AGAIN: Duration = Duration::from_secs(1);
+
+impl SessionDesk for GrpcDesk {
+    fn refused_start(&self, session: String) -> BoxFuture<'_, sessions::SessionRow> {
+        Box::pin(async move {
+            // Followed until a row that is final, however long the daemon is away: no count of tries, since a daemon that comes back may
+            // refuse the start. A session that ended with no run is an end too, with its reason.
+            loop {
+                let row = self
+                    .follow_session_until_once(&session, ends_without_a_run)
+                    .await;
+                if let Some(row) = row.filter(ends_without_a_run) {
+                    return row;
+                }
+                self.pause(FOLLOW_AGAIN).await;
+                self.renew();
+            }
+        })
+    }
+
+    fn open_session(
+        &self,
+        request: sessions::OpenSessionRequest,
+    ) -> BoxFuture<'_, Result<sessions::OpenSessionAnswer, CliError>> {
+        Box::pin(async move {
+            self.repeating_as(
+                |desk| Box::pin(desk.connect_sessions()),
+                |mut client| {
+                    let request = request.clone();
+                    async move {
+                        client
+                            .open_session(request)
+                            .await
+                            .map(tonic::Response::into_inner)
+                    }
+                },
+            )
+            .await
+        })
+    }
+}
+
+impl GrpcDesk {
+    /// One following of the session's rows: the row that `wanted` asks for, or the last one if the rows end; none if the daemon cannot
+    /// be reached or the rows broke.
+    async fn follow_session_until_once(
+        &self,
+        session: &str,
+        wanted: impl Fn(&sessions::SessionRow) -> bool,
+    ) -> Option<sessions::SessionRow> {
+        let mut client = self.connect_sessions().await.ok()?;
+        let mut rows = client
+            .follow_session(sessions::FollowSessionRequest {
+                session: session.to_owned(),
+            })
+            .await
+            .ok()?
+            .into_inner();
+        let mut seen = None;
+        while let Ok(Some(row)) = rows.message().await {
+            let done = wanted(&row);
+            seen = Some(row);
+            if done {
+                break;
+            }
+        }
+        seen
+    }
+
+    /// The rows of the session's entry in the list, as the daemon sends them, until one of them is what `wanted` asks for (or the daemon
+    /// ends them: the session has ended or its start was refused). That row, or the last one. A daemon that is away or ended while the
+    /// rows come is followed again as a call is repeated: the rows are states, so seeing one twice changes nothing.
+    pub async fn follow_session_until(
+        &self,
+        session: &str,
+        wanted: impl Fn(&sessions::SessionRow) -> bool,
+    ) -> Result<Option<sessions::SessionRow>, CliError> {
+        let mut last = String::new();
+        for attempt in 1..=self.patience.attempts {
+            if attempt > 1 {
+                tokio::time::sleep(self.patience.pause * (attempt - 1)).await;
+                self.renew();
+            }
+            let mut client = match self.connect_sessions().await {
+                Ok(client) => client,
+                Err(why) => {
+                    last = why;
+                    continue;
+                }
+            };
+            let followed = client
+                .follow_session(sessions::FollowSessionRequest {
+                    session: session.to_owned(),
+                })
+                .await;
+            let mut rows = match followed {
+                Ok(rows) => rows.into_inner(),
+                Err(status) => {
+                    last = status.message().to_owned();
+                    continue;
+                }
+            };
+            let mut seen = None;
+            loop {
+                match rows.message().await {
+                    Ok(Some(row)) => {
+                        let done = wanted(&row);
+                        seen = Some(row);
+                        if done {
+                            return Ok(seen);
+                        }
+                    }
+                    // The daemon ended the rows: the session is over, or this one went away. A row that was final is the answer.
+                    Ok(None) => {
+                        if seen.is_some() {
+                            return Ok(seen);
+                        }
+                        break;
+                    }
+                    Err(status) => {
+                        last = status.message().to_owned();
+                        break;
+                    }
+                }
+            }
+        }
+        Err(CliError::CallFailed {
+            status: "follow".to_owned(),
+            ext_err_txt: last,
+        })
+    }
+}
+
 /// A call id: made once, by the command, for one call.
 pub fn new_call_id() -> String {
     uuid::Uuid::now_v7().to_string()
@@ -93,6 +247,7 @@ impl Patience {
 }
 
 type Wired = PersonDoorClient<InterceptedService<Channel, BearerInterceptor>>;
+type SessionWired = SessionDoorClient<InterceptedService<Channel, BearerInterceptor>>;
 
 /// The person's service of the daemon whose record is `record`, called over loopback under the key in the record.
 pub struct GrpcDesk {
@@ -101,6 +256,8 @@ pub struct GrpcDesk {
     /// server, with another port, certificate and key.
     fresh: Option<Box<dyn Fn() -> Option<Record> + Send + Sync>>,
     patience: Patience,
+    /// How the follow of a session pauses between its tries: the clock's own sleep, or a test's.
+    pausing: Option<Box<dyn Fn(Duration) -> BoxFuture<'static, ()> + Send + Sync>>,
 }
 
 impl GrpcDesk {
@@ -109,6 +266,24 @@ impl GrpcDesk {
             record: std::sync::Mutex::new(record),
             fresh: None,
             patience,
+            pausing: None,
+        }
+    }
+
+    /// The pauses between the tries of a follow are made by `pausing`: a test's clock, which passes at once.
+    #[must_use]
+    pub fn pausing_with(
+        mut self,
+        pausing: impl Fn(Duration) -> BoxFuture<'static, ()> + Send + Sync + 'static,
+    ) -> Self {
+        self.pausing = Some(Box::new(pausing));
+        self
+    }
+
+    async fn pause(&self, how_long: Duration) {
+        match &self.pausing {
+            Some(pausing) => pausing(how_long).await,
+            None => tokio::time::sleep(how_long).await,
         }
     }
 
@@ -137,6 +312,15 @@ impl GrpcDesk {
     }
 
     async fn connect(&self) -> Result<Wired, String> {
+        let (channel, record) = self.channel().await?;
+        Ok(
+            PersonDoorClient::with_interceptor(channel, BearerInterceptor::new(&record.bearer))
+                .max_decoding_message_size(MAX_MESSAGE)
+                .max_encoding_message_size(MAX_MESSAGE),
+        )
+    }
+
+    async fn channel(&self) -> Result<(Channel, Record), String> {
         let record = self.current();
         let channel = local_dial::pinned_channel(
             &record.endpoint.url(),
@@ -146,8 +330,13 @@ impl GrpcDesk {
         )
         .await
         .map_err(|e| e.to_string())?;
+        Ok((channel, record))
+    }
+
+    async fn connect_sessions(&self) -> Result<SessionWired, String> {
+        let (channel, record) = self.channel().await?;
         Ok(
-            PersonDoorClient::with_interceptor(channel, BearerInterceptor::new(&record.bearer))
+            SessionDoorClient::with_interceptor(channel, BearerInterceptor::new(&record.bearer))
                 .max_decoding_message_size(MAX_MESSAGE)
                 .max_encoding_message_size(MAX_MESSAGE),
         )
@@ -155,9 +344,23 @@ impl GrpcDesk {
 
     /// Makes the call over a connection of its own for each try. A try whose answer is lost or never comes is followed by
     /// another with the same request, and so the same id.
-    async fn repeating<T, F, Fut>(&self, mut send: F) -> Result<T, CliError>
+    async fn repeating<T, F, Fut>(&self, send: F) -> Result<T, CliError>
     where
         F: FnMut(Wired) -> Fut,
+        Fut: Future<Output = Result<T, Status>>,
+    {
+        self.repeating_as(|desk| Box::pin(desk.connect()), send)
+            .await
+    }
+
+    /// As [`GrpcDesk::repeating`], over the client that `connect` makes.
+    async fn repeating_as<C, T, F, Fut>(
+        &self,
+        connect: impl for<'a> Fn(&'a GrpcDesk) -> BoxFuture<'a, Result<C, String>>,
+        mut send: F,
+    ) -> Result<T, CliError>
+    where
+        F: FnMut(C) -> Fut,
         Fut: Future<Output = Result<T, Status>>,
     {
         let mut last = String::new();
@@ -166,7 +369,7 @@ impl GrpcDesk {
                 tokio::time::sleep(self.patience.pause * (attempt - 1)).await;
                 self.renew();
             }
-            let client = match self.connect().await {
+            let client = match connect(self).await {
                 Ok(client) => client,
                 Err(why) => {
                     last = why;
@@ -203,5 +406,27 @@ impl GrpcDesk {
             attempts: self.patience.attempts,
             ext_err_txt: last,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn row(state: &str, run: &str) -> sessions::SessionRow {
+        sessions::SessionRow {
+            state: state.to_owned(),
+            run: run.to_owned(),
+            ..sessions::SessionRow::default()
+        }
+    }
+
+    #[test]
+    fn a_refused_start_and_a_session_that_ended_with_no_run_are_ends_and_nothing_else_is() {
+        assert!(ends_without_a_run(&row("refused", "")));
+        assert!(ends_without_a_run(&row("ended", "")));
+        assert!(!ends_without_a_run(&row("ended", "call-1.1")));
+        assert!(!ends_without_a_run(&row("starting", "")));
+        assert!(!ends_without_a_run(&row("opened", "")));
     }
 }

@@ -90,13 +90,40 @@ pub trait Runner: Send + Sync {
     }
 
     /// Runs the agent of a one-off request, in this process, until its first turn ends or something ends it first: how it ended,
-    /// and what it answered. [inferred] A runner that cannot says so.
-    fn run_one_off(&self, order: wire::TerminalOrder) -> Result<OneOffEnd, CliError> {
+    /// and what it answered. `refused` comes if the daemon says that the start was refused after the session was opened: no run is then
+    /// to be waited for. [inferred] A runner that cannot says so.
+    fn run_one_off(
+        &self,
+        order: OneOffOrder,
+        refused: futures::future::BoxFuture<'_, StartRefusal>,
+    ) -> Result<OneOffEnd, CliError> {
+        drop(refused);
         Err(CliError::RunnerFailed {
-            worker: order.worker,
+            worker: order.session,
             ext_err_txt: "this runner has no one-off requests".to_owned(),
         })
     }
+}
+
+/// The session of a one-off request that the daemon opened, for the process that is its runner.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OneOffOrder {
+    pub session: String,
+    pub run: String,
+    /// The record of the run's door, which holds the key and the daemon's address.
+    pub record: PathBuf,
+    pub directory: PathBuf,
+    /// What the person has been told already of what the role brings that is not given: the runner says the rest of what the start
+    /// says, which only the start knows (what the companions could not bring).
+    pub noted: Vec<String>,
+}
+
+/// A start that was refused: why, what it is about, and what to do.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StartRefusal {
+    pub why: String,
+    pub detail: String,
+    pub advice: String,
 }
 
 /// How a one-off request ended.
@@ -109,9 +136,15 @@ pub enum OneOffHow {
     /// The provider's usage limit; `lifts_at` is when it lifts, when the provider said.
     UsageLimit { lifts_at: Option<SystemTime> },
     /// The ask `call` was not answered in time: what the agent asked to run, as it asked.
-    UnansweredAsk { tool: String, input: String },
+    UnansweredAsk {
+        call: String,
+        tool: String,
+        input: String,
+    },
     /// Ended by a signal that this process got.
     Signalled { signal: i32 },
+    /// The start was refused, and no run began.
+    Refused(StartRefusal),
 }
 
 /// A one-off request's end, as its runner knows it.
@@ -132,6 +165,7 @@ pub trait Stdin: Send + Sync {
 /// Everything a command is given besides its arguments.
 pub struct Context<'a> {
     pub desk: &'a dyn Desk,
+    pub sessions: &'a dyn crate::desk::SessionDesk,
     pub runner: &'a dyn Runner,
     pub stdin: &'a dyn Stdin,
     pub now: SystemTime,
@@ -170,7 +204,7 @@ impl Format {
 #[command(after_help = EXIT_CODES)]
 pub struct RunArgs {
     /// The role of the worker. The first word is the role, and no longer the prompt. With --one-shot it may be left out: the
-    /// role is then `developer`.
+    /// role is then `default`.
     #[arg(required_unless_present = "one_shot")]
     pub role: Option<String>,
     /// What the worker is called in lists.
@@ -474,8 +508,6 @@ async fn run_inner(ctx: &Context<'_>, args: RunArgs) -> Result<Outcome, CliError
             role: args.role.unwrap_or_default(),
             title: args.title.unwrap_or_default(),
             directory: ctx.directory.display().to_string(),
-            one_off: false,
-            text: String::new(),
             degraded: args.degraded,
         })
         .await?;

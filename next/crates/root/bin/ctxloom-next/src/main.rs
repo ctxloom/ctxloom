@@ -5,6 +5,7 @@
 //! `CTXLOOM_DATA_DIR`, else `~/.ctxloom-next` (`worker_host::Places::resolve`).
 
 mod agent;
+mod asked;
 mod brings;
 mod change;
 mod companions;
@@ -26,7 +27,9 @@ mod runner;
 mod runtime_end;
 mod scope;
 mod seams;
+mod session_making;
 mod start;
+mod start_pieces;
 mod status;
 mod supervise;
 mod switch;
@@ -162,6 +165,14 @@ enum Command {
         /// The agent sits at the person's terminal, and this program's end code is its own.
         #[arg(long)]
         terminal: bool,
+    },
+    /// The runner of a one-off request of the new core: its session and its run, and the project's directory. The record of the run's
+    /// door, which the daemon wrote, holds the key and the address. Started by the daemon.
+    #[command(hide = true)]
+    SessionRunner {
+        session: String,
+        run: String,
+        directory: std::path::PathBuf,
     },
     /// The agent's tools.
     Mcp {
@@ -756,7 +767,10 @@ async fn dispatch(cli: Cli, env: &EnvSnapshot, fs: Arc<dyn Fs>) -> Result<ExitCo
             print!("{}", version::say(json));
             Ok(ExitCode::SUCCESS)
         }
-        Command::Mcp { .. } | Command::Hook { .. } | Command::Runner { .. } => {
+        Command::Mcp { .. }
+        | Command::Hook { .. }
+        | Command::Runner { .. }
+        | Command::SessionRunner { .. } => {
             unreachable!("the agent's commands are run before the runtime")
         }
     }
@@ -812,7 +826,6 @@ fn run() -> Result<ExitCode, Failure> {
             } else {
                 worker_ports::WorkerAt::Pipes
             },
-            one_off: false,
         };
         let host = runner::Host {
             env: &env,
@@ -824,6 +837,36 @@ fn run() -> Result<ExitCode, Failure> {
         return runtime
             .block_on(runner::run(args, host))
             .map(ExitCode::from);
+    }
+    if let Command::SessionRunner {
+        session,
+        run,
+        directory,
+    } = &cli.command
+    {
+        let places = Places::resolve(cli.data.as_deref(), &env).map_err(boxed)?;
+        let seams = Seams::of(&env)?;
+        let agent_env =
+            runner::agent_env(&seams, &worker_ports::WorkerName::from(session.as_str()));
+        let params = runner::Params::new(run, session, places.run_door(run), directory.clone());
+        let host = runner::Host {
+            env: &env,
+            fs,
+            places: &places,
+            seams: &seams,
+            agent_env,
+        };
+        // [inferred] Nobody tells this process that the start was refused yet: the daemon ends a refused session, and this process is
+        // ended with it.
+        let done = runtime.block_on(runner::serve(
+            params,
+            host,
+            Box::pin(std::future::pending()),
+        ))?;
+        if let Some(answer) = done.answer() {
+            println!("{answer}");
+        }
+        return Ok(ExitCode::SUCCESS);
     }
     let ended = runtime.block_on(dispatch(cli, &env, fs));
     // The daemon's runners are waited for by blocking threads: the program ends with them.

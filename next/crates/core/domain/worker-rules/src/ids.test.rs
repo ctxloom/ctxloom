@@ -69,3 +69,16 @@ fn a_stream_root_is_one_function_of_the_name_and_of_the_run_id() {
         "a worker and a run never share a root"
     );
 }
+
+#[test]
+fn a_session_and_a_run_of_the_same_name_have_two_streams() {
+    assert_ne!(
+        session_root("brisk-copper-moth.2"),
+        run_root("brisk-copper-moth.2")
+    );
+    assert_ne!(
+        session_root("brisk-copper-moth"),
+        worker_root("brisk-copper-moth")
+    );
+    assert_eq!(session_root("a.1"), session_root("a.1"));
+}

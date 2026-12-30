@@ -1,20 +1,33 @@
 //! The runner as a program: `ctxloom-next runner WORKER RUN`, and the same in the person's own process for a terminal.
 
 mod aside;
-mod asked;
 mod brought;
 mod guidance;
 mod life;
 mod notices;
-mod one_off;
+pub mod one_off_end;
+#[allow(
+    dead_code,
+    reason = "the daemon's half of a one-off request calls `serve`; nothing in this program does yet"
+)]
+mod run_door;
+#[allow(
+    dead_code,
+    reason = "the daemon's half of a one-off request calls `serve`; nothing in this program does yet"
+)]
+mod run_life;
 pub(crate) mod store;
 mod surroundings;
 mod text;
 mod upgrade;
 
 pub use aside::set_aside;
-pub use life::{one_off, run, Args, Host};
-pub use one_off::end_of;
+pub use life::{run, Args, Host};
+#[allow(
+    unused_imports,
+    reason = "the daemon's half of a one-off request calls `serve`; nothing in this program does yet"
+)]
+pub use run_life::{serve, Done, Params, StartRefused, Unanswered, ASK_WAIT};
 
 use std::collections::BTreeMap;
 

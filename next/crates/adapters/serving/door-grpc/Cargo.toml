@@ -11,6 +11,7 @@ publish.workspace = true
 bearer-token.workspace = true
 coded-diagnostic.workspace = true
 door-proto = { workspace = true, features = ["server"] }
+futures.workspace = true
 file-system.workspace = true
 local-record.workspace = true
 local-serve.workspace = true

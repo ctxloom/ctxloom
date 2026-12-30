@@ -1,0 +1,46 @@
+# The exceptions of the check `handlers`: one line for each finding that is let through, `key | reason`. This list only shrinks
+# (`count` is the number of entries); a finding that is mended has its line removed.
+count: 43
+daemon-app: reactor DefaultAnswerToRun: reads a stream with WorkerFacts::of | `next/crates/core/application/daemon-app/src/default_answer_to_run.rs` folds a stream in the file of the handler
+daemon-app: reactor DefaultAnswerToRun: reads a stream with events | `next/crates/core/application/daemon-app/src/default_answer_to_run.rs` folds a stream in the file of the handler
+daemon-app: reactor DefaultCloseTree: reads a stream with WorkerFacts::of | `next/crates/core/application/daemon-app/src/default_close_tree.rs` folds a stream in the file of the handler
+daemon-app: reactor DefaultCloseTree: reads a stream with events | `next/crates/core/application/daemon-app/src/default_close_tree.rs` folds a stream in the file of the handler
+daemon-app: reactor DefaultEndByForce: reads a stream with facts | `next/crates/core/application/daemon-app/src/default_end_by_force.rs` folds a stream in the file of the handler
+daemon-app: reactor DefaultNoteEnd: reads a stream with WorkerFacts::of | `next/crates/core/application/daemon-app/src/default_note_end.rs` folds a stream in the file of the handler
+daemon-app: reactor DefaultNoteEnd: reads a stream with events | `next/crates/core/application/daemon-app/src/default_note_end.rs` folds a stream in the file of the handler
+daemon-app: reactor DefaultPostToRun: reads a stream with WorkerFacts::of | `next/crates/core/application/daemon-app/src/default_post_to_run.rs` folds a stream in the file of the handler
+daemon-app: reactor DefaultPostToRun: reads a stream with events | `next/crates/core/application/daemon-app/src/default_post_to_run.rs` folds a stream in the file of the handler
+daemon-app: reactor DefaultStartRunner: reads a stream with facts | `next/crates/core/application/daemon-app/src/default_start_runner.rs` folds a stream in the file of the handler
+daemon-app: reactor DefaultTitle: reads a stream with WorkerFacts::of | `next/crates/core/application/daemon-app/src/default_title.rs` folds a stream in the file of the handler
+daemon-app: reactor DefaultTitle: reads a stream with events | `next/crates/core/application/daemon-app/src/default_title.rs` folds a stream in the file of the handler
+daemon-app: reactor DefaultTitle: reads a stream with facts | `next/crates/core/application/daemon-app/src/default_title.rs` folds a stream in the file of the handler
+daemon-app: reactor DefaultWatchRunner: reads a stream with facts | `next/crates/core/application/daemon-app/src/default_watch_runner.rs` folds a stream in the file of the handler
+pin-proof: policy DefaultToRun: size is not 0 | a policy type has no field
+pin-proof: projector DefaultRunList: holds SqlitePool | a handler holds no channel, lock or shared table; its field has `SqlitePool`
+runner-app: policy DefaultToWorker: holds Arc | a handler holds no channel, lock or shared table; its field has `Arc`
+runner-app: policy DefaultToWorker: size is not 0 | a policy type has no field
+runner-app: reactor DefaultAsker: holds Arc | a handler holds no channel, lock or shared table; its field has `Arc`
+runner-app: reactor DefaultClearer: holds Arc | a handler holds no channel, lock or shared table; its field has `Arc`
+runner-app: reactor DefaultFeeder: holds Arc | a handler holds no channel, lock or shared table; its field has `Arc`
+runner-app: reactor DefaultStarter: holds Arc | a handler holds no channel, lock or shared table; its field has `Arc`
+runner-app: reactor DefaultStopper: holds Arc | a handler holds no channel, lock or shared table; its field has `Arc`
+worker-list: projector DefaultInbox: holds SqlitePool | a handler holds no channel, lock or shared table; its field has `SqlitePool`
+worker-list: projector DefaultTranscript: holds SqlitePool | a handler holds no channel, lock or shared table; its field has `SqlitePool`
+worker-list: projector DefaultWorkerList: holds SqlitePool | a handler holds no channel, lock or shared table; its field has `SqlitePool`
+run-app: reactor DefaultAgentDriver: holds Arc | the hold of the agent is the page's one private state (runs-design, "Its reactors"): the reactor is registered before the run's application starts and the agent's facts are told through it, so the hold is filled once, after
+run-app: reactor DefaultAgentDriver: holds OnceLock | the same hold: filled once; a process that did not begin the run never fills it, and its reactor acts in nothing
+daemon-app: reactor DefaultAnswerToRun: holds through Work | found when the check began to look through a crate's own wrapper types: `Work` holds Arc, BTreeMap, Mutex, OnceLock, RwLock, Sender, Weak, watch; not decided by the owner, listed so that nobody takes it for allowed
+daemon-app: reactor DefaultClearToRun: holds through Work | found when the check began to look through a crate's own wrapper types: `Work` holds Arc, BTreeMap, Mutex, OnceLock, RwLock, Sender, Weak, watch; not decided by the owner, listed so that nobody takes it for allowed
+daemon-app: reactor DefaultCloseTree: holds through Work | found when the check began to look through a crate's own wrapper types: `Work` holds Arc, BTreeMap, Mutex, OnceLock, RwLock, Sender, Weak, watch; not decided by the owner, listed so that nobody takes it for allowed
+daemon-app: reactor DefaultEndByForce: holds through Work | found when the check began to look through a crate's own wrapper types: `Work` holds Arc, BTreeMap, Mutex, OnceLock, RwLock, Sender, Weak, watch; not decided by the owner, listed so that nobody takes it for allowed
+daemon-app: reactor DefaultNoteEnd: holds through Work | found when the check began to look through a crate's own wrapper types: `Work` holds Arc, BTreeMap, Mutex, OnceLock, RwLock, Sender, Weak, watch; not decided by the owner, listed so that nobody takes it for allowed
+daemon-app: reactor DefaultPostToRun: holds through Work | found when the check began to look through a crate's own wrapper types: `Work` holds Arc, BTreeMap, Mutex, OnceLock, RwLock, Sender, Weak, watch; not decided by the owner, listed so that nobody takes it for allowed
+daemon-app: reactor DefaultStartRunner: holds through Work | found when the check began to look through a crate's own wrapper types: `Work` holds Arc, BTreeMap, Mutex, OnceLock, RwLock, Sender, Weak, watch; not decided by the owner, listed so that nobody takes it for allowed
+daemon-app: reactor DefaultStopToRun: holds through Work | found when the check began to look through a crate's own wrapper types: `Work` holds Arc, BTreeMap, Mutex, OnceLock, RwLock, Sender, Weak, watch; not decided by the owner, listed so that nobody takes it for allowed
+daemon-app: reactor DefaultTitle: holds through Work | found when the check began to look through a crate's own wrapper types: `Work` holds Arc, BTreeMap, Mutex, OnceLock, RwLock, Sender, Weak, watch; not decided by the owner, listed so that nobody takes it for allowed
+daemon-app: reactor DefaultWatchRunner: holds through Work | found when the check began to look through a crate's own wrapper types: `Work` holds Arc, BTreeMap, Mutex, OnceLock, RwLock, Sender, Weak, watch; not decided by the owner, listed so that nobody takes it for allowed
+pin-proof: reactor DefaultFeeder: holds through Agent | found when the check began to look through a crate's own wrapper types: `Agent` holds Arc, Mutex; not decided by the owner, listed so that nobody takes it for allowed
+session-app: reactor DefaultStartMaker: holds through StartMaking | found when the check began to look through a crate's own wrapper types: `StartMaking` holds Arc; not decided by the owner, listed so that nobody takes it for allowed
+worker-list: projector DefaultTranscript: holds through News | found when the check began to look through a crate's own wrapper types: `News` holds Arc; not decided by the owner, listed so that nobody takes it for allowed
+session-app: reactor DefaultRunnerProcesses: holds through RunKeys | `RunKeys` is the means by which this reactor acts (it takes a run's key back); no other handler holds it, so nothing is handed from one handler to another through it
+session-views: projector DefaultWorkerList: holds through Views | `Views` is this projector's read model, the tables the daemon's list reads; it writes the rows of the sessions and hands no work to another handler (the run projectors write the rows of the runs and the transcript, other tables of the same file)

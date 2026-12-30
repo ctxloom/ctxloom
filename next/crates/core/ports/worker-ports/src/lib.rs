@@ -14,6 +14,7 @@ mod model;
 mod person;
 mod record;
 mod records;
+mod session;
 mod time;
 
 pub use body::{
@@ -36,6 +37,7 @@ pub use person::{
 };
 pub use record::{RecordError, RunRecord, Seen, TurnEnd};
 pub use records::{NoRecords, ReadFailure, Record, RunRecords, Runner};
+pub use session::{OpenSession, SessionKeeper, SessionOpened, SessionRefusal, SessionRow};
 pub use time::{Clock, Moment, Moments, NoMoments};
 pub use worker_rules::{run_root, At, MessageId, Way};
 

@@ -1,0 +1,66 @@
+syntax = "proto3";
+
+// The person's door for the sessions of the new core, beside the person's door of the old one: no call of the one is in the other.
+// A one-off request opens a session that has no worker and starts at once (sessions-design, "OpenSession").
+package ctxloom.next.sessiondoor.v1;
+
+service SessionDoor {
+  // Opens the session of a one-off request. A call repeated under the same id changes nothing twice and gets the same answer.
+  rpc OpenSession(OpenSessionRequest) returns (OpenSessionAnswer);
+  // The row of the session in the list, now and each time it changes, until the session has ended or its start was refused: what a command
+  // that waits for its run follows, from the projection. Nothing is sent to a run that never began, and nobody polls.
+  rpc FollowSession(FollowSessionRequest) returns (stream SessionRow);
+}
+
+message OpenSessionRequest {
+  // The id of the call: the session is named by it.
+  string call_id = 1;
+  string role = 2;
+  // The directory the command ran in.
+  string directory = 3;
+  // What the agent is asked.
+  string text = 4;
+  // Go on without what the role's profiles cannot give.
+  bool degraded = 5;
+}
+
+message OpenSessionAnswer {
+  oneof answer {
+    Opened opened = 1;
+    Refused refused = 2;
+  }
+}
+
+message Opened {
+  string session = 1;
+  string run = 2;
+  // The record of the run's door, which holds the key and the daemon's address: a file for its owner alone. The key is in no message.
+  string record = 3;
+  // What the role brings that is held back or not given, one thing to a line.
+  repeated string notes = 4;
+}
+
+message Refused {
+  // The stable code of what refuses, and what it is about.
+  string code = 1;
+  string role = 2;
+  // The roles there are, when the role is not one of them.
+  repeated string roles = 3;
+  string detail = 4;
+}
+
+message FollowSessionRequest {
+  string session = 1;
+}
+
+message SessionRow {
+  string session = 1;
+  // Empty while no run has begun.
+  string run = 2;
+  // `opened`, `starting`, `working`, `idle`, `ended` or `refused`.
+  string state = 3;
+  // For a start that was refused: why, what it is about, and what to do.
+  string why = 4;
+  string detail = 5;
+  string advice = 6;
+}

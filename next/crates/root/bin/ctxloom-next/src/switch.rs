@@ -8,8 +8,8 @@ use futures::future::BoxFuture;
 use tokio::sync::watch;
 use worker_ports::{
     CallId, Cleared, Closed, DaemonStopped, Entry, EntryDetail, EntryDone, OpenWorker,
-    PersonKeeper, Reply, ResumeWorker, Retitled, SendTo, Sent, Setting, Started, Stopped,
-    Transcript, WatchCursor, Watched, WorkerDetail, WorkerName, WorkerRow,
+    PersonKeeper, Reply, ResumeWorker, Retitled, SendTo, Sent, SessionKeeper, Setting, Started,
+    Stopped, Transcript, WatchCursor, Watched, WorkerDetail, WorkerName, WorkerRow,
 };
 
 use crate::keeper::InterimKeeper;
@@ -23,6 +23,8 @@ pub struct Switch {
     interim: InterimKeeper,
     real: watch::Sender<Option<Arc<dyn PersonKeeper>>>,
     patience: Duration,
+    /// The new core's side of the inbox, read after the old one's until the old core goes.
+    sessions: Option<Arc<dyn SessionKeeper>>,
 }
 
 impl Switch {
@@ -36,7 +38,15 @@ impl Switch {
             interim,
             real: watch::channel(None).0,
             patience,
+            sessions: None,
         }
+    }
+
+    /// The inbox is read from the new core's keeper too, after the old one's: `list`, `show` and `answer` at the door and nowhere deeper.
+    #[must_use]
+    pub fn with_sessions(mut self, sessions: Arc<dyn SessionKeeper>) -> Switch {
+        self.sessions = Some(sessions);
+        self
     }
 
     /// The daemon is there: it answers from now on, and the calls that wait for it go to it. Once.
@@ -65,6 +75,22 @@ impl Switch {
         }
         None
     }
+}
+
+/// Whether the old core says that it has no entry of that name: the new core is asked then.
+fn is_no_such_entry(failure: &worker_ports::PersonFailure) -> bool {
+    matches!(
+        failure,
+        worker_ports::PersonFailure::Refused(worker_ports::Refusal::NoSuchEntry { .. })
+    )
+}
+
+/// Whether the old core says that it has no worker of that name: the new core is asked then.
+fn is_no_such_worker(failure: &worker_ports::PersonFailure) -> bool {
+    matches!(
+        failure,
+        worker_ports::PersonFailure::Refused(worker_ports::Refusal::NoSuchWorker { .. })
+    )
 }
 
 /// A call that the daemon answers, waited for if it is not there yet, else answered by the interim keeper.
@@ -149,7 +175,18 @@ impl PersonKeeper for Switch {
     }
 
     fn transcript(&self, worker: WorkerName) -> BoxFuture<'_, Reply<Transcript>> {
-        of_daemon!(self, transcript(worker))
+        Box::pin(async move {
+            let old = match self.daemon().await {
+                Some(real) => real.transcript(worker.clone()).await,
+                None => self.interim.transcript(worker.clone()).await,
+            };
+            match (&self.sessions, old) {
+                (Some(sessions), Err(failure)) if is_no_such_worker(&failure) => {
+                    sessions.transcript(worker.as_str().to_owned()).await
+                }
+                (_, old) => old,
+            }
+        })
     }
 
     fn watch(&self, worker: WorkerName, cursor: WatchCursor) -> BoxFuture<'_, Reply<Watched>> {
@@ -161,11 +198,31 @@ impl PersonKeeper for Switch {
     }
 
     fn list_inbox(&self, ended: bool) -> BoxFuture<'_, Reply<Vec<Entry>>> {
-        of_daemon!(self, list_inbox(ended))
+        Box::pin(async move {
+            let mut entries = match self.daemon().await {
+                Some(real) => real.list_inbox(ended).await,
+                None => self.interim.list_inbox(ended).await,
+            }?;
+            if let Some(sessions) = &self.sessions {
+                entries.extend(sessions.list_inbox(ended).await?);
+            }
+            Ok(entries)
+        })
     }
 
     fn show_entry(&self, name: String) -> BoxFuture<'_, Reply<EntryDetail>> {
-        of_daemon!(self, show_entry(name))
+        Box::pin(async move {
+            let old = match self.daemon().await {
+                Some(real) => real.show_entry(name.clone()).await,
+                None => self.interim.show_entry(name.clone()).await,
+            };
+            match (&self.sessions, old) {
+                (Some(sessions), Err(failure)) if is_no_such_entry(&failure) => {
+                    sessions.show_entry(name).await
+                }
+                (_, old) => old,
+            }
+        })
     }
 
     fn answer_entry(
@@ -174,7 +231,25 @@ impl PersonKeeper for Switch {
         name: String,
         answer: String,
     ) -> BoxFuture<'_, Reply<EntryDone>> {
-        of_daemon!(self, answer_entry(call, name, answer))
+        Box::pin(async move {
+            let old = match self.daemon().await {
+                Some(real) => {
+                    real.answer_entry(call.clone(), name.clone(), answer.clone())
+                        .await
+                }
+                None => {
+                    self.interim
+                        .answer_entry(call.clone(), name.clone(), answer.clone())
+                        .await
+                }
+            };
+            match (&self.sessions, old) {
+                (Some(sessions), Err(failure)) if is_no_such_entry(&failure) => {
+                    sessions.answer_entry(call, name, answer).await
+                }
+                (_, old) => old,
+            }
+        })
     }
 
     fn resend_entry(&self, call: CallId, name: String) -> BoxFuture<'_, Reply<EntryDone>> {
@@ -186,7 +261,19 @@ impl PersonKeeper for Switch {
     }
 
     fn stop_daemon(&self, call: CallId, with_agents: bool) -> BoxFuture<'_, Reply<DaemonStopped>> {
-        of_daemon!(self, stop_daemon(call, with_agents))
+        Box::pin(async move {
+            let mut stopped = match self.daemon().await {
+                Some(real) => real.stop_daemon(call.clone(), with_agents).await,
+                None => self.interim.stop_daemon(call.clone(), with_agents).await,
+            }?;
+            // The runs of the new core are counted and, with the agents, ended through their sessions: at the door, beside the old core's.
+            if let Some(sessions) = &self.sessions {
+                let new = sessions.stop_all(call, with_agents).await?;
+                stopped.ended += new.ended;
+                stopped.running += new.running;
+            }
+            Ok(stopped)
+        })
     }
 
     fn settings(&self) -> BoxFuture<'_, Reply<Vec<Setting>>> {

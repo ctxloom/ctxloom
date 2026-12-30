@@ -619,7 +619,10 @@ impl Agent {
                 );
             }
             Ending::Failed(status) => {
-                let text = format!("API Error: {status} usage limit reached");
+                let text = match status {
+                    429 => format!("API Error: {status} usage limit reached"),
+                    _ => format!("API Error: {status} the provider failed"),
+                };
                 self.emit(&wire::result_failure(&self.session, status, &text));
                 self.event(
                     json!({"ev":"turn-ended","text":turn.written,"how":"failed","status":status}),
@@ -907,6 +910,8 @@ impl Agent {
             "linger" => {
                 self.config.lingers = order.get("on").and_then(Value::as_bool).unwrap_or(true)
             }
+            // The provider fails the turn (an error that is no usage limit).
+            "fail" => self.fail(order),
             "limit" => self.limit(order.get("resets_at").and_then(Value::as_u64)),
             "limited" => {
                 self.config.limited = order.get("on").and_then(Value::as_bool).unwrap_or(true);
@@ -1057,6 +1062,16 @@ impl Agent {
                 Err(e) => dir.event(pid, json!({"ev":"ask-answered","error":e})),
             }
         });
+    }
+
+    /// The provider fails the turn with the status the order names (500 where it names none): an error that is no usage limit.
+    fn fail(&mut self, order: &Value) {
+        let status = order
+            .get("status")
+            .and_then(Value::as_u64)
+            .and_then(|s| u32::try_from(s).ok())
+            .unwrap_or(500);
+        self.end_turn(Ending::Failed(status));
     }
 
     /// A usage limit in the turn. A program that waits it out does so by itself, until the time named; one that does not ends

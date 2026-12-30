@@ -107,6 +107,7 @@ impl Config for FileConfig {
             stop_wait: settings.stop_wait,
             ask_wait: settings.ask_wait,
             turn_wait: settings.upgrade_turn_wait,
+            runner_wait: settings.runner_connect_wait,
             allow_prompts_off_on_host: settings.allow_prompts_off_on_host,
         })
     }
@@ -375,7 +376,22 @@ mod tests;
 /// `handed` empty (a worker opened before it was recorded): the home of this process. `CTXLOOM_DATA_DIR` is not read, for the two
 /// programs mean two directories by it. [inferred]
 pub fn libraries_of(fs: &Arc<dyn Fs>, env: &EnvSnapshot, handed: &str) -> Libraries {
-    let user_home = env.var("HOME").map(PathBuf::from);
+    let (home, user_home, temp) = library_places(env, handed);
+    Libraries::new(Arc::clone(fs), home, user_home, temp)
+}
+
+/// Where [`libraries_of`] looks: the user's home layer, the user's home, and the temporary directory. Plain paths, which a part that
+/// makes its libraries again and again (a launch) can keep without keeping the environment.
+pub fn library_places(env: &EnvSnapshot, handed: &str) -> (PathBuf, Option<PathBuf>, PathBuf) {
+    library_places_of(env.var("HOME").map(PathBuf::from), env.temp_dir(), handed)
+}
+
+/// As [`library_places`], from the two things of the environment that it reads.
+pub fn library_places_of(
+    user_home: Option<PathBuf>,
+    temp: &std::path::Path,
+    handed: &str,
+) -> (PathBuf, Option<PathBuf>, PathBuf) {
     let home = match handed.is_empty() {
         false => PathBuf::from(handed),
         true => user_home
@@ -383,10 +399,5 @@ pub fn libraries_of(fs: &Arc<dyn Fs>, env: &EnvSnapshot, handed: &str) -> Librar
             .unwrap_or_else(|| PathBuf::from("/nonexistent"))
             .join(".ctxloom"),
     };
-    Libraries::new(
-        Arc::clone(fs),
-        home,
-        user_home,
-        env.temp_dir().to_path_buf(),
-    )
+    (home, user_home, temp.to_path_buf())
 }

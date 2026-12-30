@@ -326,6 +326,7 @@ impl Config for FakeConfig {
             stop_wait: STOP_WAIT,
             ask_wait: Duration::from_secs(300),
             turn_wait: Duration::from_secs(600),
+            runner_wait: Duration::from_secs(30),
             allow_prompts_off_on_host: self.allow_prompts_off.load(Ordering::SeqCst),
         })
     }
@@ -362,6 +363,10 @@ impl Config for FakeConfig {
         Ok(admitted)
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "a table of the roles of the tests, one arm for each"
+    )]
     fn admit(&self, role: &str, folder: &std::path::Path) -> Result<Admitted, Refusal> {
         self.asked_in.lock().unwrap().push(folder.to_path_buf());
         if self.guard_lost.load(Ordering::SeqCst) && role != "bold" {
@@ -418,6 +423,8 @@ impl Config for FakeConfig {
                 library_home: "/the/daemons/home/.ctxloom".to_owned(),
                 trusted: self.trusted.load(Ordering::SeqCst),
                 notes: Vec::new(),
+                denied: Vec::new(),
+                whole: Vec::new(),
             }),
             // A role whose guidance is one byte more than a text may be.
             // A role whose start has something to say: what was held back, what is not given.
@@ -430,6 +437,9 @@ impl Config for FakeConfig {
                 library_home: String::new(),
                 trusted: false,
                 notes: vec!["the project is not trusted".to_owned()],
+
+                denied: Vec::new(),
+                whole: Vec::new(),
             }),
             "windy" => Ok(Admitted {
                 role: Self::role(role),
@@ -440,6 +450,9 @@ impl Config for FakeConfig {
                 library_home: String::new(),
                 trusted: false,
                 notes: Vec::new(),
+
+                denied: Vec::new(),
+                whole: Vec::new(),
             }),
             "bold" => Ok(Admitted {
                 role: Role {
@@ -454,6 +467,8 @@ impl Config for FakeConfig {
                 library_home: String::new(),
                 trusted: false,
                 notes: Vec::new(),
+                denied: Vec::new(),
+                whole: Vec::new(),
             }),
             other => Err(Refusal::NoSuchRole {
                 role: other.to_owned(),
@@ -1394,7 +1409,6 @@ pub async fn open_terminal(node: &Node, call: &str, role: &str) -> (String, Stri
                         role,
                         title: None,
                         directory: PathBuf::from("/work/project"),
-                        one_off: None,
                         degraded: false,
                     },
                 )

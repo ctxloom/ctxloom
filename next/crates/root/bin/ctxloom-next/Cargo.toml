@@ -23,6 +23,9 @@ alerts.workspace = true
 agent-tools.workspace = true
 daemon-app.workspace = true
 daemon-node.workspace = true
+session.workspace = true
+session-app.workspace = true
+words-v2.workspace = true
 git-cli.workspace = true
 worker-tree.workspace = true
 tree-ports.workspace = true
@@ -30,8 +33,14 @@ angzarr-bus-nats.workspace = true
 angzarr-embedded.workspace = true
 angzarr-embedded-host.workspace = true
 angzarr-store-sqlite.workspace = true
+angzarr-coordinator.workspace = true
+angzarr-coordinator-grpc.workspace = true
+angzarr-embedded-serve.workspace = true
 host-launcher.workspace = true
 run.workspace = true
+run-app.workspace = true
+run-v2.workspace = true
+session-views.workspace = true
 runner-app.workspace = true
 runner-wire.workspace = true
 runner-door.workspace = true
@@ -80,12 +89,15 @@ serde.workspace = true
 serde_json.workspace = true
 uuid.workspace = true
 words.workspace = true
+worker-rules.workspace = true
+prost.workspace = true
+tonic = { workspace = true, features = ["channel", "router", "server"] }
 
 [dev-dependencies]
 container-app = { workspace = true, features = ["test-support"] }
 proxy-smokescreen = { workspace = true, features = ["test-support"] }
-angzarr-coordinator.workspace = true
-angzarr-embedded-serve.workspace = true
+angzarr-proto-status.workspace = true
+runner-door = { workspace = true, features = ["test-support"] }
 next-acceptance = { path = "../next-acceptance" }
 local-dial.workspace = true
 local-record.workspace = true

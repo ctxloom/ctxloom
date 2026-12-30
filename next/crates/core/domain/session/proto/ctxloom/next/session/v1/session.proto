@@ -1,0 +1,521 @@
+syntax = "proto3";
+
+// A session: one conversation with an agent, through crashes, limits, upgrades and resumes, in the daemon's store, one stream for each
+// session (sessions-design). A clear ends it, and so does the close of its worker.
+package ctxloom.next.session.v1;
+
+import "ctxloom/next/words/v2/words.proto";
+import "google/protobuf/timestamp.proto";
+import "io/angzarr/scheduler/v1/scheduler.proto";
+import "io/angzarr/v1/options.proto";
+
+message Session {
+  option (io.angzarr.v1.component) = {
+    component_name: "session"
+    aggregate: {aggregate: "session"}
+  };
+  message Takes {
+    OpenSession open_session = 1;
+    TakeMessage take_message = 2;
+    StartSession start_session = 3;
+    StopSession stop_session = 4;
+    ClearSession clear_session = 5;
+    EndSession end_session = 6;
+    Retitle retitle = 7;
+    RecordStartMade record_start_made = 20;
+    RecordStartRefused record_start_refused = 21;
+    RecordRunTakenOver record_run_taken_over = 22;
+    RecordMessagesSettled record_messages_settled = 23;
+    RecordRunStarted record_run_started = 24;
+    RecordRunEnded record_run_ended = 25;
+    RecordNotSettled record_not_settled = 26;
+    RecordRunnerGone record_runner_gone = 27;
+    RecordTitle record_title = 28;
+    RecordFirstWords record_first_words = 29;
+    RecordModelChosen record_model_chosen = 30;
+    RecordTitleCalled record_title_called = 31;
+    RecordTitleFailed record_title_failed = 32;
+    io.angzarr.scheduler.v1.RecordAlarm record_alarm = 33;
+  }
+}
+
+// ---- commands
+
+message OpenSession {
+  option (io.angzarr.v1.command) = {};
+  message Emits {
+    SessionOpened session_opened = 1;
+    TitleSet title_set = 2;
+    MessageTaken message_taken = 3;
+    StopAsked stop_asked = 4;
+    StartWanted start_wanted = 5;
+  }
+  message Refuses {
+    SessionIsOver session_is_over = 1;
+  }
+  ctxloom.next.words.v2.Opening opening = 1;
+  ctxloom.next.words.v2.Setup setup = 2;
+  // The title, if there is one.
+  string title = 3;
+  repeated ctxloom.next.words.v2.Message messages = 4;
+  bool yes = 5;
+  bool may_miss = 6;
+  OpensAs opens_as = 7;
+  // Until when a stop may take, if it sleeps.
+  google.protobuf.Timestamp until = 8;
+  // The run that goes on in it after a typed clear, or none.
+  string run_goes_on = 9;
+}
+
+message TakeMessage {
+  option (io.angzarr.v1.command) = {};
+  message Emits {
+    MessageTaken message_taken = 1;
+    TitleWanted title_wanted = 2;
+    StartWanted start_wanted = 3;
+    RunnerLost runner_lost = 4;
+  }
+  message Refuses {
+    SessionIsOver session_is_over = 1;
+    TooMuchWaiting too_much_waiting = 2;
+  }
+  ctxloom.next.words.v2.Message message = 1;
+}
+
+message StartSession {
+  option (io.angzarr.v1.command) = {};
+  message Emits {
+    StartWanted start_wanted = 1;
+    StartAwaited start_awaited = 2;
+    RunnerLost runner_lost = 3;
+  }
+  message Refuses {
+    InUse in_use = 1;
+    SessionIsOver session_is_over = 2;
+  }
+  ctxloom.next.words.v2.StartWhy why = 1;
+  bool yes = 2;
+  bool may_miss = 3;
+}
+
+message StopSession {
+  option (io.angzarr.v1.command) = {};
+  message Emits {
+    StopAsked stop_asked = 1;
+    // Decided from the alarm `runner` (`RecordAlarm`), which has no Emits of its own.
+    RunnerEndWanted runner_end_wanted = 2;
+  }
+  message Refuses {
+    SessionIsOver session_is_over = 1;
+  }
+  google.protobuf.Timestamp until = 1;
+}
+
+message ClearSession {
+  option (io.angzarr.v1.command) = {};
+  message Emits {
+    ClearAsked clear_asked = 1;
+    SessionEnded session_ended = 2;
+    RunnerLost runner_lost = 3;
+  }
+  message Refuses {
+    SessionIsOver session_is_over = 1;
+  }
+}
+
+message EndSession {
+  option (io.angzarr.v1.command) = {};
+  message Emits {
+    EndAsked end_asked = 1;
+    SessionEnded session_ended = 2;
+    RunnerLost runner_lost = 3;
+  }
+  message Refuses {
+    SessionIsOver session_is_over = 1;
+  }
+  google.protobuf.Timestamp until = 1;
+}
+
+message Retitle {
+  option (io.angzarr.v1.command) = {};
+  message Emits {
+    TitleSet title_set = 1;
+    TitleWanted title_wanted = 2;
+  }
+  message Refuses {
+    NoModelForTitles no_model_for_titles = 1;
+    SessionIsOver session_is_over = 2;
+  }
+  // The title, or none for a new one.
+  string title = 1;
+  // Whether a model is set for titles.
+  bool model_set = 2;
+}
+
+// ---- facts
+
+message RecordStartMade {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    StartMade start_made = 1;
+    TitleWanted title_wanted = 2;
+  }
+  // The run it is for.
+  string run = 1;
+  // Everything of the launch that comes from the files: guidance, commands, skills, hooks, denied tools, servers, program, model,
+  // effort, permissions, titles, place, waits and what is missing. The session adds what it knows itself.
+  ctxloom.next.words.v2.Launch launch = 2;
+}
+
+message RecordStartRefused {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    StartRefused start_refused = 1;
+    SessionEnded session_ended = 2;
+  }
+  string run = 1;
+  ctxloom.next.words.v2.RefusedWhy why = 2;
+  // What it is about: the names of servers, or the code of the judge.
+  string detail = 3;
+  bool yes_would_allow = 4;
+}
+
+message RecordRunTakenOver {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    SessionOpened session_opened = 1;
+    RunTakenOver run_taken_over = 2;
+  }
+  string run = 1;
+  string conversation = 2;
+  // The guidance that the run holds, by content id.
+  repeated string guidance = 3;
+  // What a session opens with, if it is not open.
+  ctxloom.next.words.v2.Opening opening = 4;
+  ctxloom.next.words.v2.Setup setup = 5;
+}
+
+message RecordMessagesSettled {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    MessagesSettled messages_settled = 1;
+  }
+  string run = 1;
+  repeated string ids = 2;
+}
+
+message RecordRunStarted {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    RunStarted run_started = 1;
+  }
+  string run = 1;
+  string conversation = 2;
+}
+
+message RecordRunEnded {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    RunEnded run_ended = 1;
+    StartWanted start_wanted = 2;
+    SessionGivenUp session_given_up = 3;
+    StartRefused start_refused = 4;
+    SessionEnded session_ended = 5;
+  }
+  string run = 1;
+  ctxloom.next.words.v2.Ending how = 2;
+  int32 code = 3;
+  int32 signal = 4;
+  // After a typed clear: the run that goes on.
+  string goes_on_as = 5;
+  bool store_damaged = 6;
+  string unreadable = 7;
+  google.protobuf.Timestamp limit_until = 8;
+  repeated string differs = 9;
+  repeated string unanswered = 10;
+  bool cut_on_purpose = 11;
+  bool turn_completed = 13;
+  bool turn_cut = 14;
+  google.protobuf.Timestamp when = 15;
+}
+
+message RecordNotSettled {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    SessionGivenUp session_given_up = 1;
+  }
+  string run = 1;
+  // The old agent still runs and cannot be ended, and where.
+  string where = 2;
+}
+
+message RecordRunnerGone {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    RunnerLost runner_lost = 1;
+    SessionGivenUp session_given_up = 2;
+  }
+  string run = 1;
+}
+
+message RecordTitle {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    TitleSet title_set = 1;
+  }
+  string title = 1;
+  TitleBy by = 2;
+}
+
+message RecordFirstWords {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    TitleWanted title_wanted = 1;
+  }
+  string run = 1;
+  string beginning = 2;
+}
+
+message RecordModelChosen {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    ModelChosen model_chosen = 1;
+  }
+  string run = 1;
+  string model = 2;
+  string effort = 3;
+}
+
+message RecordTitleCalled {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    TitleCalled title_called = 1;
+  }
+  // Until when it may take.
+  google.protobuf.Timestamp until = 2;
+}
+
+message RecordTitleFailed {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    TitleFailed title_failed = 1;
+  }
+  string why = 1;
+  // When to try again; `never` ends the wish.
+  google.protobuf.Timestamp again = 2;
+  bool never = 3;
+}
+
+// ---- events
+
+message SessionOpened {
+  ctxloom.next.words.v2.Opening opening = 1;
+  ctxloom.next.words.v2.Setup setup = 2;
+  bool yes = 3;
+  bool may_miss = 4;
+  bool sleeps = 5;
+  // The run that goes on in it after a typed clear, or none.
+  string run_goes_on = 6;
+}
+
+message MessageTaken {
+  ctxloom.next.words.v2.Message message = 1;
+  // For the policy: the present run, if it is to have it now.
+  string run = 2;
+}
+
+message StartWanted {
+  string run = 1;
+  ctxloom.next.words.v2.StartWhy why = 2;
+  // For the reactor, which knows nothing else.
+  ctxloom.next.words.v2.Opening opening = 3;
+  ctxloom.next.words.v2.Setup setup = 4;
+  bool yes = 5;
+  bool may_miss = 6;
+  // The program's id of the conversation to go on with, and whether it goes on with a cut turn.
+  string conversation = 7;
+  bool resumes_cut_turn = 8;
+  google.protobuf.Timestamp until = 9;
+}
+
+message StartAwaited {
+  ctxloom.next.words.v2.StartWhy why = 1;
+  bool yes = 2;
+  bool may_miss = 3;
+}
+
+message StartMade {
+  ctxloom.next.words.v2.Launch launch = 1;
+  google.protobuf.Timestamp until = 2;
+}
+
+message StartRefused {
+  string run = 1;
+  ctxloom.next.words.v2.RefusedWhy why = 2;
+  string detail = 3;
+  bool yes_would_allow = 4;
+}
+
+message RunTakenOver {
+  string run = 1;
+  string conversation = 2;
+  // For the reactor.
+  ctxloom.next.words.v2.Opening opening = 3;
+  repeated string guidance = 4;
+  // For the policy: the messages owed, whole.
+  repeated ctxloom.next.words.v2.Message owed = 5;
+}
+
+message RunStarted {
+  string run = 1;
+  string conversation = 2;
+}
+
+message ModelChosen {
+  string model = 1;
+  string effort = 2;
+  // For the policy.
+  string run = 3;
+}
+
+message MessagesSettled { repeated string ids = 1; }
+
+message StopAsked {
+  string run = 1;
+  google.protobuf.Timestamp until = 2;
+}
+
+message ClearAsked { string run = 1; }
+
+message EndAsked {
+  string run = 1;
+  google.protobuf.Timestamp until = 2;
+}
+
+message RunnerEndWanted {
+  string run = 1;
+  RunnerEndWhy why = 2;
+}
+
+message RunnerLost {
+  string run = 1;
+  google.protobuf.Timestamp until = 2;
+}
+
+message RunEnded {
+  string run = 1;
+  ctxloom.next.words.v2.Ending how = 2;
+  int32 code = 3;
+  int32 signal = 4;
+  Cause cause = 5;
+  google.protobuf.Timestamp when = 6;
+  // Whether a turn was cut, never one that was cut on purpose.
+  bool turn_cut = 7;
+  // When the next try is due, if there is to be one.
+  bool plans = 8;
+  google.protobuf.Timestamp next_try = 9;
+  // Settled (cut on purpose) and owed again.
+  repeated string settled = 10;
+  repeated string owed_again = 11;
+  // For the worker.
+  bool store_damaged = 12;
+  string unreadable = 13;
+  // Whether a turn was completed in the run: the fold counts the ends in a row from it.
+  bool turn_completed = 14;
+}
+
+message SessionGivenUp {
+  string run = 1;
+  // For the worker: since when, how many tries, the last cause.
+  google.protobuf.Timestamp since = 2;
+  uint32 tries = 3;
+  Cause cause = 4;
+  // Why: the crashes, a runner that kept vanishing, or an old agent that still runs (and where).
+  GiveUpWhy why = 5;
+  string where = 6;
+}
+
+message SessionEnded {
+  EndHow how = 1;
+  // For the policy: the session's name, which the worker's fact needs.
+  string session = 4;
+  // For the worker: the messages that were never handed over, with text, and the run that goes on in the next session.
+  repeated ctxloom.next.words.v2.Message never_handed = 2;
+  string run_goes_on = 3;
+}
+
+message TitleWanted { string beginning = 1; }
+
+message TitleCalled { google.protobuf.Timestamp until = 1; }
+
+message TitleSet {
+  string title = 1;
+  TitleBy by = 2;
+}
+
+message TitleFailed {
+  string why = 1;
+  bool never = 2;
+  google.protobuf.Timestamp again = 3;
+}
+
+// ---- refusals
+
+message SessionIsOver {}
+message TooMuchWaiting {}
+message InUse {}
+message NoModelForTitles {}
+
+// ---- enums
+
+enum OpensAs {
+  OPENS_AS_UNSPECIFIED = 0;
+  // It rests until a message comes.
+  OPENS_AS_RESTING = 1;
+  // It starts with its first message.
+  OPENS_AS_WITH_MESSAGE = 2;
+  // It starts at once.
+  OPENS_AS_AT_ONCE = 3;
+  // It sleeps.
+  OPENS_AS_SLEEPING = 4;
+}
+
+enum Cause {
+  CAUSE_UNSPECIFIED = 0;
+  CAUSE_CRASH = 1;
+  CAUSE_LIMIT = 2;
+  CAUSE_UPGRADE = 3;
+  CAUSE_SERVER = 4;
+  CAUSE_STOPPED = 5;
+  CAUSE_CLEARED = 6;
+  CAUSE_CLOSED = 7;
+  CAUSE_ASK_UNANSWERED = 8;
+}
+
+enum GiveUpWhy {
+  GIVE_UP_WHY_UNSPECIFIED = 0;
+  GIVE_UP_WHY_KEPT_CRASHING = 1;
+  GIVE_UP_WHY_RUNNER_KEPT_VANISHING = 2;
+  GIVE_UP_WHY_OLD_AGENT_RUNS = 3;
+}
+
+enum EndHow {
+  END_HOW_UNSPECIFIED = 0;
+  END_HOW_CLEARED = 1;
+  END_HOW_CLOSED = 2;
+  END_HOW_ONE_OFF_DONE = 3;
+}
+
+enum RunnerEndWhy {
+  RUNNER_END_WHY_UNSPECIFIED = 0;
+  RUNNER_END_WHY_DID_NOT_START = 1;
+  RUNNER_END_WHY_DID_NOT_STOP = 2;
+  RUNNER_END_WHY_DOES_NOT_SETTLE = 3;
+}
+
+enum TitleBy {
+  TITLE_BY_UNSPECIFIED = 0;
+  TITLE_BY_PERSON = 1;
+  TITLE_BY_PROGRAM = 2;
+  TITLE_BY_CTXLOOM = 3;
+}

@@ -1,0 +1,21 @@
+syntax = "proto3";
+
+// The list of the sessions of the new core, from what the daemon's own sessions record: a session that is opened, refused or ended is in
+// the list though no run ever began (the runs' own events come over the runners' door, `worker-list` of the page too).
+package ctxloom.next.sessionviews.v1;
+
+import "ctxloom/next/session/v1/session.proto";
+import "io/angzarr/v1/options.proto";
+
+message WorkerList {
+  option (io.angzarr.v1.component) = {
+    component_name: "projector-worker-list"
+    projector: {}
+  };
+  message Follows {
+    ctxloom.next.session.v1.SessionOpened session_opened = 1;
+    ctxloom.next.session.v1.StartRefused start_refused = 2;
+    ctxloom.next.session.v1.StartMade start_made = 4;
+    ctxloom.next.session.v1.SessionEnded session_ended = 3;
+  }
+}

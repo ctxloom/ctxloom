@@ -1,0 +1,226 @@
+syntax = "proto3";
+
+// What session, worker and run share. Messages and enums only: no component, no command. A secret has no field here.
+package ctxloom.next.words.v2;
+
+import "google/protobuf/timestamp.proto";
+
+// How urgently a message reaches a busy agent. The sender's word; the run lowers it to what the program can.
+enum Urgency {
+  URGENCY_UNSPECIFIED = 0;
+  URGENCY_WAKE = 1;
+  URGENCY_STEER = 2;
+  URGENCY_URGENT = 3;
+  URGENCY_INTERRUPT = 4;
+}
+
+// A message, everywhere the same (Sessions): the same id is the same message.
+message Message {
+  string id = 1;
+  string text = 2;
+  Urgency urgency = 3;
+  // Who sent it: a person, a worker, or ctxloom.
+  string from = 4;
+  google.protobuf.Timestamp accepted = 5;
+  // Whether it may wake a session that sleeps; the worker decides that.
+  bool may_wake = 6;
+}
+
+// A message or a piece of guidance, as the run holds it: the id of guidance is the id of its content.
+message Item {
+  string id = 1;
+  string text = 2;
+  Urgency urgency = 3;
+  bool guidance = 4;
+  // Who sent it, and when the worker accepted it: a message is everywhere the same.
+  string from = 5;
+  google.protobuf.Timestamp accepted = 6;
+}
+
+// One thing the start carries whole, with the id of its content: guidance, a command, a skill, a hook, a denied tool.
+message Piece {
+  string name = 1;
+  string id = 2;
+  // The content that the id was made of, as its kind has it: guidance and a denied tool are their text; a command, a hook are the
+  // fields that the id covers and the few that the program needs besides, as a JSON object; a skill has its files instead.
+  string text = 3;
+  // A skill's files, each by its path in the package: what the id was made of.
+  repeated File files = 4;
+}
+
+// One file of a skill.
+message File {
+  string path = 1;
+  bytes content = 2;
+  bool executable = 3;
+}
+
+// A server entry: by name and content id only, since an entry can hold a secret.
+message Server {
+  string name = 1;
+  string id = 2;
+}
+
+// Where the agent runs, as the start judged it.
+message Place {
+  // The image, or empty on the host.
+  string image = 1;
+  repeated string directories = 2;
+  repeated string ports = 3;
+  repeated string sites = 4;
+  // The kind of login, never the login.
+  string login = 5;
+}
+
+// The waiting times of a start, in seconds.
+message Waits {
+  uint32 start = 1;
+  uint32 stop = 2;
+  uint32 settle = 3;
+  // The first wait before a new start after a crash, the longest one, and how long a crash is tried again before it is given up.
+  uint32 first_retry = 4;
+  uint32 longest_retry = 5;
+  uint32 give_up_after = 6;
+  // How long an ask of the agent waits for an answer before the run declines it: the setting, as it was when the start was judged. Nought:
+  // the program's own default `[inferred]`.
+  uint32 ask = 7;
+}
+
+// What a run is launched with: the one large thing, whole, so that the run needs no earlier event.
+message Launch {
+  string run = 1;
+  // Why the run is started.
+  StartWhy why = 2;
+  // The program's id to go on with, or none.
+  string conversation = 3;
+  // The messages that are owed, whole, and which of them were given before.
+  repeated Message owed = 4;
+  repeated string given_before = 5;
+  repeated Piece guidance = 6;
+  repeated Piece commands = 7;
+  repeated Piece skills = 8;
+  repeated Piece hooks = 9;
+  repeated Piece denied = 10;
+  repeated Server servers = 11;
+  string program = 12;
+  string model = 13;
+  string effort = 14;
+  string permissions = 15;
+  // Whether the run goes on with a turn that was cut.
+  bool resumes_cut_turn = 16;
+  // Whether the program makes titles by itself, and whether a model is set for them.
+  bool program_titles = 17;
+  bool model_for_titles = 18;
+  Place place = 19;
+  Waits waits = 20;
+  // What is said to the person because something is missing.
+  repeated string missing = 21;
+  // The ways of delivery the program has; the run lowers a message to the least of them that serves.
+  repeated Urgency ways = 22;
+  // Whether the conversation has a title already.
+  bool titled = 23;
+  // All that the session was opened with.
+  Opening opening = 24;
+  // Which of program, model, effort and permissions a project gave.
+  repeated string project_gave = 25;
+  // Whether the project was trusted when the start was judged: what its settings give, and what it forbids, count only then `[inferred]`.
+  bool trusted = 26;
+  // Where the library's home layer was read from when the start was judged, and what the person's own settings leave out of the role
+  // (references of fragments and servers): the runner reads the entries of the servers from the same place, and with the same leaving out
+  // `[inferred]`.
+  string library_home = 27;
+  repeated string leave_out = 28;
+}
+
+// How a run ended.
+enum Ending {
+  ENDING_UNSPECIFIED = 0;
+  ENDING_EXITED = 1;
+  ENDING_KILLED = 2;
+  ENDING_STOPPED = 3;
+  ENDING_COULD_NOT_START = 4;
+  ENDING_LIMIT = 5;
+  ENDING_CLEARED = 6;
+  ENDING_UPGRADE = 7;
+  ENDING_RUNNER_LOST = 8;
+  ENDING_SERVER_DIFFERS = 9;
+  ENDING_CLOSED = 10;
+  ENDING_ASK_UNANSWERED = 11;
+  ENDING_WAY_OUT_GONE = 12;
+}
+
+// How a turn ended.
+enum TurnHow {
+  TURN_HOW_UNSPECIFIED = 0;
+  TURN_HOW_COMPLETED = 1;
+  TURN_HOW_INTERRUPTED = 2;
+  TURN_HOW_CUT = 3;
+  TURN_HOW_LIMIT = 4;
+  // The turn failed: the program said so, and what it said is the turn's text. It answers nothing, as a cut one. [inferred]
+  TURN_HOW_FAILED = 5;
+}
+
+// What kind of worker a session belongs to.
+enum Kind {
+  KIND_UNSPECIFIED = 0;
+  // A child, started by an orchestrator.
+  KIND_CHILD = 1;
+  // A worker that a person types into: started by a resume only.
+  KIND_OWN = 2;
+  // A one-off request: a session without a worker, ended with its one run.
+  KIND_ONE_OFF = 3;
+}
+
+// Program, model, effort and permissions, and which of them a project gave.
+message Setup {
+  string program = 1;
+  string model = 2;
+  string effort = 3;
+  string permissions = 4;
+  repeated string project_gave = 5;
+}
+
+// What a session is opened with, apart from its setup.
+message Opening {
+  // The session's name, `<worker>.<number>`.
+  string name = 1;
+  string worker = 2;
+  Kind kind = 3;
+  string role = 4;
+  string orchestrator = 5;
+  bool orchestrator_in_container = 6;
+  string project = 7;
+  string directory = 8;
+  bool own_directory = 9;
+  string branch = 10;
+}
+
+// Why a start is refused, as a word that the reader puts into its own words: the detail names what it is about.
+enum RefusedWhy {
+  REFUSED_WHY_UNSPECIFIED = 0;
+  // Nothing came of the start in the time that it was given.
+  REFUSED_WHY_START_NOT_MADE = 1;
+  // The servers of the role differ from those that were judged; the detail names them.
+  REFUSED_WHY_SERVERS_DIFFER = 2;
+  // A new version of ctxloom that cannot be used in the time; the start was tried the most it may be.
+  REFUSED_WHY_NEW_VERSION = 3;
+  // The role is refused by what judged the start: the detail holds its code.
+  REFUSED_WHY_ROLE_REFUSED = 4;
+  // The start needs the person's yes to run on the host.
+  REFUSED_WHY_NEEDS_THE_HOST = 5;
+  // None of these; also what a halt that is no refusal carries.
+  REFUSED_WHY_OTHER = 6;
+}
+
+enum StartWhy {
+  START_WHY_UNSPECIFIED = 0;
+  START_WHY_FIRST = 1;
+  START_WHY_MESSAGE = 2;
+  START_WHY_RESUME = 3;
+  START_WHY_YES = 4;
+  START_WHY_STORE_ASIDE = 5;
+  START_WHY_RESTART = 6;
+  START_WHY_LIMIT = 7;
+  START_WHY_UPGRADE = 8;
+  START_WHY_SERVER = 9;
+}

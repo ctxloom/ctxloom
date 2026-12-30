@@ -4,13 +4,15 @@
 //!
 //! With `--format json` standard output holds one object: the answer, how it ended, and the exit code.
 
+use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use door_proto::person::v1 as wire;
+use door_proto::sessiondoor::v1 as sessions;
 use prost_types::Timestamp;
 use serde_json::{json, Value};
 
-use crate::commands::{refusal, Context, OneOffEnd, OneOffHow, Outcome};
+use crate::commands::{Context, OneOffEnd, OneOffHow, OneOffOrder, Outcome, StartRefusal};
 use crate::error::CliError;
 use crate::plain;
 use crate::render;
@@ -45,21 +47,19 @@ pub(crate) async fn run(
 ) -> Result<Outcome, CliError> {
     let text = request(ctx, text)?;
     let answer = ctx
-        .desk
-        .open_worker(wire::OpenWorkerRequest {
+        .sessions
+        .open_session(sessions::OpenSessionRequest {
             call_id: (ctx.new_id)(),
-            role,
-            title: String::new(),
+            role: role.clone(),
             directory: ctx.directory.display().to_string(),
-            one_off: true,
             text,
             degraded: false,
         })
         .await?;
-    let started = match answer.answer {
-        Some(wire::open_worker_answer::Answer::Started(started)) => started,
-        Some(wire::open_worker_answer::Answer::Refused(refused)) => {
-            let error = refusal(refused, ctx.zone);
+    let opened = match answer.answer {
+        Some(sessions::open_session_answer::Answer::Opened(opened)) => opened,
+        Some(sessions::open_session_answer::Answer::Refused(refused)) => {
+            let error = refused_open(refused, &role);
             // A request that is too large is a request written wrongly: nothing was started, and another text is the remedy.
             if matches!(error, CliError::TooLarge { .. }) {
                 let mut out = Outcome::refused(&error);
@@ -70,33 +70,126 @@ pub(crate) async fn run(
         }
         None => {
             return Err(CliError::EmptyAnswer {
-                call: "open_worker_answer".to_owned(),
+                call: "open_session_answer".to_owned(),
             })
         }
     };
-    let Some(order) = started.order else {
-        return Err(CliError::EmptyAnswer {
-            call: "open_worker_answer".to_owned(),
-        });
-    };
     let mut notes = String::new();
-    if started.prompts_off {
-        let role = order
-            .loadout
-            .as_ref()
-            .map(|l| l.role.as_str())
-            .unwrap_or_default();
-        notes.push_str(&format!(
-            "note: the role {} has its permission prompts off, and the setting allows that on the host\n",
-            plain::line(role)
-        ));
-    }
     // What the role brings that is held back, or not given, is said here as at any start: on the error channel, never in the answer.
-    for note in &started.notes {
+    for note in &opened.notes {
         notes.push_str(&format!("note: {}\n", plain::line(note)));
     }
-    let end = ctx.runner.run_one_off(order)?;
+    // A start that is refused after the session is opened (a file changed between the two readings) is told by the session's row.
+    let refused: futures::future::BoxFuture<'_, StartRefusal> = {
+        let session = opened.session.clone();
+        // The desk is borrowed for the call, and the runner takes the future on: it is made here and followed to its end by the runner.
+        let row = ctx.sessions.refused_start(session);
+        Box::pin(async move {
+            let row = row.await;
+            // A session that ended with no run says nothing of why in its row: no start was made in its time, or no runner came.
+            if row.state == "ended" {
+                return StartRefusal {
+                    why: "StartNotMade".to_owned(),
+                    detail: String::new(),
+                    advice: "the start was not made in its time: ask again".to_owned(),
+                };
+            }
+            StartRefusal {
+                why: row.why,
+                detail: row.detail,
+                advice: row.advice,
+            }
+        })
+    };
+    let order = OneOffOrder {
+        noted: opened.notes.clone(),
+        session: opened.session,
+        run: opened.run,
+        record: PathBuf::from(opened.record),
+        directory: ctx.directory.clone(),
+    };
+    let end = ctx.runner.run_one_off(order, refused)?;
     Ok(outcome(ctx, end, notes).await)
+}
+
+/// What the daemon refuses when it opens the session, as the person is told it.
+fn refused_open(refused: sessions::Refused, role: &str) -> CliError {
+    let role = if refused.role.is_empty() {
+        role.to_owned()
+    } else {
+        refused.role
+    };
+    match refused.code.as_str() {
+        "no-such-role" if refused.roles.is_empty() => CliError::NoRoles { role },
+        "no-such-role" => CliError::NoSuchRole {
+            role,
+            roles: refused.roles.join(", "),
+        },
+        "too-large" => {
+            let (size, limit) = refused.detail.split_once(' ').unwrap_or_default();
+            CliError::TooLarge {
+                what: "request".to_owned(),
+                size: size.parse().unwrap_or_default(),
+                limit: limit.parse().unwrap_or_default(),
+            }
+        }
+        "role-invalid" | "config-invalid" | "start-too-large" => {
+            from_fields(&refused.detail, &role).unwrap_or(CliError::StartRefused {
+                why: plain::line(&refused.code),
+                detail: String::new(),
+                advice: String::new(),
+            })
+        }
+        "no-container" => CliError::NoContainer { role },
+        "prompts-off" => CliError::PromptsOff { role },
+        _ => CliError::StartRefused {
+            why: plain::line(&refused.code),
+            detail: if refused.detail.is_empty() {
+                String::new()
+            } else {
+                format!(" ({})", plain::line(&refused.detail))
+            },
+            advice: String::new(),
+        },
+    }
+}
+
+/// A refusal that carries fields, as the start-maker says it: the code, then each field after the unit separator (`\u{1f}`), the names that
+/// something may be after the record separator (`\u{1e}`). The texts, codes and exit codes are those of an open that was refused in place.
+fn from_fields(detail: &str, role: &str) -> Option<CliError> {
+    let mut parts = detail.split('\u{1f}');
+    let code = parts.next()?;
+    let rest: Vec<&str> = parts.collect();
+    let allowed = |s: &str| {
+        s.split('\u{1e}')
+            .filter(|n| !n.is_empty())
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    match (code, rest.as_slice()) {
+        ("role-invalid", [role, file, key, problem, names]) => Some(CliError::RoleInvalid {
+            role: (*role).to_owned(),
+            file: (*file).to_owned(),
+            key: (*key).to_owned(),
+            allowed: allowed(names),
+            problem: (*problem).to_owned(),
+        }),
+        ("config-invalid", [file, key, problem, names]) => Some(CliError::ConfigInvalid {
+            file: (*file).to_owned(),
+            key: (*key).to_owned(),
+            allowed: allowed(names),
+            problem: (*problem).to_owned(),
+        }),
+        ("start-too-large", [what, size, limit]) => Some(CliError::TooLarge {
+            what: (*what).to_owned(),
+            size: size.parse().unwrap_or_default(),
+            limit: limit.parse().unwrap_or_default(),
+        }),
+        _ => {
+            let _ = role;
+            None
+        }
+    }
 }
 
 fn stamp(at: SystemTime) -> Timestamp {
@@ -107,8 +200,10 @@ fn stamp(at: SystemTime) -> Timestamp {
     }
 }
 
-/// The name of the entry that the unanswered ask made, from the inbox, when the daemon can say; else the ask is "of this run".
-async fn ask_named(ctx: &Context<'_>, run: &str) -> String {
+/// The name of the entry that the unanswered ask made, from the inbox, when the daemon can say, as the person finds it there; else the ask
+/// is told by the call of the program.
+async fn ask_named(ctx: &Context<'_>, run: &str, call: &str) -> String {
+    let session = run.rsplit_once('.').map_or(run, |(session, _)| session);
     let listed = ctx
         .desk
         .list_inbox(wire::ListInboxRequest { ended: true })
@@ -119,8 +214,8 @@ async fn ask_named(ctx: &Context<'_>, run: &str) -> String {
     listed
         .iter()
         .rev()
-        .find(|e| e.from == run && e.kind == wire::EntryKind::EntryPermission as i32)
-        .map_or_else(|| format!("of the run {run}"), |e| e.name.clone())
+        .find(|e| e.from == session && e.kind == wire::EntryKind::EntryPermission as i32)
+        .map_or_else(|| call.to_owned(), |e| e.name.clone())
 }
 
 async fn outcome(ctx: &Context<'_>, end: OneOffEnd, notes: String) -> Outcome {
@@ -144,8 +239,8 @@ async fn outcome(ctx: &Context<'_>, end: OneOffEnd, notes: String) -> Outcome {
             );
             ("usage-limit", Some(CliError::UsageLimit { lifts }), extra)
         }
-        OneOffHow::UnansweredAsk { tool, input } => {
-            let ask = ask_named(ctx, &end.run).await;
+        OneOffHow::UnansweredAsk { call, tool, input } => {
+            let ask = ask_named(ctx, &end.run, call).await;
             (
                 "unanswered-ask",
                 Some(CliError::AskUnanswered {
@@ -156,6 +251,17 @@ async fn outcome(ctx: &Context<'_>, end: OneOffEnd, notes: String) -> Outcome {
                 json!({"ask": ask, "tool": tool}),
             )
         }
+        OneOffHow::Refused(refused) => (
+            "refused",
+            Some(
+                from_fields(&refused.detail, "").unwrap_or_else(|| CliError::StartRefused {
+                    why: plain::line(&refused.why),
+                    detail: plain::line(&refused.detail),
+                    advice: plain::line(&refused.advice),
+                }),
+            ),
+            json!({}),
+        ),
         OneOffHow::Signalled { signal } => (
             "interrupted",
             Some(CliError::Interrupted { signal: *signal }),
@@ -192,5 +298,75 @@ async fn outcome(ctx: &Context<'_>, end: OneOffEnd, notes: String) -> Outcome {
         code,
         stdout,
         stderr,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn refused(code: &str, detail: &str) -> sessions::Refused {
+        sessions::Refused {
+            code: code.to_owned(),
+            role: String::new(),
+            roles: vec![],
+            detail: detail.to_owned(),
+        }
+    }
+
+    #[test]
+    fn a_role_that_is_wrong_a_setting_that_is_wrong_and_an_item_that_is_large_are_told_as_they_always_were(
+    ) {
+        let said = refused_open(
+            refused(
+                "role-invalid",
+                "role-invalid\u{1f}scribe\u{1f}/p/.ctxloom/config.yaml\u{1f}agents.scribe.mode\u{1f}bad-mode\u{1f}host\u{1e}container",
+            ),
+            "scribe",
+        );
+        assert_eq!(
+            said,
+            CliError::RoleInvalid {
+                role: "scribe".into(),
+                file: "/p/.ctxloom/config.yaml".into(),
+                key: "agents.scribe.mode".into(),
+                allowed: "host, container".into(),
+                problem: "bad-mode".into(),
+            }
+        );
+        assert_eq!(
+            said.exit_code(),
+            CliError::RoleInvalid {
+                role: String::new(),
+                file: String::new(),
+                key: String::new(),
+                allowed: String::new(),
+                problem: String::new()
+            }
+            .exit_code()
+        );
+        let large = refused_open(
+            refused(
+                "start-too-large",
+                "start-too-large\u{1f}the command big\u{1f}600000\u{1f}524288",
+            ),
+            "scribe",
+        );
+        assert_eq!(
+            large,
+            CliError::TooLarge {
+                what: "the command big".into(),
+                size: 600_000,
+                limit: 524_288
+            }
+        );
+        let config = refused_open(
+            refused(
+                "config-invalid",
+                "config-invalid\u{1f}/h/config.json\u{1f}ask.wait\u{1f}bad-value\u{1f}a time",
+            ),
+            "scribe",
+        );
+        assert!(matches!(config, CliError::ConfigInvalid { .. }));
     }
 }

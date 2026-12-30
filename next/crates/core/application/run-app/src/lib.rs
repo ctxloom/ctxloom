@@ -1,0 +1,16 @@
+//! The runner on angzarr: what the run's events cause in the process. Each handler's body is a function of its own, so that only the thin
+//! outside changes with angzarr.
+
+angzarr_embedded::include_generated!();
+
+pub mod default_agent_driver;
+pub mod default_to_daemon;
+
+mod desk;
+mod driving;
+mod facts;
+
+pub use desk::{Desk, Settled, Unasked};
+pub use driving::{way_of, Driving, Judged, Reading, Setting};
+pub use facts::{timestamp, Facts};
+pub use worker_rules::session_of;

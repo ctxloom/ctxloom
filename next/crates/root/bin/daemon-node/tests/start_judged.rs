@@ -35,7 +35,6 @@ async fn opened(node: &Node, role: &str) -> String {
                         role,
                         title: None,
                         directory: "/work/project".into(),
-                        one_off: None,
                         degraded: false,
                     },
                 )

@@ -1,0 +1,72 @@
+syntax = "proto3";
+
+// What the daemon does about what its sessions record, for the run that lives in the runner's process (sessions-design, "What goes out to
+// another domain"). A policy sees the one event; what it sends is in it.
+package ctxloom.next.sessionapp.v1;
+
+import "ctxloom/next/run/v2/run.proto";
+import "ctxloom/next/session/v1/session.proto";
+import "io/angzarr/v1/options.proto";
+
+// A start that was made begins its run: the launch is the command.
+message ToRun {
+  option (io.angzarr.v1.component) = {
+    component_name: "policy-to-run"
+    policy: {}
+  };
+  message Follows {
+    ctxloom.next.session.v1.StartMade start_made = 1;
+  }
+  message Sends {
+    ctxloom.next.run.v2.BeginRun begin_run = 1;
+  }
+}
+
+// A stop or an end that the session asked is asked of its run, apart from what else goes to it: a stop that waits for a full or busy
+// runner holds back everything behind it.
+message StopToRun {
+  option (io.angzarr.v1.component) = {
+    component_name: "policy-stop-to-run"
+    policy: {}
+  };
+  message Follows {
+    ctxloom.next.session.v1.StopAsked stop_asked = 1;
+    ctxloom.next.session.v1.EndAsked end_asked = 2;
+  }
+  message Sends {
+    ctxloom.next.run.v2.StopRun stop_run = 1;
+  }
+}
+
+// A start that the session wants is made: the files and the settings are read, the role is judged, and the launch is put together. What
+// came of it is a fact into the same session: the start made, or refused. An entry of a server is never carried, only its content id.
+message StartMaker {
+  option (io.angzarr.v1.component) = {
+    component_name: "reactor-start-maker"
+    reactor: {}
+  };
+  message Follows {
+    ctxloom.next.session.v1.StartWanted start_wanted = 1;
+  }
+  message Sends {
+    ctxloom.next.session.v1.RecordStartMade record_start_made = 1;
+    ctxloom.next.session.v1.RecordStartRefused record_start_refused = 2;
+  }
+}
+
+// The processes of the runners, as far as they are built (sessions-design, "Its reactors"). A run that has ended has its key taken back:
+// the key is a file. A run whose runner never came has nothing to end: its end is recorded as one that could not start.
+message RunnerProcesses {
+  option (io.angzarr.v1.component) = {
+    component_name: "reactor-runner-processes"
+    reactor: {}
+  };
+  message Follows {
+    ctxloom.next.session.v1.RunEnded run_ended = 1;
+    ctxloom.next.session.v1.RunnerEndWanted runner_end_wanted = 2;
+    ctxloom.next.session.v1.SessionEnded session_ended = 3;
+  }
+  message Sends {
+    ctxloom.next.session.v1.RecordRunEnded record_run_ended = 1;
+  }
+}

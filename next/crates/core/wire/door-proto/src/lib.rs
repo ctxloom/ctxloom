@@ -26,12 +26,23 @@ pub mod person {
     }
 }
 
+/// The person's service for the sessions of the new core, `ctxloom.next.sessiondoor.v1`.
+#[allow(clippy::all, clippy::pedantic, clippy::nursery)] // generated code
+pub mod sessiondoor {
+    pub mod v1 {
+        include!(concat!(env!("OUT_DIR"), "/ctxloom.next.sessiondoor.v1.rs"));
+    }
+}
+
 /// The compiled descriptor set of every package of this crate.
 pub const DESCRIPTOR_SET: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/doors.descriptor.bin"));
 
 /// The largest message either side of the agent's service takes: a hook's payload can hold a long
 /// tool output, and the default of four megabytes would cut it.
 pub const MAX_MESSAGE: usize = 64 * 1024 * 1024;
+
+/// The most a request of a one-off request may hold, in bytes: a text that cannot arrive whole is refused when it is asked.
+pub const TEXT_LIMIT: usize = 512 * 1024;
 
 /// The package of the agent's service.
 pub const AGENT_PACKAGE: &str = "ctxloom.next.agent.v1";

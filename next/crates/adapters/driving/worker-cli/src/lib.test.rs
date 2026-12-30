@@ -408,3 +408,146 @@ fn a_daemon_without_a_bus_is_a_failure_with_a_code_and_words_that_say_what_to_do
     assert_eq!(error.code(), "worker-cli-no-bus");
     assert_ne!(error.exit_code(), 0);
 }
+
+/// The session door of a daemon that follows a session: the rows it says at each following, one following after the other.
+struct Following {
+    followings: Mutex<std::collections::VecDeque<Vec<door_proto::sessiondoor::v1::SessionRow>>>,
+}
+
+#[tonic::async_trait]
+impl door_proto::sessiondoor::v1::session_door_server::SessionDoor for Following {
+    type FollowSessionStream = std::pin::Pin<
+        Box<
+            dyn futures::Stream<Item = Result<door_proto::sessiondoor::v1::SessionRow, Status>>
+                + Send,
+        >,
+    >;
+
+    async fn follow_session(
+        &self,
+        _: Request<door_proto::sessiondoor::v1::FollowSessionRequest>,
+    ) -> Result<Response<Self::FollowSessionStream>, Status> {
+        let rows = self
+            .followings
+            .lock()
+            .unwrap()
+            .pop_front()
+            .unwrap_or_default();
+        Ok(Response::new(Box::pin(futures::stream::iter(
+            rows.into_iter().map(Ok),
+        ))))
+    }
+
+    async fn open_session(
+        &self,
+        _: Request<door_proto::sessiondoor::v1::OpenSessionRequest>,
+    ) -> Result<Response<door_proto::sessiondoor::v1::OpenSessionAnswer>, Status> {
+        Err(Status::unimplemented("not in this test"))
+    }
+}
+
+fn row(state: &str, why: &str) -> door_proto::sessiondoor::v1::SessionRow {
+    door_proto::sessiondoor::v1::SessionRow {
+        session: "call-1".into(),
+        run: String::new(),
+        state: state.into(),
+        why: why.into(),
+        detail: String::new(),
+        advice: String::new(),
+    }
+}
+
+async fn serve_sessions(daemon: Following, key: &Token) -> (LocalServer, Record) {
+    let loopback = std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST);
+    let identity = local_tls::mint(
+        &CertNames::dialing(loopback),
+        SystemTime::now(),
+        Duration::from_secs(3600),
+    )
+    .unwrap();
+    let cert = identity.public().clone();
+    let server = LocalServer::builder(
+        std::net::SocketAddr::new(loopback, 0),
+        identity,
+        DigestVerifier::new(key.digest()),
+    )
+    .add_service(door_proto::sessiondoor::v1::session_door_server::SessionDoorServer::new(daemon))
+    .serve()
+    .await
+    .unwrap();
+    let endpoint =
+        local_record::parse_endpoint(&format!("https://{}", server.local_addr())).unwrap();
+    let record = Record {
+        pid: 1,
+        endpoint,
+        cert,
+        bearer: key.clone(),
+        extra: (),
+    };
+    (server, record)
+}
+
+/// The follow of a start that may be refused waits for a daemon that is away for longer than a minute, and when the daemon is back and
+/// refuses the start it says so: it neither gives up nor takes the end of a following that held no final row for the end of the start.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_follow_of_a_start_waits_for_a_daemon_that_is_away_over_a_minute_and_tells_its_refusal_when_it_is_back(
+) {
+    use door_proto::sessiondoor::v1 as sessions;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    let (gone, gone_record) = serve_sessions(
+        Following {
+            followings: Mutex::default(),
+        },
+        &Token::from_bytes([7; 32]),
+    )
+    .await;
+    drop(gone);
+    // After the first following that ends before a final row, the daemon says the start was refused.
+    let (_back, back_record) = serve_sessions(
+        Following {
+            followings: Mutex::new(
+                [
+                    vec![row("starting", "")],
+                    vec![row("starting", ""), row("refused", "StartRefused")],
+                ]
+                .into(),
+            ),
+        },
+        &Token::from_bytes([9; 32]),
+    )
+    .await;
+    // The daemon is away for the first 75 tries after the pauses between them (a second each on the clock that the desk is given), and
+    // then is back.
+    let passed = Arc::new(AtomicU64::new(0));
+    let tries = Arc::new(AtomicU64::new(0));
+    let renewed = Arc::clone(&tries);
+    let back_at = back_record.clone();
+    let slept = Arc::clone(&passed);
+    let desk = GrpcDesk::new(gone_record, quick())
+        .renewing(move || {
+            let n = renewed.fetch_add(1, Ordering::SeqCst) + 1;
+            (n > 75).then(|| back_at.clone())
+        })
+        .pausing_with(move |how_long| {
+            slept.fetch_add(how_long.as_secs(), Ordering::SeqCst);
+            Box::pin(std::future::ready(()))
+        });
+    let said = tokio::time::timeout(
+        Duration::from_secs(60),
+        sessions_of(&desk).refused_start("call-1".to_owned()),
+    )
+    .await
+    .expect("the follow ended");
+    assert_eq!(said.state, "refused");
+    assert_eq!(said.why, "StartRefused");
+    assert!(
+        passed.load(Ordering::SeqCst) >= 75,
+        "it waited more than a minute on its clock: {}",
+        passed.load(Ordering::SeqCst)
+    );
+    let _ = sessions::FollowSessionRequest::default();
+}
+
+fn sessions_of(desk: &GrpcDesk) -> &dyn SessionDesk {
+    desk
+}

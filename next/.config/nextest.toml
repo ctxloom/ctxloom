@@ -32,3 +32,9 @@ slow-timeout = { period = "60s", terminate-after = 2, grace-period = "10s" }
 [[profile.default.overrides]]
 filter = 'package(ctxloom-next) & binary(way_out)'
 slow-timeout = { period = "120s", terminate-after = 10 }
+
+# The new core on a real daemon: a home, a trusted project, a daemon with its bus, and what the person's calls make of them. Each waits for
+# a file or a stream (the list that says the start was made), never for a time; beside other builds the setting up alone takes a minute.
+[[profile.default.overrides]]
+filter = 'package(ctxloom-next) & (binary(session_secret) | binary(session_door))'
+slow-timeout = { period = "60s", terminate-after = 5 }

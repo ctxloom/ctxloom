@@ -1505,7 +1505,7 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       And the worker list and the deck no longer say that the bus is away
 
   @WORKER-ONE-OFF
-  Rule: A one-off request has no worker; only its run is recorded.
+  Rule: A one-off request has no worker; its session and its run are recorded.
 
     Nobody returns to it, and the lists show the workers that matter.
 
@@ -1517,7 +1517,7 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       When its agent is let go and answers "the tests pass"
       Then the started command succeeds, and its output holds "the tests pass"
       And the worker list shows no worker for it
-      And its run is on record, with what its agent was given
+      And its session and its run are on record, with what its agent was given
 
     Scenario: A one-off request with no role called "default" is refused and the roles are listed
       # new: the Captain's decision of 27 December.

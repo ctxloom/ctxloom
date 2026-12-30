@@ -13,6 +13,7 @@ use local_record::PublicCert;
 use runner_wire::DoorRecord;
 use worker_ports::{DoorError, RunDoor};
 
+use crate::attach::Attached;
 use crate::error::RunnerDoorError;
 use crate::keys::{RunCaller, RunKeys};
 
@@ -21,6 +22,7 @@ pub type Entropy = Arc<dyn Fn() -> Result<[u8; 32], String> + Send + Sync>;
 
 struct Held {
     worker: String,
+    session: String,
     key: Token,
 }
 
@@ -39,6 +41,8 @@ pub struct RunDoorKeys {
     entropy: Entropy,
     pid: u32,
     state: Mutex<State>,
+    /// The runners that are attached: a key of a run that has ended goes when its runner has gone.
+    attached: std::sync::OnceLock<Attached>,
 }
 
 impl RunDoorKeys {
@@ -51,7 +55,15 @@ impl RunDoorKeys {
             entropy,
             pid,
             state: Mutex::new(State::default()),
+            attached: std::sync::OnceLock::new(),
         }
+    }
+
+    /// The runners that attach are asked whether a run's runner is there when the run has ended.
+    pub fn attached_to(self: &Arc<Self>, attached: &Attached) {
+        let _ = self.attached.set(attached.clone());
+        let me = Arc::clone(self);
+        attached.on_detach(Arc::new(move |name| me.detached(name)));
     }
 
     /// The judgement of who calls: the door and angzarr's gate ask this one table.
@@ -65,6 +77,107 @@ impl RunDoorKeys {
 
     fn path(&self, run: &str) -> PathBuf {
         self.dir.join(format!("{run}.door"))
+    }
+
+    /// Where the record of `run`'s door lies, a file for its owner alone: it holds the key and the daemon's address.
+    pub fn record_path(&self, run: &str) -> PathBuf {
+        self.path(run)
+    }
+
+    fn marker(&self, run: &str) -> PathBuf {
+        self.dir.join(format!("{run}.ended"))
+    }
+
+    fn attached_as(&self, run: &str) -> Option<String> {
+        self.state().runs.get(run).map(|held| {
+            if held.worker.is_empty() {
+                run.to_owned()
+            } else {
+                held.worker.clone()
+            }
+        })
+    }
+
+    /// The run has ended. Its key goes on naming it, so that what its runner has yet to deliver is let through, and opens nothing else;
+    /// commands to it are answered as over. A mark on the disk says so to a daemon that is started next. The key and its record go at
+    /// once if no runner is attached and none has spoken to this daemon, and else when the runner has gone ([`RunDoorKeys::detached`]).
+    /// Asked twice, it does nothing.
+    pub fn ended(&self, run: &str) {
+        if !self.keys.has(run) {
+            return;
+        }
+        self.keys.end(run);
+        let _ = self
+            .fs
+            .write_atomic(&self.marker(run), b"", Perms::Exact(os::Mode::PRIVATE_FILE));
+        let attached = match (self.attached.get(), self.attached_as(run)) {
+            (Some(attached), Some(name)) => attached.attachment(&name).is_some(),
+            _ => false,
+        };
+        // A runner that spoke to this daemon is alive, though it may be on its way back from the daemon that was away and not attached
+        // yet: its last deliveries need the key. It goes when the runner has gone, or at the next start of the daemon.
+        let there = attached || self.keys.was_heard(run);
+        if !there {
+            self.revoke(run);
+        }
+    }
+
+    /// The runner attached as `name` is gone: the keys of the runs that have ended and were its are taken back with their records.
+    pub fn detached(&self, name: &str) {
+        let done: Vec<String> = self
+            .state()
+            .runs
+            .iter()
+            .filter(|(run, held)| {
+                let own = if held.worker.is_empty() {
+                    run.as_str()
+                } else {
+                    held.worker.as_str()
+                };
+                own == name
+            })
+            .map(|(run, _)| run.clone())
+            .filter(|run| self.keys.is_ended(run))
+            .collect();
+        for run in done {
+            self.revoke(&run);
+        }
+    }
+
+    /// The session has ended: each of its runs is as one that has ended.
+    pub fn session_ended(&self, session: &str) {
+        let runs: Vec<String> = self
+            .state()
+            .runs
+            .iter()
+            .filter(|(_, held)| held.session == session)
+            .map(|(run, _)| run.clone())
+            .collect();
+        for run in runs {
+            self.ended(&run);
+        }
+    }
+
+    /// The keys of every run of `session` are taken back, with their records: the session has ended, with a run or without one.
+    pub fn revoke_session(&self, session: &str) {
+        let runs: Vec<String> = self
+            .state()
+            .runs
+            .iter()
+            .filter(|(_, held)| held.session == session)
+            .map(|(run, _)| run.clone())
+            .collect();
+        for run in runs {
+            self.revoke(&run);
+        }
+    }
+
+    /// Whether a key is held for the run whose stream has `root`: a run that has none is over, or was never begun.
+    pub fn holds_run_with_root(&self, root: &[u8]) -> bool {
+        self.state()
+            .runs
+            .keys()
+            .any(|run| worker_rules::run_root(run).as_slice() == root && !self.keys.is_ended(run))
     }
 
     /// The keys of the runs whose records are in the directory, admitted again: the daemon that was killed has them as the one that
@@ -101,39 +214,79 @@ impl RunDoorKeys {
                 &record.key,
                 RunCaller {
                     worker: record.worker.clone(),
+                    session: record.session.clone(),
                     run: record.run.clone(),
                 },
             );
+            // A run that had ended when the daemon before this one was killed may have a runner that is behind with the last of what it
+            // delivers: its key names it still and opens nothing else, until the runner has gone or the time to connect is over.
+            let ended = self.fs.exists(&self.marker(&record.run)).unwrap_or(false);
+            let run = record.run.clone();
             self.state().runs.insert(
                 record.run,
                 Held {
                     worker: record.worker,
+                    session: record.session,
                     key: record.key,
                 },
             );
+            if ended {
+                self.keys.end(&run);
+            }
             found += 1;
         }
         found
+    }
+
+    /// The time that runners have to connect after a start is over: the key of a run that has ended, and that no runner is attached to,
+    /// goes with its record.
+    pub fn drop_ended_without_a_runner(&self) {
+        let runs: Vec<String> = self
+            .state()
+            .runs
+            .keys()
+            .filter(|run| self.keys.is_ended(run))
+            .cloned()
+            .collect();
+        for run in runs {
+            let attached = match (self.attached.get(), self.attached_as(&run)) {
+                (Some(attached), Some(name)) => attached.attachment(&name).is_some(),
+                _ => false,
+            };
+            if !attached {
+                self.revoke(&run);
+            }
+        }
     }
 
     /// The door is open at `endpoint`, which presents `cert`: every record is written again with them (the runners read them anew
     /// at each attempt), and the records of the runs that are wished from now on say so too. The failures are all of those that could not be
     /// written: the rest were.
     pub fn opened(&self, endpoint: &str, cert: PublicCert) -> Result<(), Vec<RunnerDoorError>> {
-        let runs: Vec<(String, String, Token)> = {
+        let runs: Vec<(String, String, String, Token)> = {
             let mut state = self.state();
             state.door = Some((endpoint.to_owned(), cert.clone()));
             state
                 .runs
                 .iter()
-                .map(|(run, held)| (run.clone(), held.worker.clone(), held.key.clone()))
+                .map(|(run, held)| {
+                    (
+                        run.clone(),
+                        held.worker.clone(),
+                        held.session.clone(),
+                        held.key.clone(),
+                    )
+                })
                 .collect()
         };
         // Each is tried, whatever came of the one before: one record that cannot be written leaves the others with the old address. A
         // record that failed is written when its run's key is asked for again.
         let failures: Vec<RunnerDoorError> = runs
             .into_iter()
-            .filter_map(|(run, worker, key)| self.write(&run, &worker, &key, endpoint, &cert).err())
+            .filter_map(|(run, worker, session, key)| {
+                self.write(&run, (&worker, &session), &key, endpoint, &cert)
+                    .err()
+            })
             .collect();
         match failures.is_empty() {
             true => Ok(()),
@@ -169,7 +322,7 @@ impl RunDoorKeys {
     fn write(
         &self,
         run: &str,
-        worker: &str,
+        (worker, session): (&str, &str),
         key: &Token,
         endpoint: &str,
         cert: &PublicCert,
@@ -181,6 +334,7 @@ impl RunDoorKeys {
         };
         let bytes = DoorRecord {
             worker: worker.to_owned(),
+            session: session.to_owned(),
             run: run.to_owned(),
             endpoint: endpoint.to_owned(),
             cert: cert.clone(),
@@ -199,7 +353,7 @@ impl RunDoorKeys {
             .map_err(|e| failed(e.to_string()))
     }
 
-    fn make(&self, worker: &str, run: &str) -> Result<(), RunnerDoorError> {
+    fn make(&self, (worker, session): (&str, &str), run: &str) -> Result<(), RunnerDoorError> {
         let door = {
             let state = self.state();
             if state.runs.contains_key(run) {
@@ -212,12 +366,13 @@ impl RunDoorKeys {
         let key = Token::from_bytes(entropy);
         if let Some((endpoint, cert)) = &door {
             // The record first: a key that nobody can read is of no use, and one that was written is found again by `restore`.
-            self.write(run, worker, &key, endpoint, cert)?;
+            self.write(run, (worker, session), &key, endpoint, cert)?;
         }
         self.keys.admit(
             &key,
             RunCaller {
                 worker: worker.to_owned(),
+                session: session.to_owned(),
                 run: run.to_owned(),
             },
         );
@@ -225,6 +380,7 @@ impl RunDoorKeys {
             run.to_owned(),
             Held {
                 worker: worker.to_owned(),
+                session: session.to_owned(),
                 key,
             },
         );
@@ -232,9 +388,15 @@ impl RunDoorKeys {
     }
 }
 
-impl RunDoor for RunDoorKeys {
-    fn ensure_key(&self, worker: &str, run: &str) -> Result<(), DoorError> {
-        self.make(worker, run)
+impl RunDoorKeys {
+    /// The key of `run`, a run of the new core, made if there is none: it names the run and its `session`, and no worker (a one-off request
+    /// has none).
+    pub fn ensure_session_key(&self, session: &str, run: &str) -> Result<(), DoorError> {
+        self.ensure(("", session), run)
+    }
+
+    fn ensure(&self, names: (&str, &str), run: &str) -> Result<(), DoorError> {
+        self.make(names, run)
             .map_err(|e| DoorError::new(e.to_string()))?;
         // A record that was lost from the disk is made again from the key in memory.
         let (door, held) = {
@@ -244,10 +406,10 @@ impl RunDoor for RunDoorKeys {
                 state
                     .runs
                     .get(run)
-                    .map(|h| (h.worker.clone(), h.key.clone())),
+                    .map(|h| (h.worker.clone(), h.session.clone(), h.key.clone())),
             )
         };
-        if let (Some((endpoint, cert)), Some((worker, key))) = (door, held) {
+        if let (Some((endpoint, cert)), Some((worker, session, key))) = (door, held) {
             let current = self
                 .fs
                 .read(&self.path(run))
@@ -255,17 +417,24 @@ impl RunDoor for RunDoorKeys {
                 .and_then(|bytes| DoorRecord::decode(&bytes))
                 .is_some_and(|record| record.endpoint == endpoint && record.cert == cert);
             if !current {
-                self.write(run, &worker, &key, &endpoint, &cert)
+                self.write(run, (&worker, &session), &key, &endpoint, &cert)
                     .map_err(|e| DoorError::new(e.to_string()))?;
             }
         }
         Ok(())
+    }
+}
+
+impl RunDoor for RunDoorKeys {
+    fn ensure_key(&self, worker: &str, run: &str) -> Result<(), DoorError> {
+        self.ensure((worker, ""), run)
     }
 
     fn revoke(&self, run: &str) {
         self.keys.revoke(run);
         self.state().runs.remove(run);
         let _ = self.fs.remove_file(&self.path(run));
+        let _ = self.fs.remove_file(&self.marker(run));
     }
 }
 
@@ -274,3 +443,7 @@ impl std::fmt::Debug for RunDoorKeys {
         f.write_str("RunDoorKeys(redacted)")
     }
 }
+
+#[cfg(test)]
+#[path = "ended.test.rs"]
+mod ended_tests;

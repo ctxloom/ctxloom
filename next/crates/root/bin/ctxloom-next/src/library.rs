@@ -151,6 +151,10 @@ pub(crate) struct RunGives {
     /// The names of its blocks, in order.
     pub fragments: Vec<String>,
     pub items: Vec<loadout::Item>,
+    /// The commands, skills and hooks that are given, whole, the companions' among them: what a start carries.
+    pub whole: Vec<daemon_app::ports::Whole>,
+    /// The tools that the profiles, the companions' among them, deny the agent.
+    pub denied: Vec<String>,
 }
 
 /// What a folder's library says of one role.
@@ -544,6 +548,26 @@ impl Libraries {
         self.carried_with_items(&library, role, trusted, true, (asked, leave_out))
     }
 
+    /// The servers of the role that the launch gives, from the files as they are now, with the values of their secrets files put into
+    /// their entries: the runner that launches reads these and nothing else of the library for a start of the new core. `None` where the
+    /// library cannot be read now.
+    pub fn launch_servers(
+        &self,
+        role: &str,
+        folder: &Path,
+        trusted: bool,
+        (asked, leave_out): (&Asked, &[String]),
+    ) -> Option<Vec<engine_ports::Named<surface_ports::McpServer>>> {
+        let (library, _) = self.open(folder, &self.home)?;
+        let materials = self.materials_of(&library, &flags_for(trusted, true), role, asked)?;
+        let mut loadout = crate::gives::loadout_of(&materials, leave_out);
+        if !trusted {
+            crate::brings::hold_back(&mut loadout);
+        }
+        crate::brings::mark_missing_secrets(&library, &materials, &mut loadout);
+        Some(crate::brings::brings_of(&materials, &loadout, Some(&library)).servers)
+    }
+
     /// What the program is given of what `role` brings, as the launch works it out and as the person is shown it before her yes: from the
     /// files as they are, a profile that was broken since not stopping it, the companions that were asked joined. `launching` is the runner
     /// that starts the agent (only there the values of a server's secrets file are put into its entry). `None` where the role cannot be
@@ -633,9 +657,13 @@ impl Libraries {
                 .collect::<Vec<_>>()
                 .join("\n\n")
         };
+        let whole = crate::brings::wholes_of(&with, &gives.loadout);
+        let denied = crate::gives::deny_tools_of(&with);
         let mut items = gives.loadout.items;
         items.extend(asked.said.iter().cloned());
         Ok(Some(RunGives {
+            whole,
+            denied,
             plain: joined(&plain.blocks),
             guidance: joined(&gives.blocks),
             fragments: gives.blocks.iter().map(|b| b.name.clone()).collect(),
@@ -646,6 +674,10 @@ impl Libraries {
     /// The role `role` of the folder's library, admitted: its guidance is the text of its profiles. `home` is the setting of the
     /// directory of today's program (`library.dir`); empty: the home this was made with. What is read from is recorded on the result,
     /// for the runner to read the same place.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the one reading of a role, whole: what it gives, what it holds back, what it forbids"
+    )]
     pub fn admit(
         &self,
         role: &str,
@@ -747,6 +779,7 @@ impl Libraries {
         notes.extend(passed_over_keys(&self.layer_texts(folder, home), role).into_iter().map(|key| {
             format!("the role {role} says {key}: this version of ctxloom-next does not act on it")
         }));
+        let whole = crate::brings::wholes_of(&materials, &gives.loadout);
         Ok(Found::Yes(Box::new(Admitted {
             role: role_body,
             guidance: gives
@@ -761,6 +794,8 @@ impl Libraries {
             library_home: home.display().to_string(),
             trusted: trust,
             notes,
+            denied: crate::gives::deny_tools_of(&materials),
+            whole,
         })))
     }
 }

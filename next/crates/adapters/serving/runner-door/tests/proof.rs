@@ -175,6 +175,7 @@ async fn one_door_one_key_that_names_a_run_answers_its_question_and_the_gates_re
     keys.admit(
         &a,
         RunCaller {
+            session: String::new(),
             worker: "amber-quiet-heron".into(),
             run: "amber-quiet-heron.1".into(),
         },
@@ -182,6 +183,7 @@ async fn one_door_one_key_that_names_a_run_answers_its_question_and_the_gates_re
     keys.admit(
         &b,
         RunCaller {
+            session: String::new(),
             worker: "brisk-copper-moth".into(),
             run: "brisk-copper-moth.1".into(),
         },
@@ -270,6 +272,7 @@ async fn a_question_that_names_another_run_than_the_keys_is_refused() {
     keys.admit(
         &a,
         RunCaller {
+            session: String::new(),
             worker: "amber-quiet-heron".into(),
             run: "amber-quiet-heron.2".into(),
         },

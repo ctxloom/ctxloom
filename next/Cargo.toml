@@ -28,6 +28,14 @@ daemon-app = { path = "crates/core/application/daemon-app" }
 worker-list = { path = "crates/core/read-model/worker-list" }
 door-proto = { path = "crates/core/wire/door-proto" }
 words = { path = "crates/core/wire/words" }
+words-v2 = { path = "crates/core/wire/words-v2" }
+run-v2 = { path = "crates/core/domain/run-v2" }
+session = { path = "crates/core/domain/session" }
+session-alarms = { path = "crates/core/domain/session-alarms" }
+session-app = { path = "crates/core/application/session-app" }
+run-app = { path = "crates/core/application/run-app" }
+session-views = { path = "crates/core/read-model/session-views" }
+worker-v2 = { path = "crates/core/domain/worker-v2" }
 alerts = { path = "crates/core/application/alerts" }
 runner-app = { path = "crates/core/application/runner-app" }
 runner-wire = { path = "crates/core/wire/runner-wire" }
@@ -55,6 +63,7 @@ container-rules = { path = "crates/core/domain/container-rules" }
 container-ports = { path = "crates/core/ports/container-ports" }
 container-app = { path = "crates/core/application/container-app" }
 container-host = { path = "crates/adapters/driven/container-host" }
+next-gates = { path = "crates/root/bin/next-gates" }
 proxy-smokescreen = { path = "crates/adapters/driven/proxy-smokescreen" }
 
 # angzarr, one commit of its main (a package cargo fetched from there by commit, with

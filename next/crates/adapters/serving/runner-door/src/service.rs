@@ -45,9 +45,9 @@ impl RunnerDoor for Questions {
             .get::<RunCaller>()
             .cloned()
             .ok_or_else(|| Status::new(Code::Unauthenticated, ""))?;
-        let outbound = self
-            .attached
-            .attach(&caller.worker, &caller.run, request.into_inner());
+        let outbound =
+            self.attached
+                .attach(caller.attached_as(), &caller.run, request.into_inner());
         Ok(Response::new(Box::pin(outbound)))
     }
 

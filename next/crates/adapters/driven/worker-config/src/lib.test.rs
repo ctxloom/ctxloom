@@ -54,6 +54,7 @@ fn without_a_file_every_setting_is_ctxlooms_own_choice() {
             ("child.longest-wait".to_owned(), Duration::from_secs(300)),
             ("stop.wait".to_owned(), Duration::from_secs(10)),
             ("upgrade.turn-wait".to_owned(), Duration::from_secs(600)),
+            ("runner.connect-wait".to_owned(), Duration::from_secs(30)),
             ("companions.within".to_owned(), Duration::from_secs(3)),
         ]
     );
@@ -163,9 +164,10 @@ fn a_setting_in_the_file_is_read_as_ctxloom_writes_a_time_and_names_its_file() {
     write(
         &dir,
         "config.json",
-        r#"{"child.longest-wait":"1m","ask.wait":"1h 30m","allow_prompts_off_on_host":true}"#,
+        r#"{"child.longest-wait":"1m","ask.wait":"1h 30m","runner.connect-wait":"45s","allow_prompts_off_on_host":true}"#,
     );
     let settings = read_settings(&fs(), dir.path()).unwrap();
+    assert_eq!(settings.runner_connect_wait, Duration::from_secs(45));
     assert_eq!(settings.child_longest_wait, Duration::from_secs(60));
     assert_eq!(settings.ask_wait, Duration::from_secs(5400));
     assert!(settings.allow_prompts_off_on_host);

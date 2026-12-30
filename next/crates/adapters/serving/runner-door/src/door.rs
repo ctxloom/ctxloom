@@ -67,17 +67,8 @@ pub fn projector_service(
         Arc<dyn angzarr_embedded::angzarr_router::cpb::ProjectorService>,
     )>,
 ) -> DoorBuilder {
-    use angzarr_embedded::angzarr_router::cpb::{projector_service_grpc, projector_service_server};
-    let routed = crate::projectors::Routed::new(
-        handlers
-            .into_iter()
-            .map(|(name, handler)| {
-                let served: Arc<dyn projector_service_server::ProjectorService> =
-                    Arc::new(projector_service_grpc::Server(handler));
-                (name, served)
-            })
-            .collect(),
-    );
+    use angzarr_embedded::angzarr_router::cpb::projector_service_server;
+    let routed = crate::projectors::Routed::new(handlers.into_iter().collect());
     let served = projector_service_server::ProjectorServiceServer::new(routed)
         .max_decoding_message_size(crate::MAX_MESSAGE)
         .max_encoding_message_size(crate::MAX_MESSAGE);
@@ -102,7 +93,19 @@ pub async fn open(
     now: SystemTime,
     add: impl FnOnce(DoorBuilder) -> DoorBuilder,
 ) -> Result<RunnersDoor, RunnerDoorError> {
-    let attached = Attached::new();
+    open_with(Attached::new(), keys, daemon, now, add).await
+}
+
+/// As [`open`], with the runners that attach held in `attached`, which the caller made first: the daemon's application is built with
+/// the way to the runs ([`crate::ToRuns`]) over the same [`Attached`], and the application is what the door's served record needs, so
+/// the door cannot be the one to make it.
+pub async fn open_with(
+    attached: Attached,
+    keys: RunKeys,
+    daemon: Arc<dyn DaemonAnswers>,
+    now: SystemTime,
+    add: impl FnOnce(DoorBuilder) -> DoorBuilder,
+) -> Result<RunnersDoor, RunnerDoorError> {
     let loopback = IpAddr::V4(Ipv4Addr::LOCALHOST);
     let identity =
         local_tls::mint(&CertNames::dialing(loopback), now, CERT_LIFETIME).map_err(|e| {

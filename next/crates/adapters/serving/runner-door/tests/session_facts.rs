@@ -1,0 +1,375 @@
+//! What a runner of the new core may say to the daemon through angzarr's `Record`: exactly the facts that `ToDaemon` sends, into its OWN
+//! session, and nothing else. Refused: another session's stream, a fact of another type, a command, the key of a run that is over, and
+//! the key of a run of the old core.
+
+use std::sync::Arc;
+use std::time::{Duration, SystemTime};
+
+use angzarr_coordinator::{Exposure, Reach};
+use angzarr_embedded::angzarr_proto_transport_distributed::v1::command_handler_coordinator_service_client::CommandHandlerCoordinatorServiceClient;
+use angzarr_embedded::markup::pack_message;
+use angzarr_embedded::v1::{
+    fact_page, CommandBook, CommandPage, Cover, FactOrigin, FactPage, ReferenceBook, Uuid,
+};
+use angzarr_embedded::{Registry, Spawn, Time};
+use angzarr_embedded_host::{App, TokioSpawn, TokioTime};
+use angzarr_embedded_serve::{edge, reads, ServedApp};
+use angzarr_store_sqlite::{connect, SqliteStore};
+use bearer_token::Token;
+use futures::future::BoxFuture;
+use local_dial::pinned_channel;
+use local_record::Keepalive;
+use runner_door::{angzarr_services, open, RunCaller, RunKeys, SessionGate};
+use runner_wire::{DaemonAnswers, Refusal, Who};
+use session::domain::{OpenSession, OpensAs, RecordRunEnded, RecordRunStarted, RecordRunnerGone};
+use test_dir::TestDir;
+use tonic::metadata::MetadataValue;
+use tonic::Code;
+use words_v2::domain::{Kind, Opening, Setup};
+
+/// A daemon that answers no question: these tests are of the facts.
+struct Silent;
+
+macro_rules! no {
+    ($name:ident, $ask:ty, $answer:ty) => {
+        fn $name(&self, _: Who, _: $ask) -> BoxFuture<'_, Result<$answer, Refusal>> {
+            unreachable!()
+        }
+    };
+}
+
+impl DaemonAnswers for Silent {
+    no!(
+        what_to_start,
+        runner_wire::wire::WhatToStart,
+        runner_wire::ToStart
+    );
+    no!(
+        open_child,
+        runner_wire::wire::OpenChild,
+        runner_wire::wire::ChildOpened
+    );
+    no!(
+        send_message,
+        runner_wire::wire::SendMessage,
+        runner_wire::wire::Sent
+    );
+    no!(
+        stop_child,
+        runner_wire::wire::StopChild,
+        runner_wire::wire::ChildStopped
+    );
+    no!(
+        clear_child,
+        runner_wire::wire::ClearChild,
+        runner_wire::wire::ChildCleared
+    );
+    no!(
+        close_child,
+        runner_wire::wire::CloseChild,
+        runner_wire::wire::ChildClosed
+    );
+    fn list_workers(&self, _: Who) -> BoxFuture<'_, Result<runner_wire::wire::Workers, Refusal>> {
+        unreachable!()
+    }
+}
+
+fn bearing<T>(message: T, token: &Token) -> tonic::Request<T> {
+    let mut request = tonic::Request::new(message);
+    let mut value: MetadataValue<_> = token.to_authorization().parse().expect("ascii");
+    value.set_sensitive(true);
+    request.metadata_mut().insert("authorization", value);
+    request
+}
+
+fn cover(session: &str) -> Cover {
+    Cover {
+        aggregate: "session".to_owned(),
+        root: Some(Uuid {
+            value: worker_rules::session_root(session).to_vec().into(),
+        }),
+        edition: None,
+    }
+}
+
+fn fact<M: angzarr_embedded::markup::DomainMessage>(
+    session: &str,
+    id: &str,
+    message: M,
+) -> ReferenceBook {
+    ReferenceBook {
+        cover: Some(cover(session)),
+        page: Some(FactPage {
+            payload: Some(pack_message(message)),
+            provenance: Some(fact_page::Provenance::External(FactOrigin {
+                external_id: id.to_owned(),
+                description: "a test".to_owned(),
+            })),
+            ..FactPage::default()
+        }),
+    }
+}
+
+struct Rig {
+    _dir: TestDir,
+    door: runner_door::RunnersDoor,
+    channel: tonic::transport::Channel,
+    a: Token,
+    keys: RunKeys,
+}
+
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test's App on a store of its own, in its own directory"
+)]
+async fn rig() -> Rig {
+    let dir = TestDir::new("runner-door-session-facts");
+    let store = Arc::new(SqliteStore::over(
+        connect::to_write(&dir.path().join("daemon.db"), &connect::Settings::default())
+            .await
+            .expect("a store"),
+    ));
+    let mut registry = Registry::new();
+    session::register_session(
+        &mut registry,
+        session::default_session::DefaultSession::default,
+    )
+    .expect("the session");
+    let app = Arc::new(
+        App::builder(Arc::clone(&store), registry, TokioTime::new())
+            .spawn_on(Arc::new(TokioSpawn::current()))
+            .exposed(Exposure::new([("session", Reach::Loopback)]))
+            .start()
+            .await
+            .expect("the app"),
+    );
+    let keys = RunKeys::new();
+    let (a, b) = (Token::from_bytes([1; 32]), Token::from_bytes([2; 32]));
+    keys.admit(
+        &a,
+        RunCaller {
+            worker: String::new(),
+            session: "call-1".into(),
+            run: "call-1.1".into(),
+        },
+    );
+    keys.admit(
+        &b,
+        RunCaller {
+            worker: String::new(),
+            session: "call-2".into(),
+            run: "call-2.1".into(),
+        },
+    );
+    let spawn: Arc<dyn Spawn> = Arc::new(TokioSpawn::current());
+    let time: Arc<dyn Time> = Arc::new(TokioTime::new());
+    let served = edge(
+        ServedApp::new(Arc::clone(&app)),
+        reads(Arc::clone(&store), app.exposure().clone(), &app),
+        SessionGate(keys.clone()),
+        spawn,
+        time,
+    );
+    let door = open(keys.clone(), Arc::new(Silent), SystemTime::now(), |b| {
+        angzarr_services(b, served)
+    })
+    .await
+    .expect("the door opens");
+    let channel = pinned_channel(
+        &door.endpoint(),
+        door.cert(),
+        Duration::from_secs(5),
+        Keepalive::new(Duration::from_secs(5), Duration::from_secs(5)),
+    )
+    .await
+    .expect("dialed");
+    Rig {
+        _dir: dir,
+        door,
+        channel,
+        a,
+        keys,
+    }
+}
+
+async fn record(
+    rig: &Rig,
+    token: Option<&Token>,
+    book: ReferenceBook,
+) -> Result<(), tonic::Status> {
+    let mut client = CommandHandlerCoordinatorServiceClient::new(rig.channel.clone())
+        .max_encoding_message_size(runner_door::MAX_MESSAGE);
+    let request = match token {
+        Some(token) => bearing(book, token),
+        None => tonic::Request::new(book),
+    };
+    client.record(request).await.map(|_| ())
+}
+
+fn ended() -> RecordRunEnded {
+    RecordRunEnded {
+        run: "call-1.1".to_owned(),
+        how: words_v2::domain::Ending::Exited,
+        code: 0,
+        signal: 0,
+        goes_on_as: String::new(),
+        store_damaged: false,
+        unreadable: String::new(),
+        limit_until: angzarr_embedded::Timestamp::UNIX_EPOCH,
+        differs: vec![],
+        unanswered: vec![],
+        cut_on_purpose: false,
+        turn_completed: false,
+        turn_cut: false,
+        when: angzarr_embedded::Timestamp::UNIX_EPOCH,
+    }
+}
+
+const OWN: &str = "call-1";
+const OTHER: &str = "call-2";
+
+async fn end(rig: Rig) {
+    rig.door
+        .stop_within(Duration::from_secs(1))
+        .await
+        .expect("stopped");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_fact_that_a_runner_reports_is_taken_into_its_own_session() {
+    let rig = rig().await;
+    let taken = record(
+        &rig,
+        Some(&rig.a),
+        fact(OWN, "f1", RecordRunStarted::default()),
+    )
+    .await;
+    assert!(taken.is_ok(), "{taken:?}");
+    let ended = record(&rig, Some(&rig.a), fact(OWN, "f2", ended())).await;
+    assert!(ended.is_ok(), "{ended:?}");
+    end(rig).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_fact_into_another_sessions_stream_is_refused() {
+    let rig = rig().await;
+    let refused = record(
+        &rig,
+        Some(&rig.a),
+        fact(OTHER, "f3", RecordRunStarted::default()),
+    )
+    .await
+    .expect_err("refused");
+    assert_eq!(refused.code(), Code::PermissionDenied);
+    end(rig).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_fact_that_to_daemon_does_not_send_is_refused() {
+    let rig = rig().await;
+    let refused = record(
+        &rig,
+        Some(&rig.a),
+        fact(OWN, "f4", RecordRunnerGone::default()),
+    )
+    .await
+    .expect_err("refused");
+    assert_eq!(refused.code(), Code::PermissionDenied);
+    end(rig).await;
+}
+
+/// No command goes through: a runner opens no session, though the session is its own.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_command_is_refused_though_the_session_is_its_own() {
+    let rig = rig().await;
+    let book = CommandBook {
+        cover: Some(cover(OWN)),
+        page: Some(CommandPage {
+            payload: Some(pack_message(OpenSession {
+                opening: Opening {
+                    name: OWN.to_owned(),
+                    worker: String::new(),
+                    kind: Kind::OneOff,
+                    role: String::new(),
+                    orchestrator: String::new(),
+                    orchestrator_in_container: false,
+                    project: String::new(),
+                    directory: String::new(),
+                    own_directory: false,
+                    branch: String::new(),
+                },
+                setup: Setup {
+                    program: String::new(),
+                    model: String::new(),
+                    effort: String::new(),
+                    permissions: String::new(),
+                    project_gave: vec![],
+                },
+                title: String::new(),
+                messages: vec![],
+                yes: false,
+                may_miss: false,
+                opens_as: OpensAs::Resting,
+                until: angzarr_embedded::Timestamp::UNIX_EPOCH,
+                run_goes_on: String::new(),
+            })),
+            ..CommandPage::default()
+        }),
+    };
+    let mut client = CommandHandlerCoordinatorServiceClient::new(rig.channel.clone());
+    let refused = client
+        .handle(bearing(book, &rig.a))
+        .await
+        .expect_err("refused");
+    assert_eq!(refused.code(), Code::PermissionDenied);
+    end(rig).await;
+}
+
+/// The run is over: its key is no key, and what it reports then is refused as a key of nobody.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_key_of_a_run_that_is_over_reports_nothing() {
+    let rig = rig().await;
+    rig.keys.revoke("call-1.1");
+    let refused = record(&rig, Some(&rig.a), fact(OWN, "f5", ended()))
+        .await
+        .expect_err("refused");
+    assert_eq!(refused.code(), Code::Unauthenticated);
+    end(rig).await;
+}
+
+/// A key of the old core names a worker and no session: it speaks to no session.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_key_of_a_run_of_the_old_core_speaks_to_no_session() {
+    let rig = rig().await;
+    let old = Token::from_bytes([7; 32]);
+    rig.keys.admit(
+        &old,
+        RunCaller {
+            worker: "amber-quiet-heron".into(),
+            session: String::new(),
+            run: "amber-quiet-heron.1".into(),
+        },
+    );
+    let refused = record(
+        &rig,
+        Some(&old),
+        fact(OWN, "f6", RecordRunStarted::default()),
+    )
+    .await
+    .expect_err("refused");
+    assert_eq!(refused.code(), Code::Unauthenticated);
+    end(rig).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_fact_with_no_key_or_a_key_of_nobody_is_refused() {
+    let rig = rig().await;
+    let book = || fact(OWN, "f7", RecordRunStarted::default());
+    let none = record(&rig, None, book()).await.expect_err("refused");
+    assert_eq!(none.code(), Code::Unauthenticated);
+    let nobody = record(&rig, Some(&Token::from_bytes([9; 32])), book())
+        .await
+        .expect_err("refused");
+    assert_eq!(nobody.code(), Code::Unauthenticated);
+    end(rig).await;
+}

@@ -1,0 +1,33 @@
+[package]
+name = "session-views"
+version = "0.1.0"
+description = "What the daemon reads of the runs of the new core: the list of sessions and the transcript, each a projector with a table of its own, called by the runners' applications over the runners' door."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+tokio = { workspace = true, features = ["sync"] }
+session.workspace = true
+prost.workspace = true
+words-v2.workspace = true
+angzarr-embedded.workspace = true
+angzarr-store-sqlite.workspace = true
+run-v2.workspace = true
+worker-rules.workspace = true
+harp-core.workspace = true
+serde_json.workspace = true
+
+[build-dependencies]
+angzarr-build.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+
+[lints]
+workspace = true
+
+# The generated code names these; machete reads neither.
+[package.metadata.cargo-machete]
+ignored = ["prost", "words-v2"]

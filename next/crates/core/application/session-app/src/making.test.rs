@@ -1,0 +1,88 @@
+use super::*;
+use words_v2::domain::{Kind, Opening, Setup, StartWhy};
+
+fn wanted(setup: Setup) -> StartWanted {
+    StartWanted {
+        run: "call-1.1".into(),
+        why: StartWhy::First,
+        opening: Opening {
+            name: "call-1".into(),
+            worker: String::new(),
+            kind: Kind::OneOff,
+            role: "default".into(),
+            orchestrator: String::new(),
+            orchestrator_in_container: false,
+            project: "/work".into(),
+            directory: "/work".into(),
+            own_directory: true,
+            branch: String::new(),
+        },
+        setup,
+        yes: false,
+        may_miss: false,
+        conversation: String::new(),
+        resumes_cut_turn: false,
+        until: angzarr_embedded::Timestamp::constant(0, 0),
+    }
+}
+
+fn setup(program: &str) -> Setup {
+    Setup {
+        program: program.into(),
+        model: String::new(),
+        effort: String::new(),
+        permissions: String::new(),
+        project_gave: vec!["model".into()],
+    }
+}
+
+fn admission() -> Admission {
+    Admission {
+        library_home: String::new(),
+        leave_out: Vec::new(),
+        program: "claude".into(),
+        model: "haiku".into(),
+        effort: "low".into(),
+        permissions: "p".into(),
+        guidance: vec![Piece {
+            name: "default".into(),
+            id: "g1".into(),
+            text: "be brief".into(),
+            files: vec![],
+        }],
+        commands: vec![],
+        skills: vec![],
+        hooks: vec![],
+        denied: vec![],
+        servers: vec![Server {
+            name: "search".into(),
+            id: "s1".into(),
+        }],
+        place: Place::default(),
+        waits: Waits::default(),
+        program_titles: false,
+        model_for_titles: false,
+        missing: vec!["server x is held back".into()],
+        trusted: false,
+    }
+}
+
+#[test]
+fn the_launch_is_what_the_files_gave_and_what_the_session_said() {
+    let launch = compose(&wanted(setup("")), admission());
+    assert_eq!(launch.run, "call-1.1");
+    assert_eq!(launch.program, "claude");
+    assert_eq!(launch.model, "haiku");
+    assert_eq!(launch.guidance.len(), 1);
+    assert_eq!(launch.servers[0].id, "s1");
+    assert_eq!(launch.missing, ["server x is held back"]);
+    assert_eq!(launch.project_gave, ["model"]);
+    assert_eq!(launch.opening.name, "call-1");
+}
+
+#[test]
+fn what_the_first_start_chose_wins_over_the_role() {
+    let launch = compose(&wanted(setup("opencode")), admission());
+    assert_eq!(launch.program, "opencode");
+    assert_eq!(launch.model, "haiku");
+}

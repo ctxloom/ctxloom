@@ -68,46 +68,20 @@ pub struct Args {
     pub run: RunId,
     /// A terminal: the person's own process, whose end code is the agent's.
     pub at: WorkerAt,
-    /// A one-off request: this process is the runner, on pipes; the run ends at its first turn's end, at an ask that nobody
-    /// answered, or at a signal that ends this process, and nothing waits for a usage limit.
-    pub one_off: bool,
 }
 
 impl Ended {
     /// The run that had nothing to start: it ended at once, with nothing to say.
     fn nothing() -> Ended {
-        Ended {
-            code: 0,
-            over: RunOver {
-                ending: words::domain::Ending::Exited,
-                code: 0,
-                signal: 0,
-                detail: String::new(),
-            },
-            events: Vec::new(),
-            unanswered: None,
-            signalled: None,
-        }
+        Ended { code: 0 }
     }
 
-    fn of(
-        args: &Args,
-        over: RunOver,
-        events: Vec<RunEvent>,
-        unanswered: Option<String>,
-        signalled: Option<i32>,
-    ) -> Ended {
+    fn of(args: &Args, over: &RunOver) -> Ended {
         let code = match args.at {
-            WorkerAt::Terminal => code_of(&over),
+            WorkerAt::Terminal => code_of(over),
             WorkerAt::Pipes => 0,
         };
-        Ended {
-            code,
-            over,
-            events,
-            unanswered,
-            signalled,
-        }
+        Ended { code }
     }
 }
 
@@ -115,13 +89,6 @@ impl Ended {
 pub struct Ended {
     /// The agent's own code as a shell tells it, for a terminal.
     pub code: u8,
-    pub over: RunOver,
-    /// Every event of the run.
-    pub events: Vec<RunEvent>,
-    /// The call of the ask that nobody answered in time, which ended a one-off request.
-    pub unanswered: Option<String>,
-    /// The signal that ended this process, which ended a one-off request.
-    pub signalled: Option<i32>,
 }
 
 /// What the process is given by its program.
@@ -460,11 +427,11 @@ async fn asked_companions(
     asks: &dyn RunnerAsks,
     hearing: &mut Listener,
     order: &mut Order,
-) -> Result<super::asked::Held, Failure> {
-    match super::asked::start(host, order).await {
+) -> Result<crate::asked::Held, Failure> {
+    match crate::asked::start(host, order).await {
         Ok(held) => Ok(held),
         Err(failure) => {
-            if let Some(problem) = super::asked::guard_lost(&failure) {
+            if let Some(problem) = crate::asked::guard_lost(&failure) {
                 tell_ending(asks, hearing, args, GUARD_LOST_ENDING, &problem).await;
             }
             Err(failure)
@@ -477,9 +444,9 @@ async fn asked_companions(
 fn differences(host: &Host<'_>, order: &runner_wire::wire::Order) -> Option<Vec<String>> {
     // Before the companions are asked: the order is compared with the library as the daemon read it, and what the companions bring is the
     // runner's own addition, which the daemon never judged.
-    let held = super::asked::Held {
-        leave_out: super::asked::leave_out_of(host, order),
-        ..super::asked::Held::default()
+    let held = crate::asked::Held {
+        leave_out: crate::asked::leave_out_of(host, order),
+        ..crate::asked::Held::default()
     };
     match brought_of(host, order, &held)?.check()? {
         super::brought::Check::Same => None,
@@ -529,7 +496,7 @@ async fn tell_ending(
     }
 }
 
-fn leftovers(host: &Host<'_>) -> Leftovers {
+pub(super) fn leftovers(host: &Host<'_>) -> Leftovers {
     Leftovers::new(
         program::chosen().running(Arc::clone(&host.fs)),
         host.seams.ending(Arc::new(HostEnding::with_moments(
@@ -736,57 +703,47 @@ async fn report_itself(app: &Arc<Shop>, args: &Args, host: &Host<'_>, hearing: &
     }
 }
 
+/// The first of `kinds` that this process is sent, as its number: waited for by the returned future, which is asked for before the signals
+/// can come. The one place that listens, for a person's own worker, for the old one-off request and for the new.
+pub(super) fn signal_heard(
+    kinds: &[tokio::signal::unix::SignalKind],
+) -> Result<futures::future::BoxFuture<'static, Option<i32>>, Failure> {
+    let mut streams = Vec::new();
+    for kind in kinds {
+        streams.push((
+            kind.as_raw_value(),
+            tokio::signal::unix::signal(*kind).map_err(|e| failed("the signals", e))?,
+        ));
+    }
+    Ok(Box::pin(async move {
+        futures::future::select_all(streams.iter_mut().map(|(number, stream)| {
+            let number = *number;
+            Box::pin(async move { stream.recv().await.map(|()| number) })
+        }))
+        .await
+        .0
+    }))
+}
+
 /// The terminal of a worker that a person types into is gone: nobody could see its agent or write to it any more, so it is stopped.
 /// The worker stays, and can be resumed.
-///
-/// A one-off request is ended by Ctrl-C and a terminate as well, and says which signal it was (`signalled`): its program ends
-/// with the run, and its code is the signal's.
 fn stop_on_hangup(
     body: &Arc<RunnerBody>,
     app: &Arc<Shop>,
     facts: &Arc<RunFacts>,
     run: &RunId,
-    one_off: bool,
-    signalled: &Arc<std::sync::Mutex<Option<i32>>>,
 ) -> Result<(), Failure> {
-    use tokio::signal::unix::{signal, SignalKind};
-    let kinds: &[SignalKind] = if one_off {
-        &[
-            SignalKind::hangup(),
-            SignalKind::interrupt(),
-            SignalKind::terminate(),
-        ]
-    } else {
-        &[SignalKind::hangup()]
-    };
-    let mut streams = Vec::new();
-    for kind in kinds {
-        streams.push((
-            kind.as_raw_value(),
-            signal(*kind).map_err(|e| failed("the signals", e))?,
-        ));
-    }
+    let kinds = &[tokio::signal::unix::SignalKind::hangup()];
+    let heard = signal_heard(kinds)?;
     let (body, app, facts, run) = (
         Arc::clone(body),
         Arc::clone(app),
         Arc::clone(facts),
         run.clone(),
     );
-    let signalled = Arc::clone(signalled);
     drop(tokio::spawn(async move {
-        let heard = futures::future::select_all(streams.iter_mut().map(|(number, stream)| {
-            let number = *number;
-            Box::pin(async move { stream.recv().await.map(|()| number) })
-        }))
-        .await
-        .0;
-        let Some(number) = heard else {
+        if heard.await.is_none() {
             return;
-        };
-        if one_off {
-            *signalled
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(number);
         }
         // At once, before anything is awaited: the agent hangs on the same terminal and its exit may be told before the stop is
         // recorded; from here on an exit that comes is the stop's.
@@ -806,7 +763,12 @@ fn stop_on_hangup(
 }
 
 /// The hooks of the agent, as the body hears them: read by Claude's adapter into what the agent's stream would say.
-struct BodyHooks(Arc<RunnerBody>, Arc<Guidance>, Arc<GuidanceRecord>);
+pub(super) struct BodyHooks(
+    pub(super) Arc<RunnerBody>,
+    pub(super) Arc<Guidance>,
+    /// Where what hooks gave of the guidance is told before it is given: the run's own stream of a worker; nothing for a request.
+    pub(super) Arc<dyn Fn(Vec<String>) + Send + Sync>,
+);
 
 /// Where what hooks give of the guidance is recorded, before it is given: the run's own stream (rule 6 of the architecture: what
 /// reaches a model is a recorded fact, and a run that follows reads it, never gives it again).
@@ -846,7 +808,7 @@ impl GuidanceRecord {
 /// What the role loads, as the agent has it: the text it was launched with, and what the library says now.
 /// [inferred] The runner reads the role's files itself (the daemon's own reader, in the same data folder), so that it needs no call of
 /// the daemon to know what changed.
-struct Guidance {
+pub(super) struct Guidance {
     config: crate::real::FileConfig,
     role: String,
     /// The folder whose library the role is read from.
@@ -861,7 +823,7 @@ struct Guidance {
 }
 
 impl Guidance {
-    fn new(
+    pub(super) fn new(
         config: crate::real::FileConfig,
         role: &str,
         folder: &str,
@@ -945,7 +907,7 @@ async fn guidance_of(
     host: &Host<'_>,
     args: &Args,
     order: &Order,
-    held: &super::asked::Held,
+    held: &crate::asked::Held,
 ) -> Arc<Guidance> {
     let config = crate::real::FileConfig::new(Arc::clone(&host.fs), host.places.root().to_owned())
         .with_companions(Arc::clone(&held.asked))
@@ -1126,7 +1088,7 @@ impl HookSink for BodyHooks {
                         let (text, held) = guidance.due(lost);
                         // Recorded before it is given, and when a clear or a compaction took what hooks had given.
                         if let Some(held) = held {
-                            record.held(held);
+                            record(held);
                         }
                         text.map(|text| program::chosen().hook_answer(&event, &text))
                             .unwrap_or_default()
@@ -1147,11 +1109,15 @@ async fn body_hooks(
     order: &Order,
     body: &Arc<RunnerBody>,
     app: &Arc<Shop>,
-    held: &super::asked::Held,
+    held: &crate::asked::Held,
 ) -> Arc<BodyHooks> {
     let guidance = guidance_of(host, args, order, held).await;
     let record = Arc::new(GuidanceRecord::of(app, &args.run));
-    Arc::new(BodyHooks(Arc::clone(body), guidance, record))
+    Arc::new(BodyHooks(
+        Arc::clone(body),
+        guidance,
+        Arc::new(move |held| record.held(held)),
+    ))
 }
 
 /// The program's adapter, its hooks and its tools calling this very program by its path: the name `ctxloom` is the installed one's, or
@@ -1166,7 +1132,7 @@ fn adapter_here(host: &Host<'_>) -> program::Adapter {
 
 /// What the role brings besides its guidance, made from the library's files by this process at the launch: nothing of it, and no secret
 /// that a server's entry holds, travels with the order or stands in an event.
-fn brought_of(host: &Host<'_>, order: &Order, held: &super::asked::Held) -> Option<Brought> {
+fn brought_of(host: &Host<'_>, order: &Order, held: &crate::asked::Held) -> Option<Brought> {
     order.loadout.as_ref().map(|loadout| {
         Brought::of(
             crate::real::libraries_of(&host.fs, host.env, &loadout.library_home),
@@ -1176,14 +1142,19 @@ fn brought_of(host: &Host<'_>, order: &Order, held: &super::asked::Held) -> Opti
     })
 }
 
+/// What is brought, in the cell that the surroundings read it from at the launch: this one is filled already.
+fn brought_cell(brought: Brought) -> Arc<std::sync::OnceLock<Brought>> {
+    Arc::new(std::sync::OnceLock::from(brought))
+}
+
 /// The body of this run's agent, on what the host has: Claude's adapter, the real launcher and ending, the door's record.
-fn make_body(
+pub(super) fn make_body(
     host: &Host<'_>,
     at: WorkerAt,
     one_off: bool,
     record: Arc<dyn worker_ports::RunRecord>,
     door: &Arc<door_grpc::RunningDoor>,
-    brought: Option<Brought>,
+    brought: Option<Arc<std::sync::OnceLock<Brought>>>,
 ) -> Arc<RunnerBody> {
     let user_home = host.env.home().map_or_else(PathBuf::new, PathBuf::from);
     let adapter = adapter_here(host);
@@ -1321,85 +1292,19 @@ pub async fn run(args: Args, host: Host<'_>) -> Result<u8, Failure> {
     go(args, host).await.map(|ended| ended.code)
 }
 
-/// The run of a one-off request: how it ended, with what its agent answered.
-pub async fn one_off(args: Args, host: Host<'_>) -> Result<Ended, Failure> {
-    go(
-        Args {
-            one_off: true,
-            at: WorkerAt::Pipes,
-            ..args
-        },
-        host,
-    )
-    .await
-}
-
-/// Ends the run by a stop that this process asks of it, under `why`. A stop that cannot be recorded now is not given up: the run
-/// goes on, and the next change tries again.
-async fn stop_it(app: &Arc<Shop>, run: &RunId, why: &str) {
-    let _ = RunClient::new(Arc::clone(app))
-        .stop_run(RunRoot::of(ids::run_uuid(run)))
-        .send(ids::command_id(run, why), WITHIN)
-        .await;
-}
-
-/// What ends a one-off request before its agent does: the first turn's end, or the ask that nobody answered. The ask first: the
-/// agent is told that nobody answered, and its turn may end after that.
-fn reason_to_stop(
-    events: &[RunEvent],
-    declined: &tokio::sync::watch::Receiver<Option<String>>,
-) -> Option<Option<String>> {
-    if let Some(call) = declined.borrow().clone() {
-        return Some(Some(call));
-    }
-    // A turn that ended at the provider's usage limit is not the end of the request's answer: the run ends by the limit, with its time.
-    events
-        .iter()
-        .any(|e| matches!(e, RunEvent::TurnEnded(t) if t.how != words::domain::TurnEnd::Limit))
-        .then_some(None)
-}
-
-/// Waits until the run says that it is over; a one-off request is stopped when its first turn has ended, or its ask was declined.
-/// What it returns: the end, every event, and the call of the ask that nobody answered.
+/// Waits until the run says that it is over, and what it says.
 async fn until_over(
     app: &Arc<Shop>,
     args: &Args,
     facts: &Arc<RunFacts>,
-    desk: &Arc<Desk>,
-) -> Result<(RunOver, Vec<RunEvent>, Option<String>), Failure> {
+) -> Result<RunOver, Failure> {
     let mut told = facts.told();
-    let mut declined = desk.declined();
-    let mut unanswered = None;
-    let mut stopped = false;
     loop {
-        let all = events(app, &args.run).await;
-        if let Some(over) = ended(&all) {
-            return Ok((over, all, unanswered));
+        if let Some(over) = ended(&events(app, &args.run).await) {
+            return Ok(over);
         }
-        if args.one_off && !stopped {
-            if let Some(why) = reason_to_stop(&all, &declined) {
-                stopped = true;
-                unanswered.clone_from(&why);
-                stop_it(
-                    app,
-                    &args.run,
-                    if why.is_some() {
-                        "unanswered"
-                    } else {
-                        "turn-over"
-                    },
-                )
-                .await;
-                continue;
-            }
-        }
-        tokio::select! {
-            changed = told.changed() => {
-                if changed.is_err() {
-                    return Err(failed("the run", "nothing more can be told"));
-                }
-            }
-            _ = declined.changed(), if args.one_off => {}
+        if told.changed().await.is_err() {
+            return Err(failed("the run", "nothing more can be told"));
         }
     }
 }
@@ -1407,7 +1312,7 @@ async fn until_over(
 /// A test makes a disk with no room by a limit on the size of a file for this process alone, whose default answer is a signal that
 /// ends it; a full disk has none, and says no to the write. The real program is not told to ignore it.
 #[cfg(feature = "test-support")]
-fn ignore_the_file_size_signal() {
+pub(super) fn ignore_the_file_size_signal() {
     use tokio::signal::unix::{signal, SignalKind};
     if let Ok(mut caught) = signal(SignalKind::from_raw(libc::SIGXFSZ)) {
         drop(tokio::spawn(async move {
@@ -1524,13 +1429,12 @@ async fn go(args: Args, host: Host<'_>) -> Result<Ended, Failure> {
     let address: DoorAddress = door.address();
 
     let record = gathered(&host, &facts, &tail, &desk, &args.run);
-    let brought = brought_of(&host, &order, &held);
-    let body = make_body(&host, args.at, args.one_off, record, &door, brought);
+    let brought = brought_of(&host, &order, &held).map(brought_cell);
+    let body = make_body(&host, args.at, false, record, &door, brought);
     // What the agent's hooks report is read by the program's adapter, and told to the body: a terminal's turns are known by it alone.
     let _ = hooks.set(body_hooks(&host, &args, &order, &body, &app, &held).await);
-    let signalled = Arc::new(std::sync::Mutex::new(None));
-    if args.at == WorkerAt::Terminal || args.one_off {
-        stop_on_hangup(&body, &app, &facts, &args.run, args.one_off, &signalled)?;
+    if args.at == WorkerAt::Terminal {
+        stop_on_hangup(&body, &app, &facts, &args.run)?;
     }
     let mending_done = Arc::new(AtomicBool::new(false));
     let mending = mend(
@@ -1563,7 +1467,7 @@ async fn go(args: Args, host: Host<'_>) -> Result<Ended, Failure> {
     .await?;
 
     // Until the agent has ended and the run says so.
-    let (over, all, unanswered) = until_over(&app, &args, &facts, &desk).await?;
+    let over = until_over(&app, &args, &facts).await?;
     upgrading.abort();
     tell_upgrade(&args, &over);
 
@@ -1582,10 +1486,7 @@ async fn go(args: Args, host: Host<'_>) -> Result<Ended, Failure> {
         },
     )
     .await?;
-    let signalled = *signalled
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    Ok(Ended::of(&args, over, all, unanswered, signalled))
+    Ok(Ended::of(&args, &over))
 }
 
 /// The two tasks of a run that may meet a daemon of another version: one learns which protocol the daemon speaks, the other ends the
@@ -1688,8 +1589,7 @@ async fn finish(host: &Host<'_>, args: &Args, mut end: Ending) -> Result<(), Fai
     }
     // A person's terminal does not wait for ever for a daemon that is away: what is left to tell stays in the run's store, and the
     // next run of the worker tells it (`settle_earlier`).
-    // A one-off request is a person's command as well: it does not wait for ever for a daemon that is away either.
-    let bound = (args.at == WorkerAt::Terminal || args.one_off).then_some(TELL_WITHIN);
+    let bound = (args.at == WorkerAt::Terminal).then_some(TELL_WITHIN);
     let told = reported(&end.app, bound).await;
     if !mark_when(told, || {
         let marked = host
@@ -1700,17 +1600,10 @@ async fn finish(host: &Host<'_>, args: &Args, mut end: Ending) -> Result<(), Fai
             .write_private(&*host.fs, &marked, b"")
             .map_err(boxed)
     })? {
-        if args.one_off {
-            // A one-off request has no next run: what is left is in its run's store, and is not told to the daemon.
-            eprintln!(
-                "the daemon is away: the record of this run is kept in its own store, and is not told to the daemon"
-            );
-        } else {
-            eprintln!(
-                "the daemon is away: what this run has still to tell {} is told by the next run of the worker",
-                args.worker
-            );
-        }
+        eprintln!(
+            "the daemon is away: what this run has still to tell {} is told by the next run of the worker",
+            args.worker
+        );
     }
     if let Some(telling) = end.telling.take() {
         telling.finish().await;

@@ -82,13 +82,11 @@ fn over_answer(book: &CommandBook) -> CommandResult {
         .page
         .as_ref()
         .and_then(|page| page.payload.as_ref())
-        .is_some_and(|any| any.type_url.ends_with("ctxloom.next.run.v1.PostMessage"));
+        .is_some_and(|any| any.type_url.ends_with("ctxloom.next.run.v2.PostMessage"));
     CommandResult {
         serialization: None,
         answer: Some(if message {
-            Answer::Refused(pack_message(run::domain::RunIsOver {
-                ending: words::domain::Ending::Lost,
-            }))
+            Answer::Refused(pack_message(run_v2::domain::RunIsOver {}))
         } else {
             Answer::Accepted(Accepted {
                 events: Some(EventBook::default()),

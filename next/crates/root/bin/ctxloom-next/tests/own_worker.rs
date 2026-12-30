@@ -282,15 +282,19 @@ fn a_clear_that_she_types_keeps_the_system_prompt_and_nothing_is_given_again() {
     world
         .wait_event(PLACE, "cleared", 1)
         .expect("the program cleared its conversation");
+    // The run that goes on has begun, and has had its guidance judged: what it lacks would have been given by now.
+    shown_with(&mut world, &["cleared", "  2  "]);
+    world.settle();
     assert_eq!(
         world.agent(PLACE).events_of("start").len(),
         1,
         "a typed clear is the same process"
     );
-    assert_eq!(
-        guidance_of(&world).len(),
-        1,
-        "the system prompt is given once"
+    let given = guidance_of(&world);
+    assert_eq!(given.len(), 1, "the system prompt is given once");
+    assert!(
+        given[0].contains("Always say what you ran."),
+        "the system prompt lacks the role's guidance: {given:?}"
     );
     assert!(
         world.agent(PLACE).events_of("received").is_empty(),

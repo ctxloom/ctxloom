@@ -140,10 +140,6 @@ fn session_cover() -> Cover {
     }
 }
 
-#[expect(
-    clippy::disallowed_methods,
-    reason = "a test's App on a store of its own, in its own directory"
-)]
 async fn store(dir: &TestDir, name: &str) -> Arc<SqliteStore> {
     Arc::new(SqliteStore::over(
         connect::to_write(
@@ -161,6 +157,10 @@ struct Runner {
     attached: tokio::task::JoinHandle<()>,
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test's App on a store of its own, in its own directory"
+)]
 async fn runner(dir: &TestDir, door: &runner_door::RunnersDoor) -> Runner {
     let store = store(dir, "runner").await;
     let mut registry = Registry::new();
@@ -301,6 +301,10 @@ fn launch() -> Launch {
 }
 
 /// A daemon on the new core with a door, and a runner attached to it for the run `RUN`.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test's App on a store of its own, in its own directory"
+)]
 async fn rig(name: &str) -> (TestDir, runner_door::RunnersDoor, Daemon, Runner) {
     let dir = TestDir::new(name);
     let next = Arc::new(AtomicU32::new(1));

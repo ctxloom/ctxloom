@@ -387,6 +387,106 @@ async fn a_usage_limit_that_the_program_does_not_wait_out_ends_the_request_with_
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_turn_that_the_provider_failed_is_no_answer_and_says_why_in_the_request_s_end() {
+    let rig = Rig::new("life-failed-turn").await;
+    rig.agent()
+        .configure(&json!({"held": true}))
+        .expect("planned");
+    let (done, ()) = tokio::join!(rig.serve(), async {
+        rig.agent_did("turn-begun").await;
+        rig.agent()
+            .order(&json!({"op":"fail","status":500}))
+            .expect("ordered");
+    });
+    assert!(done.answer().is_none(), "{:?}", done.events);
+    let why = done.failed().unwrap_or_else(|| {
+        panic!(
+            "the turn failed: {:?}",
+            done.events
+                .iter()
+                .skip(5)
+                .map(|e| format!("{e:?}").chars().take(300).collect::<String>())
+                .collect::<Vec<_>>()
+        )
+    });
+    assert!(why.contains("500"), "{why}");
+    let end = crate::runner::one_off_end::end_of(&rig.opened.run, &done);
+    let worker_cli::OneOffHow::Failed { why } = end.how else {
+        panic!("{:?}", end.how)
+    };
+    assert!(why.contains("the provider failed"), "{why}");
+    rig.end().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_second_runner_for_a_run_whose_runner_lives_leaves_at_its_lock_and_the_first_goes_on() {
+    let rig = Rig::new("life-lock").await;
+    rig.agent()
+        .configure(&json!({"held": true}))
+        .expect("planned");
+    let (first, second) = tokio::join!(rig.serve(), async {
+        rig.agent_did("turn-begun").await;
+        let second = serve(rig.params(), rig.host(), Box::pin(std::future::pending())).await;
+        // The first runner is not harmed: its agent answers.
+        rig.agent()
+            .order(&json!({"op":"write","text":"fine"}))
+            .expect("written");
+        rig.agent_did("wrote").await;
+        rig.agent().order(&json!({"op":"end"})).expect("ended");
+        second
+    });
+    let said = second.expect_err("the lock is taken");
+    assert!(
+        crate::messages::say(&*said).contains("another runner holds"),
+        "{}",
+        crate::messages::say(&*said)
+    );
+    assert_eq!(
+        first.answer().as_deref(),
+        Some("fine"),
+        "{:?}",
+        first.events
+    );
+    assert_eq!(rig.agent().events_of("start").len(), 1, "one agent only");
+    let begun = first
+        .events
+        .iter()
+        .filter(|e| matches!(e, run_v2::domain::RunEvent::RunBegun(_)))
+        .count();
+    assert_eq!(begun, 1);
+    rig.end().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_life_that_fails_after_its_store_is_open_stops_its_application_and_leaves_no_secret_file_and_the_next_runner_finds_nothing_undone(
+) {
+    let rig = Rig::new("life-one-way-out").await;
+    // A secret file of an earlier run, which a way out must take away.
+    let home = rig
+        .places
+        .worker_home(&WorkerName::from(SESSION))
+        .expect("the worker's home");
+    std::fs::create_dir_all(&home).expect("a home");
+    let secret = home.join("ctxloom-mcp.json");
+    std::fs::write(&secret, "test-secret").expect("a file");
+    let mut params = rig.params();
+    params.fails_when_open = true;
+    let failed = serve(params, rig.host(), Box::pin(std::future::pending())).await;
+    assert!(failed.is_err());
+    assert!(
+        !secret.exists(),
+        "the secret file is taken away before the error is handed on"
+    );
+    // The store was stopped in order: a second runner on it begins the run once, and what it tells is all taken.
+    let done = rig.serve().await;
+    assert!(done.told, "nothing was left undone");
+    assert_eq!(done.ending(), Some(Ending::Closed), "{:?}", done.events);
+    assert!(done.answer().is_some());
+    assert!(!secret.exists());
+    rig.end().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_stop_during_a_turn_ends_the_agent_and_the_run_as_stopped() {
     let rig = Rig::new("life-stop-turn").await;
     rig.agent()

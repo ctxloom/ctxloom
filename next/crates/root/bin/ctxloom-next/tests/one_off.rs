@@ -89,6 +89,30 @@ fn kill(world: &World, pids: &[u32]) {
 }
 
 #[test]
+fn a_turn_that_the_provider_failed_ends_the_request_with_the_code_of_a_failure_and_says_what_the_provider_said(
+) {
+    let mut world = held();
+    world
+        .agent(AGENT)
+        .order(&json!({"op":"fail","status":500}))
+        .expect("ordered");
+    let ran = world.started[0].wait();
+    assert_eq!(ran.stdout, "", "no answer is printed");
+    assert!(
+        matches!(ran.code, Some(code) if code != 0 && code < 128),
+        "{:?} {}",
+        ran.code,
+        ran.said()
+    );
+    assert!(
+        ran.stderr.contains("worker-cli-one-off-failed"),
+        "{}",
+        ran.said()
+    );
+    assert!(ran.stderr.contains("the provider failed"), "{}", ran.said());
+}
+
+#[test]
 fn a_daemon_killed_in_its_turn_and_back_before_its_end_gets_the_record_and_the_answer_is_printed() {
     let mut world = held();
     let daemons: Vec<u32> = world.d.daemons().iter().map(|p| p.pid).collect();

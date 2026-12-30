@@ -159,6 +159,10 @@ impl NewCore {
         clippy::disallowed_methods,
         reason = "the daemon's composition: the one place that opens the store and hosts the application"
     )]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the daemon's composition, in the order that it is made: the store, the application, its clock, its door, and the way out of each"
+    )]
     pub async fn start(settings: NewCoreSettings) -> Result<NewCore, Failure> {
         let keys = Arc::new(RunDoorKeys::new(
             Arc::clone(&settings.fs),
@@ -228,22 +232,39 @@ impl NewCore {
             spawn,
             time,
         );
-        let door = open_with(
-            attached,
-            keys.keys(),
-            Arc::new(NoQuestions),
-            SystemTime::now(),
-            |door| projector_service(angzarr_services(door, served), handlers),
-        )
-        .await?;
-        if let Err(failed) = keys.opened(&door.endpoint(), door.cert().clone()) {
-            return Err(failed
-                .into_iter()
-                .map(|e| e.to_string())
-                .collect::<Vec<_>>()
-                .join("; ")
-                .into());
+        let opened = async {
+            let door = open_with(
+                attached,
+                keys.keys(),
+                Arc::new(NoQuestions),
+                SystemTime::now(),
+                |door| projector_service(angzarr_services(door, served), handlers),
+            )
+            .await?;
+            if let Err(failed) = keys.opened(&door.endpoint(), door.cert().clone()) {
+                let _ = door.stop_within(Duration::from_secs(1)).await;
+                return Err(failed
+                    .into_iter()
+                    .map(|e| e.to_string())
+                    .collect::<Vec<_>>()
+                    .join("; ")
+                    .into());
+            }
+            Ok::<_, Failure>(door)
         }
+        .await;
+        // One way out for all: an error between the start of the application and its serving stops it in order, as the end of the core
+        // does, before it is handed on (an application left running when its runtime goes can leave an event undone as a dead letter).
+        let door = match opened {
+            Ok(door) => door,
+            Err(failure) => {
+                stop_all.fire();
+                let _ = clock_task.await;
+                let _ = app.shutdown(Duration::ZERO).await;
+                pool.close().await;
+                return Err(failure);
+            }
+        };
         // What a kill lost of what was recorded and not handled is handled now, each component of its own.
         catch_up(&app).await;
         Ok(NewCore {

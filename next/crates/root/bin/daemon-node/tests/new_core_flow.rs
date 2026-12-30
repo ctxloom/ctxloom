@@ -691,6 +691,43 @@ async fn a_runner_that_cannot_be_reached_is_told_to_the_person_and_nothing_is_ke
 }
 
 #[tokio::test(flavor = "multi_thread")]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test makes the directory of its own records read-only"
+)]
+async fn a_core_that_fails_between_its_application_and_its_serving_stops_the_application_and_the_next_start_finds_nothing_undone(
+) {
+    use std::os::unix::fs::PermissionsExt as _;
+    let rig = rig("fails-open").await;
+    rig.quiet().await;
+    let Rig {
+        dir,
+        core,
+        runner,
+        attached,
+        settings,
+        ..
+    } = rig;
+    let doors = dir.path().join("session-doors");
+    core.shutdown(Duration::ZERO).await;
+    // The record of the run that lives cannot be written again with the address of the door that is new: the start fails.
+    std::fs::set_permissions(&doors, std::fs::Permissions::from_mode(0o500)).expect("read only");
+    let failed = NewCore::start(settings()).await;
+    std::fs::set_permissions(&doors, std::fs::Permissions::from_mode(0o700)).expect("writable");
+    assert!(failed.is_err(), "the records cannot be written");
+    // The application of the failed start was stopped in order: the same file is taken by the next start at once, and what it holds is whole.
+    let core = tokio::time::timeout(Duration::from_secs(20), NewCore::start(settings()))
+        .await
+        .expect("not held by a start that failed")
+        .expect("started again");
+    assert_eq!(core.views().list().await.expect("the list").len(), 1);
+    core.shutdown(Duration::ZERO).await;
+    attached.abort();
+    runner.shutdown(Duration::ZERO).await;
+    drop(dir);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_daemon_that_is_back_is_told_the_rest_of_the_turn_that_it_missed_by_the_projectors_too() {
     let rig = rig("flow-projected-after").await;
     rig.quiet().await;

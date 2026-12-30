@@ -333,8 +333,9 @@ impl Facts {
         let goes_on = std::mem::take(&mut self.state().goes_on);
         let (how_run, text) = match how {
             TurnEnd::Answered => (TurnHow::Completed, text),
-            // A failed turn has a word of its own, and what the program said of it is its text. [inferred]
-            TurnEnd::Failed(why) => (TurnHow::Failed, why.clone()),
+            // A failed turn has a word of its own, and what the program said of it is its text, after the class of the failure. [inferred]
+            TurnEnd::Failed(why) if text.is_empty() => (TurnHow::Failed, why.clone()),
+            TurnEnd::Failed(why) => (TurnHow::Failed, format!("{why}: {text}")),
             // Cut on purpose: by an interrupt, an urgent message or a stop. Not a turn that the person interrupted.
             TurnEnd::Cut => (TurnHow::Cut, text),
             TurnEnd::Limit => (TurnHow::Limit, text),

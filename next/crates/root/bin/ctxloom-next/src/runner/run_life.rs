@@ -85,6 +85,9 @@ pub struct Params {
     pub ask_wait: Duration,
     /// How long, at its end, the request waits for the daemon to take what the run has to tell: [`TELL_WITHIN`].
     pub tell_within: Duration,
+    /// A test's seam: the life fails when the store is open, to show that one way out stops the application and clears the secret files.
+    #[cfg(test)]
+    pub(crate) fails_when_open: bool,
 }
 
 impl Params {
@@ -97,6 +100,8 @@ impl Params {
             library_home: String::new(),
             ask_wait: ASK_WAIT,
             tell_within: TELL_WITHIN,
+            #[cfg(test)]
+            fails_when_open: false,
         }
     }
 
@@ -692,6 +697,30 @@ pub async fn serve(
         .await?,
     );
 
+    // One way out for all: whatever happens between, the application is stopped in order (a runtime that goes while it runs can leave an
+    // event undone as a dead letter, though its handler did not fail), the secret files are taken away, and only then is the error handed on.
+    let ran = between(&host, &params, &opened, (&hold, &act), &asks, refused).await;
+    opened.app.shutdown(SESSION_WITHIN).await;
+    if let Ok(home) = host.places.worker_home(&worker) {
+        super::surroundings::clear_secret_files(&*host.fs, &home);
+    }
+    ran
+}
+
+/// What runs while the run's store is open: what an earlier runner left, the agent's door, the attachment to the daemon, the wait for the
+/// end and the bounded telling. Whatever it started, it stops before it returns, on every way out.
+async fn between(
+    host: &Host<'_>,
+    params: &Params,
+    opened: &Arc<Opened>,
+    (hold, act): (&Cell, &Cell),
+    asks: &Arc<GrpcAsks>,
+    refused: BoxFuture<'_, StartRefused>,
+) -> Result<Done, Failure> {
+    #[cfg(test)]
+    if params.fails_when_open {
+        return Err(failed("a test", "the life fails when the store is open"));
+    }
     // A run that ended before is answered from what it recorded; a run that began before has lost its runner.
     let earlier = opened.events(&params.run).await?;
     let facts = Arc::new(Facts::new(
@@ -703,41 +732,50 @@ pub async fn serve(
     let finished = earlier.iter().any(|e| matches!(e, RunEvent::RunEnded(_)));
     let lost = !finished && earlier.iter().any(|e| matches!(e, RunEvent::RunBegun(_)));
     if lost {
-        settle_lost(&host, &params, &facts, &earlier).await?;
+        settle_lost(host, params, &facts, &earlier).await?;
     }
 
     let (driving, door) = assemble(
-        &host,
-        &params,
-        &opened,
+        host,
+        params,
+        opened,
         &facts,
-        &asks,
-        (&hold, &act),
+        asks,
+        (hold, act),
         earlier.is_empty(),
     )
     .await?;
 
     // Hang-up, Ctrl-C and a terminate are a stop: the request ends, and so does the agent with all it started.
     let signalled = Arc::new(std::sync::Mutex::new(None));
-    let signals = stop_on_signals(&opened, &params.run, &driving, &signalled)?;
+    let signals = match stop_on_signals(opened, &params.run, &driving, &signalled) {
+        Ok(signals) => signals,
+        Err(failure) => {
+            facts.close();
+            if let Ok(door) = Arc::try_unwrap(door) {
+                let _ = door.stop_within(Duration::from_secs(1)).await;
+            }
+            return Err(failure);
+        }
+    };
 
     let (over_tx, over_rx) = tokio::sync::watch::channel(false);
     let attached = (!finished && !lost).then(|| {
         tokio::spawn(stay_attached(
-            Arc::clone(&asks),
-            Arc::clone(&opened),
+            Arc::clone(asks),
+            Arc::clone(opened),
             params.run.clone(),
             Arc::clone(&host.seams.clock),
             over_rx,
         ))
     });
 
-    let (events, start_refused) = until_over(&opened, &params.run, &facts, refused).await?;
+    let waited = until_over(opened, &params.run, &facts, refused).await;
 
     // What the run has to tell the daemon is told, for a bound.
-    let told = match start_refused {
-        Some(_) => true,
-        None => tokio::time::timeout(params.tell_within, opened.app.quiet())
+    let told = match &waited {
+        Ok((_, Some(_))) | Err(_) => true,
+        Ok((_, None)) => tokio::time::timeout(params.tell_within, opened.app.quiet())
             .await
             .is_ok(),
     };
@@ -748,13 +786,10 @@ pub async fn serve(
         attached.abort();
         let _ = attached.await;
     }
-    if let Ok(home) = host.places.worker_home(&worker) {
-        super::surroundings::clear_secret_files(&*host.fs, &home);
-    }
     if let Ok(door) = Arc::try_unwrap(door) {
         let _ = door.stop_within(Duration::from_secs(1)).await;
     }
-    opened.app.shutdown(SESSION_WITHIN).await;
+    let (events, start_refused) = waited?;
     let signalled = *signalled
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);

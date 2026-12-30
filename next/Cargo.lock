@@ -2892,6 +2892,7 @@ dependencies = [
  "run-v2",
  "runner-app",
  "session",
+ "session-app",
  "worker",
  "worker-alarms",
  "worker-list",

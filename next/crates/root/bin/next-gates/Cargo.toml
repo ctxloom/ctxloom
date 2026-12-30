@@ -21,6 +21,7 @@ run.workspace = true
 run-v2.workspace = true
 runner-app.workspace = true
 session.workspace = true
+session-app.workspace = true
 worker.workspace = true
 worker-v2.workspace = true
 worker-alarms.workspace = true

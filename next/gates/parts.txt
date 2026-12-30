@@ -34,6 +34,7 @@ crate | words | runs
 crate | words-v2 | runs
 crate | run-v2 | runs
 crate | session | sessions
+crate | session-app | sessions
 # library
 crate | library-changes | library
 crate | library-vcs | library

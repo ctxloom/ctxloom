@@ -163,8 +163,16 @@ fn bundle_ref(catalog: &Catalog, reference: &str) -> String {
 
 /// An item that a profile names singly: `bundle#kind/name`, or a bare name.
 fn ask_of(catalog: &Catalog, written: &str) -> Ask {
-    // A version pin (`@commit`) selects nothing here: it is the library's to resolve.
-    let written = written.split('@').next().unwrap_or(written);
+    // A version pin (`@commit`) selects nothing here: it is the library's to resolve. It stands in the bundle's part, before the
+    // selector (`bundle@commit#fragments/name`): only it is dropped, never the selector that follows.
+    let unpinned;
+    let written = match written.split_once('#') {
+        Some((bundle, selector)) => {
+            unpinned = format!("{}#{selector}", bundle.split('@').next().unwrap_or(bundle));
+            unpinned.as_str()
+        }
+        None => written.split('@').next().unwrap_or(written),
+    };
     match catalog.lookup_item(written) {
         Ok((entry, _, item)) => Ask::of(&catalog.source_of(entry), &item),
         Err(_) => match written.split_once('#') {

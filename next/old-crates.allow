@@ -47,3 +47,12 @@ editor-process
 # isolation-ports       -> coded-diagnostic, file-system, hex, sha2; no angzarr
 container-application
 isolation-ports
+# What the project pulled, read (reading only: no remote-git, forge-github or reqwest comes with them), each walked for angzarr:
+# deps-application -> exit-code, coded-diagnostic, ctxloom-ports, deps, deps-ports, library, pin-changes, serde; no angzarr of its own
+# deps             -> coded-diagnostic, tidemark*, library, ply; angzarr-yaml (pushed 0c8f5457, as library has it)
+# pin-changes      -> deps, library; no angzarr
+# deps-files       -> coded-diagnostic, deps-ports, file-system, os, tidemark*; no angzarr
+deps
+pin-changes
+deps-application
+deps-files

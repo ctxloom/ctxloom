@@ -152,7 +152,17 @@ pub struct Fixture {
     pub project_companions: Vec<(String, String)>,
     /// The library asks for the distilled form of a fragment where there is one (`config.content_form`).
     pub distilled_form: bool,
+    /// The bundles that the project has pulled, as today's ctxloom leaves them: each with its files (path in the bundle, text). Written
+    /// under `cache/bundles/` at one commit, with their identity, and named in `lock.yaml`.
+    pub pulled: Vec<(String, Vec<(String, String)>)>,
+    /// Pulled bundles that the lock pins and whose trees are not on the machine.
+    pub not_on_the_machine: Vec<String>,
 }
+
+/// The repository that the pulled bundles of a scenario come from, as a reference names it.
+pub const PULLED_REPOSITORY: &str = "ctxloom+git://example.org/owner/repo//bundles";
+/// The commit that they are pinned at.
+pub const PULLED_COMMIT: &str = "0123456789abcdef0123456789abcdef01234567";
 
 impl Fixture {
     /// The skills that the bundle `bundle` brings, written into its folder `dir`.
@@ -165,6 +175,56 @@ impl Fixture {
                 ),
             );
         }
+    }
+
+    /// The reference of the pulled bundle `name`, as a profile names it.
+    pub fn pulled_ref(name: &str) -> String {
+        format!("{PULLED_REPOSITORY}/{name}")
+    }
+
+    /// A file of the pulled bundle `bundle` (a profile, a fragment).
+    pub fn pulled_file(&mut self, bundle: &str, path: &str, text: &str) {
+        if !self.pulled.iter().any(|(n, _)| n == bundle) {
+            self.pulled.push((bundle.to_owned(), Vec::new()));
+        }
+        self.pulled
+            .iter_mut()
+            .find(|(n, _)| n == bundle)
+            .expect("just made")
+            .1
+            .push((path.to_owned(), text.to_owned()));
+    }
+
+    /// The pulled bundles' trees and the lock that names them, as `ctxloom deps pull` leaves them.
+    fn write_pulled(&self, app: &Path) {
+        if self.pulled.is_empty() {
+            return;
+        }
+        let mut lock = String::from("schema_version: 3\nbundles:\n");
+        for (name, files) in &self.pulled {
+            lock.push_str(&format!(
+                "  {}:\n    sha: {PULLED_COMMIT}\n    url: https://example.org/owner/repo\n    requested_version: branch:main\n    kind: branch\n",
+                Self::pulled_ref(name)
+            ));
+            if self.not_on_the_machine.contains(name) {
+                continue;
+            }
+            let tree = app.join(format!(
+                "cache/bundles/example.org/owner/repo/{name}/{PULLED_COMMIT}"
+            ));
+            put(
+                &tree.join("bundle.yaml"),
+                "schema_version: 4\nversion: 1.0.0\n",
+            );
+            put(
+                &tree.join(".identity"),
+                &format!("{}\n", Self::pulled_ref(name)),
+            );
+            for (path, text) in files {
+                put(&tree.join(path), text);
+            }
+        }
+        put(&app.join("lock.yaml"), &lock);
     }
 
     pub fn bundle(&mut self, name: &str) -> &mut Vec<Fragment> {
@@ -283,6 +343,7 @@ impl Fixture {
                 &format!("command: {command}\nargs: [{arg}]\n"),
             );
         }
+        self.write_pulled(&app);
         for (name, fragments) in &self.bundles {
             let dir = app.join(format!("content/bundles/v2/{name}"));
             put(

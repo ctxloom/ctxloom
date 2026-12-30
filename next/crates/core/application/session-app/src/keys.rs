@@ -4,6 +4,22 @@ use std::sync::Arc;
 
 use crate::runners::{RunnerStart, Runners};
 
+/// Whether `next` is the run that goes on, after a typed clear, in the process of `run`: the first run of the next session of the same
+/// worker. A runner says it, and the daemon makes a key for no other name than this one.
+pub fn goes_on_in_the_next_session(run: &str, next: &str) -> bool {
+    fn parts(run: &str) -> Option<(&str, u64, u64)> {
+        let (session, m) = run.rsplit_once('.')?;
+        let (worker, n) = session.rsplit_once('.')?;
+        Some((worker, n.parse().ok()?, m.parse().ok()?))
+    }
+    match (parts(run), parts(next)) {
+        (Some((worker, n, _)), Some((other, next_n, first))) => {
+            worker == other && next_n == n + 1 && first == 1
+        }
+        _ => false,
+    }
+}
+
 /// What takes back the key with which a runner attached, and the file that holds it. Asked twice, it does nothing the second time.
 pub trait TakesBack: Send + Sync {
     /// The run of a session has its key, made if there is none: the runner that is started reads it from its file.
@@ -67,3 +83,7 @@ impl std::fmt::Debug for RunKeys {
         f.write_str("RunKeys")
     }
 }
+
+#[cfg(test)]
+#[path = "keys.test.rs"]
+mod tests;

@@ -182,16 +182,29 @@ impl RunnerProcesses for DefaultRunnerProcesses {
         Ok(Verdict::Deliver)
     }
 
-    /// A session that ended with no run (its start was refused) has a key that no run's end takes back.
+    /// A session that ended with no run (its start was refused) has a key that no run's end takes back. A session that ends because the
+    /// person typed a clear names the run that goes on in the next one: that run is a run of its own, with a key of its own, made here
+    /// and only for the next session of the same worker.
     async fn session_ended(
         &self,
         event: &SessionEnded,
         _: &ReactorContext,
     ) -> Result<Outputs<RunnerProcessesSends>, Bug> {
-        self.keys
+        let keys = self
+            .keys
             .as_ref()
-            .ok_or_else(|| Bug::new("session-app-without-keys"))?
-            .take_back_session(&event.session);
+            .ok_or_else(|| Bug::new("session-app-without-keys"))?;
+        keys.take_back_session(&event.session);
+        if crate::keys::goes_on_in_the_next_session(
+            &format!("{}.1", event.session),
+            &event.run_goes_on,
+        ) {
+            keys.make(
+                worker_rules::session_of(&event.run_goes_on),
+                &event.run_goes_on,
+            )
+            .map_err(|_| Bug::new("session-app-no-key-for-the-run-that-goes-on"))?;
+        }
         Ok(Outputs::new())
     }
 

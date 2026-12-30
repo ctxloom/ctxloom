@@ -21,7 +21,9 @@ use local_dial::pinned_channel;
 use local_record::Keepalive;
 use runner_door::{angzarr_services, open, RunCaller, RunKeys, SessionGate};
 use runner_wire::{DaemonAnswers, Refusal, Who};
-use session::domain::{OpenSession, OpensAs, RecordRunEnded, RecordRunStarted, RecordRunnerGone};
+use session::domain::{
+    OpenSession, OpensAs, RecordRunEnded, RecordRunStarted, RecordRunTakenOver, RecordRunnerGone,
+};
 use test_dir::TestDir;
 use tonic::metadata::MetadataValue;
 use tonic::Code;
@@ -371,5 +373,68 @@ async fn a_fact_with_no_key_or_a_key_of_nobody_is_refused() {
         .await
         .expect_err("refused");
     assert_eq!(nobody.code(), Code::Unauthenticated);
+    end(rig).await;
+}
+
+fn taken_over(run: &str) -> RecordRunTakenOver {
+    RecordRunTakenOver {
+        run: run.to_owned(),
+        conversation: "c2".to_owned(),
+        guidance: vec![],
+        opening: Opening {
+            name: OWN.to_owned(),
+            worker: String::new(),
+            kind: Kind::OneOff,
+            role: String::new(),
+            orchestrator: String::new(),
+            orchestrator_in_container: false,
+            project: String::new(),
+            directory: String::new(),
+            own_directory: false,
+            branch: String::new(),
+        },
+        setup: Setup {
+            program: String::new(),
+            model: String::new(),
+            effort: String::new(),
+            permissions: String::new(),
+            project_gave: vec![],
+        },
+    }
+}
+
+/// A run that goes on after a typed clear tells its own session that it took over; the key of the run is the daemon's, made for that run
+/// alone.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_run_that_took_over_tells_its_own_session_so() {
+    let rig = rig().await;
+    let told = record(&rig, Some(&rig.a), fact(OWN, "t1", taken_over("call-1.1"))).await;
+    assert!(told.is_ok(), "{told:?}");
+    end(rig).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_take_over_into_another_sessions_stream_is_refused() {
+    let rig = rig().await;
+    let refused = record(
+        &rig,
+        Some(&rig.a),
+        fact(OTHER, "t2", taken_over("call-2.1")),
+    )
+    .await
+    .expect_err("refused");
+    assert_eq!(refused.code(), Code::PermissionDenied);
+    end(rig).await;
+}
+
+/// The run before has ended: its key opens nothing, the take-over included. What the new run tells, it tells with its own key.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_key_of_a_run_that_has_ended_tells_no_take_over() {
+    let rig = rig().await;
+    rig.keys.end("call-1.1");
+    let refused = record(&rig, Some(&rig.a), fact(OWN, "t3", taken_over("call-1.2")))
+        .await
+        .expect_err("refused");
+    assert_eq!(refused.code(), Code::Unauthenticated);
     end(rig).await;
 }

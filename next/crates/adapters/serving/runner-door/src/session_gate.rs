@@ -13,12 +13,12 @@ use crate::keys::{RunCaller, RunKeys};
 
 /// The type of each fact that `ToDaemon` sends to the session, and no other. Made from the messages themselves, so that a fact that is
 /// renamed is renamed here. `RecordNotSettled` is here too: a runner that cannot end the agent that was left says so of its own session
-/// (the page names it). [inferred] `RecordRunTakenOver` (to the NEW session after a typed clear) is not: it is no fact into the runner's
-/// own session.
+/// (the page names it). `RecordRunTakenOver` is one too: a run that goes on after a typed clear is a run of its own, with the key that the
+/// daemon made for it from the end of the one before, and it tells its own session that it took over.
 fn reported() -> Vec<String> {
     use session::domain::{
         RecordFirstWords, RecordMessagesSettled, RecordModelChosen, RecordNotSettled,
-        RecordRunEnded, RecordRunStarted, RecordTitle,
+        RecordRunEnded, RecordRunStarted, RecordRunTakenOver, RecordTitle,
     };
     fn url<M: DomainMessage>() -> String {
         <M::Wire as prost::Name>::type_url()
@@ -31,6 +31,7 @@ fn reported() -> Vec<String> {
         url::<RecordFirstWords>(),
         url::<RecordRunEnded>(),
         url::<RecordNotSettled>(),
+        url::<RecordRunTakenOver>(),
     ]
 }
 

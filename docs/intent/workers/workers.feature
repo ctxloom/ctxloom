@@ -27,9 +27,10 @@ Feature: Workers: who is asked for an answer, and how a person's own worker is u
       When "amber-quiet-heron" sends it "now the docs"
       And 20 minutes pass, and it has sent nothing to "amber-quiet-heron"
       Then its agent is asked for its status, as a message from ctxloom, at its next step if it is in a turn
+      And the message says "ctxloom, for amber-quiet-heron: nothing from you has reached amber-quiet-heron for 20 minutes. Send amber-quiet-heron your status with message_send: done, still working on what, or blocked by what. Then go on."
       And "amber-quiet-heron" is told nothing yet
       When 20 minutes pass again, and it has sent nothing
-      Then its agent is asked a second time
+      Then its agent is asked a second time, in the same words but for 40 minutes
       And "amber-quiet-heron" is told nothing yet
       When 20 minutes pass again, and it has sent nothing
       Then "amber-quiet-heron" is told that "brisk-copper-moth" has not answered, and <what it says>

@@ -722,15 +722,14 @@ async fn stay_attached(
     asks: Arc<GrpcAsks>,
     opened: Arc<Opened>,
     run: String,
-    clock: Arc<dyn Clock>,
     over: tokio::sync::watch::Receiver<bool>,
 ) {
     while !*over.borrow() {
         let _ = asks.attach(opened.routes(&run)).await;
-        let now = clock.now();
-        let again = now.checked_add(ATTACH_AGAIN).unwrap_or(now);
+        // The machine's own time, not ctxloom's clock: how soon a runner knocks again at a daemon that is away is no time of the domain,
+        // and a clock that a test holds must not hold it.
         tokio::select! {
-            () = clock.sleep_until(again) => {}
+            () = tokio::time::sleep(ATTACH_AGAIN) => {}
             () = wait_for_true(over.clone()) => {}
         }
     }
@@ -1253,7 +1252,6 @@ async fn between(
             Arc::clone(asks),
             Arc::clone(opened),
             params.run.clone(),
-            Arc::clone(&host.seams.clock),
             over_rx,
         ))
     });

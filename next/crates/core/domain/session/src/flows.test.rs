@@ -908,6 +908,10 @@ fn person(f: impl Fn(&DefaultWorker, Timestamp) -> Vec<w::WorkerEvent> + 'static
 }
 
 fn open_child(message: bool) -> Msg {
+    open_child_titled(message, "")
+}
+
+fn open_child_titled(message: bool, title: &'static str) -> Msg {
     person(move |d, now| {
         d.open(
             &w::OpenWorker {
@@ -917,7 +921,7 @@ fn open_child(message: bool) -> Msg {
                 orchestrator: BOSS.into(),
                 orchestrator_in_container: false,
                 project: "/work".into(),
-                title: String::new(),
+                title: title.to_owned(),
                 message: message_with_wake("task"),
                 has_message: message,
                 directory: "/work/wt".into(),
@@ -2526,12 +2530,13 @@ fn a_clear_ends_the_title_of_the_session_and_the_next_has_its_own() {
     let second = run_name(2, 1);
     Scenario {
         name: "title after a clear",
-        stages: after_up(vec![
+        stages: vec![
+            stage(vec![open_child_titled(true, "opened")]),
             stage(vec![turn_started(&first, &["task"]), retitle(1, "mine")]),
             stage(vec![clear_cmd(), send("m2", BOSS)]),
             stage(vec![turn_ended(&first, x::TurnHow::Completed)]),
             stage(vec![program_title(&second, "second")]),
-        ]),
+        ],
         check: title_after_a_clear,
     }
     .play_in(titles_by(true, false, ModelSays::Silent), WALKS);

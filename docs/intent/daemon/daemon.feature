@@ -34,7 +34,7 @@ Feature: The record, from one build of ctxloom to the next
       Given a newer build of ctxloom has recorded Alice's own worker "amber-quiet-heron", which has answered "check the tests"
       And an older build has refused that record
       When Alice runs "ctxloom worker resume amber-quiet-heron" with the newer build
-      Then the agent of "amber-quiet-heron" goes on in the same conversation
+      Then the agent of "amber-quiet-heron" goes on in the same session
 
   @DAEMON-STORE-002 @pending
   Rule: A newer build of ctxloom reads what an older one recorded, and goes on with it.
@@ -49,5 +49,5 @@ Feature: The record, from one build of ctxloom to the next
       When ctxloom is replaced by a newer build
       Then "ctxloom worker list" shows "amber-quiet-heron"
       When Alice runs "ctxloom worker resume amber-quiet-heron"
-      Then the agent of "amber-quiet-heron" goes on in the same conversation
+      Then the agent of "amber-quiet-heron" goes on in the same session
       And "now the docs" was received once

@@ -9,17 +9,25 @@ mod error;
 #[cfg(feature = "test-support")]
 pub mod fakes;
 mod types;
+mod way_out;
 
 use std::collections::BTreeSet;
 use std::net::Ipv4Addr;
 use std::sync::Arc;
+use std::time::Duration;
 
+pub use container_rules::way_out::{answer, Answer, Cidr, Sites};
 pub use container_rules::{Runtime, RuntimeFacts};
-pub use error::{diagnostic_samples, RuntimeError, EN_US};
+pub use error::{diagnostic_samples, ProxyError, RuntimeError, EN_US};
 pub use types::{
-    BoxNetwork, BoxOutcome, BoxRun, BuildContext, Claim, Containerfile, DevcontainerFile,
-    ImageBuild, ImageFacts, Kind, Labelled, NetworkFacts, NetworkMake, LABEL_IMAGE, LABEL_OWNER,
-    LABEL_PROGRAM, LABEL_VERSION,
+    BoxNetwork, BoxOutcome, BoxRun, BuildContext, Claim, Connection, Containerfile,
+    DevcontainerFile, ImageBuild, ImageFacts, Kind, Labelled, NetworkFacts, NetworkMake, Outcome,
+    ServiceBox, ServiceNetwork, LABEL_IMAGE, LABEL_OWNER, LABEL_PROGRAM, LABEL_PROXY,
+    LABEL_PROXY_SHA256, LABEL_VERSION,
+};
+pub use way_out::{
+    ArchiveMember, Fetched, Limits, Placed, PlanFile, Proxies, ProxyAdapter, ProxyNeeds, ProxyPlan,
+    ReleasePin, Weakening,
 };
 
 /// The runtimes that are installed on the machine.
@@ -63,6 +71,22 @@ pub trait ContainerRuntime: Send + Sync {
     /// The network that a box without a network of its own is on: the runtime's default.
     fn default_network(&self) -> Result<NetworkFacts, RuntimeError>;
 
+    /// A box that stays: made, joined to each of its networks, and started. It is not removed when it ends: [`ContainerRuntime::remove`]
+    /// does that.
+    fn start_service(&self, service: &ServiceBox) -> Result<(), RuntimeError>;
+
+    /// Whether the box `name` has said `mark` in its log within `within`: false when it has not (it ended, or the time is out).
+    fn wait_logged(&self, name: &str, mark: &str, within: Duration) -> Result<bool, RuntimeError>;
+
+    /// Everything that the box `name` has said, both streams, in the order that it was said.
+    fn logs(&self, name: &str) -> Result<String, RuntimeError>;
+
+    /// Ends the box `name` at once, without removing it.
+    fn kill(&self, name: &str) -> Result<(), RuntimeError>;
+
+    /// The ranges (`a.b.c.d/n`) of every network that the runtime has, ctxloom's or not: what a new range must not overlap.
+    fn subnets_in_use(&self) -> Result<Vec<String>, RuntimeError>;
+
     /// The containers and networks that carry the label `label`, whatever its value.
     fn labelled(&self, label: &str) -> Result<Vec<Labelled>, RuntimeError>;
 
@@ -92,6 +116,32 @@ pub trait ProjectFiles: Send + Sync {
 pub trait MachineAddresses: Send + Sync {
     /// Every IPv4 address of the machine's network cards but the loopback's.
     fn ipv4(&self) -> Result<Vec<Ipv4Addr>, RuntimeError>;
+    /// The ranges (`a.b.c.d/n`) that the machine's routes lead to: what a new network's range must not overlap. None where they cannot be read.
+    fn routes(&self) -> Result<Vec<String>, RuntimeError> {
+        Ok(Vec::new())
+    }
+}
+
+/// The files that a run's proxy is given, made for it in a directory that only its box sees.
+pub trait RunFiles: Send + Sync {
+    /// Writes `files` into a new directory of the owner `owner`, readable by the box and by nobody that may write it, and reads each back.
+    fn put(&self, owner: &str, files: &[PlanFile]) -> Result<Placed, RuntimeError>;
+    /// Removes a directory that [`RunFiles::put`] made.
+    fn drop_dir(&self, dir: &std::path::Path) -> Result<(), RuntimeError>;
+}
+
+/// The program of a proxy, from where its makers released it.
+pub trait Releases: Send + Sync {
+    /// Fetches the archive of `pin`, compares its checksum and each member's with the pin's, and puts the members and `containerfile`
+    /// into a new directory. A file that is not the pinned one is refused: nothing of it is kept.
+    fn fetch(&self, pin: &ReleasePin, containerfile: &str) -> Result<Fetched, ProxyError>;
+}
+
+/// Where the connections of a run are kept, for the person to read.
+pub trait ConnectionRecords: Send + Sync {
+    /// Adds `connections` to the record of the run `run` and `worker`; one that the record holds already (by its id) is replaced, for a
+    /// connection is first seen open and later closed.
+    fn keep(&self, run: &str, connections: &[Connection]) -> Result<(), RuntimeError>;
 }
 
 /// A service of the check's own, on every address of the machine, which says what was said to it.

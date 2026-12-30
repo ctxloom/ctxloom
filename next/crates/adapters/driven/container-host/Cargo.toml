@@ -16,6 +16,7 @@ os.workspace = true
 process-env.workspace = true
 run-within.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]

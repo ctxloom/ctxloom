@@ -115,6 +115,8 @@ fn a_closed_network_is_internal_and_each_runtime_takes_its_own_address_away_its_
         name: "n1".into(),
         labels: vec![("io.ctxloom.next.owner".into(), "o1".into())],
         walled: true,
+        subnet: None,
+        outward: false,
     };
     let docker = network_create(Runtime::Docker, &make);
     assert!(has(&docker, "--internal"));
@@ -221,6 +223,8 @@ fn a_network_without_the_wall_is_still_internal_and_keeps_the_runtimes_own_addre
         name: "n2".into(),
         labels: vec![],
         walled: false,
+        subnet: None,
+        outward: false,
     };
     for runtime in Runtime::PREFERENCE {
         let args = network_create(runtime, &make);
@@ -230,4 +234,161 @@ fn a_network_without_the_wall_is_still_internal_and_keeps_the_runtimes_own_addre
             "{args:?}"
         );
     }
+}
+
+fn a_service() -> container_ports::ServiceBox {
+    container_ports::ServiceBox {
+        name: "ctxloom-next-o1-proxy".into(),
+        image: "sha256:feed".into(),
+        labels: vec![("io.ctxloom.next.owner".into(), "o1".into())],
+        networks: vec![
+            container_ports::ServiceNetwork {
+                name: "closed".into(),
+                ip: Some("10.231.7.18".parse().unwrap()),
+            },
+            container_ports::ServiceNetwork {
+                name: "outward".into(),
+                ip: None,
+            },
+        ],
+        read_only: vec![("/run/files/1".into(), "/etc/smokescreen".into())],
+        command: vec![
+            "--config-file".into(),
+            "/etc/smokescreen/config.yaml".into(),
+        ],
+        memory_mb: 256,
+        cpus: 1,
+        pids: 256,
+        host_name: false,
+    }
+}
+
+#[test]
+fn a_service_is_made_with_the_wall_of_every_box_an_empty_environment_and_one_folder_read_only() {
+    for runtime in Runtime::PREFERENCE {
+        let commands = service_commands(runtime, &a_service());
+        let create = &commands[0];
+        assert_eq!(&create[..2], ["create", "--name"], "{create:?}");
+        for kept in [
+            "--cap-drop=ALL",
+            "--security-opt=no-new-privileges",
+            "--read-only",
+            "--memory=256m",
+            "--cpus=1",
+            "--pids-limit=256",
+            "--sysctl=net.ipv6.conf.all.disable_ipv6=1",
+            "--volume=/run/files/1:/etc/smokescreen:ro",
+        ] {
+            assert!(has(create, kept), "{runtime:?} lacks {kept}: {create:?}");
+        }
+        assert!(
+            !create.iter().any(|a| a.starts_with("--env")
+                || a == "-e"
+                || a.starts_with("--privileged")
+                || a.starts_with("--publish")
+                || a == "-p"),
+            "{create:?}"
+        );
+        // The image, then what it is asked to do, last.
+        let image = create.iter().position(|a| a == "sha256:feed").unwrap();
+        assert_eq!(
+            &create[image + 1..],
+            ["--config-file", "/etc/smokescreen/config.yaml"]
+        );
+        assert_eq!(
+            commands.last().unwrap(),
+            &["start", "ctxloom-next-o1-proxy"]
+        );
+    }
+}
+
+#[test]
+fn podman_names_each_network_in_the_one_call_and_docker_joins_the_others_before_the_start() {
+    let podman = service_commands(Runtime::Podman, &a_service());
+    assert_eq!(podman.len(), 2, "{podman:?}");
+    assert!(
+        has(&podman[0], "--network=closed:ip=10.231.7.18"),
+        "{:?}",
+        podman[0]
+    );
+    assert!(has(&podman[0], "--network=outward"), "{:?}", podman[0]);
+    assert!(has(&podman[0], "--userns=keep-id"));
+
+    let docker = service_commands(Runtime::Docker, &a_service());
+    assert_eq!(docker.len(), 3, "{docker:?}");
+    assert!(has(&docker[0], "--network=closed"), "{:?}", docker[0]);
+    assert!(has(&docker[0], "--ip=10.231.7.18"), "{:?}", docker[0]);
+    assert!(!has(&docker[0], "--network=outward"));
+    assert_eq!(
+        docker[1],
+        ["network", "connect", "outward", "ctxloom-next-o1-proxy"]
+    );
+    assert!(!has(&docker[0], "--userns=keep-id"));
+}
+
+#[test]
+fn a_service_gets_the_runtimes_name_for_the_machine_only_when_it_is_asked_to() {
+    let mut service = a_service();
+    assert!(!service_commands(Runtime::Docker, &service)[0]
+        .iter()
+        .any(|a| a.starts_with("--add-host")));
+    service.host_name = true;
+    assert!(has(
+        &service_commands(Runtime::Docker, &service)[0],
+        "--add-host=host.docker.internal:host-gateway"
+    ));
+}
+
+#[test]
+fn a_network_with_a_range_and_one_that_leads_out() {
+    let make = NetworkMake {
+        name: "n1".into(),
+        labels: vec![("io.ctxloom.next.owner".into(), "o1".into())],
+        walled: true,
+        subnet: Some("10.231.7.0/28".into()),
+        outward: false,
+    };
+    for runtime in Runtime::PREFERENCE {
+        let closed = network_create(runtime, &make);
+        assert!(has(&closed, "--internal"), "{closed:?}");
+        let at = closed
+            .iter()
+            .position(|a| a == "--subnet")
+            .expect("a range");
+        assert_eq!(closed[at + 1], "10.231.7.0/28");
+        assert_eq!(closed.last().unwrap(), "n1");
+
+        let out = network_create(
+            runtime,
+            &NetworkMake {
+                walled: false,
+                outward: true,
+                ..make.clone()
+            },
+        );
+        assert!(!has(&out, "--internal"), "{out:?}");
+        assert!(!has(&out, "--disable-dns"), "{out:?}");
+        assert!(!out.iter().any(|a| a.contains("gateway_mode")), "{out:?}");
+        assert!(has(&out, "--subnet"));
+    }
+}
+
+#[test]
+fn what_is_asked_of_a_box_that_stays() {
+    assert_eq!(logs("b1"), ["logs", "b1"]);
+    assert_eq!(kill("b1"), ["kill", "b1"]);
+    assert_eq!(networks_all(), ["network", "ls", "--quiet"]);
+}
+
+#[test]
+fn a_container_is_looked_at_by_its_id_field_which_both_runtimes_have_podman_has_no_id_field_for_a_running_one(
+) {
+    // Found against a running container: podman's `{{.Id}}` is no field there, `{{.ID}}` is one on both runtimes.
+    let args = inspect_container("c1");
+    let format = args
+        .iter()
+        .find(|a| a.contains("labels"))
+        .expect("a format");
+    assert!(format.contains("{{json .ID}}"), "{format}");
+    assert!(!format.contains(".Id"), "{format}");
 }

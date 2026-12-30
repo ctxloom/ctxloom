@@ -45,6 +45,7 @@ fn rig(runtimes: FakeRuntimes) -> Rig {
             "81.2.69.142".parse().unwrap(),
         ])),
         beacons: Arc::new(beacons),
+        way: crate::stand_in::way().0,
     };
     Rig {
         runtimes,
@@ -399,4 +400,209 @@ fn what_a_killed_check_left_is_cleared_before_a_new_one_begins() {
     let report = rig.containers.check(None).unwrap();
     assert_eq!(report.cleared, 1);
     assert_eq!(podman.state().calls[0], "remove");
+}
+
+// ---- The way out ----
+
+/// How many names of the machine are asked of the proxy: two addresses in six forms, the eight fixed names and the runtime's own.
+const NAMES: usize = 21;
+
+/// The proxy's image is there, and its box says that it is ready.
+fn the_proxy_image(runtime: &FakeRuntime) {
+    runtime.state().ready = true;
+    runtime.state().images.push(ImageFacts {
+        id: "sha256:feed".to_owned(),
+        size: 1,
+        created: "2026-12-30T00:00:00Z".to_owned(),
+        tags: vec!["ctxloom-next-proxy-stand-in:0.1".to_owned()],
+        labels: [
+            (
+                container_ports::LABEL_PROXY.to_owned(),
+                "stand-in".to_owned(),
+            ),
+            (
+                container_ports::LABEL_PROXY_SHA256.to_owned(),
+                crate::stand_in::PROGRAM_SHA.to_owned(),
+            ),
+        ]
+        .into_iter()
+        .collect(),
+    });
+}
+
+/// Boxes of the way's attempts: `through` says which of the attempts get through, for the run of the wall (`p`) and for the control (`c`).
+fn boxes_asking_the_proxy(
+    ears: &Ears,
+    through: impl Fn(&str, usize) -> bool + Send + 'static,
+) -> OnBox {
+    let ears = Arc::clone(ears);
+    Box::new(move |run| {
+        // The wall's own attempts: through on the runtime's default network alone, as a wall that holds lets them.
+        if run.network == BoxNetwork::Default {
+            ears.lock().unwrap().extend(words_of(run));
+        }
+        if let Some(prefix) = run.name.rsplit_once("-via-").map(|(_, p)| p.to_owned()) {
+            let script = run.command.last().cloned().unwrap_or_default();
+            assert_eq!(script.matches("( ask ").count(), NAMES);
+            for index in (0..NAMES).filter(|i| through(&prefix, *i)) {
+                ears.lock().unwrap().insert(format!("{prefix}{index}"));
+            }
+        }
+        Ok(BoxOutcome {
+            exit: Some(0),
+            stdout: String::new(),
+            stderr: String::new(),
+        })
+    })
+}
+
+fn way_of(report: &CheckReport) -> &WayTried {
+    report.runtimes[0].way.as_ref().expect("the way was tried")
+}
+
+#[test]
+fn a_way_out_that_refuses_what_the_control_reaches_holds_and_is_removed_after_each_run() {
+    let (rig, podman) = runtime_with_image();
+    the_proxy_image(&podman);
+    podman.state().on_box = Some(boxes_asking_the_proxy(&rig.ears, |prefix, _| prefix == "c"));
+    let report = rig.containers.check(None).unwrap();
+
+    assert!(report.holds());
+    let WayTried::Verdict {
+        proxy,
+        version,
+        verdict,
+        names,
+    } = way_of(&report)
+    else {
+        panic!("{:?}", report.runtimes[0].way);
+    };
+    assert_eq!(
+        (proxy.as_str(), version.as_str(), *names),
+        ("stand-in", "0.1", NAMES)
+    );
+    assert_eq!(
+        *verdict,
+        Verdict::Holds {
+            refused: NAMES,
+            unjudged: vec![]
+        }
+    );
+
+    let state = podman.state();
+    // The wall's own box and its two ways, with the control's: each with its proxy and both networks taken away.
+    let via: Vec<&str> = state
+        .boxes
+        .iter()
+        .map(|b| b.name.as_str())
+        .filter(|n| n.contains("-via-"))
+        .collect();
+    assert_eq!(via.len(), 2);
+    assert!(
+        via[0].ends_with("-via-p") && via[1].ends_with("-via-c"),
+        "{via:?}"
+    );
+    assert_eq!(state.services.len(), 2);
+    assert!(state.services[0].host_name && state.services[1].host_name);
+    let proxies_removed = state
+        .removed
+        .iter()
+        .filter(|t| t.name.ends_with("-proxy"))
+        .count();
+    assert_eq!(proxies_removed, 2);
+    // The box of the attempts is on the closed network of its run.
+    assert!(
+        matches!(&state.boxes.iter().find(|b| b.name.ends_with("-via-p")).unwrap().network, BoxNetwork::Closed(n) if n.ends_with("-in"))
+    );
+}
+
+#[test]
+fn a_name_of_the_machine_that_gets_through_the_proxy_is_named_and_the_check_fails() {
+    let (rig, podman) = runtime_with_image();
+    the_proxy_image(&podman);
+    podman.state().on_box = Some(boxes_asking_the_proxy(&rig.ears, |_, index| index != 5));
+    let report = rig.containers.check(None).unwrap();
+
+    assert!(!report.holds());
+    let WayTried::Verdict {
+        verdict: Verdict::DoesNotHold { reached },
+        ..
+    } = way_of(&report)
+    else {
+        panic!("{:?}", report.runtimes[0].way);
+    };
+    assert_eq!(reached.len(), NAMES - 1);
+    assert!(reached.iter().all(|a| a.kind == AttemptKind::ProxiedName));
+}
+
+#[test]
+fn a_control_that_reaches_nothing_means_the_check_of_the_way_proves_nothing() {
+    let (rig, podman) = runtime_with_image();
+    the_proxy_image(&podman);
+    podman.state().on_box = Some(boxes_asking_the_proxy(&rig.ears, |_, _| false));
+    let report = rig.containers.check(None).unwrap();
+    assert!(!report.holds());
+    assert!(matches!(
+        way_of(&report),
+        WayTried::Verdict {
+            verdict: Verdict::ProvesNothing { .. },
+            ..
+        }
+    ));
+}
+
+#[test]
+fn what_the_control_could_not_reach_is_unjudged_and_not_counted_as_refused() {
+    let (rig, podman) = runtime_with_image();
+    the_proxy_image(&podman);
+    // The control reaches all but the first three names (which no proxy can reach), the wall none.
+    podman.state().on_box = Some(boxes_asking_the_proxy(&rig.ears, |prefix, index| {
+        prefix == "c" && index >= 3
+    }));
+    let report = rig.containers.check(None).unwrap();
+    let WayTried::Verdict {
+        verdict: Verdict::Holds { refused, unjudged },
+        ..
+    } = way_of(&report)
+    else {
+        panic!("{:?}", report.runtimes[0].way);
+    };
+    assert_eq!((*refused, unjudged.len()), (NAMES - 3, 3));
+}
+
+#[test]
+fn a_machine_without_the_proxys_image_has_the_way_not_tried_and_says_what_to_run() {
+    let (rig, podman) = runtime_with_image();
+    podman.state().on_box = Some(boxes_that_reach(&rig.ears, |net| {
+        *net == BoxNetwork::Default
+    }));
+    podman.state().closed_gateway = Some("10.99.0.1".parse().unwrap());
+    let report = rig.containers.check(None).unwrap();
+    assert_eq!(
+        way_of(&report),
+        &WayTried::NotTried(container_ports::ProxyError::ProgramMissing {
+            proxy: "stand-in".into(),
+            command: "ctxloom-next container build --proxy".into()
+        })
+    );
+    assert!(report.holds(), "the wall holds; the way is not tried yet");
+    assert!(podman
+        .state()
+        .boxes
+        .iter()
+        .all(|b| !b.name.contains("-via-")));
+}
+
+#[test]
+fn a_way_that_cannot_be_made_is_a_failure_and_containers_are_not_said_to_hold() {
+    let (rig, podman) = runtime_with_image();
+    the_proxy_image(&podman);
+    podman.state().ready = false;
+    podman.state().on_box = Some(boxes_asking_the_proxy(&rig.ears, |prefix, _| prefix == "c"));
+    let report = rig.containers.check(None).unwrap();
+    assert!(matches!(
+        way_of(&report),
+        WayTried::Failed(WayFailure::App(AppError::WayDidNotStart { .. }))
+    ));
+    assert!(!report.holds());
 }

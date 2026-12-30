@@ -8,3 +8,7 @@ container-rules-devcontainer-unreadable = the project's dev container cannot be 
 container-rules-devcontainer-services = the project's dev container is made of services ({ $found }), which ctxloom does not take: only a Dockerfile or the name of an image is; build ctxloom's own image instead, with the option --ctxloom-image
 container-rules-devcontainer-no-image = the project's dev container names neither a Dockerfile nor an image (it has { $found }), so its tools would be missing without a word; name a Dockerfile or an image in it, or build ctxloom's own image with the option --ctxloom-image
 container-rules-devcontainer-outside = the file { $path } of the project's dev container lies outside the project, and is not taken
+container-rules-site-invalid = "{ $site }" is no name of a site for the way out; write a name such as crates.io, or *.crates.io for every site below it, without a scheme, a port or a path
+container-rules-sites-empty = the list of sites for the way out names none; name the sites that an agent may reach, or leave the list out to open the whole internet
+container-rules-no-free-range = no two free ranges are left in 10.231.0.0/16 for the networks of a run: networks of the runtimes or routes of the machine use them all
+container-rules-address-invalid = "{ $text }" is no IPv4 address; name the public address of the machine's router as four numbers, such as 203.0.113.9

@@ -12,6 +12,7 @@ coded-diagnostic.workspace = true
 container-ports.workspace = true
 container-rules.workspace = true
 sha2.workspace = true
+serde_json.workspace = true
 
 [dev-dependencies]
 container-ports = { workspace = true, features = ["test-support"] }

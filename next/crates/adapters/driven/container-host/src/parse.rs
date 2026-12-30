@@ -85,6 +85,27 @@ pub fn network(text: &str) -> Result<NetworkFacts, String> {
     })
 }
 
+/// Every IPv4 range of every network in `text`, the answer of `network inspect` of several: what a new range must not overlap.
+pub fn subnets(text: &str) -> Result<Vec<String>, String> {
+    let list: Vec<Value> = serde_json::from_str(text).map_err(|e| e.to_string())?;
+    let mut found = Vec::new();
+    for network in &list {
+        // Docker: IPAM.Config[].Subnet; podman: subnets[].subnet.
+        let docker = network.pointer("/IPAM/Config").and_then(Value::as_array);
+        let podman = network.get("subnets").and_then(Value::as_array);
+        for range in docker.into_iter().chain(podman).flatten() {
+            let subnet = range
+                .get("Subnet")
+                .or_else(|| range.get("subnet"))
+                .and_then(Value::as_str);
+            if let Some(subnet) = subnet.filter(|s| !s.contains(':')) {
+                found.push(subnet.to_owned());
+            }
+        }
+    }
+    Ok(found)
+}
+
 /// The first address of an IPv4 range given as `a.b.c.d/n`: where a runtime has its own address in it.
 fn first_address(subnet: &str) -> Option<Ipv4Addr> {
     let (base, bits) = subnet.split_once('/')?;

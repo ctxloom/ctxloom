@@ -1,12 +1,37 @@
 //! The machine's own addresses, as its network cards have them.
 
 use std::net::Ipv4Addr;
+use std::path::Path;
+use std::sync::Arc;
 
 use container_ports::{MachineAddresses, RuntimeError};
+use file_system::Fs;
 
-pub struct HostAddresses;
+use crate::routes;
+
+/// Where the kernel lists the routes of the machine.
+const ROUTES: &str = "/proc/net/route";
+
+pub struct HostAddresses {
+    fs: Arc<dyn Fs>,
+}
+
+impl HostAddresses {
+    pub fn new(fs: Arc<dyn Fs>) -> HostAddresses {
+        HostAddresses { fs }
+    }
+}
 
 impl MachineAddresses for HostAddresses {
+    fn routes(&self) -> Result<Vec<String>, RuntimeError> {
+        // Where there is no such file (not a Linux), there is no route to read, and none is left out.
+        Ok(self
+            .fs
+            .read_to_string(Path::new(ROUTES))
+            .map(|text| routes::ranges(&text))
+            .unwrap_or_default())
+    }
+
     fn ipv4(&self) -> Result<Vec<Ipv4Addr>, RuntimeError> {
         let mut cards: *mut libc::ifaddrs = std::ptr::null_mut();
         // SAFETY: `getifaddrs` fills `cards` with a list that it owns, which `freeifaddrs` below gives back; nothing else holds it.

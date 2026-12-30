@@ -82,3 +82,13 @@ fn a_thing_with_no_labels_has_none() {
         .labels
         .is_empty());
 }
+
+#[test]
+fn every_range_of_a_docker_or_a_podman_network_is_read_and_a_range_of_ipv6_is_left_out() {
+    let docker = r#"[{"IPAM": {"Config": [{"Subnet": "172.17.0.0/16", "Gateway": "172.17.0.1"}, {"Subnet": "fd00::/64"}]}},
+        {"IPAM": {"Config": null}}]"#;
+    assert_eq!(subnets(docker).unwrap(), vec!["172.17.0.0/16"]);
+    let podman = r#"[{"subnets": [{"subnet": "10.89.0.0/24", "gateway": "10.89.0.1"}, {"subnet": "fd01::/64"}]}]"#;
+    assert_eq!(subnets(podman).unwrap(), vec!["10.89.0.0/24"]);
+    assert!(subnets("nonsense").is_err());
+}

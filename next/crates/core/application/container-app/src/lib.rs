@@ -14,6 +14,9 @@ mod build;
 mod check;
 mod error;
 mod leftovers;
+#[cfg(test)]
+mod stand_in;
+mod way_out;
 
 use std::sync::Arc;
 
@@ -24,9 +27,12 @@ use container_ports::{
 use container_rules::choose;
 
 pub use build::{BaseSource, BuildReport, BuildRequest, BuiltImage, ImageProgram};
-pub use check::{CheckReport, RuntimeCheck, Tried};
+pub use check::{CheckReport, RuntimeCheck, Tried, WayTried};
 pub use container_rules::wall::{Attempt, Verdict};
 pub use error::{boxed, diagnostic_samples, AppError, Failure, EN_US};
+pub use way_out::{
+    proxy_image, BuiltProxy, Way, WayFailure, WayPorts, WaySettings, WaySpec, PROXY_PORT,
+};
 
 /// The commands, over the ports that they need.
 pub struct Containers {
@@ -35,6 +41,8 @@ pub struct Containers {
     pub project: Arc<dyn ProjectFiles>,
     pub addresses: Arc<dyn MachineAddresses>,
     pub beacons: Arc<dyn Beacons>,
+    /// What the way out is made with.
+    pub way: WayPorts,
 }
 
 impl Containers {

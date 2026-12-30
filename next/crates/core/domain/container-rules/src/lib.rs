@@ -5,6 +5,7 @@ pub mod devcontainer;
 mod error;
 mod runtime;
 pub mod wall;
+pub mod way_out;
 
 pub use error::{diagnostic_samples, RulesError, EN_US};
 pub use runtime::{choose, Runtime, RuntimeFacts};

@@ -43,7 +43,20 @@ State is not in a message. It is what has added up: `state = fold(events so far)
 - **Play it in time** before it is approved: repeated, in swapped order between two streams, killed after each step, late by hours. Within one stream order holds; between two it does not.
 - Text can stand in an event. A secret never does.
 
-## 4. Plan it and show how it flows
+## 4. Few events, kept close
+Start from the decisions, not from what happens. List what the domain decides; keep the events that change one of those decisions. The rest is somebody else's, or nobody's.
+
+- **An event stays in the smallest place where it matters:** the domain it is about. Inside, a domain may take many small steps; outside, nobody hears of them.
+- **It crosses into another domain only if that one then decides differently.** Ask: "what would it do otherwise without this?" No answer, no crossing.
+- **Wanting to show it is no reason to send it.** The projector follows the domain where it happened, also one in another process. A domain that records something only to pass it on or to have it shown is a relay: take it out.
+- **An answer goes straight to who asked,** and not through the domains in between.
+- **Report outcomes, not progress.** Process started, connected, agent started: if the other side does the same with all three, it is one event, RunStarted.
+- **One reaction, one event.** Split only when a consumer does something else with each part. A wish and its result are two when the work between them is outside and can fail or be killed.
+- **Whoever can check it, gets it.** If the target can tell whether the sender may, the command goes there, not first to the sender's own aggregate.
+
+Go through a finished page once more just to delete: for each event, name the decision it changes, the consumer it sets going, or the list that shows it, *in its own domain*. Example: `session` went from 33 events to 23 when it stopped passing on what the agent does.
+
+## 5. Plan it and show how it flows
 A domain's page has all of these, in this order:
 
 1. what it decides, and what it holds in mind

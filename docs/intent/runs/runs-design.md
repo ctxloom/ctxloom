@@ -105,7 +105,7 @@ One life of the agent. Its aggregate lives in the runner, in the worker's run st
 | **RecordConversationShortened** | the agent's program: a compaction or a typed clear | which guidance it lost, by content id | ConversationShortened, MessageHandedOver? |
 | **RecordTitle** | the agent's program, if it makes titles | title | TitleMade |
 | **RecordLimitReached** | the agent's program, one that waits out a limit by itself | until when | LimitReached |
-| **RecordAskAnswered** | session (policy) | call, option | AskEnded; nothing if it is over |
+| **RecordAskAnswered** | the person's door, from what the inbox shows | call, option, who | AskEnded; nothing if it is over, and the door says how it ended |
 | **RecordAskOverdue** | the runner's own timer | call | AskEnded, as declined; nothing if it is over |
 | **RecordRunEnded** | reactor `stop`; the runner, when the program has exited, when a person typed a clear, or when it settles a lost run | how, code or signal; after a typed clear the run that goes on | AskEnded*, RunEnded |
 
@@ -119,19 +119,19 @@ One life of the agent. Its aggregate lives in the runner, in the worker's run st
 | **MessageHandedOver** | the message or guidance, whole, how it is given, and the hook's call, if one asked. The intent, before the agent is given anything | the one on its way; off what waits | `feed` |
 | **MessageGiven** | nothing | none is on its way. A message: handed over and not answered; guidance: the conversation holds it | |
 | **MessageNotTaken** | why: refused, or it cannot be told | back among what waits; it is offered at the next prompt, and `feed` first asks whether the conversation holds it | |
-| **TurnStarted** | turn, ids it took, what the person typed | a turn runs | session |
+| **TurnStarted** | turn, ids it took, what the person typed | a turn runs | projectors |
 | **TurnEnded** | turn, how, the ids it settles, text, whether it goes on | no turn runs, unless it goes on. *Completed or interrupted:* settles every id handed over since the last turn that did not go on. *Cut, or stopped by a limit:* settles none; they stay handed over and not answered. **Not** the text | session |
 | **ConversationShortened** | guidance that is lost, by content id | the conversation holds it no more: what the start had goes among what waits | |
 | **TitleMade** | title | | session |
 | **MessageSent** | to whom, id, text, urgency | | worker |
-| **LimitReached** | until when | | session |
-| **StopAsked** | nothing | nothing is handed over any more; what is not answered was cut on purpose | `stop`; session |
-| **ClearAsked** | nothing | nothing is handed over any more; the end is a clear | session |
+| **LimitReached** | until when | | projectors |
+| **StopAsked** | nothing | nothing is handed over any more; what is not answered was cut on purpose | `stop`; projectors |
+| **ClearAsked** | nothing | nothing is handed over any more; the end is a clear | projectors |
 | **EndAsked** | why, until when a limit holds | nothing is handed over any more; ends when the turn has | |
 | **EndBegun** | why: cleared, a limit, a new version, a way out that is gone, a one-off request that is answered | the agent is being ended | `stop` |
-| **AskRaised** | call, tool, input, options, when, until when | an open ask, without its input | session |
-| **AskEnded** | call, how, option | keeps how, for a call that is repeated | the program that waits at the runner's door; session |
-| **RunEnded** | how, code or signal, until when a limit holds, which server differs; the run that goes on after a typed clear; for the session: ids handed over and not answered, whether they were cut on purpose, and the one that was on its way, which no agent has seen for certain | over: every later command is refused | session |
+| **AskRaised** | call, tool, input, options, when, until when | an open ask, without its input | projectors |
+| **AskEnded** | call, how, option | keeps how, for a call that is repeated | the program that waits at the runner's door; projectors |
+| **RunEnded** | how, code or signal, until when a limit holds, which server differs; the run that goes on after a typed clear; for the session: ids handed over and not answered, whether they were cut on purpose, and the one that was on its way, which no agent has seen for certain; whether a turn was completed in it, and whether one was cut | over: every later command is refused | session |
 
 An event that is sent on also names its run, since the policy sees nothing else; the name holds worker and session (`brisk-copper-moth.2.1`). What can be given at once is recorded once, as MessageHandedOver; only what had to wait has its text twice, because `feed` acts on that one event. **Guidance goes the same way as a message**: handed over, then given; a hook is one of the ways.
 
@@ -141,19 +141,17 @@ One policy of the runner, `ToDaemon`, follows `run`: one and not two, so that a 
 | Event | becomes | in |
 |---|---|---|
 | RunBegun, if it took over after a typed clear | fact RecordRunTakenOver, with all that a session opens with | the new session |
-| RunPrepared, if the conversation holds answered messages | fact RecordMessagesHeld | session |
-| AgentStarted | fact RecordAgentStarted | session |
-| TurnStarted, TurnEnded | fact RecordTurnStarted, RecordTurnEnded | session |
+| AgentStarted | fact RecordRunStarted | session |
+| RunPrepared and TurnEnded, if they settle messages | fact RecordMessagesSettled | session |
 | TitleMade | fact RecordTitle | session |
-| LimitReached | fact RecordLimitReached | session |
-| StopAsked, ClearAsked | fact RecordStopTaken, RecordClearTaken | session |
-| AskRaised, AskEnded | fact RecordAsked, RecordAskEnded | session |
 | RunEnded | fact RecordRunEnded | session |
 | MessageSent | command SendMessage; who is out of reach is no refusal there, so the worker tells its agent | worker |
 
+**Nothing is sent only to be shown.** The projectors of the daemon (`worker-list`, `transcript`, `inbox`) follow `run` themselves, over the connection that the runner opened: turns, limits, asks, titles, stops. The run's coordinator delivers to them and keeps their position, so what a daemon that was away has missed comes later, and a runner that settles delivers the rest.
+
 So a report that a child sends while the daemon is away is on record with its runner and arrives later. The other tools (opening, stopping, clearing or closing a child, asking the person) need an answer from the daemon and are refused while it is away.
 
-Not sent on: MessagePosted, MessageHandedOver, MessageGiven, MessageNotTaken, ConversationShortened, EndAsked, EndBegun. Nobody in the daemon decides on them.
+All other events change a decision of the run alone, and stay here.
 
 ### Its reactors
 Each acts only in the process that began the run, so a repeat never feeds an agent.

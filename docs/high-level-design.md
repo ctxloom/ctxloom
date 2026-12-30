@@ -143,8 +143,8 @@ aggregate with `worker` is how it was built first, without having been decided: 
 |---|---|---|---|
 | worker | session | open, message, start, stop, clear, end | inside the daemon |
 | session | worker | what it was set up with, start refused, given up, ended | inside the daemon |
-| session | run | begin, message, stop, clear, an answer | gRPC |
-| run | session | agent started, turns, stop and clear taken, asked, ended | gRPC |
+| session | run | begin, message, guidance, stop, clear | gRPC |
+| run | session | started, messages done with, ended | gRPC |
 | run | worker | a message that its agent sends | gRPC |
 | worker | another worker | open, message, stop, clear, close; and back: news of it, closed | inside the daemon |
 

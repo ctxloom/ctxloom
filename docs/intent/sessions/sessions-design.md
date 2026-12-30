@@ -267,11 +267,13 @@ policy Alarms            MessageAccepted       sets the alarm `answer`, round 1,
 the alarm `answer`       round 1, no answer    -> worker C   MessageAccepted       the status question, steer, from ctxloom
 policy ToSession         MessageAccepted       -> session    MessageTaken          the agent is asked at its next step
 policy Alarms            MessageAccepted       sets the alarm `answer`, round 2
-the alarm `answer`       round 2, no answer    -> worker C   MessageAccepted, AnswerMissed   the question once more; the end of the wait
+the alarm `answer`       round 2, no answer    -> worker C   MessageAccepted       the question a second time
 policy ToSession         MessageAccepted       -> session    MessageTaken          the agent is asked again
+policy Alarms            MessageAccepted       sets the alarm `answer`, round 3
+the alarm `answer`       round 3, no answer    -> worker C   AnswerMissed          the end of the wait
 policy Family            AnswerMissed          -> worker P   MessageAccepted       from ctxloom: no answer, its state, its last answer
 ```
-An answer in time: the agent of C (message_send) -> worker C MessageSent, which ends the timer; policy Family: MessageSent -> worker P MessageAccepted, and the alarms find nothing. The application adds the state and the last plain answer when it sends RecordNews: the state from the lists, the answer from the transcript's projection.
+An answer in time: the agent of C (message_send) -> worker C MessageSent, which ends the timer; policy Family: MessageSent -> worker P MessageAccepted, and the alarms find nothing. The policy that sends the news looks up the state in the lists and the last plain answer in the transcript's projection: what surrounds an aggregate may read projections, the aggregate never.
 
 **A child that needs the person's yes to run on the host**
 ```

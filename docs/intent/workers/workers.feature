@@ -14,7 +14,7 @@ Feature: Workers: who is asked for an answer, and how a person's own worker is u
     Given an initialized ctxloom project
 
   @WORKER-ANSWER-001 @pending
-  Rule: When a spawned worker has not answered a message of its spawning worker in the time set, its agent is asked for its status; after the same time again it is asked once more, and then the spawning worker is told that there was no answer, and nothing more is done until it writes again.
+  Rule: When a spawned worker has not answered a message of its spawning worker in the time set, its agent is asked for its status; after the same time again it is asked a second time, and after the same time once more the spawning worker is told that there was no answer, and nothing more is done until it writes again.
 
     The spawning agent has no turn that waits for its child, and a child that
     ends its turn without a message would be silent for ever. What the agent of
@@ -29,8 +29,10 @@ Feature: Workers: who is asked for an answer, and how a person's own worker is u
       Then its agent is asked for its status, as a message from ctxloom, at its next step if it is in a turn
       And "amber-quiet-heron" is told nothing yet
       When 20 minutes pass again, and it has sent nothing
-      Then its agent is asked once more
-      And "amber-quiet-heron" is told that "brisk-copper-moth" has not answered, and <what it says>
+      Then its agent is asked a second time
+      And "amber-quiet-heron" is told nothing yet
+      When 20 minutes pass again, and it has sent nothing
+      Then "amber-quiet-heron" is told that "brisk-copper-moth" has not answered, and <what it says>
       And nothing more is said to "amber-quiet-heron" or to "brisk-copper-moth" until "amber-quiet-heron" writes to it again
 
       Examples:
@@ -44,7 +46,7 @@ Feature: Workers: who is asked for an answer, and how a person's own worker is u
       # new: from the owner's answer. The last answer comes from the transcript, and a child that never answered has none.
       Given the time for an answer is set to 20 minutes
       And "brisk-copper-moth" has written "tests are red" as its last plain answer
-      When "amber-quiet-heron" sends it "now the docs", and 40 minutes pass with no message from it
+      When "amber-quiet-heron" sends it "now the docs", and 60 minutes pass with no message from it
       Then "amber-quiet-heron" is told that it has not answered, and that its last plain answer was "tests are red"
 
     Scenario: Without a setting the time is 30 minutes
@@ -92,7 +94,9 @@ Feature: Workers: who is asked for an answer, and how a person's own worker is u
       And the daemon is away for 50 minutes and then comes back
       Then its agent is asked for its status once, and not twice
       When 20 minutes pass with no message from it
-      Then its agent is asked once more, and "amber-quiet-heron" is told that it has not answered
+      Then its agent is asked a second time
+      When 20 minutes pass with no message from it
+      Then "amber-quiet-heron" is told that it has not answered
 
   @WORKER-ANSWER-003 @pending
   Rule: Only a message of the spawning worker starts the wait, and each one starts it anew.

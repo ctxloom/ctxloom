@@ -26,9 +26,9 @@ Feature: What the program of an agent makes of its role
       And "ctxloom role show developer" lists <an item> as not taken by the program, with the same reason
 
       Examples:
-        | an item                               | cannot take it                                 | somebody starts              | who              |
-        | a hook "tidy" at the end of a session | has no such hook                               | an orchestrator starts       | the orchestrator |
-        | the effort "high"                     | does not know that effort for the role's model | Alice, at a terminal, starts | Alice            |
+        | an item                               | cannot take it                                 | somebody starts              | who                |
+        | a hook "tidy" at the end of a session | has no such hook                               | an agent starts a child      | the spawning agent |
+        | the effort "high"                     | does not know that effort for the role's model | Alice, at a terminal, starts | Alice              |
 
     @probe @every-agent
     Scenario: A real program has what the role's list says it was given
@@ -48,15 +48,15 @@ Feature: What the program of an agent makes of its role
       # new: from the owner's answer. The yes counts for the role that it names, and only from Alice's own settings.
       Given a role "developer" with a hook "no-push" that says `on_failure: deny`, and whose program has no such hook
       And <who allows it>
-      When an orchestrator launches a child in the role "developer"
+      When an agent launches a child in the role "developer"
       Then <what follows>
 
       Examples:
-        | who allows it                                                             | what follows                                                             |
-        | nobody allows it                                                          | it is refused, naming "no-push", the program and the setting             |
-        | Alice's own settings allow it for the role "reviewer"                     | it is refused, naming "no-push", the program and the setting             |
-        | the settings of the project, which Alice trusts, allow it for "developer" | it is refused, naming "no-push", the program and the setting             |
-        | Alice's own settings allow it for the role "developer"                    | the child runs, and its orchestrator is told that "no-push" is not given |
+        | who allows it                                                             | what follows                                                               |
+        | nobody allows it                                                          | it is refused, naming "no-push", the program and the setting               |
+        | Alice's own settings allow it for the role "reviewer"                     | it is refused, naming "no-push", the program and the setting               |
+        | the settings of the project, which Alice trusts, allow it for "developer" | it is refused, naming "no-push", the program and the setting               |
+        | Alice's own settings allow it for the role "developer"                    | the child runs, and the spawning agent is told that "no-push" is not given |
 
   @AGENT-HOOKS-001 @pending
   Rule: Every hook that a role brings for one moment is given to its agent; none takes the place of another.
@@ -106,7 +106,7 @@ Feature: What the program of an agent makes of its role
     Scenario: Two workers in two worktrees have the plugin that Alice installed once
       # new: from the owner's word that plugins of Claude Code are to be supported.
       Given Alice has installed the plugin "words" for herself in the program, outside of ctxloom
-      When an orchestrator launches two children of that program, each in a worktree of its own
+      When an agent launches two children of that program, each in a worktree of its own
       Then each of the two has the plugin "words"
 
     @probe

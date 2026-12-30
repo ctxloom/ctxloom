@@ -76,7 +76,7 @@ Feature: What an agent in a container can reach
       # new: the other side of the wall; a container that lets nothing through would pass the first scenario.
       Given a role "developer" that runs in a container and names the variable "EDITION"
       And "EDITION" is "blue" in the daemon's environment
-      When an orchestrator launches a child in the role "developer"
+      When an agent launches a child in the role "developer"
       Then its agent can change a file of its project, and the file on the machine has the change
       And its agent reads "blue" from "EDITION"
       And its agent can call the tools that ctxloom gives it
@@ -94,9 +94,9 @@ Feature: What an agent in a container can reach
     Scenario: A registered companion's program runs inside, in the version that the machine has
       # new: whichever companion it is. Its hooks need it there.
       Given a registered companion "acme" that runs in any container, and a companion "blunt" that does not
-      When an orchestrator launches a child whose agent runs in a container
+      When an agent launches a child whose agent runs in a container
       Then its agent can run "acme", in the version that the machine has, and cannot change it
-      And the orchestrator is told that "blunt" cannot run there
+      And the spawning agent is told that "blunt" cannot run there
 
     @probe @every-container-runtime
     Scenario: The agent has no administrator's rights
@@ -230,7 +230,7 @@ Feature: What an agent in a container can reach
     Scenario Outline: Which runtime makes the container
       # new: both together, one alone, and the weaker kind.
       Given the machine has <runtimes>
-      When an orchestrator launches a child whose agent runs in a container
+      When an agent launches a child whose agent runs in a container
       Then <what follows>
 
       Examples:
@@ -359,20 +359,20 @@ Feature: What an agent in a container can reach
       # new: both sides of the setting.
       Given a role "developer" whose permission prompts are off and that runs on the host
       And the setting that allows this is <set>
-      When an orchestrator launches a child in the role "developer"
+      When an agent launches a child in the role "developer"
       Then <what follows>
 
       Examples:
-        | set | what follows                                                          |
-        | off | it is refused, naming the role, the reason and the setting            |
-        | on  | the child runs, and its orchestrator is told that its prompts are off |
+        | set | what follows                                                            |
+        | off | it is refused, naming the role, the reason and the setting              |
+        | on  | the child runs, and the spawning agent is told that its prompts are off |
 
     @pending
     Scenario Outline: What counts is what the program will do, not what the role says
       # new: some programs ask unless told not to, others act unless told to ask. What the role names is its own word.
       Given the setting that allows prompts to be off is off
       And a role "developer" that runs on the host, whose permissions <say>, for a program that <does by itself>
-      When an orchestrator launches a child in the role "developer"
+      When an agent launches a child in the role "developer"
       Then <what follows>
 
       Examples:
@@ -480,18 +480,18 @@ Feature: What an agent in a container can reach
     Scenario Outline: The proxy that is set is used, or nothing starts
       # new: unset, set wrongly, a program that is missing or not the expected one, a proxy that can do less, and the project's word.
       Given <a setting>
-      When an orchestrator launches a child whose agent runs in a container
+      When an agent launches a child whose agent runs in a container
       Then <what follows>
 
       Examples:
-        | a setting                                                                           | what follows                                                                                                               |
-        | no setting for the proxy                                                            | the child runs, and connects through "smokescreen"                                                                         |
-        | Alice's own settings name the proxy "no-such-proxy"                                 | it is refused, naming "no-such-proxy" and the proxies that ctxloom knows                                                   |
-        | the program of the proxy is missing                                                 | it is refused, naming the command that fetches it                                                                          |
-        | the program of the proxy is another file than the one that ctxloom expects          | it is refused, saying that the file is not the expected one                                                                |
-        | Alice's own settings have an entry for the proxy that it does not understand        | it is refused, naming that entry                                                                                           |
-        | Alice's own settings have a list of sites, and name a proxy that cannot hold to one | it is refused, naming the list and the proxy                                                                               |
-        | a file of the project, which Alice trusts, names another proxy                      | the child runs, connects through the proxy of Alice's settings, and the orchestrator is told that the entry does not count |
+        | a setting                                                                           | what follows                                                                                                                 |
+        | no setting for the proxy                                                            | the child runs, and connects through "smokescreen"                                                                           |
+        | Alice's own settings name the proxy "no-such-proxy"                                 | it is refused, naming "no-such-proxy" and the proxies that ctxloom knows                                                     |
+        | the program of the proxy is missing                                                 | it is refused, naming the command that fetches it                                                                            |
+        | the program of the proxy is another file than the one that ctxloom expects          | it is refused, saying that the file is not the expected one                                                                  |
+        | Alice's own settings have an entry for the proxy that it does not understand        | it is refused, naming that entry                                                                                             |
+        | Alice's own settings have a list of sites, and name a proxy that cannot hold to one | it is refused, naming the list and the proxy                                                                                 |
+        | a file of the project, which Alice trusts, names another proxy                      | the child runs, connects through the proxy of Alice's settings, and the spawning agent is told that the entry does not count |
 
   @ISO-NET-006 @pending
   Rule: The proxy and the networks of an agent in a container are made for one run, hold nothing of the person's, and go with that run.
@@ -737,8 +737,8 @@ Feature: What an agent in a container can reach
         | a child of "amber-quiet-heron"         | the commit "amber-quiet-heron" is on |
 
     @probe @every-container-runtime
-    Scenario: An orchestrator merges its children's branches in its own worktree
-      # new: the person takes the result from the orchestrator's branch, and the person's directory is not touched.
+    Scenario: A spawning worker merges its children's branches in its own worktree
+      # new: the person takes the result from the spawning worker's branch, and the person's directory is not touched.
       Given Alice's own worker "amber-quiet-heron" whose agent runs in a container, with a child "brisk-copper-moth" that has committed "notes.md"
       When the agent of "amber-quiet-heron" merges the branch of "brisk-copper-moth"
       Then the worktree of "amber-quiet-heron" has "notes.md"
@@ -808,7 +808,7 @@ Feature: What an agent in a container can reach
   Rule: For an agent in a container, a protected file of the project is changed only by ctxloom, and only after the person has agreed to exactly that change.
 
     The protected files are those of ISO-PROJECT-001. An agent asks through its
-    orchestrator, which knows whether the change makes sense. What the inbox
+    spawning worker, which knows whether the change makes sense. What the inbox
     does is told with the rules about asks, and that no agent can answer there is
     RUN-PLACE-004's.
 
@@ -817,7 +817,7 @@ Feature: What an agent in a container can reach
       # new: otherwise the agent tries other ways around.
       Given a child "brisk-copper-moth" whose agent runs in a container
       When its agent edits ".ctxloom/config.yaml" with its own tool for files
-      Then the edit is refused, saying that its orchestrator can ask for the change
+      Then the edit is refused, saying that its spawning worker can ask for the change
 
     Scenario Outline: What the person answers is what happens
       # new: both answers. The request shows the difference, so that Alice need not know the matter.
@@ -864,10 +864,10 @@ Feature: What an agent in a container can reach
   # ---- Other workers ----
 
   @ISO-TALK-001 @pending
-  Rule: An agent in a container writes only to its orchestrator, to its children and to whoever wrote to it first, and reads only its own record and its children's.
+  Rule: An agent in a container writes only to its spawning worker, to its children and to whoever wrote to it first, and reads only its own record and its children's.
 
     A misled agent should not reach every other agent on the machine by talking
-    to it. What it wants to say to others, its orchestrator passes on.
+    to it. What it wants to say to others, its spawning worker passes on.
 
     Scenario Outline: Whom a contained agent can write to
       # new: each of the three, and somebody else.
@@ -878,7 +878,7 @@ Feature: What an agent in a container can reach
 
       Examples:
         | another worker                                                      | what follows                                                                                          |
-        | its orchestrator "amber-quiet-heron"                                | "amber-quiet-heron" receives it                                                                       |
+        | its spawning worker "amber-quiet-heron"                             | "amber-quiet-heron" receives it                                                                       |
         | a child "calm-silver-newt" of its own                               | "calm-silver-newt" receives it                                                                        |
         | a worker "calm-silver-newt" that has written to "brisk-copper-moth" | "calm-silver-newt" receives it                                                                        |
         | a worker "calm-silver-newt" that has nothing to do with it          | "calm-silver-newt" does not receive it, and a message tells the agent so, naming whom it can write to |
@@ -891,7 +891,7 @@ Feature: What an agent in a container can reach
       Then it gets the one of "calm-silver-newt", and the other is refused
 
   @ISO-CHILD-001 @pending
-  Rule: A child that would run on the host starts, when its orchestrator is in a container, only after the person has agreed to that child; the yes holds for the worker until somebody stops it.
+  Rule: A child that would run on the host starts, when its spawning worker is in a container, only after the person has agreed to that child; the yes holds for the worker until somebody stops it.
 
     An agent could otherwise leave its container by starting another. An ask
     that nobody answers is declined (RUN-ASK-002). An agent on the host cannot be
@@ -923,7 +923,7 @@ Feature: What an agent in a container can reach
         | the time for an answer is over | no agent is started, and "amber-quiet-heron" is told that nobody answered |
 
     @probe @every-container-runtime
-    Scenario: A child in a container that reaches more than its orchestrator starts without a yes
+    Scenario: A child in a container that reaches more than its spawning worker starts without a yes
       # new: from the owner's answer, for now: only the host counts as less contained.
       Given Alice trusts another project "beta", and her own settings add the directory "~/notes" to it
       And Alice's own worker "amber-quiet-heron" whose agent runs in a container
@@ -996,7 +996,7 @@ Feature: What an agent in a container can reach
     Scenario: The token goes in, and the login file does not
       # new: the agent's program must find the one, and nobody the other.
       Given Alice is logged in on the machine, and the daemon's environment has a token for the agent's program
-      When an orchestrator launches a child whose agent runs in a container
+      When an agent launches a child whose agent runs in a container
       Then the program of that child is logged in with that token
       And its agent finds no copy of the login file
 
@@ -1005,9 +1005,9 @@ Feature: What an agent in a container can reach
       # new: the default and the choice. A token that the role did not name must not be there either.
       Given the daemon's environment has a token of Alice's plan and an API key for the agent's program
       And a role "developer" that runs in a container and <says of its login>
-      When an orchestrator launches a child in the role "developer"
+      When an agent launches a child in the role "developer"
       Then the program of that child is logged in with <the token>, and its agent does not find the other
-      And the orchestrator is told that <the token> went in
+      And the spawning agent is told that <the token> went in
 
       Examples:
         | says of its login       | the token         |
@@ -1024,7 +1024,7 @@ Feature: What an agent in a container can reach
 
       Examples:
         | a run is asked for                                               |
-        | an orchestrator launches a child whose agent runs in a container |
+        | an agent launches a child whose agent runs in a container        |
         | Alice starts a worker of her own whose agent runs in a container |
         | Alice makes a one-off request whose agent runs in a container    |
 
@@ -1033,7 +1033,7 @@ Feature: What an agent in a container can reach
       # new: Alice chose the API key for its limit in money.
       Given the daemon's environment has a token of Alice's plan and no API key
       And a role "developer" that runs in a container and names the API key
-      When an orchestrator launches a child in the role "developer"
+      When an agent launches a child in the role "developer"
       Then it is refused, naming the API key as what is missing
       And no agent was started
 
@@ -1042,7 +1042,7 @@ Feature: What an agent in a container can reach
       Given no environment has a token
       And a role "developer" that runs in a container, for a model on the machine that asks for no login
       And Alice's own settings open the port of that model for this project
-      When an orchestrator launches a child in the role "developer"
+      When an agent launches a child in the role "developer"
       Then its agent answers "check the tests"
 
   @ISO-IMAGE-001 @pending
@@ -1108,7 +1108,7 @@ Feature: What an agent in a container can reach
 
       Examples:
         | a run is asked for                                                                       |
-        | an orchestrator launches a child in the role "developer"                                 |
+        | an agent launches a child in the role "developer"                                        |
         | Alice starts a worker of her own in the role "developer", and refuses the offer to build |
         | Alice makes a one-off request in the role "developer", without a terminal                |
 
@@ -1128,9 +1128,9 @@ Feature: What an agent in a container can reach
     Scenario: An image from before an upgrade of ctxloom is used
       # new: refusing would stop every child until somebody builds.
       Given a role "developer" that runs in a container, and an image that an older ctxloom built
-      When an orchestrator launches a child in the role "developer"
+      When an agent launches a child in the role "developer"
       Then its agent runs in a container
-      And the orchestrator is told that the image is older than ctxloom, and which command builds a new one
+      And the spawning agent is told that the image is older than ctxloom, and which command builds a new one
 
   @ISO-HOME-001 @pending
   Rule: Of the home of an agent in a container, a worker's conversation and memory stay from run to run and nothing else does; a one-off request keeps neither.

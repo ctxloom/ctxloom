@@ -30,6 +30,8 @@ pub struct Attached {
 }
 
 struct Entry {
+    /// The root of the run's stream whose runner this is: what a command of the daemon names.
+    root: Vec<u8>,
     /// Which attachment this is, so that the end of an old one does not remove its successor.
     number: u64,
     channel: Channel,
@@ -71,6 +73,28 @@ impl Attached {
         }
     }
 
+    /// The channel to the runner that serves the run whose stream has `root`, if it is attached now.
+    pub fn runner_of_run(&self, root: &[u8]) -> Option<Channel> {
+        self.held()
+            .values()
+            .find(|entry| entry.root == root)
+            .map(|entry| entry.channel.clone())
+    }
+
+    /// Returns once `worker` has no attachment. For a test that must not poll for a runner that goes.
+    #[cfg(any(test, feature = "test-support"))]
+    pub async fn until_gone(&self, worker: &str) {
+        let mut changes = self.changes.subscribe();
+        loop {
+            if self.held().get(worker).is_none() {
+                return;
+            }
+            if changes.changed().await.is_err() {
+                return;
+            }
+        }
+    }
+
     /// The number of `worker`'s attachment now, if it has one.
     pub fn attachment(&self, worker: &str) -> Option<u64> {
         self.held().get(worker).map(|entry| entry.number)
@@ -89,6 +113,7 @@ impl Attached {
     pub(crate) fn attach<S>(
         &self,
         worker: &str,
+        run: &str,
         inbound: S,
     ) -> impl futures::Stream<Item = Result<Chunk, tonic::Status>> + Send + 'static
     where
@@ -106,6 +131,7 @@ impl Attached {
             held.insert(
                 worker.to_owned(),
                 Entry {
+                    root: worker_rules::run_root(run).to_vec(),
                     number,
                     channel,
                     _carrying: carrying,

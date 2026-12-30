@@ -11,6 +11,7 @@ mod gate;
 mod keys;
 mod records;
 mod service;
+mod to_runs;
 
 pub use attach::Attached;
 pub use door::{
@@ -21,6 +22,7 @@ pub use gate::{RunGate, RunVerifier};
 pub use keys::{RunCaller, RunKeys};
 pub use records::{Entropy, RunDoorKeys};
 pub use service::{questions, Questions, MAX_MESSAGE};
+pub use to_runs::{IsOver, ToRuns};
 
 /// This crate's en-US messages, its name first.
 pub const EN_US: (&str, &str) = (

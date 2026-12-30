@@ -30,7 +30,7 @@ use angzarr_embedded::{
 use angzarr_embedded_host::{App, RemoteCoordinator, TokioSpawn, TokioTime};
 use angzarr_embedded_serve::{edge, reads, ServedApp};
 use angzarr_store_sqlite::{connect, SqliteStore};
-use runner_door::{open, Attached, RunDoorKeys, RunnersDoor};
+use runner_door::{open, RunDoorKeys, RunnersDoor, ToRuns};
 use runner_wire::AskError;
 use runner_wire_grpc::GrpcAsks;
 use run::default_run::DefaultRun;
@@ -242,77 +242,12 @@ impl Runner {
     }
 }
 
-/// What the daemon sends a run through: the runner that holds it, by the worker the run belongs to, over that runner's attachment.
-struct ToRunner {
-    attached: Attached,
-    workers: BTreeMap<Vec<u8>, String>,
-}
-
-impl ToRunner {
-    fn port(
-        &self,
-        cover: Option<&Cover>,
-    ) -> Result<RemoteCoordinator<tonic::transport::Channel>, CodedError> {
-        let root = cover
-            .and_then(|c| c.root.as_ref())
-            .map(|r| r.value.to_vec())
-            .unwrap_or_default();
-        let channel = self
-            .workers
-            .get(&root)
-            .and_then(|worker| self.attached.runner(worker))
-            .ok_or_else(|| unavailable("run", TRANSPORT))?;
-        Ok(RemoteCoordinator::new(
-            "run",
-            CommandHandlerCoordinatorServiceClient::new(channel)
-                .max_decoding_message_size(runner_wire::MAX_MESSAGE)
-                .max_encoding_message_size(runner_wire::MAX_MESSAGE),
-            Arc::new(TokioTime::new()),
-        ))
-    }
-}
-
-impl CommandHandlerCoordinatorService for ToRunner {
-    fn handle<'a>(
-        &'a self,
-        book: &'a CommandBook,
-        deadline: Deadline,
-    ) -> BoxFuture<'a, Result<CommandResult, CodedError>> {
-        Box::pin(async move { self.port(book.cover.as_ref())?.handle(book, deadline).await })
-    }
-    fn handle_sync<'a>(
-        &'a self,
-        request: &'a HandleSyncRequest,
-        deadline: Deadline,
-    ) -> BoxFuture<'a, Result<CommandSyncResult, CodedError>> {
-        Box::pin(async move {
-            let cover = request.command.as_ref().and_then(|c| c.cover.as_ref());
-            self.port(cover)?.handle_sync(request, deadline).await
-        })
-    }
-    fn record<'a>(
-        &'a self,
-        book: &'a ReferenceBook,
-        deadline: Deadline,
-    ) -> BoxFuture<'a, Result<Accepted, CodedError>> {
-        Box::pin(async move { self.port(book.cover.as_ref())?.record(book, deadline).await })
-    }
-    fn record_sync<'a>(
-        &'a self,
-        request: &'a RecordSyncRequest,
-        deadline: Deadline,
-    ) -> BoxFuture<'a, Result<AcceptedSync, CodedError>> {
-        Box::pin(async move {
-            let cover = request.fact.as_ref().and_then(|c| c.cover.as_ref());
-            self.port(cover)?.record_sync(request, deadline).await
-        })
-    }
-}
-
 struct Rig {
     dir: TestDir,
     door: RunnersDoor,
     daemon: Arc<Shop>,
+    /// The roots of the runs that are over, as the daemon's record says.
+    ended: Arc<Mutex<std::collections::BTreeSet<Vec<u8>>>>,
 }
 
 /// A daemon with a door, and the runs `runs` (worker, run) of it: each with its key, and its stream reached over its worker's attachment.
@@ -337,19 +272,16 @@ async fn rig(name: &str, runs: &[(&str, &str)]) -> Rig {
     for (worker, run) in runs {
         keys.ensure_key(worker, run).expect("a key");
     }
-    let workers = runs
-        .iter()
-        .map(|(worker, run)| (worker_rules::run_root(run).to_vec(), (*worker).to_owned()))
-        .collect();
+    let ended: Arc<Mutex<std::collections::BTreeSet<Vec<u8>>>> = Arc::default();
+    let over = {
+        let ended = Arc::clone(&ended);
+        Arc::new(move |root: &[u8]| ended.lock().unwrap().contains(root))
+    };
     let mut registry = Registry::new();
     registry
         .remote(
             "run",
-            Remote::new(ToRunner {
-                attached: door.attached().clone(),
-                workers,
-            })
-            .limit(LIMIT),
+            Remote::new(ToRuns::new(door.attached().clone(), over)).limit(LIMIT),
         )
         .expect("the run is remote");
     let store = Arc::new(SqliteStore::over(
@@ -364,7 +296,12 @@ async fn rig(name: &str, runs: &[(&str, &str)]) -> Rig {
             .await
             .expect("the daemon's app"),
     );
-    Rig { dir, door, daemon }
+    Rig {
+        dir,
+        door,
+        daemon,
+        ended,
+    }
 }
 
 impl Rig {
@@ -569,4 +506,58 @@ async fn a_command_that_waits_for_one_runner_holds_up_no_other() {
     task_a.abort();
     task_b.abort();
     rig.close(&[&a, &b]).await;
+}
+
+const A2: (&str, &str) = ("amber-quiet-heron", "amber-quiet-heron.2");
+
+/// A run that is over, with nobody attached for it, answers a message as a run does: it refuses it, so that what follows in the stream is
+/// not held back; and the run that follows is given its messages by its own runner. A run that is not over and has nobody attached is
+/// away, which the test above says.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_told_to_a_run_that_just_ended_is_refused_and_the_next_run_is_given_the_next() {
+    let rig = rig("attach-over", &[A, A2]).await;
+    let first = runner(&rig.dir, A.0, A.1).await;
+    let task = first.attach();
+    rig.door.attached().attachment_after(A.0, 1).await;
+    // The run ends: its runner goes, and its end is on record. The message was accepted just before, and is told now.
+    task.abort();
+    rig.door.attached().until_gone(A.0).await;
+    rig.ended
+        .lock()
+        .unwrap()
+        .insert(worker_rules::run_root(A.1).to_vec());
+    let told = RunClient::new(Arc::clone(&rig.daemon))
+        .post_message(RunRoot::of(Uuid::from_bytes(worker_rules::run_root(A.1))))
+        .text(Text {
+            id: "late".into(),
+            text: "accepted just before the end".into(),
+            way: Way::Wake,
+            from: "daemon".into(),
+            retry: false,
+        })
+        .send(id(5), LIMIT)
+        .await
+        .expect("answered, not held");
+    assert!(told.accepted().is_none(), "refused: the run is over");
+    assert_eq!(count(&first.events().await, "MessagePosted"), 0);
+    // The next run begins, attaches, and is given what comes next.
+    let second = runner(&rig.dir, A2.0, A2.1).await;
+    let task = second.attach();
+    rig.door.attached().attachment_after(A2.0, 1).await;
+    let given = RunClient::new(Arc::clone(&rig.daemon))
+        .post_message(RunRoot::of(Uuid::from_bytes(worker_rules::run_root(A2.1))))
+        .text(Text {
+            id: "next".into(),
+            text: "for the next run".into(),
+            way: Way::Wake,
+            from: "daemon".into(),
+            retry: false,
+        })
+        .send(id(6), LIMIT)
+        .await
+        .expect("answered");
+    assert!(given.accepted().is_some());
+    assert_eq!(count(&second.events().await, "MessagePosted"), 1);
+    task.abort();
+    rig.close(&[&first, &second]).await;
 }

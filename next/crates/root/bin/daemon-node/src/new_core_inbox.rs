@@ -129,17 +129,31 @@ pub(crate) async fn answer(
 /// with the answer that ended it. A name that no session of the new core has is no such worker.
 pub(crate) async fn transcript(views: &Views, name: String) -> Reply<worker_ports::Transcript> {
     use worker_ports::{Transcript, Turn, TurnHow, TurnMessage};
-    let session = worker_rules::session_of(&name).to_owned();
-    let known = views
-        .list()
+    // A worker's name is all of its sessions, in order; a session's or a run's name is that session alone.
+    let sessions: Vec<String> = match views
+        .workers()
         .await
         .map_err(unavailable)?
+        .into_iter()
+        .find(|w| w.name == name)
+    {
+        Some(w) if w.session > 0 => (1..=w.session)
+            .map(|n| worker_app::default_to_session::session_name(&w.name, n))
+            .collect(),
+        _ => vec![worker_rules::session_of(&name).to_owned()],
+    };
+    let listed = views.list().await.map_err(unavailable)?;
+    if !sessions
         .iter()
-        .any(|row| row.session == session);
-    if !known {
+        .any(|s| listed.iter().any(|row| row.session == *s))
+    {
         return Err(Refusal::NoSuchWorker { worker: name }.into());
     }
-    let said = views.transcript(&session).await.map_err(unavailable)?;
+    let session = name.clone();
+    let mut said = Vec::new();
+    for one in &sessions {
+        said.extend(views.transcript(one).await.map_err(unavailable)?);
+    }
     let mut turns = Vec::new();
     let mut messages = Vec::new();
     for piece in said {

@@ -92,11 +92,13 @@ fn keeps(because: &KeptBecause) -> String {
 }
 
 impl Files for TreeFiles {
-    fn make_tree(&self, worker: &str, project: &str, _commit: &str) -> Result<Tree, NoTree> {
-        // [inferred] The commit is the one that the project is on when the tree is made; making it again answers the same tree.
+    fn make_tree(&self, worker: &str, project: &str, commit: &str) -> Result<Tree, NoTree> {
+        // From the commit that was named, else from the one that `project` is on: the directory of the orchestrator, which for a worker
+        // with a worktree of its own is that worktree. Making it again answers the same tree.
+        let commit = (!commit.is_empty()).then_some(commit);
         match self
             .trees
-            .make(&self.site(worker, project), Placement::OwnTree)
+            .make_at(&self.site(worker, project), Placement::OwnTree, commit)
         {
             Ok(TreeAnswer::Tree(tree)) => Ok(Tree {
                 directory: tree.work_dir.display().to_string(),

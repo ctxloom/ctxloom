@@ -294,6 +294,15 @@ impl GitWorkerTrees {
 
 impl WorkerTrees for GitWorkerTrees {
     fn make(&self, site: &WorkerSite, placement: Placement) -> Result<TreeAnswer, TreeError> {
+        self.make_at(site, placement, None)
+    }
+
+    fn make_at(
+        &self,
+        site: &WorkerSite,
+        placement: Placement,
+        commit: Option<&str>,
+    ) -> Result<TreeAnswer, TreeError> {
         if !valid_worker(&site.worker) {
             return Err(TreeError::InvalidWorker {
                 worker: site.worker.clone(),
@@ -308,7 +317,10 @@ impl WorkerTrees for GitWorkerTrees {
             Probe::NotARepository => return Ok(TreeAnswer::NoTree(NoTree::NoVersionControl)),
             Probe::Inside { top, prefix } => (top, prefix),
         };
-        let head = match git.run(&top, &["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]) {
+        // The commit it was told, or the one that the directory of the site is on.
+        let wanted =
+            commit.map_or_else(|| "HEAD^{commit}".to_owned(), |c| format!("{c}^{{commit}}"));
+        let head = match git.run(&top, &["rev-parse", "--verify", "--quiet", &wanted]) {
             Ok(ran) => String::from_utf8_lossy(&ran.stdout).trim().to_string(),
             Err(Failure::Exited { .. }) => return Ok(TreeAnswer::NoTree(NoTree::NoCommitYet)),
             Err(f) => return Err(fail("read HEAD", f)),

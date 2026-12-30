@@ -31,6 +31,17 @@ pub trait WorkerTrees {
     /// worker's own tree is refused ([`TreeError::Occupied`]).
     fn make(&self, site: &WorkerSite, placement: Placement) -> Result<TreeAnswer, TreeError>;
 
+    /// As [`WorkerTrees::make`], from the commit `commit` when one is named (it must be a commit of the repository), and else from the
+    /// one that the directory of the site is on. An implementation that cannot start elsewhere answers as `make` does.
+    fn make_at(
+        &self,
+        site: &WorkerSite,
+        placement: Placement,
+        _commit: Option<&str>,
+    ) -> Result<TreeAnswer, TreeError> {
+        self.make(site, placement)
+    }
+
     /// Takes the tree of `site`'s worker back: the folder is removed only when
     /// nothing in it is unsaved, the branch never. What is kept is said,
     /// with the reason; a kept folder is not an error.

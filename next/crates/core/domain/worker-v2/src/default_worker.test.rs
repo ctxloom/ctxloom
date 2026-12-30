@@ -1074,7 +1074,8 @@ fn a_child_is_wanted_with_kind_orchestrator_and_project_of_this_worker_not_of_th
         ),
         (Kind::Child, NAME, "/work", NAME, at(7))
     );
-    assert_eq!(c.directory, "");
+    // The directory that the orchestrator works in, a worktree of its own here: the child's worktree starts from what is committed there.
+    assert_eq!(c.directory, "/work/wt");
     assert_eq!(w(then(ready(), events)).children(), ["k1"]);
     let mut shared = child_cmd("k2");
     shared.same_directory = true;

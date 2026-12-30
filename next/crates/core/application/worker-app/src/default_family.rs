@@ -50,7 +50,12 @@ impl Family for DefaultFamily {
                 role: e.role.clone(),
                 orchestrator: e.orchestrator.clone(),
                 orchestrator_in_container: e.orchestrator_in_container,
-                project: e.project.clone(),
+                // A child with a worktree of its own starts from the directory its orchestrator works in; the project is that directory's.
+                project: if e.same_directory || e.directory.is_empty() {
+                    e.project.clone()
+                } else {
+                    e.directory.clone()
+                },
                 title: e.title.clone(),
                 message: e.message.clone(),
                 has_message: !e.message.id.is_empty(),

@@ -798,11 +798,9 @@ impl DefaultWorker {
             orchestrator: self.name.clone(),
             orchestrator_in_container: !self.image.is_empty(),
             project: self.project.clone(),
-            directory: if cmd.same_directory {
-                self.directory.clone()
-            } else {
-                String::new()
-            },
+            // Where this worker works: a child that shares it works there, and one that has a worktree of its own starts from what is
+            // committed there.
+            directory: self.directory.clone(),
         }
         .into()])
     }

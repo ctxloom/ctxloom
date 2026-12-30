@@ -701,3 +701,60 @@ fn a_file_that_is_a_link_is_not_replaced_and_one_that_is_not_there_counts_as_emp
     );
     assert_eq!(world.fs.read_to_string(&new).unwrap(), "hello\n");
 }
+
+impl World {
+    fn head(&self, dir: &Path) -> String {
+        let ran = self
+            .git
+            .run(&Invocation::new(Some(dir), &["rev-parse", "HEAD"]))
+            .expect("a head");
+        String::from_utf8_lossy(&ran.stdout).trim().to_owned()
+    }
+}
+
+/// A child starts at the commit it is told, and without one at the commit of the directory its orchestrator works in: a worktree of its
+/// own is not the main directory.
+#[test]
+fn a_child_starts_at_the_commit_it_is_given_and_else_at_the_commit_of_its_orchestrators_directory()
+{
+    let world = world("files-commit");
+    let project = world.project();
+    let first = world.head(&project);
+    world.put(&project.join("b.txt"), "b\n");
+    world.run(&project, &["add", "b.txt"]);
+    world.run(&project, &["commit", "-q", "-m", "second"]);
+    let files = world.files();
+    // Told the first commit: the tree has a.txt and not b.txt, though the project is on the second.
+    let told = files
+        .make_tree("brisk-copper-moth", &project.display().to_string(), &first)
+        .expect("made");
+    assert!(world
+        .fs
+        .exists(&Path::new(&told.directory).join("a.txt"))
+        .unwrap());
+    assert!(
+        !world
+            .fs
+            .exists(&Path::new(&told.directory).join("b.txt"))
+            .unwrap(),
+        "at the commit it was told"
+    );
+    // An orchestrator in a worktree of its own, with a commit that the main directory lacks: its child starts from that directory.
+    let orchestrator = files
+        .make_tree("amber-quiet-heron", &project.display().to_string(), "")
+        .expect("made");
+    let orchestrator_dir = PathBuf::from(&orchestrator.directory);
+    world.put(&orchestrator_dir.join("c.txt"), "c\n");
+    world.run(&orchestrator_dir, &["add", "c.txt"]);
+    world.run(&orchestrator_dir, &["commit", "-q", "-m", "third"]);
+    let child = files
+        .make_tree("calm-silver-newt", &orchestrator.directory, "")
+        .expect("made");
+    assert!(
+        world
+            .fs
+            .exists(&Path::new(&child.directory).join("c.txt"))
+            .unwrap(),
+        "the orchestrator's commit is in it"
+    );
+}

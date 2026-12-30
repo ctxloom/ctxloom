@@ -541,7 +541,7 @@ impl DefaultWorker {
             tx.push(MessageAccepted {
                 message,
                 session: 0,
-                name: self.name.clone(),
+                name: cmd.name.clone(),
             });
         }
         if cmd.directory.is_empty() {

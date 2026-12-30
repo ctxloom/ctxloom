@@ -776,6 +776,23 @@ fn a_close_is_refused_to_a_stranger_and_when_closed_and_asked_again_while_it_clo
     );
 }
 
+// ---- the first message of a new worker names the worker
+
+#[test]
+fn the_first_message_of_a_new_child_names_the_worker_that_took_it() {
+    let events = w(vec![])
+        .open(&open_cmd(Kind::Child, "/work", true), at(1))
+        .unwrap();
+    let named: Vec<&str> = events
+        .iter()
+        .filter_map(|e| match e {
+            WorkerEvent::MessageAccepted(m) => Some(m.name.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(named, [NAME], "the policy that follows it needs the name");
+}
+
 // ---- a name that no worker has
 
 #[test]

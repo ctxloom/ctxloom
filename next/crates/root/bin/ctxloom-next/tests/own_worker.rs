@@ -600,3 +600,118 @@ fn a_role_with_its_prompts_off_that_the_setting_allows_is_said_on_her_terminal_b
         "{screen}"
     );
 }
+
+/// Kills every daemon of the home outright, and sees that none is left.
+fn kill_the_daemon(world: &mut World) {
+    let pids: Vec<u32> = world.d.daemons().iter().map(|p| p.pid).collect();
+    assert!(!pids.is_empty(), "no daemon serves");
+    World::signal(&pids, libc::SIGKILL);
+    for pid in pids {
+        assert!(
+            world
+                .d
+                .wait_gone(pid, next_acceptance::agent_handle::deadline()),
+            "the daemon {pid} did not die"
+        );
+    }
+}
+
+/// What a new daemon holds of the worker, by every way that she reads it: the list, `show` with its runs, and the transcript, which has
+/// `turns` turns.
+fn all_there_after_the_daemon_came_back(world: &mut World, turns: usize) {
+    let row = world
+        .worker_row(WORKER)
+        .unwrap_or_else(|e| panic!("the list lost the worker: {e:?}"));
+    assert_eq!(row.name, WORKER);
+    let shown = world
+        .d
+        .run(&["worker".into(), "show".into(), WORKER.into()])
+        .expect("ran");
+    assert!(shown.succeeded(), "show: {}", shown.said());
+    let said = world
+        .d
+        .run(&[
+            "worker".into(),
+            "transcript".into(),
+            "show".into(),
+            WORKER.into(),
+            "--format".into(),
+            "json".into(),
+        ])
+        .expect("ran");
+    let value: Value = serde_json::from_str(&said.said())
+        .unwrap_or_else(|e| panic!("transcript is no json ({e}): {}", said.said()));
+    assert_eq!(
+        value["turns"].as_array().map(Vec::len),
+        Some(turns),
+        "{value}"
+    );
+}
+
+#[test]
+fn a_daemon_killed_at_the_prompt_leaves_the_agent_going_and_the_new_daemon_has_the_worker() {
+    let mut world = world();
+    world.plan(PLACE)["held"] = json!(false);
+    world.flush_plan(PLACE).expect("planned");
+    let (_terminal, agent) = running(&mut world);
+    world
+        .cmd(&format!(
+            "ctxloom worker send {WORKER} wake \"check the tests\""
+        ))
+        .expect("sent");
+    world.wait_event(PLACE, "turn-ended", 1).expect("answered");
+    idle(&mut world);
+    kill_the_daemon(&mut world);
+    assert!(world.d.is_alive(agent), "the agent went with the daemon");
+    // A message while no daemon serves reaches the agent once, when one does (the command starts a daemon by itself).
+    world
+        .cmd(&format!(
+            "ctxloom worker send {WORKER} wake \"now the docs\""
+        ))
+        .expect("sent");
+    world.wait_event(PLACE, "turn-ended", 2).expect("answered");
+    all_there_after_the_daemon_came_back(&mut world, 2);
+    assert_eq!(world.agent(PLACE).events_of("turn-begun").len(), 2);
+    assert!(world.d.is_alive(agent), "the agent is gone");
+}
+
+#[test]
+fn a_daemon_killed_in_a_turn_leaves_the_agent_going_and_the_turn_is_read_afterwards() {
+    let mut world = world();
+    let (_terminal, agent) = running(&mut world);
+    world
+        .cmd(&format!(
+            "ctxloom worker send {WORKER} wake \"check the tests\""
+        ))
+        .expect("sent");
+    world.wait_event(PLACE, "turn-begun", 1).expect("in a turn");
+    kill_the_daemon(&mut world);
+    assert!(world.d.is_alive(agent), "the agent went with the daemon");
+    let agent_handle = world.agent(PLACE);
+    agent_handle.write("the tests pass").expect("written");
+    agent_handle.end_turn().expect("ended");
+    world.wait_event(PLACE, "turn-ended", 1).expect("ended");
+    // A command starts the daemon again; what the runner recorded while none served reaches it.
+    let began = std::time::Instant::now();
+    loop {
+        let said = world
+            .d
+            .run(&[
+                "worker".into(),
+                "transcript".into(),
+                "show".into(),
+                WORKER.into(),
+            ])
+            .expect("ran");
+        if said.said().matches("the tests pass").count() == 1 {
+            break;
+        }
+        assert!(
+            began.elapsed() < next_acceptance::agent_handle::deadline(),
+            "the turn is not read: {}",
+            said.said()
+        );
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    all_there_after_the_daemon_came_back(&mut world, 1);
+}

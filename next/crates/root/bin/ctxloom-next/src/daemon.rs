@@ -182,6 +182,21 @@ impl SessionKeeper for SessionSwitch {
             }
         })
     }
+
+    fn transcript(
+        &self,
+        name: String,
+    ) -> futures::future::BoxFuture<'_, worker_ports::Reply<worker_ports::Transcript>> {
+        let keeper = self.held();
+        Box::pin(async move {
+            match keeper {
+                Some(keeper) => keeper.transcript(name).await,
+                None => Err(worker_ports::PersonFailure::Refused(
+                    worker_ports::Refusal::NoSuchWorker { worker: name },
+                )),
+            }
+        })
+    }
 }
 
 /// Before the new core is there it has no entries.

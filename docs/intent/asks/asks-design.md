@@ -14,11 +14,11 @@ raises a permission ask, and how long its turn waits, is the run's matter (Runs)
 | Kind | Comes from | Ends when |
 |---|---|---|
 | **Permission ask** | the agent of a child or of a one-off request, through its run | answered; declined when its time is over; closed with its turn or its run |
-| **Question about the work** | an orchestrator, for itself or one of its children | answered; closed with its worker; taken back by the orchestrator `[inferred]`; whether also by time is open question 1 |
-| **Request to change a protected file**, such as those of `.ctxloom` | an orchestrator, or a worker of the person's own (Isolation) | agreed to or refused; closed with its worker |
+| **Question about the work** | a spawning worker, for itself or one of its children | answered; closed with its worker; taken back by the spawning worker `[inferred]`; it stays open, and no time ends it |
+| **Request to change a protected file**, such as those of `.ctxloom` | a spawning worker, or a worker of the person's own (Isolation) | agreed to or refused; closed with its worker |
 | **Agreement to a less contained child** | the start of that child | agreed to, which holds for the worker until somebody stops it; refused, or declined when its time is over; closed when the child is stopped or closed |
-| **Message that nobody took** | a message of the person's that was turned down, since too much waits already, or that still waited when its worker was closed | dismissed; for `resend` see open question 2 |
-| **Child given up** | a child that kept crashing for the set time; its orchestrator gets one message that says so and why, beside this entry | the child is resumed, written to by the person or its orchestrator, or closed; dismissed `[inferred]` |
+| **Message that nobody took** | a message of the person's that was turned down, since too much waits already, or that still waited when its worker was closed | dismissed; for `resend` see open question 1 |
+| **Child given up** | a child that kept crashing for the set time; its spawning worker gets one message that says so and why, beside this entry | the child is resumed, written to by the person or its spawning worker, or closed; dismissed `[inferred]` |
 | **Worker that did not start** | the start of a worker that was to go on and whose role is refused now; it says why and what to do (Workers) `[inferred]` | the worker is started again or closed; dismissed |
 | **Worker without a worktree** | a worktree that could not be made; it says why and what to do (Workers) | the worktree is made at the next try, or the worker is closed |
 | **Damaged run store** | a worker whose run store cannot be read (Runs) | it is set aside on the person's word, or the worker is closed |
@@ -26,8 +26,8 @@ raises a permission ask, and how long its turn waits, is the run's matter (Runs)
 | **Worker that goes on without something** | the start of a worker whose role no longer gives what it gave at the opening; it names it (LIB-PROFILE-002) | its next start; dismissed `[inferred]` |
 | **Notice** | unusual spending, very many children | dismissed |
 
-The first four are waited for by somebody; the others only tell. A child sends its question to its orchestrator, not to the inbox: the
-orchestrator answers what it can. A permission ask goes straight to the person, and no message tells its orchestrator: the lists show that the child waits.
+The first four are waited for by somebody; the others only tell. A child sends its question to its spawning worker, not to the inbox: the
+spawning worker answers what it can. A permission ask goes straight to the person, and no message tells its spawning worker: the lists show that the child waits.
 
 ## An entry
 ```mermaid
@@ -52,7 +52,7 @@ stateDiagram-v2
 | `ctxloom inbox` or `inbox list` | what is open, oldest first; with an option also what has ended `[inferred]` |
 | `ctxloom inbox show NAME` | everything about one entry |
 | `ctxloom inbox answer NAME OPTION` | answers it with one of its options; for a question also with a text of one's own |
-| `ctxloom inbox resend NAME`, `dismiss NAME` | `dismiss` for what only tells; `resend` was for a message that may be lost, see open question 2 |
+| `ctxloom inbox resend NAME`, `dismiss NAME` | `dismiss` for what only tells; `resend` was for a message that may be lost, see open question 1 |
 
 A command that does not fit the entry's kind is refused and names the ones that do. The watch screen
 shows the same inbox over the daemon's service, and the VS Code extension by calling these commands (User interfaces). For the opencode plugin see the open questions.
@@ -88,15 +88,13 @@ tool would do may contain a secret; it is kept as the agent's program sent it an
 | How an entry is named | Words, as for workers; the beginning suffices | Numbers | Easy to say and to type, and never used twice |
 | An ask nobody answers in time | Declined, 5 minutes unless set otherwise | Kept open; waiting without end | See Runs. Accepted: nothing to agree to in the morning, the agent asks again |
 | "For this session" and "always" | Passed on to the agent's program | Remembered by ctxloom | It is the program's own permission system |
-| Whose question reaches the person | An orchestrator's; a child's goes to its orchestrator first | Every agent's | The person sees what an agent could not settle |
+| Whose question reaches the person | A spawning worker's; a child's goes to its spawning worker first | Every agent's | The person sees what an agent could not settle |
+| How long a question about the work stays open | Until it is answered or taken back; no time ends it, and the alarm `person` is not set for it (Workers; ASK-WORK-001). The owner, 30 December | After a time it is declined and the spawning worker goes on by itself | No turn waits for it, and the spawning worker goes on with something else. Accepted: a question that nobody reads stays in the inbox |
 | Whether an agent on the host can answer its own ask | It can, by running the command; the answer records where it came from, and that is enough until agents run in containers | A passphrase that the person types for each answer | A passphrase stops the obvious way and not a determined one. Accepted: on the host the rule is enforced only as far as a hook goes |
-| What a child given up tells its orchestrator | One message that says so and why, beside the inbox entry | The inbox only | See Workers. Accepted: one message more |
+| What a child given up tells its spawning worker | One message that says so and why, beside the inbox entry | The inbox only | See Workers. Accepted: one message more |
 
 ## Open questions
-1. Does a question about the work have a time after which the orchestrator goes on by itself, or does it stay open? Proposed: it stays open, and the orchestrator
-   goes on with something else, because no turn waits for it. The domain `worker` sets the alarm `person` for every question, a requested change included, and records it as declined
-   then; if the proposal is taken, a question about the work gets none.
-2. Does `ctxloom inbox resend` go? It was for a "message that may be lost", and nothing raises that entry any more: a message whose fate the program's adapter cannot tell is delivered (Runs, "Handing something over").
+1. Does `ctxloom inbox resend` go? It was for a "message that may be lost", and nothing raises that entry any more: a message whose fate the program's adapter cannot tell is delivered (Runs, "Handing something over").
    What is left, a message that was turned down or left at a close, is only told and dismissed (Workers). Proposed: remove the command; whoever wants to send such a message again writes to a worker.
-3. Does ctxloom's plugin in opencode show the inbox to the person at that terminal? It runs inside the agent's program and reaches only the runner, whose service has no
+2. Does ctxloom's plugin in opencode show the inbox to the person at that terminal? It runs inside the agent's program and reaches only the runner, whose service has no
    call that answers (RUN-PLACE-004), so it could show the inbox and not answer. Proposed: it shows how many entries wait and the command that lists them, and nothing more.

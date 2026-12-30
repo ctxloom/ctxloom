@@ -112,7 +112,11 @@ impl HostReleases {
         self.run(
             "curl",
             &[
+                // First, as curl wants it: no `.curlrc` of the person's, which could name a proxy or another place to fetch from.
+                "--disable".into(),
                 "--fail".into(),
+                "--max-filesize".into(),
+                "52428800".into(),
                 "--silent".into(),
                 "--show-error".into(),
                 "--location".into(),

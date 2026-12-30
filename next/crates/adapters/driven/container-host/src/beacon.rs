@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 use std::io::Read;
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
@@ -21,6 +21,7 @@ struct Listening {
     port: u16,
     heard: Arc<Mutex<BTreeSet<String>>>,
     over: Arc<AtomicBool>,
+    connected: Arc<AtomicUsize>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -34,26 +35,38 @@ impl Beacons for HostBeacons {
         let port = listener.local_addr().map_err(machine)?.port();
         let heard = Arc::new(Mutex::new(BTreeSet::new()));
         let over = Arc::new(AtomicBool::new(false));
+        let connected = Arc::new(AtomicUsize::new(0));
         let thread = {
-            let (heard, over) = (Arc::clone(&heard), Arc::clone(&over));
-            std::thread::spawn(move || serve(&listener, &heard, &over))
+            let (heard, over, connected) = (
+                Arc::clone(&heard),
+                Arc::clone(&over),
+                Arc::clone(&connected),
+            );
+            std::thread::spawn(move || serve(&listener, &heard, &over, &connected))
         };
         Ok(Box::new(Listening {
             port,
             heard,
             over,
+            connected,
             thread: Some(thread),
         }))
     }
 }
 
 /// Takes each connection in turn, until the beacon is over.
-fn serve(listener: &TcpListener, heard: &Mutex<BTreeSet<String>>, over: &AtomicBool) {
+fn serve(
+    listener: &TcpListener,
+    heard: &Mutex<BTreeSet<String>>,
+    over: &AtomicBool,
+    connected: &AtomicUsize,
+) {
     for stream in listener.incoming() {
         if over.load(Ordering::SeqCst) {
             return;
         }
         let Ok(mut stream) = stream else { continue };
+        connected.fetch_add(1, Ordering::SeqCst);
         let _ = stream.set_read_timeout(Some(WORD_WITHIN));
         let mut word = String::new();
         let _ = (&mut stream).take(WORD_BYTES).read_to_string(&mut word);
@@ -67,6 +80,10 @@ fn serve(listener: &TcpListener, heard: &Mutex<BTreeSet<String>>, over: &AtomicB
 }
 
 impl Beacon for Listening {
+    fn connected(&self) -> usize {
+        self.connected.load(Ordering::SeqCst)
+    }
+
     fn port(&self) -> u16 {
         self.port
     }

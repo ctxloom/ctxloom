@@ -235,10 +235,15 @@ fn a_wall_that_holds_is_said_with_how_many_attempts_were_refused() {
     let place = Place::new("container-check-holds");
     place.podman(Reaches::OnlyWithoutTheWall);
     let out = place.run(&["container", "check", "--format", "text"]);
-    assert!(out.status.success(), "{}", text(&out));
     let said = text(&out);
     assert!(
         said.contains("holds the wall") && said.contains("attempts refused"),
+        "{said}"
+    );
+    // The wall holds, but the way out was not tried (no proxy image): that is not known, so the command does not say yes, and says what to run.
+    assert!(!out.status.success(), "{said}");
+    assert!(
+        said.contains("way out: not tried") && said.contains("container build --proxy"),
         "{said}"
     );
 }

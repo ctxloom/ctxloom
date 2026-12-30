@@ -80,6 +80,8 @@ pub fn network(text: &str) -> Result<NetworkFacts, String> {
         .and_then(|g| g.parse::<Ipv4Addr>().ok())
         .or_else(|| first_address(subnet));
     Ok(NetworkFacts {
+        name: String::new(),
+        kind: None,
         gateway,
         subnet: subnet.to_owned(),
     })
@@ -104,6 +106,77 @@ pub fn subnets(text: &str) -> Result<Vec<String>, String> {
         }
     }
     Ok(found)
+}
+
+/// Whether a network is what it was asked to be, by what the runtime says of it: a network that was meant to lead nowhere is internal, and
+/// a closed one with the wall's options has them in force (docker's gateway mode, podman's name service off). An older runtime may pass
+/// over an option that it does not know without a word, and then the network is something else than it was asked for.
+pub fn network_is(
+    runtime: container_ports::Runtime,
+    kind: container_ports::NetworkKind,
+    text: &str,
+) -> Result<(), String> {
+    use container_ports::{NetworkKind, Runtime};
+    let list: Vec<Value> = serde_json::from_str(text).map_err(|e| e.to_string())?;
+    let first = list.first().ok_or("no network")?;
+    let flag = |capital: &str, small: &str| {
+        first
+            .get(capital)
+            .or_else(|| first.get(small))
+            .and_then(Value::as_bool)
+    };
+    let internal = flag("Internal", "internal");
+    let leads_out = kind == NetworkKind::Outward;
+    if (internal == Some(true)) == leads_out || internal.is_none() {
+        return Err(format!(
+            "the network is {}internal, and {} was asked",
+            if internal == Some(true) { "" } else { "not " },
+            if leads_out {
+                "one that leads out"
+            } else {
+                "one that leads nowhere"
+            }
+        ));
+    }
+    if kind != NetworkKind::Closed {
+        return Ok(());
+    }
+    match runtime {
+        Runtime::Docker => {
+            let mode = first
+                .pointer("/Options/com.docker.network.bridge.gateway_mode_ipv4")
+                .and_then(Value::as_str);
+            (mode == Some("isolated"))
+                .then_some(())
+                .ok_or_else(|| format!("the gateway mode is {mode:?}, and isolated was asked"))
+        }
+        Runtime::Podman => (flag("DNSEnabled", "dns_enabled") == Some(false))
+            .then_some(())
+            .ok_or_else(|| "the name service of the network is on, and off was asked".to_owned()),
+    }
+}
+
+/// The names of the variables in what `inspect` said of a box's environment (`["A=1","B=2"]`).
+pub fn env_names(text: &str) -> Result<Vec<String>, String> {
+    let list: Option<Vec<String>> = serde_json::from_str(text).map_err(|e| e.to_string())?;
+    Ok(list
+        .unwrap_or_default()
+        .iter()
+        .map(|entry| entry.split('=').next().unwrap_or_default().to_owned())
+        .collect())
+}
+
+/// The variables that a runtime puts into a box by itself or an image says, and ctxloom allows. Any other, and any that names a proxy,
+/// could send the box's traffic where ctxloom did not say, and the box is not started.
+pub fn env_refused(names: &[String]) -> Vec<String> {
+    const ALLOWED: [&str; 5] = ["PATH", "HOSTNAME", "HOME", "TERM", "container"];
+    names
+        .iter()
+        .filter(|name| {
+            name.to_ascii_lowercase().contains("proxy") || !ALLOWED.contains(&name.as_str())
+        })
+        .cloned()
+        .collect()
 }
 
 /// The first address of an IPv4 range given as `a.b.c.d/n`: where a runtime has its own address in it.

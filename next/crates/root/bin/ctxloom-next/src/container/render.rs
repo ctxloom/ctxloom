@@ -4,6 +4,26 @@ use container_app::{BaseSource, BuildReport, BuiltProxy, CheckReport, Tried, Ver
 use serde_json::{json, Value};
 use worker_cli::plain;
 
+/// The line that names what another data directory made and was left alone.
+fn left_alone_line(names: &[String]) -> Option<String> {
+    (!names.is_empty()).then(|| {
+        format!(
+            "Left alone, as another data directory's and perhaps living: {}.",
+            names.join(", ")
+        )
+    })
+}
+
+/// The line that names what stayed because its record could not be kept first.
+fn kept_back_line(names: &[String]) -> Option<String> {
+    (!names.is_empty()).then(|| {
+        format!(
+            "Not removed, as what the proxy told of its connections could not be kept first: {}. Each stays, with its networks, until the record can be kept: put right what the reason says and run the command again; or give the record up and remove the box and its networks by hand with the runtime.",
+            names.join(", ")
+        )
+    })
+}
+
 /// A size as a person reads it: `1.2 GB`.
 pub fn size(bytes: u64) -> String {
     const UNITS: [&str; 5] = ["B", "kB", "MB", "GB", "TB"];
@@ -49,6 +69,8 @@ pub fn build_text(report: &BuildReport) -> Vec<String> {
             report.cleared
         ));
     }
+    lines.extend(left_alone_line(&report.left_alone));
+    lines.extend(kept_back_line(&report.kept_back));
     lines
 }
 
@@ -66,6 +88,8 @@ pub fn build_json(report: &BuildReport) -> Value {
         "base": base,
         "left_out": report.left_out,
         "cleared": report.cleared,
+        "left_alone": report.left_alone,
+        "kept_back": report.kept_back,
         "images": report.images.iter().map(|image| json!({
             "program": image.program,
             "tag": image.tag,
@@ -94,6 +118,8 @@ pub fn proxy_text(built: &BuiltProxy) -> Vec<String> {
             built.cleared
         ));
     }
+    lines.extend(left_alone_line(&built.left_alone));
+    lines.extend(kept_back_line(&built.kept_back));
     lines
 }
 
@@ -106,6 +132,8 @@ pub fn proxy_json(built: &BuiltProxy) -> Value {
         "id": built.id,
         "size_bytes": built.size,
         "cleared": built.cleared,
+        "left_alone": built.left_alone,
+        "kept_back": built.kept_back,
     })
 }
 
@@ -207,6 +235,18 @@ pub fn check_text(report: &CheckReport) -> Vec<String> {
             report.cleared
         ));
     }
+    // A yes is for the runtimes that were tried, and says so where another was not.
+    let untried = report.not_tried();
+    if report.holds() && !untried.is_empty() {
+        let names: Vec<&str> = untried.iter().map(|r| r.name()).collect();
+        lines.push(format!(
+            "Not tried: {}. What holds is said only of the runtimes above; ask for one alone with --runtime {}.",
+            names.join(", "),
+            names[0]
+        ));
+    }
+    lines.extend(left_alone_line(&report.left_alone));
+    lines.extend(kept_back_line(&report.kept_back));
     lines
 }
 
@@ -282,7 +322,8 @@ pub fn check_json(report: &CheckReport) -> Value {
             one
         })
         .collect();
-    json!({"holds": report.holds(), "cleared": report.cleared, "runtimes": runtimes})
+    let not_tried: Vec<&str> = report.not_tried().iter().map(|r| r.name()).collect();
+    json!({"holds": report.holds(), "not_tried": not_tried, "cleared": report.cleared, "left_alone": report.left_alone, "kept_back": report.kept_back, "runtimes": runtimes})
 }
 
 #[cfg(test)]

@@ -11,5 +11,9 @@ publish.workspace = true
 container-ports.workspace = true
 serde_json.workspace = true
 
+[features]
+# The control of the attack suite that takes the limit of tunnels away; not in the program.
+test-support = ["container-ports/test-support"]
+
 [lints]
 workspace = true

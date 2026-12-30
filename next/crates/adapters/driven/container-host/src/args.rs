@@ -3,7 +3,9 @@
 
 use std::path::Path;
 
-use container_ports::{BoxNetwork, BoxRun, ImageBuild, NetworkMake, Runtime, ServiceBox};
+use container_ports::{
+    BoxNetwork, BoxRun, ImageBuild, NetworkKind, NetworkMake, Runtime, ServiceBox,
+};
 
 /// The name by which a box of this runtime reaches the machine.
 pub fn host_name(runtime: Runtime) -> &'static str {
@@ -61,11 +63,11 @@ pub fn build(runtime: Runtime, build: &ImageBuild, file: &Path, context: &Path) 
     args
 }
 
-/// `run`: a box that keeps the wall but for the network it is given: no right of an administrator, no new right, nothing writable but
+/// `create`: a box that keeps the wall but for the network it is given: no right of an administrator, no new right, nothing writable but
 /// a small scratch, a few processes and little memory, IPv6 off. Nothing of the machine is mounted and nothing of the environment is
 /// given but the home, which is the scratch: what the box has is what its image says.
-pub fn run(runtime: Runtime, run: &BoxRun) -> Vec<String> {
-    let mut args = words(&["run", "--name", &run.name]);
+pub fn create_box(runtime: Runtime, run: &BoxRun) -> Vec<String> {
+    let mut args = words(&["create", "--name", &run.name]);
     for (name, value) in &run.labels {
         args.extend(["--label".to_owned(), format!("{name}={value}")]);
     }
@@ -83,10 +85,14 @@ pub fn run(runtime: Runtime, run: &BoxRun) -> Vec<String> {
     if runtime == Runtime::Podman {
         // An ordinary user of the person's own number, as the design has it.
         args.push("--userns=keep-id".to_owned());
+        // Podman's own configuration may put the proxy variables of the person's shell into every box; not into this one.
+        args.push("--http-proxy=false".to_owned());
     }
     match &run.network {
         BoxNetwork::Nothing => args.push("--network=none".to_owned()),
-        BoxNetwork::Closed(name) => args.push(format!("--network={name}")),
+        BoxNetwork::Closed(network) => args.push(format!("--network={}", network.name())),
+        BoxNetwork::Hole(network) => args.push(format!("--network={}", network.name())),
+        BoxNetwork::Outward(network) => args.push(format!("--network={}", network.name())),
         BoxNetwork::Default => {}
     }
     if run.host_name && runtime == Runtime::Docker {
@@ -97,14 +103,19 @@ pub fn run(runtime: Runtime, run: &BoxRun) -> Vec<String> {
     args
 }
 
+/// `start`: a box that was made, started and waited for, and what it said is read.
+pub fn start_attached(name: &str) -> Vec<String> {
+    words(&["start", "--attach", name])
+}
+
 /// `network create`: a network that leads nowhere and has no address of the runtime's own on it. Docker takes the address away by
 /// its gateway mode, podman by turning its name service off, which is what keeps its gateway answering.
 pub fn network_create(runtime: Runtime, make: &NetworkMake) -> Vec<String> {
     let mut args = words(&["network", "create"]);
-    if !make.outward {
+    if make.kind != NetworkKind::Outward {
         args.push("--internal".to_owned());
     }
-    match (runtime, make.walled && !make.outward) {
+    match (runtime, make.kind == NetworkKind::Closed) {
         (_, false) => {}
         (Runtime::Docker, true) => args.extend(words(&[
             "--opt",
@@ -135,12 +146,27 @@ pub fn service_commands(runtime: Runtime, service: &ServiceBox) -> Vec<Vec<Strin
         "--security-opt=no-new-privileges",
         "--read-only",
         "--sysctl=net.ipv6.conf.all.disable_ipv6=1",
+        // What the box says is kept to a size: an agent that makes the proxy say a great deal fills no disk with it, and what a read of
+        // the log takes stays below what a call keeps.
+        "--log-opt=max-size=16m",
     ]));
+    create.push(
+        match runtime {
+            Runtime::Podman => "--log-driver=k8s-file",
+            Runtime::Docker => "--log-driver=json-file",
+        }
+        .to_owned(),
+    );
+    if runtime == Runtime::Docker {
+        create.push("--log-opt=max-file=2".to_owned());
+    }
     create.push(format!("--memory={}m", service.memory_mb));
     create.push(format!("--cpus={}", service.cpus));
     create.push(format!("--pids-limit={}", service.pids));
     if runtime == Runtime::Podman {
         create.push("--userns=keep-id".to_owned());
+        // Podman's own configuration may put the proxy variables of the person's shell into every box; not into this one.
+        create.push("--http-proxy=false".to_owned());
     }
     if service.host_name && runtime == Runtime::Docker {
         create.push(format!("--add-host={}:host-gateway", host_name(runtime)));
@@ -180,6 +206,11 @@ pub fn service_commands(runtime: Runtime, service: &ServiceBox) -> Vec<Vec<Strin
     commands.extend(more);
     commands.push(words(&["start", &service.name]));
     commands
+}
+
+/// The environment that a box was made with, as a list of `NAME=value`.
+pub fn inspect_env(name: &str) -> Vec<String> {
+    words(&["inspect", "--format", "{{json .Config.Env}}", name])
 }
 
 /// What a box has said.

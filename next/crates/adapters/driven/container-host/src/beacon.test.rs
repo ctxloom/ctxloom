@@ -50,3 +50,18 @@ fn a_service_that_is_dropped_listens_no_more() {
     drop(beacon);
     assert!(TcpStream::connect((Ipv4Addr::LOCALHOST, port)).is_err());
 }
+
+#[test]
+fn a_connection_that_says_nothing_or_says_more_than_a_word_is_counted_but_not_heard() {
+    let beacon = HostBeacons.start().unwrap();
+    assert_eq!(beacon.connected(), 0);
+    say(beacon.port(), "GET http://x/ HTTP/1.1");
+    say(beacon.port(), "");
+    say(beacon.port(), "word7");
+    let end = Instant::now() + Duration::from_secs(10);
+    while Instant::now() < end && beacon.connected() < 3 {
+        std::thread::yield_now();
+    }
+    assert_eq!(beacon.connected(), 3);
+    assert!(beacon.heard().len() <= 1);
+}

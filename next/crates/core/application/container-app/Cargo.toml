@@ -17,5 +17,9 @@ serde_json.workspace = true
 [dev-dependencies]
 container-ports = { workspace = true, features = ["test-support"] }
 
+[features]
+# What only the attack suite may call: a way out with a part of its wall taken away.
+test-support = ["container-ports/test-support"]
+
 [lints]
 workspace = true

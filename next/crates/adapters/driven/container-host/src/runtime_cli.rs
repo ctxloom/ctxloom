@@ -229,9 +229,30 @@ impl ContainerRuntime for CliRuntime {
     }
 
     fn run_box(&self, run: &BoxRun) -> Result<BoxOutcome, RuntimeError> {
-        let ran = self
-            .program
-            .run(&args::run(self.program.runtime, run), run.wait, "run a box");
+        // Made, looked at before it can do anything, then started: what a runtime's own configuration puts into every box (docker's
+        // `proxies`) is as much in an agent's box as in the proxy's, and an agent's must not send its traffic where ctxloom did not say.
+        let made = self.program.ok(
+            &args::create_box(self.program.runtime, run),
+            ASK_WITHIN,
+            "make a box",
+        );
+        let ran = made
+            .and_then(|_| self.env_refused(&run.name))
+            .and_then(|refused| {
+                if refused.is_empty() {
+                    self.program.run(
+                        &args::start_attached(&run.name),
+                        run.wait,
+                        "run a box",
+                    )
+                } else {
+                    Err(self.unexpected(format!(
+                        "the box {} was made with variables that ctxloom does not allow in it ({}), and is not started",
+                        run.name,
+                        refused.join(", ")
+                    )))
+                }
+            });
         // A box is removed whatever came of it: it ended, was not made, or was ended for taking too long.
         let removed = self.program.ok(
             &args::remove_container(self.program.runtime, &run.name),
@@ -253,7 +274,31 @@ impl ContainerRuntime for CliRuntime {
             ASK_WITHIN,
             "make a network",
         )?;
-        self.network_facts(&make.name)
+        // What was made is looked at, not taken for what was asked: a runtime that does not know an option may pass it over in silence.
+        let ran = self.program.ok(
+            &args::network_inspect_all(&make.name),
+            ASK_WITHIN,
+            "look at a network",
+        )?;
+        let looked = parse::network_is(self.program.runtime, make.kind, &ran.stdout)
+            .and_then(|()| parse::network(&ran.stdout))
+            // Looked at and found to be what was asked: only now is it said to be of that kind.
+            .map(|facts| NetworkFacts {
+                name: make.name.clone(),
+                kind: Some(make.kind),
+                ..facts
+            });
+        looked.map_err(|why| {
+            let _ = self.program.run(
+                &args::remove_network(&make.name),
+                REMOVE_WITHIN,
+                "remove a network",
+            );
+            self.unexpected(format!(
+                "the network {} is not as it was asked: {why}",
+                make.name
+            ))
+        })
     }
 
     fn default_network(&self) -> Result<NetworkFacts, RuntimeError> {
@@ -262,6 +307,22 @@ impl ContainerRuntime for CliRuntime {
 
     fn start_service(&self, service: &ServiceBox) -> Result<(), RuntimeError> {
         for command in args::service_commands(self.program.runtime, service) {
+            if command.first().map(String::as_str) == Some("start") {
+                // Between its making and its start, before it can do anything: what its environment is, as the runtime says it.
+                let refused = self.env_refused(&service.name)?;
+                if !refused.is_empty() {
+                    let _ = self.program.run(
+                        &args::remove_container(self.program.runtime, &service.name),
+                        REMOVE_WITHIN,
+                        "remove a box",
+                    );
+                    return Err(self.unexpected(format!(
+                        "the box {} was made with variables that ctxloom does not allow in it ({}), and is not started",
+                        service.name,
+                        refused.join(", ")
+                    )));
+                }
+            }
             self.program
                 .ok(&command, ASK_WITHIN, "start a box that stays")?;
         }
@@ -285,6 +346,12 @@ impl ContainerRuntime for CliRuntime {
         let ran = self
             .program
             .ok(&args::logs(name), ASK_WITHIN, "read what a box said")?;
+        // What was cut is what was said last: a log that is read as a whole and is not whole is no record, and is not taken for one.
+        if ran.truncated {
+            return Err(self.unexpected(format!(
+                "the log of {name} is longer than a read keeps, and its end was cut"
+            )));
+        }
         // A box's two streams are told apart by the runtime: what was said last is not known to be last, and the log is read as a whole.
         Ok(format!("{}{}", ran.stdout, ran.stderr))
     }
@@ -328,6 +395,15 @@ impl ContainerRuntime for CliRuntime {
 }
 
 impl CliRuntime {
+    /// The variables of a box that ctxloom does not allow in it.
+    fn env_refused(&self, name: &str) -> Result<Vec<String>, RuntimeError> {
+        let ran = self
+            .program
+            .ok(&args::inspect_env(name), ASK_WITHIN, "look at a box")?;
+        let names = parse::env_names(&ran.stdout).map_err(|e| self.unexpected(e))?;
+        Ok(parse::env_refused(&names))
+    }
+
     fn network_facts(&self, name: &str) -> Result<NetworkFacts, RuntimeError> {
         let ran = self.program.ok(
             &args::network_inspect_all(name),

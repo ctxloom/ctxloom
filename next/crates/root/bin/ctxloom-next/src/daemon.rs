@@ -69,6 +69,15 @@ impl SessionSwitch {
     }
 }
 
+impl SessionSwitch {
+    fn held(&self) -> Option<Arc<dyn SessionKeeper>> {
+        self.keeper
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+}
+
 impl SessionKeeper for SessionSwitch {
     fn follow(
         &self,
@@ -107,6 +116,52 @@ impl SessionKeeper for SessionSwitch {
             }
         })
     }
+
+    fn list_inbox(
+        &self,
+        ended: bool,
+    ) -> futures::future::BoxFuture<'_, worker_ports::Reply<Vec<worker_ports::Entry>>> {
+        let keeper = self.held();
+        Box::pin(async move {
+            match keeper {
+                Some(keeper) => keeper.list_inbox(ended).await,
+                None => Ok(Vec::new()),
+            }
+        })
+    }
+
+    fn show_entry(
+        &self,
+        name: String,
+    ) -> futures::future::BoxFuture<'_, worker_ports::Reply<worker_ports::EntryDetail>> {
+        let keeper = self.held();
+        Box::pin(async move {
+            match keeper {
+                Some(keeper) => keeper.show_entry(name).await,
+                None => Err(no_such_entry(name)),
+            }
+        })
+    }
+
+    fn answer_entry(
+        &self,
+        call: worker_ports::CallId,
+        name: String,
+        answer: String,
+    ) -> futures::future::BoxFuture<'_, worker_ports::Reply<worker_ports::EntryDone>> {
+        let keeper = self.held();
+        Box::pin(async move {
+            match keeper {
+                Some(keeper) => keeper.answer_entry(call, name, answer).await,
+                None => Err(no_such_entry(name)),
+            }
+        })
+    }
+}
+
+/// Before the new core is there it has no entries.
+fn no_such_entry(name: String) -> worker_ports::PersonFailure {
+    worker_ports::PersonFailure::Refused(worker_ports::Refusal::NoSuchEntry { entry: name })
 }
 
 /// What the daemon says: that it serves, and the protocol it speaks.
@@ -260,11 +315,11 @@ pub async fn serve(
     let mut term = signal(SignalKind::terminate()).map_err(signals)?;
     let mut int = signal(SignalKind::interrupt()).map_err(signals)?;
     // Until the daemon on angzarr is there, the person's door answers as far as it is built: the settings and the roles.
-    let switch = Arc::new(Switch::new(InterimKeeper::new(
-        Arc::clone(&fs),
-        places.root(),
-    )));
     let sessions = Arc::new(SessionSwitch::default());
+    let switch = Arc::new(
+        Switch::new(InterimKeeper::new(Arc::clone(&fs), places.root()))
+            .with_sessions(sessions.clone()),
+    );
     let server = serve_local(&fs, places, seams, switch.clone(), sessions.clone()).await?;
     seams.moments.reached(SERVING);
     let keys = KeyFile::new(Arc::clone(&fs), &places.bus_key());

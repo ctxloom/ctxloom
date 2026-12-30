@@ -399,8 +399,8 @@ async fn open_store(
             .limit(SESSION_WITHIN),
         )
         .map_err(|e| failed("the session", e))?;
-    // The list and the transcript of the daemon follow the run over the same door: each is a handler of the daemon, called by name.
-    for name in [session_views::LIST, session_views::TRANSCRIPT] {
+    // The list, the transcript and the inbox of the daemon follow the run over the same door: each is a handler of the daemon, called by name.
+    for name in session_views::NAMES {
         registry
             .described_projector(
                 ComponentDescriptor {

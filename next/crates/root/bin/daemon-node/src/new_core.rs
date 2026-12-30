@@ -207,7 +207,7 @@ impl NewCore {
                 })
                 .await;
         });
-        let handlers = [session_views::LIST, session_views::TRANSCRIPT]
+        let handlers = session_views::NAMES
             .into_iter()
             .filter_map(|name| views.handler(name).map(|h| (name.to_owned(), h)))
             .collect::<Vec<_>>();
@@ -444,6 +444,31 @@ impl SessionKeeper for Keeper {
                 Some((row.clone(), (views, session, Some(row), done)))
             },
         ))
+    }
+
+    fn list_inbox(
+        &self,
+        ended: bool,
+    ) -> BoxFuture<'_, worker_ports::Reply<Vec<worker_ports::Entry>>> {
+        Box::pin(async move { crate::new_core_inbox::list(&self.views, ended).await })
+    }
+
+    fn show_entry(
+        &self,
+        name: String,
+    ) -> BoxFuture<'_, worker_ports::Reply<worker_ports::EntryDetail>> {
+        Box::pin(async move { crate::new_core_inbox::show(&self.views, name).await })
+    }
+
+    fn answer_entry(
+        &self,
+        call: CallId,
+        name: String,
+        answer: String,
+    ) -> BoxFuture<'_, worker_ports::Reply<worker_ports::EntryDone>> {
+        Box::pin(async move {
+            crate::new_core_inbox::answer(&self.views, &self.app, &call, name, answer).await
+        })
     }
 
     fn open_session(

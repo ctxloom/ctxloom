@@ -1091,10 +1091,8 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
         | wait      |
         | 2 minutes |
 
-    @pending
     Scenario: A one-off request whose ask is answered in time goes on
-      # new: an ask alone ends nothing. Pending since the one-off request went to the new core: the inbox does not yet show the asks of its
-      # runs (the part Asks is not built over it), so Alice cannot find the ask with "ctxloom inbox list".
+      # new: an ask alone ends nothing.
       Given the role "default"
       When I start 'ctxloom run --one-shot "touch hi.txt"', whose agent asks to run "Bash" with "touch hi.txt"
       And Alice finds that ask with "ctxloom inbox list" and allows it once

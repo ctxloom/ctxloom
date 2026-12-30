@@ -1,10 +1,13 @@
-//! What the daemon reads of the runs of the new core, which live in the runners' processes: the list of sessions and the transcript.
+//! What the daemon reads of the runs of the new core, which live in the runners' processes: the list of sessions, the transcript and the inbox.
 //! Each is a projector, called by the runner's application over the runners' door under its own name, with a table of its own. Every row
 //! has the sequence of its event, so that an event told again changes nothing, and a row is moved on only by a later one.
 
 angzarr_embedded::include_generated!();
 
 pub mod default_worker_list;
+mod inbox;
+
+pub use inbox::InboxRow;
 
 use std::sync::Arc;
 
@@ -18,14 +21,23 @@ use run_v2::domain::RunEvent;
 /// The names under which the runners' applications call the two projectors (the names of the page).
 pub const LIST: &str = "worker-list";
 pub const TRANSCRIPT: &str = "transcript";
+/// The projector of the inbox: the asks of the runs, for the person to answer.
+pub const INBOX: &str = "inbox";
+/// Every projector that the runners' applications call by name over the runners' door.
+pub const NAMES: [&str; 3] = [LIST, TRANSCRIPT, INBOX];
 
-const TABLES: [&str; 3] = [
+const TABLES: [&str; 6] = [
     "CREATE TABLE IF NOT EXISTS new_sessions (session TEXT PRIMARY KEY, state TEXT NOT NULL, why TEXT NOT NULL DEFAULT '', \
      detail TEXT NOT NULL DEFAULT '', seq INTEGER NOT NULL)",
     "CREATE TABLE IF NOT EXISTS new_runs (root BLOB PRIMARY KEY, run TEXT NOT NULL, session TEXT NOT NULL, state TEXT NOT NULL, \
      how TEXT NOT NULL DEFAULT '', seq INTEGER NOT NULL)",
     "CREATE TABLE IF NOT EXISTS new_transcript (root BLOB NOT NULL, seq INTEGER NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL, \
      PRIMARY KEY (root, seq))",
+    "CREATE TABLE IF NOT EXISTS new_inbox (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE, root BLOB NOT NULL, \
+     seq INTEGER NOT NULL, session TEXT NOT NULL, run TEXT NOT NULL, call TEXT NOT NULL, what TEXT NOT NULL, options TEXT NOT NULL, \
+     until INTEGER NOT NULL, UNIQUE (root, seq))",
+    "CREATE TABLE IF NOT EXISTS new_inbox_marks (name TEXT PRIMARY KEY, how TEXT NOT NULL, at INTEGER NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS new_inbox_runs (root BLOB PRIMARY KEY, run TEXT NOT NULL, session TEXT NOT NULL)",
 ];
 
 /// One run in the list.
@@ -122,6 +134,7 @@ impl Views {
         match name {
             LIST => Some(Arc::new(ListHandler(self.clone()))),
             TRANSCRIPT => Some(Arc::new(TranscriptHandler(self.clone()))),
+            INBOX => Some(Arc::new(InboxHandler(self.clone()))),
             _ => None,
         }
     }
@@ -289,10 +302,12 @@ impl Views {
 enum Which {
     List,
     Transcript,
+    Inbox,
 }
 
 struct ListHandler(Views);
 struct TranscriptHandler(Views);
+struct InboxHandler(Views);
 
 fn failed(why: &sqlx::Error) -> CodedError {
     let _ = why;
@@ -322,6 +337,14 @@ async fn project(
         match which {
             Which::List => views.listed(&root, seq, &event).await,
             Which::Transcript => views.transcribed(&root, seq, &event).await,
+            Which::Inbox => {
+                let at = page
+                    .meta
+                    .as_ref()
+                    .and_then(|m| m.recorded_at.as_ref())
+                    .map_or(0, |t| t.seconds);
+                views.inboxed(&root, seq, at, &event).await
+            }
         }
         .map_err(|e| failed(&e))?;
     }
@@ -344,3 +367,4 @@ macro_rules! handler {
 
 handler!(ListHandler, Which::List);
 handler!(TranscriptHandler, Which::Transcript);
+handler!(InboxHandler, Which::Inbox);

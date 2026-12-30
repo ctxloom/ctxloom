@@ -24,6 +24,7 @@ session.workspace = true
 session-alarms.workspace = true
 session-app.workspace = true
 session-views.workspace = true
+run-v2.workspace = true
 words-v2.workspace = true
 worker-rules.workspace = true
 runner-door.workspace = true
@@ -35,7 +36,6 @@ tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "ti
 [dev-dependencies]
 runner-door = { workspace = true, features = ["test-support"] }
 angzarr-coordinator-grpc.workspace = true
-run-v2.workspace = true
 session-views.workspace = true
 session.workspace = true
 session-app.workspace = true

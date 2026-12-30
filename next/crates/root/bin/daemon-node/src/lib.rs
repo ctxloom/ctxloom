@@ -8,6 +8,7 @@
 //! (`worker_ports::Clock`), which is the machine's, or a test home's that a scenario moves.
 
 pub mod new_core;
+mod new_core_inbox;
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};

@@ -107,6 +107,24 @@ in the `.ctxloom` of its worktree counts only after the merge.
 - **Each change is on record once**, whoever made it: which file, its old and new content id, and whether a command of ctxloom or somebody else
   changed it; never the text. A change by hand is noticed at the next read.
 
+## The domain `library-changes`
+What changed in a library, one stream for each library (its `.ctxloom` folder). Its aggregate lives in the daemon. This is as it is built.
+
+**It decides:** whether a change is new, and who made it. **It holds in mind:** the content id of each file. It takes no command, since a file that has changed cannot be refused.
+
+| Fact | From | Carries | Records |
+|---|---|---|---|
+| **BaselineLibrary** | the command that sees the library for the first time | all files with their content ids | LibraryBaselined, once |
+| **RecordChange** | the command of ctxloom that made the change | the change's id; each file with its id before and after | ChangeRecorded, by ctxloom |
+| **ObserveLibrary** | a command that looks at the library | all files with their content ids | ChangeRecorded, by somebody else, if anything differs |
+
+| Event | Says | Who acts on it |
+|---|---|---|
+| **LibraryBaselined** | all files with their ids | |
+| **ChangeRecorded** | the change, by whom, each file with its id before and after; never a text | |
+
+**Nothing goes out to another domain and nothing comes in from one.** It has no policy and no reactor.
+
 ## A bundle that travels
 **Export** writes the bundle into one archive, a zip, never over a file that is there. The secrets file stays behind. The command names each secret that the bundle needs, and so does the
 import, with the way to give it. What somebody wrote as an ordinary value into a server's file travels with it.

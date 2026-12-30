@@ -70,6 +70,94 @@ flowchart LR
   guard and not a wall. Only removing the worker deletes it. A one-off request has a store of its own beside those of the workers, which the command that
   removes old closed workers takes away by age.
 
+## The domain `run`
+One life of the agent. Its aggregate lives in the runner, in the worker's run store, so that it decides while the daemon is away. The single messages are proposed and stand as `[inferred]` as a whole until the owner has confirmed them.
+
+**It decides:** what the agent is given and when; when a turn is over; which comes first, an answer to an ask or its end; when the agent has to be ended.
+
+**It holds in mind:** which session it is of · the messages posted and not yet given, with their text · the one that is on its way to the agent · the turn that runs · open asks · a stop, a clear or another end that is waited for · which guidance the conversation holds, by content id. Not the text of the start.
+
+**It works back and forth:** the run decides, a reactor acts on the agent, what came of it returns as a fact, and the run decides the next step.
+
+### Commands
+| Command | From | Carries | Records | Refused as |
+|---|---|---|---|---|
+| **BeginRun** | session (policy); the runner itself after a typed clear | all of StartReady; the run it takes over from, or none | RunBegun; after a stop that came first, also RunOver | AlreadyBegun |
+| **PostMessage** | session (policy) | the message: id, text, urgency | MessagePosted, MessageHandedOver? | RunIsOver |
+| **StopRun** | session (policy) | who asked | StopAsked | RunIsOver |
+| **ClearRun** | session (policy) | who asked | ClearAsked, PermissionEnded*, EndDue? | RunIsOver |
+| **AskPermission** | the agent's program, at the runner's door | call, tool, input, options, when, until when | PermissionAsked | RunIsOver |
+| **AnswerPermission** | session (policy) | call, option | PermissionEnded | AskEnded, NoSuchAsk, NotAnOption |
+| **DeclinePermission** | the runner's own timer | call | PermissionEnded | NoSuchAsk |
+
+### Facts
+| Fact | From | Carries | Records |
+|---|---|---|---|
+| **RecordPrepared** | reactor `start` | what was added to the start: servers by content id, what companions brought; which messages the conversation holds already | RunPrepared; or RunOver, if a server is not the one that was judged |
+| **RecordAgentStarted** | reactor `start` | the program's id for the conversation, process | AgentStarted, MessageHandedOver? |
+| **RecordMessageGiven** | reactor `feed` | message | MessageGiven |
+| **RecordMessageRefused** | reactor `feed` | message, why | MessageRefused, MessageHandedOver? |
+| **RecordMessageMaybeGiven** | reactor `feed` | message, why it cannot be told | MessageMaybeGiven, MessageHandedOver? |
+| **RecordReadyForHandOver** | the agent's program: a hook or its stream | | MessageHandedOver?, EndDue? |
+| **RecordTurnStarted** | the agent's program | the messages it took | TurnStarted |
+| **RecordTurnEnded** | the agent's program | messages, how, text, whether it goes on by itself | TurnEnded, PermissionEnded*, MessageHandedOver?, EndDue? |
+| **RecordGuidanceGiven** | the runner, before a hook's answer hands it to the agent | which guidance the conversation holds now, by content id | GuidanceGiven |
+| **RecordLimitWaiting** | the agent's program, one that waits out a limit by itself | until when | LimitWaiting |
+| **RecordEndNeeded** | the runner | why: a limit that the program does not wait out, or a new version of ctxloom | EndDue, at once or when the turn has ended |
+| **RecordRunOver** | reactor `stop`; the runner, when the program has exited | how, code or signal, until when a limit holds | PermissionEnded*, RunOver |
+
+### Events
+| Event | Says | Who acts on it |
+|---|---|---|
+| **RunBegun** | all of BeginRun, the text included; the first line, before anything can go wrong | `start`; session, if it took over |
+| **RunPrepared** | what RecordPrepared carried | |
+| **AgentStarted** | the program's id, process | session |
+| **MessagePosted** | the message with its text | |
+| **MessageHandedOver** | the message with its text, and how it is given. The intent, recorded before the agent is given anything | `feed` |
+| **MessageGiven** | message: the hand-over is closed | |
+| **MessageRefused** | message, why: closed as well | session |
+| **MessageMaybeGiven** | message, why: it is looked for in the program's own record, and given again if it is not found | |
+| **TurnStarted** | turn, messages | |
+| **TurnEnded** | turn, messages, how, text, whether it goes on, when | session, unless it goes on |
+| **GuidanceGiven** | what the conversation holds now, by content id | |
+| **LimitWaiting** | until when | session |
+| **StopAsked** | who asked, when | `stop`; session |
+| **ClearAsked** | who asked, when. From now on nothing is handed over | session |
+| **EndDue** | why: cleared, a limit, a new version, a one-off request that is answered. No turn runs, and the agent is to be ended | `stop` |
+| **PermissionAsked** | call, tool, input, options, when, until when | session |
+| **PermissionEnded** | call, how, option, when | session |
+| **RunOver** | how, code or signal, until when a limit holds, which messages were given and not answered, when. The last line | session |
+
+### What goes out to another domain
+One policy of the runner, `ToSession`, follows `run`. It sees the event alone, so each event that it sends on names its session and its run. All of it are facts to the session, over gRPC, and none can be refused.
+
+| Event here | becomes the fact |
+|---|---|
+| RunBegun, if it took over after a typed clear | RecordRunTakenOver, to the new session |
+| AgentStarted | RecordAgentStarted |
+| TurnEnded, unless it goes on | RecordTurnDone |
+| MessageRefused | RecordMessageRefused |
+| LimitWaiting | RecordLimitWaiting |
+| StopAsked | RecordStopTaken |
+| ClearAsked | RecordClearTaken |
+| PermissionAsked | RecordAsked |
+| PermissionEnded | RecordAskEnded |
+| RunOver | RecordRunEnded |
+
+Not sent on, since nobody in the daemon decides on them: RunPrepared, MessagePosted, MessageHandedOver, MessageGiven, MessageMaybeGiven, TurnStarted, GuidanceGiven, EndDue.
+
+### Its reactors
+Each acts only in the process that began the run, so a repeat never feeds an agent.
+
+| Reactor | On | Does outside | Why neither a policy nor the aggregate can | Asked twice, or killed |
+|---|---|---|---|---|
+| `start` | RunBegun | reads the server entries, asks companions and the program's own conversation, starts the program | files, answers from outside, a process | does nothing in another process; the agent ends with its runner, and the next run starts anew |
+| `feed` | MessageHandedOver | gives the agent one text | it writes to a program | the same; the next run looks in the program's own record |
+| `stop` | StopAsked, EndDue | ends the program | a process | ending twice does nothing |
+
+### What does not go through the record
+The text of a turn while it is written is passed on to whoever watches. A hook's answer is given to it at once. A stop that the store cannot take is carried out all the same.
+
 ## The life of a run
 | Step | What happens |
 |---|---|

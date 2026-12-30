@@ -43,6 +43,93 @@ The named uses of roles, each kept until it is closed, through crashes and clear
 | When records are deleted | ctxloom deletes none by itself, only on the person's word: a command for closed workers, by name or age, which shows first what would go. It removes the records of one-off requests too, by age. Built later. An agent on the host can run that command, which is the accepted cost of the host | By itself after a time | History is what the person may want in a year. Accepted: disk use until then |
 | Who names a worker | ctxloom, never using a name twice; a title says what the work is about | Whoever starts it | Names cannot clash, and a closed worker's history keeps its name. Accepted: the name alone does not tell the work |
 
+## The domain `worker`
+A name that one can write to, and what outlives every conversation: its role, its family, its folder. Its aggregate lives in the daemon. The single messages are proposed and stand as `[inferred]` as a whole until the owner has confirmed them.
+
+**It decides:** who may stop, clear or close it; whom its own agent may reach; to which session something goes; whether it may close.
+
+**It holds in mind:** kind, role, orchestrator, project, folder and branch · children that are not closed · who wrote first · the number of its present session, and whether the next one is awaited · messages that no session has yet, with their text · whether it is stopped, closing or closed.
+
+### Commands
+| Command | From | Carries | Records | Refused as |
+|---|---|---|---|---|
+| **OpenWorker** | the person's door; another worker (policy) | name, kind, role, orchestrator, project, title, the first message, whether it gets a worktree and from which commit; whether the role exists, looked up at the door | WorkerOpened, MessageAccepted?; without a worktree SessionWanted | NameTaken, BadName, NoSuchRole |
+| **SendToWorker** | the person's door; another worker (policy) | id, text, urgency, who sends | MessageAccepted | IsClosed |
+| **StopWorker** | the person's door; another worker (policy) | who asks, until when it may take | StopWished | NotYourChild, IsClosed |
+| **ClearWorker** | the person's door; another worker (policy) | who asks | ClearWished | NotYourChild, NotClearable, IsClosed |
+| **CloseWorker** | the person's door; another worker (policy) | who asks, with its children or not, until when it may take | CloseAsked; then, with no child open, SessionEndWished or WorkerClosed | NotYourChild, OpenChildren (their names), IsClosed |
+| **SendMessage** | its own agent's tool | to whom, id, text, urgency | MessageSent | NotWithinReach |
+| **OpenChild** | its own agent's tool | the child's name (made at the door), role, first message, title, commit; whether the role exists | ChildWanted | NoSuchRole, IsClosing |
+| **AskChildStop**, **AskChildClear**, **CloseChild** | its own agent's tool | the child; until when it may take; with its children or not | ChildStopAsked, ChildClearAsked, ChildCloseAsked | NotYourChild |
+
+An agent's tool speaks only to its own worker, which alone knows whom that agent may reach.
+
+### Facts
+| Fact | From | Carries | Records |
+|---|---|---|---|
+| **RecordTreeMade** | reactor `worktrees` | folder, branch, first commit, what was left out | TreeMade, SessionWanted |
+| **RecordTreeRefused** | reactor `worktrees` | why | TreeRefused |
+| **RecordTreeEnded** | reactor `worktrees` | removed, already gone, kept or failed; folder, what keeps it | TreeEnded |
+| **RecordSessionEnded** | session (policy) | session, how, the messages still owed, whether stopped | SessionOver; then SessionWanted for the next number, or WorkerClosed if it is closing |
+| **RecordSessionGivenUp** | session (policy) | session, after how long, the cause | WorkerGivenUp |
+| **RecordStartRefused** | session (policy) | session, why, what to do | WorkerNotStarted |
+| **RecordMessageReturned** | the policy whose message the session refused as over | session, the whole message | MessageForwarded to the present session; or none while the next is awaited: it is held for it |
+| **RecordMessageRefused** | the policy whose message the session refused as too much | the message, why | MessageRefused |
+| **RecordChildNotStarted**, **RecordChildGivenUp** | the child's worker (policy) | child, why | ChildNotStarted or ChildGivenUp, and MessageAccepted: its agent is told |
+| **RecordChildClosed** | the child's worker (policy) | child, what became of its folder | ChildClosed; if it was the last one of a close, SessionEndWished or WorkerClosed |
+| **RecordOrderRefused** | the policy whose command another worker refused | to whom, what was asked, why | OrderRefused, and MessageAccepted: its agent is told |
+| the alarm `close` | angzarr's scheduler | | CloseFailed, naming the children still open; nothing if it is closed |
+
+### Events
+| Event | Says | Who acts on it |
+|---|---|---|
+| **WorkerOpened** | name, kind, role, orchestrator, project, title, the worktree that is wanted or the folder | `worktrees` |
+| **TreeMade** | folder, branch, first commit, what was left out | |
+| **TreeRefused** | name, orchestrator, why | its orchestrator; inbox |
+| **SessionWanted** | the number, and all that OpenSession carries: kind, role, orchestrator, project, folder, title, the messages with text, whether stopped | session |
+| **MessageAccepted** | id, text, urgency, who sent it; the session it goes to, or none while one is awaited | session |
+| **MessageForwarded** | the same, for a message that a session had returned | session |
+| **MessageRefused** | the message, who sent it, why | the sender's worker; inbox |
+| **StopWished** | session or none, who asked, until when | session |
+| **ClearWished** | session, who asked. Until the next session is wanted, new messages are held here | session |
+| **CloseAsked** | who asked, the children to be closed, until when | those children; alarm `close` |
+| **CloseFailed** | which children are still open. The worker stays | alarm; the person's answer |
+| **SessionEndWished** | session, until when: no child is open any more | session |
+| **SessionOver** | the number, how it ended | |
+| **WorkerGivenUp**, **WorkerNotStarted** | name, orchestrator, why | its orchestrator |
+| **WorkerClosed** | name, orchestrator, folder and branch | `worktrees`; its orchestrator |
+| **TreeEnded** | how, folder, what keeps it, why | |
+| **MessageSent** | from whom, to whom, id, text, urgency | the other worker |
+| **ChildWanted** | all that OpenWorker carries | the child's worker |
+| **ChildStopAsked**, **ChildClearAsked**, **ChildCloseAsked** | the child, who asks, until when | the child's worker |
+| **ChildNotStarted**, **ChildGivenUp**, **ChildClosed**, **OrderRefused** | child or whom, why | |
+
+### What goes out to another domain, or to another worker
+Each row is a policy of the daemon that follows `worker`. It sees the event alone.
+
+| Policy | Event here | becomes | in | If it is refused |
+|---|---|---|---|---|
+| `ToSession` | SessionWanted | command OpenSession | session | |
+| | MessageAccepted with a session, MessageForwarded | command TakeMessage | session | over: fact RecordMessageReturned; too much: fact RecordMessageRefused, both to this worker |
+| | StopWished, with a session | command StopSession | session | nothing: it is over |
+| | ClearWished | command ClearSession | session | nothing: it is over |
+| | SessionEndWished | command EndSession | session | |
+| `Family` | ChildWanted | command OpenWorker | the child | fact RecordChildNotStarted to this worker |
+| | MessageSent | command SendToWorker | the other worker | fact RecordOrderRefused to this worker |
+| | ChildStopAsked, ChildClearAsked, ChildCloseAsked | command StopWorker, ClearWorker, CloseWorker | the child | the same |
+| | CloseAsked, for each child | command CloseWorker, with its children | the child | the same |
+| | TreeRefused, WorkerNotStarted | fact RecordChildNotStarted | the orchestrator | cannot be |
+| | WorkerGivenUp | fact RecordChildGivenUp | the orchestrator | |
+| | WorkerClosed | fact RecordChildClosed | the orchestrator | |
+| | MessageRefused, of another worker's message | fact RecordOrderRefused | the sender | |
+
+Both stay inside the daemon. A close with children is a matter of several workers, and the worker that is closing joins it: it records whom it waits for and goes on when the last has reported.
+
+### Its reactor
+| Reactor | On | Does outside | Why neither a policy nor the aggregate can | Asked twice, or killed |
+|---|---|---|---|---|
+| `worktrees` | WorkerOpened with a worktree wanted, WorkerClosed | makes a worktree, or removes it | both touch no files; and no run lives when it is removed, so a runner cannot | the first commit is written down before the folder is made, and both are found again; a removed one is "already gone" |
+
 ## What a child is told
 The approved text, at its launch. `{worker}` is the child's name, `{orchestrator}` the orchestrator's, `{folder}` where the child works and `{branch}` its
 branch:

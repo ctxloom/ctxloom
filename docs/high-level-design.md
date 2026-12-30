@@ -129,9 +129,10 @@ Each fact has one home. The home is the thing whose end is also the end of the f
 
 | Domain | Program | One stream for each | Decides | Reactors on it |
 |---|---|---|---|---|
-| `worker` | daemon | worker | its name, messages, family and closing | makes and removes its worktree |
-| `session` | daemon | conversation; the programs and ACP call it a session | starting, starting again after a crash or a limit, giving up; its title | puts a start together from the files; starts the runner's process, and ends one that hangs |
+| `worker` | daemon | worker | who may write to it and ask what of it; its family and closing | makes and removes its worktree |
+| `session` | daemon | conversation; the programs and ACP call it a session | what is owed to the agent; starting, starting again after a crash or a limit, giving up; its title | puts a start together from the files; starts the runner's process, and ends one that hangs |
 | `run` | runner | life of the agent | turns, what the agent is given and when, asks, its end | those that drive the agent |
+| `library-changes` | daemon | library | whether a change is new, and who made it | none |
 
 A policy or a reactor follows one domain. What one domain wants of another a policy sends as a command or a fact. Each reactor does something outside that neither a policy nor an aggregate can do, and its defence is written in its part's design. `session` in one
 aggregate with `worker` is how it was built first, without having been decided: the worker's stream then holds every start of its whole life.
@@ -140,11 +141,16 @@ aggregate with `worker` is how it was built first, without having been decided: 
 
 | From | To | What the policy carries | Over |
 |---|---|---|---|
-| worker | session | open, message, stop, clear | inside the daemon |
-| session | worker | opened, ended, a message is done | inside the daemon |
+| worker | session | open, message, stop, clear, end | inside the daemon |
+| session | worker | ended, given up, start refused | inside the daemon |
 | session | run | begin, message, stop, clear, an answer | gRPC |
-| run | session | started, handed over, a turn's end, asked, ended | gRPC |
-| worker | another worker | child opened, message, close | inside the daemon |
+| run | session | agent started, a turn's end, stop and clear taken, asked, ended | gRPC |
+| worker | another worker | open, message, stop, clear, close; and back: not started, given up, closed | inside the daemon |
+
+Every command, fact and event, with what it carries and which one it becomes elsewhere, stands in the design of its domain: [`worker`](intent/workers/workers-design.md), [`session`](intent/sessions/sessions-design.md), [`run`](intent/runs/runs-design.md), [`library-changes`](intent/library/library-design.md). A crossing is written down once, with the domain that sends.
+
+**There is no process manager.** angzarr has no kind of its own for one: what joins several streams is an aggregate that is told by policies, records how far the whole has got, and is followed by a policy that sends what comes next. Two of ours do that beside their own work: a session joins the start (wanted, put together, runner
+connected, begun), and a worker that closes joins the closing of its children. A policy that remembered something between two events would be a second record that a crash loses.
 
 **How an agent gets its context:** the session wants a start; a reactor reads the role, its profiles and their items, judges them and puts the text together; the session records it as ready, *with everything the start needs, the text included*; a policy turns that event into the run's first command; the run records it, and a reactor starts
 the agent with it. The runner puts nothing together. It adds two things that no event may or can hold: the entries of servers, which can hold secrets and which it reads from the files, and what companions bring, which it asks them for. The text named by an id and kept in a file was the alternative: smaller events, but content that travels
@@ -189,7 +195,8 @@ built is built in another order: the Library, then containers, then opencode's c
 |---|---|---|
 | **Runs** | One life of an agent, in its runner: its turns, what it is fed and when, stopping, the run's store | Whether it may start; what happens when its runner is gone |
 | **Asks** | Everything that needs the person: open, answered, declined, withdrawn; who may answer | Acting on the answer |
-| **Workers** | Names, parents and children, messages, whether a launch may go ahead, ending a run whose runner is gone, starting again, closing; the history and the lists | How an agent is fed |
+| **Workers** | Names, parents and children, who may write to a worker and ask what of it, its worktree, closing; the history and the lists | What a conversation is owed |
+| **Sessions** | One conversation through crashes: whether a launch may go ahead, what it is given, what is owed after an end, starting again and giving up, ending a run whose runner is gone, its title | How an agent is fed |
 | **Isolation** | Containers and what they let through; worktrees; where an agent with prompts off may run; keeping the stores out of reach | What the agent is told |
 | **Agents** | What each program's adapter must do: write a loadout in its form, start it, speak to it, tell whether it still runs, read its transcript, and say what it cannot carry | What the agent is told, or when |
 | **Settings and trust** | Where each setting lives and which one wins; roles; a project's identity; what is held back until the user agrees | The content the settings point to |

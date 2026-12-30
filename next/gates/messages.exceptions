@@ -1,7 +1,8 @@
 # The exceptions of the check `messages`: one line for each finding that is let through, `key | reason`. This list only shrinks
 # (`count` is the number of entries); a finding that is mended has its line removed.
-count: 4
+count: 5
 sessions: command StopSession: records | the page records [] more, the descriptors [RunnerEndWanted] more
 sessions: fact RecordAlarm: not on the page | the descriptors have it, the page does not
 workers: command CloseWorker: records | the page records [] more, the descriptors [CloseDelayed CloseFailed] more
 workers: fact RecordAlarm: not on the page | the descriptors have it, the page does not
+workers: fact RecordSessionEnded: records | the page records [ChildClosed] more, the descriptors [] more

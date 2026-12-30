@@ -5,7 +5,7 @@
 use std::time::Duration;
 
 use angzarr_embedded::Timestamp;
-use words_v2::domain::{Ending, Kind, Launch, Message, Opening, Setup, Waits};
+use words_v2::domain::{Ending, Kind, Launch, Message, Opening, RefusedWhy, Setup, Waits};
 
 use crate::domain::*;
 
@@ -48,10 +48,10 @@ enum DeadlineKind {
 #[derive(Clone, Debug, PartialEq)]
 struct Owed {
     message: Message,
-    /// Sent to a run, so that the policy has not to send it again.
-    sent: bool,
     /// Handed over once to an agent that did not answer it.
     given_before: bool,
+    /// Taken after a stop was asked: the stop did not cut it on purpose.
+    after_stop: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -98,6 +98,7 @@ pub struct DefaultSession {
     lost_count: u32,
     unsettled: bool,
     server_differs: u32,
+    upgrades: u32,
 }
 
 fn plus(at: Timestamp, seconds: u32) -> Timestamp {
@@ -181,6 +182,8 @@ impl DefaultSession {
                 self.sleeps = true;
                 self.streak = None;
                 self.deadline = None;
+                self.server_differs = 0;
+                self.upgrades = 0;
             }
             SessionEvent::RunTakenOver(e) => {
                 self.phase = Phase::Running;
@@ -190,9 +193,6 @@ impl DefaultSession {
                 self.planned = None;
                 self.deadline = None;
                 self.making_why = None;
-                for o in &mut self.owed {
-                    o.sent = true;
-                }
             }
             SessionEvent::RunStarted(e) => {
                 self.conversation = e.conversation.clone();
@@ -214,8 +214,8 @@ impl DefaultSession {
                 self.streak = None;
             }
             SessionEvent::StopAsked(e) => self.fold_stop_asked(e),
-            SessionEvent::ClearAsked(e) => self.fold_asked(Wait::Clear, &e.run, None),
-            SessionEvent::EndAsked(e) => self.fold_asked(Wait::End, &e.run, Some(e.until)),
+            SessionEvent::ClearAsked(_) => self.fold_asked(Wait::Clear, None),
+            SessionEvent::EndAsked(e) => self.fold_asked(Wait::End, Some(e.until)),
             SessionEvent::RunnerEndWanted(_) => self.phase = Phase::Ending,
             SessionEvent::RunnerLost(e) => {
                 self.phase = Phase::Settling;
@@ -230,7 +230,7 @@ impl DefaultSession {
                 self.phase = Phase::Resting;
                 self.planned = None;
                 self.deadline = None;
-                if e.unsettled {
+                if e.why != GiveUpWhy::KeptCrashing {
                     self.unsettled = true;
                 } else {
                     self.run.clear();
@@ -239,6 +239,7 @@ impl DefaultSession {
             SessionEvent::SessionEnded(_) => self.over = true,
             SessionEvent::TitleWanted(e) => {
                 self.title_wanted = true;
+                self.title_by_hand = false;
                 self.title_called = None;
                 self.title_again = None;
                 if !e.beginning.is_empty() {
@@ -288,8 +289,8 @@ impl DefaultSession {
         }
         self.owed.push(Owed {
             message: e.message.clone(),
-            sent: !e.run.is_empty(),
             given_before: false,
+            after_stop: self.run_stopping,
         });
     }
 
@@ -321,11 +322,8 @@ impl DefaultSession {
                 model: e.launch.model.clone(),
                 effort: e.launch.effort.clone(),
                 permissions: e.launch.permissions.clone(),
-                project_gave: self.setup.project_gave.clone(),
+                project_gave: e.launch.project_gave.clone(),
             };
-        }
-        for o in &mut self.owed {
-            o.sent = true;
         }
         self.deadline = Some((DeadlineKind::Start, e.until));
     }
@@ -339,8 +337,13 @@ impl DefaultSession {
         self.cut_turn = false;
         if self.lives() {
             self.run_stopping = true;
-            self.awaited = Some(Wait::Stop);
-            self.deadline = Some((DeadlineKind::Stop, e.until));
+            // A stop over a clear or a close leaves what is waited for as it is; in settling it leaves the time alone.
+            if self.awaited.is_none() {
+                self.awaited = Some(Wait::Stop);
+            }
+            if self.phase != Phase::Settling {
+                self.deadline = Some((DeadlineKind::Stop, e.until));
+            }
         } else if !self.unsettled {
             self.phase = Phase::Resting;
             self.run.clear();
@@ -348,13 +351,14 @@ impl DefaultSession {
         }
     }
 
-    fn fold_asked(&mut self, wait: Wait, _run: &str, until: Option<Timestamp>) {
-        if self.lives() {
+    fn fold_asked(&mut self, wait: Wait, until: Option<Timestamp>) {
+        // A run that could not be settled is waited for, too: its end is the clear or the close.
+        if self.lives() || self.unsettled {
             self.awaited = Some(wait);
-            if let Some(until) = until {
+            if let Some(until) = until.filter(|_| self.phase != Phase::Settling && self.lives()) {
                 self.deadline = Some((DeadlineKind::Stop, until));
             }
-        } else if !self.unsettled {
+        } else {
             // A start that is being made, a planned wait or a rest: nothing lives, the start is void.
             self.phase = Phase::Resting;
             self.run.clear();
@@ -366,8 +370,7 @@ impl DefaultSession {
     fn fold_run_ended(&mut self, e: &RunEnded) {
         self.owed.retain(|o| !e.settled.contains(&o.message.id));
         for o in &mut self.owed {
-            o.given_before = e.owed_again.contains(&o.message.id);
-            o.sent = false;
+            o.given_before |= e.owed_again.contains(&o.message.id);
         }
         self.cut_turn = e.turn_cut;
         self.streak = match (&self.streak, counts(e.cause)) {
@@ -383,11 +386,17 @@ impl DefaultSession {
                 since: e.when,
             }),
         };
-        self.server_differs = if e.cause == Cause::Server {
-            self.server_differs + 1
-        } else {
-            0
-        };
+        // Each of the two that start again at once is counted for itself, and counts to three.
+        if e.cause == Cause::Server {
+            self.server_differs += 1;
+        } else if e.cause != Cause::Upgrade {
+            self.server_differs = 0;
+        }
+        if e.cause == Cause::Upgrade {
+            self.upgrades += 1;
+        } else if e.cause != Cause::Server {
+            self.upgrades = 0;
+        }
         self.run.clear();
         self.run_stopping = false;
         self.awaited = None;
@@ -425,9 +434,16 @@ impl DefaultSession {
         }
     }
 
+    /// Whether the run that lives is ending: it is being ended, or a stop, a clear or a close waits for it.
+    fn run_ends(&self) -> bool {
+        matches!(self.phase, Phase::Ending | Phase::Settling)
+            || self.run_stopping
+            || self.awaited.is_some()
+    }
+
     /// The run that is to have a message now: from StartMade on, and not while the run ends.
     fn run_for_message(&self) -> String {
-        if matches!(self.phase, Phase::Starting | Phase::Running) {
+        if matches!(self.phase, Phase::Starting | Phase::Running) && !self.run_ends() {
             self.run.clone()
         } else {
             String::new()
@@ -536,6 +552,7 @@ impl DefaultSession {
     fn session_ended(&self, how: EndHow, run_goes_on: &str) -> SessionEnded {
         SessionEnded {
             how,
+            session: self.name(),
             never_handed: self.never_handed(),
             run_goes_on: run_goes_on.to_owned(),
         }
@@ -588,7 +605,7 @@ impl DefaultSession {
         } else if !self.opened
             && !sleeps
             && tx.state.run.is_empty()
-            && cmd.opening.kind != Kind::Own
+            && (cmd.opening.kind != Kind::Own || cmd.opens_as == OpensAs::AtOnce)
         {
             let wanted = match cmd.opens_as {
                 OpensAs::AtOnce => true,
@@ -611,7 +628,7 @@ impl DefaultSession {
         cmd: &TakeMessage,
         now: Timestamp,
     ) -> Result<Vec<SessionEvent>, TakeMessageRefuses> {
-        if self.over {
+        if self.over || !self.opened {
             return Err(SessionIsOver {}.into());
         }
         if self.owed.iter().any(|o| o.message.id == cmd.message.id) {
@@ -632,7 +649,7 @@ impl DefaultSession {
             tx.push(TitleWanted { beginning });
         }
         let s = &tx.state;
-        let wakes = cmd.message.may_wake && !s.sleeps && s.kind() != Some(Kind::Own);
+        let wakes = !s.sleeps && s.kind() != Some(Kind::Own);
         if wakes && s.phase == Phase::Resting {
             if s.unsettled {
                 let until = plus(now, s.waits().settle);
@@ -652,17 +669,18 @@ impl DefaultSession {
         cmd: &StartSession,
         now: Timestamp,
     ) -> Result<Vec<SessionEvent>, StartSessionRefuses> {
-        if self.over {
+        if self.over || !self.opened {
             return Err(SessionIsOver {}.into());
         }
-        if matches!(self.phase, Phase::Making | Phase::Starting | Phase::Running) {
+        let busy = matches!(self.phase, Phase::Making | Phase::Starting | Phase::Running);
+        if busy && !(self.lives() && self.run_ends()) {
             return Err(InUse {}.into());
         }
         let yes = cmd.yes || self.yes;
         let may_miss = cmd.may_miss || self.may_miss;
         let mut tx = Tx::new(self);
         match self.phase {
-            Phase::Ending | Phase::Settling => {
+            _ if self.lives() && self.run_ends() => {
                 tx.push(StartAwaited {
                     why: cmd.why,
                     yes,
@@ -691,7 +709,7 @@ impl DefaultSession {
 
     /// StopSession.
     pub fn stop(&self, cmd: &StopSession) -> Result<Vec<SessionEvent>, SessionIsOver> {
-        if self.over {
+        if self.over || !self.opened {
             return Err(SessionIsOver {});
         }
         Ok(vec![StopAsked {
@@ -703,7 +721,7 @@ impl DefaultSession {
 
     /// ClearSession.
     pub fn clear(&self, now: Timestamp) -> Result<Vec<SessionEvent>, SessionIsOver> {
-        if self.over {
+        if self.over || !self.opened {
             return Err(SessionIsOver {});
         }
         let mut tx = Tx::new(self);
@@ -719,7 +737,7 @@ impl DefaultSession {
         cmd: &EndSession,
         now: Timestamp,
     ) -> Result<Vec<SessionEvent>, SessionIsOver> {
-        if self.over {
+        if self.over || !self.opened {
             return Err(SessionIsOver {});
         }
         let mut tx = Tx::new(self);
@@ -790,6 +808,7 @@ impl DefaultSession {
             .map(|o| o.message.id.clone())
             .collect();
         launch.opening = self.opening.clone().unwrap_or_else(empty_opening);
+        launch.titled = !self.title.is_empty();
         launch.resumes_cut_turn = self.cut_turn && !self.run_stopping;
         let until = plus(now, launch.waits.start);
         let mut tx = Tx::new(self);
@@ -816,8 +835,8 @@ impl DefaultSession {
         let mut tx = Tx::new(self);
         tx.push(StartRefused {
             run: fact.run.clone(),
-            why: fact.why.clone(),
-            todo: fact.todo.clone(),
+            why: fact.why,
+            detail: fact.detail.clone(),
             yes_would_allow: fact.yes_would_allow,
         });
         if one_off {
@@ -829,7 +848,7 @@ impl DefaultSession {
 
     /// RecordRunTakenOver.
     pub fn run_taken_over(&self, fact: &RecordRunTakenOver) -> Vec<SessionEvent> {
-        if self.over || (self.run == fact.run && self.phase == Phase::Running) {
+        if self.over || (self.run == fact.run && self.conversation == fact.conversation) {
             return Vec::new();
         }
         let mut tx = Tx::new(self);
@@ -899,7 +918,7 @@ impl DefaultSession {
             since: Timestamp::UNIX_EPOCH,
             tries: 0,
             cause: Cause::Crash,
-            unsettled: true,
+            why: GiveUpWhy::OldAgentRuns,
             r#where: fact.r#where.clone(),
         }
         .into()]
@@ -917,7 +936,7 @@ impl DefaultSession {
                 since: Timestamp::UNIX_EPOCH,
                 tries: self.lost_count,
                 cause: Cause::Crash,
-                unsettled: true,
+                why: GiveUpWhy::RunnerKeptVanishing,
                 r#where: String::new(),
             }
             .into()];
@@ -995,13 +1014,13 @@ impl DefaultSession {
     }
 
     /// The alarms `runner`, `restart` and `title`: each says only that a time came, and the state says whether it still counts.
-    pub fn alarm(&self, id: &str, at: Timestamp) -> Vec<SessionEvent> {
+    pub fn alarm(&self, id: &str, at: Timestamp, now: Timestamp) -> Vec<SessionEvent> {
         if self.over {
             return Vec::new();
         }
         match id {
             "runner" => self.alarm_runner(at),
-            "restart" => self.alarm_restart(at),
+            "restart" => self.alarm_restart(at, now),
             "title" => self.alarm_title(at),
             _ => Vec::new(),
         }
@@ -1027,8 +1046,8 @@ impl DefaultSession {
                 let mut tx = Tx::new(self);
                 tx.push(StartRefused {
                     run: self.run.clone(),
-                    why: "start-not-made".to_owned(),
-                    todo: "try again".to_owned(),
+                    why: RefusedWhy::StartNotMade,
+                    detail: String::new(),
                     yes_would_allow: false,
                 });
                 if one_off {
@@ -1046,7 +1065,7 @@ impl DefaultSession {
         }
     }
 
-    fn alarm_restart(&self, at: Timestamp) -> Vec<SessionEvent> {
+    fn alarm_restart(&self, at: Timestamp, now: Timestamp) -> Vec<SessionEvent> {
         if self.phase != Phase::Waiting || self.planned != Some(at) || self.sleeps {
             return Vec::new();
         }
@@ -1059,12 +1078,23 @@ impl DefaultSession {
         } else {
             StartWhy::Restart
         };
-        vec![self.start_wanted(why, at, self.yes, self.may_miss).into()]
+        vec![self.start_wanted(why, now, self.yes, self.may_miss).into()]
     }
 
     fn alarm_title(&self, at: Timestamp) -> Vec<SessionEvent> {
-        let due = self.title_called == Some(at) || self.title_again == Some(at);
-        if !due || !self.title_wanted {
+        if !self.title_wanted {
+            return Vec::new();
+        }
+        // The model gave no answer in time: that try fails, for good `[inferred]`.
+        if self.title_called == Some(at) {
+            return vec![TitleFailed {
+                why: "no answer in time".to_owned(),
+                never: true,
+                again: Timestamp::UNIX_EPOCH,
+            }
+            .into()];
+        }
+        if self.title_again != Some(at) {
             return Vec::new();
         }
         vec![TitleWanted {
@@ -1074,7 +1104,7 @@ impl DefaultSession {
     }
 
     /// RecordRunEnded: what the end of a run leads to, the first that fits.
-    pub fn run_ended(&self, fact: &RecordRunEnded) -> Vec<SessionEvent> {
+    pub fn run_ended(&self, fact: &RecordRunEnded, now: Timestamp) -> Vec<SessionEvent> {
         if self.over || self.run.is_empty() || self.run != fact.run {
             return Vec::new();
         }
@@ -1086,8 +1116,15 @@ impl DefaultSession {
                 .cloned()
                 .collect::<Vec<_>>()
         };
-        let (settled, owed_again) = if on_purpose {
-            (owed(&fact.unanswered), Vec::new())
+        let after_stop = |id: &String| {
+            self.owed
+                .iter()
+                .any(|o| &o.message.id == id && o.after_stop)
+        };
+        let (settled, owed_again): (Vec<String>, Vec<String>) = if on_purpose {
+            owed(&fact.unanswered)
+                .into_iter()
+                .partition(|id| !after_stop(id))
         } else {
             (Vec::new(), owed(&fact.unanswered))
         };
@@ -1124,7 +1161,7 @@ impl DefaultSession {
                 tx.push(e);
             }
             Next::Start(why, yes, may_miss) => {
-                let w = tx.state.start_wanted(why, fact.when, yes, may_miss);
+                let w = tx.state.start_wanted(why, now, yes, may_miss);
                 tx.push(w);
             }
             Next::GiveUp => {
@@ -1134,15 +1171,19 @@ impl DefaultSession {
                     since: s.as_ref().map_or(fact.when, |s| s.since),
                     tries: s.as_ref().map_or(0, |s| s.count),
                     cause: s.map_or(cause, |s| s.cause),
-                    unsettled: false,
+                    why: GiveUpWhy::KeptCrashing,
                     r#where: String::new(),
                 });
             }
             Next::Refuse => {
                 tx.push(StartRefused {
                     run: fact.run.clone(),
-                    why: "server-differs".to_owned(),
-                    todo: "look at the servers of the role".to_owned(),
+                    why: if cause == Cause::Upgrade {
+                        RefusedWhy::NewVersion
+                    } else {
+                        RefusedWhy::ServersDiffer
+                    },
+                    detail: fact.differs.join(", "),
                     yes_would_allow: false,
                 });
             }
@@ -1194,15 +1235,20 @@ impl DefaultSession {
             Cause::Stopped if wakes => {
                 return Next::Start(StartWhy::Message, self.yes, self.may_miss)
             }
-            Cause::Upgrade => return Next::Start(StartWhy::Upgrade, self.yes, self.may_miss),
-            Cause::Server if probe.server_differs < SERVER_TRIES => {
+            Cause::Upgrade if probe.upgrades <= SERVER_TRIES => {
+                return Next::Start(StartWhy::Upgrade, self.yes, self.may_miss)
+            }
+            Cause::Server if probe.server_differs <= SERVER_TRIES => {
                 return Next::Start(StartWhy::Server, self.yes, self.may_miss)
             }
-            Cause::Server => return Next::Refuse,
-            Cause::Limit => return Next::Plan(fact.limit_until),
+            Cause::Upgrade | Cause::Server => return Next::Refuse,
+            // A limit that names no time takes the growing wait below.
+            Cause::Limit if fact.limit_until > fact.when => return Next::Plan(fact.limit_until),
             _ => {}
         }
-        if ended.cause == Cause::Stopped || !(wakes || ended.turn_cut) {
+        if ended.cause == Cause::Stopped
+            || !(wakes || ended.turn_cut || ended.cause == Cause::Limit)
+        {
             return Next::Rest;
         }
         let waits = self.waits();
@@ -1404,7 +1450,7 @@ impl Session for DefaultSession {
     fn record_run_ended(
         &self,
         f: &RecordRunEnded,
-        _: &Context,
+        ctx: &Context,
     ) -> Result<RecordRunEndedEmits, Bug> {
         Ok(emits!(
             RecordRunEndedEmits,
@@ -1413,7 +1459,7 @@ impl Session for DefaultSession {
             SessionGivenUp,
             StartRefused,
             SessionEnded
-        )(self.run_ended(f)))
+        )(self.run_ended(f, ctx.recorded_at())))
     }
     fn record_not_settled(
         &self,
@@ -1472,15 +1518,16 @@ impl Session for DefaultSession {
             self.title_failed(f),
         ))
     }
-    fn record_alarm(&self, f: &RecordAlarm, _: &Context) -> Result<SessionRecordAlarmEmits, Bug> {
+    fn record_alarm(&self, f: &RecordAlarm, ctx: &Context) -> Result<SessionRecordAlarmEmits, Bug> {
         Ok(emits!(
             SessionRecordAlarmEmits,
             RunnerEndWanted,
             StartRefused,
             SessionEnded,
             StartWanted,
-            TitleWanted
-        )(self.alarm(&f.alarm_id, f.at)))
+            TitleWanted,
+            TitleFailed
+        )(self.alarm(&f.alarm_id, f.at, ctx.recorded_at())))
     }
     fn apply_session_opened(s: &mut Self, e: &SessionOpened, _: &PageContext<'_>) {
         s.fold(&e.clone().into());

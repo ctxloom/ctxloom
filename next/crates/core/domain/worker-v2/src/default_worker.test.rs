@@ -2,6 +2,7 @@
 //! (`workers-design.md`, "The domain `worker`"). Given: events. When: a command or a fact. Then: events, or a refusal.
 
 use super::*;
+use words_v2::domain::RefusedWhy;
 
 const NAME: &str = "brisk-copper-moth";
 const BOSS: &str = "amber-quiet-heron";
@@ -114,6 +115,28 @@ fn ready() -> Vec<WorkerEvent> {
     ]
 }
 
+/// A child that has a child of its own: it may ask the person.
+fn parent() -> Vec<WorkerEvent> {
+    then(
+        ready(),
+        vec![ChildWanted {
+            name: "k1".into(),
+            role: "r".into(),
+            message: msg("o", NAME),
+            title: String::new(),
+            commit: String::new(),
+            same_directory: false,
+            may_miss: false,
+            kind: Kind::Child,
+            orchestrator: NAME.into(),
+            orchestrator_in_container: false,
+            project: String::new(),
+            directory: String::new(),
+        }
+        .into()],
+    )
+}
+
 fn then(mut given: Vec<WorkerEvent>, more: Vec<WorkerEvent>) -> Vec<WorkerEvent> {
     given.extend(more);
     given
@@ -121,6 +144,17 @@ fn then(mut given: Vec<WorkerEvent>, more: Vec<WorkerEvent>) -> Vec<WorkerEvent>
 
 fn w(events: Vec<WorkerEvent>) -> DefaultWorker {
     DefaultWorker::folded(events)
+}
+
+/// An alarm that is told when it is due.
+trait Prompt {
+    fn alarm_at(&self, id: &str, at: Timestamp) -> Vec<WorkerEvent>;
+}
+
+impl Prompt for DefaultWorker {
+    fn alarm_at(&self, id: &str, at: Timestamp) -> Vec<WorkerEvent> {
+        self.alarm(id, at, at)
+    }
 }
 
 fn names(events: &[WorkerEvent]) -> Vec<String> {
@@ -167,7 +201,8 @@ fn closed_ev() -> WorkerEvent {
 fn halted_ev(why: HaltWhy) -> WorkerEvent {
     WorkerHalted {
         why,
-        todo: String::new(),
+        refused: RefusedWhy::Other,
+        detail: String::new(),
         since: at(0),
         tries: 0,
         cause: String::new(),
@@ -898,34 +933,36 @@ fn ask_cmd(id: &str, file: &str) -> AskPerson {
 
 #[test]
 fn a_question_is_asked_once_and_stays_open_with_no_time() {
-    let events = w(ready()).ask(&ask_cmd("q1", "")).unwrap();
+    let events = w(parent()).ask(&ask_cmd("q1", "")).unwrap();
     let WorkerEvent::PersonAsked(a) = &events[0] else {
         panic!()
     };
     assert_eq!((a.what, a.until), (Asks::Question, Timestamp::UNIX_EPOCH));
     assert_eq!(
-        w(then(ready(), events)).ask(&ask_cmd("q1", "")).unwrap(),
+        w(then(parent(), events)).ask(&ask_cmd("q1", "")).unwrap(),
         vec![]
     );
 }
 
 #[test]
 fn a_change_is_asked_for_only_for_a_file_in_the_worktree_of_the_worker() {
-    let events = w(ready())
+    let events = w(parent())
         .ask(&ask_cmd("c1", "/work/wt/CLAUDE.md"))
         .unwrap();
     assert!(
         matches!(&events[0], WorkerEvent::PersonAsked(a) if a.what == Asks::Change && a.change.file == "/work/wt/CLAUDE.md")
     );
     assert_eq!(
-        w(ready()).ask(&ask_cmd("c2", "/etc/passwd")),
+        w(parent()).ask(&ask_cmd("c2", "/etc/passwd")),
         Err(NotInItsWorktree {}.into())
     );
     assert_eq!(
-        w(ready()).ask(&ask_cmd("c3", "/work/wt/../x")),
+        w(parent()).ask(&ask_cmd("c3", "/work/wt/../x")),
         Err(NotInItsWorktree {}.into())
     );
-    let shared = w(vec![opened_ev(Kind::Child, "/work"), session_ev(1)]);
+    let mut shared_events = vec![opened_ev(Kind::Child, "/work"), session_ev(1)];
+    shared_events.extend(parent().into_iter().skip(4));
+    let shared = w(shared_events);
     assert_eq!(
         shared.ask(&ask_cmd("c4", "/work/f")),
         Err(NotInItsWorktree {}.into()),
@@ -934,12 +971,26 @@ fn a_change_is_asked_for_only_for_a_file_in_the_worktree_of_the_worker() {
 }
 
 #[test]
-fn a_worker_that_is_no_child_cannot_ask() {
+fn a_child_without_children_cannot_ask_and_a_persons_own_worker_can() {
+    assert_eq!(
+        w(ready()).ask(&ask_cmd("q1", "")),
+        Err(NotFromAChild {}.into())
+    );
     let own = w(vec![opened_ev(Kind::Own, "/work"), session_ev(1)]);
-    assert_eq!(own.ask(&ask_cmd("q1", "")), Err(NotFromAChild {}.into()));
+    assert_eq!(
+        names(&own.ask(&ask_cmd("q1", "")).unwrap()),
+        ["PersonAsked"]
+    );
+    // A change to a file in the directory that she works in, on the host.
+    assert_eq!(
+        names(&own.ask(&ask_cmd("c1", "/work/CLAUDE.md")).unwrap()),
+        ["PersonAsked"]
+    );
+    assert_eq!(
+        own.ask(&ask_cmd("c2", "/etc/passwd")),
+        Err(NotInItsWorktree {}.into())
+    );
 }
-
-// ---- facts of the worktree
 
 #[test]
 fn a_worktree_that_is_made_starts_the_first_session_which_sleeps_if_it_was_stopped_meanwhile() {
@@ -1177,31 +1228,32 @@ fn a_set_up_that_takes_a_reason_to_rest_off_is_recorded_and_passes_on_what_was_h
 fn refused_fact(allow: bool) -> RecordStartRefused {
     RecordStartRefused {
         run: "brisk-copper-moth.1.1".into(),
-        why: "host".into(),
-        todo: "say yes".into(),
+        why: RefusedWhy::NeedsTheHost,
+        detail: "say yes".into(),
         yes_would_allow: allow,
+        until: at(100 + 300),
     }
 }
 
 #[test]
 fn a_start_that_a_yes_would_allow_asks_the_person_once_and_else_the_worker_halts() {
-    let events = w(ready()).start_refused(&refused_fact(true), at(100));
+    let events = w(ready()).start_refused(&refused_fact(true));
     let WorkerEvent::PersonAsked(a) = &events[0] else {
         panic!()
     };
     assert_eq!(
         (a.what, a.until, a.name.as_str()),
-        (Asks::Host, at(100 + HOST_QUESTION_WAIT as i64), NAME)
+        (Asks::Host, at(400), NAME)
     );
     let asked = then(ready(), events);
     assert_eq!(
-        w(asked).start_refused(&refused_fact(true), at(200)),
+        w(asked).start_refused(&refused_fact(true)),
         vec![],
         "that question is open"
     );
-    let events = w(ready()).start_refused(&refused_fact(false), at(100));
+    let events = w(ready()).start_refused(&refused_fact(false));
     assert!(
-        matches!(&events[..], [WorkerEvent::WorkerHalted(h)] if h.why == HaltWhy::Refused && h.todo == "say yes")
+        matches!(&events[..], [WorkerEvent::WorkerHalted(h)] if h.why == HaltWhy::Refused && h.detail == "say yes")
     );
 }
 
@@ -1240,10 +1292,8 @@ fn a_session_given_up_halts_the_worker_and_an_old_agent_that_still_runs_counts_t
 fn ended_fact(session: u32, never: Vec<Message>, goes_on: &str) -> RecordSessionEnded {
     RecordSessionEnded {
         session,
-        how: Ended::Cleared,
         never_handed: never,
         run_goes_on: goes_on.into(),
-        until: at(300),
     }
 }
 
@@ -1308,7 +1358,7 @@ fn the_end_of_a_session_while_closing_closes_the_worker_or_ends_the_session_that
     let events = w(closing).session_ended(&ended_fact(1, vec![], "brisk-copper-moth.2.1"), at(0));
     assert_eq!(names(&events), ["SessionWanted", "SessionEndWanted"]);
     assert!(
-        matches!(&events[1], WorkerEvent::SessionEndWanted(e) if e.session == 2 && e.until == at(300))
+        matches!(&events[1], WorkerEvent::SessionEndWanted(e) if e.session == 2 && e.until == at(9))
     );
 }
 
@@ -1358,14 +1408,15 @@ fn messages_that_a_session_returned_go_to_a_newer_session_or_are_held_or_turned_
 fn a_message_that_the_session_turned_down_is_told_to_its_sender() {
     let events = w(ready()).message_turned_down(&RecordMessageTurnedDown {
         message: msg("a", "alice"),
-        why: "too much".into(),
+        why: TurnDownWhy::TooMuchWaiting,
     });
     assert_eq!(
         events,
         vec![MessageTurnedDown {
             id: "a".into(),
             sender: "alice".into(),
-            why: "too much".into()
+            why: TurnDownWhy::TooMuchWaiting,
+            name: NAME.into()
         }
         .into()]
     );
@@ -1451,15 +1502,15 @@ fn a_yes_for_the_host_while_something_else_holds_says_so_and_a_yes_stops_with_a_
 
 #[test]
 fn an_answer_to_a_question_is_told_to_its_agent_and_a_change_that_was_agreed_goes_to_the_reactor() {
-    let asked = then(ready(), w(ready()).ask(&ask_cmd("q1", "")).unwrap());
+    let asked = then(parent(), w(parent()).ask(&ask_cmd("q1", "")).unwrap());
     let events = w(asked).person_answered(&answer("q1", "b"), at(4));
     assert_eq!(names(&events), ["PersonAnswered", "MessageAccepted"]);
     assert!(
         matches!(&events[1], WorkerEvent::MessageAccepted(m) if m.message.from == CTXLOOM && m.message.text == "b" && m.session == 1)
     );
     let change = then(
-        ready(),
-        w(ready())
+        parent(),
+        w(parent())
             .ask(&ask_cmd("c1", "/work/wt/CLAUDE.md"))
             .unwrap(),
     );
@@ -1471,7 +1522,7 @@ fn an_answer_to_a_question_is_told_to_its_agent_and_a_change_that_was_agreed_goe
     let events = w(change).person_answered(&answer("c1", "no"), at(4));
     assert_eq!(names(&events), ["PersonAnswered", "MessageAccepted"]);
     assert_eq!(
-        w(ready()).person_answered(&answer("nothing", "yes"), at(0)),
+        w(parent()).person_answered(&answer("nothing", "yes"), at(0)),
         vec![]
     );
 }
@@ -1578,12 +1629,12 @@ fn the_close_alarm_fails_while_children_are_waited_for_and_else_delays_the_close
             .into(),
         ],
     );
-    let events = w(waiting.clone()).alarm("close", at(100));
+    let events = w(waiting.clone()).alarm_at("close", at(100));
     assert!(
         matches!(&events[..], [WorkerEvent::CloseFailed(f)] if f.children == ["k1"] && f.caller == person())
     );
     assert_eq!(
-        w(then(waiting, events)).alarm("close", at(100)),
+        w(then(waiting, events)).alarm_at("close", at(100)),
         vec![],
         "it is not closing any more"
     );
@@ -1603,22 +1654,22 @@ fn the_close_alarm_fails_while_children_are_waited_for_and_else_delays_the_close
             .into(),
         ],
     );
-    let events = w(asked.clone()).alarm("close", at(100));
+    let events = w(asked.clone()).alarm_at("close", at(100));
     assert!(
         matches!(&events[..], [WorkerEvent::CloseDelayed(d)] if d.session == 1 && d.until == at(100 + CLOSE_RETRY as i64))
     );
     let again = then(asked, events);
     assert_eq!(
-        w(again.clone()).alarm("close", at(100)),
+        w(again.clone()).alarm_at("close", at(100)),
         vec![],
         "an alarm that was set again"
     );
     assert_eq!(
-        names(&w(again).alarm("close", at(100 + CLOSE_RETRY as i64))),
+        names(&w(again).alarm_at("close", at(100 + CLOSE_RETRY as i64))),
         ["CloseDelayed"]
     );
     assert_eq!(
-        w(ready()).alarm("close", at(100)),
+        w(ready()).alarm_at("close", at(100)),
         vec![],
         "it does not close"
     );
@@ -1627,18 +1678,18 @@ fn the_close_alarm_fails_while_children_are_waited_for_and_else_delays_the_close
 #[test]
 fn the_person_alarm_declines_the_question_for_the_host_and_halts_and_counts_no_more_after_the_answer(
 ) {
-    let asked = then(ready(), vec![host_asked_ev()]);
-    let events = w(asked.clone()).alarm("person:host:1", at(900));
+    let asked = then(parent(), vec![host_asked_ev()]);
+    let events = w(asked.clone()).alarm_at("person:host:1", at(900));
     assert_eq!(names(&events), ["PersonAnswered", "WorkerHalted"]);
     assert!(matches!(&events[0], WorkerEvent::PersonAnswered(a) if a.answer == "declined"));
-    assert_eq!(w(asked.clone()).alarm("person:host:1", at(899)), vec![]);
+    assert_eq!(w(asked.clone()).alarm_at("person:host:1", at(899)), vec![]);
     assert_eq!(
-        w(then(asked, events)).alarm("person:host:1", at(900)),
+        w(then(asked, events)).alarm_at("person:host:1", at(900)),
         vec![]
     );
-    let question = then(ready(), w(ready()).ask(&ask_cmd("q1", "")).unwrap());
+    let question = then(parent(), w(parent()).ask(&ask_cmd("q1", "")).unwrap());
     assert_eq!(
-        w(question).alarm("person:q1", at(0)),
+        w(question).alarm_at("person:q1", at(0)),
         vec![],
         "a question stays open and has no alarm"
     );
@@ -1660,5 +1711,270 @@ fn the_catalog_has_a_message_for_every_refusal_and_no_other() {
     assert_eq!(
         angzarr_embedded::coded_diagnostic::catalog::check(EN_US.0, EN_US.1, &diagnostic_samples()),
         vec![]
+    );
+}
+
+// ---- the review of 29 December: each finding by its number
+
+#[test]
+fn finding_4_a_stop_while_the_next_session_is_awaited_names_the_session_that_lives() {
+    let given = then(ready(), vec![ClearAsked { session: 1 }.into()]);
+    let events = w(given)
+        .stop(&StopWorker {
+            caller: person(),
+            until: at(50),
+        })
+        .unwrap();
+    assert_eq!(
+        events,
+        vec![WorkerStopped {
+            session: 1,
+            until: at(50)
+        }
+        .into()]
+    );
+}
+
+#[test]
+fn finding_8_a_resume_before_there_is_a_session_makes_the_first_one_start_at_once() {
+    let making = vec![
+        opened_ev(Kind::Own, ""),
+        WorktreeWanted {
+            name: NAME.into(),
+            project: "/work".into(),
+            commit: "abc".into(),
+        }
+        .into(),
+    ];
+    let events = w(making.clone())
+        .resume(&ResumeWorker { may_miss: false })
+        .unwrap();
+    assert!(matches!(&events[0], WorkerEvent::WorkerResumed(r) if r.session == 0));
+    let after = then(making, events);
+    let made = w(after.clone()).worktree_made(&RecordWorktreeMade {
+        directory: "/work/wt".into(),
+        branch: "b".into(),
+        left_out: vec![],
+    });
+    assert!(matches!(&made[1], WorkerEvent::SessionWanted(s) if s.starts == Starts::AtOnce));
+    // A stop in between takes the wish back.
+    let stopped = then(
+        after,
+        vec![WorkerStopped {
+            session: 0,
+            until: at(9),
+        }
+        .into()],
+    );
+    let made = w(stopped).worktree_made(&RecordWorktreeMade {
+        directory: "/work/wt".into(),
+        branch: "b".into(),
+        left_out: vec![],
+    });
+    assert!(matches!(&made[1], WorkerEvent::SessionWanted(s) if s.starts == Starts::Sleeps));
+}
+
+#[test]
+fn finding_8_a_resume_while_a_clear_waits_starts_the_next_session_at_once() {
+    let awaiting = then(
+        ready(),
+        vec![ClearAsked { session: 1 }.into(), stopped_ev()],
+    );
+    let events = w(awaiting.clone())
+        .resume(&ResumeWorker { may_miss: false })
+        .unwrap();
+    let ended = w(then(awaiting, events)).session_ended(&ended_fact(1, vec![], ""), at(0));
+    assert!(matches!(&ended[0], WorkerEvent::SessionWanted(s) if s.starts == Starts::AtOnce));
+}
+
+#[test]
+fn finding_13_while_children_are_waited_for_a_session_that_ends_is_followed_by_the_next_and_the_last_child_ends_it(
+) {
+    let child = ChildWanted {
+        name: "k1".into(),
+        role: "r".into(),
+        message: msg("o", NAME),
+        title: String::new(),
+        commit: String::new(),
+        same_directory: false,
+        may_miss: false,
+        kind: Kind::Child,
+        orchestrator: NAME.into(),
+        orchestrator_in_container: false,
+        project: String::new(),
+        directory: String::new(),
+    };
+    let given = then(
+        ready(),
+        vec![
+            child.into(),
+            ClearAsked { session: 1 }.into(),
+            CloseAsked {
+                caller: person(),
+                children: vec!["k1".into()],
+                until: at(100),
+            }
+            .into(),
+        ],
+    );
+    let ended = w(given.clone()).session_ended(&ended_fact(1, vec![], ""), at(0));
+    assert_eq!(names(&ended), ["SessionWanted"]);
+    assert!(matches!(&ended[0], WorkerEvent::SessionWanted(s) if s.starts == Starts::Sleeps));
+    let last = w(then(given, ended)).child_closed(&RecordChildClosed { child: "k1".into() });
+    assert_eq!(names(&last), ["ChildClosed", "SessionEndWanted"]);
+    assert!(matches!(&last[1], WorkerEvent::SessionEndWanted(e) if e.session == 2));
+}
+
+#[test]
+fn finding_14_a_close_that_overtakes_a_slow_worktree_names_no_session() {
+    let making = vec![
+        opened_ev(Kind::Child, ""),
+        WorktreeWanted {
+            name: NAME.into(),
+            project: "/work".into(),
+            commit: "abc".into(),
+        }
+        .into(),
+        CloseAsked {
+            caller: person(),
+            children: vec![],
+            until: at(100),
+        }
+        .into(),
+    ];
+    let events = w(making).alarm("close", at(100), at(100));
+    assert!(matches!(&events[..], [WorkerEvent::CloseDelayed(d)] if d.session == 0 && d.first));
+}
+
+#[test]
+fn nothing_is_recorded_for_a_worker_that_was_never_opened() {
+    let r = w(vec![]);
+    assert_eq!(
+        r.send_to(&send_cmd("m", PERSON), at(0)),
+        Err(NoSuchWorker {}.into())
+    );
+    assert_eq!(
+        r.close(&close_cmd(person(), false)),
+        Err(NoSuchWorker {}.into())
+    );
+    assert_eq!(
+        r.news_fact(
+            &RecordNews {
+                about: "x".into(),
+                what: "y".into(),
+                todo: "z".into(),
+                id: "n".into()
+            },
+            at(0)
+        ),
+        vec![]
+    );
+    assert_eq!(r.person_answered(&answer("q", "yes"), at(0)), vec![]);
+    assert_eq!(r.worker_set_up(&set_up("claude", "m", "")), vec![]);
+}
+
+#[test]
+fn a_child_that_was_not_opened_is_no_longer_waited_for_by_a_close() {
+    let child = ChildWanted {
+        name: "k1".into(),
+        role: "r".into(),
+        message: msg("o", NAME),
+        title: String::new(),
+        commit: String::new(),
+        same_directory: false,
+        may_miss: false,
+        kind: Kind::Child,
+        orchestrator: NAME.into(),
+        orchestrator_in_container: false,
+        project: String::new(),
+        directory: String::new(),
+    };
+    let given = then(
+        ready(),
+        vec![
+            child.into(),
+            CloseAsked {
+                caller: person(),
+                children: vec!["k1".into()],
+                until: at(100),
+            }
+            .into(),
+        ],
+    );
+    let events = w(given).child_not_opened(
+        &RecordChildNotOpened {
+            child: "k1".into(),
+            why: "no role".into(),
+        },
+        at(0),
+    );
+    assert_eq!(
+        names(&events),
+        ["ChildNotOpened", "SessionEndWanted", "MessageAccepted"]
+    );
+}
+
+#[test]
+fn a_question_for_the_host_is_not_asked_of_a_worker_that_was_stopped_meanwhile_and_the_time_comes_with_the_fact(
+) {
+    let stopped = then(ready(), vec![stopped_ev()]);
+    let events = w(stopped).start_refused(&refused_fact(true));
+    assert!(
+        matches!(&events[..], [WorkerEvent::WorkerHalted(h)] if h.refused == RefusedWhy::NeedsTheHost)
+    );
+}
+
+#[test]
+fn a_store_that_is_set_aside_says_that_an_open_question_still_holds() {
+    let given = then(
+        ready(),
+        vec![
+            StoreDamaged {
+                run: "r".into(),
+                unreadable: "x".into(),
+                name: NAME.into(),
+                orchestrator: BOSS.into(),
+            }
+            .into(),
+            host_asked_ev(),
+        ],
+    );
+    let events = w(given).store_set_aside(&RecordStoreSetAside {
+        r#where: "/old".into(),
+    });
+    assert!(matches!(&events[0], WorkerEvent::StoreSetAside(s) if s.still_waits));
+}
+
+#[test]
+fn a_close_that_is_found_late_is_tried_again_from_the_moment_of_finding_it() {
+    let asked = then(
+        ready(),
+        vec![
+            CloseAsked {
+                caller: person(),
+                children: vec![],
+                until: at(100),
+            }
+            .into(),
+            SessionEndWanted {
+                session: 1,
+                until: at(100),
+            }
+            .into(),
+        ],
+    );
+    let events = w(asked.clone()).alarm("close", at(100), at(100 + 8 * 3600));
+    assert!(
+        matches!(&events[..], [WorkerEvent::CloseDelayed(d)] if d.until == at(100 + 8 * 3600 + CLOSE_RETRY as i64) && d.first)
+    );
+    let again = then(asked, events);
+    let next = w(again).alarm(
+        "close",
+        at(100 + 8 * 3600 + CLOSE_RETRY as i64),
+        at(100 + 8 * 3600 + CLOSE_RETRY as i64),
+    );
+    assert!(
+        matches!(&next[..], [WorkerEvent::CloseDelayed(d)] if !d.first),
+        "the person is told the first time only"
     );
 }

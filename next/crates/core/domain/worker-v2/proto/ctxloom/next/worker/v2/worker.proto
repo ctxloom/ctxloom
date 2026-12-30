@@ -95,6 +95,7 @@ message SendToWorker {
   message Refuses {
     IsClosed is_closed = 1;
     IsClosing is_closing = 2;
+    NoSuchWorker no_such_worker = 3;
   }
   // id, text, urgency, who sends.
   ctxloom.next.words.v2.Message message = 1;
@@ -155,6 +156,7 @@ message CloseWorker {
     NotYourChild not_your_child = 1;
     OpenChildren open_children = 2;
     IsClosed is_closed = 3;
+    NoSuchWorker no_such_worker = 4;
   }
   Caller caller = 1;
   // With its children or not.
@@ -295,9 +297,12 @@ message RecordStartRefused {
     WorkerHalted worker_halted = 2;
   }
   string run = 1;
-  string why = 2;
-  string todo = 3;
+  ctxloom.next.words.v2.RefusedWhy why = 2;
+  // What it is about: the names of servers, or the code of the judge.
+  string detail = 3;
   bool yes_would_allow = 4;
+  // Until when the question for the host stays open, if it is asked: the time comes with the fact, as for a permission.
+  google.protobuf.Timestamp until = 5;
 }
 
 message RecordSessionGivenUp {
@@ -323,11 +328,9 @@ message RecordSessionEnded {
     MessagesPassedOn messages_passed_on = 4;
   }
   uint32 session = 1;
-  Ended how = 2;
   repeated ctxloom.next.words.v2.Message never_handed = 3;
   // The run that goes on in the next session after a typed clear.
   string run_goes_on = 4;
-  google.protobuf.Timestamp until = 5;
 }
 
 message RecordMessagesReturned {
@@ -346,7 +349,7 @@ message RecordMessageTurnedDown {
     MessageTurnedDown message_turned_down = 1;
   }
   ctxloom.next.words.v2.Message message = 1;
-  string why = 2;
+  TurnDownWhy why = 2;
 }
 
 message RecordStoreDamaged {
@@ -487,7 +490,9 @@ message MessagesPassedOn {
 message MessageTurnedDown {
   string id = 1;
   string sender = 2;
-  string why = 3;
+  TurnDownWhy why = 3;
+  // For the policy: this worker's name, which RecordNews names.
+  string name = 4;
 }
 
 message WorkerStopped {
@@ -511,7 +516,9 @@ message WorkerSetUp {
 
 message WorkerHalted {
   HaltWhy why = 1;
-  string todo = 2;
+  // For a refused start: why, and what it is about.
+  ctxloom.next.words.v2.RefusedWhy refused = 2;
+  string detail = 9;
   // Kept crashing: since when and how many tries; the last cause. Or where an old agent still runs.
   google.protobuf.Timestamp since = 3;
   uint32 tries = 4;
@@ -581,13 +588,16 @@ message CloseFailed {
   repeated string children = 1;
   // For the policy.
   Caller caller = 2;
+  string name = 3;
 }
 
 message CloseDelayed {
   uint32 session = 1;
   google.protobuf.Timestamp until = 2;
-  // For the policy.
+  // For the policy: who asked, told the first time only, and this worker's name.
   Caller caller = 3;
+  bool first = 4;
+  string name = 5;
 }
 
 message SessionEndWanted {
@@ -648,6 +658,7 @@ message ChildClosed { string child = 1; }
 // ---- refusals
 
 message NameTaken {}
+message NoSuchWorker {}
 message BadName {}
 message NoSuchRole {}
 message IsClosed {}
@@ -692,8 +703,8 @@ enum WorktreeHow {
   WORKTREE_HOW_FAILED = 4;
 }
 
-enum Ended {
-  ENDED_UNSPECIFIED = 0;
-  ENDED_CLEARED = 1;
-  ENDED_CLOSED = 2;
+enum TurnDownWhy {
+  TURN_DOWN_WHY_UNSPECIFIED = 0;
+  TURN_DOWN_WHY_TOO_MUCH_WAITING = 1;
+  TURN_DOWN_WHY_CLOSED = 2;
 }

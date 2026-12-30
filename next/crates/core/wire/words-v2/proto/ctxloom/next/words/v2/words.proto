@@ -32,6 +32,9 @@ message Item {
   string text = 2;
   Urgency urgency = 3;
   bool guidance = 4;
+  // Who sent it, and when the worker accepted it: a message is everywhere the same.
+  string from = 5;
+  google.protobuf.Timestamp accepted = 6;
 }
 
 // One thing the start carries whole, with the id of its content: guidance, a command, a skill, a hook, a denied tool.
@@ -49,7 +52,7 @@ message Server {
 
 // Where the agent runs, as the start judged it.
 message Place {
-  // "host", or the image.
+  // The image, or empty on the host.
   string image = 1;
   repeated string directories = 2;
   repeated string ports = 3;
@@ -103,6 +106,8 @@ message Launch {
   bool titled = 23;
   // All that the session was opened with.
   Opening opening = 24;
+  // Which of program, model, effort and permissions a project gave.
+  repeated string project_gave = 25;
 }
 
 // How a run ended.
@@ -164,4 +169,21 @@ message Opening {
   string directory = 8;
   bool own_directory = 9;
   string branch = 10;
+}
+
+// Why a start is refused, as a word that the reader puts into its own words: the detail names what it is about.
+enum RefusedWhy {
+  REFUSED_WHY_UNSPECIFIED = 0;
+  // Nothing came of the start in the time that it was given.
+  REFUSED_WHY_START_NOT_MADE = 1;
+  // The servers of the role differ from those that were judged; the detail names them.
+  REFUSED_WHY_SERVERS_DIFFER = 2;
+  // A new version of ctxloom that cannot be used in the time; the start was tried the most it may be.
+  REFUSED_WHY_NEW_VERSION = 3;
+  // The role is refused by what judged the start: the detail holds its code.
+  REFUSED_WHY_ROLE_REFUSED = 4;
+  // The start needs the person's yes to run on the host.
+  REFUSED_WHY_NEEDS_THE_HOST = 5;
+  // None of these; also what a halt that is no refusal carries.
+  REFUSED_WHY_OTHER = 6;
 }

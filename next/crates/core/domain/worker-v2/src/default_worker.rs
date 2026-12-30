@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use std::time::Duration;
 
 use angzarr_embedded::Timestamp;
-use words_v2::domain::{Kind, Message, Opening, Setup, Urgency};
+use words_v2::domain::{Kind, Message, Opening, RefusedWhy, Setup, Urgency};
 
 use crate::domain::*;
 
@@ -14,8 +14,6 @@ use crate::domain::*;
 pub const PERSON: &str = "person";
 /// The name that a message has when ctxloom sent it.
 pub const CTXLOOM: &str = "ctxloom";
-/// How long a question for the host stays open before it counts as declined, in seconds. `[inferred]`
-pub const HOST_QUESTION_WAIT: u64 = 24 * 60 * 60;
 /// How long after an alarm a close that does not end is tried again, in seconds. `[inferred]`
 pub const CLOSE_RETRY: u64 = 30;
 
@@ -32,6 +30,8 @@ struct Closing {
     caller: Caller,
     waiting: Vec<String>,
     until: Timestamp,
+    /// How often the close was found not to end, for the first time to be told.
+    delays: u32,
 }
 
 /// One worker: what it holds in mind, as its page lists it.
@@ -69,6 +69,8 @@ pub struct DefaultWorker {
     seen: BTreeSet<String>,
     closing: Option<Closing>,
     end_wanted: bool,
+    /// A resume came while there was no session to start: the next one starts at once.
+    start_at_once: bool,
 }
 
 fn plus(at: Timestamp, seconds: u64) -> Timestamp {
@@ -183,6 +185,7 @@ impl DefaultWorker {
             WorkerEvent::SessionWanted(e) => {
                 self.session = e.number;
                 self.awaited = false;
+                self.start_at_once = false;
                 self.held.clear();
             }
             WorkerEvent::MessageAccepted(e) => self.fold_accepted(e),
@@ -195,6 +198,7 @@ impl DefaultWorker {
                 self.stopped = Some(e.until);
                 self.yes_host = false;
                 self.may_miss = false;
+                self.start_at_once = false;
                 self.questions.retain(|q| self.host.as_ref() != Some(&q.id));
                 self.host = None;
             }
@@ -202,6 +206,8 @@ impl DefaultWorker {
                 self.stopped = None;
                 self.halted = None;
                 self.may_miss = e.may_miss;
+                // No session to start yet: the one that comes starts at once.
+                self.start_at_once = e.session == 0;
             }
             WorkerEvent::WorkerSetUp(e) => self.fold_set_up(e),
             WorkerEvent::WorkerHalted(e) => {
@@ -221,12 +227,14 @@ impl DefaultWorker {
                     caller: e.caller.clone(),
                     waiting: e.children.clone(),
                     until: e.until,
+                    delays: 0,
                 });
             }
             WorkerEvent::CloseFailed(_) => self.closing = None,
             WorkerEvent::CloseDelayed(e) => {
                 if let Some(c) = &mut self.closing {
                     c.until = e.until;
+                    c.delays += 1;
                 }
             }
             WorkerEvent::SessionEndWanted(e) => {
@@ -242,7 +250,12 @@ impl DefaultWorker {
                 }
             }
             WorkerEvent::ChildWanted(e) => self.children.push(e.name.clone()),
-            WorkerEvent::ChildNotOpened(e) => self.children.retain(|c| c != &e.child),
+            WorkerEvent::ChildNotOpened(e) => {
+                self.children.retain(|c| c != &e.child);
+                if let Some(c) = &mut self.closing {
+                    c.waiting.retain(|w| w != &e.child);
+                }
+            }
             WorkerEvent::ChildClosed(e) => {
                 self.children.retain(|c| c != &e.child);
                 if let Some(c) = &mut self.closing {
@@ -417,14 +430,21 @@ impl DefaultWorker {
         run_goes_on: &str,
         messages: Vec<Message>,
     ) -> SessionWanted {
+        let until = match (&self.stopped, &self.closing) {
+            (Some(at), _) => *at,
+            (None, Some(c)) => c.until,
+            (None, None) => Timestamp::UNIX_EPOCH,
+        };
         let starts = match (&self.stopped, starts) {
             (Some(_), _) => Starts::Sleeps,
+            (None, _) if self.closing.is_some() => Starts::Sleeps,
+            (None, Starts::Rests | Starts::WithMessage) if self.start_at_once => Starts::AtOnce,
             (None, s) => s,
         };
         SessionWanted {
             number,
             starts,
-            until: self.stopped.unwrap_or(Timestamp::UNIX_EPOCH),
+            until,
             opening: self.opening(number),
             setup: self.setup.clone(),
             yes: self.yes_host,
@@ -533,6 +553,9 @@ impl DefaultWorker {
         cmd: &SendToWorker,
         now: Timestamp,
     ) -> Result<Vec<WorkerEvent>, SendToWorkerRefuses> {
+        if !self.opened {
+            return Err(NoSuchWorker {}.into());
+        }
         if self.closed {
             return Err(IsClosed {}.into());
         }
@@ -565,8 +588,9 @@ impl DefaultWorker {
         if !self.may_act(&cmd.caller) {
             return Err(NotYourChild {}.into());
         }
+        // Always the session that lives: also while the next one is awaited, a stop must reach its agent.
         Ok(vec![WorkerStopped {
-            session: self.present_session(),
+            session: self.session,
             until: cmd.until,
         }
         .into()])
@@ -613,6 +637,9 @@ impl DefaultWorker {
 
     /// CloseWorker.
     pub fn close(&self, cmd: &CloseWorker) -> Result<Vec<WorkerEvent>, CloseWorkerRefuses> {
+        if !self.opened {
+            return Err(NoSuchWorker {}.into());
+        }
         if self.closed {
             return Err(IsClosed {}.into());
         }
@@ -739,11 +766,13 @@ impl DefaultWorker {
 
     /// AskPerson.
     pub fn ask(&self, cmd: &AskPerson) -> Result<Vec<WorkerEvent>, AskPersonRefuses> {
-        if self.kind != Some(Kind::Child) {
+        // A child that has no children has no one to ask the person for it; an orchestrator, and a person's own worker, do.
+        if self.kind == Some(Kind::Child) && self.children.is_empty() {
             return Err(NotFromAChild {}.into());
         }
         let change = !cmd.change.file.is_empty();
-        if change && !(self.own_directory && inside(&self.directory, &cmd.change.file)) {
+        let works_here = self.own_directory || self.kind == Some(Kind::Own);
+        if change && !(works_here && inside(&self.directory, &cmd.change.file)) {
             return Err(NotInItsWorktree {}.into());
         }
         if self.questions.iter().any(|q| q.id == cmd.id) {
@@ -766,6 +795,9 @@ impl DefaultWorker {
 
     /// RecordWorktreeMade: with it, in the same step, the first session; or the close, if it is closing.
     pub fn worktree_made(&self, f: &RecordWorktreeMade) -> Vec<WorkerEvent> {
+        if !self.opened {
+            return Vec::new();
+        }
         if self.closed || !self.making {
             return Vec::new();
         }
@@ -781,6 +813,9 @@ impl DefaultWorker {
 
     /// RecordWorktreeRefused.
     pub fn worktree_refused(&self, f: &RecordWorktreeRefused) -> Vec<WorkerEvent> {
+        if !self.opened {
+            return Vec::new();
+        }
         if self.closed || !self.making {
             return Vec::new();
         }
@@ -800,6 +835,9 @@ impl DefaultWorker {
 
     /// RecordWorktreeEnded: after the close only.
     pub fn worktree_ended(&self, f: &RecordWorktreeEnded) -> Vec<WorkerEvent> {
+        if !self.opened {
+            return Vec::new();
+        }
         if !self.closed || !self.own_directory || self.directory.is_empty() {
             return Vec::new();
         }
@@ -816,11 +854,14 @@ impl DefaultWorker {
 
     /// RecordStoreSetAside.
     pub fn store_set_aside(&self, f: &RecordStoreSetAside) -> Vec<WorkerEvent> {
+        if !self.opened {
+            return Vec::new();
+        }
         if self.closed || !self.store_damaged {
             return Vec::new();
         }
         let mut tx = Tx::new(self);
-        let still_waits = self.stopped.is_some() || self.halted.is_some();
+        let still_waits = self.stopped.is_some() || self.halted.is_some() || self.host.is_some();
         tx.push(StoreSetAside {
             r#where: f.r#where.clone(),
             session: self.present_session(),
@@ -834,6 +875,9 @@ impl DefaultWorker {
 
     /// RecordWorkerSetUp: the first time; somewhere else; a model that the person switched; a reason to rest taken off. Else nothing.
     pub fn worker_set_up(&self, f: &RecordWorkerSetUp) -> Vec<WorkerEvent> {
+        if !self.opened {
+            return Vec::new();
+        }
         if self.closed {
             return Vec::new();
         }
@@ -855,40 +899,36 @@ impl DefaultWorker {
         tx.done()
     }
 
-    /// RecordStartRefused: a question for the host if a yes would allow it and none is open, else the worker halts.
-    pub fn start_refused(&self, f: &RecordStartRefused, now: Timestamp) -> Vec<WorkerEvent> {
-        if self.closed {
+    /// RecordStartRefused: a question for the host if a yes would allow it, none is open and the worker is not stopped; else it halts.
+    pub fn start_refused(&self, f: &RecordStartRefused) -> Vec<WorkerEvent> {
+        if !self.opened || self.closed {
             return Vec::new();
         }
         let mut tx = Tx::new(self);
-        if f.yes_would_allow {
+        if f.yes_would_allow && self.stopped.is_none() {
             if self.host.is_none() {
                 tx.push(PersonAsked {
                     id: format!("host:{}", f.run),
                     what: Asks::Host,
-                    text: f.why.clone(),
-                    choices: vec!["yes".to_owned(), "no".to_owned()],
-                    until: plus(now, HOST_QUESTION_WAIT),
-                    change: Change {
-                        file: String::new(),
-                        old_id: String::new(),
-                        new_text: String::new(),
-                        reason: String::new(),
-                    },
+                    text: String::new(),
+                    choices: Vec::new(),
+                    until: f.until,
+                    change: empty_change(),
                     name: self.name.clone(),
                     orchestrator: self.orchestrator.clone(),
                 });
             }
         } else {
-            tx.push(self.halted_event(HaltWhy::Refused, &f.todo));
+            tx.push(self.halted_event(HaltWhy::Refused, f.why, &f.detail));
         }
         tx.done()
     }
 
-    fn halted_event(&self, why: HaltWhy, todo: &str) -> WorkerHalted {
+    fn halted_event(&self, why: HaltWhy, refused: RefusedWhy, detail: &str) -> WorkerHalted {
         WorkerHalted {
             why,
-            todo: todo.to_owned(),
+            refused,
+            detail: detail.to_owned(),
             since: Timestamp::UNIX_EPOCH,
             tries: 0,
             cause: String::new(),
@@ -900,6 +940,9 @@ impl DefaultWorker {
 
     /// RecordSessionGivenUp.
     pub fn session_given_up(&self, f: &RecordSessionGivenUp) -> Vec<WorkerEvent> {
+        if !self.opened {
+            return Vec::new();
+        }
         if self.closed {
             return Vec::new();
         }
@@ -909,6 +952,7 @@ impl DefaultWorker {
             } else {
                 HaltWhy::GivenUp
             },
+            RefusedWhy::Other,
             "",
         );
         halted.since = f.since;
@@ -920,6 +964,9 @@ impl DefaultWorker {
 
     /// RecordSessionEnded.
     pub fn session_ended(&self, f: &RecordSessionEnded, now: Timestamp) -> Vec<WorkerEvent> {
+        if !self.opened {
+            return Vec::new();
+        }
         if self.closed {
             return Vec::new();
         }
@@ -941,7 +988,9 @@ impl DefaultWorker {
             }
         }
         let next = f.session + 1;
-        if self.closing.is_none() {
+        // While children are waited for, the session ends as it would, and the last child that reports ends the next one.
+        let children_wait = self.closing.as_ref().is_some_and(|c| !c.waiting.is_empty());
+        if self.closing.is_none() || children_wait {
             let starts = if f.run_goes_on.is_empty() {
                 Starts::WithMessage
             } else {
@@ -960,17 +1009,20 @@ impl DefaultWorker {
         } else {
             let wanted = self.session_wanted(next, Starts::Rests, &f.run_goes_on, messages);
             tx.push(wanted);
+            let until = self.closing.as_ref().map_or(now, |c| c.until);
             tx.push(SessionEndWanted {
                 session: next,
-                until: f.until,
+                until,
             });
         }
-        let _ = now;
         tx.done()
     }
 
     /// RecordMessagesReturned.
     pub fn messages_returned(&self, f: &RecordMessagesReturned) -> Vec<WorkerEvent> {
+        if !self.opened {
+            return Vec::new();
+        }
         if f.messages.is_empty() {
             return Vec::new();
         }
@@ -982,7 +1034,8 @@ impl DefaultWorker {
                     MessageTurnedDown {
                         id: m.id.clone(),
                         sender: m.from.clone(),
-                        why: "closed".to_owned(),
+                        why: TurnDownWhy::Closed,
+                        name: self.name.clone(),
                     }
                     .into()
                 })
@@ -1004,16 +1057,23 @@ impl DefaultWorker {
 
     /// RecordMessageTurnedDown.
     pub fn message_turned_down(&self, f: &RecordMessageTurnedDown) -> Vec<WorkerEvent> {
+        if !self.opened {
+            return Vec::new();
+        }
         vec![MessageTurnedDown {
             id: f.message.id.clone(),
             sender: f.message.from.clone(),
-            why: f.why.clone(),
+            why: f.why,
+            name: self.name.clone(),
         }
         .into()]
     }
 
     /// RecordStoreDamaged: nothing if it is known to be damaged.
     pub fn store_damaged(&self, f: &RecordStoreDamaged) -> Vec<WorkerEvent> {
+        if !self.opened {
+            return Vec::new();
+        }
         if self.closed || self.store_damaged {
             return Vec::new();
         }
@@ -1028,12 +1088,15 @@ impl DefaultWorker {
 
     /// RecordPersonAnswered: facts of the person are taken after the close, too, but only what is still open.
     pub fn person_answered(&self, f: &RecordPersonAnswered, now: Timestamp) -> Vec<WorkerEvent> {
+        if !self.opened {
+            return Vec::new();
+        }
         let Some(q) = self.questions.iter().find(|q| q.id == f.id) else {
             return Vec::new();
         };
         let yes = f.answer == "yes";
         let mut tx = Tx::new(self);
-        let held = self.missing_worktree || self.store_damaged;
+        let held = self.missing_worktree || self.store_damaged || self.stopped.is_some();
         tx.push(PersonAnswered {
             id: f.id.clone(),
             answer: f.answer.clone(),
@@ -1055,7 +1118,7 @@ impl DefaultWorker {
         match (q.what, yes) {
             (Asks::Host, true) => tx.release(),
             (Asks::Host, false) => {
-                let halted = self.halted_event(HaltWhy::Refused, "the person said no");
+                let halted = self.halted_event(HaltWhy::Refused, RefusedWhy::NeedsTheHost, "no");
                 tx.push(halted);
             }
             (Asks::Question, _) | (Asks::Change, false) => {
@@ -1068,6 +1131,9 @@ impl DefaultWorker {
 
     /// RecordChangeMade: its agent is told whether the change was written.
     pub fn change_made(&self, f: &RecordChangeMade, now: Timestamp) -> Vec<WorkerEvent> {
+        if !self.opened {
+            return Vec::new();
+        }
         let mut tx = Tx::new(self);
         let text = if f.written {
             "the change was written"
@@ -1080,6 +1146,9 @@ impl DefaultWorker {
 
     /// RecordEntryDismissed: also after the close.
     pub fn entry_dismissed(&self, f: &RecordEntryDismissed) -> Vec<WorkerEvent> {
+        if !self.opened {
+            return Vec::new();
+        }
         vec![EntryDismissed {
             entry: f.entry.clone(),
         }
@@ -1088,6 +1157,9 @@ impl DefaultWorker {
 
     /// RecordChildNotOpened.
     pub fn child_not_opened(&self, f: &RecordChildNotOpened, now: Timestamp) -> Vec<WorkerEvent> {
+        if !self.opened {
+            return Vec::new();
+        }
         if self.closed || !self.children.contains(&f.child) {
             return Vec::new();
         }
@@ -1095,6 +1167,12 @@ impl DefaultWorker {
         tx.push(ChildNotOpened {
             child: f.child.clone(),
         });
+        let until = tx
+            .state
+            .closing
+            .as_ref()
+            .map_or(Timestamp::UNIX_EPOCH, |c| c.until);
+        tx.go_on_closing(until);
         let text = format!("{} was not opened: {}", f.child, f.why);
         self.tell(
             &mut tx,
@@ -1107,6 +1185,9 @@ impl DefaultWorker {
 
     /// RecordChildClosed: the last one of a close goes on with it.
     pub fn child_closed(&self, f: &RecordChildClosed) -> Vec<WorkerEvent> {
+        if !self.opened {
+            return Vec::new();
+        }
         if self.closed || !self.children.contains(&f.child) {
             return Vec::new();
         }
@@ -1125,6 +1206,9 @@ impl DefaultWorker {
 
     /// RecordNews.
     pub fn news_fact(&self, f: &RecordNews, now: Timestamp) -> Vec<WorkerEvent> {
+        if !self.opened {
+            return Vec::new();
+        }
         if self.closed {
             return Vec::new();
         }
@@ -1135,9 +1219,12 @@ impl DefaultWorker {
     }
 
     /// The alarms `close` and `person`: each says only that a time came.
-    pub fn alarm(&self, id: &str, at: Timestamp) -> Vec<WorkerEvent> {
+    pub fn alarm(&self, id: &str, at: Timestamp, now: Timestamp) -> Vec<WorkerEvent> {
+        if !self.opened {
+            return Vec::new();
+        }
         if id == "close" {
-            return self.alarm_close(at);
+            return self.alarm_close(at, now);
         }
         let Some(question) = id.strip_prefix("person:") else {
             return Vec::new();
@@ -1159,12 +1246,12 @@ impl DefaultWorker {
             directory: String::new(),
             change: empty_change(),
         });
-        let halted = self.halted_event(HaltWhy::Refused, "nobody answered in time");
+        let halted = self.halted_event(HaltWhy::Refused, RefusedWhy::NeedsTheHost, "unanswered");
         tx.push(halted);
         tx.done()
     }
 
-    fn alarm_close(&self, at: Timestamp) -> Vec<WorkerEvent> {
+    fn alarm_close(&self, at: Timestamp, now: Timestamp) -> Vec<WorkerEvent> {
         let Some(c) = &self.closing else {
             return Vec::new();
         };
@@ -1175,13 +1262,17 @@ impl DefaultWorker {
             return vec![CloseFailed {
                 children: c.waiting.clone(),
                 caller: c.caller.clone(),
+                name: self.name.clone(),
             }
             .into()];
         }
         vec![CloseDelayed {
-            session: self.session,
-            until: plus(at, CLOSE_RETRY),
+            // A directory that is being made has no session: nothing is asked of one.
+            session: if self.making { 0 } else { self.session },
+            until: plus(now, CLOSE_RETRY),
             caller: c.caller.clone(),
+            first: c.delays == 0,
+            name: self.name.clone(),
         }
         .into()]
     }
@@ -1407,10 +1498,10 @@ impl Worker for DefaultWorker {
     fn record_start_refused(
         &self,
         f: &RecordStartRefused,
-        ctx: &Context,
+        _: &Context,
     ) -> Result<RecordStartRefusedEmits, Bug> {
         Ok(emits!(RecordStartRefusedEmits, PersonAsked, WorkerHalted)(
-            self.start_refused(f, ctx.recorded_at()),
+            self.start_refused(f),
         ))
     }
     fn record_session_given_up(
@@ -1523,14 +1614,14 @@ impl Worker for DefaultWorker {
             self.news_fact(f, ctx.recorded_at()),
         ))
     }
-    fn record_alarm(&self, f: &RecordAlarm, _: &Context) -> Result<WorkerRecordAlarmEmits, Bug> {
+    fn record_alarm(&self, f: &RecordAlarm, ctx: &Context) -> Result<WorkerRecordAlarmEmits, Bug> {
         Ok(emits!(
             WorkerRecordAlarmEmits,
             CloseFailed,
             CloseDelayed,
             PersonAnswered,
             WorkerHalted
-        )(self.alarm(&f.alarm_id, f.at)))
+        )(self.alarm(&f.alarm_id, f.at, ctx.recorded_at())))
     }
     fn apply_worker_opened(s: &mut Self, e: &WorkerOpened, _: &PageContext<'_>) {
         s.fold(&e.clone().into());

@@ -174,8 +174,9 @@ message RecordStartRefused {
     SessionEnded session_ended = 2;
   }
   string run = 1;
-  string why = 2;
-  string todo = 3;
+  ctxloom.next.words.v2.RefusedWhy why = 2;
+  // What it is about: the names of servers, or the code of the judge.
+  string detail = 3;
   bool yes_would_allow = 4;
 }
 
@@ -233,7 +234,6 @@ message RecordRunEnded {
   repeated string differs = 9;
   repeated string unanswered = 10;
   bool cut_on_purpose = 11;
-  string on_its_way = 12;
   bool turn_completed = 13;
   bool turn_cut = 14;
   google.protobuf.Timestamp when = 15;
@@ -291,8 +291,7 @@ message RecordTitleCalled {
   message Emits {
     TitleCalled title_called = 1;
   }
-  // The try, and until when it may take.
-  uint32 attempt = 1;
+  // Until when it may take.
   google.protobuf.Timestamp until = 2;
 }
 
@@ -352,8 +351,8 @@ message StartMade {
 
 message StartRefused {
   string run = 1;
-  string why = 2;
-  string todo = 3;
+  ctxloom.next.words.v2.RefusedWhy why = 2;
+  string detail = 3;
   bool yes_would_allow = 4;
 }
 
@@ -431,13 +430,15 @@ message SessionGivenUp {
   google.protobuf.Timestamp since = 2;
   uint32 tries = 3;
   Cause cause = 4;
-  // Or why a run could not be settled, and where its agent still runs.
-  bool unsettled = 5;
+  // Why: the crashes, a runner that kept vanishing, or an old agent that still runs (and where).
+  GiveUpWhy why = 5;
   string where = 6;
 }
 
 message SessionEnded {
   EndHow how = 1;
+  // For the policy: the session's name, which the worker's fact needs.
+  string session = 4;
   // For the worker: the messages that were never handed over, with text, and the run that goes on in the next session.
   repeated ctxloom.next.words.v2.Message never_handed = 2;
   string run_goes_on = 3;
@@ -490,7 +491,6 @@ enum StartWhy {
   START_WHY_LIMIT = 7;
   START_WHY_UPGRADE = 8;
   START_WHY_SERVER = 9;
-  START_WHY_AWAITED = 10;
 }
 
 enum Cause {
@@ -503,6 +503,13 @@ enum Cause {
   CAUSE_CLEARED = 6;
   CAUSE_CLOSED = 7;
   CAUSE_ASK_UNANSWERED = 8;
+}
+
+enum GiveUpWhy {
+  GIVE_UP_WHY_UNSPECIFIED = 0;
+  GIVE_UP_WHY_KEPT_CRASHING = 1;
+  GIVE_UP_WHY_RUNNER_KEPT_VANISHING = 2;
+  GIVE_UP_WHY_OLD_AGENT_RUNS = 3;
 }
 
 enum EndHow {

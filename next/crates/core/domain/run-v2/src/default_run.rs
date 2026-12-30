@@ -31,6 +31,8 @@ struct EndWait {
 /// One run: what waits, what is on its way, the turn, the asks, and whether it is over.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct DefaultRun {
+    /// The run's own name, from its launch.
+    name: String,
     begun: bool,
     prepared: bool,
     agent_ready: bool,
@@ -159,7 +161,7 @@ impl DefaultRun {
             RunEvent::RunBegun(e) => self.fold_begun(e),
             RunEvent::RunPrepared(e) => self.fold_prepared(e),
             RunEvent::AgentStarted(_) => self.agent_ready = true,
-            RunEvent::MessagePosted(e) => self.accept(&e.item),
+            RunEvent::MessagePosted(e) => self.fold_posted(e),
             RunEvent::MessageHandedOver(e) => self.fold_handed_over(e),
             RunEvent::MessageGiven(_) => self.fold_given(),
             RunEvent::MessageNotTaken(e) => self.fold_not_taken(&e.id),
@@ -204,6 +206,18 @@ impl DefaultRun {
         }
     }
 
+    /// Posted: it waits; guidance, or no item at all, ends the wait of the messages for the present guidance.
+    fn fold_posted(&mut self, e: &MessagePosted) {
+        if e.complete {
+            self.awaiting_shortened = false;
+            return;
+        }
+        if e.item.guidance {
+            self.awaiting_shortened = false;
+        }
+        self.accept(&e.item);
+    }
+
     fn fold_prepared(&mut self, e: &RunPrepared) {
         self.prepared = true;
         for id in e.answered.iter().chain(e.cut.iter()) {
@@ -232,10 +246,14 @@ impl DefaultRun {
             self.handed.push(w.item.id);
             return;
         }
-        for (g, held) in &mut self.guidance {
-            if g.id == w.item.id {
-                *held = true;
-            }
+        self.hold_guidance(w.item);
+    }
+
+    /// The conversation holds this guidance now; a correction that came during the run is among what a compaction can lose.
+    fn hold_guidance(&mut self, item: Item) {
+        match self.guidance.iter_mut().find(|(g, _)| g.id == item.id) {
+            Some((_, held)) => *held = true,
+            None => self.guidance.push((item, true)),
         }
     }
 
@@ -255,14 +273,34 @@ impl DefaultRun {
         if !e.typed.is_empty() {
             self.typed_seen = true;
         }
-        let took = self
+        let on_way = self
             .on_way
             .as_ref()
             .is_some_and(|w| e.took.contains(&w.item.id));
-        if took {
-            if let Some(w) = self.on_way.take().filter(|w| !w.item.guidance) {
-                self.handed.push(w.item.id);
+        if on_way {
+            if let Some(w) = self.on_way.take() {
+                self.took(w.item);
             }
+        }
+        // What waited, among them what the agent refused or could not be told, and was taken all the same.
+        let taken: Vec<Waiting> = self
+            .waiting
+            .iter()
+            .filter(|w| e.took.contains(&w.item.id))
+            .cloned()
+            .collect();
+        self.waiting.retain(|w| !e.took.contains(&w.item.id));
+        for w in taken {
+            self.took(w.item);
+        }
+    }
+
+    /// The agent has it: a message is handed over and not answered, guidance is held by the conversation.
+    fn took(&mut self, item: Item) {
+        if item.guidance {
+            self.hold_guidance(item);
+        } else if !self.handed.contains(&item.id) {
+            self.handed.push(item.id);
         }
     }
 
@@ -272,14 +310,16 @@ impl DefaultRun {
             self.turn_running = false;
         }
         match e.how {
-            TurnHow::Completed => self.turn_completed = true,
+            TurnHow::Completed => {
+                self.turn_completed = true;
+                self.turn_cut = false;
+            }
+            TurnHow::Interrupted => self.turn_cut = false,
             TurnHow::Cut | TurnHow::Limit => self.turn_cut = true,
-            TurnHow::Interrupted => {}
         }
     }
 
     fn fold_shortened(&mut self, e: &ConversationShortened) {
-        self.awaiting_shortened = false;
         let lost: Vec<Item> = self
             .guidance
             .iter_mut()
@@ -297,6 +337,7 @@ impl DefaultRun {
 
     fn fold_begun(&mut self, e: &RunBegun) {
         self.begun = true;
+        self.name = e.launch.run.clone();
         self.ways = e.launch.ways.clone();
         self.model = e.launch.model.clone();
         self.effort = e.launch.effort.clone();
@@ -307,6 +348,8 @@ impl DefaultRun {
                 text: m.text.clone(),
                 urgency: m.urgency,
                 guidance: false,
+                from: m.from.clone(),
+                accepted: m.accepted,
             };
             self.accept(&item);
         }
@@ -318,6 +361,8 @@ impl DefaultRun {
                     text: piece.text.clone(),
                     urgency: Urgency::Wake,
                     guidance: true,
+                    from: String::new(),
+                    accepted: angzarr_embedded::Timestamp::UNIX_EPOCH,
                 },
                 true,
             ));
@@ -379,6 +424,7 @@ impl DefaultRun {
                 (
                     !w.item.guidance,
                     std::cmp::Reverse(rank(w.item.urgency)),
+                    w.item.accepted,
                     w.seq,
                 )
             })
@@ -387,13 +433,24 @@ impl DefaultRun {
 
     fn run_ended(
         &self,
+        run: &str,
         how: Ending,
         code: i32,
         signal: i32,
         goes_on_as: &str,
         differs: Vec<String>,
     ) -> RunEnded {
+        // An end that was asked for, and a word that says only "lost" or "killed": the run knows why it was to end.
+        let how = match (how, &self.ending) {
+            (Ending::RunnerLost | Ending::Killed, Some(asked)) => asked.why,
+            (how, _) => how,
+        };
         RunEnded {
+            run: if self.name.is_empty() {
+                run.to_owned()
+            } else {
+                self.name.clone()
+            },
             how,
             code,
             signal,
@@ -438,6 +495,7 @@ impl DefaultRun {
             (
                 !w.item.guidance,
                 std::cmp::Reverse(rank(w.item.urgency)),
+                w.item.accepted,
                 w.seq,
             )
         });
@@ -460,7 +518,9 @@ impl DefaultRun {
             took_over: cmd.took_over.clone(),
         });
         if self.stopping {
-            let ended = tx.state.run_ended(Ending::Stopped, 0, 0, "", Vec::new());
+            let ended = tx
+                .state
+                .run_ended("", Ending::Stopped, 0, 0, "", Vec::new());
             tx.push(ended);
         }
         Ok(tx.done())
@@ -509,8 +569,30 @@ impl DefaultRun {
                     call: String::new(),
                 });
             } else {
-                tx.push(MessagePosted { item: item.clone() });
+                tx.push(MessagePosted {
+                    item: item.clone(),
+                    complete: false,
+                });
             }
+        }
+        // Guidance that came ends the wait of messages that are posted already.
+        if cmd.items.iter().any(|i| i.guidance) {
+            tx.hand_over("");
+        }
+        // None after a typed clear: the present guidance is complete, and what waited for it may go.
+        if cmd.items.is_empty() && tx.state.awaiting_shortened {
+            tx.push(MessagePosted {
+                item: Item {
+                    id: String::new(),
+                    text: String::new(),
+                    urgency: Urgency::Wake,
+                    guidance: false,
+                    from: String::new(),
+                    accepted: angzarr_embedded::Timestamp::UNIX_EPOCH,
+                },
+                complete: true,
+            });
+            tx.hand_over("");
         }
         Ok(tx.done())
     }
@@ -532,6 +614,12 @@ impl DefaultRun {
     pub fn end(&self, cmd: &EndRun) -> Result<Vec<RunEvent>, RunIsOver> {
         if self.over {
             return Err(RunIsOver {});
+        }
+        // Sent again for a new version while the end waits for a turn: the time for that turn is over `[inferred]`.
+        if let Some(asked) = self.ending.as_ref().filter(|e| !e.begun && !self.stopping) {
+            if asked.why == Ending::Upgrade && cmd.why == Ending::Upgrade {
+                return Ok(vec![EndBegun { why: cmd.why }.into()]);
+            }
         }
         if self.stopping || self.ending.is_some() {
             return Ok(Vec::new());
@@ -578,6 +666,7 @@ impl DefaultRun {
             return Ok(Vec::new());
         }
         Ok(vec![MessageSent {
+            run: self.name.clone(),
             to: cmd.to.clone(),
             id: cmd.id.clone(),
             text: cmd.text.clone(),
@@ -606,14 +695,15 @@ impl DefaultRun {
                 .cloned()
                 .collect();
             tx.push(RunPrepared {
+                run: self.name.clone(),
                 servers: fact.servers.clone(),
                 answered: fact.answered.clone(),
                 cut,
             });
         } else {
-            let ended = tx
-                .state
-                .run_ended(Ending::ServerDiffers, 0, 0, "", fact.differs.clone());
+            let ended =
+                tx.state
+                    .run_ended("", Ending::ServerDiffers, 0, 0, "", fact.differs.clone());
             tx.push(ended);
         }
         tx.done()
@@ -626,6 +716,7 @@ impl DefaultRun {
         }
         let mut tx = Tx::new(self);
         tx.push(AgentStarted {
+            run: self.name.clone(),
             conversation: fact.conversation.clone(),
             pid: fact.pid,
             process_started: fact.process_started.clone(),
@@ -665,6 +756,8 @@ impl DefaultRun {
             return Vec::new();
         }
         let mut tx = Tx::new(self);
+        // The agent takes a prompt: what it refused is offered again.
+        tx.state.refused.clear();
         tx.hand_over(&fact.call);
         tx.begin_end_if_due();
         tx.done()
@@ -685,6 +778,7 @@ impl DefaultRun {
             self.turn + 1
         };
         vec![TurnStarted {
+            run: self.name.clone(),
             turn,
             took: fact.took.clone(),
             typed: fact.typed.clone(),
@@ -702,6 +796,7 @@ impl DefaultRun {
             matches!(fact.how, TurnHow::Completed | TurnHow::Interrupted) && !fact.goes_on;
         let mut tx = Tx::new(self);
         tx.push(TurnEnded {
+            run: self.name.clone(),
             turn: self.turn,
             how: fact.how,
             settles: if settling {
@@ -745,6 +840,7 @@ impl DefaultRun {
             return Vec::new();
         }
         vec![TitleMade {
+            run: self.name.clone(),
             title: fact.title.clone(),
         }
         .into()]
@@ -757,6 +853,7 @@ impl DefaultRun {
             return Vec::new();
         }
         vec![ModelChosen {
+            run: self.name.clone(),
             model: fact.model.clone(),
             effort: fact.effort.clone(),
         }
@@ -811,6 +908,7 @@ impl DefaultRun {
         let mut tx = Tx::new(self);
         tx.close_asks();
         let ended = tx.state.run_ended(
+            &fact.run,
             fact.how,
             fact.code,
             fact.signal,

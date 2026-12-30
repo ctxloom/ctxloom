@@ -265,6 +265,8 @@ message RecordRunEnded {
   int32 signal = 3;
   // After a typed clear: the run that goes on.
   string goes_on_as = 4;
+  // The run that ends: a run that never began has no name of its own.
+  string run = 5;
 }
 
 // ---- events
@@ -290,15 +292,23 @@ message RunPrepared {
   repeated string answered = 2;
   // Held and not answered: handed over and not answered.
   repeated string cut = 3;
+  // For the policy: the run's name, which it needs to say whom the fact is about.
+  string run = 4;
 }
 
 message AgentStarted {
   string conversation = 1;
   uint32 pid = 2;
   string process_started = 3;
+  // For the policy: the run's name, which it needs to say whom the fact is about.
+  string run = 4;
 }
 
-message MessagePosted { ctxloom.next.words.v2.Item item = 1; }
+message MessagePosted {
+  ctxloom.next.words.v2.Item item = 1;
+  // No item: after a typed clear the present guidance is complete, and the messages need not wait for it any more.
+  bool complete = 2;
+}
 
 // The intent, before the agent is given anything. `way` is the urgency lowered to what the program has.
 message MessageHandedOver {
@@ -321,6 +331,8 @@ message TurnStarted {
   string typed = 3;
   // For the policy: these are the first words of a conversation that has no title.
   bool first_words = 4;
+  // For the policy: the run's name, which it needs to say whom the fact is about.
+  string run = 5;
 }
 
 message TurnEnded {
@@ -330,21 +342,34 @@ message TurnEnded {
   repeated string settles = 3;
   string text = 4;
   bool goes_on = 5;
+  // For the policy: the run's name, which it needs to say whom the fact is about.
+  string run = 6;
 }
 
 message ConversationShortened {
   repeated string lost = 1;
 }
 
-message TitleMade { string title = 1; }
+message TitleMade {
+  string title = 1;
+  // For the policy: the run's name.
+  string run = 2;
+}
 
-message ModelChosen { string model = 1; string effort = 2; }
+message ModelChosen {
+  string model = 1;
+  string effort = 2;
+  // For the policy: the run's name.
+  string run = 3;
+}
 
 message MessageSent {
   string to = 1;
   string id = 2;
   string text = 3;
   ctxloom.next.words.v2.Urgency urgency = 4;
+  // For the policy: the run's name, which it needs to say whom the fact is about.
+  string run = 5;
 }
 
 message LimitReached { google.protobuf.Timestamp until = 1; }
@@ -388,6 +413,8 @@ message RunEnded {
   string on_its_way = 9;
   bool turn_completed = 10;
   bool turn_cut = 11;
+  // For the policy: the run's name, which it needs to say whom the fact is about.
+  string run = 12;
 }
 
 // ---- refusals

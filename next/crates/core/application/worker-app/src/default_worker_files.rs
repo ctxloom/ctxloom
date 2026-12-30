@@ -132,16 +132,18 @@ impl WorkerFiles for DefaultWorkerFiles {
         let written = self
             .host(move |files| files.write_change(&directory, &change))
             .await?;
-        let written = match written {
-            Written::Yes => true,
-            Written::Changed => false,
-            Written::Failed(_) => return Err(failed("worker-app-change-not-written")),
+        // What lasts is a fact with its reason: the agent is told why, and the stream goes on.
+        let (written, why) = match written {
+            Written::Yes => (true, String::new()),
+            Written::Changed => (false, String::new()),
+            Written::Failed(why) => (false, why),
         };
         Ok(Outputs::new().send_to(
             WorkerRoot::of(ctx.source_root().clone()),
             RecordChangeMade {
                 id: e.id.clone(),
                 written,
+                why,
             },
         ))
     }

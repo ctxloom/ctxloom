@@ -287,7 +287,7 @@ fn the_agreed_text_is_written_only_where_the_file_is_still_the_one_that_was_seen
             .collect()
     };
     let change = Change {
-        file: "guard.md".into(),
+        file: file.display().to_string(),
         old_id: id("old text\n"),
         new_text: "new text\n".into(),
         reason: "agreed".into(),
@@ -639,4 +639,65 @@ async fn a_record_that_cannot_be_moved_is_told_with_its_reason_and_the_person_ca
         .expect("the workers");
     assert!(!world.fs.exists(&damaged).unwrap());
     core.shutdown(Duration::ZERO).await;
+}
+
+fn change_for(file: &Path, old: &str, new: &str) -> Change {
+    use sha2::{Digest as _, Sha256};
+    Change {
+        file: file.display().to_string(),
+        old_id: Sha256::digest(old.as_bytes())
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect(),
+        new_text: new.into(),
+        reason: "agreed".into(),
+    }
+}
+
+/// The directory of the worker has a link `docs` that goes outside it (put there between the yes and the writing): nothing is written
+/// through it.
+#[test]
+fn the_agreed_text_is_never_written_through_a_link_that_leaves_the_worktree() {
+    let world = world("files-link-parent");
+    let tree = world.dir.path().join("tree");
+    let outside = world.dir.path().join("outside");
+    world.put(&tree.join("a.txt"), "a\n");
+    world.put(&outside.join("new"), "outside\n");
+    // The yes was given for a file in a directory of the tree; the directory is then made a link.
+    std::os::unix::fs::symlink(&outside, tree.join("docs")).unwrap();
+    let written = world.files().write_change(
+        &tree.display().to_string(),
+        &change_for(&tree.join("docs/new"), "outside\n", "changed\n"),
+    );
+    assert!(matches!(written, Written::Failed(_)), "{written:?}");
+    assert_eq!(
+        world.fs.read_to_string(&outside.join("new")).unwrap(),
+        "outside\n"
+    );
+}
+
+#[test]
+fn a_file_that_is_a_link_is_not_replaced_and_one_that_is_not_there_counts_as_empty() {
+    let world = world("files-link-file");
+    let tree = world.dir.path().join("tree");
+    let elsewhere = world.dir.path().join("elsewhere.txt");
+    world.put(&tree.join("a.txt"), "a\n");
+    world.put(&elsewhere, "target\n");
+    std::os::unix::fs::symlink(&elsewhere, tree.join("link.txt")).unwrap();
+    let here = tree.display().to_string();
+    let written = world.files().write_change(
+        &here,
+        &change_for(&tree.join("link.txt"), "target\n", "x\n"),
+    );
+    assert!(matches!(written, Written::Failed(_)), "{written:?}");
+    assert_eq!(world.fs.read_to_string(&elsewhere).unwrap(), "target\n");
+    // A file that is not there is empty: the agreed text is written to it, beside it and renamed.
+    let new = tree.join("fresh.txt");
+    assert_eq!(
+        world
+            .files()
+            .write_change(&here, &change_for(&new, "", "hello\n")),
+        Written::Yes
+    );
+    assert_eq!(world.fs.read_to_string(&new).unwrap(), "hello\n");
 }

@@ -133,10 +133,43 @@ impl Files for TreeFiles {
     }
 
     fn write_change(&self, directory: &str, change: &Change) -> Written {
-        let path = Path::new(directory).join(&change.file);
-        let present = match self.fs.read(&path) {
-            Ok(bytes) => bytes,
-            Err(_) => Vec::new(),
+        let fail = |why: String| Written::Failed(why);
+        let file = Path::new(&change.file);
+        // The directory of the worker and the parent of the file, each as it is now, links resolved: the parent must lie under the
+        // directory. The file itself is never followed.
+        let Ok(root) = self.fs.canonicalize(Path::new(directory)) else {
+            return fail(format!("the directory {directory} cannot be resolved"));
+        };
+        let Some(parent) = file.parent() else {
+            return fail(format!("{} has no directory", change.file));
+        };
+        let Ok(parent) = self.fs.canonicalize(parent) else {
+            return fail(format!(
+                "the directory of {} cannot be resolved",
+                change.file
+            ));
+        };
+        if !parent.starts_with(&root) {
+            return fail(format!("{} is not under {directory}", change.file));
+        }
+        let Some(name) = file.file_name() else {
+            return fail(format!("{} names no file", change.file));
+        };
+        let path = parent.join(name);
+        let present = match self.fs.symlink_metadata(&path) {
+            Ok(meta) if meta.kind == file_system::Kind::Symlink => {
+                return fail(format!("{} is a link, which is not replaced", change.file));
+            }
+            Ok(meta) if meta.kind != file_system::Kind::File => {
+                return fail(format!("{} is not a file", change.file));
+            }
+            Ok(_) => match self.fs.read(&path) {
+                Ok(bytes) => bytes,
+                Err(e) => return fail(format!("{} cannot be read: {e}", change.file)),
+            },
+            // Only a file that is not there is empty.
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+            Err(e) => return fail(format!("{} cannot be looked at: {e}", change.file)),
         };
         // The file has the agreed text already: it counts as written. One that has neither the old text nor the new is left alone.
         if present == change.new_text.as_bytes() {
@@ -145,13 +178,14 @@ impl Files for TreeFiles {
         if id_of(&present) != change.old_id {
             return Written::Changed;
         }
+        // Written beside it and renamed over it: the file is whole or as it was.
         match self.fs.write_atomic(
             &path,
             change.new_text.as_bytes(),
             Perms::KeepOr(os::Mode::from_bits(0o644)),
         ) {
             Ok(()) => Written::Yes,
-            Err(error) => Written::Failed(error.to_string()),
+            Err(error) => fail(error.to_string()),
         }
     }
 }

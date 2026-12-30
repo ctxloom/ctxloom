@@ -778,6 +778,28 @@ fn a_close_is_refused_to_a_stranger_and_when_closed_and_asked_again_while_it_clo
     );
 }
 
+// ---- a change that could not be written
+
+#[test]
+fn a_change_that_could_not_be_written_tells_its_agent_why() {
+    let events = w(ready()).change_made(
+        &RecordChangeMade {
+            id: "q1".into(),
+            written: false,
+            why: "the file is a link".into(),
+        },
+        at(5),
+    );
+    let [WorkerEvent::MessageAccepted(m)] = events.as_slice() else {
+        panic!("told: {events:?}");
+    };
+    assert!(
+        m.message.text.contains("the file is a link"),
+        "{}",
+        m.message.text
+    );
+}
+
 // ---- the first message of a new worker names the worker
 
 #[test]
@@ -1730,6 +1752,7 @@ fn a_change_that_was_made_is_told_once() {
     let fact = RecordChangeMade {
         id: "c1".into(),
         written: true,
+        why: String::new(),
     };
     let events = w(ready()).change_made(&fact, at(3));
     assert_eq!(names(&events), ["MessageAccepted"]);
@@ -1738,6 +1761,7 @@ fn a_change_that_was_made_is_told_once() {
         &RecordChangeMade {
             id: "c2".into(),
             written: false,
+            why: String::new(),
         },
         at(3),
     );

@@ -391,6 +391,8 @@ message RecordChangeMade {
   string id = 1;
   // Written, or not since the file had changed.
   bool written = 2;
+  // Or why it could not be written (then `written` is false and the file is as it was).
+  string why = 3;
 }
 
 message RecordEntryDismissed {

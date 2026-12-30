@@ -1195,7 +1195,10 @@ impl DefaultWorker {
             return Vec::new();
         }
         let mut tx = Tx::new(self);
-        let text = if f.written {
+        let failed = format!("the change was not written: {}", f.why);
+        let text = if !f.why.is_empty() {
+            failed.as_str()
+        } else if f.written {
             "the change was written"
         } else {
             "the change was not written, since the file had changed"

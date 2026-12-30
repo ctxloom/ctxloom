@@ -16,7 +16,7 @@ mod to_runs;
 
 pub use attach::Attached;
 pub use door::{
-    angzarr_services, open, projector_service, DoorBuilder, RunnersDoor, CERT_LIFETIME,
+    angzarr_services, open, open_with, projector_service, DoorBuilder, RunnersDoor, CERT_LIFETIME,
 };
 pub use error::RunnerDoorError;
 pub use gate::{RunGate, RunVerifier};

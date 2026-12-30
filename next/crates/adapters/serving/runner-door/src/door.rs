@@ -102,7 +102,19 @@ pub async fn open(
     now: SystemTime,
     add: impl FnOnce(DoorBuilder) -> DoorBuilder,
 ) -> Result<RunnersDoor, RunnerDoorError> {
-    let attached = Attached::new();
+    open_with(Attached::new(), keys, daemon, now, add).await
+}
+
+/// As [`open`], with the runners that attach held in `attached`, which the caller made first: the daemon's application is built with
+/// the way to the runs ([`crate::ToRuns`]) over the same [`Attached`], and the application is what the door's served record needs, so
+/// the door cannot be the one to make it.
+pub async fn open_with(
+    attached: Attached,
+    keys: RunKeys,
+    daemon: Arc<dyn DaemonAnswers>,
+    now: SystemTime,
+    add: impl FnOnce(DoorBuilder) -> DoorBuilder,
+) -> Result<RunnersDoor, RunnerDoorError> {
     let loopback = IpAddr::V4(Ipv4Addr::LOCALHOST);
     let identity =
         local_tls::mint(&CertNames::dialing(loopback), now, CERT_LIFETIME).map_err(|e| {

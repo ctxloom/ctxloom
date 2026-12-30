@@ -25,15 +25,15 @@ use angzarr_embedded::{BoxFuture, Registry, Remote, Spawn, Time};
 use angzarr_embedded_host::{App, TokioSpawn, TokioTime};
 use angzarr_embedded_serve::{edge, reads, ServedApp};
 use angzarr_store_sqlite::{connect, SqliteStore};
-use runner_door::{open, RunDoorKeys, RunnersDoor, ToRuns};
+use runner_door::{open_with, Attached, RunDoorKeys, RunnersDoor, ToRuns};
 use runner_wire::AskError;
 use runner_wire_grpc::GrpcAsks;
-use run::default_run::DefaultRun;
-use run::domain::{PostMessage, RunClient, RunEvent, RunRoot, StopRun};
+use run_v2::default_run::DefaultRun;
+use run_v2::domain::{PostMessage, RunClient, RunEvent, RunRoot, StopRun};
 use test_dir::TestDir;
 use tokio::sync::Notify;
 use tonic::service::Routes;
-use words::domain::{Text, Way};
+use words_v2::domain::{Item, Urgency};
 
 type Shop = App<Arc<SqliteStore>>;
 
@@ -156,7 +156,7 @@ async fn runner(dir: &TestDir, worker: &str, run: &str) -> Runner {
         .expect("a store"),
     ));
     let mut registry = Registry::new();
-    run::register_run(&mut registry, DefaultRun::default).expect("registered");
+    run_v2::register_run(&mut registry, DefaultRun::default).expect("registered");
     let app = Arc::new(
         App::builder(Arc::clone(&store), registry, TokioTime::new())
             .spawn_on(Arc::new(TokioSpawn::current()))
@@ -259,9 +259,17 @@ async fn rig(name: &str, runs: &[(&str, &str)]) -> Rig {
         Arc::new(move || Ok([u8::try_from(next.fetch_add(1, Ordering::SeqCst)).unwrap(); 32])),
         1,
     ));
-    let door = open(keys.keys(), Arc::new(Silent), SystemTime::now(), |b| b)
-        .await
-        .expect("a door");
+    // As the daemon does: the way to the runs is made over the runners that attach, before the door that they attach to.
+    let attached = Attached::new();
+    let door = open_with(
+        attached.clone(),
+        keys.keys(),
+        Arc::new(Silent),
+        SystemTime::now(),
+        |b| b,
+    )
+    .await
+    .expect("a door");
     keys.opened(&door.endpoint(), door.cert().clone())
         .expect("records");
     for (worker, run) in runs {
@@ -274,10 +282,7 @@ async fn rig(name: &str, runs: &[(&str, &str)]) -> Rig {
     };
     let mut registry = Registry::new();
     registry
-        .remote(
-            "run",
-            Remote::new(ToRuns::new(door.attached().clone(), over)).limit(LIMIT),
-        )
+        .remote("run", Remote::new(ToRuns::new(attached, over)).limit(LIMIT))
         .expect("the run is remote");
     let store = Arc::new(SqliteStore::over(
         connect::to_write(&dir.path().join("daemon.db"), &connect::Settings::default())
@@ -328,6 +333,18 @@ fn id(n: u8) -> Uuid {
 
 fn count(events: &[String], name: &str) -> usize {
     events.iter().filter(|e| *e == name).count()
+}
+
+/// A message of the daemon that wakes, as the run's words have it.
+fn wake(id: &str, text: &str) -> Item {
+    Item {
+        id: id.to_owned(),
+        text: text.to_owned(),
+        urgency: Urgency::Wake,
+        guidance: false,
+        from: "daemon".to_owned(),
+        accepted: angzarr_embedded::Timestamp::constant(0, 0),
+    }
 }
 
 const A: (&str, &str) = ("amber-quiet-heron", "amber-quiet-heron.1");
@@ -404,13 +421,7 @@ async fn a_command_of_fifty_six_mebibytes_crosses() {
     let size = 56 * 1024 * 1024;
     RunClient::new(Arc::clone(&rig.daemon))
         .post_message(RunRoot::of(Uuid::from_bytes(worker_rules::run_root(A.1))))
-        .text(Text {
-            id: "m1".into(),
-            text: "x".repeat(size),
-            way: Way::Wake,
-            from: "daemon".into(),
-            retry: false,
-        })
+        .items(vec![wake("m1", &"x".repeat(size))])
         .send(id(2), LIMIT)
         .await
         .expect("answered");
@@ -523,13 +534,7 @@ async fn a_message_told_to_a_run_that_just_ended_is_refused_and_the_next_run_is_
         .insert(worker_rules::run_root(A.1).to_vec());
     let told = RunClient::new(Arc::clone(&rig.daemon))
         .post_message(RunRoot::of(Uuid::from_bytes(worker_rules::run_root(A.1))))
-        .text(Text {
-            id: "late".into(),
-            text: "accepted just before the end".into(),
-            way: Way::Wake,
-            from: "daemon".into(),
-            retry: false,
-        })
+        .items(vec![wake("late", "accepted just before the end")])
         .send(id(5), LIMIT)
         .await
         .expect("answered, not held");
@@ -541,13 +546,7 @@ async fn a_message_told_to_a_run_that_just_ended_is_refused_and_the_next_run_is_
     rig.door.attached().attachment_after(A2.0, 1).await;
     let given = RunClient::new(Arc::clone(&rig.daemon))
         .post_message(RunRoot::of(Uuid::from_bytes(worker_rules::run_root(A2.1))))
-        .text(Text {
-            id: "next".into(),
-            text: "for the next run".into(),
-            way: Way::Wake,
-            from: "daemon".into(),
-            retry: false,
-        })
+        .items(vec![wake("next", "for the next run")])
         .send(id(6), LIMIT)
         .await
         .expect("answered");

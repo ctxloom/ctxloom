@@ -13,7 +13,7 @@ angzarr-coordinator-grpc.workspace = true
 angzarr-embedded.workspace = true
 angzarr-embedded-host.workspace = true
 angzarr-proto-status.workspace = true
-run.workspace = true
+run-v2.workspace = true
 bearer-token.workspace = true
 coded-diagnostic.workspace = true
 file-system.workspace = true
@@ -30,7 +30,6 @@ tonic = { workspace = true, features = ["channel", "router", "server"] }
 worker.workspace = true
 worker-ports.workspace = true
 worker-rules.workspace = true
-words.workspace = true
 
 [dev-dependencies]
 local-record.workspace = true
@@ -40,6 +39,7 @@ angzarr-store-sqlite.workspace = true
 local-dial.workspace = true
 runner-wire = { workspace = true, features = ["server", "client"] }
 test-dir.workspace = true
+words.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time"] }
 tonic = { workspace = true, features = ["channel", "router", "server"] }
 

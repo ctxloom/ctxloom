@@ -156,3 +156,87 @@ fn the_orchestrator_is_told_of_a_directory_that_stays_or_could_not_be_settled_an
         "{failed}"
     );
 }
+
+fn opening(name: &str) -> words_v2::domain::Opening {
+    words_v2::domain::Opening {
+        name: name.into(),
+        worker: "brisk-copper-moth".into(),
+        kind: words_v2::domain::Kind::Child,
+        role: "default".into(),
+        orchestrator: "boss".into(),
+        orchestrator_in_container: false,
+        project: "/p".into(),
+        directory: "/p/wt".into(),
+        own_directory: true,
+        branch: String::new(),
+    }
+}
+
+#[test]
+fn an_opening_of_a_session_that_is_over_returns_the_messages_it_carried_for_the_next_session() {
+    let open = session::domain::OpenSession {
+        opening: opening("brisk-copper-moth.4"),
+        setup: words_v2::domain::Setup {
+            program: String::new(),
+            model: String::new(),
+            effort: String::new(),
+            permissions: String::new(),
+            project_gave: vec![],
+        },
+        title: String::new(),
+        messages: vec![message("a", "x"), message("b", "y")],
+        yes: false,
+        may_miss: false,
+        opens_as: session::domain::OpensAs::Resting,
+        until: angzarr_embedded::Timestamp::UNIX_EPOCH,
+        run_goes_on: String::new(),
+    };
+    let returned = DefaultToSession
+        .refused(
+            ToSessionCommand::OpenSession(open),
+            ToSessionRefusal::SessionIsOver(SessionIsOver {}),
+            &refused(),
+        )
+        .unwrap();
+    assert_eq!(
+        returned,
+        Some(
+            worker_v2::domain::RecordMessagesReturned {
+                session: 4,
+                messages: vec![message("a", "x"), message("b", "y")],
+            }
+            .into()
+        )
+    );
+}
+
+#[test]
+fn a_child_that_is_not_opened_is_told_to_its_orchestrator_as_not_opened_with_the_refusal() {
+    let open = worker_v2::domain::OpenWorker {
+        name: "k1".into(),
+        kind: words_v2::domain::Kind::Child,
+        role: "default".into(),
+        orchestrator: "boss".into(),
+        orchestrator_in_container: false,
+        project: "/p".into(),
+        title: String::new(),
+        message: message("m", "boss"),
+        has_message: true,
+        directory: String::new(),
+        commit: String::new(),
+        may_miss: false,
+        role_exists: true,
+    };
+    let told = DefaultFamily
+        .refused(
+            FamilyCommand::OpenWorker(open),
+            FamilyRefusal::NameTaken(Default::default()),
+            &refused(),
+        )
+        .unwrap();
+    let Some(FamilyCompensation::RecordChildNotOpened(c)) = told else {
+        panic!("not opened: {told:?}");
+    };
+    assert_eq!(c.child, "k1");
+    assert!(c.why.contains("NameTaken"), "{}", c.why);
+}

@@ -303,3 +303,67 @@ async fn a_message_that_a_child_refuses_names_that_child_and_each_child_is_told_
     assert!(told.iter().any(|t| t.contains("nobody-two")), "{told:?}");
     core.shutdown(Duration::ZERO).await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_close_that_a_child_refuses_is_told_to_its_orchestrator_naming_the_child() {
+    let dir = TestDir::new("family-close-refused");
+    let core = core(&dir).await;
+    orchestrator(&core).await;
+    child(&core, "brisk-copper-moth", 2).await;
+    core.views()
+        .until_workers(|ws| {
+            ws.iter()
+                .any(|w| w.name == "brisk-copper-moth" && w.role == "default")
+        })
+        .await
+        .expect("the workers");
+    // The child is closed by the person; the orchestrator, closing with its children, then asks the child again.
+    core.worker_keeper()
+        .call(
+            CallId::from("call-1"),
+            WorkerCall::Close {
+                worker: "brisk-copper-moth".into(),
+                with_children: false,
+            },
+        )
+        .await
+        .expect("the child is closed");
+    core.views()
+        .until_workers(|ws| {
+            ws.iter()
+                .any(|w| w.name == "brisk-copper-moth" && w.state == "closed")
+        })
+        .await
+        .expect("the workers");
+    // The close of the orchestrator names the child still: `CloseAsked.children` is what it had when asked.
+    let until = angzarr_embedded::Timestamp::UNIX_EPOCH
+        + Duration::from_secs(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("a time")
+                .as_secs()
+                + 600,
+        );
+    WorkerClient::new(core.app())
+        .close_worker(root(ORCHESTRATOR))
+        .name(ORCHESTRATOR.to_owned())
+        .caller(Caller {
+            person: true,
+            worker: String::new(),
+        })
+        .with_children(true)
+        .until(until)
+        .send(Uuid::from_bytes([9; 16]), LIMIT)
+        .await
+        .expect("asked");
+    core.views()
+        .until_workers(|ws| ws.iter().any(|w| w.name == ORCHESTRATOR && w.accepted >= 1))
+        .await
+        .expect("the workers");
+    let told = news(&core).await;
+    assert!(
+        told.iter().any(|t| t.contains("brisk-copper-moth")),
+        "{told:?}"
+    );
+    core.shutdown(Duration::ZERO).await;
+}

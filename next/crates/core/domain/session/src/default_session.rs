@@ -14,6 +14,8 @@ use words_v2::{apply_by_fold, emits};
 
 /// The most messages that a session holds owed at once; one more is refused as too much waiting. `[inferred]`
 pub const MAX_OWED: usize = 1000;
+/// How often the model is asked for one title: once, and once more after a limit (Workers). `[inferred]`: the session counts.
+const MAX_TITLE_TRIES: u32 = 2;
 /// How often a start may be made again for a server that differs, one after the other. The page says three at most.
 pub const SERVER_TRIES: u32 = 3;
 /// How often the runner of one run may be found lost before the session gives up on it.
@@ -100,6 +102,8 @@ pub struct DefaultSession {
     title_wanted: bool,
     title_called: Option<Timestamp>,
     title_again: Option<Timestamp>,
+    /// How often the model was asked for the title that is wanted: it is asked twice at most.
+    title_tries: u32,
     planned: Option<Timestamp>,
     start_awaited: Option<(StartWhy, bool, bool)>,
     cut_turn: bool,
@@ -247,6 +251,10 @@ impl DefaultSession {
             }
             SessionEvent::SessionEnded(_) => self.over = true,
             SessionEvent::TitleWanted(e) => {
+                // A wish that comes while one is open is the next try of it.
+                if !self.title_wanted {
+                    self.title_tries = 0;
+                }
                 self.title_wanted = true;
                 self.title_by_hand = false;
                 self.title_called = None;
@@ -255,7 +263,10 @@ impl DefaultSession {
                     self.first_words = e.beginning.clone();
                 }
             }
-            SessionEvent::TitleCalled(e) => self.title_called = Some(e.until),
+            SessionEvent::TitleCalled(e) => {
+                self.title_called = Some(e.until);
+                self.title_tries += 1;
+            }
             SessionEvent::TitleSet(e) => {
                 self.title = e.title.clone();
                 self.title_by_hand = e.by == TitleBy::Person;
@@ -1025,7 +1036,8 @@ impl DefaultSession {
         }
         vec![TitleFailed {
             why: fact.why.clone(),
-            never: fact.never,
+            // The page: at most the time that is set, and once more after a limit. `[inferred]`: the session counts the tries.
+            never: fact.never || self.title_tries >= MAX_TITLE_TRIES,
             again: fact.again,
         }
         .into()]

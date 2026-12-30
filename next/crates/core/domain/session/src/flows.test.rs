@@ -49,6 +49,27 @@ struct Files {
     unsaved: bool,
 }
 
+/// What a model says when it is asked for a title.
+#[derive(Clone, Default)]
+enum ModelSays {
+    /// A title.
+    Answers(&'static str),
+    /// Nothing, ever: the time passes.
+    #[default]
+    Silent,
+    /// That it cannot, for a limit that lifts after an hour.
+    Limit,
+}
+
+/// Whether the program makes titles by itself, whether a model is set for them, what it says, and how often it was asked.
+#[derive(Clone, Default)]
+struct Titles {
+    program: bool,
+    model_set: bool,
+    says: ModelSays,
+    calls: u32,
+}
+
 /// The three streams of one worker, its sessions and its runs, and the alarms that `Alarms` has set.
 #[derive(Clone)]
 struct World {
@@ -60,6 +81,8 @@ struct World {
     now: i64,
     /// What `worker-files` finds outside.
     files: Files,
+    /// What the program and the model do about titles.
+    titles: Titles,
     /// The children that close when they are asked to: each other one never ends, or its end is told by the scenario.
     kids_end: BTreeSet<String>,
     /// What the policy `Family` has told the orchestrator, by one word each: a repeat tells it once.
@@ -79,6 +102,7 @@ impl World {
             now: 1000,
             files: Files::default(),
             kids_end: BTreeSet::new(),
+            titles: Titles::default(),
             told: BTreeSet::new(),
             hold: false,
             held: Vec::new(),
@@ -159,7 +183,9 @@ fn dump(world: &World) -> String {
 }
 
 /// The queues of what is reported as a fact.
-const FACTS: [&str; 7] = [
+const FACTS: [&str; 9] = [
+    "titles",
+    "model",
     "agent-driver",
     "program",
     "runner:",
@@ -493,7 +519,7 @@ fn route_session(n: u32, e: &s::SessionEvent, rec: i64) -> Vec<Msg> {
     let mut out = alarms_of(n, e);
     out.extend(match e.clone() {
         // The reactor `start-maker`: it reads the files and judges; here it always makes the start.
-        E::StartWanted(sw) => vec![se(&q("start-maker"), n, move |d, now| {
+        E::StartWanted(sw) => vec![m(&q("start-maker"), move |world| {
             let launch = x::Launch {
                 waits: waits(),
                 ways: vec![
@@ -504,15 +530,46 @@ fn route_session(n: u32, e: &s::SessionEvent, rec: i64) -> Vec<Msg> {
                 ],
                 program: "claude".into(),
                 model: "m".into(),
+                program_titles: world.titles.program,
+                model_for_titles: world.titles.model_set,
                 ..bare_launch(&sw.opening)
             };
-            d.start_made(
+            let events = world.session_of(n).start_made(
                 &s::RecordStartMade {
                     run: sw.run.clone(),
                     launch,
                 },
-                now,
-            )
+                world.now(),
+            );
+            world.do_session(n, events)
+        })],
+        // The reactor `titles`: the call is on record before the model is asked, and a call that is on record is not made again.
+        E::TitleWanted(_) => vec![m(&q("titles"), move |world| {
+            let until = at(world.now + 90);
+            let events = world
+                .session_of(n)
+                .title_called(&s::RecordTitleCalled { until });
+            if events.is_empty() {
+                return Vec::new();
+            }
+            let mut out = world.do_session(n, events);
+            world.titles.calls += 1;
+            out.push(once(m(&format!("model:session:{n}"), move |world| {
+                let events = match world.titles.says.clone() {
+                    ModelSays::Answers(title) => world.session_of(n).title_fact(&s::RecordTitle {
+                        title: format!("{title} {}", world.titles.calls),
+                        by: s::TitleBy::Ctxloom,
+                    }),
+                    ModelSays::Limit => world.session_of(n).title_failed(&s::RecordTitleFailed {
+                        why: "usage limit".into(),
+                        again: at(world.now + HOUR),
+                        never: false,
+                    }),
+                    ModelSays::Silent => Vec::new(),
+                };
+                world.do_session(n, events)
+            })));
+            out
         })],
         E::StartMade(mk) => {
             let setup = mk.launch.clone();
@@ -739,6 +796,27 @@ fn route_run(stream: &str, e: &r::RunEvent, rec: i64) -> Vec<Msg> {
             d.run_started(&s::RecordRunStarted {
                 run: a.run.clone(),
                 conversation: a.conversation.clone(),
+            })
+        })],
+        E::TurnStarted(t) if t.first_words => {
+            vec![se(&daemon, session_of_run(&t.run), move |d, _| {
+                d.first_words(&s::RecordFirstWords {
+                    run: t.run.clone(),
+                    beginning: t.typed.clone(),
+                })
+            })]
+        }
+        E::TitleMade(t) => vec![once(se(&daemon, session_of_run(&t.run), move |d, _| {
+            d.title_fact(&s::RecordTitle {
+                title: t.title.clone(),
+                by: s::TitleBy::Program,
+            })
+        }))],
+        E::ModelChosen(c) => vec![se(&daemon, session_of_run(&c.run), move |d, _| {
+            d.model_chosen(&s::RecordModelChosen {
+                run: c.run.clone(),
+                model: c.model.clone(),
+                effort: c.effort.clone(),
             })
         })],
         E::TurnEnded(t) if !t.settles.is_empty() => {
@@ -2242,4 +2320,279 @@ fn a_close_that_failed_for_a_child_is_asked_again_and_closes_when_the_child_has_
         },
         WALKS,
     );
+}
+
+// ======== Titles
+
+/// A fact with an id of its own: the platform spots a repeat and records it once, so it does not come again behind a later one.
+fn once(msg: Msg) -> Msg {
+    Msg {
+        counted: true,
+        ..msg
+    }
+}
+
+fn program_title(run: &str, title: &'static str) -> Msg {
+    once(ru(&format!("program:{run}"), run, move |d| {
+        d.title(&r::RecordTitle {
+            title: title.to_owned(),
+        })
+    }))
+}
+
+/// The person's door: a title, or none for a new one.
+fn retitle(session: u32, title: &'static str) -> Msg {
+    se("person", session, move |d, _| {
+        d.retitle(&s::Retitle {
+            title: title.to_owned(),
+            model_set: true,
+        })
+        .unwrap_or_default()
+    })
+}
+
+fn titles_by(program: bool, model_set: bool, says: ModelSays) -> impl Fn(&mut World) {
+    move |world| {
+        world.titles = Titles {
+            program,
+            model_set,
+            says: says.clone(),
+            calls: 0,
+        }
+    }
+}
+
+impl World {
+    fn count_s(&self, n: u32, f: impl Fn(&s::SessionEvent) -> bool) -> usize {
+        self.s
+            .get(&n)
+            .map_or(0, |v| v.iter().filter(|e| f(e)).count())
+    }
+}
+
+/// The program makes titles: the last one it made is the title, and the model is never asked.
+fn title_of_the_program(world: &World, tag: &str) {
+    assert_eq!(
+        world.session().title(),
+        "a newer title",
+        "{tag}\n{}",
+        dump(world)
+    );
+    assert_eq!(
+        world.titles.calls, 0,
+        "{tag}: ctxloom does not replace what the program does"
+    );
+    assert_eq!(
+        world.count_s(1, |e| matches!(
+            e,
+            s::SessionEvent::TitleWanted(_) | s::SessionEvent::TitleCalled(_)
+        )),
+        0,
+        "{tag}\n{}",
+        dump(world)
+    );
+    assert_eq!(
+        world.count_s(1, |e| matches!(e, s::SessionEvent::TitleSet(_))),
+        2,
+        "{tag}: a title that is told again is no new title"
+    );
+}
+
+#[test]
+fn a_title_that_the_program_makes_is_the_title_and_the_model_is_not_asked() {
+    let first = run_name(1, 1);
+    Scenario {
+        name: "title by the program",
+        stages: after_up(vec![stage(vec![
+            turn_started(&first, &["task"]),
+            program_title(&first, "a title"),
+            program_title(&first, "a newer title"),
+            program_title(&first, "a newer title"),
+            turn_ended(&first, x::TurnHow::Completed),
+        ])]),
+        check: title_of_the_program,
+    }
+    .play_in(titles_by(true, true, ModelSays::Answers("model")), WALKS);
+}
+
+/// The program makes none: ctxloom asks a model once, however many messages come after.
+fn title_of_the_model(world: &World, tag: &str) {
+    assert_eq!(
+        world.session().title(),
+        "fixing 1",
+        "{tag}\n{}",
+        dump(world)
+    );
+    assert_eq!(world.titles.calls, 1, "{tag}: asked once\n{}", dump(world));
+    assert!(!world.session().title_wanted(), "{tag}");
+    assert_eq!(
+        world.count_s(1, |e| matches!(e, s::SessionEvent::TitleCalled(_))),
+        1,
+        "{tag}"
+    );
+}
+
+#[test]
+fn a_title_that_the_program_does_not_make_is_asked_of_a_model_once() {
+    let first = run_name(1, 1);
+    Scenario {
+        name: "title by the model",
+        stages: after_up(vec![
+            stage(vec![turn_started(&first, &["task"])]),
+            stage(vec![send("m2", BOSS), send("m3", BOSS)]),
+            stage(vec![turn_ended(&first, x::TurnHow::Completed)]),
+        ]),
+        check: title_of_the_model,
+    }
+    .play_in(titles_by(false, true, ModelSays::Answers("fixing")), WALKS);
+}
+
+/// Set by hand: it wins over the program's and the model's, whenever they come; and one that is asked for anew replaces it.
+fn title_by_hand(world: &World, tag: &str) {
+    assert_eq!(world.session().title(), "mine", "{tag}\n{}", dump(world));
+}
+
+#[test]
+fn a_title_set_by_hand_wins_over_a_program_and_a_model_whenever_they_come() {
+    let first = run_name(1, 1);
+    Scenario {
+        name: "title by hand",
+        stages: after_up(vec![
+            stage(vec![turn_started(&first, &["task"])]),
+            // The three have no order between them.
+            stage(vec![
+                retitle(1, "mine"),
+                program_title(&first, "theirs"),
+                program_title(&first, "theirs again"),
+            ]),
+        ]),
+        check: title_by_hand,
+    }
+    .play_in(titles_by(true, true, ModelSays::Answers("model")), WALKS);
+    // And with a model that answers late.
+    Scenario {
+        name: "title by hand, a model that is late",
+        stages: after_up(vec![stage(vec![retitle(1, "mine")])]),
+        check: title_by_hand,
+    }
+    .play_in(titles_by(false, true, ModelSays::Answers("model")), WALKS);
+}
+
+fn title_asked_anew(world: &World, tag: &str) {
+    assert_eq!(
+        world.session().title(),
+        "fixing 2",
+        "{tag}\n{}",
+        dump(world)
+    );
+    assert_eq!(
+        world.titles.calls, 2,
+        "{tag}: the first of itself, the second asked for"
+    );
+}
+
+#[test]
+fn a_new_title_that_is_asked_for_replaces_one_that_was_set_by_hand() {
+    Scenario {
+        name: "title anew",
+        stages: after_up(vec![
+            stage(vec![retitle(1, "mine")]),
+            stage(vec![retitle(1, "")]),
+        ]),
+        check: title_asked_anew,
+    }
+    .play_in(titles_by(false, true, ModelSays::Answers("fixing")), WALKS);
+}
+
+/// A title describes the session: after a clear the next has its own, and the one set by hand stays with the first.
+fn title_after_a_clear(world: &World, tag: &str) {
+    assert_eq!(
+        world.session_of(1).title(),
+        "mine",
+        "{tag}\n{}",
+        dump(world)
+    );
+    assert_eq!(
+        world.session_of(2).title(),
+        "second",
+        "{tag}\n{}",
+        dump(world)
+    );
+}
+
+#[test]
+fn a_clear_ends_the_title_of_the_session_and_the_next_has_its_own() {
+    let first = run_name(1, 1);
+    let second = run_name(2, 1);
+    Scenario {
+        name: "title after a clear",
+        stages: after_up(vec![
+            stage(vec![turn_started(&first, &["task"]), retitle(1, "mine")]),
+            stage(vec![clear_cmd(), send("m2", BOSS)]),
+            stage(vec![turn_ended(&first, x::TurnHow::Completed)]),
+            stage(vec![program_title(&second, "second")]),
+        ]),
+        check: title_after_a_clear,
+    }
+    .play_in(titles_by(true, false, ModelSays::Silent), WALKS);
+}
+
+/// A model that never answers is asked once and given up for good, however long the time goes on.
+fn model_gives_none(world: &World, tag: &str) {
+    assert_eq!(world.session().title(), "", "{tag}");
+    assert_eq!(world.titles.calls, 1, "{tag}: asked once\n{}", dump(world));
+    assert!(
+        !world.session().title_wanted(),
+        "{tag}: the wish is over\n{}",
+        dump(world)
+    );
+    assert_eq!(
+        world.count_s(
+            1,
+            |e| matches!(e, s::SessionEvent::TitleFailed(f) if f.never)
+        ),
+        1,
+        "{tag}"
+    );
+}
+
+#[test]
+fn a_model_that_gives_no_title_in_its_time_is_given_up_and_not_asked_again() {
+    Scenario {
+        name: "title: the model is silent",
+        stages: after_up(vec![late(100, vec![]), late(3 * 24 * HOUR, vec![])]),
+        check: model_gives_none,
+    }
+    .play_in(titles_by(false, true, ModelSays::Silent), WALKS);
+}
+
+/// A model that cannot for a limit is asked once more when it lifts, and not again.
+fn model_limited(world: &World, tag: &str) {
+    assert_eq!(world.session().title(), "", "{tag}");
+    assert_eq!(
+        world.titles.calls,
+        2,
+        "{tag}: once, and once more after the limit\n{}",
+        dump(world)
+    );
+    assert!(
+        !world.session().title_wanted(),
+        "{tag}: the wish is over\n{}",
+        dump(world)
+    );
+}
+
+#[test]
+fn a_model_that_is_stopped_by_a_limit_is_asked_once_more_after_it_and_then_no_more() {
+    Scenario {
+        name: "title: the model is limited",
+        stages: after_up(vec![
+            late(100, vec![]),
+            late(2 * HOUR, vec![]),
+            late(2 * HOUR, vec![]),
+            late(3 * 24 * HOUR, vec![]),
+        ]),
+        check: model_limited,
+    }
+    .play_in(titles_by(false, true, ModelSays::Limit), WALKS);
 }

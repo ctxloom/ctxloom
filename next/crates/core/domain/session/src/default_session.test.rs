@@ -1728,6 +1728,46 @@ fn the_model_is_asked_once_for_a_try_and_a_failure_is_recorded_while_a_title_is_
     assert_eq!(s(titled_run()).title_failed(&failed), vec![]);
 }
 
+#[test]
+fn a_model_that_fails_is_asked_once_more_and_the_second_failure_is_for_good() {
+    let first_try = then(
+        titled_run(),
+        vec![
+            TitleWanted {
+                beginning: "x".into(),
+            }
+            .into(),
+            TitleCalled { until: at(900) }.into(),
+        ],
+    );
+    let limit = RecordTitleFailed {
+        why: "limit".into(),
+        again: at(5000),
+        never: false,
+    };
+    let events = s(first_try.clone()).title_failed(&limit);
+    assert!(
+        matches!(&events[..], [SessionEvent::TitleFailed(f)] if !f.never && f.again == at(5000)),
+        "the first failure may be tried again: {events:?}"
+    );
+    // The time comes: wanted again and called again.
+    let second_try = then(
+        then(first_try, events),
+        vec![
+            TitleWanted {
+                beginning: "x".into(),
+            }
+            .into(),
+            TitleCalled { until: at(5090) }.into(),
+        ],
+    );
+    let events = s(second_try).title_failed(&limit);
+    assert!(
+        matches!(&events[..], [SessionEvent::TitleFailed(f)] if f.never),
+        "a second failure ends the wish: {events:?}"
+    );
+}
+
 // ---- alarms
 
 #[test]

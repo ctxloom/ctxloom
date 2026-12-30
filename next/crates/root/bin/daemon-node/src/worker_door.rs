@@ -398,7 +398,7 @@ impl Keeper {
                     id: call.as_str().to_owned(),
                     text,
                     urgency: urgency(&way),
-                    from: "you".to_owned(),
+                    from: worker_v2::default_worker::PERSON.to_owned(),
                     accepted: now(),
                     may_wake: true,
                 };

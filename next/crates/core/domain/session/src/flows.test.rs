@@ -21,7 +21,7 @@ use crate::domain as s;
 
 const NAME: &str = "brisk-copper-moth";
 const BOSS: &str = "amber-quiet-heron";
-const PERSON: &str = "person";
+const PERSON: &str = "you";
 const HOUR: i64 = 3600;
 
 fn at(s: i64) -> Timestamp {

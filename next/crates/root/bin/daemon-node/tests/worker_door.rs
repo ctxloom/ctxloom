@@ -307,3 +307,64 @@ async fn a_name_that_no_worker_has_is_refused_by_every_command_and_makes_no_row(
     );
     core.shutdown(Duration::ZERO).await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_of_the_person_wakes_a_child_that_has_no_worktree() {
+    use angzarr_embedded::markup::AggregateRoot as _;
+    use angzarr_embedded::v1::Uuid;
+    use words_v2::domain::{Kind, Message, Urgency};
+    use worker_v2::domain::{WorkerClient, WorkerRoot};
+    let dir = TestDir::new("worker-door-wake");
+    let core = core(&dir, true).await;
+    // A child whose worktree is refused (the files of this test make none): it rests with no directory.
+    WorkerClient::new(core.app())
+        .open_worker(WorkerRoot::of(Uuid::from_bytes(worker_rules::worker_root(
+            "brisk-copper-moth",
+        ))))
+        .name("brisk-copper-moth".to_owned())
+        .kind(Kind::Child)
+        .role("default".to_owned())
+        .orchestrator("amber-quiet-heron".to_owned())
+        .orchestrator_in_container(false)
+        .project("/work".to_owned())
+        .title(String::new())
+        .message(Message {
+            id: "m1".into(),
+            text: "first".into(),
+            urgency: Urgency::Wake,
+            from: "amber-quiet-heron".into(),
+            accepted: angzarr_embedded::Timestamp::constant(1, 0),
+            may_wake: true,
+        })
+        .has_message(true)
+        .directory(String::new())
+        .commit(String::new())
+        .may_miss(false)
+        .role_exists(true)
+        .send(Uuid::from_bytes([1; 16]), Duration::from_secs(10))
+        .await
+        .expect("opened");
+    // The list says when the worktree was refused: only then is the child without one.
+    core.views()
+        .until_workers(|ws| ws.iter().any(|w| w.state == "no worktree"))
+        .await
+        .expect("the workers");
+    // Her message wakes it: its worktree is wanted again, which only a waking message or a resume does.
+    let sent = core
+        .worker_keeper()
+        .call(
+            CallId::from("call-9"),
+            WorkerCall::Send {
+                worker: "brisk-copper-moth".into(),
+                text: "come back".into(),
+                way: String::new(),
+            },
+        )
+        .await
+        .expect("sent");
+    assert!(
+        sent.recorded.contains(&"WorktreeWanted".to_owned()),
+        "{sent:?}"
+    );
+    core.shutdown(Duration::ZERO).await;
+}

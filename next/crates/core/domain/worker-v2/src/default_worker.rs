@@ -10,8 +10,9 @@ use words_v2::domain::{Kind, Message, Opening, RefusedWhy, Setup, Urgency};
 use crate::domain::*;
 use words_v2::{apply_by_fold, emits, plus};
 
-/// The name that a message has when a person sent it.
-pub const PERSON: &str = "person";
+/// The name that a message has when a person sent it: what the lists and the agent read as `from` (`you`). The one name: the door of the
+/// person sends it, and the worker knows by it who may wake a child.
+pub const PERSON: &str = "you";
 /// The name that a message has when ctxloom sent it.
 pub const CTXLOOM: &str = "ctxloom";
 /// How many message ids a worker remembers, to know a message that comes twice. `[inferred]`: the platform spots a repeat by the id of

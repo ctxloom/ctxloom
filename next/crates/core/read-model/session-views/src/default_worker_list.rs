@@ -3,7 +3,7 @@
 use session::domain::{SessionEnded, SessionOpened, StartMade, StartRefused};
 use worker_v2::domain::{
     MessageAccepted, MessagesPassedOn, SessionWanted, StoreDamaged, StoreSetAside, WorkerClosed,
-    WorkerHalted, WorkerOpened, WorkerResumed, WorkerSetUp, WorkerStopped,
+    WorkerHalted, WorkerOpened, WorkerResumed, WorkerSetUp, WorkerStopped, WorktreeRefused,
 };
 
 use crate::Patch;
@@ -181,6 +181,15 @@ impl WorkerList for DefaultWorkerList {
             Patch::State("halted", &format!("{:?}", e.why)),
         )
         .await
+    }
+
+    async fn worktree_refused(
+        &mut self,
+        e: &WorktreeRefused,
+        ctx: &ProjectionContext,
+    ) -> Result<(), Bug> {
+        self.worker(&e.name, ctx, Patch::State("no worktree", &e.why))
+            .await
     }
 
     async fn store_damaged(

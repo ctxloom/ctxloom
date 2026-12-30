@@ -80,6 +80,8 @@ pub fn network(text: &str) -> Result<NetworkFacts, String> {
         .and_then(|g| g.parse::<Ipv4Addr>().ok())
         .or_else(|| first_address(subnet));
     Ok(NetworkFacts {
+        name: String::new(),
+        kind: None,
         gateway,
         subnet: subnet.to_owned(),
     })

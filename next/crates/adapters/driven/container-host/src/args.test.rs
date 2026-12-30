@@ -22,11 +22,11 @@ fn a_run(network: BoxNetwork, host_name: bool) -> BoxRun {
 }
 
 fn a_closed(name: &str) -> container_ports::ClosedNetwork {
-    container_ports::ClosedNetwork::of(&NetworkMake {
+    container_ports::ClosedNetwork::of(&container_ports::NetworkFacts {
         name: name.into(),
-        labels: vec![],
-        subnet: None,
-        kind: NetworkKind::Closed,
+        kind: Some(NetworkKind::Closed),
+        gateway: None,
+        subnet: "10.99.0.0/28".into(),
     })
     .unwrap()
 }

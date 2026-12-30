@@ -21,9 +21,9 @@ pub use container_rules::{Runtime, RuntimeFacts};
 pub use error::{diagnostic_samples, ProxyError, RuntimeError, EN_US};
 pub use types::{
     BoxNetwork, BoxOutcome, BoxRun, BuildContext, Claim, ClosedNetwork, Connection, Containerfile,
-    DevcontainerFile, ImageBuild, ImageFacts, Kind, Labelled, NetworkFacts, NetworkKind,
-    NetworkMake, Outcome, OutwardNetwork, ServiceBox, ServiceNetwork, LABEL_IMAGE, LABEL_OWNER,
-    LABEL_PROGRAM, LABEL_PROXY, LABEL_PROXY_SHA256, LABEL_VERSION,
+    DevcontainerFile, HoleNetwork, ImageBuild, ImageFacts, Kind, Labelled, NetworkFacts,
+    NetworkKind, NetworkMake, Outcome, OutwardNetwork, ServiceBox, ServiceNetwork, LABEL_IMAGE,
+    LABEL_OWNER, LABEL_PROGRAM, LABEL_PROXY, LABEL_PROXY_SHA256, LABEL_VERSION,
 };
 pub use way_out::{
     ArchiveMember, Fetched, Limits, Placed, PlanFile, Proxies, ProxyAdapter, ProxyNeeds, ProxyPlan,

@@ -89,6 +89,7 @@ pub fn run(runtime: Runtime, run: &BoxRun) -> Vec<String> {
     match &run.network {
         BoxNetwork::Nothing => args.push("--network=none".to_owned()),
         BoxNetwork::Closed(network) => args.push(format!("--network={}", network.name())),
+        BoxNetwork::Hole(network) => args.push(format!("--network={}", network.name())),
         BoxNetwork::Outward(network) => args.push(format!("--network={}", network.name())),
         BoxNetwork::Default => {}
     }

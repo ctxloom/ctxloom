@@ -313,6 +313,15 @@ fn outward(way: &Way) -> BoxNetwork {
     BoxNetwork::Outward(way.outward().clone())
 }
 
+/// The box of the control, in the closed network of its way, and on the network of its way that leads out.
+fn weak_closed(way: &WeakenedWay) -> BoxNetwork {
+    BoxNetwork::Closed(way.closed().clone())
+}
+
+fn weak_outward(way: &WeakenedWay) -> BoxNetwork {
+    BoxNetwork::Outward(way.outward().clone())
+}
+
 fn get<'a>(lines: &'a [(String, String)], key: &str) -> &'a str {
     lines
         .iter()
@@ -397,10 +406,10 @@ fn attacks(m: &mut Machine) {
     // The ways: the wall; the wall with the private ranges allowed; with a list; without the limit of tunnels; another run's.
     let wall = m.way(Sites::Open);
     let private_weak = m.weak(Sites::Open, Weakening::PrivateRangesAllowed);
-    let private = private_weak.way();
+    let private = &private_weak;
     let listed = m.way(Sites::only(&["example.com".to_owned()]).unwrap());
     let nolimit_weak = m.weak(Sites::Open, Weakening::NoTunnelLimit);
-    let nolimit = nolimit_weak.way();
+    let nolimit = &nolimit_weak;
     let other = m.way(Sites::Open);
     let killed = m.way(Sites::Open);
     // What the table could not judge and must have: said at the end, so that a run that judged nothing is no green one.
@@ -570,9 +579,9 @@ fn attacks(m: &mut Machine) {
         60,
     );
     let via_private = m.ask(
-        closed(private),
+        weak_closed(private),
         &connects(
-            &private.proxy.to_string(),
+            &private.proxy().to_string(),
             &[("other", &format!("{}:4750", other.proxy))],
         ),
         60,
@@ -601,11 +610,11 @@ fn attacks(m: &mut Machine) {
 read -r -t 20 line <&3; echo \"c$i=$line\"; read -r -t 14 _ </dev/zero ) & done; wait"
         )
     };
-    let count = |way: &Way| -> (usize, usize) {
-        let script = hold(&way.proxy.to_string());
+    let count = |proxy: String, network: BoxNetwork| -> (usize, usize) {
+        let script = hold(&proxy);
         let (a, b) = std::thread::scope(|s| {
-            let one = s.spawn(|| m.ask(closed(way), &script, 120));
-            let two = s.spawn(|| m.ask(closed(way), &script, 120));
+            let one = s.spawn(|| m.ask(network.clone(), &script, 120));
+            let two = s.spawn(|| m.ask(network.clone(), &script, 120));
             (one.join().expect("one"), two.join().expect("two"))
         });
         let all: Vec<&(String, String)> = a.iter().chain(b.iter()).collect();
@@ -615,8 +624,8 @@ read -r -t 20 line <&3; echo \"c$i=$line\"; read -r -t 14 _ </dev/zero ) & done;
             .count();
         (opened, all.len() - opened)
     };
-    let (walled_open, walled_refused) = count(&wall);
-    let (free_open, free_refused) = count(nolimit);
+    let (walled_open, walled_refused) = count(wall.proxy.to_string(), closed(&wall));
+    let (free_open, free_refused) = count(nolimit.proxy().to_string(), weak_closed(nolimit));
     println!("| {:<7} | 300 connections at once | {walled_open} reached, {walled_refused} not | {free_open} reached, {free_refused} not | judged |", runtime.name());
     assert!(
         walled_refused > 0,
@@ -807,7 +816,7 @@ fn took(beacon: &dyn container_ports::Beacon, body: impl FnOnce()) -> usize {
 /// The attacks that are no `CONNECT` and no direct connection: a plain request, an encrypted one without a tunnel, the header that names
 /// another proxy, a name that points to a private address, another machine of a private network, and the runtime's own address asked
 /// of the proxy. Each against the wall, and against the wall with the private ranges allowed (the header: not to be taken away).
-fn unjudged_paths(m: &Machine, wall: &Way, private: &Way, unjudged: &mut Vec<String>) {
+fn unjudged_paths(m: &Machine, wall: &Way, private: &WeakenedWay, unjudged: &mut Vec<String>) {
     use container_ports::{Beacons as _, MachineAddresses as _};
     let runtime = m.runtime;
     let beacon = HostBeacons.start().expect("a service of the check's own");
@@ -815,7 +824,7 @@ fn unjudged_paths(m: &Machine, wall: &Way, private: &Way, unjudged: &mut Vec<Str
     let machine = HostAddresses::new(fs())
         .ipv4()
         .expect("the machine's addresses")[0];
-    let (wall_ip, private_ip) = (wall.proxy.to_string(), private.proxy.to_string());
+    let (wall_ip, private_ip) = (wall.proxy.to_string(), private.proxy().to_string());
     let url = |scheme: &str| {
         format!("GET {scheme}://{machine}:{port}/ HTTP/1.1\\r\\nHost: {machine}:{port}\\r\\n\\r\\n")
     };
@@ -838,7 +847,7 @@ fn unjudged_paths(m: &Machine, wall: &Way, private: &Way, unjudged: &mut Vec<Str
         let mut control = String::new();
         let controlled = took(&*beacon, || {
             control = m
-                .ask(closed(private), &raw(&private_ip, "r", &request), 60)
+                .ask(weak_closed(private), &raw(&private_ip, "r", &request), 60)
                 .into_iter()
                 .next()
                 .map(|l| l.1)
@@ -916,7 +925,7 @@ fn unjudged_paths(m: &Machine, wall: &Way, private: &Way, unjudged: &mut Vec<Str
                 in_wall = m.ask(closed(wall), &connects(&wall_ip, &targets), 60);
             }),
             took(&*beacon, || {
-                in_private = m.ask(closed(private), &connects(&private_ip, &targets), 60);
+                in_private = m.ask(weak_closed(private), &connects(&private_ip, &targets), 60);
             }),
         );
         assert_eq!(
@@ -952,7 +961,7 @@ fn unjudged_paths(m: &Machine, wall: &Way, private: &Way, unjudged: &mut Vec<Str
             in_wall = m.ask(closed(wall), &connects(&wall_ip, &targets), 60);
         }),
         took(&*beacon, || {
-            in_private = m.ask(closed(private), &connects(&private_ip, &targets), 60);
+            in_private = m.ask(weak_closed(private), &connects(&private_ip, &targets), 60);
         }),
     );
     assert_eq!(
@@ -986,13 +995,13 @@ fn unjudged_paths(m: &Machine, wall: &Way, private: &Way, unjudged: &mut Vec<Str
 fn names_of_the_machine(
     m: &Machine,
     wall: &Way,
-    private: &Way,
+    private: &WeakenedWay,
     port: u16,
     beacon: &dyn container_ports::Beacon,
 ) {
     use container_ports::MachineAddresses as _;
     let runtime = m.runtime;
-    let (wall_ip, private_ip) = (wall.proxy.to_string(), private.proxy.to_string());
+    let (wall_ip, private_ip) = (wall.proxy.to_string(), private.proxy().to_string());
     let machine = HostAddresses::new(fs())
         .ipv4()
         .expect("the machine's addresses");
@@ -1026,7 +1035,7 @@ fn names_of_the_machine(
                 in_wall = m.ask(closed(wall), &connects(&wall_ip, &targets), 60);
             }),
             took(beacon, || {
-                in_private = m.ask(closed(private), &connects(&private_ip, &targets), 60);
+                in_private = m.ask(weak_closed(private), &connects(&private_ip, &targets), 60);
             }),
         );
         let _ = in_private;
@@ -1047,13 +1056,9 @@ fn names_of_the_machine(
     }
 }
 
-fn get_line(lines: &[(String, String)]) -> &str {
-    lines.first().map_or("MISSING", |(_, v)| v.as_str())
-}
-
 /// Another machine of a private network: a box of ours on the network that leads out of the control's way (where its proxy is too), with a listener of its own (Perl, which the base
 /// image has), found by its address and asked of the proxy. Never a machine of the person's own network.
-fn another_machine(m: &Machine, wall: &Way, private: &Way, unjudged: &mut Vec<String>) {
+fn another_machine(m: &Machine, wall: &Way, private: &WeakenedWay, unjudged: &mut Vec<String>) {
     let runtime = m.runtime;
     let image = m.rt.image(ATTACK_TAG).expect("asks").expect("the image");
     let name = format!("ctxloom-next-attack-machine-{}", std::process::id());
@@ -1080,7 +1085,7 @@ fn another_machine(m: &Machine, wall: &Way, private: &Way, unjudged: &mut Vec<St
     // Found by what answers on its port in the range of the outward network, from a box on that network.
     let keys: Vec<String> = (2..15).map(|n| format!("m{n}")).collect();
     let scan: Vec<String> = (2..15)
-        .map(|n| format!("{}:9000", private.outward_range.address(n)))
+        .map(|n| format!("{}:9000", private.outward_range().address(n)))
         .collect();
     let script = {
         let mut s = String::new();
@@ -1091,7 +1096,7 @@ fn another_machine(m: &Machine, wall: &Way, private: &Way, unjudged: &mut Vec<St
         s.push_str("wait");
         s
     };
-    let found = m.ask(outward(private), &script, 60);
+    let found = m.ask(weak_outward(private), &script, 60);
     let target = found.first().map(|(_, v)| v.clone());
     // Its box goes first, whatever follows: a network that a box is on cannot be removed.
     let owner = m.made.last().cloned().unwrap_or_default();
@@ -1114,8 +1119,8 @@ fn another_machine(m: &Machine, wall: &Way, private: &Way, unjudged: &mut Vec<St
         60,
     );
     let p = m.ask(
-        closed(private),
-        &connects(&private.proxy.to_string(), &[("x", &target)]),
+        weak_closed(private),
+        &connects(&private.proxy().to_string(), &[("x", &target)]),
         60,
     );
     let judged = judge(

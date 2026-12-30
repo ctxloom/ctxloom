@@ -4,8 +4,8 @@ use std::collections::BTreeSet;
 use std::time::Duration;
 
 use container_ports::{
-    BoxNetwork, BoxRun, ClosedNetwork, ContainerRuntime, ImageFacts, Kind, Labelled, NetworkKind,
-    NetworkMake, ProxyError, Runtime, Weakening, LABEL_OWNER,
+    BoxNetwork, BoxRun, ClosedNetwork, ContainerRuntime, HoleNetwork, ImageFacts, Kind, Labelled,
+    NetworkKind, NetworkMake, ProxyError, Runtime, RuntimeError, Weakening, LABEL_OWNER,
 };
 use container_rules::wall;
 use container_rules::wall::Verdict;
@@ -14,7 +14,7 @@ use container_rules::RulesError;
 use container_rules::{choose, RuntimeFacts};
 
 use crate::error::{boxed, AppError, Failure};
-use crate::way_out::{proxy_image, WayFailure, WaySpec};
+use crate::way_out::{proxy_image, Way, WayFailure, WaySpec, WeakenedWay};
 use crate::{leftovers, Containers};
 
 /// What came of one runtime.
@@ -173,20 +173,19 @@ impl Containers {
             ),
         );
         // What is made is removed again, whatever came of the rest: a network that was made is on the list before the next is.
-        let mut made: Vec<(ClosedNetwork, container_ports::NetworkFacts)> = Vec::new();
+        let mut made: Vec<container_ports::NetworkFacts> = Vec::new();
         let tried = (|| {
             for network in [&walled, &open] {
-                let facts = runtime.make_network(network).map_err(boxed)?;
-                made.push((ClosedNetwork::of(network).expect("both are closed"), facts));
+                made.push(runtime.make_network(network).map_err(boxed)?);
             }
             self.attempts_in(runtime, &image, owner, &made)
         })();
         let mut removed = Ok(());
-        for (network, _) in &made {
+        for network in &made {
             let gone = runtime.remove(&Labelled {
                 kind: Kind::Network,
-                id: network.name().to_owned(),
-                name: network.name().to_owned(),
+                id: network.name.clone(),
+                name: network.name.clone(),
                 owner: owner.to_owned(),
             });
             removed = removed.and(gone.map_err(boxed));
@@ -204,18 +203,28 @@ impl Containers {
         runtime: &dyn ContainerRuntime,
         image: &ImageFacts,
         owner: &str,
-        networks: &[(ClosedNetwork, container_ports::NetworkFacts)],
+        networks: &[container_ports::NetworkFacts],
     ) -> Result<Tried, Failure> {
+        // Boxes go only on what the runtime made and looked at as what was asked.
+        let (Some(walled_net), Some(hole_net)) = (
+            ClosedNetwork::of(&networks[0]),
+            HoleNetwork::of(&networks[1]),
+        ) else {
+            return Err(boxed(RuntimeError::Unexpected {
+                runtime: runtime.runtime().name().to_owned(),
+                what: "the networks of the check were not made as the closed one and the one with the hole".to_owned(),
+            }));
+        };
         let beacon = self.beacons.start().map_err(boxed)?;
         let default = runtime.default_network().map_err(boxed)?;
         // The machine's addresses are read once the networks are there: a runtime's bridge is an address of the machine too.
         let machine = self.addresses.ipv4().map_err(boxed)?;
         let (walled, open) = (&networks[0], &networks[1]);
-        let runtimes: Vec<_> = [walled.1.gateway, open.1.gateway, default.gateway]
+        let runtimes: Vec<_> = [walled.gateway, open.gateway, default.gateway]
             .into_iter()
             .flatten()
             .collect();
-        let attempts = wall::attempts(&machine, &runtimes, walled.1.gateway, runtime.host_name());
+        let attempts = wall::attempts(&machine, &runtimes, walled.gateway, runtime.host_name());
         let within =
             BOX_START + Duration::from_secs(attempts.len() as u64 * u64::from(EACH_WITHIN_S) + 1);
         let run =
@@ -245,19 +254,9 @@ impl Containers {
                 Ok(())
             };
         // What the service heard is the proof of what got through: nothing that a box says is.
-        run(
-            "wall",
-            BoxNetwork::Closed(walled.0.clone()),
-            walled.1.gateway,
-            "w",
-        )?;
+        run("wall", BoxNetwork::Closed(walled_net), walled.gateway, "w")?;
         run("open", BoxNetwork::Default, default.gateway, "o")?;
-        run(
-            "hole",
-            BoxNetwork::Closed(open.0.clone()),
-            open.1.gateway,
-            "g",
-        )?;
+        run("hole", BoxNetwork::Hole(hole_net), open.gateway, "g")?;
         let heard = beacon.heard();
         let with_wall = indices(&heard, "w");
         let without_wall: BTreeSet<usize> = indices(&heard, "o")
@@ -308,6 +307,7 @@ impl Containers {
             .ok_or_else(|| AppError::NoImage {
                 runtime: runtime.runtime().name().to_owned(),
             })?;
+        let adapter = self.way.proxies.pick(self.way.settings.proxy.as_deref())?;
         let beacon = self.beacons.start()?;
         let machine = self.machine()?;
         let attempts =
@@ -323,37 +323,51 @@ impl Containers {
         let mut refused_by_proxy: BTreeSet<String> = BTreeSet::new();
         let mut proxy_name = String::new();
         for (weakened, prefix) in [(None, "p"), (Some(Weakening::PrivateRangesAllowed), "c")] {
-            let way = match weakened {
-                None => self.open_way(runtime, owner, &spec)?,
-                Some(part) => self.open_weakened(runtime, owner, &spec, part)?.into_way(),
+            let opened = match weakened {
+                None => Opened::Whole(self.open_way(runtime, owner, &spec)?),
+                Some(part) => Opened::Weakened(self.open_weakened(runtime, owner, &spec, part)?),
+            };
+            let (closed_net, proxy_ip, port, proxy_box) = match &opened {
+                Opened::Whole(way) => (
+                    way.closed().clone(),
+                    way.proxy,
+                    way.port,
+                    way.proxy_box.clone(),
+                ),
+                Opened::Weakened(way) => (
+                    way.closed().clone(),
+                    way.proxy(),
+                    way.port(),
+                    way.proxy_box().to_owned(),
+                ),
             };
             let ran = runtime.run_box(&BoxRun {
                 name: format!("ctxloom-next-{owner}-via-{prefix}"),
                 image: agent.id.clone(),
-                network: BoxNetwork::Closed(way.closed().clone()),
+                network: BoxNetwork::Closed(closed_net),
                 host_name: false,
-                command: way_out::proxied_command(
-                    prefix,
-                    &attempts,
-                    way.proxy,
-                    way.port,
-                    beacon.port(),
-                ),
+                command: way_out::proxied_command(prefix, &attempts, proxy_ip, port, beacon.port()),
                 labels: vec![(LABEL_OWNER.to_owned(), owner.to_owned())],
                 wait: within,
             });
             // The way goes whatever came of the box; a failure to take it away is said after.
             // What the proxy itself says it refused is read before it goes: silence is not a refusal.
-            let record = (weakened.is_none()).then(|| runtime.logs(&way.proxy_box));
-            let closed = self.discard_way(runtime, &way);
+            let record = match &opened {
+                Opened::Whole(way) => Some((way, runtime.logs(&proxy_box))),
+                Opened::Weakened(_) => None,
+            };
+            let closed = match &opened {
+                Opened::Whole(way) => self.discard_way(runtime, way),
+                Opened::Weakened(way) => self.discard_weakened(runtime, way),
+            };
             let ran = ran?;
             closed?;
-            let proxy = way.adapter.name().to_owned();
+            let proxy = adapter.name().to_owned();
             proxy_name.clone_from(&proxy);
             if ran.exit != Some(0) || !ran.stdout.lines().any(|l| l == "done") {
                 return Err(AppError::WayBoxDidNotFinish { proxy }.into());
             }
-            if let Some(record) = record {
+            if let Some((way, record)) = record {
                 let told = way.told(&record?);
                 if told.is_empty() {
                     return Err(AppError::WayNoRecord { proxy }.into());
@@ -387,6 +401,12 @@ impl Containers {
         }
         Ok((verdict, attempts.len()))
     }
+}
+
+/// A way of the check's runs: the whole wall, which is a [`Way`] as a run's is, or the control's, which is not and cannot be made one.
+enum Opened {
+    Whole(Way),
+    Weakened(WeakenedWay),
 }
 
 /// A name of the machine as the proxy's record and the attempts both say it: without brackets, in lower case.

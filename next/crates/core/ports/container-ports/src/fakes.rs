@@ -194,6 +194,8 @@ impl ContainerRuntime for FakeRuntime {
             crate::NetworkKind::ClosedWithHole | crate::NetworkKind::Outward => state.open_gateway,
         };
         Ok(NetworkFacts {
+            name: make.name.clone(),
+            kind: Some(make.kind),
             gateway,
             subnet: make.subnet.clone().unwrap_or_else(|| "10.99.0.0/24".into()),
         })
@@ -201,6 +203,8 @@ impl ContainerRuntime for FakeRuntime {
 
     fn default_network(&self) -> Result<NetworkFacts, RuntimeError> {
         Ok(NetworkFacts {
+            name: "default".into(),
+            kind: None,
             gateway: self.state().default_gateway,
             subnet: "10.88.0.0/16".into(),
         })

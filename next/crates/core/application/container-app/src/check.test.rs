@@ -9,8 +9,8 @@ use container_ports::fakes::{
     FakeRuntimes,
 };
 use container_ports::{
-    BoxNetwork, BoxOutcome, BoxRun, ClosedNetwork, ImageFacts, Kind, Runtime, RuntimeError,
-    RuntimeFacts, LABEL_IMAGE, LABEL_OWNER,
+    BoxNetwork, BoxOutcome, BoxRun, ClosedNetwork, HoleNetwork, ImageFacts, Kind, Runtime,
+    RuntimeError, RuntimeFacts, LABEL_IMAGE, LABEL_OWNER,
 };
 use container_rules::wall::AttemptKind;
 
@@ -55,6 +55,16 @@ fn rig(runtimes: FakeRuntimes) -> Rig {
         ears,
         containers,
         fakes,
+    }
+}
+
+/// What the fake runtime says of a network that it made, as `make_network` says it.
+fn looked(make: &container_ports::NetworkMake) -> container_ports::NetworkFacts {
+    container_ports::NetworkFacts {
+        name: make.name.clone(),
+        kind: Some(make.kind),
+        gateway: None,
+        subnet: String::new(),
     }
 }
 
@@ -180,7 +190,7 @@ fn a_walled_box_that_never_ran_is_no_silence_and_the_wall_is_not_known_to_hold()
         })
     }));
     podman.state().closed_gateway = Some("10.99.0.1".parse().unwrap());
-    let failed = rig.containers.check(None).err().expect("not a verdict");
+    let failed = rig.containers.check(None).expect_err("not a verdict");
     assert_eq!(failed.code(), "container-app-wall-box-did-not-finish");
 }
 
@@ -264,12 +274,12 @@ fn the_wall_is_tried_from_a_closed_network_and_twice_without_it_each_run_with_it
     let runs: Vec<_> = state.boxes.iter().collect();
     assert_eq!(
         runs[0].network,
-        BoxNetwork::Closed(ClosedNetwork::of(walled).unwrap())
+        BoxNetwork::Closed(ClosedNetwork::of(&looked(walled)).unwrap())
     );
     assert_eq!(runs[1].network, BoxNetwork::Default);
     assert_eq!(
         runs[2].network,
-        BoxNetwork::Closed(ClosedNetwork::of(open).unwrap())
+        BoxNetwork::Hole(HoleNetwork::of(&looked(open)).unwrap())
     );
     let own = ["10.99.0.1", "10.88.0.1", "10.98.0.1"];
     for (run, own) in runs.iter().zip(own) {
@@ -311,7 +321,7 @@ fn an_address_that_only_the_network_without_the_wall_reaches_is_judged_by_it() {
     let ears = Arc::clone(&rig.ears);
     podman.state().on_box = Some(Box::new(move |run| {
         // Only the box on the network without the wall reaches the runtime's own address there; nothing else is reached.
-        if matches!(&run.network, BoxNetwork::Closed(name) if name.name().ends_with("-open")) {
+        if matches!(&run.network, BoxNetwork::Hole(name) if name.name().ends_with("-open")) {
             let script = run.command.last().cloned().unwrap_or_default();
             for part in script.split("echo ").skip(1) {
                 if part.contains("/dev/tcp/10.98.0.1/") {

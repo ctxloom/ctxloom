@@ -86,16 +86,38 @@ pub struct Way {
     probe: BTreeSet<String>,
 }
 
-/// A way out with one part of the wall taken away. Made by the check and the attack suite only.
+/// A way out with one part of the wall taken away. Made by the check and the attack suite only. It is never a [`Way`], and nothing
+/// gives one: what a box of the control needs of it is read from it, a part at a time, and what takes a box of an agent takes a [`Way`].
 pub struct WeakenedWay(Way);
 
 impl WeakenedWay {
-    pub fn way(&self) -> &Way {
-        &self.0
+    /// The closed network, where the control's box goes.
+    pub fn closed(&self) -> &ClosedNetwork {
+        &self.0.closed
     }
 
-    pub(crate) fn into_way(self) -> Way {
-        self.0
+    /// The network that leads out.
+    pub fn outward(&self) -> &OutwardNetwork {
+        &self.0.outward
+    }
+
+    /// Where the proxy is in the closed network, and its port.
+    pub fn proxy(&self) -> Ipv4Addr {
+        self.0.proxy
+    }
+
+    pub fn port(&self) -> u16 {
+        self.0.port
+    }
+
+    /// The range of the network that leads out.
+    pub fn outward_range(&self) -> Cidr {
+        self.0.outward_range
+    }
+
+    /// The name of the proxy's box.
+    pub fn proxy_box(&self) -> &str {
+        &self.0.proxy_box
     }
 }
 
@@ -452,9 +474,13 @@ impl crate::Containers {
             make(outward, outward_range, NetworkKind::Outward),
         );
         let mut made: Vec<&str> = Vec::new();
+        let mut facts = Vec::new();
         for network in [&closed_make, &outward_make] {
             match runtime.make_network(network) {
-                Ok(_) => made.push(&network.name),
+                Ok(looked) => {
+                    made.push(&network.name);
+                    facts.push(looked);
+                }
                 Err(e) => {
                     // What was made goes, and so does a network whose make failed after it was made, found by its name.
                     for name in made.iter().copied().chain([network.name.as_str()]) {
@@ -464,10 +490,24 @@ impl crate::Containers {
                 }
             }
         }
-        Ok((
-            ClosedNetwork::of(&closed_make).expect("a closed network"),
-            OutwardNetwork::of(&outward_make).expect("an outward network"),
-        ))
+        // Only what the runtime made and looked at is a network for a box: a runtime that says it made something else is refused.
+        match (ClosedNetwork::of(&facts[0]), OutwardNetwork::of(&facts[1])) {
+            (Some(closed), Some(outward)) => Ok((closed, outward)),
+            _ => {
+                for name in made {
+                    let _ = runtime.remove(&self::network(name, labels));
+                }
+                Err(RuntimeError::Unexpected {
+                    runtime: runtime.runtime().name().to_owned(),
+                    what: format!(
+                        "the networks {closed_name} and {outward_name} were not made as the closed one and the one that leads out",
+                        closed_name = closed_make.name,
+                        outward_name = outward_make.name
+                    ),
+                }
+                .into())
+            }
+        }
     }
 
     fn start_proxy(

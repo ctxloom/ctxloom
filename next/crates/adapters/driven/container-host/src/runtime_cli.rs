@@ -260,7 +260,13 @@ impl ContainerRuntime for CliRuntime {
             "look at a network",
         )?;
         let looked = parse::network_is(self.program.runtime, make.kind, &ran.stdout)
-            .and_then(|()| parse::network(&ran.stdout));
+            .and_then(|()| parse::network(&ran.stdout))
+            // Looked at and found to be what was asked: only now is it said to be of that kind.
+            .map(|facts| NetworkFacts {
+                name: make.name.clone(),
+                kind: Some(make.kind),
+                ..facts
+            });
         looked.map_err(|why| {
             let _ = self.program.run(
                 &args::remove_network(&make.name),

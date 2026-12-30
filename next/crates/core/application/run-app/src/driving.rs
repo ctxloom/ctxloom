@@ -169,8 +169,7 @@ impl Driving {
         let resumable = launch.conversation.is_empty() || self.reading.resumable(launch);
         if !resumable {
             eprintln!(
-                "run-app: the conversation {} of {} is not there: a new one is started",
-                launch.conversation,
+                "note: the conversation of {} cannot be resumed (it is gone or cannot be read): the program starts with an empty conversation",
                 self.facts.run()
             );
         }

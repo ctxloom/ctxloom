@@ -498,3 +498,67 @@ fn a_session_after_a_clear_from_outside_is_given_the_whole_guidance_once() {
         );
     }
 }
+
+/// The conversation files that the program wrote under the worker's home.
+fn conversation_files(root: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let mut found = Vec::new();
+    let mut open = vec![root.to_path_buf()];
+    while let Some(dir) = open.pop() {
+        for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                open.push(path);
+            } else if path.extension().is_some_and(|e| e == "jsonl") {
+                found.push(path);
+            }
+        }
+    }
+    found
+}
+
+/// Her terminal is closed in a turn, the conversation file is spoilt by `spoil`, and the resume starts empty and says so before the program.
+fn resume_after(spoil: impl Fn(&std::path::Path)) {
+    let mut world = world();
+    let (mut terminal, agent) = running(&mut world);
+    world
+        .cmd(&format!(
+            "ctxloom worker send {WORKER} wake \"check the tests\""
+        ))
+        .expect("sent");
+    world.wait_event(PLACE, "turn-begun", 1).expect("in a turn");
+    terminal.hang_up();
+    assert!(world
+        .d
+        .wait_gone(agent, next_acceptance::agent_handle::deadline()));
+    let files = conversation_files(&world.d.data.join("workers"));
+    assert!(!files.is_empty(), "the program wrote no conversation");
+    for file in &files {
+        spoil(file);
+    }
+    let second = world
+        .d
+        .terminal(&["worker".into(), "resume".into(), WORKER.into()])
+        .expect("a terminal");
+    world
+        .wait_event(PLACE, "ready", 2)
+        .unwrap_or_else(|e| panic!("{e:?}; the resume showed: {}", second.screen()));
+    let starts = world.agent(PLACE).events_of("start");
+    assert_eq!(resumes(&starts[1]), None, "{:?}", args_of(&starts[1]));
+    assert!(
+        second.screen().contains("empty conversation"),
+        "her terminal does not say it: {}",
+        second.screen()
+    );
+}
+
+#[test]
+fn a_conversation_that_is_gone_starts_empty_and_her_terminal_says_so() {
+    resume_after(|file| std::fs::remove_file(file).expect("removed"));
+}
+
+#[test]
+fn a_conversation_that_is_half_written_starts_empty_and_her_terminal_says_so() {
+    resume_after(|file| {
+        std::fs::write(file, "{\"type\":\"user\"}\n{\"type\":\"assis").expect("spoilt");
+    });
+}

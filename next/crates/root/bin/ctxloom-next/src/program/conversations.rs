@@ -87,7 +87,19 @@ impl ClaudeConversations {
         let directory = at.directory.display().to_string();
         self.clear(at, &directory)
             && engine_claude::transcript_file(&at.home, &directory, at.conversation.as_str())
-                .is_none_or(|path| self.fs.open(&path, file_system::Open::Read).is_ok())
+                .is_none_or(|path| self.is_whole(&path))
+    }
+
+    /// Whether the conversation's file can be read and ends a whole line: one that is half written (its last line is cut) is no
+    /// conversation to resume.
+    fn is_whole(&self, path: &std::path::Path) -> bool {
+        let Ok(text) = self.fs.read_to_string(path) else {
+            return false;
+        };
+        text.lines()
+            .rev()
+            .find(|line| !line.trim().is_empty())
+            .is_none_or(|last| serde_json::from_str::<serde_json::Value>(last).is_ok())
     }
 }
 

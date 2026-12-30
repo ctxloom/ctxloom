@@ -37,7 +37,8 @@ Commands are imperative (StopRun), events are in the past (RunEnded). Commands a
 State is not in a message. It is what has added up: `state = fold(events so far)`.
 
 - **An event says only what is new.** What an earlier event said, the fold has: no totals, no repeated context, no "current state".
-- **It is as small as it can be and carries what its consumers need.** The aggregate and a projector have the stream and need little. A policy or reactor sees *this one event*: what it needs and cannot know stands in it. That is the one good reason for a heavy event; name the consumer.
+- **It is as small as it can be and carries what its consumers need.** The aggregate and a projector fold the stream and need little.
+- **A policy or reactor has no fold; it sees this one event.** So the event carries the fields for the command or fact that follows from it, also when an earlier event of the stream had them already. That is right and no repetition to cut. On the page, name those fields as such ("for the policy: ..."), so that nobody trims them later, and carry no more than that message needs.
 - **Say what each fold keeps, and what it lets go.** A later event can only carry what an earlier fold has kept. Look at the second time: second start, after a crash, after a clear.
 - **Every event is needed by somebody** (section 4). If two are always recorded together and read together, they are one.
 - **Play it in time** before it is approved: repeated, in swapped order between two streams, killed after each step, late by hours. Within one stream order holds; between two it does not.

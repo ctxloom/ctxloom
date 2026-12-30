@@ -10,9 +10,14 @@ use std::time::Duration;
 use file_system::Fs;
 use session_app::{RunnerStart, Runners};
 use worker_host::{FileLocks, HostEnding, Places, RunnerSpawner};
-use worker_ports::{Ending as _, Process, RunnerLock as _};
+use worker_ports::{Ending as _, Moment, Moments, NoMoments, Process, RunnerLock as _};
 
 use crate::held;
+
+/// Reached when a runner is to be started, its key made: a scenario kills or holds the daemon here.
+pub const STARTING: Moment = Moment::new("runner-starting");
+/// Reached when the runner was started and nothing is known of it yet: a scenario kills or holds the daemon here.
+pub const STARTED: Moment = Moment::new("runner-started");
 
 /// What a process that does not go is given to go before it is ended by force.
 const GRACE: Duration = Duration::from_secs(5);
@@ -24,6 +29,7 @@ pub struct HostRunners {
     places: Places,
     fs: Arc<dyn Fs>,
     started: Arc<Mutex<HashMap<String, Process>>>,
+    moments: Arc<dyn Moments>,
 }
 
 impl HostRunners {
@@ -34,7 +40,15 @@ impl HostRunners {
             places,
             fs,
             started: Arc::default(),
+            moments: Arc::new(NoMoments),
         }
+    }
+
+    /// The same, naming its moments to `moments` (a test's seam).
+    #[must_use]
+    pub fn with_moments(mut self, moments: Arc<dyn Moments>) -> HostRunners {
+        self.moments = moments;
+        self
     }
 
     fn locks(&self) -> FileLocks {
@@ -44,6 +58,7 @@ impl HostRunners {
 
 impl Runners for HostRunners {
     fn start(&self, start: &RunnerStart, exited: Box<dyn FnOnce() + Send>) -> Result<(), String> {
+        self.moments.reached(STARTING);
         let worker = held::place_of(&start.session);
         let directory = if start.directory.is_empty() {
             self.places
@@ -74,6 +89,7 @@ impl Runners for HostRunners {
             .spawner
             .spawn_with(&worker, &args)
             .map_err(|e| e.to_string())?;
+        self.moments.reached(STARTED);
         // The process is known by its number and its start time, never by its number alone.
         if let Ok(who) = HostEnding::new(Arc::clone(&self.fs)).identify(spawned.pid()) {
             self.started

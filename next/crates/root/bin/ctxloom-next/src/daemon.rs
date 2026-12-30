@@ -314,7 +314,8 @@ async fn start_new_core(
             program,
             crate::real::copy_of(env),
         ),
-    );
+    )
+    .with_moments(Arc::clone(&outside.moments));
     let core = NewCore::start_with(
         NewCoreSettings {
             file: places.daemon_dir().join("sessions.db"),

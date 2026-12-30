@@ -29,6 +29,7 @@ Ask what it does, not where its data comes from.
 
   Inside, each event has its own small function.
 - **In go commands and facts, out come events.** An aggregate never reacts to an event, not even its own: a reactor reports a fact, and on that the aggregate records what is so now and what it wants next, in one step.
+- **angzarr does the tracking.** It keeps each handler's position in each stream, delivers in order, tries again, goes on after a restart and spots a repeat by its id, for policies, reactors and projectors. Build no position, "sent" mark, retry loop or queue of your own.
 - **Two lifetimes are two domains.** If one thing can end while the other goes on, they are separate. State belongs where its end is its own end.
 - A policy or reactor follows one domain and remembers nothing between events. What has to wait for several things is an aggregate that records what it waits for.
 

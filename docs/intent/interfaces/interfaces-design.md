@@ -105,7 +105,7 @@ the daemon, not to its files, and not to today's program. What it shows of taskl
 The rules for the extension stand in its own repository, next to what they are about; their text is in [vscode.feature](vscode.feature) until it is taken over there.
 
 ## Relies on
-- **Library** for `role`, `profile` and the items, **Workers** for `worker`, **Asks** for `inbox`. Each decides; the interface shows.
+- **Library** for `role`, `profile` and the items, **Workers** and **Sessions** for `worker`, **Asks** for `inbox`. Each decides; the interface shows.
 
 ## Decisions & Alternatives
 | Decision | Chosen | Alternatives Considered | Rationale |

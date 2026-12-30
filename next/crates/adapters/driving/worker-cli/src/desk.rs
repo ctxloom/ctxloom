@@ -97,7 +97,7 @@ impl SessionDesk for GrpcDesk {
                 if let Some(row) = row.filter(ends_without_a_run) {
                     return row;
                 }
-                tokio::time::sleep(FOLLOW_AGAIN).await;
+                self.pause(FOLLOW_AGAIN).await;
                 self.renew();
             }
         })
@@ -256,6 +256,8 @@ pub struct GrpcDesk {
     /// server, with another port, certificate and key.
     fresh: Option<Box<dyn Fn() -> Option<Record> + Send + Sync>>,
     patience: Patience,
+    /// How the follow of a session pauses between its tries: the clock's own sleep, or a test's.
+    pausing: Option<Box<dyn Fn(Duration) -> BoxFuture<'static, ()> + Send + Sync>>,
 }
 
 impl GrpcDesk {
@@ -264,6 +266,24 @@ impl GrpcDesk {
             record: std::sync::Mutex::new(record),
             fresh: None,
             patience,
+            pausing: None,
+        }
+    }
+
+    /// The pauses between the tries of a follow are made by `pausing`: a test's clock, which passes at once.
+    #[must_use]
+    pub fn pausing_with(
+        mut self,
+        pausing: impl Fn(Duration) -> BoxFuture<'static, ()> + Send + Sync + 'static,
+    ) -> Self {
+        self.pausing = Some(Box::new(pausing));
+        self
+    }
+
+    async fn pause(&self, how_long: Duration) {
+        match &self.pausing {
+            Some(pausing) => pausing(how_long).await,
+            None => tokio::time::sleep(how_long).await,
         }
     }
 

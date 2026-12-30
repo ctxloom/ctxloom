@@ -343,7 +343,28 @@ impl WorkerTrees for GitWorkerTrees {
             &["show-ref", "--verify", "--quiet", &ref_name],
         )?;
 
+        let mut on_branch = branch.clone();
         let base = if is_registered && present {
+            // The branch that stands checked out there is the one it is said to be on; another than its own is refused, and left alone.
+            let stands = git.run(&folder, &["symbolic-ref", "--quiet", "--short", "HEAD"]);
+            on_branch = match stands {
+                Ok(ran) => String::from_utf8_lossy(&ran.stdout).trim().to_owned(),
+                Err(Failure::Exited { .. }) => String::new(),
+                Err(f) => return Err(fail("read the branch of the tree", f)),
+            };
+            if on_branch != branch {
+                let why = if on_branch.is_empty() {
+                    format!("it stands on no branch, and not on {branch}")
+                } else {
+                    format!("it stands on the branch {on_branch}, and not on {branch}")
+                };
+                return Err(TreeError::Occupied {
+                    folder: folder.display().to_string(),
+                    worker: site.worker.clone(),
+                    branch,
+                    why,
+                });
+            }
             self.base_of(&top, &record, &branch, &head)?
         } else {
             if is_registered {
@@ -386,7 +407,7 @@ impl WorkerTrees for GitWorkerTrees {
         Ok(TreeAnswer::Tree(WorkerTree {
             folder,
             work_dir,
-            branch: site.branch(),
+            branch: on_branch,
             base,
             left_out,
         }))

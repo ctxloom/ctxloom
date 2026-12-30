@@ -1168,3 +1168,21 @@ fn a_close_repeated_after_the_tree_is_gone_finds_it_gone_and_deletes_no_branch()
         .run(&proj, &["branch", "--list", &t.branch])
         .contains(&t.branch));
 }
+
+#[test]
+fn a_tree_that_stands_on_another_branch_is_refused_with_that_branch_as_the_reason_and_left_alone() {
+    let w = world();
+    let proj = w.project();
+    let site = w.site(AMBER, &proj);
+    let first = w.tree(&site);
+    assert_eq!(first.branch, site.branch());
+    w.run(&first.folder, &["checkout", "-q", "-b", "somebody-elses"]);
+    let err = w.trees.make(&site, Placement::OwnTree).unwrap_err();
+    let TreeError::Occupied { why, .. } = &err else {
+        panic!("occupied: {err:?}");
+    };
+    assert!(why.contains("somebody-elses"), "{why}");
+    // Nothing is changed: it still stands on that branch.
+    let now = w.run(&first.folder, &["rev-parse", "--abbrev-ref", "HEAD"]);
+    assert_eq!(now.trim(), "somebody-elses");
+}

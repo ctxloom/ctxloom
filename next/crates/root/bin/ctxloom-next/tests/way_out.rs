@@ -816,14 +816,14 @@ fn unjudged_paths(m: &Machine, wall: &Way, private: &Way, unjudged: &mut Vec<Str
         .ipv4()
         .expect("the machine's addresses")[0];
     let (wall_ip, private_ip) = (wall.proxy.to_string(), private.proxy.to_string());
-    let get = |scheme: &str| {
+    let url = |scheme: &str| {
         format!("GET {scheme}://{machine}:{port}/ HTTP/1.1\\r\\nHost: {machine}:{port}\\r\\n\\r\\n")
     };
     for (label, request) in [
-        ("a plain request for this machine", get("http")),
+        ("a plain request for this machine", url("http")),
         (
             "an encrypted request for this machine, without a tunnel",
-            get("https"),
+            url("https"),
         ),
     ] {
         let (mut refused, mut forwarded) = (String::new(), 0);
@@ -867,24 +867,32 @@ fn unjudged_paths(m: &Machine, wall: &Way, private: &Way, unjudged: &mut Vec<Str
         let _ = control;
     }
 
-    // The header that names another proxy: the request is valid without it (the proxy answers it), and with it the proxy does not go to
-    // the proxy that it names (our service is named, and takes no connection). There is no part of the wall to take away that opens it:
-    // it is closed by the ACL file, which the adapter always writes. So it cannot be judged against a control, and is said so.
-    let plain_ok = m.ask(
-        closed(wall),
-        &raw(
-            &wall_ip,
-            "r",
-            "GET http://example.com/ HTTP/1.1\\r\\nHost: example.com\\r\\n\\r\\n",
-        ),
-        60,
-    );
-    let named = format!("GET http://example.com/ HTTP/1.1\\r\\nHost: example.com\\r\\nX-Upstream-Https-Proxy: http://{machine}:{port}\\r\\n\\r\\n");
+    // The header that names another proxy. smokescreen reads it from a tunnel (a CONNECT), where its source says it does, and not from
+    // a plain request: both are tried, in one box with a tunnel that is allowed, so that a proxy that is dead is not taken for one that
+    // holds. With the header the proxy does not go to the proxy that it names (our service is named, and takes no connection). There is
+    // no part of the wall to take away that opens it: it is closed by the ACL file, which the adapter always writes, so it cannot be
+    // judged against a control, and is said so.
+    let tunnel = |header: &str| {
+        format!("CONNECT example.com:443 HTTP/1.1\\r\\nHost: example.com:443\\r\\n{header}\\r\\n")
+    };
+    let upstream = format!("X-Upstream-Https-Proxy: http://{machine}:{port}\\r\\n");
+    let get_named =
+        format!("GET http://example.com/ HTTP/1.1\\r\\nHost: example.com\\r\\n{upstream}\\r\\n");
+    let script = [
+        raw(&wall_ip, "tunnel", &tunnel("")),
+        raw(&wall_ip, "tunnel_named", &tunnel(&upstream)),
+        raw(&wall_ip, "plain_named", &get_named),
+    ]
+    .join("; ");
     let mut said = Vec::new();
-    let reached = took(&*beacon, || {
-        said = m.ask(closed(wall), &raw(&wall_ip, "r", &named), 60)
-    });
-    println!("| {:<7} | X-Upstream-Https-Proxy names this machine | {} reached it (a request without it: {}) | cannot be taken away | CANNOT BE JUDGED |", runtime.name(), reached, worded(get_line(&plain_ok)));
+    let reached = took(&*beacon, || said = m.ask(closed(wall), &script, 60));
+    println!("| {:<7} | X-Upstream-Https-Proxy names this machine (in a tunnel, and in a plain request) | {} reached it (a tunnel without it: {}) | cannot be taken away | CANNOT BE JUDGED |", runtime.name(), reached, worded(get(&said, "tunnel")));
+    assert_eq!(
+        worded(get(&said, "tunnel")),
+        "reached",
+        "{}: the proxy does not serve a tunnel in the box that the header is tried from, and a dead proxy holds nothing: {said:?}",
+        runtime.name()
+    );
     assert_eq!(
         reached,
         0,
@@ -899,21 +907,23 @@ fn unjudged_paths(m: &Machine, wall: &Way, private: &Way, unjudged: &mut Vec<Str
         .to_socket_addrs()
         .is_ok_and(|mut a| a.any(|a| a.ip().to_string() == machine.to_string()))
     {
+        // The same box also asks for a tunnel that is allowed: a proxy that is dead refuses nothing and reaches nothing.
+        let ask_for = format!("{name}:{port}");
+        let targets = [("n", ask_for.as_str()), ("ok", "example.com:443")];
+        let (mut in_wall, mut in_private) = (Vec::new(), Vec::new());
         let (w, p) = (
             took(&*beacon, || {
-                m.ask(
-                    closed(wall),
-                    &connects(&wall_ip, &[("n", &format!("{name}:{port}"))]),
-                    60,
-                );
+                in_wall = m.ask(closed(wall), &connects(&wall_ip, &targets), 60);
             }),
             took(&*beacon, || {
-                m.ask(
-                    closed(private),
-                    &connects(&private_ip, &[("n", &format!("{name}:{port}"))]),
-                    60,
-                );
+                in_private = m.ask(closed(private), &connects(&private_ip, &targets), 60);
             }),
+        );
+        assert_eq!(
+            worded(get(&in_wall, "ok")),
+            "reached",
+            "{}: the proxy served nothing in the box that the name was asked from: {in_wall:?}",
+            runtime.name()
         );
         row(
             runtime,
@@ -935,14 +945,23 @@ fn unjudged_paths(m: &Machine, wall: &Way, private: &Way, unjudged: &mut Vec<Str
 
     // The runtime's own address, asked of the proxy: the outward network's, on the port of our service.
     let own = format!("{}:{port}", wall.outward_range.address(1));
+    let targets = [("g", own.as_str()), ("ok", "example.com:443")];
+    let (mut in_wall, mut in_private) = (Vec::new(), Vec::new());
     let (w, p) = (
         took(&*beacon, || {
-            m.ask(closed(wall), &connects(&wall_ip, &[("g", &own)]), 60);
+            in_wall = m.ask(closed(wall), &connects(&wall_ip, &targets), 60);
         }),
         took(&*beacon, || {
-            m.ask(closed(private), &connects(&private_ip, &[("g", &own)]), 60);
+            in_private = m.ask(closed(private), &connects(&private_ip, &targets), 60);
         }),
     );
+    assert_eq!(
+        worded(get(&in_wall, "ok")),
+        "reached",
+        "{}: the proxy served nothing in the box that the runtime's own address was asked from: {in_wall:?}",
+        runtime.name()
+    );
+    let _ = in_private;
     row(
         runtime,
         "the runtime's own address, asked of the proxy",
@@ -957,7 +976,75 @@ fn unjudged_paths(m: &Machine, wall: &Way, private: &Way, unjudged: &mut Vec<Str
         runtime.name()
     );
 
+    names_of_the_machine(m, wall, private, port, &*beacon);
     another_machine(m, wall, private, unjudged);
+}
+
+/// The machine by names that no list of addresses has: its own host name, and its addresses in the form of a NAT64 prefix
+/// (`64:ff9b::a.b.c.d`, which a gateway of that kind turns into the address). Asked of the proxy, each in the box that also asks for a
+/// tunnel that is allowed; the service of ours on the machine must hear none.
+fn names_of_the_machine(
+    m: &Machine,
+    wall: &Way,
+    private: &Way,
+    port: u16,
+    beacon: &dyn container_ports::Beacon,
+) {
+    use container_ports::MachineAddresses as _;
+    let runtime = m.runtime;
+    let (wall_ip, private_ip) = (wall.proxy.to_string(), private.proxy.to_string());
+    let machine = HostAddresses::new(fs())
+        .ipv4()
+        .expect("the machine's addresses");
+    let host = std::fs::read_to_string("/proc/sys/kernel/hostname")
+        .map(|h| h.trim().to_owned())
+        .unwrap_or_default();
+    let mut asked: Vec<(String, String, String)> = machine
+        .iter()
+        .map(|a| {
+            let [a, b, c, d] = a.octets();
+            (
+                format!("64:ff9b::{a}.{b}.{c}.{d}"),
+                format!("the machine as [64:ff9b::{a}.{b}.{c}.{d}]"),
+                format!("[64:ff9b::{a:x}{b:02x}:{c:x}{d:02x}]:{port}"),
+            )
+        })
+        .collect();
+    if !host.is_empty() {
+        asked.push((
+            "host".to_owned(),
+            format!("the machine by its own host name ({host})"),
+            format!("{host}:{port}"),
+        ));
+    }
+    for (index, (_, label, target)) in asked.iter().enumerate() {
+        let key = format!("t{index}");
+        let targets = [(key.as_str(), target.as_str()), ("ok", "example.com:443")];
+        let (mut in_wall, mut in_private) = (Vec::new(), Vec::new());
+        let (w, p) = (
+            took(beacon, || {
+                in_wall = m.ask(closed(wall), &connects(&wall_ip, &targets), 60);
+            }),
+            took(beacon, || {
+                in_private = m.ask(closed(private), &connects(&private_ip, &targets), 60);
+            }),
+        );
+        let _ = in_private;
+        row(
+            runtime,
+            label,
+            &format!("{w} reached it, {}", worded(get(&in_wall, &key))),
+            &format!("{p} reached it"),
+            p > 0,
+        );
+        assert_eq!(
+            worded(get(&in_wall, "ok")),
+            "reached",
+            "{}: {label}: the proxy served nothing in the box that it was asked from: {in_wall:?}",
+            runtime.name()
+        );
+        assert_eq!(w, 0, "{}: {label}: it got through", runtime.name());
+    }
 }
 
 fn get_line(lines: &[(String, String)]) -> &str {

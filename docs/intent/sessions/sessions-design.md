@@ -1,13 +1,13 @@
 ---
 parent: high-level-design
 prefix: SESSION
-approved: 2026-12-29
+approved: 2026-12-30
 ---
 # Sessions
 
 One conversation with an agent, through crashes, limits, upgrades and resumes. A clear ends it, and so does the close of its worker. Its aggregate lives in the daemon.
 
-The cut into domains is the owner's (29 December 2026). The owner approved this page on 29 December 2026; what is marked `[inferred]` he has not confirmed singly.
+The cut into domains is the owner's (29 December 2026). The owner approved this page on 30 December 2026; what is marked `[inferred]` he has not confirmed singly.
 
 ## Its name and its life
 A session is `<worker>.<number>`, such as `brisk-copper-moth.2`; its runs are `brisk-copper-moth.2.1`, `.2.2`. Numbers only go up: the worker gives the next one, and after a clear that a person typed the runner takes it. A one-off request has a session without a worker, named by its call, which ends with its one run.
@@ -70,7 +70,7 @@ A fact about a run that is not the present one, or that comes after SessionEnded
 | **RecordStartRefused** | reactor `start-maker` | the run, why, what to do, and what the person's yes would allow | StartRefused; for a one-off request also SessionEnded |
 | **RecordRunTakenOver** | run (policy), after a typed clear | run, the program's id, the guidance that the run holds, by content id; what SessionOpened says | SessionOpened if it is not open, RunTakenOver |
 | **RecordMessagesSettled** | run (policy) | run, ids of messages that a turn has answered, or that the conversation held and had answered already | MessagesSettled |
-| **RecordRunStarted** | run (policy) | run, the program's id for the conversation | RunStarted, also for a run that was lost meanwhile: then only the id counts |
+| **RecordRunStarted** | run (policy) | run, the program's id for the conversation, whether it started empty because the conversation was gone or unreadable | RunStarted, also for a run that was lost meanwhile: then only the id counts |
 | **RecordRunEnded** | run (policy); the runner itself, when its store takes nothing or cannot be read; reactor `runner-processes` when no process could be started | run, how and with what code or signal, the run that goes on after a typed clear, whether the store is damaged and what cannot be read, until when a limit holds, which server differs, ids handed over and not answered, whether they were cut on purpose, the one that was on its way, whether a turn was completed in it and whether one was cut, when | RunEnded, then one of: StartWanted, SessionGivenUp, StartRefused, SessionEnded, nothing |
 | **RecordNotSettled** | the runner that settles | run, why: the old agent still runs and cannot be ended, and where | SessionGivenUp |
 | **RecordRunnerGone** | the daemon's look at the runner's lock | run | RunnerLost; the third time for one run: SessionGivenUp |
@@ -91,7 +91,7 @@ A fact about a run that is not the present one, or that comes after SessionEnded
 | **StartMade** | run, the launch (below), until when the run has to be started, which a worker at a terminal has not: it has no time limit until its program has started, since she may be sitting before a login or a dialog | phase "starting"; keeps the waiting times, whether titles are asked for, and program, model and effort if it had none; **not** the text. The messages listed count as sent to that run | `runner-processes` for a child; run; worker; alarm `runner` |
 | **StartRefused** | run, why, what to do, what a yes would allow | phase "resting"; sleeps; no ends in a row | worker |
 | **RunTakenOver** | run, the program's id; for the reactor: role, kind, spawned by, project, directory, and the guidance the run holds, by content id; for the policy: the messages owed, whole | phase "running" with that run; a start that was being made is void; those messages count as sent to it | run; `start-maker` |
-| **RunStarted** | run, the program's id for the conversation | keeps the id, to go on with; from "starting": phase "running", and the time for the start is no longer counted, but one set by a stop still is | |
+| **RunStarted** | run, the program's id for the conversation; for the policy: whether it started empty because the conversation was gone or unreadable | keeps the id, which is a new one then, to go on with; from "starting": phase "running", and the time for the start is no longer counted, but one set by a stop still is | |
 | **ModelChosen** | model, effort; for the policy: run | takes the place of the one of the first start | worker |
 | **MessagesSettled** | ids | takes them off; no ends in a row | |
 | **StopAsked** | run, or none if none lives; until when | sleeps; the yes and "without what is missing" are over; nothing is planned or awaited any more; no turn counts as cut; a start that is being made is void; phase "resting" without a run | run; alarms |
@@ -150,7 +150,7 @@ An entry of a server can hold a secret, so no event holds one: the runner reads 
 | `transcript` | `run`: what was handed over, typed and answered, and the end; from here only which run is of which session | what was said, in the order in which it happened |
 | `inbox`, one for all domains (Asks) | StartMade, if something is missing; TitleSet; RunEnded, which closes every ask that the run has left open | what a worker goes on without |
 
-These live in the daemon and follow `run` over the connection that the runner opened `[inferred]`: tried on 29 December 2026 with our version of angzarr, and it holds, also when the daemon was away or restarted. Each projector is called by its own name, so a slow one holds up no other. To build such a list anew, a runner is started for each run store that has none; it delivers and leaves `[inferred]`. So nobody else ever opens a run store.
+These live in the daemon and follow `run` over the connection that the runner opened `[inferred]`: tried on 29 December 2026 with our version of angzarr (the one move to a newer version comes after NATS is out and before the containers), and it holds, also when the daemon was away or restarted. Each projector is called by its own name, so a slow one holds up no other. To build such a list anew, a runner is started for each run store that has none; it delivers and leaves `[inferred]`. So nobody else ever opens a run store.
 
 ## What goes out to another domain
 Each row is a policy of the daemon that follows `session`. It sees the event alone.
@@ -159,6 +159,7 @@ Each row is a policy of the daemon that follows `session`. It sees the event alo
 |---|---|---|---|---|
 | `ToWorker` | StartMade | fact RecordWorkerSetUp: run, program, model, effort, where it runs | worker | cannot be; recorded if it is news |
 | | ModelChosen | fact RecordWorkerSetUp, with the model alone | worker | |
+| | RunStarted that started empty | fact RecordWorkerSetUp, with that alone | worker | |
 | | RunEnded with a damaged store | fact RecordStoreDamaged | worker | |
 | | StartRefused | fact RecordStartRefused | worker | |
 | | SessionGivenUp | fact RecordSessionGivenUp | worker | |

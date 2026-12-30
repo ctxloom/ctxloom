@@ -229,6 +229,13 @@ Feature: Workers: who is asked for an answer, and how a person's own worker is u
       Then its agent has the model "sonnet" and the effort "low"
       And its agent has the permission that was added
 
+    Scenario: The guidance changed meanwhile
+      # new: from the owner's answer. Guidance, skills and servers as they are now, and what changed is said.
+      Given a worker in the role "developer" whose fragment "naming" was edited, and whose server "search" was removed, since it was opened
+      When the worker is resumed
+      Then its agent is given the fragment "naming" as it is now, and has no server "search"
+      And it is told that "naming" changed and that "search" is gone
+
   @WORKER-GOON-002 @pending
   Rule: A worker whose role is refused when it goes on is stopped only for safety: a guard that its program cannot carry, or prompts that are off; for any other refusal it goes on, and the person is told.
 
@@ -246,3 +253,22 @@ Feature: Workers: who is asked for an answer, and how a person's own worker is u
         | its prompts are off where that is refused   | nothing starts, and the inbox says why and what to do |
         | a fragment of its profile is gone           | it starts without it, and the inbox says so           |
         | its role is gone                            | nothing starts, and the refusal names the role        |
+
+
+  @WORKER-GOON-003 @pending
+  Rule: When a worker goes on and its conversation is gone or cannot be read, it starts with a new conversation and says so; its role, name, directory and messages stay.
+
+    The work is in the worktree and the messages are the worker's own; only the
+    conversation is lost.
+
+    Scenario Outline: The conversation is lost
+      # new: from the owner's answer. The person at her terminal, and a spawned worker whose spawning worker is told.
+      Given <a worker> that has been stopped, and whose conversation is gone
+      When it is resumed
+      Then its agent starts with a new conversation, and its role, name, directory and waiting messages are as they were
+      And <who is told> that its conversation was gone, and that it began a new one
+
+      Examples:
+        | a worker                      | who is told                             |
+        | Alice's own worker            | Alice, at her terminal,                 |
+        | the child "brisk-copper-moth" | its spawning worker "amber-quiet-heron" |

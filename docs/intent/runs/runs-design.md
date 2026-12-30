@@ -1,7 +1,7 @@
 ---
 parent: high-level-design
 prefix: RUN
-approved: 2026-12-29
+approved: 2026-12-30
 ---
 # Runs
 
@@ -74,7 +74,7 @@ flowchart LR
   removes old closed workers takes away by age.
 
 ## The domain `run`
-One life of the agent. Its aggregate lives in the runner, in the store file of this run, so that it decides while the daemon is away. The owner approved this page on 29 December 2026; what is marked `[inferred]` he has not confirmed singly.
+One life of the agent. Its aggregate lives in the runner, in the store file of this run, so that it decides while the daemon is away. The owner approved this page on 30 December 2026; what is marked `[inferred]` he has not confirmed singly.
 
 **It decides:** what the agent is given and when; when a turn is over; which comes first, an answer to an ask or its end; when the agent has to be ended.
 
@@ -98,7 +98,7 @@ One life of the agent. Its aggregate lives in the runner, in the store file of t
 | Fact | From | Carries | Records |
 |---|---|---|---|
 | **RecordPrepared** | reactor `agent-driver` | servers by content id; which messages the conversation holds, and of these which it has answered; which server is not the one that was judged | RunPrepared; or RunEnded, if a server differs |
-| **RecordAgentStarted** | reactor `agent-driver` | the program's id for the conversation, process | AgentStarted, MessageHandedOver? |
+| **RecordAgentStarted** | reactor `agent-driver` | the program's id for the conversation, process; whether the conversation that it was to go on with was gone or could not be read, so that it started with a new one | AgentStarted, MessageHandedOver? |
 | **RecordMessageGiven** | reactor `agent-driver` | id | MessageGiven, MessageHandedOver? |
 | **RecordMessageNotTaken** | reactor `agent-driver` | id, why: refused, or it cannot be told | MessageNotTaken, MessageHandedOver? for another one that can be given now |
 | **RecordReadyForHandOver** | the agent's program: a hook or its stream | the hook's call, if it is one | MessageHandedOver?, EndBegun?; a repeated call gets the same answer |
@@ -117,7 +117,7 @@ One life of the agent. Its aggregate lives in the runner, in the store file of t
 |---|---|---|---|
 | **RunBegun** | StartMade's launch, whole; or, after a typed clear, that launch without its messages, the run it took over from, the process and the program's id | keeps the messages, whole, as waiting, and the guidance; **not** the other text. After a typed clear the agent is there already, with the process and the program's id that this event carries; messages wait until the present guidance has come | `agent-driver`, unless it took over; session, if it took over |
 | **RunPrepared** | only what was added: servers by content id; ids that the conversation holds, answered or cut | answered ones off; cut ones count as handed over and not answered | `agent-driver`; session, for the answered ones |
-| **AgentStarted** | the program's id, process | the agent is there | session |
+| **AgentStarted** | the program's id, process; for the session and, through it, the worker: whether it started empty because its conversation was gone or unreadable | the agent is there | session |
 | **MessagePosted** | the message or guidance, whole, that has to wait; or no item: after a typed clear the present guidance is complete | adds it to what waits; without an item, or with guidance, the messages need not wait for the guidance any more | |
 | **MessageHandedOver** | the message or guidance, whole, how it is given, and the hook's call, if one asked. The intent, before the agent is given anything | the one on its way; off what waits | `agent-driver` |
 | **MessageGiven** | nothing | none is on its way. A message: handed over and not answered; guidance: the conversation holds it | |

@@ -62,8 +62,6 @@ pub struct Setting {
     pub grace: Duration,
     /// How long an ask of the agent may wait for the person.
     pub ask_wait: Duration,
-    /// Whether the person has agreed to the project: the start's launch does not say, so the process does.
-    pub trusted: bool,
 }
 
 impl Driving {
@@ -163,7 +161,7 @@ impl Driving {
             door: self.setting.door.clone(),
             continues: Vec::new(),
             ask_wait: self.setting.ask_wait,
-            trusted: self.setting.trusted,
+            trusted: launch.trusted,
         }
     }
 }

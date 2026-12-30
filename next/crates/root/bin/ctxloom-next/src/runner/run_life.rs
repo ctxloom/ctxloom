@@ -79,8 +79,6 @@ pub struct Params {
     pub record: PathBuf,
     /// The project's directory, where the agent works.
     pub directory: PathBuf,
-    /// Whether the person has agreed to the project. [inferred] The launch does not say yet, so the daemon's half does.
-    pub trusted: bool,
     /// Where the user's layer of the library is, when it is not the default one. [inferred] The launch does not say; the daemon's half does.
     pub library_home: String,
     /// How long an ask waits for the person: [`ASK_WAIT`].
@@ -96,7 +94,6 @@ impl Params {
             session: session.to_owned(),
             record,
             directory,
-            trusted: false,
             library_home: String::new(),
             ask_wait: ASK_WAIT,
             tell_within: TELL_WITHIN,
@@ -114,13 +111,6 @@ impl Params {
     #[must_use]
     pub fn telling_within(mut self, within: Duration) -> Params {
         self.tell_within = within;
-        self
-    }
-
-    /// The person has agreed to the project.
-    #[must_use]
-    pub fn trusting(mut self, trusted: bool) -> Params {
-        self.trusted = trusted;
         self
     }
 }
@@ -336,7 +326,6 @@ impl<S: Served> Served for ActsOnStop<S> {
 struct Reader {
     fs: Arc<dyn file_system::Fs>,
     places: (PathBuf, Option<PathBuf>, PathBuf),
-    trusted: bool,
     brought: Arc<OnceLock<Brought>>,
 }
 
@@ -344,7 +333,7 @@ impl Reading for Reader {
     fn differs(&self, launch: &Launch) -> Vec<String> {
         let (home, user_home, temp) = self.places.clone();
         let libraries = crate::library::Libraries::new(Arc::clone(&self.fs), home, user_home, temp);
-        let brought = Brought::of_launch(libraries, launch, self.trusted);
+        let brought = Brought::of_launch(libraries, launch);
         let differs = match brought.check() {
             Some(Check::Same) => Vec::new(),
             Some(Check::Changed(changes)) => changes,
@@ -597,7 +586,6 @@ async fn assemble(
     let reader = Reader {
         fs,
         places: crate::real::library_places(host.env, &params.library_home),
-        trusted: params.trusted,
         brought,
     };
     let driving = Arc::new(
@@ -611,7 +599,6 @@ async fn assemble(
                 door: address,
                 grace: GRACE,
                 ask_wait: params.ask_wait,
-                trusted: params.trusted,
             },
             runtime,
         )

@@ -337,6 +337,7 @@ fn launch_of(order: &Loadout) -> words_v2::domain::Launch {
         missing: vec![],
         ways: vec![],
         titled: false,
+        trusted: true,
         project_gave: vec![],
         opening: Opening {
             name: "call-1".to_owned(),
@@ -363,7 +364,7 @@ fn a_launch_whose_servers_and_guards_are_as_judged_is_the_same_and_one_whose_ent
     let order = judged(dir.path(), &folder, true);
     let launch = launch_of(&order);
     assert!(!launch.servers.is_empty() && !launch.hooks.is_empty());
-    let brought = || Brought::of_launch(libraries(dir.path()), &launch, true);
+    let brought = || Brought::of_launch(libraries(dir.path()), &launch);
     assert_eq!(brought().check(), Some(super::Check::Same));
     // The files change after the judgement: the entry is not the one that was judged, and the launch says which.
     put(

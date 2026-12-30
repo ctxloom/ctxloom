@@ -33,9 +33,7 @@ use session_app::default_stop_to_run::DefaultStopToRun;
 use session_app::default_to_run::DefaultToRun;
 use session_app::{Making, Refused, RunKeys, StartMaking, TakesBack};
 use words_v2::domain::{Kind, Message, Opening, Setup, StartWhy, Urgency};
-use worker_ports::{
-    CallId, OpenSession, RunDoor as _, SessionKeeper, SessionOpened, SessionRefusal, SessionRow,
-};
+use worker_ports::{CallId, OpenSession, SessionKeeper, SessionOpened, SessionRefusal, SessionRow};
 
 use session_views::Views;
 
@@ -110,6 +108,8 @@ impl NewCore {
             SqlitePool::connect_with(SqliteConnectOptions::new().filename(&settings.file)).await?;
         let views = Views::create(pool.clone()).await?;
         let attached = Attached::new();
+        // A key of a run that has ended goes when its runner has gone: what it still delivers is let through.
+        keys.attached_to(&attached);
         let (registry, alarms) = registry_of(
             &keys,
             &attached,
@@ -471,11 +471,11 @@ struct Ended(Arc<RunDoorKeys>);
 
 impl TakesBack for Ended {
     fn take_back(&self, run: &str) {
-        self.0.revoke(run);
+        self.0.ended(run);
     }
 
     fn take_back_session(&self, session: &str) {
-        self.0.revoke_session(session);
+        self.0.session_ended(session);
     }
 }
 

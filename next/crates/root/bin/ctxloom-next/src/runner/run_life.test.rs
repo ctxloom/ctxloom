@@ -112,6 +112,8 @@ impl Making for Fake {
             program_titles: false,
             model_for_titles: false,
             missing: vec![],
+            // A project that brings guards is one that the person has agreed to.
+            trusted: !self.hooks.is_empty(),
         })
     }
 }
@@ -166,6 +168,8 @@ impl Rig {
             entropy: Arc::new(move || Ok([next.fetch_add(1, Ordering::SeqCst); 32])),
             making: Arc::new(making),
             held_retry: held(),
+            clock: Arc::new(worker_host::SystemClock),
+            moments: Arc::new(worker_ports::NoMoments),
         })
         .await
         .expect("the new core");
@@ -292,6 +296,19 @@ async fn a_start_that_was_made_runs_the_agent_and_ends_the_session_with_the_answ
         1
     );
     assert_eq!(session_ended(&events), 1);
+    // The last of what the runner delivers is let through after the run's end: the list says ended, and the transcript has the whole answer.
+    let views = rig.core().views();
+    let listed = views.list().await.expect("the list");
+    assert_eq!(
+        listed.iter().map(|l| l.state.as_str()).collect::<Vec<_>>(),
+        ["ended"],
+        "{listed:?}"
+    );
+    let said = views.transcript(SESSION).await.expect("the transcript");
+    assert!(
+        said.iter().any(|s| s.kind == "answer" && s.text == answer),
+        "{said:?}"
+    );
     rig.end().await;
 }
 
@@ -586,7 +603,7 @@ async fn the_guards_and_servers_that_were_judged_reach_the_agent_and_a_server_th
                 "command: search --other\n",
             );
         }
-        let mut params = rig.params().trusting(true);
+        let mut params = rig.params();
         params.directory = work;
         let done = serve(params, rig.host(), Box::pin(std::future::pending()))
             .await

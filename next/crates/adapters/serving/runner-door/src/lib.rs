@@ -15,7 +15,7 @@ mod service;
 mod session_gate;
 mod to_runs;
 
-pub use attach::Attached;
+pub use attach::{Attached, Detached};
 pub use door::{
     angzarr_services, open, open_with, projector_service, DoorBuilder, RunnersDoor, CERT_LIFETIME,
 };

@@ -171,9 +171,6 @@ enum Command {
         session: String,
         run: String,
         directory: std::path::PathBuf,
-        /// The person has agreed to the project.
-        #[arg(long)]
-        trusted: bool,
     },
     /// The agent's tools.
     Mcp {
@@ -844,15 +841,13 @@ fn run() -> Result<ExitCode, Failure> {
         session,
         run,
         directory,
-        trusted,
     } = &cli.command
     {
         let places = Places::resolve(cli.data.as_deref(), &env).map_err(boxed)?;
         let seams = Seams::of(&env)?;
         let agent_env =
             runner::agent_env(&seams, &worker_ports::WorkerName::from(session.as_str()));
-        let params = runner::Params::new(run, session, places.run_door(run), directory.clone())
-            .trusting(*trusted);
+        let params = runner::Params::new(run, session, places.run_door(run), directory.clone());
         let host = runner::Host {
             env: &env,
             fs,

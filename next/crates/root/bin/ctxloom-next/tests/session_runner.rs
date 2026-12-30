@@ -74,6 +74,7 @@ impl Making for Fake {
             program_titles: false,
             model_for_titles: false,
             missing: vec![],
+            trusted: false,
         })
     }
 }
@@ -104,6 +105,8 @@ impl Rig {
                 max: SignedDuration::from_millis(50),
                 jitter: 0.0,
             },
+            clock: Arc::new(worker_host::SystemClock),
+            moments: Arc::new(worker_ports::NoMoments),
         })
         .await
         .expect("the new core");

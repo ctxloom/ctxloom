@@ -13,6 +13,7 @@ use local_record::PublicCert;
 use runner_wire::DoorRecord;
 use worker_ports::{DoorError, RunDoor};
 
+use crate::attach::Attached;
 use crate::error::RunnerDoorError;
 use crate::keys::{RunCaller, RunKeys};
 
@@ -40,6 +41,8 @@ pub struct RunDoorKeys {
     entropy: Entropy,
     pid: u32,
     state: Mutex<State>,
+    /// The runners that are attached: a key of a run that has ended goes when its runner has gone.
+    attached: std::sync::OnceLock<Attached>,
 }
 
 impl RunDoorKeys {
@@ -52,7 +55,15 @@ impl RunDoorKeys {
             entropy,
             pid,
             state: Mutex::new(State::default()),
+            attached: std::sync::OnceLock::new(),
         }
+    }
+
+    /// The runners that attach are asked whether a run's runner is there when the run has ended.
+    pub fn attached_to(self: &Arc<Self>, attached: &Attached) {
+        let _ = self.attached.set(attached.clone());
+        let me = Arc::clone(self);
+        attached.on_detach(Arc::new(move |name| me.detached(name)));
     }
 
     /// The judgement of who calls: the door and angzarr's gate ask this one table.
@@ -71,6 +82,76 @@ impl RunDoorKeys {
     /// Where the record of `run`'s door lies, a file for its owner alone: it holds the key and the daemon's address.
     pub fn record_path(&self, run: &str) -> PathBuf {
         self.path(run)
+    }
+
+    fn marker(&self, run: &str) -> PathBuf {
+        self.dir.join(format!("{run}.ended"))
+    }
+
+    fn attached_as(&self, run: &str) -> Option<String> {
+        self.state().runs.get(run).map(|held| {
+            if held.worker.is_empty() {
+                run.to_owned()
+            } else {
+                held.worker.clone()
+            }
+        })
+    }
+
+    /// The run has ended. Its key goes on naming it, so that what its runner has yet to deliver is let through, and opens nothing else;
+    /// commands to it are answered as over. A mark on the disk says so to a daemon that is started next. The key and its record go at
+    /// once if no runner is attached, and else when the runner has gone ([`RunDoorKeys::detached`]). Asked twice, it does nothing.
+    pub fn ended(&self, run: &str) {
+        if !self.keys.has(run) {
+            return;
+        }
+        self.keys.end(run);
+        let _ = self
+            .fs
+            .write_atomic(&self.marker(run), b"", Perms::Exact(os::Mode::PRIVATE_FILE));
+        let there = match (self.attached.get(), self.attached_as(run)) {
+            (Some(attached), Some(name)) => attached.attachment(&name).is_some(),
+            _ => false,
+        };
+        if !there {
+            self.revoke(run);
+        }
+    }
+
+    /// The runner attached as `name` is gone: the keys of the runs that have ended and were its are taken back with their records.
+    pub fn detached(&self, name: &str) {
+        let done: Vec<String> = self
+            .state()
+            .runs
+            .iter()
+            .filter(|(run, held)| {
+                let own = if held.worker.is_empty() {
+                    run.as_str()
+                } else {
+                    held.worker.as_str()
+                };
+                own == name
+            })
+            .map(|(run, _)| run.clone())
+            .filter(|run| self.keys.is_ended(run))
+            .collect();
+        for run in done {
+            self.revoke(&run);
+        }
+    }
+
+    /// The session has ended: each of its runs is as one that has ended.
+    pub fn session_ended(&self, session: &str) {
+        let runs: Vec<String> = self
+            .state()
+            .runs
+            .iter()
+            .filter(|(_, held)| held.session == session)
+            .map(|(run, _)| run.clone())
+            .collect();
+        for run in runs {
+            self.ended(&run);
+        }
     }
 
     /// The keys of every run of `session` are taken back, with their records: the session has ended, with a run or without one.
@@ -92,7 +173,7 @@ impl RunDoorKeys {
         self.state()
             .runs
             .keys()
-            .any(|run| worker_rules::run_root(run).as_slice() == root)
+            .any(|run| worker_rules::run_root(run).as_slice() == root && !self.keys.is_ended(run))
     }
 
     /// The keys of the runs whose records are in the directory, admitted again: the daemon that was killed has them as the one that
@@ -123,6 +204,12 @@ impl RunDoorKeys {
             };
             // A file's name is the run's; a record that says another run is not trusted for it.
             if Path::new(&format!("{}.door", record.run)) != Path::new(&entry.name) {
+                continue;
+            }
+            // The run had ended when the daemon before this one was killed: its runner has delivered all that it will, or is gone.
+            if self.fs.exists(&self.marker(&record.run)).unwrap_or(false) {
+                let _ = self.fs.remove_file(&self.dir.join(&entry.name));
+                let _ = self.fs.remove_file(&self.marker(&record.run));
                 continue;
             }
             self.keys.admit(
@@ -321,6 +408,7 @@ impl RunDoor for RunDoorKeys {
         self.keys.revoke(run);
         self.state().runs.remove(run);
         let _ = self.fs.remove_file(&self.path(run));
+        let _ = self.fs.remove_file(&self.marker(run));
     }
 }
 
@@ -329,3 +417,7 @@ impl std::fmt::Debug for RunDoorKeys {
         f.write_str("RunDoorKeys(redacted)")
     }
 }
+
+#[cfg(test)]
+#[path = "ended.test.rs"]
+mod ended_tests;

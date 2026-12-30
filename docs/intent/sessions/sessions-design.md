@@ -168,6 +168,7 @@ Each row is a policy of the daemon that follows `session`. It sees the event alo
 | | RunTakenOver | command PostMessage, for each message it names | run | the same |
 | | ClearAsked | command EndRun, as cleared | run | nothing |
 | `StopToRun` | StopAsked with a run, EndAsked | command StopRun | run | nothing |
+| `Alarms` | every event above that names an alarm | sets or cancels that alarm of angzarr's | session | |
 
 **A start that is refused goes to no run:** none has begun, so there is nothing for it to decide. The person's command that waits for its run follows the session's row in the list (`worker-list`), which says why it was refused and what to do, and ends with that `[inferred]`.
 

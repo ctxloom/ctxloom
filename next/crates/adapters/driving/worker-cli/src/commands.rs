@@ -201,7 +201,7 @@ impl Format {
 #[command(after_help = EXIT_CODES)]
 pub struct RunArgs {
     /// The role of the worker. The first word is the role, and no longer the prompt. With --one-shot it may be left out: the
-    /// role is then `developer`.
+    /// role is then `default`.
     #[arg(required_unless_present = "one_shot")]
     pub role: Option<String>,
     /// What the worker is called in lists.

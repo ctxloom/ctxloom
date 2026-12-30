@@ -70,7 +70,10 @@ impl AgentDriver for DefaultAgentDriver {
             let servers = launch.servers.clone();
             let differs = tokio::task::spawn_blocking(move || reading.differs(&launch))
                 .await
-                .unwrap_or_default();
+                // A comparison that fails (a panic) refuses the start: a guard never fails open.
+                .unwrap_or_else(
+                    |_| vec!["the comparison of the start's servers failed".to_owned()],
+                );
             facts.prepared(servers, differs).await
         }));
         Ok(nothing())

@@ -74,6 +74,35 @@ mod way {
     }
 
     #[test]
+    fn a_yes_for_one_runtime_says_which_were_not_tried_and_how_to_ask_for_one_alone() {
+        let mut both = report(holds(23));
+        both.runtimes.push(RuntimeCheck {
+            runtime: Runtime::Docker,
+            tried: Tried::NoImage,
+            way: None,
+        });
+        assert!(both.holds());
+        let lines = check_text(&both);
+        let last = lines.last().unwrap();
+        assert!(
+            last.contains("docker")
+                && last.contains("Not tried")
+                && last.contains("--runtime docker"),
+            "{lines:?}"
+        );
+        assert_eq!(
+            check_json(&both)["not_tried"],
+            serde_json::json!(["docker"])
+        );
+        // Nothing is said of it where every runtime was tried.
+        assert_eq!(check_text(&report(holds(23))).len(), 2);
+        assert_eq!(
+            check_json(&report(holds(23)))["not_tried"],
+            serde_json::json!([])
+        );
+    }
+
+    #[test]
     fn a_way_that_could_not_be_tried_says_why_and_what_to_run() {
         let lines = check_text(&report(WayTried::NotTried(ProxyError::ProgramMissing {
             proxy: "smokescreen".into(),

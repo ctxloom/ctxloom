@@ -235,6 +235,16 @@ pub fn check_text(report: &CheckReport) -> Vec<String> {
             report.cleared
         ));
     }
+    // A yes is for the runtimes that were tried, and says so where another was not.
+    let untried = report.not_tried();
+    if report.holds() && !untried.is_empty() {
+        let names: Vec<&str> = untried.iter().map(|r| r.name()).collect();
+        lines.push(format!(
+            "Not tried: {}. What holds is said only of the runtimes above; ask for one alone with --runtime {}.",
+            names.join(", "),
+            names[0]
+        ));
+    }
     lines.extend(left_alone_line(&report.left_alone));
     lines.extend(kept_back_line(&report.kept_back));
     lines
@@ -312,7 +322,8 @@ pub fn check_json(report: &CheckReport) -> Value {
             one
         })
         .collect();
-    json!({"holds": report.holds(), "cleared": report.cleared, "left_alone": report.left_alone, "kept_back": report.kept_back, "runtimes": runtimes})
+    let not_tried: Vec<&str> = report.not_tried().iter().map(|r| r.name()).collect();
+    json!({"holds": report.holds(), "not_tried": not_tried, "cleared": report.cleared, "left_alone": report.left_alone, "kept_back": report.kept_back, "runtimes": runtimes})
 }
 
 #[cfg(test)]

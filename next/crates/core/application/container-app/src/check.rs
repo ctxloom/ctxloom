@@ -63,6 +63,15 @@ pub struct CheckReport {
 }
 
 impl CheckReport {
+    /// The runtimes that were not tried: not usable, or with no image to make the check's box from. A yes is not said of them.
+    pub fn not_tried(&self) -> Vec<Runtime> {
+        self.runtimes
+            .iter()
+            .filter(|checked| matches!(checked.tried, Tried::Refused(_) | Tried::NoImage))
+            .map(|checked| checked.runtime)
+            .collect()
+    }
+
     /// Whether the check can say that containers may be used: every runtime that was tried holds, and one was.
     pub fn holds(&self) -> bool {
         // Three results, never two: holds, does not hold, not known. Only a full verdict of the wall and of the way out holds; a way that

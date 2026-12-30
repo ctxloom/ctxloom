@@ -53,3 +53,19 @@ message StartMaker {
     ctxloom.next.session.v1.RecordStartRefused record_start_refused = 2;
   }
 }
+
+// The processes of the runners, as far as they are built (sessions-design, "Its reactors"). A run that has ended has its key taken back:
+// the key is a file. A run whose runner never came has nothing to end: its end is recorded as one that could not start.
+message RunnerProcesses {
+  option (io.angzarr.v1.component) = {
+    component_name: "reactor-runner-processes"
+    reactor: {}
+  };
+  message Follows {
+    ctxloom.next.session.v1.RunEnded run_ended = 1;
+    ctxloom.next.session.v1.RunnerEndWanted runner_end_wanted = 2;
+  }
+  message Sends {
+    ctxloom.next.session.v1.RecordRunEnded record_run_ended = 1;
+  }
+}

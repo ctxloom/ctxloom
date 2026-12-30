@@ -9,12 +9,13 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use angzarr_coordinator::{Exposure, Reach};
-use angzarr_embedded::angzarr_bus::Backoff;
+use angzarr_embedded::angzarr_bus::{stop, Backoff, StopHandle};
 use angzarr_embedded::markup::AggregateRoot as _;
 use angzarr_embedded::v1::Uuid;
 use angzarr_embedded::{Registry, Remote, Spawn, Time, Timestamp};
 use angzarr_embedded_host::{App, TokioSpawn, TokioTime};
 use angzarr_embedded_serve::{edge, reads, ServedApp};
+use angzarr_scheduler::domain::SchedulerAggregateClient;
 use angzarr_store_sqlite::sqlx::sqlite::SqliteConnectOptions;
 use angzarr_store_sqlite::sqlx::SqlitePool;
 use angzarr_store_sqlite::{connect, SqliteStore};
@@ -26,12 +27,15 @@ use runner_door::{
 };
 use session::default_session::DefaultSession;
 use session::domain::{OpensAs, SessionClient, SessionRoot, StartWanted};
+use session_app::default_runner_processes::DefaultRunnerProcesses;
 use session_app::default_start_maker::DefaultStartMaker;
 use session_app::default_stop_to_run::DefaultStopToRun;
 use session_app::default_to_run::DefaultToRun;
-use session_app::{Making, Refused, StartMaking};
+use session_app::{Making, Refused, RunKeys, StartMaking, TakesBack};
 use words_v2::domain::{Kind, Message, Opening, Setup, StartWhy, Urgency};
-use worker_ports::{CallId, OpenSession, SessionKeeper, SessionOpened, SessionRefusal};
+use worker_ports::{
+    CallId, OpenSession, RunDoor as _, SessionKeeper, SessionOpened, SessionRefusal,
+};
 
 use session_views::Views;
 
@@ -54,6 +58,8 @@ pub struct NewCoreSettings {
     pub making: Arc<dyn Making>,
     /// The pauses before an event that is held (its runner is away) is sent again.
     pub held_retry: Backoff,
+    /// ctxloom's clock, which the session's alarms are waited on (a test moves it).
+    pub clock: Arc<dyn worker_ports::Clock>,
 }
 
 /// The new core, serving.
@@ -63,6 +69,8 @@ pub struct NewCore {
     door: Option<RunnersDoor>,
     pool: SqlitePool,
     views: Views,
+    stop: Option<StopHandle>,
+    clock_task: Option<tokio::task::JoinHandle<()>>,
     making: Arc<dyn Making>,
 }
 
@@ -86,42 +94,40 @@ impl NewCore {
         ));
         // The keys of the runs that lived when the last daemon ended: their runners go on, and report to this one.
         keys.restore();
-        let attached = Attached::new();
-        let mut registry = Registry::new();
-        session::register_session(&mut registry, DefaultSession::default)?;
-        session_app::register_to_run(&mut registry, DefaultToRun)?;
-        session_app::register_stop_to_run(&mut registry, DefaultStopToRun)?;
-        session_app::register_start_maker(
-            &mut registry,
-            DefaultStartMaker {
-                making: Some(StartMaking::new(Arc::clone(&settings.making))),
-            },
-        )?;
-        // A run that holds no key is over (its end is on record), or never began: what is meant for it is answered, and held no longer.
-        let held = Arc::clone(&keys);
-        registry.remote(
-            "run",
-            Remote::new(ToRuns::new(
-                attached.clone(),
-                Arc::new(move |root: &[u8]| !held.holds_run_with_root(root)),
-            ))
-            .limit(LIMIT),
-        )?;
         let connections = connect::to_write(&settings.file, &connect::Settings::default()).await?;
         let store = Arc::new(SqliteStore::over(connections));
+        // What the daemon reads of the runs, by projectors that the runners' applications call by name: a table of their own, in this file.
+        let pool =
+            SqlitePool::connect_with(SqliteConnectOptions::new().filename(&settings.file)).await?;
+        let views = Views::create(pool.clone()).await?;
+        let attached = Attached::new();
+        let (registry, alarms) = registry_of(
+            &keys,
+            &attached,
+            Arc::clone(&settings.making),
+            &views,
+            pool.clone(),
+        )
+        .await?;
         let app: Arc<Shop> = Arc::new(
             App::builder(Arc::clone(&store), registry, TokioTime::new())
                 .spawn_on(Arc::new(TokioSpawn::current()))
                 .retry_on(settings.held_retry)
+                // What angzarr marks as an alert (an event held with its alert, a dead letter, a suspended handler) is a line of the log.
+                .on_serve_report(alerts::listener(|line| eprintln!("new core: {line}")))
                 // The session's stream is the runners' door's to serve, to this machine only.
                 .exposed(Exposure::new([("session", Reach::Loopback)]))
                 .start()
                 .await?,
         );
-        // What the daemon reads of the runs, by projectors that the runners' applications call by name: a table of their own, in this file.
-        let pool =
-            SqlitePool::connect_with(SqliteConnectOptions::new().filename(&settings.file)).await?;
-        let views = Views::create(pool.clone()).await?;
+        let (stop_all, stopped) = stop();
+        let clock = alarms.clock(
+            SchedulerAggregateClient::new(Arc::clone(&app)),
+            crate::ClockTime::new(settings.clock),
+        );
+        let clock_task = tokio::spawn(clock.run(stopped, |e| {
+            eprintln!("session alarm clock: {e}");
+        }));
         let handlers = [session_views::LIST, session_views::TRANSCRIPT]
             .into_iter()
             .filter_map(|name| views.handler(name).map(|h| (name.to_owned(), h)))
@@ -151,12 +157,16 @@ impl NewCore {
                 .join("; ")
                 .into());
         }
+        // What a kill lost of what was recorded and not handled is handled now, each component of its own.
+        catch_up(&app).await;
         Ok(NewCore {
             app,
             keys,
             door: Some(door),
             pool,
             views,
+            stop: Some(stop_all),
+            clock_task: Some(clock_task),
             making: settings.making,
         })
     }
@@ -181,6 +191,12 @@ impl NewCore {
     }
 
     pub async fn shutdown(mut self, within: Duration) {
+        if let Some(stop_all) = self.stop.take() {
+            stop_all.fire();
+        }
+        if let Some(task) = self.clock_task.take() {
+            let _ = task.await;
+        }
         if let Some(door) = self.door.take() {
             let _ = door.stop_within(Duration::from_secs(1)).await;
         }
@@ -384,4 +400,78 @@ impl SessionKeeper for Keeper {
             })
         })
     }
+}
+
+/// The keys of the runs, taken back by the reactor that follows their ends.
+struct Ended(Arc<RunDoorKeys>);
+
+impl TakesBack for Ended {
+    fn take_back(&self, run: &str) {
+        self.0.revoke(run);
+    }
+}
+
+/// Everything that was recorded and not handled when the daemon was killed is handled now: each component of its own.
+async fn catch_up(app: &Arc<Shop>) {
+    use angzarr_embedded::angzarr_proto_transport_distributed::v1::catch_up_request::Scope;
+    use angzarr_embedded::angzarr_proto_transport_distributed::v1::CatchUpBehind;
+    let named = |set: &'static [(&'static str, &'static [u8])]| set.iter().map(|(name, _)| *name);
+    let components: Vec<&str> = named(session_app::descriptors::DESCRIPTORS)
+        .chain(named(session_alarms::descriptors::DESCRIPTORS))
+        .chain(named(session_views::descriptors::DESCRIPTORS))
+        .collect();
+    for component in components {
+        let behind = Scope::Behind(CatchUpBehind { aggregate: None });
+        if let Ok(mut caught) = app.catch_up(&(), component, behind).await {
+            while caught.next().await.is_some() {}
+        }
+    }
+}
+
+/// What the new core is made of: the session, its policies and reactors, the runs behind the way to them, and the alarms.
+async fn registry_of(
+    keys: &Arc<RunDoorKeys>,
+    attached: &Attached,
+    making: Arc<dyn Making>,
+    views: &Views,
+    pool: SqlitePool,
+) -> Result<(Registry, angzarr_scheduler::Alarms), Failure> {
+    let mut registry = Registry::new();
+    session::register_session(&mut registry, DefaultSession::default)?;
+    session_app::register_to_run(&mut registry, DefaultToRun)?;
+    session_app::register_stop_to_run(&mut registry, DefaultStopToRun)?;
+    session_alarms::register_session_alarms(
+        &mut registry,
+        session_alarms::default_session_alarms::DefaultSessionAlarms,
+    )?;
+    session_app::register_runner_processes(
+        &mut registry,
+        DefaultRunnerProcesses {
+            keys: Some(RunKeys::new(Arc::new(Ended(Arc::clone(keys))))),
+        },
+    )?;
+    session_views::register_worker_list(
+        &mut registry,
+        session_views::default_worker_list::DefaultWorkerList {
+            views: Some(views.clone()),
+        },
+    )?;
+    let alarms = angzarr_scheduler::register(&mut registry, pool).await?;
+    session_app::register_start_maker(
+        &mut registry,
+        DefaultStartMaker {
+            making: Some(StartMaking::new(making)),
+        },
+    )?;
+    // A run that holds no key is over (its end is on record), or never began: what is meant for it is answered, and held no longer.
+    let held = Arc::clone(keys);
+    registry.remote(
+        "run",
+        Remote::new(ToRuns::new(
+            attached.clone(),
+            Arc::new(move |root: &[u8]| !held.holds_run_with_root(root)),
+        ))
+        .limit(LIMIT),
+    )?;
+    Ok((registry, alarms))
 }

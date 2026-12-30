@@ -1,0 +1,28 @@
+//! The keys of the runs, as far as the reactor `runner-processes` is concerned: it takes one back.
+
+use std::sync::Arc;
+
+/// What takes back the key with which a runner attached, and the file that holds it. Asked twice, it does nothing the second time.
+pub trait TakesBack: Send + Sync {
+    fn take_back(&self, run: &str);
+}
+
+/// The host's, held by the reactor: a named type, so that the reactor holds a field and no channel or table.
+#[derive(Clone)]
+pub struct RunKeys(Arc<dyn TakesBack>);
+
+impl RunKeys {
+    pub fn new(keys: Arc<dyn TakesBack>) -> RunKeys {
+        RunKeys(keys)
+    }
+
+    pub(crate) fn take_back(&self, run: &str) {
+        self.0.take_back(run);
+    }
+}
+
+impl std::fmt::Debug for RunKeys {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("RunKeys")
+    }
+}

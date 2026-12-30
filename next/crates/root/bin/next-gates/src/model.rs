@@ -111,7 +111,7 @@ type Descriptors = &'static [(&'static str, &'static [u8])];
 /// Every crate of the workspace that declares a component, by its cargo name. A crate with protos that is not here is found by
 /// `crates_with_components`, which a test holds this list to.
 pub fn linked() -> Result<Model, String> {
-    let sets: [(&str, Descriptors); 14] = [
+    let sets: [(&str, Descriptors); 16] = [
         ("daemon-app", daemon_app::descriptors::DESCRIPTORS),
         ("library-changes", library_changes::descriptors::DESCRIPTORS),
         ("pin-proof", pin_proof::descriptors::DESCRIPTORS),
@@ -121,7 +121,9 @@ pub fn linked() -> Result<Model, String> {
         ("run-app", run_app::descriptors::DESCRIPTORS),
         ("runner-app", runner_app::descriptors::DESCRIPTORS),
         ("session", session::descriptors::DESCRIPTORS),
+        ("session-alarms", session_alarms::descriptors::DESCRIPTORS),
         ("session-app", session_app::descriptors::DESCRIPTORS),
+        ("session-views", session_views::descriptors::DESCRIPTORS),
         ("worker", worker::descriptors::DESCRIPTORS),
         ("worker-v2", worker_v2::descriptors::DESCRIPTORS),
         ("worker-alarms", worker_alarms::descriptors::DESCRIPTORS),
@@ -137,7 +139,7 @@ pub fn linked() -> Result<Model, String> {
 }
 
 /// The crates that `linked` reads.
-pub const LINKED: [&str; 14] = [
+pub const LINKED: [&str; 16] = [
     "daemon-app",
     "library-changes",
     "pin-proof",
@@ -147,7 +149,9 @@ pub const LINKED: [&str; 14] = [
     "run-v2",
     "runner-app",
     "session",
+    "session-alarms",
     "session-app",
+    "session-views",
     "worker",
     "worker-v2",
     "worker-alarms",

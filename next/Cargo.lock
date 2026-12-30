@@ -1293,6 +1293,7 @@ dependencies = [
  "runner-wire",
  "runner-wire-grpc",
  "session",
+ "session-alarms",
  "session-app",
  "session-views",
  "test-dir",
@@ -2898,7 +2899,9 @@ dependencies = [
  "run-v2",
  "runner-app",
  "session",
+ "session-alarms",
  "session-app",
+ "session-views",
  "worker",
  "worker-alarms",
  "worker-list",
@@ -4125,6 +4128,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "session-alarms"
+version = "0.1.0"
+dependencies = [
+ "angzarr-build",
+ "angzarr-embedded",
+ "angzarr-scheduler",
+ "session",
+]
+
+[[package]]
 name = "session-app"
 version = "0.1.0"
 dependencies = [
@@ -4142,10 +4155,14 @@ dependencies = [
 name = "session-views"
 version = "0.1.0"
 dependencies = [
+ "angzarr-build",
  "angzarr-embedded",
  "angzarr-store-sqlite",
+ "prost",
  "run-v2",
+ "session",
  "tokio",
+ "words-v2",
  "worker-rules",
 ]
 

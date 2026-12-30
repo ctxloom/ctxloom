@@ -2,6 +2,10 @@
 //! Each is a projector, called by the runner's application over the runners' door under its own name, with a table of its own. Every row
 //! has the sequence of its event, so that an event told again changes nothing, and a row is moved on only by a later one.
 
+angzarr_embedded::include_generated!();
+
+pub mod default_worker_list;
+
 use std::sync::Arc;
 
 use angzarr_embedded::angzarr_router::cpb::{ProjectRequest, ProjectResponse, ProjectorService};
@@ -15,7 +19,8 @@ use run_v2::domain::RunEvent;
 pub const LIST: &str = "worker-list";
 pub const TRANSCRIPT: &str = "transcript";
 
-const TABLES: [&str; 2] = [
+const TABLES: [&str; 3] = [
+    "CREATE TABLE IF NOT EXISTS new_sessions (session TEXT PRIMARY KEY, state TEXT NOT NULL, why TEXT NOT NULL DEFAULT '', seq INTEGER NOT NULL)",
     "CREATE TABLE IF NOT EXISTS new_runs (root BLOB PRIMARY KEY, run TEXT NOT NULL, session TEXT NOT NULL, state TEXT NOT NULL, \
      how TEXT NOT NULL DEFAULT '', seq INTEGER NOT NULL)",
     "CREATE TABLE IF NOT EXISTS new_transcript (root BLOB NOT NULL, seq INTEGER NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL, \
@@ -42,7 +47,7 @@ pub struct Said {
 }
 
 /// The two read models, over the daemon's pool.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct Views {
     pool: SqlitePool,
 }
@@ -64,11 +69,20 @@ impl Views {
         }
     }
 
-    /// Every run, by its name.
+    /// Every run, by its name; a session that has no run (it was refused, or its runner never came) is one row with no run, and what the
+    /// session says of it.
     pub async fn list(&self) -> Result<Vec<Listed>, sqlx::Error> {
-        let rows = sqlx::query("SELECT session, run, state, how FROM new_runs ORDER BY run")
-            .fetch_all(&self.pool)
-            .await?;
+        // A session that has ended is ended, whatever the last event of its run that came over the door said: the key of a run that ended is
+        // taken back with its end, and what its runner had still to tell is refused from then on.
+        let rows = sqlx::query(
+            "SELECT r.session AS session, r.run AS run, \
+             CASE WHEN s.state IN ('ended', 'refused') THEN s.state ELSE r.state END AS state, r.how AS how \
+             FROM new_runs r LEFT JOIN new_sessions s ON s.session = r.session \
+             UNION ALL SELECT s.session, '', s.state, s.why FROM new_sessions s \
+             WHERE NOT EXISTS (SELECT 1 FROM new_runs r WHERE r.session = s.session) ORDER BY 2, 1",
+        )
+        .fetch_all(&self.pool)
+        .await?;
         Ok(rows
             .iter()
             .map(|r| Listed {
@@ -114,6 +128,33 @@ impl Views {
         .bind(root)
         .execute(&self.pool)
         .await?;
+        Ok(())
+    }
+
+    /// What the session says of itself: `opened`, `refused` (with why) and `ended`, by the sequence of the event.
+    pub(crate) async fn session_is(
+        &self,
+        session: &str,
+        seq: i64,
+        state: &str,
+        why: &str,
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            "INSERT OR IGNORE INTO new_sessions (session, state, why, seq) VALUES (?1, ?2, ?3, ?4)",
+        )
+        .bind(session)
+        .bind(state)
+        .bind(why)
+        .bind(seq)
+        .execute(&self.pool)
+        .await?;
+        sqlx::query("UPDATE new_sessions SET state = ?2, why = CASE WHEN ?3 = '' THEN why ELSE ?3 END, seq = ?4 WHERE session = ?1 AND seq < ?4")
+            .bind(session)
+            .bind(state)
+            .bind(why)
+            .bind(seq)
+            .execute(&self.pool)
+            .await?;
         Ok(())
     }
 

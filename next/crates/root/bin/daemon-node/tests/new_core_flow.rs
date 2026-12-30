@@ -44,6 +44,12 @@ fn fs() -> Arc<dyn Fs> {
 
 struct Fake;
 
+impl Fake {
+    fn boxed() -> Arc<dyn Making> {
+        Arc::new(Fake)
+    }
+}
+
 impl Making for Fake {
     fn admit(&self, _: &session::domain::StartWanted) -> Result<Admission, Refused> {
         Ok(Admission {
@@ -197,14 +203,23 @@ struct Rig {
     routes: Routes,
     opened: SessionOpened,
     settings: Arc<dyn Fn() -> NewCoreSettings>,
+    clock: worker_test_support::SharedClock,
 }
 
 async fn rig(name: &str) -> Rig {
+    rig_with(name, Fake::boxed(), true).await
+}
+
+async fn rig_with(name: &str, making: Arc<dyn Making>, attaches: bool) -> Rig {
     let dir = TestDir::new(name);
     let (file, doors) = (
         dir.path().join("sessions.db"),
         dir.path().join("session-doors"),
     );
+    let home = dir.path().to_owned();
+    let clock_home = home.clone();
+    // The clock is set to the moment once; a daemon that is started again finds it where it was moved to.
+    let _ = real_time_clock(&home);
     let settings: Arc<dyn Fn() -> NewCoreSettings> = Arc::new(move || {
         let next = std::sync::atomic::AtomicU8::new(1);
         NewCoreSettings {
@@ -214,8 +229,9 @@ async fn rig(name: &str) -> Rig {
             entropy: Arc::new(move || {
                 Ok([next.fetch_add(1, std::sync::atomic::Ordering::SeqCst); 32])
             }),
-            making: Arc::new(Fake),
+            making: Arc::clone(&making),
             held_retry: held(),
+            clock: Arc::new(worker_test_support::SharedClock::open(&clock_home).expect("a clock")),
         }
     });
     let core = NewCore::start(settings()).await.expect("the new core");
@@ -233,7 +249,11 @@ async fn rig(name: &str) -> Rig {
         .await
         .expect("opened");
     let (runner, asks, routes) = runner_app(&dir, &opened.record).await;
-    let attached = attach(&asks, &routes);
+    let attached = if attaches {
+        attach(&asks, &routes)
+    } else {
+        tokio::spawn(async {})
+    };
     Rig {
         dir,
         core,
@@ -243,6 +263,7 @@ async fn rig(name: &str) -> Rig {
         routes,
         opened,
         settings,
+        clock: worker_test_support::SharedClock::open(&home).expect("the clock"),
     }
 }
 
@@ -306,14 +327,39 @@ impl Rig {
     }
 
     /// The daemon ends and is started again on the same file and the same records, and the runner attaches to it again.
-    async fn restart(mut self) -> Rig {
+    async fn restart(self) -> Rig {
+        self.restart_after(Duration::ZERO).await
+    }
+
+    /// As [`Rig::restart`], with the clock moved while the daemon is away.
+    async fn restart_after(mut self, away: Duration) -> Rig {
         self.core.shutdown(Duration::ZERO).await;
+        if !away.is_zero() {
+            self.clock.advance(away).expect("the clock moves");
+        }
         self.core = NewCore::start((self.settings)())
             .await
             .expect("started again");
         self.attached.abort();
         self.attached = attach(&self.asks, &self.routes);
         self
+    }
+
+    /// Both applications have done what they can: what waits for a runner that is not there is never quiet, so this is a moment.
+    async fn settle(&self) {
+        let _ = tokio::time::timeout(Duration::from_secs(2), self.quiet()).await;
+    }
+
+    /// The clock moves, once the alarm clock waits for the next alarm; and what falls due is done.
+    async fn pass(&self, by: Duration) {
+        let clock = self.clock.clone();
+        tokio::task::spawn_blocking(move || {
+            clock.wait_for_sleepers(1).expect("the alarm clock waits");
+            clock.advance(by).expect("the clock moves");
+        })
+        .await
+        .expect("moved");
+        self.settle().await;
     }
 
     async fn end(self) {
@@ -360,7 +406,9 @@ async fn what_the_run_records_reaches_its_session_and_a_one_off_session_ends_wit
         .send("ended", LIMIT)
         .await
         .expect("ended");
-    rig.quiet().await;
+    // The key of the run that ended is taken back with its end: what the runner has still to tell is refused from then on, and is
+    // never quiet (see the report); a moment is waited for.
+    rig.settle().await;
     let events = rig.session_events().await;
     let has = |f: fn(&SessionEvent) -> bool| events.iter().filter(|e| f(e)).count();
     assert_eq!(has(|e| matches!(e, SessionEvent::StartMade(_))), 1);
@@ -368,10 +416,7 @@ async fn what_the_run_records_reaches_its_session_and_a_one_off_session_ends_wit
     assert_eq!(has(|e| matches!(e, SessionEvent::RunEnded(_))), 1);
     assert_eq!(has(|e| matches!(e, SessionEvent::SessionEnded(_))), 1);
     let listed = rig.core.views().list().await.expect("the list");
-    assert_eq!(
-        (listed[0].state.as_str(), listed[0].how.as_str()),
-        ("ended", "Exited")
-    );
+    assert_eq!(listed[0].state, "ended");
     rig.end().await;
 }
 
@@ -529,6 +574,171 @@ async fn a_daemon_that_ends_after_the_run_began_begins_nothing_twice_and_the_sto
             .iter()
             .filter(|e| matches!(e, SessionEvent::SessionOpened(_)))
             .count(),
+        1
+    );
+    rig.end().await;
+}
+
+/// The clock of a test home, set to the machine's moment: angzarr stamps its events with the real time, so an alarm falls due on this clock
+/// when the test moves it past the time the event says (the home's own clock starts in 2027, which is after every alarm of today).
+fn real_time_clock(home: &std::path::Path) -> worker_test_support::SharedClock {
+    let clock = worker_test_support::SharedClock::open(home).expect("a clock");
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("a time");
+    clock
+        .set(worker_ports::At::from_unix(now))
+        .expect("the clock is set");
+    clock
+}
+
+// ---- the alarms: what falls due when nobody comes, and what does not count any more
+
+/// What `start-maker` is while it never answers: it waits for the test to let it go.
+struct Stuck(
+    Arc<(std::sync::Mutex<bool>, std::sync::Condvar)>,
+    std::sync::atomic::AtomicBool,
+);
+
+impl Making for Stuck {
+    fn admit(&self, wanted: &session::domain::StartWanted) -> Result<Admission, Refused> {
+        // The first reading is the person's door judging the role at once; the one that does not come is the start-maker's.
+        if !self.1.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            return Fake.admit(wanted);
+        }
+        let (lock, wake) = &*self.0;
+        let mut let_go = lock.lock().unwrap();
+        while !*let_go {
+            let_go = wake.wait(let_go).unwrap();
+        }
+        Fake.admit(wanted)
+    }
+}
+
+fn has(events: &[SessionEvent], f: fn(&SessionEvent) -> bool) -> usize {
+    events.iter().filter(|e| f(e)).count()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_runner_that_never_comes_ends_the_run_when_the_time_of_the_start_is_over_and_the_list_says_so(
+) {
+    let rig = rig_with("alarm-nobody", Fake::boxed(), false).await;
+    rig.settle().await;
+    // The start was made; nobody attached. Before its time nothing is done.
+    assert_eq!(
+        has(&rig.session_events().await, |e| matches!(
+            e,
+            SessionEvent::StartMade(_)
+        )),
+        1
+    );
+    assert_eq!(
+        has(&rig.session_events().await, |e| matches!(
+            e,
+            SessionEvent::RunnerEndWanted(_)
+        )),
+        0
+    );
+    assert!(
+        fs().read(&rig.opened.record).is_ok(),
+        "the run's key is in its record"
+    );
+    rig.pass(Duration::from_secs(130)).await;
+    let events = rig.session_events().await;
+    assert_eq!(
+        has(&events, |e| matches!(e, SessionEvent::RunnerEndWanted(_))),
+        1
+    );
+    assert_eq!(has(&events, |e| matches!(e, SessionEvent::RunEnded(_))), 1);
+    assert_eq!(
+        has(&events, |e| matches!(e, SessionEvent::SessionEnded(_))),
+        1
+    );
+    // The list shows it though no run began, and the key of the run that ended is taken back with its record.
+    let listed = rig.core.views().list().await.expect("the list");
+    assert_eq!(listed.len(), 1, "{listed:?}");
+    assert_eq!(
+        (listed[0].session.as_str(), listed[0].state.as_str()),
+        (SESSION, "ended")
+    );
+    assert!(
+        fs().read(&rig.opened.record).is_err(),
+        "the record of the run's door is gone"
+    );
+    rig.end().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_that_is_not_made_in_its_time_is_refused_and_the_one_off_session_ends() {
+    let gate = Arc::new((std::sync::Mutex::new(false), std::sync::Condvar::new()));
+    let rig = rig_with(
+        "alarm-refused",
+        Arc::new(Stuck(
+            Arc::clone(&gate),
+            std::sync::atomic::AtomicBool::new(false),
+        )),
+        false,
+    )
+    .await;
+    rig.settle().await;
+    rig.pass(Duration::from_secs(130)).await;
+    let events = rig.session_events().await;
+    assert_eq!(
+        has(&events, |e| matches!(e, SessionEvent::StartRefused(_))),
+        1
+    );
+    assert_eq!(
+        has(&events, |e| matches!(e, SessionEvent::SessionEnded(_))),
+        1
+    );
+    assert_eq!(has(&events, |e| matches!(e, SessionEvent::StartMade(_))), 0);
+    let listed = rig.core.views().list().await.expect("the list");
+    assert_eq!(listed[0].state, "ended");
+    // Let the reading go: its answer comes too late, and records nothing.
+    *gate.0.lock().unwrap() = true;
+    gate.1.notify_all();
+    rig.settle().await;
+    assert_eq!(
+        has(&rig.session_events().await, |e| matches!(
+            e,
+            SessionEvent::StartMade(_)
+        )),
+        0
+    );
+    rig.end().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_alarm_that_comes_after_the_run_has_begun_changes_nothing() {
+    let rig = rig("alarm-late").await;
+    rig.quiet().await;
+    rig.script_turn().await;
+    rig.quiet().await;
+    rig.pass(Duration::from_secs(130)).await;
+    let events = rig.session_events().await;
+    assert_eq!(
+        has(&events, |e| matches!(e, SessionEvent::RunnerEndWanted(_))),
+        0
+    );
+    assert_eq!(has(&events, |e| matches!(e, SessionEvent::RunEnded(_))), 0);
+    assert_eq!(
+        has(&events, |e| matches!(e, SessionEvent::SessionEnded(_))),
+        0
+    );
+    rig.end().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_daemon_that_is_away_while_the_time_falls_due_does_it_when_it_is_back() {
+    let rig = rig_with("alarm-away", Fake::boxed(), false).await;
+    rig.settle().await;
+    // The daemon is away while the time passes.
+    let rig = rig.restart_after(Duration::from_secs(130)).await;
+    rig.settle().await;
+    let events = rig.session_events().await;
+    assert_eq!(has(&events, |e| matches!(e, SessionEvent::RunEnded(_))), 1);
+    assert_eq!(
+        has(&events, |e| matches!(e, SessionEvent::SessionEnded(_))),
         1
     );
     rig.end().await;

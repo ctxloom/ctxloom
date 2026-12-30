@@ -58,6 +58,7 @@ async fn core(dir: &TestDir, making: Result<Admission, Refused>) -> NewCore {
         fs: fs(),
         entropy: Arc::new(move || Ok([next.fetch_add(1, std::sync::atomic::Ordering::SeqCst); 32])),
         making: Arc::new(Fake(making)),
+        clock: Arc::new(real_time_clock(dir.path())),
         held_retry: Backoff {
             initial: SignedDuration::from_millis(50),
             multiplier: 1.6,
@@ -184,4 +185,17 @@ async fn a_role_that_is_not_there_is_refused_with_the_roles_and_nothing_is_recor
 #[test]
 fn a_dot_in_the_call_is_not_kept_in_the_name_of_the_session() {
     assert_eq!(session_name("a.b"), "a-b");
+}
+
+/// The clock of a test home, set to the machine's moment: angzarr stamps its events with the real time, so an alarm falls due on this clock
+/// when the test moves it past the time the event says (the home's own clock starts in 2027, which is after every alarm of today).
+fn real_time_clock(home: &std::path::Path) -> worker_test_support::SharedClock {
+    let clock = worker_test_support::SharedClock::open(home).expect("a clock");
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("a time");
+    clock
+        .set(worker_ports::At::from_unix(now))
+        .expect("the clock is set");
+    clock
 }

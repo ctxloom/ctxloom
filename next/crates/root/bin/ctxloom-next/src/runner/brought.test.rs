@@ -281,3 +281,102 @@ fn what_the_companions_brought_is_their_own_addition_and_every_other_difference_
         "{changes:?}"
     );
 }
+
+// ---- a launch of the new core, which names what the role brings by name and content id and no bundle ----
+
+fn launch_of(order: &Loadout) -> words_v2::domain::Launch {
+    use words_v2::domain::{Opening, Piece, Server};
+    let pieces = |kind: &str| -> Vec<Piece> {
+        order
+            .items
+            .iter()
+            .filter(|i| i.kind == kind && i.state == "given")
+            .map(|i| Piece {
+                name: i.name.clone(),
+                id: i.id.clone(),
+                text: String::new(),
+            })
+            .collect()
+    };
+    words_v2::domain::Launch {
+        run: "call-1.1".to_owned(),
+        why: words_v2::domain::StartWhy::First,
+        conversation: String::new(),
+        owed: vec![],
+        given_before: vec![],
+        guidance: vec![],
+        commands: pieces("command"),
+        skills: pieces("skill"),
+        hooks: pieces("hook"),
+        denied: pieces("denial"),
+        servers: order
+            .items
+            .iter()
+            .filter(|i| i.kind == "server" && i.state == "given")
+            .map(|i| Server {
+                name: i.name.clone(),
+                id: i.id.clone(),
+            })
+            .collect(),
+        program: "claude".to_owned(),
+        model: String::new(),
+        effort: String::new(),
+        permissions: String::new(),
+        resumes_cut_turn: false,
+        program_titles: false,
+        model_for_titles: false,
+        place: words_v2::domain::Place::default(),
+        waits: words_v2::domain::Waits {
+            start: 1,
+            stop: 1,
+            settle: 1,
+            first_retry: 1,
+            longest_retry: 1,
+            give_up_after: 1,
+        },
+        missing: vec![],
+        ways: vec![],
+        titled: false,
+        project_gave: vec![],
+        opening: Opening {
+            name: "call-1".to_owned(),
+            worker: String::new(),
+            kind: words_v2::domain::Kind::OneOff,
+            role: "scribe".to_owned(),
+            orchestrator: String::new(),
+            orchestrator_in_container: false,
+            project: order.folder.clone(),
+            directory: order.folder.clone(),
+            own_directory: true,
+            branch: String::new(),
+        },
+    }
+}
+
+#[test]
+fn a_launch_whose_servers_and_guards_are_as_judged_is_the_same_and_one_whose_entry_changed_is_a_difference(
+) {
+    let dir = TestDir::new("brought-launch");
+    let folder = project(dir.path());
+    let guard = bundle(&folder).join("hooks/pre_shell/no-push.yaml");
+    put(&guard, "command: guard\n");
+    let order = judged(dir.path(), &folder, true);
+    let launch = launch_of(&order);
+    assert!(!launch.servers.is_empty() && !launch.hooks.is_empty());
+    let brought = || Brought::of_launch(libraries(dir.path()), &launch, true);
+    assert_eq!(brought().check(), Some(super::Check::Same));
+    // The files change after the judgement: the entry is not the one that was judged, and the launch says which.
+    put(
+        &bundle(&folder).join("mcp/search.yaml"),
+        "command: search --other\n",
+    );
+    put(&guard, "command: guard --other\n");
+    let Some(super::Check::Changed(changes)) = brought().check() else {
+        panic!("a difference")
+    };
+    assert!(
+        changes.iter().any(|c| c.contains("server search")),
+        "{changes:?}"
+    );
+    assert!(changes.iter().any(|c| c.contains("hook")), "{changes:?}");
+}

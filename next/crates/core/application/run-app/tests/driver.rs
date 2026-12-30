@@ -232,6 +232,10 @@ fn launch() -> Launch {
 
 /// One run's App with the reactor; `began` says whether this process began the run.
 async fn rig(name: &str, began: bool) -> Rig {
+    rig_reading(name, began, None).await
+}
+
+async fn rig_reading(name: &str, began: bool, reading: Option<Arc<dyn run_app::Reading>>) -> Rig {
     let dir = TestDir::new(name);
     let store = Arc::new(SqliteStore::over(
         connect::to_write(&dir.path().join("run.db"), &connect::Settings::default())
@@ -276,7 +280,7 @@ async fn rig(name: &str, began: bool) -> Rig {
         ASK_WAIT,
         runtime.clone(),
     ));
-    let driving = Arc::new(Driving::new(
+    let mut driving = Driving::new(
         body.clone(),
         facts,
         desk,
@@ -289,7 +293,11 @@ async fn rig(name: &str, began: bool) -> Rig {
             trusted: false,
         },
         runtime,
-    ));
+    );
+    if let Some(reading) = reading {
+        driving = driving.reading(reading);
+    }
+    let driving = Arc::new(driving);
     if began {
         driving.began();
     }
@@ -695,4 +703,50 @@ async fn a_late_give_that_the_run_ignored_does_not_use_up_the_id_of_the_real_one
     *rig.body.hold_start.lock().unwrap() = false;
     rig.body.released.notify_all();
     rig.until(|events| count(events, "MessageGiven") == 1).await;
+}
+
+/// A reading that finds the one server that was judged is not the one that is there.
+struct Differing;
+
+impl run_app::Reading for Differing {
+    fn differs(&self, _: &Launch) -> Vec<String> {
+        vec!["server search has changed".to_owned()]
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_that_is_not_the_one_judged_ends_the_run_before_any_agent_is_started() {
+    let rig = rig_reading("driver-differs", true, Some(Arc::new(Differing))).await;
+    rig.begin(1).await;
+    let events = rig.until_over().await;
+    let Some(RunEvent::RunEnded(ended)) = events.last() else {
+        panic!("not ended")
+    };
+    assert_eq!(ended.how, Ending::ServerDiffers, "{events:?}");
+    assert_eq!(ended.differs, ["server search has changed"]);
+    assert_eq!(count(&events, "RunPrepared"), 0);
+    assert_eq!(rig.body.started(), 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_that_was_lost_in_a_turn_has_the_turn_cut_and_ends_as_lost() {
+    // What a runner that finds the run begun and not ended does: the turn that was running is cut, then the run is lost.
+    let rig = started_and_given("driver-lost").await;
+    rig.body
+        .said(Seen::TurnStarted {
+            messages: vec![worker_ports::MessageId::from("call-1")],
+        })
+        .await;
+    rig.driving.facts.lost(true).await.expect("told");
+    let events = rig.until_over().await;
+    let Some(RunEvent::RunEnded(ended)) = events.last() else {
+        panic!("not ended")
+    };
+    assert_eq!(ended.how, Ending::RunnerLost, "{events:?}");
+    assert!(ended.turn_cut);
+    assert_eq!(
+        count(&events, "EndAsked"),
+        0,
+        "a lost run is not an end that was asked for"
+    );
 }

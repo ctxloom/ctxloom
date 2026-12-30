@@ -26,9 +26,9 @@ Feature: What the program of an agent makes of its role
       And "ctxloom role show developer" lists <an item> as not taken by the program, with the same reason
 
       Examples:
-        | an item                                    | cannot take it                                 | somebody starts              | who              |
-        | a hook "tidy" at the end of a conversation | has no such hook                               | an orchestrator starts       | the orchestrator |
-        | the effort "high"                          | does not know that effort for the role's model | Alice, at a terminal, starts | Alice            |
+        | an item                               | cannot take it                                 | somebody starts              | who              |
+        | a hook "tidy" at the end of a session | has no such hook                               | an orchestrator starts       | the orchestrator |
+        | the effort "high"                     | does not know that effort for the role's model | Alice, at a terminal, starts | Alice            |
 
     @probe @every-agent
     Scenario: A real program has what the role's list says it was given
@@ -75,7 +75,7 @@ Feature: What the program of an agent makes of its role
   @AGENT-TRUST-001 @pending
   Rule: In a project that Alice has not trusted, an agent's program does not run what the project's own files would have it run, and the start says so.
 
-    Every program reads settings from the project's folder by itself. Without
+    Every program reads settings from the project's directory by itself. Without
     this, a cloned project would act before anybody agreed. Instruction files
     are text and are read. How Alice agrees is SET-TRUST-001's.
 

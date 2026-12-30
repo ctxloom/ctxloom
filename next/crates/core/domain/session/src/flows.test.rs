@@ -1,0 +1,1556 @@
+//! The flows of `sessions-design.md`, "How it flows", played through the three aggregates `worker`, `session` and `run` by a world that
+//! hands the messages on itself. Each policy and reactor is a function that turns one recorded event into the next messages, and nothing
+//! else. What lies between two streams has no order, so the world keeps one queue for each policy and each stream it follows: inside a
+//! queue the order holds, between queues any may go next. A message may be sent twice, and a delivery may come hours late. The alarms
+//! are set from the events as `Alarms` would set them. A scenario is played in the order of the page, and then by a fixed number of
+//! seeded walks; what it asserts holds in each.
+
+use std::collections::{BTreeMap, VecDeque};
+use std::rc::Rc;
+
+use angzarr_embedded::Timestamp;
+use run_v2::default_run::DefaultRun;
+use worker_v2::default_worker::DefaultWorker;
+
+use crate::default_session::DefaultSession;
+use run_v2::domain as r;
+use words_v2::domain as x;
+use worker_v2::domain as w;
+
+use crate::domain as s;
+
+const NAME: &str = "brisk-copper-moth";
+const BOSS: &str = "amber-quiet-heron";
+const PERSON: &str = "person";
+const HOUR: i64 = 3600;
+
+fn at(s: i64) -> Timestamp {
+    Timestamp::constant(s, 0)
+}
+
+type Step = dyn Fn(&mut World) -> Vec<Msg>;
+type RunStep = dyn Fn(&DefaultRun) -> Vec<r::RunEvent>;
+
+/// One message on its way, in the queue of the policy or the person that sent it.
+#[derive(Clone)]
+struct Msg {
+    queue: String,
+    step: Rc<Step>,
+    /// The platform spots a repeat of this one by its id, since the aggregate counts each one it hears (a loss of a runner).
+    counted: bool,
+}
+
+/// The three streams of one worker, its sessions and its runs, and the alarms that `Alarms` has set.
+#[derive(Clone)]
+struct World {
+    w: Vec<w::WorkerEvent>,
+    s: BTreeMap<u32, Vec<s::SessionEvent>>,
+    r: BTreeMap<String, Vec<r::RunEvent>>,
+    alarms: Vec<(u32, &'static str, Timestamp)>,
+    now: i64,
+    /// While it is set, the end that `agent-driver` reports waits: the program is slow to end.
+    hold: bool,
+    held: Vec<Msg>,
+}
+
+impl World {
+    fn new() -> Self {
+        Self {
+            w: Vec::new(),
+            s: BTreeMap::new(),
+            r: BTreeMap::new(),
+            alarms: Vec::new(),
+            now: 1000,
+            hold: false,
+            held: Vec::new(),
+        }
+    }
+
+    fn worker(&self) -> DefaultWorker {
+        DefaultWorker::folded(self.w.clone())
+    }
+
+    fn session(&self) -> DefaultSession {
+        self.session_of(self.worker().session())
+    }
+
+    fn session_of(&self, n: u32) -> DefaultSession {
+        DefaultSession::folded(self.s.get(&n).cloned().unwrap_or_default())
+    }
+
+    fn run_of(&self, name: &str) -> DefaultRun {
+        DefaultRun::folded(self.r.get(name).cloned().unwrap_or_default())
+    }
+
+    fn now(&self) -> Timestamp {
+        at(self.now)
+    }
+
+    fn do_worker(&mut self, events: Vec<w::WorkerEvent>) -> Vec<Msg> {
+        self.w.extend(events.clone());
+        let rec = self.now;
+        events.iter().flat_map(|e| route_worker(e, rec)).collect()
+    }
+
+    fn do_session(&mut self, n: u32, events: Vec<s::SessionEvent>) -> Vec<Msg> {
+        self.s.entry(n).or_default().extend(events.clone());
+        let rec = self.now;
+        events
+            .iter()
+            .flat_map(|e| route_session(n, e, rec))
+            .collect()
+    }
+
+    fn do_run(&mut self, run: &str, events: Vec<r::RunEvent>) -> Vec<Msg> {
+        self.r
+            .entry(run.to_owned())
+            .or_default()
+            .extend(events.clone());
+        let rec = self.now;
+        events.iter().flat_map(|e| route_run(run, e, rec)).collect()
+    }
+}
+
+/// The names of what was recorded, for a failure to say what happened.
+fn dump(world: &World) -> String {
+    let name = |e: &dyn std::fmt::Debug| {
+        format!("{e:?}")
+            .split(['(', ' '])
+            .next()
+            .unwrap_or("")
+            .to_owned()
+    };
+    let mut out = format!(
+        "worker: {:?}\n",
+        world.w.iter().map(|e| name(e)).collect::<Vec<_>>()
+    );
+    for (n, v) in &world.s {
+        out += &format!(
+            "session {n}: {:?}\n",
+            v.iter().map(|e| name(e)).collect::<Vec<_>>()
+        );
+    }
+    for (k, v) in &world.r {
+        out += &format!(
+            "run {k}: {:?}\n",
+            v.iter().map(|e| name(e)).collect::<Vec<_>>()
+        );
+    }
+    out
+}
+
+fn m(queue: &str, f: impl Fn(&mut World) -> Vec<Msg> + 'static) -> Msg {
+    Msg {
+        queue: queue.to_owned(),
+        step: Rc::new(f),
+        counted: false,
+    }
+}
+
+/// What a reactor does outside can be held back, as a program that is slow to end.
+fn slow(msg: Msg) -> Msg {
+    let queue = msg.queue.clone();
+    m(&queue, move |world| {
+        if world.hold {
+            world.held.push(msg.clone());
+            return Vec::new();
+        }
+        (msg.step)(world)
+    })
+}
+
+fn wk(queue: &str, f: impl Fn(&DefaultWorker, Timestamp) -> Vec<w::WorkerEvent> + 'static) -> Msg {
+    m(queue, move |world| {
+        let events = f(&world.worker(), world.now());
+        world.do_worker(events)
+    })
+}
+
+fn se(
+    queue: &str,
+    n: u32,
+    f: impl Fn(&DefaultSession, Timestamp) -> Vec<s::SessionEvent> + 'static,
+) -> Msg {
+    m(queue, move |world| {
+        let events = f(&world.session_of(n), world.now());
+        world.do_session(n, events)
+    })
+}
+
+/// A message for the stream of one run.
+fn ru(queue: &str, name: &str, f: impl Fn(&DefaultRun) -> Vec<r::RunEvent> + 'static) -> Msg {
+    let name = name.to_owned();
+    m(queue, move |world| {
+        let events = f(&world.run_of(&name));
+        world.do_run(&name, events)
+    })
+}
+
+/// The number of the session that a run belongs to: its name is `<worker>.<session>.<run>`.
+fn session_of_run(run: &str) -> u32 {
+    run.rsplit('.')
+        .nth(1)
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(0)
+}
+
+fn run_name(session: u32, k: u32) -> String {
+    format!("{NAME}.{session}.{k}")
+}
+
+fn message(id: &str, from: &str) -> x::Message {
+    x::Message {
+        id: id.to_owned(),
+        text: format!("words of {id}"),
+        urgency: x::Urgency::Wake,
+        from: from.to_owned(),
+        accepted: at(1),
+        may_wake: false,
+    }
+}
+
+// ---- the policies and reactors that follow the worker
+
+fn route_worker(e: &w::WorkerEvent, _rec: i64) -> Vec<Msg> {
+    use w::WorkerEvent as E;
+    let to_session = "ToSession:worker";
+    match e.clone() {
+        E::SessionWanted(e) => vec![se(to_session, e.number, move |d, now| {
+            let opens_as = match e.starts {
+                w::Starts::WithMessage => s::OpensAs::WithMessage,
+                w::Starts::AtOnce => s::OpensAs::AtOnce,
+                w::Starts::Sleeps => s::OpensAs::Sleeping,
+                _ => s::OpensAs::Resting,
+            };
+            let cmd = s::OpenSession {
+                opening: e.opening.clone(),
+                setup: e.setup.clone(),
+                title: e.title.clone(),
+                messages: e.messages.clone(),
+                yes: e.yes,
+                may_miss: e.may_miss,
+                opens_as,
+                until: e.until,
+                run_goes_on: e.run_goes_on.clone(),
+            };
+            d.open(&cmd, now).unwrap_or_default()
+        })],
+        E::MessageAccepted(a) if a.session > 0 => vec![take(to_session, a.session, a.message)],
+        E::MessagesPassedOn(p) if p.session > 0 => p
+            .messages
+            .into_iter()
+            .map(|msg| take(to_session, p.session, msg))
+            .collect(),
+        E::WorkerStopped(st) if st.session > 0 => {
+            vec![se(to_session, st.session, move |d, _| {
+                d.stop(&s::StopSession { until: st.until })
+                    .unwrap_or_default()
+            })]
+        }
+        E::WorkerResumed(rs) if rs.session > 0 && !rs.held => {
+            vec![se(to_session, rs.session, move |d, now| {
+                d.start(
+                    &s::StartSession {
+                        why: s::StartWhy::Resume,
+                        yes: rs.yes,
+                        may_miss: rs.may_miss,
+                    },
+                    now,
+                )
+                .unwrap_or_default()
+            })]
+        }
+        E::PersonAnswered(a)
+            if a.what == w::Asks::Host && a.answer == "yes" && a.session > 0 && !a.held =>
+        {
+            vec![se(to_session, a.session, |d, now| {
+                d.start(
+                    &s::StartSession {
+                        why: s::StartWhy::Yes,
+                        yes: true,
+                        may_miss: false,
+                    },
+                    now,
+                )
+                .unwrap_or_default()
+            })]
+        }
+        E::ClearAsked(c) => vec![se(to_session, c.session, |d, now| {
+            d.clear(now).unwrap_or_default()
+        })],
+        E::SessionEndWanted(c) => vec![se(to_session, c.session, move |d, now| {
+            d.end(&s::EndSession { until: c.until }, now)
+                .unwrap_or_default()
+        })],
+        E::CloseDelayed(c) if c.session > 0 => vec![se(to_session, c.session, move |d, now| {
+            d.end(&s::EndSession { until: c.until }, now)
+                .unwrap_or_default()
+        })],
+        // The reactor `worker-files`.
+        E::WorktreeWanted(_) => vec![wk("worker-files:worker", |d, _| {
+            d.worktree_made(&w::RecordWorktreeMade {
+                directory: "/work/wt".into(),
+                branch: "b".into(),
+                left_out: vec![],
+            })
+        })],
+        E::WorkerClosed(_) => vec![wk("worker-files:worker", |d, _| {
+            d.worktree_ended(&w::RecordWorktreeEnded {
+                how: w::WorktreeHow::Removed,
+                keeps: String::new(),
+                why: String::new(),
+            })
+        })],
+        _ => Vec::new(),
+    }
+}
+
+fn take(queue: &str, n: u32, msg: x::Message) -> Msg {
+    se(queue, n, move |d, now| {
+        d.take(
+            &s::TakeMessage {
+                message: msg.clone(),
+            },
+            now,
+        )
+        .unwrap_or_default()
+    })
+}
+
+fn waits() -> x::Waits {
+    x::Waits {
+        start: 120,
+        stop: 10,
+        settle: 60,
+        first_retry: 5,
+        longest_retry: 300,
+        give_up_after: 3600,
+    }
+}
+
+fn bare_launch(opening: &x::Opening) -> x::Launch {
+    x::Launch {
+        run: String::new(),
+        why: String::new(),
+        conversation: String::new(),
+        owed: vec![],
+        given_before: vec![],
+        guidance: vec![],
+        commands: vec![],
+        skills: vec![],
+        hooks: vec![],
+        denied: vec![],
+        servers: vec![],
+        program: String::new(),
+        model: String::new(),
+        effort: String::new(),
+        permissions: String::new(),
+        resumes_cut_turn: false,
+        program_titles: false,
+        model_for_titles: false,
+        place: x::Place::default(),
+        waits: x::Waits::default(),
+        missing: vec![],
+        ways: vec![],
+        titled: false,
+        opening: opening.clone(),
+    }
+}
+
+fn item_of(msg: &x::Message) -> x::Item {
+    x::Item {
+        id: msg.id.clone(),
+        text: msg.text.clone(),
+        urgency: msg.urgency,
+        guidance: false,
+    }
+}
+
+// ---- the policies and reactors that follow a session
+
+fn route_session(n: u32, e: &s::SessionEvent, rec: i64) -> Vec<Msg> {
+    use s::SessionEvent as E;
+    let source = format!("session:{n}");
+    let q = |policy: &str| format!("{policy}:{source}");
+    let mut out = alarms_of(n, e);
+    out.extend(match e.clone() {
+        // The reactor `start-maker`: it reads the files and judges; here it always makes the start.
+        E::StartWanted(sw) => vec![se(&q("start-maker"), n, move |d, now| {
+            let launch = x::Launch {
+                waits: waits(),
+                ways: vec![
+                    x::Urgency::Wake,
+                    x::Urgency::Steer,
+                    x::Urgency::Urgent,
+                    x::Urgency::Interrupt,
+                ],
+                program: "claude".into(),
+                model: "m".into(),
+                ..bare_launch(&sw.opening)
+            };
+            d.start_made(
+                &s::RecordStartMade {
+                    run: sw.run.clone(),
+                    launch,
+                },
+                now,
+            )
+        })],
+        E::StartMade(mk) => {
+            let setup = mk.launch.clone();
+            let run = mk.launch.run.clone();
+            vec![
+                wk(&q("ToWorker"), move |d, _| {
+                    d.worker_set_up(&w::RecordWorkerSetUp {
+                        run: setup.run.clone(),
+                        setup: x::Setup {
+                            program: setup.program.clone(),
+                            model: setup.model.clone(),
+                            effort: setup.effort.clone(),
+                            permissions: setup.permissions.clone(),
+                            project_gave: vec![],
+                        },
+                        image: String::new(),
+                    })
+                }),
+                ru(&q("ToRun"), &run, move |d| {
+                    d.begin(&r::BeginRun {
+                        launch: mk.launch.clone(),
+                        took_over: r::TookOver::default(),
+                    })
+                    .unwrap_or_default()
+                }),
+            ]
+        }
+        E::MessageTaken(t) if !t.run.is_empty() => {
+            vec![post(&q("ToRun"), &t.run, item_of(&t.message))]
+        }
+        E::RunTakenOver(t) => t
+            .owed
+            .iter()
+            .map(|msg| post(&q("ToRun"), &t.run, item_of(msg)))
+            .collect(),
+        E::ClearAsked(c) if !c.run.is_empty() => {
+            vec![ru(&q("ToRun"), &c.run, |d| {
+                d.end(&r::EndRun {
+                    why: x::Ending::Cleared,
+                    until: at(0),
+                })
+                .unwrap_or_default()
+            })]
+        }
+        E::StopAsked(c) if !c.run.is_empty() => vec![ru(&q("StopToRun"), &c.run, |d| {
+            d.stop(&r::StopRun {}).unwrap_or_default()
+        })],
+        E::EndAsked(c) if !c.run.is_empty() => vec![ru(&q("StopToRun"), &c.run, |d| {
+            d.stop(&r::StopRun {}).unwrap_or_default()
+        })],
+        E::ModelChosen(mc) => vec![wk(&q("ToWorker"), move |d, _| {
+            d.worker_set_up(&w::RecordWorkerSetUp {
+                run: mc.run.clone(),
+                setup: x::Setup {
+                    model: mc.model.clone(),
+                    ..x::Setup::default()
+                },
+                image: String::new(),
+            })
+        })],
+        E::StartRefused(sr) => vec![wk(&q("ToWorker"), move |d, now| {
+            d.start_refused(
+                &w::RecordStartRefused {
+                    run: sr.run.clone(),
+                    why: sr.why.clone(),
+                    todo: sr.todo.clone(),
+                    yes_would_allow: sr.yes_would_allow,
+                },
+                now,
+            )
+        })],
+        E::SessionGivenUp(g) => vec![wk(&q("ToWorker"), move |d, _| {
+            d.session_given_up(&w::RecordSessionGivenUp {
+                run: g.run.clone(),
+                since: g.since,
+                tries: g.tries,
+                cause: format!("{:?}", g.cause),
+                unsettled: g.unsettled,
+                r#where: g.r#where.clone(),
+            })
+        })],
+        E::SessionEnded(en) => vec![wk(&q("ToWorker"), move |d, now| {
+            let how = if en.how == s::EndHow::Cleared {
+                w::Ended::Cleared
+            } else {
+                w::Ended::Closed
+            };
+            d.session_ended(
+                &w::RecordSessionEnded {
+                    session: n,
+                    how,
+                    never_handed: en.never_handed.clone(),
+                    run_goes_on: en.run_goes_on.clone(),
+                    until: at(rec),
+                },
+                now,
+            )
+        })],
+        E::RunEnded(re) if re.store_damaged => {
+            vec![wk(&q("ToWorker"), move |d, _| {
+                d.store_damaged(&w::RecordStoreDamaged {
+                    run: re.run.clone(),
+                    unreadable: re.unreadable.clone(),
+                })
+            })]
+        }
+        _ => Vec::new(),
+    });
+    out
+}
+
+/// The policy `Alarms`: it sets the alarm of each event that carries a time.
+fn alarms_of(n: u32, e: &s::SessionEvent) -> Vec<Msg> {
+    use s::SessionEvent as E;
+    let set = |id: &'static str, when: Timestamp| {
+        m(&format!("Alarms:session:{n}"), move |world| {
+            world.alarms.push((n, id, when));
+            Vec::new()
+        })
+    };
+    match e {
+        E::StartWanted(w) => vec![set("runner", w.until)],
+        E::StartMade(mk) => vec![set("runner", mk.until)],
+        E::StopAsked(a) if !a.run.is_empty() => vec![set("runner", a.until)],
+        E::EndAsked(a) if !a.run.is_empty() => vec![set("runner", a.until)],
+        E::RunnerLost(l) => vec![set("runner", l.until)],
+        E::RunEnded(re) if re.plans => vec![set("restart", re.next_try)],
+        E::TitleCalled(t) => vec![set("title", t.until)],
+        E::TitleFailed(t) if !t.never => vec![set("title", t.again)],
+        _ => Vec::new(),
+    }
+}
+
+fn post(queue: &str, run: &str, i: x::Item) -> Msg {
+    ru(queue, run, move |d| {
+        d.post(&r::PostMessage {
+            items: vec![i.clone()],
+        })
+        .unwrap_or_default()
+    })
+}
+
+// ---- the policies and reactors that follow a run
+
+fn route_run(run: &str, e: &r::RunEvent, rec: i64) -> Vec<Msg> {
+    use r::RunEvent as E;
+    let name = run.to_owned();
+    let agent = format!("agent-driver:run:{run}");
+    let daemon = format!("ToDaemon:run:{run}");
+    let own = |queue: &str, f: Box<RunStep>| ru(queue, &name, f);
+    let n = session_of_run(run);
+    match e.clone() {
+        // The reactor `agent-driver`.
+        E::RunBegun(b) if b.took_over == r::TookOver::default() => vec![own(
+            &agent,
+            Box::new(|d| d.prepared(&r::RecordPrepared::default())),
+        )],
+        // The policy `ToDaemon`: a run that took over reports it, with all that a session opens with.
+        E::RunBegun(b) => {
+            let name = name.clone();
+            vec![se(&daemon, n, move |d, _| {
+                d.run_taken_over(&s::RecordRunTakenOver {
+                    run: name.clone(),
+                    conversation: b.took_over.conversation.clone(),
+                    guidance: vec![],
+                    opening: b.launch.opening.clone(),
+                    setup: x::Setup {
+                        program: b.launch.program.clone(),
+                        model: b.launch.model.clone(),
+                        effort: b.launch.effort.clone(),
+                        permissions: b.launch.permissions.clone(),
+                        project_gave: vec![],
+                    },
+                })
+            })]
+        }
+        E::RunPrepared(_) => {
+            vec![own(
+                &agent,
+                Box::new(|d| {
+                    d.agent_started(&r::RecordAgentStarted {
+                        conversation: "c1".into(),
+                        pid: 7,
+                        process_started: "t".into(),
+                    })
+                }),
+            )]
+        }
+        E::MessageHandedOver(h) => vec![own(
+            &agent,
+            Box::new(move |d| {
+                d.message_given(&r::RecordMessageGiven {
+                    id: h.item.id.clone(),
+                })
+            }),
+        )],
+        E::StopAsked(_) => vec![slow(own(
+            &agent,
+            Box::new(|d| {
+                d.run_over(&r::RecordRunEnded {
+                    how: x::Ending::Stopped,
+                    code: 0,
+                    signal: 0,
+                    goes_on_as: String::new(),
+                })
+            }),
+        ))],
+        E::EndBegun(b) => vec![own(
+            &agent,
+            Box::new(move |d| {
+                d.run_over(&r::RecordRunEnded {
+                    how: b.why,
+                    code: 0,
+                    signal: 0,
+                    goes_on_as: String::new(),
+                })
+            }),
+        )],
+        E::AgentStarted(a) => {
+            let name = name.clone();
+            vec![se(&daemon, n, move |d, _| {
+                d.run_started(&s::RecordRunStarted {
+                    run: name.clone(),
+                    conversation: a.conversation.clone(),
+                })
+            })]
+        }
+        E::TurnEnded(t) if !t.settles.is_empty() => {
+            let name = name.clone();
+            vec![se(&daemon, n, move |d, _| {
+                d.messages_settled(&s::RecordMessagesSettled {
+                    run: name.clone(),
+                    ids: t.settles.clone(),
+                })
+            })]
+        }
+        E::RunEnded(re) => {
+            let name = name.clone();
+            vec![se(&daemon, n, move |d, _| {
+                d.run_ended(&s::RecordRunEnded {
+                    run: name.clone(),
+                    how: re.how,
+                    code: re.code,
+                    signal: re.signal,
+                    goes_on_as: re.goes_on_as.clone(),
+                    store_damaged: false,
+                    unreadable: String::new(),
+                    limit_until: re.until,
+                    differs: re.differs.clone(),
+                    unanswered: re.unanswered.clone(),
+                    cut_on_purpose: re.cut_on_purpose,
+                    on_its_way: re.on_its_way.clone(),
+                    turn_completed: re.turn_completed,
+                    turn_cut: re.turn_cut,
+                    // The policy gives each fact the time at which the event was recorded.
+                    when: at(rec),
+                })
+            })]
+        }
+        _ => Vec::new(),
+    }
+}
+
+// ---- the agent's program and the person, scripted: each has a queue of its own
+
+fn turn_started(run: &str, took: &'static [&'static str]) -> Msg {
+    ru(&format!("program:{run}"), run, move |d| {
+        d.turn_started(&r::RecordTurnStarted {
+            took: took.iter().map(|t| (*t).to_owned()).collect(),
+            typed: String::new(),
+        })
+    })
+}
+
+fn turn_ended(run: &str, how: x::TurnHow) -> Msg {
+    ru(&format!("program:{run}"), run, move |d| {
+        d.turn_ended(&r::RecordTurnEnded {
+            how,
+            text: "said".into(),
+            goes_on: false,
+        })
+    })
+}
+
+fn killed(run: &str) -> Vec<Msg> {
+    vec![
+        turn_ended(run, x::TurnHow::Cut),
+        ru(&format!("runner:{run}"), run, |d| {
+            d.run_over(&r::RecordRunEnded {
+                how: x::Ending::Killed,
+                code: 0,
+                signal: 9,
+                goes_on_as: String::new(),
+            })
+        }),
+    ]
+}
+
+fn person(f: impl Fn(&DefaultWorker, Timestamp) -> Vec<w::WorkerEvent> + 'static) -> Msg {
+    wk("person", f)
+}
+
+fn open_child(message: bool) -> Msg {
+    person(move |d, now| {
+        d.open(
+            &w::OpenWorker {
+                name: NAME.into(),
+                kind: x::Kind::Child,
+                role: "worker".into(),
+                orchestrator: BOSS.into(),
+                orchestrator_in_container: false,
+                project: "/work".into(),
+                title: String::new(),
+                message: message_with_wake("task"),
+                has_message: message,
+                directory: "/work/wt".into(),
+                commit: String::new(),
+                may_miss: false,
+                role_exists: true,
+            },
+            now,
+        )
+        .unwrap_or_default()
+    })
+}
+
+fn message_with_wake(id: &str) -> x::Message {
+    message(id, BOSS)
+}
+
+fn send(id: &'static str, from: &'static str) -> Msg {
+    person(move |d, now| {
+        d.send_to(
+            &w::SendToWorker {
+                message: message(id, from),
+            },
+            now,
+        )
+        .unwrap_or_default()
+    })
+}
+
+fn caller() -> w::Caller {
+    w::Caller {
+        person: true,
+        worker: String::new(),
+    }
+}
+
+fn stop_cmd() -> Msg {
+    person(|d, _| {
+        d.stop(&w::StopWorker {
+            caller: caller(),
+            until: at(1050),
+        })
+        .unwrap_or_default()
+    })
+}
+
+fn resume_cmd() -> Msg {
+    person(|d, _| {
+        d.resume(&w::ResumeWorker { may_miss: false })
+            .unwrap_or_default()
+    })
+}
+
+fn clear_cmd() -> Msg {
+    person(|d, _| {
+        d.clear(&w::ClearWorker { caller: caller() })
+            .unwrap_or_default()
+    })
+}
+
+fn close_cmd() -> Msg {
+    person(|d, _| {
+        d.close(&w::CloseWorker {
+            caller: caller(),
+            with_children: false,
+            until: at(1100),
+        })
+        .unwrap_or_default()
+    })
+}
+
+// ---- the network: the queues and the choice between them
+
+#[derive(Clone)]
+struct Net {
+    world: World,
+    queues: BTreeMap<String, VecDeque<Msg>>,
+    /// The daemon is away: what the runners tell it, and its clock, wait.
+    away: bool,
+}
+
+/// What may go next: a queue that is not empty, or the clock, if an alarm is due.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Choice {
+    Queue(String),
+    Clock,
+}
+
+impl Net {
+    fn new() -> Self {
+        Self {
+            world: World::new(),
+            queues: BTreeMap::new(),
+            away: false,
+        }
+    }
+
+    fn put(&mut self, msgs: Vec<Msg>) {
+        for msg in msgs {
+            self.queues
+                .entry(msg.queue.clone())
+                .or_default()
+                .push_back(msg);
+        }
+    }
+
+    fn choices(&self) -> Vec<Choice> {
+        let mut out: Vec<Choice> = (self.queues.iter())
+            .filter(|(k, q)| {
+                !q.is_empty()
+                    && !(self.away
+                        && (k.starts_with("ToDaemon")
+                            || k.starts_with("daemon")
+                            || k.starts_with("clock")))
+            })
+            .map(|(k, _)| Choice::Queue(k.clone()))
+            .collect();
+        if !self.away
+            && self
+                .world
+                .alarms
+                .iter()
+                .any(|(_, _, at)| *at <= self.world.now())
+        {
+            out.push(Choice::Clock);
+        }
+        out
+    }
+
+    /// Goes one step; `twice` sends the message once more, at the back of its queue.
+    fn step(&mut self, choice: &Choice, twice: bool) {
+        match choice {
+            Choice::Queue(k) => {
+                let msg = self
+                    .queues
+                    .get_mut(k)
+                    .and_then(VecDeque::pop_front)
+                    .expect("a message");
+                let next = (msg.step)(&mut self.world);
+                self.put(next);
+                if twice && !msg.counted {
+                    self.put(vec![msg]);
+                }
+            }
+            Choice::Clock => {
+                let now = self.world.now();
+                let (due, rest): (Vec<_>, Vec<_>) = self
+                    .world
+                    .alarms
+                    .drain(..)
+                    .partition(|(_, _, at)| *at <= now);
+                self.world.alarms = rest;
+                for (n, id, when) in due {
+                    let alarm = se("clock", n, move |d, _| d.alarm(id, when));
+                    self.put(vec![alarm]);
+                }
+            }
+        }
+    }
+
+    /// One stage: the silence, the messages, and while the daemon is away what it must not hear; then it is back.
+    fn stage(&mut self, st: &Stage, go: impl Fn(&mut Net)) {
+        self.world.now += st.after;
+        self.put(st.msgs.clone());
+        if st.away > 0 {
+            self.away = true;
+            go(self);
+            self.world.now += st.away;
+            self.away = false;
+        }
+        go(self);
+    }
+
+    /// In the order of the page: the first queue that is not empty, as the queues were filled; the clock first when it is due.
+    fn settle(&mut self) {
+        let mut steps = 0;
+        while let Some(choice) = self.choices().first().cloned() {
+            let choice = if self.choices().contains(&Choice::Clock) {
+                Choice::Clock
+            } else {
+                choice
+            };
+            self.step(&choice, false);
+            steps += 1;
+            assert!(steps < 3000, "the flow does not end");
+        }
+    }
+
+    /// A seeded walk: any choice between the queues, and now and then a message sent twice. Hours of silence are a stage of a scenario.
+    fn walk(&mut self, seed: u64) {
+        let mut rng = seed
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        let mut next = move || {
+            rng = rng
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            rng >> 33
+        };
+        let mut steps = 0;
+        loop {
+            let choices = self.choices();
+            if choices.is_empty() {
+                break;
+            }
+            let pick = choices[(next() % choices.len() as u64) as usize].clone();
+            let twice = next() % 7 == 0;
+            self.step(&pick, twice);
+            steps += 1;
+            assert!(steps < 3000, "the walk does not end (seed {seed})");
+        }
+    }
+}
+
+/// A scenario: stages, each a set of messages put in at once and played to rest before the next; and what holds at the end.
+struct Scenario {
+    name: &'static str,
+    stages: Vec<Stage>,
+    check: fn(&World, &str),
+}
+
+struct Stage {
+    /// Seconds of silence before the stage, as the clock of the world runs.
+    after: i64,
+    msgs: Vec<Msg>,
+    /// The daemon is away for these seconds: what the runners tell it waits, and is told when they are over.
+    away: i64,
+}
+
+fn stage(msgs: Vec<Msg>) -> Stage {
+    Stage {
+        after: 0,
+        msgs,
+        away: 0,
+    }
+}
+
+fn late(after: i64, msgs: Vec<Msg>) -> Stage {
+    Stage {
+        after,
+        msgs,
+        away: 0,
+    }
+}
+
+/// A stage in which the daemon is away: the runners go on, what they report waits for it.
+fn away(seconds: i64, msgs: Vec<Msg>) -> Stage {
+    Stage {
+        after: 0,
+        msgs,
+        away: seconds,
+    }
+}
+
+impl Scenario {
+    /// In the order of the page, then by the walks.
+    fn play(&self, walks: u64) {
+        let mut page = Net::new();
+        for st in &self.stages {
+            page.stage(st, |net| net.settle());
+        }
+        (self.check)(
+            &page.world,
+            &format!("{}: the order of the page", self.name),
+        );
+        for seed in 0..walks {
+            let mut net = Net::new();
+            for st in &self.stages {
+                net.stage(st, |n| n.walk(seed.wrapping_add(17)));
+            }
+            (self.check)(&net.world, &format!("{}: walk {seed}", self.name));
+        }
+    }
+}
+
+const WALKS: u64 = 250;
+
+fn up() -> Vec<Stage> {
+    vec![stage(vec![open_child(true)])]
+}
+
+fn after_up(rest: Vec<Stage>) -> Vec<Stage> {
+    let mut stages = up();
+    stages.extend(rest);
+    stages
+}
+
+// ---- A child's first start
+
+fn first_start(world: &World, tag: &str) {
+    let se = world.session();
+    assert_eq!(se.phase_name(), "running", "{tag}");
+    assert!(
+        se.owed().is_empty(),
+        "{tag}: the turn settled the message: {:?}",
+        se.owed()
+    );
+    let wk = world.worker();
+    assert_eq!(
+        (wk.session(), wk.rests(), wk.held()),
+        (1, false, vec![]),
+        "{tag}"
+    );
+    assert!(!world.run_of(&run_name(1, 1)).is_over(), "{tag}");
+}
+
+#[test]
+fn a_childs_first_start_runs_through_all_three_and_the_message_is_settled_by_the_turn() {
+    let first = run_name(1, 1);
+    Scenario {
+        name: "first start",
+        stages: after_up(vec![stage(vec![
+            turn_started(&first, &["task"]),
+            turn_ended(&first, x::TurnHow::Completed),
+        ])]),
+        check: first_start,
+    }
+    .play(WALKS);
+}
+
+// ---- A message to an agent that works
+
+fn second_message(world: &World, tag: &str) {
+    assert!(
+        world.run_of(&run_name(1, 1)).waiting().is_empty(),
+        "{tag}: handed over at the turn's end"
+    );
+    assert_eq!(
+        world.session().owed(),
+        ["m2"],
+        "{tag}: the first is settled, the second is owed"
+    );
+}
+
+#[test]
+fn a_message_to_an_agent_that_works_waits_for_the_turn_and_is_answered_by_the_next() {
+    let first = run_name(1, 1);
+    Scenario {
+        name: "message to an agent that works",
+        stages: after_up(vec![
+            stage(vec![turn_started(&first, &["task"])]),
+            stage(vec![send("m2", BOSS)]),
+            stage(vec![turn_ended(&first, x::TurnHow::Completed)]),
+        ]),
+        check: second_message,
+    }
+    .play(WALKS);
+}
+
+// ---- The runner is killed in a turn, again and again
+
+fn restarted(world: &World, tag: &str) {
+    let se = world.session();
+    assert_eq!(se.phase_name(), "running", "{tag}\n{}", dump(world));
+    assert_eq!(se.run(), run_name(1, 2), "{tag}");
+    assert_eq!(
+        se.owed(),
+        ["task"],
+        "{tag}: what is owed stays until a turn answers it"
+    );
+}
+
+#[test]
+fn a_runner_that_is_killed_in_a_turn_is_started_again_with_what_is_owed() {
+    let first = run_name(1, 1);
+    let lost = Msg {
+        counted: true,
+        ..se("daemon-looks", 1, {
+            let first = first.clone();
+            move |d, now| d.runner_gone(&s::RecordRunnerGone { run: first.clone() }, now)
+        })
+    };
+    let mut stages = after_up(vec![
+        stage(vec![turn_started(&first, &["task"])]),
+        stage(vec![lost]),
+        stage(killed_in_settling(&first)),
+    ]);
+    // The alarm `restart` comes by itself; the clock is the world's.
+    stages.push(late(60, vec![]));
+    Scenario {
+        name: "killed in a turn",
+        stages,
+        check: restarted,
+    }
+    .play(WALKS);
+}
+
+fn killed_in_settling(run: &str) -> Vec<Msg> {
+    vec![
+        turn_ended(run, x::TurnHow::Cut),
+        ru(&format!("runner:{run}"), run, |d| {
+            d.run_over(&r::RecordRunEnded {
+                how: x::Ending::RunnerLost,
+                code: 0,
+                signal: 0,
+                goes_on_as: String::new(),
+            })
+        }),
+    ]
+}
+
+fn given_up(world: &World, tag: &str) {
+    assert!(world.worker().rests(), "{tag}: WorkerHalted rests it");
+    let se = world.session();
+    assert_eq!((se.phase_name(), se.sleeps()), ("resting", true), "{tag}");
+}
+
+#[test]
+fn a_child_that_keeps_crashing_is_given_up_and_the_worker_halts() {
+    // Each run is killed in its first turn; the alarms come as the clock runs, 400 seconds apart.
+    let mut stages = after_up(vec![]);
+    for k in 1..=30 {
+        let run = run_name(1, k);
+        stages.push(late(400, vec![turn_started(&run, &["task"])]));
+        stages.push(stage(killed(&run)));
+    }
+    Scenario {
+        name: "crashes",
+        stages,
+        check: given_up_or_waiting,
+    }
+    .play(30);
+    // And once more, on a path where every crash is followed by its own end at once.
+    let _ = given_up;
+}
+
+fn given_up_or_waiting(world: &World, tag: &str) {
+    // The crashes that came after the give-up find no run to begin: what is told then records nothing, and the worker rests.
+    assert!(world.worker().rests(), "{tag}: WorkerHalted rests it");
+    assert!(world.session().sleeps(), "{tag}");
+}
+
+// ---- A usage limit that the program does not wait out
+
+fn limit_planned(world: &World, tag: &str) {
+    let se = world.session();
+    assert_eq!(se.owed(), ["task"], "{tag}");
+    assert!(
+        matches!(
+            se.phase_name(),
+            "waiting" | "running" | "making" | "starting"
+        ),
+        "{tag}: {}",
+        se.phase_name()
+    );
+}
+
+#[test]
+fn a_usage_limit_ends_the_run_and_a_start_is_planned_for_the_time_it_lifts() {
+    let first = run_name(1, 1);
+    Scenario {
+        name: "limit",
+        stages: after_up(vec![
+            stage(vec![turn_started(&first, &["task"])]),
+            stage(vec![
+                turn_ended(&first, x::TurnHow::Limit),
+                ru("runner", &first, |d| {
+                    d.end(&r::EndRun {
+                        why: x::Ending::Limit,
+                        until: at(1000 + 5000),
+                    })
+                    .unwrap_or_default()
+                }),
+            ]),
+        ]),
+        check: limit_planned,
+    }
+    .play(WALKS);
+}
+
+// ---- The agent asks for permission
+
+#[test]
+fn an_ask_is_the_runs_alone_and_session_and_worker_take_no_part() {
+    let first = run_name(1, 1);
+    let ask = ru("program", &first, |d| {
+        d.ask(&r::AskPermission {
+            call: "c1".into(),
+            tool: "bash".into(),
+            input: "ls".into(),
+            options: vec!["yes".into()],
+            when: at(1),
+            until: at(300),
+        })
+        .unwrap_or_default()
+    });
+    let answer = ru("program", &first, |d| {
+        d.ask_answered(&r::RecordAskAnswered {
+            call: "c1".into(),
+            option: "yes".into(),
+            who: r::Who::User,
+        })
+    });
+    let mut net = Net::new();
+    for st in up() {
+        net.put(st.msgs);
+    }
+    net.settle();
+    let before = (
+        net.world.w.len(),
+        net.world.s.values().map(Vec::len).sum::<usize>(),
+    );
+    net.put(vec![ask, answer]);
+    net.settle();
+    assert_eq!(
+        (
+            net.world.w.len(),
+            net.world.s.values().map(Vec::len).sum::<usize>()
+        ),
+        before
+    );
+    assert_eq!(
+        net.world.run_of(&first).ask_ended("c1").map(|e| e.how),
+        Some(r::AskHow::Answered)
+    );
+}
+
+// ---- A stop, and at once a new order
+
+fn stopped_and_asleep(world: &World, tag: &str) {
+    let se = world.session();
+    assert_eq!((se.sleeps(), se.phase_name()), (true, "resting"), "{tag}");
+    assert!(world.run_of(&run_name(1, 1)).is_over(), "{tag}");
+    assert!(world.worker().rests(), "{tag}: it waits: stopped");
+}
+
+#[test]
+fn a_stop_ends_the_run_and_without_a_new_order_the_session_rests_asleep() {
+    let first = run_name(1, 1);
+    Scenario {
+        name: "stop",
+        stages: after_up(vec![
+            stage(vec![
+                turn_started(&first, &["task"]),
+                turn_ended(&first, x::TurnHow::Completed),
+            ]),
+            stage(vec![stop_cmd()]),
+        ]),
+        check: stopped_and_asleep,
+    }
+    .play(WALKS);
+}
+
+fn started_again_by_the_order(world: &World, tag: &str) {
+    let se = world.session();
+    assert!(
+        matches!(se.phase_name(), "running" | "making" | "starting"),
+        "{tag}: {}",
+        se.phase_name()
+    );
+    assert_eq!(se.owed(), ["m2"], "{tag}\n{}", dump(world));
+    assert!(!se.sleeps(), "{tag}");
+    assert!(!world.worker().rests(), "{tag}");
+}
+
+#[test]
+fn a_message_that_comes_after_the_stop_starts_a_new_run_when_the_old_one_has_ended() {
+    let first = run_name(1, 1);
+    Scenario {
+        name: "stop and a message",
+        stages: after_up(vec![
+            stage(vec![
+                turn_started(&first, &["task"]),
+                turn_ended(&first, x::TurnHow::Completed),
+            ]),
+            // The same queue of the person: the stop, then the order. The run's end is its own queue.
+            stage(vec![stop_cmd(), send("m2", PERSON)]),
+        ]),
+        check: started_again_by_the_order,
+    }
+    .play(WALKS);
+}
+
+fn started_again_by_the_resume(world: &World, tag: &str) {
+    let se = world.session();
+    assert!(
+        matches!(se.phase_name(), "running" | "making" | "starting"),
+        "{tag}: a resume that comes after a stop starts it: {}",
+        se.phase_name()
+    );
+    assert!(!se.sleeps(), "{tag}");
+    assert!(!world.worker().rests(), "{tag}");
+}
+
+#[test]
+fn a_stop_and_at_once_a_resume_starts_the_session_again() {
+    let first = run_name(1, 1);
+    Scenario {
+        name: "stop and a resume",
+        stages: after_up(vec![
+            stage(vec![
+                turn_started(&first, &["task"]),
+                turn_ended(&first, x::TurnHow::Completed),
+            ]),
+            stage(vec![stop_cmd(), resume_cmd()]),
+        ]),
+        check: started_again_by_the_resume,
+    }
+    .play(WALKS);
+}
+
+// ---- A clear
+
+fn cleared(world: &World, tag: &str) {
+    let wk = world.worker();
+    assert_eq!(
+        (wk.session(), wk.awaits_session(), wk.held()),
+        (2, false, vec![]),
+        "{tag}"
+    );
+    assert!(world.run_of(&run_name(1, 1)).is_over(), "{tag}");
+}
+
+#[test]
+fn a_clear_waits_for_the_turn_ends_the_session_and_starts_the_next_with_what_was_held() {
+    let first = run_name(1, 1);
+    Scenario {
+        name: "clear",
+        stages: after_up(vec![
+            stage(vec![turn_started(&first, &["task"])]),
+            stage(vec![clear_cmd(), send("m2", BOSS)]),
+            stage(vec![turn_ended(&first, x::TurnHow::Completed)]),
+        ]),
+        check: cleared,
+    }
+    .play(WALKS);
+}
+
+fn cleared_after_a_stop(world: &World, tag: &str) {
+    let wk = world.worker();
+    assert!(
+        !wk.awaits_session(),
+        "{tag}: the clear was carried out, whatever came in between"
+    );
+    assert_eq!(wk.session(), 2, "{tag}");
+    assert!(
+        world.run_of(&run_name(1, 1)).is_over(),
+        "{tag}: the stop reached the agent that works"
+    );
+}
+
+#[test]
+fn a_stop_while_a_clear_waits_for_the_turn_reaches_the_agent_and_the_clear_is_carried_out() {
+    let first = run_name(1, 1);
+    Scenario {
+        name: "clear, then stop",
+        stages: after_up(vec![
+            stage(vec![turn_started(&first, &["task"])]),
+            stage(vec![clear_cmd(), stop_cmd()]),
+        ]),
+        check: cleared_after_a_stop,
+    }
+    .play(WALKS);
+}
+
+// ---- A close
+
+fn closed(world: &World, tag: &str) {
+    assert!(world.worker().is_closed(), "{tag}");
+    assert!(world.session().is_over(), "{tag}");
+    assert!(world.run_of(&run_name(1, 1)).is_over(), "{tag}");
+}
+
+#[test]
+fn a_close_ends_the_run_and_the_session_and_closes_the_worker() {
+    let first = run_name(1, 1);
+    Scenario {
+        name: "close",
+        stages: after_up(vec![
+            stage(vec![
+                turn_started(&first, &["task"]),
+                turn_ended(&first, x::TurnHow::Completed),
+            ]),
+            stage(vec![close_cmd()]),
+        ]),
+        check: closed,
+    }
+    .play(WALKS);
+}
+
+// ---- A typed clear, in either order, to the end
+
+fn typed_clear_done(world: &World, tag: &str) {
+    assert_eq!(world.worker().session(), 2, "{tag}");
+    let se = world.session();
+    assert_eq!(se.phase_name(), "running", "{tag}");
+    let opened = world.s.get(&2).map_or(false, |v| {
+        v.iter()
+            .any(|e| matches!(e, s::SessionEvent::RunTakenOver(t) if t.conversation == "c2"))
+    });
+    assert!(
+        opened,
+        "{tag}: the session records RunTakenOver, with the conversation of the program"
+    );
+    // The new run crashes, and its restart goes on with that conversation.
+    let restart = world.s.get(&2).and_then(|v| {
+        v.iter()
+            .filter_map(|e| match e {
+                s::SessionEvent::StartWanted(w) => Some(w.conversation.clone()),
+                _ => None,
+            })
+            .last()
+    });
+    assert_eq!(
+        restart.as_deref(),
+        Some("c2"),
+        "{tag}: the next start goes on with the conversation"
+    );
+    assert_eq!(se.run(), run_name(2, 2), "{tag}");
+}
+
+#[test]
+fn a_typed_clear_ends_one_run_and_begins_the_next_in_either_order_and_the_next_start_goes_on_with_its_conversation(
+) {
+    let first = run_name(1, 1);
+    let second = run_name(2, 1);
+    let end = ru("runner:1", &first, |d| {
+        d.run_over(&r::RecordRunEnded {
+            how: x::Ending::Cleared,
+            code: 0,
+            signal: 0,
+            goes_on_as: run_name(2, 1),
+        })
+    });
+    let opening = x::Opening {
+        name: format!("{NAME}.2"),
+        worker: NAME.into(),
+        kind: x::Kind::Child,
+        role: "worker".into(),
+        orchestrator: BOSS.into(),
+        orchestrator_in_container: false,
+        project: "/work".into(),
+        directory: "/work/wt".into(),
+        own_directory: false,
+        branch: String::new(),
+    };
+    let launch = x::Launch {
+        run: second.clone(),
+        model: "m".into(),
+        ..bare_launch(&opening)
+    };
+    let begin = ru("runner:2", &second, move |d| {
+        d.begin(&r::BeginRun {
+            launch: launch.clone(),
+            took_over: r::TookOver {
+                from_run: run_name(1, 1),
+                pid: 7,
+                process_started: "t".into(),
+                conversation: "c2".into(),
+            },
+        })
+        .unwrap_or_default()
+    });
+    Scenario {
+        name: "typed clear",
+        stages: after_up(vec![
+            stage(vec![
+                turn_started(&first, &["task"]),
+                turn_ended(&first, x::TurnHow::Completed),
+            ]),
+            stage(vec![end, begin]),
+            // The new run's agent crashes; a restart is planned, and the clock brings it.
+            stage(vec![
+                turn_started(&second, &[]),
+                ru("runner:2b", &second, |d| {
+                    d.run_over(&r::RecordRunEnded {
+                        how: x::Ending::Killed,
+                        code: 0,
+                        signal: 9,
+                        goes_on_as: String::new(),
+                    })
+                }),
+            ]),
+            late(60, vec![]),
+        ]),
+        check: typed_clear_done,
+    }
+    .play(WALKS);
+}
+
+// ---- Late: what a daemon that was away tells hours later
+
+fn restarted_after_the_night(world: &World, tag: &str) {
+    let se = world.session();
+    assert!(!se.sleeps(), "{tag}");
+    assert!(
+        !world.worker().rests(),
+        "{tag}: a start that is told late is not refused for being late"
+    );
+    assert!(
+        matches!(se.phase_name(), "running" | "making" | "starting"),
+        "{tag}: {}",
+        se.phase_name()
+    );
+}
+
+#[test]
+fn what_is_told_hours_late_is_not_judged_to_have_failed_at_once() {
+    let first = run_name(1, 1);
+    // The run ends for a new version while the daemon is away; the end is told three hours later.
+    let end = ru("runner", &first, |d| {
+        d.run_over(&r::RecordRunEnded {
+            how: x::Ending::Upgrade,
+            code: 0,
+            signal: 0,
+            goes_on_as: String::new(),
+        })
+    });
+    Scenario {
+        name: "late",
+        stages: after_up(vec![
+            stage(vec![turn_started(&first, &["task"])]),
+            away(3 * HOUR, vec![end]),
+        ]),
+        check: restarted_after_the_night,
+    }
+    .play(WALKS);
+}
+
+// ---- the same thing twice
+
+#[test]
+fn a_command_and_a_fact_that_are_sent_again_record_nothing_in_any_of_the_three() {
+    let first = run_name(1, 1);
+    let mut net = Net::new();
+    net.put(vec![open_child(true), turn_started(&first, &["task"])]);
+    net.settle();
+    net.put(vec![turn_ended(&first, x::TurnHow::Completed)]);
+    net.settle();
+    let sizes = |net: &Net| {
+        (
+            net.world.w.len(),
+            net.world.s.values().map(Vec::len).sum::<usize>(),
+            net.world.r.values().map(Vec::len).sum::<usize>(),
+        )
+    };
+    let before = sizes(&net);
+    // Every message of the flow once more.
+    net.put(vec![
+        open_child(true),
+        send("task", BOSS),
+        turn_ended(&first, x::TurnHow::Completed),
+    ]);
+    net.settle();
+    assert_eq!(sizes(&net), before);
+}

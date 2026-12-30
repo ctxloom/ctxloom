@@ -1569,3 +1569,7 @@ pub fn diagnostic_samples() -> Vec<Box<dyn angzarr_embedded::coded_diagnostic::D
 #[cfg(test)]
 #[path = "default_session.test.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "flows.test.rs"]
+mod flows;

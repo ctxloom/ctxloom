@@ -66,7 +66,11 @@ pub enum BoxNetwork {
     /// None at all.
     Nothing,
     /// A closed network that [`crate::ContainerRuntime::make_network`] made, by name.
-    Closed(String),
+    Closed(ClosedNetwork),
+    /// A closed network that keeps the runtime's own address: the part of the wall taken away, for a control.
+    Hole(HoleNetwork),
+    /// A network that leads out: the part of the wall taken away, for a control.
+    Outward(OutwardNetwork),
     /// The runtime's default network: without the wall.
     Default,
 }
@@ -98,15 +102,74 @@ pub struct NetworkMake {
     pub labels: Vec<(String, String)>,
     /// The range that the network has, `a.b.c.d/n`; the runtime's own when none.
     pub subnet: Option<String>,
-    /// A network that leads out, as the runtime's default does: not closed. The wall's options do not apply to it.
-    pub outward: bool,
-    /// With the options that take the runtime's own address away from the network. Without them it is a network that leads nowhere
-    /// and still has the address, which a box can reach: the hole that the options close.
-    pub walled: bool,
+    pub kind: NetworkKind,
+}
+
+/// What a network that is made is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NetworkKind {
+    /// Leads nowhere, and has the options that take the runtime's own address away from it: the wall.
+    Closed,
+    /// Leads nowhere, and keeps the runtime's own address, which a box can reach: the hole that the options close. For the check's control.
+    ClosedWithHole,
+    /// Leads out, as the runtime's default does. No wall's option applies to it.
+    Outward,
+}
+
+/// A network that leads nowhere and has the wall's options, as a box of an agent may be put on it: only a network that was made and
+/// looked at as a closed one gives one, never a request for one and never one that keeps the runtime's own address.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ClosedNetwork(String);
+
+impl ClosedNetwork {
+    /// The network that [`crate::ContainerRuntime::make_network`] made and found to be a closed one.
+    pub fn of(made: &NetworkFacts) -> Option<ClosedNetwork> {
+        (made.kind == Some(NetworkKind::Closed)).then(|| ClosedNetwork(made.name.clone()))
+    }
+
+    pub fn name(&self) -> &str {
+        &self.0
+    }
+}
+
+/// A network that leads nowhere and keeps the runtime's own address, which a box can reach: the check's control. A box of an agent is
+/// never put on it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HoleNetwork(String);
+
+impl HoleNetwork {
+    /// The network that [`crate::ContainerRuntime::make_network`] made and found to be one with the hole.
+    pub fn of(made: &NetworkFacts) -> Option<HoleNetwork> {
+        (made.kind == Some(NetworkKind::ClosedWithHole)).then(|| HoleNetwork(made.name.clone()))
+    }
+
+    pub fn name(&self) -> &str {
+        &self.0
+    }
+}
+
+/// A network that leads out: what the proxy's box is also on, and what a box is put on only to show what the wall stops.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OutwardNetwork(String);
+
+impl OutwardNetwork {
+    /// The network that [`crate::ContainerRuntime::make_network`] made and found to lead out.
+    pub fn of(made: &NetworkFacts) -> Option<OutwardNetwork> {
+        (made.kind == Some(NetworkKind::Outward)).then(|| OutwardNetwork(made.name.clone()))
+    }
+
+    pub fn name(&self) -> &str {
+        &self.0
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NetworkFacts {
+    /// The network's name, as it was made; empty for a network that was only looked at.
+    pub name: String,
+    /// What it was asked to be and the runtime says that it is: set by `make_network` after it looked at what it made, and by nothing
+    /// else. None for a network that was not made here (the runtime's default).
+    pub kind: Option<NetworkKind>,
     /// The address that the runtime has for itself in this network (also where it has taken it away): the first of its range.
     pub gateway: Option<Ipv4Addr>,
     pub subnet: String,
@@ -219,3 +282,7 @@ impl Outcome {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "types.test.rs"]
+mod tests;

@@ -28,6 +28,8 @@ pub struct FakeState {
     /// Containers and networks that carry the label, as another command left them.
     pub leftovers: Vec<Labelled>,
     pub removed: Vec<Labelled>,
+    /// The names of the containers that are not there now: removed, and not made again.
+    pub gone: BTreeSet<String>,
     pub removed_images: Vec<String>,
     /// Every call, in order, as one word: `build`, `run_box`, `make_network`, `remove`, `remove_image`.
     pub calls: Vec<String>,
@@ -48,6 +50,8 @@ pub struct FakeState {
     pub ready: bool,
     /// The names of the boxes that were ended at once.
     pub killed: Vec<String>,
+    /// What a box says when another box runs: (the end of the running box's name, the box that says it, the line it adds to its log).
+    pub said_when_run: Vec<(String, String, String)>,
     /// The ranges that the runtime's networks have.
     pub subnets: Vec<String>,
     /// The words of a refusal to make a network that has a range, one for each make that is to be refused, in order: the way a runtime
@@ -149,11 +153,25 @@ impl ContainerRuntime for FakeRuntime {
         let mut state = self.state();
         state.calls.push("run_box".into());
         state.boxes.push(run.clone());
+        let said: Vec<_> = state
+            .said_when_run
+            .iter()
+            .filter(|(suffix, ..)| run.name.ends_with(suffix.as_str()))
+            .cloned()
+            .collect();
+        for (_, speaker, line) in said {
+            state
+                .logs
+                .entry(speaker)
+                .or_default()
+                .push_str(&format!("{line}\n"));
+        }
         match state.on_box.as_mut() {
             Some(on_box) => on_box(run),
             None => Ok(BoxOutcome {
                 exit: Some(0),
-                stdout: "claude 1.2.3\n".into(),
+                // The version of a program, and the "done" that a box of the check ends with.
+                stdout: "claude 1.2.3\ndone\n".into(),
                 stderr: String::new(),
             }),
         }
@@ -171,11 +189,13 @@ impl ContainerRuntime for FakeRuntime {
             });
         }
         state.networks.push(make.clone());
-        let gateway = match make.walled {
-            true => state.closed_gateway,
-            false => state.open_gateway,
+        let gateway = match make.kind {
+            crate::NetworkKind::Closed => state.closed_gateway,
+            crate::NetworkKind::ClosedWithHole | crate::NetworkKind::Outward => state.open_gateway,
         };
         Ok(NetworkFacts {
+            name: make.name.clone(),
+            kind: Some(make.kind),
             gateway,
             subnet: make.subnet.clone().unwrap_or_else(|| "10.99.0.0/24".into()),
         })
@@ -183,6 +203,8 @@ impl ContainerRuntime for FakeRuntime {
 
     fn default_network(&self) -> Result<NetworkFacts, RuntimeError> {
         Ok(NetworkFacts {
+            name: "default".into(),
+            kind: None,
             gateway: self.state().default_gateway,
             subnet: "10.88.0.0/16".into(),
         })
@@ -191,6 +213,8 @@ impl ContainerRuntime for FakeRuntime {
     fn start_service(&self, service: &ServiceBox) -> Result<(), RuntimeError> {
         let mut state = self.state();
         state.calls.push("start_service".into());
+        // A name that is made again is a box again, whatever one of that name was before.
+        state.gone.remove(&service.name);
         state.services.push(service.clone());
         Ok(())
     }
@@ -207,7 +231,17 @@ impl ContainerRuntime for FakeRuntime {
     }
 
     fn logs(&self, name: &str) -> Result<String, RuntimeError> {
-        Ok(self.state().logs.get(name).cloned().unwrap_or_default())
+        let mut state = self.state();
+        state.calls.push("logs".into());
+        // A box that was removed has no log: the runtime says there is no such box.
+        if state.gone.contains(name) {
+            return Err(RuntimeError::Refused {
+                runtime: self.runtime.name().into(),
+                asked: "read what a box said".into(),
+                last: format!("no such container: {name}"),
+            });
+        }
+        Ok(state.logs.get(name).cloned().unwrap_or_default())
     }
 
     fn kill(&self, name: &str) -> Result<(), RuntimeError> {
@@ -229,6 +263,10 @@ impl ContainerRuntime for FakeRuntime {
         let mut state = self.state();
         state.calls.push("remove".into());
         state.removed.push(thing.clone());
+        if thing.kind == Kind::Container {
+            state.gone.insert(thing.id.clone());
+            state.gone.insert(thing.name.clone());
+        }
         state.leftovers.retain(|left| left != thing);
         Ok(())
     }
@@ -277,6 +315,8 @@ impl Runtimes for FakeRuntimes {
 #[derive(Default)]
 pub struct FakeOwners {
     pub gone: Mutex<BTreeSet<String>>,
+    /// Owners that another data directory made.
+    pub foreign: Mutex<BTreeSet<String>>,
 }
 
 impl Owners for FakeOwners {
@@ -286,6 +326,10 @@ impl Owners for FakeOwners {
 
     fn is_gone(&self, owner: &str) -> bool {
         self.gone.lock().expect("a fake").contains(owner)
+    }
+
+    fn mine(&self, owner: &str) -> bool {
+        !self.foreign.lock().expect("a fake").contains(owner)
     }
 }
 
@@ -376,14 +420,47 @@ impl Releases for FakeReleases {
     }
 }
 
+/// The ids that were recorded, in memory.
+#[derive(Default)]
+pub struct FakeProxyImages {
+    pub ids: Mutex<BTreeMap<(Runtime, String), String>>,
+}
+
+impl crate::ProxyImages for FakeProxyImages {
+    fn record(&self, runtime: Runtime, proxy: &str, id: &str) -> Result<(), RuntimeError> {
+        self.ids
+            .lock()
+            .expect("a fake")
+            .insert((runtime, proxy.to_owned()), id.to_owned());
+        Ok(())
+    }
+
+    fn recorded(&self, runtime: Runtime, proxy: &str) -> Result<Option<String>, RuntimeError> {
+        Ok(self
+            .ids
+            .lock()
+            .expect("a fake")
+            .get(&(runtime, proxy.to_owned()))
+            .cloned())
+    }
+}
+
 /// A record kept in memory, by run.
 #[derive(Default)]
 pub struct FakeRecords {
     pub kept: Mutex<BTreeMap<String, Vec<Connection>>>,
+    /// The record cannot be kept: the disk is full.
+    pub full: Mutex<bool>,
 }
 
 impl ConnectionRecords for FakeRecords {
     fn keep(&self, run: &str, connections: &[Connection]) -> Result<(), RuntimeError> {
+        if *self.full.lock().expect("a fake") {
+            return Err(RuntimeError::Files {
+                path: format!("{run}.jsonl"),
+                ext_err_txt: "no space left on device".into(),
+            });
+        }
         let mut kept = self.kept.lock().expect("a fake");
         let held = kept.entry(run.to_owned()).or_default();
         for connection in connections {
@@ -403,6 +480,10 @@ pub struct FakeBeacons {
 struct FakeBeacon(Arc<Mutex<BTreeSet<String>>>);
 
 impl Beacon for FakeBeacon {
+    fn connected(&self) -> usize {
+        self.0.lock().expect("a fake").len()
+    }
+
     fn port(&self) -> u16 {
         4242
     }

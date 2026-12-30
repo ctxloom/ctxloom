@@ -13,6 +13,11 @@ use sha2::{Digest, Sha256};
 use crate::error::{boxed, AppError, Failure};
 use crate::{leftovers, Containers};
 
+/// The tag of every base image, before its handle.
+const OWN_BASE_PREFIX: &str = "ctxloom-next-base:";
+/// The tag of the base that is made of ctxloom's own text and nothing of a project's: the one that the check's boxes are made from.
+pub const OWN_BASE_TAG: &str = "ctxloom-next-base:own";
+
 /// How long the program may take to say its version.
 const PROBE_WITHIN: Duration = Duration::from_secs(120);
 
@@ -74,6 +79,10 @@ pub struct BuildReport {
     pub images: Vec<BuiltImage>,
     /// What an earlier command left, and was removed.
     pub cleared: usize,
+    /// What another data directory made, left alone.
+    pub left_alone: Vec<String>,
+    /// What stayed because its record could not be kept first.
+    pub kept_back: Vec<String>,
 }
 
 impl Containers {
@@ -86,7 +95,12 @@ impl Containers {
     ) -> Result<BuildReport, Failure> {
         let runtime = self.pick(request.runtime)?;
         let claim = self.owners.claim().map_err(boxed)?;
-        let cleared = leftovers::clear(&*runtime, &*self.owners).map_err(boxed)?;
+        let cleared = leftovers::clear(&*runtime, &*self.owners, &mut |t| {
+            self.keep_before_removal(&*runtime, t)
+        })
+        .map_err(boxed)?;
+        let (left_alone, kept_back, cleared) =
+            (cleared.left_alone, cleared.kept_back, cleared.removed);
         let (source, dev) = self.base_source(request)?;
         let folder = self.project.folder();
         let handle = handle_of(&source, &folder);
@@ -101,6 +115,13 @@ impl Containers {
                 build.tag
             }
         };
+        // The check's boxes, and a start's probe, are made from ctxloom's own base and from no project's: it is there whatever the
+        // images are built on.
+        if handle != "own" {
+            say("Building ctxloom's own base image ...");
+            let own = base_build(request, None, &folder, "own", version);
+            runtime.build(&own, log).map_err(boxed)?;
+        }
         let mut images = Vec::new();
         for program in &request.programs {
             say(&format!(
@@ -138,6 +159,8 @@ impl Containers {
             base: source,
             images,
             cleared,
+            left_alone,
+            kept_back,
         })
     }
 
@@ -211,7 +234,7 @@ fn base_build(
         (LABEL_IMAGE.to_owned(), "base".to_owned()),
         (LABEL_VERSION.to_owned(), version.to_owned()),
     ];
-    let tag = format!("ctxloom-next-base:{handle}");
+    let tag = format!("{OWN_BASE_PREFIX}{handle}");
     match dev.map(|d| &d.base) {
         Some(Base::Dockerfile {
             file,

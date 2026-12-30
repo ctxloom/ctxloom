@@ -92,3 +92,55 @@ fn every_range_of_a_docker_or_a_podman_network_is_read_and_a_range_of_ipv6_is_le
     assert_eq!(subnets(podman).unwrap(), vec!["10.89.0.0/24"]);
     assert!(subnets("nonsense").is_err());
 }
+
+mod made {
+    use container_ports::{NetworkKind, Runtime};
+
+    use super::super::{env_names, env_refused, network_is};
+
+    const DOCKER_CLOSED: &str = r#"[{"Internal": true, "Options": {"com.docker.network.bridge.gateway_mode_ipv4": "isolated"}}]"#;
+    const DOCKER_IGNORED: &str = r#"[{"Internal": true, "Options": {}}]"#;
+    const DOCKER_OUT: &str = r#"[{"Internal": false, "Options": {}}]"#;
+    const PODMAN_CLOSED: &str = r#"[{"internal": true, "dns_enabled": false}]"#;
+    const PODMAN_DNS: &str = r#"[{"internal": true, "dns_enabled": true}]"#;
+    const PODMAN_OUT: &str = r#"[{"internal": false, "dns_enabled": true}]"#;
+
+    #[test]
+    fn a_closed_network_is_what_was_asked_only_if_it_is_internal_and_the_options_are_in_force() {
+        assert!(network_is(Runtime::Docker, NetworkKind::Closed, DOCKER_CLOSED).is_ok());
+        assert!(network_is(Runtime::Podman, NetworkKind::Closed, PODMAN_CLOSED).is_ok());
+        // An option that the runtime passed over without a word.
+        assert!(network_is(Runtime::Docker, NetworkKind::Closed, DOCKER_IGNORED).is_err());
+        assert!(network_is(Runtime::Podman, NetworkKind::Closed, PODMAN_DNS).is_err());
+        // One that leads out is no closed one.
+        assert!(network_is(Runtime::Docker, NetworkKind::Closed, DOCKER_OUT).is_err());
+        assert!(network_is(Runtime::Podman, NetworkKind::Closed, PODMAN_OUT).is_err());
+    }
+
+    #[test]
+    fn the_control_with_the_hole_is_internal_without_the_options_and_the_outward_one_is_not_internal(
+    ) {
+        assert!(network_is(Runtime::Docker, NetworkKind::ClosedWithHole, DOCKER_IGNORED).is_ok());
+        assert!(network_is(Runtime::Podman, NetworkKind::ClosedWithHole, PODMAN_DNS).is_ok());
+        assert!(network_is(Runtime::Docker, NetworkKind::ClosedWithHole, DOCKER_OUT).is_err());
+        assert!(network_is(Runtime::Docker, NetworkKind::Outward, DOCKER_OUT).is_ok());
+        assert!(network_is(Runtime::Podman, NetworkKind::Outward, PODMAN_OUT).is_ok());
+        assert!(network_is(Runtime::Docker, NetworkKind::Outward, DOCKER_CLOSED).is_err());
+        // A runtime that does not say is not taken for yes.
+        assert!(network_is(Runtime::Docker, NetworkKind::Outward, "[{}]").is_err());
+    }
+
+    #[test]
+    fn a_box_may_have_what_a_runtime_and_an_image_put_in_and_no_variable_that_names_a_proxy() {
+        let names = env_names(r#"["PATH=/bin","HTTP_PROXY=http://x","https_proxy=y","container=podman","LD_PRELOAD=/x"]"#).unwrap();
+        assert_eq!(
+            env_refused(&names),
+            vec!["HTTP_PROXY", "https_proxy", "LD_PRELOAD"]
+        );
+        assert!(env_refused(&env_names("null").unwrap()).is_empty());
+        assert!(env_refused(
+            &env_names(r#"["PATH=/bin","HOSTNAME=a","HOME=/","TERM=xterm"]"#).unwrap()
+        )
+        .is_empty());
+    }
+}

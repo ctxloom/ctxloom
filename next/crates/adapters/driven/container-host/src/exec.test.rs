@@ -111,3 +111,16 @@ fn the_last_words_are_cut_from_the_front_at_a_character() {
     assert_eq!(last_lines("", "from stdout"), "from stdout");
     assert_eq!(last_lines("  \n", "stdout"), "stdout");
 }
+
+#[test]
+fn what_is_said_beyond_what_a_call_keeps_is_marked_as_cut() {
+    let program = program("head -c 70000000 /dev/zero | tr '\\0' 'x'", &[]);
+    let ran = program
+        .run(&[], Duration::from_secs(120), "read a log")
+        .unwrap();
+    assert!(ran.truncated);
+    let small = self::program("echo hi", &[])
+        .run(&[], Duration::from_secs(30), "x")
+        .unwrap();
+    assert!(!small.truncated);
+}

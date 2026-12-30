@@ -241,7 +241,8 @@ read -r -t {ANSWER_WITHIN_S} line <&3; case \"$line\" in *' 200'*) echo \"{prefi
             script.push_str("wait; ");
         }
     }
-    script.push_str("wait; true");
+    // What a box that failed to run does not say: that it came to the end.
+    script.push_str("wait; echo done");
     vec!["bash".to_owned(), "-c".to_owned(), script]
 }
 

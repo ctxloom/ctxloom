@@ -134,7 +134,8 @@ pub fn command(prefix: &str, attempts: &[Attempt], port: u16, each_within_s: u32
             attempt.target.said(),
         ));
     }
-    script.push_str("true");
+    // Said last: a box that ended without it did not get to the end of its attempts, and its silence is no refusal.
+    script.push_str("echo done");
     vec!["sh".to_owned(), "-c".to_owned(), script]
 }
 

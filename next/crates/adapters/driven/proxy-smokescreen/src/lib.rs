@@ -9,6 +9,8 @@ use container_ports::{
     ArchiveMember, Connection, Limits, Outcome, PlanFile, ProxyAdapter, ProxyError, ProxyNeeds,
     ProxyPlan, ReleasePin, Sites, Weakening,
 };
+use std::collections::HashMap;
+
 use serde_json::{json, Value};
 
 /// The name that a setting gives it.
@@ -19,6 +21,16 @@ const VERSION: &str = "1.0.1";
 const INSIDE: &str = "/etc/smokescreen";
 /// The program's own option for a control run, where the private ranges are allowed. Never in a plan that is not that.
 const ALLOW_PRIVATE: &str = "--unsafe-allow-private-ranges";
+
+/// How many tunnels may be open at once: 256, and in the attack suite's control none that a run could reach.
+fn tunnel_limit(weakened: Option<Weakening>) -> u32 {
+    #[cfg(feature = "test-support")]
+    if weakened == Some(Weakening::NoTunnelLimit) {
+        return 100_000;
+    }
+    let _ = weakened;
+    256
+}
 
 /// The adapter.
 pub struct Smokescreen;
@@ -37,7 +49,7 @@ impl Smokescreen {
             "read_header_timeout": "10s",
             "connect_timeout": "10s",
             "dns_timeout": "5s",
-            "max_concurrent_connect_tunnels": if weakened == Some(Weakening::NoTunnelLimit) { 100_000 } else { 256 },
+            "max_concurrent_connect_tunnels": tunnel_limit(weakened),
             "transport_max_idle_conns": 32,
             "acl_file": format!("{INSIDE}/acl.yaml"),
         });
@@ -143,6 +155,8 @@ impl ProxyAdapter for Smokescreen {
 
     fn connections(&self, log: &str) -> Vec<Connection> {
         let mut kept: Vec<Connection> = Vec::new();
+        // Where each id is, so that a log of a hundred thousand lines is not searched a hundred thousand times each.
+        let mut at: HashMap<String, usize> = HashMap::new();
         for line in log.lines() {
             let Ok(value) = serde_json::from_str::<Value>(line.trim()) else {
                 continue;
@@ -153,23 +167,28 @@ impl ProxyAdapter for Smokescreen {
             match value.get("msg").and_then(Value::as_str) {
                 Some("CANONICAL-PROXY-DECISION") => {
                     let connection = decided(id, &value);
-                    match kept.iter_mut().find(|c| c.id == id) {
-                        Some(known) => {
-                            *known = Connection {
+                    match at.get(id) {
+                        Some(&index) => {
+                            let known = &kept[index];
+                            kept[index] = Connection {
                                 end: known.end.clone(),
                                 peer_address: known.peer_address.clone(),
                                 bytes_in: known.bytes_in,
                                 bytes_out: known.bytes_out,
                                 ..connection
-                            }
+                            };
                         }
-                        None => kept.push(connection),
+                        None => {
+                            at.insert(id.to_owned(), kept.len());
+                            kept.push(connection);
+                        }
                     }
                 }
                 Some("CANONICAL-PROXY-CN-CLOSE") => {
-                    let index = match kept.iter().position(|c| c.id == id) {
-                        Some(index) => index,
+                    let index = match at.get(id) {
+                        Some(&index) => index,
                         None => {
+                            at.insert(id.to_owned(), kept.len());
                             kept.push(decided(id, &value));
                             kept.len() - 1
                         }
@@ -207,7 +226,7 @@ fn decided(id: &str, line: &Value) -> Connection {
     };
     Connection {
         id: id.to_owned(),
-        server_address,
+        server_address: cut(server_address),
         server_port,
         peer_address: None,
         transport: "tcp",
@@ -241,6 +260,18 @@ fn closed(connection: &mut Connection, line: &Value) {
             failure_type(error)
         });
     }
+}
+
+/// How long a name is kept: the longest that a name of the internet can be.
+const LONGEST_NAME: usize = 253;
+
+/// A name as long as it is, or cut where it passes what a name can be, with a mark that says so.
+fn cut(name: String) -> String {
+    if name.len() <= LONGEST_NAME {
+        return name;
+    }
+    let end = name.floor_char_boundary(LONGEST_NAME);
+    format!("{}[cut]", &name[..end])
 }
 
 /// `host:port`, `[v6]:port` or a bare host.

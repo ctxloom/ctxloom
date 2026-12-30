@@ -27,9 +27,13 @@ fn said(w: &World) -> Result<(Option<i32>, String), crate::reasons::Failure> {
 
 fn the_wall_holds(w: &mut World) -> Check {
     let (code, said) = said(w)?;
-    expect(code == Some(0) && said.contains("holds the wall"), || {
-        format!("the check did not say that the wall holds (code {code:?}): {said}")
-    })?;
+    // The wall holds; where the way out has not been tried (no proxy image yet) the command does not say yes as a whole and exits not 0,
+    // and says what to run: that is no wall that does not hold.
+    let way_unknown = said.contains("way out: not tried");
+    expect(
+        said.contains("holds the wall") && (code == Some(0) || way_unknown),
+        || format!("the check did not say that the wall holds (code {code:?}): {said}"),
+    )?;
     // How many attempts were refused: a number, of a number that is more than none.
     let refused = said
         .split_whitespace()

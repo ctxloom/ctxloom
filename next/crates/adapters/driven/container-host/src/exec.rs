@@ -30,6 +30,8 @@ pub struct Ran {
     pub code: Option<i32>,
     pub stdout: String,
     pub stderr: String,
+    /// More was said than a call keeps; the first part is here and the rest was cut.
+    pub truncated: bool,
 }
 
 /// One runtime's program, and what it is run with.
@@ -74,6 +76,7 @@ impl Program {
             code: status.code(),
             stdout: String::from_utf8_lossy(&outcome.stdout).into_owned(),
             stderr: String::from_utf8_lossy(&outcome.stderr).into_owned(),
+            truncated: outcome.truncated,
         })
     }
 

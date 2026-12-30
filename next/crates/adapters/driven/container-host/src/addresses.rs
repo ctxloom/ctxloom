@@ -24,12 +24,18 @@ impl HostAddresses {
 
 impl MachineAddresses for HostAddresses {
     fn routes(&self) -> Result<Vec<String>, RuntimeError> {
-        // Where there is no such file (not a Linux), there is no route to read, and none is left out.
-        Ok(self
-            .fs
-            .read_to_string(Path::new(ROUTES))
-            .map(|text| routes::ranges(&text))
-            .unwrap_or_default())
+        // Where there is no such file and this is not a Linux, there is no route to read, and none is left out. On a Linux the file is
+        // always there: a table that cannot be read is not "no routes", for a range that is left out may be a network that is in use.
+        match self.fs.read_to_string(Path::new(ROUTES)) {
+            Ok(text) => Ok(routes::ranges(&text)),
+            Err(e) if !cfg!(target_os = "linux") && e.kind() == std::io::ErrorKind::NotFound => {
+                Ok(Vec::new())
+            }
+            Err(e) => Err(RuntimeError::Machine {
+                what: "read the routes of the machine".to_owned(),
+                ext_err_txt: e.to_string(),
+            }),
+        }
     }
 
     fn ipv4(&self) -> Result<Vec<Ipv4Addr>, RuntimeError> {

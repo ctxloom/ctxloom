@@ -235,9 +235,14 @@ fn a_dev_container_that_names_an_image_has_that_image_for_a_base_without_a_build
         }
     );
     let builds = podman(&rig).state().builds.clone();
-    assert_eq!(builds.len(), 2, "a layer for each program, no base");
     assert_eq!(
-        builds[0].args,
+        builds.len(),
+        3,
+        "ctxloom's own base, which the check goes by, and a layer for each program; no base of the project's"
+    );
+    assert_eq!(builds[0].tag, OWN_BASE_TAG);
+    assert_eq!(
+        builds[1].args,
         vec![("BASE_IMAGE".to_owned(), "acme/dev:3".to_owned())]
     );
 }
@@ -392,4 +397,25 @@ fn a_build_that_the_runtime_refuses_says_what_the_runtime_said() {
     podman(&rig).state().refuse_build = Some("short-name resolution enforced".into());
     let failure = built(&rig, &request()).0.expect_err("refused");
     assert_eq!(failure.code(), "container-ports-refused");
+}
+
+#[test]
+fn a_trusted_dev_container_does_not_leave_the_check_without_ctxloom_s_own_base() {
+    // The check's boxes are made from `ctxloom-next-base:own` and from nothing else: a build for a project must make it too.
+    for text in [
+        r#"{"build": {"dockerfile": "Dockerfile", "context": ".."}}"#,
+        r#"{"image": "acme/dev:3"}"#,
+    ] {
+        let rig = rig(FakeRuntimes::podman(), Some(text), true);
+        built(&rig, &request()).0.unwrap();
+        let builds = podman(&rig).state().builds.clone();
+        let own: Vec<_> = builds.iter().filter(|b| b.tag == OWN_BASE_TAG).collect();
+        assert_eq!(own.len(), 1, "{text}: {builds:?}");
+        assert_eq!(
+            own[0].containerfile,
+            Containerfile::Text("FROM scratch\n# ctxloom's own\n".into()),
+            "ctxloom's own text, none of the project's"
+        );
+        assert!(own[0].args.is_empty());
+    }
 }

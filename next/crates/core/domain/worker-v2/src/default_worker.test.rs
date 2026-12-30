@@ -263,12 +263,14 @@ fn open_cmd(kind: Kind, directory: &str, with_message: bool) -> OpenWorker {
 
 fn send_cmd(id: &str, from: &str) -> SendToWorker {
     SendToWorker {
+        name: NAME.to_owned(),
         message: msg(id, from),
     }
 }
 
 fn close_cmd(caller: Caller, with_children: bool) -> CloseWorker {
     CloseWorker {
+        name: NAME.to_owned(),
         caller,
         with_children,
         until: at(100),
@@ -1533,6 +1535,9 @@ fn the_end_of_the_present_session_wants_the_next_with_what_was_held_and_never_ha
         (s.number, s.starts, s.messages.len(), s.title.as_str()),
         (2, Starts::WithMessage, 2, "")
     );
+    // The one that was never handed to the session is older than the one that came after it.
+    let ids: Vec<_> = s.messages.iter().map(|m| m.id.as_str()).collect();
+    assert_eq!(ids, ["never", "held"]);
     assert_eq!(s.opening.name, "brisk-copper-moth.2");
     let after = w(then(given, events));
     assert_eq!(

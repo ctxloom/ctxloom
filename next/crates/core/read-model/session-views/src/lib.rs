@@ -57,7 +57,8 @@ pub(crate) enum Patch<'a> {
         orchestrator: &'a str,
         title: &'a str,
     },
-    Session(u32),
+    /// A session of the worker is wanted, and what its state is by then: it starts (running), rests, or sleeps (stopped).
+    Session(u32, &'static str),
     State(&'a str, &'a str),
     Waits(u32),
     Waiting,
@@ -216,9 +217,9 @@ impl Views {
                 "UPDATE new_workers SET role = ?3, kind = ?4, orchestrator = ?5, title = ?6, seq = ?2 WHERE name = ?1 AND seq < ?2",
                 role.to_owned(), kind.to_owned(), orchestrator.to_owned(), title.to_owned(),
             ),
-            Patch::Session(n) => (
-                "UPDATE new_workers SET session = CAST(?3 AS INTEGER), seq = ?2 WHERE name = ?1 AND seq < ?2",
-                n.to_string(), String::new(), String::new(), String::new(),
+            Patch::Session(n, state) => (
+                "UPDATE new_workers SET session = CAST(?3 AS INTEGER), state = ?4, seq = ?2 WHERE name = ?1 AND seq < ?2",
+                n.to_string(), (*state).to_owned(), String::new(), String::new(),
             ),
             Patch::State(state, why) => (
                 "UPDATE new_workers SET state = ?3, why = ?4, seq = ?2 WHERE name = ?1 AND seq < ?2",

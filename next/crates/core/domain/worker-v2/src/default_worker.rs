@@ -1034,8 +1034,9 @@ impl DefaultWorker {
             }
             return tx.done();
         }
-        let mut messages = self.held.clone();
-        for m in &f.never_handed {
+        // What the session never handed was taken before what has been held since: it goes first.
+        let mut messages = f.never_handed.clone();
+        for m in &self.held {
             if !messages.iter().any(|h| h.id == m.id) {
                 messages.push(m.clone());
             }
@@ -1052,11 +1053,7 @@ impl DefaultWorker {
             let wanted = self.session_wanted(next, starts, &f.run_goes_on, messages);
             tx.push(wanted);
         } else if f.run_goes_on.is_empty() {
-            for m in &f.never_handed {
-                if !tx.state.held.iter().any(|h| h.id == m.id) {
-                    tx.state.held.push(m.clone());
-                }
-            }
+            tx.state.held = messages.clone();
             let closed = tx.state.worker_closed();
             tx.push(closed);
         } else {

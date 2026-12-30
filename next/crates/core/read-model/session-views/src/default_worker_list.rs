@@ -116,7 +116,14 @@ impl WorkerList for DefaultWorkerList {
         ctx: &ProjectionContext,
     ) -> Result<(), Bug> {
         let worker = e.opening.worker.clone();
-        self.worker(&worker, ctx, Patch::Session(e.number)).await
+        // What the worker is by this: one that starts is running, one that rests rests, one that sleeps has been stopped.
+        let state = match e.starts {
+            worker_v2::domain::Starts::Rests => "resting",
+            worker_v2::domain::Starts::Sleeps => "stopped",
+            _ => "running",
+        };
+        self.worker(&worker, ctx, Patch::Session(e.number, state))
+            .await
     }
 
     async fn message_accepted(

@@ -3,13 +3,12 @@
 //! records; the fold is the one place where the state changes. No clock, no thread, no I/O.
 
 use std::collections::{BTreeSet, VecDeque};
-use std::time::Duration;
 
 use angzarr_embedded::Timestamp;
 use words_v2::domain::{Kind, Message, Opening, RefusedWhy, Setup, Urgency};
 
 use crate::domain::*;
-use words_v2::{apply_by_fold, emits};
+use words_v2::{apply_by_fold, emits, plus};
 
 /// The name that a message has when a person sent it.
 pub const PERSON: &str = "person";
@@ -79,11 +78,6 @@ pub struct DefaultWorker {
     start_at_once: bool,
 }
 
-fn plus(at: Timestamp, seconds: u64) -> Timestamp {
-    at.checked_add(Duration::from_secs(seconds))
-        .unwrap_or(Timestamp::MAX)
-}
-
 /// Whether `file` lies inside `directory`, by its words: no way up (`..`) and the directory as its beginning.
 fn inside(directory: &str, file: &str) -> bool {
     let path = std::path::Path::new(file);
@@ -93,25 +87,9 @@ fn inside(directory: &str, file: &str) -> bool {
     !directory.is_empty() && !up && path.starts_with(directory)
 }
 
-struct Tx {
-    state: DefaultWorker,
-    events: Vec<WorkerEvent>,
-}
+words_v2::tx!(DefaultWorker, WorkerEvent);
 
 impl Tx {
-    fn new(state: &DefaultWorker) -> Self {
-        Self {
-            state: state.clone(),
-            events: Vec::new(),
-        }
-    }
-
-    fn push(&mut self, event: impl Into<WorkerEvent>) {
-        let event = event.into();
-        self.state.fold(&event);
-        self.events.push(event);
-    }
-
     /// What was held goes to the session, when nothing holds it any more.
     fn release(&mut self) {
         let session = self.state.target_session();
@@ -150,10 +128,6 @@ impl Tx {
             let closed = self.state.worker_closed();
             self.push(closed);
         }
-    }
-
-    fn done(self) -> Vec<WorkerEvent> {
-        self.events
     }
 }
 

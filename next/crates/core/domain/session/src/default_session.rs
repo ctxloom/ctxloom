@@ -10,7 +10,7 @@ use words_v2::domain::{
 };
 
 use crate::domain::*;
-use words_v2::{apply_by_fold, emits};
+use words_v2::{apply_by_fold, emits, plus};
 
 /// The most messages that a session holds owed at once; one more is refused as too much waiting. `[inferred]`
 pub const MAX_OWED: usize = 1000;
@@ -114,11 +114,6 @@ pub struct DefaultSession {
     upgrades: u32,
 }
 
-fn plus(at: Timestamp, seconds: u32) -> Timestamp {
-    at.checked_add(Duration::from_secs(u64::from(seconds)))
-        .unwrap_or(Timestamp::MAX)
-}
-
 fn run_number(run: &str) -> u32 {
     run.rsplit('.')
         .next()
@@ -141,30 +136,7 @@ fn counts(cause: Cause) -> bool {
     )
 }
 
-/// The decision and the state it is working on, so that a step sees what the steps before it recorded.
-struct Tx {
-    state: DefaultSession,
-    events: Vec<SessionEvent>,
-}
-
-impl Tx {
-    fn new(state: &DefaultSession) -> Self {
-        Self {
-            state: state.clone(),
-            events: Vec::new(),
-        }
-    }
-
-    fn push(&mut self, event: impl Into<SessionEvent>) {
-        let event = event.into();
-        self.state.fold(&event);
-        self.events.push(event);
-    }
-
-    fn done(self) -> Vec<SessionEvent> {
-        self.events
-    }
-}
+words_v2::tx!(DefaultSession, SessionEvent);
 
 impl DefaultSession {
     /// The session's state after `events`, in order.

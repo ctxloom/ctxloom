@@ -38,3 +38,45 @@ macro_rules! apply_by_fold {
         )+
     };
 }
+
+/// The decision and the state it is working on, so that a step sees what the steps before it recorded: `Tx` of one aggregate, made
+/// from its state and its event. The aggregate adds its own steps in `impl Tx` blocks of its own.
+#[macro_export]
+macro_rules! tx {
+    ($state:ident, $event:ident) => {
+        /// The decision and the state it is working on, so that a step sees what the steps before it recorded.
+        struct Tx {
+            state: $state,
+            events: Vec<$event>,
+        }
+
+        impl Tx {
+            fn new(state: &$state) -> Self {
+                Self {
+                    state: state.clone(),
+                    events: Vec::new(),
+                }
+            }
+
+            fn push(&mut self, event: impl Into<$event>) {
+                let event = event.into();
+                self.state.fold(&event);
+                self.events.push(event);
+            }
+
+            fn done(self) -> Vec<$event> {
+                self.events
+            }
+        }
+    };
+}
+
+/// A moment, so many seconds later.
+#[must_use]
+pub fn plus(
+    at: angzarr_embedded::Timestamp,
+    seconds: impl Into<u64>,
+) -> angzarr_embedded::Timestamp {
+    at.checked_add(std::time::Duration::from_secs(seconds.into()))
+        .unwrap_or(angzarr_embedded::Timestamp::MAX)
+}

@@ -77,26 +77,9 @@ fn rank(urgency: Urgency) -> u8 {
     }
 }
 
-/// The decision and the state it is working on, so that a step sees what the steps before it recorded.
-struct Tx {
-    state: DefaultRun,
-    events: Vec<RunEvent>,
-}
+words_v2::tx!(DefaultRun, RunEvent);
 
 impl Tx {
-    fn new(state: &DefaultRun) -> Self {
-        Self {
-            state: state.clone(),
-            events: Vec::new(),
-        }
-    }
-
-    fn push(&mut self, event: impl Into<RunEvent>) {
-        let event = event.into();
-        self.state.fold(&event);
-        self.events.push(event);
-    }
-
     /// Hands over what goes next, if anything can go.
     fn hand_over(&mut self, call: &str) {
         if let Some(item) = self.state.pick() {
@@ -138,10 +121,6 @@ impl Tx {
                 .unwrap_or(Ending::Exited);
             self.push(EndBegun { why });
         }
-    }
-
-    fn done(self) -> Vec<RunEvent> {
-        self.events
     }
 }
 

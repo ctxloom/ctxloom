@@ -76,6 +76,8 @@ uuid.workspace = true
 words.workspace = true
 
 [dev-dependencies]
+angzarr-coordinator.workspace = true
+angzarr-embedded-serve.workspace = true
 next-acceptance = { path = "../next-acceptance" }
 local-dial.workspace = true
 local-record.workspace = true

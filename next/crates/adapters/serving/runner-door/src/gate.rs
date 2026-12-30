@@ -2,7 +2,7 @@
 //! bearer and asks [`RunGate`]. Both ask [`RunKeys::identify`], so a key that opens the one opens the other as the same run.
 
 use angzarr_coordinator::{
-    Allowlist, Arrival, Credential, Gate, Principal, ReadOp, Unauthenticated,
+    Allowlist, Arrival, BodyKind, Credential, Gate, Principal, ReadOp, Unauthenticated,
 };
 use angzarr_embedded::v1::Cover;
 use angzarr_embedded::BoxFuture;
@@ -28,8 +28,33 @@ impl BearerVerifier for RunVerifier {
     }
 }
 
-/// angzarr's judgement of the same bearer: the principal is the run's caller; it reads and follows the record of its own worker
-/// and no other stream.
+/// The type of each fact that a runner reports to its worker, and no other: what its run's policy sends, and the fact by which the runner
+/// says that it lives. Made from the messages themselves, so that a fact that is renamed is renamed here.
+fn reported() -> Vec<String> {
+    use angzarr_embedded::markup::DomainMessage;
+    use worker::domain::{
+        RecordAgentStarted, RecordAskEnded, RecordAsked, RecordClearTaken, RecordHandedOver,
+        RecordLimitWaiting, RecordRunEnded, RecordRunnerConnected, RecordStopTaken, RecordTurnDone,
+    };
+    fn url<M: DomainMessage>() -> String {
+        <M::Wire as prost::Name>::type_url()
+    }
+    vec![
+        url::<RecordRunnerConnected>(),
+        url::<RecordAgentStarted>(),
+        url::<RecordHandedOver>(),
+        url::<RecordAsked>(),
+        url::<RecordAskEnded>(),
+        url::<RecordLimitWaiting>(),
+        url::<RecordStopTaken>(),
+        url::<RecordClearTaken>(),
+        url::<RecordTurnDone>(),
+        url::<RecordRunEnded>(),
+    ]
+}
+
+/// angzarr's judgement of the same bearer: the principal is the run's caller; it reads and follows the record of its own worker, and
+/// records the facts that a runner reports into it. It sends no command, no other fact, and nothing into another stream.
 pub struct RunGate(pub RunKeys);
 
 impl Gate for RunGate {
@@ -46,9 +71,12 @@ impl Gate for RunGate {
         Box::pin(std::future::ready(match caller {
             Some(caller) => Ok(Principal::new(
                 caller,
-                Allowlist::none()
-                    .read(ReadOp::Events)
-                    .read(ReadOp::Subscribe),
+                reported().into_iter().fold(
+                    Allowlist::none()
+                        .read(ReadOp::Events)
+                        .read(ReadOp::Subscribe),
+                    |list, url| list.send(BodyKind::Fact, url),
+                ),
             )),
             None => Err(Unauthenticated),
         }))

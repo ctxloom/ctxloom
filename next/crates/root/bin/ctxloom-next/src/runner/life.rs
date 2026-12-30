@@ -563,7 +563,7 @@ async fn settle_earlier(
         names.add(args.worker.clone(), earlier.clone());
         let parts = Parts {
             held_retry: store::held_retry(),
-            nats,
+            reports: reports_of(host, args),
             names: Arc::clone(names),
             handling: None,
             alert: store::stderr_alert(),
@@ -1442,7 +1442,7 @@ async fn open_own(
     }
     let parts = Parts {
         held_retry: store::held_retry(),
-        nats,
+        reports: reports_of(host, args),
         names: Arc::clone(names),
         handling: Some(Arc::clone(handling)),
         alert: store::stderr_alert(),
@@ -1466,6 +1466,15 @@ async fn open_own(
         fire,
         receiving,
     })
+}
+
+/// The runner's way to its worker: the coordinator over the runners' door, found by the record of this run.
+fn reports_of(host: &Host<'_>, args: &Args) -> runner_wire_grpc::GrpcReports {
+    runner_wire_grpc::GrpcReports::new(
+        Arc::clone(&host.fs),
+        host.places.run_door(args.run.as_str()),
+        args.worker.to_string(),
+    )
 }
 
 async fn go(args: Args, host: Host<'_>) -> Result<Ended, Failure> {

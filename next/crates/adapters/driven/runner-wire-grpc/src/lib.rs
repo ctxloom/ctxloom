@@ -1,66 +1,48 @@
-//! The runner's end of the runners' door: its questions to the daemon over gRPC, as the one worker its run's key names.
+//! The runner's end of the runners' door: its questions to the daemon over gRPC, as the one worker its run's key names, and the facts of
+//! its reports through angzarr's `Record` on the same door.
 //!
 //! - **The record is read anew for each attempt** (`runner_wire::DoorRecord`, a file the daemon writes for each run that lives). A daemon
 //!   that was started again has another port, another certificate and, for a run that lives, the same key: the record holds the new
 //!   ones, so a runner that asks again finds it. A channel is kept while the record stays as it was, and made again when it changes or
 //!   breaks.
 //! - **Nothing is given up.** A daemon that is away, a record that is not there yet, a key that is refused (the record is older than
-//!   the daemon's) are all [`AskError`]s of the kind that the asker repeats under the same call id.
+//!   the daemon's) are all of the kind that the asker repeats ([`AskError`]; for a report, a failure angzarr holds and tries again).
 //! - **A call is bounded** by `within` (half a minute unless set), and says [`AskError::NoAnswer`] then; a late answer is dropped.
 //! - **The key is never shown**: not in an error, a log or a `Debug`.
 
+mod link;
+mod reports;
+
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 use std::time::Duration;
 
 use file_system::Fs;
 use futures::future::BoxFuture;
-use local_dial::{pinned_channel, BearerInterceptor};
-use local_record::Keepalive;
+use local_dial::BearerInterceptor;
 use runner_wire::wire::runner_door_client::RunnerDoorClient;
 use runner_wire::wire::{self, request::Ask};
 use runner_wire::{
-    expect, outcome_of, request, AskError, DoorRecord, RunnerAsks, ToStart, ANSWER_WITHIN,
-    MAX_MESSAGE,
+    expect, outcome_of, request, AskError, RunnerAsks, ToStart, ANSWER_WITHIN, MAX_MESSAGE,
 };
-use tonic::service::interceptor::InterceptedService;
-use tonic::transport::Channel;
 use tonic::Code;
 
-/// How long a connection to the door may take to make. [inferred]
-const CONNECT_WITHIN: Duration = Duration::from_secs(5);
+use link::Link;
 
-/// How a connection that stops answering without closing is found: every few seconds, idle or not. [inferred]
-const KEEPALIVE: Duration = Duration::from_secs(5);
-
-type Client = RunnerDoorClient<InterceptedService<Channel, BearerInterceptor>>;
-
-/// A channel kept for the record it was made from.
-struct Kept {
-    endpoint: String,
-    cert: Vec<u8>,
-    key: [u8; 32],
-    client: Client,
-}
+pub use reports::GrpcReports;
 
 /// The runner's end: asks as `worker`, by the record at `record`.
 pub struct GrpcAsks {
-    fs: Arc<dyn Fs>,
-    record: PathBuf,
-    worker: String,
+    link: Link,
     within: Duration,
-    kept: Mutex<Option<Kept>>,
 }
 
 impl GrpcAsks {
     /// Asks as `worker`, by the record of its run at `record`, waiting [`ANSWER_WITHIN`] for each answer.
     pub fn new(fs: Arc<dyn Fs>, record: PathBuf, worker: impl Into<String>) -> GrpcAsks {
         GrpcAsks {
-            fs,
-            record,
-            worker: worker.into(),
+            link: Link::new(fs, record, worker.into()),
             within: ANSWER_WITHIN,
-            kept: Mutex::new(None),
         }
     }
 
@@ -71,59 +53,12 @@ impl GrpcAsks {
         self
     }
 
-    fn kept(&self) -> std::sync::MutexGuard<'_, Option<Kept>> {
-        self.kept.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    /// The record as it is now: none (the daemon has not written it, or it is cut) is the daemon being away.
-    fn read(&self) -> Result<DoorRecord, AskError> {
-        let bytes = self
-            .fs
-            .read(&self.record)
-            .map_err(|_| AskError::DaemonAway)?;
-        let record = DoorRecord::decode(&bytes).ok_or(AskError::DaemonAway)?;
-        if record.worker != self.worker {
-            return Err(AskError::Connection {
-                why: "the record of the run's door names another worker".to_owned(),
-            });
-        }
-        Ok(record)
-    }
-
-    /// The client for the record as it is now: the one kept while the record is the same, a new one when it changed.
-    async fn client(&self) -> Result<Client, AskError> {
-        let record = self.read()?;
-        let key = *record.key.as_bytes();
-        if let Some(kept) = self.kept().as_ref() {
-            if kept.endpoint == record.endpoint && kept.cert == record.cert.der() && kept.key == key
-            {
-                return Ok(kept.client.clone());
-            }
-        }
-        let channel = pinned_channel(
-            &record.endpoint,
-            &record.cert,
-            CONNECT_WITHIN,
-            Keepalive::new(KEEPALIVE, KEEPALIVE),
-        )
-        .await
-        .map_err(|_| AskError::DaemonAway)?;
-        let client =
-            RunnerDoorClient::with_interceptor(channel, BearerInterceptor::new(&record.key))
-                .max_decoding_message_size(MAX_MESSAGE)
-                .max_encoding_message_size(MAX_MESSAGE);
-        *self.kept() = Some(Kept {
-            endpoint: record.endpoint,
-            cert: record.cert.der().to_vec(),
-            key,
-            client: client.clone(),
-        });
-        Ok(client)
-    }
-
     /// The daemon's answer to a request, whole, whatever it says.
     async fn exchange(&self, request: wire::Request) -> Result<wire::Answer, AskError> {
-        let mut client = self.client().await?;
+        let (channel, key) = self.link.channel().await?;
+        let mut client = RunnerDoorClient::with_interceptor(channel, BearerInterceptor::new(&key))
+            .max_decoding_message_size(MAX_MESSAGE)
+            .max_encoding_message_size(MAX_MESSAGE);
         let sent = tokio::time::timeout(self.within, client.ask(request)).await;
         match sent {
             Err(_) => Err(AskError::NoAnswer {
@@ -131,8 +66,7 @@ impl GrpcAsks {
             }),
             Ok(Ok(answer)) => Ok(answer.into_inner()),
             Ok(Err(status)) => {
-                // A connection that failed is made again at the next attempt, from the record as it is then.
-                *self.kept() = None;
+                self.link.forget();
                 Err(match status.code() {
                     Code::DeadlineExceeded => AskError::NoAnswer {
                         within: self.within,
@@ -150,15 +84,18 @@ impl GrpcAsks {
     }
 
     async fn ask(&self, call: String, ask: Ask) -> Result<wire::answer::Outcome, AskError> {
-        outcome_of(self.exchange(request(&self.worker, call, ask)).await?)
+        outcome_of(
+            self.exchange(request(self.link.worker(), call, ask))
+                .await?,
+        )
     }
 }
 
 impl std::fmt::Debug for GrpcAsks {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("GrpcAsks")
-            .field("worker", &self.worker)
-            .field("record", &self.record)
+            .field("worker", &self.link.worker())
+            .field("record", &self.link.record())
             .finish()
     }
 }
@@ -218,7 +155,7 @@ impl RunnerAsks for GrpcAsks {
         Box::pin(async move {
             let answer = self
                 .exchange(request(
-                    &self.worker,
+                    self.link.worker(),
                     String::new(),
                     Ask::ListWorkers(wire::ListWorkers {}),
                 ))

@@ -32,6 +32,12 @@ pub enum AppError {
     NoImage { runtime: String },
     /// The proxy's box did not say that it was ready: `last` is the last of what it said.
     WayDidNotStart { proxy: String, last: String },
+    /// The box that asks the proxy for tunnels did not end well and say that it was done: what it did not say cannot be told from a refusal.
+    WayBoxDidNotFinish { proxy: String },
+    /// The proxy has no record of any request of the check: it was not asked, or it is dead; silence is no refusal.
+    WayNoRecord { proxy: String },
+    /// Names that the control reached and the wall did not, that the proxy's own record does not say it refused.
+    WayUnrecorded { proxy: String, names: String },
 }
 
 impl fmt::Display for AppError {
@@ -49,6 +55,9 @@ impl Diagnostic for AppError {
             AppError::ProgramDoesNotRun { .. } => code!("program-does-not-run"),
             AppError::NoImage { .. } => code!("no-image"),
             AppError::WayDidNotStart { .. } => code!("way-did-not-start"),
+            AppError::WayBoxDidNotFinish { .. } => code!("way-box-did-not-finish"),
+            AppError::WayNoRecord { .. } => code!("way-no-record"),
+            AppError::WayUnrecorded { .. } => code!("way-unrecorded"),
         }
     }
 
@@ -69,6 +78,13 @@ impl Diagnostic for AppError {
             AppError::WayDidNotStart { proxy, last } => vec![
                 ("proxy", proxy.as_str().into()),
                 ("last", last.as_str().into()),
+            ],
+            AppError::WayBoxDidNotFinish { proxy } | AppError::WayNoRecord { proxy } => {
+                vec![("proxy", proxy.as_str().into())]
+            }
+            AppError::WayUnrecorded { proxy, names } => vec![
+                ("proxy", proxy.as_str().into()),
+                ("names", names.as_str().into()),
             ],
         }
     }
@@ -91,6 +107,16 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(AppError::WayDidNotStart {
             proxy: "smokescreen".into(),
             last: "bind: cannot assign requested address".into(),
+        }),
+        Box::new(AppError::WayBoxDidNotFinish {
+            proxy: "smokescreen".into(),
+        }),
+        Box::new(AppError::WayNoRecord {
+            proxy: "smokescreen".into(),
+        }),
+        Box::new(AppError::WayUnrecorded {
+            proxy: "smokescreen".into(),
+            names: "127.0.0.1, localhost".into(),
         }),
     ]
 }

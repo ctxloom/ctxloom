@@ -127,7 +127,7 @@ fn a_wall_that_refuses_what_the_open_network_gives_holds() {
     podman.state().closed_gateway = Some("10.99.0.1".parse().unwrap());
     let report = rig.containers.check(None).unwrap();
 
-    assert!(report.holds());
+    assert!(!report.holds(), "the way out is not tried here");
     let Tried::Verdict { verdict, attempts } = &report.runtimes[0].tried else {
         panic!()
     };
@@ -384,7 +384,20 @@ fn a_runtime_with_rights_is_not_tried_and_the_one_that_is_gets_its_own_verdict()
     assert_eq!(report.runtimes[0].runtime, Runtime::Podman);
     assert!(matches!(report.runtimes[0].tried, Tried::Verdict { .. }));
     assert!(matches!(&report.runtimes[1].tried, Tried::Refused(_)));
-    assert!(report.holds(), "what was tried holds");
+    assert!(
+        matches!(
+            report.runtimes[0].tried,
+            Tried::Verdict {
+                verdict: Verdict::Holds { .. },
+                ..
+            }
+        ),
+        "the wall holds"
+    );
+    assert!(
+        !report.holds(),
+        "but the way out was not tried, which is not known"
+    );
     assert!(rig.runtimes.fake(Runtime::Docker).state().calls.is_empty());
 }
 
@@ -420,6 +433,24 @@ fn the_proxy_image(rig: &Rig, runtime: &FakeRuntime) {
     )
     .unwrap();
     runtime.state().ready = true;
+    // What the proxy's own record says of the wall's run: each name asked of it, refused.
+    let names = container_rules::way_out::machine_names(
+        &[
+            "192.168.0.7".parse().unwrap(),
+            "81.2.69.142".parse().unwrap(),
+        ],
+        "host.fake.internal",
+        None,
+    );
+    let record: String = names
+        .iter()
+        .enumerate()
+        .map(|(i, n)| format!("c{i} {n} 443 refused\n"))
+        .collect();
+    runtime
+        .state()
+        .logs
+        .insert("ctxloom-next-owner-live-proxy".to_owned(), record);
     runtime.state().images.push(ImageFacts {
         id: "sha256:feed".to_owned(),
         size: 1,
@@ -460,7 +491,11 @@ fn boxes_asking_the_proxy(
         }
         Ok(BoxOutcome {
             exit: Some(0),
-            stdout: String::new(),
+            stdout: if run.name.contains("-via-") {
+                "done\n".into()
+            } else {
+                String::new()
+            },
             stderr: String::new(),
         })
     })
@@ -595,7 +630,10 @@ fn a_machine_without_the_proxys_image_has_the_way_not_tried_and_says_what_to_run
             command: "ctxloom-next container build --proxy".into()
         })
     );
-    assert!(report.holds(), "the wall holds; the way is not tried yet");
+    assert!(
+        !report.holds(),
+        "the wall holds, but the way is not tried: that is not known, and no yes"
+    );
     assert!(podman
         .state()
         .boxes
@@ -615,4 +653,82 @@ fn a_way_that_cannot_be_made_is_a_failure_and_containers_are_not_said_to_hold() 
         WayTried::Failed(WayFailure::App(AppError::WayDidNotStart { .. }))
     ));
     assert!(!report.holds());
+}
+
+#[test]
+fn a_name_that_only_went_quiet_is_not_counted_as_refused_when_the_proxy_does_not_say_it_refused_it()
+{
+    let (rig, podman) = runtime_with_image();
+    the_proxy_image(&rig, &podman);
+    // The proxy's record says nothing of the names: the wall's silence could be a dead proxy.
+    podman.state().logs.insert(
+        "ctxloom-next-owner-live-proxy".into(),
+        "c0 something-else 443 refused\n".into(),
+    );
+    podman.state().on_box = Some(boxes_asking_the_proxy(&rig.ears, |prefix, _| prefix == "c"));
+    let report = rig.containers.check(None).unwrap();
+    assert!(!report.holds());
+    let WayTried::Failed(WayFailure::App(AppError::WayUnrecorded { names, .. })) = way_of(&report)
+    else {
+        panic!("{:?}", report.runtimes[0].way);
+    };
+    assert!(names.contains("81.2.69.142"), "{names}");
+}
+
+#[test]
+fn a_proxy_with_no_record_of_any_request_is_not_known_to_have_refused_anything() {
+    let (rig, podman) = runtime_with_image();
+    the_proxy_image(&rig, &podman);
+    podman.state().logs.clear();
+    podman.state().on_box = Some(boxes_asking_the_proxy(&rig.ears, |prefix, _| prefix == "c"));
+    let report = rig.containers.check(None).unwrap();
+    assert!(!report.holds());
+    assert!(matches!(
+        way_of(&report),
+        WayTried::Failed(WayFailure::App(AppError::WayNoRecord { .. }))
+    ));
+}
+
+#[test]
+fn a_box_that_does_not_come_to_its_end_and_say_so_proves_nothing_about_the_names() {
+    let (rig, podman) = runtime_with_image();
+    the_proxy_image(&rig, &podman);
+    podman.state().on_box = Some(Box::new(|run| {
+        Ok(BoxOutcome {
+            exit: Some(if run.name.contains("-via-") { 127 } else { 0 }),
+            stdout: String::new(),
+            stderr: "bash: not found".into(),
+        })
+    }));
+    let report = rig.containers.check(None).unwrap();
+    assert!(!report.holds());
+    assert!(
+        matches!(
+            way_of(&report),
+            WayTried::Failed(WayFailure::App(AppError::WayBoxDidNotFinish { .. }))
+        ),
+        "{:?}",
+        report.runtimes[0].way
+    );
+}
+
+#[test]
+fn only_a_full_yes_of_the_wall_and_of_the_way_is_a_yes() {
+    let (rig, podman) = runtime_with_image();
+    the_proxy_image(&rig, &podman);
+    podman.state().on_box = Some(boxes_asking_the_proxy(&rig.ears, |prefix, _| prefix == "c"));
+    let mut report = rig.containers.check(None).unwrap();
+    assert!(report.holds());
+    for not_known in [
+        None,
+        Some(WayTried::NotTried(
+            container_ports::ProxyError::ProgramMissing {
+                proxy: "x".into(),
+                command: "y".into(),
+            },
+        )),
+    ] {
+        report.runtimes[0].way = not_known;
+        assert!(!report.holds());
+    }
 }

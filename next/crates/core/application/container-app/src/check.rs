@@ -63,33 +63,32 @@ pub struct CheckReport {
 impl CheckReport {
     /// Whether the check can say that containers may be used: every runtime that was tried holds, and one was.
     pub fn holds(&self) -> bool {
-        let tried: Vec<&Tried> = self
-            .runtimes
-            .iter()
-            .map(|r| &r.tried)
-            .filter(|t| matches!(t, Tried::Verdict { .. }))
-            .collect();
-        let way_ok = self.runtimes.iter().all(|r| {
-            matches!(
-                r.way,
-                None | Some(WayTried::NotTried(_))
-                    | Some(WayTried::Verdict {
-                        verdict: Verdict::Holds { .. },
-                        ..
-                    })
-            )
-        });
-        way_ok
-            && !tried.is_empty()
-            && tried.iter().all(|t| {
-                matches!(
-                    t,
-                    Tried::Verdict {
-                        verdict: Verdict::Holds { .. },
-                        ..
+        // Three results, never two: holds, does not hold, not known. Only a full verdict of the wall and of the way out holds; a way that
+        // was not tried, failed, or could not be judged is not known, and is no yes.
+        let mut any = false;
+        for checked in &self.runtimes {
+            match &checked.tried {
+                Tried::Verdict {
+                    verdict: Verdict::Holds { .. },
+                    ..
+                } => {
+                    any = true;
+                    let way_holds = matches!(
+                        checked.way,
+                        Some(WayTried::Verdict {
+                            verdict: Verdict::Holds { .. },
+                            ..
+                        })
+                    );
+                    if !way_holds {
+                        return false;
                     }
-                )
-            })
+                }
+                Tried::Verdict { .. } => return false,
+                Tried::Refused(_) | Tried::NoImage => {}
+            }
+        }
+        any
     }
 }
 
@@ -304,6 +303,8 @@ impl Containers {
         let within = BOX_START
             + Duration::from_secs((attempts.len() as u64 / 20 + 2) * 12 + u64::from(EACH_WITHIN_S));
         let mut heard_by = Vec::new();
+        let mut refused_by_proxy: BTreeSet<String> = BTreeSet::new();
+        let mut proxy_name = String::new();
         for (weakened, prefix) in [(None, "p"), (Some(Weakening::PrivateRangesAllowed), "c")] {
             let way = self.open_way(runtime, owner, &spec, weakened)?;
             let ran = runtime.run_box(&BoxRun {
@@ -322,17 +323,55 @@ impl Containers {
                 wait: within,
             });
             // The way goes whatever came of the box; a failure to take it away is said after.
+            // What the proxy itself says it refused is read before it goes: silence is not a refusal.
+            let record = (weakened.is_none()).then(|| runtime.logs(&way.proxy_box));
             let closed = self.close_way(runtime, &way);
-            ran?;
+            let ran = ran?;
             closed?;
+            let proxy = way.adapter.name().to_owned();
+            proxy_name.clone_from(&proxy);
+            if ran.exit != Some(0) || !ran.stdout.lines().any(|l| l == "done") {
+                return Err(AppError::WayBoxDidNotFinish { proxy }.into());
+            }
+            if let Some(record) = record {
+                let told = way.adapter.connections(&record?);
+                if told.is_empty() {
+                    return Err(AppError::WayNoRecord { proxy }.into());
+                }
+                refused_by_proxy = told
+                    .iter()
+                    .filter(|c| c.outcome == container_ports::Outcome::Refused)
+                    .map(|c| name_of(&c.server_address))
+                    .collect();
+            }
             heard_by.push(indices(&beacon.heard(), prefix));
         }
         let (with_wall, without_wall) = (&heard_by[0], &heard_by[1]);
-        Ok((
-            wall::judge(&attempts, with_wall, without_wall),
-            attempts.len(),
-        ))
+        let verdict = wall::judge(&attempts, with_wall, without_wall);
+        if matches!(verdict, Verdict::Holds { .. }) {
+            // Counted as refused: reached by the control, not by the wall, and the proxy says that it refused it.
+            let unsaid: Vec<String> = attempts
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| without_wall.contains(i) && !with_wall.contains(i))
+                .map(|(_, a)| a.target.said())
+                .filter(|name| !refused_by_proxy.contains(&name_of(name)))
+                .collect();
+            if !unsaid.is_empty() {
+                return Err(AppError::WayUnrecorded {
+                    proxy: proxy_name,
+                    names: unsaid.join(", "),
+                }
+                .into());
+            }
+        }
+        Ok((verdict, attempts.len()))
     }
+}
+
+/// A name of the machine as the proxy's record and the attempts both say it: without brackets, in lower case.
+fn name_of(name: &str) -> String {
+    name.trim_matches(['[', ']']).to_ascii_lowercase()
 }
 
 /// The newest image that ctxloom-next built for an agent.

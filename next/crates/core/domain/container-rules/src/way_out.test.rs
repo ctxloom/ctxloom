@@ -188,7 +188,7 @@ fn the_command_asks_the_proxy_for_each_name_and_says_a_word_only_where_a_tunnel_
     assert!(script.contains("( ask 1 '[::1]' )"), "{script}");
     // The word, with the attempt's number, goes only through an opened tunnel.
     assert!(script.contains("*' 200'*) echo \"p$1\" >&3"), "{script}");
-    assert!(script.ends_with("wait; true"));
+    assert!(script.ends_with("wait; echo done"));
 }
 
 #[test]

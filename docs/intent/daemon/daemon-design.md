@@ -4,7 +4,7 @@ prefix: DAEMON
 ---
 # Daemon
 
-The one process for each user that keeps the record and starts the children. The design is still to be written; this page holds what is decided for it.
+The one process for each user that keeps the record of everything but the runs, and starts the runners of children. The design is still to be written; this page holds what is decided for it.
 
 ## Decisions & Alternatives
 | Decision | Chosen | Alternatives Considered | Rationale |

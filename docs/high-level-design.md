@@ -125,6 +125,17 @@ Each fact has one home. The home is the thing whose end is also the end of the f
 | **Conversation** | What does the agent remember? | The program's own id for it, the transcript, what was said, its title; and, in the program, any yes given "for this session" | Waiting messages, the name | A clear |
 | **Run** | What is alive now? | The place it set up, the agent's input and output, the process, the loadout it was given, its turns, how it ended | Anything needed after its end, except as record | The program ends, or its conversation does |
 
+**Each of the last three is a domain of its own**, an aggregate with its own events, because each ends at another moment:
+
+| Domain | Program | One stream for each | Decides | Reactors on it |
+|---|---|---|---|---|
+| `worker` | daemon | worker | its name, messages, family and closing | makes and removes its worktree |
+| `session` | daemon | conversation; the programs and ACP call it a session | starting, starting again after a crash or a limit, giving up; its title | puts a start together from the files; starts the runner's process, and ends one that hangs |
+| `run` | runner | life of the agent | turns, what the agent is given and when, asks, its end | those that drive the agent |
+
+A policy or a reactor follows one domain. What one domain wants of another a policy sends as a command or a fact. Each reactor does something outside that neither a policy nor an aggregate can do, and its defence is written in its part's design. `session` in one
+aggregate with `worker` is how it was built first, without having been decided: the worker's stream then holds every start of its whole life.
+
 A worker is one use of a role: three developers at work are one role and three workers. The role is edited; the worker is written to, stopped,
 resumed and closed. A worker has the same role for its whole life; another role needs another worker. A command takes one kind of name, never both:
 `ctxloom run developer` starts a worker, and `ctxloom worker stop copper-moth` ends its agent. A one-off request makes no worker and belongs to none: a role runs once, and only the

@@ -1,0 +1,368 @@
+//! The runtimes by their command lines, against stand-ins that log what they were asked and answer as a runtime would: no real
+//! runtime is run, and no image is built.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+use container_ports::{
+    BoxNetwork, BoxRun, BuildContext, Containerfile, ImageBuild, Kind, NetworkMake, Runtime,
+    RuntimeError, Runtimes,
+};
+use file_system::{Fs, Perms, Rooted};
+use os::Mode;
+use process_env::EnvSnapshot;
+
+use super::HostRuntimes;
+
+struct Lab {
+    fs: Arc<Rooted>,
+    /// The host's path of the stand-ins' world, where they write what a test reads.
+    root: PathBuf,
+    bin: PathBuf,
+    log: PathBuf,
+    env: Vec<(String, String)>,
+}
+
+impl Lab {
+    fn new() -> Lab {
+        let fs = Arc::new(Rooted::temp().unwrap());
+        let bin = os::fixture("/bin");
+        fs.create_dir_all(&bin, Mode::DIR).unwrap();
+        let log = os::fixture("/runtime.log");
+        fs.write_atomic(&log, b"", Perms::Exact(Mode::from_bits(0o644)))
+            .unwrap();
+        let root = fs.real_path(&os::fixture("/")).unwrap();
+        Lab {
+            fs,
+            root,
+            bin,
+            log,
+            env: vec![
+                ("PATH".into(), "/usr/bin:/bin".into()),
+                ("HOME".into(), "/home/alice".into()),
+            ],
+        }
+    }
+
+    /// A runtime `name` that logs its command line and then runs `body`.
+    fn runtime(&self, name: &str, body: &str) {
+        let log = self.fs.real_path(&self.log).unwrap();
+        let text = format!("#!/bin/sh\necho \"$*\" >> '{}'\n{body}\n", log.display());
+        fixture_program::install_program(&*self.fs, &self.bin.join(name), &text).unwrap();
+    }
+
+    fn runtimes(&self) -> HostRuntimes {
+        HostRuntimes::new(
+            self.fs.clone(),
+            Arc::new(EnvSnapshot::of(self.env.clone())),
+            vec![self.bin.clone()],
+            os::fixture("/scratch"),
+        )
+    }
+
+    fn logged(&self) -> Vec<String> {
+        String::from_utf8(self.fs.read(&self.log).unwrap())
+            .unwrap()
+            .lines()
+            .map(str::to_owned)
+            .collect()
+    }
+}
+
+const IMAGE_JSON: &str = r#"[{"Id":"sha256:aa11","RepoTags":["t:1"],"Created":"2026-12-29T00:00:00Z","Size":7,"Config":{"Labels":{"io.ctxloom.next.image":"base"}}}]"#;
+
+#[test]
+fn a_runtime_that_is_installed_is_asked_whether_it_answers_and_whether_it_has_rights() {
+    let lab = Lab::new();
+    lab.runtime("podman", "echo true");
+    lab.runtime(
+        "docker",
+        "echo '[name=seccomp,profile=builtin name=cgroupns]'",
+    );
+    let found = lab.runtimes().installed();
+    let said: Vec<(Runtime, bool, bool)> = found
+        .iter()
+        .map(|f| (f.runtime, f.answers, f.rootless))
+        .collect();
+    assert_eq!(
+        said,
+        vec![
+            (Runtime::Podman, true, true),
+            (Runtime::Docker, true, false)
+        ]
+    );
+    assert_eq!(
+        lab.logged(),
+        vec![
+            "info --format {{.Host.Security.Rootless}}",
+            "info --format {{.SecurityOptions}}"
+        ]
+    );
+}
+
+#[test]
+fn a_runtime_that_is_not_there_is_not_listed_and_one_that_fails_does_not_answer() {
+    let lab = Lab::new();
+    lab.runtime(
+        "docker",
+        "echo 'Cannot connect to the Docker daemon' >&2; exit 1",
+    );
+    let found = lab.runtimes().installed();
+    assert_eq!(found.len(), 1);
+    assert_eq!(
+        (found[0].runtime, found[0].answers, found[0].rootless),
+        (Runtime::Docker, false, false)
+    );
+}
+
+#[test]
+fn a_runtime_is_given_what_it_needs_to_find_itself_and_nothing_of_the_callers_login() {
+    let mut lab = Lab::new();
+    lab.env
+        .push(("CLAUDE_CODE_OAUTH_TOKEN".into(), "sk-secret".into()));
+    lab.env.push((
+        "CTXLOOM_CHILD_CLAUDE_CODE_OAUTH_TOKEN".into(),
+        "sk-other".into(),
+    ));
+    lab.env
+        .push(("XDG_RUNTIME_DIR".into(), "/run/user/1000".into()));
+    lab.runtime(
+        "podman",
+        &format!("env | sort > '{}/seen.env'; echo true", lab.root.display()),
+    );
+    let _ = lab.runtimes().installed();
+    let said = String::from_utf8(lab.fs.read(&os::fixture("/seen.env")).unwrap()).unwrap();
+    assert!(said.contains("HOME=/home/alice"), "{said}");
+    assert!(said.contains("XDG_RUNTIME_DIR=/run/user/1000"), "{said}");
+    assert!(
+        !said.contains("sk-secret") && !said.contains("sk-other"),
+        "{said}"
+    );
+    assert!(!said.contains("OAUTH"), "{said}");
+}
+
+#[test]
+fn an_image_is_built_from_text_in_a_folder_that_is_made_for_it_and_taken_away_again() {
+    let lab = Lab::new();
+    lab.runtime(
+        "podman",
+        &format!(
+            "case \"$1\" in\n build) f=\"\"; for a in \"$@\"; do if [ \"$p\" = --file ]; then f=\"$a\"; fi; p=\"$a\"; done; cat \"$f\" > '{}/built.txt'; echo 'STEP 1'; echo 'done' >&2;;\n image) echo '{IMAGE_JSON}';;\nesac",
+            lab.root.display()
+        ),
+    );
+    let runtime = lab.runtimes().open(Runtime::Podman);
+    let mut said = Vec::new();
+    let image = runtime
+        .build(
+            &ImageBuild {
+                tag: "t:1".into(),
+                containerfile: Containerfile::Text("FROM scratch\n".into()),
+                context: BuildContext::Nothing,
+                target: None,
+                args: vec![],
+                labels: vec![("io.ctxloom.next.image".into(), "base".into())],
+            },
+            &mut |line| said.push(line.to_owned()),
+        )
+        .unwrap();
+    assert_eq!(image.id, "sha256:aa11");
+    assert_eq!(image.labels["io.ctxloom.next.image"], "base");
+    assert_eq!(said, vec!["STEP 1", "done"]);
+    let written = String::from_utf8(lab.fs.read(&os::fixture("/built.txt")).unwrap()).unwrap();
+    assert_eq!(
+        written, "FROM scratch\n",
+        "the build was given the text as a file"
+    );
+    let left = lab
+        .fs
+        .read_dir(&os::fixture("/scratch"))
+        .unwrap_or_default();
+    assert!(left.is_empty(), "the folder of the build is gone: {left:?}");
+}
+
+#[test]
+fn a_build_that_the_runtime_refuses_says_its_last_words_and_leaves_nothing_behind() {
+    let lab = Lab::new();
+    lab.runtime(
+        "docker",
+        "echo 'step 1' >&2; echo 'ERROR: failed to solve: debian: not found' >&2; exit 1",
+    );
+    let runtime = lab.runtimes().open(Runtime::Docker);
+    let refused = runtime
+        .build(
+            &ImageBuild {
+                tag: "t:1".into(),
+                containerfile: Containerfile::Text("FROM nothing\n".into()),
+                context: BuildContext::Nothing,
+                target: None,
+                args: vec![],
+                labels: vec![],
+            },
+            &mut |_| {},
+        )
+        .unwrap_err();
+    match refused {
+        RuntimeError::Refused { runtime, last, .. } => {
+            assert_eq!(runtime, "docker");
+            assert!(
+                last.contains("failed to solve: debian: not found"),
+                "{last}"
+            );
+        }
+        other => panic!("{other:?}"),
+    }
+    let left = lab
+        .fs
+        .read_dir(&os::fixture("/scratch"))
+        .unwrap_or_default();
+    assert!(left.is_empty(), "{left:?}");
+}
+
+fn a_box(wait: Duration) -> BoxRun {
+    BoxRun {
+        name: "ctxloom-next-b1".into(),
+        image: "sha256:aa11".into(),
+        network: BoxNetwork::Nothing,
+        host_name: false,
+        command: vec!["claude".into(), "--version".into()],
+        labels: vec![("io.ctxloom.next.owner".into(), "o1".into())],
+        wait,
+    }
+}
+
+#[test]
+fn a_box_says_what_it_said_and_is_removed_after_it() {
+    let lab = Lab::new();
+    lab.runtime(
+        "podman",
+        "case \"$1\" in run) echo '2.1.334 (Claude Code)'; echo oops >&2; exit 3;; esac",
+    );
+    let outcome = lab
+        .runtimes()
+        .open(Runtime::Podman)
+        .run_box(&a_box(Duration::from_secs(30)))
+        .unwrap();
+    assert_eq!(outcome.exit, Some(3));
+    assert_eq!(outcome.stdout.trim(), "2.1.334 (Claude Code)");
+    assert_eq!(outcome.stderr.trim(), "oops");
+    let log = lab.logged();
+    assert!(log[0].starts_with("run --name ctxloom-next-b1 "), "{log:?}");
+    assert_eq!(log[1], "rm --force --ignore ctxloom-next-b1");
+}
+
+#[test]
+fn a_box_that_outlasts_its_time_is_ended_and_removed_all_the_same() {
+    let lab = Lab::new();
+    lab.runtime("docker", "case \"$1\" in run) exec sleep 600;; esac");
+    let runtime = lab.runtimes().open(Runtime::Docker);
+    let ended = runtime
+        .run_box(&a_box(Duration::from_millis(300)))
+        .unwrap_err();
+    assert!(matches!(ended, RuntimeError::TimedOut { .. }), "{ended:?}");
+    assert_eq!(lab.logged().last().unwrap(), "rm --force ctxloom-next-b1");
+}
+
+#[test]
+fn what_carries_the_label_is_found_by_it_and_what_does_not_is_not_taken() {
+    let lab = Lab::new();
+    lab.runtime(
+        "podman",
+        r#"case "$1 $2" in
+ "ps --all") echo c1; echo c2;;
+ "network ls") echo n1;;
+ "inspect --format") case "$4" in
+   c1) echo '{"id":"c1","name":"/box-1","labels":{"io.ctxloom.next.owner":"o1"}}';;
+   c2) echo '{"id":"c2","name":"/mine","labels":{"another":"x"}}';;
+  esac;;
+ "network inspect") echo '{"id":"n1","name":"net-1","labels":{"io.ctxloom.next.owner":"o2"}}';;
+esac"#,
+    );
+    let found = lab
+        .runtimes()
+        .open(Runtime::Podman)
+        .labelled("io.ctxloom.next.owner")
+        .unwrap();
+    let said: Vec<(Kind, &str, &str)> = found
+        .iter()
+        .map(|t| (t.kind, t.id.as_str(), t.owner.as_str()))
+        .collect();
+    assert_eq!(
+        said,
+        vec![(Kind::Container, "c1", "o1"), (Kind::Network, "n1", "o2")]
+    );
+}
+
+#[test]
+fn a_container_and_a_network_are_removed_each_its_own_way() {
+    let lab = Lab::new();
+    lab.runtime("docker", "true");
+    let runtime = lab.runtimes().open(Runtime::Docker);
+    let thing = |kind, id: &str| container_ports::Labelled {
+        kind,
+        id: id.into(),
+        name: String::new(),
+        owner: "o1".into(),
+    };
+    runtime.remove(&thing(Kind::Container, "c1")).unwrap();
+    runtime.remove(&thing(Kind::Network, "n1")).unwrap();
+    assert_eq!(lab.logged(), vec!["rm --force c1", "network rm n1"]);
+}
+
+#[test]
+fn a_closed_network_is_made_and_its_gateway_read_from_the_runtime() {
+    let lab = Lab::new();
+    lab.runtime(
+        "docker",
+        r#"case "$1 $2" in
+ "network inspect") echo '[{"IPAM":{"Config":[{"Subnet":"172.30.0.0/24"}]}}]';;
+esac"#,
+    );
+    let facts = lab
+        .runtimes()
+        .open(Runtime::Docker)
+        .make_network(&NetworkMake {
+            name: "n1".into(),
+            labels: vec![],
+        })
+        .unwrap();
+    assert_eq!(facts.gateway, Some("172.30.0.1".parse().unwrap()));
+    let log = lab.logged();
+    assert!(log[0].starts_with("network create --internal"), "{log:?}");
+    assert_eq!(log[1], "network inspect n1");
+}
+
+#[test]
+fn an_image_that_is_not_there_is_none_and_not_an_error() {
+    let lab = Lab::new();
+    lab.runtime("podman", "echo 'Error: no such image' >&2; exit 1");
+    assert_eq!(
+        lab.runtimes()
+            .open(Runtime::Podman)
+            .image("nothing:1")
+            .unwrap(),
+        None
+    );
+}
+
+#[test]
+fn the_images_that_carry_a_label_are_listed_by_it() {
+    let lab = Lab::new();
+    lab.runtime(
+        "docker",
+        &format!("case \"$1\" in images) echo aa11; echo aa11;; image) echo '{IMAGE_JSON}';; esac"),
+    );
+    let found = lab
+        .runtimes()
+        .open(Runtime::Docker)
+        .images_labelled("io.ctxloom.next.image")
+        .unwrap();
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].tags, vec!["t:1"]);
+    let log = lab.logged();
+    assert_eq!(
+        log[1], "image inspect aa11",
+        "the same id is asked about once: {log:?}"
+    );
+}

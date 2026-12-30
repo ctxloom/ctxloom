@@ -1,0 +1,15 @@
+[package]
+name = "container-rules"
+version = "0.1.0"
+description = "What ctxloom-next decides about containers without touching one: which runtime makes them, what of a dev container is taken, what a start is to try against the wall and how its answers are judged."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+coded-diagnostic.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

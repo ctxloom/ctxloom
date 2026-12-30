@@ -1,0 +1,288 @@
+//! One runtime, driven by its command line.
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
+
+use container_ports::{
+    BoxOutcome, BoxRun, BuildContext, ContainerRuntime, Containerfile, ImageBuild, ImageFacts,
+    Kind, Labelled, NetworkFacts, NetworkMake, Runtime, RuntimeError,
+};
+use file_system::{Fs, Perms};
+use os::Mode;
+
+use crate::args;
+use crate::exec::Program;
+use crate::parse;
+
+/// How long a question to the runtime may take: what is asked of it besides a build and a box.
+const ASK_WITHIN: Duration = Duration::from_secs(60);
+/// How long a build may take.
+const BUILD_WITHIN: Duration = Duration::from_secs(3600);
+/// How long the removal of a box may take.
+const REMOVE_WITHIN: Duration = Duration::from_secs(60);
+
+/// The file that a build of text is given.
+const CONTAINERFILE: &str = "Containerfile";
+
+/// Names a folder of the scratch place for one build.
+static BUILDS: AtomicU64 = AtomicU64::new(0);
+
+pub struct CliRuntime {
+    program: Program,
+    fs: Arc<dyn Fs>,
+    /// Where the folders of builds of text are made, and removed again.
+    scratch: PathBuf,
+}
+
+impl CliRuntime {
+    pub fn new(program: Program, fs: Arc<dyn Fs>, scratch: PathBuf) -> CliRuntime {
+        CliRuntime {
+            program,
+            fs,
+            scratch,
+        }
+    }
+
+    fn unexpected(&self, what: String) -> RuntimeError {
+        RuntimeError::Unexpected {
+            runtime: self.program.runtime.name().to_owned(),
+            what,
+        }
+    }
+
+    /// A folder for the instructions in `text` to be built from: the folder as the file system names it, and the folder and the file
+    /// in it as the runtime is to name them.
+    fn made_folder(
+        &self,
+        tag: &str,
+        text: &str,
+    ) -> Result<(PathBuf, PathBuf, PathBuf), RuntimeError> {
+        let name: String = tag
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+            .collect();
+        let n = BUILDS.fetch_add(1, Ordering::Relaxed);
+        let dir = self
+            .scratch
+            .join(format!("{name}-{}-{n}", std::process::id()));
+        let files = |path: &Path, e: std::io::Error| RuntimeError::Files {
+            path: path.display().to_string(),
+            ext_err_txt: e.to_string(),
+        };
+        self.fs
+            .create_dir_all(&dir, Mode::DIR)
+            .map_err(|e| files(&dir, e))?;
+        let file = dir.join(CONTAINERFILE);
+        self.fs
+            .write_atomic(&file, text.as_bytes(), Perms::Exact(Mode::from_bits(0o644)))
+            .map_err(|e| files(&file, e))?;
+        let real = |p: &Path| self.fs.real_path(p).map_err(|e| files(p, e));
+        Ok((dir.clone(), real(&dir)?, real(&file)?))
+    }
+
+    fn inspected(&self, args: Vec<String>, asked: &str) -> Result<Vec<parse::Thing>, RuntimeError> {
+        let ran = self.program.ok(&args, ASK_WITHIN, asked)?;
+        ran.stdout
+            .lines()
+            .filter(|line| !line.trim().is_empty())
+            .map(|line| parse::thing(line).map_err(|e| self.unexpected(e)))
+            .collect()
+    }
+
+    fn ids(&self, args: Vec<String>, asked: &str) -> Result<Vec<String>, RuntimeError> {
+        let ran = self.program.ok(&args, ASK_WITHIN, asked)?;
+        let mut ids: Vec<String> = ran
+            .stdout
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .map(str::to_owned)
+            .collect();
+        ids.sort();
+        ids.dedup();
+        Ok(ids)
+    }
+
+    fn labelled_of(
+        &self,
+        kind: Kind,
+        ids: &[String],
+        label: &str,
+    ) -> Result<Vec<Labelled>, RuntimeError> {
+        let mut found = Vec::new();
+        for id in ids {
+            let (args, asked) = match kind {
+                Kind::Container => (args::inspect_container(id), "look at a container"),
+                Kind::Network => (args::inspect_network(id), "look at a network"),
+            };
+            for thing in self.inspected(args, asked)? {
+                // Only what carries the label counts, whatever the filter said.
+                if let Some(owner) = thing.labels.get(label) {
+                    found.push(Labelled {
+                        kind,
+                        id: thing.id,
+                        name: thing.name,
+                        owner: owner.clone(),
+                    });
+                }
+            }
+        }
+        Ok(found)
+    }
+}
+
+impl ContainerRuntime for CliRuntime {
+    fn runtime(&self) -> Runtime {
+        self.program.runtime
+    }
+
+    fn host_name(&self) -> &'static str {
+        args::host_name(self.program.runtime)
+    }
+
+    fn build(
+        &self,
+        build: &ImageBuild,
+        log: &mut dyn FnMut(&str),
+    ) -> Result<ImageFacts, RuntimeError> {
+        // Instructions that are text are made into a folder of their own, which is the build's context; so is the context of a Dockerfile
+        // that has none. The folder was made for this build alone and goes with it, whatever came of it.
+        let (file, context, scratch) = match (&build.containerfile, &build.context) {
+            (Containerfile::Text(text), _) => {
+                let (made, dir, file) = self.made_folder(&build.tag, text)?;
+                (file, dir, Some(made))
+            }
+            (Containerfile::Path(file), BuildContext::Folder(folder)) => {
+                (file.clone(), folder.clone(), None)
+            }
+            (Containerfile::Path(file), BuildContext::Nothing) => {
+                let (made, dir, _) = self.made_folder(&build.tag, "")?;
+                (file.clone(), dir, Some(made))
+            }
+        };
+        let built = self.program.run(
+            &args::build(self.program.runtime, build, &file, &context),
+            BUILD_WITHIN,
+            "build the image",
+        );
+        if let Some(dir) = scratch {
+            let _ = self.fs.remove_dir_all(&dir);
+        }
+        let ran = built?;
+        for line in ran.stdout.lines().chain(ran.stderr.lines()) {
+            log(line);
+        }
+        if ran.code != Some(0) {
+            return Err(self.program.refused("build the image", &ran));
+        }
+        self.image(&build.tag)?.ok_or_else(|| {
+            self.unexpected(format!(
+                "the image {} is not there after its build",
+                build.tag
+            ))
+        })
+    }
+
+    fn image(&self, reference: &str) -> Result<Option<ImageFacts>, RuntimeError> {
+        let ran = self.program.run(
+            &args::inspect_images(&[reference.to_owned()]),
+            ASK_WITHIN,
+            "look at an image",
+        )?;
+        if ran.code != Some(0) {
+            return Ok(None);
+        }
+        let mut facts = parse::images(&ran.stdout).map_err(|e| self.unexpected(e))?;
+        Ok(facts.pop())
+    }
+
+    fn images_labelled(&self, label: &str) -> Result<Vec<ImageFacts>, RuntimeError> {
+        let ids = self.ids(args::images_labelled(label), "list images")?;
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let ran = self.program.ok(
+            &args::inspect_images(&ids),
+            ASK_WITHIN,
+            "look at the images",
+        )?;
+        let facts = parse::images(&ran.stdout).map_err(|e| self.unexpected(e))?;
+        Ok(facts
+            .into_iter()
+            .filter(|image| image.labels.contains_key(label))
+            .collect())
+    }
+
+    fn remove_image(&self, reference: &str) -> Result<(), RuntimeError> {
+        self.program
+            .ok(
+                &args::remove_image(reference),
+                REMOVE_WITHIN,
+                "remove an image",
+            )
+            .map(|_| ())
+    }
+
+    fn run_box(&self, run: &BoxRun) -> Result<BoxOutcome, RuntimeError> {
+        let ran = self
+            .program
+            .run(&args::run(self.program.runtime, run), run.wait, "run a box");
+        // A box is removed whatever came of it: it ended, was not made, or was ended for taking too long.
+        let removed = self.program.ok(
+            &args::remove_container(self.program.runtime, &run.name),
+            REMOVE_WITHIN,
+            "remove a box",
+        );
+        let ran = ran?;
+        removed?;
+        Ok(BoxOutcome {
+            exit: ran.code,
+            stdout: ran.stdout,
+            stderr: ran.stderr,
+        })
+    }
+
+    fn make_network(&self, make: &NetworkMake) -> Result<NetworkFacts, RuntimeError> {
+        self.program.ok(
+            &args::network_create(self.program.runtime, make),
+            ASK_WITHIN,
+            "make a network",
+        )?;
+        self.network_facts(&make.name)
+    }
+
+    fn default_network(&self) -> Result<NetworkFacts, RuntimeError> {
+        self.network_facts(args::default_network(self.program.runtime))
+    }
+
+    fn labelled(&self, label: &str) -> Result<Vec<Labelled>, RuntimeError> {
+        let containers = self.ids(args::containers_labelled(label), "list containers")?;
+        let networks = self.ids(args::networks_labelled(label), "list networks")?;
+        let mut found = self.labelled_of(Kind::Container, &containers, label)?;
+        found.extend(self.labelled_of(Kind::Network, &networks, label)?);
+        Ok(found)
+    }
+
+    fn remove(&self, thing: &Labelled) -> Result<(), RuntimeError> {
+        let args = match thing.kind {
+            Kind::Container => args::remove_container(self.program.runtime, &thing.id),
+            Kind::Network => args::remove_network(&thing.id),
+        };
+        self.program
+            .ok(&args, REMOVE_WITHIN, "remove what a command left")
+            .map(|_| ())
+    }
+}
+
+impl CliRuntime {
+    fn network_facts(&self, name: &str) -> Result<NetworkFacts, RuntimeError> {
+        let ran = self.program.ok(
+            &args::network_inspect_all(name),
+            ASK_WITHIN,
+            "look at a network",
+        )?;
+        parse::network(&ran.stdout).map_err(|e| self.unexpected(e))
+    }
+}

@@ -79,10 +79,22 @@ mechanism is one, a leave-out entry in a profile or a role works on a companion'
 project's shared settings may register a companion, once the project is trusted; they do not say which roles get it. `init` runs the companions to
 register them, not to assign their bundles to profiles.
 
+**What the document holds** that `<program> loadout` prints:
+
+| Part | What it is | Used |
+|---|---|---|
+| **The bundle** | fragments, commands, servers and hooks, as in any bundle | at every start |
+| **For the setup** | what `init` needs of it | once |
+| **For containers** | the directories that the companion needs inside, each as a finished path and writable or not, and variables with their values | at every start in a container |
+
+The companion works out the paths and values itself, for the project where it is asked; ctxloom fills in nothing. What is mounted of it, and what is refused, is told by Isolation
+(ISO-WALL-005).
+
 - Its bundle is called `bin-companion-` and the program's name. No other bundle may have such a name.
 - Every run is given the bundles of the registered companions that the user's settings do not leave out for its role. That setting stands in ctxloom-next's
   own settings, which today's program never reads, so it can be built at once. Where companions are registered stays the file that both programs use.
-- If the program is missing, fails, or takes longer than 3 seconds, the run starts without its bundle and says so with a warning. It is never refused for it.
+- If the program is missing, fails, or takes longer than 3 seconds, the run starts without its bundle and says so with a warning. It is never refused for it. In a container a start is refused
+  when the program of a hook with `on_failure: deny` is not inside (ISO-GUARD-001).
 - A program that is only installed, and not registered, is never run. A companion that the user has turned off brings nothing. A project's settings can
   register more companions, once it is trusted, and cannot take the user's away.
 
@@ -160,7 +172,7 @@ settings, which today's program never reads.
 ## Relies on
 - **Sessions** for putting a start together by these rules (`start-maker`) and recording it. **Runs** for giving a changed item again. **Agents** for each program's form, and for naming what it cannot carry (AGENT-CARRY-001).
 - **Dependencies** for pulled bundles. **Settings and trust** for reading the configuration and holding back what an untrusted project would run.
-- **Isolation** where the agent is in a container: `.ctxloom` is read-only there, and a companion's program and data have to be inside.
+- **Isolation** where the agent is in a container: `.ctxloom` is read-only there, and a companion's program is mounted there, with the directories that it asks for.
 
 ## Decisions & Alternatives
 | Decision | Chosen | Alternatives Considered | Rationale |
@@ -169,6 +181,7 @@ settings, which today's program never reads.
 | The name of a companion's bundle | Computed: `bin-companion-{binary-name}` | The companion names it; one reserved bundle for all | Nothing to agree on, and unlikely to meet another bundle's name |
 | Where that bundle is kept | Nowhere: it is asked of the program each time it is needed | A copy, renewed at a launch | It always fits the installed program. Accepted: an update that adds a hook brings it unseen; without the program there is no bundle |
 | What it brings | Everything it holds, hooks and servers too, each shown in the role, which can leave any out | Guidance only | Registering a companion is the consent |
+| How a companion says what it needs in a container | In the document that it prints at each start: finished paths, writable or not, and variables, worked out by itself | Paths with places that ctxloom fills in; its documentation, by which the user adds a directory | ctxloom knows nothing special of any companion |
 | A written or pulled bundle whose name begins with `bin-companion-` | Refused | Allowed | It could pass for a companion's and bring hooks. Accepted: whoever uses such a name must change it |
 | The bundle of a program named `ctxloom-companion-<name>` | `bin-companion-<name>` | The full program name | The word stands there once |
 | Which files the new program uses while both exist | Those of today's `ctxloom`, for reading, editing and pulling | Reading only; a library of its own | Moving over costs nothing and nothing exists twice. Accepted: until then no file may change in a way that today's program cannot read, and two programs write the same files |

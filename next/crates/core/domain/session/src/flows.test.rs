@@ -81,6 +81,8 @@ struct World {
     now: i64,
     /// What `worker-files` finds outside.
     files: Files,
+    /// The run store cannot be read: a runner that is started finds it so and ends its run, till `worker-files` has set it aside.
+    store_broken: bool,
     /// What the program and the model do about titles.
     titles: Titles,
     /// The children that close when they are asked to: each other one never ends, or its end is told by the scenario.
@@ -102,6 +104,7 @@ impl World {
             now: 1000,
             files: Files::default(),
             kids_end: BTreeSet::new(),
+            store_broken: false,
             titles: Titles::default(),
             told: BTreeSet::new(),
             hold: false,
@@ -422,6 +425,32 @@ fn route_worker_inner(e: &w::WorkerEvent, _rec: i64) -> Vec<Msg> {
         })],
         // The policy `Family`, as far as the orchestrator is told: one word for each thing.
         E::WorktreeRefused(_) => vec![told("refused")],
+        E::StoreDamaged(_) => vec![told("store-damaged")],
+        // The reactor `worker-files` moves the store aside, and what is started after that finds a new one.
+        E::StoreAsideWanted(_) => vec![m("worker-files:worker", |world| {
+            world.store_broken = false;
+            let events = world.worker().store_set_aside(&w::RecordStoreSetAside {
+                r#where: "/aside".into(),
+            });
+            world.do_worker(events)
+        })],
+        E::StoreSetAside(a) => {
+            let mut out = vec![told("store-set-aside")];
+            if a.session > 0 && !a.still_waits {
+                out.push(se("ToSession:worker", a.session, |d, now| {
+                    d.start(
+                        &s::StartSession {
+                            why: x::StartWhy::StoreAside,
+                            yes: false,
+                            may_miss: false,
+                        },
+                        now,
+                    )
+                    .unwrap_or_default()
+                }));
+            }
+            out
+        }
         // For each child: the same there. A child that closes tells it at once; the others are left to the scenario.
         E::CloseAsked(c) => c
             .children
@@ -588,12 +617,19 @@ fn route_session(n: u32, e: &s::SessionEvent, rec: i64) -> Vec<Msg> {
                         image: setup.place.image.clone(),
                     })
                 }),
-                ru(&q("ToRun"), &run, move |d| {
-                    d.begin(&r::BeginRun {
-                        launch: mk.launch.clone(),
-                        took_over: r::TookOver::default(),
-                    })
-                    .unwrap_or_default()
+                // The runner that is started opens the run store; one that cannot reads it for what it is and ends the run.
+                m(&q("ToRun"), move |world| {
+                    if world.store_broken {
+                        return vec![unreadable(&mk.launch.run)];
+                    }
+                    let events = world
+                        .run_of(&run)
+                        .begin(&r::BeginRun {
+                            launch: mk.launch.clone(),
+                            took_over: r::TookOver::default(),
+                        })
+                        .unwrap_or_default();
+                    world.do_run(&run, events)
                 }),
             ]
         }
@@ -2600,4 +2636,234 @@ fn a_model_that_is_stopped_by_a_limit_is_asked_once_more_after_it_and_then_no_mo
         check: model_limited,
     }
     .play_in(titles_by(false, true, ModelSays::Limit), WALKS);
+}
+
+// ======== A damaged store of a run
+
+/// The runner finds the store of its run unreadable, at its start or when it settles a lost run, and says so itself.
+fn unreadable(run: &str) -> Msg {
+    let run = run.to_owned();
+    se(
+        &format!("runner-store:{run}"),
+        session_of_run(&run),
+        move |d, now| {
+            d.run_ended(
+                &s::RecordRunEnded {
+                    run: run.clone(),
+                    how: x::Ending::CouldNotStart,
+                    code: 0,
+                    signal: 0,
+                    goes_on_as: String::new(),
+                    store_damaged: true,
+                    unreadable: "the file of the store".into(),
+                    limit_until: at(0),
+                    differs: vec![],
+                    unanswered: vec![],
+                    cut_on_purpose: false,
+                    turn_completed: false,
+                    turn_cut: false,
+                    when: now,
+                },
+                now,
+            )
+        },
+    )
+}
+
+fn store_breaks() -> Msg {
+    m("outside", |world| {
+        world.store_broken = true;
+        Vec::new()
+    })
+}
+
+fn set_store_aside_cmd() -> Msg {
+    person(|d, _| d.set_store_aside().unwrap_or_default())
+}
+
+/// What a damaged store leaves, whichever way it was found: nothing starts, what comes is kept, a resume is refused.
+fn store_damaged_and_waiting(world: &World, tag: &str) {
+    let wk = world.worker();
+    assert!(wk.rests(), "{tag}\n{}", dump(world));
+    assert!(
+        world.told.contains("store-damaged"),
+        "{tag}: the orchestrator is told"
+    );
+    let se = world.session();
+    assert_eq!(se.phase_name(), "resting", "{tag}\n{}", dump(world));
+    assert!(
+        se.run().is_empty(),
+        "{tag}: no run is present\n{}",
+        dump(world)
+    );
+    assert!(
+        se.planned().is_none(),
+        "{tag}: nothing is planned: no start follows a damaged store"
+    );
+    assert!(
+        world.r.values().all(Vec::is_empty) || world.r.keys().all(|k| k == &run_name(1, 1)),
+        "{tag}: nothing began after it\n{}",
+        dump(world)
+    );
+    assert!(
+        wk.held().contains(&"m2".to_owned()),
+        "{tag}: what came after is kept by the worker\n{}",
+        dump(world)
+    );
+    assert_eq!(
+        world.count_w(|e| matches!(e, w::WorkerEvent::WorkerResumed(_))),
+        0,
+        "{tag}: a resume is refused while the store is damaged"
+    );
+    assert_eq!(
+        world.count_w(|e| matches!(e, w::WorkerEvent::StoreDamaged(_))),
+        1,
+        "{tag}: told once"
+    );
+}
+
+#[test]
+fn a_store_that_is_unreadable_at_the_start_stops_the_worker_and_what_comes_is_kept() {
+    Scenario {
+        name: "store damaged at the start",
+        stages: vec![
+            stage(vec![store_breaks()]),
+            stage(vec![open_child(true)]),
+            stage(vec![send("m2", BOSS), resume_cmd()]),
+        ],
+        check: store_damaged_and_waiting,
+    }
+    .play(WALKS);
+}
+
+#[test]
+fn a_store_that_is_unreadable_when_a_lost_run_is_settled_stops_the_worker_in_the_same_way() {
+    let first = run_name(1, 1);
+    let lost = {
+        let first = first.clone();
+        se("daemon-looks", 1, move |d, now| {
+            d.runner_gone(&s::RecordRunnerGone { run: first.clone() }, now)
+        })
+    };
+    Scenario {
+        name: "store damaged in a run",
+        stages: after_up(vec![
+            stage(vec![turn_started(&first, &["task"])]),
+            stage(vec![store_breaks(), lost]),
+            stage(vec![unreadable(&first)]),
+            stage(vec![send("m2", BOSS), resume_cmd()]),
+        ]),
+        check: store_damaged_and_waiting,
+    }
+    .play(WALKS);
+}
+
+/// Repaired by the person: the store is set aside, a new run starts with all that was owed and kept, and it works.
+fn store_repaired(world: &World, tag: &str) {
+    let wk = world.worker();
+    assert!(!wk.rests(), "{tag}\n{}", dump(world));
+    assert!(
+        wk.held().is_empty(),
+        "{tag}: what was kept is passed on\n{}",
+        dump(world)
+    );
+    let se = world.session();
+    assert_eq!(se.phase_name(), "running", "{tag}\n{}", dump(world));
+    assert_eq!(
+        se.run(),
+        run_name(1, 2),
+        "{tag}: a new run, in a new store\n{}",
+        dump(world)
+    );
+    assert!(
+        se.owed().is_empty(),
+        "{tag}: the turn answered both\n{}",
+        dump(world)
+    );
+    assert!(!world.run_of(&run_name(1, 2)).is_over(), "{tag}");
+    assert!(world.told.contains("store-set-aside"), "{tag}");
+    assert_eq!(
+        world.count_w(|e| matches!(e, w::WorkerEvent::StoreSetAside(_))),
+        1,
+        "{tag}: set aside once"
+    );
+}
+
+#[test]
+fn a_store_that_the_person_has_set_aside_gives_a_new_run_with_everything_that_waited() {
+    let second = run_name(1, 2);
+    Scenario {
+        name: "store damaged, repaired",
+        stages: vec![
+            stage(vec![store_breaks()]),
+            stage(vec![open_child(true)]),
+            stage(vec![send("m2", BOSS)]),
+            stage(vec![set_store_aside_cmd()]),
+            stage(vec![
+                turn_started(&second, &["task", "m2"]),
+                turn_ended(&second, x::TurnHow::Completed),
+            ]),
+        ],
+        check: store_repaired,
+    }
+    .play(WALKS);
+}
+
+/// Given up: the person closes the worker and does not repair it; it closes, and a repair that comes after changes nothing.
+fn store_given_up(world: &World, tag: &str) {
+    assert!(world.worker().is_closed(), "{tag}\n{}", dump(world));
+    assert!(world.session().is_over(), "{tag}\n{}", dump(world));
+    assert!(
+        world.r.values().all(Vec::is_empty),
+        "{tag}: no run ever lived\n{}",
+        dump(world)
+    );
+    assert_eq!(
+        world.count_w(|e| matches!(e, w::WorkerEvent::StoreSetAside(_))),
+        0,
+        "{tag}: a closed worker takes no repair"
+    );
+}
+
+#[test]
+fn a_worker_with_a_damaged_store_can_be_closed_and_a_late_repair_changes_nothing() {
+    Scenario {
+        name: "store damaged, given up",
+        stages: vec![
+            stage(vec![store_breaks()]),
+            stage(vec![open_child(true)]),
+            stage(vec![close_cmd()]),
+            stage(vec![set_store_aside_cmd()]),
+        ],
+        check: store_given_up,
+    }
+    .play(WALKS);
+}
+
+/// Repaired with nothing kept by the worker: the repair itself starts the session, which still owes what it was given.
+fn store_repaired_by_itself(world: &World, tag: &str) {
+    let se = world.session();
+    assert_eq!(se.phase_name(), "running", "{tag}\n{}", dump(world));
+    assert_eq!(se.run(), run_name(1, 2), "{tag}\n{}", dump(world));
+    assert!(se.owed().is_empty(), "{tag}\n{}", dump(world));
+    assert!(!world.worker().rests(), "{tag}");
+}
+
+#[test]
+fn a_repair_starts_the_session_that_waited_even_if_the_worker_kept_no_message() {
+    let second = run_name(1, 2);
+    Scenario {
+        name: "store damaged, repaired, nothing kept",
+        stages: vec![
+            stage(vec![store_breaks()]),
+            stage(vec![open_child(true)]),
+            stage(vec![set_store_aside_cmd()]),
+            stage(vec![
+                turn_started(&second, &["task"]),
+                turn_ended(&second, x::TurnHow::Completed),
+            ]),
+        ],
+        check: store_repaired_by_itself,
+    }
+    .play(WALKS);
 }

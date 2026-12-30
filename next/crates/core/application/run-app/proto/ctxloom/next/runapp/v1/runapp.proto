@@ -33,3 +33,25 @@ message ToDaemon {
     ctxloom.next.session.v1.RecordRunEnded record_run_ended = 6;
   }
 }
+
+// The one thing that holds the agent: it starts the program, gives it a text, ends it, and tells the call that waits at the agent's door
+// how its ask ended. It begins each act and returns; what came of it arrives as a fact. It acts only in the process that began the run.
+message AgentDriver {
+  option (io.angzarr.v1.component) = {
+    component_name: "reactor-agent-driver"
+    reactor: {}
+  };
+  message Follows {
+    ctxloom.next.run.v2.RunBegun run_begun = 1;
+    ctxloom.next.run.v2.RunPrepared run_prepared = 2;
+    ctxloom.next.run.v2.MessageHandedOver message_handed_over = 3;
+    ctxloom.next.run.v2.StopAsked stop_asked = 4;
+    ctxloom.next.run.v2.EndBegun end_begun = 5;
+    ctxloom.next.run.v2.AskEnded ask_ended = 6;
+  }
+  message Sends {
+    ctxloom.next.run.v2.RecordPrepared record_prepared = 1;
+    ctxloom.next.run.v2.RecordMessageGiven record_message_given = 2;
+    ctxloom.next.run.v2.RecordRunEnded record_run_ended = 3;
+  }
+}

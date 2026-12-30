@@ -3627,10 +3627,17 @@ version = "0.1.0"
 dependencies = [
  "angzarr-build",
  "angzarr-embedded",
+ "angzarr-embedded-host",
+ "angzarr-store-sqlite",
+ "futures",
  "prost",
  "run-v2",
  "session",
+ "test-dir",
+ "tokio",
+ "uuid",
  "words-v2",
+ "worker-ports",
  "worker-rules",
 ]
 

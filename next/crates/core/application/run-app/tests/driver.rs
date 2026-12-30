@@ -1,0 +1,559 @@
+//! The reactor `agent-driver` in a run's own App, with a body that a test scripts: what each event of the run makes it do, once, and
+//! what the facts of the body make the run record. Nothing here waits for the clock: the waits are for something a thread of the body
+//! does and tells, and a backstop that fails the test.
+#![allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    clippy::too_many_lines,
+    reason = "test code: its stores, threads and condition variables are the test's own"
+)]
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
+use std::time::Duration;
+
+use angzarr_embedded::markup::AggregateRoot as _;
+use angzarr_embedded::v1::{Cover, Uuid};
+use angzarr_embedded::{Payload as _, Registry};
+use angzarr_embedded_host::{App, TokioSpawn, TokioTime};
+use angzarr_store_sqlite::{connect, SqliteStore};
+use run_app::default_agent_driver::DefaultAgentDriver;
+use run_app::{Desk, Driving, Facts, Hold, Setting};
+use run_v2::default_run::DefaultRun;
+use run_v2::domain::{AskHow, RunClient, RunEvent, RunRoot};
+use test_dir::TestDir;
+use words_v2::domain::{Ending, Kind, Launch, Message, Opening, Place, StartWhy, Urgency, Waits};
+use worker_ports::{
+    AgentBody, Clock, ConversationId, DoorAddress, HandOver, NotGiven, Process, RunRecord, Seen,
+    StartError, StartOrder, TurnEnd, WorkerAt, WorkerName,
+};
+
+const RUN: &str = "call-1.1";
+const LIMIT: Duration = Duration::from_secs(10);
+const BACKSTOP: Duration = Duration::from_secs(20);
+const ASK_WAIT: Duration = Duration::from_secs(300);
+
+type Shop = App<Arc<SqliteStore>>;
+
+/// A clock that only the test moves.
+struct TestClock {
+    now: tokio::sync::watch::Sender<Duration>,
+}
+
+impl Clock for TestClock {
+    fn now(&self) -> worker_rules::At {
+        worker_rules::At::from_unix(*self.now.borrow())
+    }
+
+    fn sleep_until(&self, at: worker_rules::At) -> futures::future::BoxFuture<'_, ()> {
+        let mut now = self.now.subscribe();
+        Box::pin(async move {
+            while *now.borrow_and_update() < at.since_epoch() {
+                if now.changed().await.is_err() {
+                    return;
+                }
+            }
+        })
+    }
+}
+
+/// A body that remembers what it was asked and, as a program does, tells what it saw to the run's facts: that it is up when it is
+/// started, and that it has exited when it is stopped.
+#[derive(Default)]
+struct FakeBody {
+    record: OnceLock<Arc<dyn RunRecord>>,
+    runtime: OnceLock<tokio::runtime::Handle>,
+    started: Mutex<Vec<StartOrder>>,
+    handed: Mutex<Vec<HandOver>>,
+    answers: Mutex<Vec<Result<(), NotGiven>>>,
+    stops: AtomicUsize,
+    /// The start waits for the test to let it go.
+    hold_start: Mutex<bool>,
+    released: Condvar,
+    /// What `wait` sleeps on, apart from what its predicates look at.
+    gate: Mutex<()>,
+    rang: Condvar,
+}
+
+impl FakeBody {
+    /// What the program tells, from a thread of the body's own.
+    fn tell(&self, seen: Seen) {
+        let record = self.record.get().expect("wired").clone();
+        self.runtime
+            .get()
+            .expect("wired")
+            .block_on(record.tell(seen))
+            .expect("told");
+    }
+
+    /// What the program tells, from the test.
+    async fn said(&self, seen: Seen) {
+        let record = self.record.get().expect("wired").clone();
+        record.tell(seen).await.expect("told");
+    }
+
+    fn ring(&self) {
+        let _guard = self.gate.lock().unwrap();
+        self.rang.notify_all();
+    }
+
+    /// Blocks until `ready` holds of the body, which a call of it tells.
+    fn wait(&self, what: &str, ready: impl Fn(&FakeBody) -> bool) {
+        let guard = self.gate.lock().unwrap();
+        let (_guard, out) = self
+            .rang
+            .wait_timeout_while(guard, BACKSTOP, |_| !ready(self))
+            .unwrap();
+        assert!(!out.timed_out(), "did not come: {what}");
+    }
+
+    fn started(&self) -> usize {
+        self.started.lock().unwrap().len()
+    }
+}
+
+impl AgentBody for FakeBody {
+    fn ways(&self) -> &'static [worker_ports::Way] {
+        &[worker_ports::Way::Wake]
+    }
+    fn prompts_off(&self, _: &worker_ports::Role) -> bool {
+        false
+    }
+    fn start(&self, order: StartOrder) -> Result<(), StartError> {
+        self.started.lock().unwrap().push(order);
+        self.ring();
+        {
+            let mut held = self.hold_start.lock().unwrap();
+            while *held {
+                held = self.released.wait(held).unwrap();
+            }
+        }
+        self.tell(Seen::AgentStarted {
+            conversation: ConversationId::from("conv-1"),
+            process: Process {
+                pid: 41,
+                started: "t".to_owned(),
+                place: String::new(),
+            },
+        });
+        Ok(())
+    }
+    fn hand_over(&self, given: HandOver) -> Result<(), NotGiven> {
+        self.handed.lock().unwrap().push(given);
+        self.ring();
+        let mut answers = self.answers.lock().unwrap();
+        if answers.is_empty() {
+            Ok(())
+        } else {
+            answers.remove(0)
+        }
+    }
+    fn stop(&self, _: Duration) {
+        self.stops.fetch_add(1, Ordering::SeqCst);
+        self.tell(Seen::AgentExited {
+            code: Some(0),
+            signal: None,
+            detail: String::new(),
+        });
+        self.ring();
+    }
+}
+
+struct Rig {
+    _dir: TestDir,
+    app: Arc<Shop>,
+    body: Arc<FakeBody>,
+    driving: Arc<Driving>,
+    clock: Arc<TestClock>,
+}
+
+fn root() -> RunRoot {
+    RunRoot::of(Uuid::from_bytes(worker_rules::run_root(RUN)))
+}
+
+fn opening() -> Opening {
+    Opening {
+        name: "call-1".to_owned(),
+        worker: String::new(),
+        kind: Kind::OneOff,
+        role: "default".to_owned(),
+        orchestrator: String::new(),
+        orchestrator_in_container: false,
+        project: "/work".to_owned(),
+        directory: "/work".to_owned(),
+        own_directory: true,
+        branch: String::new(),
+    }
+}
+
+fn launch() -> Launch {
+    Launch {
+        run: RUN.to_owned(),
+        why: StartWhy::First,
+        conversation: String::new(),
+        owed: vec![Message {
+            id: "call-1".to_owned(),
+            text: "check the tests".to_owned(),
+            urgency: Urgency::Wake,
+            from: "you".to_owned(),
+            accepted: angzarr_embedded::Timestamp::constant(1, 0),
+            may_wake: true,
+        }],
+        given_before: vec![],
+        guidance: vec![],
+        commands: vec![],
+        skills: vec![],
+        hooks: vec![],
+        denied: vec![],
+        servers: vec![],
+        program: "claude".to_owned(),
+        model: String::new(),
+        effort: String::new(),
+        permissions: String::new(),
+        resumes_cut_turn: false,
+        program_titles: false,
+        model_for_titles: false,
+        place: Place::default(),
+        waits: Waits {
+            start: 120,
+            stop: 10,
+            settle: 60,
+            first_retry: 5,
+            longest_retry: 300,
+            give_up_after: 3600,
+        },
+        missing: vec![],
+        ways: vec![],
+        titled: false,
+        project_gave: vec![],
+        opening: opening(),
+    }
+}
+
+/// One run's App with the reactor; `began` says whether this process began the run.
+async fn rig(name: &str, began: bool) -> Rig {
+    let dir = TestDir::new(name);
+    let store = Arc::new(SqliteStore::over(
+        connect::to_write(&dir.path().join("run.db"), &connect::Settings::default())
+            .await
+            .expect("the store opens"),
+    ));
+    let cell = Hold::default();
+    let mut registry = Registry::new();
+    run_v2::register_run(&mut registry, DefaultRun::default).expect("registered");
+    run_app::register_agent_driver(
+        &mut registry,
+        DefaultAgentDriver {
+            driving: cell.clone(),
+        },
+    )
+    .expect("agent-driver");
+    let app = Arc::new(
+        App::builder(store, registry, TokioTime::new())
+            .spawn_on(Arc::new(TokioSpawn::current()))
+            .start()
+            .await
+            .expect("the app starts"),
+    );
+    let body = Arc::new(FakeBody::default());
+    let runtime = tokio::runtime::Handle::current();
+    let facts = Arc::new(Facts::new(RunClient::new(Arc::clone(&app)), RUN, true));
+    let record: Arc<dyn RunRecord> = facts.clone();
+    let _ = body.record.set(record);
+    let _ = body.runtime.set(runtime.clone());
+    let clock = Arc::new(TestClock {
+        now: tokio::sync::watch::channel(Duration::from_secs(1_000)).0,
+    });
+    let desk = Arc::new(Desk::new(
+        RunClient::new(Arc::clone(&app)),
+        RUN,
+        clock.clone(),
+        ASK_WAIT,
+        runtime.clone(),
+    ));
+    let driving = Arc::new(Driving::new(
+        body.clone(),
+        facts,
+        desk,
+        Setting {
+            worker: WorkerName::from("call-1"),
+            at: WorkerAt::Pipes,
+            door: DoorAddress::new("http://127.0.0.1:1", "r.not-a-secret"),
+            grace: Duration::from_secs(1),
+            ask_wait: ASK_WAIT,
+            trusted: false,
+        },
+        runtime,
+    ));
+    if began {
+        driving.began();
+    }
+    cell.fill(Arc::clone(&driving));
+    Rig {
+        _dir: dir,
+        app,
+        body,
+        driving,
+        clock,
+    }
+}
+
+impl Rig {
+    fn client(&self) -> RunClient {
+        RunClient::new(Arc::clone(&self.app))
+    }
+
+    async fn begin(&self, id: u8) {
+        self.client()
+            .begin_run(root())
+            .launch(launch())
+            .took_over(run_v2::domain::TookOver::default())
+            .send(Uuid::from_bytes([id; 16]), LIMIT)
+            .await
+            .expect("begun");
+    }
+
+    async fn events(&self) -> Vec<RunEvent> {
+        let cover = Cover {
+            aggregate: "run".to_owned(),
+            root: Some(Uuid::from_bytes(worker_rules::run_root(RUN))),
+            edition: None,
+        };
+        self.app
+            .events(&cover)
+            .await
+            .unwrap_or_default()
+            .iter()
+            .filter_map(angzarr_embedded::angzarr_router::page_event)
+            .filter_map(|any| RunEvent::from_any(any).ok())
+            .collect()
+    }
+
+    /// Waits until `ready` holds of the run's events, which the body's facts and the reactor's work bring about on other tasks.
+    async fn until(&self, ready: impl Fn(&[RunEvent]) -> bool) -> Vec<RunEvent> {
+        let mut changed = self.driving.facts.changed();
+        tokio::time::timeout(BACKSTOP, async {
+            loop {
+                self.app.quiet().await;
+                let events = self.events().await;
+                if ready(&events) {
+                    return events;
+                }
+                let _ = changed.changed().await;
+            }
+        })
+        .await
+        .expect("it comes")
+    }
+
+    async fn until_over(&self) -> Vec<RunEvent> {
+        self.until(|events| events.iter().any(|e| matches!(e, RunEvent::RunEnded(_))))
+            .await
+    }
+}
+
+fn names(events: &[RunEvent]) -> Vec<String> {
+    events
+        .iter()
+        .map(|e| format!("{e:?}").split('(').next().unwrap_or("").to_owned())
+        .collect()
+}
+
+fn count(events: &[RunEvent], name: &str) -> usize {
+    names(events).iter().filter(|e| *e == name).count()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_that_begins_is_prepared_started_given_its_text_and_ended_when_its_turn_is_answered()
+{
+    let rig = rig("driver-way", true).await;
+    rig.begin(1).await;
+    rig.body
+        .wait("the text is given", |b| b.handed.lock().unwrap().len() == 1);
+    {
+        let started = rig.body.started.lock().unwrap();
+        assert_eq!(started.len(), 1);
+        assert_eq!(started[0].directory, std::path::PathBuf::from("/work"));
+        assert_eq!(started[0].role.name, "default");
+    }
+    assert_eq!(rig.body.handed.lock().unwrap()[0].text, "check the tests");
+    // The text is on record as given before the program's turn begins (a turn that began first would have taken it).
+    rig.until(|events| count(events, "MessageGiven") == 1).await;
+    // The program takes the text, answers it, and its turn ends: the one-off request is answered, and the run ends.
+    rig.body
+        .said(Seen::TurnStarted {
+            messages: vec![worker_ports::MessageId::from("call-1")],
+        })
+        .await;
+    rig.body
+        .said(Seen::TurnEnded {
+            messages: vec![worker_ports::MessageId::from("call-1")],
+            how: TurnEnd::Answered,
+            text: "the tests pass".to_owned(),
+        })
+        .await;
+    let events = rig.until_over().await;
+    assert_eq!(
+        names(&events),
+        [
+            "RunBegun",
+            "RunPrepared",
+            "AgentStarted",
+            "MessageHandedOver",
+            "MessageGiven",
+            "TurnStarted",
+            "TurnEnded",
+            "EndAsked",
+            "EndBegun",
+            "RunEnded",
+        ],
+        "{events:?}"
+    );
+    let Some(RunEvent::RunEnded(ended)) = events.last() else {
+        panic!("not ended")
+    };
+    assert_eq!(ended.how, Ending::Closed);
+    assert_eq!(rig.body.stops.load(Ordering::SeqCst), 1);
+    let answer = events.iter().find_map(|e| match e {
+        RunEvent::TurnEnded(t) => Some(t.text.clone()),
+        _ => None,
+    });
+    assert_eq!(answer.as_deref(), Some("the tests pass"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_same_begin_twice_starts_one_agent_and_gives_one_text() {
+    let rig = rig("driver-twice", true).await;
+    rig.begin(1).await;
+    rig.body
+        .wait("the text is given", |b| b.handed.lock().unwrap().len() == 1);
+    // Another command id, the same run: the run refuses it, and nothing more is started or given.
+    let again = rig
+        .client()
+        .begin_run(root())
+        .launch(launch())
+        .took_over(run_v2::domain::TookOver::default())
+        .send(Uuid::from_bytes([2; 16]), LIMIT)
+        .await
+        .expect("answered");
+    assert!(matches!(again, angzarr_embedded::Answer::Refused(_)));
+    rig.begin(1).await;
+    rig.app.quiet().await;
+    assert_eq!(rig.body.started(), 1);
+    assert_eq!(rig.body.handed.lock().unwrap().len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_process_that_did_not_begin_the_run_acts_in_nothing() {
+    let rig = rig("driver-not-begun", false).await;
+    rig.begin(1).await;
+    rig.app.quiet().await;
+    let events = rig.events().await;
+    assert_eq!(names(&events), ["RunBegun"], "{events:?}");
+    assert_eq!(rig.body.started(), 0);
+    assert_eq!(rig.body.stops.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_before_the_agent_is_started_ends_the_run_with_nothing_to_end() {
+    let rig = rig("driver-stop-first", true).await;
+    rig.client()
+        .stop_run(root())
+        .send(Uuid::from_bytes([3; 16]), LIMIT)
+        .await
+        .expect("stopped");
+    let events = rig.until_over().await;
+    assert_eq!(names(&events), ["StopAsked", "RunEnded"], "{events:?}");
+    // The begin that comes after is refused, and nothing is started.
+    let begun = rig
+        .client()
+        .begin_run(root())
+        .launch(launch())
+        .took_over(run_v2::domain::TookOver::default())
+        .send(Uuid::from_bytes([1; 16]), LIMIT)
+        .await
+        .expect("answered");
+    assert!(matches!(begun, angzarr_embedded::Answer::Refused(_)));
+    rig.app.quiet().await;
+    assert_eq!(rig.body.started(), 0);
+    assert_eq!(rig.body.stops.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_in_a_turn_ends_the_agent_once_and_the_run_as_stopped() {
+    let rig = rig("driver-stop-turn", true).await;
+    rig.begin(1).await;
+    rig.body
+        .wait("the text is given", |b| b.handed.lock().unwrap().len() == 1);
+    rig.until(|events| count(events, "MessageGiven") == 1).await;
+    rig.body
+        .said(Seen::TurnStarted {
+            messages: vec![worker_ports::MessageId::from("call-1")],
+        })
+        .await;
+    for n in [4, 5] {
+        rig.client()
+            .stop_run(root())
+            .send(Uuid::from_bytes([n; 16]), LIMIT)
+            .await
+            .expect("stopped");
+    }
+    let events = rig.until_over().await;
+    assert_eq!(count(&events, "StopAsked"), 1, "{events:?}");
+    let Some(RunEvent::RunEnded(ended)) = events.last() else {
+        panic!("not ended")
+    };
+    assert_eq!(ended.how, Ending::Stopped);
+    assert!(ended.cut_on_purpose);
+    assert_eq!(rig.body.stops.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_does_not_wait_for_a_start_that_hangs() {
+    let rig = rig("driver-stop-hung-start", true).await;
+    *rig.body.hold_start.lock().unwrap() = true;
+    rig.begin(1).await;
+    rig.body.wait("the start is held", |b| b.started() == 1);
+    rig.client()
+        .stop_run(root())
+        .send(Uuid::from_bytes([4; 16]), LIMIT)
+        .await
+        .expect("stopped");
+    rig.body.wait("the agent is ended", |b| {
+        b.stops.load(Ordering::SeqCst) == 1
+    });
+    *rig.body.hold_start.lock().unwrap() = false;
+    rig.body.released.notify_all();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_ask_that_nobody_answers_is_declined_when_its_time_is_over_and_ends_the_request() {
+    let rig = rig("driver-ask", true).await;
+    rig.begin(1).await;
+    rig.body
+        .wait("the text is given", |b| b.handed.lock().unwrap().len() == 1);
+    let desk = Arc::clone(&rig.driving.desk);
+    let asking = tokio::spawn(async move {
+        desk.ask("call-9", "Bash", b"ls".to_vec(), vec!["allow".to_owned()])
+            .await
+    });
+    // The ask is on record; its time has not come.
+    let mut declined = rig.driving.desk.declined();
+    loop {
+        rig.app.quiet().await;
+        if count(&rig.events().await, "AskRaised") == 1 {
+            break;
+        }
+        tokio::task::yield_now().await;
+    }
+    assert!(declined.borrow().is_none());
+    rig.clock.now.send_modify(|now| *now += ASK_WAIT);
+    let settled = tokio::time::timeout(BACKSTOP, asking)
+        .await
+        .expect("answered")
+        .expect("joined")
+        .expect("settled");
+    assert_eq!(settled.how, AskHow::Declined);
+    declined.changed().await.expect("told");
+    assert_eq!(declined.borrow().as_deref(), Some("call-9"));
+}

@@ -333,6 +333,7 @@ fn launch_of(order: &Loadout) -> words_v2::domain::Launch {
             first_retry: 1,
             longest_retry: 1,
             give_up_after: 1,
+            ask: 0,
         },
         missing: vec![],
         ways: vec![],

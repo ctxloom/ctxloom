@@ -71,7 +71,6 @@ impl Runner for TerminalRunner {
             run: RunId::from(order.run.as_str()),
             worker: worker.clone(),
             at: WorkerAt::Terminal,
-            one_off: false,
         };
         let host = runner::Host {
             env: &self.env,

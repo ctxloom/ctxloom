@@ -125,6 +125,7 @@ fn an_ask_that_nobody_answered_names_what_the_agent_asked_to_run() {
     assert_eq!(
         end.how,
         OneOffHow::UnansweredAsk {
+            call: "toolu_1".to_owned(),
             tool: "Bash".to_owned(),
             input: "touch hi.txt".to_owned()
         }

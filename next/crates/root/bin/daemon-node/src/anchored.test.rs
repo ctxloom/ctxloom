@@ -35,11 +35,7 @@ fn a_clock_in_another_year_is_read_from_the_machines_time_and_moves_with_the_clo
         .duration_since(SystemTime::UNIX_EPOCH)
         .unwrap();
     let read = anchored.now().since_epoch();
-    let gap = if read > machine {
-        read - machine
-    } else {
-        machine - read
-    };
+    let gap = read.abs_diff(machine);
     assert!(gap < Duration::from_secs(5), "{read:?} {machine:?}");
     *far.0.lock().unwrap() += Duration::from_secs(300);
     let moved = anchored.now().since_epoch();

@@ -125,6 +125,10 @@ impl Driving {
     }
 
     pub(crate) fn keep(&self, launch: &Launch) {
+        if launch.waits.ask > 0 {
+            self.desk
+                .waits(Duration::from_secs(u64::from(launch.waits.ask)));
+        }
         let _ = self.launch.set(launch.clone());
     }
 
@@ -160,7 +164,11 @@ impl Driving {
             at: self.setting.at,
             door: self.setting.door.clone(),
             continues: Vec::new(),
-            ask_wait: self.setting.ask_wait,
+            ask_wait: Some(launch.waits.ask)
+                .filter(|ask| *ask > 0)
+                .map_or(self.setting.ask_wait, |ask| {
+                    Duration::from_secs(u64::from(ask))
+                }),
             trusted: launch.trusted,
         }
     }

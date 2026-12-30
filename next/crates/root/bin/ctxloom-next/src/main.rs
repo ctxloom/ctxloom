@@ -824,7 +824,6 @@ fn run() -> Result<ExitCode, Failure> {
             } else {
                 worker_ports::WorkerAt::Pipes
             },
-            one_off: false,
         };
         let host = runner::Host {
             env: &env,

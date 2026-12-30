@@ -32,7 +32,7 @@ fn every_pending_scenario_is_red_and_none_is_red_for_want_of_a_step() {
     );
     assert_eq!(
         outcomes.len(),
-        34,
+        35,
         "the rows of the scenarios of the two feature files that are still tagged @pending: the rows of the scenarios that the program passes with its agent have lost the tag"
     );
     let (text, problems) = report(&outcomes, Selection::Pending);

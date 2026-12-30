@@ -221,6 +221,7 @@ fn launch() -> Launch {
             first_retry: 5,
             longest_retry: 300,
             give_up_after: 3600,
+            ask: 0,
         },
         missing: vec![],
         ways: vec![],
@@ -749,4 +750,36 @@ async fn a_run_that_was_lost_in_a_turn_has_the_turn_cut_and_ends_as_lost() {
         0,
         "a lost run is not an end that was asked for"
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_ask_waits_the_time_that_the_start_was_judged_with() {
+    let rig = rig("driver-ask-setting", true).await;
+    // The start says two minutes, whatever the process was given.
+    let mut launch = launch();
+    launch.waits.ask = 120;
+    rig.client()
+        .begin_run(root())
+        .launch(launch)
+        .took_over(run_v2::domain::TookOver::default())
+        .send(Uuid::from_bytes([1; 16]), LIMIT)
+        .await
+        .expect("begun");
+    rig.body
+        .wait("the text is given", |b| b.handed.lock().unwrap().len() == 1);
+    let desk = Arc::clone(&rig.driving.desk);
+    let asking = tokio::spawn(async move {
+        desk.ask("call-7", "Bash", b"ls".to_vec(), vec!["allow".to_owned()])
+            .await
+    });
+    rig.until(|events| count(events, "AskRaised") == 1).await;
+    rig.clock
+        .now
+        .send_modify(|now| *now += Duration::from_secs(120));
+    let settled = tokio::time::timeout(BACKSTOP, asking)
+        .await
+        .expect("it is declined when the two minutes are over")
+        .expect("joined")
+        .expect("settled");
+    assert_eq!(settled.how, AskHow::Declined);
 }

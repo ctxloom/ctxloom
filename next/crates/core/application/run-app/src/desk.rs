@@ -51,7 +51,7 @@ pub struct Desk {
     /// What tells the run that an ask is overdue, until the store takes it.
     facts: Arc<Facts>,
     clock: Arc<dyn Clock>,
-    wait: Duration,
+    wait: Mutex<Duration>,
     runtime: Handle,
     waiting: Mutex<Waiting>,
 }
@@ -71,10 +71,15 @@ impl Desk {
             run: facts.run().to_owned(),
             facts,
             clock,
-            wait,
+            wait: Mutex::new(wait),
             runtime,
             waiting: Mutex::new(Waiting::new()),
         }
+    }
+
+    /// How long an ask waits from now on: what the start was judged with.
+    pub fn waits(&self, wait: Duration) {
+        *self.wait.lock().unwrap_or_else(PoisonError::into_inner) = wait;
     }
 
     fn waiting(&self) -> MutexGuard<'_, Waiting> {
@@ -133,7 +138,8 @@ impl Desk {
     ) -> Result<Settled, Unasked> {
         let mut told = self.channel(call);
         let now = self.clock.now();
-        let until = now.checked_add(self.wait).unwrap_or(now);
+        let wait = *self.wait.lock().unwrap_or_else(PoisonError::into_inner);
+        let until = now.checked_add(wait).unwrap_or(now);
         let recorded = self
             .client
             .ask_permission(self.root())

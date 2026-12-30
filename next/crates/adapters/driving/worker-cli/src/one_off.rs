@@ -7,7 +7,6 @@
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use door_proto::person::v1 as wire;
 use door_proto::sessiondoor::v1 as sessions;
 use prost_types::Timestamp;
 use serde_json::{json, Value};
@@ -146,22 +145,6 @@ fn stamp(at: SystemTime) -> Timestamp {
     }
 }
 
-/// The name of the entry that the unanswered ask made, from the inbox, when the daemon can say; else the ask is "of this run".
-async fn ask_named(ctx: &Context<'_>, run: &str) -> String {
-    let listed = ctx
-        .desk
-        .list_inbox(wire::ListInboxRequest { ended: true })
-        .await
-        .ok()
-        .map(|l| l.entries)
-        .unwrap_or_default();
-    listed
-        .iter()
-        .rev()
-        .find(|e| e.from == run && e.kind == wire::EntryKind::EntryPermission as i32)
-        .map_or_else(|| format!("of the run {run}"), |e| e.name.clone())
-}
-
 async fn outcome(ctx: &Context<'_>, end: OneOffEnd, notes: String) -> Outcome {
     let (word, error, extra) = match &end.how {
         OneOffHow::Answered => ("answered", None, json!({})),
@@ -183,8 +166,8 @@ async fn outcome(ctx: &Context<'_>, end: OneOffEnd, notes: String) -> Outcome {
             );
             ("usage-limit", Some(CliError::UsageLimit { lifts }), extra)
         }
-        OneOffHow::UnansweredAsk { tool, input } => {
-            let ask = ask_named(ctx, &end.run).await;
+        OneOffHow::UnansweredAsk { call, tool, input } => {
+            let ask = call.clone();
             (
                 "unanswered-ask",
                 Some(CliError::AskUnanswered {

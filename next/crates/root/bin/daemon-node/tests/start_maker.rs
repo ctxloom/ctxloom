@@ -53,6 +53,7 @@ fn admission() -> Admission {
             first_retry: 5,
             longest_retry: 300,
             give_up_after: 3600,
+            ask: 0,
         },
         program_titles: false,
         model_for_titles: false,

@@ -251,6 +251,10 @@ impl Diagnostic for CliError {
         }
     }
 
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one arm for each error: the list is the catalog's"
+    )]
     fn args(&self) -> Vec<(&str, Arg)> {
         let s = |name, value: &str| -> (&str, Arg) { (name, value.into()) };
         match self {

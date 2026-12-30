@@ -151,6 +151,7 @@ fn admission(admitted: Admitted, config: &dyn Config) -> Result<Admission, Refus
             first_retry: seconds(times.first_wait),
             longest_retry: seconds(times.longest_wait),
             give_up_after: seconds(times.give_up_after),
+            ask: seconds(times.ask_wait),
         },
         program_titles: false,
         model_for_titles: !config.title_model().is_empty(),

@@ -60,6 +60,8 @@ struct World {
     now: i64,
     /// What `worker-files` finds outside.
     files: Files,
+    /// The children that close when they are asked to: each other one never ends, or its end is told by the scenario.
+    kids_end: BTreeSet<String>,
     /// What the policy `Family` has told the orchestrator, by one word each: a repeat tells it once.
     told: BTreeSet<String>,
     /// While it is set, the end that `agent-driver` reports waits: the program is slow to end.
@@ -76,6 +78,7 @@ impl World {
             alarms: Vec::new(),
             now: 1000,
             files: Files::default(),
+            kids_end: BTreeSet::new(),
             told: BTreeSet::new(),
             hold: false,
             held: Vec::new(),
@@ -393,6 +396,23 @@ fn route_worker_inner(e: &w::WorkerEvent, _rec: i64) -> Vec<Msg> {
         })],
         // The policy `Family`, as far as the orchestrator is told: one word for each thing.
         E::WorktreeRefused(_) => vec![told("refused")],
+        // For each child: the same there. A child that closes tells it at once; the others are left to the scenario.
+        E::CloseAsked(c) => c
+            .children
+            .iter()
+            .map(|child| {
+                let child = child.clone();
+                m(&format!("Family:close:{child}"), move |world| {
+                    if world.kids_end.contains(&child) {
+                        vec![child_closed(&child)]
+                    } else {
+                        Vec::new()
+                    }
+                })
+            })
+            .collect(),
+        E::CloseFailed(f) => vec![told(&format!("close-failed:{}", f.children.join(",")))],
+        E::CloseDelayed(c) if c.first => vec![told("close-delayed")],
         E::WorktreeEnded(en) => vec![told(&format!("ended:{:?}", en.how))],
         _ => Vec::new(),
     }
@@ -1728,11 +1748,11 @@ impl World {
 }
 
 impl Scenario {
-    /// As `play`, with what the files do outside.
-    fn play_with(&self, files: &Files, walks: u64) {
+    /// As `play`, with what the outside does set in the world before the first stage.
+    fn play_in(&self, setup: impl Fn(&mut World), walks: u64) {
         let start = || {
             let mut net = Net::new();
-            net.world.files = files.clone();
+            setup(&mut net.world);
             net
         };
         let mut page = start();
@@ -1750,6 +1770,11 @@ impl Scenario {
             }
             (self.check)(&net.world, &format!("{}: walk {seed}", self.name));
         }
+    }
+
+    /// As `play`, with what `worker-files` finds.
+    fn play_with(&self, files: &Files, walks: u64) {
+        self.play_in(|world| world.files = files.clone(), walks);
     }
 }
 
@@ -2013,6 +2038,207 @@ fn a_worktree_with_work_that_is_not_saved_is_kept_and_the_orchestrator_is_told_w
         &Files {
             unsaved: true,
             ..Files::default()
+        },
+        WALKS,
+    );
+}
+
+// ======== An orchestrator that is closed with its children
+
+/// The policy `Family` of a child tells its orchestrator that it is closed: a fact for the stream of the orchestrator.
+fn child_closed(child: &str) -> Msg {
+    let child = child.to_owned();
+    wk(&format!("Family:closed:{child}"), move |d, _| {
+        d.child_closed(&w::RecordChildClosed {
+            child: child.clone(),
+        })
+    })
+}
+
+/// The agent's tool opens a child.
+fn tool_opens(child: &str) -> Msg {
+    let child = child.to_owned();
+    wk("tool", move |d, now| {
+        d.open_child(
+            &w::OpenChild {
+                name: child.clone(),
+                role: "worker".into(),
+                message: message_with_wake(&format!("job-{child}")),
+                title: String::new(),
+                commit: String::new(),
+                same_directory: true,
+                may_miss: false,
+                role_exists: true,
+            },
+            now,
+        )
+        .unwrap_or_default()
+    })
+}
+
+fn close_with_children() -> Msg {
+    person(|d, _| {
+        d.close(&w::CloseWorker {
+            caller: caller(),
+            with_children: true,
+            until: at(1100),
+        })
+        .unwrap_or_default()
+    })
+}
+
+const KIDS: [&str; 3] = ["quick-amber-ant", "slow-amber-bee", "stuck-amber-cat"];
+
+/// The orchestrator runs, and has three children.
+fn orchestrating() -> Vec<Stage> {
+    let first = run_name(1, 1);
+    vec![
+        stage(vec![open_child(true)]),
+        stage(vec![
+            turn_started(&first, &["task"]),
+            tool_opens(KIDS[0]),
+            tool_opens(KIDS[1]),
+            tool_opens(KIDS[2]),
+        ]),
+    ]
+}
+
+/// Closed with its children, one of which is slow: it closes after the last has reported and not before, and ends its session first.
+fn closed_after_the_last_child(world: &World, tag: &str) {
+    assert!(world.worker().is_closed(), "{tag}\n{}", dump(world));
+    assert!(world.worker().children().is_empty(), "{tag}");
+    let last_child = world
+        .w
+        .iter()
+        .rposition(|e| matches!(e, w::WorkerEvent::ChildClosed(_)));
+    let end_wanted = world.at_w(|e| matches!(e, w::WorkerEvent::SessionEndWanted(_)));
+    let closed = world.at_w(|e| matches!(e, w::WorkerEvent::WorkerClosed(_)));
+    assert_eq!(
+        world.count_w(|e| matches!(e, w::WorkerEvent::ChildClosed(_))),
+        3,
+        "{tag}: each child reports once\n{}",
+        dump(world)
+    );
+    assert!(
+        last_child < end_wanted && end_wanted < closed,
+        "{tag}: the session is asked to end only when the last child has reported, and the worker closes when it has ended\n{}",
+        dump(world)
+    );
+    assert!(world.session().is_over(), "{tag}\n{}", dump(world));
+    assert!(
+        world.run_of(&run_name(1, 1)).is_over(),
+        "{tag}: its agent is ended\n{}",
+        dump(world)
+    );
+}
+
+#[test]
+fn an_orchestrator_closes_after_the_last_of_its_children_has_reported_and_then_ends_its_agent() {
+    let mut stages = orchestrating();
+    stages.push(stage(vec![close_with_children()]));
+    // The slow one runs, and reports in the end.
+    stages.push(stage(vec![child_closed(KIDS[1])]));
+    Scenario {
+        name: "close with children",
+        stages,
+        check: closed_after_the_last_child,
+    }
+    .play_in(
+        |world| {
+            world.kids_end.insert(KIDS[0].to_owned());
+            world.kids_end.insert(KIDS[2].to_owned());
+        },
+        WALKS,
+    );
+}
+
+/// A child that does not end: at the time the close is given up, says which child holds it, and the worker goes on as it was.
+fn close_failed_and_worker_goes_on(world: &World, tag: &str) {
+    let wk = world.worker();
+    assert!(!wk.is_closed(), "{tag}\n{}", dump(world));
+    assert_eq!(
+        wk.children(),
+        [KIDS[2]],
+        "{tag}: only the stuck one is left"
+    );
+    assert!(
+        world.told.contains(&format!("close-failed:{}", KIDS[2])),
+        "{tag}: who asked is told which child holds it\n{}",
+        dump(world)
+    );
+    assert!(!world.session().is_over(), "{tag}\n{}", dump(world));
+    assert!(
+        !world.run_of(&run_name(1, 1)).is_over(),
+        "{tag}: its agent works on\n{}",
+        dump(world)
+    );
+    assert!(
+        world.session().owed().contains(&"after".to_owned()),
+        "{tag}: it takes a message again\n{}",
+        dump(world)
+    );
+    assert_eq!(
+        world.count_w(|e| matches!(e, w::WorkerEvent::SessionEndWanted(_))),
+        0,
+        "{tag}: the session was never asked to end"
+    );
+}
+
+#[test]
+fn a_child_that_does_not_end_makes_the_close_fail_naming_it_and_the_orchestrator_goes_on() {
+    let mut stages = orchestrating();
+    stages.push(stage(vec![close_with_children()]));
+    // The time of the close passes.
+    stages.push(late(200, vec![]));
+    stages.push(stage(vec![send("after", BOSS)]));
+    Scenario {
+        name: "close with a child that does not end",
+        stages,
+        check: close_failed_and_worker_goes_on,
+    }
+    .play_in(
+        |world| {
+            world.kids_end.insert(KIDS[0].to_owned());
+            world.kids_end.insert(KIDS[1].to_owned());
+        },
+        WALKS,
+    );
+}
+
+/// The stuck child ends in the end, and a second close succeeds.
+fn closed_the_second_time(world: &World, tag: &str) {
+    assert!(world.worker().is_closed(), "{tag}\n{}", dump(world));
+    assert!(world.session().is_over(), "{tag}\n{}", dump(world));
+    assert_eq!(
+        world.count_w(|e| matches!(e, w::WorkerEvent::CloseAsked(_))),
+        2,
+        "{tag}"
+    );
+}
+
+#[test]
+fn a_close_that_failed_for_a_child_is_asked_again_and_closes_when_the_child_has_gone() {
+    let mut stages = orchestrating();
+    stages.push(stage(vec![close_with_children()]));
+    stages.push(late(200, vec![]));
+    stages.push(stage(vec![child_closed(KIDS[2])]));
+    stages.push(stage(vec![person(|d, _| {
+        d.close(&w::CloseWorker {
+            caller: caller(),
+            with_children: false,
+            until: at(1500),
+        })
+        .unwrap_or_default()
+    })]));
+    Scenario {
+        name: "close, failed, closed again",
+        stages,
+        check: closed_the_second_time,
+    }
+    .play_in(
+        |world| {
+            world.kids_end.insert(KIDS[0].to_owned());
+            world.kids_end.insert(KIDS[1].to_owned());
         },
         WALKS,
     );

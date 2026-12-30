@@ -741,7 +741,11 @@ impl Libraries {
         // A profile that cannot be put together as it is written refuses a new worker, saying which (all of what is wrong, not the first);
         // with `--degraded` the worker starts without, and says so. What is only said (a command, a skill, a tag, an out-of-date distilled
         // form) refuses nothing.
-        let broken: Vec<String> = gives.loadout.refusals().map(says).collect();
+        let broken: Vec<String> = gives
+            .loadout
+            .refusals()
+            .map(|item| says(item, &|bundle| materials.catalog.lookup(bundle).is_ok()))
+            .collect();
         if !broken.is_empty() && !degraded {
             return Err(invalid(
                 role,
@@ -777,7 +781,11 @@ impl Libraries {
         }
         let mode = crate::program::chosen().mode(permissions.as_deref());
         refuse_mode(role, file, &mode, allow_prompts_off)?;
-        notes.extend(bringing_notes(&gives.loadout.items, switch.as_ref()));
+        notes.extend(bringing_notes(
+            &gives.loadout.items,
+            switch.as_ref(),
+            &|bundle| materials.catalog.lookup(bundle).is_ok(),
+        ));
         notes.extend(passed_over_keys(&self.layer_texts(folder, home), role).into_iter().map(|key| {
             format!("the role {role} says {key}: this version of ctxloom-next does not act on it")
         }));
@@ -820,15 +828,18 @@ pub(crate) fn flags_for(trusted: bool, degraded: bool) -> Flags {
     }
 }
 
-/// What an item says of itself; a bundle or profile that the project names by a remote's address and that is not on the machine says
-/// also how it comes there: today's program pulls (nothing is fetched here).
-fn says(item: &loadout::Item) -> String {
+/// What an item says of itself; one that is missing because the bundle or profile that the project names by a remote's address is not on
+/// the machine says also how it comes there: today's program pulls (nothing is fetched here). `there` tells whether the catalog has the
+/// bundle of that address; an item that is missing in a bundle that is there is said as that and nothing more.
+fn says(item: &loadout::Item, there: &dyn Fn(&str) -> bool) -> String {
     let said = item.say();
-    let remote = item.state == loadout::State::Missing
-        && [&item.name, &item.bundle]
-            .iter()
-            .any(|name| name.starts_with("ctxloom+git://"));
-    match remote {
+    let remote = |name: &str| name.starts_with("ctxloom+git://");
+    let not_on_the_machine = item.state == loadout::State::Missing
+        && match item.kind {
+            loadout::Kind::Bundle | loadout::Kind::Profile => remote(&item.name),
+            _ => remote(&item.bundle) && !there(&item.bundle),
+        };
+    match not_on_the_machine {
         true => format!(
             "{said}; if it is pinned and not on this machine, `ctxloom deps pull` brings it"
         ),
@@ -914,7 +925,11 @@ fn refuse_mode(
 
 /// What the start says of what the role brings: each command, skill, server and hook, given or not, and why; whatever else is not simply
 /// given; and that the program is started without the project's own settings, where it is.
-fn bringing_notes(items: &[loadout::Item], switch: Option<&ProjectSwitch>) -> Vec<String> {
+fn bringing_notes(
+    items: &[loadout::Item],
+    switch: Option<&ProjectSwitch>,
+    there: &dyn Fn(&str) -> bool,
+) -> Vec<String> {
     // What is simply given is one line for each kind (`the servers search and docs are given`); what is not given, or is said for another
     // reason, has a line of its own.
     let simply_given = |item: &&loadout::Item| {
@@ -949,7 +964,7 @@ fn bringing_notes(items: &[loadout::Item], switch: Option<&ProjectSwitch>) -> Ve
             .filter(|item| {
                 item.state != loadout::State::LeftOut && !simply_given(item) && item.is_said()
             })
-            .map(says),
+            .map(|item| says(item, there)),
     );
     if let Some(switch) = switch {
         notes.push(format!(

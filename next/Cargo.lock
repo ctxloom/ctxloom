@@ -2885,6 +2885,7 @@ dependencies = [
  "worker",
  "worker-alarms",
  "worker-list",
+ "worker-v2",
 ]
 
 [[package]]
@@ -5629,6 +5630,19 @@ dependencies = [
  "process-env",
  "test-dir",
  "tree-ports",
+]
+
+[[package]]
+name = "worker-v2"
+version = "0.2.0"
+dependencies = [
+ "angzarr-build",
+ "angzarr-embedded",
+ "angzarr-scheduler",
+ "prost",
+ "prost-types",
+ "words-v2",
+ "worker-rules",
 ]
 
 [[package]]

@@ -7,6 +7,7 @@
 
 # workers: the named uses of roles
 crate | worker | workers
+crate | worker-v2 | workers
 crate | worker-alarms | workers
 crate | worker-rules | workers
 crate | worker-list | workers
@@ -58,7 +59,7 @@ crate | next-gates | -
 crate | nats-test-support | -
 crate | worker-test-support | -
 
-domain | workers | worker | worker
+domain | workers | worker | worker-v2
 domain | runs | run | run-v2
 domain | library | library-changes | library-changes
 domain | sessions | session | session

@@ -1,0 +1,1652 @@
+//! DefaultWorker: the state of one worker and what it decides, as `workers-design.md` says it. Every decision is a pure function of
+//! the state, the input and the moment `now` (the time at which it is recorded, which the caller gives) and returns the events it
+//! records; the fold is the one place where the state changes. No clock, no thread, no I/O.
+
+use std::collections::BTreeSet;
+use std::time::Duration;
+
+use angzarr_embedded::Timestamp;
+use words_v2::domain::{Kind, Message, Opening, Setup, Urgency};
+
+use crate::domain::*;
+
+/// The name that a message has when a person sent it.
+pub const PERSON: &str = "person";
+/// The name that a message has when ctxloom sent it.
+pub const CTXLOOM: &str = "ctxloom";
+/// How long a question for the host stays open before it counts as declined, in seconds. `[inferred]`
+pub const HOST_QUESTION_WAIT: u64 = 24 * 60 * 60;
+/// How long after an alarm a close that does not end is tried again, in seconds. `[inferred]`
+pub const CLOSE_RETRY: u64 = 30;
+
+#[derive(Clone, Debug, PartialEq)]
+struct Question {
+    id: String,
+    what: Asks,
+    until: Timestamp,
+    change: Option<Change>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct Closing {
+    caller: Caller,
+    waiting: Vec<String>,
+    until: Timestamp,
+}
+
+/// One worker: what it holds in mind, as its page lists it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DefaultWorker {
+    opened: bool,
+    closed: bool,
+    name: String,
+    kind: Option<Kind>,
+    role: String,
+    orchestrator: String,
+    orchestrator_in_container: bool,
+    project: String,
+    title: String,
+    directory: String,
+    branch: String,
+    own_directory: bool,
+    making: bool,
+    commit: String,
+    missing_worktree: bool,
+    store_damaged: bool,
+    host: Option<String>,
+    stopped: Option<Timestamp>,
+    halted: Option<HaltWhy>,
+    setup: Setup,
+    image: String,
+    may_miss: bool,
+    yes_host: bool,
+    children: Vec<String>,
+    writers: BTreeSet<String>,
+    session: u32,
+    awaited: bool,
+    held: Vec<Message>,
+    questions: Vec<Question>,
+    seen: BTreeSet<String>,
+    closing: Option<Closing>,
+    end_wanted: bool,
+}
+
+fn plus(at: Timestamp, seconds: u64) -> Timestamp {
+    at.checked_add(Duration::from_secs(seconds))
+        .unwrap_or(Timestamp::MAX)
+}
+
+/// Whether `file` lies inside `directory`, by its words: no way up (`..`) and the directory as its beginning.
+fn inside(directory: &str, file: &str) -> bool {
+    let path = std::path::Path::new(file);
+    let up = path
+        .components()
+        .any(|c| matches!(c, std::path::Component::ParentDir));
+    !directory.is_empty() && !up && path.starts_with(directory)
+}
+
+struct Tx {
+    state: DefaultWorker,
+    events: Vec<WorkerEvent>,
+}
+
+impl Tx {
+    fn new(state: &DefaultWorker) -> Self {
+        Self {
+            state: state.clone(),
+            events: Vec::new(),
+        }
+    }
+
+    fn push(&mut self, event: impl Into<WorkerEvent>) {
+        let event = event.into();
+        self.state.fold(&event);
+        self.events.push(event);
+    }
+
+    /// What was held goes to the session, when nothing holds it any more.
+    fn release(&mut self) {
+        let session = self.state.target_session();
+        if session > 0 && !self.state.held.is_empty() {
+            let messages = self.state.held.clone();
+            self.push(MessagesPassedOn { messages, session });
+        }
+    }
+
+    /// Whoever may wake a worker has done so: its directory is made first if it is missing, else what it held is passed on.
+    fn after_wake(&mut self) {
+        let s = &self.state;
+        if s.missing_worktree && !s.making {
+            let wanted = WorktreeWanted {
+                name: s.name.clone(),
+                project: s.project.clone(),
+                commit: s.commit.clone(),
+            };
+            self.push(wanted);
+        } else {
+            self.release();
+        }
+    }
+
+    /// A close that has all it waited for goes on: the session is asked to end, or the worker is closed.
+    fn go_on_closing(&mut self, until: Timestamp) {
+        let s = &self.state;
+        let Some(closing) = &s.closing else { return };
+        if !closing.waiting.is_empty() || s.making || s.end_wanted || s.closed {
+            return;
+        }
+        if s.session > 0 {
+            let session = s.session;
+            self.push(SessionEndWanted { session, until });
+        } else {
+            let closed = self.state.worker_closed();
+            self.push(closed);
+        }
+    }
+
+    fn done(self) -> Vec<WorkerEvent> {
+        self.events
+    }
+}
+
+impl DefaultWorker {
+    /// The worker's state after `events`, in order.
+    pub fn folded(events: impl IntoIterator<Item = WorkerEvent>) -> Self {
+        let mut w = Self::default();
+        for event in events {
+            w.fold(&event);
+        }
+        w
+    }
+
+    // ---- the fold
+
+    /// Folds one event.
+    pub fn fold(&mut self, event: &WorkerEvent) {
+        match event {
+            WorkerEvent::WorkerOpened(e) => self.fold_opened(e),
+            WorkerEvent::WorktreeWanted(e) => {
+                self.making = true;
+                self.commit = e.commit.clone();
+            }
+            WorkerEvent::WorktreeMade(e) => {
+                self.directory = e.directory.clone();
+                self.branch = e.branch.clone();
+                self.own_directory = true;
+                self.making = false;
+                self.missing_worktree = false;
+            }
+            WorkerEvent::WorktreeRefused(_) => {
+                self.making = false;
+                self.missing_worktree = true;
+            }
+            WorkerEvent::SessionWanted(e) => {
+                self.session = e.number;
+                self.awaited = false;
+                self.held.clear();
+            }
+            WorkerEvent::MessageAccepted(e) => self.fold_accepted(e),
+            WorkerEvent::MessagesPassedOn(e) => self.fold_passed_on(e),
+            WorkerEvent::MessageTurnedDown(_) | WorkerEvent::EntryDismissed(_) => {}
+            WorkerEvent::MessageSent(e) => {
+                self.seen.insert(e.id.clone());
+            }
+            WorkerEvent::WorkerStopped(e) => {
+                self.stopped = Some(e.until);
+                self.yes_host = false;
+                self.may_miss = false;
+                self.questions.retain(|q| self.host.as_ref() != Some(&q.id));
+                self.host = None;
+            }
+            WorkerEvent::WorkerResumed(e) => {
+                self.stopped = None;
+                self.halted = None;
+                self.may_miss = e.may_miss;
+            }
+            WorkerEvent::WorkerSetUp(e) => self.fold_set_up(e),
+            WorkerEvent::WorkerHalted(e) => {
+                self.halted = Some(e.why);
+                if e.why == HaltWhy::OldAgentRuns {
+                    self.awaited = false;
+                }
+            }
+            WorkerEvent::StoreDamaged(_) => self.store_damaged = true,
+            WorkerEvent::StoreAsideWanted(_) => {}
+            WorkerEvent::StoreSetAside(_) => self.store_damaged = false,
+            WorkerEvent::PersonAsked(e) => self.fold_asked(e),
+            WorkerEvent::PersonAnswered(e) => self.fold_answered(e),
+            WorkerEvent::ClearAsked(_) => self.awaited = true,
+            WorkerEvent::CloseAsked(e) => {
+                self.closing = Some(Closing {
+                    caller: e.caller.clone(),
+                    waiting: e.children.clone(),
+                    until: e.until,
+                });
+            }
+            WorkerEvent::CloseFailed(_) => self.closing = None,
+            WorkerEvent::CloseDelayed(e) => {
+                if let Some(c) = &mut self.closing {
+                    c.until = e.until;
+                }
+            }
+            WorkerEvent::SessionEndWanted(e) => {
+                self.end_wanted = true;
+                if let Some(c) = &mut self.closing {
+                    c.until = e.until;
+                }
+            }
+            WorkerEvent::WorkerClosed(_) => self.closed = true,
+            WorkerEvent::WorktreeEnded(e) => {
+                if matches!(e.how, WorktreeHow::Removed | WorktreeHow::AlreadyGone) {
+                    self.directory.clear();
+                }
+            }
+            WorkerEvent::ChildWanted(e) => self.children.push(e.name.clone()),
+            WorkerEvent::ChildNotOpened(e) => self.children.retain(|c| c != &e.child),
+            WorkerEvent::ChildClosed(e) => {
+                self.children.retain(|c| c != &e.child);
+                if let Some(c) = &mut self.closing {
+                    c.waiting.retain(|w| w != &e.child);
+                }
+            }
+        }
+    }
+
+    fn fold_asked(&mut self, e: &PersonAsked) {
+        self.questions.push(Question {
+            id: e.id.clone(),
+            what: e.what,
+            until: e.until,
+            change: (e.what == Asks::Change).then(|| e.change.clone()),
+        });
+        if e.what == Asks::Host {
+            self.host = Some(e.id.clone());
+        }
+    }
+
+    fn fold_answered(&mut self, e: &PersonAnswered) {
+        self.questions.retain(|q| q.id != e.id);
+        if self.host.as_ref() == Some(&e.id) {
+            self.host = None;
+            self.yes_host = e.answer == "yes";
+        }
+    }
+
+    fn fold_opened(&mut self, e: &WorkerOpened) {
+        self.opened = true;
+        self.name = e.name.clone();
+        self.kind = Some(e.kind);
+        self.role = e.role.clone();
+        self.orchestrator = e.orchestrator.clone();
+        self.orchestrator_in_container = e.orchestrator_in_container;
+        self.project = e.project.clone();
+        self.title = e.title.clone();
+        self.directory = e.directory.clone();
+        self.may_miss = e.may_miss;
+    }
+
+    fn fold_accepted(&mut self, e: &MessageAccepted) {
+        self.seen.insert(e.message.id.clone());
+        if e.message.from != CTXLOOM {
+            self.writers.insert(e.message.from.clone());
+        }
+        if e.message.may_wake {
+            self.stopped = None;
+            self.halted = None;
+        }
+        if e.session == 0 {
+            self.held.push(e.message.clone());
+        }
+    }
+
+    fn fold_passed_on(&mut self, e: &MessagesPassedOn) {
+        if e.session == 0 {
+            for m in &e.messages {
+                if !self.held.iter().any(|h| h.id == m.id) {
+                    self.held.push(m.clone());
+                }
+            }
+        } else {
+            self.held
+                .retain(|h| !e.messages.iter().any(|m| m.id == h.id));
+        }
+    }
+
+    fn fold_set_up(&mut self, e: &WorkerSetUp) {
+        let s = &e.setup;
+        if !s.program.is_empty() {
+            self.setup = s.clone();
+            self.image = e.image.clone();
+        } else if !s.model.is_empty() {
+            self.setup.model = s.model.clone();
+            if !s.effort.is_empty() {
+                self.setup.effort = s.effort.clone();
+            }
+        }
+        self.halted = None;
+        let host = self.host.take();
+        self.questions.retain(|q| host.as_ref() != Some(&q.id));
+    }
+
+    // ---- what the state answers
+
+    fn is_own(&self) -> bool {
+        self.kind == Some(Kind::Own)
+    }
+
+    /// Whether something other than a wait holds the messages: they stay with the worker, and no message starts it.
+    fn holds_messages(&self) -> bool {
+        self.missing_worktree || self.store_damaged || self.host.is_some()
+    }
+
+    /// The session that takes a message now, or none.
+    fn target_session(&self) -> u32 {
+        if self.session > 0 && !self.awaited && !self.holds_messages() {
+            self.session
+        } else {
+            0
+        }
+    }
+
+    fn present_session(&self) -> u32 {
+        if self.awaited {
+            0
+        } else {
+            self.session
+        }
+    }
+
+    /// Whether a caller may act on this worker as its orchestrator would.
+    fn may_act(&self, caller: &Caller) -> bool {
+        caller.person || caller.worker == self.orchestrator
+    }
+
+    /// Whether the worker rests, and why: for the lists and the doors.
+    pub fn rests(&self) -> bool {
+        self.missing_worktree
+            || self.store_damaged
+            || self.host.is_some()
+            || self.stopped.is_some()
+            || self.halted.is_some()
+    }
+
+    /// Whether it is closed.
+    pub fn is_closed(&self) -> bool {
+        self.closed
+    }
+
+    /// The number of its present session, or none.
+    pub fn session(&self) -> u32 {
+        self.session
+    }
+
+    /// Whether the next session is awaited.
+    pub fn awaits_session(&self) -> bool {
+        self.awaited
+    }
+
+    /// The ids of the messages that no session has.
+    pub fn held(&self) -> Vec<String> {
+        self.held.iter().map(|m| m.id.clone()).collect()
+    }
+
+    /// The children that are not closed.
+    pub fn children(&self) -> &[String] {
+        &self.children
+    }
+
+    fn opening(&self, number: u32) -> Opening {
+        Opening {
+            name: format!("{}.{number}", self.name),
+            worker: self.name.clone(),
+            kind: self.kind.unwrap_or(Kind::Child),
+            role: self.role.clone(),
+            orchestrator: self.orchestrator.clone(),
+            orchestrator_in_container: self.orchestrator_in_container,
+            project: self.project.clone(),
+            directory: self.directory.clone(),
+            own_directory: self.own_directory,
+            branch: self.branch.clone(),
+        }
+    }
+
+    fn session_wanted(
+        &self,
+        number: u32,
+        starts: Starts,
+        run_goes_on: &str,
+        messages: Vec<Message>,
+    ) -> SessionWanted {
+        let starts = match (&self.stopped, starts) {
+            (Some(_), _) => Starts::Sleeps,
+            (None, s) => s,
+        };
+        SessionWanted {
+            number,
+            starts,
+            until: self.stopped.unwrap_or(Timestamp::UNIX_EPOCH),
+            opening: self.opening(number),
+            setup: self.setup.clone(),
+            yes: self.yes_host,
+            may_miss: self.may_miss,
+            run_goes_on: run_goes_on.to_owned(),
+            title: if number == 1 {
+                self.title.clone()
+            } else {
+                String::new()
+            },
+            messages,
+        }
+    }
+
+    fn worker_closed(&self) -> WorkerClosed {
+        let mut senders: Vec<String> = Vec::new();
+        for m in &self.held {
+            if !senders.contains(&m.from) {
+                senders.push(m.from.clone());
+            }
+        }
+        WorkerClosed {
+            name: self.name.clone(),
+            orchestrator: self.orchestrator.clone(),
+            directory: self.directory.clone(),
+            branch: self.branch.clone(),
+            own_directory: self.own_directory,
+            senders,
+        }
+    }
+
+    fn news(&self, id: &str, text: &str, now: Timestamp) -> Message {
+        Message {
+            id: id.to_owned(),
+            text: text.to_owned(),
+            urgency: Urgency::Wake,
+            from: CTXLOOM.to_owned(),
+            accepted: now,
+            may_wake: false,
+        }
+    }
+
+    /// A message of ctxloom to this worker's agent: it is told.
+    fn tell(&self, tx: &mut Tx, id: &str, text: &str, now: Timestamp) {
+        if tx.state.seen.contains(id) {
+            return;
+        }
+        let session = tx.state.target_session();
+        let message = self.news(id, text, now);
+        tx.push(MessageAccepted { message, session });
+    }
+
+    // ---- commands
+
+    /// OpenWorker.
+    pub fn open(
+        &self,
+        cmd: &OpenWorker,
+        now: Timestamp,
+    ) -> Result<Vec<WorkerEvent>, OpenWorkerRefuses> {
+        if worker_rules::check_name(&cmd.name).is_err() {
+            return Err(BadName {}.into());
+        }
+        if self.opened {
+            return Err(NameTaken {}.into());
+        }
+        if !cmd.role_exists {
+            return Err(NoSuchRole {}.into());
+        }
+        let mut tx = Tx::new(self);
+        tx.push(WorkerOpened {
+            name: cmd.name.clone(),
+            kind: cmd.kind,
+            role: cmd.role.clone(),
+            orchestrator: cmd.orchestrator.clone(),
+            orchestrator_in_container: cmd.orchestrator_in_container,
+            project: cmd.project.clone(),
+            title: cmd.title.clone(),
+            directory: cmd.directory.clone(),
+            may_miss: cmd.may_miss,
+        });
+        if cmd.has_message {
+            let mut message = cmd.message.clone();
+            message.accepted = now;
+            message.may_wake = cmd.kind != Kind::Own;
+            tx.push(MessageAccepted {
+                message,
+                session: 0,
+            });
+        }
+        if cmd.directory.is_empty() {
+            tx.push(WorktreeWanted {
+                name: cmd.name.clone(),
+                project: cmd.project.clone(),
+                commit: cmd.commit.clone(),
+            });
+        } else {
+            tx.push_first_session();
+        }
+        Ok(tx.done())
+    }
+
+    /// SendToWorker.
+    pub fn send_to(
+        &self,
+        cmd: &SendToWorker,
+        now: Timestamp,
+    ) -> Result<Vec<WorkerEvent>, SendToWorkerRefuses> {
+        if self.closed {
+            return Err(IsClosed {}.into());
+        }
+        if self.closing.is_some() {
+            return Err(IsClosing {}.into());
+        }
+        if self.seen.contains(&cmd.message.id) {
+            return Ok(Vec::new());
+        }
+        let mut message = cmd.message.clone();
+        message.accepted = now;
+        // Its own children never wake a worker; a person's own worker only a resume.
+        message.may_wake =
+            !self.is_own() && (message.from == PERSON || message.from == self.orchestrator);
+        let mut tx = Tx::new(self);
+        let session = self.target_session();
+        let wakes = message.may_wake;
+        tx.push(MessageAccepted { message, session });
+        if wakes {
+            tx.after_wake();
+        }
+        Ok(tx.done())
+    }
+
+    /// StopWorker.
+    pub fn stop(&self, cmd: &StopWorker) -> Result<Vec<WorkerEvent>, StopWorkerRefuses> {
+        if self.closed {
+            return Err(IsClosed {}.into());
+        }
+        if !self.may_act(&cmd.caller) {
+            return Err(NotYourChild {}.into());
+        }
+        Ok(vec![WorkerStopped {
+            session: self.present_session(),
+            until: cmd.until,
+        }
+        .into()])
+    }
+
+    /// ResumeWorker.
+    pub fn resume(&self, cmd: &ResumeWorker) -> Result<Vec<WorkerEvent>, ResumeWorkerRefuses> {
+        if self.closed {
+            return Err(IsClosed {}.into());
+        }
+        if self.closing.is_some() {
+            return Err(IsClosing {}.into());
+        }
+        if self.store_damaged {
+            return Err(StoreIsDamaged {}.into());
+        }
+        let mut tx = Tx::new(self);
+        tx.push(WorkerResumed {
+            session: self.present_session(),
+            may_miss: cmd.may_miss,
+            yes: self.yes_host,
+            held: self.missing_worktree || self.host.is_some(),
+        });
+        tx.after_wake();
+        Ok(tx.done())
+    }
+
+    /// ClearWorker.
+    pub fn clear(&self, cmd: &ClearWorker) -> Result<Vec<WorkerEvent>, ClearWorkerRefuses> {
+        if self.closed {
+            return Err(IsClosed {}.into());
+        }
+        if !self.may_act(&cmd.caller) {
+            return Err(NotYourChild {}.into());
+        }
+        if self.session == 0 || self.awaited || self.closing.is_some() {
+            return Err(NotClearable {}.into());
+        }
+        Ok(vec![ClearAsked {
+            session: self.session,
+        }
+        .into()])
+    }
+
+    /// CloseWorker.
+    pub fn close(&self, cmd: &CloseWorker) -> Result<Vec<WorkerEvent>, CloseWorkerRefuses> {
+        if self.closed {
+            return Err(IsClosed {}.into());
+        }
+        if !self.may_act(&cmd.caller) {
+            return Err(NotYourChild {}.into());
+        }
+        if !cmd.with_children && !self.children.is_empty() {
+            return Err(OpenChildren {
+                names: self.children.join(", "),
+            }
+            .into());
+        }
+        if self.closing.is_some() {
+            return Ok(Vec::new());
+        }
+        let children = if cmd.with_children {
+            self.children.clone()
+        } else {
+            Vec::new()
+        };
+        let mut tx = Tx::new(self);
+        tx.push(CloseAsked {
+            caller: cmd.caller.clone(),
+            children,
+            until: cmd.until,
+        });
+        tx.go_on_closing(cmd.until);
+        Ok(tx.done())
+    }
+
+    /// SetStoreAside.
+    pub fn set_store_aside(&self) -> Result<Vec<WorkerEvent>, StoreIsNotDamaged> {
+        if !self.store_damaged {
+            return Err(StoreIsNotDamaged {});
+        }
+        Ok(vec![StoreAsideWanted {
+            name: self.name.clone(),
+        }
+        .into()])
+    }
+
+    /// The names that this worker's agent may write to, for the agent that wrote to one that is out of reach.
+    fn reachable(&self) -> Vec<String> {
+        let mut names: BTreeSet<String> = self.children.iter().cloned().collect();
+        names.extend(self.writers.iter().cloned());
+        if !self.orchestrator.is_empty() {
+            names.insert(self.orchestrator.clone());
+        }
+        names.into_iter().collect()
+    }
+
+    /// SendMessage: on the host everybody is within reach; in a container its orchestrator, its children, and each one who wrote first.
+    pub fn send_message(
+        &self,
+        cmd: &SendMessage,
+        now: Timestamp,
+    ) -> Result<Vec<WorkerEvent>, IsClosed> {
+        if self.closed {
+            return Err(IsClosed {});
+        }
+        if self.seen.contains(&cmd.id) {
+            return Ok(Vec::new());
+        }
+        let in_reach = self.image.is_empty()
+            || cmd.to == self.orchestrator
+            || self.children.contains(&cmd.to)
+            || self.writers.contains(&cmd.to);
+        let mut tx = Tx::new(self);
+        if in_reach {
+            tx.push(MessageSent {
+                to: cmd.to.clone(),
+                id: cmd.id.clone(),
+                text: cmd.text.clone(),
+                urgency: cmd.urgency,
+                from: self.name.clone(),
+            });
+        } else {
+            let text = format!(
+                "{} is not within reach; you can write to: {}",
+                cmd.to,
+                self.reachable().join(", ")
+            );
+            self.tell(&mut tx, &format!("reach:{}", cmd.id), &text, now);
+        }
+        Ok(tx.done())
+    }
+
+    /// OpenChild: kind, orchestrator, project and directory come from this worker, not from the agent.
+    pub fn open_child(
+        &self,
+        cmd: &OpenChild,
+        now: Timestamp,
+    ) -> Result<Vec<WorkerEvent>, OpenChildRefuses> {
+        if self.closing.is_some() || self.closed {
+            return Err(IsClosing {}.into());
+        }
+        if !cmd.role_exists {
+            return Err(NoSuchRole {}.into());
+        }
+        let mut message = cmd.message.clone();
+        message.accepted = now;
+        message.from = self.name.clone();
+        message.may_wake = true;
+        Ok(vec![ChildWanted {
+            name: cmd.name.clone(),
+            role: cmd.role.clone(),
+            message,
+            title: cmd.title.clone(),
+            commit: cmd.commit.clone(),
+            same_directory: cmd.same_directory,
+            may_miss: cmd.may_miss,
+            kind: Kind::Child,
+            orchestrator: self.name.clone(),
+            orchestrator_in_container: !self.image.is_empty(),
+            project: self.project.clone(),
+            directory: if cmd.same_directory {
+                self.directory.clone()
+            } else {
+                String::new()
+            },
+        }
+        .into()])
+    }
+
+    /// AskPerson.
+    pub fn ask(&self, cmd: &AskPerson) -> Result<Vec<WorkerEvent>, AskPersonRefuses> {
+        if self.kind != Some(Kind::Child) {
+            return Err(NotFromAChild {}.into());
+        }
+        let change = !cmd.change.file.is_empty();
+        if change && !(self.own_directory && inside(&self.directory, &cmd.change.file)) {
+            return Err(NotInItsWorktree {}.into());
+        }
+        if self.questions.iter().any(|q| q.id == cmd.id) {
+            return Ok(Vec::new());
+        }
+        Ok(vec![PersonAsked {
+            id: cmd.id.clone(),
+            what: if change { Asks::Change } else { Asks::Question },
+            text: cmd.text.clone(),
+            choices: cmd.choices.clone(),
+            until: Timestamp::UNIX_EPOCH,
+            change: cmd.change.clone(),
+            name: String::new(),
+            orchestrator: String::new(),
+        }
+        .into()])
+    }
+
+    // ---- facts
+
+    /// RecordWorktreeMade: with it, in the same step, the first session; or the close, if it is closing.
+    pub fn worktree_made(&self, f: &RecordWorktreeMade) -> Vec<WorkerEvent> {
+        if self.closed || !self.making {
+            return Vec::new();
+        }
+        let mut tx = Tx::new(self);
+        tx.push(WorktreeMade {
+            directory: f.directory.clone(),
+            branch: f.branch.clone(),
+            left_out: f.left_out.clone(),
+        });
+        tx.session_or_close();
+        tx.done()
+    }
+
+    /// RecordWorktreeRefused.
+    pub fn worktree_refused(&self, f: &RecordWorktreeRefused) -> Vec<WorkerEvent> {
+        if self.closed || !self.making {
+            return Vec::new();
+        }
+        let mut tx = Tx::new(self);
+        tx.push(WorktreeRefused {
+            why: f.why.clone(),
+            todo: f.todo.clone(),
+            name: self.name.clone(),
+            orchestrator: self.orchestrator.clone(),
+        });
+        if tx.state.closing.is_some() {
+            let closed = tx.state.worker_closed();
+            tx.push(closed);
+        }
+        tx.done()
+    }
+
+    /// RecordWorktreeEnded: after the close only.
+    pub fn worktree_ended(&self, f: &RecordWorktreeEnded) -> Vec<WorkerEvent> {
+        if !self.closed || !self.own_directory || self.directory.is_empty() {
+            return Vec::new();
+        }
+        vec![WorktreeEnded {
+            how: f.how,
+            directory: self.directory.clone(),
+            keeps: f.keeps.clone(),
+            why: f.why.clone(),
+            name: self.name.clone(),
+            orchestrator: self.orchestrator.clone(),
+        }
+        .into()]
+    }
+
+    /// RecordStoreSetAside.
+    pub fn store_set_aside(&self, f: &RecordStoreSetAside) -> Vec<WorkerEvent> {
+        if self.closed || !self.store_damaged {
+            return Vec::new();
+        }
+        let mut tx = Tx::new(self);
+        let still_waits = self.stopped.is_some() || self.halted.is_some();
+        tx.push(StoreSetAside {
+            r#where: f.r#where.clone(),
+            session: self.present_session(),
+            name: self.name.clone(),
+            orchestrator: self.orchestrator.clone(),
+            still_waits,
+        });
+        tx.release();
+        tx.done()
+    }
+
+    /// RecordWorkerSetUp: the first time; somewhere else; a model that the person switched; a reason to rest taken off. Else nothing.
+    pub fn worker_set_up(&self, f: &RecordWorkerSetUp) -> Vec<WorkerEvent> {
+        if self.closed {
+            return Vec::new();
+        }
+        let full = !f.setup.program.is_empty();
+        let first = full && self.setup.program.is_empty();
+        let elsewhere = full && f.image != self.image;
+        let switched = !f.setup.model.is_empty() && f.setup.model != self.setup.model;
+        let off = self.halted.is_some() || self.host.is_some();
+        if !(first || elsewhere || switched || off) {
+            return Vec::new();
+        }
+        let mut tx = Tx::new(self);
+        tx.push(WorkerSetUp {
+            run: f.run.clone(),
+            setup: f.setup.clone(),
+            image: f.image.clone(),
+        });
+        tx.release();
+        tx.done()
+    }
+
+    /// RecordStartRefused: a question for the host if a yes would allow it and none is open, else the worker halts.
+    pub fn start_refused(&self, f: &RecordStartRefused, now: Timestamp) -> Vec<WorkerEvent> {
+        if self.closed {
+            return Vec::new();
+        }
+        let mut tx = Tx::new(self);
+        if f.yes_would_allow {
+            if self.host.is_none() {
+                tx.push(PersonAsked {
+                    id: format!("host:{}", f.run),
+                    what: Asks::Host,
+                    text: f.why.clone(),
+                    choices: vec!["yes".to_owned(), "no".to_owned()],
+                    until: plus(now, HOST_QUESTION_WAIT),
+                    change: Change {
+                        file: String::new(),
+                        old_id: String::new(),
+                        new_text: String::new(),
+                        reason: String::new(),
+                    },
+                    name: self.name.clone(),
+                    orchestrator: self.orchestrator.clone(),
+                });
+            }
+        } else {
+            tx.push(self.halted_event(HaltWhy::Refused, &f.todo));
+        }
+        tx.done()
+    }
+
+    fn halted_event(&self, why: HaltWhy, todo: &str) -> WorkerHalted {
+        WorkerHalted {
+            why,
+            todo: todo.to_owned(),
+            since: Timestamp::UNIX_EPOCH,
+            tries: 0,
+            cause: String::new(),
+            r#where: String::new(),
+            name: self.name.clone(),
+            orchestrator: self.orchestrator.clone(),
+        }
+    }
+
+    /// RecordSessionGivenUp.
+    pub fn session_given_up(&self, f: &RecordSessionGivenUp) -> Vec<WorkerEvent> {
+        if self.closed {
+            return Vec::new();
+        }
+        let mut halted = self.halted_event(
+            if f.unsettled {
+                HaltWhy::OldAgentRuns
+            } else {
+                HaltWhy::GivenUp
+            },
+            "",
+        );
+        halted.since = f.since;
+        halted.tries = f.tries;
+        halted.cause = f.cause.clone();
+        halted.r#where = f.r#where.clone();
+        vec![halted.into()]
+    }
+
+    /// RecordSessionEnded.
+    pub fn session_ended(&self, f: &RecordSessionEnded, now: Timestamp) -> Vec<WorkerEvent> {
+        if self.closed {
+            return Vec::new();
+        }
+        let mut tx = Tx::new(self);
+        if f.session < self.session {
+            if !f.never_handed.is_empty() {
+                let session = self.target_session();
+                tx.push(MessagesPassedOn {
+                    messages: f.never_handed.clone(),
+                    session,
+                });
+            }
+            return tx.done();
+        }
+        let mut messages = self.held.clone();
+        for m in &f.never_handed {
+            if !messages.iter().any(|h| h.id == m.id) {
+                messages.push(m.clone());
+            }
+        }
+        let next = f.session + 1;
+        if self.closing.is_none() {
+            let starts = if f.run_goes_on.is_empty() {
+                Starts::WithMessage
+            } else {
+                Starts::Rests
+            };
+            let wanted = self.session_wanted(next, starts, &f.run_goes_on, messages);
+            tx.push(wanted);
+        } else if f.run_goes_on.is_empty() {
+            for m in &f.never_handed {
+                if !tx.state.held.iter().any(|h| h.id == m.id) {
+                    tx.state.held.push(m.clone());
+                }
+            }
+            let closed = tx.state.worker_closed();
+            tx.push(closed);
+        } else {
+            let wanted = self.session_wanted(next, Starts::Rests, &f.run_goes_on, messages);
+            tx.push(wanted);
+            tx.push(SessionEndWanted {
+                session: next,
+                until: f.until,
+            });
+        }
+        let _ = now;
+        tx.done()
+    }
+
+    /// RecordMessagesReturned.
+    pub fn messages_returned(&self, f: &RecordMessagesReturned) -> Vec<WorkerEvent> {
+        if f.messages.is_empty() {
+            return Vec::new();
+        }
+        if self.closed {
+            return f
+                .messages
+                .iter()
+                .map(|m| {
+                    MessageTurnedDown {
+                        id: m.id.clone(),
+                        sender: m.from.clone(),
+                        why: "closed".to_owned(),
+                    }
+                    .into()
+                })
+                .collect();
+        }
+        if self.session > f.session {
+            return vec![MessagesPassedOn {
+                messages: f.messages.clone(),
+                session: self.target_session(),
+            }
+            .into()];
+        }
+        vec![MessagesPassedOn {
+            messages: f.messages.clone(),
+            session: 0,
+        }
+        .into()]
+    }
+
+    /// RecordMessageTurnedDown.
+    pub fn message_turned_down(&self, f: &RecordMessageTurnedDown) -> Vec<WorkerEvent> {
+        vec![MessageTurnedDown {
+            id: f.message.id.clone(),
+            sender: f.message.from.clone(),
+            why: f.why.clone(),
+        }
+        .into()]
+    }
+
+    /// RecordStoreDamaged: nothing if it is known to be damaged.
+    pub fn store_damaged(&self, f: &RecordStoreDamaged) -> Vec<WorkerEvent> {
+        if self.closed || self.store_damaged {
+            return Vec::new();
+        }
+        vec![StoreDamaged {
+            run: f.run.clone(),
+            unreadable: f.unreadable.clone(),
+            name: self.name.clone(),
+            orchestrator: self.orchestrator.clone(),
+        }
+        .into()]
+    }
+
+    /// RecordPersonAnswered: facts of the person are taken after the close, too, but only what is still open.
+    pub fn person_answered(&self, f: &RecordPersonAnswered, now: Timestamp) -> Vec<WorkerEvent> {
+        let Some(q) = self.questions.iter().find(|q| q.id == f.id) else {
+            return Vec::new();
+        };
+        let yes = f.answer == "yes";
+        let mut tx = Tx::new(self);
+        let held = self.missing_worktree || self.store_damaged;
+        tx.push(PersonAnswered {
+            id: f.id.clone(),
+            answer: f.answer.clone(),
+            who: f.who.clone(),
+            what: q.what,
+            session: if q.what == Asks::Host && yes {
+                self.present_session()
+            } else {
+                0
+            },
+            held: q.what == Asks::Host && yes && held,
+            directory: if q.what == Asks::Change && yes {
+                self.directory.clone()
+            } else {
+                String::new()
+            },
+            change: q.change.clone().unwrap_or_else(empty_change),
+        });
+        match (q.what, yes) {
+            (Asks::Host, true) => tx.release(),
+            (Asks::Host, false) => {
+                let halted = self.halted_event(HaltWhy::Refused, "the person said no");
+                tx.push(halted);
+            }
+            (Asks::Question, _) | (Asks::Change, false) => {
+                self.tell(&mut tx, &format!("answer:{}", f.id), &f.answer, now);
+            }
+            _ => {}
+        }
+        tx.done()
+    }
+
+    /// RecordChangeMade: its agent is told whether the change was written.
+    pub fn change_made(&self, f: &RecordChangeMade, now: Timestamp) -> Vec<WorkerEvent> {
+        let mut tx = Tx::new(self);
+        let text = if f.written {
+            "the change was written"
+        } else {
+            "the change was not written, since the file had changed"
+        };
+        self.tell(&mut tx, &format!("change:{}", f.id), text, now);
+        tx.done()
+    }
+
+    /// RecordEntryDismissed: also after the close.
+    pub fn entry_dismissed(&self, f: &RecordEntryDismissed) -> Vec<WorkerEvent> {
+        vec![EntryDismissed {
+            entry: f.entry.clone(),
+        }
+        .into()]
+    }
+
+    /// RecordChildNotOpened.
+    pub fn child_not_opened(&self, f: &RecordChildNotOpened, now: Timestamp) -> Vec<WorkerEvent> {
+        if self.closed || !self.children.contains(&f.child) {
+            return Vec::new();
+        }
+        let mut tx = Tx::new(self);
+        tx.push(ChildNotOpened {
+            child: f.child.clone(),
+        });
+        let text = format!("{} was not opened: {}", f.child, f.why);
+        self.tell(
+            &mut tx,
+            &format!("child-not-opened:{}", f.child),
+            &text,
+            now,
+        );
+        tx.done()
+    }
+
+    /// RecordChildClosed: the last one of a close goes on with it.
+    pub fn child_closed(&self, f: &RecordChildClosed) -> Vec<WorkerEvent> {
+        if self.closed || !self.children.contains(&f.child) {
+            return Vec::new();
+        }
+        let mut tx = Tx::new(self);
+        tx.push(ChildClosed {
+            child: f.child.clone(),
+        });
+        let until = tx
+            .state
+            .closing
+            .as_ref()
+            .map_or(Timestamp::UNIX_EPOCH, |c| c.until);
+        tx.go_on_closing(until);
+        tx.done()
+    }
+
+    /// RecordNews.
+    pub fn news_fact(&self, f: &RecordNews, now: Timestamp) -> Vec<WorkerEvent> {
+        if self.closed {
+            return Vec::new();
+        }
+        let mut tx = Tx::new(self);
+        let text = format!("{}: {}. {}", f.about, f.what, f.todo);
+        self.tell(&mut tx, &format!("news:{}", f.id), &text, now);
+        tx.done()
+    }
+
+    /// The alarms `close` and `person`: each says only that a time came.
+    pub fn alarm(&self, id: &str, at: Timestamp) -> Vec<WorkerEvent> {
+        if id == "close" {
+            return self.alarm_close(at);
+        }
+        let Some(question) = id.strip_prefix("person:") else {
+            return Vec::new();
+        };
+        let Some(q) = self.questions.iter().find(|q| q.id == question) else {
+            return Vec::new();
+        };
+        if q.what != Asks::Host || q.until != at {
+            return Vec::new();
+        }
+        let mut tx = Tx::new(self);
+        tx.push(PersonAnswered {
+            id: q.id.clone(),
+            answer: "declined".to_owned(),
+            who: CTXLOOM.to_owned(),
+            what: Asks::Host,
+            session: 0,
+            held: false,
+            directory: String::new(),
+            change: empty_change(),
+        });
+        let halted = self.halted_event(HaltWhy::Refused, "nobody answered in time");
+        tx.push(halted);
+        tx.done()
+    }
+
+    fn alarm_close(&self, at: Timestamp) -> Vec<WorkerEvent> {
+        let Some(c) = &self.closing else {
+            return Vec::new();
+        };
+        if c.until != at || self.closed {
+            return Vec::new();
+        }
+        if !c.waiting.is_empty() {
+            return vec![CloseFailed {
+                children: c.waiting.clone(),
+                caller: c.caller.clone(),
+            }
+            .into()];
+        }
+        vec![CloseDelayed {
+            session: self.session,
+            until: plus(at, CLOSE_RETRY),
+            caller: c.caller.clone(),
+        }
+        .into()]
+    }
+}
+
+impl Tx {
+    /// The first session of a worker that needs no worktree.
+    fn push_first_session(&mut self) {
+        let s = &self.state;
+        let starts = if s.is_own() || s.held.is_empty() {
+            Starts::Rests
+        } else {
+            Starts::WithMessage
+        };
+        let messages = s.held.clone();
+        let wanted = s.session_wanted(1, starts, "", messages);
+        self.push(wanted);
+    }
+
+    /// A worktree has been made: the first session, which sleeps if the worker was stopped meanwhile; or the close, if it is closing.
+    fn session_or_close(&mut self) {
+        if self.state.closing.is_some() {
+            let closed = self.state.worker_closed();
+            self.push(closed);
+        } else {
+            self.push_first_session();
+        }
+    }
+}
+
+fn empty_change() -> Change {
+    Change {
+        file: String::new(),
+        old_id: String::new(),
+        new_text: String::new(),
+        reason: String::new(),
+    }
+}
+
+/// The generated `Emits` of a handler, from the events that the decision recorded, in order.
+macro_rules! emits {
+    ($emits:ident, $($event:ident),+) => {
+        |events: Vec<WorkerEvent>| {
+            $emits::Each(
+                events
+                    .into_iter()
+                    .filter_map(|event| match event {
+                        $(WorkerEvent::$event(inner) => Some($emits::from(inner)),)+
+                        _ => None,
+                    })
+                    .collect(),
+            )
+        }
+    };
+}
+
+impl Worker for DefaultWorker {
+    fn open_worker(
+        &self,
+        c: &OpenWorker,
+        ctx: &Context,
+    ) -> Result<OpenWorkerEmits<Self>, Failed<OpenWorkerRefuses>> {
+        self.open(c, ctx.recorded_at())
+            .map(emits!(
+                OpenWorkerEmits,
+                WorkerOpened,
+                MessageAccepted,
+                WorktreeWanted,
+                SessionWanted
+            ))
+            .map_err(Failed::from)
+    }
+    fn send_to_worker(
+        &self,
+        c: &SendToWorker,
+        ctx: &Context,
+    ) -> Result<SendToWorkerEmits<Self>, Failed<SendToWorkerRefuses>> {
+        self.send_to(c, ctx.recorded_at())
+            .map(emits!(
+                SendToWorkerEmits,
+                MessageAccepted,
+                MessagesPassedOn,
+                WorktreeWanted
+            ))
+            .map_err(Failed::from)
+    }
+    fn stop_worker(
+        &self,
+        c: &StopWorker,
+        _: &Context,
+    ) -> Result<StopWorkerEmits<Self>, Failed<StopWorkerRefuses>> {
+        self.stop(c)
+            .map(emits!(StopWorkerEmits, WorkerStopped))
+            .map_err(Failed::from)
+    }
+    fn resume_worker(
+        &self,
+        c: &ResumeWorker,
+        _: &Context,
+    ) -> Result<ResumeWorkerEmits<Self>, Failed<ResumeWorkerRefuses>> {
+        self.resume(c)
+            .map(emits!(
+                ResumeWorkerEmits,
+                WorkerResumed,
+                MessagesPassedOn,
+                WorktreeWanted
+            ))
+            .map_err(Failed::from)
+    }
+    fn clear_worker(
+        &self,
+        c: &ClearWorker,
+        _: &Context,
+    ) -> Result<ClearWorkerEmits<Self>, Failed<ClearWorkerRefuses>> {
+        self.clear(c)
+            .map(emits!(ClearWorkerEmits, ClearAsked))
+            .map_err(Failed::from)
+    }
+    fn close_worker(
+        &self,
+        c: &CloseWorker,
+        _: &Context,
+    ) -> Result<CloseWorkerEmits<Self>, Failed<CloseWorkerRefuses>> {
+        self.close(c)
+            .map(emits!(
+                CloseWorkerEmits,
+                CloseAsked,
+                SessionEndWanted,
+                WorkerClosed
+            ))
+            .map_err(Failed::from)
+    }
+    fn set_store_aside(
+        &self,
+        _: &SetStoreAside,
+        _: &Context,
+    ) -> Result<SetStoreAsideEmits<Self>, Failed<StoreIsNotDamaged>> {
+        DefaultWorker::set_store_aside(self)
+            .map(emits!(SetStoreAsideEmits, StoreAsideWanted))
+            .map_err(Failed::from)
+    }
+    fn send_message(
+        &self,
+        c: &SendMessage,
+        ctx: &Context,
+    ) -> Result<SendMessageEmits<Self>, Failed<IsClosed>> {
+        DefaultWorker::send_message(self, c, ctx.recorded_at())
+            .map(emits!(SendMessageEmits, MessageSent, MessageAccepted))
+            .map_err(Failed::from)
+    }
+    fn open_child(
+        &self,
+        c: &OpenChild,
+        ctx: &Context,
+    ) -> Result<OpenChildEmits<Self>, Failed<OpenChildRefuses>> {
+        DefaultWorker::open_child(self, c, ctx.recorded_at())
+            .map(emits!(OpenChildEmits, ChildWanted))
+            .map_err(Failed::from)
+    }
+    fn ask_person(
+        &self,
+        c: &AskPerson,
+        _: &Context,
+    ) -> Result<AskPersonEmits<Self>, Failed<AskPersonRefuses>> {
+        self.ask(c)
+            .map(emits!(AskPersonEmits, PersonAsked))
+            .map_err(Failed::from)
+    }
+    fn record_worktree_made(
+        &self,
+        f: &RecordWorktreeMade,
+        _: &Context,
+    ) -> Result<RecordWorktreeMadeEmits, Bug> {
+        Ok(emits!(
+            RecordWorktreeMadeEmits,
+            WorktreeMade,
+            SessionWanted,
+            WorkerClosed
+        )(self.worktree_made(f)))
+    }
+    fn record_worktree_refused(
+        &self,
+        f: &RecordWorktreeRefused,
+        _: &Context,
+    ) -> Result<RecordWorktreeRefusedEmits, Bug> {
+        Ok(emits!(
+            RecordWorktreeRefusedEmits,
+            WorktreeRefused,
+            WorkerClosed
+        )(self.worktree_refused(f)))
+    }
+    fn record_worktree_ended(
+        &self,
+        f: &RecordWorktreeEnded,
+        _: &Context,
+    ) -> Result<RecordWorktreeEndedEmits, Bug> {
+        Ok(emits!(RecordWorktreeEndedEmits, WorktreeEnded)(
+            self.worktree_ended(f),
+        ))
+    }
+    fn record_store_set_aside(
+        &self,
+        f: &RecordStoreSetAside,
+        _: &Context,
+    ) -> Result<RecordStoreSetAsideEmits, Bug> {
+        Ok(emits!(
+            RecordStoreSetAsideEmits,
+            StoreSetAside,
+            MessagesPassedOn
+        )(self.store_set_aside(f)))
+    }
+    fn record_worker_set_up(
+        &self,
+        f: &RecordWorkerSetUp,
+        _: &Context,
+    ) -> Result<RecordWorkerSetUpEmits, Bug> {
+        Ok(emits!(
+            RecordWorkerSetUpEmits,
+            WorkerSetUp,
+            MessagesPassedOn
+        )(self.worker_set_up(f)))
+    }
+    fn record_start_refused(
+        &self,
+        f: &RecordStartRefused,
+        ctx: &Context,
+    ) -> Result<RecordStartRefusedEmits, Bug> {
+        Ok(emits!(RecordStartRefusedEmits, PersonAsked, WorkerHalted)(
+            self.start_refused(f, ctx.recorded_at()),
+        ))
+    }
+    fn record_session_given_up(
+        &self,
+        f: &RecordSessionGivenUp,
+        _: &Context,
+    ) -> Result<RecordSessionGivenUpEmits, Bug> {
+        Ok(emits!(RecordSessionGivenUpEmits, WorkerHalted)(
+            self.session_given_up(f),
+        ))
+    }
+    fn record_session_ended(
+        &self,
+        f: &RecordSessionEnded,
+        ctx: &Context,
+    ) -> Result<RecordSessionEndedEmits, Bug> {
+        Ok(emits!(
+            RecordSessionEndedEmits,
+            SessionWanted,
+            SessionEndWanted,
+            WorkerClosed,
+            MessagesPassedOn
+        )(self.session_ended(f, ctx.recorded_at())))
+    }
+    fn record_messages_returned(
+        &self,
+        f: &RecordMessagesReturned,
+        _: &Context,
+    ) -> Result<RecordMessagesReturnedEmits, Bug> {
+        Ok(emits!(
+            RecordMessagesReturnedEmits,
+            MessagesPassedOn,
+            MessageTurnedDown
+        )(self.messages_returned(f)))
+    }
+    fn record_message_turned_down(
+        &self,
+        f: &RecordMessageTurnedDown,
+        _: &Context,
+    ) -> Result<RecordMessageTurnedDownEmits, Bug> {
+        Ok(emits!(RecordMessageTurnedDownEmits, MessageTurnedDown)(
+            self.message_turned_down(f),
+        ))
+    }
+    fn record_store_damaged(
+        &self,
+        f: &RecordStoreDamaged,
+        _: &Context,
+    ) -> Result<RecordStoreDamagedEmits, Bug> {
+        Ok(emits!(RecordStoreDamagedEmits, StoreDamaged)(
+            self.store_damaged(f),
+        ))
+    }
+    fn record_person_answered(
+        &self,
+        f: &RecordPersonAnswered,
+        ctx: &Context,
+    ) -> Result<RecordPersonAnsweredEmits, Bug> {
+        Ok(emits!(
+            RecordPersonAnsweredEmits,
+            PersonAnswered,
+            MessagesPassedOn,
+            WorkerHalted,
+            MessageAccepted
+        )(self.person_answered(f, ctx.recorded_at())))
+    }
+    fn record_change_made(
+        &self,
+        f: &RecordChangeMade,
+        ctx: &Context,
+    ) -> Result<RecordChangeMadeEmits, Bug> {
+        Ok(emits!(RecordChangeMadeEmits, MessageAccepted)(
+            self.change_made(f, ctx.recorded_at()),
+        ))
+    }
+    fn record_entry_dismissed(
+        &self,
+        f: &RecordEntryDismissed,
+        _: &Context,
+    ) -> Result<RecordEntryDismissedEmits, Bug> {
+        Ok(emits!(RecordEntryDismissedEmits, EntryDismissed)(
+            self.entry_dismissed(f),
+        ))
+    }
+    fn record_child_not_opened(
+        &self,
+        f: &RecordChildNotOpened,
+        ctx: &Context,
+    ) -> Result<RecordChildNotOpenedEmits, Bug> {
+        Ok(emits!(
+            RecordChildNotOpenedEmits,
+            ChildNotOpened,
+            MessageAccepted
+        )(self.child_not_opened(f, ctx.recorded_at())))
+    }
+    fn record_child_closed(
+        &self,
+        f: &RecordChildClosed,
+        _: &Context,
+    ) -> Result<RecordChildClosedEmits, Bug> {
+        Ok(emits!(
+            RecordChildClosedEmits,
+            ChildClosed,
+            SessionEndWanted,
+            WorkerClosed
+        )(self.child_closed(f)))
+    }
+    fn record_news(&self, f: &RecordNews, ctx: &Context) -> Result<RecordNewsEmits, Bug> {
+        Ok(emits!(RecordNewsEmits, MessageAccepted)(
+            self.news_fact(f, ctx.recorded_at()),
+        ))
+    }
+    fn record_alarm(&self, f: &RecordAlarm, _: &Context) -> Result<WorkerRecordAlarmEmits, Bug> {
+        Ok(emits!(
+            WorkerRecordAlarmEmits,
+            CloseFailed,
+            CloseDelayed,
+            PersonAnswered,
+            WorkerHalted
+        )(self.alarm(&f.alarm_id, f.at)))
+    }
+    fn apply_worker_opened(s: &mut Self, e: &WorkerOpened, _: &PageContext<'_>) {
+        s.fold(&e.clone().into());
+    }
+    fn apply_worktree_wanted(s: &mut Self, e: &WorktreeWanted, _: &PageContext<'_>) {
+        s.fold(&e.clone().into());
+    }
+    fn apply_worktree_made(s: &mut Self, e: &WorktreeMade, _: &PageContext<'_>) {
+        s.fold(&e.clone().into());
+    }
+    fn apply_worktree_refused(s: &mut Self, e: &WorktreeRefused, _: &PageContext<'_>) {
+        s.fold(&e.clone().into());
+    }
+    fn apply_session_wanted(s: &mut Self, e: &SessionWanted, _: &PageContext<'_>) {
+        s.fold(&e.clone().into());
+    }
+    fn apply_message_accepted(s: &mut Self, e: &MessageAccepted, _: &PageContext<'_>) {
+        s.fold(&e.clone().into());
+    }
+    fn apply_messages_passed_on(s: &mut Self, e: &MessagesPassedOn, _: &PageContext<'_>) {
+        s.fold(&e.clone().into());
+    }
+    fn apply_message_turned_down(s: &mut Self, e: &MessageTurnedDown, _: &PageContext<'_>) {
+        s.fold(&e.clone().into());
+    }
+    fn apply_worker_stopped(s: &mut Self, e: &WorkerStopped, _: &PageContext<'_>) {
+        s.fold(&e.clone().into());
+    }
+    fn apply_worker_resumed(s: &mut Self, e: &WorkerResumed, _: &PageContext<'_>) {
+        s.fold(&e.clone().into());
+    }
+    fn apply_worker_set_up(s: &mut Self, e: &WorkerSetUp, _: &PageContext<'_>) {
+        s.fold(&e.clone().into());
+    }
+    fn apply_worker_halted(s: &mut Self, e: &WorkerHalted, _: &PageContext<'_>) {
+        s.fold(&e.clone().into());
+    }
+    fn apply_store_damaged(s: &mut Self, e: &StoreDamaged, _: &PageContext<'_>) {
+        s.fold(&e.clone().into());
+    }
+    fn apply_store_aside_wanted(s: &mut Self, e: &StoreAsideWanted, _: &PageContext<'_>) {
+        s.fold(&e.clone().into());
+    }
+    fn apply_store_set_aside(s: &mut Self, e: &StoreSetAside, _: &PageContext<'_>) {
+        s.fold(&e.clone().into());
+    }
+    fn apply_person_asked(s: &mut Self, e: &PersonAsked, _: &PageContext<'_>) {
+        s.fold(&e.clone().into());
+    }
+    fn apply_person_answered(s: &mut Self, e: &PersonAnswered, _: &PageContext<'_>) {
+        s.fold(&e.clone().into());
+    }
+    fn apply_entry_dismissed(s: &mut Self, e: &EntryDismissed, _: &PageContext<'_>) {
+        s.fold(&e.clone().into());
+    }
+    fn apply_clear_asked(s: &mut Self, e: &ClearAsked, _: &PageContext<'_>) {
+        s.fold(&e.clone().into());
+    }
+    fn apply_close_asked(s: &mut Self, e: &CloseAsked, _: &PageContext<'_>) {
+        s.fold(&e.clone().into());
+    }
+    fn apply_close_failed(s: &mut Self, e: &CloseFailed, _: &PageContext<'_>) {
+        s.fold(&e.clone().into());
+    }
+    fn apply_close_delayed(s: &mut Self, e: &CloseDelayed, _: &PageContext<'_>) {
+        s.fold(&e.clone().into());
+    }
+    fn apply_session_end_wanted(s: &mut Self, e: &SessionEndWanted, _: &PageContext<'_>) {
+        s.fold(&e.clone().into());
+    }
+    fn apply_worker_closed(s: &mut Self, e: &WorkerClosed, _: &PageContext<'_>) {
+        s.fold(&e.clone().into());
+    }
+    fn apply_worktree_ended(s: &mut Self, e: &WorktreeEnded, _: &PageContext<'_>) {
+        s.fold(&e.clone().into());
+    }
+    fn apply_message_sent(s: &mut Self, e: &MessageSent, _: &PageContext<'_>) {
+        s.fold(&e.clone().into());
+    }
+    fn apply_child_wanted(s: &mut Self, e: &ChildWanted, _: &PageContext<'_>) {
+        s.fold(&e.clone().into());
+    }
+    fn apply_child_not_opened(s: &mut Self, e: &ChildNotOpened, _: &PageContext<'_>) {
+        s.fold(&e.clone().into());
+    }
+    fn apply_child_closed(s: &mut Self, e: &ChildClosed, _: &PageContext<'_>) {
+        s.fold(&e.clone().into());
+    }
+}
+
+/// This crate's en-US messages, under the name that the codes of its refusals begin with.
+pub const EN_US: (&str, &str) = (
+    "ctxloom-next-worker-v2",
+    include_str!("../locales/en-US/messages.ftl"),
+);
+
+/// One value of every refusal, for the catalog test.
+pub fn diagnostic_samples() -> Vec<Box<dyn angzarr_embedded::coded_diagnostic::Diagnostic>> {
+    vec![
+        Box::new(NameTaken {}),
+        Box::new(BadName {}),
+        Box::new(NoSuchRole {}),
+        Box::new(IsClosed {}),
+        Box::new(IsClosing {}),
+        Box::new(NotYourChild {}),
+        Box::new(StoreIsDamaged {}),
+        Box::new(NotClearable {}),
+        Box::new(OpenChildren {
+            names: "a, b".to_owned(),
+        }),
+        Box::new(StoreIsNotDamaged {}),
+        Box::new(NotInItsWorktree {}),
+        Box::new(NotFromAChild {}),
+    ]
+}
+
+#[cfg(test)]
+#[path = "default_worker.test.rs"]
+mod tests;

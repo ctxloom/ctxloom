@@ -78,7 +78,7 @@ A fact about a run that is not the present one, or that comes after SessionEnded
 | **RecordFirstWords** | run (policy) | run, the beginning of what the person typed first | TitleWanted?; nothing if there is a title or one is wanted |
 | **RecordModelChosen** | run (policy) | run, model, effort | ModelChosen |
 | **RecordTitleCalled**, **RecordTitleFailed** | the short run that asks a model | the try, and until when it may take; why, and when to try again or never | TitleCalled; TitleFailed |
-| an alarm: `runner`, `restart`, `title` | angzarr's scheduler | which one | `runner`: RunnerEndWanted, or StartRefused if nothing came of a start; `restart`: StartWanted; `title`: TitleWanted; nothing if it no longer counts |
+| an alarm: `runner`, `restart`, `title` | angzarr's scheduler | which one | `runner`: RunnerEndWanted, or StartRefused if nothing came of a start; `restart`: StartWanted; `title`: TitleWanted when a new try is due, TitleFailed with "never" if the model gave no answer in time `[inferred]`; nothing if it no longer counts |
 
 ## Events
 
@@ -122,7 +122,7 @@ A child is written to, its agent crashes once in a turn, and goes on. Each event
 
 So RunEnded does not count tries, and MessagesSettled does not name its run: whoever folds the stream has them. **Giving up needs no alarm:** it is decided when a run ends in a crash and the next try would fall at or after the end of the time. A session whose agent works is therefore never given up.
 
-**What the end of a run leads to** `[inferred]`, the first that fits: a clear, a close, or a one-off request: the session ends. A damaged store: rest. It still sleeps after a stop: rest. A start awaited, or a message that came after the stop and may wake, a new version of ctxloom, or a server that differs, three times at most: a new start at once. A limit: a start planned for its time. Else, if a message is owed or a turn was cut: a start planned after a growing wait, or given up. Else rest: an agent that was idle has nothing to go on with. What the session itself knows of a stop counts more than what a killed run could say.
+**What the end of a run leads to** `[inferred]`, the first that fits: a clear, a close, or a one-off request: the session ends. A damaged store: rest. It still sleeps after a stop: rest. A start awaited, or a message that came after the stop and may wake, a new version of ctxloom, or a server that differs: a new start at once, for each of the two three times at most `[inferred]`, then it is refused. A limit: a start planned for its time. Else, if a message is owed or a turn was cut: a start planned after a growing wait, or given up. Else rest: an agent that was idle has nothing to go on with. What the session itself knows of a stop counts more than what a killed run could say.
 
 **A clear forgets what was cut.** Messages that no agent has seen go to the next session, also one that was on its way.
 

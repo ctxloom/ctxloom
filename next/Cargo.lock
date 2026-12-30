@@ -2867,6 +2867,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "next-gates"
+version = "0.1.0"
+dependencies = [
+ "angzarr-proto",
+ "daemon-app",
+ "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
+ "library-changes",
+ "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
+ "pin-proof",
+ "pin-proof-alarm",
+ "prost",
+ "run",
+ "runner-app",
+ "worker",
+ "worker-alarms",
+ "worker-list",
+]
+
+[[package]]
 name = "nix"
 version = "0.31.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"

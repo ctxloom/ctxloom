@@ -1,0 +1,29 @@
+# The exceptions of the check `handlers`: one line for each finding that is let through, `key | reason`. This list only shrinks
+# (`count` is the number of entries); a finding that is mended has its line removed.
+count: 26
+daemon-app: reactor DefaultAnswerToRun: reads a stream with WorkerFacts::of | `next/crates/core/application/daemon-app/src/default_answer_to_run.rs` folds a stream in the file of the handler
+daemon-app: reactor DefaultAnswerToRun: reads a stream with events | `next/crates/core/application/daemon-app/src/default_answer_to_run.rs` folds a stream in the file of the handler
+daemon-app: reactor DefaultCloseTree: reads a stream with WorkerFacts::of | `next/crates/core/application/daemon-app/src/default_close_tree.rs` folds a stream in the file of the handler
+daemon-app: reactor DefaultCloseTree: reads a stream with events | `next/crates/core/application/daemon-app/src/default_close_tree.rs` folds a stream in the file of the handler
+daemon-app: reactor DefaultEndByForce: reads a stream with facts | `next/crates/core/application/daemon-app/src/default_end_by_force.rs` folds a stream in the file of the handler
+daemon-app: reactor DefaultNoteEnd: reads a stream with WorkerFacts::of | `next/crates/core/application/daemon-app/src/default_note_end.rs` folds a stream in the file of the handler
+daemon-app: reactor DefaultNoteEnd: reads a stream with events | `next/crates/core/application/daemon-app/src/default_note_end.rs` folds a stream in the file of the handler
+daemon-app: reactor DefaultPostToRun: reads a stream with WorkerFacts::of | `next/crates/core/application/daemon-app/src/default_post_to_run.rs` folds a stream in the file of the handler
+daemon-app: reactor DefaultPostToRun: reads a stream with events | `next/crates/core/application/daemon-app/src/default_post_to_run.rs` folds a stream in the file of the handler
+daemon-app: reactor DefaultStartRunner: reads a stream with facts | `next/crates/core/application/daemon-app/src/default_start_runner.rs` folds a stream in the file of the handler
+daemon-app: reactor DefaultTitle: reads a stream with WorkerFacts::of | `next/crates/core/application/daemon-app/src/default_title.rs` folds a stream in the file of the handler
+daemon-app: reactor DefaultTitle: reads a stream with events | `next/crates/core/application/daemon-app/src/default_title.rs` folds a stream in the file of the handler
+daemon-app: reactor DefaultTitle: reads a stream with facts | `next/crates/core/application/daemon-app/src/default_title.rs` folds a stream in the file of the handler
+daemon-app: reactor DefaultWatchRunner: reads a stream with facts | `next/crates/core/application/daemon-app/src/default_watch_runner.rs` folds a stream in the file of the handler
+pin-proof: policy DefaultToRun: size is not 0 | a policy type has no field
+pin-proof: projector DefaultRunList: holds SqlitePool | a handler holds no channel, lock or shared table; its field has `SqlitePool`
+runner-app: policy DefaultToWorker: holds Arc | a handler holds no channel, lock or shared table; its field has `Arc`
+runner-app: policy DefaultToWorker: size is not 0 | a policy type has no field
+runner-app: reactor DefaultAsker: holds Arc | a handler holds no channel, lock or shared table; its field has `Arc`
+runner-app: reactor DefaultClearer: holds Arc | a handler holds no channel, lock or shared table; its field has `Arc`
+runner-app: reactor DefaultFeeder: holds Arc | a handler holds no channel, lock or shared table; its field has `Arc`
+runner-app: reactor DefaultStarter: holds Arc | a handler holds no channel, lock or shared table; its field has `Arc`
+runner-app: reactor DefaultStopper: holds Arc | a handler holds no channel, lock or shared table; its field has `Arc`
+worker-list: projector DefaultInbox: holds SqlitePool | a handler holds no channel, lock or shared table; its field has `SqlitePool`
+worker-list: projector DefaultTranscript: holds SqlitePool | a handler holds no channel, lock or shared table; its field has `SqlitePool`
+worker-list: projector DefaultWorkerList: holds SqlitePool | a handler holds no channel, lock or shared table; its field has `SqlitePool`

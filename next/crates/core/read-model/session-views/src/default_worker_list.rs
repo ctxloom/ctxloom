@@ -197,7 +197,8 @@ impl WorkerList for DefaultWorkerList {
         e: &StoreDamaged,
         ctx: &ProjectionContext,
     ) -> Result<(), Bug> {
-        self.worker(&e.name, ctx, Patch::State("damaged", "")).await
+        self.worker(&e.name, ctx, Patch::State("damaged", &e.why))
+            .await
     }
 
     async fn store_set_aside(

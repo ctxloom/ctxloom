@@ -57,6 +57,8 @@ pub struct DefaultWorker {
     commit: String,
     missing_worktree: bool,
     store_damaged: bool,
+    /// The run and the file that cannot be read, as StoreDamaged said.
+    damaged: (String, String),
     host: Option<String>,
     stopped: Option<Timestamp>,
     halted: Option<HaltWhy>,
@@ -203,7 +205,13 @@ impl DefaultWorker {
                     self.awaited = false;
                 }
             }
-            WorkerEvent::StoreDamaged(_) => self.store_damaged = true,
+            WorkerEvent::StoreDamaged(e) => {
+                self.store_damaged = true;
+                // A StoreDamaged that only says why the file could not be set aside keeps the file it had.
+                if !e.unreadable.is_empty() {
+                    self.damaged = (e.run.clone(), e.unreadable.clone());
+                }
+            }
             WorkerEvent::StoreAsideWanted(_) => {}
             WorkerEvent::StoreSetAside(_) => self.store_damaged = false,
             WorkerEvent::PersonAsked(e) => self.fold_asked(e),
@@ -710,6 +718,8 @@ impl DefaultWorker {
         }
         Ok(vec![StoreAsideWanted {
             name: self.name.clone(),
+            session: worker_rules::session_of(&self.damaged.0).to_owned(),
+            file: self.damaged.1.clone(),
         }
         .into()])
     }
@@ -892,6 +902,17 @@ impl DefaultWorker {
         }
         if self.closed || !self.store_damaged {
             return Vec::new();
+        }
+        // It could not be moved: the record is still damaged, and says why; the person can ask again.
+        if !f.why.is_empty() {
+            return vec![StoreDamaged {
+                run: self.damaged.0.clone(),
+                unreadable: self.damaged.1.clone(),
+                name: self.name.clone(),
+                orchestrator: self.orchestrator.clone(),
+                why: f.why.clone(),
+            }
+            .into()];
         }
         let mut tx = Tx::new(self);
         let still_waits = self.stopped.is_some() || self.halted.is_some() || self.host.is_some();
@@ -1119,6 +1140,7 @@ impl DefaultWorker {
             unreadable: f.unreadable.clone(),
             name: self.name.clone(),
             orchestrator: self.orchestrator.clone(),
+            why: String::new(),
         }
         .into()]
     }
@@ -1524,7 +1546,8 @@ impl Worker for DefaultWorker {
             WorkerEvent,
             RecordStoreSetAsideEmits,
             StoreSetAside,
-            MessagesPassedOn
+            MessagesPassedOn,
+            StoreDamaged
         )(self.store_set_aside(f))
     }
     fn record_worker_set_up(

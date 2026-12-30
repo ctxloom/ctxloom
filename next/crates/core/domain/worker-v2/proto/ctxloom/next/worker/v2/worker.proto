@@ -277,7 +277,12 @@ message RecordStoreSetAside {
   message Emits {
     StoreSetAside store_set_aside = 1;
     MessagesPassedOn messages_passed_on = 2;
+    StoreDamaged store_damaged = 3;
   }
+  // The file that was set aside, as StoreAsideWanted named it.
+  string file = 2;
+  // Or why it could not be moved: then `where` is empty.
+  string why = 3;
   string where = 1;
 }
 
@@ -547,9 +552,16 @@ message StoreDamaged {
   // For the policy.
   string name = 3;
   string orchestrator = 4;
+  // Why it could not be set aside, if that is what this says: the person can ask again.
+  string why = 5;
 }
 
-message StoreAsideWanted { string name = 1; }
+message StoreAsideWanted {
+  string name = 1;
+  // For the reactor: the session whose record it is, and the file that cannot be read, as StoreDamaged said `[inferred]`.
+  string session = 2;
+  string file = 3;
+}
 
 message StoreSetAside {
   string where = 1;

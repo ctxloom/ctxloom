@@ -102,16 +102,19 @@ impl World {
     }
 
     fn records(&self) -> PathBuf {
-        self.dir.path().join("records")
+        self.dir.path().join("data/workers/brisk-copper-moth/runs")
+    }
+
+    fn places(&self) -> worker_host::Places {
+        worker_host::Places::at(&self.dir.path().join("data")).expect("places")
     }
 
     fn files(&self) -> TreeFiles {
-        let records = self.records();
         TreeFiles::new(
             Arc::new(GitWorkerTrees::new(self.git.clone(), Arc::clone(&self.fs))),
             Arc::clone(&self.fs),
             self.dir.path().join("trees"),
-            Arc::new(move |_: &str| records.clone()),
+            worker_host::aside::setter(Arc::clone(&self.fs), self.places()),
             IgnoredRule::default(),
         )
     }
@@ -202,23 +205,72 @@ fn work_that_is_not_saved_keeps_the_directory_and_saved_work_lets_it_go() {
 }
 
 #[test]
-fn a_damaged_record_is_moved_aside_unchanged_and_what_is_started_after_finds_none() {
+fn the_file_that_is_named_is_moved_aside_unchanged_and_nothing_else() {
     let world = world("files-aside");
-    world.put(
-        &world.records().join("brisk-copper-moth.1.db"),
-        "this is not a database",
-    );
-    let files = world.files();
-    let aside = files.set_aside("brisk-copper-moth").expect("moved");
-    assert!(aside.contains("aside"), "{aside}");
+    let damaged = world.records().join("brisk-copper-moth.2.1.db");
+    let healthy = world.records().join("brisk-copper-moth.1.1.db");
+    world.put(&damaged, "this is not a database");
+    world.put(&healthy, "SQLite format 3\0 healthy");
+    let aside = world
+        .files()
+        .set_aside(
+            "brisk-copper-moth",
+            "brisk-copper-moth.2",
+            &damaged.display().to_string(),
+        )
+        .expect("moved");
+    assert!(aside.contains("set-aside"), "{aside}");
     assert_eq!(
         world.fs.read_to_string(Path::new(&aside)).unwrap(),
         "this is not a database"
     );
-    assert!(!world
-        .fs
-        .exists(&world.records().join("brisk-copper-moth.1.db"))
-        .unwrap());
+    assert!(!world.fs.exists(&damaged).unwrap());
+    assert!(
+        world.fs.exists(&healthy).unwrap(),
+        "a healthy record is not the damaged one"
+    );
+}
+
+#[test]
+fn a_repeat_of_setting_aside_says_where_it_lies_and_never_moves_a_healthy_record() {
+    let world = world("files-aside-twice");
+    let damaged = world.records().join("brisk-copper-moth.1.db");
+    let healthy = world.records().join("brisk-copper-moth.2.db");
+    world.put(&damaged, "this is not a database");
+    world.put(&healthy, "SQLite format 3\0 healthy");
+    let files = world.files();
+    let file = damaged.display().to_string();
+    let first = files
+        .set_aside("brisk-copper-moth", "brisk-copper-moth.1", &file)
+        .expect("moved");
+    // The daemon was killed after the move and before the fact: the same is asked again, and says where the file lies.
+    let again = files
+        .set_aside("brisk-copper-moth", "brisk-copper-moth.1", &file)
+        .expect("found");
+    assert_eq!(first, again);
+    assert!(world.fs.exists(&healthy).unwrap());
+}
+
+#[test]
+fn a_record_is_not_moved_while_a_runner_of_the_worker_holds_its_lock_and_the_reason_is_told() {
+    use worker_ports::RunnerLock as _;
+    let world = world("files-aside-held");
+    let damaged = world.records().join("brisk-copper-moth.1.db");
+    world.put(&damaged, "this is not a database");
+    let locks = worker_host::FileLocks::new(world.places(), Arc::clone(&world.fs));
+    let _runner = locks
+        .take(&worker_ports::WorkerName::from("brisk-copper-moth"))
+        .expect("the lock");
+    let why = world
+        .files()
+        .set_aside(
+            "brisk-copper-moth",
+            "brisk-copper-moth.1",
+            &damaged.display().to_string(),
+        )
+        .expect_err("not moved");
+    assert!(why.contains("lock"), "{why}");
+    assert!(world.fs.exists(&damaged).unwrap());
 }
 
 #[test]
@@ -469,5 +521,122 @@ async fn a_daemon_that_ends_between_making_a_worktree_and_recording_it_finds_it_
         .filter(|a| a.type_url.ends_with("WorktreeMade"))
         .count();
     assert_eq!(made, 1, "recorded once");
+    core.shutdown(Duration::ZERO).await;
+}
+
+/// A record that cannot be moved is told with its reason, as a fact, and does not stop the worker's stream; the person asks again, and it
+/// is moved.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_record_that_cannot_be_moved_is_told_with_its_reason_and_the_person_can_ask_again() {
+    use worker_ports::{CallId, RunnerLock as _, WorkerCall, WorkerKeeper as _};
+    let world = world("files-aside-fact");
+    let home = world.dir.path().to_owned();
+    let clock = worker_test_support::SharedClock::open(&home).expect("a clock");
+    clock
+        .set(worker_ports::At::from_unix(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("a time"),
+        ))
+        .expect("the clock is set");
+    let next = std::sync::atomic::AtomicU8::new(1);
+    let core = NewCore::start(NewCoreSettings {
+        file: home.join("sessions.db"),
+        doors: home.join("session-doors"),
+        fs: Arc::clone(&world.fs),
+        entropy: Arc::new(move || Ok([next.fetch_add(1, std::sync::atomic::Ordering::SeqCst); 32])),
+        making: Arc::new(Fake),
+        clock: Arc::new(clock),
+        moments: Arc::new(worker_test_support::TestMoments::open(&home).expect("moments")),
+        files: Arc::new(world.files()),
+        held_retry: Backoff {
+            initial: SignedDuration::from_millis(50),
+            multiplier: 1.6,
+            max: SignedDuration::from_millis(200),
+            jitter: 0.0,
+        },
+    })
+    .await
+    .expect("the new core");
+    let keeper = core.worker_keeper();
+    let worker = keeper
+        .call(
+            CallId::from("call-1"),
+            worker_ports::WorkerCall::Open {
+                role: "default".into(),
+                title: String::new(),
+                directory: "/work".into(),
+                may_miss: false,
+            },
+        )
+        .await
+        .expect("opened")
+        .worker;
+    let runs = world
+        .dir
+        .path()
+        .join("data/workers")
+        .join(&worker)
+        .join("runs");
+    let damaged = runs.join(format!("{worker}.1.1.db"));
+    world.put(&damaged, "this is not a database");
+    core.views()
+        .until_workers(|ws| ws.iter().any(|w| w.name == worker && w.role == "default"))
+        .await
+        .expect("the workers");
+    // The session says that the record cannot be read.
+    WorkerClient::new(core.app())
+        .record_store_damaged(WorkerRoot::of(Uuid::from_bytes(worker_rules::worker_root(
+            &worker,
+        ))))
+        .run(format!("{worker}.1.1"))
+        .unreadable(damaged.display().to_string())
+        .send("damaged-1", LIMIT)
+        .await
+        .expect("recorded");
+    core.views()
+        .until_workers(|ws| ws.iter().any(|w| w.name == worker && w.state == "damaged"))
+        .await
+        .expect("the workers");
+    // A runner holds the lock of the worker: the record is not moved, and the reason is told.
+    let locks = worker_host::FileLocks::new(world.places(), Arc::clone(&world.fs));
+    let runner = locks
+        .take(&worker_ports::WorkerName::from(worker.as_str()))
+        .expect("the lock");
+    keeper
+        .call(
+            CallId::from("call-2"),
+            WorkerCall::SetStoreAside {
+                worker: worker.clone(),
+            },
+        )
+        .await
+        .expect("asked");
+    let told = core
+        .views()
+        .until_workers(|ws| {
+            ws.iter()
+                .any(|w| w.name == worker && w.why.contains("lock"))
+        })
+        .await
+        .expect("the workers");
+    assert_eq!(told[0].state, "damaged");
+    assert!(world.fs.exists(&damaged).unwrap());
+    // The runner is gone; the person asks again.
+    drop(runner);
+    keeper
+        .call(
+            CallId::from("call-3"),
+            WorkerCall::SetStoreAside {
+                worker: worker.clone(),
+            },
+        )
+        .await
+        .expect("asked again");
+    core.views()
+        .until_workers(|ws| ws.iter().any(|w| w.name == worker && w.state == "resting"))
+        .await
+        .expect("the workers");
+    assert!(!world.fs.exists(&damaged).unwrap());
     core.shutdown(Duration::ZERO).await;
 }

@@ -19,8 +19,8 @@ pub struct TreeFiles {
     fs: Arc<dyn Fs>,
     /// Under it each worker's worktree lies, outside every repository.
     trees_dir: PathBuf,
-    /// Where the run records of a worker lie.
-    records: Arc<dyn Fn(&str) -> PathBuf + Send + Sync>,
+    /// Sets a file of a worker aside (`worker_host::aside::setter`).
+    aside: Arc<dyn Fn(&str, &str) -> Result<String, String> + Send + Sync>,
     rule: IgnoredRule,
 }
 
@@ -29,14 +29,14 @@ impl TreeFiles {
         trees: Arc<dyn WorkerTrees + Send + Sync>,
         fs: Arc<dyn Fs>,
         trees_dir: PathBuf,
-        records: Arc<dyn Fn(&str) -> PathBuf + Send + Sync>,
+        aside: Arc<dyn Fn(&str, &str) -> Result<String, String> + Send + Sync>,
         rule: IgnoredRule,
     ) -> TreeFiles {
         TreeFiles {
             trees,
             fs,
             trees_dir,
-            records,
+            aside,
             rule,
         }
     }
@@ -127,42 +127,9 @@ impl Files for TreeFiles {
         }
     }
 
-    fn set_aside(&self, worker: &str) -> Result<String, String> {
-        let dir = (self.records)(worker);
-        let entries = self.fs.read_dir(&dir).map_err(|e| e.to_string())?;
-        let mut stores: Vec<PathBuf> = entries
-            .into_iter()
-            .filter(|e| e.name.to_string_lossy().ends_with(".db"))
-            .map(|e| dir.join(e.name))
-            .collect();
-        stores.sort();
-        // A record that does not begin as a database does is the damaged one; else the latest is.
-        let damaged = stores
-            .iter()
-            .find(|p| {
-                self.fs
-                    .read(p)
-                    .map_or(true, |b| !b.starts_with(b"SQLite format 3\0"))
-            })
-            .or_else(|| stores.last())
-            .cloned()
-            .ok_or_else(|| format!("no record of {worker} lies in {}", dir.display()))?;
-        let aside_dir = dir.join("aside");
-        self.fs
-            .create_dir_all(&aside_dir, os::Mode::DIR)
-            .map_err(|e| e.to_string())?;
-        let name = damaged
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let target = aside_dir.join(&name);
-        // Moved again: one that is there already was moved by an earlier try, and the damaged record is gone from its place.
-        if self.fs.exists(&damaged).map_err(|e| e.to_string())? {
-            self.fs
-                .rename(&damaged, &target)
-                .map_err(|e| e.to_string())?;
-        }
-        Ok(target.display().to_string())
+    fn set_aside(&self, worker: &str, _session: &str, file: &str) -> Result<String, String> {
+        // The file is the one that the event names: no guess, and nothing else is moved.
+        (self.aside)(worker, file)
     }
 
     fn write_change(&self, directory: &str, change: &Change) -> Written {

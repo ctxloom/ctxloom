@@ -698,8 +698,8 @@ impl worker_app::Files for StagedFiles {
         self.inner.end_tree(worker, project, directory, branch)
     }
 
-    fn set_aside(&self, worker: &str) -> Result<String, String> {
-        self.inner.set_aside(worker)
+    fn set_aside(&self, worker: &str, session: &str, file: &str) -> Result<String, String> {
+        self.inner.set_aside(worker, session, file)
     }
 
     fn write_change(

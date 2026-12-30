@@ -255,14 +255,7 @@ async fn start_new_core(
             Arc::clone(&outside.trees),
             Arc::clone(fs),
             outside.layout.trees_dir(),
-            {
-                let places = places.clone();
-                Arc::new(move |worker: &str| {
-                    places
-                        .runs_dir(&worker_ports::WorkerName::from(worker))
-                        .unwrap_or_else(|_| places.workers_dir().join("unnamed"))
-                })
-            },
+            worker_host::aside::setter(Arc::clone(fs), places.clone()),
             outside.config.ignored_rule(),
         )),
     })

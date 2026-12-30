@@ -12,38 +12,13 @@ use worker_ports::{RunnerLock as _, WorkerName};
 use super::store;
 use crate::error::{boxed, Failure, NextError};
 
-/// What SQLite keeps beside a store in WAL, which goes with it.
-const COMPANIONS: [&str; 3] = ["-wal", "-shm", "-journal"];
-
-/// Where a record was moved to.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Moved {
-    pub from: PathBuf,
-    pub to: PathBuf,
-}
+pub use worker_host::aside::Moved;
 
 fn failed(worker: &WorkerName, why: impl std::fmt::Display) -> Failure {
     boxed(NextError::SetAsideFailed {
         worker: worker.to_string(),
         why: why.to_string(),
     })
-}
-
-/// The name that `file` is set aside under: the file's own name, `.set-aside-` and the first number that no file of the folder,
-/// with or without its companions, has taken. Not ending in `.db`, so that no run of the worker is read from it.
-fn free_name(fs: &dyn Fs, file: &Path) -> PathBuf {
-    let name = file.file_name().unwrap_or_default().to_string_lossy();
-    (1_u32..)
-        .map(|n| file.with_file_name(format!("{name}.set-aside-{n}")))
-        .find(|candidate| {
-            let taken = |extra: &str| {
-                let mut with = candidate.clone().into_os_string();
-                with.push(extra);
-                fs.exists(Path::new(&with)).unwrap_or(true)
-            };
-            !taken("") && COMPANIONS.iter().all(|c| !taken(c))
-        })
-        .expect("a number is free")
 }
 
 /// Sets aside every record of `worker` that cannot be opened for being damaged, and tells where each went. A worker whose runner holds the worker's lock
@@ -83,20 +58,9 @@ pub async fn set_aside(
             // Not damaged: setting it aside would mend nothing.
             return Err(failure);
         }
-        let to = free_name(fs, &file);
-        fs.rename_noreplace(&file, &to)
-            .map_err(|e| failed(worker, e))?;
-        for extra in COMPANIONS {
-            let (mut from, mut onto) = (file.clone().into_os_string(), to.clone().into_os_string());
-            from.push(extra);
-            onto.push(extra);
-            let (from, onto) = (PathBuf::from(from), PathBuf::from(onto));
-            if fs.exists(&from).unwrap_or(false) {
-                fs.rename_noreplace(&from, &onto)
-                    .map_err(|e| failed(worker, e))?;
-            }
-        }
-        moved.push(Moved { from: file, to });
+        // One implementation, the daemon's too: the file and what is beside it, under a name that no earlier one has.
+        let done = worker_host::aside::move_aside(fs, &file).map_err(|e| failed(worker, e))?;
+        moved.push(done);
     }
     if moved.is_empty() {
         return Err(boxed(NextError::NothingDamaged {

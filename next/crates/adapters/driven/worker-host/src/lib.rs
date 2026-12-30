@@ -4,6 +4,7 @@
 //!
 //! All files go through the file-system seam and the environment is read from a snapshot, as everywhere.
 
+pub mod aside;
 mod clock;
 mod ending;
 mod error;

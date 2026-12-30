@@ -451,6 +451,7 @@ fn a_waking_message_after_the_waits_passes_on_what_was_held() {
                 unreadable: "x".into(),
                 name: NAME.into(),
                 orchestrator: BOSS.into(),
+                why: String::new(),
             }
             .into(),
             accepted_ev(msg("held", BOSS), 0),
@@ -590,6 +591,7 @@ fn a_resume_is_refused_for_a_damaged_store_a_close_and_a_closed_worker() {
             unreadable: "x".into(),
             name: NAME.into(),
             orchestrator: BOSS.into(),
+            why: String::new(),
         }
         .into()],
     );
@@ -824,13 +826,72 @@ fn the_store_is_set_aside_only_when_it_is_damaged() {
             unreadable: "x".into(),
             name: NAME.into(),
             orchestrator: BOSS.into(),
+            why: String::new(),
         }
         .into()],
     );
     assert_eq!(
         w(damaged).set_store_aside().unwrap(),
-        vec![StoreAsideWanted { name: NAME.into() }.into()]
+        vec![StoreAsideWanted {
+            name: NAME.into(),
+            session: "r".into(),
+            file: "x".into(),
+        }
+        .into()]
     );
+}
+
+fn damaged_in(run: &str, file: &str) -> Vec<WorkerEvent> {
+    then(
+        ready(),
+        vec![StoreDamaged {
+            run: run.into(),
+            unreadable: file.into(),
+            name: NAME.into(),
+            orchestrator: BOSS.into(),
+            why: String::new(),
+        }
+        .into()],
+    )
+}
+
+#[test]
+fn what_is_set_aside_is_the_file_that_was_said_to_be_damaged_and_of_its_session() {
+    let wanted = w(damaged_in(
+        "brisk-copper-moth.2.1",
+        "/data/runs/brisk-copper-moth.2.1.db",
+    ))
+    .set_store_aside()
+    .unwrap();
+    assert_eq!(
+        wanted,
+        vec![StoreAsideWanted {
+            name: NAME.into(),
+            session: "brisk-copper-moth.2".into(),
+            file: "/data/runs/brisk-copper-moth.2.1.db".into(),
+        }
+        .into()]
+    );
+}
+
+#[test]
+fn a_record_that_could_not_be_moved_is_still_damaged_says_why_and_can_be_asked_for_again() {
+    let given = damaged_in("brisk-copper-moth.2.1", "/data/runs/a.db");
+    let events = w(given.clone()).store_set_aside(&RecordStoreSetAside {
+        r#where: String::new(),
+        file: "/data/runs/a.db".into(),
+        why: "a runner holds the lock".into(),
+    });
+    let [WorkerEvent::StoreDamaged(d)] = events.as_slice() else {
+        panic!("StoreDamaged with the reason: {events:?}");
+    };
+    assert_eq!(
+        (d.why.as_str(), d.unreadable.as_str()),
+        ("a runner holds the lock", "/data/runs/a.db")
+    );
+    // The person asks again: the file it names is the same.
+    let after = then(given, events);
+    assert!(w(after).set_store_aside().is_ok());
 }
 
 #[test]
@@ -843,6 +904,7 @@ fn a_closed_worker_refuses_to_set_its_store_aside_like_every_later_command() {
                 unreadable: "x".into(),
                 name: NAME.into(),
                 orchestrator: BOSS.into(),
+                why: String::new(),
             }
             .into(),
             closed_ev(),
@@ -1247,11 +1309,15 @@ fn a_damaged_store_is_told_once_and_set_aside_it_passes_on_what_it_held() {
     let held = then(damaged, vec![accepted_ev(msg("m1", BOSS), 0)]);
     let events = w(held.clone()).store_set_aside(&RecordStoreSetAside {
         r#where: "/old".into(),
+        file: String::new(),
+        why: String::new(),
     });
     assert_eq!(names(&events), ["StoreSetAside", "MessagesPassedOn"]);
     assert_eq!(
         w(ready()).store_set_aside(&RecordStoreSetAside {
-            r#where: "/old".into()
+            r#where: "/old".into(),
+            file: String::new(),
+            why: String::new(),
         }),
         vec![]
     );
@@ -2092,6 +2158,7 @@ fn a_store_that_is_set_aside_says_that_an_open_question_still_holds() {
                 unreadable: "x".into(),
                 name: NAME.into(),
                 orchestrator: BOSS.into(),
+                why: String::new(),
             }
             .into(),
             host_asked_ev(),
@@ -2099,6 +2166,8 @@ fn a_store_that_is_set_aside_says_that_an_open_question_still_holds() {
     );
     let events = w(given).store_set_aside(&RecordStoreSetAside {
         r#where: "/old".into(),
+        file: String::new(),
+        why: String::new(),
     });
     assert!(matches!(&events[0], WorkerEvent::StoreSetAside(s) if s.still_waits));
 }

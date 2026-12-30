@@ -51,8 +51,9 @@ pub trait Files: Send + Sync {
     fn make_tree(&self, worker: &str, project: &str, commit: &str) -> Result<Tree, NoTree>;
     /// Takes the worktree back: the directory goes only if nothing in it is unsaved; the branch stays.
     fn end_tree(&self, worker: &str, project: &str, directory: &str, branch: &str) -> Ended;
-    /// Moves the worker's damaged run record aside, unchanged; where it lies now.
-    fn set_aside(&self, worker: &str) -> Result<String, String>;
+    /// Moves the one file that cannot be read aside, unchanged, with what is beside it, and says where it lies now (also when an earlier
+    /// try moved it); or why it could not be moved, which the person reads and can ask again after. `session` is the damaged run's.
+    fn set_aside(&self, worker: &str, session: &str, file: &str) -> Result<String, String>;
     /// Writes the agreed text into the file, if the file is still the one that was asked about (`change.old_id` is the id of its text).
     fn write_change(&self, directory: &str, change: &Change) -> Written;
 }
@@ -89,7 +90,7 @@ impl Files for NoFiles {
         }
     }
 
-    fn set_aside(&self, _: &str) -> Result<String, String> {
+    fn set_aside(&self, _: &str, _: &str, _: &str) -> Result<String, String> {
         Err("worker-app-without-files".to_owned())
     }
 

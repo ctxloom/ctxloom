@@ -451,6 +451,8 @@ fn route_worker_inner(e: &w::WorkerEvent, _rec: i64) -> Vec<Msg> {
             world.store_broken = false;
             let events = world.worker().store_set_aside(&w::RecordStoreSetAside {
                 r#where: "/aside".into(),
+                file: String::new(),
+                why: String::new(),
             });
             world.do_worker(events)
         })],

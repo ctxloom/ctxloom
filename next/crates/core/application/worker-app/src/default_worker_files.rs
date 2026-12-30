@@ -98,13 +98,24 @@ impl WorkerFiles for DefaultWorkerFiles {
     }
 
     async fn store_aside_wanted(&self, e: &StoreAsideWanted, ctx: &ReactorContext) -> Sent {
-        let name = e.name.clone();
-        let aside = self.host(move |files| files.set_aside(&name)).await?;
-        // A store that cannot be moved is not recorded as moved: the event is told again, and the person sees why in the log.
-        let r#where = aside.map_err(|_| failed("worker-app-store-not-set-aside"))?;
+        let (name, session, file) = (e.name.clone(), e.session.clone(), e.file.clone());
+        let named = file.clone();
+        let aside = self
+            .host(move |files| files.set_aside(&name, &session, &file))
+            .await?;
+        // What lasts is a fact with its reason, never an error that blocks the stream: a record that cannot be moved is told, and the person
+        // can ask again.
+        let (r#where, why) = match aside {
+            Ok(r#where) => (r#where, String::new()),
+            Err(why) => (String::new(), why),
+        };
         Ok(Outputs::new().send_to(
             WorkerRoot::of(ctx.source_root().clone()),
-            RecordStoreSetAside { r#where },
+            RecordStoreSetAside {
+                file: named,
+                r#where,
+                why,
+            },
         ))
     }
 

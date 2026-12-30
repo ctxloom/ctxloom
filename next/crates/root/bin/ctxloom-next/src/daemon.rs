@@ -224,6 +224,7 @@ async fn start_new_core(
         making: Arc::new(ConfigMaking::new(Arc::clone(&outside.config))),
         held_retry: crate::runner::store::held_retry(),
         clock: Arc::clone(&outside.clock),
+        moments: Arc::clone(&outside.moments),
     })
     .await
     // [inferred] A new core that cannot start ends the daemon with it, the old core too: nobody is told that half of it serves. Said so.

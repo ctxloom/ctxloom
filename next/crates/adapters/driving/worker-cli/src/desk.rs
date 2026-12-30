@@ -97,38 +97,66 @@ impl SessionDesk for GrpcDesk {
 
 impl GrpcDesk {
     /// The rows of the session's entry in the list, as the daemon sends them, until one of them is what `wanted` asks for (or the daemon
-    /// ends them: the session has ended or its start was refused). That row, or the last one. One connection, and no retry: a command that
-    /// follows its session is made again by the command.
+    /// ends them: the session has ended or its start was refused). That row, or the last one. A daemon that is away or ended while the
+    /// rows come is followed again as a call is repeated: the rows are states, so seeing one twice changes nothing.
     pub async fn follow_session_until(
         &self,
         session: &str,
         wanted: impl Fn(&sessions::SessionRow) -> bool,
     ) -> Result<Option<sessions::SessionRow>, CliError> {
-        let failed = |why: String| CliError::CallFailed {
-            status: "follow".to_owned(),
-            ext_err_txt: why,
-        };
-        let mut client = self.connect_sessions().await.map_err(failed)?;
-        let mut rows = client
-            .follow_session(sessions::FollowSessionRequest {
-                session: session.to_owned(),
-            })
-            .await
-            .map_err(|e| failed(e.message().to_owned()))?
-            .into_inner();
-        let mut last = None;
-        while let Some(row) = rows
-            .message()
-            .await
-            .map_err(|e| failed(e.message().to_owned()))?
-        {
-            let done = wanted(&row);
-            last = Some(row);
-            if done {
-                break;
+        let mut last = String::new();
+        for attempt in 1..=self.patience.attempts {
+            if attempt > 1 {
+                tokio::time::sleep(self.patience.pause * (attempt - 1)).await;
+                self.renew();
+            }
+            let mut client = match self.connect_sessions().await {
+                Ok(client) => client,
+                Err(why) => {
+                    last = why;
+                    continue;
+                }
+            };
+            let followed = client
+                .follow_session(sessions::FollowSessionRequest {
+                    session: session.to_owned(),
+                })
+                .await;
+            let mut rows = match followed {
+                Ok(rows) => rows.into_inner(),
+                Err(status) => {
+                    last = status.message().to_owned();
+                    continue;
+                }
+            };
+            let mut seen = None;
+            loop {
+                match rows.message().await {
+                    Ok(Some(row)) => {
+                        let done = wanted(&row);
+                        seen = Some(row);
+                        if done {
+                            return Ok(seen);
+                        }
+                    }
+                    // The daemon ended the rows: the session is over, or this one went away. A row that was final is the answer.
+                    Ok(None) => {
+                        if seen.is_some() {
+                            return Ok(seen);
+                        }
+                        break;
+                    }
+                    Err(status) => {
+                        last = status.message().to_owned();
+                        break;
+                    }
+                }
             }
         }
-        Ok(last)
+        Err(CliError::CallFailed {
+            status: "follow".to_owned(),
+            ext_err_txt: last,
+        })
     }
 }
 

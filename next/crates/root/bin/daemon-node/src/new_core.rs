@@ -43,6 +43,13 @@ use crate::Failure;
 
 type Shop = App<Arc<SqliteStore>>;
 
+/// Reached when the start-maker is about to read for a start that the session wants: the session is opened, the start is not made. A
+/// scenario holds or kills the daemon here.
+pub const MAKING: worker_ports::Moment = worker_ports::Moment::new("new-core-making");
+
+/// Reached when the run is to be begun and no runner is attached to receive it: the start is made, the run is not begun.
+pub const BEGINNING: worker_ports::Moment = worker_ports::Moment::new("new-core-beginning");
+
 /// How long a command of the person's door is waited for.
 const LIMIT: Duration = Duration::from_secs(30);
 
@@ -60,6 +67,8 @@ pub struct NewCoreSettings {
     pub held_retry: Backoff,
     /// ctxloom's clock, which the session's alarms are waited on (a test moves it).
     pub clock: Arc<dyn worker_ports::Clock>,
+    /// The named moments of the process, which a scenario holds or kills at.
+    pub moments: Arc<dyn worker_ports::Moments>,
 }
 
 /// The new core, serving.
@@ -104,7 +113,11 @@ impl NewCore {
         let (registry, alarms) = registry_of(
             &keys,
             &attached,
-            Arc::clone(&settings.making),
+            Arc::clone(&settings.moments),
+            Arc::new(Staged {
+                inner: Arc::clone(&settings.making),
+                moments: Arc::clone(&settings.moments),
+            }),
             &views,
             pool.clone(),
         )
@@ -487,6 +500,7 @@ async fn catch_up(app: &Arc<Shop>) {
 async fn registry_of(
     keys: &Arc<RunDoorKeys>,
     attached: &Attached,
+    moments: Arc<dyn worker_ports::Moments>,
     making: Arc<dyn Making>,
     views: &Views,
     pool: SqlitePool,
@@ -524,9 +538,25 @@ async fn registry_of(
         "run",
         Remote::new(ToRuns::new(
             attached.clone(),
-            Arc::new(move |root: &[u8]| !held.holds_run_with_root(root)),
+            Arc::new(move |root: &[u8]| {
+                moments.reached(BEGINNING);
+                !held.holds_run_with_root(root)
+            }),
         ))
         .limit(LIMIT),
     )?;
     Ok((registry, alarms))
+}
+
+/// The reading of the start-maker: the moment is reached before it reads, which is not when the person's door judges the role.
+struct Staged {
+    inner: Arc<dyn Making>,
+    moments: Arc<dyn worker_ports::Moments>,
+}
+
+impl Making for Staged {
+    fn admit(&self, wanted: &StartWanted) -> Result<session_app::Admission, Refused> {
+        self.moments.reached(MAKING);
+        self.inner.admit(wanted)
+    }
 }

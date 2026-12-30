@@ -1070,3 +1070,38 @@ mod reading {
         assert!(differs.is_empty(), "{differs:?}");
     }
 }
+
+/// What the daemon may send to a run is of that run alone: the run that goes on after a typed clear is served under a gate of its own, and
+/// the gate of the run before owns nothing of it.
+mod daemon_gate {
+    use angzarr_coordinator::Gate as _;
+    use angzarr_embedded::v1::{Cover, Uuid};
+
+    use super::super::DaemonGate;
+
+    fn cover(aggregate: &str, run: &str) -> Cover {
+        Cover {
+            aggregate: aggregate.to_owned(),
+            root: Some(Uuid::from_bytes(worker_rules::run_root(run))),
+            edition: None,
+        }
+    }
+
+    #[test]
+    fn the_gate_of_a_run_owns_that_run_and_not_the_run_that_goes_on_or_the_one_before() {
+        let gate = DaemonGate {
+            run: "wren.2.1".to_owned(),
+        };
+        assert!(gate.owns(&(), &cover("run", "wren.2.1")));
+        assert!(!gate.owns(&(), &cover("run", "wren.3.1")));
+        assert!(!gate.owns(&(), &cover("run", "wren.1.1")));
+    }
+
+    #[test]
+    fn the_gate_of_a_run_owns_no_stream_that_is_no_run() {
+        let gate = DaemonGate {
+            run: "wren.2.1".to_owned(),
+        };
+        assert!(!gate.owns(&(), &cover("session", "wren.2.1")));
+    }
+}

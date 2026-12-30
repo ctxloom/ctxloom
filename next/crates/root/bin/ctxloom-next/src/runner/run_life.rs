@@ -1274,14 +1274,15 @@ async fn between(
         run: params.run.clone(),
         driving: Arc::clone(&driving),
     }));
+    let signalled = Arc::new(std::sync::Mutex::new(None));
     let shared = Shared {
         current,
         door: keeper,
         target: Arc::clone(&target),
+        signalled: Arc::clone(&signalled),
     };
 
     // Hang-up, Ctrl-C and a terminate are a stop: the request ends, and so does the agent with all it started.
-    let signalled = Arc::new(std::sync::Mutex::new(None));
     let (signals, heard) = match stop_on_signals(params.terminal, &target, &signalled) {
         Ok(signals) => signals,
         Err(failure) => {

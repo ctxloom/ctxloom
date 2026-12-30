@@ -71,6 +71,8 @@ pub(super) struct Shared {
     pub(super) current: Arc<Current>,
     pub(super) door: Arc<RunDoor>,
     pub(super) target: Arc<Mutex<Target>>,
+    /// The signal that was heard, if one was: a stop that came before the run that goes on had begun was meant for it too.
+    pub(super) signalled: Arc<Mutex<Option<i32>>>,
 }
 
 /// The session and the run that go on after a clear in the run `run`: the next session of the same worker, and its first run.
@@ -153,6 +155,22 @@ fn driving_of(
     })
 }
 
+/// How long the run that goes on waits for the daemon to make its key, once the end of the run before is told: the daemon makes it as the
+/// session ends, and a runner that reads the record before it is there attaches only at its next try, which a clock that is held may never
+/// bring. A daemon that is away is not waited for longer: the runner goes on, and attaches when it can.
+const KEY_WITHIN: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Waits, for a bound, until the record of the run's door is there.
+async fn wait_for_the_key(host: &Host<'_>, record: &Path) {
+    let _ = tokio::time::timeout(KEY_WITHIN, async {
+        while !host.fs.exists(record).unwrap_or(false) {
+            tokio::task::yield_now().await;
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    })
+    .await;
+}
+
 /// The run `from` ends as cleared, and its successor begins in this process with the agent that is there.
 pub(super) async fn take_over(
     host: &Host<'_>,
@@ -181,6 +199,7 @@ pub(super) async fn take_over(
         .cleared(&run)
         .await
         .map_err(|e| failed("the end of the run that was cleared", e))?;
+    wait_for_the_key(host, &params.record).await;
     let hold = Cell::default();
     let act = Cell::default();
     let acting = Arc::clone(&act);
@@ -230,6 +249,20 @@ pub(super) async fn take_over(
         )
         .await
         .map_err(|e| failed("the run that goes on", e))?;
+    // A hang-up or a terminate that was heard while this run was being made stopped the agent of the run before: the run that goes on is
+    // over with it, though no word of the agent's exit came to it.
+    if shared
+        .signalled
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .is_some()
+    {
+        facts.ending(words_v2::domain::Ending::Stopped);
+        facts
+            .end_now(words_v2::domain::Ending::Stopped)
+            .await
+            .map_err(|e| failed("the end of the run that goes on", e))?;
+    }
     let asks = Arc::new(GrpcAsks::for_session(
         Arc::clone(&host.fs),
         params.record.clone(),

@@ -84,6 +84,8 @@ fn bare_launch() -> Launch {
         ways: vec![],
         titled: false,
         trusted: false,
+        library_home: String::new(),
+        leave_out: vec![],
         project_gave: vec![],
         opening: opening(Kind::Child),
     }

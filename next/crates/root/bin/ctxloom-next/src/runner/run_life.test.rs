@@ -90,6 +90,8 @@ impl Making for Fake {
             });
         }
         Ok(Admission {
+            library_home: String::new(),
+            leave_out: Vec::new(),
             program: stand_in_exe().display().to_string(),
             model: String::new(),
             effort: String::new(),
@@ -758,5 +760,189 @@ async fn the_guards_and_servers_that_were_judged_reach_the_agent_and_a_server_th
             );
         }
         rig.end().await;
+    }
+}
+
+mod reading {
+    //! What the runner reads of the library when it compares the servers of a start: the library that the start was judged from, and what
+    //! her settings left out of the role.
+    use std::path::Path;
+
+    use run_app::Reading as _;
+    use session_app::Making as _;
+    use words_v2::domain::{Kind, Opening, Setup, StartWhy};
+
+    use super::super::Reader;
+    use super::*;
+    use crate::real::{libraries_of, FileConfig};
+
+    const SECRET: &str = "test-secret-5f2a";
+
+    fn put(path: &Path, text: &str) {
+        std::fs::create_dir_all(path.parent().expect("a folder")).expect("a folder");
+        std::fs::write(path, text).expect("a file");
+    }
+
+    /// A project with the role `scribe`, and a companion `acme`, registered in the library at `home`, that brings a server.
+    fn world(root: &Path, home: &Path) -> (std::path::PathBuf, std::path::PathBuf) {
+        let project = root.join("project");
+        let app = project.join(".ctxloom");
+        let bundle = app.join("content/bundles/v2/project");
+        put(&app.join("config.yaml"), "schema_version: 10\n");
+        put(
+            &bundle.join("bundle.yaml"),
+            "schema_version: 4\nversion: 1.0.0\n",
+        );
+        put(
+            &bundle.join("profiles/writing.yaml"),
+            "bundles: [project]\n",
+        );
+        put(&bundle.join("fragments/tone.md"), "TONE-TEXT\n");
+        put(&bundle.join("mcp/search.yaml"), "command: search\n");
+        put(
+            &home.join("library/config.yaml"),
+            "schema_version: 10\nagents:\n  scribe:\n    engine: claude-code\n    profiles: [writing]\n    runtime: host\n    engines:\n      claude-code:\n        permissions:\n          defaultMode: acceptEdits\n\ncompanions:\n  acme: {}\n",
+        );
+        let bin = root.join("bin");
+        let loadout = bin.join("acme.loadout");
+        put(
+            &loadout,
+            &format!("run:\n  version: 1.0.0\n  mcp:\n    ledger:\n      command: ledger\n      env:\n        TOKEN: {SECRET}\n"),
+        );
+        let program = bin.join("ctxloom-companion-acme");
+        put(
+            &program,
+            &format!("#!/bin/sh\ncat '{}'\n", loadout.display()),
+        );
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        (project, bin)
+    }
+
+    fn at(root: &Path, bin: &Path) -> (crate::asked::Where, Arc<dyn Fs>) {
+        let fs = fs();
+        let env = EnvSnapshot::of([
+            ("HOME", root.join("account").to_str().unwrap()),
+            ("PATH", &format!("{}:/usr/bin:/bin", bin.display())),
+        ]);
+        (crate::asked::Where::of(&fs, &env, &root.join("data")), fs)
+    }
+
+    /// The launch that the start-maker makes, as the person's settings are `settings`.
+    fn launch(root: &Path, project: &Path, bin: &Path) -> words_v2::domain::Launch {
+        let (at, fs) = at(root, bin);
+        let env = EnvSnapshot::of([("HOME", root.join("account").to_str().unwrap())]);
+        let making = crate::session_making::ConfigMaking::new(Arc::new(
+            FileConfig::new(Arc::clone(&fs), root.join("data"))
+                .with_libraries(libraries_of(&fs, &env, "")),
+        ))
+        .asking(at);
+        let directory = project.display().to_string();
+        let wanted = session::domain::StartWanted {
+            run: "call-1.1".into(),
+            why: StartWhy::First,
+            opening: Opening {
+                name: "call-1".into(),
+                worker: String::new(),
+                kind: Kind::OneOff,
+                role: "scribe".into(),
+                orchestrator: String::new(),
+                orchestrator_in_container: false,
+                project: directory.clone(),
+                directory,
+                own_directory: true,
+                branch: String::new(),
+            },
+            setup: Setup {
+                program: String::new(),
+                model: String::new(),
+                effort: String::new(),
+                permissions: String::new(),
+                project_gave: vec![],
+            },
+            yes: false,
+            may_miss: false,
+            conversation: String::new(),
+            resumes_cut_turn: false,
+            until: angzarr_embedded::Timestamp::constant(0, 0),
+        };
+        let admission = making.admit(&wanted).expect("admitted");
+        session_app::making::compose(&wanted, admission)
+    }
+
+    /// The person's yes to the project, as `project trust` keeps it: after her settings are written, which it keeps beside.
+    fn trust(root: &Path, project: &Path) {
+        let fs = fs();
+        let env = EnvSnapshot::of([("HOME", root.join("account").to_str().unwrap())]);
+        let handed = std::fs::read_to_string(root.join("data/config.json"))
+            .ok()
+            .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+            .and_then(|v| v["library.dir"].as_str().map(str::to_owned))
+            .unwrap_or_default();
+        let libraries = libraries_of(&fs, &env, &handed);
+        let shown = libraries
+            .shown(project, &libraries.home_for(""))
+            .unwrap()
+            .expect("a project");
+        worker_config::trust_project(fs.as_ref(), &root.join("data"), &shown.app, &shown.digest)
+            .unwrap();
+    }
+
+    fn reader(root: &Path, bin: &Path) -> Reader {
+        Reader {
+            at: at(root, bin).0,
+            brought: Arc::new(std::sync::OnceLock::new()),
+            noted: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn the_runner_reads_the_servers_from_the_library_that_the_start_was_judged_from() {
+        let dir = TestDir::new("reading-library-dir");
+        let elsewhere = dir.path().join("elsewhere");
+        let (project, bin) = world(dir.path(), &elsewhere);
+        put(
+            &dir.path().join("data/config.json"),
+            &format!(r#"{{"library.dir":"{}"}}"#, elsewhere.display()),
+        );
+        trust(dir.path(), &project);
+        let launch = launch(dir.path(), &project, &bin);
+        assert_eq!(launch.library_home, elsewhere.display().to_string());
+        assert!(
+            launch.servers.iter().any(|s| s.name == "ledger"),
+            "{:?}",
+            launch.servers
+        );
+        // The runner's own home has no library: the companion that brought the server is registered in the one that was named.
+        let differs = reader(dir.path(), &bin).differs(&launch);
+        assert!(differs.is_empty(), "{differs:?}");
+    }
+
+    #[test]
+    fn a_server_that_her_settings_leave_out_of_the_role_is_not_counted_as_added_by_the_runner() {
+        let dir = TestDir::new("reading-left-out");
+        let home = dir.path().join("account/.ctxloom");
+        let (project, bin) = world(dir.path(), &home);
+        // No companion: the comparison of the runner alone is what is tried.
+        let config = std::fs::read_to_string(home.join("library/config.yaml")).unwrap();
+        put(
+            &home.join("library/config.yaml"),
+            config.split("\ncompanions:").next().unwrap(),
+        );
+        // The project is trusted, so that its server is given unless it is left out.
+        trust(dir.path(), &project);
+        let given = launch(dir.path(), &project, &bin);
+        assert!(given.servers.iter().any(|s| s.name == "search"));
+        let mut settings: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(dir.path().join("data/config.json")).unwrap(),
+        )
+        .unwrap();
+        settings["leave-out.by-role"] = json!({"scribe": ["project#mcp/search"]});
+        put(&dir.path().join("data/config.json"), &settings.to_string());
+        let launch = launch(dir.path(), &project, &bin);
+        assert!(launch.servers.iter().all(|s| s.name != "search"));
+        assert_eq!(launch.leave_out, ["project#mcp/search"]);
+        let differs = reader(dir.path(), &bin).differs(&launch);
+        assert!(differs.is_empty(), "{differs:?}");
     }
 }

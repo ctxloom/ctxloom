@@ -113,6 +113,9 @@ pub struct OneOffOrder {
     /// The record of the run's door, which holds the key and the daemon's address.
     pub record: PathBuf,
     pub directory: PathBuf,
+    /// What the person has been told already of what the role brings that is not given: the runner says the rest of what the start
+    /// says, which only the start knows (what the companions could not bring).
+    pub noted: Vec<String>,
 }
 
 /// A start that was refused: why, what it is about, and what to do.

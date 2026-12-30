@@ -534,7 +534,7 @@ impl SessionKeeper for Keeper {
             // The start-maker reads again when the session wants the start: the first result counts.
             let making = Arc::clone(&self.making);
             let pre = wanted(&session, &run, &asked);
-            let read = tokio::task::spawn_blocking(move || making.admit(&pre))
+            let read = tokio::task::spawn_blocking(move || making.judge(&pre))
                 .await
                 .map_err(unavailable)?;
             let admission = read.map_err(|refused| match refused {
@@ -690,5 +690,9 @@ impl Making for Staged {
     fn admit(&self, wanted: &StartWanted) -> Result<session_app::Admission, Refused> {
         self.moments.reached(MAKING);
         self.inner.admit(wanted)
+    }
+
+    fn judge(&self, wanted: &StartWanted) -> Result<session_app::Admission, Refused> {
+        self.inner.judge(wanted)
     }
 }

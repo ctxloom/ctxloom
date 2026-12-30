@@ -102,7 +102,8 @@ impl TerminalRunner {
             &order.session,
             order.record.clone(),
             order.directory.clone(),
-        );
+        )
+        .noted(order.noted.clone());
         let host = runner::Host {
             env: &self.env,
             fs: Arc::clone(&self.fs),

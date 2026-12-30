@@ -79,8 +79,8 @@ pub struct Params {
     pub record: PathBuf,
     /// The project's directory, where the agent works.
     pub directory: PathBuf,
-    /// Where the user's layer of the library is, when it is not the default one. [inferred] The launch does not say; the daemon's half does.
-    pub library_home: String,
+    /// What the person was told of the start before it was made: what the start says besides is said by the runner.
+    pub noted: Vec<String>,
     /// How long an ask waits for the person: [`ASK_WAIT`].
     pub ask_wait: Duration,
     /// How long, at its end, the request waits for the daemon to take what the run has to tell: [`TELL_WITHIN`].
@@ -97,7 +97,7 @@ impl Params {
             session: session.to_owned(),
             record,
             directory,
-            library_home: String::new(),
+            noted: Vec::new(),
             ask_wait: ASK_WAIT,
             tell_within: TELL_WITHIN,
             #[cfg(test)]
@@ -109,6 +109,13 @@ impl Params {
     #[must_use]
     pub fn asking_for(mut self, wait: Duration) -> Params {
         self.ask_wait = wait;
+        self
+    }
+
+    /// What the person was told already of the start.
+    #[must_use]
+    pub fn noted(mut self, noted: Vec<String>) -> Params {
+        self.noted = noted;
         self
     }
 
@@ -334,23 +341,49 @@ impl<S: Served> Served for ActsOnStop<S> {
 /// What reads the servers and the guards of a launch from the library, as the launch finds it now, and compares them with what was
 /// judged. What it read is kept for the launch itself: the agent is given that, and nothing that was not compared.
 struct Reader {
-    fs: Arc<dyn file_system::Fs>,
-    places: (PathBuf, Option<PathBuf>, PathBuf),
+    at: crate::asked::Where,
     brought: Arc<OnceLock<Brought>>,
+    /// What the person was told already of the start.
+    noted: Vec<String>,
 }
 
-impl Reading for Reader {
-    fn differs(&self, launch: &Launch) -> Vec<String> {
-        let (home, user_home, temp) = self.places.clone();
-        let libraries = crate::library::Libraries::new(Arc::clone(&self.fs), home, user_home, temp);
-        let brought = Brought::of_launch(libraries, launch);
-        let differs = match brought.check() {
+impl Reader {
+    fn compare(brought: &Brought) -> Vec<String> {
+        match brought.check() {
             Some(Check::Same) => Vec::new(),
             Some(Check::Changed(changes)) => changes,
             // A library that cannot be read now, for a role that was to bring something, is a difference.
             None if brought.expects => vec!["the library cannot be read".to_owned()],
             None => Vec::new(),
-        };
+        }
+    }
+}
+
+impl Reading for Reader {
+    fn differs(&self, launch: &Launch) -> Vec<String> {
+        // What the start says is missing, and the person was not told when the session was opened (what the companions could not bring):
+        // said here, on the standard error that the person's process shares.
+        for note in launch.missing.iter().filter(|n| !self.noted.contains(n)) {
+            eprintln!("{}", worker_cli::plain::line(note));
+        }
+        // The entries of the servers are read from the place the start was judged from, and with what her settings left out of the role.
+        let libraries = self.at.libraries(&launch.library_home);
+        let mut brought = Brought::of_launch(libraries, launch);
+        let mut differs = Self::compare(&brought);
+        if !differs.is_empty() && !launch.servers.is_empty() {
+            // A server that a companion brought is in no file: the companion that brought it is asked once more, and what it brings
+            // now is compared with what was judged by its content id.
+            let wants = crate::asked::Wants {
+                role: &launch.opening.role,
+                folder: &launch.opening.directory,
+                trusted: launch.trusted,
+                library_home: &launch.library_home,
+            };
+            if let Ok(gathered) = crate::asked::gather(&self.at, &wants) {
+                brought = brought.with(gathered.held);
+                differs = Self::compare(&brought);
+            }
+        }
         let _ = self.brought.set(brought);
         differs
     }
@@ -594,9 +627,9 @@ async fn assemble(
         Some(Arc::clone(&brought)),
     );
     let reader = Reader {
-        fs,
-        places: crate::real::library_places(host.env, &params.library_home),
+        at: crate::asked::Where::of(&fs, host.env, host.places.root()),
         brought,
+        noted: params.noted.clone(),
     };
     let driving = Arc::new(
         Driving::new(

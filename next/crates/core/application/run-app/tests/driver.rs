@@ -228,6 +228,8 @@ fn launch() -> Launch {
         titled: false,
         project_gave: vec![],
         trusted: false,
+        library_home: String::new(),
+        leave_out: vec![],
         opening: opening(),
     }
 }

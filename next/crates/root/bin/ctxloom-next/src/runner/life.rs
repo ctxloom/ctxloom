@@ -427,11 +427,11 @@ async fn asked_companions(
     asks: &dyn RunnerAsks,
     hearing: &mut Listener,
     order: &mut Order,
-) -> Result<super::asked::Held, Failure> {
-    match super::asked::start(host, order).await {
+) -> Result<crate::asked::Held, Failure> {
+    match crate::asked::start(host, order).await {
         Ok(held) => Ok(held),
         Err(failure) => {
-            if let Some(problem) = super::asked::guard_lost(&failure) {
+            if let Some(problem) = crate::asked::guard_lost(&failure) {
                 tell_ending(asks, hearing, args, GUARD_LOST_ENDING, &problem).await;
             }
             Err(failure)
@@ -444,9 +444,9 @@ async fn asked_companions(
 fn differences(host: &Host<'_>, order: &runner_wire::wire::Order) -> Option<Vec<String>> {
     // Before the companions are asked: the order is compared with the library as the daemon read it, and what the companions bring is the
     // runner's own addition, which the daemon never judged.
-    let held = super::asked::Held {
-        leave_out: super::asked::leave_out_of(host, order),
-        ..super::asked::Held::default()
+    let held = crate::asked::Held {
+        leave_out: crate::asked::leave_out_of(host, order),
+        ..crate::asked::Held::default()
     };
     match brought_of(host, order, &held)?.check()? {
         super::brought::Check::Same => None,
@@ -902,7 +902,7 @@ async fn guidance_of(
     host: &Host<'_>,
     args: &Args,
     order: &Order,
-    held: &super::asked::Held,
+    held: &crate::asked::Held,
 ) -> Arc<Guidance> {
     let config = crate::real::FileConfig::new(Arc::clone(&host.fs), host.places.root().to_owned())
         .with_companions(Arc::clone(&held.asked))
@@ -1104,7 +1104,7 @@ async fn body_hooks(
     order: &Order,
     body: &Arc<RunnerBody>,
     app: &Arc<Shop>,
-    held: &super::asked::Held,
+    held: &crate::asked::Held,
 ) -> Arc<BodyHooks> {
     let guidance = guidance_of(host, args, order, held).await;
     let record = Arc::new(GuidanceRecord::of(app, &args.run));
@@ -1123,7 +1123,7 @@ fn adapter_here(host: &Host<'_>) -> program::Adapter {
 
 /// What the role brings besides its guidance, made from the library's files by this process at the launch: nothing of it, and no secret
 /// that a server's entry holds, travels with the order or stands in an event.
-fn brought_of(host: &Host<'_>, order: &Order, held: &super::asked::Held) -> Option<Brought> {
+fn brought_of(host: &Host<'_>, order: &Order, held: &crate::asked::Held) -> Option<Brought> {
     order.loadout.as_ref().map(|loadout| {
         Brought::of(
             crate::real::libraries_of(&host.fs, host.env, &loadout.library_home),

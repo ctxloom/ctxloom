@@ -55,6 +55,8 @@ impl Fake {
 impl Making for Fake {
     fn admit(&self, _: &session::domain::StartWanted) -> Result<Admission, Refused> {
         Ok(Admission {
+            library_home: String::new(),
+            leave_out: Vec::new(),
             program: "claude".into(),
             model: "haiku".into(),
             effort: String::new(),

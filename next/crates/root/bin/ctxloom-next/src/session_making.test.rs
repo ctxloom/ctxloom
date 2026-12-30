@@ -296,3 +296,138 @@ fn the_tools_that_a_profile_denies_stand_in_the_launch_by_name_and_are_not_lost(
     );
     assert!(launch.denied.iter().all(|d| !d.id.is_empty()));
 }
+
+// ---- the companions of a start, and the library that it was read from ----
+
+/// The person's own library at `home`: the role `scribe` is the project's, and the companion `acme` is registered here.
+fn registered_at(home: &Path) {
+    put(
+        &home.join("library/config.yaml"),
+        "schema_version: 10\ncompanions:\n  acme: {}\n",
+    );
+}
+
+/// The program of the companion `acme` in `bin`: it answers a loadout with one fragment and one server whose entry holds `SECRET`.
+fn companion_in(bin: &Path) {
+    let loadout = bin.join("acme.loadout");
+    put(
+        &loadout,
+        &format!("run:\n  version: 1.0.0\n  fragments:\n    tasks:\n      content: \"COMPANION-TASKS\"\n  mcp:\n    ledger:\n      command: ledger\n      env:\n        TOKEN: {SECRET}\n"),
+    );
+    let program = bin.join("ctxloom-companion-acme");
+    put(
+        &program,
+        &format!(
+            "#!/bin/sh\necho ran >> '{0}/acme.ran'\ncat '{1}'\n",
+            bin.display(),
+            loadout.display()
+        ),
+    );
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+/// A making that asks the companions found on `bin`, with her settings as `settings` says them.
+fn asking(root: &Path, bin: &Path, settings: &str) -> ConfigMaking {
+    let data = root.join("data");
+    std::fs::create_dir_all(&data).expect("a data directory");
+    put(&data.join("config.json"), settings);
+    let fs: Arc<dyn Fs> =
+        Arc::new(file_system::Os::new(os::host(), std::path::Path::new("/")).expect("fs"));
+    let env = EnvSnapshot::of([
+        ("HOME", root.join("account").to_str().unwrap()),
+        ("PATH", &format!("{}:/usr/bin:/bin", bin.display())),
+    ]);
+    ConfigMaking::new(Arc::new(
+        FileConfig::new(Arc::clone(&fs), data.clone()).with_libraries(libraries_of(&fs, &env, "")),
+    ))
+    .asking(crate::asked::Where::of(&fs, &env, &data))
+}
+
+#[test]
+fn what_the_companions_bring_stands_in_the_start_whole_with_its_ids_and_a_secret_of_theirs_in_no_part_of_it(
+) {
+    let dir = TestDir::new("session-making-companions");
+    let project = project(dir.path());
+    let bin = dir.path().join("bin");
+    companion_in(&bin);
+    registered_at(&dir.path().join("account/.ctxloom"));
+    let making = asking(dir.path(), &bin, "{}");
+    let wanted = wanted(&project, "scribe");
+    let admission = making.admit(&wanted).expect("admitted");
+    assert!(
+        admission.guidance[0].text.contains("COMPANION-TASKS"),
+        "{:?}",
+        admission.guidance
+    );
+    assert!(admission.guidance[0].text.contains("TONE-TEXT"));
+    let ledger: Vec<_> = admission
+        .servers
+        .iter()
+        .filter(|s| s.name == "ledger")
+        .collect();
+    assert_eq!(ledger.len(), 1, "{:?}", admission.servers);
+    assert!(!ledger[0].id.is_empty());
+    let launch = session_app::making::compose(&wanted, admission);
+    assert!(!format!("{launch:?}").contains(SECRET));
+}
+
+#[test]
+fn a_judgement_of_the_role_alone_runs_no_companion() {
+    let dir = TestDir::new("session-making-judge");
+    let project = project(dir.path());
+    let bin = dir.path().join("bin");
+    companion_in(&bin);
+    registered_at(&dir.path().join("account/.ctxloom"));
+    let making = asking(dir.path(), &bin, "{}");
+    making.judge(&wanted(&project, "scribe")).expect("judged");
+    assert!(!bin.join("acme.ran").exists());
+    making.admit(&wanted(&project, "scribe")).expect("admitted");
+    let ran = std::fs::read_to_string(bin.join("acme.ran")).unwrap_or_default();
+    assert_eq!(ran.lines().count(), 1, "the start asks the program once");
+}
+
+#[test]
+fn the_start_says_which_library_it_was_read_from_and_what_her_settings_leave_out() {
+    let dir = TestDir::new("session-making-library");
+    let project = project(dir.path());
+    let elsewhere = dir.path().join("elsewhere");
+    let bin = dir.path().join("bin");
+    companion_in(&bin);
+    // The companion is registered in the library that `library.dir` names, and in no other.
+    registered_at(&elsewhere);
+    let settings = format!(
+        r#"{{"library.dir":"{}","leave-out.by-role":{{"scribe":["project#mcp/search"]}}}}"#,
+        elsewhere.display()
+    );
+    let making = asking(dir.path(), &bin, &settings);
+    let wanted = wanted(&project, "scribe");
+    let admission = making.admit(&wanted).expect("admitted");
+    assert!(
+        admission.guidance[0].text.contains("COMPANION-TASKS"),
+        "the companion of the library that was named is asked"
+    );
+    let launch = session_app::making::compose(&wanted, admission);
+    assert_eq!(launch.library_home, elsewhere.display().to_string());
+    assert_eq!(launch.leave_out, ["project#mcp/search"]);
+}
+
+#[test]
+fn a_companion_that_her_settings_leave_out_for_the_role_is_not_asked() {
+    let dir = TestDir::new("session-making-left-out");
+    let project = project(dir.path());
+    let bin = dir.path().join("bin");
+    companion_in(&bin);
+    registered_at(&dir.path().join("account/.ctxloom"));
+    let making = asking(
+        dir.path(),
+        &bin,
+        r#"{"companions.left-out":{"scribe":["acme"]}}"#,
+    );
+    let admission = making.admit(&wanted(&project, "scribe")).expect("admitted");
+    assert!(!admission.guidance[0].text.contains("COMPANION-TASKS"));
+    assert!(
+        !bin.join("acme.ran").exists(),
+        "a program that is left out is not run"
+    );
+}

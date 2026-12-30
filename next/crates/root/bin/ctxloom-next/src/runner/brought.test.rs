@@ -250,14 +250,14 @@ fn what_the_companions_brought_is_their_own_addition_and_every_other_difference_
         }],
         ..Bundle::default()
     };
-    let held = super::super::asked::Held {
+    let held = crate::asked::Held {
         asked: Arc::new(crate::companions::Asked {
             bundles: vec![("acme".to_owned(), companion)],
             said: Vec::new(),
         }),
         leave_out: Vec::new(),
     };
-    let check = |held: &super::super::asked::Held| {
+    let check = |held: &crate::asked::Held| {
         Brought::of(libraries(dir.path()), &order)
             .with(held.clone())
             .check()

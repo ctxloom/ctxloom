@@ -102,6 +102,7 @@ pub(crate) async fn run(
         })
     };
     let order = OneOffOrder {
+        noted: opened.notes.clone(),
         session: opened.session,
         run: opened.run,
         record: PathBuf::from(opened.record),

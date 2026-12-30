@@ -1519,3 +1519,122 @@ fn test_a_bundle_written_with_a_name_kept_for_companions_is_given_to_nobody() {
         got.notes
     );
 }
+
+const REPO: &str = "ctxloom+git://example.org/owner/repo//bundles";
+const SHA: &str = "0123456789abcdef0123456789abcdef01234567";
+
+/// One bundle as today's ctxloom leaves it once pulled: its tree at its pin, marked with its identity, and its line in `lock.yaml`.
+fn pulled_bundle(app: &Path, name: &str, files: &[(&str, &str)]) {
+    let tree = app.join(format!("cache/bundles/example.org/owner/repo/{name}/{SHA}"));
+    put(
+        &tree.join("bundle.yaml"),
+        "schema_version: 4\nversion: 1.0.0\n",
+    );
+    put(&tree.join(".identity"), &format!("{REPO}/{name}\n"));
+    for (path, text) in files {
+        put(&tree.join(path), text);
+    }
+}
+
+fn lock_of(app: &Path, names: &[&str]) {
+    let mut lock = String::from("schema_version: 3\nbundles:\n");
+    for name in names {
+        lock.push_str(&format!(
+            "  {REPO}/{name}:\n    sha: {SHA}\n    url: https://example.org/owner/repo\n    requested_version: branch:main\n    kind: branch\n"
+        ));
+    }
+    put(&app.join("lock.yaml"), &lock);
+}
+
+/// A project whose role `scribe` has a profile with a pulled parent profile and a pulled bundle.
+fn pulled_project(dir: &Path) -> PathBuf {
+    let folder = project(dir, SCRIBE);
+    let app = folder.join(".ctxloom");
+    put(
+        &app.join("content/bundles/v2/project/profiles/writing.yaml"),
+        &format!(
+            "bundles: [project, {REPO}/extra]\nparents: [{REPO}/base@branch:main#profiles/base]\n"
+        ),
+    );
+    pulled_bundle(
+        &app,
+        "base",
+        &[
+            ("profiles/base.yaml", "bundles: [base]\n"),
+            ("fragments/manners.md", "MANNERS-BODY\n"),
+        ],
+    );
+    pulled_bundle(&app, "extra", &[("fragments/extra.md", "EXTRA-BODY\n")]);
+    lock_of(&app, &["base", "extra"]);
+    folder
+}
+
+#[test]
+fn test_the_guidance_of_a_pulled_parent_profile_and_a_pulled_bundle_is_given() {
+    let dir = TestDir::new("library-pulled");
+    let folder = pulled_project(dir.path());
+    let got = match admitted(&libraries(dir.path()), "scribe", &folder, false) {
+        Ok(Found::Yes(got)) => got,
+        Ok(Found::No { roles }) => panic!("not found among {roles:?}"),
+        Err(refused) => panic!("{refused:?}"),
+    };
+    for body in ["TONE-BODY", "MANNERS-BODY", "EXTRA-BODY"] {
+        assert!(got.guidance.contains(body), "{body} in {}", got.guidance);
+    }
+}
+
+#[test]
+fn test_a_bundle_that_is_pinned_and_not_on_the_machine_refuses_the_start_and_names_deps_pull() {
+    let dir = TestDir::new("library-not-pulled");
+    let folder = pulled_project(dir.path());
+    std::fs::remove_dir_all(folder.join(format!(
+        ".ctxloom/cache/bundles/example.org/owner/repo/extra/{SHA}"
+    )))
+    .unwrap();
+    match admitted(&libraries(dir.path()), "scribe", &folder, false) {
+        Err(Refusal::RoleInvalid { problem, .. }) => {
+            assert!(problem.contains("extra"), "{problem}");
+            assert!(problem.contains("ctxloom deps pull"), "{problem}");
+        }
+        other => panic!("not refused: {:?}", other.err()),
+    }
+}
+
+#[test]
+fn test_in_a_project_that_is_not_trusted_what_a_pulled_bundle_brings_is_held_back_as_the_projects_own_is(
+) {
+    let dir = TestDir::new("library-pulled-held");
+    let folder = pulled_project(dir.path());
+    pulled_bundle(
+        &folder.join(".ctxloom"),
+        "extra",
+        &[
+            ("fragments/extra.md", "EXTRA-BODY\n"),
+            ("prompts/build.md", "BUILD\n"),
+            (
+                "skills/review/SKILL.md",
+                "---\nname: review\ndescription: d\n---\nREVIEW\n",
+            ),
+            ("mcp/search.yaml", "command: search\n"),
+            ("hooks/pre_shell/check.yaml", "command: check\n"),
+        ],
+    );
+    let Ok(Found::Yes(got)) =
+        libraries(dir.path()).admit("scribe", &folder, &Standing::default(), false)
+    else {
+        panic!("refused");
+    };
+    assert!(!got.trusted);
+    for (kind, name) in [
+        ("server", "search"),
+        ("hook", "pre_shell/check"),
+        ("command", "build"),
+        ("skill", "review"),
+    ] {
+        assert!(
+            states(&got).contains(&(kind.to_owned(), name.to_owned(), "held_back".to_owned())),
+            "{kind} {name} in {:?}",
+            states(&got)
+        );
+    }
+}

@@ -31,7 +31,7 @@ it is given and when, and records what it did. It does **not** decide whether a 
 flowchart LR
   daemon[Daemon: workers, sessions, lists] -->|wishes| run
   subgraph runner[Runner, one process for each worker]
-    run[Run: aggregate] -->|events| act[Reactors: agent-driver, agent-stop]
+    run[Run: aggregate] -->|events| act[Reactor: agent-driver]
     run -->|events| tell[Policy: ToDaemon]
     svc[Service for the agent] -->|facts| run
     run --- store[(Run store)]

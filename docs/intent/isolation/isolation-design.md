@@ -8,7 +8,7 @@ prefix: ISO
 
 ## Purpose
 What an agent can reach on the person's machine, and where it may run. A container is the wall; this part says what goes through it. It does **not**
-decide how a run is started, recorded and ended (Runs), whether it may start at all (Workers), who answers when the person is asked (Asks), or what the
+decide how a run is started, recorded and ended (Runs), whether it may start at all (Sessions), who answers when the person is asked (Asks), or what the
 agent is told (Library).
 
 Nearly every agent runs in a container, the person's own workers at a terminal too, and every one of them works in a worktree of its own, orchestrators
@@ -53,7 +53,7 @@ and runner are on the machine also when the agent is an orchestrator.
 |---|---|---|
 | **Its worktree** | read and write: a directory of its own with a branch of its own, made by ctxloom (see "The worktree"). Version control's directory beside it is read-only as a whole, but where commits go | it is what the agent is there for |
 | **The project's protected files** (below) | read-only | they make programs run outside the container |
-| **A home** | fresh, written by ctxloom for each run. Only the program's own conversation files stay from run to run, so that a conversation can be resumed `[inferred]` | nothing planted there reaches the next run |
+| **A home** | fresh, written by ctxloom for each run. Only the program's own conversation files stay from run to run, so that a session can be resumed `[inferred]` | nothing planted there reaches the next run |
 | **Directories that the user added** | read-only, unless the entry says "write". Any directory is allowed, with a warning that names what it opens | only the user's own settings can add them, for each project; the project's files cannot |
 | **Ports that the user opened** | single services on the machine, such as a local model | they differ from machine to machine and user to user, so only the user's own settings can open them, for each project; an entry in a role or in the project's files does not count, and the start says so. The port is found inside at its usual address, 127.0.0.1; it comes in as a socket file, like the runner's, so no other port opens with it |
 | **A login** | a token in its environment, which the agent can read | see "The login" |
@@ -148,7 +148,7 @@ itself when its prompts are off.
 
 1. Everything is checked first, and everything that is missing is said at once: a container runtime that answers, the image, the login, the proxy, the
    directories that the settings add.
-2. The run is recorded, the worker's worktree is made on a branch of its own from the last commit, the container is created with that worktree, and the
+2. The worker is recorded and its worktree is made on a branch of its own from the last commit. Then the run is recorded, the container is created with that worktree, and the
    person's terminal is connected to the program in it.
 3. Every key goes to the agent, and a changed window size too. (Container runtimes keep a key combination for leaving a container; ctxloom turns it
    off.)
@@ -227,8 +227,8 @@ prove nothing about that refusal. A name that changes where it points, and a cha
 - **Before the agent's program starts**, ctxloom's own program tries the wall from inside: an address of the machine through the proxy, and past it an address of the machine,
   the runtime's own on the closed network `[inferred]` and one outside. If one answers, the start is refused. These are a few attempts and not all. `ctxloom container check` makes all of them without an agent, and once more without the wall, where the attempt has to
   succeed; otherwise the check proves nothing, says so, and containers are refused; see the open questions.
-- **It all goes together.** Proxy and networks are made and removed with the run, and carry its label, by which a later runner finds what a dead one left and
-  removes it. While the runtime does not answer, nothing is started. A proxy that ends during a run ends the run, which goes on as after a crash; that ctxloom itself starts it anew
+- **It all goes together.** Proxy and networks are made and removed with the run, and carry its label, by which the runner that settles a lost run finds what a dead one left and
+  removes it. While the runtime does not answer, nothing is started. A proxy that ends during a run ends the run, and the session goes on as after a crash; that ctxloom itself starts it anew
   for a changed address is not such an end.
 
 ### The proxy
@@ -275,7 +275,7 @@ Podman and docker hold the same wall, both without administrator's rights. When 
 tried `[inferred]`, and so is every runtime that is not supported; the refusal says so.
 
 ## Relies on
-- **Runs** for creating the container for one run, removing it and finding a leftover one. **Workers** for the decision to launch and for worktrees'
+- **Runs** for creating the container for one run, removing it and finding a leftover one. **Sessions** for the decision to launch. **Workers** for worktrees'
   place in a worker's life: where one starts, "same directory", and what becomes of it at a close.
 - **Asks** for the person's yes to a changed protected file and to a less contained child.
 - **Agents** for the list of protected files of each program, its conversation files, its login variable, how it is told of a proxy and which sites it needs.

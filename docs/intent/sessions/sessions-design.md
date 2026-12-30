@@ -150,7 +150,7 @@ An entry of a server can hold a secret, so no event holds one: the runner reads 
 | `transcript` | `run`: what was handed over, typed and answered, and the end; from here only which run is of which session | what was said, in the order in which it happened |
 | `inbox`, one for all domains (Asks) | StartMade, if something is missing; TitleSet; RunEnded, which closes every ask that the run has left open | what a worker goes on without |
 
-These live in the daemon and follow `run` over the connection that the runner opened `[inferred]`: angzarr's own page still marks a projector in another process as planned, so this is tried first. If it does not hold, the owner is asked; the session does not become a relay again. To build such a list anew, a runner is started for each run store that has none; it delivers and leaves `[inferred]`. So nobody else ever opens a run store.
+These live in the daemon and follow `run` over the connection that the runner opened `[inferred]`: tried on 29 December 2026 with our version of angzarr, and it holds, also when the daemon was away or restarted. Each projector is called by its own name, so a slow one holds up no other. To build such a list anew, a runner is started for each run store that has none; it delivers and leaves `[inferred]`. So nobody else ever opens a run store.
 
 ## What goes out to another domain
 Each row is a policy of the daemon that follows `session`. It sees the event alone.

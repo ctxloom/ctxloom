@@ -37,6 +37,10 @@ crate | loadout | library
 # isolation: what an agent reaches, where it runs
 crate | tree-ports | isolation
 crate | worker-tree | isolation
+crate | container-rules | isolation
+crate | container-ports | isolation
+crate | container-app | isolation
+crate | container-host | isolation
 # settings
 crate | worker-config | settings
 # interfaces: how a person or an agent sees ctxloom

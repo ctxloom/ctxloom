@@ -175,7 +175,8 @@ async fn an_ended_run_whose_runner_has_spoken_and_is_not_attached_yet_keeps_its_
 }
 
 #[tokio::test]
-async fn a_daemon_started_after_one_that_was_killed_drops_the_keys_of_the_runs_that_had_ended() {
+async fn a_daemon_started_after_one_that_was_killed_keeps_the_key_of_a_run_that_had_ended_until_its_runner_has_gone_or_the_time_to_connect_is_over(
+) {
     let dir = TestDir::new("keys-restore");
     let first = keys(&dir);
     let attached = Attached::new();
@@ -184,14 +185,55 @@ async fn a_daemon_started_after_one_that_was_killed_drops_the_keys_of_the_runs_t
     put_record(&first);
     let key = key_of(&first);
     first.ended(RUN);
-    // The daemon is killed here; the next one reads the directory.
-    let next = RunDoorKeys::new(
+    // The daemon is killed here; the next one reads the directory. The runner may be behind with the last of what it delivers.
+    let next = Arc::new(RunDoorKeys::new(
         fs(),
         dir.path().join("runners"),
         Arc::new(|| Ok([8; 32])),
         2,
+    ));
+    assert_eq!(next.restore(), 1);
+    assert!(
+        next.keys().identify(&key.to_text()).is_some(),
+        "its deliveries are let through"
     );
-    assert_eq!(next.restore(), 0);
+    assert!(next.keys().is_ended(RUN));
+    assert!(
+        !next.holds_run_with_root(&worker_rules::run_root(RUN)),
+        "and it opens nothing else"
+    );
+    assert!(has_record(&first));
+    // The time to connect is over and nobody is attached: the key and its record go.
+    let attached = Attached::new();
+    next.attached_to(&attached);
+    next.drop_ended_without_a_runner();
     assert!(next.keys().identify(&key.to_text()).is_none());
     assert!(!has_record(&first));
+}
+
+#[tokio::test]
+async fn when_the_time_to_connect_is_over_the_key_of_an_ended_run_whose_runner_is_attached_stays_until_it_has_gone(
+) {
+    let dir = TestDir::new("keys-restore-attached");
+    let first = keys(&dir);
+    let attached = Attached::new();
+    first.attached_to(&attached);
+    let _earlier = attach(&attached);
+    put_record(&first);
+    let key = key_of(&first);
+    first.ended(RUN);
+    let next = Arc::new(RunDoorKeys::new(
+        fs(),
+        dir.path().join("runners"),
+        Arc::new(|| Ok([8; 32])),
+        2,
+    ));
+    assert_eq!(next.restore(), 1);
+    let attached = Attached::new();
+    next.attached_to(&attached);
+    let _runner = attach(&attached);
+    next.drop_ended_without_a_runner();
+    assert!(next.keys().identify(&key.to_text()).is_some());
+    next.detached(RUN);
+    assert!(next.keys().identify(&key.to_text()).is_none());
 }

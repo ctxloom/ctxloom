@@ -45,6 +45,7 @@ type Shop = App<Arc<SqliteStore>>;
 /// (a run that began, an agent that started) is recorded first, and an alarm that falls due on that finds it. The time is waited on
 /// ctxloom's clock, from the moment of this start.
 async fn after_the_start(
+    keys: Arc<RunDoorKeys>,
     clock: Arc<dyn worker_ports::Clock>,
     wait: Duration,
     alarms: angzarr_scheduler::Clock,
@@ -56,6 +57,8 @@ async fn after_the_start(
         () = stopped.fired() => return,
         () = clock.sleep_until(until) => {}
     }
+    // The key of a run that had ended before the start, whose runner did not come in the time, goes with its record.
+    keys.drop_ended_without_a_runner();
     alarms
         .run(stopped, |e| {
             eprintln!("session alarm clock: {e}");
@@ -214,6 +217,7 @@ impl NewCore {
             crate::ClockTime::new(Arc::clone(&settings.clock)),
         );
         let clock_task = tokio::spawn(after_the_start(
+            Arc::clone(&keys),
             Arc::clone(&settings.clock),
             settings.runner_wait,
             clock,

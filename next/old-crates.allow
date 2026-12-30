@@ -42,3 +42,8 @@ isolation-axes
 library
 library-application
 editor-process
+# The containers (isolation step 1): the images' own instructions, shared with today's program so that nothing is written twice.
+# container-application -> exit-code (rust-support), coded-diagnostic, ctxloom-ports, isolation-axes, isolation-ports, serde; no angzarr
+# isolation-ports       -> coded-diagnostic, file-system, hex, sha2; no angzarr
+container-application
+isolation-ports

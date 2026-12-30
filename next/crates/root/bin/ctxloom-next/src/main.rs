@@ -8,6 +8,7 @@ mod agent;
 mod brings;
 mod change;
 mod companions;
+mod container;
 mod daemon;
 mod error;
 mod gives;
@@ -114,6 +115,11 @@ enum Command {
     Bundle {
         #[command(subcommand)]
         command: verbs::BundleVerbs,
+    },
+    /// The containers: `build` makes the image that an agent's program runs in, `check` tries the wall.
+    Container {
+        #[command(subcommand)]
+        command: container::ContainerCommand,
     },
     /// The programs that a role can name: `list`.
     Program {
@@ -714,6 +720,7 @@ async fn dispatch(cli: Cli, env: &EnvSnapshot, fs: Arc<dyn Fs>) -> Result<ExitCo
         Command::Project {
             command: ProjectCommand::Trust,
         } => project_trust(&fs, &places, env),
+        Command::Container { command } => container::run(command, json, (&fs, &places, env)),
         Command::Inbox { command } => {
             person(
                 person::Command::Inbox(command),

@@ -5,6 +5,7 @@ mod agents;
 mod asks;
 mod clear;
 mod companions;
+mod containers;
 mod distil;
 mod facts;
 pub mod files;
@@ -92,6 +93,7 @@ fn table() -> &'static [Sentence] {
     TABLE.get_or_init(|| {
         let mut table = Vec::new();
         // The specific first: what looks at (then), what does (when), and last what sets up, whose "its agent ..." takes the rest.
+        containers::add(&mut table);
         looking::add(&mut table);
         companions::add(&mut table);
         files::add(&mut table);

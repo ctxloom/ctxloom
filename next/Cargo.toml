@@ -51,6 +51,10 @@ runner-door = { path = "crates/adapters/serving/runner-door" }
 worker-config = { path = "crates/adapters/driven/worker-config" }
 worker-cli = { path = "crates/adapters/driving/worker-cli" }
 agent-tools = { path = "crates/adapters/driving/agent-tools" }
+container-rules = { path = "crates/core/domain/container-rules" }
+container-ports = { path = "crates/core/ports/container-ports" }
+container-app = { path = "crates/core/application/container-app" }
+container-host = { path = "crates/adapters/driven/container-host" }
 
 # angzarr, one commit of its main (a package cargo fetched from there by commit, with
 # no [patch] in force, can only be pushed). Its rust-support is b0581c82.
@@ -87,6 +91,7 @@ library-application = { path = "../crates/core/application/library-application" 
 content-fs = { path = "../crates/adapters/driven/content-fs" }
 config-files = { path = "../crates/adapters/driven/config-files" }
 companion-probe = { path = "../crates/adapters/driven/companion-probe" }
+container-application = { path = "../crates/core/application/container-application" }
 editor-process = { path = "../crates/adapters/driven/editor-process" }
 client-args = { path = "../crates/core/application/client-args" }
 ctxloom-ports = { path = "../crates/core/ports/ctxloom-ports" }
@@ -107,6 +112,7 @@ process-env = { git = "https://github.com/benjaminabbitt/rust-support", rev = "0
 exit-code = { git = "https://github.com/benjaminabbitt/rust-support", rev = "044a56b15a12aaa6a98244fb82430a8fe0bbaf00" }
 test-dir = { git = "https://github.com/benjaminabbitt/rust-support", rev = "044a56b15a12aaa6a98244fb82430a8fe0bbaf00" }
 fixture-program = { git = "https://github.com/benjaminabbitt/rust-support", rev = "044a56b15a12aaa6a98244fb82430a8fe0bbaf00" }
+run-within = { git = "https://github.com/benjaminabbitt/rust-support", rev = "044a56b15a12aaa6a98244fb82430a8fe0bbaf00" }
 
 # Third party, at the versions of the root Cargo.lock (this lock was cut from it).
 tokio = { version = "1", features = ["rt", "time"] }

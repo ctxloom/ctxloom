@@ -24,6 +24,9 @@ fn every_error_that_can_reach_the_person_is_said_in_words() {
     samples.extend(worker_config::diagnostic_samples());
     samples.extend(agent_tools::diagnostic_samples());
     samples.extend(engine_ports::diagnostic_samples());
+    samples.extend(container_rules::diagnostic_samples());
+    samples.extend(container_ports::diagnostic_samples());
+    samples.extend(container_app::diagnostic_samples());
     let mut wordless = Vec::new();
     for sample in &samples {
         let code = sample.code();

@@ -1,0 +1,19 @@
+[package]
+name = "container-ports"
+version = "0.1.0"
+description = "What ctxloom-next asks of the machine's container runtimes, of the files of a project, of the machine's addresses and of the owners of what it makes: as small as building an image and trying the wall need."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+coded-diagnostic.workspace = true
+container-rules.workspace = true
+
+[features]
+# Stand-ins for the ports, for the tests of what is built on them.
+test-support = []
+
+[lints]
+workspace = true

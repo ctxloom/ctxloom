@@ -263,12 +263,14 @@ impl Libraries {
             View::Whole => Arc::new(files),
             View::PersonsOwn { bare } => crate::trust::WithoutProject::of(Arc::new(files), bare),
         };
+        // What the project has pulled is read here, in the one place that makes the library; nothing is fetched.
         let library = Library::new(
             Arc::new(ContentFs::new(Arc::clone(&self.fs), &path)),
             files,
             environ,
             declared,
-        );
+        )
+        .with_remotes(crate::pulled::pulled(&self.fs, &path));
         Some((library, path))
     }
 
@@ -739,7 +741,7 @@ impl Libraries {
         // A profile that cannot be put together as it is written refuses a new worker, saying which (all of what is wrong, not the first);
         // with `--degraded` the worker starts without, and says so. What is only said (a command, a skill, a tag, an out-of-date distilled
         // form) refuses nothing.
-        let broken: Vec<String> = gives.loadout.refusals().map(loadout::Item::say).collect();
+        let broken: Vec<String> = gives.loadout.refusals().map(says).collect();
         if !broken.is_empty() && !degraded {
             return Err(invalid(
                 role,
@@ -815,6 +817,20 @@ pub(crate) fn flags_for(trusted: bool, degraded: bool) -> Flags {
         trusted,
         degraded,
         ..Flags::default()
+    }
+}
+
+/// What an item says of itself; a bundle or profile that the project names by a remote's address and that is not on the machine says
+/// also how it comes there: today's program pulls (nothing is fetched here).
+fn says(item: &loadout::Item) -> String {
+    let said = item.say();
+    let remote = item.state == loadout::State::Missing
+        && [&item.name, &item.bundle]
+            .iter()
+            .any(|name| name.starts_with("ctxloom+git://"));
+    match remote {
+        true => format!("{said}; pull it with `ctxloom deps pull`"),
+        false => said,
     }
 }
 
@@ -931,7 +947,7 @@ fn bringing_notes(items: &[loadout::Item], switch: Option<&ProjectSwitch>) -> Ve
             .filter(|item| {
                 item.state != loadout::State::LeftOut && !simply_given(item) && item.is_said()
             })
-            .map(loadout::Item::say),
+            .map(says),
     );
     if let Some(switch) = switch {
         notes.push(format!(

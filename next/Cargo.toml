@@ -101,6 +101,12 @@ library-application = { path = "../crates/core/application/library-application" 
 content-fs = { path = "../crates/adapters/driven/content-fs" }
 config-files = { path = "../crates/adapters/driven/config-files" }
 companion-probe = { path = "../crates/adapters/driven/companion-probe" }
+# What the project has pulled, read and not fetched: the library reads the bundles that today's program installed.
+deps = { path = "../crates/core/read-model/deps" }
+pin-changes = { path = "../crates/core/read-model/pin-changes" }
+deps-ports = { path = "../crates/core/ports/deps-ports" }
+deps-application = { path = "../crates/core/application/deps-application" }
+deps-files = { path = "../crates/adapters/driven/deps-files" }
 container-application = { path = "../crates/core/application/container-application" }
 editor-process = { path = "../crates/adapters/driven/editor-process" }
 client-args = { path = "../crates/core/application/client-args" }

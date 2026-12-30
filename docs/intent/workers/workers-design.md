@@ -1,10 +1,11 @@
 ---
 parent: high-level-design
 prefix: WORKER
+approved: 2026-12-29
 ---
 # Workers
 
-The named uses of roles, each kept until it is closed, through crashes and clears. The design is still to be written; this page holds what is decided for it.
+The named uses of roles, each kept until it is closed, through crashes and clears. This page holds what was decided for it and why, and then the design of the domain.
 
 ## Decisions & Alternatives
 | Decision | Chosen | Alternatives Considered | Rationale |
@@ -44,7 +45,7 @@ The named uses of roles, each kept until it is closed, through crashes and clear
 | Who names a worker | ctxloom, never using a name twice; a title says what the work is about | Whoever starts it | Names cannot clash, and a closed worker's history keeps its name. Accepted: the name alone does not tell the work |
 
 ## The domain `worker`
-A name that one can write to, and what outlives every conversation: its role, its family, its directory, and whether it may work at all. Its aggregate lives in the daemon. The single messages are proposed and stand as `[inferred]` as a whole until the owner has confirmed them.
+A name that one can write to, and what outlives every conversation: its role, its family, its directory, and whether it may work at all. Its aggregate lives in the daemon. The owner approved this page on 29 December 2026; what is marked `[inferred]` he has not confirmed singly.
 
 **It decides:** who may stop, clear or close it, and wake it; whom its own agent may reach; whether a session may take a message now; whether it may close.
 
@@ -77,7 +78,7 @@ An agent stops, clears and closes its child by asking the child, which knows its
 | **RecordWorktreeRefused** | reactor `worker-files` | why | WorktreeRefused; or WorkerClosed if it is closing |
 | **RecordWorktreeEnded** | reactor `worker-files` | removed, already gone, kept or failed; what keeps it | WorktreeEnded |
 | **RecordStoreSetAside** | reactor `worker-files` | where it lies now | StoreSetAside, MessagesPassedOn? |
-| **RecordWorkerSetUp** | session (policy), at each start | run, program, model, effort, permissions, which of them a project gave, where it runs | WorkerSetUp, MessagesPassedOn?: the first time; when it runs somewhere else; when it takes a reason to rest off. Else nothing |
+| **RecordWorkerSetUp** | session (policy), at each start | run, program, model, effort, permissions, which of them a project gave, where it runs | WorkerSetUp, MessagesPassedOn?: the first time; when it runs somewhere else; when the person switched the model; when it takes a reason to rest off. Else nothing |
 | **RecordStartRefused** | session (policy) | run, why, what to do, what a yes would allow | PersonAsked, if a yes would allow it, unless that question is open; else WorkerHalted |
 | **RecordSessionGivenUp** | session (policy) | run, since when, tries, the cause; or that a run could not be settled, and where its agent runs | WorkerHalted |
 | **RecordSessionEnded** | session (policy) | session, how, the messages never given; the run that goes on in the next one after a typed clear | of the present session or a later one: SessionWanted for the number after it, if it is not closing; if it is closing WorkerClosed, but with a run that goes on SessionWanted and SessionEndWanted for that session. Of an earlier one: MessagesPassedOn? |
@@ -105,7 +106,7 @@ An agent stops, clears and closes its child by asking the child, which knows its
 | **MessageTurnedDown** | id, sender, why | | the sender's worker |
 | **WorkerStopped** | session or none, until when | waits: stopped; the person's yes and "without what is missing" are over, and an open question for the host too | session |
 | **WorkerResumed** | session or none, whether it may start without what is missing; for the session: the person's yes; whether something still holds it | waits no more; keeps what may be missing | session, unless something holds it |
-| **WorkerSetUp** | run, program, model, effort, permissions; which of them a project gave; where it runs | keeps the four of the first start for every later session; where it runs; takes off "given up", "refused" and the question for the host | |
+| **WorkerSetUp** | run, program, model, effort, permissions; which of them a project gave; where it runs | keeps the four of the first start for every later session, and a model that the person chose instead; where it runs; takes off "given up", "refused" and the question for the host | |
 | **WorkerHalted** | why: refused, with what to do; or kept crashing, with since when and how many tries; or where an old agent still runs; for the policy: name, orchestrator | waits, for that reason | its orchestrator |
 | **StoreDamaged** | run, what cannot be read; for the policy: name, orchestrator | misses a readable store | its orchestrator |
 | **StoreAsideWanted** | name | | `worker-files` |

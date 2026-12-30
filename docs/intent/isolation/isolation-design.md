@@ -267,7 +267,7 @@ the person and could. If it cannot be written, the run ends; the connection at w
 ## The image
 The container is made from the project's dev container if there is one, else from an image that ctxloom brings; the project's settings can choose the
 latter. Only the image is taken from the dev container: mounts, options for the container runtime and commands that it would run on the machine are left
-out, and the build says so. The tools may stand there as a Dockerfile or as the name of an image; a dev container that says them in another way, such as several services, is
+out, and the build says so. The dev container of a project that is not trusted is held back: the container is made from ctxloom's own image, and the build names what was held back. The tools may stand there as a Dockerfile or as the name of an image; a dev container that says them in another way, such as several services, is
 refused, naming what was found `[inferred]`. An agent can change the dev container's files, and so the tools of later containers. The agent's program is laid on top. `ctxloom container build` makes the image. A start never builds or fetches one: if it is missing, the
 start is refused and names the command. At a terminal ctxloom offers to build it at once. An image that is older than ctxloom is used, and the start says so.
 

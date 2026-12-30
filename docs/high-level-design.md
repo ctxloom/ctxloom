@@ -131,7 +131,7 @@ Each fact has one home. The home is the thing whose end is also the end of the f
 |---|---|---|---|---|
 | `worker` | daemon | worker | who may write to it and ask what of it; whether it may work at all: stopped, given up, refused, a damaged store, the person's yes; what it was opened with; its family and closing | **`worker-files`**: makes and removes its worktree, moves a damaged store aside, writes an agreed change |
 | `session` | daemon | conversation; the programs and ACP call it a session | what is owed to the agent; starting, starting again after a crash or a limit, giving up; its title | **`start-maker`**: puts a start together from the files. **`runner-processes`**: starts the runner's process, and ends one that hangs. **`titles`**: asks a model for a title, if the program makes none |
-| `run` | runner | life of the agent | turns, what the agent is given and when, asks, its end | **`agent`**: looks up what the conversation holds, starts the program, gives it messages. **`stop`**: ends it |
+| `run` | runner | life of the agent | turns, what the agent is given and when, asks, its end | **`agent-driver`**: looks up what the conversation holds, starts the program, gives it messages. **`agent-stop`**: ends it |
 | `library-changes` | daemon | library | whether a change is new, and who made it | none |
 
 These six are all. How big one is follows from what may wait for what: a reactor gets the events of a stream one at a time. What must stay in order is one reactor, what must get through while another hangs is a separate one.

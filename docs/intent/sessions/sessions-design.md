@@ -1,12 +1,13 @@
 ---
 parent: high-level-design
 prefix: SESSION
+approved: 2026-12-29
 ---
 # Sessions
 
 One conversation with an agent, through crashes, limits, upgrades and resumes. A clear ends it, and so does the close of its worker. Its aggregate lives in the daemon.
 
-The cut into domains is the owner's (29 December 2026). The single messages are proposed and stand as `[inferred]` as a whole until the owner has confirmed the page.
+The cut into domains is the owner's (29 December 2026). The owner approved this page on 29 December 2026; what is marked `[inferred]` he has not confirmed singly.
 
 ## Its name and its life
 A session is `<worker>.<number>`, such as `brisk-copper-moth.2`; its runs are `brisk-copper-moth.2.1`, `.2.2`. Numbers only go up: the worker gives the next one, and after a clear that a person typed the runner takes it. A one-off request has a session without a worker, named by its call, which ends with its one run.
@@ -75,6 +76,7 @@ A fact about a run that is not the present one, or that comes after SessionEnded
 | **RecordRunnerGone** | the daemon's look at the runner's lock | run | RunnerLost; the third time for one run: SessionGivenUp |
 | **RecordTitle** | run (policy), from the program; the short run that asks a model | title, from whom | TitleSet; nothing if one was set by hand |
 | **RecordFirstWords** | run (policy) | run, the beginning of what the person typed first | TitleWanted?; nothing if there is a title or one is wanted |
+| **RecordModelChosen** | run (policy) | run, model, effort | ModelChosen |
 | **RecordTitleCalled**, **RecordTitleFailed** | the short run that asks a model | the try, and until when it may take; why, and when to try again or never | TitleCalled; TitleFailed |
 | an alarm: `runner`, `restart`, `title` | angzarr's scheduler | which one | `runner`: RunnerEndWanted, or StartRefused if nothing came of a start; `restart`: StartWanted; `title`: TitleWanted; nothing if it no longer counts |
 
@@ -90,6 +92,7 @@ A fact about a run that is not the present one, or that comes after SessionEnded
 | **StartRefused** | run, why, what to do, what a yes would allow | phase "resting"; sleeps; no ends in a row | worker |
 | **RunTakenOver** | run, the program's id; for the reactor: role, kind, orchestrator, project, directory, and the guidance the run holds, by content id; for the policy: the messages owed, whole | phase "running" with that run; a start that was being made is void; those messages count as sent to it | run; `start-maker` |
 | **RunStarted** | run, the program's id for the conversation | keeps the id, to go on with; from "starting": phase "running", and the time for the start is no longer counted, but one set by a stop still is | |
+| **ModelChosen** | model, effort; for the policy: run | takes the place of the one of the first start | worker |
 | **MessagesSettled** | ids | takes them off; no ends in a row | |
 | **StopAsked** | run, or none if none lives; until when | sleeps; the yes and "without what is missing" are over; nothing is planned or awaited any more; no turn counts as cut; a start that is being made is void; phase "resting" without a run | run; alarms |
 | **ClearAsked** | run | ends with its run, as cleared | run |
@@ -155,6 +158,7 @@ Each row is a policy of the daemon that follows `session`. It sees the event alo
 | Policy | Event here | becomes | in | If it is refused |
 |---|---|---|---|---|
 | `ToWorker` | StartMade | fact RecordWorkerSetUp: run, program, model, effort, permissions, which of them a project gave, where it runs | worker | cannot be; recorded if it is news |
+| | ModelChosen | fact RecordWorkerSetUp, with the model alone | worker | |
 | | RunEnded with a damaged store | fact RecordStoreDamaged | worker | |
 | | StartRefused | fact RecordStartRefused | worker | |
 | | SessionGivenUp | fact RecordSessionGivenUp | worker | |
@@ -198,10 +202,10 @@ reactor start-maker      StartWanted           -> session    StartMade          
   reactor runner-processes                      starts the runner
   policy ToWorker                              -> worker C   WorkerSetUp
   policy ToRun           waits for the runner  -> run        RunBegun
-reactor agent            RunBegun              -> run        RunPrepared
-reactor agent            RunPrepared           -> run        AgentStarted, MessageHandedOver
+reactor agent-driver     RunBegun              -> run        RunPrepared
+reactor agent-driver     RunPrepared           -> run        AgentStarted, MessageHandedOver
 policy ToDaemon          AgentStarted          -> session    RunStarted            what a restart goes on with
-reactor agent            MessageHandedOver     -> run        MessageGiven
+reactor agent-driver     MessageHandedOver     -> run        MessageGiven
 the agent's program                            -> run        TurnStarted ... TurnEnded
 policy ToDaemon          TurnEnded             -> session    MessagesSettled       nothing is owed any more
 projectors in the daemon follow run            the list shows "works", the transcript the text
@@ -216,7 +220,7 @@ from the person:         (SendToWorker)        -> worker     MessageAccepted
 policy ToSession         MessageAccepted       -> session    MessageTaken
 policy ToRun             MessageTaken          -> run        MessagePosted         waits for the turn's end
 the agent's program      the turn has ended    -> run        TurnEnded, MessageHandedOver
-reactor agent            MessageHandedOver     -> run        MessageGiven
+reactor agent-driver     MessageHandedOver     -> run        MessageGiven
 the agent's program                            -> run        TurnStarted ... TurnEnded
 policy ToDaemon          TurnEnded             -> session    MessagesSettled
 ```
@@ -240,7 +244,7 @@ policy Family            WorkerHalted          -> worker P   MessageAccepted    
 ```
 the agent's program                            -> run        TurnEnded (limit)
 the runner               (EndRun)              -> run        EndAsked, EndBegun
-reactor stop             EndBegun: ends the program -> run     RunEnded              until when
+reactor agent-stop       EndBegun: ends the program -> run     RunEnded              until when
 policy ToDaemon          RunEnded              -> session    RunEnded              next try at that time
 ```
 
@@ -272,7 +276,7 @@ policy StopToRun         StopAsked             -> run        StopAsked
 the application          sees StopAsked of the run, or that none lives: the command returns
 person                   (SendToWorker)        -> worker     MessageAccepted       it may wake
 policy ToSession         MessageAccepted       -> session    MessageTaken          owed; it sleeps no more
-reactor stop             ends the program      -> run        TurnEnded (cut), RunEnded
+reactor agent-stop       ends the program      -> run        TurnEnded (cut), RunEnded
 policy ToDaemon          RunEnded              -> session    RunEnded, StartWanted
 ```
 Without the new order the last line ends with RunEnded: it rests.
@@ -284,7 +288,7 @@ policy ToSession         ClearAsked            -> session 1  ClearAsked
 policy ToRun             ClearAsked            -> run        EndAsked (cleared)    nothing more is handed over
 the application          sees EndAsked of the run: the command returns
 the agent's program      the turn has ended    -> run        TurnEnded, EndBegun     without a turn: EndBegun at once
-reactor stop             EndBegun                -> run        RunEnded
+reactor agent-stop       EndBegun                -> run        RunEnded
 policy ToDaemon          RunEnded              -> session 1  RunEnded, SessionEnded
 policy ToWorker          SessionEnded          -> worker     SessionWanted 2       with what was held
 policy ToSession         SessionWanted         -> session 2  SessionOpened         a start only with a message
@@ -315,7 +319,7 @@ policy ToWorker          SessionEnded          -> worker     WorkerClosed
 reactor worker-files     WorkerClosed          -> worker     WorktreeEnded             removed, or kept and why
 ```
 
-**The same thing twice.** A command or fact that is sent again has the id of the first and records nothing; its answer is the first one's. A reactor that is asked again looks first whether it is done. An agent is never fed by a repeat: `agent` acts only in the process that began the run.
+**The same thing twice.** A command or fact that is sent again has the id of the first and records nothing; its answer is the first one's. A reactor that is asked again looks first whether it is done. An agent is never fed by a repeat: `agent-driver` acts only in the process that began the run.
 
 ## Decisions & Alternatives
 | Decision | Chosen | Alternatives Considered | Rationale |
@@ -327,6 +331,7 @@ reactor worker-files     WorkerClosed          -> worker     WorktreeEnded      
 | Whether a one-off request has a session | Yes, one without a worker; its session and its run are recorded and removed by age | Only the run, with a second way to judge a start | Every start is judged in one place. Accepted: one short stream more |
 | What the session hears of a run | That it has started, which messages are done with, and how it ended | Every turn, ask and limit, so that the daemon can show them, as it was first written | It decides nothing on them; the projectors follow the run. Accepted: an answer to an ask is not kept for a runner that cannot be reached |
 | Where the title is kept | Split: the run hears the program's own title and sends it up; the session keeps the title, wants one of a model if the program makes none, and lets one that the person set win | All of it in the run | A title outlives the run, and the person can ask for a new one while no agent lives |
+| Which model the next run has when the person switched at the terminal | The one she chose; the engine's adapter reports it | The one of the first start | She would not notice that a crash took it back. Accepted: an engine that does not show the switch goes on with the old one |
 | When a child is given up | When a run ends in a crash and the next try would fall at or after the end of the time `[inferred]` | By an alarm at that time | An alarm can meet an agent that works. Accepted: up to one wait, at most 5 minutes, early |
 | What a message does while a restart is planned | It waits for it; a resume starts at once `[inferred]` | It starts at once | Each message would run into the same limit or fault |
 
@@ -335,5 +340,4 @@ reactor worker-files     WorkerClosed          -> worker     WorktreeEnded      
 2. How large a start may be. A single text is limited to 512 KiB today, and what crosses to the runner to 64 MiB.
 3. How guidance that changes while a run lives is noticed, and by whom it is put together; after a typed clear it is `start-maker`.
 4. How the sender learns that its message was given in a less urgent way than asked for.
-5. Whether a model that the person chose at the agent's terminal goes up as well, so that the next run after a crash has it, or whether the one of the first start comes back.
-6. What a short run is recorded as that only asks a model for a title: it has no session, and TitleCalled stands for it.
+5. What a short run is recorded as that only asks a model for a title: it has no session, and TitleCalled stands for it.

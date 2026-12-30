@@ -58,7 +58,22 @@ impl GrpcProjector {
     ) -> GrpcProjector {
         GrpcProjector {
             name: name.into(),
-            link: Arc::new(Link::new(fs, record, worker.into())),
+            link: Arc::new(Link::new(fs, record, (worker.into(), String::new()))),
+        }
+    }
+}
+
+impl GrpcProjector {
+    /// As [`GrpcProjector::new`], for a run of the new core, which has a session and, for a one-off request, no worker.
+    pub fn for_session(
+        fs: Arc<dyn Fs>,
+        record: PathBuf,
+        session: impl Into<String>,
+        name: impl Into<String>,
+    ) -> GrpcProjector {
+        GrpcProjector {
+            name: name.into(),
+            link: Arc::new(Link::new(fs, record, (String::new(), session.into()))),
         }
     }
 }

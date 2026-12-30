@@ -57,6 +57,7 @@ fn a_run_that_is_wished_before_the_door_is_open_gets_its_record_when_the_door_op
     assert_eq!(
         keys.keys().identify(&record.key.to_text()),
         Some(RunCaller {
+            session: String::new(),
             worker: "amber-quiet-heron".into(),
             run: "amber-quiet-heron.1".into()
         })
@@ -296,6 +297,7 @@ fn a_record_that_names_an_old_address_is_written_again_when_its_key_is_asked_for
 
 fn keys_old(_: &TestDir) -> Vec<u8> {
     DoorRecord {
+        session: String::new(),
         worker: "a-b".into(),
         run: "a-b.1".into(),
         endpoint: "https://127.0.0.1:4433".into(),

@@ -21,6 +21,7 @@ pub type Entropy = Arc<dyn Fn() -> Result<[u8; 32], String> + Send + Sync>;
 
 struct Held {
     worker: String,
+    session: String,
     key: Token,
 }
 
@@ -101,6 +102,7 @@ impl RunDoorKeys {
                 &record.key,
                 RunCaller {
                     worker: record.worker.clone(),
+                    session: record.session.clone(),
                     run: record.run.clone(),
                 },
             );
@@ -108,6 +110,7 @@ impl RunDoorKeys {
                 record.run,
                 Held {
                     worker: record.worker,
+                    session: record.session,
                     key: record.key,
                 },
             );
@@ -120,20 +123,30 @@ impl RunDoorKeys {
     /// at each attempt), and the records of the runs that are wished from now on say so too. The failures are all of those that could not be
     /// written: the rest were.
     pub fn opened(&self, endpoint: &str, cert: PublicCert) -> Result<(), Vec<RunnerDoorError>> {
-        let runs: Vec<(String, String, Token)> = {
+        let runs: Vec<(String, String, String, Token)> = {
             let mut state = self.state();
             state.door = Some((endpoint.to_owned(), cert.clone()));
             state
                 .runs
                 .iter()
-                .map(|(run, held)| (run.clone(), held.worker.clone(), held.key.clone()))
+                .map(|(run, held)| {
+                    (
+                        run.clone(),
+                        held.worker.clone(),
+                        held.session.clone(),
+                        held.key.clone(),
+                    )
+                })
                 .collect()
         };
         // Each is tried, whatever came of the one before: one record that cannot be written leaves the others with the old address. A
         // record that failed is written when its run's key is asked for again.
         let failures: Vec<RunnerDoorError> = runs
             .into_iter()
-            .filter_map(|(run, worker, key)| self.write(&run, &worker, &key, endpoint, &cert).err())
+            .filter_map(|(run, worker, session, key)| {
+                self.write(&run, (&worker, &session), &key, endpoint, &cert)
+                    .err()
+            })
             .collect();
         match failures.is_empty() {
             true => Ok(()),
@@ -169,7 +182,7 @@ impl RunDoorKeys {
     fn write(
         &self,
         run: &str,
-        worker: &str,
+        (worker, session): (&str, &str),
         key: &Token,
         endpoint: &str,
         cert: &PublicCert,
@@ -181,6 +194,7 @@ impl RunDoorKeys {
         };
         let bytes = DoorRecord {
             worker: worker.to_owned(),
+            session: session.to_owned(),
             run: run.to_owned(),
             endpoint: endpoint.to_owned(),
             cert: cert.clone(),
@@ -199,7 +213,7 @@ impl RunDoorKeys {
             .map_err(|e| failed(e.to_string()))
     }
 
-    fn make(&self, worker: &str, run: &str) -> Result<(), RunnerDoorError> {
+    fn make(&self, (worker, session): (&str, &str), run: &str) -> Result<(), RunnerDoorError> {
         let door = {
             let state = self.state();
             if state.runs.contains_key(run) {
@@ -212,12 +226,13 @@ impl RunDoorKeys {
         let key = Token::from_bytes(entropy);
         if let Some((endpoint, cert)) = &door {
             // The record first: a key that nobody can read is of no use, and one that was written is found again by `restore`.
-            self.write(run, worker, &key, endpoint, cert)?;
+            self.write(run, (worker, session), &key, endpoint, cert)?;
         }
         self.keys.admit(
             &key,
             RunCaller {
                 worker: worker.to_owned(),
+                session: session.to_owned(),
                 run: run.to_owned(),
             },
         );
@@ -225,6 +240,7 @@ impl RunDoorKeys {
             run.to_owned(),
             Held {
                 worker: worker.to_owned(),
+                session: session.to_owned(),
                 key,
             },
         );
@@ -232,9 +248,15 @@ impl RunDoorKeys {
     }
 }
 
-impl RunDoor for RunDoorKeys {
-    fn ensure_key(&self, worker: &str, run: &str) -> Result<(), DoorError> {
-        self.make(worker, run)
+impl RunDoorKeys {
+    /// The key of `run`, a run of the new core, made if there is none: it names the run and its `session`, and no worker (a one-off request
+    /// has none).
+    pub fn ensure_session_key(&self, session: &str, run: &str) -> Result<(), DoorError> {
+        self.ensure(("", session), run)
+    }
+
+    fn ensure(&self, names: (&str, &str), run: &str) -> Result<(), DoorError> {
+        self.make(names, run)
             .map_err(|e| DoorError::new(e.to_string()))?;
         // A record that was lost from the disk is made again from the key in memory.
         let (door, held) = {
@@ -244,10 +266,10 @@ impl RunDoor for RunDoorKeys {
                 state
                     .runs
                     .get(run)
-                    .map(|h| (h.worker.clone(), h.key.clone())),
+                    .map(|h| (h.worker.clone(), h.session.clone(), h.key.clone())),
             )
         };
-        if let (Some((endpoint, cert)), Some((worker, key))) = (door, held) {
+        if let (Some((endpoint, cert)), Some((worker, session, key))) = (door, held) {
             let current = self
                 .fs
                 .read(&self.path(run))
@@ -255,11 +277,17 @@ impl RunDoor for RunDoorKeys {
                 .and_then(|bytes| DoorRecord::decode(&bytes))
                 .is_some_and(|record| record.endpoint == endpoint && record.cert == cert);
             if !current {
-                self.write(run, &worker, &key, &endpoint, &cert)
+                self.write(run, (&worker, &session), &key, &endpoint, &cert)
                     .map_err(|e| DoorError::new(e.to_string()))?;
             }
         }
         Ok(())
+    }
+}
+
+impl RunDoor for RunDoorKeys {
+    fn ensure_key(&self, worker: &str, run: &str) -> Result<(), DoorError> {
+        self.ensure((worker, ""), run)
     }
 
     fn revoke(&self, run: &str) {

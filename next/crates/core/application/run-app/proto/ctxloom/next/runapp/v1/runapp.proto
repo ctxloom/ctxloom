@@ -1,0 +1,35 @@
+syntax = "proto3";
+
+// What the runner does about what its run records (runs-design, "What goes out to another domain" and "Its reactors"). A policy sees the one
+// event; what it sends is in it.
+package ctxloom.next.runapp.v1;
+
+import "ctxloom/next/run/v2/run.proto";
+import "ctxloom/next/session/v1/session.proto";
+import "io/angzarr/v1/options.proto";
+
+// What the run recorded, told to the session that decides by it, in the daemon's process. One policy and not two, so that a last report
+// arrives before the end of its run.
+message ToDaemon {
+  option (io.angzarr.v1.component) = {
+    component_name: "policy-to-daemon"
+    policy: {}
+  };
+  message Follows {
+    ctxloom.next.run.v2.AgentStarted agent_started = 1;
+    ctxloom.next.run.v2.RunPrepared run_prepared = 2;
+    ctxloom.next.run.v2.TurnEnded turn_ended = 3;
+    ctxloom.next.run.v2.TitleMade title_made = 4;
+    ctxloom.next.run.v2.ModelChosen model_chosen = 5;
+    ctxloom.next.run.v2.TurnStarted turn_started = 6;
+    ctxloom.next.run.v2.RunEnded run_ended = 7;
+  }
+  message Sends {
+    ctxloom.next.session.v1.RecordRunStarted record_run_started = 1;
+    ctxloom.next.session.v1.RecordMessagesSettled record_messages_settled = 2;
+    ctxloom.next.session.v1.RecordTitle record_title = 3;
+    ctxloom.next.session.v1.RecordModelChosen record_model_chosen = 4;
+    ctxloom.next.session.v1.RecordFirstWords record_first_words = 5;
+    ctxloom.next.session.v1.RecordRunEnded record_run_ended = 6;
+  }
+}

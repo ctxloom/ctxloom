@@ -274,6 +274,7 @@ mod door_record {
 
     fn record() -> DoorRecord {
         DoorRecord {
+            session: String::new(),
             worker: "amber-quiet-heron".into(),
             run: "amber-quiet-heron.2".into(),
             endpoint: "https://127.0.0.1:4433".into(),

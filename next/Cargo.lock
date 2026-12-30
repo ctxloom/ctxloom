@@ -3620,6 +3620,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "run-app"
+version = "0.1.0"
+dependencies = [
+ "angzarr-build",
+ "angzarr-embedded",
+ "prost",
+ "run-v2",
+ "session",
+ "words-v2",
+ "worker-rules",
+]
+
+[[package]]
 name = "run-records"
 version = "0.1.0"
 dependencies = [
@@ -3703,10 +3716,12 @@ dependencies = [
  "prost",
  "run-v2",
  "runner-wire",
+ "session",
  "test-dir",
  "tokio",
  "tonic",
  "words",
+ "words-v2",
  "worker",
  "worker-ports",
  "worker-rules",

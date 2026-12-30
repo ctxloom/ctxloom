@@ -44,7 +44,15 @@ impl GrpcAsks {
     /// Asks as `worker`, by the record of its run at `record`, waiting [`ANSWER_WITHIN`] for each answer.
     pub fn new(fs: Arc<dyn Fs>, record: PathBuf, worker: impl Into<String>) -> GrpcAsks {
         GrpcAsks {
-            link: Link::new(fs, record, worker.into()),
+            link: Link::new(fs, record, (worker.into(), String::new())),
+            within: ANSWER_WITHIN,
+        }
+    }
+
+    /// Asks as the run of `session`, which the new core has and which has no worker (a one-off request), by the record at `record`.
+    pub fn for_session(fs: Arc<dyn Fs>, record: PathBuf, session: impl Into<String>) -> GrpcAsks {
+        GrpcAsks {
+            link: Link::new(fs, record, (String::new(), session.into())),
             within: ANSWER_WITHIN,
         }
     }

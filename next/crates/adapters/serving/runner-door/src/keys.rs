@@ -6,11 +6,26 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use bearer_token::{Token, TokenDigest};
 
-/// The caller a key names: the run it was made for and the worker of that run. A runner speaks for this worker alone.
+/// The caller a key names: the run it was made for, the session of that run, and the worker of it where there is one. A runner of the old
+/// core speaks for its worker alone (`session` is empty); a runner of the new core speaks for its session alone, and for its worker
+/// only where the run has one (`worker` is empty for a one-off request).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RunCaller {
     pub worker: String,
+    pub session: String,
     pub run: String,
+}
+
+impl RunCaller {
+    /// The name its attachment is held under: its worker where it has one, else its run. [inferred] The run of the new core is one
+    /// life, so a second attachment of the same run replaces the first as a worker's does.
+    pub fn attached_as(&self) -> &str {
+        if self.worker.is_empty() {
+            &self.run
+        } else {
+            &self.worker
+        }
+    }
 }
 
 /// The keys of the runs that live, by digest: the token itself is never kept here. A key ends with its run ([`RunKeys::revoke`]).

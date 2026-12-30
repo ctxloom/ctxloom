@@ -143,6 +143,7 @@ async fn rig() -> Rig {
     keys.admit(
         &a,
         RunCaller {
+            session: String::new(),
             worker: "amber-quiet-heron".into(),
             run: "amber-quiet-heron.1".into(),
         },
@@ -150,6 +151,7 @@ async fn rig() -> Rig {
     keys.admit(
         &b,
         RunCaller {
+            session: String::new(),
             worker: "brisk-copper-moth".into(),
             run: "brisk-copper-moth.1".into(),
         },

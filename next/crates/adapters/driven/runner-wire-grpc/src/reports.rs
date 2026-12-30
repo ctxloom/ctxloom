@@ -25,8 +25,10 @@ use runner_wire::MAX_MESSAGE;
 
 use crate::link::Link;
 
-/// The aggregate whose coordinator this is.
-const WORKER: &str = "worker";
+/// The domain that the message names: the target of what a policy sends is in the message, and nowhere else.
+fn domain_of(cover: Option<&angzarr_embedded::v1::Cover>) -> String {
+    cover.map(|c| c.aggregate.clone()).unwrap_or_default()
+}
 
 /// The runner's way to the coordinator of the daemon's workers.
 #[derive(Clone)]
@@ -38,13 +40,25 @@ impl GrpcReports {
     /// Reports as `worker`, by the record of its run at `record`.
     pub fn new(fs: Arc<dyn Fs>, record: PathBuf, worker: impl Into<String>) -> GrpcReports {
         GrpcReports {
-            link: Arc::new(Link::new(fs, record, worker.into())),
+            link: Arc::new(Link::new(fs, record, (worker.into(), String::new()))),
+        }
+    }
+
+    /// Reports as the run of `session`, which the new core has and which has no worker, by the record at `record`.
+    pub fn for_session(
+        fs: Arc<dyn Fs>,
+        record: PathBuf,
+        session: impl Into<String>,
+    ) -> GrpcReports {
+        GrpcReports {
+            link: Arc::new(Link::new(fs, record, (String::new(), session.into()))),
         }
     }
 
     /// The coordinator as the record says it is now, or why it cannot be reached now (a daemon that will be back).
     async fn coordinator(
         &self,
+        domain: &str,
     ) -> Result<
         RemoteCoordinator<
             tonic::service::interceptor::InterceptedService<
@@ -56,7 +70,7 @@ impl GrpcReports {
     > {
         // The cause is the transport's: a target that could not be reached is held and tried again (no dead letter); any other cause of
         // the same reason is a failure of the event that was given to it.
-        let away = |_why: &str| unavailable(WORKER, TRANSPORT);
+        let away = |_why: &str| unavailable(domain, TRANSPORT);
         let (channel, key) = self
             .link
             .channel()
@@ -67,21 +81,21 @@ impl GrpcReports {
             .max_decoding_message_size(MAX_MESSAGE)
             .max_encoding_message_size(MAX_MESSAGE);
         Ok(RemoteCoordinator::new(
-            WORKER,
+            domain,
             client,
             Arc::new(TokioTime::new()),
         ))
     }
 
     /// What came of a call: a refused key is a daemon that is not the one the record was written for, which is back at the next try.
-    fn judged<T>(&self, answered: Result<T, CodedError>) -> Result<T, CodedError> {
+    fn judged<T>(&self, domain: &str, answered: Result<T, CodedError>) -> Result<T, CodedError> {
         match answered {
             Err(error)
                 if error.code
                     == angzarr_embedded::angzarr_proto::google::rpc::Code::Unauthenticated =>
             {
                 self.link.forget();
-                Err(unavailable(WORKER, TRANSPORT))
+                Err(unavailable(domain, TRANSPORT))
             }
             Err(error) if angzarr_embedded_host::is_retryable(&error) => {
                 self.link.forget();
@@ -107,8 +121,9 @@ impl CommandHandlerCoordinatorService for GrpcReports {
         deadline: Deadline,
     ) -> BoxFuture<'a, Result<CommandResult, CodedError>> {
         Box::pin(async move {
-            let port = self.coordinator().await?;
-            self.judged(port.handle(book, deadline).await)
+            let domain = domain_of(book.cover.as_ref());
+            let port = self.coordinator(&domain).await?;
+            self.judged(&domain, port.handle(book, deadline).await)
         })
     }
 
@@ -118,8 +133,9 @@ impl CommandHandlerCoordinatorService for GrpcReports {
         deadline: Deadline,
     ) -> BoxFuture<'a, Result<CommandSyncResult, CodedError>> {
         Box::pin(async move {
-            let port = self.coordinator().await?;
-            self.judged(port.handle_sync(request, deadline).await)
+            let domain = domain_of(request.command.as_ref().and_then(|c| c.cover.as_ref()));
+            let port = self.coordinator(&domain).await?;
+            self.judged(&domain, port.handle_sync(request, deadline).await)
         })
     }
 
@@ -129,8 +145,9 @@ impl CommandHandlerCoordinatorService for GrpcReports {
         deadline: Deadline,
     ) -> BoxFuture<'a, Result<Accepted, CodedError>> {
         Box::pin(async move {
-            let port = self.coordinator().await?;
-            self.judged(port.record(book, deadline).await)
+            let domain = domain_of(book.cover.as_ref());
+            let port = self.coordinator(&domain).await?;
+            self.judged(&domain, port.record(book, deadline).await)
         })
     }
 
@@ -140,8 +157,9 @@ impl CommandHandlerCoordinatorService for GrpcReports {
         deadline: Deadline,
     ) -> BoxFuture<'a, Result<AcceptedSync, CodedError>> {
         Box::pin(async move {
-            let port = self.coordinator().await?;
-            self.judged(port.record_sync(request, deadline).await)
+            let domain = domain_of(request.fact.as_ref().and_then(|c| c.cover.as_ref()));
+            let port = self.coordinator(&domain).await?;
+            self.judged(&domain, port.record_sync(request, deadline).await)
         })
     }
 }

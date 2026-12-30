@@ -32,15 +32,21 @@ pub(crate) struct Link {
     fs: Arc<dyn Fs>,
     record: PathBuf,
     worker: String,
+    session: String,
     kept: Mutex<Option<Kept>>,
 }
 
 impl Link {
-    pub(crate) fn new(fs: Arc<dyn Fs>, record: PathBuf, worker: String) -> Link {
+    pub(crate) fn new(
+        fs: Arc<dyn Fs>,
+        record: PathBuf,
+        (worker, session): (String, String),
+    ) -> Link {
         Link {
             fs,
             record,
             worker,
+            session,
             kept: Mutex::new(None),
         }
     }
@@ -64,9 +70,9 @@ impl Link {
             .read(&self.record)
             .map_err(|_| AskError::DaemonAway)?;
         let record = DoorRecord::decode(&bytes).ok_or(AskError::DaemonAway)?;
-        if record.worker != self.worker {
+        if record.worker != self.worker || record.session != self.session {
             return Err(AskError::Connection {
-                why: "the record of the run's door names another worker".to_owned(),
+                why: "the record of the run's door names another worker or session".to_owned(),
             });
         }
         Ok(record)

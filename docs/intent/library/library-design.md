@@ -16,8 +16,8 @@ of a change (Runs).
 ## What is in it
 | Thing | What it is | Where |
 |---|---|---|
-| **Item** | a fragment (a text), a command, a skill, an MCP server or a hook | a file in its bundle; a skill is a folder |
-| **Bundle** | a package of items | a folder with a `bundle.yaml` |
+| **Item** | a fragment (a text), a command, a skill, an MCP server or a hook | a file in its bundle; a skill is a directory |
+| **Bundle** | a package of items | a directory with a `bundle.yaml` |
 | **Profile** | a choice of bundles, single items and other profiles | a file in a bundle, mostly the project's own |
 | **Role** | an agent with its settings and its profiles | under `agents:` in the configuration, in the project's file or the user's |
 
@@ -87,7 +87,7 @@ register them, not to assign their bundles to profiles.
   register more companions, once it is trusted, and cannot take the user's away.
 
 ## Whose library a child reads
-A child reads the library of the folder where its orchestrator was started, edits that are not committed included, and not the one in its own worktree. A
+A child reads the library of the directory where its orchestrator was started, edits that are not committed included, and not the one in its own worktree. A
 child of a child reads the same one `[inferred]`, and a child that is sent to another project reads that project's `[inferred]`. What a child changes
 in the `.ctxloom` of its worktree counts only after the merge.
 
@@ -108,7 +108,7 @@ in the `.ctxloom` of its worktree counts only after the merge.
   changed it; never the text. A change by hand is noticed at the next read.
 
 ## The domain `library-changes`
-What changed in a library, one stream for each library (its `.ctxloom` folder). Its aggregate lives in the daemon. This is as it is built, except where a row is marked.
+What changed in a library, one stream for each library (its `.ctxloom` directory). Its aggregate lives in the daemon. This is as it is built, except where a row is marked.
 
 **It decides:** whether a change is new, and who made it. **It holds in mind:** the content id of each file. It takes no command, since a file that has changed cannot be refused.
 
@@ -134,7 +134,7 @@ import, with the way to give it. What somebody wrote as an ordinary value into a
 
 - a path that is absolute or leads out of the bundle, a link, a device, the same path twice, two names that differ only by upper and lower case;
 - a file that can be run, unless its skill declares it so;
-- a name that is kept for companions, more than one folder at the top, and what does not read as a bundle;
+- a name that is kept for companions, more than one directory at the top, and what does not read as a bundle;
 - what is damaged, encrypted, or no zip;
 - more than 1,000 files, more than 30 MiB unpacked, counted while unpacking, an archive of more than 60 MiB, and a path of more than 255 bytes. These are fixed and no settings: a
   bundle is texts and small scripts, and whatever is larger is a mistake or an attack.
@@ -184,7 +184,7 @@ settings, which today's program never reads.
 | The order of the chosen fragments | One sorting function, handed in where the texts are put together: by tag, single, bundle, each by name; no setting, no name in listing or record, no priority `[inferred]` | An interface named in a setting, with the name in the role's listing and the run's record; the highest priority first and the second-highest last; the profile's order | It is enough that another function can take its place. Accepted: agents read the same guidance in another order than today, and a priority that a file sets does nothing |
 | A fragment whose file has a premise | Given at the start like any other; the premise is ignored | Held back, named in an index, and given when the agent asks; left out | One way for every fragment, without an index and without a tool to ask for one. Accepted: every conversation carries the guidance for rare occasions too |
 | How a fragment is given | In a block that carries its name, `<fragment name="...">`: the short name where it is unique; an end mark in the text is escaped | The texts joined by a line, without names; a heading with the name | A name can be referred to, and it is plain where a text ends. In a trial Opus and Sonnet followed the rules in them as well as without blocks. Accepted: some more text for each fragment; how Haiku takes them is not settled |
-| Whose library a child reads | That of the folder where its orchestrator was started, edits that are not committed included | That of its own worktree | The person's latest edits reach every child, and a project whose version control ignores `.ctxloom` has roles for children. Accepted: what a child changes there counts only after the merge |
+| Whose library a child reads | That of the directory where its orchestrator was started, edits that are not committed included | That of its own worktree | The person's latest edits reach every child, and a project whose version control ignores `.ctxloom` has roles for children. Accepted: what a child changes there counts only after the merge |
 | What becomes of a change that was cut short | Its intent is kept beside the files, by ids, and the next command that changes the library completes it or finds that nothing was done, and has it recorded once `[inferred]` | The person repairs it; the daemon does the file work | The files are there also when the daemon is not. Accepted: until that next command the change can be in the files and not on record |
 | How a secret is given | On standard input, one line for each; at a terminal it is refused, with the way to do it `[inferred]` | An argument; a prompt that hides what is typed | An argument stands in the shell's history and in the list of processes. Accepted: less convenient than a prompt, which can be added |
 | Secrets of a bundle that is exported | They stay behind, and both ends name what is missing | They travel with it; the export is refused | Files name a secret, and its value stays outside them (high-level design). Accepted: whoever takes the bundle in gives them again |

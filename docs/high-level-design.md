@@ -226,7 +226,7 @@ The files are the truth, under version control or not; version control, today gi
 contents in events was the alternative; two copies could disagree, and secrets in files would be stored for good.
 ctxloom commits only in the home library it created itself. In a project it changes files, and the user commits.
 
-A child reads the library of the folder where its orchestrator was started, edits that are not committed included. The library in the child's own
+A child reads the library of the directory where its orchestrator was started, edits that are not committed included. The library in the child's own
 worktree was the alternative; it lacks those edits, and a project whose version control ignores `.ctxloom` would have no roles for children. Accepted:
 what a child changes in the `.ctxloom` of its worktree counts only after the merge.
 
@@ -336,8 +336,8 @@ The wall has gates. The agent can change its project, use the internet and the a
 messages to its orchestrator, its children and whoever wrote to it first. What it leaves in the project is the user's to look at before running it.
 Every agent in a container, orchestrators and the person's own workers too, works in a worktree of its own, on a branch of its own from the last commit, a child's
 from the commit its orchestrator is on. An orchestrator merges its children's branches there, and the person takes the result. The worktree is what the agent is there for, so it may do nearly
-anything to it. It sees that worktree and the project's version control, not the folder that the user works in, where there may be secrets that were never
-committed. Version control's own folder is read-only as a whole, but where commits go: inside, a garbage
+anything to it. It sees that worktree and the project's version control, not the directory that the user works in, where there may be secrets that were never
+committed. Version control's own directory is read-only as a whole, but where commits go: inside, a garbage
 collection and adding a worktree fail. Giving the agent a separate clone was the alternative; it stands in the way of the work. Accepted: the person's open
 editor shows no change until the merge, and unsaved work in it is not in the worktree; a misled agent can still move a branch, remove its name, drop a stash or damage what version
 control keeps, and what was never pushed anywhere else is then lost.
@@ -360,7 +360,7 @@ fail inside. Instruction files such as `CLAUDE.md` stay writable; they are text,
 husky and pre-commit: not protected, which is accepted and documented. ctxloom's own calls of version control run no hook, file watcher or filter that a
 project brings; what the person runs in a repository that an agent made is an accepted cost, also documented.
 
-An agent on the host cannot be contained: a child started there reads the settings in its folder as they stand, and the ask for it says so. The person's yes
+An agent on the host cannot be contained: a child started there reads the settings in its directory as they stand, and the ask for it says so. The person's yes
 holds for that worker until somebody stops it, and a stop needs a new one. A project without version control or without a commit allows no worktree, so a
 start in a container is refused there, naming the commands that make a repository and a first commit. ctxloom's own requests to a model run without tools, and a transcript is shown
 without control signs.
@@ -417,11 +417,11 @@ Until then only what is known to be safe applies: its guidance text, and setting
 credential or loosen a protection. Everything else is held back and named: hooks, MCP servers, commands and skills (both can hold a line that
 the program runs, and a skill can bring hooks), companions that the project registers, the editor command, which program an agent is, turning prompts off, leaving a container. The agent's program reads settings in the project by itself; until then it is
 started without them, by its own switch, and the start says so. A new kind of item or setting is held until
-it is known to be safe. A command of its own, `ctxloom project trust`, shows the user what the project would run, the files that the agent's program reads by itself included, also those of the folder where the agent will work `[inferred]`; the user agrees once for
+it is known to be safe. A command of its own, `ctxloom project trust`, shows the user what the project would run, the files that the agent's program reads by itself included, also those of the directory where the agent will work `[inferred]`; the user agrees once for
 the project, and the yes stands in the user's own settings; it covers what the project brings later too. Letting hooks and
 servers run without asking was the alternative; opening a stranger's project could then run their code.
 
-The agreement lasts until the user takes it back, whatever the project brings later: a changed hook, server, command, skill, script, setting or role, an import, a subfolder and a child's worktree of the project do not undo it (decided 29 December). Accepted: a commit in a
+The agreement lasts until the user takes it back, whatever the project brings later: a changed hook, server, command, skill, script, setting or role, an import, a subdirectory and a child's worktree of the project do not undo it (decided 29 December). Accepted: a commit in a
 trusted project can bring a hook that runs unseen. Asking again when what runs has changed, and showing only the
 difference, stays a possible later feature, not built. The one thing that stays unseen and refused: a project that holds more program files than are read. A dependency is different: each new version is shown before its pin moves.
 

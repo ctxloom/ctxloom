@@ -4,7 +4,7 @@ prefix: ASK
 ---
 # Asks
 
-What needs the person, in one place: the **inbox**. Whichever agent or folder it comes from, it is listed there with what the person needs
+What needs the person, in one place: the **inbox**. Whichever agent or directory it comes from, it is listed there with what the person needs
 to decide it without remembering the matter. This page says what lies in the inbox, how each entry ends, and who may end it. How an agent
 raises a permission ask, and how long its turn waits, is the run's matter (Runs); what an answer sets going is done by the part concerned.
 
@@ -67,7 +67,7 @@ run in containers, where none can answer.
 |---|---|---|
 | Permission ask | AskRaised, `run` | `run`, RecordAskAnswered, straight from the application |
 | Question, change of a protected file, yes for a child on the host | PersonAsked, `worker` | `worker`, RecordPersonAnswered |
-| What only tells: no folder, not started, given up, a damaged store, a message turned down or left at a close, a close that does not end | the event of that name, `worker` | `worker`, RecordEntryDismissed, also after its close |
+| What only tells: no worktree, not started, given up, a damaged store, a message turned down or left at a close, a close that does not end | the event of that name, `worker` | `worker`, RecordEntryDismissed, also after its close |
 | Goes on without something | StartMade, `session` | `worker`, RecordEntryDismissed |
 
 What settles which entry stands in Workers. A one-off request raises only asks; the rest it says at its terminal.

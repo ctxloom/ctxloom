@@ -81,13 +81,13 @@ A fact about a run that is not the present one, or that comes after SessionEnded
 
 | Event | Carries | What the fold does with it | Who acts on it |
 |---|---|---|---|
-| **SessionOpened** | worker or none, kind, role, orchestrator and whether that one's agent is in a container, project, folder and whether it is the worker's own, branch; program, model, effort, permissions and which of them a project gave, or none before its first start; the person's yes; whether it may start without what is missing; whether it sleeps; the run that goes on in it after a typed clear, or none | sets them. With a run: phase "running" with that one | |
+| **SessionOpened** | worker or none, kind, role, orchestrator and whether that one's agent is in a container, project, directory and whether it is the worker's own, branch; program, model, effort, permissions and which of them a project gave, or none before its first start; the person's yes; whether it may start without what is missing; whether it sleeps; the run that goes on in it after a typed clear, or none | sets them. With a run: phase "running" with that one | |
 | **MessageTaken** | the message; for the policy the present run, if it is to have it now: from StartMade on, and not while the run ends | adds it to what is owed; if it may wake: sleeps no more | run |
 | **StartWanted** | run, why; for the reactor, which knows nothing else: what SessionOpened said, the four of the first start, the yes, whether it may start without what is missing; whether it goes on with a conversation, and with a cut turn; until when | phase "making"; nothing is planned any more; sleeps no more; keeps the yes and what may be missing. By a person or a message: no ends in a row | `start-maker`; alarm `runner` |
 | **StartAwaited** | why; the yes; whether it may start without what is missing | keeps them; starts as soon as the run has ended; sleeps no more | |
 | **StartMade** | run, the launch (below), until when the run has to be started | phase "starting"; keeps the waiting times, whether titles are asked for, and program, model, effort and permissions if it had none; **not** the text. The messages listed count as sent to that run | `runner-processes` for a child; run; worker; alarm `runner` |
 | **StartRefused** | run, why, what to do, what a yes would allow | phase "resting"; sleeps; no ends in a row | worker |
-| **RunTakenOver** | run, the program's id; for the reactor: role, kind, orchestrator, project, folder, and the guidance the run holds, by content id; for the policy: the messages owed, whole | phase "running" with that run; a start that was being made is void; those messages count as sent to it | run; `start-maker` |
+| **RunTakenOver** | run, the program's id; for the reactor: role, kind, orchestrator, project, directory, and the guidance the run holds, by content id; for the policy: the messages owed, whole | phase "running" with that run; a start that was being made is void; those messages count as sent to it | run; `start-maker` |
 | **RunStarted** | run, the program's id for the conversation | keeps the id, to go on with; from "starting": phase "running", and the time for the start is no longer counted, but one set by a stop still is | |
 | **MessagesSettled** | ids | takes them off; no ends in a row | |
 | **StopAsked** | run, or none if none lives; until when | sleeps; the yes and "without what is missing" are over; nothing is planned or awaited any more; no turn counts as cut; a start that is being made is void; phase "resting" without a run | run; alarms |
@@ -133,7 +133,7 @@ The one large event, and on purpose: it is the launch itself, and the run that i
 | guidance, commands, skills, hooks and denied tools, whole, each with its content id, those of companions like all others; what a child is told | `start-maker` |
 | program, model, effort, permissions, and which of them a project gave; whether it goes on with a cut turn | `start-maker` |
 | whether the program makes titles by itself, and whether a model is set for them | `start-maker` |
-| where it runs: on the host, or in which image, with which folders, ports and sites; which kind of login, never the login | `start-maker` |
+| where it runs: on the host, or in which image, with which directories, ports and sites; which kind of login, never the login | `start-maker` |
 | waiting times; what is said to the person because something is missing | `start-maker` |
 | servers by name and content id only | `start-maker` |
 
@@ -186,8 +186,8 @@ Each line is one step: who acts on what, where it goes, what is recorded there. 
 **A child's first start**
 ```
 its orchestrator's tool  (OpenChild)           -> worker P   ChildWanted
-policy Family            ChildWanted           -> worker C   WorkerOpened, MessageAccepted, TreeWanted
-reactor worker-folders   TreeWanted            -> worker C   TreeMade, SessionWanted
+policy Family            ChildWanted           -> worker C   WorkerOpened, MessageAccepted, WorktreeWanted
+reactor worker-files     WorktreeWanted        -> worker C   WorktreeMade, SessionWanted
 policy ToSession         SessionWanted         -> session    SessionOpened, MessageTaken, StartWanted
 reactor start-maker      StartWanted           -> session    StartMade            with the whole launch
   three send something on from StartMade, in no order:
@@ -303,12 +303,12 @@ policy ToDaemon, of each run; in either order:
 ```
 person or orchestrator   (CloseWorker)         -> worker     CloseAsked
 policy Family            for each child        -> child      the same there; at its end:
-policy Family            TreeEnded             -> worker     ChildClosed; the last one: SessionEndWanted
+policy Family            WorktreeEnded         -> worker     ChildClosed; the last one: SessionEndWanted
 policy ToSession         SessionEndWanted      -> session    EndAsked
 policy StopToRun         EndAsked              -> run        StopAsked ... RunEnded
 policy ToDaemon          RunEnded              -> session    RunEnded, SessionEnded
 policy ToWorker          SessionEnded          -> worker     WorkerClosed
-reactor worker-folders   WorkerClosed          -> worker     TreeEnded             removed, or kept and why
+reactor worker-files     WorkerClosed          -> worker     WorktreeEnded             removed, or kept and why
 ```
 
 **The same thing twice.** A command or fact that is sent again has the id of the first and records nothing; its answer is the first one's. A reactor that is asked again looks first whether it is done. An agent is never fed by a repeat: `feed` acts only in the process that began the run.

@@ -2,7 +2,7 @@
 
 What has to be in context while working here. The project's general guidance comes from ctxloom; this file does not repeat it.
 
-**Words of ctxloom-next:** a *worker* is a name one can write to, with its folder and family. A *session* is one conversation with an agent. A *run* is one life of the agent. Each is a domain. Today's ctxloom says "session" for what is a worker here.
+**Words of ctxloom-next:** a *worker* is a name one can write to, with its directory and family. A *session* is one conversation with an agent. A *run* is one life of the agent. Each is a domain. Today's ctxloom says "session" for what is a worker here.
 
 # Designing with angzarr
 

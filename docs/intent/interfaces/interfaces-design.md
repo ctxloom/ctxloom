@@ -59,11 +59,11 @@ One shape stands wherever an item stands: in the lists, in `role show`, in `prof
 | `program list` | `name`, whether it was found on this machine |
 | each command that changes something | `changed`: each `file` with its `before` and `after` id; `would_go` and `used_by` where something would be lost; `done`; `result`, what this one command has to say besides |
 | `bundle export`, `bundle import` | the same; in `result` also `secrets_missing`: for each server the names of the secrets that are still to be given; for an import `would_run`: what the bundle would bring to run |
-| `worker list` | what it gives today, and `project`, the folder of the project that the worker was started for, by which an editor finds the workers of its project. The folder that it works in is no help: a child's is a worktree somewhere else |
+| `worker list` | what it gives today, and `project`, the directory of the project that the worker was started for, by which an editor finds the workers of its project. The directory that it works in is no help: a child's is a worktree somewhere else |
 | `worker show`, `worker transcript show`, `inbox list`, `inbox show`, `config show` | what they give today |
 
 ## The VS Code extension
-It runs `ctxloom-next` in the project's folder, reads the JSON, and opens a terminal for what a person types into. It speaks to nothing else of ctxloom's: not to
+It runs `ctxloom-next` in the project's directory, reads the JSON, and opens a terminal for what a person types into. It speaks to nothing else of ctxloom's: not to
 the daemon, not to its files, and not to today's program. What it shows of taskloom, ltk and reprise comes from those programs, as before.
 
 ### Views

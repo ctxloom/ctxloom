@@ -368,26 +368,17 @@ fn the_real_bus_is_kept_and_the_daemon_says_it_serves_on_it() {
     home.start_supervisor(&real_nats(), "a.log");
     until("a daemon serves", || daemon_serves(&home).is_some());
     let key_path = home.data().join("bus").join("key");
-    let key = KeyFile::new(fs(), &key_path).shared().unwrap();
-    let mode = fs().metadata(&key_path).unwrap().mode.unwrap().bits() & 0o777;
-    assert_eq!(mode, 0o600);
-    let bus = home.record("bus").unwrap();
-    let cmdline = fs()
-        .read_to_string(Path::new(&format!("/proc/{}/cmdline", bus.pid)))
-        .unwrap();
-    assert!(
-        !cmdline.contains(&*key.to_text()),
-        "the key is in no command line"
-    );
-    let url = fs()
-        .read_to_string(&home.data().join("bus").join("endpoint"))
-        .unwrap();
-
+    let endpoint_path = home.data().join("bus").join("endpoint");
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .unwrap();
+    // The address is read at each try: a start whose port was taken by a stranger between its choosing and its binding ends at once, and
+    // the supervisor starts it again on another port. The daemon serving does not say that the bus is up, so nothing is read of the bus
+    // before it answers: the record of a process that ended at its start is no bus.
     let hello = || {
+        let key = KeyFile::new(fs(), &key_path).shared().ok()?;
+        let url = fs().read_to_string(&endpoint_path).ok()?;
         runtime.block_on(async {
             let client = client_options(&key).connect(url.trim()).await.ok()?;
             let reply = tokio::time::timeout(
@@ -403,18 +394,34 @@ fn the_real_bus_is_kept_and_the_daemon_says_it_serves_on_it() {
     until("the daemon says it serves on the bus", || {
         hello().as_deref() == Some("serving, protocol 1")
     });
+    let key = KeyFile::new(fs(), &key_path).shared().unwrap();
+    let mode = fs().metadata(&key_path).unwrap().mode.unwrap().bits() & 0o777;
+    assert_eq!(mode, 0o600);
+    let bus = home.record("bus").unwrap();
+    let cmdline = fs()
+        .read_to_string(Path::new(&format!("/proc/{}/cmdline", bus.pid)))
+        .unwrap();
+    assert!(
+        !cmdline.contains(&*key.to_text()),
+        "the key is in no command line"
+    );
+    let url = fs().read_to_string(&endpoint_path).unwrap();
 
     kill(&bus, libc::SIGKILL);
     until("the bus is back", || {
         home.record("bus")
             .is_some_and(|who| who != bus && alive(&who))
     });
-    assert_eq!(
-        fs().read_to_string(&home.data().join("bus").join("endpoint"))
-            .unwrap(),
-        url,
-        "where it was"
-    );
+    // Where it was, if that port was still free when it was started again: a stranger can take the port of a bus that is away, and it
+    // is then started on another (the next test).
+    let now = fs().read_to_string(&endpoint_path).unwrap();
+    if now != url {
+        let port: u16 = url.trim().rsplit(':').next().unwrap().parse().unwrap();
+        assert!(
+            std::net::TcpListener::bind(("127.0.0.1", port)).is_err(),
+            "the bus moved though its port was free: {url} -> {now}"
+        );
+    }
     until("the daemon still says it serves", || {
         hello().as_deref() == Some("serving, protocol 1")
     });

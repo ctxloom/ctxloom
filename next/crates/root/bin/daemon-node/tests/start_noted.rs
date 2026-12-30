@@ -33,7 +33,6 @@ async fn opened(world: &World, node: &Node) -> String {
                         role: "planner".to_owned(),
                         title: None,
                         directory: "/work/project".into(),
-                        one_off: None,
                         degraded: false,
                     },
                 )

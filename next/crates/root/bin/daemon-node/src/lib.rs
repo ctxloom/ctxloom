@@ -11,6 +11,7 @@ pub mod held;
 mod lock_watch;
 pub mod new_core;
 mod new_core_inbox;
+mod new_core_stop;
 pub mod runners;
 pub mod tree_files;
 mod worker_door;

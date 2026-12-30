@@ -1736,6 +1736,29 @@ async fn an_ask_nobody_answered_ends_with_its_own_code_and_names_the_ask_and_wha
 }
 
 #[tokio::test]
+async fn an_ask_nobody_answered_is_named_by_its_inbox_entry_as_the_person_finds_it_there() {
+    let r = ending(ends(
+        OneOffHow::UnansweredAsk {
+            call: "toolu_9".into(),
+            tool: "Bash".into(),
+            input: "touch hi.txt".into(),
+        },
+        "",
+    ));
+    *r.desk.entries.lock().unwrap() = vec![wire::Entry {
+        name: "calm-amber-otter".into(),
+        kind: wire::EntryKind::EntryPermission as i32,
+        // The entry of a one-off request is of its session, which is its run's name without the number of the run.
+        from: "amber-quiet-heron-1".into(),
+        ..wire::Entry::default()
+    }];
+    let out = run(&r.context(), one_shot("touch hi.txt")).await;
+    assert_eq!(out.code, UNANSWERED_ASK);
+    assert!(out.stderr.contains("calm-amber-otter"), "{}", out.stderr);
+    assert!(!out.stderr.contains("toolu_9"), "{}", out.stderr);
+}
+
+#[tokio::test]
 async fn a_signal_ends_it_with_the_shells_code_for_it() {
     for (signal, code) in [(2, 130), (1, 129), (15, 143)] {
         let r = ending(ends(OneOffHow::Signalled { signal }, ""));

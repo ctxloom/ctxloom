@@ -346,6 +346,8 @@ impl Making for Fake {
             model_for_titles: false,
             missing: vec![],
             trusted: false,
+            leave_out: vec![],
+            library_home: String::new(),
         })
     }
 }

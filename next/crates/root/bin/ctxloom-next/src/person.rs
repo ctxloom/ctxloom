@@ -102,7 +102,8 @@ impl TerminalRunner {
             &order.session,
             order.record.clone(),
             order.directory.clone(),
-        );
+        )
+        .noted(order.noted.clone());
         let host = runner::Host {
             env: &self.env,
             fs: Arc::clone(&self.fs),
@@ -116,6 +117,7 @@ impl TerminalRunner {
             let said = refused.await;
             runner::StartRefused {
                 why: said.why,
+                detail: said.detail,
                 advice: said.advice,
             }
         });
@@ -124,7 +126,13 @@ impl TerminalRunner {
         });
         match ended {
             Ok(done) => {
-                if !done.told {
+                // A signal ended the wait, and the record had not taken what the run told: said once, as the first refusal said it.
+                if let Some(trouble) = &done.trouble {
+                    eprintln!(
+                        "the end of this request could not be recorded: {}",
+                        worker_cli::plain::line(trouble)
+                    );
+                } else if !done.told {
                     // A request has no next run to tell it later: what is left is in its run's own store.
                     eprintln!(
                         "the daemon is away: the record of this run is kept in its own store, and is not told to the daemon"

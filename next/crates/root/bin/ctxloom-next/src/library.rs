@@ -151,6 +151,10 @@ pub(crate) struct RunGives {
     /// The names of its blocks, in order.
     pub fragments: Vec<String>,
     pub items: Vec<loadout::Item>,
+    /// The commands, skills and hooks that are given, whole, the companions' among them: what a start carries.
+    pub whole: Vec<daemon_app::ports::Whole>,
+    /// The tools that the profiles, the companions' among them, deny the agent.
+    pub denied: Vec<String>,
 }
 
 /// What a folder's library says of one role.
@@ -653,9 +657,13 @@ impl Libraries {
                 .collect::<Vec<_>>()
                 .join("\n\n")
         };
+        let whole = crate::brings::wholes_of(&with, &gives.loadout);
+        let denied = crate::gives::deny_tools_of(&with);
         let mut items = gives.loadout.items;
         items.extend(asked.said.iter().cloned());
         Ok(Some(RunGives {
+            whole,
+            denied,
             plain: joined(&plain.blocks),
             guidance: joined(&gives.blocks),
             fragments: gives.blocks.iter().map(|b| b.name.clone()).collect(),

@@ -14,7 +14,7 @@ use crate::start_pieces;
 pub(super) struct Brought {
     libraries: Libraries,
     /// What the companions of this run brought, and what her settings leave out of the role.
-    held: super::asked::Held,
+    held: crate::asked::Held,
     role: String,
     /// The folder whose library the role is read from.
     folder: PathBuf,
@@ -76,7 +76,7 @@ impl Brought {
         };
         Brought {
             libraries,
-            held: super::asked::Held::default(),
+            held: crate::asked::Held::default(),
             role: loadout.role.clone(),
             folder: PathBuf::from(folder),
             trusted: loadout.trusted,
@@ -114,7 +114,11 @@ impl Brought {
             .collect();
         Brought {
             libraries,
-            held: super::asked::Held::default(),
+            // What her own settings left out of the role, as the start judged it.
+            held: crate::asked::Held {
+                leave_out: launch.leave_out.clone(),
+                ..crate::asked::Held::default()
+            },
             role: launch.opening.role.clone(),
             folder: PathBuf::from(&launch.opening.directory),
             trusted: launch.trusted,
@@ -142,8 +146,9 @@ impl Brought {
         )?;
         let mut now: Vec<Judged> = items
             .iter()
-            // What the companions of the run brought is the runner's own addition: the daemon judged none of it, and it is not compared.
-            .filter(|i| !i.source.starts_with("companion "))
+            // What the companions of an old order brought is the runner's own addition: the daemon judged none of it, and it is not
+            // compared. A start of the new core holds the servers of its companions by name and content id, and they are compared.
+            .filter(|i| self.pieces.is_some() || !i.source.starts_with("companion "))
             .filter(|i| {
                 i.state == loadout::State::Given
                     && match self.pieces {
@@ -185,7 +190,7 @@ impl Brought {
     }
 
     /// This, for a run whose companions were asked.
-    pub(super) fn with(mut self, held: super::asked::Held) -> Brought {
+    pub(super) fn with(mut self, held: crate::asked::Held) -> Brought {
         self.held = held;
         self
     }

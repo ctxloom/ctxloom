@@ -228,6 +228,8 @@ fn launch() -> Launch {
         titled: false,
         project_gave: vec![],
         trusted: false,
+        library_home: String::new(),
+        leave_out: vec![],
         opening: opening(),
     }
 }
@@ -726,6 +728,27 @@ async fn a_server_that_is_not_the_one_judged_ends_the_run_before_any_agent_is_st
     assert_eq!(ended.how, Ending::ServerDiffers, "{events:?}");
     assert_eq!(ended.differs, ["server search has changed"]);
     assert_eq!(count(&events, "RunPrepared"), 0);
+    assert_eq!(rig.body.started(), 0);
+}
+
+/// A reading that fails with a panic: a guard never fails open.
+struct Panicking;
+
+impl run_app::Reading for Panicking {
+    fn differs(&self, _: &Launch) -> Vec<String> {
+        panic!("the comparison failed")
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_comparison_that_fails_refuses_the_start_and_no_agent_is_started_without_its_guards() {
+    let rig = rig_reading("driver-panics", true, Some(Arc::new(Panicking))).await;
+    rig.begin(1).await;
+    let events = rig.until_over().await;
+    let Some(RunEvent::RunEnded(ended)) = events.last() else {
+        panic!("not ended")
+    };
+    assert_eq!(ended.how, Ending::ServerDiffers, "{events:?}");
     assert_eq!(rig.body.started(), 0);
 }
 

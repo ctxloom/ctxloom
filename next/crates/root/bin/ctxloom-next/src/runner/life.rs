@@ -427,11 +427,11 @@ async fn asked_companions(
     asks: &dyn RunnerAsks,
     hearing: &mut Listener,
     order: &mut Order,
-) -> Result<super::asked::Held, Failure> {
-    match super::asked::start(host, order).await {
+) -> Result<crate::asked::Held, Failure> {
+    match crate::asked::start(host, order).await {
         Ok(held) => Ok(held),
         Err(failure) => {
-            if let Some(problem) = super::asked::guard_lost(&failure) {
+            if let Some(problem) = crate::asked::guard_lost(&failure) {
                 tell_ending(asks, hearing, args, GUARD_LOST_ENDING, &problem).await;
             }
             Err(failure)
@@ -444,9 +444,9 @@ async fn asked_companions(
 fn differences(host: &Host<'_>, order: &runner_wire::wire::Order) -> Option<Vec<String>> {
     // Before the companions are asked: the order is compared with the library as the daemon read it, and what the companions bring is the
     // runner's own addition, which the daemon never judged.
-    let held = super::asked::Held {
-        leave_out: super::asked::leave_out_of(host, order),
-        ..super::asked::Held::default()
+    let held = crate::asked::Held {
+        leave_out: crate::asked::leave_out_of(host, order),
+        ..crate::asked::Held::default()
     };
     match brought_of(host, order, &held)?.check()? {
         super::brought::Check::Same => None,
@@ -763,7 +763,12 @@ fn stop_on_hangup(
 }
 
 /// The hooks of the agent, as the body hears them: read by Claude's adapter into what the agent's stream would say.
-struct BodyHooks(Arc<RunnerBody>, Arc<Guidance>, Arc<GuidanceRecord>);
+pub(super) struct BodyHooks(
+    pub(super) Arc<RunnerBody>,
+    pub(super) Arc<Guidance>,
+    /// Where what hooks gave of the guidance is told before it is given: the run's own stream of a worker; nothing for a request.
+    pub(super) Arc<dyn Fn(Vec<String>) + Send + Sync>,
+);
 
 /// Where what hooks give of the guidance is recorded, before it is given: the run's own stream (rule 6 of the architecture: what
 /// reaches a model is a recorded fact, and a run that follows reads it, never gives it again).
@@ -803,7 +808,7 @@ impl GuidanceRecord {
 /// What the role loads, as the agent has it: the text it was launched with, and what the library says now.
 /// [inferred] The runner reads the role's files itself (the daemon's own reader, in the same data folder), so that it needs no call of
 /// the daemon to know what changed.
-struct Guidance {
+pub(super) struct Guidance {
     config: crate::real::FileConfig,
     role: String,
     /// The folder whose library the role is read from.
@@ -818,7 +823,7 @@ struct Guidance {
 }
 
 impl Guidance {
-    fn new(
+    pub(super) fn new(
         config: crate::real::FileConfig,
         role: &str,
         folder: &str,
@@ -902,7 +907,7 @@ async fn guidance_of(
     host: &Host<'_>,
     args: &Args,
     order: &Order,
-    held: &super::asked::Held,
+    held: &crate::asked::Held,
 ) -> Arc<Guidance> {
     let config = crate::real::FileConfig::new(Arc::clone(&host.fs), host.places.root().to_owned())
         .with_companions(Arc::clone(&held.asked))
@@ -1083,7 +1088,7 @@ impl HookSink for BodyHooks {
                         let (text, held) = guidance.due(lost);
                         // Recorded before it is given, and when a clear or a compaction took what hooks had given.
                         if let Some(held) = held {
-                            record.held(held);
+                            record(held);
                         }
                         text.map(|text| program::chosen().hook_answer(&event, &text))
                             .unwrap_or_default()
@@ -1104,11 +1109,15 @@ async fn body_hooks(
     order: &Order,
     body: &Arc<RunnerBody>,
     app: &Arc<Shop>,
-    held: &super::asked::Held,
+    held: &crate::asked::Held,
 ) -> Arc<BodyHooks> {
     let guidance = guidance_of(host, args, order, held).await;
     let record = Arc::new(GuidanceRecord::of(app, &args.run));
-    Arc::new(BodyHooks(Arc::clone(body), guidance, record))
+    Arc::new(BodyHooks(
+        Arc::clone(body),
+        guidance,
+        Arc::new(move |held| record.held(held)),
+    ))
 }
 
 /// The program's adapter, its hooks and its tools calling this very program by its path: the name `ctxloom` is the installed one's, or
@@ -1123,7 +1132,7 @@ fn adapter_here(host: &Host<'_>) -> program::Adapter {
 
 /// What the role brings besides its guidance, made from the library's files by this process at the launch: nothing of it, and no secret
 /// that a server's entry holds, travels with the order or stands in an event.
-fn brought_of(host: &Host<'_>, order: &Order, held: &super::asked::Held) -> Option<Brought> {
+fn brought_of(host: &Host<'_>, order: &Order, held: &crate::asked::Held) -> Option<Brought> {
     order.loadout.as_ref().map(|loadout| {
         Brought::of(
             crate::real::libraries_of(&host.fs, host.env, &loadout.library_home),
@@ -1303,7 +1312,7 @@ async fn until_over(
 /// A test makes a disk with no room by a limit on the size of a file for this process alone, whose default answer is a signal that
 /// ends it; a full disk has none, and says no to the write. The real program is not told to ignore it.
 #[cfg(feature = "test-support")]
-fn ignore_the_file_size_signal() {
+pub(super) fn ignore_the_file_size_signal() {
     use tokio::signal::unix::{signal, SignalKind};
     if let Ok(mut caught) = signal(SignalKind::from_raw(libc::SIGXFSZ)) {
         drop(tokio::spawn(async move {

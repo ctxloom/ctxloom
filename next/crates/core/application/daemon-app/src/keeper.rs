@@ -151,25 +151,14 @@ impl Keeper {
     }
 
     async fn do_open(&self, call: CallId, asked: OpenWorker) -> Reply<Started> {
-        let (opening, task) = match asked.one_off {
-            Some(text) => (
-                Opening::OneOff {
-                    directory: asked.directory.clone(),
-                },
-                Some(text_of(call.as_str(), &text, WordsWay::Wake, "you")),
-            ),
-            None => (
-                Opening::Terminal {
-                    directory: asked.directory.clone(),
-                    title: asked.title.unwrap_or_default(),
-                    degraded: asked.degraded,
-                },
-                None,
-            ),
+        let opening = Opening::Terminal {
+            directory: asked.directory.clone(),
+            title: asked.title.unwrap_or_default(),
+            degraded: asked.degraded,
         };
         let opened = self
             .core
-            .open(call.as_str(), &asked.role, opening, task)
+            .open(call.as_str(), &asked.role, opening, None)
             .await
             .map_err(denied)?;
         Ok(Started {

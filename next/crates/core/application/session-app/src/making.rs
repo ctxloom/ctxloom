@@ -28,6 +28,11 @@ pub struct Admission {
     pub missing: Vec<String>,
     /// Whether the project was trusted when the role was admitted.
     pub trusted: bool,
+    /// Where the library's home layer was read from, so that the runner reads the entries of the servers from the same place; empty where
+    /// the guidance does not come from a library.
+    pub library_home: String,
+    /// What the person's own settings leave out of the role: references of fragments and servers.
+    pub leave_out: Vec<String>,
 }
 
 /// Why the outside refuses a start, in the page's words.
@@ -43,7 +48,14 @@ pub enum Refused {
 
 /// The reading of a start. It blocks: the reactor calls it on a thread meant for that.
 pub trait Making: Send + Sync {
+    /// The start as the start-maker makes it: the role judged, and what the companions bring asked, once.
     fn admit(&self, wanted: &StartWanted) -> Result<Admission, Refused>;
+
+    /// The role judged and nothing asked: what a request is told at once when the session is opened, before a start is made. The
+    /// companions are programs that are run, and a request runs them once, in its start.
+    fn judge(&self, wanted: &StartWanted) -> Result<Admission, Refused> {
+        self.admit(wanted)
+    }
 }
 
 /// The host's reading, held by the reactor. A named type, so that the reactor holds a field and no channel or table.
@@ -119,6 +131,8 @@ pub fn compose(wanted: &StartWanted, admitted: Admission) -> Launch {
         ways: vec![Urgency::Wake],
         titled: false,
         trusted: admitted.trusted,
+        library_home: admitted.library_home,
+        leave_out: admitted.leave_out,
         opening: wanted.opening.clone(),
         project_gave: wanted.setup.project_gave.clone(),
     }

@@ -55,6 +55,8 @@ impl Fake {
 impl Making for Fake {
     fn admit(&self, _: &session::domain::StartWanted) -> Result<Admission, Refused> {
         Ok(Admission {
+            library_home: String::new(),
+            leave_out: Vec::new(),
             program: "claude".into(),
             model: "haiku".into(),
             effort: String::new(),
@@ -428,6 +430,93 @@ async fn a_one_off_request_begins_its_run_in_the_runner_that_attaches_and_the_li
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn the_transcript_of_a_one_off_session_is_found_by_the_name_of_its_session_or_of_its_run() {
+    let rig = rig("flow-transcript-door").await;
+    rig.quiet().await;
+    rig.script_turn().await;
+    let root = || RunRoot::of(Uuid::from_bytes(worker_rules::run_root(RUN)));
+    RunClient::new(Arc::clone(&rig.runner))
+        .record_turn_started(root())
+        .took(vec![SESSION.to_owned()])
+        .typed(String::new())
+        .send("turn-started", LIMIT)
+        .await
+        .expect("started");
+    RunClient::new(Arc::clone(&rig.runner))
+        .record_turn_ended(root())
+        .how(words_v2::domain::TurnHow::Completed)
+        .text("the tests pass".to_owned())
+        .goes_on(false)
+        .send("turn-ended", LIMIT)
+        .await
+        .expect("ended");
+    rig.quiet().await;
+    let keeper = rig.core.keeper();
+    for name in [SESSION, RUN] {
+        let said = keeper.transcript(name.to_owned()).await.expect("found");
+        assert_eq!(said.turns.len(), 1, "{said:?}");
+        assert_eq!(said.turns[0].text, "the tests pass");
+        assert_eq!(said.turns[0].messages[0].text, "check the tests");
+    }
+    let none = keeper
+        .transcript("nobody".to_owned())
+        .await
+        .expect_err("none");
+    assert!(matches!(
+        none,
+        worker_ports::PersonFailure::Refused(worker_ports::Refusal::NoSuchWorker { .. })
+    ));
+    rig.end().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_daemon_stop_counts_the_runs_of_the_new_core_and_with_agents_ends_them_through_the_session(
+) {
+    let rig = rig("flow-daemon-stop").await;
+    rig.quiet().await;
+    rig.script_turn().await;
+    let keeper = rig.core.keeper();
+    // Without the agents: counted, and nothing is asked of them.
+    let counted = keeper
+        .stop_all(CallId::from("stop-0"), false)
+        .await
+        .expect("counted");
+    assert_eq!((counted.ended, counted.running), (0, 1));
+    assert!(!rig
+        .runner_events()
+        .await
+        .iter()
+        .any(|e| matches!(e, RunEvent::StopAsked(_))));
+    // With them: the session is told to stop, the run is stopped through it, and its end is counted.
+    let (stopped, ()) = tokio::join!(keeper.stop_all(CallId::from("stop-1"), true), async {
+        loop {
+            if rig
+                .runner_events()
+                .await
+                .iter()
+                .any(|e| matches!(e, RunEvent::StopAsked(_)))
+            {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+        RunClient::new(Arc::clone(&rig.runner))
+            .record_run_ended(RunRoot::of(Uuid::from_bytes(worker_rules::run_root(RUN))))
+            .how(Ending::Stopped)
+            .code(0)
+            .signal(0)
+            .goes_on_as(String::new())
+            .run(RUN.to_owned())
+            .send("ended-by-stop", LIMIT)
+            .await
+            .expect("ended");
+    });
+    let stopped = stopped.expect("stopped");
+    assert_eq!((stopped.ended, stopped.running), (1, 0));
+    rig.end().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn what_the_run_records_reaches_its_session_and_a_one_off_session_ends_with_its_run() {
     let rig = rig("flow-both-ways").await;
     rig.quiet().await;
@@ -689,6 +778,43 @@ async fn a_runner_that_cannot_be_reached_is_told_to_the_person_and_nothing_is_ke
         "the entry is open still"
     );
     rig.end().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test makes the directory of its own records read-only"
+)]
+async fn a_core_that_fails_between_its_application_and_its_serving_stops_the_application_and_the_next_start_finds_nothing_undone(
+) {
+    use std::os::unix::fs::PermissionsExt as _;
+    let rig = rig("fails-open").await;
+    rig.quiet().await;
+    let Rig {
+        dir,
+        core,
+        runner,
+        attached,
+        settings,
+        ..
+    } = rig;
+    let doors = dir.path().join("session-doors");
+    core.shutdown(Duration::ZERO).await;
+    // The record of the run that lives cannot be written again with the address of the door that is new: the start fails.
+    std::fs::set_permissions(&doors, std::fs::Permissions::from_mode(0o500)).expect("read only");
+    let failed = NewCore::start(settings()).await;
+    std::fs::set_permissions(&doors, std::fs::Permissions::from_mode(0o700)).expect("writable");
+    assert!(failed.is_err(), "the records cannot be written");
+    // The application of the failed start was stopped in order: the same file is taken by the next start at once, and what it holds is whole.
+    let core = tokio::time::timeout(Duration::from_secs(20), NewCore::start(settings()))
+        .await
+        .expect("not held by a start that failed")
+        .expect("started again");
+    assert_eq!(core.views().list().await.expect("the list").len(), 1);
+    core.shutdown(Duration::ZERO).await;
+    attached.abort();
+    runner.shutdown(Duration::ZERO).await;
+    drop(dir);
 }
 
 #[tokio::test(flavor = "multi_thread")]

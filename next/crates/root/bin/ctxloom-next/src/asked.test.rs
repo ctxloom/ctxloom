@@ -75,7 +75,7 @@ mod unreadable {
             ("HOME", dir.path().join("account").to_str().unwrap()),
         ]);
         let seams = crate::seams::Seams::real();
-        let host = crate::runner::life::Host {
+        let host = crate::runner::Host {
             env: &env,
             fs,
             places: &places,
@@ -96,7 +96,7 @@ mod unreadable {
         tokio::runtime::Builder::new_current_thread()
             .build()
             .expect("a runtime")
-            .block_on(super::super::start(&host, &mut order))
+            .block_on(crate::asked::start(&host, &mut order))
             .map(|_| ())
     }
 
@@ -105,7 +105,7 @@ mod unreadable {
         let dir = TestDir::new("asked-settings");
         put(&dir, "data/config.json", "{ not json");
         let failure = started(&dir).expect_err("the start went on without knowing the companions");
-        assert!(super::super::guard_lost(&failure).is_some());
+        assert!(crate::asked::guard_lost(&failure).is_some());
     }
 
     #[test]
@@ -122,6 +122,6 @@ mod unreadable {
             "schema_version: 10\nagents:\n  dev:\n    engine: claude-code\n    profiles: [nosuch]\n    runtime: host\n",
         );
         let failure = started(&dir).expect_err("the start went on without the companions' guards");
-        assert!(super::super::guard_lost(&failure).is_some());
+        assert!(crate::asked::guard_lost(&failure).is_some());
     }
 }

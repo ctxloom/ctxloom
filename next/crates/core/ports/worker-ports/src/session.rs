@@ -5,7 +5,9 @@ use std::path::PathBuf;
 use futures::future::BoxFuture;
 use futures::stream::BoxStream;
 
-use crate::person::{Entry, EntryDetail, EntryDone, PersonFailure, Refusal, Reply};
+use crate::person::{
+    DaemonStopped, Entry, EntryDetail, EntryDone, PersonFailure, Refusal, Reply, Transcript,
+};
 use crate::CallId;
 
 /// A one-off request, as the command line gives it.
@@ -87,5 +89,26 @@ pub trait SessionKeeper: Send + Sync {
         _answer: String,
     ) -> BoxFuture<'_, Reply<EntryDone>> {
         Box::pin(async move { Err(PersonFailure::Refused(Refusal::NoSuchEntry { entry: name })) })
+    }
+
+    /// What `daemon stop` asks of the runs of the new core: how many run, and with `with_agents` each of them is ended through its session
+    /// (StopSession) and counted when it has. Until the old core goes, the person's door adds this to the old core's count.
+    fn stop_all(&self, _call: CallId, _with_agents: bool) -> BoxFuture<'_, Reply<DaemonStopped>> {
+        Box::pin(async {
+            Ok(DaemonStopped {
+                ended: 0,
+                running: 0,
+            })
+        })
+    }
+
+    /// What was said in a session of the new core, by the name of the session or of its run, as `worker transcript show` shows it;
+    /// refused as `NoSuchWorker` when it has none of that name. Until the old core goes, the person's door asks it after the old one.
+    fn transcript(&self, name: String) -> BoxFuture<'_, Reply<Transcript>> {
+        Box::pin(async move {
+            Err(PersonFailure::Refused(Refusal::NoSuchWorker {
+                worker: name,
+            }))
+        })
     }
 }

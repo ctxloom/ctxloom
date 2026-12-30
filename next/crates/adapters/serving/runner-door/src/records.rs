@@ -210,12 +210,6 @@ impl RunDoorKeys {
             if Path::new(&format!("{}.door", record.run)) != Path::new(&entry.name) {
                 continue;
             }
-            // The run had ended when the daemon before this one was killed: its runner has delivered all that it will, or is gone.
-            if self.fs.exists(&self.marker(&record.run)).unwrap_or(false) {
-                let _ = self.fs.remove_file(&self.dir.join(&entry.name));
-                let _ = self.fs.remove_file(&self.marker(&record.run));
-                continue;
-            }
             self.keys.admit(
                 &record.key,
                 RunCaller {
@@ -224,6 +218,10 @@ impl RunDoorKeys {
                     run: record.run.clone(),
                 },
             );
+            // A run that had ended when the daemon before this one was killed may have a runner that is behind with the last of what it
+            // delivers: its key names it still and opens nothing else, until the runner has gone or the time to connect is over.
+            let ended = self.fs.exists(&self.marker(&record.run)).unwrap_or(false);
+            let run = record.run.clone();
             self.state().runs.insert(
                 record.run,
                 Held {
@@ -232,9 +230,33 @@ impl RunDoorKeys {
                     key: record.key,
                 },
             );
+            if ended {
+                self.keys.end(&run);
+            }
             found += 1;
         }
         found
+    }
+
+    /// The time that runners have to connect after a start is over: the key of a run that has ended, and that no runner is attached to,
+    /// goes with its record.
+    pub fn drop_ended_without_a_runner(&self) {
+        let runs: Vec<String> = self
+            .state()
+            .runs
+            .keys()
+            .filter(|run| self.keys.is_ended(run))
+            .cloned()
+            .collect();
+        for run in runs {
+            let attached = match (self.attached.get(), self.attached_as(&run)) {
+                (Some(attached), Some(name)) => attached.attachment(&name).is_some(),
+                _ => false,
+            };
+            if !attached {
+                self.revoke(&run);
+            }
+        }
     }
 
     /// The door is open at `endpoint`, which presents `cert`: every record is written again with them (the runners read them anew

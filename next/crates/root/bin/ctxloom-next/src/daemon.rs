@@ -293,9 +293,9 @@ async fn serve_local(
 async fn start_new_core(
     fs: &Arc<dyn Fs>,
     places: &Places,
+    env: &EnvSnapshot,
     outside: &daemon_app::ports::Outside,
     sessions: &SessionSwitch,
-    env: &EnvSnapshot,
 ) -> Result<(), Failure> {
     let entropy = os_entropy(Arc::clone(fs));
     // The runners of children are started beside the daemon, as `ctxloom-next session-runner`: the key is in the record that the daemon
@@ -321,7 +321,13 @@ async fn start_new_core(
             doors: places.runner_doors_dir(),
             fs: Arc::clone(fs),
             entropy: Arc::new(move || entropy().map_err(|e| e.to_string())),
-            making: Arc::new(ConfigMaking::new(Arc::clone(&outside.config))),
+            making: Arc::new(
+                ConfigMaking::new(Arc::clone(&outside.config)).asking(crate::asked::Where::of(
+                    fs,
+                    env,
+                    places.root(),
+                )),
+            ),
             held_retry: crate::runner::store::held_retry(),
             clock: Arc::clone(&outside.clock),
             // A settings file that cannot be read is told to the person by each request that needs it: here ctxloom's own choice stands.
@@ -423,7 +429,7 @@ pub async fn serve(
                     std::process::id(),
                 ));
                 let outside = real::outside(&fs, &places, &seams, &env, door.clone())?;
-                start_new_core(&fs, &places, &outside, &sessions, &env).await?;
+                start_new_core(&fs, &places, &env, &outside, &sessions).await?;
                 let settings = Settings {
                     file: places.daemon_dir().join("store.db"),
                     nats: client,

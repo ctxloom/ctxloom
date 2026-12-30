@@ -125,6 +125,11 @@ message Launch {
   repeated string project_gave = 25;
   // Whether the project was trusted when the start was judged: what its settings give, and what it forbids, count only then `[inferred]`.
   bool trusted = 26;
+  // Where the library's home layer was read from when the start was judged, and what the person's own settings leave out of the role
+  // (references of fragments and servers): the runner reads the entries of the servers from the same place, and with the same leaving out
+  // `[inferred]`.
+  string library_home = 27;
+  repeated string leave_out = 28;
 }
 
 // How a run ended.

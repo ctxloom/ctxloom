@@ -85,6 +85,14 @@ fn is_no_such_entry(failure: &worker_ports::PersonFailure) -> bool {
     )
 }
 
+/// Whether the old core says that it has no worker of that name: the new core is asked then.
+fn is_no_such_worker(failure: &worker_ports::PersonFailure) -> bool {
+    matches!(
+        failure,
+        worker_ports::PersonFailure::Refused(worker_ports::Refusal::NoSuchWorker { .. })
+    )
+}
+
 /// A call that the daemon answers, waited for if it is not there yet, else answered by the interim keeper.
 macro_rules! of_daemon {
     ($self:ident, $call:ident($($arg:expr),*)) => {
@@ -167,7 +175,18 @@ impl PersonKeeper for Switch {
     }
 
     fn transcript(&self, worker: WorkerName) -> BoxFuture<'_, Reply<Transcript>> {
-        of_daemon!(self, transcript(worker))
+        Box::pin(async move {
+            let old = match self.daemon().await {
+                Some(real) => real.transcript(worker.clone()).await,
+                None => self.interim.transcript(worker.clone()).await,
+            };
+            match (&self.sessions, old) {
+                (Some(sessions), Err(failure)) if is_no_such_worker(&failure) => {
+                    sessions.transcript(worker.as_str().to_owned()).await
+                }
+                (_, old) => old,
+            }
+        })
     }
 
     fn watch(&self, worker: WorkerName, cursor: WatchCursor) -> BoxFuture<'_, Reply<Watched>> {
@@ -242,7 +261,19 @@ impl PersonKeeper for Switch {
     }
 
     fn stop_daemon(&self, call: CallId, with_agents: bool) -> BoxFuture<'_, Reply<DaemonStopped>> {
-        of_daemon!(self, stop_daemon(call, with_agents))
+        Box::pin(async move {
+            let mut stopped = match self.daemon().await {
+                Some(real) => real.stop_daemon(call.clone(), with_agents).await,
+                None => self.interim.stop_daemon(call.clone(), with_agents).await,
+            }?;
+            // The runs of the new core are counted and, with the agents, ended through their sessions: at the door, beside the old core's.
+            if let Some(sessions) = &self.sessions {
+                let new = sessions.stop_all(call, with_agents).await?;
+                stopped.ended += new.ended;
+                stopped.running += new.running;
+            }
+            Ok(stopped)
+        })
     }
 
     fn settings(&self) -> BoxFuture<'_, Reply<Vec<Setting>>> {

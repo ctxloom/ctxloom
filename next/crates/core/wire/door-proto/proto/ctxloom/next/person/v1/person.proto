@@ -161,9 +161,9 @@ message OpenWorkerRequest {
   string title = 3;
   // The folder the command ran in.
   string directory = 4;
-  // A one-off request: no worker is shown, and `text` is what the agent is given. The answer holds the order for this process.
-  bool one_off = 5;
-  string text = 6;
+  // Numbers 5 and 6 were a one-off request's flag and text, which now go over the sessions' door (`OpenSession`): not used again.
+  reserved 5, 6;
+  reserved "one_off", "text";
   // The person goes on without what the role's profiles cannot give (`--degraded`): a fragment, bundle or parent that is not there. An
   // addition: false for a client that does not send it.
   bool degraded = 7;

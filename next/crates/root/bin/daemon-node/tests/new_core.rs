@@ -25,6 +25,8 @@ impl Making for Fake {
 
 fn admission() -> Admission {
     Admission {
+        library_home: String::new(),
+        leave_out: Vec::new(),
         program: "claude".into(),
         model: "haiku".into(),
         effort: String::new(),

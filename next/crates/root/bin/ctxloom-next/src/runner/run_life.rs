@@ -70,6 +70,9 @@ const WITHIN: Duration = Duration::from_secs(10);
 /// How long a one-off request waits, at its end, for the daemon to take what the run has to tell. A request does not wait for ever for a
 /// daemon that is away: what is left stays in the run's own store.
 pub const TELL_WITHIN: Duration = Duration::from_secs(10);
+/// How long, after a signal, the request waits for its end to be recorded: the agent is ended at once (and by force when its time to go,
+/// [`GRACE`], is over), and a record that takes nothing does not hold the person's command beyond that and a few seconds `[inferred]`.
+pub const SIGNAL_RECORD_WITHIN: Duration = Duration::from_secs(15);
 /// How long before the runner attaches again when its attachment was lost or the daemon is away.
 const ATTACH_AGAIN: Duration = Duration::from_secs(1);
 
@@ -83,8 +86,8 @@ pub struct Params {
     pub record: PathBuf,
     /// The project's directory, where the agent works.
     pub directory: PathBuf,
-    /// Where the user's layer of the library is, when it is not the default one. [inferred] The launch does not say; the daemon's half does.
-    pub library_home: String,
+    /// What the person was told of the start before it was made: what the start says besides is said by the runner.
+    pub noted: Vec<String>,
     /// How long an ask waits for the person: [`ASK_WAIT`].
     pub ask_wait: Duration,
     /// How long, at its end, the request waits for the daemon to take what the run has to tell: [`TELL_WITHIN`].
@@ -98,6 +101,12 @@ pub struct Params {
     /// Until when this start is waited for, in whole seconds of ctxloom's clock: a runner that is late leaves, and one that waits for the
     /// lock of the run before waits no longer. `0`: no time is named.
     pub until: i64,
+    /// A test's seam: the life fails when the store is open, to show that one way out stops the application and clears the secret files.
+    #[cfg(test)]
+    pub(crate) fails_when_open: bool,
+    /// A test's seam: a read of the run's record fails once the agent has started, to show that the agent is ended and waited for.
+    #[cfg(test)]
+    pub(crate) fails_reading_when_agent_is_up: bool,
 }
 
 impl Params {
@@ -107,12 +116,16 @@ impl Params {
             session: session.to_owned(),
             record,
             directory,
-            library_home: String::new(),
+            noted: Vec::new(),
             ask_wait: ASK_WAIT,
             tell_within: TELL_WITHIN,
             child: false,
             settles: false,
             until: 0,
+            #[cfg(test)]
+            fails_when_open: false,
+            #[cfg(test)]
+            fails_reading_when_agent_is_up: false,
         }
     }
 
@@ -169,6 +182,13 @@ impl Params {
         self
     }
 
+    /// What the person was told already of the start.
+    #[must_use]
+    pub fn noted(mut self, noted: Vec<String>) -> Params {
+        self.noted = noted;
+        self
+    }
+
     /// The request waits `within` at its end for the daemon.
     #[must_use]
     pub fn telling_within(mut self, within: Duration) -> Params {
@@ -181,6 +201,8 @@ impl Params {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StartRefused {
     pub why: String,
+    /// What it is about, as the judge said it: a refusal with fields keeps them.
+    pub detail: String,
     pub advice: String,
 }
 
@@ -205,6 +227,9 @@ pub struct Done {
     /// Whether the daemon took all that the run had to tell it, in the time that was given: a daemon that is away does not hold the
     /// request, and what is left stays in the run's own store.
     pub told: bool,
+    /// Why the record would not take what the run told, when it did not and the request ended all the same (a signal ended the wait): said
+    /// once, by whoever prints it.
+    pub trouble: Option<String>,
 }
 
 impl Done {
@@ -392,23 +417,86 @@ struct Reader {
     fs: Arc<dyn file_system::Fs>,
     worker: WorkerName,
     home: Option<PathBuf>,
-    places: (PathBuf, Option<PathBuf>, PathBuf),
+    at: crate::asked::Where,
+    /// The agent's body, which hears what the agent's hooks report, and the cell where the door finds what hears them.
+    hooks: Option<(Arc<worker_runner::RunnerBody>, runner_app::HookCell)>,
     brought: Arc<OnceLock<Brought>>,
+    /// What the person was told already of the start.
+    noted: Vec<String>,
 }
 
-impl Reading for Reader {
-    fn differs(&self, launch: &Launch) -> Vec<String> {
-        let (home, user_home, temp) = self.places.clone();
-        let libraries = crate::library::Libraries::new(Arc::clone(&self.fs), home, user_home, temp);
-        let brought = Brought::of_launch(libraries, launch);
-        let differs = match brought.check() {
+impl Reader {
+    /// The hooks of the agent: what they report goes to the body, and the guidance that the library gained since the start is given by
+    /// them, as it was for every run. What the agent was launched with is the start's own text: what it holds of the library's blocks
+    /// is not given again. [inferred] A request has no later run to read what hooks gave, so nothing of it is recorded.
+    fn hear_hooks(&self, launch: &Launch) {
+        use std::path::Path;
+        let Some((body, cell)) = &self.hooks else {
+            return;
+        };
+        let config = crate::real::FileConfig::new(Arc::clone(&self.at.fs), self.at.root.clone())
+            .with_libraries(self.at.libraries(&launch.library_home));
+        let (role, folder) = (&launch.opening.role, &launch.opening.directory);
+        let names = std::collections::BTreeMap::new();
+        let items: Vec<String> = config
+            .guidance_items(role, Path::new(folder), &names)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|i| i.block)
+            .collect();
+        let text = launch
+            .guidance
+            .iter()
+            .map(|g| g.text.as_str())
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        let launched = super::guidance::held_in(&text, &items);
+        let guidance = super::life::Guidance::new(config, role, folder, names, launched);
+        let _ = cell.set(Arc::new(super::life::BodyHooks(
+            Arc::clone(body),
+            Arc::new(guidance),
+            Arc::new(|_| {}),
+        )));
+    }
+
+    fn compare(brought: &Brought) -> Vec<String> {
+        match brought.check() {
             Some(Check::Same) => Vec::new(),
             Some(Check::Changed(changes)) => changes,
             // A library that cannot be read now, for a role that was to bring something, is a difference.
             None if brought.expects => vec!["the library cannot be read".to_owned()],
             None => Vec::new(),
-        };
+        }
+    }
+}
+
+impl Reading for Reader {
+    fn differs(&self, launch: &Launch) -> Vec<String> {
+        // What the start says is missing, and the person was not told when the session was opened (what the companions could not bring):
+        // said here, on the standard error that the person's process shares.
+        for note in launch.missing.iter().filter(|n| !self.noted.contains(n)) {
+            eprintln!("{}", worker_cli::plain::line(note));
+        }
+        // The entries of the servers are read from the place the start was judged from, and with what her settings left out of the role.
+        let libraries = self.at.libraries(&launch.library_home);
+        let mut brought = Brought::of_launch(libraries, launch);
+        let mut differs = Self::compare(&brought);
+        if !differs.is_empty() && !launch.servers.is_empty() {
+            // A server that a companion brought is in no file: the companion that brought it is asked once more, and what it brings
+            // now is compared with what was judged by its content id.
+            let wants = crate::asked::Wants {
+                role: &launch.opening.role,
+                folder: &launch.opening.directory,
+                trusted: launch.trusted,
+                library_home: &launch.library_home,
+            };
+            if let Ok(gathered) = crate::asked::gather(&self.at, &wants) {
+                brought = brought.with(gathered.held);
+                differs = Self::compare(&brought);
+            }
+        }
         let _ = self.brought.set(brought);
+        self.hear_hooks(launch);
         differs
     }
 
@@ -464,6 +552,8 @@ impl Reading for Reader {
 
 /// The run's App, served to the daemon that attaches, and the pieces to serve it again at each attachment.
 struct Opened {
+    #[cfg(test)]
+    fails_reading_when_agent_is_up: bool,
     app: Arc<Shop>,
     store: Arc<SqliteStore>,
     act_on_stop: Arc<dyn Fn() + Send + Sync>,
@@ -542,6 +632,8 @@ async fn open_store(
         .await
         .map_err(|e| failed("the run's application", e))?;
     Ok(Opened {
+        #[cfg(test)]
+        fails_reading_when_agent_is_up: params.fails_reading_when_agent_is_up,
         app: Arc::new(app),
         store: sqlite,
         act_on_stop,
@@ -584,11 +676,20 @@ impl Opened {
             .events(&run_cover(run))
             .await
             .map_err(|e| failed("the run's record", e))?;
-        Ok(pages
+        let events: Vec<RunEvent> = pages
             .iter()
             .filter_map(angzarr_embedded::angzarr_router::page_event)
             .filter_map(|any| RunEvent::from_any(any).ok())
-            .collect())
+            .collect();
+        #[cfg(test)]
+        if self.fails_reading_when_agent_is_up
+            && events
+                .iter()
+                .any(|e| matches!(e, RunEvent::AgentStarted(_)))
+        {
+            return Err(failed("the run's record", "a test's read fails"));
+        }
+        Ok(events)
     }
 }
 
@@ -720,6 +821,7 @@ fn nothing_to_do() -> Done {
         reasons: Vec::new(),
         signalled: None,
         told: true,
+        trouble: None,
     }
 }
 
@@ -748,7 +850,6 @@ async fn settle_lost(
 async fn before_the_start(
     host: &Host<'_>,
     params: &Params,
-    opened: &Arc<Opened>,
     facts: &Facts,
     earlier: &[RunEvent],
     lost: bool,
@@ -764,7 +865,6 @@ async fn before_the_start(
         Left::Ended => Ok(false),
         Left::Runs(place) => {
             tell_not_settled(host, params, place).await;
-            opened.app.shutdown(SESSION_WITHIN).await;
             Ok(true)
         }
     }
@@ -791,6 +891,7 @@ async fn assemble(
     ));
     let asks_door: Arc<dyn RunnerAsks> = asks.clone();
     let keeper = Arc::new(RunDoor::new(asks_door, Arc::clone(&desk)));
+    let hooks = keeper.hooks();
     let entropy = os_entropy(Arc::clone(&fs))().map_err(|e| failed("the door's key", e))?;
     let door = door_grpc::open(
         keeper,
@@ -812,11 +913,13 @@ async fn assemble(
         Some(Arc::clone(&brought)),
     );
     let reader = Reader {
+        at: crate::asked::Where::of(&fs, host.env, host.places.root()),
+        hooks: Some((Arc::clone(&body), hooks)),
         fs,
         worker: params.worker(),
         home: host.places.worker_home(&params.worker()).ok(),
-        places: crate::real::library_places(host.env, &params.library_home),
         brought,
+        noted: params.noted.clone(),
     };
     let driving = Arc::new(
         Driving::new(
@@ -843,43 +946,93 @@ async fn assemble(
     Ok((driving, door))
 }
 
+/// How long the record is given to take the stop that a signal is: the agent is ended whether it does or not.
+const SIGNAL_STOP_WITHIN: Duration = Duration::from_secs(2);
+
 /// A hang-up, Ctrl-C or a terminate is a stop. It is recorded, and the agent is ended at once whether or not the record takes it: a
-/// disk with no room never keeps an agent running. The signal is told in `signalled`.
+/// disk with no room never keeps an agent running. The first signal is told in `signalled`; every signal is counted in the returned
+/// receiver, so that whoever waits for the run's end can stop waiting for it.
 fn stop_on_signals(
     opened: &Opened,
     run: &str,
     driving: &Arc<Driving>,
     signalled: &Arc<std::sync::Mutex<Option<i32>>>,
-) -> Result<tokio::task::JoinHandle<()>, Failure> {
+) -> Result<
+    (
+        tokio::task::JoinHandle<()>,
+        tokio::sync::watch::Receiver<u32>,
+    ),
+    Failure,
+> {
     use tokio::signal::unix::SignalKind;
-    let heard = signal_heard(&[
+    let kinds = [
         SignalKind::hangup(),
         SignalKind::interrupt(),
         SignalKind::terminate(),
-    ])?;
+    ];
+    let heard = signal_heard(&kinds)?;
     let (client, run, driving, signalled) = (
         RunClient::new(Arc::clone(&opened.app)),
         run.to_owned(),
         Arc::clone(driving),
         Arc::clone(signalled),
     );
-    Ok(tokio::spawn(async move {
+    let (count, counted) = tokio::sync::watch::channel(0_u32);
+    let task = tokio::spawn(async move {
         let Some(number) = heard.await else { return };
-        *signalled
+        signalled
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(number);
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get_or_insert(number);
+        count.send_modify(|n| *n += 1);
+        // Later signals are heard too: the person who presses again is not made to wait for the first.
+        let again = signal_heard(&kinds).ok();
         let id = uuid::Uuid::new_v5(
             &uuid::Uuid::NAMESPACE_OID,
             format!("{run}/signal").as_bytes(),
         );
         let recorded = client
             .stop_run(RunRoot::of(Uuid::from_bytes(worker_rules::run_root(&run))))
-            .send(Uuid::from_bytes(*id.as_bytes()), WITHIN)
+            .send(Uuid::from_bytes(*id.as_bytes()), SIGNAL_STOP_WITHIN)
             .await;
         if recorded.is_err() {
             driving.end(Ending::Stopped);
         }
-    }))
+        if let Some(again) = again {
+            if again.await.is_some() {
+                count.send_modify(|n| *n += 1);
+            }
+        }
+    });
+    Ok((task, counted))
+}
+
+/// What `waiting` comes to, or none when a signal was heard and the run's end was not on record `bound` after it (or another signal was
+/// heard): a record that takes nothing does not hold the person's command for ever.
+async fn until_over_or_given_up<T>(
+    waiting: impl std::future::Future<Output = T>,
+    mut signals: tokio::sync::watch::Receiver<u32>,
+    bound: Duration,
+) -> Option<T> {
+    async fn heard(signals: &mut tokio::sync::watch::Receiver<u32>, at_least: u32) {
+        while *signals.borrow_and_update() < at_least {
+            if signals.changed().await.is_err() {
+                std::future::pending::<()>().await;
+            }
+        }
+    }
+    let given_up = async {
+        heard(&mut signals, 1).await;
+        tokio::select! {
+            () = tokio::time::sleep(bound) => {}
+            () = heard(&mut signals, 2) => {}
+        }
+    };
+    tokio::pin!(waiting);
+    tokio::select! {
+        done = &mut waiting => Some(done),
+        () = given_up => None,
+    }
 }
 
 /// The runner's lock, with what the holder says of itself written beside it. A runner of a child that finds the lock held waits for the
@@ -950,6 +1103,8 @@ pub async fn serve(
     host: Host<'_>,
     refused: BoxFuture<'_, StartRefused>,
 ) -> Result<Done, Failure> {
+    #[cfg(feature = "test-support")]
+    super::life::ignore_the_file_size_signal();
     let fs = Arc::clone(&host.fs);
     let worker = params.worker();
     // Held until this function ends; the agent does not inherit it. The daemon notices a killed runner by it.
@@ -987,6 +1142,30 @@ pub async fn serve(
         Err(e) => return Err(e),
     };
 
+    // One way out for all: whatever happens between, the application is stopped in order (a runtime that goes while it runs can leave an
+    // event undone as a dead letter, though its handler did not fail), the secret files are taken away, and only then is the error handed on.
+    let ran = between(&host, &params, &opened, (&hold, &act), &asks, refused).await;
+    opened.app.shutdown(SESSION_WITHIN).await;
+    if let Ok(home) = host.places.worker_home(&worker) {
+        super::surroundings::clear_secret_files(&*host.fs, &home);
+    }
+    ran
+}
+
+/// What runs while the run's store is open: what an earlier runner left, the agent's door, the attachment to the daemon, the wait for the
+/// end and the bounded telling. Whatever it started, it stops before it returns, on every way out.
+async fn between(
+    host: &Host<'_>,
+    params: &Params,
+    opened: &Arc<Opened>,
+    (hold, act): (&Cell, &Cell),
+    asks: &Arc<GrpcAsks>,
+    refused: BoxFuture<'_, StartRefused>,
+) -> Result<Done, Failure> {
+    #[cfg(test)]
+    if params.fails_when_open {
+        return Err(failed("a test", "the life fails when the store is open"));
+    }
     // A run that ended before is answered from what it recorded; a run that began before has lost its runner.
     let earlier = opened.events(&params.run).await?;
     let facts = Arc::new(Facts::new(
@@ -999,42 +1178,64 @@ pub async fn serve(
     // A runner that is told to settle settles a run that never began too.
     let lost =
         !finished && (params.settles || earlier.iter().any(|e| matches!(e, RunEvent::RunBegun(_))));
-    if before_the_start(&host, &params, &opened, &facts, &earlier, lost).await? {
+    if before_the_start(host, params, &facts, &earlier, lost).await? {
         return Ok(nothing_to_do());
     }
 
     let (driving, door) = assemble(
-        &host,
-        &params,
-        &opened,
+        host,
+        params,
+        opened,
         &facts,
-        &asks,
-        (&hold, &act),
+        asks,
+        (hold, act),
         earlier.is_empty() && !params.settles,
     )
     .await?;
 
     // Hang-up, Ctrl-C and a terminate are a stop: the request ends, and so does the agent with all it started.
     let signalled = Arc::new(std::sync::Mutex::new(None));
-    let signals = stop_on_signals(&opened, &params.run, &driving, &signalled)?;
+    let (signals, heard) = match stop_on_signals(opened, &params.run, &driving, &signalled) {
+        Ok(signals) => signals,
+        Err(failure) => {
+            facts.close();
+            if let Ok(door) = Arc::try_unwrap(door) {
+                let _ = door.stop_within(Duration::from_secs(1)).await;
+            }
+            return Err(failure);
+        }
+    };
 
     let (over_tx, over_rx) = tokio::sync::watch::channel(false);
     let attached = (!finished && !lost).then(|| {
         tokio::spawn(stay_attached(
-            Arc::clone(&asks),
-            Arc::clone(&opened),
+            Arc::clone(asks),
+            Arc::clone(opened),
             params.run.clone(),
             Arc::clone(&host.seams.clock),
             over_rx,
         ))
     });
 
-    let (events, start_refused) = until_over(&opened, &params.run, &facts, refused).await?;
+    let waited = until_over_or_given_up(
+        until_over(opened, &params.run, &facts, refused),
+        heard,
+        SIGNAL_RECORD_WITHIN,
+    )
+    .await;
+    // A signal that was not answered by a record in time ended the wait: what is there is read as it stands, and the request says what
+    // could not be recorded.
+    let given_up = waited.is_none();
+    let waited = match waited {
+        Some(waited) => waited,
+        None => Ok((opened.events(&params.run).await.unwrap_or_default(), None)),
+    };
 
     // What the run has to tell the daemon is told, for a bound.
-    let told = match start_refused {
-        Some(_) => true,
-        None => tokio::time::timeout(params.tell_within, opened.app.quiet())
+    let told = match &waited {
+        _ if given_up => false,
+        Ok((_, Some(_))) | Err(_) => true,
+        Ok((_, None)) => tokio::time::timeout(params.tell_within, opened.app.quiet())
             .await
             .is_ok(),
     };
@@ -1045,13 +1246,15 @@ pub async fn serve(
         attached.abort();
         let _ = attached.await;
     }
-    if let Ok(home) = host.places.worker_home(&worker) {
-        super::surroundings::clear_secret_files(&*host.fs, &home);
-    }
     if let Ok(door) = Arc::try_unwrap(door) {
         let _ = door.stop_within(Duration::from_secs(1)).await;
     }
-    opened.app.shutdown(SESSION_WITHIN).await;
+    // A read that failed has left the wait without the run's end: the agent is ended and waited for before the failure is handed on. It
+    // must not run on in a person's machine after the request has said that it failed.
+    if waited.is_err() {
+        driving.end_and_wait(Ending::Stopped).await;
+    }
+    let (events, start_refused) = waited?;
     let signalled = *signalled
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -1061,6 +1264,11 @@ pub async fn serve(
         reasons: facts.reasons(),
         signalled,
         told,
+        trouble: given_up.then(|| {
+            facts
+                .trouble()
+                .unwrap_or_else(|| "the end of the run was not on record in time".to_owned())
+        }),
     })
 }
 

@@ -38,7 +38,6 @@ async fn the_start_says_whether_the_project_is_trusted_as_the_daemon_decides_it_
                         role: "planner".to_owned(),
                         title: None,
                         directory: "/work/project".into(),
-                        one_off: None,
                         degraded: false,
                     },
                 )

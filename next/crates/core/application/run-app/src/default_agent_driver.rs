@@ -72,7 +72,13 @@ impl AgentDriver for DefaultAgentDriver {
                 (reading.differs(&launch), reading.holds(&launch))
             })
             .await
-            .unwrap_or_default();
+            // A comparison that fails (a panic) refuses the start: a guard never fails open.
+            .unwrap_or_else(|_| {
+                (
+                    vec!["the comparison of the start's servers failed".to_owned()],
+                    crate::Held::default(),
+                )
+            });
             facts
                 .prepared(servers, differs, held.held, held.answered)
                 .await

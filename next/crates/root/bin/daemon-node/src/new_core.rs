@@ -45,6 +45,7 @@ pub(crate) type Shop = App<Arc<SqliteStore>>;
 /// (a run that began, an agent that started) is recorded first, and an alarm that falls due on that finds it. The time is waited on
 /// ctxloom's clock, from the moment of this start.
 async fn after_the_start(
+    keys: Arc<RunDoorKeys>,
     clock: Arc<dyn worker_ports::Clock>,
     wait: Duration,
     alarms: angzarr_scheduler::Clock,
@@ -56,6 +57,8 @@ async fn after_the_start(
         () = stopped.fired() => return,
         () = clock.sleep_until(until) => {}
     }
+    // The key of a run that had ended before the start, whose runner did not come in the time, goes with its record.
+    keys.drop_ended_without_a_runner();
     alarms
         .run(stopped, |e| {
             eprintln!("session alarm clock: {e}");
@@ -172,6 +175,10 @@ impl NewCore {
         clippy::disallowed_methods,
         reason = "the daemon's composition: the one place that opens the store and hosts the application"
     )]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the daemon's composition, in the order that it is made: the store, the application, its clock, its door, and the way out of each"
+    )]
     pub async fn start_with(
         settings: NewCoreSettings,
         runners: Arc<dyn Runners>,
@@ -237,6 +244,7 @@ impl NewCore {
             crate::ClockTime::new(Arc::clone(&settings.clock)),
         );
         let clock_task = tokio::spawn(after_the_start(
+            Arc::clone(&keys),
             Arc::clone(&settings.clock),
             settings.runner_wait,
             clock,
@@ -255,15 +263,39 @@ impl NewCore {
             spawn,
             time,
         );
-        let door = open_with(
-            attached,
-            keys.keys(),
-            Arc::new(NoQuestions),
-            SystemTime::now(),
-            |door| projector_service(angzarr_services(door, served), handlers),
-        )
-        .await?;
-        record_door(&keys, &door)?;
+        let opened = async {
+            let door = open_with(
+                attached,
+                keys.keys(),
+                Arc::new(NoQuestions),
+                SystemTime::now(),
+                |door| projector_service(angzarr_services(door, served), handlers),
+            )
+            .await?;
+            if let Err(failed) = keys.opened(&door.endpoint(), door.cert().clone()) {
+                let _ = door.stop_within(Duration::from_secs(1)).await;
+                return Err(failed
+                    .into_iter()
+                    .map(|e| e.to_string())
+                    .collect::<Vec<_>>()
+                    .join("; ")
+                    .into());
+            }
+            Ok::<_, Failure>(door)
+        }
+        .await;
+        // One way out for all: an error between the start of the application and its serving stops it in order, as the end of the core
+        // does, before it is handed on (an application left running when its runtime goes can leave an event undone as a dead letter).
+        let door = match opened {
+            Ok(door) => door,
+            Err(failure) => {
+                stop_all.fire();
+                let _ = clock_task.await;
+                let _ = app.shutdown(Duration::ZERO).await;
+                pool.close().await;
+                return Err(failure);
+            }
+        };
         // What a kill lost of what was recorded and not handled is handled now, each component of its own.
         catch_up(&app).await;
         // The lock of every run that is not over is waited for, whoever started its runner: a loss is told as a fact.
@@ -477,6 +509,24 @@ fn row_of(listed: &session_views::Listed) -> SessionRow {
 }
 
 impl SessionKeeper for Keeper {
+    fn transcript(
+        &self,
+        name: String,
+    ) -> BoxFuture<'_, worker_ports::Reply<worker_ports::Transcript>> {
+        Box::pin(async move { crate::new_core_inbox::transcript(&self.views, name).await })
+    }
+
+    fn stop_all(
+        &self,
+        call: CallId,
+        with_agents: bool,
+    ) -> BoxFuture<'_, worker_ports::Reply<worker_ports::DaemonStopped>> {
+        Box::pin(async move {
+            crate::new_core_stop::stop_all(&self.views, &self.app, &self.clock, &call, with_agents)
+                .await
+        })
+    }
+
     fn follow(&self, session: String) -> futures::stream::BoxStream<'static, SessionRow> {
         // The row, now or when there is one, and again each time it changes, up to its last. The projection tells when: nobody polls.
         let start: (Views, String, Option<SessionRow>, bool) =
@@ -540,7 +590,7 @@ impl SessionKeeper for Keeper {
             // The start-maker reads again when the session wants the start: the first result counts.
             let making = Arc::clone(&self.making);
             let pre = wanted(&session, &run, &asked);
-            let read = tokio::task::spawn_blocking(move || making.admit(&pre))
+            let read = tokio::task::spawn_blocking(move || making.judge(&pre))
                 .await
                 .map_err(unavailable)?;
             let admission = read.map_err(|refused| match refused {
@@ -553,7 +603,7 @@ impl SessionKeeper for Keeper {
                 | Refused::Other { detail } => SessionRefusal::Refused {
                     // The code is the first word of what refuses; the rest is what it is about, as the judge said it.
                     code: detail
-                        .split(|c: char| c == ':' || c.is_whitespace())
+                        .split(|c: char| c == ':' || c == '\u{1f}' || c.is_whitespace())
                         .next()
                         .unwrap_or_default()
                         .to_owned(),
@@ -687,19 +737,6 @@ async fn catch_up(app: &Arc<Shop>) {
     }
 }
 
-/// The records of the runs' keys say where the door is and which certificate it shows.
-fn record_door(keys: &RunDoorKeys, door: &RunnersDoor) -> Result<(), Failure> {
-    keys.opened(&door.endpoint(), door.cert().clone())
-        .map_err(|failed| {
-            failed
-                .into_iter()
-                .map(|e| e.to_string())
-                .collect::<Vec<_>>()
-                .join("; ")
-                .into()
-        })
-}
-
 /// What the host does for the new core: the runners, the named moments, the files of the workers and the reading of a start.
 struct Hosts {
     runners: Arc<dyn Runners>,
@@ -819,6 +856,10 @@ impl Making for Staged {
                 })?;
         }
         Ok(admitted)
+    }
+
+    fn judge(&self, wanted: &StartWanted) -> Result<session_app::Admission, Refused> {
+        self.inner.judge(wanted)
     }
 }
 

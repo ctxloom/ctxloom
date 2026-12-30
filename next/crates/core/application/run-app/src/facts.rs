@@ -41,6 +41,8 @@ struct State {
     limit_until: Option<Timestamp>,
     /// What the program said of why it could not start or has gone: told to whoever asks in this process, and in no event.
     reasons: Vec<String>,
+    /// Why the store would not take a fact, the first time it did not: the one thing that lasts, told once by whoever gives up waiting.
+    trouble: Option<String>,
 }
 
 /// How long, on the clock, before a fact that the store refused is told again. [inferred]
@@ -84,6 +86,11 @@ impl Facts {
     /// What the program said of why it could not start or has gone, in this process.
     pub fn reasons(&self) -> Vec<String> {
         self.state().reasons.clone()
+    }
+
+    /// Why the record would not take what was told, as the first refusal said it; none while it took everything.
+    pub fn trouble(&self) -> Option<String> {
+        self.state().trouble.clone()
     }
 
     /// Whether the run is a one-off request's.
@@ -157,10 +164,13 @@ impl Facts {
             }
             match attempt().await {
                 Ok(()) => {
+                    // A refusal that passed is no trouble: only one that lasts is told.
+                    self.state().trouble = None;
                     self.notify();
                     return Ok(());
                 }
-                Err(_) => {
+                Err(why) => {
+                    self.state().trouble.get_or_insert(why);
                     let now = self.clock.now();
                     self.clock
                         .sleep_until(now.checked_add(AGAIN).unwrap_or(now))
@@ -335,8 +345,9 @@ impl Facts {
         let goes_on = std::mem::take(&mut self.state().goes_on);
         let (how_run, text) = match how {
             TurnEnd::Answered => (TurnHow::Completed, text),
-            // A failed turn has a word of its own, and what the program said of it is its text. [inferred]
-            TurnEnd::Failed(why) => (TurnHow::Failed, why.clone()),
+            // A failed turn has a word of its own, and what the program said of it is its text, after the class of the failure. [inferred]
+            TurnEnd::Failed(why) if text.is_empty() => (TurnHow::Failed, why.clone()),
+            TurnEnd::Failed(why) => (TurnHow::Failed, format!("{why}: {text}")),
             // Cut on purpose: by an interrupt, an urgent message or a stop. Not a turn that the person interrupted.
             TurnEnd::Cut => (TurnHow::Cut, text),
             TurnEnd::Limit => (TurnHow::Limit, text),

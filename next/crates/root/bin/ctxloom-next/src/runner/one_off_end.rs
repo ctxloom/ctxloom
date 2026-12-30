@@ -52,7 +52,7 @@ pub fn end_of(run: &str, done: &Done) -> OneOffEnd {
     } else if let Some(refused) = &done.refused {
         OneOffHow::Refused(StartRefusal {
             why: refused.why.clone(),
-            detail: String::new(),
+            detail: refused.detail.clone(),
             advice: refused.advice.clone(),
         })
     } else if done.ending() == Some(Ending::AskUnanswered) {

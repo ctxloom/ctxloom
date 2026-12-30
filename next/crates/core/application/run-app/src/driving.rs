@@ -142,6 +142,16 @@ impl Driving {
         drop(self.runtime.spawn_blocking(move || body.stop(grace)));
     }
 
+    /// As [`Driving::end`], and waits until the program has gone: for a way out of the process that must leave nothing of the agent behind.
+    pub async fn end_and_wait(&self, how: Ending) {
+        self.facts.ending(how);
+        if !self.started() {
+            return;
+        }
+        let (body, grace) = (Arc::clone(&self.body), self.setting.grace);
+        let _ = self.runtime.spawn_blocking(move || body.stop(grace)).await;
+    }
+
     pub(crate) fn keep(&self, launch: &Launch) {
         if launch.waits.ask > 0 {
             self.desk

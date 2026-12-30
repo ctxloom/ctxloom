@@ -22,11 +22,23 @@ pub const START_LIMIT: usize = 48 * 1024 * 1024;
 
 pub struct ConfigMaking {
     config: Arc<dyn Config>,
+    /// Where the companions are asked from. None: a making that asks none (a test's, and the reading of a role alone).
+    asking: Option<crate::asked::Where>,
 }
 
 impl ConfigMaking {
     pub fn new(config: Arc<dyn Config>) -> ConfigMaking {
-        ConfigMaking { config }
+        ConfigMaking {
+            config,
+            asking: None,
+        }
+    }
+
+    /// This, asking the registered companions at each start, as every start of a run did.
+    #[must_use]
+    pub(crate) fn asking(mut self, at: crate::asked::Where) -> ConfigMaking {
+        self.asking = Some(at);
+        self
     }
 }
 
@@ -67,23 +79,27 @@ fn refused(refusal: Refusal) -> Refused {
                 roles,
             }
         }
-        // What is wrong in a file keeps the file, the key, what it may be and the code of the problem: the person is told them as they were.
+        // What is wrong in a file keeps its fields, as the person is told them (`role-invalid`, `config-invalid`): the unit separator
+        // splits them, and the record separator the names that it may be.
         Refusal::RoleInvalid {
             role,
             file,
             key,
             allowed,
             problem,
-        } => format!(
-            "{problem}: the role {role}, {file}, {key}{}",
-            allowed_words(&allowed)
+        } => fields(
+            "role-invalid",
+            &[&role, &file, &key, &problem, &allowed.join(RS)],
         ),
         Refusal::ConfigInvalid {
             file,
             key,
             allowed,
             problem,
-        } => format!("{problem}: {file}, {key}{}", allowed_words(&allowed)),
+        } => fields(
+            "config-invalid",
+            &[&file, &key, &problem, &allowed.join(RS)],
+        ),
         Refusal::PromptsOff { role } => format!(
             "prompts-off: the role {role} has its permission prompts off, and the setting that allows that on the host is off"
         ),
@@ -104,12 +120,16 @@ fn refused(refusal: Refusal) -> Refused {
     }
 }
 
-fn allowed_words(allowed: &[String]) -> String {
-    if allowed.is_empty() {
-        String::new()
-    } else {
-        format!(" (it may be {})", allowed.join(", "))
-    }
+/// The unit and the record separator of a refusal that carries fields.
+const US: &str = "\u{1f}";
+const RS: &str = "\u{1e}";
+
+/// A refusal with fields: its code, then each field after the unit separator.
+fn fields(code: &str, fields: &[&str]) -> String {
+    std::iter::once(code)
+        .chain(fields.iter().copied())
+        .collect::<Vec<_>>()
+        .join(US)
 }
 
 /// A start that cannot cross whole is refused, naming what is large: a text over the limit of a text (a skill's files count with the
@@ -131,11 +151,13 @@ fn within_limits(admission: &Admission) -> Result<(), Refused> {
         for piece in pieces {
             if piece.text.len() > runner_wire::limits::TEXT_LIMIT {
                 return Err(Refused::Other {
-                    detail: format!(
-                        "too-large: the {kind} {} is {} bytes, over the {} of one text",
-                        piece.name,
-                        piece.text.len(),
-                        runner_wire::limits::TEXT_LIMIT
+                    detail: fields(
+                        "start-too-large",
+                        &[
+                            &format!("the {kind} {}", piece.name),
+                            &piece.text.len().to_string(),
+                            &runner_wire::limits::TEXT_LIMIT.to_string(),
+                        ],
                     ),
                 });
             }
@@ -146,9 +168,14 @@ fn within_limits(admission: &Admission) -> Result<(), Refused> {
         }
     }
     match largest {
-        Some((name, most)) if whole > START_LIMIT => Err(Refused::Other {
-            detail: format!(
-                "too-large: the start holds {whole} bytes, over the {START_LIMIT} of a start; the largest is {name} with {most}"
+        Some((name, _)) if whole > START_LIMIT => Err(Refused::Other {
+            detail: fields(
+                "start-too-large",
+                &[
+                    &format!("the start, whose largest is {name}"),
+                    &whole.to_string(),
+                    &START_LIMIT.to_string(),
+                ],
             ),
         }),
         _ => Ok(()),
@@ -168,7 +195,17 @@ fn admission(admitted: Admitted, config: &dyn Config) -> Result<Admission, Refus
             files: vec![],
         }]
     };
+    // As every start says it: a role whose permission prompts are off runs so on the host only because the setting allows it.
+    let mut notes = admitted.notes.clone();
+    if admitted.prompts_off {
+        notes.push(format!(
+            "the role {} has its permission prompts off, and the setting allows that on the host",
+            admitted.role.name
+        ));
+    }
     let admission = Admission {
+        library_home: admitted.library_home.clone(),
+        leave_out: Vec::new(),
         program: admitted.role.program.clone(),
         model: admitted.role.model.clone(),
         effort: admitted.role.effort.clone(),
@@ -201,24 +238,76 @@ fn admission(admitted: Admitted, config: &dyn Config) -> Result<Admission, Refus
         },
         program_titles: false,
         model_for_titles: !config.title_model().is_empty(),
-        missing: admitted.notes,
+        missing: notes,
         trusted: admitted.trusted,
     };
     within_limits(&admission)?;
     Ok(admission)
 }
 
-impl Making for ConfigMaking {
-    fn admit(&self, wanted: &StartWanted) -> Result<Admission, Refused> {
+impl ConfigMaking {
+    /// The role as every start admits it, the program's prompts judged from the settings it will run with.
+    fn judged(&self, wanted: &StartWanted) -> Result<Admitted, Refused> {
         let folder = std::path::PathBuf::from(&wanted.opening.directory);
-        let admitted = self
+        let mut admitted = self
             .config
             .admit_degraded(&wanted.opening.role, &folder, wanted.may_miss)
             .map_err(refused)?;
         // The prompts are judged from the settings the program will run with, as every start judges them.
-        let mut admitted = admitted;
         admitted.prompts_off = self.config.prompts_off(admitted.role.settings.as_deref());
-        admission(admitted, self.config.as_ref())
+        Ok(admitted)
+    }
+
+    /// What the registered companions bring joins what the role gives: their fragments among its guidance, their commands, skills,
+    /// servers and hooks among its own, whole and each with its content id, and what could not be had said among the notes. A start that
+    /// cannot go on for them (a guard that cannot be known) is refused as a lost guard is.
+    fn with_companions(
+        &self,
+        admitted: &mut Admitted,
+        wanted: &StartWanted,
+    ) -> Result<Vec<String>, Refused> {
+        let Some(at) = &self.asking else {
+            return Ok(Vec::new());
+        };
+        let wants = crate::asked::Wants {
+            role: &wanted.opening.role,
+            folder: &wanted.opening.directory,
+            trusted: admitted.trusted,
+            library_home: &admitted.library_home,
+        };
+        let gathered = crate::asked::gather(at, &wants).map_err(|why| {
+            refused(Refusal::RoleInvalid {
+                role: wanted.opening.role.clone(),
+                file: admitted.library_home.clone(),
+                key: format!("agents.{}.hooks", wanted.opening.role),
+                allowed: Vec::new(),
+                problem: why,
+            })
+        })?;
+        let leave_out = gathered.held.leave_out.clone();
+        if let Some(given) = gathered.given {
+            admitted.guidance = given.guidance;
+            admitted.fragments = given.fragments;
+            admitted.items = given.items;
+            admitted.whole = given.whole;
+            admitted.denied = given.denied;
+        }
+        admitted.notes.extend(gathered.notes);
+        Ok(leave_out)
+    }
+}
+
+impl Making for ConfigMaking {
+    fn admit(&self, wanted: &StartWanted) -> Result<Admission, Refused> {
+        let mut admitted = self.judged(wanted)?;
+        let leave_out = self.with_companions(&mut admitted, wanted)?;
+        let mut made = admission(admitted, self.config.as_ref())?;
+        made.leave_out = leave_out;
+        Ok(made)
+    }
+
+    fn judge(&self, wanted: &StartWanted) -> Result<Admission, Refused> {
+        admission(self.judged(wanted)?, self.config.as_ref())
     }
 }
 

@@ -90,6 +90,8 @@ impl Making for Fake {
             });
         }
         Ok(Admission {
+            library_home: String::new(),
+            leave_out: Vec::new(),
             program: stand_in_exe().display().to_string(),
             model: String::new(),
             effort: String::new(),
@@ -388,6 +390,106 @@ async fn a_usage_limit_that_the_program_does_not_wait_out_ends_the_request_with_
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_turn_that_the_provider_failed_is_no_answer_and_says_why_in_the_request_s_end() {
+    let rig = Rig::new("life-failed-turn").await;
+    rig.agent()
+        .configure(&json!({"held": true}))
+        .expect("planned");
+    let (done, ()) = tokio::join!(rig.serve(), async {
+        rig.agent_did("turn-begun").await;
+        rig.agent()
+            .order(&json!({"op":"fail","status":500}))
+            .expect("ordered");
+    });
+    assert!(done.answer().is_none(), "{:?}", done.events);
+    let why = done.failed().unwrap_or_else(|| {
+        panic!(
+            "the turn failed: {:?}",
+            done.events
+                .iter()
+                .skip(5)
+                .map(|e| format!("{e:?}").chars().take(300).collect::<String>())
+                .collect::<Vec<_>>()
+        )
+    });
+    assert!(why.contains("500"), "{why}");
+    let end = crate::runner::one_off_end::end_of(&rig.opened.run, &done);
+    let worker_cli::OneOffHow::Failed { why } = end.how else {
+        panic!("{:?}", end.how)
+    };
+    assert!(why.contains("the provider failed"), "{why}");
+    rig.end().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_second_runner_for_a_run_whose_runner_lives_leaves_at_its_lock_and_the_first_goes_on() {
+    let rig = Rig::new("life-lock").await;
+    rig.agent()
+        .configure(&json!({"held": true}))
+        .expect("planned");
+    let (first, second) = tokio::join!(rig.serve(), async {
+        rig.agent_did("turn-begun").await;
+        let second = serve(rig.params(), rig.host(), Box::pin(std::future::pending())).await;
+        // The first runner is not harmed: its agent answers.
+        rig.agent()
+            .order(&json!({"op":"write","text":"fine"}))
+            .expect("written");
+        rig.agent_did("wrote").await;
+        rig.agent().order(&json!({"op":"end"})).expect("ended");
+        second
+    });
+    let said = second.expect_err("the lock is taken");
+    assert!(
+        crate::messages::say(&*said).contains("another runner holds"),
+        "{}",
+        crate::messages::say(&*said)
+    );
+    assert_eq!(
+        first.answer().as_deref(),
+        Some("fine"),
+        "{:?}",
+        first.events
+    );
+    assert_eq!(rig.agent().events_of("start").len(), 1, "one agent only");
+    let begun = first
+        .events
+        .iter()
+        .filter(|e| matches!(e, run_v2::domain::RunEvent::RunBegun(_)))
+        .count();
+    assert_eq!(begun, 1);
+    rig.end().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_life_that_fails_after_its_store_is_open_stops_its_application_and_leaves_no_secret_file_and_the_next_runner_finds_nothing_undone(
+) {
+    let rig = Rig::new("life-one-way-out").await;
+    // A secret file of an earlier run, which a way out must take away.
+    let home = rig
+        .places
+        .worker_home(&WorkerName::from(SESSION))
+        .expect("the worker's home");
+    std::fs::create_dir_all(&home).expect("a home");
+    let secret = home.join("ctxloom-mcp.json");
+    std::fs::write(&secret, "test-secret").expect("a file");
+    let mut params = rig.params();
+    params.fails_when_open = true;
+    let failed = serve(params, rig.host(), Box::pin(std::future::pending())).await;
+    assert!(failed.is_err());
+    assert!(
+        !secret.exists(),
+        "the secret file is taken away before the error is handed on"
+    );
+    // The store was stopped in order: a second runner on it begins the run once, and what it tells is all taken.
+    let done = rig.serve().await;
+    assert!(done.told, "nothing was left undone");
+    assert_eq!(done.ending(), Some(Ending::Closed), "{:?}", done.events);
+    assert!(done.answer().is_some());
+    assert!(!secret.exists());
+    rig.end().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_stop_during_a_turn_ends_the_agent_and_the_run_as_stopped() {
     let rig = Rig::new("life-stop-turn").await;
     rig.agent()
@@ -450,6 +552,7 @@ async fn a_start_that_was_refused_ends_the_wait_with_the_reason_and_no_run_begin
             refusal_tx
                 .send(StartRefused {
                     why: "no-such-role".to_owned(),
+                    detail: String::new(),
                     advice: "default".to_owned(),
                 })
                 .expect("told");
@@ -658,5 +761,312 @@ async fn the_guards_and_servers_that_were_judged_reach_the_agent_and_a_server_th
             );
         }
         rig.end().await;
+    }
+}
+
+/// The store of this process takes nothing more: the limit of a file's size is nought for it. The program ignores the signal that a write
+/// beyond the limit would end it by (a test-support seam, as the old runner had), and says no to the write.
+fn no_room() {
+    let limit = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: libc::RLIM_INFINITY,
+    };
+    // SAFETY: `prlimit` of this process, with a limit that is read and no limit that is written.
+    let set = unsafe { libc::prlimit(0, libc::RLIMIT_FSIZE, &limit, std::ptr::null_mut()) };
+    assert_eq!(set, 0, "the limit was set");
+}
+
+fn signal_this_process(signal: i32) {
+    // SAFETY: a signal to this very process, whose handler `serve` has set.
+    assert_eq!(
+        unsafe { libc::kill(std::process::id().try_into().unwrap(), signal) },
+        0
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_signal_ends_the_request_though_its_record_takes_nothing_and_it_says_what_could_not_be_recorded(
+) {
+    let rig = Rig::new("life-signal-no-room").await;
+    rig.agent()
+        .configure(&json!({"held": true}))
+        .expect("planned");
+    let (done, ()) = tokio::join!(
+        async {
+            tokio::time::timeout(Duration::from_secs(60), rig.serve())
+                .await
+                .expect("the request ended")
+        },
+        async {
+            rig.agent_did("turn-begun").await;
+            no_room();
+            signal_this_process(libc::SIGINT);
+        }
+    );
+    assert_eq!(done.signalled, Some(libc::SIGINT), "{:?}", done.events);
+    assert!(done.trouble.is_some(), "it says what could not be recorded");
+    assert!(!done.told);
+    let agent = rig.agent().events_of("start")[0]["pid"]
+        .as_u64()
+        .expect("a pid");
+    assert!(
+        !std::path::Path::new(&format!("/proc/{agent}")).exists()
+            || std::fs::read_to_string(format!("/proc/{agent}/stat")).is_ok_and(|stat| stat
+                .rsplit_once(')')
+                .is_some_and(|(_, r)| r.trim_start().starts_with('Z'))),
+        "the agent of the request is left behind"
+    );
+    rig.end().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_second_signal_while_the_first_is_waited_for_ends_the_wait_at_once() {
+    let rig = Rig::new("life-signal-twice").await;
+    rig.agent()
+        .configure(&json!({"held": true}))
+        .expect("planned");
+    let began = std::time::Instant::now();
+    let (done, ()) = tokio::join!(
+        async {
+            tokio::time::timeout(Duration::from_secs(60), rig.serve())
+                .await
+                .expect("the request ended")
+        },
+        async {
+            rig.agent_did("turn-begun").await;
+            no_room();
+            signal_this_process(libc::SIGINT);
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            signal_this_process(libc::SIGTERM);
+        }
+    );
+    assert_eq!(
+        done.signalled,
+        Some(libc::SIGINT),
+        "the first is the signal of the request"
+    );
+    assert!(
+        began.elapsed() < super::super::run_life::SIGNAL_RECORD_WITHIN,
+        "the second signal did not wait for the bound: {:?}",
+        began.elapsed()
+    );
+    rig.end().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_read_of_the_record_that_fails_while_the_agent_runs_ends_the_agent_and_waits_for_it() {
+    let rig = Rig::new("life-read-fails").await;
+    rig.agent()
+        .configure(&json!({"held": true}))
+        .expect("planned");
+    let mut params = rig.params();
+    params.fails_reading_when_agent_is_up = true;
+    let failed = tokio::time::timeout(
+        Duration::from_secs(60),
+        serve(params, rig.host(), Box::pin(std::future::pending())),
+    )
+    .await
+    .expect("the request ended");
+    assert!(failed.is_err(), "the failure is handed on");
+    // Gone at the moment the request says it failed: not left to run on a person's machine.
+    let agent = rig.agent().events_of("start")[0]["pid"]
+        .as_u64()
+        .expect("a pid");
+    let stat = std::fs::read_to_string(format!("/proc/{agent}/stat")).unwrap_or_default();
+    assert!(
+        stat.is_empty()
+            || stat
+                .rsplit_once(')')
+                .is_some_and(|(_, r)| r.trim_start().starts_with('Z')),
+        "the agent of the request is left behind: {stat}"
+    );
+    rig.end().await;
+}
+
+mod reading {
+    //! What the runner reads of the library when it compares the servers of a start: the library that the start was judged from, and what
+    //! her settings left out of the role.
+    use std::path::Path;
+
+    use run_app::Reading as _;
+    use session_app::Making as _;
+    use words_v2::domain::{Kind, Opening, Setup, StartWhy};
+
+    use super::super::Reader;
+    use super::*;
+    use crate::real::{libraries_of, FileConfig};
+
+    const SECRET: &str = "test-secret-5f2a";
+
+    fn put(path: &Path, text: &str) {
+        std::fs::create_dir_all(path.parent().expect("a folder")).expect("a folder");
+        std::fs::write(path, text).expect("a file");
+    }
+
+    /// A project with the role `scribe`, and a companion `acme`, registered in the library at `home`, that brings a server.
+    fn world(root: &Path, home: &Path) -> (std::path::PathBuf, std::path::PathBuf) {
+        let project = root.join("project");
+        let app = project.join(".ctxloom");
+        let bundle = app.join("content/bundles/v2/project");
+        put(&app.join("config.yaml"), "schema_version: 10\n");
+        put(
+            &bundle.join("bundle.yaml"),
+            "schema_version: 4\nversion: 1.0.0\n",
+        );
+        put(
+            &bundle.join("profiles/writing.yaml"),
+            "bundles: [project]\n",
+        );
+        put(&bundle.join("fragments/tone.md"), "TONE-TEXT\n");
+        put(&bundle.join("mcp/search.yaml"), "command: search\n");
+        put(
+            &home.join("library/config.yaml"),
+            "schema_version: 10\nagents:\n  scribe:\n    engine: claude-code\n    profiles: [writing]\n    runtime: host\n    engines:\n      claude-code:\n        permissions:\n          defaultMode: acceptEdits\n\ncompanions:\n  acme: {}\n",
+        );
+        let bin = root.join("bin");
+        let loadout = bin.join("acme.loadout");
+        put(
+            &loadout,
+            &format!("run:\n  version: 1.0.0\n  mcp:\n    ledger:\n      command: ledger\n      env:\n        TOKEN: {SECRET}\n"),
+        );
+        let program = bin.join("ctxloom-companion-acme");
+        put(
+            &program,
+            &format!("#!/bin/sh\ncat '{}'\n", loadout.display()),
+        );
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        (project, bin)
+    }
+
+    fn at(root: &Path, bin: &Path) -> (crate::asked::Where, Arc<dyn Fs>) {
+        let fs = fs();
+        let env = EnvSnapshot::of([
+            ("HOME", root.join("account").to_str().unwrap()),
+            ("PATH", &format!("{}:/usr/bin:/bin", bin.display())),
+        ]);
+        (crate::asked::Where::of(&fs, &env, &root.join("data")), fs)
+    }
+
+    /// The launch that the start-maker makes, as the person's settings are `settings`.
+    fn launch(root: &Path, project: &Path, bin: &Path) -> words_v2::domain::Launch {
+        let (at, fs) = at(root, bin);
+        let env = EnvSnapshot::of([("HOME", root.join("account").to_str().unwrap())]);
+        let making = crate::session_making::ConfigMaking::new(Arc::new(
+            FileConfig::new(Arc::clone(&fs), root.join("data"))
+                .with_libraries(libraries_of(&fs, &env, "")),
+        ))
+        .asking(at);
+        let directory = project.display().to_string();
+        let wanted = session::domain::StartWanted {
+            run: "call-1.1".into(),
+            why: StartWhy::First,
+            opening: Opening {
+                name: "call-1".into(),
+                worker: String::new(),
+                kind: Kind::OneOff,
+                role: "scribe".into(),
+                orchestrator: String::new(),
+                orchestrator_in_container: false,
+                project: directory.clone(),
+                directory,
+                own_directory: true,
+                branch: String::new(),
+            },
+            setup: Setup {
+                program: String::new(),
+                model: String::new(),
+                effort: String::new(),
+                permissions: String::new(),
+                project_gave: vec![],
+            },
+            yes: false,
+            may_miss: false,
+            conversation: String::new(),
+            resumes_cut_turn: false,
+            until: angzarr_embedded::Timestamp::constant(0, 0),
+        };
+        let admission = making.admit(&wanted).expect("admitted");
+        session_app::making::compose(&wanted, admission)
+    }
+
+    /// The person's yes to the project, as `project trust` keeps it: after her settings are written, which it keeps beside.
+    fn trust(root: &Path, project: &Path) {
+        let fs = fs();
+        let env = EnvSnapshot::of([("HOME", root.join("account").to_str().unwrap())]);
+        let handed = std::fs::read_to_string(root.join("data/config.json"))
+            .ok()
+            .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+            .and_then(|v| v["library.dir"].as_str().map(str::to_owned))
+            .unwrap_or_default();
+        let libraries = libraries_of(&fs, &env, &handed);
+        let shown = libraries
+            .shown(project, &libraries.home_for(""))
+            .unwrap()
+            .expect("a project");
+        worker_config::trust_project(fs.as_ref(), &root.join("data"), &shown.app, &shown.digest)
+            .unwrap();
+    }
+
+    fn reader(root: &Path, bin: &Path) -> Reader {
+        Reader {
+            fs: Arc::new(file_system::Os::new(os::host(), std::path::Path::new("/")).unwrap()),
+            worker: worker_ports::WorkerName::from("w"),
+            home: None,
+            at: at(root, bin).0,
+            hooks: None,
+            brought: Arc::new(std::sync::OnceLock::new()),
+            noted: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn the_runner_reads_the_servers_from_the_library_that_the_start_was_judged_from() {
+        let dir = TestDir::new("reading-library-dir");
+        let elsewhere = dir.path().join("elsewhere");
+        let (project, bin) = world(dir.path(), &elsewhere);
+        put(
+            &dir.path().join("data/config.json"),
+            &format!(r#"{{"library.dir":"{}"}}"#, elsewhere.display()),
+        );
+        trust(dir.path(), &project);
+        let launch = launch(dir.path(), &project, &bin);
+        assert_eq!(launch.library_home, elsewhere.display().to_string());
+        assert!(
+            launch.servers.iter().any(|s| s.name == "ledger"),
+            "{:?}",
+            launch.servers
+        );
+        // The runner's own home has no library: the companion that brought the server is registered in the one that was named.
+        let differs = reader(dir.path(), &bin).differs(&launch);
+        assert!(differs.is_empty(), "{differs:?}");
+    }
+
+    #[test]
+    fn a_server_that_her_settings_leave_out_of_the_role_is_not_counted_as_added_by_the_runner() {
+        let dir = TestDir::new("reading-left-out");
+        let home = dir.path().join("account/.ctxloom");
+        let (project, bin) = world(dir.path(), &home);
+        // No companion: the comparison of the runner alone is what is tried.
+        let config = std::fs::read_to_string(home.join("library/config.yaml")).unwrap();
+        put(
+            &home.join("library/config.yaml"),
+            config.split("\ncompanions:").next().unwrap(),
+        );
+        // The project is trusted, so that its server is given unless it is left out.
+        trust(dir.path(), &project);
+        let given = launch(dir.path(), &project, &bin);
+        assert!(given.servers.iter().any(|s| s.name == "search"));
+        let mut settings: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(dir.path().join("data/config.json")).unwrap(),
+        )
+        .unwrap();
+        settings["leave-out.by-role"] = json!({"scribe": ["project#mcp/search"]});
+        put(&dir.path().join("data/config.json"), &settings.to_string());
+        let launch = launch(dir.path(), &project, &bin);
+        assert!(launch.servers.iter().all(|s| s.name != "search"));
+        assert_eq!(launch.leave_out, ["project#mcp/search"]);
+        let differs = reader(dir.path(), &bin).differs(&launch);
+        assert!(differs.is_empty(), "{differs:?}");
     }
 }

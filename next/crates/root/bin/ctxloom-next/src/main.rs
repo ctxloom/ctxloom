@@ -5,6 +5,7 @@
 //! `CTXLOOM_DATA_DIR`, else `~/.ctxloom-next` (`worker_host::Places::resolve`).
 
 mod agent;
+mod asked;
 mod brings;
 mod change;
 mod companions;

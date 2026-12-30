@@ -6,6 +6,7 @@ package ctxloom.next.sessionapp.v1;
 
 import "ctxloom/next/run/v2/run.proto";
 import "ctxloom/next/session/v1/session.proto";
+import "ctxloom/next/worker/v2/worker.proto";
 import "io/angzarr/v1/options.proto";
 
 // A start that was made begins its run: the launch is the command.
@@ -68,5 +69,29 @@ message RunnerProcesses {
   }
   message Sends {
     ctxloom.next.session.v1.RecordRunEnded record_run_ended = 1;
+  }
+}
+
+// What the session records that its worker decides by, told to the worker, in the daemon's process. A one-off request has no worker: it
+// sends nothing.
+message ToWorker {
+  option (io.angzarr.v1.component) = {
+    component_name: "policy-to-worker"
+    policy: {}
+  };
+  message Follows {
+    ctxloom.next.session.v1.StartMade start_made = 1;
+    ctxloom.next.session.v1.ModelChosen model_chosen = 2;
+    ctxloom.next.session.v1.RunEnded run_ended = 3;
+    ctxloom.next.session.v1.StartRefused start_refused = 4;
+    ctxloom.next.session.v1.SessionGivenUp session_given_up = 5;
+    ctxloom.next.session.v1.SessionEnded session_ended = 6;
+  }
+  message Sends {
+    ctxloom.next.worker.v2.RecordWorkerSetUp record_worker_set_up = 1;
+    ctxloom.next.worker.v2.RecordStoreDamaged record_store_damaged = 2;
+    ctxloom.next.worker.v2.RecordStartRefused record_start_refused = 3;
+    ctxloom.next.worker.v2.RecordSessionGivenUp record_session_given_up = 4;
+    ctxloom.next.worker.v2.RecordSessionEnded record_session_ended = 5;
   }
 }

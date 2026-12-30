@@ -5,6 +5,7 @@ syntax = "proto3";
 package ctxloom.next.sessionviews.v1;
 
 import "ctxloom/next/session/v1/session.proto";
+import "ctxloom/next/worker/v2/worker.proto";
 import "io/angzarr/v1/options.proto";
 
 message WorkerList {
@@ -17,5 +18,16 @@ message WorkerList {
     ctxloom.next.session.v1.StartRefused start_refused = 2;
     ctxloom.next.session.v1.StartMade start_made = 4;
     ctxloom.next.session.v1.SessionEnded session_ended = 3;
+    ctxloom.next.worker.v2.WorkerOpened worker_opened = 10;
+    ctxloom.next.worker.v2.SessionWanted session_wanted = 11;
+    ctxloom.next.worker.v2.MessageAccepted message_accepted = 12;
+    ctxloom.next.worker.v2.MessagesPassedOn messages_passed_on = 13;
+    ctxloom.next.worker.v2.WorkerStopped worker_stopped = 14;
+    ctxloom.next.worker.v2.WorkerResumed worker_resumed = 15;
+    ctxloom.next.worker.v2.WorkerSetUp worker_set_up = 16;
+    ctxloom.next.worker.v2.WorkerHalted worker_halted = 17;
+    ctxloom.next.worker.v2.StoreDamaged store_damaged = 18;
+    ctxloom.next.worker.v2.StoreSetAside store_set_aside = 19;
+    ctxloom.next.worker.v2.WorkerClosed worker_closed = 20;
   }
 }

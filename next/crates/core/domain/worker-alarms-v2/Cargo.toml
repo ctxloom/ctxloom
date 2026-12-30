@@ -1,0 +1,23 @@
+[package]
+name = "worker-alarms-v2"
+version = "0.1.0"
+description = "The policy that sets the worker's alarms (`close` and `person`): what the worker records that is due at a moment arms an alarm for it, which comes back to the same worker."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+angzarr-embedded.workspace = true
+angzarr-scheduler.workspace = true
+worker-v2.workspace = true
+
+[build-dependencies]
+angzarr-build.workspace = true
+
+[lints]
+workspace = true
+
+# The generated code and the build script name these; machete reads neither.
+[package.metadata.cargo-machete]
+ignored = ["angzarr-embedded"]

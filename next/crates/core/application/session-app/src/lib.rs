@@ -7,6 +7,7 @@ pub mod default_runner_processes;
 pub mod default_start_maker;
 pub mod default_stop_to_run;
 pub mod default_to_run;
+pub mod default_to_worker;
 pub mod keys;
 pub mod making;
 

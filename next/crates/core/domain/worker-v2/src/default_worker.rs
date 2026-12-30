@@ -681,6 +681,7 @@ impl DefaultWorker {
             caller: cmd.caller.clone(),
             children,
             until: cmd.until,
+            name: self.name.clone(),
         });
         tx.go_on_closing(cmd.until);
         Ok(tx.done())

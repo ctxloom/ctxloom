@@ -264,6 +264,7 @@ fn open_cmd(kind: Kind, opens_as: OpensAs, messages: Vec<Message>) -> OpenSessio
 fn take_cmd(id: &str, may_wake: bool) -> TakeMessage {
     TakeMessage {
         message: msg(id, may_wake),
+        session: 0,
     }
 }
 
@@ -2312,7 +2313,15 @@ fn finding_7_a_title_wanted_after_one_set_by_hand_can_be_set_by_the_program_and_
 #[test]
 fn finding_9_a_message_of_a_child_starts_a_session_that_rests_and_is_awake() {
     let message = msg("report", false);
-    let events = s(resting()).take(&TakeMessage { message }, at(0)).unwrap();
+    let events = s(resting())
+        .take(
+            &TakeMessage {
+                message,
+                session: 0,
+            },
+            at(0),
+        )
+        .unwrap();
     assert_eq!(names(&events), ["MessageTaken", "StartWanted"]);
 }
 

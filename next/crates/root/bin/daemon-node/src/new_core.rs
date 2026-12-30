@@ -491,6 +491,8 @@ async fn catch_up(app: &Arc<Shop>) {
     let named = |set: &'static [(&'static str, &'static [u8])]| set.iter().map(|(name, _)| *name);
     let components: Vec<&str> = named(session_app::descriptors::DESCRIPTORS)
         .chain(named(session_alarms::descriptors::DESCRIPTORS))
+        .chain(named(worker_app::descriptors::DESCRIPTORS))
+        .chain(named(worker_alarms_v2::descriptors::DESCRIPTORS))
         .chain(named(session_views::descriptors::DESCRIPTORS))
         .collect();
     for component in components {
@@ -514,6 +516,24 @@ async fn registry_of(
     session::register_session(&mut registry, DefaultSession::default)?;
     session_app::register_to_run(&mut registry, DefaultToRun)?;
     session_app::register_stop_to_run(&mut registry, DefaultStopToRun)?;
+    // The worker beside the session, with what the page puts around it.
+    worker_v2::register_worker(
+        &mut registry,
+        worker_v2::default_worker::DefaultWorker::default,
+    )?;
+    worker_app::register_to_session(
+        &mut registry,
+        worker_app::default_to_session::DefaultToSession,
+    )?;
+    worker_app::register_family(&mut registry, worker_app::default_family::DefaultFamily)?;
+    worker_alarms_v2::register_worker_alarms_v2(
+        &mut registry,
+        worker_alarms_v2::default_worker_alarms_v2::DefaultWorkerAlarmsV2,
+    )?;
+    session_app::register_to_worker(
+        &mut registry,
+        session_app::default_to_worker::DefaultToWorker,
+    )?;
     session_alarms::register_alarms(&mut registry, session_alarms::default_alarms::DefaultAlarms)?;
     session_app::register_runner_processes(
         &mut registry,

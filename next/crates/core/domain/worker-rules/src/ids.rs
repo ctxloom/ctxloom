@@ -51,6 +51,14 @@ pub fn session_of(run: &str) -> &str {
     run.rsplit_once('.').map_or(run, |(session, _)| session)
 }
 
+/// The worker a run belongs to: `<worker>.<n>.<m>` is of `<worker>`; a name with fewer parts is its own.
+pub fn run_worker(run: &str) -> &str {
+    let session = session_of(run);
+    session
+        .rsplit_once('.')
+        .map_or(session, |(worker, _)| worker)
+}
+
 /// The root of the stream of a session, by its name. [inferred] `session:` before the name, as the other two have their kind: the pages
 /// say that a session has a name and a stream, and no more.
 pub fn session_root(name: &str) -> [u8; 16] {

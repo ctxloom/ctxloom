@@ -591,6 +591,8 @@ message CloseAsked {
   Caller caller = 1;
   repeated string children = 2;
   google.protobuf.Timestamp until = 3;
+  // For the policy: this worker's name, which is the caller of the close of each child `[inferred]`.
+  string name = 4;
 }
 
 message CloseFailed {

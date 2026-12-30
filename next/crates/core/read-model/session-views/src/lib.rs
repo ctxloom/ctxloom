@@ -19,7 +19,10 @@ use run_v2::domain::RunEvent;
 pub const LIST: &str = "worker-list";
 pub const TRANSCRIPT: &str = "transcript";
 
-const TABLES: [&str; 3] = [
+const TABLES: [&str; 4] = [
+    "CREATE TABLE IF NOT EXISTS new_workers (name TEXT PRIMARY KEY, role TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL DEFAULT '', \
+     orchestrator TEXT NOT NULL DEFAULT '', title TEXT NOT NULL DEFAULT '', state TEXT NOT NULL DEFAULT 'resting', \
+     why TEXT NOT NULL DEFAULT '', session INTEGER NOT NULL DEFAULT 0, waits INTEGER NOT NULL DEFAULT 0, seq INTEGER NOT NULL DEFAULT -1)",
     "CREATE TABLE IF NOT EXISTS new_sessions (session TEXT PRIMARY KEY, state TEXT NOT NULL, why TEXT NOT NULL DEFAULT '', \
      detail TEXT NOT NULL DEFAULT '', seq INTEGER NOT NULL)",
     "CREATE TABLE IF NOT EXISTS new_runs (root BLOB PRIMARY KEY, run TEXT NOT NULL, session TEXT NOT NULL, state TEXT NOT NULL, \
@@ -27,6 +30,36 @@ const TABLES: [&str; 3] = [
     "CREATE TABLE IF NOT EXISTS new_transcript (root BLOB NOT NULL, seq INTEGER NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL, \
      PRIMARY KEY (root, seq))",
 ];
+
+/// One worker in the list: who there is, whose child, why it rests, which session is the present one, and how many messages wait.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Worked {
+    pub name: String,
+    pub role: String,
+    pub kind: String,
+    pub orchestrator: String,
+    pub title: String,
+    /// `resting`, `set up` (it has had a start), `stopped`, `halted`, `damaged` or `closed`.
+    pub state: String,
+    /// For `halted`: why.
+    pub why: String,
+    pub session: u32,
+    pub waits: u32,
+}
+
+/// What an event of the worker changes of its row; the row is moved on by an event that is later than the last it has.
+pub(crate) enum Patch<'a> {
+    Opened {
+        role: &'a str,
+        kind: &'a str,
+        orchestrator: &'a str,
+        title: &'a str,
+    },
+    Session(u32),
+    State(&'a str, &'a str),
+    Waits(u32),
+    Waiting,
+}
 
 /// One run in the list.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -124,6 +157,89 @@ impl Views {
             TRANSCRIPT => Some(Arc::new(TranscriptHandler(self.clone()))),
             _ => None,
         }
+    }
+
+    /// Every worker, by its name.
+    pub async fn workers(&self) -> Result<Vec<Worked>, sqlx::Error> {
+        let rows = sqlx::query("SELECT name, role, kind, orchestrator, title, state, why, session, waits FROM new_workers ORDER BY name")
+            .fetch_all(&self.pool)
+            .await?;
+        Ok(rows
+            .iter()
+            .map(|r| Worked {
+                name: r.get("name"),
+                role: r.get("role"),
+                kind: r.get("kind"),
+                orchestrator: r.get("orchestrator"),
+                title: r.get("title"),
+                state: r.get("state"),
+                why: r.get("why"),
+                session: u32::try_from(r.get::<i64, _>("session")).unwrap_or(0),
+                waits: u32::try_from(r.get::<i64, _>("waits")).unwrap_or(0),
+            })
+            .collect())
+    }
+
+    /// Returns once the workers hold what `holds` asks of them: now, or when a row changes.
+    pub async fn until_workers(
+        &self,
+        mut holds: impl FnMut(&[Worked]) -> bool,
+    ) -> Result<Vec<Worked>, sqlx::Error> {
+        let mut changed = self.changes.subscribe();
+        loop {
+            let rows = self.workers().await?;
+            if holds(&rows) {
+                return Ok(rows);
+            }
+            if changed.changed().await.is_err() {
+                return Ok(rows);
+            }
+        }
+    }
+
+    pub(crate) async fn worker_is(
+        &self,
+        name: &str,
+        seq: i64,
+        patch: Patch<'_>,
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query("INSERT OR IGNORE INTO new_workers (name) VALUES (?1)")
+            .bind(name)
+            .execute(&self.pool)
+            .await?;
+        let (sql, a, b, c, d): (&str, String, String, String, String) = match patch {
+            Patch::Opened { role, kind, orchestrator, title } => (
+                "UPDATE new_workers SET role = ?3, kind = ?4, orchestrator = ?5, title = ?6, seq = ?2 WHERE name = ?1 AND seq < ?2",
+                role.to_owned(), kind.to_owned(), orchestrator.to_owned(), title.to_owned(),
+            ),
+            Patch::Session(n) => (
+                "UPDATE new_workers SET session = CAST(?3 AS INTEGER), seq = ?2 WHERE name = ?1 AND seq < ?2",
+                n.to_string(), String::new(), String::new(), String::new(),
+            ),
+            Patch::State(state, why) => (
+                "UPDATE new_workers SET state = ?3, why = ?4, seq = ?2 WHERE name = ?1 AND seq < ?2",
+                state.to_owned(), why.to_owned(), String::new(), String::new(),
+            ),
+            Patch::Waits(n) => (
+                "UPDATE new_workers SET waits = CAST(?3 AS INTEGER), seq = ?2 WHERE name = ?1 AND seq < ?2",
+                n.to_string(), String::new(), String::new(), String::new(),
+            ),
+            Patch::Waiting => (
+                "UPDATE new_workers SET waits = waits + 1, seq = ?2 WHERE name = ?1 AND seq < ?2",
+                String::new(), String::new(), String::new(), String::new(),
+            ),
+        };
+        sqlx::query(sql)
+            .bind(name)
+            .bind(seq)
+            .bind(a)
+            .bind(b)
+            .bind(c)
+            .bind(d)
+            .execute(&self.pool)
+            .await?;
+        self.changed();
+        Ok(())
     }
 
     /// Every run, by its name; a session that has no run (it was refused, or its runner never came) is one row with no run, and what the

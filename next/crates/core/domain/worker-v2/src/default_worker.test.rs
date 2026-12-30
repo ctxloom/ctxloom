@@ -480,6 +480,7 @@ fn a_message_to_a_worker_that_is_closed_or_closing_is_refused() {
             caller: person(),
             children: vec!["c".into()],
             until: at(1),
+            name: NAME.to_owned(),
         }
         .into()],
     );
@@ -603,6 +604,7 @@ fn a_resume_is_refused_for_a_damaged_store_a_close_and_a_closed_worker() {
             caller: person(),
             children: vec!["c".into()],
             until: at(1),
+            name: NAME.to_owned(),
         }
         .into()],
     );
@@ -741,7 +743,8 @@ fn a_close_with_children_names_them_and_goes_on_when_the_last_has_reported() {
         vec![CloseAsked {
             caller: person(),
             children: vec!["k1".into(), "k2".into()],
-            until: at(100)
+            until: at(100),
+            name: NAME.to_owned(),
         }
         .into()]
     );
@@ -954,6 +957,7 @@ fn a_child_is_refused_for_a_missing_role_and_while_closing() {
             caller: person(),
             children: vec!["c".into()],
             until: at(1),
+            name: NAME.to_owned(),
         }
         .into()],
     );
@@ -1104,6 +1108,7 @@ fn a_worktree_that_is_made_while_it_is_closing_closes_the_worker() {
             caller: person(),
             children: vec![],
             until: at(9),
+            name: NAME.to_owned(),
         }
         .into(),
     ];
@@ -1408,6 +1413,7 @@ fn the_end_of_a_session_while_closing_closes_the_worker_or_ends_the_session_that
                 caller: person(),
                 children: vec![],
                 until: at(9),
+                name: NAME.to_owned(),
             }
             .into(),
             SessionEndWanted {
@@ -1694,6 +1700,7 @@ fn the_close_alarm_fails_while_children_are_waited_for_and_else_delays_the_close
                 caller: person(),
                 children: vec!["k1".into()],
                 until: at(100),
+                name: NAME.to_owned(),
             }
             .into(),
         ],
@@ -1714,6 +1721,7 @@ fn the_close_alarm_fails_while_children_are_waited_for_and_else_delays_the_close
                 caller: person(),
                 children: vec![],
                 until: at(100),
+                name: NAME.to_owned(),
             }
             .into(),
             SessionEndWanted {
@@ -1903,6 +1911,7 @@ fn finding_13_while_children_are_waited_for_a_session_that_ends_is_followed_by_t
                 caller: person(),
                 children: vec!["k1".into()],
                 until: at(100),
+                name: NAME.to_owned(),
             }
             .into(),
         ],
@@ -1929,6 +1938,7 @@ fn finding_14_a_close_that_overtakes_a_slow_worktree_names_no_session() {
             caller: person(),
             children: vec![],
             until: at(100),
+            name: NAME.to_owned(),
         }
         .into(),
     ];
@@ -1987,6 +1997,7 @@ fn a_child_that_was_not_opened_is_no_longer_waited_for_by_a_close() {
                 caller: person(),
                 children: vec!["k1".into()],
                 until: at(100),
+                name: NAME.to_owned(),
             }
             .into(),
         ],
@@ -2044,6 +2055,7 @@ fn a_close_that_is_found_late_is_tried_again_from_the_moment_of_finding_it() {
                 caller: person(),
                 children: vec![],
                 until: at(100),
+                name: NAME.to_owned(),
             }
             .into(),
             SessionEndWanted {

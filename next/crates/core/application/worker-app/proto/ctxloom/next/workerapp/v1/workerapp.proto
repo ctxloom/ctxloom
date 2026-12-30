@@ -1,0 +1,71 @@
+syntax = "proto3";
+
+// What the daemon does about what its workers record (workers-design, "What goes out to another domain, or to another worker"). A policy
+// sees the one event; what it sends is in it.
+package ctxloom.next.workerapp.v1;
+
+import "ctxloom/next/session/v1/session.proto";
+import "ctxloom/next/worker/v2/worker.proto";
+import "io/angzarr/v1/options.proto";
+
+// What the worker records for its session is told to the session. The session's name is the worker's and the number.
+message ToSession {
+  option (io.angzarr.v1.component) = {
+    component_name: "policy-to-session"
+    policy: {}
+  };
+  message Follows {
+    ctxloom.next.worker.v2.SessionWanted session_wanted = 1;
+    ctxloom.next.worker.v2.MessageAccepted message_accepted = 2;
+    ctxloom.next.worker.v2.MessagesPassedOn messages_passed_on = 3;
+    ctxloom.next.worker.v2.WorkerStopped worker_stopped = 4;
+    ctxloom.next.worker.v2.WorkerResumed worker_resumed = 5;
+    ctxloom.next.worker.v2.StoreSetAside store_set_aside = 6;
+    ctxloom.next.worker.v2.PersonAnswered person_answered = 7;
+    ctxloom.next.worker.v2.ClearAsked clear_asked = 8;
+    ctxloom.next.worker.v2.SessionEndWanted session_end_wanted = 9;
+    ctxloom.next.worker.v2.CloseDelayed close_delayed = 10;
+  }
+  message Sends {
+    ctxloom.next.session.v1.OpenSession open_session = 1;
+    ctxloom.next.session.v1.TakeMessage take_message = 2;
+    ctxloom.next.session.v1.StopSession stop_session = 3;
+    ctxloom.next.session.v1.StartSession start_session = 4;
+    ctxloom.next.session.v1.ClearSession clear_session = 5;
+    ctxloom.next.session.v1.EndSession end_session = 6;
+    ctxloom.next.worker.v2.RecordMessagesReturned record_messages_returned = 7;
+    ctxloom.next.worker.v2.RecordMessageTurnedDown record_message_turned_down = 8;
+  }
+}
+
+// What the worker records for the family: its children are opened, written to and closed through their workers, and its orchestrator, its
+// senders and whoever asked are told what concerns them.
+message Family {
+  option (io.angzarr.v1.component) = {
+    component_name: "policy-family"
+    policy: {}
+  };
+  message Follows {
+    ctxloom.next.worker.v2.ChildWanted child_wanted = 1;
+    ctxloom.next.worker.v2.MessageSent message_sent = 2;
+    ctxloom.next.worker.v2.CloseAsked close_asked = 3;
+    ctxloom.next.worker.v2.PersonAsked person_asked = 4;
+    ctxloom.next.worker.v2.WorktreeRefused worktree_refused = 5;
+    ctxloom.next.worker.v2.WorkerHalted worker_halted = 6;
+    ctxloom.next.worker.v2.StoreDamaged store_damaged = 7;
+    ctxloom.next.worker.v2.StoreSetAside store_set_aside = 8;
+    ctxloom.next.worker.v2.WorktreeEnded worktree_ended = 9;
+    ctxloom.next.worker.v2.WorkerClosed worker_closed = 10;
+    ctxloom.next.worker.v2.MessageTurnedDown message_turned_down = 11;
+    ctxloom.next.worker.v2.CloseFailed close_failed = 12;
+    ctxloom.next.worker.v2.CloseDelayed close_delayed = 13;
+  }
+  message Sends {
+    ctxloom.next.worker.v2.OpenWorker open_worker = 1;
+    ctxloom.next.worker.v2.SendToWorker send_to_worker = 2;
+    ctxloom.next.worker.v2.CloseWorker close_worker = 3;
+    ctxloom.next.worker.v2.RecordChildNotOpened record_child_not_opened = 4;
+    ctxloom.next.worker.v2.RecordChildClosed record_child_closed = 5;
+    ctxloom.next.worker.v2.RecordNews record_news = 6;
+  }
+}

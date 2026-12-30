@@ -1,6 +1,12 @@
 //! The list of the sessions, from the session's own events: one row for each session, moved on by a later event only.
 
 use session::domain::{SessionEnded, SessionOpened, StartMade, StartRefused};
+use worker_v2::domain::{
+    MessageAccepted, MessagesPassedOn, SessionWanted, StoreDamaged, StoreSetAside, WorkerClosed,
+    WorkerHalted, WorkerOpened, WorkerResumed, WorkerSetUp, WorkerStopped,
+};
+
+use crate::Patch;
 
 use crate::domain::*;
 use crate::Views;
@@ -82,6 +88,139 @@ impl WorkerList for DefaultWorkerList {
             .ok_or_else(|| Bug::new("session-views-without-views"))?;
         views
             .session_is(&e.session, sequence(ctx), ("ended", "", ""))
+            .await
+            .map_err(|why| failed(&why))
+    }
+
+    async fn worker_opened(
+        &mut self,
+        e: &WorkerOpened,
+        ctx: &ProjectionContext,
+    ) -> Result<(), Bug> {
+        self.worker(
+            &e.name,
+            ctx,
+            Patch::Opened {
+                role: &e.role,
+                kind: &format!("{:?}", e.kind),
+                orchestrator: &e.orchestrator,
+                title: &e.title,
+            },
+        )
+        .await
+    }
+
+    async fn session_wanted(
+        &mut self,
+        e: &SessionWanted,
+        ctx: &ProjectionContext,
+    ) -> Result<(), Bug> {
+        let worker = e.opening.worker.clone();
+        self.worker(&worker, ctx, Patch::Session(e.number)).await
+    }
+
+    async fn message_accepted(
+        &mut self,
+        e: &MessageAccepted,
+        ctx: &ProjectionContext,
+    ) -> Result<(), Bug> {
+        // A message that no session has is held: it waits.
+        if e.session == 0 {
+            return self.worker(&e.name, ctx, Patch::Waiting).await;
+        }
+        Ok(())
+    }
+
+    async fn messages_passed_on(
+        &mut self,
+        e: &MessagesPassedOn,
+        ctx: &ProjectionContext,
+    ) -> Result<(), Bug> {
+        // What was held goes to a session, or to none (it is held again): what waits is what no session has.
+        self.worker(
+            &e.name,
+            ctx,
+            Patch::Waits(if e.session == 0 {
+                u32::try_from(e.messages.len()).unwrap_or(u32::MAX)
+            } else {
+                0
+            }),
+        )
+        .await
+    }
+
+    async fn worker_stopped(
+        &mut self,
+        e: &WorkerStopped,
+        ctx: &ProjectionContext,
+    ) -> Result<(), Bug> {
+        self.worker(&e.name, ctx, Patch::State("stopped", "")).await
+    }
+
+    async fn worker_resumed(
+        &mut self,
+        e: &WorkerResumed,
+        ctx: &ProjectionContext,
+    ) -> Result<(), Bug> {
+        self.worker(&e.name, ctx, Patch::State("resting", "")).await
+    }
+
+    async fn worker_set_up(&mut self, e: &WorkerSetUp, ctx: &ProjectionContext) -> Result<(), Bug> {
+        let worker = worker_rules::run_worker(&e.run).to_owned();
+        self.worker(&worker, ctx, Patch::State("set up", "")).await
+    }
+
+    async fn worker_halted(
+        &mut self,
+        e: &WorkerHalted,
+        ctx: &ProjectionContext,
+    ) -> Result<(), Bug> {
+        self.worker(
+            &e.name,
+            ctx,
+            Patch::State("halted", &format!("{:?}", e.why)),
+        )
+        .await
+    }
+
+    async fn store_damaged(
+        &mut self,
+        e: &StoreDamaged,
+        ctx: &ProjectionContext,
+    ) -> Result<(), Bug> {
+        self.worker(&e.name, ctx, Patch::State("damaged", "")).await
+    }
+
+    async fn store_set_aside(
+        &mut self,
+        e: &StoreSetAside,
+        ctx: &ProjectionContext,
+    ) -> Result<(), Bug> {
+        self.worker(&e.name, ctx, Patch::State("resting", "")).await
+    }
+
+    async fn worker_closed(
+        &mut self,
+        e: &WorkerClosed,
+        ctx: &ProjectionContext,
+    ) -> Result<(), Bug> {
+        self.worker(&e.name, ctx, Patch::State("closed", "")).await
+    }
+}
+
+impl DefaultWorkerList {
+    async fn worker(
+        &self,
+        name: &str,
+        ctx: &ProjectionContext,
+        patch: Patch<'_>,
+    ) -> Result<(), Bug> {
+        let views = self
+            .views
+            .as_ref()
+            .ok_or_else(|| Bug::new("session-views-without-views"))?;
+        views
+            .worker_is(name, sequence(ctx), patch)
             .await
             .map_err(|why| failed(&why))
     }

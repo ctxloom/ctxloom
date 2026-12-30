@@ -1,0 +1,26 @@
+[package]
+name = "worker-app"
+version = "0.1.0"
+description = "The daemon's side of the worker on angzarr: the policies that carry what the worker records to its session and to the other workers, and the reactor that works with the files."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+angzarr-embedded.workspace = true
+session.workspace = true
+worker-v2.workspace = true
+words-v2.workspace = true
+worker-rules.workspace = true
+prost.workspace = true
+
+[build-dependencies]
+angzarr-build.workspace = true
+
+[lints]
+workspace = true
+
+# The generated code and the build script name these; machete reads neither.
+[package.metadata.cargo-machete]
+ignored = ["prost", "words-v2"]

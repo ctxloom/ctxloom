@@ -498,6 +498,7 @@ fn take(queue: &str, n: u32, msg: x::Message) -> Msg {
         d.take(
             &s::TakeMessage {
                 message: msg.clone(),
+                session: n,
             },
             now,
         )

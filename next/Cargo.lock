@@ -1312,11 +1312,14 @@ dependencies = [
  "words",
  "words-v2",
  "worker",
+ "worker-alarms-v2",
+ "worker-app",
  "worker-host",
  "worker-list",
  "worker-ports",
  "worker-rules",
  "worker-test-support",
+ "worker-v2",
 ]
 
 [[package]]
@@ -2912,6 +2915,8 @@ dependencies = [
  "session-views",
  "worker",
  "worker-alarms",
+ "worker-alarms-v2",
+ "worker-app",
  "worker-list",
  "worker-v2",
 ]
@@ -4164,6 +4169,7 @@ dependencies = [
  "tokio",
  "words-v2",
  "worker-rules",
+ "worker-v2",
 ]
 
 [[package]]
@@ -4179,6 +4185,7 @@ dependencies = [
  "tokio",
  "words-v2",
  "worker-rules",
+ "worker-v2",
 ]
 
 [[package]]
@@ -5584,6 +5591,29 @@ dependencies = [
  "uuid",
  "words",
  "worker",
+]
+
+[[package]]
+name = "worker-alarms-v2"
+version = "0.1.0"
+dependencies = [
+ "angzarr-build",
+ "angzarr-embedded",
+ "angzarr-scheduler",
+ "worker-v2",
+]
+
+[[package]]
+name = "worker-app"
+version = "0.1.0"
+dependencies = [
+ "angzarr-build",
+ "angzarr-embedded",
+ "prost",
+ "session",
+ "words-v2",
+ "worker-rules",
+ "worker-v2",
 ]
 
 [[package]]

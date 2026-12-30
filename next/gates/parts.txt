@@ -9,6 +9,8 @@
 crate | worker | workers
 crate | worker-v2 | workers
 crate | worker-alarms | workers
+crate | worker-alarms-v2 | workers
+crate | worker-app | workers
 crate | worker-rules | workers
 crate | worker-list | workers
 crate | worker-ports | workers

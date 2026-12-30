@@ -31,8 +31,10 @@ words = { path = "crates/core/wire/words" }
 words-v2 = { path = "crates/core/wire/words-v2" }
 run-v2 = { path = "crates/core/domain/run-v2" }
 session = { path = "crates/core/domain/session" }
+worker-alarms-v2 = { path = "crates/core/domain/worker-alarms-v2" }
 session-alarms = { path = "crates/core/domain/session-alarms" }
 session-app = { path = "crates/core/application/session-app" }
+worker-app = { path = "crates/core/application/worker-app" }
 run-app = { path = "crates/core/application/run-app" }
 session-views = { path = "crates/core/read-model/session-views" }
 worker-v2 = { path = "crates/core/domain/worker-v2" }

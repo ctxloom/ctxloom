@@ -80,6 +80,9 @@ message TakeMessage {
     TooMuchWaiting too_much_waiting = 2;
   }
   ctxloom.next.words.v2.Message message = 1;
+  // The number of the session that the worker meant: a policy that sees a refusal sees only the command, and the refusal says which session
+  // refused `[inferred]`. The session decides nothing by it.
+  uint32 session = 2;
 }
 
 message StartSession {

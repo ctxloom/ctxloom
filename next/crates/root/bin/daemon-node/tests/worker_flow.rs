@@ -139,9 +139,13 @@ async fn a_child_that_is_opened_has_its_session_opened_its_start_made_and_is_tol
         ("default", "amber-quiet-heron")
     );
     assert_eq!(w.session, 1);
-    let sessions = core.views().list().await.expect("the sessions");
-    assert!(sessions
-        .iter()
-        .any(|s| s.session == "brisk-copper-moth.1" && s.state == "starting"));
+    // The list of sessions is a projector of its own, and may be behind the worker's: wait for it.
+    core.views()
+        .until(|ss| {
+            ss.iter()
+                .any(|s| s.session == "brisk-copper-moth.1" && s.state == "starting")
+        })
+        .await
+        .expect("the sessions");
     core.shutdown(Duration::ZERO).await;
 }

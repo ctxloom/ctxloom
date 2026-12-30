@@ -129,10 +129,12 @@ Each fact has one home. The home is the thing whose end is also the end of the f
 
 | Domain | Program | One stream for each | Decides | Reactors on it |
 |---|---|---|---|---|
-| `worker` | daemon | worker | who may write to it and ask what of it; whether it may work at all: stopped, given up, refused, a damaged store, the person's yes; what it was opened with; its family and closing | makes and removes its worktree |
-| `session` | daemon | conversation; the programs and ACP call it a session | what is owed to the agent; starting, starting again after a crash or a limit, giving up; its title | puts a start together from the files; starts the runner's process, and ends one that hangs |
-| `run` | runner | life of the agent | turns, what the agent is given and when, asks, its end | those that drive the agent |
+| `worker` | daemon | worker | who may write to it and ask what of it; whether it may work at all: stopped, given up, refused, a damaged store, the person's yes; what it was opened with; its family and closing | **`worker-files`**: makes and removes its worktree, moves a damaged store aside, writes an agreed change |
+| `session` | daemon | conversation; the programs and ACP call it a session | what is owed to the agent; starting, starting again after a crash or a limit, giving up; its title | **`start-maker`**: puts a start together from the files. **`runner-processes`**: starts the runner's process, and ends one that hangs. **`titles`**: asks a model for a title, if the program makes none |
+| `run` | runner | life of the agent | turns, what the agent is given and when, asks, its end | **`agent-driver`**: looks up what the conversation holds, starts the program, gives it messages. **`agent-stop`**: ends it |
 | `library-changes` | daemon | library | whether a change is new, and who made it | none |
+
+These six are all. How big one is follows from what may wait for what: a reactor gets the events of a stream one at a time. What must stay in order is one reactor, what must get through while another hangs is a separate one.
 
 A policy or a reactor follows one domain. What one domain wants of another a policy sends as a command or a fact. Each reactor does something outside that neither a policy nor an aggregate can do, and its defence is written in its part's design. `session` in one
 aggregate with `worker` is how it was built first, without having been decided: the worker's stream then holds every start of its whole life.
@@ -143,8 +145,8 @@ aggregate with `worker` is how it was built first, without having been decided: 
 |---|---|---|---|
 | worker | session | open, message, start, stop, clear, end | inside the daemon |
 | session | worker | what it was set up with, start refused, given up, ended | inside the daemon |
-| session | run | begin, message, stop, clear, an answer | gRPC |
-| run | session | agent started, turns, stop and clear taken, asked, ended | gRPC |
+| session | run | begin, message, guidance, stop, clear | gRPC |
+| run | session | started, messages done with, ended | gRPC |
 | run | worker | a message that its agent sends | gRPC |
 | worker | another worker | open, message, stop, clear, close; and back: news of it, closed | inside the daemon |
 
@@ -226,7 +228,7 @@ The files are the truth, under version control or not; version control, today gi
 contents in events was the alternative; two copies could disagree, and secrets in files would be stored for good.
 ctxloom commits only in the home library it created itself. In a project it changes files, and the user commits.
 
-A child reads the library of the folder where its orchestrator was started, edits that are not committed included. The library in the child's own
+A child reads the library of the directory where its orchestrator was started, edits that are not committed included. The library in the child's own
 worktree was the alternative; it lacks those edits, and a project whose version control ignores `.ctxloom` would have no roles for children. Accepted:
 what a child changes in the `.ctxloom` of its worktree counts only after the merge.
 
@@ -262,7 +264,7 @@ as running, to see whether their processes still exist.
 
 ### A run is decided and recorded by its runner
 The runner keeps its run in a store of its own, one for each worker, open in one process at a time. The run is an
-aggregate of the runner's, the worker one of the daemon's. Each side owns its events; neither reads the other's store nor follows the other's events.
+aggregate of the runner's, the worker one of the daemon's. Each side owns its events; neither reads the other's store. The daemon's projectors follow the run's events, which the runner delivers to them; nothing in the daemon decides on them.
 **A policy on each side carries what the other needs.** One in the daemon follows the worker and sends the run a command for each wish (stop, post a turn); one in the runner follows the run
 and sends the worker a fact for what happened, or a command where the daemon may refuse. A policy sees the event alone: it chooses which events matter and where they go, and decides nothing, so an event that is meant for a runner names its run.
 
@@ -280,7 +282,7 @@ flowchart LR
   RP ==>|fact, or command: gRPC| W
 ```
 
-Daemon and runner are two programs on purpose: a daemon that stops, crashes or is replaced touches no agent. **Only commands, facts and queries cross between them, over one gRPC connection that the runner opened**; the daemon looks for no runner. An event stays in the program that recorded it: angzarr hands it to
+Daemon and runner are two programs on purpose: a daemon that stops, crashes or is replaced touches no agent. **What one wants of the other crosses as a command, a fact or a query, over one gRPC connection that the runner opened; and over the same one the runner delivers its run's events to the daemon's projectors `[inferred]`, to be shown and nothing else**; the daemon looks for no runner. An event stays in the program that recorded it: angzarr hands it to
 the policies there directly, without a bus and without a read over the network.
 
 While one side is away, what is meant for it waits in the other's store, for as long as it takes, and nothing is given up: the agent works on and what it did is recorded, but nothing new reaches it.
@@ -294,7 +296,7 @@ of each finished turn, and watching a run live shows what the runner sends over 
 next runner sends it, started for that alone if no new run is wanted. Keeping runs in the daemon was the alternative; the runner then had to be fed from another
 process's store.
 
-The daemon keeps the person's permission answers itself, and never takes a runner's record as proof that one was given.
+The person's answer to a permission ask goes straight to the run, which records it with who gave it.
 
 ### A run's store is out of the agent's reach
 The runner is in the same space as the daemon and outside the agent's container. It launches the agent into the container,
@@ -336,8 +338,8 @@ The wall has gates. The agent can change its project, use the internet and the a
 messages to its orchestrator, its children and whoever wrote to it first. What it leaves in the project is the user's to look at before running it.
 Every agent in a container, orchestrators and the person's own workers too, works in a worktree of its own, on a branch of its own from the last commit, a child's
 from the commit its orchestrator is on. An orchestrator merges its children's branches there, and the person takes the result. The worktree is what the agent is there for, so it may do nearly
-anything to it. It sees that worktree and the project's version control, not the folder that the user works in, where there may be secrets that were never
-committed. Version control's own folder is read-only as a whole, but where commits go: inside, a garbage
+anything to it. It sees that worktree and the project's version control, not the directory that the user works in, where there may be secrets that were never
+committed. Version control's own directory is read-only as a whole, but where commits go: inside, a garbage
 collection and adding a worktree fail. Giving the agent a separate clone was the alternative; it stands in the way of the work. Accepted: the person's open
 editor shows no change until the merge, and unsaved work in it is not in the worktree; a misled agent can still move a branch, remove its name, drop a stash or damage what version
 control keeps, and what was never pushed anywhere else is then lost.
@@ -360,7 +362,7 @@ fail inside. Instruction files such as `CLAUDE.md` stay writable; they are text,
 husky and pre-commit: not protected, which is accepted and documented. ctxloom's own calls of version control run no hook, file watcher or filter that a
 project brings; what the person runs in a repository that an agent made is an accepted cost, also documented.
 
-An agent on the host cannot be contained: a child started there reads the settings in its folder as they stand, and the ask for it says so. The person's yes
+An agent on the host cannot be contained: a child started there reads the settings in its directory as they stand, and the ask for it says so. The person's yes
 holds for that worker until somebody stops it, and a stop needs a new one. A project without version control or without a commit allows no worktree, so a
 start in a container is refused there, naming the commands that make a repository and a first commit. ctxloom's own requests to a model run without tools, and a transcript is shown
 without control signs.
@@ -417,11 +419,11 @@ Until then only what is known to be safe applies: its guidance text, and setting
 credential or loosen a protection. Everything else is held back and named: hooks, MCP servers, commands and skills (both can hold a line that
 the program runs, and a skill can bring hooks), companions that the project registers, the editor command, which program an agent is, turning prompts off, leaving a container. The agent's program reads settings in the project by itself; until then it is
 started without them, by its own switch, and the start says so. A new kind of item or setting is held until
-it is known to be safe. A command of its own, `ctxloom project trust`, shows the user what the project would run, the files that the agent's program reads by itself included, also those of the folder where the agent will work `[inferred]`; the user agrees once for
+it is known to be safe. A command of its own, `ctxloom project trust`, shows the user what the project would run, the files that the agent's program reads by itself included, also those of the directory where the agent will work `[inferred]`; the user agrees once for
 the project, and the yes stands in the user's own settings; it covers what the project brings later too. Letting hooks and
 servers run without asking was the alternative; opening a stranger's project could then run their code.
 
-The agreement lasts until the user takes it back, whatever the project brings later: a changed hook, server, command, skill, script, setting or role, an import, a subfolder and a child's worktree of the project do not undo it (decided 29 December). Accepted: a commit in a
+The agreement lasts until the user takes it back, whatever the project brings later: a changed hook, server, command, skill, script, setting or role, an import, a subdirectory and a child's worktree of the project do not undo it (decided 29 December). Accepted: a commit in a
 trusted project can bring a hook that runs unseen. Asking again when what runs has changed, and showing only the
 difference, stays a possible later feature, not built. The one thing that stays unseen and refused: a project that holds more program files than are read. A dependency is different: each new version is shown before its pin moves.
 

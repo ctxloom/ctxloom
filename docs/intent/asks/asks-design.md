@@ -4,7 +4,7 @@ prefix: ASK
 ---
 # Asks
 
-What needs the person, in one place: the **inbox**. Whichever agent or folder it comes from, it is listed there with what the person needs
+What needs the person, in one place: the **inbox**. Whichever agent or directory it comes from, it is listed there with what the person needs
 to decide it without remembering the matter. This page says what lies in the inbox, how each entry ends, and who may end it. How an agent
 raises a permission ask, and how long its turn waits, is the run's matter (Runs); what an answer sets going is done by the part concerned.
 
@@ -40,7 +40,7 @@ stateDiagram-v2
   tool, exactly what it would do, and the options that the agent's program offers, in that program's words; for a question the text and
   the choices. What is cut for length says so, and `inbox show` has the whole of it.
 - It ends once. A second answer is refused and says how it ended and when. The same answer sent again by a repeated call is no second answer.
-- An answer is recorded before it is passed on. If the runner cannot be reached, the person is told that the answer waits; if the run
+- An answer goes straight to who asked and is recorded there. If the runner cannot be reached, the person is told so, and nothing is kept; if the run
   declined the ask meanwhile, the person is told that it came too late. The run decides, since it holds the turn.
 
 ## Commands
@@ -61,17 +61,20 @@ enforced only as far as a hook goes. The answer records from where it came: whic
 run in containers, where none can answer.
 
 ## Where it is kept
-**The inbox is a projection and no domain.** One projector follows every domain in which something can need the person, today `worker` and `session`, and folds their events into entries. `ctxloom inbox` reads it. An answer goes as a fact to the domain that raised the matter, and only to one that needs it:
+**The inbox is a projection and no domain.** One projector follows every domain in which something can need the person, today `worker`, `session` and `run`, and folds their events into entries. `ctxloom inbox` reads it. An answer goes as a fact to the domain that raised the matter, and only to one that needs it:
 
 | Kind | Raised by | Answer goes to |
 |---|---|---|
-| Permission ask | AskRaised, `session` | `session`, RecordAskAnswered; a policy passes it on to the run |
+| Permission ask | AskRaised, `run` | `run`, RecordAskAnswered, straight from the application |
 | Question, change of a protected file, yes for a child on the host | PersonAsked, `worker` | `worker`, RecordPersonAnswered |
-| What only tells: no folder, not started, given up, a damaged store, a message turned down | the event of that name, `worker` | `worker`, RecordEntryDismissed, also after its close |
+| What only tells: no worktree, not started, given up, a damaged store, a message turned down or left at a close, a close that does not end | the event of that name, `worker` | `worker`, RecordEntryDismissed, also after its close |
+| Goes on without something | StartMade, `session` | `worker`, RecordEntryDismissed |
 
-An entry's name is worked out from the event that raised it, so a projection that is built again gives the same names. A fact cannot be refused: whoever answers too late, or second, is told by the command how the entry ended and when, which it reads from the inbox.
- A permission ask is in the run's
-record first, then sent to the daemon as a fact, keyed by the call that raised it: a repeated call makes no second entry. What the
+What settles which entry stands in Workers. A one-off request raises only asks; the rest it says at its terminal.
+
+An entry's name is worked out from the event that raised it, so a projection that is built again gives the same names; if two are alike, the later one gets a third word. A fact cannot be refused: whoever answers too late, or second, is told by the command how the entry ended and when, which it reads from the inbox.
+A permission ask is in the run's
+record, keyed by the call that raised it: a repeated call makes no second entry. What the
 tool would do may contain a secret; it is kept as the agent's program sent it and appears in no log.
 
 ## Decisions & Alternatives

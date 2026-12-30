@@ -18,7 +18,7 @@ programs differ, the adapter names an ability, and the rule speaks of the abilit
 ## What every adapter answers
 | Question | Claude Code | opencode |
 |---|---|---|
-| **How does a role reach it?** The part Library gives the items, the adapter writes them in the program's form into the worker's home | command line and settings file | `opencode.json`, `AGENTS.md` and folders in the directory that `OPENCODE_CONFIG_DIR` names |
+| **How does a role reach it?** The part Library gives the items, the adapter writes them in the program's form into the worker's home | command line and settings file | `opencode.json`, `AGENTS.md` and directories in the directory that `OPENCODE_CONFIG_DIR` names |
 | **What of it can it not carry?** | the adapter's list | see "What opencode does not carry" |
 | **How is a child spoken to?** | its own stream of JSON | ACP version 1, `opencode acp` |
 | **How is a worker at a terminal spoken to?** | through its hooks | through ctxloom's plugin, which runs inside it and calls the runner |
@@ -64,7 +64,7 @@ act pass or forbids it. If nothing is said it is `allow`, and the failure is not
 `onFailure: "block"`. A program that cannot be told `deny` has lost a guard `[inferred]`. In a bundle the key can stand only once today's ctxloom is gone, which
 refuses a key that it does not know; until then every hook of a bundle or profile counts as `allow` `[inferred]`.
 
-A hook that is written so that it cannot be given is named at the start, with the reason: a folder whose name is no moment of ctxloom's, an entry that cannot be
+A hook that is written so that it cannot be given is named at the start, with the reason: a directory whose name is no moment of ctxloom's, an entry that cannot be
 read, a key in it that nothing reads, and a hook that a profile brings for one program only, under `ext`, which is not supported `[inferred]`.
 
 ### What opencode does not carry
@@ -79,7 +79,7 @@ read, a key in it that nothing reads, and a hook that a profile brings for one p
 | Effort | by ACP's session option, when the model has that effort; opencode refuses another |
 
 ## opencode as a child
-The runner starts `opencode acp` in the child's folder, with a home of its own, and speaks ACP with it over its input and output. The home holds its configuration and its
+The runner starts `opencode acp` in the child's directory, with a home of its own, and speaks ACP with it over its input and output. The home holds its configuration and its
 database, so a worker's conversations are its own and stay as long as the worker.
 
 - **Messages.** A wake waits in the runner until the turn has ended. A second prompt during a turn joins it: opencode saves it at once and takes it
@@ -111,8 +111,8 @@ told of a message. So the runner needs neither an address nor a password of the 
 can call.
 
 ## When its prompts are off
-Claude Code asks unless it is told not to. opencode runs every shell command and every edit in its folder unless it is told to ask; by itself it asks only about files
-outside that folder, files named `.env`, and a tool that is called over and over in the same way. So for opencode ISO-PROMPTS goes by what the agent **will do**: its prompts are off when a
+Claude Code asks unless it is told not to. opencode runs every shell command and every edit in its directory unless it is told to ask; by itself it asks only about files
+outside that directory, files named `.env`, and a tool that is called over and over in the same way. So for opencode ISO-PROMPTS goes by what the agent **will do**: its prompts are off when a
 shell command or an edit that the role does not name would run without asking. The adapter reads the role's permissions as its program would. A role that
 says nothing about permissions is such a one. A role that names all of the shell has said so itself, and is left to its word (Isolation). An
 entry for everything, `"*": "allow"`, names nothing `[inferred]`.

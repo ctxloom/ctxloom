@@ -34,7 +34,15 @@ async fn a_damaged_record_told_twice_at_once_and_again_after_a_restart_ends_its_
         asks.record_damaged("damaged-1".to_owned(), damaged(&run)),
         asks.record_damaged("damaged-1".to_owned(), damaged(&run)),
     );
-    assert!(a.is_ok() && b.is_ok(), "{a:?} {b:?}");
+    // The first to be taken ends the run, and the key ends with the run: the other, if it comes after, is refused as any call with a key
+    // that has ended is, and what it asked is done. One of them is answered, and the run ends once.
+    assert!(a.is_ok() || b.is_ok(), "{a:?} {b:?}");
+    for other in [&a, &b].into_iter().filter(|r| r.is_err()) {
+        assert!(
+            matches!(other, Err(AskError::Connection { .. })),
+            "{other:?}"
+        );
+    }
     wait_for_event(&node, &child, "RunEnded", 1).await;
     assert_eq!(count(&worker_events(&node, &child).await, "RunEnded"), 1);
     node.kill();

@@ -19,7 +19,7 @@ pub(super) struct Brought {
     /// The daemon's decision for this start.
     trusted: bool,
     /// The daemon said that the role brings something that is given: not being able to make it is then no small matter.
-    expects: bool,
+    pub(super) expects: bool,
     /// What the daemon judged and ordered of what can run or forbid, by what stands for it: its kind, bundle and name, and the id of its
     /// content (empty where the order has none).
     ordered: Vec<Judged>,
@@ -36,6 +36,13 @@ struct Judged {
 
 /// The kinds of item that the launch must find as the daemon judged them.
 const COMPARED: [&str; 3] = ["server", "hook", "denial"];
+
+/// Whether two items are the same one: by kind and name, and by bundle where both say it (a launch of the new core names none).
+fn same_item(a: &Judged, b: &Judged) -> bool {
+    a.kind == b.kind
+        && a.name == b.name
+        && (a.bundle == b.bundle || a.bundle.is_empty() || b.bundle.is_empty())
+}
 
 /// How the files, as the launch finds them now, stand against what the daemon ordered.
 #[derive(Debug, PartialEq, Eq)]
@@ -78,6 +85,51 @@ impl Brought {
         }
     }
 
+    /// For a run of the new core, whose start holds what the role brings by name and content id: the daemon judged these, and whether the
+    /// project is trusted is what the process says until the launch carries it.
+    pub(super) fn of_launch(
+        libraries: Libraries,
+        launch: &words_v2::domain::Launch,
+        trusted: bool,
+    ) -> Brought {
+        let piece = |kind: &str, name: &str, id: &str| Judged {
+            kind: kind.to_owned(),
+            bundle: String::new(),
+            name: name.to_owned(),
+            id: id.to_owned(),
+        };
+        let mut ordered: Vec<Judged> = Vec::new();
+        for (kind, pieces) in [
+            ("command", &launch.commands),
+            ("skill", &launch.skills),
+            ("hook", &launch.hooks),
+            ("denial", &launch.denied),
+        ] {
+            ordered.extend(pieces.iter().map(|p| piece(kind, &p.name, &p.id)));
+        }
+        ordered.extend(
+            launch
+                .servers
+                .iter()
+                .map(|s| piece("server", &s.name, &s.id)),
+        );
+        Brought {
+            libraries,
+            held: super::asked::Held::default(),
+            role: launch.opening.role.clone(),
+            folder: PathBuf::from(&launch.opening.directory),
+            trusted,
+            expects: !(launch.commands.is_empty()
+                && launch.skills.is_empty()
+                && launch.hooks.is_empty()
+                && launch.servers.is_empty()),
+            ordered: ordered
+                .into_iter()
+                .filter(|j| COMPARED.contains(&j.kind.as_str()))
+                .collect(),
+        }
+    }
+
     /// Whether the servers, hooks and denials that the launch would give are those that the daemon judged and ordered: compared by the
     /// id of their content. What the daemon ordered and the files no longer have (a guard whose file is gone), what they have and it did
     /// not order (a hook that was added), and what changed (a command of a guard) are each a difference. `None` where the library cannot
@@ -107,9 +159,7 @@ impl Brought {
         let label = |j: &Judged| format!("{} {}", j.kind, j.name);
         let mut changes: Vec<String> = Vec::new();
         for ordered in &then {
-            match now.iter().find(|n| {
-                (&n.kind, &n.bundle, &n.name) == (&ordered.kind, &ordered.bundle, &ordered.name)
-            }) {
+            match now.iter().find(|n| same_item(n, ordered)) {
                 None => changes.push(format!("{} is gone", label(ordered))),
                 // An order that carries no id (an old one) is compared by what stands for it alone.
                 Some(found) if !ordered.id.is_empty() && found.id != ordered.id => {
@@ -119,10 +169,7 @@ impl Brought {
             }
         }
         for found in &now {
-            if !then
-                .iter()
-                .any(|o| (&o.kind, &o.bundle, &o.name) == (&found.kind, &found.bundle, &found.name))
-            {
+            if !then.iter().any(|o| same_item(o, found)) {
                 changes.push(format!("{} was added", label(found)));
             }
         }

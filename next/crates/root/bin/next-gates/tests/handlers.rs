@@ -152,3 +152,49 @@ fn the_tree_holds_to_its_exceptions() {
 fn write_the_exceptions() {
     support::write("handlers", &real());
 }
+
+#[test]
+fn a_handler_that_holds_a_lock_in_a_wrapper_of_the_crates_own_is_found_through_it() {
+    let found = run(
+        ComponentKind::Reactor,
+        "reactor-feed-hall",
+        "pub struct Hold(Arc<Mutex<Vec<String>>>);\npub struct DefaultFeedHall { pub keeps: Hold }\nimpl FeedHall for DefaultFeedHall {}\n",
+    );
+    assert_eq!(
+        keys(&found),
+        ["hall: reactor DefaultFeedHall: holds through Hold"]
+    );
+}
+
+#[test]
+fn a_wrapper_that_is_an_alias_is_looked_through_and_one_that_holds_nothing_is_not_a_finding() {
+    let found = run(
+        ComponentKind::Reactor,
+        "reactor-feed-hall",
+        "pub type Keeps = std::sync::Arc<std::cell::OnceCell<u8>>;\npub struct Plain { pub n: u8 }\npub struct DefaultFeedHall { pub keeps: Keeps, pub plain: Plain }\nimpl FeedHall for DefaultFeedHall {}\n",
+    );
+    assert_eq!(
+        keys(&found),
+        ["hall: reactor DefaultFeedHall: holds through Keeps"]
+    );
+}
+
+#[test]
+fn a_wrapper_that_holds_itself_does_not_make_the_check_loop() {
+    let found = run(
+        ComponentKind::Reactor,
+        "reactor-feed-hall",
+        "pub struct Loop { pub next: Option<Box<Loop>> }\npub struct DefaultFeedHall { pub l: Loop }\nimpl FeedHall for DefaultFeedHall {}\n",
+    );
+    assert!(found.is_empty(), "{found:#?}");
+}
+
+#[test]
+fn what_stands_inside_a_held_type_is_not_looked_into_for_the_holder_is_found_already() {
+    let found = run(
+        ComponentKind::Reactor,
+        "reactor-feed-hall",
+        "pub struct Inner { pub m: Mutex<u8> }\npub struct DefaultFeedHall { pub keeps: Arc<Inner> }\nimpl FeedHall for DefaultFeedHall {}\n",
+    );
+    assert_eq!(keys(&found), ["hall: reactor DefaultFeedHall: holds Arc"]);
+}

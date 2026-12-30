@@ -7,6 +7,16 @@ mod guidance;
 mod life;
 mod notices;
 mod one_off;
+#[allow(
+    dead_code,
+    reason = "the daemon's half of a one-off request calls `serve`; nothing in this program does yet"
+)]
+mod run_door;
+#[allow(
+    dead_code,
+    reason = "the daemon's half of a one-off request calls `serve`; nothing in this program does yet"
+)]
+mod run_life;
 pub(crate) mod store;
 mod surroundings;
 mod text;
@@ -15,6 +25,11 @@ mod upgrade;
 pub use aside::set_aside;
 pub use life::{one_off, run, Args, Host};
 pub use one_off::end_of;
+#[allow(
+    unused_imports,
+    reason = "the daemon's half of a one-off request calls `serve`; nothing in this program does yet"
+)]
+pub use run_life::{serve, Done, Params, Unanswered, ASK_WAIT};
 
 use std::collections::BTreeMap;
 

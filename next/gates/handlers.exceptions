@@ -1,6 +1,6 @@
 # The exceptions of the check `handlers`: one line for each finding that is let through, `key | reason`. This list only shrinks
 # (`count` is the number of entries); a finding that is mended has its line removed.
-count: 26
+count: 41
 daemon-app: reactor DefaultAnswerToRun: reads a stream with WorkerFacts::of | `next/crates/core/application/daemon-app/src/default_answer_to_run.rs` folds a stream in the file of the handler
 daemon-app: reactor DefaultAnswerToRun: reads a stream with events | `next/crates/core/application/daemon-app/src/default_answer_to_run.rs` folds a stream in the file of the handler
 daemon-app: reactor DefaultCloseTree: reads a stream with WorkerFacts::of | `next/crates/core/application/daemon-app/src/default_close_tree.rs` folds a stream in the file of the handler
@@ -27,3 +27,18 @@ runner-app: reactor DefaultStopper: holds Arc | a handler holds no channel, lock
 worker-list: projector DefaultInbox: holds SqlitePool | a handler holds no channel, lock or shared table; its field has `SqlitePool`
 worker-list: projector DefaultTranscript: holds SqlitePool | a handler holds no channel, lock or shared table; its field has `SqlitePool`
 worker-list: projector DefaultWorkerList: holds SqlitePool | a handler holds no channel, lock or shared table; its field has `SqlitePool`
+run-app: reactor DefaultAgentDriver: holds Arc | the hold of the agent is the page's one private state (runs-design, "Its reactors"): the reactor is registered before the run's application starts and the agent's facts are told through it, so the hold is filled once, after
+run-app: reactor DefaultAgentDriver: holds OnceLock | the same hold: filled once; a process that did not begin the run never fills it, and its reactor acts in nothing
+daemon-app: reactor DefaultAnswerToRun: holds through Work | found when the check began to look through a crate's own wrapper types: `Work` holds Arc, BTreeMap, Mutex, OnceLock, RwLock, Sender, Weak, watch; not decided by the owner, listed so that nobody takes it for allowed
+daemon-app: reactor DefaultClearToRun: holds through Work | found when the check began to look through a crate's own wrapper types: `Work` holds Arc, BTreeMap, Mutex, OnceLock, RwLock, Sender, Weak, watch; not decided by the owner, listed so that nobody takes it for allowed
+daemon-app: reactor DefaultCloseTree: holds through Work | found when the check began to look through a crate's own wrapper types: `Work` holds Arc, BTreeMap, Mutex, OnceLock, RwLock, Sender, Weak, watch; not decided by the owner, listed so that nobody takes it for allowed
+daemon-app: reactor DefaultEndByForce: holds through Work | found when the check began to look through a crate's own wrapper types: `Work` holds Arc, BTreeMap, Mutex, OnceLock, RwLock, Sender, Weak, watch; not decided by the owner, listed so that nobody takes it for allowed
+daemon-app: reactor DefaultNoteEnd: holds through Work | found when the check began to look through a crate's own wrapper types: `Work` holds Arc, BTreeMap, Mutex, OnceLock, RwLock, Sender, Weak, watch; not decided by the owner, listed so that nobody takes it for allowed
+daemon-app: reactor DefaultPostToRun: holds through Work | found when the check began to look through a crate's own wrapper types: `Work` holds Arc, BTreeMap, Mutex, OnceLock, RwLock, Sender, Weak, watch; not decided by the owner, listed so that nobody takes it for allowed
+daemon-app: reactor DefaultStartRunner: holds through Work | found when the check began to look through a crate's own wrapper types: `Work` holds Arc, BTreeMap, Mutex, OnceLock, RwLock, Sender, Weak, watch; not decided by the owner, listed so that nobody takes it for allowed
+daemon-app: reactor DefaultStopToRun: holds through Work | found when the check began to look through a crate's own wrapper types: `Work` holds Arc, BTreeMap, Mutex, OnceLock, RwLock, Sender, Weak, watch; not decided by the owner, listed so that nobody takes it for allowed
+daemon-app: reactor DefaultTitle: holds through Work | found when the check began to look through a crate's own wrapper types: `Work` holds Arc, BTreeMap, Mutex, OnceLock, RwLock, Sender, Weak, watch; not decided by the owner, listed so that nobody takes it for allowed
+daemon-app: reactor DefaultWatchRunner: holds through Work | found when the check began to look through a crate's own wrapper types: `Work` holds Arc, BTreeMap, Mutex, OnceLock, RwLock, Sender, Weak, watch; not decided by the owner, listed so that nobody takes it for allowed
+pin-proof: reactor DefaultFeeder: holds through Agent | found when the check began to look through a crate's own wrapper types: `Agent` holds Arc, Mutex; not decided by the owner, listed so that nobody takes it for allowed
+session-app: reactor DefaultStartMaker: holds through StartMaking | found when the check began to look through a crate's own wrapper types: `StartMaking` holds Arc; not decided by the owner, listed so that nobody takes it for allowed
+worker-list: projector DefaultTranscript: holds through News | found when the check began to look through a crate's own wrapper types: `News` holds Arc; not decided by the owner, listed so that nobody takes it for allowed

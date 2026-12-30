@@ -137,6 +137,8 @@ enum TurnHow {
   TURN_HOW_INTERRUPTED = 2;
   TURN_HOW_CUT = 3;
   TURN_HOW_LIMIT = 4;
+  // The turn failed: the program said so, and what it said is the turn's text. It answers nothing, as a cut one. [inferred]
+  TURN_HOW_FAILED = 5;
 }
 
 // What kind of worker a session belongs to.

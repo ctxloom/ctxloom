@@ -1,0 +1,621 @@
+//! The runner of a one-off request on `run-v2`, over the real connection with the stand-in agent, against the daemon's own half
+//! (`NewCore`: the session, its policies, `start-maker`, the door). The test opens the session as the person's door does; the runner is
+//! `serve`, in this process, with a test home that names its clock and its stand-in agent. Nothing waits for the clock: an ask's time is
+//! the shared clock of the test home, and what is waited for tells when it is there.
+#![allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    clippy::too_many_lines,
+    reason = "test code: its stores, directories and processes are the test's own"
+)]
+
+use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
+
+use angzarr_embedded::angzarr_bus::Backoff;
+use angzarr_embedded::markup::AggregateRoot as _;
+use angzarr_embedded::v1::{Cover, Uuid};
+use angzarr_embedded::{Payload as _, SignedDuration};
+use daemon_node::new_core::{NewCore, NewCoreSettings};
+use file_system::Fs;
+use next_acceptance::agent_handle::AgentHandle;
+use process_env::EnvSnapshot;
+use serde_json::json;
+use session::domain::SessionEvent;
+use session_app::{Admission, Making, Refused};
+use test_dir::TestDir;
+use words_v2::domain::{Ending, Place, Waits};
+use worker_host::Places;
+use worker_ports::{CallId, OpenSession, SessionOpened, WorkerName};
+use worker_test_support::{SharedClock, TEST_HOME_VARIABLE};
+
+use super::{serve, Done, Host, Params, StartRefused};
+use crate::seams::Seams;
+
+const SESSION: &str = "call-1";
+const TEXT: &str = "check the tests";
+/// Long enough for a test that does not mean to cut the telling short, and never reached by one that does.
+const BACKSTOP: Duration = Duration::from_secs(30);
+
+fn fs() -> Arc<dyn Fs> {
+    Arc::new(file_system::Os::new(os::host(), std::path::Path::new("/")).expect("a file system"))
+}
+
+/// The stand-in agent's program, beside the test's own in the target directory.
+fn stand_in_exe() -> std::path::PathBuf {
+    let test = std::env::current_exe().expect("this test's own path");
+    let target = test
+        .parent()
+        .and_then(std::path::Path::parent)
+        .expect("the target directory");
+    let exe = target.join("stand-in-agent");
+    assert!(
+        exe.exists(),
+        "no stand-in agent at {}: build the workspace first",
+        exe.display()
+    );
+    exe
+}
+
+impl Default for Fake {
+    fn default() -> Fake {
+        Fake {
+            calls: std::sync::atomic::AtomicUsize::new(0),
+            refuse_from: usize::MAX,
+            role: "default",
+            hooks: vec![],
+            servers: vec![],
+        }
+    }
+}
+
+/// What the library and the settings say of the start, as the daemon's reading gives it.
+struct Fake {
+    calls: std::sync::atomic::AtomicUsize,
+    /// The number of the call, counted from nought, from which on the role is refused.
+    refuse_from: usize,
+    /// What the role brings besides its guidance, as the daemon's reading judged it.
+    role: &'static str,
+    hooks: Vec<words_v2::domain::Piece>,
+    servers: Vec<words_v2::domain::Server>,
+}
+
+impl Making for Fake {
+    fn admit(&self, _: &session::domain::StartWanted) -> Result<Admission, Refused> {
+        if self.calls.fetch_add(1, Ordering::SeqCst) >= self.refuse_from {
+            return Err(Refused::Role {
+                detail: "no-such-role".to_owned(),
+                roles: vec!["default".to_owned()],
+            });
+        }
+        Ok(Admission {
+            program: stand_in_exe().display().to_string(),
+            model: String::new(),
+            effort: String::new(),
+            permissions: String::new(),
+            guidance: vec![],
+            commands: vec![],
+            skills: vec![],
+            hooks: self.hooks.clone(),
+            denied: vec![],
+            servers: self.servers.clone(),
+            place: Place::default(),
+            waits: Waits {
+                start: 120,
+                stop: 10,
+                settle: 60,
+                first_retry: 5,
+                longest_retry: 300,
+                give_up_after: 3600,
+            },
+            program_titles: false,
+            model_for_titles: false,
+            missing: vec![],
+        })
+    }
+}
+
+struct Rig {
+    dir: TestDir,
+    places: Places,
+    env: EnvSnapshot,
+    seams: Seams,
+    clock: SharedClock,
+    core: Option<NewCore>,
+    opened: SessionOpened,
+}
+
+fn held() -> Backoff {
+    Backoff {
+        initial: SignedDuration::from_millis(50),
+        multiplier: 1.0,
+        max: SignedDuration::from_millis(50),
+        jitter: 0.0,
+    }
+}
+
+impl Rig {
+    async fn new(name: &str) -> Rig {
+        Rig::with(name, Fake::default()).await
+    }
+
+    async fn with(name: &str, making: Fake) -> Rig {
+        let dir = TestDir::new(name);
+        let home = dir.path().join("test-home");
+        let work = dir.path().join("work");
+        std::fs::create_dir_all(&work).expect("a work directory");
+        let places = Places::at(dir.path().join("data")).expect("the data directory");
+        let clock = SharedClock::open(&home).expect("the test clock");
+        let mut seams = Seams::real();
+        seams.clock = Arc::new(clock.clone());
+        seams.agent_env = std::collections::BTreeMap::from([(
+            TEST_HOME_VARIABLE.to_owned(),
+            home.display().to_string(),
+        )]);
+        let env = EnvSnapshot::of([
+            ("PATH", "/usr/bin:/bin".to_owned()),
+            ("HOME", dir.path().display().to_string()),
+        ]);
+        let role = making.role;
+        let next = AtomicU8::new(1);
+        let core = NewCore::start(NewCoreSettings {
+            file: dir.path().join("sessions.db"),
+            doors: places.runner_doors_dir(),
+            fs: fs(),
+            entropy: Arc::new(move || Ok([next.fetch_add(1, Ordering::SeqCst); 32])),
+            making: Arc::new(making),
+            held_retry: held(),
+        })
+        .await
+        .expect("the new core");
+        // What the person's door does for a one-off request: it opens the session, which starts at once with the request.
+        let opened = core
+            .keeper()
+            .open_session(
+                CallId::from(SESSION),
+                OpenSession {
+                    role: role.into(),
+                    directory: work,
+                    text: TEXT.into(),
+                    degraded: false,
+                },
+            )
+            .await
+            .expect("opened");
+        Rig {
+            dir,
+            places,
+            env,
+            seams,
+            clock,
+            core: Some(core),
+            opened,
+        }
+    }
+
+    fn core(&self) -> &NewCore {
+        self.core.as_ref().expect("the core is up")
+    }
+
+    fn params(&self) -> Params {
+        Params::new(
+            &self.opened.run,
+            &self.opened.session,
+            self.opened.record.clone(),
+            self.dir.path().join("work"),
+        )
+        .telling_within(BACKSTOP)
+    }
+
+    fn host(&self) -> Host<'_> {
+        Host {
+            env: &self.env,
+            fs: fs(),
+            places: &self.places,
+            seams: &self.seams,
+            agent_env: crate::runner::agent_env(&self.seams, &WorkerName::from(SESSION)),
+        }
+    }
+
+    /// Waits, off the runtime's threads, until the stand-in agent has told that it did `event`.
+    async fn agent_did(&self, event: &'static str) {
+        let agent = self.agent();
+        tokio::task::spawn_blocking(move || agent.wait_for(event, 1))
+            .await
+            .expect("joined")
+            .unwrap_or_else(|e| panic!("{e}"));
+    }
+
+    fn agent(&self) -> AgentHandle {
+        AgentHandle::new(&self.dir.path().join("test-home"), SESSION)
+    }
+
+    async fn serve(&self) -> Done {
+        serve(self.params(), self.host(), Box::pin(std::future::pending()))
+            .await
+            .expect("served")
+    }
+
+    async fn session_events(&self) -> Vec<SessionEvent> {
+        self.core()
+            .app()
+            .events(&Cover {
+                aggregate: "session".to_owned(),
+                root: Some(Uuid::from_bytes(worker_rules::session_root(SESSION))),
+                edition: None,
+            })
+            .await
+            .unwrap_or_default()
+            .iter()
+            .filter_map(angzarr_embedded::angzarr_router::page_event)
+            .filter_map(|any| SessionEvent::from_any(any).ok())
+            .collect()
+    }
+
+    async fn end(mut self) {
+        if let Some(core) = self.core.take() {
+            core.shutdown(Duration::ZERO).await;
+        }
+        drop(self.dir);
+    }
+}
+
+fn count(events: &[SessionEvent], f: fn(&SessionEvent) -> bool) -> usize {
+    events.iter().filter(|e| f(e)).count()
+}
+
+fn session_ended(events: &[SessionEvent]) -> usize {
+    count(events, |e| matches!(e, SessionEvent::SessionEnded(_)))
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_that_was_made_runs_the_agent_and_ends_the_session_with_the_answer() {
+    let rig = Rig::new("life-way").await;
+    let done = rig.serve().await;
+    assert_eq!(done.ending(), Some(Ending::Closed), "{:?}", done.events);
+    let answer = done.answer().expect("an answer");
+    assert!(!answer.is_empty(), "{:?}", done.events);
+    // The agent was given the text, once.
+    let received = rig.agent().events_of("received");
+    assert_eq!(received.len(), 1, "{received:?}");
+    assert_eq!(received[0]["text"], TEXT);
+    // What the run recorded reached the session: it is started, ended, and the request ends with its run.
+    rig.core().app().quiet().await;
+    let events = rig.session_events().await;
+    assert_eq!(
+        count(&events, |e| matches!(e, SessionEvent::RunStarted(_))),
+        1
+    );
+    assert_eq!(
+        count(&events, |e| matches!(e, SessionEvent::RunEnded(_))),
+        1
+    );
+    assert_eq!(session_ended(&events), 1);
+    rig.end().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_runner_started_again_after_the_end_answers_from_its_record_and_starts_no_agent() {
+    let rig = Rig::new("life-again").await;
+    let first = rig.serve().await;
+    let again = rig.serve().await;
+    assert_eq!(again.answer(), first.answer());
+    assert_eq!(again.ending(), first.ending());
+    assert_eq!(rig.agent().events_of("start").len(), 1);
+    rig.core().app().quiet().await;
+    assert_eq!(session_ended(&rig.session_events().await), 1);
+    rig.end().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_answer_does_not_wait_for_a_daemon_that_is_away() {
+    let mut rig = Rig::new("life-daemon-away").await;
+    rig.agent()
+        .configure(&json!({"held": true}))
+        .expect("planned");
+    let core = rig.core.take().expect("the core");
+    let params = rig.params().telling_within(Duration::from_millis(1));
+    let host = rig.host();
+    let served = serve(params, host, Box::pin(std::future::pending()));
+    let (done, ()) = tokio::join!(
+        async {
+            tokio::time::timeout(BACKSTOP, served)
+                .await
+                .expect("the answer waits for the daemon")
+                .expect("served")
+        },
+        async {
+            rig.agent_did("received").await;
+            // The daemon goes away; the agent answers.
+            core.shutdown(Duration::ZERO).await;
+            rig.agent().write("the tests pass").expect("written");
+            rig.agent().end_turn().expect("ended");
+        }
+    );
+    assert_eq!(done.answer().as_deref(), Some("the tests pass"));
+    assert_eq!(done.ending(), Some(Ending::Closed));
+    drop(rig.dir);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_usage_limit_that_the_program_does_not_wait_out_ends_the_request_with_the_limit_and_its_time(
+) {
+    let rig = Rig::new("life-limit").await;
+    rig.agent()
+        .configure(&json!({"held": true}))
+        .expect("planned");
+    let (done, ()) = tokio::join!(rig.serve(), async {
+        rig.agent_did("received").await;
+        rig.agent()
+            .order(&json!({"op":"limit","resets_at":4_000_000_000_u64}))
+            .expect("ordered");
+    });
+    assert_eq!(done.ending(), Some(Ending::Limit), "{:?}", done.events);
+    assert!(done.answer().is_none());
+    assert_eq!(
+        done.limit_until(),
+        Some(angzarr_embedded::Timestamp::constant(4_000_000_000, 0)),
+        "{:?}",
+        done.events
+    );
+    rig.core().app().quiet().await;
+    assert_eq!(session_ended(&rig.session_events().await), 1);
+    rig.end().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_during_a_turn_ends_the_agent_and_the_run_as_stopped() {
+    let rig = Rig::new("life-stop-turn").await;
+    rig.agent()
+        .configure(&json!({"held": true}))
+        .expect("planned");
+    let (done, ()) = tokio::join!(rig.serve(), async {
+        rig.agent_did("turn-begun").await;
+        session::domain::SessionClient::new(rig.core().app())
+            .stop_session(session::domain::SessionRoot::of(Uuid::from_bytes(
+                worker_rules::session_root(SESSION),
+            )))
+            .until(angzarr_embedded::Timestamp::constant(4_000_000_000, 0))
+            .send(Uuid::from_bytes([9; 16]), Duration::from_secs(10))
+            .await
+            .expect("stopped");
+    });
+    assert_eq!(done.ending(), Some(Ending::Stopped), "{:?}", done.events);
+    assert!(done.answer().is_none());
+    rig.core().app().quiet().await;
+    assert_eq!(session_ended(&rig.session_events().await), 1);
+    rig.end().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_that_was_refused_ends_the_wait_with_the_reason_and_no_run_begins() {
+    // The role is as the library has it when the session is opened, and is not when the start is made: the start is refused.
+    let rig = Rig::with(
+        "life-refused",
+        Fake {
+            refuse_from: 1,
+            ..Fake::default()
+        },
+    )
+    .await;
+    let (refusal_tx, refusal) = tokio::sync::oneshot::channel::<StartRefused>();
+    let served = serve(
+        rig.params(),
+        rig.host(),
+        Box::pin(async move { refusal.await.expect("a refusal") }),
+    );
+    let (done, ()) = tokio::join!(
+        async {
+            tokio::time::timeout(BACKSTOP, served)
+                .await
+                .expect("it waits for ever")
+                .expect("served")
+        },
+        async {
+            // The daemon's half learns of the refusal from the session's row, and tells it.
+            loop {
+                rig.core().app().quiet().await;
+                if count(&rig.session_events().await, |e| {
+                    matches!(e, SessionEvent::StartRefused(_))
+                }) == 1
+                {
+                    break;
+                }
+                tokio::task::yield_now().await;
+            }
+            refusal_tx
+                .send(StartRefused {
+                    why: "no-such-role".to_owned(),
+                    advice: "default".to_owned(),
+                })
+                .expect("told");
+        }
+    );
+    assert_eq!(
+        done.refused.as_ref().map(|r| r.why.as_str()),
+        Some("no-such-role")
+    );
+    assert!(done.events.is_empty(), "{:?}", done.events);
+    assert!(rig.agent().events_of("start").is_empty());
+    rig.end().await;
+}
+
+/// What the daemon sends to the run, in a store that cannot take it.
+struct Refusing;
+
+impl angzarr_coordinator::Commands for Refusing {
+    type Failure = angzarr_embedded::CodedError;
+
+    fn unknown_aggregate(&self, _: &str) -> angzarr_embedded::CodedError {
+        angzarr_proto_status::call::unavailable("run", "disk-full")
+    }
+
+    fn handle<'a>(
+        &'a self,
+        _: angzarr_embedded::v1::CommandBook,
+    ) -> angzarr_embedded::BoxFuture<
+        'a,
+        Result<angzarr_coordinator::angzarr_coordinator_base::Answer, angzarr_embedded::CodedError>,
+    > {
+        Box::pin(std::future::ready(Err(
+            angzarr_proto_status::call::unavailable("run", "disk-full"),
+        )))
+    }
+}
+
+fn book_of<M: angzarr_embedded::markup::DomainMessage>(
+    message: M,
+) -> angzarr_embedded::v1::CommandBook {
+    angzarr_embedded::v1::CommandBook {
+        page: Some(angzarr_embedded::v1::CommandPage {
+            payload: Some(angzarr_embedded::markup::pack_message(message)),
+            ..Default::default()
+        }),
+        ..Default::default()
+    }
+}
+
+#[tokio::test]
+async fn a_stop_that_the_store_cannot_take_acts_all_the_same_and_another_command_does_not() {
+    use angzarr_coordinator::Commands as _;
+    let acted = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counted = Arc::clone(&acted);
+    let served = super::ActsOnStop {
+        inner: Refusing,
+        act: Arc::new(move || {
+            counted.fetch_add(1, Ordering::SeqCst);
+        }),
+    };
+    assert!(served
+        .handle(book_of(run_v2::domain::PostMessage { items: vec![] }))
+        .await
+        .is_err());
+    assert_eq!(acted.load(Ordering::SeqCst), 0);
+    assert!(served
+        .handle(book_of(run_v2::domain::StopRun {}))
+        .await
+        .is_err());
+    assert_eq!(acted.load(Ordering::SeqCst), 1);
+}
+
+fn put(path: &std::path::Path, text: &str) {
+    std::fs::create_dir_all(path.parent().expect("a parent")).expect("a directory");
+    std::fs::write(path, text).expect("a file");
+}
+
+/// A project whose role `scribe` brings a guard (a hook) and a server, as the library has them.
+fn library_of(work: &std::path::Path) {
+    let app = work.join(".ctxloom");
+    put(
+        &app.join("config.yaml"),
+        "schema_version: 10\nagents:\n  scribe:\n    engine: claude-code\n    profiles: [writing]\n    runtime: host\n    engines:\n      claude-code:\n        permissions:\n          defaultMode: acceptEdits\n",
+    );
+    let bundle = app.join("content/bundles/v2/project");
+    put(
+        &bundle.join("bundle.yaml"),
+        "schema_version: 4\nversion: 1.0.0\n",
+    );
+    put(
+        &bundle.join("profiles/writing.yaml"),
+        "bundles: [project]\n",
+    );
+    put(
+        &bundle.join("hooks/pre_shell/no-push.yaml"),
+        "command: guard\n",
+    );
+    put(&bundle.join("mcp/search.yaml"), "command: search\n");
+}
+
+/// The guard and the server of that library, as the daemon's reading judges them: by name and the id of their content.
+fn judged(
+    env: &EnvSnapshot,
+    work: &std::path::Path,
+) -> (Vec<words_v2::domain::Piece>, Vec<words_v2::domain::Server>) {
+    let libraries = crate::real::libraries_of(&fs(), env, "");
+    let (_, items) = libraries
+        .launch_items("scribe", work, true, (&Default::default(), &[]))
+        .expect("the library is read");
+    let hooks = items
+        .iter()
+        .filter(|i| i.kind == loadout::Kind::Hook && i.state == loadout::State::Given)
+        .map(|i| words_v2::domain::Piece {
+            name: i.name.clone(),
+            id: i.id.clone(),
+            text: String::new(),
+        })
+        .collect();
+    let servers = items
+        .iter()
+        .filter(|i| i.kind == loadout::Kind::Server && i.state == loadout::State::Given)
+        .map(|i| words_v2::domain::Server {
+            name: i.name.clone(),
+            id: i.id.clone(),
+        })
+        .collect();
+    (hooks, servers)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_guards_and_servers_that_were_judged_reach_the_agent_and_a_server_that_changed_ends_the_run_before_it_starts(
+) {
+    // As judged: the agent is given its guard and its server.
+    let dir = TestDir::new("life-guards-probe");
+    let env = EnvSnapshot::of([("HOME", dir.path().display().to_string())]);
+    let work = dir.path().join("work");
+    library_of(&work);
+    let (hooks, servers) = judged(&env, &work);
+    assert!(!hooks.is_empty() && !servers.is_empty());
+    drop(dir);
+    for changed in [false, true] {
+        let rig = Rig::with(
+            "life-guards",
+            Fake {
+                role: "scribe",
+                hooks: hooks.clone(),
+                servers: servers.clone(),
+                ..Fake::default()
+            },
+        )
+        .await;
+        let work = rig.dir.path().join("work");
+        library_of(&work);
+        if changed {
+            put(
+                &work.join(".ctxloom/content/bundles/v2/project/mcp/search.yaml"),
+                "command: search --other\n",
+            );
+        }
+        let mut params = rig.params().trusting(true);
+        params.directory = work;
+        let done = serve(params, rig.host(), Box::pin(std::future::pending()))
+            .await
+            .expect("served");
+        let started = rig.agent().events_of("start");
+        if changed {
+            assert_eq!(
+                done.ending(),
+                Some(Ending::ServerDiffers),
+                "{:?}",
+                done.events
+            );
+            assert!(
+                started.is_empty(),
+                "an agent was started on a server that changed"
+            );
+        } else {
+            assert_eq!(done.ending(), Some(Ending::Closed), "{:?}", done.events);
+            let settings = started[0]["settings"].to_string();
+            assert!(
+                settings.contains("guard"),
+                "the agent was given no guard: {settings}"
+            );
+            assert!(
+                started[0]["args"].to_string().contains("mcp"),
+                "no server: {}",
+                started[0]["args"]
+            );
+        }
+        rig.end().await;
+    }
+}

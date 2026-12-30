@@ -1,0 +1,179 @@
+//! What the reactor `agent-driver` holds: the agent, and what the agent was launched with. This is the one private state of the runner,
+//! and it exists only in the process that began the run: a process that did not begin it has none, and acts in nothing.
+
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
+use std::time::Duration;
+
+use tokio::runtime::Handle;
+use words_v2::domain::{Ending, Launch, Urgency};
+use worker_ports::{
+    AgentBody, ConversationId, DoorAddress, Place, Role, RunId, StartOrder, WorkerAt, WorkerName,
+};
+use worker_rules::Way;
+
+use crate::{Desk, Facts};
+
+/// What the runner reads of the launch before the program is started: the entries of servers, which are not in the event since one can hold
+/// a secret, compared with those that were judged by the content id.
+pub trait Reading: Send + Sync {
+    /// The names of the servers whose entry is not the one that was judged; none if all are, and also where there is no server.
+    fn differs(&self, launch: &Launch) -> Vec<String>;
+}
+
+/// Reads nothing: what was judged is taken to be what is there. For a run that has no server in its launch.
+pub struct Judged;
+
+impl Reading for Judged {
+    fn differs(&self, _: &Launch) -> Vec<String> {
+        Vec::new()
+    }
+}
+
+/// What this process has for the run it began.
+pub struct Driving {
+    /// The agent, which only this holds.
+    pub body: Arc<dyn AgentBody>,
+    /// What the body saw, told to the run.
+    pub facts: Arc<Facts>,
+    /// The permission asks that the agent's calls wait on.
+    pub desk: Arc<Desk>,
+    /// Where the agent runs and what it is told of the door.
+    pub setting: Setting,
+    /// What reads the servers of the launch and compares them with those that were judged.
+    pub reading: Arc<dyn Reading>,
+    /// Runs what the reactor starts: the body's calls wait on I/O and are not made on the reactor's own task.
+    pub runtime: Handle,
+    begun: AtomicBool,
+    started: AtomicBool,
+    /// What the run was launched with, kept from the event of its start: the event that says the agent is to be started does not carry it.
+    launch: OnceLock<Launch>,
+}
+
+/// What the program that makes the process says, and the run does not.
+#[derive(Clone, Debug)]
+pub struct Setting {
+    /// The name the body knows the agent's worker by: for a one-off request, its session.
+    pub worker: WorkerName,
+    pub at: WorkerAt,
+    pub door: DoorAddress,
+    /// What a stop gives the agent to go before it is ended by force.
+    pub grace: Duration,
+    /// How long an ask of the agent may wait for the person.
+    pub ask_wait: Duration,
+    /// Whether the person has agreed to the project: the start's launch does not say, so the process does.
+    pub trusted: bool,
+}
+
+impl Driving {
+    pub fn new(
+        body: Arc<dyn AgentBody>,
+        facts: Arc<Facts>,
+        desk: Arc<Desk>,
+        setting: Setting,
+        runtime: Handle,
+    ) -> Driving {
+        Driving {
+            body,
+            facts,
+            desk,
+            setting,
+            reading: Arc::new(Judged),
+            runtime,
+            begun: AtomicBool::new(false),
+            started: AtomicBool::new(false),
+            launch: OnceLock::new(),
+        }
+    }
+
+    /// The way the servers of the launch are read.
+    #[must_use]
+    pub fn reading(mut self, reading: Arc<dyn Reading>) -> Driving {
+        self.reading = reading;
+        self
+    }
+
+    /// This process began the run: set before the run is begun, since the reactor runs as soon as the event is recorded.
+    pub fn began(&self) {
+        self.begun.store(true, Ordering::SeqCst);
+    }
+
+    pub(crate) fn active(&self) -> bool {
+        self.begun.load(Ordering::SeqCst)
+    }
+
+    /// True for the first call only: the agent is started once.
+    pub(crate) fn first_start(&self) -> bool {
+        !self.started.swap(true, Ordering::SeqCst)
+    }
+
+    pub(crate) fn started(&self) -> bool {
+        self.started.load(Ordering::SeqCst)
+    }
+
+    /// The agent is ended, and the run's end is told when the program has gone: `how` is what that end is. An end that is asked again is
+    /// taken again by the body and by the run, so nothing is remembered of it. If nothing has been started there is no program to end,
+    /// and the run ends at once. It does not wait: the program's exit is told as a fact.
+    pub fn end(&self, how: Ending) {
+        self.facts.ending(how);
+        if !self.started() {
+            let facts = Arc::clone(&self.facts);
+            drop(self.runtime.spawn(async move { facts.end_now(how).await }));
+            return;
+        }
+        let (body, grace) = (Arc::clone(&self.body), self.setting.grace);
+        drop(self.runtime.spawn_blocking(move || body.stop(grace)));
+    }
+
+    pub(crate) fn keep(&self, launch: &Launch) {
+        let _ = self.launch.set(launch.clone());
+    }
+
+    pub(crate) fn launch(&self) -> Option<&Launch> {
+        self.launch.get()
+    }
+
+    /// The order for the body, from what the run was launched with.
+    pub(crate) fn order(&self, launch: &Launch) -> StartOrder {
+        let guidance: Vec<&str> = launch.guidance.iter().map(|g| g.text.as_str()).collect();
+        StartOrder {
+            run: RunId::from(self.facts.run()),
+            worker: self.setting.worker.clone(),
+            role: Role {
+                name: launch.opening.role.clone(),
+                program: launch.program.clone(),
+                model: launch.model.clone(),
+                effort: launch.effort.clone(),
+                // [inferred] The program's own permission settings are the launch's `permissions`, as text.
+                settings: Some(launch.permissions.clone()).filter(|p| !p.is_empty()),
+                same_folder: false,
+                place: if launch.place.image.is_empty() {
+                    Place::Host
+                } else {
+                    Place::Container
+                },
+            },
+            guidance: guidance.join("\n\n"),
+            resume: Some(launch.conversation.clone())
+                .filter(|c| !c.is_empty())
+                .map(ConversationId::from),
+            directory: PathBuf::from(&launch.opening.directory),
+            at: self.setting.at,
+            door: self.setting.door.clone(),
+            continues: Vec::new(),
+            ask_wait: self.setting.ask_wait,
+            trusted: self.setting.trusted,
+        }
+    }
+}
+
+/// The way of delivery as the body knows it.
+pub fn way_of(urgency: Urgency) -> Way {
+    match urgency {
+        Urgency::Interrupt => Way::Interrupt,
+        Urgency::Urgent => Way::Urgent,
+        Urgency::Steer => Way::Steer,
+        Urgency::Wake => Way::Wake,
+    }
+}

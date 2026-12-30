@@ -82,6 +82,74 @@ fn reads_stream(call: &str) -> bool {
                 .is_some_and(|ty| ty.ends_with("Facts")))
 }
 
+/// The text of what the crate's own type `name` holds: the fields of a struct, or what an alias stands for.
+fn own_type(blanked: &[(&Source, String)], name: &str) -> Option<String> {
+    if let Some(fields) = blanked
+        .iter()
+        .find_map(|(_, text)| struct_fields(text, name))
+    {
+        return Some(fields);
+    }
+    blanked.iter().find_map(|(_, text)| {
+        let marker = format!("type {name}");
+        let at = text.match_indices(&marker).find_map(|(at, _)| {
+            let after = text[at + marker.len()..].chars().next();
+            (after.is_none_or(|c| !(c.is_alphanumeric() || c == '_'))).then_some(at)
+        })?;
+        let rest = &text[at + marker.len()..];
+        let equals = rest.find('=')?;
+        let end = rest.find(';')?;
+        (equals < end).then(|| rest[equals + 1..end].to_owned())
+    })
+}
+
+/// The held types in the fields `text`, and through which wrapper of the crate's own they are held: the type of a field that the crate
+/// defines is looked into, once. What stands inside a held type (`Arc<Driving>`) is not: the holder is found already, and what it
+/// holds is its own affair.
+fn held_in(
+    text: &str,
+    through: Option<&str>,
+    blanked: &[(&Source, String)],
+    seen: &mut BTreeSet<String>,
+    held: &mut BTreeSet<(String, Option<String>)>,
+) {
+    for field in split_top(text) {
+        let mut inside_held = false;
+        for word in words(field) {
+            if HELD.contains(&word) {
+                held.insert((word.to_owned(), through.map(str::to_owned)));
+                inside_held = true;
+            } else if !inside_held
+                && word.chars().next().is_some_and(char::is_uppercase)
+                && seen.insert(word.to_owned())
+            {
+                if let Some(inside) = own_type(blanked, word) {
+                    held_in(&inside, Some(through.unwrap_or(word)), blanked, seen, held);
+                }
+            }
+        }
+    }
+}
+
+/// The fields of a struct's text, split at the commas that are not inside brackets.
+fn split_top(text: &str) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let (mut depth, mut from) = (0_i32, 0);
+    for (at, c) in text.char_indices() {
+        match c {
+            '<' | '(' | '[' | '{' => depth += 1,
+            '>' | ')' | ']' | '}' => depth -= 1,
+            ',' if depth == 0 => {
+                parts.push(&text[from..at]);
+                from = at + 1;
+            }
+            _ => {}
+        }
+    }
+    parts.push(&text[from..]);
+    parts
+}
+
 fn handler_findings(
     component: &Component,
     sources: &[Source],
@@ -124,15 +192,30 @@ fn handler_findings(
                     "a policy type has no field".to_owned(),
                 );
             }
-            let held: BTreeSet<&str> = words(&fields)
-                .into_iter()
-                .filter(|w| HELD.contains(w))
-                .collect();
-            for word in held {
+            let mut held: BTreeSet<(String, Option<String>)> = BTreeSet::new();
+            let mut seen = BTreeSet::from([handler.type_name.clone()]);
+            held_in(&fields, None, &blanked, &mut seen, &mut held);
+            let mut wrapped: BTreeMap<String, Vec<String>> = BTreeMap::new();
+            for (word, through) in held {
+                match through {
+                    None => {
+                        found.insert(
+                            format!("{key}: holds {word}"),
+                            format!(
+                                "a handler holds no channel, lock or shared table; its field has `{word}`"
+                            ),
+                        );
+                    }
+                    Some(wrapper) => wrapped.entry(wrapper).or_default().push(word),
+                }
+            }
+            // One finding for each wrapper of the crate's own, with what it holds: a handler may not hide a lock in a type of its own.
+            for (wrapper, words) in wrapped {
                 found.insert(
-                    format!("{key}: holds {word}"),
+                    format!("{key}: holds through {wrapper}"),
                     format!(
-                        "a handler holds no channel, lock or shared table; its field has `{word}`"
+                        "a handler holds no channel, lock or shared table; its field `{wrapper}` holds {}",
+                        words.join(", ")
                     ),
                 );
             }

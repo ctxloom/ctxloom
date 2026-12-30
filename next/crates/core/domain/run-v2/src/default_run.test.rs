@@ -1156,10 +1156,10 @@ fn a_completed_turn_settles_every_id_handed_over_and_hands_over_the_next() {
 }
 
 #[test]
-fn an_interrupted_turn_settles_and_hands_over_but_a_cut_one_or_a_limit_settles_none() {
+fn an_interrupted_turn_settles_and_hands_over_but_a_cut_one_a_failed_one_or_a_limit_settles_none() {
     let events = run(working(&["a"])).turn_ended(&fact_turn_ended(TurnHow::Interrupted));
     assert_eq!(events, vec![turn_ended(1, TurnHow::Interrupted, &["a"])]);
-    for how in [TurnHow::Cut, TurnHow::Limit] {
+    for how in [TurnHow::Cut, TurnHow::Limit, TurnHow::Failed] {
         let mut given = working(&["a"]);
         given.push(posted(item("c", Urgency::Wake)));
         let r = run(given.clone());

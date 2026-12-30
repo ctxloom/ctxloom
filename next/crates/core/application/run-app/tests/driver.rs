@@ -240,6 +240,15 @@ async fn rig(name: &str, began: bool) -> Rig {
 }
 
 async fn rig_reading(name: &str, began: bool, reading: Option<Arc<dyn run_app::Reading>>) -> Rig {
+    rig_at(name, began, reading, WorkerAt::Pipes).await
+}
+
+async fn rig_at(
+    name: &str,
+    began: bool,
+    reading: Option<Arc<dyn run_app::Reading>>,
+    at: WorkerAt,
+) -> Rig {
     let dir = TestDir::new(name);
     let store = Arc::new(SqliteStore::over(
         connect::to_write(&dir.path().join("run.db"), &connect::Settings::default())
@@ -290,7 +299,7 @@ async fn rig_reading(name: &str, began: bool, reading: Option<Arc<dyn run_app::R
         desk,
         Setting {
             worker: WorkerName::from("call-1"),
-            at: WorkerAt::Pipes,
+            at,
             door: DoorAddress::new("http://127.0.0.1:1", "r.not-a-secret"),
             grace: Duration::from_secs(1),
             ask_wait: ASK_WAIT,
@@ -435,6 +444,20 @@ async fn a_run_that_begins_is_prepared_started_given_its_text_and_ended_when_its
         _ => None,
     });
     assert_eq!(answer.as_deref(), Some("the tests pass"));
+}
+
+/// What a person types into is given the message with its tag, so that its conversation shows that it holds it; a child is given the text.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_for_a_terminal_is_tagged_with_its_id_sender_and_way_and_one_for_a_child_is_not()
+{
+    let rig = rig_at("driver-tag", true, None, WorkerAt::Terminal).await;
+    rig.begin(1).await;
+    rig.body
+        .wait("the text is given", |b| b.handed.lock().unwrap().len() == 1);
+    assert_eq!(
+        rig.body.handed.lock().unwrap()[0].text,
+        "<message id=\"call-1\" from=\"you\" way=\"wake\">check the tests</message>"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -715,3 +715,63 @@ fn a_daemon_killed_in_a_turn_leaves_the_agent_going_and_the_turn_is_read_afterwa
     }
     all_there_after_the_daemon_came_back(&mut world, 1);
 }
+
+/// How many times the agent of the worker was handed `text`, over all its lives.
+fn handed(world: &World, text: &str) -> usize {
+    world
+        .runs_of(PLACE)
+        .iter()
+        .flat_map(|r| r.received.iter())
+        .filter(|got| got.as_str() == text)
+        .count()
+}
+
+#[test]
+fn what_the_conversation_shows_the_agent_took_is_not_given_again_after_her_command_was_killed() {
+    let mut world = world();
+    world.plan(PLACE)["held"] = json!(false);
+    world.flush_plan(PLACE).expect("planned");
+    let (terminal, agent) = running(&mut world);
+    world
+        .cmd(&format!(
+            "ctxloom worker send {WORKER} wake \"read the plan\""
+        ))
+        .expect("sent");
+    world.wait_event(PLACE, "turn-ended", 1).expect("answered");
+    idle(&mut world);
+    world
+        .agent(PLACE)
+        .order(&json!({"op":"hold","on":true}))
+        .expect("held");
+    world
+        .cmd(&format!(
+            "ctxloom worker send {WORKER} wake \"check the tests\""
+        ))
+        .expect("sent");
+    world.wait_event(PLACE, "turn-begun", 2).expect("in a turn");
+    World::signal(&[terminal.child.id()], libc::SIGKILL);
+    assert!(
+        world
+            .d
+            .wait_gone(agent, next_acceptance::agent_handle::deadline()),
+        "the agent of a command that was killed is left running"
+    );
+    let second = world
+        .d
+        .terminal(&["worker".into(), "resume".into(), WORKER.into()])
+        .expect("a terminal");
+    world
+        .wait_event(PLACE, "ready", 2)
+        .unwrap_or_else(|e| panic!("{e:?}; the resume showed: {}", second.screen()));
+    world.settle();
+    assert_eq!(
+        handed(&world, "check the tests"),
+        1,
+        "the message was handed over again to a conversation that holds it: {:?}",
+        world
+            .runs_of(PLACE)
+            .iter()
+            .map(|r| r.received.clone())
+            .collect::<Vec<_>>()
+    );
+}

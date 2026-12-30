@@ -43,7 +43,7 @@ use tonic::service::Routes;
 use words_v2::domain::{Ending, Launch, TurnHow};
 use daemon_node::held;
 use worker_bus::os_entropy;
-use worker_ports::{Clock, DoorAddress, RunnerLock as _, WorkerAt, WorkerName};
+use worker_ports::{DoorAddress, RunnerLock as _, WorkerAt, WorkerName};
 
 use super::brought::{Brought, Check};
 use super::life::{leftovers, make_body, signal_heard, Host};

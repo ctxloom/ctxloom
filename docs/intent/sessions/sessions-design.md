@@ -74,6 +74,7 @@ A fact about a run that is not the present one, or that comes after SessionEnded
 | **RecordNotSettled** | the runner that settles | run, why: the old agent still runs and cannot be ended, and where | SessionGivenUp |
 | **RecordRunnerGone** | the daemon's look at the runner's lock | run | RunnerLost; the third time for one run: SessionGivenUp |
 | **RecordTitle** | run (policy), from the program; the short run that asks a model | title, from whom | TitleSet; nothing if one was set by hand |
+| **RecordFirstWords** | run (policy) | run, the beginning of what the person typed first | TitleWanted?; nothing if there is a title or one is wanted |
 | **RecordTitleCalled**, **RecordTitleFailed** | the short run that asks a model | the try, and until when it may take; why, and when to try again or never | TitleCalled; TitleFailed |
 | an alarm: `runner`, `restart`, `title` | angzarr's scheduler | which one | `runner`: RunnerEndWanted, or StartRefused if nothing came of a start; `restart`: StartWanted; `title`: TitleWanted; nothing if it no longer counts |
 
@@ -322,6 +323,7 @@ reactor worker-files     WorkerClosed          -> worker     WorktreeEnded      
 | Who holds a message until it is answered | The worker, which lends it to the session: it holds what no session may take, the session holds what it was given until that is answered, and at its end gives back what was never handed over | The worker alone; the session alone | Whoever starts the agent must know what to give it, and a message that was never given outlives a clear. Accepted: the text of a message is stored with worker, session and run |
 | Whether a one-off request has a session | Yes, one without a worker; its session and its run are recorded and removed by age | Only the run, with a second way to judge a start | Every start is judged in one place. Accepted: one short stream more |
 | What the session hears of a run | That it has started, which messages are done with, and how it ended | Every turn, ask and limit, so that the daemon can show them, as it was first written | It decides nothing on them; the projectors follow the run. Accepted: an answer to an ask is not kept for a runner that cannot be reached |
+| Where the title is kept | Split: the run hears the program's own title and sends it up; the session keeps the title, wants one of a model if the program makes none, and lets one that the person set win | All of it in the run | A title outlives the run, and the person can ask for a new one while no agent lives |
 | When a child is given up | When a run ends in a crash and the next try would fall at or after the end of the time `[inferred]` | By an alarm at that time | An alarm can meet an agent that works. Accepted: up to one wait, at most 5 minutes, early |
 | What a message does while a restart is planned | It waits for it; a resume starts at once `[inferred]` | It starts at once | Each message would run into the same limit or fault |
 
@@ -330,5 +332,5 @@ reactor worker-files     WorkerClosed          -> worker     WorktreeEnded      
 2. How large a start may be. A single text is limited to 512 KiB today, and what crosses to the runner to 64 MiB.
 3. How guidance that changes while a run lives is noticed, and by whom it is put together; after a typed clear it is `start-maker`.
 4. How the sender learns that its message was given in a less urgent way than asked for.
-5. The title: whether its four events belong here at all, and what becomes the title when the person types the first words herself.
+5. Whether a model that the person chose at the agent's terminal goes up as well, so that the next run after a crash has it, or whether the one of the first start comes back.
 6. What a short run is recorded as that only asks a model for a title: it has no session, and TitleCalled stands for it.

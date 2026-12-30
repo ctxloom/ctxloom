@@ -102,7 +102,7 @@ One life of the agent. Its aggregate lives in the runner, in the worker's run st
 | **RecordTurnStarted** | the agent's program | the ids it took, what the person typed | TurnStarted |
 | **RecordTurnEnded** | the agent's program; the runner, for a turn that was cut, from the program's own record | how: completed, interrupted by the person, cut, or stopped by a limit; text, whether it goes on by itself | TurnEnded, AskEnded*, EndBegun?; MessageHandedOver? only if it was completed or interrupted |
 | **RecordConversationShortened** | the agent's program: a compaction or a typed clear | which guidance it lost, by content id | ConversationShortened, MessageHandedOver? |
-| **RecordTitle** | the agent's program, if it makes titles | title | TitleMade |
+| **RecordTitle** | the agent's program, if it makes titles | title | TitleMade; nothing if it is the one on record |
 | **RecordLimitReached** | the agent's program, one that waits out a limit by itself | until when | LimitReached |
 | **RecordAskAnswered** | the person's door, from what the inbox shows | call, option, who | AskEnded; nothing if it is over, and the door says how it ended |
 | **RecordAskOverdue** | the runner's own timer | call | AskEnded, as declined; nothing if it is over |
@@ -118,7 +118,7 @@ One life of the agent. Its aggregate lives in the runner, in the worker's run st
 | **MessageHandedOver** | the message or guidance, whole, how it is given, and the hook's call, if one asked. The intent, before the agent is given anything | the one on its way; off what waits | `feed` |
 | **MessageGiven** | nothing | none is on its way. A message: handed over and not answered; guidance: the conversation holds it | |
 | **MessageNotTaken** | why: refused, or it cannot be told | back among what waits; it is offered at the next prompt, and `feed` first asks whether the conversation holds it | |
-| **TurnStarted** | turn, ids it took, what the person typed | a turn runs | projectors |
+| **TurnStarted** | turn, ids it took, what the person typed; for the policy: whether these are the first words of a conversation that has no title | a turn runs | projectors; session, for first words |
 | **TurnEnded** | turn, how, the ids it settles, text, whether it goes on | no turn runs, unless it goes on. *Completed or interrupted:* settles every id handed over since the last turn that did not go on. *Cut, or stopped by a limit:* settles none; they stay handed over and not answered. **Not** the text | session |
 | **ConversationShortened** | guidance that is lost, by content id | the conversation holds it no more: what the start had goes among what waits | |
 | **TitleMade** | title | | session |
@@ -142,8 +142,11 @@ One policy of the runner, `ToDaemon`, follows `run`: one and not two, so that a 
 | AgentStarted | fact RecordRunStarted | session |
 | RunPrepared and TurnEnded, if they settle messages | fact RecordMessagesSettled | session |
 | TitleMade | fact RecordTitle | session |
+| TurnStarted, with first words | fact RecordFirstWords | session |
 | RunEnded | fact RecordRunEnded | session |
 | MessageSent | command SendMessage; who is out of reach is no refusal there, so the worker tells its agent | worker |
+
+**What the program knows about the conversation goes up to the session:** its own id for it, its title, the first words that were typed. The way is always the same: the engine's adapter hears it from its program, in whatever way that program has (a hook, its stream, its file), and reports it as a fact; the run records it, and this policy sends it on. An engine that has no titles sends none, and nothing else changes. A new thing of this kind needs a fact, an event and a row here, and it goes up only if the session decides something by it or keeps it beyond the run.
 
 **Nothing is sent only to be shown.** The projectors of the daemon (`worker-list`, `transcript`, `inbox`) follow `run` themselves, over the connection that the runner opened: turns, limits, asks, titles, stops. The run's coordinator delivers to them and keeps their position, so what a daemon that was away has missed comes later, and a runner that settles delivers the rest.
 

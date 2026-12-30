@@ -196,6 +196,76 @@ For a one-off request `ToWorker` sends nothing. The stop has a policy of its own
 
 Looking whether a runner's lock is free is no reactor: it follows no event and changes nothing. It reports a fact.
 
+## How it flows
+Each line is one step: who acts on what, where it goes, what is recorded there. A name without brackets is an event.
+
+**A child's first start**
+```
+its orchestrator's tool  (OpenChild)           -> worker P   ChildWanted
+policy Family            ChildWanted           -> worker C   WorkerOpened, MessageAccepted, TreeWanted
+reactor worker-folders   TreeWanted            -> worker C   TreeMade, SessionWanted
+policy ToSession         SessionWanted         -> session    SessionOpened, MessageTaken, StartWanted
+reactor start-maker      StartWanted           -> session    StartReady            with the whole launch
+  three act on StartReady, in no order:
+  reactor runner-processes  starts the runner  -> session    RunnerStarted
+  policy ToWorker                              -> worker C   WorkerSetUp
+  policy ToRun           waits for the runner  -> run        RunBegun
+the runner connects                            -> session    RunnerConnected
+reactor prepare          RunBegun              -> run        RunPrepared
+reactor start            RunPrepared           -> run        AgentStarted, MessageHandedOver
+reactor feed             MessageHandedOver     -> run        MessageGiven
+the agent's program                            -> run        TurnStarted ... TurnEnded
+policy ToDaemon          TurnEnded             -> session    TurnEnded             nothing is owed any more
+```
+
+**A message to an agent that works**
+```
+person or agent          (SendToWorker)        -> worker     MessageAccepted
+policy ToSession         MessageAccepted       -> session    MessageTaken
+policy ToRun             MessageTaken          -> run        MessagePosted         waits for the turn's end
+the agent's program      a turn has ended      -> run        TurnEnded, MessageHandedOver
+```
+
+**The runner is killed in a turn**
+```
+the daemon finds the lock free                 -> session    RunnerLost
+reactor runner-processes RunnerLost: a runner that settles
+the runner that settles                        -> run        TurnEnded (cut), RunEnded
+policy ToDaemon                                -> session    TurnEnded (cut), RunEnded, RestartPlanned
+alarm restart                                  -> session    StartWanted           and on as above
+```
+
+**The agent asks for permission**
+```
+the agent's program      (AskPermission)       -> run        AskRaised
+policy ToDaemon          AskRaised             -> session    AskRaised
+projector inbox          folds it; the person reads it and answers
+the application          (RecordAskAnswered)   -> session    AskAnswered
+policy ToRun             AskAnswered           -> run        AskEnded              the program goes on
+policy ToDaemon          AskEnded              -> session    AskEnded              the inbox closes the entry
+```
+
+**A stop**
+```
+person                   (StopWorker)          -> worker     WorkerStopped
+policy ToSession         WorkerStopped         -> session    StopAsked
+policy StopToRun         StopAsked             -> run        StopAsked
+policy ToDaemon          StopAsked             -> session    StopTaken             the command returns
+reactor stop             ends the program      -> run        RunEnded
+policy ToDaemon          RunEnded              -> session    RunEnded              rests, nothing is planned
+```
+
+**A clear**
+```
+person or orchestrator   (ClearWorker)         -> worker     ClearAsked            messages are held from here on
+policy ToSession         ClearAsked            -> session 1  ClearAsked
+policy ToRun             ClearAsked            -> run        ClearAsked, EndDue
+reactor stop             ends the program      -> run        RunEnded
+policy ToDaemon          RunEnded              -> session 1  RunEnded, SessionEnded
+policy ToWorker          SessionEnded          -> worker     SessionWanted 2       with what was held
+policy ToSession         SessionWanted         -> session 2  SessionOpened ...     and on as a first start
+```
+
 ## Decisions & Alternatives
 | Decision | Chosen | Alternatives Considered | Rationale |
 |---|---|---|---|

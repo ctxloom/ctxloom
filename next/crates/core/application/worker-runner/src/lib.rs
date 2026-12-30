@@ -12,7 +12,7 @@ mod settle;
 mod ways;
 
 pub use body::{
-    program_id, RunnerBody, Trouble, HAND_OVER_AFTER_WRITE, HAND_OVER_BEFORE_WRITE,
+    program_id, ClearSink, RunnerBody, Trouble, HAND_OVER_AFTER_WRITE, HAND_OVER_BEFORE_WRITE,
     START_BEFORE_LAUNCH,
 };
 pub use equipment::{ChildEnv, Equipment, Program, PromptsOff, Surrounded, Surroundings};

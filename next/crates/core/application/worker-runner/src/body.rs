@@ -116,7 +116,12 @@ struct Shared {
     changed: Condvar,
     trouble: Mutex<Vec<Trouble>>,
     troubled: Condvar,
+    /// Whoever serves a run that goes on after a typed clear: it takes the clear, and the record is told nothing of it.
+    clear_sink: std::sync::OnceLock<ClearSink>,
 }
+
+/// What is told when the person types a clear: the program's new conversation, and the process of the agent that goes on in it.
+pub type ClearSink = Arc<dyn Fn(ConversationId, Process) + Send + Sync>;
 
 /// One agent of one run, on this machine.
 pub struct RunnerBody {
@@ -145,8 +150,15 @@ impl RunnerBody {
                 changed: Condvar::new(),
                 trouble: Mutex::new(Vec::new()),
                 troubled: Condvar::new(),
+                clear_sink: std::sync::OnceLock::new(),
             }),
         }
+    }
+
+    /// A clear that the person types is given to `sink`, with the process of the agent, and the record is told nothing of it: the run that
+    /// takes over begins in that process. Set once.
+    pub fn when_cleared(&self, sink: ClearSink) {
+        let _ = self.shared.clear_sink.set(sink);
     }
 
     /// What a terminal agent's hooks said of it: that it is up, that a turn began, that it ended. On a terminal this is all the run
@@ -201,10 +213,14 @@ impl RunnerBody {
                     .as_ref()
                     .map(|live| live.process.clone());
                 if let Some(process) = process {
-                    shared.tell(Seen::AgentStarted {
-                        conversation: ConversationId::from(native_id),
-                        process,
-                    });
+                    let conversation = ConversationId::from(native_id);
+                    match shared.clear_sink.get() {
+                        Some(sink) => sink(conversation, process),
+                        None => shared.tell(Seen::AgentStarted {
+                            conversation,
+                            process,
+                        }),
+                    }
                 }
             }
             ChildObservation::InterruptAnswered { .. }

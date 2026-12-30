@@ -498,6 +498,44 @@ fn a_clear_typed_to_a_terminal_tells_the_record_of_the_new_conversation() {
     );
 }
 
+/// A run that goes on after a typed clear (a run of its own) is told by the sink of whoever serves the run, and not by a fact of the
+/// record: the record has the agent's start already, and the new run takes over the process.
+#[test]
+fn a_clear_typed_to_a_terminal_is_given_to_the_sink_with_the_process_when_there_is_one() {
+    use engine_ports::ChildObservation;
+    use std::sync::Mutex;
+    use worker_ports::ConversationId;
+    let rig = Rig::new(&json!({}), WorkerAt::Terminal, &[]);
+    let body = rig.wiring.body(WorkerAt::Terminal);
+    rig.start(&body, WorkerAt::Terminal);
+    rig.agent.wait_for("ready", 1).unwrap();
+    body.observe(ChildObservation::Started {
+        native_id: "S1".to_string(),
+    });
+    let given: std::sync::Arc<Mutex<Vec<(ConversationId, u32)>>> = Default::default();
+    let sink = std::sync::Arc::clone(&given);
+    body.when_cleared(std::sync::Arc::new(move |conversation, process| {
+        sink.lock().unwrap().push((conversation, process.pid));
+    }));
+    body.observe(ChildObservation::Cleared {
+        native_id: Some("S2".to_string()),
+    });
+    let started: Vec<ConversationId> = rig
+        .record
+        .all()
+        .iter()
+        .filter_map(|s| match s {
+            Seen::AgentStarted { conversation, .. } => Some(conversation.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(started, [ConversationId::from("S1")], "the record was told");
+    let given = given.lock().unwrap();
+    assert_eq!(given.len(), 1);
+    assert_eq!(given[0].0, ConversationId::from("S2"));
+    assert_ne!(given[0].1, 0, "the process of the agent that is there");
+}
+
 /// On a terminal the run learns of its agent only from the program's hooks, which the body is told of: the agent is up under its
 /// session, a prompt takes the oldest message that no turn has, and the stop that ends the turn answers it.
 #[test]

@@ -4,19 +4,26 @@
 //! belongs to one run and names its worker ([`RunKeys`]); a runner hears and says only what belongs to that worker. ctxloom's questions
 //! ([`questions`]) and angzarr's served record ([`angzarr_services`]) stand behind the same judgement of who calls.
 
+mod attach;
 mod door;
 mod error;
 mod gate;
 mod keys;
+mod projectors;
 mod records;
 mod service;
+mod to_runs;
 
-pub use door::{angzarr_services, open, DoorBuilder, RunnersDoor, CERT_LIFETIME};
+pub use attach::Attached;
+pub use door::{
+    angzarr_services, open, projector_service, DoorBuilder, RunnersDoor, CERT_LIFETIME,
+};
 pub use error::RunnerDoorError;
 pub use gate::{RunGate, RunVerifier};
 pub use keys::{RunCaller, RunKeys};
 pub use records::{Entropy, RunDoorKeys};
 pub use service::{questions, Questions, MAX_MESSAGE};
+pub use to_runs::{IsOver, ToRuns};
 
 /// This crate's en-US messages, its name first.
 pub const EN_US: (&str, &str) = (
@@ -39,6 +46,9 @@ pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
         }),
         Box::new(RunnerDoorError::CannotMakeKey {
             ext_err_txt: "no entropy".into(),
+        }),
+        Box::new(RunnerDoorError::UnknownProjector {
+            name: "worker-list".into(),
         }),
         Box::new(RunnerDoorError::CannotWriteRecord {
             path: "/data/daemon/runners/a.1.door".into(),

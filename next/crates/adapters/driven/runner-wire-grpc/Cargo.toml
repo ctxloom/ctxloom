@@ -16,11 +16,12 @@ file-system.workspace = true
 futures.workspace = true
 local-dial.workspace = true
 local-record.workspace = true
-runner-wire = { workspace = true, features = ["client"] }
+runner-wire = { workspace = true, features = ["client", "carry"] }
 tokio = { workspace = true, features = ["rt", "time", "sync"] }
-tonic = { workspace = true, features = ["channel"] }
+tonic = { workspace = true, features = ["channel", "router", "server"] }
 
 [dev-dependencies]
+run.workspace = true
 angzarr-coordinator.workspace = true
 angzarr-embedded-serve.workspace = true
 angzarr-store-sqlite.workspace = true
@@ -30,7 +31,9 @@ worker-rules.workspace = true
 file-system.workspace = true
 local-tls.workspace = true
 os.workspace = true
-runner-door.workspace = true
+runner-door = { workspace = true, features = ["test-support"] }
+angzarr-coordinator-grpc.workspace = true
+prost.workspace = true
 test-dir.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time"] }
 worker-ports.workspace = true

@@ -57,8 +57,12 @@ impl Runner for TerminalRunner {
         true
     }
 
-    fn run_one_off(&self, order: TerminalOrder) -> Result<worker_cli::OneOffEnd, CliError> {
-        self.one_off(order)
+    fn run_one_off(
+        &self,
+        order: worker_cli::OneOffOrder,
+        refused: futures::future::BoxFuture<'_, worker_cli::StartRefusal>,
+    ) -> Result<worker_cli::OneOffEnd, CliError> {
+        self.one_off(order, refused)
     }
 
     fn run(&self, order: TerminalOrder) -> Result<i32, CliError> {
@@ -89,14 +93,17 @@ impl Runner for TerminalRunner {
 
 impl TerminalRunner {
     /// The one-off request of `order`: this process is its runner, on pipes, until its first turn ends.
-    fn one_off(&self, order: TerminalOrder) -> Result<worker_cli::OneOffEnd, CliError> {
-        let worker = WorkerName::from(order.worker.as_str());
-        let args = runner::Args {
-            run: RunId::from(order.run.as_str()),
-            worker: worker.clone(),
-            at: WorkerAt::Pipes,
-            one_off: true,
-        };
+    fn one_off(
+        &self,
+        order: worker_cli::OneOffOrder,
+        refused: futures::future::BoxFuture<'_, worker_cli::StartRefusal>,
+    ) -> Result<worker_cli::OneOffEnd, CliError> {
+        let params = runner::Params::new(
+            &order.run,
+            &order.session,
+            order.record.clone(),
+            order.directory.clone(),
+        );
         let host = runner::Host {
             env: &self.env,
             fs: Arc::clone(&self.fs),
@@ -105,12 +112,29 @@ impl TerminalRunner {
             // A test names its stand-in agent: a one-off request has no worker to name it by, so it is `one-off`.
             agent_env: runner::agent_env(&self.seams, &WorkerName::from("one-off")),
         };
-        let ended =
-            tokio::task::block_in_place(|| self.runtime.block_on(runner::one_off(args, host)));
+        // What the session's row says of a refused start is told to the runner as the words it waits for.
+        let refusal = Box::pin(async move {
+            let said = refused.await;
+            runner::StartRefused {
+                why: said.why,
+                advice: said.advice,
+            }
+        });
+        let ended = tokio::task::block_in_place(|| {
+            self.runtime.block_on(runner::serve(params, host, refusal))
+        });
         match ended {
-            Ok(ended) => Ok(runner::end_of(&order.run, &ended)),
+            Ok(done) => {
+                if !done.told {
+                    // A request has no next run to tell it later: what is left is in its run's own store.
+                    eprintln!(
+                        "the daemon is away: the record of this run is kept in its own store, and is not told to the daemon"
+                    );
+                }
+                Ok(runner::one_off_end::end_of(&order.run, &done))
+            }
             Err(failure) => Err(CliError::RunnerFailed {
-                worker: order.worker,
+                worker: order.session,
                 ext_err_txt: format!("{} [{}]", crate::messages::say(&*failure), failure.code()),
             }),
         }
@@ -201,6 +225,7 @@ pub async fn execute(
     let terminal_runner = TerminalRunner::here(fs, places, seams, env);
     let ctx = Context {
         desk: &desk,
+        sessions: &desk,
         runner: &terminal_runner,
         stdin: &RealStdin,
         now: std::time::UNIX_EPOCH + seams.clock.now().since_epoch(),
@@ -244,6 +269,7 @@ pub async fn execute(
                 desk: fresh
                     .as_ref()
                     .map_or(ctx.desk, |d| d as &dyn worker_cli::Desk),
+                sessions: ctx.sessions,
                 runner: ctx.runner,
                 stdin: ctx.stdin,
                 now: ctx.now,
@@ -289,6 +315,7 @@ pub async fn stop_agents(
     let terminal_runner = TerminalRunner::here(fs, places, seams, env);
     let ctx = Context {
         desk: &desk,
+        sessions: &desk,
         runner: &terminal_runner,
         stdin: &RealStdin,
         now: std::time::UNIX_EPOCH + seams.clock.now().since_epoch(),

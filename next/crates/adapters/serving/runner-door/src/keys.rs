@@ -1,7 +1,7 @@
 //! Who a run's key names. One place judges it: [`RunKeys::identify`]. The door's gate and angzarr's gate both ask it, and nothing else
 //! decides who calls; one key for all runners would take the place of the table here and nowhere else.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use bearer_token::{Token, TokenDigest};
@@ -32,6 +32,9 @@ impl RunCaller {
 #[derive(Clone, Default)]
 pub struct RunKeys {
     held: Arc<Mutex<BTreeMap<String, (TokenDigest, RunCaller)>>>,
+    /// The runs whose end is on record: their key still names them, so that what the runner has yet to deliver of the run is let through,
+    /// and it opens nothing else.
+    ended: Arc<Mutex<BTreeSet<String>>>,
 }
 
 impl RunKeys {
@@ -47,20 +50,47 @@ impl RunKeys {
             .insert(caller.run.clone(), (token.digest(), caller));
     }
 
+    /// The run has ended: its key goes on naming it (a runner delivers the last of the run's events after its end), but is no key for a
+    /// command, a fact or a subscription any more. Asked twice, it does nothing the second time.
+    pub fn end(&self, run: &str) {
+        if self.has_key(run) {
+            self.ended
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .insert(run.to_owned());
+        }
+    }
+
+    /// Whether the run's end is on record and its key is still held, for what the runner has yet to deliver.
+    pub fn is_ended(&self, run: &str) -> bool {
+        self.ended
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .contains(run)
+    }
+
+    fn has_key(&self, run: &str) -> bool {
+        self.held
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .contains_key(run)
+    }
+
     /// The run's key ends: what it opened is shut at the next call.
     pub fn revoke(&self, run: &str) {
+        self.ended
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(run);
         self.held
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .remove(run);
     }
 
-    /// Whether the run's key is still admitted.
+    /// Whether the run's key is still admitted, for a run that has not ended.
     pub fn has(&self, run: &str) -> bool {
-        self.held
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .contains_key(run)
+        self.has_key(run) && !self.is_ended(run)
     }
 
     /// Whom `bearer` (the text after `Bearer `) names, or nobody. Every key is compared, in constant time for each, so that the time

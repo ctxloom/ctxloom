@@ -86,12 +86,8 @@ impl Brought {
     }
 
     /// For a run of the new core, whose start holds what the role brings by name and content id: the daemon judged these, and whether the
-    /// project is trusted is what the process says until the launch carries it.
-    pub(super) fn of_launch(
-        libraries: Libraries,
-        launch: &words_v2::domain::Launch,
-        trusted: bool,
-    ) -> Brought {
+    /// project is trusted is what the launch says.
+    pub(super) fn of_launch(libraries: Libraries, launch: &words_v2::domain::Launch) -> Brought {
         let piece = |kind: &str, name: &str, id: &str| Judged {
             kind: kind.to_owned(),
             bundle: String::new(),
@@ -118,7 +114,7 @@ impl Brought {
             held: super::asked::Held::default(),
             role: launch.opening.role.clone(),
             folder: PathBuf::from(&launch.opening.directory),
-            trusted,
+            trusted: launch.trusted,
             expects: !(launch.commands.is_empty()
                 && launch.skills.is_empty()
                 && launch.hooks.is_empty()

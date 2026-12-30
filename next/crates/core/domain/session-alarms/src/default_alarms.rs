@@ -1,4 +1,4 @@
-//! DefaultSessionAlarms: what the session records that is due at a moment arms an alarm for it. The alarms are the session's own to judge
+//! DefaultAlarms: what the session records that is due at a moment arms an alarm for it. The alarms are the session's own to judge
 //! when they come: it compares the name and the instant with its state, so one that no longer counts changes nothing.
 
 use angzarr_embedded::v1::Cover;
@@ -11,10 +11,10 @@ use session::domain::{
 use crate::domain::*;
 use crate::{RESTART, RUNNER, TITLE};
 
-type Said = Result<Outputs<SessionAlarmsSends>, Bug>;
+type Said = Result<Outputs<AlarmsSends>, Bug>;
 
 #[derive(Clone, Copy, Debug, Default)]
-pub struct DefaultSessionAlarms;
+pub struct DefaultAlarms;
 
 /// The session whose event this follows: the alarms are its own.
 fn session(ctx: &PolicyContext) -> Cover {
@@ -30,7 +30,7 @@ fn set(at: Timestamp) -> bool {
     at != Timestamp::UNIX_EPOCH
 }
 
-impl SessionAlarms for DefaultSessionAlarms {
+impl Alarms for DefaultAlarms {
     fn start_wanted(&self, event: &StartWanted, ctx: &PolicyContext) -> Said {
         arm(ctx, RUNNER, event.until)
     }

@@ -226,6 +226,7 @@ fn launch() -> Launch {
         ways: vec![],
         titled: false,
         project_gave: vec![],
+        trusted: false,
         opening: opening(),
     }
 }
@@ -290,7 +291,6 @@ async fn rig_reading(name: &str, began: bool, reading: Option<Arc<dyn run_app::R
             door: DoorAddress::new("http://127.0.0.1:1", "r.not-a-secret"),
             grace: Duration::from_secs(1),
             ask_wait: ASK_WAIT,
-            trusted: false,
         },
         runtime,
     );

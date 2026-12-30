@@ -2,7 +2,7 @@
 
 angzarr_embedded::include_generated!();
 
-pub mod default_session_alarms;
+pub mod default_alarms;
 
 /// The names of the session's alarms, as `session::alarm` takes them.
 pub const RUNNER: &str = "runner";

@@ -27,7 +27,12 @@ pub struct Attached {
     held: Arc<Mutex<BTreeMap<String, Entry>>>,
     count: Arc<AtomicU64>,
     changes: Arc<tokio::sync::watch::Sender<u64>>,
+    /// Told the name of a runner that has gone, once its attachment is no more.
+    on_detach: Arc<std::sync::OnceLock<Detached>>,
 }
+
+/// What is done when a runner has gone.
+pub type Detached = Arc<dyn Fn(&str) + Send + Sync>;
 
 struct Entry {
     /// The root of the run's stream whose runner this is: what a command of the daemon names.
@@ -44,6 +49,7 @@ impl Default for Attached {
             held: Arc::default(),
             count: Arc::default(),
             changes: Arc::new(tokio::sync::watch::channel(0).0),
+            on_detach: Arc::default(),
         }
     }
 }
@@ -71,6 +77,11 @@ impl Attached {
                 return 0;
             }
         }
+    }
+
+    /// What is done when a runner has gone: set once.
+    pub fn on_detach(&self, then: Detached) {
+        let _ = self.on_detach.set(then);
     }
 
     /// The channel to the runner that serves the run whose stream has `root`, if it is attached now.
@@ -148,6 +159,9 @@ impl Attached {
                 held.remove(&worker);
                 drop(held);
                 me.changes.send_modify(|n| *n += 1);
+                if let Some(then) = me.on_detach.get() {
+                    then(&worker);
+                }
             }
         });
         outbound.map(Ok)

@@ -33,9 +33,7 @@ use session_app::default_stop_to_run::DefaultStopToRun;
 use session_app::default_to_run::DefaultToRun;
 use session_app::{Making, Refused, RunKeys, StartMaking, TakesBack};
 use words_v2::domain::{Kind, Message, Opening, Setup, StartWhy, Urgency};
-use worker_ports::{
-    CallId, OpenSession, RunDoor as _, SessionKeeper, SessionOpened, SessionRefusal, SessionRow,
-};
+use worker_ports::{CallId, OpenSession, SessionKeeper, SessionOpened, SessionRefusal, SessionRow};
 
 use session_views::Views;
 
@@ -81,6 +79,7 @@ pub struct NewCore {
     stop: Option<StopHandle>,
     clock_task: Option<tokio::task::JoinHandle<()>>,
     making: Arc<dyn Making>,
+    clock: Arc<dyn worker_ports::Clock>,
 }
 
 /// The session of a one-off request is named by its call, and its one run by the session's name [inferred]. A dot in the call is
@@ -95,6 +94,9 @@ impl NewCore {
         reason = "the daemon's composition: the one place that opens the store and hosts the application"
     )]
     pub async fn start(settings: NewCoreSettings) -> Result<NewCore, Failure> {
+        // The clock of the alarms and of the person's request is the machine's, moved as the clock given is moved.
+        let clock_of: Arc<dyn worker_ports::Clock> =
+            Arc::new(Anchored::on(Arc::clone(&settings.clock)));
         let keys = Arc::new(RunDoorKeys::new(
             Arc::clone(&settings.fs),
             settings.doors,
@@ -110,6 +112,8 @@ impl NewCore {
             SqlitePool::connect_with(SqliteConnectOptions::new().filename(&settings.file)).await?;
         let views = Views::create(pool.clone()).await?;
         let attached = Attached::new();
+        // A key of a run that has ended goes when its runner has gone: what it still delivers is let through.
+        keys.attached_to(&attached);
         let (registry, alarms) = registry_of(
             &keys,
             &attached,
@@ -136,7 +140,7 @@ impl NewCore {
         let (stop_all, stopped) = stop();
         let clock = alarms.clock(
             SchedulerAggregateClient::new(Arc::clone(&app)),
-            crate::ClockTime::new(settings.clock),
+            crate::ClockTime::new(Arc::clone(&clock_of)),
         );
         let clock_task = tokio::spawn(clock.run(stopped, |e| {
             eprintln!("session alarm clock: {e}");
@@ -181,12 +185,14 @@ impl NewCore {
             stop: Some(stop_all),
             clock_task: Some(clock_task),
             making: settings.making,
+            clock: clock_of,
         })
     }
 
     /// What the person's door asks of it.
     pub fn keeper(&self) -> Arc<dyn SessionKeeper> {
         Arc::new(Keeper {
+            clock: Arc::clone(&self.clock),
             views: self.views.clone(),
             app: Arc::clone(&self.app),
             keys: Arc::clone(&self.keys),
@@ -285,6 +291,7 @@ impl runner_wire::DaemonAnswers for NoQuestions {
 }
 
 struct Keeper {
+    clock: Arc<dyn worker_ports::Clock>,
     views: Views,
     app: Arc<Shop>,
     keys: Arc<RunDoorKeys>,
@@ -328,11 +335,9 @@ fn opening(session: &str, asked: &OpenSession, directory: &str) -> Opening {
     }
 }
 
-/// The moment of the person's request, on the machine's clock: the daemon's door is the edge, where a clock may be read.
-fn now() -> Timestamp {
-    let since = SystemTime::now()
-        .duration_since(SystemTime::UNIX_EPOCH)
-        .unwrap_or_default();
+/// The moment of the person's request, on ctxloom's clock (the machine's, and a test's own where a test moves it): the daemon's door is the edge, where a clock may be read.
+fn now(clock: &dyn worker_ports::Clock) -> Timestamp {
+    let since = clock.now().since_epoch();
     Timestamp::UNIX_EPOCH
         .checked_add(since)
         .unwrap_or(Timestamp::UNIX_EPOCH)
@@ -442,7 +447,7 @@ impl SessionKeeper for Keeper {
                     text: asked.text,
                     urgency: Urgency::Wake,
                     from: "you".to_owned(),
-                    accepted: now(),
+                    accepted: now(self.clock.as_ref()),
                     may_wake: true,
                 }])
                 .yes(false)
@@ -471,11 +476,11 @@ struct Ended(Arc<RunDoorKeys>);
 
 impl TakesBack for Ended {
     fn take_back(&self, run: &str) {
-        self.0.revoke(run);
+        self.0.ended(run);
     }
 
     fn take_back_session(&self, session: &str) {
-        self.0.revoke_session(session);
+        self.0.session_ended(session);
     }
 }
 
@@ -509,10 +514,7 @@ async fn registry_of(
     session::register_session(&mut registry, DefaultSession::default)?;
     session_app::register_to_run(&mut registry, DefaultToRun)?;
     session_app::register_stop_to_run(&mut registry, DefaultStopToRun)?;
-    session_alarms::register_session_alarms(
-        &mut registry,
-        session_alarms::default_session_alarms::DefaultSessionAlarms,
-    )?;
+    session_alarms::register_alarms(&mut registry, session_alarms::default_alarms::DefaultAlarms)?;
     session_app::register_runner_processes(
         &mut registry,
         DefaultRunnerProcesses {
@@ -560,3 +562,49 @@ impl Making for Staged {
         self.inner.admit(wanted)
     }
 }
+
+/// ctxloom's clock as the new core reads it: starting from the machine's own time, and moving as the clock given moves. The events of the
+/// new core are stamped by the machine (angzarr's own time), and the alarms that follow from them are waited on this clock: a test's clock,
+/// which stands at another day, must not make every alarm due at once. A clock that is the machine's own is read as it is.
+pub struct Anchored {
+    clock: Arc<dyn worker_ports::Clock>,
+    /// The machine's time and the clock's, read together once.
+    base: (Duration, worker_rules::At),
+}
+
+impl Anchored {
+    pub fn on(clock: Arc<dyn worker_ports::Clock>) -> Anchored {
+        let machine = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .unwrap_or_default();
+        let base = (machine, clock.now());
+        Anchored { clock, base }
+    }
+
+    /// The clock's own moment of the time `at` on this clock.
+    fn of(&self, at: worker_rules::At) -> worker_rules::At {
+        let (machine, start) = self.base;
+        let since = at.since_epoch().saturating_sub(machine);
+        start.checked_add(since).unwrap_or(start)
+    }
+}
+
+impl worker_ports::Clock for Anchored {
+    fn now(&self) -> worker_rules::At {
+        let (machine, start) = self.base;
+        let moved = self
+            .clock
+            .now()
+            .since_epoch()
+            .saturating_sub(start.since_epoch());
+        worker_rules::At::from_unix(machine + moved)
+    }
+
+    fn sleep_until(&self, at: worker_rules::At) -> BoxFuture<'_, ()> {
+        self.clock.sleep_until(self.of(at))
+    }
+}
+
+#[cfg(test)]
+#[path = "anchored.test.rs"]
+mod anchored_tests;

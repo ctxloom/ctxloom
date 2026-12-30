@@ -142,6 +142,13 @@ pub enum CliError {
     OneOffFailed {
         why: String,
     },
+    /// The start of a one-off request was refused when it was made, after the session was opened: what the daemon says of why, what
+    /// it is about, and what to do.
+    StartRefused {
+        why: String,
+        detail: String,
+        advice: String,
+    },
     /// A one-off request was ended by a signal that ended this program (Ctrl-C, a closed terminal).
     Interrupted {
         signal: i32,
@@ -230,6 +237,7 @@ impl Diagnostic for CliError {
             Self::UsageLimit { .. } => code!("usage-limit"),
             Self::AskUnanswered { .. } => code!("ask-unanswered"),
             Self::OneOffFailed { .. } => code!("one-off-failed"),
+            Self::StartRefused { .. } => code!("start-refused"),
             Self::Interrupted { .. } => code!("interrupted"),
             Self::NoWorkerGiven => code!("no-worker-given"),
             Self::StdinUnreadable { .. } => code!("stdin-unreadable"),
@@ -317,6 +325,11 @@ impl Diagnostic for CliError {
                 vec![s("ask", ask), s("tool", tool), s("input", input)]
             }
             Self::OneOffFailed { why } => vec![s("why", why)],
+            Self::StartRefused {
+                why,
+                detail,
+                advice,
+            } => vec![s("why", why), s("detail", detail), s("advice", advice)],
             Self::Interrupted { signal } => vec![("signal", Arg::Int(i64::from(*signal)))],
             Self::StdinUnreadable { ext_err_txt } => vec![s("ext_err_txt", ext_err_txt)],
             Self::UnknownRefusal { reason } => vec![("reason", Arg::Int(i64::from(*reason)))],

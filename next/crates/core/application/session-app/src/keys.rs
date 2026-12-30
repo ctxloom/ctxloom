@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 /// What takes back the key with which a runner attached, and the file that holds it. Asked twice, it does nothing the second time.
 pub trait TakesBack: Send + Sync {
+    /// The run has ended: its key names it still, for what its runner has to deliver, and goes when the runner has.
     fn take_back(&self, run: &str);
     /// Every run of the session has its key taken back.
     fn take_back_session(&self, session: &str);

@@ -49,6 +49,10 @@ impl Gate for SessionGate {
             // A key that names no session is one of the old core: it speaks to no session.
             .filter(|caller| !caller.session.is_empty());
         Box::pin(std::future::ready(match caller {
+            // A run whose end is on record takes no new fact for its session: what it still delivers goes to the projectors.
+            Some(caller) if self.0.is_ended(&caller.run) => {
+                Ok(Principal::new(caller, Allowlist::none()))
+            }
             Some(caller) => Ok(Principal::new(
                 caller,
                 reported().into_iter().fold(Allowlist::none(), |list, url| {

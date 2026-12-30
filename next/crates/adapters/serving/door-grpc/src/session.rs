@@ -82,6 +82,17 @@ impl SessionDoor for SessionService {
         if r.call_id.is_empty() {
             return Err(BadCall::MissingCallId.into());
         }
+        // A request that cannot arrive whole is a request written wrongly: nothing is opened, and another text is the remedy.
+        if r.text.len() > door_proto::TEXT_LIMIT {
+            return Ok(Response::new(wire::OpenSessionAnswer {
+                answer: Some(Answer::Refused(wire::Refused {
+                    code: "too-large".to_owned(),
+                    role: String::new(),
+                    roles: Vec::new(),
+                    detail: format!("{} {}", r.text.len(), door_proto::TEXT_LIMIT),
+                })),
+            }));
+        }
         let asked = OpenSession {
             role: required(r.role, "role")?,
             directory: PathBuf::from(required(r.directory, "directory")?),

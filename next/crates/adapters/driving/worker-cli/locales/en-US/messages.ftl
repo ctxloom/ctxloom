@@ -30,6 +30,7 @@ worker-cli-no-text = "ctxloom worker send" has no text to send. Write the text a
 worker-cli-no-request = "ctxloom run --one-shot" has no request to run. Write the text after --one-shot, or write - and give it on standard input.
 worker-cli-usage-limit = the provider's usage limit is reached, and { $lifts }. Nothing was waited for, and nothing goes on for this request: ask again later.
 worker-cli-ask-unanswered = nobody answered the ask { $ask } in time, so the request ended. Its agent asked to run { $tool } with { $input }; the tool was not run.
+worker-cli-start-refused = the request was not started: { $why }{ $detail }. { $advice }
 worker-cli-one-off-failed = the request ended without an answer: { $why }.
 worker-cli-interrupted = the request was ended by signal { $signal }, and its agent with it. The run is on record.
 worker-cli-no-worker-given = "ctxloom worker transcript" needs the name of a worker: "ctxloom worker transcript show NAME" prints what it did, "ctxloom worker transcript watch NAME" follows it.

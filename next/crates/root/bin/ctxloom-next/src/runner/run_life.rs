@@ -79,8 +79,6 @@ pub struct Params {
     pub record: PathBuf,
     /// The project's directory, where the agent works.
     pub directory: PathBuf,
-    /// Whether the person has agreed to the project. [inferred] The launch does not say yet, so the daemon's half does.
-    pub trusted: bool,
     /// Where the user's layer of the library is, when it is not the default one. [inferred] The launch does not say; the daemon's half does.
     pub library_home: String,
     /// How long an ask waits for the person: [`ASK_WAIT`].
@@ -96,7 +94,6 @@ impl Params {
             session: session.to_owned(),
             record,
             directory,
-            trusted: false,
             library_home: String::new(),
             ask_wait: ASK_WAIT,
             tell_within: TELL_WITHIN,
@@ -114,13 +111,6 @@ impl Params {
     #[must_use]
     pub fn telling_within(mut self, within: Duration) -> Params {
         self.tell_within = within;
-        self
-    }
-
-    /// The person has agreed to the project.
-    #[must_use]
-    pub fn trusting(mut self, trusted: bool) -> Params {
-        self.trusted = trusted;
         self
     }
 }
@@ -150,6 +140,9 @@ pub struct Done {
     pub reasons: Vec<String>,
     /// The signal that ended this process's wait, and with it the request.
     pub signalled: Option<i32>,
+    /// Whether the daemon took all that the run had to tell it, in the time that was given: a daemon that is away does not hold the
+    /// request, and what is left stays in the run's own store.
+    pub told: bool,
 }
 
 impl Done {
@@ -336,7 +329,6 @@ impl<S: Served> Served for ActsOnStop<S> {
 struct Reader {
     fs: Arc<dyn file_system::Fs>,
     places: (PathBuf, Option<PathBuf>, PathBuf),
-    trusted: bool,
     brought: Arc<OnceLock<Brought>>,
 }
 
@@ -344,7 +336,7 @@ impl Reading for Reader {
     fn differs(&self, launch: &Launch) -> Vec<String> {
         let (home, user_home, temp) = self.places.clone();
         let libraries = crate::library::Libraries::new(Arc::clone(&self.fs), home, user_home, temp);
-        let brought = Brought::of_launch(libraries, launch, self.trusted);
+        let brought = Brought::of_launch(libraries, launch);
         let differs = match brought.check() {
             Some(Check::Same) => Vec::new(),
             Some(Check::Changed(changes)) => changes,
@@ -597,7 +589,6 @@ async fn assemble(
     let reader = Reader {
         fs,
         places: crate::real::library_places(host.env, &params.library_home),
-        trusted: params.trusted,
         brought,
     };
     let driving = Arc::new(
@@ -611,7 +602,6 @@ async fn assemble(
                 door: address,
                 grace: GRACE,
                 ask_wait: params.ask_wait,
-                trusted: params.trusted,
             },
             runtime,
         )
@@ -670,7 +660,7 @@ fn stop_on_signals(
 pub async fn serve(
     params: Params,
     host: Host<'_>,
-    refused: BoxFuture<'static, StartRefused>,
+    refused: BoxFuture<'_, StartRefused>,
 ) -> Result<Done, Failure> {
     let fs = Arc::clone(&host.fs);
     let worker = WorkerName::from(params.session.as_str());
@@ -745,9 +735,12 @@ pub async fn serve(
     let (events, start_refused) = until_over(&opened, &params.run, &facts, refused).await?;
 
     // What the run has to tell the daemon is told, for a bound.
-    if start_refused.is_none() {
-        let _ = tokio::time::timeout(params.tell_within, opened.app.quiet()).await;
-    }
+    let told = match start_refused {
+        Some(_) => true,
+        None => tokio::time::timeout(params.tell_within, opened.app.quiet())
+            .await
+            .is_ok(),
+    };
     let _ = over_tx.send(true);
     facts.close();
     signals.abort();
@@ -770,6 +763,7 @@ pub async fn serve(
         refused: start_refused,
         reasons: facts.reasons(),
         signalled,
+        told,
     })
 }
 
@@ -779,7 +773,7 @@ async fn until_over(
     opened: &Opened,
     run: &str,
     facts: &Arc<Facts>,
-    refused: BoxFuture<'static, StartRefused>,
+    refused: BoxFuture<'_, StartRefused>,
 ) -> Result<(Vec<RunEvent>, Option<StartRefused>), Failure> {
     let mut changed = facts.changed();
     let mut refused = refused;

@@ -7,6 +7,7 @@ mod guidance;
 mod life;
 mod notices;
 mod one_off;
+pub mod one_off_end;
 #[allow(
     dead_code,
     reason = "the daemon's half of a one-off request calls `serve`; nothing in this program does yet"
@@ -29,7 +30,7 @@ pub use one_off::end_of;
     unused_imports,
     reason = "the daemon's half of a one-off request calls `serve`; nothing in this program does yet"
 )]
-pub use run_life::{serve, Done, Params, Unanswered, ASK_WAIT};
+pub use run_life::{serve, Done, Params, StartRefused, Unanswered, ASK_WAIT};
 
 use std::collections::BTreeMap;
 

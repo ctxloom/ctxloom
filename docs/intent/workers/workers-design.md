@@ -81,28 +81,37 @@ An agent's tool speaks only to its own worker, which alone knows whom that agent
 | the alarm `close` | angzarr's scheduler | | CloseFailed, naming the children still open; nothing if it is closed |
 
 ### Events
-| Event | Says | Who acts on it |
+| Event | Carries | What the fold does with it | Who acts on it |
+|---|---|---|---|
+
+| **WorkerOpened** | name, kind, role, orchestrator, project, title; the folder, or that a worktree is wanted and from which commit | sets them, once and for good | `worktrees` |
+| **TreeMade** | folder, branch, first commit, what was left out | keeps folder and branch | |
+| **TreeRefused** | why; for the policy: name, orchestrator | no session is wanted; messages are held | its orchestrator; inbox |
+| **SessionWanted** | number, the messages held, with text, whether stopped; for the session, which knows nothing yet: kind, role, orchestrator, project, folder, branch, and for the first one the title | the present session is this one; holds no message any more | session |
+| **MessageAccepted** | id, text, urgency, sender; the session it goes to, or none | with none: holds it. The first sender that is no relative is kept | session |
+| **MessageForwarded** | the same, for a message that a session returned | with none: holds it | session |
+| **MessageRefused** | id, sender, why | | the sender's worker; inbox |
+| **StopWished** | session or none, until when | stopped, until a message that may wake it | session |
+| **ClearWished** | session, who asked | the next session is awaited: messages are held | session |
+| **CloseAsked** | who asked, the children to be closed, until when | closing; waits for those children | those children; alarm `close` |
+| **CloseFailed** | the children still open | no longer closing | |
+| **SessionEndWished** | session, until when | waits for the session only | session |
+| **SessionOver** | how it ended | no present session | |
+| **WorkerGivenUp**, **WorkerNotStarted** | why; for the policy: name, orchestrator | | its orchestrator |
+| **WorkerClosed** | for policy and reactor: name, orchestrator, folder, branch | closed: every later command is refused | `worktrees`; its orchestrator |
+| **TreeEnded** | how, what keeps the folder, why | the folder is gone, or stays | |
+| **MessageSent** | to whom, id, text, urgency; for the policy: its own name | | the other worker |
+| **ChildWanted** | what OpenWorker carries | adds a child | the child's worker |
+| **ChildStopAsked**, **ChildClearAsked**, **ChildCloseAsked** | child, until when; for the policy: its own name | | the child's worker |
+| **ChildNotStarted**, **ChildClosed** | child, why or what became of its folder | takes the child off; a close waits for one less | |
+| **ChildGivenUp** | child, why | the child stays | |
+| **OrderRefused** | to whom, what was asked, why | | |
+
+### What is folded into lists
+| Projection | Folds | Shows |
 |---|---|---|
-| **WorkerOpened** | name, kind, role, orchestrator, project, title, the worktree that is wanted or the folder | `worktrees` |
-| **TreeMade** | folder, branch, first commit, what was left out | |
-| **TreeRefused** | name, orchestrator, why | its orchestrator; inbox |
-| **SessionWanted** | the number, and all that OpenSession carries: kind, role, orchestrator, project, folder, title, the messages with text, whether stopped | session |
-| **MessageAccepted** | id, text, urgency, who sent it; the session it goes to, or none while one is awaited | session |
-| **MessageForwarded** | the same, for a message that a session had returned | session |
-| **MessageRefused** | the message, who sent it, why | the sender's worker; inbox |
-| **StopWished** | session or none, who asked, until when | session |
-| **ClearWished** | session, who asked. Until the next session is wanted, new messages are held here | session |
-| **CloseAsked** | who asked, the children to be closed, until when | those children; alarm `close` |
-| **CloseFailed** | which children are still open. The worker stays | alarm; the person's answer |
-| **SessionEndWished** | session, until when: no child is open any more | session |
-| **SessionOver** | the number, how it ended | |
-| **WorkerGivenUp**, **WorkerNotStarted** | name, orchestrator, why | its orchestrator |
-| **WorkerClosed** | name, orchestrator, folder and branch | `worktrees`; its orchestrator |
-| **TreeEnded** | how, folder, what keeps it, why | |
-| **MessageSent** | from whom, to whom, id, text, urgency | the other worker |
-| **ChildWanted** | all that OpenWorker carries | the child's worker |
-| **ChildStopAsked**, **ChildClearAsked**, **ChildCloseAsked** | the child, who asks, until when | the child's worker |
-| **ChildNotStarted**, **ChildGivenUp**, **ChildClosed**, **OrderRefused** | child or whom, why | |
+| `worker-list` | openings, worktrees, SessionWanted, SessionOver, closings, children | who there is, whose child, in which folder, and which session is the present one |
+| `inbox` (one with the session's) | TreeRefused, MessageRefused | what needs the person |
 
 ### What goes out to another domain, or to another worker
 Each row is a policy of the daemon that follows `worker`. It sees the event alone.

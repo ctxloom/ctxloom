@@ -149,6 +149,16 @@ aggregate with `worker` is how it was built first, without having been decided: 
 
 Every command, fact and event, with what it carries and which one it becomes elsewhere, stands in the design of its domain: [`worker`](intent/workers/workers-design.md), [`session`](intent/sessions/sessions-design.md), [`run`](intent/runs/runs-design.md), [`library-changes`](intent/library/library-design.md). A crossing is written down once, with the domain that sends.
 
+**An event says what is new, and time does the rest.** What is true now is the fold of all events of a stream: an aggregate folds them into what it decides from, a projection into what it shows. So for each field of an event one question is asked: *who could not know this otherwise?*
+
+1. **What changed** is in it, and nothing that the fold of its own stream holds already: no count of tries, no role again, no state as a whole.
+2. **What a policy or a reactor needs to act** is in it too, because it sees this one event and no fold. Such a field is there for a named reader, and the design says so ("for the policy").
+3. **The stream, the order and the time of recording** come with every event and are not written into it. A time of its own stands only where something is told later than it happened.
+4. **A stream that begins** is told once, in its first event, what it needs for its whole life. So the first events are large and the later ones small.
+5. **A judgement is recorded, not worked out again** in the fold (why a run ended, which messages are owed again), so that a later version of ctxloom does not see the past differently.
+
+The launch is the one event that is large each time: it opens a run, which can know nothing from before.
+
 **There is no process manager.** angzarr has no kind of its own for one: what joins several streams is an aggregate that is told by policies, records how far the whole has got, and is followed by a policy that sends what comes next. Two of ours do that beside their own work: a session joins the start (wanted, put together, runner
 connected, begun), and a worker that closes joins the closing of its children. A policy that remembered something between two events would be a second record that a crash loses.
 

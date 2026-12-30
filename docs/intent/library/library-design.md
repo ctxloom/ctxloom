@@ -118,10 +118,10 @@ What changed in a library, one stream for each library (its `.ctxloom` folder). 
 | **RecordChange** | the command of ctxloom that made the change | the change's id; each file with its id before and after | ChangeRecorded, by ctxloom |
 | **ObserveLibrary** | a command that looks at the library | all files with their content ids | ChangeRecorded, by somebody else, if anything differs |
 
-| Event | Says | Who acts on it |
-|---|---|---|
-| **LibraryBaselined** | all files with their ids | |
-| **ChangeRecorded** | the change, by whom, each file with its id before and after; never a text | |
+| Event | Carries | What the fold does with it | Who acts on it |
+|---|---|---|---|
+| **LibraryBaselined** | all files with their ids, once | sets them | |
+| **ChangeRecorded** | the change's id, by whom; only the files that changed, each with its id before and after; never a text | replaces the ids of those files | |
 
 **Nothing goes out to another domain and nothing comes in from one.** It has no policy and no reactor.
 

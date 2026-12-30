@@ -39,7 +39,7 @@ Whether a run is wanted now, and what it is given; what is still owed to the age
 
 | Command | From | Carries | Records | Refused as |
 |---|---|---|---|---|
-| **OpenSession** | worker (policy); the person's door for a one-off request | session, worker or none, kind, role, orchestrator, project, folder and branch, title, messages, whether it is stopped | SessionOpened, MessageTaken*, TitleWanted?, StartWanted? If the session is open already: only the messages that it lacks | |
+| **OpenSession** | worker (policy); the person's door for a one-off request | session, worker or none, kind, role, orchestrator, project, folder and branch, title, messages, whether it is stopped | SessionOpened, TitleSet?, SessionStopped?, MessageTaken*, TitleWanted?, StartWanted? If the session is open already: only the messages that it lacks | |
 | **TakeMessage** | worker (policy) | the message: id, text, urgency, who sent it | MessageTaken, TitleWanted?, StartWanted? | SessionIsOver, TooMuchWaiting |
 | **ResumeSession** | the person's door | who asks | StartWanted | InUse (since when, how started), SessionIsOver |
 | **StopSession** | worker (policy) | who asks, until when it may take | SessionStopped, StopWanted? | SessionIsOver |
@@ -73,45 +73,64 @@ Whether a run is wanted now, and what it is given; what is still owed to the age
 
 ## Events
 
-| Event | Says | Who acts on it |
-|---|---|---|
-| **SessionOpened** | what OpenSession carried, without the messages | |
-| **MessageTaken** | the message with its text; the run that lives, or none | run |
-| **StartWanted** | run, why, what the reactor needs to judge: role, project, folder, what the session was opened with | `start-maker` |
-| **StartReady** | **everything for the launch**, below; until when the runner has to connect | `runner-processes` for a child; run; alarm `start` |
-| **StartRefused** | run, why, what to do | worker; inbox |
-| **RunnerStarted** | run, process | |
-| **StartOverdue** | run, process if known: nobody connected | `runner-processes` |
-| **RunnerConnected** | run, process, protocol, when | |
-| **RunTakenOver** | run, the program's id: a run that a typed clear began lives in this session | |
-| **AgentStarted** | run, the program's id, process | |
-| **TurnDone** | run, turn, messages, how, text, when. These messages are no longer owed | |
-| **MessageNotGiven** | message, why: the agent's program refused it, and it is no longer owed | inbox |
-| **LimitWaiting** | run, until when | |
-| **SessionStopped** | who asked. Cancels what is due, and starts nothing | alarms |
-| **StopWanted** | run, who asked, until when | run; alarm `stop` |
-| **StopTaken** | run, when. The person's stop is answered now | |
-| **StopOverdue** | run, process | `runner-processes` |
-| **ClearWanted** | run, who asked | run |
-| **ClearTaken** | run, when. The person's clear is answered now | |
-| **EndWanted** | the session ends with its run | |
-| **RunnerLost** | run, which try | `runner-processes`: a runner for what was not told |
-| **RunDamaged** | run, what cannot be read | inbox |
-| **RunEnded** | run, how, code or signal, cause, when | alarms |
-| **MessagesOwedAgain** | which messages the next run is given, and which of them were given before or were cut. Recorded, so that a later version does not work it out differently | |
-| **RestartDue**, **GiveUpDue** | when, how many tries | alarms `restart`, `give-up` |
-| **SessionGivenUp** | after how long, how many tries, the last cause | worker; inbox |
-| **SessionEnded** | how (cleared, cleared by typing, closed), the messages still owed, whether it was stopped | worker |
-| **AskRaised** | run, call, tool, input, options, when, until when | inbox |
-| **AskAnswered** | run, call, option, who, when | run |
-| **AskEnded** | run, call, how, option, when | |
-| **TitleWanted** | which try, the text to make it of | `runner-processes` |
-| **TitleCalled** | which try; recorded before the model is asked, so that it is not asked twice | |
-| **TitleRetryDue** | which try, when | alarm `title` |
-| **TitleSet**, **TitleFailed** | the title and whether by hand; why | |
-| **EntryDismissed** | the entry, when | |
+| Event | Carries | What the fold does with it | Who acts on it |
+|---|---|---|---|
+
+| **SessionOpened** | worker or none, kind, role, orchestrator, project, folder, branch | sets them, once and for good | |
+| **MessageTaken** | id, text, urgency, sender; the run that lives, or none (for the policy) | adds an owed message | run |
+| **StartWanted** | run, why; for the reactor: role, project, folder, and from the second start on the program, model, effort and permissions of the first | phase "making"; clears what was due | `start-maker` |
+| **StartReady** | run, the launch (below), until when the runner has to connect | phase "ready"; keeps program, model, effort and permissions from the first one; **not** the text | `runner-processes` for a child; run; alarm `start` |
+| **StartRefused** | why, what to do | no start; messages stay owed | worker; inbox |
+| **RunnerStarted** | process | keeps the process | |
+| **StartOverdue** | process, if known | phase "ending" | `runner-processes` |
+| **RunnerConnected** | process, protocol | phase "live" | |
+| **RunTakenOver** | run, the program's id | phase "live" with that run and id | |
+| **AgentStarted** | the program's id | keeps the id, to go on with | |
+| **TurnDone** | turn, ids of the messages it answers, how, text, when it ended | takes those messages off; sets the crashes in a row to none; keeps the turn's number; **not** the text | |
+| **MessageNotGiven** | id, why | takes that message off | inbox |
+| **LimitWaiting** | until when | "waiting for a limit", until the next turn | |
+| **SessionStopped** | who asked | stopped; clears what was due | alarms |
+| **StopWanted** | run, until when | a stop is waited for | run; alarm `stop` |
+| **StopTaken** | nothing | the stop was taken | |
+| **StopOverdue** | run, process | phase "ending" | `runner-processes` |
+| **ClearWanted** | run, who asked | a clear is waited for | run |
+| **ClearTaken** | nothing | the clear was taken | |
+| **EndWanted** | nothing | ends with its run | |
+| **RunnerLost** | run, which try | phase "settling" | `runner-processes`: a runner for what was not told |
+| **RunDamaged** | what cannot be read | | inbox |
+| **RunEnded** | how, code or signal, the cause as judged, when it ended | no run; a crash counts one more, and the first one of a row keeps its time | alarms |
+| **MessagesOwedAgain** | ids: given before, cut | marks them so; their text is there since MessageTaken | |
+| **RestartDue** | when | due then | alarm `restart` |
+| **GiveUpDue** | when; once, at the first crash of a row | the end of trying | alarm `give-up` |
+| **SessionGivenUp** | for the message to the orchestrator: since when, how many tries, the last cause | given up; nothing is due | worker; inbox |
+| **SessionEnded** | how; for the worker: the messages still owed, with text, and whether it was stopped | over: every later command is refused | worker |
+| **AskRaised** | call, tool, input, options, when, until when | an open ask, without its input | inbox |
+| **AskAnswered** | run, call, option, who | answered, not yet confirmed | run |
+| **AskEnded** | call, how, option | takes the ask off | |
+| **TitleWanted** | which try, the text to make it of | a title is wanted | `runner-processes` |
+| **TitleCalled** | which try | asked; the model is not asked again for this try | |
+| **TitleRetryDue** | when | due then | alarm `title` |
+| **TitleSet** | title, whether by hand | keeps both | |
+| **TitleFailed** | why | no title is wanted any more | |
+| **EntryDismissed** | the entry | | |
+
+### The fold, step by step
+A child is written to, its agent crashes once, and goes on. Each event says only what is new; the right side is what has added up.
+
+| Recorded | Owed | Run | Crashes in a row | Due |
+|---|---|---|---|---|
+| SessionOpened, MessageTaken m1, StartWanted `.1` | m1 | `.1` making | 0 | |
+| StartReady, RunnerStarted, RunnerConnected, AgentStarted | m1 | `.1` live | 0 | |
+| RunnerLost, RunEnded, MessagesOwedAgain m1, RestartDue, GiveUpDue | m1, given before | none | 1 | restart, give up |
+| StartWanted `.2` | m1, given before | `.2` making | 1 | give up |
+| StartReady, RunnerConnected, AgentStarted | m1, given before | `.2` live | 1 | give up |
+| TurnDone m1 | none | `.2` live | 0 | |
+
+So RestartDue does not count tries, TurnDone does not name its run, and AgentStarted does not repeat the role: whoever folds the stream has them.
 
 ### What StartReady holds
+The one large event, and on purpose: it is the launch itself, and the run that is to begin has no earlier event to know anything from.
+
 | | From |
 |---|---|
 | run, why, kind, worker, orchestrator, role, project, folder | the session |
@@ -122,6 +141,13 @@ Whether a run is wanted now, and what it is given; what is still owed to the age
 | servers and companions by name and content id only | `start-maker` |
 
 An entry of a server can hold a secret, so no event holds one: the runner reads it from the files and compares it by its id. What companions bring, the runner asks them for.
+
+## What is folded into lists
+| Projection | Folds | Shows |
+|---|---|---|
+| `session-list` | openings, starts, connections, ends, stops, dues, limits, titles | what a session does now; the command that lists workers joins it with `worker-list` by the present session's name |
+| `transcript` | MessageTaken, TurnDone, RunEnded, SessionEnded | what was said, in order of when it happened |
+| `inbox` | StartRefused, MessageNotGiven, RunDamaged, SessionGivenUp, AskRaised, AskEnded, EntryDismissed; TurnDone and StartReady, which settle an older entry | what needs the person |
 
 ## What goes out to another domain
 Each row is a policy of the daemon that follows `session`. It sees the event alone.

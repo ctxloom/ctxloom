@@ -30,6 +30,8 @@ pub enum AppError {
     },
     /// There is no image of ctxloom's to make the box of the check from.
     NoImage { runtime: String },
+    /// The proxy's box did not say that it was ready: `last` is the last of what it said.
+    WayDidNotStart { proxy: String, last: String },
 }
 
 impl fmt::Display for AppError {
@@ -46,6 +48,7 @@ impl Diagnostic for AppError {
             AppError::RuntimeNotInstalled { .. } => code!("runtime-not-installed"),
             AppError::ProgramDoesNotRun { .. } => code!("program-does-not-run"),
             AppError::NoImage { .. } => code!("no-image"),
+            AppError::WayDidNotStart { .. } => code!("way-did-not-start"),
         }
     }
 
@@ -62,6 +65,10 @@ impl Diagnostic for AppError {
                 ("program", program.as_str().into()),
                 ("image", image.as_str().into()),
                 ("why", why.as_str().into()),
+            ],
+            AppError::WayDidNotStart { proxy, last } => vec![
+                ("proxy", proxy.as_str().into()),
+                ("last", last.as_str().into()),
             ],
         }
     }
@@ -80,6 +87,10 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         }),
         Box::new(AppError::NoImage {
             runtime: "podman".into(),
+        }),
+        Box::new(AppError::WayDidNotStart {
+            proxy: "smokescreen".into(),
+            last: "bind: cannot assign requested address".into(),
         }),
     ]
 }

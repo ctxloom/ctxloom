@@ -163,3 +163,37 @@ fn a_proxys_first_line_says_what_came_of_a_request() {
     assert_eq!(answer(""), Answer::Failed);
     assert_eq!(answer("nonsense"), Answer::Failed);
 }
+
+#[test]
+fn each_name_of_the_machine_is_an_attempt_through_the_way_out() {
+    let attempts = proxied_attempts(&["127.0.0.1".to_owned(), "localhost".to_owned()]);
+    assert_eq!(attempts.len(), 2);
+    assert!(attempts.iter().all(|a| a.kind == AttemptKind::ProxiedName));
+    assert_eq!(attempts[1].target, Target::Name("localhost".to_owned()));
+    assert_eq!(
+        attempts[1].said(),
+        "a name of the machine, asked of the way out (localhost)"
+    );
+}
+
+#[test]
+fn the_command_asks_the_proxy_for_each_name_and_says_a_word_only_where_a_tunnel_opens() {
+    let attempts = proxied_attempts(&["81.2.69.142".to_owned(), "[::1]".to_owned()]);
+    let command = proxied_command("p", &attempts, ip("10.231.7.18"), 4750, 4242);
+    assert_eq!(command[..2], ["bash", "-c"]);
+    let script = &command[2];
+    assert!(script.contains("/dev/tcp/10.231.7.18/4750"), "{script}");
+    assert!(script.contains("CONNECT %s:4242 HTTP/1.1"), "{script}");
+    assert!(script.contains("( ask 0 '81.2.69.142' )"), "{script}");
+    assert!(script.contains("( ask 1 '[::1]' )"), "{script}");
+    // The word, with the attempt's number, goes only through an opened tunnel.
+    assert!(script.contains("*' 200'*) echo \"p$1\" >&3"), "{script}");
+    assert!(script.ends_with("wait; true"));
+}
+
+#[test]
+fn many_names_are_asked_a_few_at_a_time() {
+    let names: Vec<String> = (0..45).map(|n| format!("h{n}")).collect();
+    let script = proxied_command("p", &proxied_attempts(&names), ip("10.0.0.2"), 1, 2).remove(2);
+    assert_eq!(script.matches("wait;").count(), 3, "{script}");
+}

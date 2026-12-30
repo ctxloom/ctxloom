@@ -4,15 +4,17 @@ use std::collections::BTreeSet;
 use std::time::Duration;
 
 use container_ports::{
-    BoxNetwork, BoxRun, ContainerRuntime, ImageFacts, Kind, Labelled, NetworkMake, Runtime,
-    LABEL_IMAGE, LABEL_OWNER,
+    BoxNetwork, BoxRun, ContainerRuntime, ImageFacts, Kind, Labelled, NetworkMake, ProxyError,
+    Runtime, Weakening, LABEL_IMAGE, LABEL_OWNER,
 };
 use container_rules::wall;
 use container_rules::wall::Verdict;
+use container_rules::way_out;
 use container_rules::RulesError;
 use container_rules::{choose, RuntimeFacts};
 
 use crate::error::{boxed, AppError, Failure};
+use crate::way_out::{proxy_image, WayFailure, WaySpec};
 use crate::{leftovers, Containers};
 
 /// What came of one runtime.
@@ -26,10 +28,28 @@ pub enum Tried {
     NoImage,
 }
 
+/// What came of the way out of one runtime, tried from a box of the agent's image on a closed network.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WayTried {
+    /// The names of the machine were asked of the proxy, with the wall and with the private ranges allowed (where they must succeed).
+    Verdict {
+        proxy: String,
+        version: String,
+        verdict: Verdict,
+        names: usize,
+    },
+    /// The proxy cannot be used on this machine yet: unknown, or its program is not made into an image. Said, and no wall's fault.
+    NotTried(ProxyError),
+    /// The way out could not be made or tried: what failed.
+    Failed(WayFailure),
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RuntimeCheck {
     pub runtime: Runtime,
     pub tried: Tried,
+    /// The way out of this runtime; none where the wall was not tried.
+    pub way: Option<WayTried>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -47,7 +67,18 @@ impl CheckReport {
             .map(|r| &r.tried)
             .filter(|t| matches!(t, Tried::Verdict { .. }))
             .collect();
-        !tried.is_empty()
+        let way_ok = self.runtimes.iter().all(|r| {
+            matches!(
+                r.way,
+                None | Some(WayTried::NotTried(_))
+                    | Some(WayTried::Verdict {
+                        verdict: Verdict::Holds { .. },
+                        ..
+                    })
+            )
+        });
+        way_ok
+            && !tried.is_empty()
             && tried.iter().all(|t| {
                 matches!(
                     t,
@@ -97,9 +128,16 @@ impl Containers {
                     self.try_wall(&*runtime, &claim.id)?
                 }
             };
+            let way = match (&tried, choose(&[facts])) {
+                (Tried::Verdict { .. }, Ok(runtime)) => {
+                    Some(self.try_way(&*self.runtimes.open(runtime), &claim.id))
+                }
+                _ => None,
+            };
             report.runtimes.push(RuntimeCheck {
                 runtime: facts.runtime,
                 tried,
+                way,
             });
         }
         Ok(report)
@@ -210,6 +248,85 @@ impl Containers {
             verdict: wall::judge(&attempts, &with_wall, &without_wall),
             attempts: attempts.len(),
         })
+    }
+}
+
+impl Containers {
+    /// The way out of one runtime: every name of the machine asked of the proxy from a box on the closed network, with the wall (where the
+    /// service must hear none) and with the private ranges allowed (where it must hear them), judged as the wall is.
+    fn try_way(&self, runtime: &dyn ContainerRuntime, owner: &str) -> WayTried {
+        let adapter = match self.way.proxies.pick(self.way.settings.proxy.as_deref()) {
+            Ok(adapter) => adapter,
+            Err(e) => return WayTried::NotTried(e),
+        };
+        match proxy_image(runtime, &*adapter) {
+            Ok(_) => {}
+            Err(WayFailure::Proxy(e)) => return WayTried::NotTried(e),
+            Err(e) => return WayTried::Failed(e),
+        }
+        let tried = self.try_names(runtime, owner);
+        match tried {
+            Ok((verdict, names)) => WayTried::Verdict {
+                proxy: adapter.name().to_owned(),
+                version: adapter.version().to_owned(),
+                verdict,
+                names,
+            },
+            Err(e) => WayTried::Failed(e),
+        }
+    }
+
+    fn try_names(
+        &self,
+        runtime: &dyn ContainerRuntime,
+        owner: &str,
+    ) -> Result<(Verdict, usize), WayFailure> {
+        let agent = newest_image(runtime)
+            .map_err(|_| AppError::NoImage {
+                runtime: runtime.runtime().name().to_owned(),
+            })?
+            .ok_or_else(|| AppError::NoImage {
+                runtime: runtime.runtime().name().to_owned(),
+            })?;
+        let beacon = self.beacons.start()?;
+        let machine = self.machine()?;
+        let attempts =
+            way_out::proxied_attempts(&way_out::machine_names(&machine, runtime.host_name(), None));
+        let spec = WaySpec {
+            sites: container_ports::Sites::Open,
+            host_name: true,
+        };
+        let within = BOX_START
+            + Duration::from_secs((attempts.len() as u64 / 20 + 2) * 12 + u64::from(EACH_WITHIN_S));
+        let mut heard_by = Vec::new();
+        for (weakened, prefix) in [(None, "p"), (Some(Weakening::PrivateRangesAllowed), "c")] {
+            let way = self.open_way(runtime, owner, &spec, weakened)?;
+            let ran = runtime.run_box(&BoxRun {
+                name: format!("ctxloom-next-{owner}-via-{prefix}"),
+                image: agent.id.clone(),
+                network: BoxNetwork::Closed(way.closed.clone()),
+                host_name: false,
+                command: way_out::proxied_command(
+                    prefix,
+                    &attempts,
+                    way.proxy,
+                    way.port,
+                    beacon.port(),
+                ),
+                labels: vec![(LABEL_OWNER.to_owned(), owner.to_owned())],
+                wait: within,
+            });
+            // The way goes whatever came of the box; a failure to take it away is said after.
+            let closed = self.close_way(runtime, &way);
+            ran?;
+            closed?;
+            heard_by.push(indices(&beacon.heard(), prefix));
+        }
+        let (with_wall, without_wall) = (&heard_by[0], &heard_by[1]);
+        Ok((
+            wall::judge(&attempts, with_wall, without_wall),
+            attempts.len(),
+        ))
     }
 }
 

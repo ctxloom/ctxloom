@@ -1,0 +1,504 @@
+//! The way out of a run: made in an order, refused for what is not as expected, and taken away whatever came of it.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use container_ports::fakes::{
+    FakeAddresses, FakeBeacons, FakeOwners, FakeProject, FakeRuntime, FakeRuntimes,
+};
+use container_ports::{
+    ImageFacts, Kind, ProxyError, Runtime, RuntimeError, Sites, Weakening, LABEL_OWNER,
+    LABEL_PROXY, LABEL_PROXY_SHA256,
+};
+use container_rules::way_out::Cidr;
+use container_rules::RulesError;
+
+use super::*;
+use crate::stand_in::{self, Fakes, PROGRAM_SHA};
+use crate::Containers;
+
+struct Rig {
+    runtimes: Arc<FakeRuntimes>,
+    containers: Containers,
+    fakes: Fakes,
+}
+
+fn rig() -> Rig {
+    let runtimes = Arc::new(FakeRuntimes::podman());
+    let (way, fakes) = stand_in::way();
+    let containers = Containers {
+        runtimes: runtimes.clone(),
+        owners: Arc::new(FakeOwners::default()),
+        project: Arc::new(FakeProject {
+            folder: PathBuf::from("/work/acme"),
+            devcontainer: None,
+            trusted: true,
+        }),
+        addresses: Arc::new(FakeAddresses(vec![
+            "192.168.0.7".parse().unwrap(),
+            "81.2.69.142".parse().unwrap(),
+        ])),
+        beacons: Arc::new(FakeBeacons::default()),
+        way,
+    };
+    Rig {
+        runtimes,
+        containers,
+        fakes,
+    }
+}
+
+fn podman(rig: &Rig) -> Arc<FakeRuntime> {
+    let runtime = rig.runtimes.fake(Runtime::Podman);
+    runtime.state().ready = true;
+    runtime
+}
+
+/// The proxy's image, as `container build --proxy` leaves it.
+fn the_proxy_image(runtime: &FakeRuntime, sha: &str) {
+    runtime.state().images.push(ImageFacts {
+        id: "sha256:feed".to_owned(),
+        size: 1,
+        created: "2026-12-30T00:00:00Z".to_owned(),
+        tags: vec!["ctxloom-next-proxy-stand-in:0.1".to_owned()],
+        labels: [
+            (LABEL_PROXY.to_owned(), "stand-in".to_owned()),
+            (LABEL_PROXY_SHA256.to_owned(), sha.to_owned()),
+        ]
+        .into_iter()
+        .collect(),
+    });
+}
+
+fn spec() -> WaySpec {
+    WaySpec {
+        sites: Sites::Open,
+        host_name: false,
+    }
+}
+
+fn open(rig: &Rig, runtime: &FakeRuntime) -> Result<Way, WayFailure> {
+    rig.containers.open_way(runtime, "o1", &spec(), None)
+}
+
+#[test]
+fn the_way_is_made_in_order_two_networks_the_files_then_the_proxy_which_is_waited_for() {
+    let rig = rig();
+    let runtime = podman(&rig);
+    the_proxy_image(&runtime, PROGRAM_SHA);
+    let way = open(&rig, &runtime).unwrap();
+
+    let state = runtime.state();
+    assert_eq!(
+        state.calls,
+        vec![
+            "make_network",
+            "make_network",
+            "start_service",
+            "wait_logged"
+        ]
+    );
+    let (closed, outward) = (&state.networks[0], &state.networks[1]);
+    assert_eq!(
+        (closed.name.as_str(), outward.name.as_str()),
+        ("ctxloom-next-o1-in", "ctxloom-next-o1-out")
+    );
+    assert!(
+        closed.walled && !closed.outward,
+        "the closed network has the wall's options and leads nowhere"
+    );
+    assert!(
+        outward.outward && !outward.walled,
+        "the other leads out and has no wall's option"
+    );
+    for network in [closed, outward] {
+        assert_eq!(
+            network.labels,
+            vec![(LABEL_OWNER.to_owned(), "o1".to_owned())]
+        );
+        assert!(network.subnet.is_some());
+    }
+    let (range, other) = (
+        Cidr::parse(closed.subnet.as_deref().unwrap()).unwrap(),
+        Cidr::parse(outward.subnet.as_deref().unwrap()).unwrap(),
+    );
+    assert!(!range.overlaps(&other));
+
+    let service = &state.services[0];
+    assert_eq!(service.name, "ctxloom-next-o1-proxy");
+    assert_eq!(service.image, "sha256:feed");
+    assert_eq!(
+        service.labels,
+        vec![(LABEL_OWNER.to_owned(), "o1".to_owned())]
+    );
+    // On the closed network at its address, and on the one that leads out.
+    assert_eq!(service.networks[0].name, "ctxloom-next-o1-in");
+    assert_eq!(service.networks[0].ip, Some(way.proxy));
+    assert!(range.contains(way.proxy));
+    assert_eq!(service.networks[1].name, "ctxloom-next-o1-out");
+    assert_eq!(service.networks[1].ip, None);
+    // Its files are the only thing of the machine that it sees, read-only.
+    assert_eq!(
+        service.read_only,
+        vec![(PathBuf::from("/run-files/o1/1"), "/etc/stand-in".to_owned())]
+    );
+    assert_eq!(service.command, vec!["--go"]);
+    assert_eq!(
+        (service.memory_mb, service.cpus, service.pids),
+        (256, 1, 256)
+    );
+    assert!(!service.host_name);
+    assert_eq!(way.url, format!("http://{}:4750", way.proxy));
+}
+
+#[test]
+fn the_proxy_is_told_the_ranges_to_refuse_the_sites_and_where_it_listens() {
+    let rig = rig();
+    let runtime = podman(&rig);
+    the_proxy_image(&runtime, PROGRAM_SHA);
+    let way = open(&rig, &runtime).unwrap();
+    let put = rig.fakes.files.put.lock().unwrap();
+    let text = &put[0][0].text;
+    assert!(
+        text.contains(&format!("listen {}:4750", way.proxy)),
+        "{text}"
+    );
+    // The machine's public address is refused, its private one by the proxy itself; the fixed ranges are there.
+    assert!(
+        text.contains("81.2.69.142/32") && text.contains("::/0"),
+        "{text}"
+    );
+    assert!(!text.contains("192.168.0.7"), "{text}");
+    assert!(text.contains("weakened false"), "{text}");
+}
+
+#[test]
+fn the_ranges_are_not_one_that_a_network_or_a_route_of_the_machine_has() {
+    let rig = rig();
+    let runtime = podman(&rig);
+    the_proxy_image(&runtime, PROGRAM_SHA);
+    runtime.state().subnets = vec!["10.231.0.0/17".to_owned(), "172.17.0.0/16".to_owned()];
+    open(&rig, &runtime).unwrap();
+    let state = runtime.state();
+    for network in &state.networks {
+        let range = Cidr::parse(network.subnet.as_deref().unwrap()).unwrap();
+        assert!(
+            !range.overlaps(&Cidr::parse("10.231.0.0/17").unwrap()),
+            "{range}"
+        );
+    }
+}
+
+#[test]
+fn a_range_that_the_runtime_refuses_is_not_tried_again_and_another_is() {
+    let rig = rig();
+    let runtime = podman(&rig);
+    the_proxy_image(&runtime, PROGRAM_SHA);
+    runtime.state().refuse_networks =
+        vec!["Pool overlaps with other one on this address space".to_owned()];
+    open(&rig, &runtime).unwrap();
+    let state = runtime.state();
+    assert_eq!(
+        state.calls.iter().filter(|c| *c == "make_network").count(),
+        3,
+        "one refused, two made"
+    );
+    assert_eq!(state.networks.len(), 2);
+}
+
+#[test]
+fn a_runtime_that_keeps_refusing_ends_the_start_naming_what_it_said_and_leaves_nothing() {
+    let rig = rig();
+    let runtime = podman(&rig);
+    the_proxy_image(&runtime, PROGRAM_SHA);
+    runtime.state().refuse_networks = vec!["Pool overlaps".to_owned(); 9];
+    let failed = open(&rig, &runtime).err().unwrap();
+    assert!(
+        matches!(failed, WayFailure::Runtime(RuntimeError::Refused { ref last, .. }) if last.contains("Pool overlaps")),
+        "{failed:?}"
+    );
+    assert!(runtime.state().networks.is_empty());
+    assert!(runtime.state().services.is_empty());
+}
+
+#[test]
+fn without_a_proxy_image_the_start_is_refused_naming_the_command_that_makes_it() {
+    let rig = rig();
+    let runtime = podman(&rig);
+    let failed = open(&rig, &runtime).err().unwrap();
+    assert_eq!(
+        failed,
+        WayFailure::Proxy(ProxyError::ProgramMissing {
+            proxy: "stand-in".into(),
+            command: "ctxloom-next container build --proxy".into()
+        })
+    );
+    assert!(
+        runtime.state().calls.is_empty(),
+        "nothing was made: {:?}",
+        runtime.state().calls
+    );
+}
+
+#[test]
+fn a_proxy_image_that_holds_another_program_than_the_expected_one_is_not_started() {
+    let rig = rig();
+    let runtime = podman(&rig);
+    the_proxy_image(
+        &runtime,
+        "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    );
+    let failed = open(&rig, &runtime).err().unwrap();
+    assert!(
+        matches!(failed, WayFailure::Proxy(ProxyError::ProgramDiffers { ref expected, .. }) if expected == PROGRAM_SHA),
+        "{failed:?}"
+    );
+    assert!(runtime.state().calls.is_empty());
+}
+
+#[test]
+fn an_unknown_proxy_is_refused_naming_the_known_ones_and_never_replaced() {
+    let mut rig = rig();
+    rig.containers.way.settings.proxy = Some("smokscreen".to_owned());
+    let runtime = podman(&rig);
+    the_proxy_image(&runtime, PROGRAM_SHA);
+    assert_eq!(
+        open(&rig, &runtime).err().unwrap(),
+        WayFailure::Proxy(ProxyError::Unknown {
+            name: "smokscreen".into(),
+            known: "stand-in".into()
+        })
+    );
+}
+
+#[test]
+fn an_entry_of_the_settings_that_the_adapter_does_not_understand_refuses_the_start_and_leaves_nothing(
+) {
+    let mut rig = rig();
+    rig.containers
+        .way
+        .settings
+        .own
+        .insert("verbose".into(), serde_json::json!(true));
+    let runtime = podman(&rig);
+    the_proxy_image(&runtime, PROGRAM_SHA);
+    let failed = open(&rig, &runtime).err().unwrap();
+    assert!(
+        matches!(
+            failed,
+            WayFailure::Proxy(ProxyError::EntryNotUnderstood { .. })
+        ),
+        "{failed:?}"
+    );
+    let state = runtime.state();
+    assert!(state.services.is_empty());
+    assert_eq!(
+        state
+            .removed
+            .iter()
+            .filter(|t| t.kind == Kind::Network)
+            .count(),
+        2,
+        "both networks went"
+    );
+}
+
+#[test]
+fn files_that_are_not_read_back_as_written_stop_the_start_and_go_with_the_networks() {
+    let rig = rig();
+    let runtime = podman(&rig);
+    the_proxy_image(&runtime, PROGRAM_SHA);
+    rig.fakes
+        .files
+        .altered
+        .lock()
+        .unwrap()
+        .insert("config".into(), "changed".into());
+    let failed = open(&rig, &runtime).err().unwrap();
+    assert_eq!(
+        failed,
+        WayFailure::Proxy(ProxyError::FileDiffers {
+            proxy: "stand-in".into(),
+            file: "config".into()
+        })
+    );
+    assert!(runtime.state().services.is_empty());
+    assert_eq!(
+        rig.fakes.files.dropped.lock().unwrap().len(),
+        1,
+        "the directory of the files went"
+    );
+}
+
+#[test]
+fn a_proxy_that_does_not_say_it_is_ready_ends_the_start_with_its_last_words_and_leaves_nothing() {
+    let rig = rig();
+    let runtime = podman(&rig);
+    the_proxy_image(&runtime, PROGRAM_SHA);
+    runtime.state().ready = false;
+    runtime.state().logs.insert(
+        "ctxloom-next-o1-proxy".into(),
+        "starting\nbind: cannot assign requested address\n".into(),
+    );
+    let failed = open(&rig, &runtime).err().unwrap();
+    assert_eq!(
+        failed,
+        WayFailure::App(AppError::WayDidNotStart {
+            proxy: "stand-in".into(),
+            last: "bind: cannot assign requested address".into()
+        })
+    );
+    let state = runtime.state();
+    assert_eq!(
+        state.removed.len(),
+        3,
+        "the proxy's box and both networks: {:?}",
+        state.removed
+    );
+}
+
+#[test]
+fn closing_removes_the_proxy_first_then_the_networks_then_its_files_and_each_carries_the_owner() {
+    let rig = rig();
+    let runtime = podman(&rig);
+    the_proxy_image(&runtime, PROGRAM_SHA);
+    let way = open(&rig, &runtime).unwrap();
+    rig.containers.close_way(&*runtime, &way).unwrap();
+    let state = runtime.state();
+    let removed: Vec<(Kind, &str)> = state
+        .removed
+        .iter()
+        .map(|t| (t.kind, t.name.as_str()))
+        .collect();
+    assert_eq!(
+        removed,
+        vec![
+            (Kind::Container, "ctxloom-next-o1-proxy"),
+            (Kind::Network, "ctxloom-next-o1-in"),
+            (Kind::Network, "ctxloom-next-o1-out"),
+        ]
+    );
+    assert!(state.removed.iter().all(|t| t.owner == "o1"));
+    assert_eq!(
+        rig.fakes.files.dropped.lock().unwrap().as_slice(),
+        [PathBuf::from("/run-files/o1/1")]
+    );
+}
+
+#[test]
+fn the_control_run_is_the_same_way_with_one_part_of_the_wall_taken_away() {
+    let rig = rig();
+    let runtime = podman(&rig);
+    the_proxy_image(&runtime, PROGRAM_SHA);
+    rig.containers
+        .open_way(
+            &*runtime,
+            "o1",
+            &spec(),
+            Some(Weakening::PrivateRangesAllowed),
+        )
+        .unwrap();
+    let put = rig.fakes.files.put.lock().unwrap();
+    assert!(put[0][0].text.contains("weakened true"));
+}
+
+#[test]
+fn what_the_proxy_tells_of_its_connections_is_kept_once_each_however_often_it_is_read() {
+    let rig = rig();
+    let runtime = podman(&rig);
+    the_proxy_image(&runtime, PROGRAM_SHA);
+    let way = open(&rig, &runtime).unwrap();
+    runtime.state().logs.insert(
+        "ctxloom-next-o1-proxy".into(),
+        "c1 crates.io 443 allowed\nc2 192.168.1.1 80 refused\nnot a connection\n".into(),
+    );
+    assert_eq!(
+        rig.containers.keep_record(&*runtime, &way, "run1").unwrap(),
+        2
+    );
+    assert_eq!(
+        rig.containers.keep_record(&*runtime, &way, "run1").unwrap(),
+        2
+    );
+    let kept = rig.fakes.records.kept.lock().unwrap();
+    assert_eq!(kept["run1"].len(), 2);
+    assert_eq!(kept["run1"][1].server_address, "192.168.1.1");
+}
+
+#[test]
+fn the_proxys_image_is_built_from_the_pinned_release_with_its_checksum_in_a_label_and_no_agent_label(
+) {
+    let rig = rig();
+    let runtime = podman(&rig);
+    let built = rig
+        .containers
+        .build_proxy(&*runtime, &mut |_| {}, &mut |_| {})
+        .unwrap();
+    assert_eq!(built.tags, vec!["ctxloom-next-proxy-stand-in:0.1"]);
+    let state = runtime.state();
+    let build = &state.builds[0];
+    assert_eq!(
+        build.containerfile,
+        container_ports::Containerfile::Path("/fetched/Containerfile".into())
+    );
+    assert_eq!(
+        build.context,
+        container_ports::BuildContext::Folder("/fetched".into())
+    );
+    let labels: Vec<&str> = build.labels.iter().map(|(k, _)| k.as_str()).collect();
+    assert!(
+        labels.contains(&LABEL_PROXY) && labels.contains(&LABEL_PROXY_SHA256),
+        "{labels:?}"
+    );
+    // The check takes the newest image that carries the agent's label for its box: this one must never be it.
+    assert!(
+        !labels.contains(&container_ports::LABEL_IMAGE),
+        "{labels:?}"
+    );
+    assert_eq!(
+        rig.fakes.releases.fetched.lock().unwrap()[0]
+            .0
+            .program
+            .sha256,
+        PROGRAM_SHA
+    );
+    assert_eq!(
+        rig.fakes.files.dropped.lock().unwrap().len(),
+        1,
+        "what the build read goes"
+    );
+}
+
+#[test]
+fn a_release_that_is_not_the_pinned_one_builds_nothing() {
+    let rig = rig();
+    let runtime = podman(&rig);
+    *rig.fakes.releases.refuse.lock().unwrap() = Some(ProxyError::ChecksumDiffers {
+        what: "the archive".into(),
+        expected: "a".into(),
+        found: "b".into(),
+    });
+    let failed = rig
+        .containers
+        .build_proxy(&*runtime, &mut |_| {}, &mut |_| {})
+        .err()
+        .unwrap();
+    assert!(matches!(
+        failed,
+        WayFailure::Proxy(ProxyError::ChecksumDiffers { .. })
+    ));
+    assert!(runtime.state().builds.is_empty());
+}
+
+#[test]
+fn no_free_range_in_the_pool_is_said() {
+    let rig = rig();
+    let runtime = podman(&rig);
+    the_proxy_image(&runtime, PROGRAM_SHA);
+    runtime.state().subnets = vec!["10.231.0.0/16".to_owned()];
+    assert_eq!(
+        open(&rig, &runtime).err().unwrap(),
+        WayFailure::Rules(RulesError::NoFreeRange)
+    );
+    assert!(runtime.state().networks.is_empty());
+}

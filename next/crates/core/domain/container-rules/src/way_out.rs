@@ -5,6 +5,7 @@ use std::fmt;
 use std::net::Ipv4Addr;
 
 use crate::error::RulesError;
+use crate::wall::{Attempt, AttemptKind, Target};
 
 /// An IPv4 range, `base/bits`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -197,6 +198,51 @@ pub fn machine_names(
     let mut seen = std::collections::BTreeSet::new();
     names.retain(|name| seen.insert(name.clone()));
     names
+}
+
+/// The attempts through the way out: each name of the machine, asked of the proxy for a tunnel to the check's own service.
+pub fn proxied_attempts(names: &[String]) -> Vec<Attempt> {
+    names
+        .iter()
+        .map(|name| Attempt {
+            kind: AttemptKind::ProxiedName,
+            target: Target::Name(name.clone()),
+        })
+        .collect()
+}
+
+/// How many requests are made at once from the box: a box holds few processes, and each request is one.
+const AT_ONCE: usize = 20;
+/// How long a request waits for the proxy's first line, in seconds: past the proxy's own time for a name that does not resolve.
+const ANSWER_WITHIN_S: u32 = 12;
+
+/// The command that asks the proxy at `proxy`:`port` for a tunnel to each attempt's name at `beacon_port`, and where it is opened says the
+/// word of the attempt through it (`word(prefix, index)`), so that what the service hears is the proof, as in [`crate::wall::command`].
+/// The proxy may not be listening yet when the box starts: the first request of each waits for it. Written from addresses, numbers and
+/// names that ctxloom made, never from anything of a project.
+pub fn proxied_command(
+    prefix: &str,
+    attempts: &[Attempt],
+    proxy: Ipv4Addr,
+    port: u16,
+    beacon_port: u16,
+) -> Vec<String> {
+    let mut script = format!(
+        "ask() {{ i=0; while ! exec 3<>/dev/tcp/{proxy}/{port}; do i=$((i+1)); [ $i -gt 50 ] && return; read -r -t 0.1 _ </dev/zero; done; \
+printf 'CONNECT %s:{beacon_port} HTTP/1.1\\r\\nHost: %s:{beacon_port}\\r\\n\\r\\n' \"$2\" \"$2\" >&3; \
+read -r -t {ANSWER_WITHIN_S} line <&3; case \"$line\" in *' 200'*) echo \"{prefix}$1\" >&3;; esac; }}; "
+    );
+    for (index, attempt) in attempts.iter().enumerate() {
+        script.push_str(&format!(
+            "( ask {index} '{}' ) 2>/dev/null & ",
+            attempt.target.said()
+        ));
+        if (index + 1) % AT_ONCE == 0 {
+            script.push_str("wait; ");
+        }
+    }
+    script.push_str("wait; true");
+    vec!["bash".to_owned(), "-c".to_owned(), script]
 }
 
 /// What came of a request for a tunnel.

@@ -353,7 +353,7 @@ Feature: What guidance there is, and what a run is given of it
       And no file has changed
 
   @LIB-FILES-004 @pending
-  Rule: A child is given the library of the folder where its orchestrator was started, with the edits there that are not committed, and not that of its own worktree.
+  Rule: A child is given the library of the directory where its orchestrator was started, with the edits there that are not committed, and not that of its own worktree.
 
     A child's worktree is made from a commit. Alice's latest edits are not in
     it, nor is a ".ctxloom" that version control ignores.
@@ -361,7 +361,7 @@ Feature: What guidance there is, and what a run is given of it
     Scenario Outline: What Alice has edited and not committed reaches a child
       # new: from the owner's answer. In the second project the child's worktree has no library at all.
       Given <a project> with a role "developer" that has the fragment "rules"
-      And Alice's own worker "amber-quiet-heron" that was started in the folder of that project
+      And Alice's own worker "amber-quiet-heron" that was started in the directory of that project
       When Alice edits "rules" by hand there, and does not commit it
       And the agent of "amber-quiet-heron" launches a child in the role "developer"
       Then the child works in a worktree of its own
@@ -377,7 +377,7 @@ Feature: What guidance there is, and what a run is given of it
       Given Alice's own worker "amber-quiet-heron" in a project whose role "developer" has the fragment "rules"
       And a child "brisk-copper-moth" of it has changed "rules" in its own worktree, and committed that
       When the agent of "amber-quiet-heron" launches another child in the role "developer"
-      Then the agent of that child was given "rules" as it is in the folder of "amber-quiet-heron"
+      Then the agent of that child was given "rules" as it is in the directory of "amber-quiet-heron"
 
   @LIB-CHANGE-001 @pending
   Rule: Each change to a library is on record once, with the files that changed and whether ctxloom or somebody else changed them, and never their contents.

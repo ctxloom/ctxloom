@@ -9,6 +9,7 @@
 
 pub mod new_core;
 mod new_core_inbox;
+mod new_core_stop;
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};

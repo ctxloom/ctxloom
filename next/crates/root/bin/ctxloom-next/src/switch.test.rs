@@ -167,8 +167,11 @@ impl PersonKeeper for OldInbox {
     fn dismiss_entry(&self, c: CallId, n: String) -> BoxFuture<'_, Reply<EntryDone>> {
         self.0.dismiss_entry(c, n)
     }
-    fn stop_daemon(&self, c: CallId, w: bool) -> BoxFuture<'_, Reply<DaemonStopped>> {
-        self.0.stop_daemon(c, w)
+    fn stop_daemon(&self, _: CallId, _: bool) -> BoxFuture<'_, Reply<DaemonStopped>> {
+        Box::pin(std::future::ready(Ok(DaemonStopped {
+            ended: 1,
+            running: 1,
+        })))
     }
     fn settings(&self) -> BoxFuture<'_, Reply<Vec<Setting>>> {
         self.0.settings()
@@ -225,6 +228,12 @@ impl SessionKeeper for NewInbox {
             }),
             _ => Err(no_such(&n)),
         }))
+    }
+    fn stop_all(&self, _: CallId, _: bool) -> BoxFuture<'_, Reply<DaemonStopped>> {
+        Box::pin(std::future::ready(Ok(DaemonStopped {
+            ended: 2,
+            running: 3,
+        })))
     }
     fn answer_entry(&self, _: CallId, n: String, _: String) -> BoxFuture<'_, Reply<EntryDone>> {
         Box::pin(std::future::ready(match n.as_str() {
@@ -289,4 +298,13 @@ async fn a_name_that_neither_core_has_is_no_such_entry() {
             .unwrap_err(),
         no_such("none")
     );
+}
+
+#[tokio::test]
+async fn a_daemon_stop_adds_the_runs_of_the_new_core_to_those_of_the_old() {
+    let stopped = both()
+        .stop_daemon(CallId::from("s"), true)
+        .await
+        .expect("stopped");
+    assert_eq!((stopped.ended, stopped.running), (3, 4));
 }

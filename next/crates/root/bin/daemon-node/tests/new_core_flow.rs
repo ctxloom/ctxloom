@@ -427,6 +427,53 @@ async fn a_one_off_request_begins_its_run_in_the_runner_that_attaches_and_the_li
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_daemon_stop_counts_the_runs_of_the_new_core_and_with_agents_ends_them_through_the_session(
+) {
+    let rig = rig("flow-daemon-stop").await;
+    rig.quiet().await;
+    rig.script_turn().await;
+    let keeper = rig.core.keeper();
+    // Without the agents: counted, and nothing is asked of them.
+    let counted = keeper
+        .stop_all(CallId::from("stop-0"), false)
+        .await
+        .expect("counted");
+    assert_eq!((counted.ended, counted.running), (0, 1));
+    assert!(!rig
+        .runner_events()
+        .await
+        .iter()
+        .any(|e| matches!(e, RunEvent::StopAsked(_))));
+    // With them: the session is told to stop, the run is stopped through it, and its end is counted.
+    let (stopped, ()) = tokio::join!(keeper.stop_all(CallId::from("stop-1"), true), async {
+        loop {
+            if rig
+                .runner_events()
+                .await
+                .iter()
+                .any(|e| matches!(e, RunEvent::StopAsked(_)))
+            {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+        RunClient::new(Arc::clone(&rig.runner))
+            .record_run_ended(RunRoot::of(Uuid::from_bytes(worker_rules::run_root(RUN))))
+            .how(Ending::Stopped)
+            .code(0)
+            .signal(0)
+            .goes_on_as(String::new())
+            .run(RUN.to_owned())
+            .send("ended-by-stop", LIMIT)
+            .await
+            .expect("ended");
+    });
+    let stopped = stopped.expect("stopped");
+    assert_eq!((stopped.ended, stopped.running), (1, 0));
+    rig.end().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn what_the_run_records_reaches_its_session_and_a_one_off_session_ends_with_its_run() {
     let rig = rig("flow-both-ways").await;
     rig.quiet().await;

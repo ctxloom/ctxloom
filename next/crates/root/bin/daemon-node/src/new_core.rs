@@ -453,6 +453,17 @@ fn row_of(listed: &session_views::Listed) -> SessionRow {
 }
 
 impl SessionKeeper for Keeper {
+    fn stop_all(
+        &self,
+        call: CallId,
+        with_agents: bool,
+    ) -> BoxFuture<'_, worker_ports::Reply<worker_ports::DaemonStopped>> {
+        Box::pin(async move {
+            crate::new_core_stop::stop_all(&self.views, &self.app, &self.clock, &call, with_agents)
+                .await
+        })
+    }
+
     fn follow(&self, session: String) -> futures::stream::BoxStream<'static, SessionRow> {
         // The row, now or when there is one, and again each time it changes, up to its last. The projection tells when: nobody polls.
         let start: (Views, String, Option<SessionRow>, bool) =

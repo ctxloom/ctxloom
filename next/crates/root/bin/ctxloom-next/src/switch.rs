@@ -242,7 +242,19 @@ impl PersonKeeper for Switch {
     }
 
     fn stop_daemon(&self, call: CallId, with_agents: bool) -> BoxFuture<'_, Reply<DaemonStopped>> {
-        of_daemon!(self, stop_daemon(call, with_agents))
+        Box::pin(async move {
+            let mut stopped = match self.daemon().await {
+                Some(real) => real.stop_daemon(call.clone(), with_agents).await,
+                None => self.interim.stop_daemon(call.clone(), with_agents).await,
+            }?;
+            // The runs of the new core are counted and, with the agents, ended through their sessions: at the door, beside the old core's.
+            if let Some(sessions) = &self.sessions {
+                let new = sessions.stop_all(call, with_agents).await?;
+                stopped.ended += new.ended;
+                stopped.running += new.running;
+            }
+            Ok(stopped)
+        })
     }
 
     fn settings(&self) -> BoxFuture<'_, Reply<Vec<Setting>>> {

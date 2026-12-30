@@ -359,3 +359,115 @@ async fn a_child_that_needs_a_worktree_has_it_made_and_is_set_up() {
         .unwrap());
     core.shutdown(Duration::ZERO).await;
 }
+
+/// The daemon ends while the worktree is made and not yet recorded (the moment is held there), and is started again on the same file: what
+/// it recorded and had not handled is handled, the reactor asks again, finds the tree it made, and the worker has one worktree and one record
+/// of it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_daemon_that_ends_between_making_a_worktree_and_recording_it_finds_it_when_it_is_back() {
+    let world = world("files-killed");
+    let project = world.project();
+    let home = world.dir.path().to_owned();
+    let clock = worker_test_support::SharedClock::open(&home).expect("a clock");
+    clock
+        .set(worker_ports::At::from_unix(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("a time"),
+        ))
+        .expect("the clock is set");
+    let moments = worker_test_support::TestMoments::open(&home).expect("moments");
+    moments
+        .hold(daemon_node::new_core::WORKTREE_MADE.name())
+        .expect("held");
+    let settings = || {
+        let next = std::sync::atomic::AtomicU8::new(1);
+        NewCoreSettings {
+            file: home.join("sessions.db"),
+            doors: home.join("session-doors"),
+            fs: Arc::clone(&world.fs),
+            entropy: Arc::new(move || {
+                Ok([next.fetch_add(1, std::sync::atomic::Ordering::SeqCst); 32])
+            }),
+            making: Arc::new(Fake),
+            clock: Arc::new(worker_test_support::SharedClock::open(&home).expect("a clock")),
+            moments: Arc::new(worker_test_support::TestMoments::open(&home).expect("moments")),
+            files: Arc::new(world.files()),
+            held_retry: Backoff {
+                initial: SignedDuration::from_millis(50),
+                multiplier: 1.6,
+                max: SignedDuration::from_millis(200),
+                jitter: 0.0,
+            },
+        }
+    };
+    let core = NewCore::start(settings()).await.expect("the new core");
+    WorkerClient::new(core.app())
+        .open_worker(WorkerRoot::of(Uuid::from_bytes(worker_rules::worker_root(
+            "brisk-copper-moth",
+        ))))
+        .name("brisk-copper-moth".to_owned())
+        .kind(Kind::Child)
+        .role("default".to_owned())
+        .orchestrator("amber-quiet-heron".to_owned())
+        .orchestrator_in_container(false)
+        .project(project.display().to_string())
+        .title(String::new())
+        .message(Message {
+            id: "m1".into(),
+            text: "check the tests".into(),
+            urgency: Urgency::Wake,
+            from: "amber-quiet-heron".into(),
+            accepted: angzarr_embedded::Timestamp::constant(1, 0),
+            may_wake: true,
+        })
+        .has_message(true)
+        .directory(String::new())
+        .commit(String::new())
+        .may_miss(false)
+        .role_exists(true)
+        .send(Uuid::from_bytes([1; 16]), LIMIT)
+        .await
+        .expect("opened");
+    // The reactor has made the tree and waits at the moment, before it says so.
+    let held = {
+        let moments = worker_test_support::TestMoments::open(&home).expect("moments");
+        tokio::task::spawn_blocking(move || {
+            moments
+                .wait_held(daemon_node::new_core::WORKTREE_MADE.name(), 1)
+                .expect("held")
+        })
+    };
+    held.await.expect("held");
+    assert!(world
+        .fs
+        .exists(&world.dir.path().join("trees/brisk-copper-moth/a.txt"))
+        .unwrap());
+    core.shutdown(Duration::ZERO).await;
+    moments
+        .release(daemon_node::new_core::WORKTREE_MADE.name())
+        .expect("released");
+    let core = NewCore::start(settings()).await.expect("started again");
+    core.views()
+        .until_workers(|ws| ws.iter().any(|w| w.state == "set up"))
+        .await
+        .expect("the workers");
+    let cover = angzarr_embedded::v1::Cover {
+        aggregate: "worker".to_owned(),
+        root: Some(Uuid::from_bytes(worker_rules::worker_root(
+            "brisk-copper-moth",
+        ))),
+        edition: None,
+    };
+    let made = core
+        .app()
+        .events(&cover)
+        .await
+        .unwrap_or_default()
+        .iter()
+        .filter_map(angzarr_embedded::angzarr_router::page_event)
+        .filter(|a| a.type_url.ends_with("WorktreeMade"))
+        .count();
+    assert_eq!(made, 1, "recorded once");
+    core.shutdown(Duration::ZERO).await;
+}

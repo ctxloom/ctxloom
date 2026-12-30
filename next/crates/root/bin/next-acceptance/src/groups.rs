@@ -20,10 +20,12 @@ pub enum Group {
     Workers,
     /// library.feature and settings.feature: what guidance a worker is given, and what a project may do before it is trusted.
     Library,
+    /// isolation.feature: the image that an agent's program runs in, and the wall that is tried from inside a box.
+    Containers,
 }
 
 impl Group {
-    pub const ALL: [Group; 10] = [
+    pub const ALL: [Group; 11] = [
         Group::G0,
         Group::G1,
         Group::G2,
@@ -34,6 +36,7 @@ impl Group {
         Group::Upgrades,
         Group::Workers,
         Group::Library,
+        Group::Containers,
     ];
 
     pub fn title(self) -> &'static str {
@@ -48,6 +51,7 @@ impl Group {
             Group::Upgrades => "upgrades, damaged records, a full disk",
             Group::Workers => "workers.feature",
             Group::Library => "library.feature, settings.feature",
+            Group::Containers => "isolation.feature",
         }
     }
 }
@@ -126,6 +130,7 @@ pub fn group_of(rule: &str, scenario: &str) -> Group {
         "RUN-ASK-001" | "RUN-ASK-002" | "RUN-ASK-006" | "RUN-FEED-003" => Group::G4,
         "RUN-LIMIT-001" | "RUN-LIMIT-004" | "DAEMON-BUS" => Group::G5,
         rule if rule.starts_with("LIB-") || rule == "SET-TRUST-001" => Group::Library,
+        "ISO-WALL-003" | "ISO-IMAGE-001" => Group::Containers,
         "WORKER-TREE-001"
         | "WORKER-TREE-002"
         | "WORKER-TREE-003"

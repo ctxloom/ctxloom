@@ -9,9 +9,8 @@
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
-use std::sync::Arc;
 
-use file_system::Fs;
+use next_acceptance::stand_in::runtime::{install, Reaches};
 use serde_json::Value;
 use test_dir::TestDir;
 
@@ -19,21 +18,6 @@ const PROGRAM: &str = env!("CARGO_BIN_EXE_ctxloom-next");
 
 /// The login that the test plants in the program's environment; no runtime may be given it.
 const PLANTED: &str = "test-planted-login-0123456789";
-
-fn fs() -> Arc<dyn Fs> {
-    Arc::new(file_system::Os::new(os::host(), Path::new("/")).unwrap())
-}
-
-/// What the stand-in `podman` does with a box that it is asked to run, by the network it is on.
-#[derive(Clone, Copy)]
-enum Reaches {
-    /// Only a box on the default network reaches the machine (the wall holds).
-    OnlyWithoutTheWall,
-    /// Every box does (the wall has a hole).
-    Everything,
-    /// None does (nothing can be judged).
-    Nothing,
-}
 
 struct Place {
     dir: TestDir,
@@ -76,37 +60,7 @@ impl Place {
 
     /// A `podman` that runs without rights, logs each command line, and makes the boxes do what `reaches` says.
     fn podman(&self, reaches: Reaches) {
-        let walled_runs_script = matches!(reaches, Reaches::Everything);
-        let default_runs_script = !matches!(reaches, Reaches::Nothing);
-        let body = format!(
-            r#"echo "$*" >> '{log}'
-env | sort > '{env}'
-case "$1" in
- info) echo true;;
- build) echo 'STEP 1: FROM base'; echo 'COMMIT';;
- image) echo '[{{"Id":"aa11bb22","RepoTags":["localhost/t:1"],"Created":"2026-12-29T00:00:00Z","Size":621305109,"Config":{{"Labels":{{"io.ctxloom.next.image":"agent"}}}}}}]';;
- images) echo aa11bb22;;
- network) case "$2" in
-   inspect) echo '[{{"subnets":[{{"subnet":"10.89.5.0/24","gateway":"10.89.5.1"}}]}}]';;
- esac;;
- run)
-   net=default
-   for a in "$@"; do case "$a" in --network=none) net=none;; --network=*) net=closed;; esac; done
-   script=""
-   for a in "$@"; do script="$a"; done
-   case "$net" in
-     none) echo '2.1.334 (Claude Code)';;
-     closed) if [ {walled} = 1 ]; then sh -c "$script"; fi;;
-     default) if [ {default_} = 1 ]; then sh -c "$script"; fi;;
-   esac;;
-esac
-exit 0"#,
-            log = self.log().display(),
-            env = self.seen_env().display(),
-            walled = i32::from(walled_runs_script),
-            default_ = i32::from(default_runs_script),
-        );
-        fixture_program::install_program(fs().as_ref(), &self.bin().join("podman"), &body).unwrap();
+        install(&self.bin(), reaches).expect("the stand-in runtime");
     }
 
     fn command(&self, args: &[&str]) -> Command {

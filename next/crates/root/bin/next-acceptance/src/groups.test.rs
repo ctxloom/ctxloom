@@ -79,3 +79,10 @@ fn the_rules_of_the_library_and_of_trust_are_a_group_of_their_own() {
     assert_eq!(group_of("LIB-FILES-004", "anything"), Group::Library);
     assert_eq!(group_of("SET-TRUST-001", "anything"), Group::Library);
 }
+
+#[test]
+fn the_rules_of_the_image_and_of_the_wall_are_a_group_of_their_own() {
+    assert_eq!(group_of("ISO-WALL-003", "anything"), Group::Containers);
+    assert_eq!(group_of("ISO-IMAGE-001", "anything"), Group::Containers);
+    assert_eq!(group_of("ISO-PROMPTS", "anything"), Group::Workers);
+}

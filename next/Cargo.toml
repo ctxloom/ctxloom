@@ -53,6 +53,7 @@ worker-cli = { path = "crates/adapters/driving/worker-cli" }
 agent-tools = { path = "crates/adapters/driving/agent-tools" }
 container-rules = { path = "crates/core/domain/container-rules" }
 container-ports = { path = "crates/core/ports/container-ports" }
+container-app = { path = "crates/core/application/container-app" }
 container-host = { path = "crates/adapters/driven/container-host" }
 
 # angzarr, one commit of its main (a package cargo fetched from there by commit, with
@@ -89,6 +90,7 @@ library-application = { path = "../crates/core/application/library-application" 
 content-fs = { path = "../crates/adapters/driven/content-fs" }
 config-files = { path = "../crates/adapters/driven/config-files" }
 companion-probe = { path = "../crates/adapters/driven/companion-probe" }
+container-application = { path = "../crates/core/application/container-application" }
 editor-process = { path = "../crates/adapters/driven/editor-process" }
 client-args = { path = "../crates/core/application/client-args" }
 ctxloom-ports = { path = "../crates/core/ports/ctxloom-ports" }

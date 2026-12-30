@@ -97,6 +97,10 @@ pub enum NextError {
     },
     /// What a command printed could not be written to standard output.
     OutputFailed { ext_err_txt: String },
+    /// `container build` was asked for a program that has no image: the programs that have are named.
+    ContainerProgramUnknown { program: String, known: String },
+    /// `container check` found that no runtime holds the wall, or that it proves nothing: the report was printed.
+    ContainerWallNotHeld,
     /// A search was asked for nothing: no word and no tag.
     SearchNothing,
     /// No item of the kind is named so.
@@ -149,6 +153,8 @@ impl Diagnostic for NextError {
             Self::NotTrusted { .. } => code!("not-trusted"),
             Self::TrustPartlyRead { .. } => code!("trust-partly-read"),
             Self::OutputFailed { .. } => code!("output-failed"),
+            Self::ContainerProgramUnknown { .. } => code!("container-program-unknown"),
+            Self::ContainerWallNotHeld => code!("container-wall-not-held"),
             Self::SearchNothing => code!("search-nothing"),
             Self::NoSuchItem { .. } => code!("no-such-item"),
             Self::ItemAmbiguous { .. } => code!("item-ambiguous"),
@@ -219,9 +225,14 @@ impl Diagnostic for NextError {
             Self::ConversationLink { link } => vec![("link", link.as_str().into())],
             Self::DaemonNotAsked { why } => vec![("why", why.as_str().into())],
             Self::AgentsNotStopped { seconds } => vec![("seconds", Arg::Uint(*seconds))],
-            Self::NoDaemonToEndAgents | Self::TrustNeedsTerminal | Self::SearchNothing => {
-                Vec::new()
-            }
+            Self::NoDaemonToEndAgents
+            | Self::TrustNeedsTerminal
+            | Self::SearchNothing
+            | Self::ContainerWallNotHeld => Vec::new(),
+            Self::ContainerProgramUnknown { program, known } => vec![
+                ("program", program.as_str().into()),
+                ("known", known.as_str().into()),
+            ],
             Self::NoSuchItem { .. }
             | Self::ItemAmbiguous { .. }
             | Self::ItemHasNoFile { .. }
@@ -297,6 +308,11 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
 fn looking_samples() -> Vec<Box<dyn Diagnostic>> {
     let some = |s: &str| s.to_string();
     vec![
+        Box::new(NextError::ContainerProgramUnknown {
+            program: some("gemini"),
+            known: some("claude-code, opencode"),
+        }),
+        Box::new(NextError::ContainerWallNotHeld),
         Box::new(NextError::OutputFailed {
             ext_err_txt: some("broken pipe"),
         }),

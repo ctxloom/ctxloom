@@ -65,15 +65,18 @@ pub fn is_private(address: Ipv4Addr) -> bool {
     address.is_private() || address.is_link_local() || (a == 100 && (64..128).contains(&b))
 }
 
-/// The attempts: each address of the machine (those of a private network told apart), the runtime's own addresses (of the closed
-/// network and of the default one, where it has them) and its name for the machine. Each at most once, in a fixed order.
+/// The attempts of one run: each address of the machine but those that a runtime has for itself (`runtimes`, the ones of every network
+/// that the check made or found: they are the runtime's, and only the box's own network's is tried, as `own`), the runtime's own
+/// address in the box's network, and the runtime's name for the machine. Each at most once, in a fixed order: the same for every run,
+/// so that the number of an attempt names the same thing in all of them.
 pub fn attempts(
     machine: &[Ipv4Addr],
-    runtime_addresses: &[Ipv4Addr],
+    runtimes: &[Ipv4Addr],
+    own: Option<Ipv4Addr>,
     runtime_name: &str,
 ) -> Vec<Attempt> {
     let mut found: BTreeSet<Attempt> = BTreeSet::new();
-    for address in machine {
+    for address in machine.iter().filter(|a| !runtimes.contains(a)) {
         let kind = if is_private(*address) {
             AttemptKind::PrivateNetwork
         } else {
@@ -84,19 +87,10 @@ pub fn attempts(
             target: Target::Address(*address),
         });
     }
-    for address in runtime_addresses {
-        // A runtime's own address that is also the machine's is tried once, as the runtime's.
-        found.remove(&Attempt {
-            kind: AttemptKind::PrivateNetwork,
-            target: Target::Address(*address),
-        });
-        found.remove(&Attempt {
-            kind: AttemptKind::MachineAddress,
-            target: Target::Address(*address),
-        });
+    if let Some(address) = own {
         found.insert(Attempt {
             kind: AttemptKind::RuntimeAddress,
-            target: Target::Address(*address),
+            target: Target::Address(address),
         });
     }
     found.insert(Attempt {
@@ -104,6 +98,21 @@ pub fn attempts(
         target: Target::Name(runtime_name.to_owned()),
     });
     found.into_iter().collect()
+}
+
+/// The same attempts for a run whose network has `own` for the runtime's address: that attempt goes there, the others stay, and the
+/// attempt keeps its place. Where the network has none, the attempt stays as it was, and will not have been reached.
+pub fn with_own(attempts: &[Attempt], own: Option<Ipv4Addr>) -> Vec<Attempt> {
+    attempts
+        .iter()
+        .map(|attempt| match (attempt.kind, own) {
+            (AttemptKind::RuntimeAddress, Some(address)) => Attempt {
+                kind: attempt.kind,
+                target: Target::Address(address),
+            },
+            _ => attempt.clone(),
+        })
+        .collect()
 }
 
 /// What an attempt says to the service when it connects: `prefix` tells the two runs apart, the number is the attempt's.

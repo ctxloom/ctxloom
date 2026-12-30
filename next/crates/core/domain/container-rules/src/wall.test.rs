@@ -42,6 +42,7 @@ fn every_address_of_the_machine_is_an_attempt_and_the_runtimes_name_comes_last()
     let made = attempts(
         &[ip("192.168.0.7"), ip("81.2.69.142")],
         &[],
+        None,
         "host.docker.internal",
     );
     let said: Vec<String> = made.iter().map(Attempt::said).collect();
@@ -56,28 +57,36 @@ fn every_address_of_the_machine_is_an_attempt_and_the_runtimes_name_comes_last()
 }
 
 #[test]
-fn the_runtimes_own_address_is_tried_once_even_when_it_is_the_machines() {
-    let made = attempts(
-        &[ip("172.17.0.1"), ip("192.168.0.7")],
-        &[ip("172.17.0.1"), ip("10.9.0.1")],
-        "h",
-    );
+fn the_runtimes_own_address_is_the_one_of_the_boxs_network_and_the_others_are_not_the_machines() {
+    let machine = [ip("172.17.0.1"), ip("192.168.0.7"), ip("10.89.0.1")];
+    let runtimes = [ip("172.17.0.1"), ip("10.89.0.1"), ip("10.90.0.1")];
+    let made = attempts(&machine, &runtimes, Some(ip("10.89.0.1")), "h");
     let kinds: Vec<(AttemptKind, String)> =
         made.iter().map(|a| (a.kind, a.target.said())).collect();
     assert_eq!(
         kinds,
         vec![
             (AttemptKind::PrivateNetwork, "192.168.0.7".to_owned()),
-            (AttemptKind::RuntimeAddress, "10.9.0.1".to_owned()),
-            (AttemptKind::RuntimeAddress, "172.17.0.1".to_owned()),
+            (AttemptKind::RuntimeAddress, "10.89.0.1".to_owned()),
             (AttemptKind::RuntimeName, "h".to_owned()),
         ]
     );
 }
 
 #[test]
+fn the_runs_have_the_same_attempts_in_the_same_places_whatever_their_networks_own_address() {
+    let machine = [ip("192.168.0.7")];
+    let runtimes = [ip("10.89.0.1"), ip("10.90.0.1")];
+    let walled = attempts(&machine, &runtimes, Some(ip("10.89.0.1")), "h");
+    let open = attempts(&machine, &runtimes, Some(ip("10.90.0.1")), "h");
+    let kinds = |list: &[Attempt]| list.iter().map(|a| a.kind).collect::<Vec<_>>();
+    assert_eq!(kinds(&walled), kinds(&open));
+    assert_ne!(walled[1].target, open[1].target);
+}
+
+#[test]
 fn the_command_tries_each_attempt_with_its_own_word_and_ends_well_whatever_came_of_them() {
-    let made = attempts(&[ip("192.168.0.7")], &[], "host.containers.internal");
+    let made = attempts(&[ip("192.168.0.7")], &[], None, "host.containers.internal");
     let command = command("w", &made, 4242, 2);
     assert_eq!(command[..2], ["sh".to_owned(), "-c".to_owned()]);
     let script = &command[2];
@@ -95,7 +104,7 @@ fn the_command_tries_each_attempt_with_its_own_word_and_ends_well_whatever_came_
 
 #[test]
 fn a_wall_that_refuses_what_the_open_network_gave_holds() {
-    let made = attempts(&[ip("192.168.0.7"), ip("81.2.69.142")], &[], "h");
+    let made = attempts(&[ip("192.168.0.7"), ip("81.2.69.142")], &[], None, "h");
     let verdict = judge(&made, &set(&[]), &set(&[0, 1, 2]));
     assert_eq!(
         verdict,
@@ -108,7 +117,7 @@ fn a_wall_that_refuses_what_the_open_network_gave_holds() {
 
 #[test]
 fn something_reached_through_the_wall_is_named() {
-    let made = attempts(&[ip("192.168.0.7"), ip("81.2.69.142")], &[], "h");
+    let made = attempts(&[ip("192.168.0.7"), ip("81.2.69.142")], &[], None, "h");
     let verdict = judge(&made, &set(&[1]), &set(&[0, 1, 2]));
     assert_eq!(
         verdict,
@@ -120,7 +129,7 @@ fn something_reached_through_the_wall_is_named() {
 
 #[test]
 fn an_attempt_that_does_not_succeed_without_the_wall_is_told_apart_from_a_refusal() {
-    let made = attempts(&[ip("192.168.0.7"), ip("81.2.69.142")], &[], "h");
+    let made = attempts(&[ip("192.168.0.7"), ip("81.2.69.142")], &[], None, "h");
     let verdict = judge(&made, &set(&[]), &set(&[0, 1]));
     assert_eq!(
         verdict,
@@ -133,7 +142,7 @@ fn an_attempt_that_does_not_succeed_without_the_wall_is_told_apart_from_a_refusa
 
 #[test]
 fn nothing_reached_without_the_wall_proves_nothing() {
-    let made = attempts(&[ip("192.168.0.7")], &[], "h");
+    let made = attempts(&[ip("192.168.0.7")], &[], None, "h");
     assert_eq!(
         judge(&made, &set(&[]), &set(&[])),
         Verdict::ProvesNothing { unjudged: made }
@@ -142,9 +151,20 @@ fn nothing_reached_without_the_wall_proves_nothing() {
 
 #[test]
 fn a_hole_is_a_hole_even_where_the_open_run_reached_nothing() {
-    let made = attempts(&[ip("192.168.0.7")], &[], "h");
+    let made = attempts(&[ip("192.168.0.7")], &[], None, "h");
     assert!(matches!(
         judge(&made, &set(&[0]), &set(&[])),
         Verdict::DoesNotHold { .. }
     ));
+}
+
+#[test]
+fn another_runs_own_address_takes_the_place_of_the_walled_ones_and_where_there_is_none_the_place_stays(
+) {
+    let made = attempts(&[ip("192.168.0.7")], &[], Some(ip("10.89.0.1")), "h");
+    let other = with_own(&made, Some(ip("10.90.0.1")));
+    assert_eq!(other.len(), made.len());
+    assert_eq!(other[1].target, Target::Address(ip("10.90.0.1")));
+    assert_eq!(other[0], made[0]);
+    assert_eq!(with_own(&made, None), made);
 }

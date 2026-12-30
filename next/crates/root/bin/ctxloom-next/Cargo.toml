@@ -67,6 +67,11 @@ local-serve.workspace = true
 local-tls.workspace = true
 process-env.workspace = true
 worker-test-support = { workspace = true, optional = true }
+container-app.workspace = true
+container-application.workspace = true
+container-host.workspace = true
+container-ports.workspace = true
+container-rules.workspace = true
 engine-claude.workspace = true
 engine-ports.workspace = true
 scope-systemd.workspace = true

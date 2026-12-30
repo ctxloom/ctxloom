@@ -33,6 +33,8 @@ pub struct FakeState {
     pub on_box: Option<OnBox>,
     /// The runtime's own address in the closed network it makes, and in its default network.
     pub closed_gateway: Option<Ipv4Addr>,
+    /// The same, in a network that was made without the wall.
+    pub open_gateway: Option<Ipv4Addr>,
     pub default_gateway: Option<Ipv4Addr>,
 }
 
@@ -144,8 +146,12 @@ impl ContainerRuntime for FakeRuntime {
         let mut state = self.state();
         state.calls.push("make_network".into());
         state.networks.push(make.clone());
+        let gateway = match make.walled {
+            true => state.closed_gateway,
+            false => state.open_gateway,
+        };
         Ok(NetworkFacts {
-            gateway: state.closed_gateway,
+            gateway,
             subnet: "10.99.0.0/24".into(),
         })
     }

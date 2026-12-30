@@ -92,6 +92,9 @@ pub struct BoxOutcome {
 pub struct NetworkMake {
     pub name: String,
     pub labels: Vec<(String, String)>,
+    /// With the options that take the runtime's own address away from the network. Without them it is a network that leads nowhere
+    /// and still has the address, which a box can reach: the hole that the options close.
+    pub walled: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

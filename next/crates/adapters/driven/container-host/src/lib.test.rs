@@ -325,6 +325,7 @@ esac"#,
         .make_network(&NetworkMake {
             name: "n1".into(),
             labels: vec![],
+            walled: true,
         })
         .unwrap();
     assert_eq!(facts.gateway, Some("172.30.0.1".parse().unwrap()));

@@ -99,12 +99,13 @@ pub fn run(runtime: Runtime, run: &BoxRun) -> Vec<String> {
 /// its gateway mode, podman by turning its name service off, which is what keeps its gateway answering.
 pub fn network_create(runtime: Runtime, make: &NetworkMake) -> Vec<String> {
     let mut args = words(&["network", "create", "--internal"]);
-    match runtime {
-        Runtime::Docker => args.extend(words(&[
+    match (runtime, make.walled) {
+        (_, false) => {}
+        (Runtime::Docker, true) => args.extend(words(&[
             "--opt",
             "com.docker.network.bridge.gateway_mode_ipv4=isolated",
         ])),
-        Runtime::Podman => args.push("--disable-dns".to_owned()),
+        (Runtime::Podman, true) => args.push("--disable-dns".to_owned()),
     }
     for (name, value) in &make.labels {
         args.extend(["--label".to_owned(), format!("{name}={value}")]);

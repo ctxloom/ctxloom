@@ -108,6 +108,7 @@ fn a_closed_network_is_internal_and_each_runtime_takes_its_own_address_away_its_
     let make = NetworkMake {
         name: "n1".into(),
         labels: vec![("io.ctxloom.next.owner".into(), "o1".into())],
+        walled: true,
     };
     let docker = network_create(Runtime::Docker, &make);
     assert!(has(&docker, "--internal"));
@@ -206,4 +207,21 @@ fn a_box_that_is_not_there_is_no_failure_to_remove_on_either_runtime() {
         remove_container(Runtime::Docker, "x"),
         ["rm", "--force", "x"]
     );
+}
+
+#[test]
+fn a_network_without_the_wall_is_still_internal_and_keeps_the_runtimes_own_address() {
+    let make = NetworkMake {
+        name: "n2".into(),
+        labels: vec![],
+        walled: false,
+    };
+    for runtime in Runtime::PREFERENCE {
+        let args = network_create(runtime, &make);
+        assert!(has(&args, "--internal"), "{args:?}");
+        assert!(
+            !has(&args, "--disable-dns") && !args.iter().any(|a| a.contains("gateway_mode")),
+            "{args:?}"
+        );
+    }
 }

@@ -1,0 +1,402 @@
+//! ISO-WALL-003: what `container check` makes of a wall, with the wall and without it.
+
+use std::collections::BTreeSet;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
+use container_ports::fakes::{
+    leftover_container, FakeAddresses, FakeBeacons, FakeOwners, FakeProject, FakeRuntime,
+    FakeRuntimes,
+};
+use container_ports::{
+    BoxNetwork, BoxOutcome, BoxRun, ImageFacts, Kind, Runtime, RuntimeError, RuntimeFacts,
+    LABEL_IMAGE, LABEL_OWNER,
+};
+use container_rules::wall::AttemptKind;
+
+use super::*;
+use crate::Containers;
+
+type Ears = Arc<Mutex<BTreeSet<String>>>;
+type OnBox = Box<dyn FnMut(&BoxRun) -> Result<BoxOutcome, RuntimeError> + Send>;
+
+struct Rig {
+    runtimes: Arc<FakeRuntimes>,
+    owners: Arc<FakeOwners>,
+    ears: Ears,
+    containers: Containers,
+}
+
+fn rig(runtimes: FakeRuntimes) -> Rig {
+    let runtimes = Arc::new(runtimes);
+    let owners = Arc::new(FakeOwners::default());
+    let beacons = FakeBeacons::default();
+    let ears = Arc::clone(&beacons.ears);
+    let containers = Containers {
+        runtimes: runtimes.clone(),
+        owners: owners.clone(),
+        project: Arc::new(FakeProject {
+            folder: PathBuf::from("/work/acme"),
+            devcontainer: None,
+            trusted: true,
+        }),
+        addresses: Arc::new(FakeAddresses(vec![
+            "192.168.0.7".parse().unwrap(),
+            "81.2.69.142".parse().unwrap(),
+        ])),
+        beacons: Arc::new(beacons),
+    };
+    Rig {
+        runtimes,
+        owners,
+        ears,
+        containers,
+    }
+}
+
+fn podman(rig: &Rig) -> Arc<FakeRuntime> {
+    rig.runtimes.fake(Runtime::Podman)
+}
+
+/// An image of ctxloom's, as a build leaves it.
+fn an_image(runtime: &FakeRuntime, id: &str, created: &str) {
+    runtime.state().images.push(ImageFacts {
+        id: id.to_owned(),
+        size: 1,
+        created: created.to_owned(),
+        tags: vec![format!("t-{id}")],
+        labels: [(LABEL_IMAGE.to_owned(), "agent".to_owned())]
+            .into_iter()
+            .collect(),
+    });
+}
+
+/// The words that a box's command would say to the service: one for each `echo WORD >` of its script.
+fn words_of(run: &BoxRun) -> Vec<String> {
+    let script = run.command.last().cloned().unwrap_or_default();
+    script
+        .split("echo ")
+        .skip(1)
+        .filter_map(|rest| rest.split_whitespace().next().map(str::to_owned))
+        .collect()
+}
+
+/// A box whose attempts get through when `through` says so for its network: it says each word of its command to the service.
+fn boxes_that_reach(ears: &Ears, through: impl Fn(&BoxNetwork) -> bool + Send + 'static) -> OnBox {
+    let ears = Arc::clone(ears);
+    Box::new(move |run| {
+        if through(&run.network) {
+            ears.lock().unwrap().extend(words_of(run));
+        }
+        Ok(BoxOutcome {
+            exit: Some(0),
+            stdout: String::new(),
+            stderr: String::new(),
+        })
+    })
+}
+
+fn runtime_with_image() -> (Rig, Arc<FakeRuntime>) {
+    let rig = rig(FakeRuntimes::podman());
+    let podman = podman(&rig);
+    an_image(
+        &podman,
+        &format!("sha256:{:064x}", 1),
+        "2026-12-29T10:00:00Z",
+    );
+    (rig, podman)
+}
+
+fn verdict_of(report: &CheckReport) -> &Verdict {
+    match &report.runtimes[0].tried {
+        Tried::Verdict { verdict, .. } => verdict,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_wall_that_refuses_what_the_open_network_gives_holds() {
+    let (rig, podman) = runtime_with_image();
+    podman.state().on_box = Some(boxes_that_reach(&rig.ears, |net| {
+        *net == BoxNetwork::Default
+    }));
+    podman.state().closed_gateway = Some("10.99.0.1".parse().unwrap());
+    let report = rig.containers.check(None).unwrap();
+
+    assert!(report.holds());
+    let Tried::Verdict { verdict, attempts } = &report.runtimes[0].tried else {
+        panic!()
+    };
+    // 192.168.0.7 and 81.2.69.142, the closed network's own address, and the runtime's name for the machine.
+    assert_eq!(*attempts, 4);
+    assert_eq!(
+        *verdict,
+        Verdict::Holds {
+            refused: 4,
+            unjudged: vec![]
+        }
+    );
+}
+
+#[test]
+fn something_that_gets_through_the_wall_is_named_and_the_wall_does_not_hold() {
+    let (rig, podman) = runtime_with_image();
+    podman.state().on_box = Some(boxes_that_reach(&rig.ears, |_| true));
+    let report = rig.containers.check(None).unwrap();
+
+    assert!(!report.holds());
+    let Verdict::DoesNotHold { reached } = verdict_of(&report) else {
+        panic!("{:?}", report)
+    };
+    assert_eq!(reached.len(), 3, "both addresses and the runtime's name");
+    assert!(reached.iter().any(|a| a.kind == AttemptKind::RuntimeName));
+}
+
+#[test]
+fn a_check_that_reaches_nothing_even_without_the_wall_proves_nothing() {
+    let (rig, podman) = runtime_with_image();
+    podman.state().on_box = Some(boxes_that_reach(&rig.ears, |_| false));
+    let report = rig.containers.check(None).unwrap();
+    assert!(!report.holds());
+    assert!(
+        matches!(verdict_of(&report), Verdict::ProvesNothing { .. }),
+        "{report:?}"
+    );
+}
+
+#[test]
+fn an_attempt_that_does_not_get_through_without_the_wall_is_told_apart_from_a_refusal() {
+    let (rig, podman) = runtime_with_image();
+    let ears = Arc::clone(&rig.ears);
+    podman.state().on_box = Some(Box::new(move |run| {
+        if run.network == BoxNetwork::Default {
+            // The runtime's name for the machine does not resolve here, wall or none.
+            let mut heard = ears.lock().unwrap();
+            for word in words_of(run) {
+                if word != "o2" {
+                    heard.insert(word);
+                }
+            }
+        }
+        Ok(BoxOutcome {
+            exit: Some(0),
+            stdout: String::new(),
+            stderr: String::new(),
+        })
+    }));
+    let report = rig.containers.check(None).unwrap();
+    let Verdict::Holds { refused, unjudged } = verdict_of(&report) else {
+        panic!("{report:?}")
+    };
+    assert_eq!((*refused, unjudged.len()), (2, 1));
+    assert_eq!(unjudged[0].kind, AttemptKind::RuntimeName);
+}
+
+#[test]
+fn the_wall_is_tried_from_a_closed_network_and_twice_without_it_each_run_with_its_networks_own_address(
+) {
+    let (rig, podman) = runtime_with_image();
+    podman.state().default_gateway = Some("10.88.0.1".parse().unwrap());
+    podman.state().closed_gateway = Some("10.99.0.1".parse().unwrap());
+    podman.state().open_gateway = Some("10.98.0.1".parse().unwrap());
+    rig.containers.check(None).unwrap();
+
+    let state = podman.state();
+    assert_eq!(state.networks.len(), 2);
+    let (walled, open) = (&state.networks[0], &state.networks[1]);
+    assert!(
+        walled.walled && !open.walled,
+        "the second network is made without the wall"
+    );
+    for net in [walled, open] {
+        assert!(net
+            .labels
+            .contains(&(LABEL_OWNER.to_owned(), "owner-live".to_owned())));
+    }
+    assert_eq!(state.boxes.len(), 3);
+    let runs: Vec<_> = state.boxes.iter().collect();
+    assert_eq!(runs[0].network, BoxNetwork::Closed(walled.name.clone()));
+    assert_eq!(runs[1].network, BoxNetwork::Default);
+    assert_eq!(runs[2].network, BoxNetwork::Closed(open.name.clone()));
+    let own = ["10.99.0.1", "10.88.0.1", "10.98.0.1"];
+    for (run, own) in runs.iter().zip(own) {
+        assert!(run.host_name, "the runtime's name for the machine is given");
+        assert_eq!(run.image, format!("sha256:{:064x}", 1));
+        assert!(run
+            .labels
+            .contains(&(LABEL_OWNER.to_owned(), "owner-live".to_owned())));
+        let script = run.command.last().unwrap();
+        for target in ["192.168.0.7", "81.2.69.142", own, "host.fake.internal"] {
+            assert!(
+                script.contains(&format!("/dev/tcp/{target}/4242")),
+                "{target} in {script}"
+            );
+        }
+        for other in own_others(own) {
+            assert!(!script.contains(other), "{other} in {script}");
+        }
+    }
+    assert!(runs[0].command.last().unwrap().contains("echo w0 "));
+    assert!(runs[1].command.last().unwrap().contains("echo o0 "));
+    assert!(runs[2].command.last().unwrap().contains("echo g0 "));
+    let names: BTreeSet<&str> = runs.iter().map(|r| r.name.as_str()).collect();
+    assert_eq!(names.len(), 3);
+}
+
+fn own_others(own: &str) -> Vec<&'static str> {
+    ["10.99.0.1", "10.88.0.1", "10.98.0.1"]
+        .into_iter()
+        .filter(|a| *a != own)
+        .collect()
+}
+
+#[test]
+fn an_address_that_only_the_network_without_the_wall_reaches_is_judged_by_it() {
+    let (rig, podman) = runtime_with_image();
+    podman.state().closed_gateway = Some("10.99.0.1".parse().unwrap());
+    podman.state().open_gateway = Some("10.98.0.1".parse().unwrap());
+    let ears = Arc::clone(&rig.ears);
+    podman.state().on_box = Some(Box::new(move |run| {
+        // Only the box on the network without the wall reaches the runtime's own address there; nothing else is reached.
+        if matches!(&run.network, BoxNetwork::Closed(name) if name.ends_with("-open")) {
+            let script = run.command.last().cloned().unwrap_or_default();
+            for part in script.split("echo ").skip(1) {
+                if part.contains("/dev/tcp/10.98.0.1/") {
+                    ears.lock()
+                        .unwrap()
+                        .insert(part.split_whitespace().next().unwrap().to_owned());
+                }
+            }
+        }
+        Ok(BoxOutcome {
+            exit: Some(0),
+            stdout: String::new(),
+            stderr: String::new(),
+        })
+    }));
+    let report = rig.containers.check(None).unwrap();
+    let Verdict::Holds { refused, unjudged } = verdict_of(&report) else {
+        panic!("{report:?}")
+    };
+    // Only the runtime's own address was reached without the wall; the rest of the attempts could not be judged.
+    assert_eq!(*refused, 1);
+    assert_eq!(unjudged.len(), 3);
+    assert!(unjudged
+        .iter()
+        .all(|a| a.kind != AttemptKind::RuntimeAddress));
+}
+
+#[test]
+fn the_network_is_removed_at_the_end_and_so_when_a_box_fails() {
+    let (rig, podman) = runtime_with_image();
+    rig.containers.check(None).unwrap();
+    {
+        let state = podman.state();
+        let removed: Vec<_> = state
+            .removed
+            .iter()
+            .map(|t| (t.kind, t.name.clone()))
+            .collect();
+        let made: Vec<_> = state
+            .networks
+            .iter()
+            .map(|n| (Kind::Network, n.name.clone()))
+            .collect();
+        assert_eq!(removed.len(), 2);
+        assert_eq!(removed, made);
+    }
+
+    let (rig, podman) = runtime_with_image();
+    podman.state().on_box = Some(Box::new(|_| {
+        Err(RuntimeError::TimedOut {
+            runtime: "podman".into(),
+            asked: "run a box".into(),
+        })
+    }));
+    let failed = rig.containers.check(None).expect_err("the box failed");
+    assert_eq!(failed.code(), "container-ports-timed-out");
+    assert_eq!(
+        podman.state().removed.len(),
+        2,
+        "the network was removed all the same"
+    );
+}
+
+#[test]
+fn without_an_image_of_ctxloom_s_the_runtime_is_not_tried_and_nothing_is_made() {
+    let rig = rig(FakeRuntimes::podman());
+    let report = rig.containers.check(None).unwrap();
+    assert_eq!(report.runtimes[0].tried, Tried::NoImage);
+    assert!(!report.holds());
+    assert!(
+        podman(&rig).state().calls.is_empty(),
+        "{:?}",
+        podman(&rig).state().calls
+    );
+}
+
+#[test]
+fn the_newest_image_of_ctxloom_s_is_the_one_that_the_box_is_made_from() {
+    let (rig, podman) = runtime_with_image();
+    an_image(
+        &podman,
+        &format!("sha256:{:064x}", 2),
+        "2026-12-29T12:00:00Z",
+    );
+    an_image(
+        &podman,
+        &format!("sha256:{:064x}", 3),
+        "2026-12-28T12:00:00Z",
+    );
+    rig.containers.check(None).unwrap();
+    assert_eq!(podman.state().boxes[0].image, format!("sha256:{:064x}", 2));
+}
+
+#[test]
+fn a_runtime_with_rights_is_not_tried_and_the_one_that_is_gets_its_own_verdict() {
+    let both = FakeRuntimes::new(vec![
+        RuntimeFacts {
+            runtime: Runtime::Podman,
+            answers: true,
+            rootless: true,
+        },
+        RuntimeFacts {
+            runtime: Runtime::Docker,
+            answers: true,
+            rootless: false,
+        },
+    ]);
+    let rig = rig(both);
+    an_image(
+        &rig.runtimes.fake(Runtime::Podman),
+        &format!("sha256:{:064x}", 1),
+        "2026-12-29T10:00:00Z",
+    );
+    rig.runtimes.fake(Runtime::Podman).state().on_box =
+        Some(boxes_that_reach(&rig.ears, |n| *n == BoxNetwork::Default));
+    let report = rig.containers.check(None).unwrap();
+
+    assert_eq!(report.runtimes.len(), 2);
+    assert_eq!(report.runtimes[0].runtime, Runtime::Podman);
+    assert!(matches!(report.runtimes[0].tried, Tried::Verdict { .. }));
+    assert!(matches!(&report.runtimes[1].tried, Tried::Refused(_)));
+    assert!(report.holds(), "what was tried holds");
+    assert!(rig.runtimes.fake(Runtime::Docker).state().calls.is_empty());
+}
+
+#[test]
+fn a_runtime_that_is_asked_for_and_is_not_installed_is_refused() {
+    let rig = rig(FakeRuntimes::podman());
+    let refused = rig.containers.check(Some(Runtime::Docker)).unwrap_err();
+    assert_eq!(refused.code(), "container-app-runtime-not-installed");
+}
+
+#[test]
+fn what_a_killed_check_left_is_cleared_before_a_new_one_begins() {
+    let (rig, podman) = runtime_with_image();
+    podman.state().leftovers = vec![leftover_container("dead")];
+    rig.owners.gone.lock().unwrap().insert("dead".into());
+    let report = rig.containers.check(None).unwrap();
+    assert_eq!(report.cleared, 1);
+    assert_eq!(podman.state().calls[0], "remove");
+}

@@ -41,6 +41,9 @@ pub fn sources() -> Vec<(&'static str, &'static str)> {
         config_files::EN_US,
         editor_process::EN_US,
         library_vcs::EN_US,
+        container_rules::EN_US,
+        container_ports::EN_US,
+        container_app::EN_US,
     ]
 }
 

@@ -5,6 +5,7 @@
 //! No second program is here and no setting chooses one: [`named`] knows the one adapter this program has.
 
 mod conversations;
+mod image;
 mod links;
 mod mode;
 mod model;
@@ -21,6 +22,7 @@ use worker_ports::{ConversationAt, Conversations, Mode, Model};
 use worker_runner::Program;
 
 pub use conversations::program_folder;
+pub use image::{image_programs, own_base};
 pub use mode::claude_mode;
 
 /// What a program's adapter is, as the runner takes it: one object seen as the engine and as the child engine.

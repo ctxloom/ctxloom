@@ -212,6 +212,33 @@ fn a_start_that_holds_a_text_over_the_limit_or_is_over_it_whole_is_refused_namin
 }
 
 #[test]
+fn a_role_with_its_prompts_off_that_the_setting_allows_says_so_in_the_notes_of_the_start() {
+    let dir = TestDir::new("session-making-prompts");
+    let project = project(dir.path());
+    let config = project.join(".ctxloom/config.yaml");
+    let text = std::fs::read_to_string(&config)
+        .unwrap()
+        .replace("acceptEdits", "bypassPermissions");
+    put(&config, &text);
+    put(
+        &dir.path().join("data/config.json"),
+        r#"{"allow_prompts_off_on_host":true}"#,
+    );
+    trust(dir.path(), &project);
+    let admission = making(dir.path())
+        .admit(&wanted(&project, "scribe"))
+        .expect("admitted");
+    assert!(
+        admission
+            .missing
+            .iter()
+            .any(|m| m.contains("the role scribe has its permission prompts off, and the setting allows that on the host")),
+        "{:?}",
+        admission.missing
+    );
+}
+
+#[test]
 fn a_server_that_is_given_is_a_name_and_a_content_id_and_nothing_of_its_entry() {
     let item = Item {
         kind: Kind::Server,

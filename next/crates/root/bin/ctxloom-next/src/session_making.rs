@@ -168,6 +168,14 @@ fn admission(admitted: Admitted, config: &dyn Config) -> Result<Admission, Refus
             files: vec![],
         }]
     };
+    // As every start says it: a role whose permission prompts are off runs so on the host only because the setting allows it.
+    let mut notes = admitted.notes.clone();
+    if admitted.prompts_off {
+        notes.push(format!(
+            "the role {} has its permission prompts off, and the setting allows that on the host",
+            admitted.role.name
+        ));
+    }
     let admission = Admission {
         program: admitted.role.program.clone(),
         model: admitted.role.model.clone(),
@@ -201,7 +209,7 @@ fn admission(admitted: Admitted, config: &dyn Config) -> Result<Admission, Refus
         },
         program_titles: false,
         model_for_titles: !config.title_model().is_empty(),
-        missing: admitted.notes,
+        missing: notes,
         trusted: admitted.trusted,
     };
     within_limits(&admission)?;

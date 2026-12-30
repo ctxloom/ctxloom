@@ -7,6 +7,8 @@ use std::time::Duration;
 
 use door_proto::person::v1 as wire;
 use door_proto::person::v1::person_door_client::PersonDoorClient;
+use door_proto::sessiondoor::v1 as sessions;
+use door_proto::sessiondoor::v1::session_door_client::SessionDoorClient;
 use door_proto::MAX_MESSAGE;
 use futures::future::BoxFuture;
 use local_dial::BearerInterceptor;
@@ -62,6 +64,37 @@ desk! {
     record_library_change(RecordLibraryChangeRequest) -> RecordLibraryChangeAnswer;
 }
 
+/// The person's calls for the sessions of the new core.
+pub trait SessionDesk: Send + Sync {
+    fn open_session(
+        &self,
+        request: sessions::OpenSessionRequest,
+    ) -> BoxFuture<'_, Result<sessions::OpenSessionAnswer, CliError>>;
+}
+
+impl SessionDesk for GrpcDesk {
+    fn open_session(
+        &self,
+        request: sessions::OpenSessionRequest,
+    ) -> BoxFuture<'_, Result<sessions::OpenSessionAnswer, CliError>> {
+        Box::pin(async move {
+            self.repeating_as(
+                |desk| Box::pin(desk.connect_sessions()),
+                |mut client| {
+                    let request = request.clone();
+                    async move {
+                        client
+                            .open_session(request)
+                            .await
+                            .map(tonic::Response::into_inner)
+                    }
+                },
+            )
+            .await
+        })
+    }
+}
+
 /// A call id: made once, by the command, for one call.
 pub fn new_call_id() -> String {
     uuid::Uuid::now_v7().to_string()
@@ -93,6 +126,7 @@ impl Patience {
 }
 
 type Wired = PersonDoorClient<InterceptedService<Channel, BearerInterceptor>>;
+type SessionWired = SessionDoorClient<InterceptedService<Channel, BearerInterceptor>>;
 
 /// The person's service of the daemon whose record is `record`, called over loopback under the key in the record.
 pub struct GrpcDesk {
@@ -137,6 +171,15 @@ impl GrpcDesk {
     }
 
     async fn connect(&self) -> Result<Wired, String> {
+        let (channel, record) = self.channel().await?;
+        Ok(
+            PersonDoorClient::with_interceptor(channel, BearerInterceptor::new(&record.bearer))
+                .max_decoding_message_size(MAX_MESSAGE)
+                .max_encoding_message_size(MAX_MESSAGE),
+        )
+    }
+
+    async fn channel(&self) -> Result<(Channel, Record), String> {
         let record = self.current();
         let channel = local_dial::pinned_channel(
             &record.endpoint.url(),
@@ -146,8 +189,13 @@ impl GrpcDesk {
         )
         .await
         .map_err(|e| e.to_string())?;
+        Ok((channel, record))
+    }
+
+    async fn connect_sessions(&self) -> Result<SessionWired, String> {
+        let (channel, record) = self.channel().await?;
         Ok(
-            PersonDoorClient::with_interceptor(channel, BearerInterceptor::new(&record.bearer))
+            SessionDoorClient::with_interceptor(channel, BearerInterceptor::new(&record.bearer))
                 .max_decoding_message_size(MAX_MESSAGE)
                 .max_encoding_message_size(MAX_MESSAGE),
         )
@@ -155,9 +203,23 @@ impl GrpcDesk {
 
     /// Makes the call over a connection of its own for each try. A try whose answer is lost or never comes is followed by
     /// another with the same request, and so the same id.
-    async fn repeating<T, F, Fut>(&self, mut send: F) -> Result<T, CliError>
+    async fn repeating<T, F, Fut>(&self, send: F) -> Result<T, CliError>
     where
         F: FnMut(Wired) -> Fut,
+        Fut: Future<Output = Result<T, Status>>,
+    {
+        self.repeating_as(|desk| Box::pin(desk.connect()), send)
+            .await
+    }
+
+    /// As [`GrpcDesk::repeating`], over the client that `connect` makes.
+    async fn repeating_as<C, T, F, Fut>(
+        &self,
+        connect: impl for<'a> Fn(&'a GrpcDesk) -> BoxFuture<'a, Result<C, String>>,
+        mut send: F,
+    ) -> Result<T, CliError>
+    where
+        F: FnMut(C) -> Fut,
         Fut: Future<Output = Result<T, Status>>,
     {
         let mut last = String::new();
@@ -166,7 +228,7 @@ impl GrpcDesk {
                 tokio::time::sleep(self.patience.pause * (attempt - 1)).await;
                 self.renew();
             }
-            let client = match self.connect().await {
+            let client = match connect(self).await {
                 Ok(client) => client,
                 Err(why) => {
                     last = why;

@@ -45,10 +45,21 @@ pub fn worker_root(name: &str) -> [u8; 16] {
     *Uuid::new_v5(&NAMESPACE, format!("worker:{name}").as_bytes()).as_bytes()
 }
 
+/// The session a run belongs to: its name without the run's number (`brisk-copper-moth.2.1` is of `brisk-copper-moth.2`, `call-1.1` of
+/// `call-1`). The events say the run and nothing else, and what sees one event alone needs the session from it.
+pub fn session_of(run: &str) -> &str {
+    run.rsplit_once('.').map_or(run, |(session, _)| session)
+}
+
 /// The root of the stream of a session, by its name. [inferred] `session:` before the name, as the other two have their kind: the pages
 /// say that a session has a name and a stream, and no more.
 pub fn session_root(name: &str) -> [u8; 16] {
     *Uuid::new_v5(&NAMESPACE, format!("session:{name}").as_bytes()).as_bytes()
+}
+
+/// The id of the command that a call makes: the same call is the same command, so that a call repeated counts once.
+pub fn call_command(call: &str, what: &str) -> [u8; 16] {
+    *Uuid::new_v5(&NAMESPACE, format!("call:{call}:{what}").as_bytes()).as_bytes()
 }
 
 /// The root of the stream of a run, by its id.

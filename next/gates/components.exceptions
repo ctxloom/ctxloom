@@ -1,6 +1,6 @@
 # The exceptions of the check `components`: one line for each finding that is let through, `key | reason`. This list only shrinks
 # (`count` is the number of entries); a finding that is mended has its line removed.
-count: 26
+count: 25
 code: policy policy-run-to-worker: on no page | declared in `pin-proof`, and no table of any page names it
 code: policy policy-worker-alarm: on no page | declared in `pin-proof-alarm`, and no table of any page names it
 code: policy policy-worker-alarms: on no page | declared in `worker-alarms`, and no table of any page names it
@@ -22,7 +22,6 @@ code: reactor reactor-title: on no page | declared in `daemon-app`, and no table
 code: reactor reactor-watch-runner: on no page | declared in `daemon-app`, and no table of any page names it
 sessions: policy StopToRun: is a reactor in the code | the kind differs
 sessions: reactor runner-processes: not in the code | the page has it, the protos declare no such component
-sessions: reactor start-maker: not in the code | the page has it, the protos declare no such component
 sessions: reactor titles: not in the code | the page has it, the protos declare no such component
 workers: policy Family: not in the code | the page has it, the protos declare no such component
 workers: policy ToSession: not in the code | the page has it, the protos declare no such component

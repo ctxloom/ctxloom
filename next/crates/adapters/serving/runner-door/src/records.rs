@@ -68,6 +68,19 @@ impl RunDoorKeys {
         self.dir.join(format!("{run}.door"))
     }
 
+    /// Where the record of `run`'s door lies, a file for its owner alone: it holds the key and the daemon's address.
+    pub fn record_path(&self, run: &str) -> PathBuf {
+        self.path(run)
+    }
+
+    /// Whether a key is held for the run whose stream has `root`: a run that has none is over, or was never begun.
+    pub fn holds_run_with_root(&self, root: &[u8]) -> bool {
+        self.state()
+            .runs
+            .keys()
+            .any(|run| worker_rules::run_root(run).as_slice() == root)
+    }
+
     /// The keys of the runs whose records are in the directory, admitted again: the daemon that was killed has them as the one that
     /// was not. A record that cannot be read is no key and is left as it is. How many were found.
     pub fn restore(&self) -> usize {

@@ -23,6 +23,9 @@ alerts.workspace = true
 agent-tools.workspace = true
 daemon-app.workspace = true
 daemon-node.workspace = true
+session.workspace = true
+session-app.workspace = true
+words-v2.workspace = true
 git-cli.workspace = true
 worker-tree.workspace = true
 tree-ports.workspace = true
@@ -85,15 +88,12 @@ serde.workspace = true
 serde_json.workspace = true
 uuid.workspace = true
 words.workspace = true
-words-v2.workspace = true
 worker-rules.workspace = true
 prost.workspace = true
 tonic = { workspace = true, features = ["channel", "router", "server"] }
 
 [dev-dependencies]
 runner-door = { workspace = true, features = ["test-support"] }
-session.workspace = true
-session-app.workspace = true
 next-acceptance = { path = "../next-acceptance" }
 local-dial.workspace = true
 local-record.workspace = true

@@ -33,6 +33,7 @@ run-v2 = { path = "crates/core/domain/run-v2" }
 session = { path = "crates/core/domain/session" }
 session-app = { path = "crates/core/application/session-app" }
 run-app = { path = "crates/core/application/run-app" }
+session-views = { path = "crates/core/read-model/session-views" }
 worker-v2 = { path = "crates/core/domain/worker-v2" }
 alerts = { path = "crates/core/application/alerts" }
 runner-app = { path = "crates/core/application/runner-app" }

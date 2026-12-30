@@ -1,0 +1,132 @@
+//! The reading of a start for the new core: the role is admitted as every start admits it (the library, the settings, the trust), and what
+//! came of it is handed to the start-maker as plain data. An entry of a server is read for its name and its content id: the library's own
+//! judgement has no text of an entry to give, so none can reach an event.
+
+use std::sync::Arc;
+
+use daemon_app::ports::{Admitted, Config};
+use loadout::{Item, Kind, State};
+use session::domain::StartWanted;
+use session_app::{Admission, Making, Refused};
+use sha2::{Digest as _, Sha256};
+use words_v2::domain::{Piece, Place, Server, Waits};
+use worker_ports::Refusal;
+
+/// [inferred] The times a start is given; the settings hold no name for them yet.
+const START_WITHIN: u32 = 120;
+const SETTLE_WITHIN: u32 = 60;
+
+pub struct ConfigMaking {
+    config: Arc<dyn Config>,
+}
+
+impl ConfigMaking {
+    pub fn new(config: Arc<dyn Config>) -> ConfigMaking {
+        ConfigMaking { config }
+    }
+}
+
+fn id_of(text: &str) -> String {
+    Sha256::digest(text.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// What the role gave of one kind, as pieces: the name and the content id, and no text (the runner reads the library for it).
+fn pieces(items: &[Item], kind: Kind) -> Vec<Piece> {
+    items
+        .iter()
+        .filter(|i| i.kind == kind && i.state == State::Given)
+        .map(|i| Piece {
+            name: i.name.clone(),
+            id: i.id.clone(),
+            text: String::new(),
+        })
+        .collect()
+}
+
+fn refused(refusal: Refusal) -> Refused {
+    match refusal {
+        Refusal::NoSuchRole { roles, .. } => Refused::Role {
+            detail: "no-such-role".to_owned(),
+            roles,
+        },
+        other => {
+            let said = format!("{other:?}");
+            let word = said
+                .split(|c: char| !(c.is_alphanumeric() || c == '_'))
+                .next()
+                .unwrap_or("refused")
+                .to_owned();
+            Refused::Role {
+                detail: word,
+                roles: Vec::new(),
+            }
+        }
+    }
+}
+
+fn admission(admitted: Admitted, config: &dyn Config) -> Result<Admission, Refused> {
+    let times = config.times().map_err(refused)?;
+    let seconds = |d: std::time::Duration| u32::try_from(d.as_secs()).unwrap_or(u32::MAX);
+    let guidance = if admitted.guidance.is_empty() {
+        vec![]
+    } else {
+        vec![Piece {
+            name: admitted.role.name.clone(),
+            id: id_of(&admitted.guidance),
+            text: admitted.guidance.clone(),
+        }]
+    };
+    Ok(Admission {
+        program: admitted.role.program.clone(),
+        model: admitted.role.model.clone(),
+        effort: admitted.role.effort.clone(),
+        permissions: admitted.role.settings.clone().unwrap_or_default(),
+        guidance,
+        commands: pieces(&admitted.items, Kind::Command),
+        skills: pieces(&admitted.items, Kind::Skill),
+        hooks: pieces(&admitted.items, Kind::Hook),
+        denied: pieces(&admitted.items, Kind::Denial),
+        servers: admitted
+            .items
+            .iter()
+            .filter(|i| i.kind == Kind::Server && i.state == State::Given)
+            .map(|i| Server {
+                name: i.name.clone(),
+                id: i.id.clone(),
+            })
+            .collect(),
+        place: Place::default(),
+        waits: Waits {
+            start: START_WITHIN,
+            stop: seconds(times.stop_wait),
+            settle: SETTLE_WITHIN,
+            first_retry: seconds(times.first_wait),
+            longest_retry: seconds(times.longest_wait),
+            give_up_after: seconds(times.give_up_after),
+        },
+        program_titles: false,
+        model_for_titles: !config.title_model().is_empty(),
+        missing: admitted.notes,
+    })
+}
+
+impl Making for ConfigMaking {
+    fn admit(&self, wanted: &StartWanted) -> Result<Admission, Refused> {
+        let folder = std::path::PathBuf::from(&wanted.opening.directory);
+        let admitted = self
+            .config
+            .admit_degraded(&wanted.opening.role, &folder, wanted.may_miss)
+            .map_err(refused)?;
+        // The prompts are judged from the settings the program will run with, as every start judges them.
+        let mut admitted = admitted;
+        admitted.prompts_off = self.config.prompts_off(admitted.role.settings.as_deref());
+        admission(admitted, self.config.as_ref())
+    }
+}
+
+#[cfg(test)]
+#[path = "session_making.test.rs"]
+mod tests;

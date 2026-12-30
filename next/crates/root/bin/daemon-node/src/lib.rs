@@ -7,6 +7,8 @@
 //! angzarr's own time is the real one (a call's limit is over the moment a test's clock moves); the alarm clock runs on ctxloom's
 //! (`worker_ports::Clock`), which is the machine's, or a test home's that a scenario moves.
 
+pub mod new_core;
+
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;

@@ -34,6 +34,9 @@ pub enum AppError {
     WayDidNotStart { proxy: String, last: String },
     /// The box that asks the proxy for tunnels did not end well and say that it was done: what it did not say cannot be told from a refusal.
     WayBoxDidNotFinish { proxy: String },
+    /// A box of the check's attempts at the machine did not end well and say that it was done: what it did not say cannot be told from a
+    /// refusal. `which` is the box's part in the check (wall, open, hole).
+    WallBoxDidNotFinish { which: String },
     /// The proxy has no record of any request of the check: it was not asked, or it is dead; silence is no refusal.
     WayNoRecord { proxy: String },
     /// Names that the control reached and the wall did not, that the proxy's own record does not say it refused.
@@ -57,6 +60,7 @@ impl Diagnostic for AppError {
             AppError::WayDidNotStart { .. } => code!("way-did-not-start"),
             AppError::WayBoxDidNotFinish { .. } => code!("way-box-did-not-finish"),
             AppError::WayNoRecord { .. } => code!("way-no-record"),
+            AppError::WallBoxDidNotFinish { .. } => code!("wall-box-did-not-finish"),
             AppError::WayUnrecorded { .. } => code!("way-unrecorded"),
         }
     }
@@ -82,6 +86,7 @@ impl Diagnostic for AppError {
             AppError::WayBoxDidNotFinish { proxy } | AppError::WayNoRecord { proxy } => {
                 vec![("proxy", proxy.as_str().into())]
             }
+            AppError::WallBoxDidNotFinish { which } => vec![("which", which.as_str().into())],
             AppError::WayUnrecorded { proxy, names } => vec![
                 ("proxy", proxy.as_str().into()),
                 ("names", names.as_str().into()),
@@ -110,6 +115,9 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         }),
         Box::new(AppError::WayBoxDidNotFinish {
             proxy: "smokescreen".into(),
+        }),
+        Box::new(AppError::WallBoxDidNotFinish {
+            which: "wall".into(),
         }),
         Box::new(AppError::WayNoRecord {
             proxy: "smokescreen".into(),

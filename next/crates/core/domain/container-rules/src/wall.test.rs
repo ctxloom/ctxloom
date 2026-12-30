@@ -99,7 +99,7 @@ fn the_command_tries_each_attempt_with_its_own_word_and_ends_well_whatever_came_
         "{script}"
     );
     assert!(script.contains("timeout 2 bash -c"), "{script}");
-    assert!(script.ends_with("true"), "{script}");
+    assert!(script.ends_with("echo done"), "{script}");
 }
 
 #[test]

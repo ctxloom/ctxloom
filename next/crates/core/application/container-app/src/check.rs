@@ -220,7 +220,7 @@ impl Containers {
             BOX_START + Duration::from_secs(attempts.len() as u64 * u64::from(EACH_WITHIN_S) + 1);
         let run =
             |name: &str, network: BoxNetwork, own: Option<std::net::Ipv4Addr>, prefix: &str| {
-                runtime
+                let ran = runtime
                     .run_box(&BoxRun {
                         name: format!("ctxloom-next-{owner}-{name}"),
                         image: image.id.clone(),
@@ -235,7 +235,14 @@ impl Containers {
                         labels: vec![(LABEL_OWNER.to_owned(), owner.to_owned())],
                         wait: within,
                     })
-                    .map_err(boxed)
+                    .map_err(boxed)?;
+                // A box that did not end its attempts says no "done": its silence is no refusal.
+                if ran.exit != Some(0) || !ran.stdout.lines().any(|l| l == "done") {
+                    return Err(boxed(AppError::WallBoxDidNotFinish {
+                        which: name.to_owned(),
+                    }));
+                }
+                Ok(())
             };
         // What the service heard is the proof of what got through: nothing that a box says is.
         run(

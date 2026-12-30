@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
+use coded_diagnostic::Diagnostic;
 use container_ports::fakes::{
     leftover_container, FakeAddresses, FakeBeacons, FakeOwners, FakeProject, FakeRuntime,
     FakeRuntimes,
@@ -111,7 +112,7 @@ fn boxes_that_reach(ears: &Ears, through: impl Fn(&BoxNetwork) -> bool + Send + 
         }
         Ok(BoxOutcome {
             exit: Some(0),
-            stdout: String::new(),
+            stdout: "done\n".into(),
             stderr: String::new(),
         })
     })
@@ -160,6 +161,31 @@ fn a_wall_that_refuses_what_the_open_network_gives_holds() {
 }
 
 #[test]
+fn a_walled_box_that_never_ran_is_no_silence_and_the_wall_is_not_known_to_hold() {
+    let (rig, podman) = runtime_with_image();
+    let ears = Arc::clone(&rig.ears);
+    podman.state().on_box = Some(Box::new(move |run| {
+        // The runtime could not make the walled box (exit 125, nothing said); the other two boxes reach everything.
+        if run.name.ends_with("-wall") {
+            return Ok(BoxOutcome {
+                exit: Some(125),
+                stdout: String::new(),
+                stderr: "Error: cannot start".into(),
+            });
+        }
+        ears.lock().unwrap().extend(words_of(run));
+        Ok(BoxOutcome {
+            exit: Some(0),
+            stdout: "done\n".into(),
+            stderr: String::new(),
+        })
+    }));
+    podman.state().closed_gateway = Some("10.99.0.1".parse().unwrap());
+    let failed = rig.containers.check(None).err().expect("not a verdict");
+    assert_eq!(failed.code(), "container-app-wall-box-did-not-finish");
+}
+
+#[test]
 fn something_that_gets_through_the_wall_is_named_and_the_wall_does_not_hold() {
     let (rig, podman) = runtime_with_image();
     podman.state().on_box = Some(boxes_that_reach(&rig.ears, |_| true));
@@ -201,7 +227,7 @@ fn an_attempt_that_does_not_get_through_without_the_wall_is_told_apart_from_a_re
         }
         Ok(BoxOutcome {
             exit: Some(0),
-            stdout: String::new(),
+            stdout: "done\n".into(),
             stderr: String::new(),
         })
     }));
@@ -298,7 +324,7 @@ fn an_address_that_only_the_network_without_the_wall_reaches_is_judged_by_it() {
         }
         Ok(BoxOutcome {
             exit: Some(0),
-            stdout: String::new(),
+            stdout: "done\n".into(),
             stderr: String::new(),
         })
     }));
@@ -520,11 +546,7 @@ fn boxes_asking_the_proxy(
         }
         Ok(BoxOutcome {
             exit: Some(0),
-            stdout: if run.name.contains("-via-") {
-                "done\n".into()
-            } else {
-                String::new()
-            },
+            stdout: "done\n".into(),
             stderr: String::new(),
         })
     })
@@ -728,7 +750,11 @@ fn a_box_that_does_not_come_to_its_end_and_say_so_proves_nothing_about_the_names
         }
         Ok(BoxOutcome {
             exit: Some(if run.name.contains("-via-") { 127 } else { 0 }),
-            stdout: String::new(),
+            stdout: if run.name.contains("-via-") {
+                String::new()
+            } else {
+                "done\n".into()
+            },
             stderr: "bash: not found".into(),
         })
     }));

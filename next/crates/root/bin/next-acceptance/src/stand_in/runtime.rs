@@ -42,8 +42,8 @@ case "$1" in
    for a in "$@"; do script="$a"; done
    case "$net" in
      none) echo '2.1.334 (Claude Code)';;
-     closed) if [ {walled} = 1 ]; then sh -c "$script"; fi;;
-     default) if [ {default} = 1 ]; then sh -c "$script"; fi;;
+     closed) if [ {walled} = 1 ]; then sh -c "$script"; else echo done; fi;;
+     default) if [ {default} = 1 ]; then sh -c "$script"; else echo done; fi;;
    esac;;
 esac
 exit 0"#,

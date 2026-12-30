@@ -153,7 +153,8 @@ impl ContainerRuntime for FakeRuntime {
             Some(on_box) => on_box(run),
             None => Ok(BoxOutcome {
                 exit: Some(0),
-                stdout: "claude 1.2.3\n".into(),
+                // The version of a program, and the "done" that a box of the check ends with.
+                stdout: "claude 1.2.3\ndone\n".into(),
                 stderr: String::new(),
             }),
         }

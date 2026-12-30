@@ -48,6 +48,11 @@ pub const MAKING: worker_ports::Moment = worker_ports::Moment::new("new-core-mak
 /// Reached when the run is to be begun and no runner is attached to receive it: the start is made, the run is not begun.
 pub const BEGINNING: worker_ports::Moment = worker_ports::Moment::new("new-core-beginning");
 
+/// Reached before a worktree is made, and after it is made and before that is recorded: a scenario holds or kills the daemon at each.
+pub const WORKTREE_MAKING: worker_ports::Moment =
+    worker_ports::Moment::new("new-core-worktree-making");
+pub const WORKTREE_MADE: worker_ports::Moment = worker_ports::Moment::new("new-core-worktree-made");
+
 /// How long a command of the person's door is waited for.
 const LIMIT: Duration = Duration::from_secs(30);
 
@@ -67,6 +72,8 @@ pub struct NewCoreSettings {
     pub clock: Arc<dyn worker_ports::Clock>,
     /// The named moments of the process, which a scenario holds or kills at.
     pub moments: Arc<dyn worker_ports::Moments>,
+    /// The worker's work with files: its worktree, its damaged record, the text that was agreed to.
+    pub files: Arc<dyn worker_app::Files>,
 }
 
 /// The new core, serving.
@@ -118,6 +125,10 @@ impl NewCore {
             &keys,
             &attached,
             Arc::clone(&settings.moments),
+            Arc::new(StagedFiles {
+                inner: Arc::clone(&settings.files),
+                moments: Arc::clone(&settings.moments),
+            }),
             Arc::new(Staged {
                 inner: Arc::clone(&settings.making),
                 moments: Arc::clone(&settings.moments),
@@ -508,6 +519,7 @@ async fn registry_of(
     keys: &Arc<RunDoorKeys>,
     attached: &Attached,
     moments: Arc<dyn worker_ports::Moments>,
+    files: Arc<dyn worker_app::Files>,
     making: Arc<dyn Making>,
     views: &Views,
     pool: SqlitePool,
@@ -524,6 +536,12 @@ async fn registry_of(
     worker_app::register_to_session(
         &mut registry,
         worker_app::default_to_session::DefaultToSession,
+    )?;
+    worker_app::register_worker_files(
+        &mut registry,
+        worker_app::default_worker_files::DefaultWorkerFiles {
+            files: worker_app::HostFiles::new(files),
+        },
     )?;
     worker_app::register_family(&mut registry, worker_app::default_family::DefaultFamily)?;
     worker_alarms_v2::register_worker_alarms_v2(
@@ -628,3 +646,45 @@ impl worker_ports::Clock for Anchored {
 #[cfg(test)]
 #[path = "anchored.test.rs"]
 mod anchored_tests;
+
+/// The files of the workers: the moments are reached around the making of a worktree, where a kill leaves it made and not recorded.
+struct StagedFiles {
+    inner: Arc<dyn worker_app::Files>,
+    moments: Arc<dyn worker_ports::Moments>,
+}
+
+impl worker_app::Files for StagedFiles {
+    fn make_tree(
+        &self,
+        worker: &str,
+        project: &str,
+        commit: &str,
+    ) -> Result<worker_app::Tree, worker_app::NoTree> {
+        self.moments.reached(WORKTREE_MAKING);
+        let made = self.inner.make_tree(worker, project, commit);
+        self.moments.reached(WORKTREE_MADE);
+        made
+    }
+
+    fn end_tree(
+        &self,
+        worker: &str,
+        project: &str,
+        directory: &str,
+        branch: &str,
+    ) -> worker_app::Ended {
+        self.inner.end_tree(worker, project, directory, branch)
+    }
+
+    fn set_aside(&self, worker: &str) -> Result<String, String> {
+        self.inner.set_aside(worker)
+    }
+
+    fn write_change(
+        &self,
+        directory: &str,
+        change: &worker_v2::domain::Change,
+    ) -> worker_app::Written {
+        self.inner.write_change(directory, change)
+    }
+}

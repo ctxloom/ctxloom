@@ -75,6 +75,7 @@ async fn core(dir: &TestDir) -> NewCore {
         entropy: Arc::new(move || Ok([next.fetch_add(1, std::sync::atomic::Ordering::SeqCst); 32])),
         making: Arc::new(Fake),
         clock: Arc::new(clock(dir.path())),
+        files: Arc::new(worker_app::NoFiles),
         moments: Arc::new(worker_test_support::TestMoments::open(dir.path()).expect("moments")),
         held_retry: Backoff {
             initial: SignedDuration::from_millis(50),

@@ -69,3 +69,26 @@ message Family {
     ctxloom.next.worker.v2.RecordNews record_news = 6;
   }
 }
+
+// The files of the workers: a worktree is made, looked at and removed, a damaged record is moved aside, and the text that was agreed to is
+// written. Each is begun and its outcome is a fact of the worker; a repeat finds what was done. Why neither a policy nor the aggregate: both
+// touch no files, and no run lives when a worktree is removed.
+message WorkerFiles {
+  option (io.angzarr.v1.component) = {
+    component_name: "reactor-worker-files"
+    reactor: {}
+  };
+  message Follows {
+    ctxloom.next.worker.v2.WorktreeWanted worktree_wanted = 1;
+    ctxloom.next.worker.v2.WorkerClosed worker_closed = 2;
+    ctxloom.next.worker.v2.StoreAsideWanted store_aside_wanted = 3;
+    ctxloom.next.worker.v2.PersonAnswered person_answered = 4;
+  }
+  message Sends {
+    ctxloom.next.worker.v2.RecordWorktreeMade record_worktree_made = 1;
+    ctxloom.next.worker.v2.RecordWorktreeRefused record_worktree_refused = 2;
+    ctxloom.next.worker.v2.RecordWorktreeEnded record_worktree_ended = 3;
+    ctxloom.next.worker.v2.RecordStoreSetAside record_store_set_aside = 4;
+    ctxloom.next.worker.v2.RecordChangeMade record_change_made = 5;
+  }
+}

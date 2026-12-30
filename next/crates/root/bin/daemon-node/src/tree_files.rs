@@ -1,0 +1,190 @@
+//! The host's work with the files of the workers: the worktrees through `tree-ports` (git is the adapter's, written nowhere here), the
+//! damaged run record moved aside, and the agreed text written into a file if it is still the one that was seen.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use file_system::{Fs, Perms};
+use sha2::{Digest as _, Sha256};
+use tree_ports::{
+    Closed, IgnoredRule, KeptBecause, NoTree as NoTreeWhy, Placement, TreeAnswer, WorkerSite,
+    WorkerTrees,
+};
+use worker_app::{Ended, Files, NoTree, Tree, Written};
+use worker_v2::domain::Change;
+
+/// The files of the workers on this machine.
+pub struct TreeFiles {
+    trees: Arc<dyn WorkerTrees + Send + Sync>,
+    fs: Arc<dyn Fs>,
+    /// Under it each worker's worktree lies, outside every repository.
+    trees_dir: PathBuf,
+    /// Where the run records of a worker lie.
+    records: Arc<dyn Fn(&str) -> PathBuf + Send + Sync>,
+    rule: IgnoredRule,
+}
+
+impl TreeFiles {
+    pub fn new(
+        trees: Arc<dyn WorkerTrees + Send + Sync>,
+        fs: Arc<dyn Fs>,
+        trees_dir: PathBuf,
+        records: Arc<dyn Fn(&str) -> PathBuf + Send + Sync>,
+        rule: IgnoredRule,
+    ) -> TreeFiles {
+        TreeFiles {
+            trees,
+            fs,
+            trees_dir,
+            records,
+            rule,
+        }
+    }
+
+    fn site(&self, worker: &str, project: &str) -> WorkerSite {
+        WorkerSite {
+            worker: worker.to_owned(),
+            orchestrator_dir: PathBuf::from(project),
+            trees_dir: self.trees_dir.clone(),
+        }
+    }
+}
+
+fn id_of(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+fn why_none(none: &NoTreeWhy) -> (String, String) {
+    match none {
+        NoTreeWhy::NoVersionControl => (
+            "the project has no version control".to_owned(),
+            "work in the directory of its orchestrator, or put the project under version control"
+                .to_owned(),
+        ),
+        NoTreeWhy::RoleSaysSameFolder => (
+            "its role says the same directory".to_owned(),
+            "none: it works in its orchestrator's directory".to_owned(),
+        ),
+        NoTreeWhy::NoCommitYet => (
+            "the project has no commit yet".to_owned(),
+            "make a first commit, and ask again".to_owned(),
+        ),
+        NoTreeWhy::GitUnavailable => (
+            "git cannot be run".to_owned(),
+            "see that git is installed and on the path, and ask again".to_owned(),
+        ),
+    }
+}
+
+fn keeps(because: &KeptBecause) -> String {
+    match because {
+        KeptBecause::SmallIgnored { files } => format!(
+            "small files that version control ignores: {}",
+            files.join(", ")
+        ),
+        KeptBecause::Unsaved { files } => format!("work that is not saved: {}", files.join(", ")),
+        KeptBecause::DetachedCommits { head } => format!("commits that no branch has, at {head}"),
+        KeptBecause::GitRefused { why } => format!("git refused: {why}"),
+    }
+}
+
+impl Files for TreeFiles {
+    fn make_tree(&self, worker: &str, project: &str, _commit: &str) -> Result<Tree, NoTree> {
+        // [inferred] The commit is the one that the project is on when the tree is made; making it again answers the same tree.
+        match self
+            .trees
+            .make(&self.site(worker, project), Placement::OwnTree)
+        {
+            Ok(TreeAnswer::Tree(tree)) => Ok(Tree {
+                directory: tree.work_dir.display().to_string(),
+                branch: tree.branch,
+                left_out: tree.left_out,
+            }),
+            Ok(TreeAnswer::NoTree(none)) => {
+                let (why, todo) = why_none(&none);
+                Err(NoTree { why, todo })
+            }
+            Err(error) => Err(NoTree {
+                why: error.to_string(),
+                todo: "free the branch or the directory, and ask again".to_owned(),
+            }),
+        }
+    }
+
+    fn end_tree(&self, worker: &str, _project: &str, _directory: &str, _branch: &str) -> Ended {
+        match self.trees.close_with(&self.site(worker, ""), &self.rule) {
+            Ok(Closed::Removed { .. }) => Ended::Removed,
+            Ok(Closed::AlreadyGone { .. }) => Ended::AlreadyGone,
+            Ok(Closed::Kept { because, .. }) => Ended::Kept {
+                keeps: keeps(&because),
+            },
+            Err(error) => Ended::Failed {
+                why: error.to_string(),
+            },
+        }
+    }
+
+    fn set_aside(&self, worker: &str) -> Result<String, String> {
+        let dir = (self.records)(worker);
+        let entries = self.fs.read_dir(&dir).map_err(|e| e.to_string())?;
+        let mut stores: Vec<PathBuf> = entries
+            .into_iter()
+            .filter(|e| e.name.to_string_lossy().ends_with(".db"))
+            .map(|e| dir.join(e.name))
+            .collect();
+        stores.sort();
+        // A record that does not begin as a database does is the damaged one; else the latest is.
+        let damaged = stores
+            .iter()
+            .find(|p| {
+                self.fs
+                    .read(p)
+                    .map_or(true, |b| !b.starts_with(b"SQLite format 3\0"))
+            })
+            .or_else(|| stores.last())
+            .cloned()
+            .ok_or_else(|| format!("no record of {worker} lies in {}", dir.display()))?;
+        let aside_dir = dir.join("aside");
+        self.fs
+            .create_dir_all(&aside_dir, os::Mode::DIR)
+            .map_err(|e| e.to_string())?;
+        let name = damaged
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let target = aside_dir.join(&name);
+        // Moved again: one that is there already was moved by an earlier try, and the damaged record is gone from its place.
+        if self.fs.exists(&damaged).map_err(|e| e.to_string())? {
+            self.fs
+                .rename(&damaged, &target)
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(target.display().to_string())
+    }
+
+    fn write_change(&self, directory: &str, change: &Change) -> Written {
+        let path = Path::new(directory).join(&change.file);
+        let present = match self.fs.read(&path) {
+            Ok(bytes) => bytes,
+            Err(_) => Vec::new(),
+        };
+        // The file has the agreed text already: it counts as written. One that has neither the old text nor the new is left alone.
+        if present == change.new_text.as_bytes() {
+            return Written::Yes;
+        }
+        if id_of(&present) != change.old_id {
+            return Written::Changed;
+        }
+        match self.fs.write_atomic(
+            &path,
+            change.new_text.as_bytes(),
+            Perms::KeepOr(os::Mode::from_bits(0o644)),
+        ) {
+            Ok(()) => Written::Yes,
+            Err(error) => Written::Failed(error.to_string()),
+        }
+    }
+}

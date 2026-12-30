@@ -16,6 +16,7 @@ use std::time::{Duration, SystemTime};
 
 use bearer_token::Token;
 use daemon_node::new_core::{NewCore, NewCoreSettings};
+use daemon_node::tree_files::TreeFiles;
 use daemon_node::{wait_for_bus, Daemon, Settings};
 use file_system::Fs;
 use futures::StreamExt;
@@ -225,6 +226,20 @@ async fn start_new_core(
         held_retry: crate::runner::store::held_retry(),
         clock: Arc::clone(&outside.clock),
         moments: Arc::clone(&outside.moments),
+        files: Arc::new(TreeFiles::new(
+            Arc::clone(&outside.trees),
+            Arc::clone(fs),
+            outside.layout.trees_dir(),
+            {
+                let places = places.clone();
+                Arc::new(move |worker: &str| {
+                    places
+                        .runs_dir(&worker_ports::WorkerName::from(worker))
+                        .unwrap_or_else(|_| places.workers_dir().join("unnamed"))
+                })
+            },
+            outside.config.ignored_rule(),
+        )),
     })
     .await
     // [inferred] A new core that cannot start ends the daemon with it, the old core too: nobody is told that half of it serves. Said so.

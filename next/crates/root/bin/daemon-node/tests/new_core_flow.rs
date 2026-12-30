@@ -232,6 +232,7 @@ async fn rig_with(name: &str, making: Arc<dyn Making>, attaches: bool) -> Rig {
             }),
             making: Arc::clone(&making),
             held_retry: held(),
+            files: Arc::new(worker_app::NoFiles),
             moments: Arc::new(
                 worker_test_support::TestMoments::open(&clock_home).expect("moments"),
             ),

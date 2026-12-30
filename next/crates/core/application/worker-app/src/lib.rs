@@ -5,3 +5,7 @@ angzarr_embedded::include_generated!();
 
 pub mod default_family;
 pub mod default_to_session;
+pub mod default_worker_files;
+pub mod files;
+
+pub use files::{Ended, Files, HostFiles, NoFiles, NoTree, Tree, Written};

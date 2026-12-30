@@ -60,6 +60,8 @@ async fn core(dir: &TestDir, making: Result<Admission, Refused>) -> NewCore {
         entropy: Arc::new(move || Ok([next.fetch_add(1, std::sync::atomic::Ordering::SeqCst); 32])),
         making: Arc::new(Fake(making)),
         clock: Arc::new(real_time_clock(dir.path())),
+        files: Arc::new(worker_app::NoFiles),
+        files: Arc::new(worker_app::NoFiles),
         moments: Arc::new(worker_test_support::TestMoments::open(dir.path()).expect("moments")),
         held_retry: Backoff {
             initial: SignedDuration::from_millis(50),
@@ -234,6 +236,7 @@ async fn a_role_that_disappears_between_the_two_readings_is_told_with_why_and_wh
         entropy: Arc::new(move || Ok([next.fetch_add(1, std::sync::atomic::Ordering::SeqCst); 32])),
         making: Arc::new(Disappears(std::sync::atomic::AtomicBool::new(false))),
         clock: Arc::new(real_time_clock(dir.path())),
+        files: Arc::new(worker_app::NoFiles),
         moments: Arc::new(worker_test_support::TestMoments::open(dir.path()).expect("moments")),
         held_retry: Backoff {
             initial: SignedDuration::from_millis(50),

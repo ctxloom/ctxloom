@@ -827,6 +827,37 @@ fn on_the_host_a_message_of_the_agent_reaches_everybody() {
 }
 
 #[test]
+fn the_ids_that_a_worker_remembers_are_bounded_and_the_latest_are_kept() {
+    let sent = |i: usize| -> WorkerEvent {
+        MessageSent {
+            to: "anybody".into(),
+            id: format!("s{i}"),
+            text: "done".into(),
+            urgency: Urgency::Wake,
+            from: NAME.into(),
+        }
+        .into()
+    };
+    let more = MAX_SEEN + 10;
+    let state = w(then(ready(), (0..more).map(sent).collect()));
+    assert_eq!(state.seen.len(), MAX_SEEN, "it lets go of the oldest");
+    let again = |id: &str| {
+        w(then(ready(), (0..more).map(sent).collect()))
+            .send_message(&send_msg("anybody", id), at(0))
+    };
+    assert_eq!(
+        again(&format!("s{}", more - 1)).unwrap(),
+        vec![],
+        "a late repeat of a recent one is known"
+    );
+    assert_eq!(
+        names(&again("s0").unwrap()),
+        ["MessageSent"],
+        "one from long ago is the platform's to know"
+    );
+}
+
+#[test]
 fn in_a_container_it_reaches_its_orchestrator_its_children_and_who_wrote_first_and_tells_it_whom_otherwise(
 ) {
     let r = w(in_container());

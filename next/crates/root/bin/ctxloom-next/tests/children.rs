@@ -1067,3 +1067,38 @@ async fn a_store_that_cannot_be_opened_is_told_as_damaged_with_the_end_of_the_ru
     assert!(!damaged.unreadable.is_empty(), "{damaged:?}");
     rig.end().await;
 }
+
+/// `daemon stop --with-agents` counts the children of the new core and stops them: their agents and runners are gone, and the answer
+/// says how many were ended; without the agents they are only counted.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_of_all_agents_counts_and_ends_the_children_of_the_new_core() {
+    let rig = Rig::new("children-stop-all").await;
+    rig.agent()
+        .configure(&json!({"held": true}))
+        .expect("planned");
+    rig.open_child().await;
+    rig.agent_did("turn-begun", 1).await;
+    rig.listed_as("working").await;
+    let (runner, agents) = (rig.runner().expect("a runner"), rig.agents());
+    let counted = rig
+        .core()
+        .keeper()
+        .stop_all(CallId::from("stop-all-1"), false)
+        .await
+        .expect("counted");
+    assert!(counted.running >= 1 && counted.ended == 0, "{counted:?}");
+    assert!(
+        alive(agents[0]) && alive(runner),
+        "nothing is ended by a count"
+    );
+    let stopped = rig
+        .core()
+        .keeper()
+        .stop_all(CallId::from("stop-all-2"), true)
+        .await
+        .expect("stopped");
+    assert!(stopped.ended >= 1 && stopped.running == 0, "{stopped:?}");
+    assert!(gone(agents[0]).await, "the agent of the child is left");
+    assert!(gone(runner).await, "the runner of the child is left");
+    rig.end().await;
+}

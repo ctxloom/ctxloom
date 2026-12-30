@@ -208,7 +208,21 @@ impl ContainerRuntime for FakeRuntime {
     }
 
     fn logs(&self, name: &str) -> Result<String, RuntimeError> {
-        Ok(self.state().logs.get(name).cloned().unwrap_or_default())
+        let mut state = self.state();
+        state.calls.push("logs".into());
+        // A box that was removed has no log: the runtime says there is no such box.
+        if state
+            .removed
+            .iter()
+            .any(|gone| gone.kind == Kind::Container && (gone.id == name || gone.name == name))
+        {
+            return Err(RuntimeError::Refused {
+                runtime: self.runtime.name().into(),
+                asked: "read what a box said".into(),
+                last: format!("no such container: {name}"),
+            });
+        }
+        Ok(state.logs.get(name).cloned().unwrap_or_default())
     }
 
     fn kill(&self, name: &str) -> Result<(), RuntimeError> {

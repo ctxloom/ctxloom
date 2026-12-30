@@ -1,6 +1,6 @@
 //! What a person reads.
 
-use super::size;
+use super::{kept_back_line, size};
 
 #[test]
 fn sizes_are_said_as_a_person_reads_them() {
@@ -8,6 +8,19 @@ fn sizes_are_said_as_a_person_reads_them() {
     assert_eq!(size(1_500), "1.5 kB");
     assert_eq!(size(1_200_000_000), "1.2 GB");
     assert_eq!(size(2_000_000_000_000_000), "2000.0 TB");
+}
+
+#[test]
+fn what_stays_for_want_of_its_record_says_what_a_person_can_do() {
+    let said = kept_back_line(&["ctxloom-next-x-proxy (no space left)".to_owned()]).unwrap();
+    assert!(
+        said.contains("ctxloom-next-x-proxy (no space left)"),
+        "{said}"
+    );
+    assert!(
+        said.contains("again") && said.contains("by hand"),
+        "the way to free it, and the way to give the record up: {said}"
+    );
 }
 
 mod way {

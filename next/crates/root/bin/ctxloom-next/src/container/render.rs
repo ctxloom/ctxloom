@@ -18,7 +18,7 @@ fn left_alone_line(names: &[String]) -> Option<String> {
 fn kept_back_line(names: &[String]) -> Option<String> {
     (!names.is_empty()).then(|| {
         format!(
-            "Not removed, as what the proxy told of its connections could not be kept first: {}.",
+            "Not removed, as what the proxy told of its connections could not be kept first: {}. Each stays, with its networks, until the record can be kept: put right what the reason says and run the command again; or give the record up and remove the box and its networks by hand with the runtime.",
             names.join(", ")
         )
     })

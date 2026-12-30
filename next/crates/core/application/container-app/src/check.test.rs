@@ -4,7 +4,6 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use coded_diagnostic::Diagnostic;
 use container_ports::fakes::{
     leftover_container, FakeAddresses, FakeBeacons, FakeOwners, FakeProject, FakeRuntime,
     FakeRuntimes,

@@ -554,9 +554,12 @@ printf 'CONNECT 169.254.169.254:80 HTTP/1.1\\r\\nHost: 169.254.169.254:80\\r\\n\
         .into())
     }
 
-    /// Ends the way out of a run that was served: what the proxy told of its connections is kept first, and if that cannot be kept the
-    /// proxy stays, with its networks, and the failure is said; a record that is not kept is a record lost. Then as [`Containers::discard_way`].
+    /// Ends the way out of a run that was served: the proxy is stopped, so that its log is whole, and what it told of its connections is
+    /// kept; if that cannot be kept the proxy stays, with its networks, and the failure is said, for a record that is not kept is a
+    /// record lost. Then as [`Containers::discard_way`].
     pub fn close_way(&self, runtime: &dyn ContainerRuntime, way: &Way) -> Result<(), WayFailure> {
+        // A proxy that has ended already cannot be ended: the log is read all the same.
+        let _ = runtime.kill(&way.proxy_box);
         self.keep_record(runtime, way, &way.owner)?;
         self.discard_way(runtime, way)
     }
@@ -613,9 +616,12 @@ printf 'CONNECT 169.254.169.254:80 HTTP/1.1\\r\\nHost: 169.254.169.254:80\\r\\n\
         if !thing.name.ends_with("-proxy") {
             return Ok(());
         }
-        let Ok(adapter) = self.way.proxies.pick(self.way.settings.proxy.as_deref()) else {
-            return Ok(());
-        };
+        // A box that is a proxy's and whose adapter is not known cannot have its log read for connections: it stays, and says why.
+        let adapter = self
+            .way
+            .proxies
+            .pick(self.way.settings.proxy.as_deref())
+            .map_err(|e| e.to_string())?;
         let log = runtime.logs(&thing.id).map_err(|e| e.to_string())?;
         self.way
             .records

@@ -651,9 +651,16 @@ fn the_record_is_kept_before_the_box_goes_not_after() {
         "c1 crates.io 443 allowed\n".into(),
     );
     rig.containers.close_way(&*runtime, &way).unwrap();
-    // The fake keeps what it was given when it was given: the box was still there then, as the log had to be read from it.
+    // The proxy is stopped, then its log is read (a box that is still running may still add to it), then it is removed: the fake has
+    // no log for a box that was removed.
     let calls = runtime.state().calls.clone();
-    assert!(calls.iter().position(|c| c == "remove").is_some());
+    let at = |word: &str| calls.iter().rposition(|c| c == word).unwrap();
+    let first_remove = calls.iter().position(|c| c == "remove").unwrap();
+    assert!(
+        at("kill") < at("logs") && at("logs") < first_remove,
+        "{calls:?}"
+    );
+    assert_eq!(runtime.state().killed, vec!["ctxloom-next-o1-proxy"]);
     assert_eq!(
         rig.fakes.records.kept.lock().unwrap()["o1"][0].server_address,
         "crates.io"
@@ -761,4 +768,20 @@ fn a_refusal_that_is_no_taken_range_is_the_answer_and_is_not_tried_again_and_not
     );
     // A network whose make failed after it was made is removed by its name.
     assert_eq!(runtime.state().removed.len(), 1);
+}
+
+#[test]
+fn a_leftover_proxy_while_the_settings_name_an_unknown_proxy_stays_and_says_why() {
+    let rig = rig();
+    let runtime = podman(&rig);
+    let proxy = container_ports::Labelled {
+        name: "ctxloom-next-dead-proxy".into(),
+        ..container_ports::fakes::leftover_container("dead")
+    };
+    // A setting that names no adapter: what the proxy of that box told cannot be read, and the box is not to go without it.
+    let mut containers = rig.containers;
+    containers.way.settings.proxy = Some("nobody".into());
+    let kept = containers.keep_before_removal(&*runtime, &proxy);
+    let why = kept.expect_err("not kept, so not removed");
+    assert!(why.contains("nobody"), "{why}");
 }

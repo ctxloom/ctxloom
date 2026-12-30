@@ -840,6 +840,14 @@ impl Keeper {
                     _ => None,
                 });
                 if let Some(made) = made {
+                    // What of the role is not as it was at the start before is told: the last start that this session made earlier.
+                    let earlier = events.iter().rev().find_map(|(e, _)| match e {
+                        SessionEvent::StartMade(m) if m.launch.run != ours.run => Some(m),
+                        _ => None,
+                    });
+                    if let Some(earlier) = earlier {
+                        notes.extend(session_app::changes(&earlier.launch, &made.launch));
+                    }
                     notes.extend(made.launch.missing.clone());
                     return Ok(WorkerDone {
                         worker: worker.to_owned(),

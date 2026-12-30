@@ -869,3 +869,45 @@ fn a_resume_whose_role_is_gone_is_refused_naming_the_role_and_the_worker_rests()
     let row = world.worker_row(WORKER).expect("listed");
     assert_ne!(row.kind, "working", "{row:?}");
 }
+
+#[test]
+fn a_resume_whose_role_has_its_prompts_off_without_leave_is_refused_naming_the_role_and_nothing_starts(
+) {
+    let mut world = world();
+    let (terminal, agent) = running(&mut world);
+    rest(&mut world, terminal, agent);
+    world.role("developer").prompts_off = true;
+    world.d.write_files();
+    let resume = world
+        .d
+        .terminal(&["worker".into(), "resume".into(), WORKER.into()])
+        .expect("a terminal");
+    assert!(world
+        .d
+        .wait_gone(resume.child.id(), next_acceptance::agent_handle::deadline()));
+    let ran = resume.peek().expect("it ended");
+    assert_ne!(ran.code, Some(0), "{}", ran.said());
+    assert!(ran.said().contains("developer"), "{}", ran.said());
+    assert!(ran.said().contains("prompts"), "{}", ran.said());
+    assert_eq!(world.agent(PLACE).events_of("start").len(), 1);
+}
+
+#[test]
+fn a_resume_gives_the_guidance_as_it_is_now_and_her_terminal_says_what_changed() {
+    let mut world = world();
+    world.role("developer").guidance = vec!["Always say what you ran.".to_owned()];
+    world.d.write_files();
+    let (terminal, agent) = running(&mut world);
+    rest(&mut world, terminal, agent);
+    world.role("developer").guidance = vec!["Always say what you saw.".to_owned()];
+    world.d.write_files();
+    let second = resume_for(&mut world, 2);
+    let given = guidance_of(&world);
+    assert!(given[1].contains("Always say what you saw."), "{given:?}");
+    assert!(!given[1].contains("Always say what you ran."), "{given:?}");
+    let screen = second.screen();
+    assert!(
+        screen.contains("the guidance developer changed since the worker was last started"),
+        "{screen}"
+    );
+}

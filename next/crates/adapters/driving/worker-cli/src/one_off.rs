@@ -118,7 +118,11 @@ pub(crate) fn refused_open(refused: sessions::Refused, role: &str) -> CliError {
     let named = refused.detail.split('\u{1f}').nth(1).unwrap_or_default();
     let role = if !refused.role.is_empty() {
         refused.role
-    } else if refused.code == "no-such-role" && !named.is_empty() {
+    } else if matches!(
+        refused.code.as_str(),
+        "no-such-role" | "prompts-off" | "no-container"
+    ) && !named.is_empty()
+    {
         named.to_owned()
     } else {
         role.to_owned()

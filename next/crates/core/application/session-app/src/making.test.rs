@@ -106,3 +106,35 @@ fn the_model_and_effort_stay_as_at_the_opening_though_the_role_has_changed() {
         ("opus", "high")
     );
 }
+
+fn launch_of(admitted: Admission) -> Launch {
+    compose(&wanted(setup("")), admitted)
+}
+
+#[test]
+fn what_changed_since_the_last_start_is_said_by_the_name_and_the_content_id_of_each_piece() {
+    let before = launch_of(admission());
+    let mut now = admission();
+    now.guidance[0].id = "g2".into();
+    now.servers.clear();
+    now.skills.push(Piece {
+        name: "naming".into(),
+        id: "k1".into(),
+        text: String::new(),
+        files: vec![],
+    });
+    let said = changes(&before, &launch_of(now));
+    assert_eq!(
+        said,
+        [
+            "the guidance default changed since the worker was last started",
+            "the skill naming is new since the worker was last started",
+            "the server search is gone since the worker was last started",
+        ]
+    );
+}
+
+#[test]
+fn nothing_is_said_of_a_start_that_is_as_the_last_was() {
+    assert!(changes(&launch_of(admission()), &launch_of(admission())).is_empty());
+}

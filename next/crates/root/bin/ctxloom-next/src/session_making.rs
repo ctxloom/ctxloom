@@ -105,10 +105,10 @@ fn refused(refusal: Refusal) -> Refused {
             &[&file, &key, &problem, &allowed.join(RS)],
         ),
         Refusal::PromptsOff { role } => format!(
-            "prompts-off: the role {role} has its permission prompts off, and the setting that allows that on the host is off"
+            "prompts-off: the role {role} has its permission prompts off, and the setting that allows that on the host is off{US}{role}"
         ),
         Refusal::NoContainer { role } => {
-            format!("no-container: the role {role} says container, which is not built")
+            format!("no-container: the role {role} says container, which is not built{US}{role}")
         }
         other => {
             let said = format!("{other:?}");

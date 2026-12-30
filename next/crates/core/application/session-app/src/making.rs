@@ -139,6 +139,56 @@ pub fn compose(wanted: &StartWanted, admitted: Admission) -> Launch {
     }
 }
 
+/// What of the guidance, commands, skills, hooks, denied tools and servers is not as it was at the start before: by name and content
+/// id, changed, new or gone (the worker's page: "Guidance, skills and servers are the role's as they are now, and it is told what
+/// changed"). The words are `[inferred]`.
+pub fn changes(before: &Launch, now: &Launch) -> Vec<String> {
+    fn pieces<'a>(launch: &'a Launch) -> [(&'static str, Vec<(&'a str, &'a str)>); 6] {
+        let of = |ps: &'a [Piece]| {
+            ps.iter()
+                .map(|p| (p.name.as_str(), p.id.as_str()))
+                .collect()
+        };
+        [
+            ("guidance", of(&launch.guidance)),
+            ("command", of(&launch.commands)),
+            ("skill", of(&launch.skills)),
+            ("hook", of(&launch.hooks)),
+            ("denied tool", of(&launch.denied)),
+            (
+                "server",
+                launch
+                    .servers
+                    .iter()
+                    .map(|s| (s.name.as_str(), s.id.as_str()))
+                    .collect(),
+            ),
+        ]
+    }
+    let mut said = Vec::new();
+    for ((kind, was), (_, is)) in pieces(before).into_iter().zip(pieces(now)) {
+        for (name, id) in &is {
+            match was.iter().find(|(n, _)| n == name) {
+                Some((_, then)) if then == id => {}
+                Some(_) => said.push(format!(
+                    "the {kind} {name} changed since the worker was last started"
+                )),
+                None => said.push(format!(
+                    "the {kind} {name} is new since the worker was last started"
+                )),
+            }
+        }
+        for (name, _) in &was {
+            if !is.iter().any(|(n, _)| n == name) {
+                said.push(format!(
+                    "the {kind} {name} is gone since the worker was last started"
+                ));
+            }
+        }
+    }
+    said
+}
+
 #[cfg(test)]
 #[path = "making.test.rs"]
 mod tests;

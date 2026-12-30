@@ -13,7 +13,7 @@ pub mod making;
 pub mod runners;
 
 pub use keys::{RunKeys, TakesBack};
-pub use making::{Admission, Making, Refused, StartMaking};
+pub use making::{changes, Admission, Making, Refused, StartMaking};
 pub use runners::{NoRunners, RunnerStart, Runners};
 
 use angzarr_embedded::v1::Uuid;

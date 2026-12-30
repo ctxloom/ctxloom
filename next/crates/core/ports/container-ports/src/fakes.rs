@@ -277,6 +277,8 @@ impl Runtimes for FakeRuntimes {
 #[derive(Default)]
 pub struct FakeOwners {
     pub gone: Mutex<BTreeSet<String>>,
+    /// Owners that another data directory made.
+    pub foreign: Mutex<BTreeSet<String>>,
 }
 
 impl Owners for FakeOwners {
@@ -286,6 +288,10 @@ impl Owners for FakeOwners {
 
     fn is_gone(&self, owner: &str) -> bool {
         self.gone.lock().expect("a fake").contains(owner)
+    }
+
+    fn mine(&self, owner: &str) -> bool {
+        !self.foreign.lock().expect("a fake").contains(owner)
     }
 }
 

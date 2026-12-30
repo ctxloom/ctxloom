@@ -100,6 +100,11 @@ pub trait Owners: Send + Sync {
     fn claim(&self) -> Result<Claim, RuntimeError>;
     /// Whether the owner `owner` is gone: it was claimed by a process that ended. An owner that is not known is gone.
     fn is_gone(&self, owner: &str) -> bool;
+    /// Whether `owner` was made by this data directory: its id says whose it is. A command removes what it finds only if it is its own;
+    /// what another data directory made may be living, and its lock files are not here to say.
+    fn mine(&self, _owner: &str) -> bool {
+        true
+    }
 }
 
 /// The project that the command is run in.

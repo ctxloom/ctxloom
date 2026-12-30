@@ -4,6 +4,16 @@ use container_app::{BaseSource, BuildReport, BuiltProxy, CheckReport, Tried, Ver
 use serde_json::{json, Value};
 use worker_cli::plain;
 
+/// The line that names what another data directory made and was left alone.
+fn left_alone_line(names: &[String]) -> Option<String> {
+    (!names.is_empty()).then(|| {
+        format!(
+            "Left alone, as another data directory's and perhaps living: {}.",
+            names.join(", ")
+        )
+    })
+}
+
 /// A size as a person reads it: `1.2 GB`.
 pub fn size(bytes: u64) -> String {
     const UNITS: [&str; 5] = ["B", "kB", "MB", "GB", "TB"];
@@ -49,6 +59,7 @@ pub fn build_text(report: &BuildReport) -> Vec<String> {
             report.cleared
         ));
     }
+    lines.extend(left_alone_line(&report.left_alone));
     lines
 }
 
@@ -66,6 +77,7 @@ pub fn build_json(report: &BuildReport) -> Value {
         "base": base,
         "left_out": report.left_out,
         "cleared": report.cleared,
+        "left_alone": report.left_alone,
         "images": report.images.iter().map(|image| json!({
             "program": image.program,
             "tag": image.tag,
@@ -94,6 +106,7 @@ pub fn proxy_text(built: &BuiltProxy) -> Vec<String> {
             built.cleared
         ));
     }
+    lines.extend(left_alone_line(&built.left_alone));
     lines
 }
 
@@ -106,6 +119,7 @@ pub fn proxy_json(built: &BuiltProxy) -> Value {
         "id": built.id,
         "size_bytes": built.size,
         "cleared": built.cleared,
+        "left_alone": built.left_alone,
     })
 }
 
@@ -207,6 +221,7 @@ pub fn check_text(report: &CheckReport) -> Vec<String> {
             report.cleared
         ));
     }
+    lines.extend(left_alone_line(&report.left_alone));
     lines
 }
 
@@ -282,7 +297,7 @@ pub fn check_json(report: &CheckReport) -> Value {
             one
         })
         .collect();
-    json!({"holds": report.holds(), "cleared": report.cleared, "runtimes": runtimes})
+    json!({"holds": report.holds(), "cleared": report.cleared, "left_alone": report.left_alone, "runtimes": runtimes})
 }
 
 #[cfg(test)]

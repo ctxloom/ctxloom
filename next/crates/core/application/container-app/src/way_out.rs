@@ -48,6 +48,9 @@ pub struct WayPorts {
     pub releases: Arc<dyn Releases>,
     pub records: Arc<dyn ConnectionRecords>,
     pub settings: WaySettings,
+    /// What the proxy's image is tagged with before the proxy's name and version. A test that builds its own has another, and so never
+    /// moves or removes the person's.
+    pub image_prefix: String,
 }
 
 /// What a run's way out is asked to be.
@@ -176,6 +179,8 @@ pub struct BuiltProxy {
     pub size: u64,
     /// What an earlier command left, and was removed.
     pub cleared: usize,
+    /// What another data directory made, left alone.
+    pub left_alone: Vec<String>,
 }
 
 impl crate::Containers {
@@ -189,7 +194,7 @@ impl crate::Containers {
     ) -> Result<BuiltProxy, crate::Failure> {
         let runtime = self.pick(asked)?;
         let _claim = self.owners.claim().map_err(crate::boxed)?;
-        let cleared = crate::leftovers::clear(&*runtime, &*self.owners).map_err(crate::boxed)?;
+        let done = crate::leftovers::clear(&*runtime, &*self.owners).map_err(crate::boxed)?;
         let image = self
             .build_proxy(&*runtime, say, log)
             .map_err(crate::boxed)?;
@@ -205,7 +210,8 @@ impl crate::Containers {
             tag: image.tags.first().cloned().unwrap_or_default(),
             id: image.id,
             size: image.size,
-            cleared,
+            cleared: done.removed,
+            left_alone: done.left_alone,
         })
     }
 
@@ -228,7 +234,8 @@ impl crate::Containers {
         let built = runtime.build(
             &ImageBuild {
                 tag: format!(
-                    "ctxloom-next-proxy-{}:{}",
+                    "{}-{}:{}",
+                    self.way.image_prefix,
                     adapter.name(),
                     adapter.version()
                 ),

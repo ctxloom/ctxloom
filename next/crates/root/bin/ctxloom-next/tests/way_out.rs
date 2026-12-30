@@ -6,7 +6,8 @@
 //! `NEXT_REAL_CONTAINERS=1 just next-test -p ctxloom-next --run-ignored only --no-capture real_way_out`
 //!
 //! It fetches the pinned release (the archive's checksum is compared) and an image of Debian, makes networks and boxes that carry
-//! ctxloom's label, and takes them all away again by that label. Nothing of the machine's own containers, images or networks is
+//! ctxloom's label and the suite's own data directory's identity (a directory of its own, so no clean-up of it reaches a box or network of
+//! another instance), builds the proxy's image under a tag of its own, and takes all of it away again by that identity. Nothing of the machine's own containers, images or networks is
 //! listed, changed or removed. No agent program and no login takes part: the attacks are small shell programs of ours in a Debian box
 //! with an empty environment. The home is the test's own.
 
@@ -40,6 +41,8 @@ use test_dir::TestDir;
 /// The attack image: Debian, as ctxloom's own base pins it, and nothing laid on it (bash is in it).
 const ATTACK_BASE: &str = "FROM docker.io/library/debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0\n";
 const ATTACK_TAG: &str = "ctxloom-next-test-attack:way";
+/// The suite's own tag for the proxy's image: the person's `container build --proxy` makes another, which the suite never moves or removes.
+const PROXY_PREFIX: &str = "ctxloom-next-test-proxy";
 
 fn asked() -> bool {
     std::env::var_os("NEXT_REAL_CONTAINERS").is_some()
@@ -101,6 +104,7 @@ impl Machine {
             )),
             records: Arc::new(FileRecords::new(Arc::clone(&fs), root.join("records"))),
             settings: WaySettings::default(),
+            image_prefix: PROXY_PREFIX.to_owned(),
         };
         let project = ProjectNowhere(root.clone());
         let containers = Containers {
@@ -220,7 +224,9 @@ impl Machine {
         }
         let _ = self.rt.remove_image(ATTACK_TAG);
         // The proxy's image is what `container build --proxy` made for this test alone.
-        let _ = self.rt.remove_image("ctxloom-next-proxy-smokescreen:1.0.1");
+        let _ = self
+            .rt
+            .remove_image(&format!("{PROXY_PREFIX}-smokescreen:1.0.1"));
         self.made.clear();
     }
 }

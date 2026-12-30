@@ -74,6 +74,8 @@ pub struct BuildReport {
     pub images: Vec<BuiltImage>,
     /// What an earlier command left, and was removed.
     pub cleared: usize,
+    /// What another data directory made, left alone.
+    pub left_alone: Vec<String>,
 }
 
 impl Containers {
@@ -87,6 +89,7 @@ impl Containers {
         let runtime = self.pick(request.runtime)?;
         let claim = self.owners.claim().map_err(boxed)?;
         let cleared = leftovers::clear(&*runtime, &*self.owners).map_err(boxed)?;
+        let (left_alone, cleared) = (cleared.left_alone, cleared.removed);
         let (source, dev) = self.base_source(request)?;
         let folder = self.project.folder();
         let handle = handle_of(&source, &folder);
@@ -138,6 +141,7 @@ impl Containers {
             base: source,
             images,
             cleared,
+            left_alone,
         })
     }
 

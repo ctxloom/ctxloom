@@ -56,6 +56,8 @@ pub struct RuntimeCheck {
 pub struct CheckReport {
     pub runtimes: Vec<RuntimeCheck>,
     pub cleared: usize,
+    /// What another data directory made, left alone.
+    pub left_alone: Vec<String>,
 }
 
 impl CheckReport {
@@ -118,13 +120,16 @@ impl Containers {
         let mut report = CheckReport {
             runtimes: Vec::new(),
             cleared: 0,
+            left_alone: Vec::new(),
         };
         for facts in wanted {
             let tried = match choose(&[facts]) {
                 Err(refused) => Tried::Refused(refused),
                 Ok(runtime) => {
                     let runtime = self.runtimes.open(runtime);
-                    report.cleared += leftovers::clear(&*runtime, &*self.owners).map_err(boxed)?;
+                    let done = leftovers::clear(&*runtime, &*self.owners).map_err(boxed)?;
+                    report.cleared += done.removed;
+                    report.left_alone.extend(done.left_alone);
                     self.try_wall(&*runtime, &claim.id)?
                 }
             };

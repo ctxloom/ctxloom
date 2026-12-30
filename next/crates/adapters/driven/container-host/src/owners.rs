@@ -28,11 +28,54 @@ impl FileOwners {
     fn lock_path(&self, owner: &str) -> PathBuf {
         self.dir.join(format!("{owner}.lock"))
     }
+
+    /// The identity of this data directory: made once, in a file that only ctxloom writes, and the same for as long as the directory
+    /// lives wherever it is moved to. A name made from it stands in each owner, so that what a box carries says whose it is.
+    fn data_id(&self) -> Result<String, RuntimeError> {
+        let path = self.dir.join("data-id");
+        let fail = |e: std::io::Error| RuntimeError::Machine {
+            what: "read the identity of the data directory".to_owned(),
+            ext_err_txt: e.to_string(),
+        };
+        match self.fs.read_to_string(&path) {
+            Ok(text) if valid(text.trim()) => return Ok(text.trim().to_owned()),
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(fail(e)),
+        }
+        self.fs
+            .create_dir_all(&self.dir, os::Mode::DIR)
+            .map_err(fail)?;
+        let made = uuid::Uuid::now_v7().simple().to_string();
+        let staged = self.dir.join(format!("data-id.{made}"));
+        self.fs
+            .write_atomic(
+                &staged,
+                made.as_bytes(),
+                file_system::Perms::Exact(os::Mode::FILE),
+            )
+            .map_err(fail)?;
+        // Two commands that begin together make two ids; the one that is first stays, and the other reads it.
+        match self.fs.rename_noreplace(&staged, &path) {
+            Ok(()) => Ok(made),
+            Err(_) => {
+                let _ = self.fs.remove_file(&staged);
+                self.fs
+                    .read_to_string(&path)
+                    .map(|t| t.trim().to_owned())
+                    .map_err(fail)
+            }
+        }
+    }
 }
 
 impl Owners for FileOwners {
     fn claim(&self) -> Result<Claim, RuntimeError> {
-        let id = format!("ctxloom-{}", uuid::Uuid::now_v7().simple());
+        let id = format!(
+            "ctxloom-{}-{}",
+            self.data_id()?,
+            uuid::Uuid::now_v7().simple()
+        );
         let path = self.lock_path(&id);
         let held = file_lock::lock_within(self.fs.as_ref(), &path, Duration::from_secs(5))
             .map_err(|e| RuntimeError::Machine {
@@ -40,6 +83,11 @@ impl Owners for FileOwners {
                 ext_err_txt: e.to_string(),
             })?;
         Ok(Claim::new(id, Box::new(held)))
+    }
+
+    fn mine(&self, owner: &str) -> bool {
+        self.data_id()
+            .is_ok_and(|id| owner.starts_with(&format!("ctxloom-{id}-")))
     }
 
     fn is_gone(&self, owner: &str) -> bool {

@@ -151,6 +151,7 @@ pub fn way() -> (WayPorts, Fakes) {
         releases: fakes.releases.clone(),
         records: fakes.records.clone(),
         settings: WaySettings::default(),
+        image_prefix: "ctxloom-next-proxy".to_owned(),
     };
     (ports, fakes)
 }

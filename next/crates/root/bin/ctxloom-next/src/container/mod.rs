@@ -104,6 +104,7 @@ pub fn run(
             std::env::join_paths(own.search_path()).unwrap_or_default(),
         )),
         records: Arc::new(FileRecords::new(Arc::clone(fs), root.join("records"))),
+        image_prefix: "ctxloom-next-proxy".to_owned(),
         settings: WaySettings {
             proxy: Some(settings.container_proxy.clone()).filter(|p| !p.is_empty()),
             own_public: settings.container_own_public.clone(),

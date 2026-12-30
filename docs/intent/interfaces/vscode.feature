@@ -2,7 +2,7 @@
 @vscode
 Feature: The VS Code extension shows ctxloom's work and passes on what Alice asks for
 
-  The extension calls the program "ctxloom-next" in the folder of the project
+  The extension calls the program "ctxloom-next" in the directory of the project
   and reads its JSON. It decides nothing by itself. taskloom, ltk and reprise
   are programs of their own, and what the extension does with them is not said
   here.
@@ -11,7 +11,7 @@ Feature: The VS Code extension shows ctxloom's work and passes on what Alice ask
   and gives the answers that the scenario names.
 
   Background:
-    Given a folder with a ctxloom project, open in VS Code
+    Given a directory with a ctxloom project, open in VS Code
 
   @UI-VSCODE-001 @pending
   Rule: What the extension shows is what the program said, and what it does is a call of the program.
@@ -22,7 +22,7 @@ Feature: The VS Code extension shows ctxloom's work and passes on what Alice ask
     Scenario: The workers of this project are shown as the program lists them
       # new: with a child in a worktree, a worker of another project, one without a title, and a state that the extension has never heard of.
       Given the program lists the worker "amber-quiet-heron" with the title "Night work", which is idle, of this project
-      And its child "brisk-copper-moth" without a title, of this project, which works in a worktree outside of its folder, in a state that the extension does not know
+      And its child "brisk-copper-moth" without a title, of this project, which works in a worktree outside of its directory, in a state that the extension does not know
       And the worker "quiet-silver-fern" of another project
       When Alice opens the view "Workers"
       Then it shows "Night work" as idle, and "brisk-copper-moth" with the program's own words for its state
@@ -46,7 +46,7 @@ Feature: The VS Code extension shows ctxloom's work and passes on what Alice ask
       # new: the picked role is remembered by the editor and by nothing else.
       Given the program lists the roles "developer" and "reviewer"
       When Alice picks the role "reviewer" and chooses "Run in Terminal"
-      Then a terminal opens in the project's folder and runs "ctxloom-next run reviewer"
+      Then a terminal opens in the project's directory and runs "ctxloom-next run reviewer"
       And after VS Code was closed and opened again, "reviewer" is still picked
 
     Scenario: A refusal is shown in the program's words

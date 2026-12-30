@@ -159,6 +159,25 @@ fn a_record_is_bounded_and_what_is_left_out_is_counted_and_said_in_the_record() 
 }
 
 #[test]
+fn the_same_connections_left_out_are_counted_once_however_often_the_log_is_read() {
+    let fs = Arc::new(Rooted::temp().unwrap());
+    let records = FileRecords::with_limit(fs.clone(), os::fixture("/rec"), 3);
+    let many: Vec<Connection> = (0..5)
+        .map(|n| connection(&format!("c{n}"), Outcome::Refused))
+        .collect();
+    // The proxy's log is read again and again, and each time it holds the same connections and some more.
+    for _ in 0..3 {
+        records.keep("run1", &many).unwrap();
+    }
+    assert_eq!(read(&fs)[3]["ctxloom.omitted_connections"], 2);
+    let mut more = many.clone();
+    more.push(connection("c5", Outcome::Refused));
+    records.keep("run1", &more).unwrap();
+    records.keep("run1", &more).unwrap();
+    assert_eq!(read(&fs)[3]["ctxloom.omitted_connections"], 3);
+}
+
+#[test]
 fn a_name_of_any_length_is_kept_cut_at_253_characters_with_a_mark() {
     let fs = Arc::new(Rooted::temp().unwrap());
     let records = FileRecords::new(fs.clone(), os::fixture("/rec"));

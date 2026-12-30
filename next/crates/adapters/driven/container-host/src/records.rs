@@ -1,7 +1,7 @@
 //! The record of connections: a file for each run, a line of JSON for each connection, in the names of OpenTelemetry's semantic
 //! conventions (v1.46.0, where they are stable) and `ctxloom.` for what it has no name for. Kept for the person to read; no box sees it.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -15,6 +15,9 @@ use serde_json::{json, Map, Value};
 const KEPT: usize = 20_000;
 /// The key of the line that says how many connections were left out.
 const OMITTED: &str = "ctxloom.omitted_connections";
+/// The key, on the same line, of the ids of those that were left out: a connection that is left out again at the next read is the same
+/// one, and is counted once.
+const OMITTED_IDS: &str = "ctxloom.omitted_ids";
 /// How long a name is kept, as the longest name of the internet is.
 const LONGEST_NAME: usize = 253;
 
@@ -109,6 +112,7 @@ impl ConnectionRecords for FileRecords {
         let mut lines: Vec<Value> = Vec::new();
         let mut at: HashMap<String, usize> = HashMap::new();
         let mut omitted: u64 = 0;
+        let mut omitted_ids: BTreeSet<String> = BTreeSet::new();
         for line in held.lines() {
             let value: Value = serde_json::from_str(line).map_err(|e| {
                 fail(
@@ -117,7 +121,15 @@ impl ConnectionRecords for FileRecords {
                 )
             })?;
             if let Some(n) = value.get(OMITTED).and_then(Value::as_u64) {
-                omitted = n;
+                let ids = value.get(OMITTED_IDS).and_then(Value::as_array);
+                omitted_ids.extend(
+                    ids.into_iter()
+                        .flatten()
+                        .filter_map(Value::as_str)
+                        .map(str::to_owned),
+                );
+                // What an older record counted without naming it stays counted.
+                omitted = n.saturating_sub(omitted_ids.len() as u64);
             } else if let Some(id) = value.get("id").and_then(Value::as_str) {
                 at.insert(id.to_owned(), lines.len());
                 lines.push(value);
@@ -131,12 +143,17 @@ impl ConnectionRecords for FileRecords {
                     at.insert(connection.id.clone(), lines.len());
                     lines.push(new);
                 }
-                None => omitted += 1,
+                None => {
+                    omitted_ids.insert(connection.id.clone());
+                }
             }
         }
         let mut text: String = lines.iter().map(|l| format!("{l}\n")).collect();
-        if omitted > 0 {
-            text.push_str(&format!("{}\n", json!({ OMITTED: omitted })));
+        if omitted + omitted_ids.len() as u64 > 0 {
+            text.push_str(&format!(
+                "{}\n",
+                json!({ OMITTED: omitted + omitted_ids.len() as u64, OMITTED_IDS: omitted_ids })
+            ));
         }
         // Not for the box, nor for anyone but the person: no other user reads it.
         self.fs

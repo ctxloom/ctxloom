@@ -1091,6 +1091,7 @@ dependencies = [
  "angzarr-embedded",
  "angzarr-embedded-host",
  "angzarr-embedded-serve",
+ "angzarr-proto-status",
  "angzarr-store-sqlite",
  "async-nats",
  "bearer-token",

@@ -94,6 +94,7 @@ prost.workspace = true
 tonic = { workspace = true, features = ["channel", "router", "server"] }
 
 [dev-dependencies]
+angzarr-proto-status.workspace = true
 runner-door = { workspace = true, features = ["test-support"] }
 next-acceptance = { path = "../next-acceptance" }
 local-dial.workspace = true

@@ -91,8 +91,9 @@ impl AgentDriver for DefaultAgentDriver {
         if !driving.first_start() {
             return Ok(nothing());
         }
+        // The start's event comes before the one that says to start: a run that has no launch here is a fault, and says so.
         let Some(launch) = driving.launch() else {
-            return Ok(nothing());
+            return Err(Bug::new("run-app-without-launch"));
         };
         let (body, order) = (Arc::clone(&driving.body), driving.order(launch));
         // The body tells what came of it (`CouldNotStart` included) to its record; the answer here is of no use.

@@ -63,6 +63,9 @@ impl Default for Fake {
         Fake {
             calls: std::sync::atomic::AtomicUsize::new(0),
             refuse_from: usize::MAX,
+            role: "default",
+            hooks: vec![],
+            servers: vec![],
         }
     }
 }
@@ -72,6 +75,10 @@ struct Fake {
     calls: std::sync::atomic::AtomicUsize,
     /// The number of the call, counted from nought, from which on the role is refused.
     refuse_from: usize,
+    /// What the role brings besides its guidance, as the daemon's reading judged it.
+    role: &'static str,
+    hooks: Vec<words_v2::domain::Piece>,
+    servers: Vec<words_v2::domain::Server>,
 }
 
 impl Making for Fake {
@@ -90,9 +97,9 @@ impl Making for Fake {
             guidance: vec![],
             commands: vec![],
             skills: vec![],
-            hooks: vec![],
+            hooks: self.hooks.clone(),
             denied: vec![],
-            servers: vec![],
+            servers: self.servers.clone(),
             place: Place::default(),
             waits: Waits {
                 start: 120,
@@ -150,6 +157,7 @@ impl Rig {
             ("PATH", "/usr/bin:/bin".to_owned()),
             ("HOME", dir.path().display().to_string()),
         ]);
+        let role = making.role;
         let next = AtomicU8::new(1);
         let core = NewCore::start(NewCoreSettings {
             file: dir.path().join("sessions.db"),
@@ -167,7 +175,7 @@ impl Rig {
             .open_session(
                 CallId::from(SESSION),
                 OpenSession {
-                    role: "default".into(),
+                    role: role.into(),
                     directory: work,
                     text: TEXT.into(),
                     degraded: false,
@@ -431,4 +439,183 @@ async fn a_start_that_was_refused_ends_the_wait_with_the_reason_and_no_run_begin
     assert!(done.events.is_empty(), "{:?}", done.events);
     assert!(rig.agent().events_of("start").is_empty());
     rig.end().await;
+}
+
+/// What the daemon sends to the run, in a store that cannot take it.
+struct Refusing;
+
+impl angzarr_coordinator::Commands for Refusing {
+    type Failure = angzarr_embedded::CodedError;
+
+    fn unknown_aggregate(&self, _: &str) -> angzarr_embedded::CodedError {
+        angzarr_proto_status::call::unavailable("run", "disk-full")
+    }
+
+    fn handle<'a>(
+        &'a self,
+        _: angzarr_embedded::v1::CommandBook,
+    ) -> angzarr_embedded::BoxFuture<
+        'a,
+        Result<angzarr_coordinator::angzarr_coordinator_base::Answer, angzarr_embedded::CodedError>,
+    > {
+        Box::pin(std::future::ready(Err(
+            angzarr_proto_status::call::unavailable("run", "disk-full"),
+        )))
+    }
+}
+
+fn book_of<M: angzarr_embedded::markup::DomainMessage>(
+    message: M,
+) -> angzarr_embedded::v1::CommandBook {
+    angzarr_embedded::v1::CommandBook {
+        page: Some(angzarr_embedded::v1::CommandPage {
+            payload: Some(angzarr_embedded::markup::pack_message(message)),
+            ..Default::default()
+        }),
+        ..Default::default()
+    }
+}
+
+#[tokio::test]
+async fn a_stop_that_the_store_cannot_take_acts_all_the_same_and_another_command_does_not() {
+    use angzarr_coordinator::Commands as _;
+    let acted = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counted = Arc::clone(&acted);
+    let served = super::ActsOnStop {
+        inner: Refusing,
+        act: Arc::new(move || {
+            counted.fetch_add(1, Ordering::SeqCst);
+        }),
+    };
+    assert!(served
+        .handle(book_of(run_v2::domain::PostMessage { items: vec![] }))
+        .await
+        .is_err());
+    assert_eq!(acted.load(Ordering::SeqCst), 0);
+    assert!(served
+        .handle(book_of(run_v2::domain::StopRun {}))
+        .await
+        .is_err());
+    assert_eq!(acted.load(Ordering::SeqCst), 1);
+}
+
+fn put(path: &std::path::Path, text: &str) {
+    std::fs::create_dir_all(path.parent().expect("a parent")).expect("a directory");
+    std::fs::write(path, text).expect("a file");
+}
+
+/// A project whose role `scribe` brings a guard (a hook) and a server, as the library has them.
+fn library_of(work: &std::path::Path) {
+    let app = work.join(".ctxloom");
+    put(
+        &app.join("config.yaml"),
+        "schema_version: 10\nagents:\n  scribe:\n    engine: claude-code\n    profiles: [writing]\n    runtime: host\n    engines:\n      claude-code:\n        permissions:\n          defaultMode: acceptEdits\n",
+    );
+    let bundle = app.join("content/bundles/v2/project");
+    put(
+        &bundle.join("bundle.yaml"),
+        "schema_version: 4\nversion: 1.0.0\n",
+    );
+    put(
+        &bundle.join("profiles/writing.yaml"),
+        "bundles: [project]\n",
+    );
+    put(
+        &bundle.join("hooks/pre_shell/no-push.yaml"),
+        "command: guard\n",
+    );
+    put(&bundle.join("mcp/search.yaml"), "command: search\n");
+}
+
+/// The guard and the server of that library, as the daemon's reading judges them: by name and the id of their content.
+fn judged(
+    env: &EnvSnapshot,
+    work: &std::path::Path,
+) -> (Vec<words_v2::domain::Piece>, Vec<words_v2::domain::Server>) {
+    let libraries = crate::real::libraries_of(&fs(), env, "");
+    let (_, items) = libraries
+        .launch_items("scribe", work, true, (&Default::default(), &[]))
+        .expect("the library is read");
+    let hooks = items
+        .iter()
+        .filter(|i| i.kind == loadout::Kind::Hook && i.state == loadout::State::Given)
+        .map(|i| words_v2::domain::Piece {
+            name: i.name.clone(),
+            id: i.id.clone(),
+            text: String::new(),
+        })
+        .collect();
+    let servers = items
+        .iter()
+        .filter(|i| i.kind == loadout::Kind::Server && i.state == loadout::State::Given)
+        .map(|i| words_v2::domain::Server {
+            name: i.name.clone(),
+            id: i.id.clone(),
+        })
+        .collect();
+    (hooks, servers)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_guards_and_servers_that_were_judged_reach_the_agent_and_a_server_that_changed_ends_the_run_before_it_starts(
+) {
+    // As judged: the agent is given its guard and its server.
+    let dir = TestDir::new("life-guards-probe");
+    let env = EnvSnapshot::of([("HOME", dir.path().display().to_string())]);
+    let work = dir.path().join("work");
+    library_of(&work);
+    let (hooks, servers) = judged(&env, &work);
+    assert!(!hooks.is_empty() && !servers.is_empty());
+    drop(dir);
+    for changed in [false, true] {
+        let rig = Rig::with(
+            "life-guards",
+            Fake {
+                role: "scribe",
+                hooks: hooks.clone(),
+                servers: servers.clone(),
+                ..Fake::default()
+            },
+        )
+        .await;
+        let work = rig.dir.path().join("work");
+        library_of(&work);
+        if changed {
+            put(
+                &work.join(".ctxloom/content/bundles/v2/project/mcp/search.yaml"),
+                "command: search --other\n",
+            );
+        }
+        let mut params = rig.params().trusting(true);
+        params.directory = work;
+        let done = serve(params, rig.host(), Box::pin(std::future::pending()))
+            .await
+            .expect("served");
+        let started = rig.agent().events_of("start");
+        if changed {
+            assert_eq!(
+                done.ending(),
+                Some(Ending::ServerDiffers),
+                "{:?}",
+                done.events
+            );
+            assert!(
+                started.is_empty(),
+                "an agent was started on a server that changed"
+            );
+        } else {
+            assert_eq!(done.ending(), Some(Ending::Closed), "{:?}", done.events);
+            let settings = started[0]["settings"].to_string();
+            assert!(
+                settings.contains("guard"),
+                "the agent was given no guard: {settings}"
+            );
+            assert!(
+                started[0]["args"].to_string().contains("mcp"),
+                "no server: {}",
+                started[0]["args"]
+            );
+        }
+        rig.end().await;
+    }
 }

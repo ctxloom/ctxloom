@@ -36,11 +36,6 @@ use worker_ports::WorkerName;
 
 use crate::seams::Seams;
 
-/// The name that a session has among the worker's files.
-pub fn place_of(session: &str) -> WorkerName {
-    daemon_node::held::place_of(session)
-}
-
 /// More for the environment of the agent of `worker`: nothing in the real program; a test home names itself, and its stand-in agent
 /// is told which worker it is.
 pub fn agent_env(seams: &Seams, worker: &WorkerName) -> BTreeMap<String, String> {

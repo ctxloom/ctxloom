@@ -66,8 +66,8 @@ impl Runner for TerminalRunner {
     }
 
     fn run_own(&self, order: worker_cli::OwnOrder) -> Result<worker_cli::OwnEnd, CliError> {
-        // The run's stand-in or program is told by the session's name, as a child's is.
-        let place = crate::runner::place_of(&order.session);
+        // A program at her terminal is told by the worker's name, whichever session it is: a test names its stand-in by it.
+        let place = WorkerName::from(order.worker.as_str());
         let params = runner::Params::new(
             &order.run,
             &order.session,

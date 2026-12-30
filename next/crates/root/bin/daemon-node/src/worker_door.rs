@@ -35,6 +35,9 @@ const LIMIT: Duration = Duration::from_secs(30);
 /// How long a worker that is stopped has to take it. [inferred] The setting `stop.wait` has ten seconds; the door reads no setting.
 const STOP_WITHIN: Duration = Duration::from_secs(10);
 
+/// How long a start waits for a run before it whose runner is gone, before it says that the worker is in use.
+const IN_USE_WITHIN: Duration = Duration::from_secs(20);
+
 /// How many names are tried for one call, each after a name that was taken.
 const NAMES: u32 = 50;
 
@@ -44,6 +47,7 @@ pub(crate) struct Keeper {
     pub(crate) views: Views,
     pub(crate) keys: Arc<RunDoorKeys>,
     pub(crate) names: Arc<dyn WorkerNames>,
+    pub(crate) runners: Arc<dyn session_app::Runners>,
 }
 
 fn root(name: &str) -> WorkerRoot {
@@ -692,14 +696,22 @@ impl Keeper {
         may_miss: bool,
         mut recorded: Vec<String>,
     ) -> Result<WorkerDone, WorkerFailure> {
-        let n = self.present_session(worker).await?;
         let mut notes = Vec::new();
         let mut before = 0;
-        if n > 0 {
+        // A session that has a run that lives is in use. A run whose runner is gone (the lock is free) is being settled: the start waits for
+        // that, a little while, and says so; a runner that holds its lock is a worker that is in use, and is told so at once.
+        let patient = tokio::time::Instant::now() + IN_USE_WITHIN;
+        let mut changed = self.views.watch();
+        loop {
+            let n = self.present_session(worker).await?;
+            if n == 0 {
+                break;
+            }
             let session = worker_ports_session(worker, n);
             let events = self.session_events(&session).await?;
             let state = DefaultSession::folded(events.iter().map(|(e, _)| e.clone()));
-            if state.in_use() {
+            let gone = self.runners.lock_is_free(&session);
+            if state.in_use() && (!gone || tokio::time::Instant::now() >= patient) {
                 let since = events
                     .iter()
                     .rev()
@@ -715,14 +727,26 @@ impl Keeper {
                     detail: String::new(),
                 }));
             }
-            if state.run_is_ending() {
-                notes.push("the run before is being ended: this start waits for it".to_owned());
+            if state.in_use() {
+                if notes.is_empty() {
+                    notes.push(
+                        "the run before is being cleaned up: this start waits for it".to_owned(),
+                    );
+                }
+                let _ = tokio::time::timeout(Duration::from_secs(1), changed.changed()).await;
+                continue;
+            }
+            if state.run_is_ending() && notes.is_empty() {
+                notes
+                    .push("the run before is being cleaned up: this start waits for it".to_owned());
             }
             before = events
                 .iter()
                 .filter(|(e, _)| matches!(e, SessionEvent::StartWanted(_)))
                 .count();
+            break;
         }
+        let n = self.present_session(worker).await?;
         let resumed = match self
             .client()
             .resume_worker(root(worker))

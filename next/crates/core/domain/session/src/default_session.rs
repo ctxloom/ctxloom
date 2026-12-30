@@ -494,7 +494,6 @@ impl DefaultSession {
     }
 
     /// What the session is doing, in the words of the diagram.
-    #[cfg(test)]
     pub fn phase_name(&self) -> &'static str {
         match self.phase {
             Phase::Resting => "resting",

@@ -14,10 +14,8 @@ use next_acceptance::world::World;
 use serde_json::{json, Value};
 
 const WORKER: &str = "amber-quiet-heron";
-/// The name the stand-in agent of the worker's first session is told by.
-const PLACE: &str = "amber-quiet-heron_1";
-/// The name that the stand-in agent of its second session is told by: a clear begins a session.
-const NEXT: &str = "amber-quiet-heron_2";
+/// The name the stand-in agent of the worker is told by: the worker's own.
+const PLACE: &str = WORKER;
 
 /// A world with one role, one worker name, and a stand-in agent that holds its turn.
 fn world() -> World {
@@ -153,24 +151,25 @@ fn a_clear_from_another_window_waits_for_the_turn_then_ends_the_program_and_the_
         1,
         "no second start"
     );
-    // The resume begins with an empty conversation: a clear is a session of its own, told to the stand-in by its own name.
+    // The resume begins with an empty conversation.
     let second = world
         .d
         .terminal(&["worker".into(), "resume".into(), WORKER.into()])
         .expect("a terminal");
     world
-        .wait_event(NEXT, "ready", 1)
+        .wait_event(PLACE, "ready", 2)
         .unwrap_or_else(|e| panic!("{e:?}; the resume showed: {}", second.screen()));
-    let starts = world.agent(NEXT).events_of("start");
-    assert_eq!(starts.len(), 1);
+    let starts = world.agent(PLACE).events_of("start");
+    assert_eq!(starts.len(), 2);
     assert_eq!(
-        resumes(&starts[0]),
+        resumes(&starts[1]),
         None,
         "a cleared worker resumes in no conversation: {:?}",
-        args_of(&starts[0])
+        args_of(&starts[1])
     );
-    assert!(
-        world.agent(NEXT).events_of("received").is_empty(),
+    assert_eq!(
+        world.agent(PLACE).events_of("turn-begun").len(),
+        1,
         "nothing of the first conversation is given again"
     );
 }

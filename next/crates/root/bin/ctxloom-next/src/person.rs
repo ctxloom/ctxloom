@@ -65,6 +65,38 @@ impl Runner for TerminalRunner {
         self.one_off(order, refused)
     }
 
+    fn run_own(&self, order: worker_cli::OwnOrder) -> Result<worker_cli::OwnEnd, CliError> {
+        // The run's stand-in or program is told by the session's name, as a child's is.
+        let place = crate::runner::place_of(&order.session);
+        let params = runner::Params::new(
+            &order.run,
+            &order.session,
+            order.record.clone(),
+            order.directory.clone(),
+        )
+        .noted(order.noted.clone())
+        .at_a_terminal();
+        let host = runner::Host {
+            env: &self.env,
+            fs: Arc::clone(&self.fs),
+            places: &self.places,
+            seams: &self.seams,
+            agent_env: runner::agent_env(&self.seams, &place),
+        };
+        // Her command is told the start's refusal by the door's answer: nothing is waited for beside the run.
+        let refusal = Box::pin(std::future::pending::<runner::StartRefused>());
+        let ended = tokio::task::block_in_place(|| {
+            self.runtime.block_on(runner::serve(params, host, refusal))
+        });
+        match ended {
+            Ok(done) => Ok(runner::own_end::end_of(&order.worker, &done)),
+            Err(failure) => Err(CliError::RunnerFailed {
+                worker: order.worker,
+                ext_err_txt: format!("{} [{}]", crate::messages::say(&*failure), failure.code()),
+            }),
+        }
+    }
+
     fn run(&self, order: TerminalOrder) -> Result<i32, CliError> {
         let worker = WorkerName::from(order.worker.as_str());
         let args = runner::Args {

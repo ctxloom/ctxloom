@@ -95,6 +95,9 @@ pub struct Params {
     /// Started by the daemon for a child: the run does not end with its first turn, it waits for messages and ends as the run says; and a
     /// lock that another runner holds is waited for, unless that runner serves this very run.
     pub child: bool,
+    /// The person's own command at her terminal: the program has her terminal, Ctrl-C is the program's, a hang-up or a terminate is a
+    /// stop, and a lock that another runner holds is waited for (and said).
+    pub terminal: bool,
     /// Told that the run is lost: it begins nothing, ends an agent that was left, and records the end of the run, also of one that never
     /// began.
     pub settles: bool,
@@ -120,12 +123,33 @@ impl Params {
             ask_wait: ASK_WAIT,
             tell_within: TELL_WITHIN,
             child: false,
+            terminal: false,
             settles: false,
             until: 0,
             #[cfg(test)]
             fails_when_open: false,
             #[cfg(test)]
             fails_reading_when_agent_is_up: false,
+        }
+    }
+
+    /// The runner of a worker of hers, in her own command at her terminal.
+    #[must_use]
+    pub fn at_a_terminal(mut self) -> Params {
+        self.terminal = true;
+        self
+    }
+
+    /// Whether the run is waited for by itself: it ends as the run says, not with its first turn.
+    fn lives_on(&self) -> bool {
+        self.child || self.terminal
+    }
+
+    fn at(&self) -> WorkerAt {
+        if self.terminal {
+            WorkerAt::Terminal
+        } else {
+            WorkerAt::Pipes
         }
     }
 
@@ -856,7 +880,7 @@ async fn before_the_start(
 ) -> Result<bool, Failure> {
     let left = if lost {
         settle_lost(host, params, facts, earlier).await?
-    } else if params.child && earlier.is_empty() {
+    } else if params.lives_on() && earlier.is_empty() {
         end_left(host, params)?
     } else {
         Left::Ended
@@ -906,8 +930,8 @@ async fn assemble(
     let brought = Arc::new(OnceLock::new());
     let body = make_body(
         host,
-        WorkerAt::Pipes,
-        !params.child,
+        params.at(),
+        !params.lives_on(),
         facts.clone(),
         &door,
         Some(Arc::clone(&brought)),
@@ -928,7 +952,7 @@ async fn assemble(
             desk,
             Setting {
                 worker: params.worker(),
-                at: WorkerAt::Pipes,
+                at: params.at(),
                 door: address,
                 grace: GRACE,
                 ask_wait: params.ask_wait,
@@ -953,6 +977,7 @@ const SIGNAL_STOP_WITHIN: Duration = Duration::from_secs(2);
 /// disk with no room never keeps an agent running. The first signal is told in `signalled`; every signal is counted in the returned
 /// receiver, so that whoever waits for the run's end can stop waiting for it.
 fn stop_on_signals(
+    terminal: bool,
     opened: &Opened,
     run: &str,
     driving: &Arc<Driving>,
@@ -965,11 +990,20 @@ fn stop_on_signals(
     Failure,
 > {
     use tokio::signal::unix::SignalKind;
-    let kinds = [
-        SignalKind::hangup(),
-        SignalKind::interrupt(),
-        SignalKind::terminate(),
-    ];
+    // At her terminal Ctrl-C is the program's: it is heard and left alone, so that it does not end this command.
+    let kinds: Vec<SignalKind> = if terminal {
+        vec![SignalKind::hangup(), SignalKind::terminate()]
+    } else {
+        vec![
+            SignalKind::hangup(),
+            SignalKind::interrupt(),
+            SignalKind::terminate(),
+        ]
+    };
+    let leave_ctrl_c_alone = terminal
+        .then(|| tokio::signal::unix::signal(SignalKind::interrupt()))
+        .transpose()
+        .map_err(|e| failed("the signals", e))?;
     let heard = signal_heard(&kinds)?;
     let (client, run, driving, signalled) = (
         RunClient::new(Arc::clone(&opened.app)),
@@ -979,6 +1013,7 @@ fn stop_on_signals(
     );
     let (count, counted) = tokio::sync::watch::channel(0_u32);
     let task = tokio::spawn(async move {
+        let _ctrl_c = leave_ctrl_c_alone;
         let Some(number) = heard.await else { return };
         signalled
             .lock()
@@ -1046,12 +1081,13 @@ async fn take_the_lock(
     let worker = params.worker();
     let locks = worker_host::FileLocks::new(host.places.clone(), Arc::clone(&host.fs))
         .with_moments(Arc::clone(&host.seams.moments));
+    let mut said = false;
     loop {
-        if params.child && !host.fs.exists(&params.record).unwrap_or(true) {
+        if params.lives_on() && !host.fs.exists(&params.record).unwrap_or(true) {
             return Ok(None);
         }
         // `take` waits where another holds the lock: a runner that is to leave when its time is over looks first.
-        let taken = if params.child && locks.is_held(&worker).unwrap_or(false) {
+        let taken = if params.lives_on() && locks.is_held(&worker).unwrap_or(false) {
             Err(worker_ports::Taken::ByAnother {
                 worker: worker.clone(),
             })
@@ -1064,10 +1100,14 @@ async fn take_the_lock(
                     .map_err(|e| failed("what the runner says of itself", e))?;
                 return Ok(Some(lock));
             }
-            Err(worker_ports::Taken::ByAnother { .. }) if params.child => {
+            Err(worker_ports::Taken::ByAnother { .. }) if params.lives_on() => {
                 let serves = held::holder(&*host.fs, host.places, &worker).map(|h| h.run);
                 if serves.as_deref() == Some(params.run.as_str()) {
                     return Ok(None);
+                }
+                if params.terminal && !said {
+                    said = true;
+                    eprintln!("the run before is being cleaned up: this start waits for it");
                 }
                 let (waiting, waited) = (locks.clone(), worker.clone());
                 let free = tokio::task::spawn_blocking(move || waiting.wait_until_free(&waited));
@@ -1171,7 +1211,7 @@ async fn between(
     let facts = Arc::new(Facts::new(
         RunClient::new(Arc::clone(&opened.app)),
         &params.run,
-        !params.child,
+        !params.lives_on(),
         Arc::clone(&host.seams.clock),
     ));
     let finished = earlier.iter().any(|e| matches!(e, RunEvent::RunEnded(_)));
@@ -1195,16 +1235,17 @@ async fn between(
 
     // Hang-up, Ctrl-C and a terminate are a stop: the request ends, and so does the agent with all it started.
     let signalled = Arc::new(std::sync::Mutex::new(None));
-    let (signals, heard) = match stop_on_signals(opened, &params.run, &driving, &signalled) {
-        Ok(signals) => signals,
-        Err(failure) => {
-            facts.close();
-            if let Ok(door) = Arc::try_unwrap(door) {
-                let _ = door.stop_within(Duration::from_secs(1)).await;
+    let (signals, heard) =
+        match stop_on_signals(params.terminal, opened, &params.run, &driving, &signalled) {
+            Ok(signals) => signals,
+            Err(failure) => {
+                facts.close();
+                if let Ok(door) = Arc::try_unwrap(door) {
+                    let _ = door.stop_within(Duration::from_secs(1)).await;
+                }
+                return Err(failure);
             }
-            return Err(failure);
-        }
-    };
+        };
 
     let (over_tx, over_rx) = tokio::sync::watch::channel(false);
     let attached = (!finished && !lost).then(|| {

@@ -6,6 +6,7 @@ mod guidance;
 mod life;
 mod notices;
 pub mod one_off_end;
+pub mod own_end;
 #[allow(
     dead_code,
     reason = "the daemon's half of a one-off request calls `serve`; nothing in this program does yet"
@@ -34,6 +35,11 @@ use std::collections::BTreeMap;
 use worker_ports::WorkerName;
 
 use crate::seams::Seams;
+
+/// The name that a session has among the worker's files.
+pub fn place_of(session: &str) -> WorkerName {
+    daemon_node::held::place_of(session)
+}
 
 /// More for the environment of the agent of `worker`: nothing in the real program; a test home names itself, and its stand-in agent
 /// is told which worker it is.

@@ -379,7 +379,6 @@ impl DefaultWorker {
     }
 
     /// The number of its present session, or none.
-    #[cfg(any(test, feature = "test-support"))]
     pub fn session(&self) -> u32 {
         self.session
     }

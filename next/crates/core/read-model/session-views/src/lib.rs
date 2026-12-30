@@ -175,6 +175,11 @@ impl Views {
         self.changes.send_modify(|n| *n += 1);
     }
 
+    /// A receiver that is told when a row changes: made before a look, so that a change after the look is not missed.
+    pub fn watch(&self) -> tokio::sync::watch::Receiver<u64> {
+        self.changes.subscribe()
+    }
+
     /// The handler of the projector `name`, or none if there is no such projector.
     pub fn handler(&self, name: &str) -> Option<Arc<dyn ProjectorService>> {
         match name {

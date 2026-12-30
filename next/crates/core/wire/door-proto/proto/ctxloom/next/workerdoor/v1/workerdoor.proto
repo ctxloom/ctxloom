@@ -6,6 +6,9 @@ syntax = "proto3";
 package ctxloom.next.workerdoor.v1;
 
 service WorkerDoor {
+  // `ctxloom run ROLE`: opens a worker that the person types into and resumes it, in one command. The answer names the run that her command
+  // serves and the record of its door.
+  rpc RunWorker(RunWorkerRequest) returns (WorkerAnswer);
   rpc OpenWorker(OpenWorkerRequest) returns (WorkerAnswer);
   rpc ResumeWorker(ResumeWorkerRequest) returns (WorkerAnswer);
   rpc SendToWorker(SendRequest) returns (WorkerAnswer);
@@ -17,6 +20,14 @@ service WorkerDoor {
 
 // A worker that the person types into: ctxloom names it, it has the directory the command ran in, and its session rests until a resume.
 message OpenWorkerRequest {
+  string call_id = 1;
+  string role = 2;
+  string title = 3;
+  string directory = 4;
+  bool may_miss = 5;
+}
+
+message RunWorkerRequest {
   string call_id = 1;
   string role = 2;
   string title = 3;
@@ -60,6 +71,13 @@ message Done {
   string worker = 1;
   // What the worker recorded, by the names of its events.
   repeated string recorded = 2;
+  // For a start whose runner is the person's own command: the session and the run that it serves, the record of the run's door (a file
+  // for its owner alone, which holds the key and the daemon's address; the key is in no message), and what the role brings that is held
+  // back or not given, one thing to a line. Empty for every other answer.
+  string session = 3;
+  string run = 4;
+  string record = 5;
+  repeated string notes = 6;
 }
 
 message Refused {
@@ -70,4 +88,9 @@ message Refused {
   string worker = 3;
   // The names that the refusal is about (the open children, the roles that there are).
   repeated string names = 4;
+  // For a worker that is in use: since when (seconds since the epoch), and where it runs. Else zero and empty.
+  int64 since = 5;
+  string place = 6;
+  // For a start that was refused: what it is about, as the judge said it.
+  string detail = 7;
 }

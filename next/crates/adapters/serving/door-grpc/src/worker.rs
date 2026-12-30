@@ -41,15 +41,27 @@ impl WorkerService {
             return Err(BadCall::MissingCallId.into());
         }
         let answer = match self.keeper.call(CallId::from(call), what).await {
-            Ok(done) => Answer::Done(wire::Done {
-                worker: done.worker,
-                recorded: done.recorded,
-            }),
+            Ok(done) => {
+                let (session, run, record, notes) = done.run.map_or_else(Default::default, |p| {
+                    (p.session, p.run, p.record.display().to_string(), p.notes)
+                });
+                Answer::Done(wire::Done {
+                    worker: done.worker,
+                    recorded: done.recorded,
+                    session,
+                    run,
+                    record,
+                    notes,
+                })
+            }
             Err(WorkerFailure::Refused(r)) => Answer::Refused(wire::Refused {
                 code: r.code,
                 advice: r.advice,
                 worker: r.worker,
                 names: r.names,
+                since: r.since,
+                place: r.place,
+                detail: r.detail,
             }),
             Err(WorkerFailure::Unavailable { why }) => return Err(Status::unavailable(why)),
         };
@@ -61,6 +73,20 @@ impl WorkerService {
 
 #[tonic::async_trait]
 impl WorkerDoor for WorkerService {
+    async fn run_worker(
+        &self,
+        request: Request<wire::RunWorkerRequest>,
+    ) -> Result<Response<wire::WorkerAnswer>, Status> {
+        let r = request.into_inner();
+        let what = WorkerCall::Run {
+            role: required(r.role, "role")?,
+            title: r.title,
+            directory: PathBuf::from(required(r.directory, "directory")?),
+            may_miss: r.may_miss,
+        };
+        self.ask(r.call_id, what).await
+    }
+
     async fn open_worker(
         &self,
         request: Request<wire::OpenWorkerRequest>,

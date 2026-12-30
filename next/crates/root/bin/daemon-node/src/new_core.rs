@@ -157,6 +157,7 @@ pub struct NewCore {
     watch_task: Option<tokio::task::JoinHandle<()>>,
     making: Arc<dyn Making>,
     clock: Arc<dyn worker_ports::Clock>,
+    names: Arc<dyn daemon_app::ports::WorkerNames>,
 }
 
 /// The session of a one-off request is named by its call, and its one run by the session's name [inferred]. A dot in the call is
@@ -311,7 +312,15 @@ impl NewCore {
             watch_task: Some(watch),
             making: settings.making,
             clock: settings.clock,
+            names: Arc::new(daemon_app::ports::OwnNames),
         })
+    }
+
+    /// The names of the workers that the person opens come from `names`: the daemon's own harp names unless a test home gives them.
+    #[must_use]
+    pub fn naming(mut self, names: Arc<dyn daemon_app::ports::WorkerNames>) -> NewCore {
+        self.names = names;
+        self
     }
 
     /// What the person's door asks of it for the workers.
@@ -319,6 +328,9 @@ impl NewCore {
         Arc::new(crate::worker_door::Keeper {
             app: Arc::clone(&self.app),
             making: Arc::clone(&self.making),
+            views: self.views.clone(),
+            keys: Arc::clone(&self.keys),
+            names: Arc::clone(&self.names),
         })
     }
 
@@ -848,7 +860,8 @@ impl Making for Staged {
     fn admit(&self, wanted: &StartWanted) -> Result<session_app::Admission, Refused> {
         self.moments.reached(MAKING);
         let admitted = self.inner.admit(wanted)?;
-        if wanted.opening.kind == Kind::Child {
+        // A child's runner is started by the daemon; a person's own is her command, which finds the key's record named in the door's answer.
+        if matches!(wanted.opening.kind, Kind::Child | Kind::Own) {
             self.keys
                 .ensure_session_key(&wanted.opening.name, &wanted.run)
                 .map_err(|e| Refused::Other {

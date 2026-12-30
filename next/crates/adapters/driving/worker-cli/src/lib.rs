@@ -20,9 +20,9 @@ mod script;
 
 pub use commands::{
     config, daemon_stop, inbox, refusal, run, watch, watch_on, worker, ConfigCommand, Context,
-    Following, Format, InboxCommand, OneOffEnd, OneOffHow, OneOffOrder, Outcome, RunArgs, Runner,
-    StartRefusal, Stdin, TranscriptCommand, WayArg, WorkerCommand, EXIT_CODES, REFUSED,
-    UNANSWERED_ASK, USAGE_LIMIT, WRITTEN_WRONGLY,
+    Following, Format, InboxCommand, OneOffEnd, OneOffHow, OneOffOrder, Outcome, OwnEnd, OwnOrder,
+    RunArgs, Runner, StartRefusal, Stdin, TranscriptCommand, WayArg, WorkerCommand, EXIT_CODES,
+    REFUSED, UNANSWERED_ASK, USAGE_LIMIT, WRITTEN_WRONGLY,
 };
 pub use desk::{new_call_id, Desk, GrpcDesk, Patience, SessionDesk};
 pub use door_proto::person::v1::TerminalOrder;

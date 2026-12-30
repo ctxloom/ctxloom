@@ -9,6 +9,8 @@ use door_proto::person::v1 as wire;
 use door_proto::person::v1::person_door_client::PersonDoorClient;
 use door_proto::sessiondoor::v1 as sessions;
 use door_proto::sessiondoor::v1::session_door_client::SessionDoorClient;
+use door_proto::workerdoor::v1 as workers;
+use door_proto::workerdoor::v1::worker_door_client::WorkerDoorClient;
 use door_proto::MAX_MESSAGE;
 use futures::future::BoxFuture;
 use local_dial::BearerInterceptor;
@@ -71,6 +73,30 @@ pub trait SessionDesk: Send + Sync {
         request: sessions::OpenSessionRequest,
     ) -> BoxFuture<'_, Result<sessions::OpenSessionAnswer, CliError>>;
 
+    /// `ctxloom run ROLE`: the worker is opened and resumed in one call.
+    fn door_run(
+        &self,
+        _request: workers::RunWorkerRequest,
+    ) -> BoxFuture<'_, Result<workers::WorkerAnswer, CliError>> {
+        Box::pin(async {
+            Err(CliError::EmptyAnswer {
+                call: "run_worker".to_owned(),
+            })
+        })
+    }
+
+    /// The other commands on a worker of the new core.
+    fn door_resume(
+        &self,
+        _request: workers::ResumeWorkerRequest,
+    ) -> BoxFuture<'_, Result<workers::WorkerAnswer, CliError>> {
+        Box::pin(async {
+            Err(CliError::EmptyAnswer {
+                call: "resume_worker".to_owned(),
+            })
+        })
+    }
+
     /// Comes with the row of the session when its start is refused, and never otherwise: a session whose rows end for another reason, or
     /// that cannot be followed, is not one that was refused. What a command that waits for its run waits beside.
     fn refused_start(&self, session: String) -> BoxFuture<'_, sessions::SessionRow>;
@@ -86,6 +112,48 @@ pub fn ends_without_a_run(row: &sessions::SessionRow) -> bool {
 const FOLLOW_AGAIN: Duration = Duration::from_secs(1);
 
 impl SessionDesk for GrpcDesk {
+    fn door_run(
+        &self,
+        request: workers::RunWorkerRequest,
+    ) -> BoxFuture<'_, Result<workers::WorkerAnswer, CliError>> {
+        Box::pin(async move {
+            self.repeating_as(
+                |desk| Box::pin(desk.connect_workers()),
+                |mut client| {
+                    let request = request.clone();
+                    async move {
+                        client
+                            .run_worker(request)
+                            .await
+                            .map(tonic::Response::into_inner)
+                    }
+                },
+            )
+            .await
+        })
+    }
+
+    fn door_resume(
+        &self,
+        request: workers::ResumeWorkerRequest,
+    ) -> BoxFuture<'_, Result<workers::WorkerAnswer, CliError>> {
+        Box::pin(async move {
+            self.repeating_as(
+                |desk| Box::pin(desk.connect_workers()),
+                |mut client| {
+                    let request = request.clone();
+                    async move {
+                        client
+                            .resume_worker(request)
+                            .await
+                            .map(tonic::Response::into_inner)
+                    }
+                },
+            )
+            .await
+        })
+    }
+
     fn refused_start(&self, session: String) -> BoxFuture<'_, sessions::SessionRow> {
         Box::pin(async move {
             // Followed until a row that is final, however long the daemon is away: no count of tries, since a daemon that comes back may
@@ -247,6 +315,7 @@ impl Patience {
 }
 
 type Wired = PersonDoorClient<InterceptedService<Channel, BearerInterceptor>>;
+type WorkerWired = WorkerDoorClient<InterceptedService<Channel, BearerInterceptor>>;
 type SessionWired = SessionDoorClient<InterceptedService<Channel, BearerInterceptor>>;
 
 /// The person's service of the daemon whose record is `record`, called over loopback under the key in the record.
@@ -331,6 +400,15 @@ impl GrpcDesk {
         .await
         .map_err(|e| e.to_string())?;
         Ok((channel, record))
+    }
+
+    async fn connect_workers(&self) -> Result<WorkerWired, String> {
+        let (channel, record) = self.channel().await?;
+        Ok(
+            WorkerDoorClient::with_interceptor(channel, BearerInterceptor::new(&record.bearer))
+                .max_decoding_message_size(MAX_MESSAGE)
+                .max_encoding_message_size(MAX_MESSAGE),
+        )
     }
 
     async fn connect_sessions(&self) -> Result<SessionWired, String> {

@@ -16,6 +16,13 @@ pub enum WorkerCall {
         directory: PathBuf,
         may_miss: bool,
     },
+    /// `ctxloom run ROLE`: a worker that she types into is opened and resumed in one command, so that nothing stands between the two.
+    Run {
+        role: String,
+        title: String,
+        directory: PathBuf,
+        may_miss: bool,
+    },
     Resume {
         worker: String,
         may_miss: bool,
@@ -46,6 +53,18 @@ pub enum WorkerCall {
 pub struct WorkerDone {
     pub worker: String,
     pub recorded: Vec<String>,
+    /// For a start whose runner is the person's own command: the run that she is to serve.
+    pub run: Option<RunPlace>,
+}
+
+/// The run that the person's own command serves: its session and name, the record of its door (which holds the key; the key is in no
+/// message), and what the role brings that is held back or not given.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RunPlace {
+    pub session: String,
+    pub run: String,
+    pub record: PathBuf,
+    pub notes: Vec<String>,
 }
 
 /// Why the worker refused, whole: a stable code, what to do, and the names that it is about.
@@ -55,6 +74,12 @@ pub struct WorkerRefusal {
     pub advice: String,
     pub worker: String,
     pub names: Vec<String>,
+    /// For a worker that is in use: since when (seconds since the epoch), else `0`; and where its program runs, else empty.
+    pub since: i64,
+    pub place: String,
+    /// What a refused start is about, as the judge said it (its code, then its fields): the person's command tells it as every refused start
+    /// is told.
+    pub detail: String,
 }
 
 /// Why nothing was done.

@@ -113,7 +113,7 @@ pub(crate) async fn run(
 }
 
 /// What the daemon refuses when it opens the session, as the person is told it.
-fn refused_open(refused: sessions::Refused, role: &str) -> CliError {
+pub(crate) fn refused_open(refused: sessions::Refused, role: &str) -> CliError {
     let role = if refused.role.is_empty() {
         role.to_owned()
     } else {

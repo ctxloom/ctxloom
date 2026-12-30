@@ -7,12 +7,20 @@ use std::time::{Duration, SystemTime};
 
 use angzarr_embedded::markup::AggregateRoot as _;
 use angzarr_embedded::v1::Uuid;
+use angzarr_embedded::Payload as _;
 use angzarr_embedded::{Answer, Timestamp};
+use daemon_app::ports::WorkerNames;
 use futures::future::BoxFuture;
 use harp_core::{name_for, HashSize, NameOptions};
+use runner_door::RunDoorKeys;
+use session::default_session::DefaultSession;
+use session::domain::SessionEvent;
 use session_app::{Making, Refused};
+use session_views::Views;
 use words_v2::domain::{Kind, Message, Urgency};
-use worker_ports::{CallId, WorkerCall, WorkerDone, WorkerFailure, WorkerKeeper, WorkerRefusal};
+use worker_ports::{
+    CallId, RunPlace, WorkerCall, WorkerDone, WorkerFailure, WorkerKeeper, WorkerRefusal,
+};
 use worker_v2::domain::{
     Caller, ClearWorkerRefuses, CloseWorkerRefuses, OpenWorkerRefuses, ResumeWorkerRefuses,
     SendToWorkerRefuses, SetStoreAsideRefuses, StopWorkerRefuses, WorkerClient, WorkerEvent,
@@ -33,6 +41,9 @@ const NAMES: u32 = 50;
 pub(crate) struct Keeper {
     pub(crate) app: Arc<Shop>,
     pub(crate) making: Arc<dyn Making>,
+    pub(crate) views: Views,
+    pub(crate) keys: Arc<RunDoorKeys>,
+    pub(crate) names: Arc<dyn WorkerNames>,
 }
 
 fn root(name: &str) -> WorkerRoot {
@@ -64,6 +75,9 @@ fn refusal(code: &str, advice: &str, worker: &str, names: Vec<String>) -> Worker
         advice: advice.to_owned(),
         worker: worker.to_owned(),
         names,
+        since: 0,
+        place: String::new(),
+        detail: String::new(),
     })
 }
 
@@ -237,6 +251,34 @@ fn refused_close(r: &CloseWorkerRefuses, worker: &str) -> WorkerFailure {
     }
 }
 
+/// The name of the worker's session `n`.
+fn worker_ports_session(worker: &str, n: u32) -> String {
+    worker_app::default_to_session::session_name(worker, n)
+}
+
+/// What a refused start is, as the person's door says it: the code is the first word of what the judge said, and the rest is told with it.
+fn refused_start(worker: &str, refused: &session::domain::StartRefused) -> WorkerFailure {
+    let detail = refused.detail.clone();
+    let code = detail
+        .split(|c: char| c == ':' || c == '\u{1f}' || c.is_whitespace())
+        .next()
+        .unwrap_or_default()
+        .to_owned();
+    WorkerFailure::Refused(WorkerRefusal {
+        code: if code.is_empty() {
+            "start-refused".to_owned()
+        } else {
+            code
+        },
+        advice: session_views::advice_of(&format!("{:?}", refused.why), &detail),
+        worker: worker.to_owned(),
+        names: Vec::new(),
+        since: 0,
+        place: String::new(),
+        detail,
+    })
+}
+
 /// The names of what was recorded, each the name of its event.
 fn recorded(events: &[WorkerEvent]) -> Vec<String> {
     events
@@ -255,6 +297,7 @@ fn done(worker: &str, events: &[WorkerEvent]) -> Result<WorkerDone, WorkerFailur
     Ok(WorkerDone {
         worker: worker.to_owned(),
         recorded: recorded(events),
+        run: None,
     })
 }
 
@@ -297,6 +340,17 @@ impl Keeper {
         }
     }
 
+    /// Whether the worker is one that she types into.
+    async fn is_own(&self, worker: &str) -> Result<bool, WorkerFailure> {
+        Ok(self
+            .views
+            .workers()
+            .await
+            .map_err(unavailable)?
+            .iter()
+            .any(|w| w.name == worker && w.kind == "Own"))
+    }
+
     /// Whether a worker of this name has events.
     async fn has_stream(&self, name: &str) -> bool {
         let cover = angzarr_embedded::v1::Cover {
@@ -320,19 +374,37 @@ impl Keeper {
         may_miss: bool,
     ) -> Result<WorkerDone, WorkerFailure> {
         let mut judged = false;
+        let mut tried: Vec<String> = Vec::new();
         for attempt in 0..NAMES {
             let input = if attempt == 0 {
                 call.as_str().to_owned()
             } else {
                 format!("{}#{attempt}", call.as_str())
             };
-            let name = name_for(
-                input.as_bytes(),
-                &NameOptions::default(),
-                HashSize::Bits64,
-                |_| false,
-            )
-            .map_err(unavailable)?;
+            // The names that there are: a name from the test home's list is passed over when a worker has it already.
+            let used: Vec<String> = self
+                .views
+                .workers()
+                .await
+                .map_err(unavailable)?
+                .into_iter()
+                .map(|w| w.name)
+                .chain(tried.iter().cloned())
+                .collect();
+            let name = match self
+                .names
+                .make(input.as_bytes(), &|n: &str| used.iter().any(|u| u == n))
+            {
+                Some(name) => name,
+                None => name_for(
+                    input.as_bytes(),
+                    &NameOptions::default(),
+                    HashSize::Bits64,
+                    |_| false,
+                )
+                .map_err(unavailable)?,
+            };
+            tried.push(name.clone());
             // A name that has a stream may be this call's own, opened before: the command is sent, and the worker answers (a repeat is
             // the same answer). The role is judged only for a name that is new, once.
             if !judged && !self.has_stream(&name).await {
@@ -410,6 +482,164 @@ impl Keeper {
         }
     }
 
+    /// The events of the stream `aggregate` of `name`'s root, with the second each was recorded.
+    async fn stream<T>(
+        &self,
+        aggregate: &str,
+        root: [u8; 16],
+        decode: impl Fn(&angzarr_embedded::Any) -> Option<T>,
+    ) -> Result<Vec<(T, i64)>, WorkerFailure> {
+        let cover = angzarr_embedded::v1::Cover {
+            aggregate: aggregate.to_owned(),
+            root: Some(Uuid::from_bytes(root)),
+            edition: None,
+        };
+        let pages = self.app.events(&cover).await.map_err(unavailable)?;
+        Ok(pages
+            .iter()
+            .filter_map(|page| {
+                let at = page
+                    .meta
+                    .as_ref()
+                    .and_then(|m| m.recorded_at.as_ref())
+                    .map_or(0, |t| t.seconds);
+                angzarr_embedded::angzarr_router::page_event(page)
+                    .and_then(&decode)
+                    .map(|e| (e, at))
+            })
+            .collect())
+    }
+
+    /// What the session `session` has recorded, in order, with when.
+    async fn session_events(
+        &self,
+        session: &str,
+    ) -> Result<Vec<(SessionEvent, i64)>, WorkerFailure> {
+        self.stream("session", worker_rules::session_root(session), |any| {
+            SessionEvent::from_any(any).ok()
+        })
+        .await
+    }
+
+    /// The number of the worker's present session: nought when it has none.
+    async fn present_session(&self, worker: &str) -> Result<u32, WorkerFailure> {
+        let events: Vec<WorkerEvent> = self
+            .stream("worker", worker_rules::worker_root(worker), |any| {
+                WorkerEvent::from_any(any).ok()
+            })
+            .await?
+            .into_iter()
+            .map(|(e, _)| e)
+            .collect();
+        Ok(worker_v2::default_worker::DefaultWorker::folded(events).session())
+    }
+
+    /// Resumes the worker that she types into, and answers with the run that her command serves once its start is made, or why it was
+    /// refused. A worker whose session lives is refused at once, saying since when and where, and how to follow it: the door reads the
+    /// session, which is the one that decides it; a resume that crosses with a start changes nothing.
+    async fn start_own(
+        &self,
+        call: &CallId,
+        worker: &str,
+        may_miss: bool,
+        mut recorded: Vec<String>,
+    ) -> Result<WorkerDone, WorkerFailure> {
+        let n = self.present_session(worker).await?;
+        let mut notes = Vec::new();
+        let mut before = 0;
+        if n > 0 {
+            let session = worker_ports_session(worker, n);
+            let events = self.session_events(&session).await?;
+            let state = DefaultSession::folded(events.iter().map(|(e, _)| e.clone()));
+            if state.in_use() {
+                let since = events
+                    .iter()
+                    .rev()
+                    .find(|(e, _)| matches!(e, SessionEvent::StartWanted(_)))
+                    .map_or(0, |(_, at)| *at);
+                return Err(WorkerFailure::Refused(WorkerRefusal {
+                    code: "worker-in-use".to_owned(),
+                    advice: format!("follow it with ctxloom worker transcript watch {worker}, or stop it with ctxloom worker stop {worker}"),
+                    worker: worker.to_owned(),
+                    names: Vec::new(),
+                    since,
+                    place: "this machine".to_owned(),
+                    detail: String::new(),
+                }));
+            }
+            if state.run_is_ending() {
+                notes.push("the run before is being ended: this start waits for it".to_owned());
+            }
+            before = events
+                .iter()
+                .filter(|(e, _)| matches!(e, SessionEvent::StartWanted(_)))
+                .count();
+        }
+        let resumed = match self
+            .client()
+            .resume_worker(root(worker))
+            .may_miss(may_miss)
+            .send(command(call, "resume"), LIMIT)
+            .await
+            .map_err(unavailable)?
+        {
+            Answer::Accepted(a) => a.events().map_err(unavailable)?,
+            Answer::Refused(r) => return Err(refused_resume(&r, worker)),
+        };
+        recorded.extend(self::recorded(&resumed));
+        let session = resumed
+            .iter()
+            .find_map(|e| match e {
+                WorkerEvent::WorkerResumed(r) if r.session > 0 => Some(r.session),
+                _ => None,
+            })
+            .unwrap_or(n);
+        if session == 0 {
+            return done(worker, &resumed);
+        }
+        let session = worker_ports_session(worker, session);
+        let mut changed = self.views.watch();
+        loop {
+            let events = self.session_events(&session).await?;
+            let wanted: Vec<&session::domain::StartWanted> = events
+                .iter()
+                .filter_map(|(e, _)| match e {
+                    SessionEvent::StartWanted(w) => Some(w),
+                    _ => None,
+                })
+                .collect();
+            if let Some(ours) = wanted.get(before) {
+                let made = events.iter().find_map(|(e, _)| match e {
+                    SessionEvent::StartMade(m) if m.launch.run == ours.run => Some(m.clone()),
+                    _ => None,
+                });
+                if let Some(made) = made {
+                    notes.extend(made.launch.missing.clone());
+                    return Ok(WorkerDone {
+                        worker: worker.to_owned(),
+                        recorded,
+                        run: Some(RunPlace {
+                            session,
+                            run: ours.run.clone(),
+                            record: self.keys.record_path(&ours.run),
+                            notes,
+                        }),
+                    });
+                }
+                let refused = events.iter().find_map(|(e, _)| match e {
+                    SessionEvent::StartRefused(r) if r.run == ours.run => Some(r.clone()),
+                    _ => None,
+                });
+                if let Some(refused) = refused {
+                    return Err(refused_start(worker, &refused));
+                }
+            }
+            // A change of the views is a change somewhere: the look is made again. A backstop of a second looks once more if the views said
+            // nothing (a projection that is behind).
+            let _ = tokio::time::timeout(Duration::from_secs(1), changed.changed()).await;
+        }
+    }
+
     async fn run(&self, call: CallId, what: WorkerCall) -> Result<WorkerDone, WorkerFailure> {
         let person = Caller {
             person: true,
@@ -430,6 +660,27 @@ impl Keeper {
                     may_miss,
                 )
                 .await
+            }
+            WorkerCall::Run {
+                role,
+                title,
+                directory,
+                may_miss,
+            } => {
+                let opened = self
+                    .open(
+                        &call,
+                        &role,
+                        &title,
+                        &directory.display().to_string(),
+                        may_miss,
+                    )
+                    .await?;
+                self.start_own(&call, &opened.worker, may_miss, opened.recorded)
+                    .await
+            }
+            WorkerCall::Resume { worker, may_miss } if self.is_own(&worker).await? => {
+                self.start_own(&call, &worker, may_miss, Vec::new()).await
             }
             WorkerCall::Resume { worker, may_miss } => {
                 match self

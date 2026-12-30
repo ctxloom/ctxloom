@@ -10,6 +10,7 @@ use clap::{Args, Subcommand, ValueEnum};
 use coded_diagnostic::Diagnostic;
 use door_proto::agent::v1::Way;
 use door_proto::person::v1 as wire;
+use door_proto::workerdoor::v1 as workers;
 
 use crate::desk::Desk;
 use crate::error::CliError;
@@ -83,6 +84,14 @@ pub trait Runner: Send + Sync {
     /// Runs the agent on this terminal until it ends; the answer is the program's exit code.
     fn run(&self, order: wire::TerminalOrder) -> Result<i32, CliError>;
 
+    /// Runs the agent of a worker of hers on this terminal, on the new core, until it ends: how it ended. This process is the run's runner.
+    fn run_own(&self, order: OwnOrder) -> Result<OwnEnd, CliError> {
+        Err(CliError::RunnerFailed {
+            worker: order.worker,
+            ext_err_txt: "this runner has no workers of the new core".to_owned(),
+        })
+    }
+
     /// Says `text` on the person's terminal now, before the agent takes it over, and whether it did: a runner that does not leaves the
     /// text to the command's own output, which is shown when the agent has ended.
     fn say(&self, _text: &str) -> bool {
@@ -103,6 +112,29 @@ pub trait Runner: Send + Sync {
             ext_err_txt: "this runner has no one-off requests".to_owned(),
         })
     }
+}
+
+/// The run of a worker of hers that the daemon made, for the process that is its runner at her terminal.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OwnOrder {
+    pub worker: String,
+    pub session: String,
+    pub run: String,
+    /// The record of the run's door, which holds the key and the daemon's address.
+    pub record: PathBuf,
+    /// The directory the command ran in (the worker works in its own).
+    pub directory: PathBuf,
+    /// What the person has been told already of what the role brings that is not given.
+    pub noted: Vec<String>,
+}
+
+/// How the program of her worker came to its end, as her command tells it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OwnEnd {
+    /// The exit code of the command: the program's own; 128 and the signal if it was stopped.
+    pub code: u8,
+    /// One line of why it ended and how to resume, when it was not her own closing of the terminal; empty otherwise.
+    pub said: String,
 }
 
 /// The session of a one-off request that the daemon opened, for the process that is its runner.
@@ -501,25 +533,131 @@ async fn run_inner(ctx: &Context<'_>, args: RunArgs) -> Result<Outcome, CliError
         return crate::one_off::run(ctx, role, text).await;
     }
     needs_terminal(ctx, "run")?;
+    let role = args.role.unwrap_or_default();
     let answer = ctx
-        .desk
-        .open_worker(wire::OpenWorkerRequest {
+        .sessions
+        .door_run(workers::RunWorkerRequest {
             call_id: (ctx.new_id)(),
-            role: args.role.unwrap_or_default(),
+            role: role.clone(),
             title: args.title.unwrap_or_default(),
             directory: ctx.directory.display().to_string(),
-            degraded: args.degraded,
+            may_miss: args.degraded,
         })
         .await?;
-    hand_over(
-        ctx,
-        unwrap_answer!(ctx.zone, answer, open_worker_answer, Started)?,
-    )
+    own_start(ctx, answer, &role)
+}
+
+/// What the door answers to a start of a worker of hers: her command is the run's runner, or the start was refused.
+fn own_start(
+    ctx: &Context<'_>,
+    answer: workers::WorkerAnswer,
+    role: &str,
+) -> Result<Outcome, CliError> {
+    let done = match answer.answer {
+        Some(workers::worker_answer::Answer::Done(done)) => done,
+        Some(workers::worker_answer::Answer::Refused(refused)) => {
+            return Err(worker_refusal(refused, role, ctx.zone))
+        }
+        None => {
+            return Err(CliError::EmptyAnswer {
+                call: "worker_answer".to_owned(),
+            })
+        }
+    };
+    let mut said = String::new();
+    for note in &done.notes {
+        said.push_str(&format!("note: {}\n", plain::line(note)));
+    }
+    if done.run.is_empty() {
+        return Ok(Outcome {
+            code: 0,
+            stdout: format!(
+                "{worker} goes on in the background, as a child. Write to it with \"ctxloom worker send {worker}\".\n",
+                worker = plain::line(&done.worker)
+            ),
+            stderr: said,
+        });
+    }
+    if !said.is_empty() && ctx.runner.say(&said) {
+        said.clear();
+    }
+    let end = ctx.runner.run_own(OwnOrder {
+        worker: done.worker,
+        session: done.session,
+        run: done.run,
+        record: PathBuf::from(done.record),
+        directory: ctx.directory.clone(),
+        noted: done.notes,
+    })?;
+    if !end.said.is_empty() {
+        said.push_str(&end.said);
+        if !said.ends_with('\n') {
+            said.push('\n');
+        }
+    }
+    Ok(Outcome {
+        code: end.code,
+        stdout: String::new(),
+        stderr: said,
+    })
+}
+
+/// A refusal of the workers' door as the error that says it.
+fn worker_refusal(refused: workers::Refused, role: &str, zone: &dyn Zone) -> CliError {
+    match refused.code.as_str() {
+        "worker-in-use" => CliError::WorkerInUse {
+            worker: refused.worker,
+            since: time(
+                Some(&prost_types::Timestamp {
+                    seconds: refused.since,
+                    nanos: 0,
+                }),
+                zone,
+            ),
+        },
+        "no-such-worker" => CliError::NoSuchWorker {
+            worker: refused.worker,
+        },
+        "is-closed" => CliError::IsClosed {
+            worker: refused.worker,
+        },
+        "not-clearable" => CliError::NotClearable {
+            worker: refused.worker,
+        },
+        _ => crate::one_off::refused_open(
+            door_proto::sessiondoor::v1::Refused {
+                code: refused.code,
+                role: String::new(),
+                roles: refused.names,
+                detail: refused.detail,
+            },
+            role,
+        ),
+    }
 }
 
 /// `ctxloom worker resume NAME`.
 async fn resume(ctx: &Context<'_>, name: &str) -> Result<Outcome, CliError> {
     needs_terminal(ctx, "worker resume")?;
+    // A worker of the new core is asked first; one that it does not have is one of the old core.
+    let answer = ctx
+        .sessions
+        .door_resume(workers::ResumeWorkerRequest {
+            call_id: (ctx.new_id)(),
+            worker: name.to_owned(),
+            may_miss: false,
+        })
+        .await;
+    let not_new = match &answer {
+        Ok(workers::WorkerAnswer {
+            answer: Some(workers::worker_answer::Answer::Refused(r)),
+        }) => r.code == "no-such-worker",
+        Err(CliError::EmptyAnswer { .. }) => true,
+        _ => false,
+    };
+    if !not_new {
+        return own_start(ctx, answer?, "");
+    }
     let worker = worker_named(ctx, name).await?;
     let answer = ctx
         .desk

@@ -469,6 +469,18 @@ impl DefaultSession {
         self.over
     }
 
+    /// Whether a run is being made, started or lived: a second start is refused (`InUse`) while this holds, and a person who asks for one
+    /// is told so by the door.
+    pub fn in_use(&self) -> bool {
+        let busy = matches!(self.phase, Phase::Making | Phase::Starting | Phase::Running);
+        busy && !(self.lives() && self.run_ends())
+    }
+
+    /// Whether the run before is being ended: a start that is asked meanwhile waits for it, and a person is told so.
+    pub fn run_is_ending(&self) -> bool {
+        self.lives() && self.run_ends()
+    }
+
     /// The ids of the messages that are owed.
     #[cfg(test)]
     pub fn owed(&self) -> Vec<String> {

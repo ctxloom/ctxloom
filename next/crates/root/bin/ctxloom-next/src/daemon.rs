@@ -355,7 +355,8 @@ async fn start_new_core(
                 "the new core (sessions) could not be started, and the daemon ends with it: {e}"
             ),
         })
-    })?;
+    })?
+    .naming(Arc::clone(&outside.names));
     #[cfg(feature = "test-support")]
     crate::test_children::open(&core).await;
     sessions.fill(core.keeper());

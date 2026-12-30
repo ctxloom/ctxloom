@@ -77,7 +77,7 @@ One life of the agent. Its aggregate lives in the runner, in the worker's run st
 
 **It decides:** what the agent is given and when; when a turn is over; which comes first, an answer to an ask or its end; when the agent has to be ended.
 
-**It holds in mind:** which session it is of · what waits to be given, whole: messages and guidance · the one on its way to the agent, whole, until it is known that the agent has it · the turn that runs, and the ids handed over and not answered · open and ended asks · a stop or another end that is waited for, and why · the guidance, whole, since a compaction can lose it, and which of it the conversation holds · what a hook's last call was answered. **Not** the other text of the start.
+**It holds in mind:** which session it is of · the model and effort in use · what waits to be given, whole: messages and guidance · the one on its way to the agent, whole, until it is known that the agent has it · the turn that runs, and the ids handed over and not answered · open and ended asks · a stop or another end that is waited for, and why · the guidance, whole, since a compaction can lose it, and which of it the conversation holds · what a hook's last call was answered. **Not** the other text of the start.
 
 **It works back and forth:** the run decides, a reactor acts on the agent, what came of it returns as a fact, and the run decides the next step.
 
@@ -86,9 +86,9 @@ One life of the agent. Its aggregate lives in the runner, in the worker's run st
 ### Commands
 | Command | From | Carries | Records | Refused as |
 |---|---|---|---|---|
-| **BeginRun** | session (policy); the runner itself after a typed clear | all of StartMade; after a typed clear without its messages, and with the run it takes over from, the process and the program's new id | RunBegun; after a stop that came first, also RunEnded | AlreadyBegun, RunIsOver |
-| **PostMessage** | session (policy); reactor `start-maker`, for guidance | a message, or guidance: items with content ids, or none after a typed clear | MessageHandedOver, or MessagePosted if it has to wait | RunIsOver |
-| **StopRun** | session (policy) | | StopAsked; with it RunEnded, if the agent is not being started yet | RunIsOver |
+| **BeginRun** | session (policy); the runner itself after a typed clear | all of StartMade; after a typed clear without its messages, with the model and effort in use, and with the run it takes over from, the process and the program's new id | RunBegun; after a stop that came first, also RunEnded | AlreadyBegun, RunIsOver |
+| **PostMessage** | session (policy); reactor `start-maker`, for guidance | a message, or guidance: items with content ids, or none after a typed clear | MessageHandedOver, or MessagePosted if it has to wait. An interrupt does not wait for another one that is on its way: with it MessageNotTaken for that one | RunIsOver |
+| **StopRun** | session (policy) | | StopAsked | RunIsOver |
 | **EndRun** | session (policy), as cleared; the runner | why: cleared; a limit that the program does not wait out and until when, a new version of ctxloom, a way out that is gone, an ask of a one-off request that nobody answered | EndAsked, AskEnded*, EndBegun? | RunIsOver |
 | **AskPermission** | the agent's program, at the runner's door | call, tool, input, options, when, until when | AskRaised | RunIsOver |
 | **SendMessage** | the agent's tool, at the runner's door | to whom, id, text, urgency | MessageSent | RunIsOver |
@@ -97,9 +97,9 @@ One life of the agent. Its aggregate lives in the runner, in the worker's run st
 | Fact | From | Carries | Records |
 |---|---|---|---|
 | **RecordPrepared** | reactor `agent-driver` | servers by content id; which messages the conversation holds, and of these which it has answered; which server is not the one that was judged | RunPrepared; or RunEnded, if a server differs |
-| **RecordAgentStarted** | reactor `agent-driver` | the program's id for the conversation, process | AgentStarted, MessageHandedOver?; with it EndBegun, if a stop or another end came while it was being started |
+| **RecordAgentStarted** | reactor `agent-driver` | the program's id for the conversation, process | AgentStarted, MessageHandedOver? |
 | **RecordMessageGiven** | reactor `agent-driver` | id | MessageGiven, MessageHandedOver? |
-| **RecordMessageNotTaken** | reactor `agent-driver` | id, why: refused, or it cannot be told | MessageNotTaken |
+| **RecordMessageNotTaken** | reactor `agent-driver` | id, why: refused, or it cannot be told | MessageNotTaken, MessageHandedOver? for another one that can be given now |
 | **RecordReadyForHandOver** | the agent's program: a hook or its stream | the hook's call, if it is one | MessageHandedOver?, EndBegun?; a repeated call gets the same answer |
 | **RecordTurnStarted** | the agent's program | the ids it took, what the person typed | TurnStarted |
 | **RecordTurnEnded** | the agent's program; the runner, for a turn that was cut, from the program's own record | how: completed, interrupted by the person, cut, or stopped by a limit; text, whether it goes on by itself | TurnEnded, AskEnded*, EndBegun?; MessageHandedOver? only if it was completed or interrupted |
@@ -109,12 +109,12 @@ One life of the agent. Its aggregate lives in the runner, in the worker's run st
 | **RecordLimitReached** | the agent's program, one that waits out a limit by itself | until when | LimitReached |
 | **RecordAskAnswered** | the person's door, from what the inbox shows | call, option, who | AskEnded; nothing if it is over, and the door says how it ended |
 | **RecordAskOverdue** | the runner's own timer | call | AskEnded, as declined; nothing if it is over |
-| **RecordRunEnded** | reactor `agent-stop`; the runner, when the program has exited, when a person typed a clear, or when it settles a lost run | how, code or signal; after a typed clear the run that goes on | AskEnded*, RunEnded |
+| **RecordRunEnded** | reactor `agent-driver`; the runner, when the program has exited, when a person typed a clear, or when it settles a lost run | how, code or signal; after a typed clear the run that goes on | AskEnded*, RunEnded |
 
 ### Events
 | Event | Carries | What the fold does with it | Who acts on it |
 |---|---|---|---|
-| **RunBegun** | StartMade's launch, whole; or, after a typed clear, that launch without its messages, the run it took over from, the process and the program's id | keeps the messages, whole, as waiting, and the guidance; **not** the other text. After a typed clear messages wait until the present guidance has come | `agent-driver`, unless it took over; session, if it took over |
+| **RunBegun** | StartMade's launch, whole; or, after a typed clear, that launch without its messages, the run it took over from, the process and the program's id | keeps the messages, whole, as waiting, and the guidance; **not** the other text. After a typed clear the agent is there already, with the process and the program's id that this event carries; messages wait until the present guidance has come | `agent-driver`, unless it took over; session, if it took over |
 | **RunPrepared** | only what was added: servers by content id; ids that the conversation holds, answered or cut | answered ones off; cut ones count as handed over and not answered | `agent-driver`; session, for the answered ones |
 | **AgentStarted** | the program's id, process | the agent is there | session |
 | **MessagePosted** | the message or guidance, whole, that has to wait | adds it to what waits | |
@@ -128,9 +128,9 @@ One life of the agent. Its aggregate lives in the runner, in the worker's run st
 | **ModelChosen** | model, effort | the model in use | session |
 | **MessageSent** | to whom, id, text, urgency | | worker |
 | **LimitReached** | until when | | projectors |
-| **StopAsked** | whether an agent is there to be ended | nothing is handed over any more; what is not answered was cut on purpose | `agent-stop`, if one is there; projectors |
+| **StopAsked** | nothing | nothing is handed over any more; what is not answered was cut on purpose | `agent-driver`; projectors |
 | **EndAsked** | why, until when a limit holds | nothing is handed over any more; ends when the turn has | projectors; the clear command returns on it |
-| **EndBegun** | why: cleared, a limit, a new version, a way out that is gone, a one-off request that is answered | the agent is being ended | `agent-stop` |
+| **EndBegun** | why: cleared, a limit, a new version, a way out that is gone, a one-off request that is answered | the agent is being ended | `agent-driver` |
 | **AskRaised** | call, tool, input, options, when, until when | an open ask, without its input | projectors |
 | **AskEnded** | call, how, option, and who answered: user, terminal and process | keeps how, for a call that is repeated | the program that waits at the runner's door; projectors |
 | **RunEnded** | how, code or signal, until when a limit holds, which server differs; the run that goes on after a typed clear; for the session: ids handed over and not answered, whether they were cut on purpose, and the one that was on its way, which no agent has seen for certain; whether a turn was completed in it, and whether one was cut | over: every later command is refused | session |
@@ -169,9 +169,11 @@ Each acts only in the process that began the run, so a repeat never feeds an age
 | `agent-driver` | RunBegun | reads the server entries, asks the program's own record what the conversation holds | files, and answers from outside | acts only in the process that began the run, so a repeat in another one does nothing. The agent ends with its runner; the next run starts anew |
 | | RunPrepared | starts the program: only after what it is launched with is on record | a process | the same |
 | | MessageHandedOver | gives the agent one text | it writes to a program | the same; the next run looks in the program's own record |
-| `agent-stop` | StopAsked, EndBegun | ends the program | a process | ending twice does nothing |
+| | StopAsked, EndBegun | ends the program, or whatever of it has been started; if there is nothing yet, it says so | a process | ending twice does nothing |
 
-**Two, by what may wait for what** `[inferred]`: looking up, starting and giving act on the same agent and one after the other anyway. `agent-stop` is one of its own, because it has to get through while a giving hangs.
+**One, because one thing holds the agent.** Whoever starts the program has its process and its input; a second reactor for the stop could reach it only through memory that both share, or by its number through the system.
+
+**It begins each act and returns,** and does not wait for what comes of it: that the runner reports as a fact when it is known. So a stop is never behind a text that hangs, and because the order is kept, a stop always comes after the start it belongs to. A text that is not confirmed within the time that is set counts as not taken: it cannot be told.
 
 ### What does not go through the record
 The text of a turn while it is written is passed on to whoever watches; what a cut turn had written is read from the program's own record by the runner, or by the one that settles; what cannot be read there is lost. A hook's answer that gives the agent nothing is given to it at once. A stop that the store cannot take is carried out all the same.

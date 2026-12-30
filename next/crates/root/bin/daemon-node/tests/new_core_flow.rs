@@ -220,8 +220,6 @@ async fn rig_with(name: &str, making: Arc<dyn Making>, attaches: bool) -> Rig {
     );
     let home = dir.path().to_owned();
     let clock_home = home.clone();
-    // The clock is set to the moment once; a daemon that is started again finds it where it was moved to.
-    let _ = real_time_clock(&home);
     let settings: Arc<dyn Fn() -> NewCoreSettings> = Arc::new(move || {
         let next = std::sync::atomic::AtomicU8::new(1);
         NewCoreSettings {
@@ -377,6 +375,34 @@ impl Rig {
 
 fn count(events: &[RunEvent], f: fn(&RunEvent) -> bool) -> usize {
     events.iter().filter(|e| f(e)).count()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_the_new_core_records_is_stamped_by_the_clock_that_ctxloom_reads() {
+    // The test home's clock stands in 2027, not at the machine's day: the one clock is the one that stamps, and that alarms wait on.
+    let rig = rig("stamped").await;
+    rig.settle().await;
+    let cover = Cover {
+        aggregate: "session".to_owned(),
+        root: Some(Uuid::from_bytes(worker_rules::session_root(SESSION))),
+        edition: None,
+    };
+    let pages = rig.core.app().events(&cover).await.expect("the events");
+    assert!(!pages.is_empty());
+    let clock = worker_ports::Clock::now(&rig.clock).since_epoch().as_secs();
+    for page in &pages {
+        let at = page
+            .meta
+            .as_ref()
+            .and_then(|m| m.recorded_at.as_ref())
+            .expect("a time")
+            .seconds as u64;
+        assert!(
+            at.abs_diff(clock) < 60,
+            "{at} is not near the clock's {clock}"
+        );
+    }
+    rig.end().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -582,19 +608,6 @@ async fn a_daemon_that_ends_after_the_run_began_begins_nothing_twice_and_the_sto
         1
     );
     rig.end().await;
-}
-
-/// The clock of a test home, set to the machine's moment: angzarr stamps its events with the real time, so an alarm falls due on this clock
-/// when the test moves it past the time the event says (the home's own clock starts in 2027, which is after every alarm of today).
-fn real_time_clock(home: &std::path::Path) -> worker_test_support::SharedClock {
-    let clock = worker_test_support::SharedClock::open(home).expect("a clock");
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .expect("a time");
-    clock
-        .set(worker_ports::At::from_unix(now))
-        .expect("the clock is set");
-    clock
 }
 
 // ---- the alarms: what falls due when nobody comes, and what does not count any more

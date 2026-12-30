@@ -41,6 +41,47 @@ use crate::Failure;
 
 type Shop = App<Arc<SqliteStore>>;
 
+/// angzarr's time as the new core has it: the moment that stamps an event is the one clock that ctxloom reads (a test moves it, and it
+/// stands at another day), so what an event says and what an alarm waits on are the same time. The pauses and the steady count are the
+/// machine's: a retry is not held until a test moves the clock.
+struct Stamped {
+    clock: Arc<dyn worker_ports::Clock>,
+    own: TokioTime,
+}
+
+impl Stamped {
+    fn new(clock: Arc<dyn worker_ports::Clock>) -> Stamped {
+        Stamped {
+            clock,
+            own: TokioTime::new(),
+        }
+    }
+}
+
+impl Time for Stamped {
+    fn sleep(&self, after: Duration) -> BoxFuture<'_, ()> {
+        self.own.sleep(after)
+    }
+
+    fn now(&self) -> Timestamp {
+        timestamp(self.clock.now())
+    }
+
+    fn steady(&self) -> Duration {
+        self.own.steady()
+    }
+
+    fn draw(&self) -> f64 {
+        self.own.draw()
+    }
+}
+
+fn timestamp(at: worker_rules::At) -> Timestamp {
+    Timestamp::UNIX_EPOCH
+        .checked_add(at.since_epoch())
+        .unwrap_or(Timestamp::UNIX_EPOCH)
+}
+
 /// Reached when the start-maker is about to read for a start that the session wants: the session is opened, the start is not made. A
 /// scenario holds or kills the daemon here.
 pub const MAKING: worker_ports::Moment = worker_ports::Moment::new("new-core-making");
@@ -79,6 +120,7 @@ pub struct NewCore {
     stop: Option<StopHandle>,
     clock_task: Option<tokio::task::JoinHandle<()>>,
     making: Arc<dyn Making>,
+    clock: Arc<dyn worker_ports::Clock>,
 }
 
 /// The session of a one-off request is named by its call, and its one run by the session's name [inferred]. A dot in the call is
@@ -123,20 +165,24 @@ impl NewCore {
         )
         .await?;
         let app: Arc<Shop> = Arc::new(
-            App::builder(Arc::clone(&store), registry, TokioTime::new())
-                .spawn_on(Arc::new(TokioSpawn::current()))
-                .retry_on(settings.held_retry)
-                // What angzarr marks as an alert (an event held with its alert, a dead letter, a suspended handler) is a line of the log.
-                .on_serve_report(alerts::listener(|line| eprintln!("new core: {line}")))
-                // The session's stream is the runners' door's to serve, to this machine only.
-                .exposed(Exposure::new([("session", Reach::Loopback)]))
-                .start()
-                .await?,
+            App::builder(
+                Arc::clone(&store),
+                registry,
+                Stamped::new(Arc::clone(&settings.clock)),
+            )
+            .spawn_on(Arc::new(TokioSpawn::current()))
+            .retry_on(settings.held_retry)
+            // What angzarr marks as an alert (an event held with its alert, a dead letter, a suspended handler) is a line of the log.
+            .on_serve_report(alerts::listener(|line| eprintln!("new core: {line}")))
+            // The session's stream is the runners' door's to serve, to this machine only.
+            .exposed(Exposure::new([("session", Reach::Loopback)]))
+            .start()
+            .await?,
         );
         let (stop_all, stopped) = stop();
         let clock = alarms.clock(
             SchedulerAggregateClient::new(Arc::clone(&app)),
-            crate::ClockTime::new(settings.clock),
+            crate::ClockTime::new(Arc::clone(&settings.clock)),
         );
         let clock_task = tokio::spawn(clock.run(stopped, |e| {
             eprintln!("session alarm clock: {e}");
@@ -181,6 +227,7 @@ impl NewCore {
             stop: Some(stop_all),
             clock_task: Some(clock_task),
             making: settings.making,
+            clock: settings.clock,
         })
     }
 
@@ -191,6 +238,7 @@ impl NewCore {
             app: Arc::clone(&self.app),
             keys: Arc::clone(&self.keys),
             making: Arc::clone(&self.making),
+            clock: Arc::clone(&self.clock),
         })
     }
 
@@ -289,6 +337,7 @@ struct Keeper {
     app: Arc<Shop>,
     keys: Arc<RunDoorKeys>,
     making: Arc<dyn Making>,
+    clock: Arc<dyn worker_ports::Clock>,
 }
 
 /// What the session wants of a start, as far as the person's request says it: the reading is asked the same.
@@ -326,16 +375,6 @@ fn opening(session: &str, asked: &OpenSession, directory: &str) -> Opening {
         own_directory: true,
         branch: String::new(),
     }
-}
-
-/// The moment of the person's request, on the machine's clock: the daemon's door is the edge, where a clock may be read.
-fn now() -> Timestamp {
-    let since = SystemTime::now()
-        .duration_since(SystemTime::UNIX_EPOCH)
-        .unwrap_or_default();
-    Timestamp::UNIX_EPOCH
-        .checked_add(since)
-        .unwrap_or(Timestamp::UNIX_EPOCH)
 }
 
 fn unavailable(why: impl std::fmt::Display) -> SessionRefusal {
@@ -442,7 +481,7 @@ impl SessionKeeper for Keeper {
                     text: asked.text,
                     urgency: Urgency::Wake,
                     from: "you".to_owned(),
-                    accepted: now(),
+                    accepted: timestamp(self.clock.now()),
                     may_wake: true,
                 }])
                 .yes(false)
@@ -557,68 +596,3 @@ impl Making for Staged {
         self.inner.admit(wanted)
     }
 }
-
-/// ctxloom's clock as the new core reads it: starting from the machine's own time, and moving as the clock given moves. The events of the
-/// new core are stamped by the machine (angzarr's own time), and the alarms that follow from them are waited on this clock: a test's clock,
-/// which stands at another day, must not make every alarm due at once. A clock that is the machine's own is read as it is.
-pub struct Anchored {
-    clock: Arc<dyn worker_ports::Clock>,
-    /// The machine's time and the clock's, read together once.
-    base: (Duration, worker_rules::At),
-}
-
-impl Anchored {
-    /// Anchored now: the machine's time and the clock's, read together.
-    pub fn on(clock: Arc<dyn worker_ports::Clock>) -> Anchored {
-        let machine = SystemTime::now()
-            .duration_since(SystemTime::UNIX_EPOCH)
-            .unwrap_or_default();
-        let base = (machine, clock.now());
-        Anchored { clock, base }
-    }
-
-    /// Anchored where it was before: the machine's time, and the clock's, as they were read together once. A daemon that is started again
-    /// is anchored where the one before was, so that what passed on the clock while none ran has passed.
-    pub fn at(
-        clock: Arc<dyn worker_ports::Clock>,
-        machine: Duration,
-        clock_then: worker_rules::At,
-    ) -> Anchored {
-        Anchored {
-            clock,
-            base: (machine, clock_then),
-        }
-    }
-
-    /// The two times that anchor it, to be kept for the next daemon.
-    pub fn base(&self) -> (Duration, worker_rules::At) {
-        self.base
-    }
-
-    /// The clock's own moment of the time `at` on this clock.
-    fn of(&self, at: worker_rules::At) -> worker_rules::At {
-        let (machine, start) = self.base;
-        let since = at.since_epoch().saturating_sub(machine);
-        start.checked_add(since).unwrap_or(start)
-    }
-}
-
-impl worker_ports::Clock for Anchored {
-    fn now(&self) -> worker_rules::At {
-        let (machine, start) = self.base;
-        let moved = self
-            .clock
-            .now()
-            .since_epoch()
-            .saturating_sub(start.since_epoch());
-        worker_rules::At::from_unix(machine + moved)
-    }
-
-    fn sleep_until(&self, at: worker_rules::At) -> BoxFuture<'_, ()> {
-        self.clock.sleep_until(self.of(at))
-    }
-}
-
-#[cfg(test)]
-#[path = "anchored.test.rs"]
-mod anchored_tests;

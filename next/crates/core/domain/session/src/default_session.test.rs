@@ -60,7 +60,7 @@ fn waits() -> Waits {
 fn bare_launch() -> Launch {
     Launch {
         run: String::new(),
-        why: String::new(),
+        why: StartWhy::First,
         conversation: String::new(),
         owed: vec![],
         given_before: vec![],

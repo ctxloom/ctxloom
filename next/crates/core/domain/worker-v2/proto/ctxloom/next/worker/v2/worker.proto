@@ -223,7 +223,6 @@ message AskPerson {
   string text = 2;
   repeated string choices = 3;
   Change change = 4;
-  google.protobuf.Timestamp when = 5;
 }
 
 // A change to a protected file: which, the id of its present text, the new text, the reason.

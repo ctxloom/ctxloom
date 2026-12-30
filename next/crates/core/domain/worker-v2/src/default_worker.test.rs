@@ -927,7 +927,6 @@ fn ask_cmd(id: &str, file: &str) -> AskPerson {
             new_text: "new".into(),
             reason: "why".into(),
         },
-        when: at(0),
     }
 }
 

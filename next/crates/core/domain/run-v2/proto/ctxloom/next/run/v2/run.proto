@@ -205,7 +205,6 @@ message RecordConversationShortened {
     ConversationShortened conversation_shortened = 1;
     MessageHandedOver message_handed_over = 2;
   }
-  Shortened how = 1;
   // From the engine's adapter: the guidance that the conversation holds no more, by content id.
   repeated string lost = 2;
 }
@@ -428,12 +427,6 @@ enum NotTaken {
   NOT_TAKEN_UNSPECIFIED = 0;
   NOT_TAKEN_REFUSED = 1;
   NOT_TAKEN_CANNOT_BE_TOLD = 2;
-}
-
-enum Shortened {
-  SHORTENED_UNSPECIFIED = 0;
-  SHORTENED_COMPACTED = 1;
-  SHORTENED_CLEARED = 2;
 }
 
 enum AskHow {

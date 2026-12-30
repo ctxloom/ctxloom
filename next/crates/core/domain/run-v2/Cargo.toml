@@ -17,6 +17,10 @@ prost-types.workspace = true
 [build-dependencies]
 angzarr-build.workspace = true
 
+[features]
+# What the other domains' tests read of this one: the answers of its state that no door of the program needs.
+test-support = []
+
 [lints]
 workspace = true
 

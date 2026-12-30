@@ -2,7 +2,7 @@
 //! (`runs-design.md`, "The domain `run`"). Given: events. When: a command or a fact. Then: events, or a refusal.
 
 use super::*;
-use words_v2::domain::{Kind, Launch, Message, Opening, Piece, Place, Server, Waits};
+use words_v2::domain::{Kind, Launch, Message, Opening, Piece, Place, Server, StartWhy, Waits};
 
 fn ts(s: i64) -> angzarr_embedded::Timestamp {
     angzarr_embedded::Timestamp::constant(s, 0)
@@ -42,7 +42,7 @@ const ALL: [Urgency; 4] = [
 fn bare_launch() -> Launch {
     Launch {
         run: String::new(),
-        why: String::new(),
+        why: StartWhy::First,
         conversation: String::new(),
         owed: vec![],
         given_before: vec![],
@@ -325,7 +325,6 @@ fn begin_after_a_typed_clear_has_the_agent_there_and_messages_wait_for_the_guida
 fn after_a_typed_clear_lost_guidance_goes_first_and_then_the_messages() {
     let r = run(vec![typed_clear_begun(), posted(item("m1", Urgency::Wake))]);
     let events = r.conversation_shortened(&RecordConversationShortened {
-        how: Shortened::Cleared,
         lost: vec!["g1".into()],
     });
     assert_eq!(
@@ -746,7 +745,7 @@ fn an_ask_is_raised_once_and_refused_when_over() {
 }
 
 #[test]
-fn a_message_of_the_agent_is_recorded_once_and_refused_when_over() {
+fn a_message_of_the_agent_is_recorded_and_refused_when_over() {
     let cmd = SendMessage {
         to: "amber-quiet-heron".into(),
         id: "s1".into(),
@@ -766,7 +765,7 @@ fn a_message_of_the_agent_is_recorded_once_and_refused_when_over() {
         }
         .into()]
     );
-    assert_eq!(run(then(idle(), events)).send(&cmd).unwrap(), vec![]);
+    // A repeat of the same id is spotted by angzarr, by the command's id: the run keeps no list of what it sent.
     assert_eq!(
         run(then(idle(), vec![over_ev()])).send(&cmd),
         Err(RunIsOver {})
@@ -1267,7 +1266,6 @@ fn with_guidance() -> Vec<RunEvent> {
 fn a_compaction_gives_the_lost_guidance_again_and_only_that() {
     let r = run(with_guidance());
     let events = r.conversation_shortened(&RecordConversationShortened {
-        how: Shortened::Compacted,
         lost: vec!["g1".into(), "unknown".into()],
     });
     assert_eq!(
@@ -1284,17 +1282,12 @@ fn a_compaction_gives_the_lost_guidance_again_and_only_that() {
 
 #[test]
 fn a_compaction_that_lost_nothing_is_recorded_alone() {
-    let events = run(with_guidance()).conversation_shortened(&RecordConversationShortened {
-        how: Shortened::Compacted,
-        lost: vec![],
-    });
+    let events =
+        run(with_guidance()).conversation_shortened(&RecordConversationShortened { lost: vec![] });
     assert_eq!(events, vec![ConversationShortened { lost: vec![] }.into()]);
     assert_eq!(
         run(idle())
-            .conversation_shortened(&RecordConversationShortened {
-                how: Shortened::Compacted,
-                lost: vec![]
-            })
+            .conversation_shortened(&RecordConversationShortened { lost: vec![] })
             .len(),
         1
     );
@@ -1312,7 +1305,6 @@ fn guidance_that_the_conversation_got_again_can_be_lost_again() {
     given.push(handed(guide("g1"), Urgency::Wake));
     given.push(MessageGiven {}.into());
     let events = run(given).conversation_shortened(&RecordConversationShortened {
-        how: Shortened::Compacted,
         lost: vec!["g1".into()],
     });
     assert_eq!(events.len(), 2);
@@ -1322,10 +1314,7 @@ fn guidance_that_the_conversation_got_again_can_be_lost_again() {
 fn a_shortening_after_the_end_records_nothing() {
     let r = run(then(idle(), vec![over_ev()]));
     assert_eq!(
-        r.conversation_shortened(&RecordConversationShortened {
-            how: Shortened::Compacted,
-            lost: vec![]
-        }),
+        r.conversation_shortened(&RecordConversationShortened { lost: vec![] }),
         vec![]
     );
 }
@@ -1605,7 +1594,6 @@ fn finding_11_guidance_that_came_during_the_run_is_given_again_after_a_compactio
     let given = r.post(&post(vec![guide("g2")])).unwrap();
     let after = then(idle(), then(given, vec![MessageGiven {}.into()]));
     let events = run(after).conversation_shortened(&RecordConversationShortened {
-        how: Shortened::Compacted,
         lost: vec!["g2".into()],
     });
     assert_eq!(
@@ -1627,10 +1615,8 @@ fn finding_12_after_a_typed_clear_the_messages_wait_for_the_guidance_to_be_compl
     let posted_ev = r.post(&post(vec![item("m1", Urgency::Wake)])).unwrap();
     let waiting = then(vec![typed_clear_begun()], posted_ev);
     // A shortening does not end the wait.
-    let events = run(waiting.clone()).conversation_shortened(&RecordConversationShortened {
-        how: Shortened::Cleared,
-        lost: vec![],
-    });
+    let events =
+        run(waiting.clone()).conversation_shortened(&RecordConversationShortened { lost: vec![] });
     assert_eq!(events.len(), 1);
     // PostMessage with no item does: MessagePosted without an item, then the message goes.
     let events = run(waiting.clone()).post(&post(vec![])).unwrap();

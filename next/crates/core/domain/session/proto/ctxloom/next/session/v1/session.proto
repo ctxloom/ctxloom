@@ -93,7 +93,7 @@ message StartSession {
     InUse in_use = 1;
     SessionIsOver session_is_over = 2;
   }
-  StartWhy why = 1;
+  ctxloom.next.words.v2.StartWhy why = 1;
   bool yes = 2;
   bool may_miss = 3;
 }
@@ -326,7 +326,7 @@ message MessageTaken {
 
 message StartWanted {
   string run = 1;
-  StartWhy why = 2;
+  ctxloom.next.words.v2.StartWhy why = 2;
   // For the reactor, which knows nothing else.
   ctxloom.next.words.v2.Opening opening = 3;
   ctxloom.next.words.v2.Setup setup = 4;
@@ -339,7 +339,7 @@ message StartWanted {
 }
 
 message StartAwaited {
-  StartWhy why = 1;
+  ctxloom.next.words.v2.StartWhy why = 1;
   bool yes = 2;
   bool may_miss = 3;
 }
@@ -478,19 +478,6 @@ enum OpensAs {
   OPENS_AS_AT_ONCE = 3;
   // It sleeps.
   OPENS_AS_SLEEPING = 4;
-}
-
-enum StartWhy {
-  START_WHY_UNSPECIFIED = 0;
-  START_WHY_FIRST = 1;
-  START_WHY_MESSAGE = 2;
-  START_WHY_RESUME = 3;
-  START_WHY_YES = 4;
-  START_WHY_STORE_ASIDE = 5;
-  START_WHY_RESTART = 6;
-  START_WHY_LIMIT = 7;
-  START_WHY_UPGRADE = 8;
-  START_WHY_SERVER = 9;
 }
 
 enum Cause {

@@ -1,8 +1,8 @@
 # The exceptions of the check `messages`: one line for each finding that is let through, `key | reason`. This list only shrinks
 # (`count` is the number of entries); a finding that is mended has its line removed.
 count: 5
-sessions: command StopSession: records | the page records [] more, the descriptors [RunnerEndWanted] more
-sessions: fact RecordAlarm: not on the page | the descriptors have it, the page does not
-workers: command CloseWorker: records | the page records [] more, the descriptors [CloseDelayed CloseFailed] more
-workers: fact RecordAlarm: not on the page | the descriptors have it, the page does not
-workers: fact RecordSessionEnded: records | the page records [ChildClosed] more, the descriptors [] more
+sessions: command StopSession: records | angzarr cannot declare an event for an alarm: RunnerEndWanted is recorded when the alarm `runner` is taken (RecordAlarm of angzarr-scheduler has no `Emits` of its own), and an event stands in the descriptors only if a command or fact lists it; no command records it
+sessions: fact RecordAlarm: not on the page | the page's row is `an alarm: runner, restart, title` and names no fact; the fact is angzarr-scheduler's own RecordAlarm, which the aggregate has to list in its `Takes` to be told an alarm
+workers: command CloseWorker: records | angzarr cannot declare an event for an alarm: CloseFailed and CloseDelayed are recorded when the alarm `close` is taken (RecordAlarm has no `Emits` of its own), and an event stands in the descriptors only if a command or fact lists it; no command records them
+workers: fact RecordAlarm: not on the page | the page's row is `the alarms close, person` and names no fact; the fact is angzarr-scheduler's own RecordAlarm
+workers: fact RecordSessionEnded: records | the page's row names ChildClosed in its prose (the last child that reports ends that session); RecordSessionEnded itself records SessionWanted and the rest, and ChildClosed is recorded by RecordChildClosed

@@ -9,6 +9,7 @@ use angzarr_embedded::Timestamp;
 use words_v2::domain::{Kind, Message, Opening, RefusedWhy, Setup, Urgency};
 
 use crate::domain::*;
+use words_v2::{apply_by_fold, emits};
 
 /// The name that a message has when a person sent it.
 pub const PERSON: &str = "person";
@@ -375,6 +376,7 @@ impl DefaultWorker {
     }
 
     /// Whether the worker rests, and why: for the lists and the doors.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn rests(&self) -> bool {
         self.missing_worktree
             || self.store_damaged
@@ -384,26 +386,31 @@ impl DefaultWorker {
     }
 
     /// Whether it is closed.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn is_closed(&self) -> bool {
         self.closed
     }
 
     /// The number of its present session, or none.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn session(&self) -> u32 {
         self.session
     }
 
     /// Whether the next session is awaited.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn awaits_session(&self) -> bool {
         self.awaited
     }
 
     /// The ids of the messages that no session has.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn held(&self) -> Vec<String> {
         self.held.iter().map(|m| m.id.clone()).collect()
     }
 
     /// The children that are not closed.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn children(&self) -> &[String] {
         &self.children
     }
@@ -1312,23 +1319,6 @@ fn empty_change() -> Change {
     }
 }
 
-/// The generated `Emits` of a handler, from the events that the decision recorded, in order.
-macro_rules! emits {
-    ($emits:ident, $($event:ident),+) => {
-        |events: Vec<WorkerEvent>| {
-            $emits::Each(
-                events
-                    .into_iter()
-                    .filter_map(|event| match event {
-                        $(WorkerEvent::$event(inner) => Some($emits::from(inner)),)+
-                        _ => None,
-                    })
-                    .collect(),
-            )
-        }
-    };
-}
-
 impl Worker for DefaultWorker {
     fn open_worker(
         &self,
@@ -1336,14 +1326,18 @@ impl Worker for DefaultWorker {
         ctx: &Context,
     ) -> Result<OpenWorkerEmits<Self>, Failed<OpenWorkerRefuses>> {
         self.open(c, ctx.recorded_at())
-            .map(emits!(
-                OpenWorkerEmits,
-                WorkerOpened,
-                MessageAccepted,
-                WorktreeWanted,
-                SessionWanted
-            ))
             .map_err(Failed::from)
+            .and_then(|events| {
+                emits!(
+                    WorkerEvent,
+                    OpenWorkerEmits,
+                    WorkerOpened,
+                    MessageAccepted,
+                    WorktreeWanted,
+                    SessionWanted
+                )(events)
+                .map_err(Failed::from)
+            })
     }
     fn send_to_worker(
         &self,
@@ -1351,59 +1345,67 @@ impl Worker for DefaultWorker {
         ctx: &Context,
     ) -> Result<SendToWorkerEmits<Self>, Failed<SendToWorkerRefuses>> {
         self.send_to(c, ctx.recorded_at())
-            .map(emits!(
-                SendToWorkerEmits,
-                MessageAccepted,
-                MessagesPassedOn,
-                WorktreeWanted
-            ))
             .map_err(Failed::from)
+            .and_then(|events| {
+                emits!(
+                    WorkerEvent,
+                    SendToWorkerEmits,
+                    MessageAccepted,
+                    MessagesPassedOn,
+                    WorktreeWanted
+                )(events)
+                .map_err(Failed::from)
+            })
     }
     fn stop_worker(
         &self,
         c: &StopWorker,
         _: &Context,
     ) -> Result<StopWorkerEmits<Self>, Failed<StopWorkerRefuses>> {
-        self.stop(c)
-            .map(emits!(StopWorkerEmits, WorkerStopped))
-            .map_err(Failed::from)
+        self.stop(c).map_err(Failed::from).and_then(|events| {
+            emits!(WorkerEvent, StopWorkerEmits, WorkerStopped)(events).map_err(Failed::from)
+        })
     }
     fn resume_worker(
         &self,
         c: &ResumeWorker,
         _: &Context,
     ) -> Result<ResumeWorkerEmits<Self>, Failed<ResumeWorkerRefuses>> {
-        self.resume(c)
-            .map(emits!(
+        self.resume(c).map_err(Failed::from).and_then(|events| {
+            emits!(
+                WorkerEvent,
                 ResumeWorkerEmits,
                 WorkerResumed,
                 MessagesPassedOn,
                 WorktreeWanted
-            ))
+            )(events)
             .map_err(Failed::from)
+        })
     }
     fn clear_worker(
         &self,
         c: &ClearWorker,
         _: &Context,
     ) -> Result<ClearWorkerEmits<Self>, Failed<ClearWorkerRefuses>> {
-        self.clear(c)
-            .map(emits!(ClearWorkerEmits, ClearAsked))
-            .map_err(Failed::from)
+        self.clear(c).map_err(Failed::from).and_then(|events| {
+            emits!(WorkerEvent, ClearWorkerEmits, ClearAsked)(events).map_err(Failed::from)
+        })
     }
     fn close_worker(
         &self,
         c: &CloseWorker,
         _: &Context,
     ) -> Result<CloseWorkerEmits<Self>, Failed<CloseWorkerRefuses>> {
-        self.close(c)
-            .map(emits!(
+        self.close(c).map_err(Failed::from).and_then(|events| {
+            emits!(
+                WorkerEvent,
                 CloseWorkerEmits,
                 CloseAsked,
                 SessionEndWanted,
                 WorkerClosed
-            ))
+            )(events)
             .map_err(Failed::from)
+        })
     }
     fn set_store_aside(
         &self,
@@ -1411,8 +1413,11 @@ impl Worker for DefaultWorker {
         _: &Context,
     ) -> Result<SetStoreAsideEmits<Self>, Failed<StoreIsNotDamaged>> {
         DefaultWorker::set_store_aside(self)
-            .map(emits!(SetStoreAsideEmits, StoreAsideWanted))
             .map_err(Failed::from)
+            .and_then(|events| {
+                emits!(WorkerEvent, SetStoreAsideEmits, StoreAsideWanted)(events)
+                    .map_err(Failed::from)
+            })
     }
     fn send_message(
         &self,
@@ -1420,8 +1425,11 @@ impl Worker for DefaultWorker {
         ctx: &Context,
     ) -> Result<SendMessageEmits<Self>, Failed<IsClosed>> {
         DefaultWorker::send_message(self, c, ctx.recorded_at())
-            .map(emits!(SendMessageEmits, MessageSent, MessageAccepted))
             .map_err(Failed::from)
+            .and_then(|events| {
+                emits!(WorkerEvent, SendMessageEmits, MessageSent, MessageAccepted)(events)
+                    .map_err(Failed::from)
+            })
     }
     fn open_child(
         &self,
@@ -1429,287 +1437,236 @@ impl Worker for DefaultWorker {
         ctx: &Context,
     ) -> Result<OpenChildEmits<Self>, Failed<OpenChildRefuses>> {
         DefaultWorker::open_child(self, c, ctx.recorded_at())
-            .map(emits!(OpenChildEmits, ChildWanted))
             .map_err(Failed::from)
+            .and_then(|events| {
+                emits!(WorkerEvent, OpenChildEmits, ChildWanted)(events).map_err(Failed::from)
+            })
     }
     fn ask_person(
         &self,
         c: &AskPerson,
         _: &Context,
     ) -> Result<AskPersonEmits<Self>, Failed<AskPersonRefuses>> {
-        self.ask(c)
-            .map(emits!(AskPersonEmits, PersonAsked))
-            .map_err(Failed::from)
+        self.ask(c).map_err(Failed::from).and_then(|events| {
+            emits!(WorkerEvent, AskPersonEmits, PersonAsked)(events).map_err(Failed::from)
+        })
     }
     fn record_worktree_made(
         &self,
         f: &RecordWorktreeMade,
         _: &Context,
     ) -> Result<RecordWorktreeMadeEmits, Bug> {
-        Ok(emits!(
+        emits!(
+            WorkerEvent,
             RecordWorktreeMadeEmits,
             WorktreeMade,
             SessionWanted,
             WorkerClosed
-        )(self.worktree_made(f)))
+        )(self.worktree_made(f))
     }
     fn record_worktree_refused(
         &self,
         f: &RecordWorktreeRefused,
         _: &Context,
     ) -> Result<RecordWorktreeRefusedEmits, Bug> {
-        Ok(emits!(
+        emits!(
+            WorkerEvent,
             RecordWorktreeRefusedEmits,
             WorktreeRefused,
             WorkerClosed
-        )(self.worktree_refused(f)))
+        )(self.worktree_refused(f))
     }
     fn record_worktree_ended(
         &self,
         f: &RecordWorktreeEnded,
         _: &Context,
     ) -> Result<RecordWorktreeEndedEmits, Bug> {
-        Ok(emits!(RecordWorktreeEndedEmits, WorktreeEnded)(
-            self.worktree_ended(f),
-        ))
+        emits!(WorkerEvent, RecordWorktreeEndedEmits, WorktreeEnded)(self.worktree_ended(f))
     }
     fn record_store_set_aside(
         &self,
         f: &RecordStoreSetAside,
         _: &Context,
     ) -> Result<RecordStoreSetAsideEmits, Bug> {
-        Ok(emits!(
+        emits!(
+            WorkerEvent,
             RecordStoreSetAsideEmits,
             StoreSetAside,
             MessagesPassedOn
-        )(self.store_set_aside(f)))
+        )(self.store_set_aside(f))
     }
     fn record_worker_set_up(
         &self,
         f: &RecordWorkerSetUp,
         _: &Context,
     ) -> Result<RecordWorkerSetUpEmits, Bug> {
-        Ok(emits!(
+        emits!(
+            WorkerEvent,
             RecordWorkerSetUpEmits,
             WorkerSetUp,
             MessagesPassedOn
-        )(self.worker_set_up(f)))
+        )(self.worker_set_up(f))
     }
     fn record_start_refused(
         &self,
         f: &RecordStartRefused,
         _: &Context,
     ) -> Result<RecordStartRefusedEmits, Bug> {
-        Ok(emits!(RecordStartRefusedEmits, PersonAsked, WorkerHalted)(
-            self.start_refused(f),
-        ))
+        emits!(
+            WorkerEvent,
+            RecordStartRefusedEmits,
+            PersonAsked,
+            WorkerHalted
+        )(self.start_refused(f))
     }
     fn record_session_given_up(
         &self,
         f: &RecordSessionGivenUp,
         _: &Context,
     ) -> Result<RecordSessionGivenUpEmits, Bug> {
-        Ok(emits!(RecordSessionGivenUpEmits, WorkerHalted)(
-            self.session_given_up(f),
-        ))
+        emits!(WorkerEvent, RecordSessionGivenUpEmits, WorkerHalted)(self.session_given_up(f))
     }
     fn record_session_ended(
         &self,
         f: &RecordSessionEnded,
         ctx: &Context,
     ) -> Result<RecordSessionEndedEmits, Bug> {
-        Ok(emits!(
+        emits!(
+            WorkerEvent,
             RecordSessionEndedEmits,
             SessionWanted,
             SessionEndWanted,
             WorkerClosed,
             MessagesPassedOn
-        )(self.session_ended(f, ctx.recorded_at())))
+        )(self.session_ended(f, ctx.recorded_at()))
     }
     fn record_messages_returned(
         &self,
         f: &RecordMessagesReturned,
         _: &Context,
     ) -> Result<RecordMessagesReturnedEmits, Bug> {
-        Ok(emits!(
+        emits!(
+            WorkerEvent,
             RecordMessagesReturnedEmits,
             MessagesPassedOn,
             MessageTurnedDown
-        )(self.messages_returned(f)))
+        )(self.messages_returned(f))
     }
     fn record_message_turned_down(
         &self,
         f: &RecordMessageTurnedDown,
         _: &Context,
     ) -> Result<RecordMessageTurnedDownEmits, Bug> {
-        Ok(emits!(RecordMessageTurnedDownEmits, MessageTurnedDown)(
+        emits!(WorkerEvent, RecordMessageTurnedDownEmits, MessageTurnedDown)(
             self.message_turned_down(f),
-        ))
+        )
     }
     fn record_store_damaged(
         &self,
         f: &RecordStoreDamaged,
         _: &Context,
     ) -> Result<RecordStoreDamagedEmits, Bug> {
-        Ok(emits!(RecordStoreDamagedEmits, StoreDamaged)(
-            self.store_damaged(f),
-        ))
+        emits!(WorkerEvent, RecordStoreDamagedEmits, StoreDamaged)(self.store_damaged(f))
     }
     fn record_person_answered(
         &self,
         f: &RecordPersonAnswered,
         ctx: &Context,
     ) -> Result<RecordPersonAnsweredEmits, Bug> {
-        Ok(emits!(
+        emits!(
+            WorkerEvent,
             RecordPersonAnsweredEmits,
             PersonAnswered,
             MessagesPassedOn,
             WorkerHalted,
             MessageAccepted
-        )(self.person_answered(f, ctx.recorded_at())))
+        )(self.person_answered(f, ctx.recorded_at()))
     }
     fn record_change_made(
         &self,
         f: &RecordChangeMade,
         ctx: &Context,
     ) -> Result<RecordChangeMadeEmits, Bug> {
-        Ok(emits!(RecordChangeMadeEmits, MessageAccepted)(
+        emits!(WorkerEvent, RecordChangeMadeEmits, MessageAccepted)(
             self.change_made(f, ctx.recorded_at()),
-        ))
+        )
     }
     fn record_entry_dismissed(
         &self,
         f: &RecordEntryDismissed,
         _: &Context,
     ) -> Result<RecordEntryDismissedEmits, Bug> {
-        Ok(emits!(RecordEntryDismissedEmits, EntryDismissed)(
-            self.entry_dismissed(f),
-        ))
+        emits!(WorkerEvent, RecordEntryDismissedEmits, EntryDismissed)(self.entry_dismissed(f))
     }
     fn record_child_not_opened(
         &self,
         f: &RecordChildNotOpened,
         ctx: &Context,
     ) -> Result<RecordChildNotOpenedEmits, Bug> {
-        Ok(emits!(
+        emits!(
+            WorkerEvent,
             RecordChildNotOpenedEmits,
             ChildNotOpened,
             MessageAccepted
-        )(self.child_not_opened(f, ctx.recorded_at())))
+        )(self.child_not_opened(f, ctx.recorded_at()))
     }
     fn record_child_closed(
         &self,
         f: &RecordChildClosed,
         _: &Context,
     ) -> Result<RecordChildClosedEmits, Bug> {
-        Ok(emits!(
+        emits!(
+            WorkerEvent,
             RecordChildClosedEmits,
             ChildClosed,
             SessionEndWanted,
             WorkerClosed
-        )(self.child_closed(f)))
+        )(self.child_closed(f))
     }
     fn record_news(&self, f: &RecordNews, ctx: &Context) -> Result<RecordNewsEmits, Bug> {
-        Ok(emits!(RecordNewsEmits, MessageAccepted)(
-            self.news_fact(f, ctx.recorded_at()),
-        ))
+        emits!(WorkerEvent, RecordNewsEmits, MessageAccepted)(self.news_fact(f, ctx.recorded_at()))
     }
     fn record_alarm(&self, f: &RecordAlarm, ctx: &Context) -> Result<WorkerRecordAlarmEmits, Bug> {
-        Ok(emits!(
+        emits!(
+            WorkerEvent,
             WorkerRecordAlarmEmits,
             CloseFailed,
             CloseDelayed,
             PersonAnswered,
             WorkerHalted
-        )(self.alarm(&f.alarm_id, f.at, ctx.recorded_at())))
+        )(self.alarm(&f.alarm_id, f.at, ctx.recorded_at()))
     }
-    fn apply_worker_opened(s: &mut Self, e: &WorkerOpened, _: &PageContext<'_>) {
-        s.fold(&e.clone().into());
-    }
-    fn apply_worktree_wanted(s: &mut Self, e: &WorktreeWanted, _: &PageContext<'_>) {
-        s.fold(&e.clone().into());
-    }
-    fn apply_worktree_made(s: &mut Self, e: &WorktreeMade, _: &PageContext<'_>) {
-        s.fold(&e.clone().into());
-    }
-    fn apply_worktree_refused(s: &mut Self, e: &WorktreeRefused, _: &PageContext<'_>) {
-        s.fold(&e.clone().into());
-    }
-    fn apply_session_wanted(s: &mut Self, e: &SessionWanted, _: &PageContext<'_>) {
-        s.fold(&e.clone().into());
-    }
-    fn apply_message_accepted(s: &mut Self, e: &MessageAccepted, _: &PageContext<'_>) {
-        s.fold(&e.clone().into());
-    }
-    fn apply_messages_passed_on(s: &mut Self, e: &MessagesPassedOn, _: &PageContext<'_>) {
-        s.fold(&e.clone().into());
-    }
-    fn apply_message_turned_down(s: &mut Self, e: &MessageTurnedDown, _: &PageContext<'_>) {
-        s.fold(&e.clone().into());
-    }
-    fn apply_worker_stopped(s: &mut Self, e: &WorkerStopped, _: &PageContext<'_>) {
-        s.fold(&e.clone().into());
-    }
-    fn apply_worker_resumed(s: &mut Self, e: &WorkerResumed, _: &PageContext<'_>) {
-        s.fold(&e.clone().into());
-    }
-    fn apply_worker_set_up(s: &mut Self, e: &WorkerSetUp, _: &PageContext<'_>) {
-        s.fold(&e.clone().into());
-    }
-    fn apply_worker_halted(s: &mut Self, e: &WorkerHalted, _: &PageContext<'_>) {
-        s.fold(&e.clone().into());
-    }
-    fn apply_store_damaged(s: &mut Self, e: &StoreDamaged, _: &PageContext<'_>) {
-        s.fold(&e.clone().into());
-    }
-    fn apply_store_aside_wanted(s: &mut Self, e: &StoreAsideWanted, _: &PageContext<'_>) {
-        s.fold(&e.clone().into());
-    }
-    fn apply_store_set_aside(s: &mut Self, e: &StoreSetAside, _: &PageContext<'_>) {
-        s.fold(&e.clone().into());
-    }
-    fn apply_person_asked(s: &mut Self, e: &PersonAsked, _: &PageContext<'_>) {
-        s.fold(&e.clone().into());
-    }
-    fn apply_person_answered(s: &mut Self, e: &PersonAnswered, _: &PageContext<'_>) {
-        s.fold(&e.clone().into());
-    }
-    fn apply_entry_dismissed(s: &mut Self, e: &EntryDismissed, _: &PageContext<'_>) {
-        s.fold(&e.clone().into());
-    }
-    fn apply_clear_asked(s: &mut Self, e: &ClearAsked, _: &PageContext<'_>) {
-        s.fold(&e.clone().into());
-    }
-    fn apply_close_asked(s: &mut Self, e: &CloseAsked, _: &PageContext<'_>) {
-        s.fold(&e.clone().into());
-    }
-    fn apply_close_failed(s: &mut Self, e: &CloseFailed, _: &PageContext<'_>) {
-        s.fold(&e.clone().into());
-    }
-    fn apply_close_delayed(s: &mut Self, e: &CloseDelayed, _: &PageContext<'_>) {
-        s.fold(&e.clone().into());
-    }
-    fn apply_session_end_wanted(s: &mut Self, e: &SessionEndWanted, _: &PageContext<'_>) {
-        s.fold(&e.clone().into());
-    }
-    fn apply_worker_closed(s: &mut Self, e: &WorkerClosed, _: &PageContext<'_>) {
-        s.fold(&e.clone().into());
-    }
-    fn apply_worktree_ended(s: &mut Self, e: &WorktreeEnded, _: &PageContext<'_>) {
-        s.fold(&e.clone().into());
-    }
-    fn apply_message_sent(s: &mut Self, e: &MessageSent, _: &PageContext<'_>) {
-        s.fold(&e.clone().into());
-    }
-    fn apply_child_wanted(s: &mut Self, e: &ChildWanted, _: &PageContext<'_>) {
-        s.fold(&e.clone().into());
-    }
-    fn apply_child_not_opened(s: &mut Self, e: &ChildNotOpened, _: &PageContext<'_>) {
-        s.fold(&e.clone().into());
-    }
-    fn apply_child_closed(s: &mut Self, e: &ChildClosed, _: &PageContext<'_>) {
-        s.fold(&e.clone().into());
-    }
+    apply_by_fold!(
+        apply_worker_opened(WorkerOpened),
+        apply_worktree_wanted(WorktreeWanted),
+        apply_worktree_made(WorktreeMade),
+        apply_worktree_refused(WorktreeRefused),
+        apply_session_wanted(SessionWanted),
+        apply_message_accepted(MessageAccepted),
+        apply_messages_passed_on(MessagesPassedOn),
+        apply_message_turned_down(MessageTurnedDown),
+        apply_worker_stopped(WorkerStopped),
+        apply_worker_resumed(WorkerResumed),
+        apply_worker_set_up(WorkerSetUp),
+        apply_worker_halted(WorkerHalted),
+        apply_store_damaged(StoreDamaged),
+        apply_store_aside_wanted(StoreAsideWanted),
+        apply_store_set_aside(StoreSetAside),
+        apply_person_asked(PersonAsked),
+        apply_person_answered(PersonAnswered),
+        apply_entry_dismissed(EntryDismissed),
+        apply_clear_asked(ClearAsked),
+        apply_close_asked(CloseAsked),
+        apply_close_failed(CloseFailed),
+        apply_close_delayed(CloseDelayed),
+        apply_session_end_wanted(SessionEndWanted),
+        apply_worker_closed(WorkerClosed),
+        apply_worktree_ended(WorktreeEnded),
+        apply_message_sent(MessageSent),
+        apply_child_wanted(ChildWanted),
+        apply_child_not_opened(ChildNotOpened),
+        apply_child_closed(ChildClosed),
+    );
 }
 
 /// This crate's en-US messages, under the name that the codes of its refusals begin with.
@@ -1722,6 +1679,7 @@ pub const EN_US: (&str, &str) = (
 pub fn diagnostic_samples() -> Vec<Box<dyn angzarr_embedded::coded_diagnostic::Diagnostic>> {
     vec![
         Box::new(NameTaken {}),
+        Box::new(NoSuchWorker {}),
         Box::new(BadName {}),
         Box::new(NoSuchRole {}),
         Box::new(IsClosed {}),

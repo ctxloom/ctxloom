@@ -272,7 +272,7 @@ fn route_worker(e: &w::WorkerEvent, _rec: i64) -> Vec<Msg> {
             vec![se(to_session, rs.session, move |d, now| {
                 d.start(
                     &s::StartSession {
-                        why: s::StartWhy::Resume,
+                        why: x::StartWhy::Resume,
                         yes: rs.yes,
                         may_miss: rs.may_miss,
                     },
@@ -287,7 +287,7 @@ fn route_worker(e: &w::WorkerEvent, _rec: i64) -> Vec<Msg> {
             vec![se(to_session, a.session, |d, now| {
                 d.start(
                     &s::StartSession {
-                        why: s::StartWhy::Yes,
+                        why: x::StartWhy::Yes,
                         yes: true,
                         may_miss: false,
                     },
@@ -352,7 +352,7 @@ fn waits() -> x::Waits {
 fn bare_launch(opening: &x::Opening) -> x::Launch {
     x::Launch {
         run: String::new(),
-        why: String::new(),
+        why: x::StartWhy::First,
         conversation: String::new(),
         owed: vec![],
         given_before: vec![],
@@ -392,6 +392,7 @@ fn item_of(msg: &x::Message) -> x::Item {
 
 // ---- the policies and reactors that follow a session
 
+#[allow(clippy::too_many_lines)]
 fn route_session(n: u32, e: &s::SessionEvent, rec: i64) -> Vec<Msg> {
     use s::SessionEvent as E;
     let source = format!("session:{n}");
@@ -564,6 +565,7 @@ fn post(queue: &str, run: &str, i: x::Item) -> Msg {
 // ---- the policies and reactors that follow a run
 
 /// The reactor `agent-driver` acts on the stream that it follows; the policy `ToDaemon` has only the event, and the event names its run.
+#[allow(clippy::too_many_lines)]
 fn route_run(stream: &str, e: &r::RunEvent, rec: i64) -> Vec<Msg> {
     use r::RunEvent as E;
     let name = stream.to_owned();
@@ -722,7 +724,7 @@ fn killed(run: &str) -> Vec<Msg> {
         turn_ended(run, x::TurnHow::Cut),
         runner_ends(
             &format!("runner:{run}"),
-            &run,
+            run,
             x::Ending::Killed,
             9,
             String::new(),
@@ -1141,7 +1143,7 @@ fn killed_in_settling(run: &str) -> Vec<Msg> {
         turn_ended(run, x::TurnHow::Cut),
         runner_ends(
             &format!("runner:{run}"),
-            &run,
+            run,
             x::Ending::RunnerLost,
             0,
             String::new(),
@@ -1469,7 +1471,7 @@ fn typed_clear_done(world: &World, tag: &str) {
     assert_eq!(world.worker().session(), 2, "{tag}\n{}", dump(world));
     let se = world.session();
     assert_eq!(se.phase_name(), "running", "{tag}\n{}", dump(world));
-    let opened = world.s.get(&2).map_or(false, |v| {
+    let opened = world.s.get(&2).is_some_and(|v| {
         v.iter()
             .any(|e| matches!(e, s::SessionEvent::RunTakenOver(t) if t.conversation == "c2"))
     });
@@ -1479,12 +1481,10 @@ fn typed_clear_done(world: &World, tag: &str) {
     );
     // The new run crashes, and its restart goes on with that conversation.
     let restart = world.s.get(&2).and_then(|v| {
-        v.iter()
-            .filter_map(|e| match e {
-                s::SessionEvent::StartWanted(w) => Some(w.conversation.clone()),
-                _ => None,
-            })
-            .last()
+        v.iter().rev().find_map(|e| match e {
+            s::SessionEvent::StartWanted(w) => Some(w.conversation.clone()),
+            _ => None,
+        })
     });
     assert_eq!(
         restart.as_deref(),

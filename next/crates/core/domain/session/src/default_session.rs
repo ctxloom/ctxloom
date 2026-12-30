@@ -5,9 +5,12 @@
 use std::time::Duration;
 
 use angzarr_embedded::Timestamp;
-use words_v2::domain::{Ending, Kind, Launch, Message, Opening, RefusedWhy, Setup, Waits};
+use words_v2::domain::{
+    Ending, Kind, Launch, Message, Opening, RefusedWhy, Setup, StartWhy, Waits,
+};
 
 use crate::domain::*;
+use words_v2::{apply_by_fold, emits};
 
 /// The most messages that a session holds owed at once; one more is refused as too much waiting. `[inferred]`
 pub const MAX_OWED: usize = 1000;
@@ -15,8 +18,14 @@ pub const MAX_OWED: usize = 1000;
 pub const SERVER_TRIES: u32 = 3;
 /// How often the runner of one run may be found lost before the session gives up on it.
 pub const LOST_TRIES: u32 = 3;
-/// What the times are before a first start has told them. `[inferred]`
-pub const DEFAULT_WAITS: (u32, u32, u32, u32, u32, u32) = (120, 10, 60, 5, 300, 86_400);
+/// The times of a start before a start of this session has told them, in seconds. A session that began by a typed clear has had no start
+/// of its own, and its run can crash: so the waits after a crash are needed here, too (the review thought not). `[inferred]`
+const DEFAULT_START: u32 = 120;
+const DEFAULT_STOP: u32 = 10;
+const DEFAULT_SETTLE: u32 = 60;
+const DEFAULT_FIRST_RETRY: u32 = 5;
+const DEFAULT_LONGEST_RETRY: u32 = 300;
+const DEFAULT_GIVE_UP_AFTER: u32 = 86_400;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Phase {
@@ -452,12 +461,12 @@ impl DefaultSession {
 
     fn waits(&self) -> Waits {
         self.waits.clone().unwrap_or(Waits {
-            start: DEFAULT_WAITS.0,
-            stop: DEFAULT_WAITS.1,
-            settle: DEFAULT_WAITS.2,
-            first_retry: DEFAULT_WAITS.3,
-            longest_retry: DEFAULT_WAITS.4,
-            give_up_after: DEFAULT_WAITS.5,
+            start: DEFAULT_START,
+            stop: DEFAULT_STOP,
+            settle: DEFAULT_SETTLE,
+            first_retry: DEFAULT_FIRST_RETRY,
+            longest_retry: DEFAULT_LONGEST_RETRY,
+            give_up_after: DEFAULT_GIVE_UP_AFTER,
         })
     }
 
@@ -469,21 +478,25 @@ impl DefaultSession {
     }
 
     /// Whether the session is over, for the door.
+    #[cfg(test)]
     pub fn is_over(&self) -> bool {
         self.over
     }
 
     /// The ids of the messages that are owed.
+    #[cfg(test)]
     pub fn owed(&self) -> Vec<String> {
         self.owed.iter().map(|o| o.message.id.clone()).collect()
     }
 
     /// The present run, or none.
+    #[cfg(test)]
     pub fn run(&self) -> &str {
         &self.run
     }
 
     /// What the session is doing, in the words of the diagram.
+    #[cfg(test)]
     pub fn phase_name(&self) -> &'static str {
         match self.phase {
             Phase::Resting => "resting",
@@ -497,26 +510,31 @@ impl DefaultSession {
     }
 
     /// Whether it sleeps.
+    #[cfg(test)]
     pub fn sleeps(&self) -> bool {
         self.sleeps
     }
 
     /// The ends in a row, with the cause: none when there are none.
+    #[cfg(test)]
     pub fn ends_in_a_row(&self) -> u32 {
         self.streak.as_ref().map_or(0, |s| s.count)
     }
 
     /// When the next try is planned, if one is.
+    #[cfg(test)]
     pub fn planned(&self) -> Option<Timestamp> {
         self.planned
     }
 
     /// The title, or none.
+    #[cfg(test)]
     pub fn title(&self) -> &str {
         &self.title
     }
 
     /// Whether a title is wanted.
+    #[cfg(test)]
     pub fn title_wanted(&self) -> bool {
         self.title_wanted
     }
@@ -798,7 +816,7 @@ impl DefaultSession {
         }
         let mut launch: Launch = fact.launch.clone();
         launch.run = fact.run.clone();
-        launch.why = format!("{:?}", self.making_why.unwrap_or(StartWhy::First));
+        launch.why = self.making_why.unwrap_or(StartWhy::First);
         launch.conversation = self.making_conversation.clone();
         launch.owed = self.owed.iter().map(|o| o.message.clone()).collect();
         launch.given_before = self
@@ -1300,23 +1318,6 @@ fn empty_opening() -> Opening {
     }
 }
 
-/// The generated `Emits` of a handler, from the events that the decision recorded, in order.
-macro_rules! emits {
-    ($emits:ident, $($event:ident),+) => {
-        |events: Vec<SessionEvent>| {
-            $emits::Each(
-                events
-                    .into_iter()
-                    .filter_map(|event| match event {
-                        $(SessionEvent::$event(inner) => Some($emits::from(inner)),)+
-                        _ => None,
-                    })
-                    .collect(),
-            )
-        }
-    };
-}
-
 impl Session for DefaultSession {
     fn open_session(
         &self,
@@ -1324,15 +1325,19 @@ impl Session for DefaultSession {
         ctx: &Context,
     ) -> Result<OpenSessionEmits<Self>, Failed<SessionIsOver>> {
         self.open(c, ctx.recorded_at())
-            .map(emits!(
-                OpenSessionEmits,
-                SessionOpened,
-                TitleSet,
-                MessageTaken,
-                StopAsked,
-                StartWanted
-            ))
             .map_err(Failed::from)
+            .and_then(|events| {
+                emits!(
+                    SessionEvent,
+                    OpenSessionEmits,
+                    SessionOpened,
+                    TitleSet,
+                    MessageTaken,
+                    StopAsked,
+                    StartWanted
+                )(events)
+                .map_err(Failed::from)
+            })
     }
     fn take_message(
         &self,
@@ -1340,14 +1345,18 @@ impl Session for DefaultSession {
         ctx: &Context,
     ) -> Result<TakeMessageEmits<Self>, Failed<TakeMessageRefuses>> {
         self.take(c, ctx.recorded_at())
-            .map(emits!(
-                TakeMessageEmits,
-                MessageTaken,
-                TitleWanted,
-                StartWanted,
-                RunnerLost
-            ))
             .map_err(Failed::from)
+            .and_then(|events| {
+                emits!(
+                    SessionEvent,
+                    TakeMessageEmits,
+                    MessageTaken,
+                    TitleWanted,
+                    StartWanted,
+                    RunnerLost
+                )(events)
+                .map_err(Failed::from)
+            })
     }
     fn start_session(
         &self,
@@ -1355,22 +1364,26 @@ impl Session for DefaultSession {
         ctx: &Context,
     ) -> Result<StartSessionEmits<Self>, Failed<StartSessionRefuses>> {
         self.start(c, ctx.recorded_at())
-            .map(emits!(
-                StartSessionEmits,
-                StartWanted,
-                StartAwaited,
-                RunnerLost
-            ))
             .map_err(Failed::from)
+            .and_then(|events| {
+                emits!(
+                    SessionEvent,
+                    StartSessionEmits,
+                    StartWanted,
+                    StartAwaited,
+                    RunnerLost
+                )(events)
+                .map_err(Failed::from)
+            })
     }
     fn stop_session(
         &self,
         c: &StopSession,
         _: &Context,
     ) -> Result<StopSessionEmits<Self>, Failed<SessionIsOver>> {
-        self.stop(c)
-            .map(emits!(StopSessionEmits, StopAsked))
-            .map_err(Failed::from)
+        self.stop(c).map_err(Failed::from).and_then(|events| {
+            emits!(SessionEvent, StopSessionEmits, StopAsked)(events).map_err(Failed::from)
+        })
     }
     fn clear_session(
         &self,
@@ -1378,13 +1391,17 @@ impl Session for DefaultSession {
         ctx: &Context,
     ) -> Result<ClearSessionEmits<Self>, Failed<SessionIsOver>> {
         self.clear(ctx.recorded_at())
-            .map(emits!(
-                ClearSessionEmits,
-                ClearAsked,
-                SessionEnded,
-                RunnerLost
-            ))
             .map_err(Failed::from)
+            .and_then(|events| {
+                emits!(
+                    SessionEvent,
+                    ClearSessionEmits,
+                    ClearAsked,
+                    SessionEnded,
+                    RunnerLost
+                )(events)
+                .map_err(Failed::from)
+            })
     }
     fn end_session(
         &self,
@@ -1392,8 +1409,17 @@ impl Session for DefaultSession {
         ctx: &Context,
     ) -> Result<EndSessionEmits<Self>, Failed<SessionIsOver>> {
         self.end(c, ctx.recorded_at())
-            .map(emits!(EndSessionEmits, EndAsked, SessionEnded, RunnerLost))
             .map_err(Failed::from)
+            .and_then(|events| {
+                emits!(
+                    SessionEvent,
+                    EndSessionEmits,
+                    EndAsked,
+                    SessionEnded,
+                    RunnerLost
+                )(events)
+                .map_err(Failed::from)
+            })
     }
     fn retitle(
         &self,
@@ -1401,125 +1427,127 @@ impl Session for DefaultSession {
         _: &Context,
     ) -> Result<RetitleEmits<Self>, Failed<RetitleRefuses>> {
         DefaultSession::retitle(self, c)
-            .map(emits!(RetitleEmits, TitleSet, TitleWanted))
             .map_err(Failed::from)
+            .and_then(|events| {
+                emits!(SessionEvent, RetitleEmits, TitleSet, TitleWanted)(events)
+                    .map_err(Failed::from)
+            })
     }
     fn record_start_made(
         &self,
         f: &RecordStartMade,
         ctx: &Context,
     ) -> Result<RecordStartMadeEmits, Bug> {
-        Ok(emits!(RecordStartMadeEmits, StartMade, TitleWanted)(
+        emits!(SessionEvent, RecordStartMadeEmits, StartMade, TitleWanted)(
             self.start_made(f, ctx.recorded_at()),
-        ))
+        )
     }
     fn record_start_refused(
         &self,
         f: &RecordStartRefused,
         _: &Context,
     ) -> Result<RecordStartRefusedEmits, Bug> {
-        Ok(emits!(RecordStartRefusedEmits, StartRefused, SessionEnded)(
-            self.start_refused(f),
-        ))
+        emits!(
+            SessionEvent,
+            RecordStartRefusedEmits,
+            StartRefused,
+            SessionEnded
+        )(self.start_refused(f))
     }
     fn record_run_taken_over(
         &self,
         f: &RecordRunTakenOver,
         _: &Context,
     ) -> Result<RecordRunTakenOverEmits, Bug> {
-        Ok(emits!(RecordRunTakenOverEmits, SessionOpened, RunTakenOver)(self.run_taken_over(f)))
+        emits!(
+            SessionEvent,
+            RecordRunTakenOverEmits,
+            SessionOpened,
+            RunTakenOver
+        )(self.run_taken_over(f))
     }
     fn record_messages_settled(
         &self,
         f: &RecordMessagesSettled,
         _: &Context,
     ) -> Result<RecordMessagesSettledEmits, Bug> {
-        Ok(emits!(RecordMessagesSettledEmits, MessagesSettled)(
-            self.messages_settled(f),
-        ))
+        emits!(SessionEvent, RecordMessagesSettledEmits, MessagesSettled)(self.messages_settled(f))
     }
     fn record_run_started(
         &self,
         f: &RecordRunStarted,
         _: &Context,
     ) -> Result<RecordRunStartedEmits, Bug> {
-        Ok(emits!(RecordRunStartedEmits, RunStarted)(
-            self.run_started(f),
-        ))
+        emits!(SessionEvent, RecordRunStartedEmits, RunStarted)(self.run_started(f))
     }
     fn record_run_ended(
         &self,
         f: &RecordRunEnded,
         ctx: &Context,
     ) -> Result<RecordRunEndedEmits, Bug> {
-        Ok(emits!(
+        emits!(
+            SessionEvent,
             RecordRunEndedEmits,
             RunEnded,
             StartWanted,
             SessionGivenUp,
             StartRefused,
             SessionEnded
-        )(self.run_ended(f, ctx.recorded_at())))
+        )(self.run_ended(f, ctx.recorded_at()))
     }
     fn record_not_settled(
         &self,
         f: &RecordNotSettled,
         _: &Context,
     ) -> Result<RecordNotSettledEmits, Bug> {
-        Ok(emits!(RecordNotSettledEmits, SessionGivenUp)(
-            self.not_settled(f),
-        ))
+        emits!(SessionEvent, RecordNotSettledEmits, SessionGivenUp)(self.not_settled(f))
     }
     fn record_runner_gone(
         &self,
         f: &RecordRunnerGone,
         ctx: &Context,
     ) -> Result<RecordRunnerGoneEmits, Bug> {
-        Ok(emits!(RecordRunnerGoneEmits, RunnerLost, SessionGivenUp)(
-            self.runner_gone(f, ctx.recorded_at()),
-        ))
+        emits!(
+            SessionEvent,
+            RecordRunnerGoneEmits,
+            RunnerLost,
+            SessionGivenUp
+        )(self.runner_gone(f, ctx.recorded_at()))
     }
     fn record_title(&self, f: &RecordTitle, _: &Context) -> Result<RecordTitleEmits, Bug> {
-        Ok(emits!(RecordTitleEmits, TitleSet)(self.title_fact(f)))
+        emits!(SessionEvent, RecordTitleEmits, TitleSet)(self.title_fact(f))
     }
     fn record_first_words(
         &self,
         f: &RecordFirstWords,
         _: &Context,
     ) -> Result<RecordFirstWordsEmits, Bug> {
-        Ok(emits!(RecordFirstWordsEmits, TitleWanted)(
-            self.first_words(f),
-        ))
+        emits!(SessionEvent, RecordFirstWordsEmits, TitleWanted)(self.first_words(f))
     }
     fn record_model_chosen(
         &self,
         f: &RecordModelChosen,
         _: &Context,
     ) -> Result<RecordModelChosenEmits, Bug> {
-        Ok(emits!(RecordModelChosenEmits, ModelChosen)(
-            self.model_chosen(f),
-        ))
+        emits!(SessionEvent, RecordModelChosenEmits, ModelChosen)(self.model_chosen(f))
     }
     fn record_title_called(
         &self,
         f: &RecordTitleCalled,
         _: &Context,
     ) -> Result<RecordTitleCalledEmits, Bug> {
-        Ok(emits!(RecordTitleCalledEmits, TitleCalled)(
-            self.title_called(f),
-        ))
+        emits!(SessionEvent, RecordTitleCalledEmits, TitleCalled)(self.title_called(f))
     }
     fn record_title_failed(
         &self,
         f: &RecordTitleFailed,
         _: &Context,
     ) -> Result<RecordTitleFailedEmits, Bug> {
-        Ok(emits!(RecordTitleFailedEmits, TitleFailed)(
-            self.title_failed(f),
-        ))
+        emits!(SessionEvent, RecordTitleFailedEmits, TitleFailed)(self.title_failed(f))
     }
     fn record_alarm(&self, f: &RecordAlarm, ctx: &Context) -> Result<SessionRecordAlarmEmits, Bug> {
-        Ok(emits!(
+        emits!(
+            SessionEvent,
             SessionRecordAlarmEmits,
             RunnerEndWanted,
             StartRefused,
@@ -1527,74 +1555,32 @@ impl Session for DefaultSession {
             StartWanted,
             TitleWanted,
             TitleFailed
-        )(self.alarm(&f.alarm_id, f.at, ctx.recorded_at())))
+        )(self.alarm(&f.alarm_id, f.at, ctx.recorded_at()))
     }
-    fn apply_session_opened(s: &mut Self, e: &SessionOpened, _: &PageContext<'_>) {
-        s.fold(&e.clone().into());
-    }
-    fn apply_message_taken(s: &mut Self, e: &MessageTaken, _: &PageContext<'_>) {
-        s.fold(&e.clone().into());
-    }
-    fn apply_start_wanted(s: &mut Self, e: &StartWanted, _: &PageContext<'_>) {
-        s.fold(&e.clone().into());
-    }
-    fn apply_start_awaited(s: &mut Self, e: &StartAwaited, _: &PageContext<'_>) {
-        s.fold(&e.clone().into());
-    }
-    fn apply_start_made(s: &mut Self, e: &StartMade, _: &PageContext<'_>) {
-        s.fold(&e.clone().into());
-    }
-    fn apply_start_refused(s: &mut Self, e: &StartRefused, _: &PageContext<'_>) {
-        s.fold(&e.clone().into());
-    }
-    fn apply_run_taken_over(s: &mut Self, e: &RunTakenOver, _: &PageContext<'_>) {
-        s.fold(&e.clone().into());
-    }
-    fn apply_run_started(s: &mut Self, e: &RunStarted, _: &PageContext<'_>) {
-        s.fold(&e.clone().into());
-    }
-    fn apply_model_chosen(s: &mut Self, e: &ModelChosen, _: &PageContext<'_>) {
-        s.fold(&e.clone().into());
-    }
-    fn apply_messages_settled(s: &mut Self, e: &MessagesSettled, _: &PageContext<'_>) {
-        s.fold(&e.clone().into());
-    }
-    fn apply_stop_asked(s: &mut Self, e: &StopAsked, _: &PageContext<'_>) {
-        s.fold(&e.clone().into());
-    }
-    fn apply_clear_asked(s: &mut Self, e: &ClearAsked, _: &PageContext<'_>) {
-        s.fold(&e.clone().into());
-    }
-    fn apply_end_asked(s: &mut Self, e: &EndAsked, _: &PageContext<'_>) {
-        s.fold(&e.clone().into());
-    }
-    fn apply_runner_end_wanted(s: &mut Self, e: &RunnerEndWanted, _: &PageContext<'_>) {
-        s.fold(&e.clone().into());
-    }
-    fn apply_runner_lost(s: &mut Self, e: &RunnerLost, _: &PageContext<'_>) {
-        s.fold(&e.clone().into());
-    }
-    fn apply_run_ended(s: &mut Self, e: &RunEnded, _: &PageContext<'_>) {
-        s.fold(&e.clone().into());
-    }
-    fn apply_session_given_up(s: &mut Self, e: &SessionGivenUp, _: &PageContext<'_>) {
-        s.fold(&e.clone().into());
-    }
-    fn apply_session_ended(s: &mut Self, e: &SessionEnded, _: &PageContext<'_>) {
-        s.fold(&e.clone().into());
-    }
-    fn apply_title_wanted(s: &mut Self, e: &TitleWanted, _: &PageContext<'_>) {
-        s.fold(&e.clone().into());
-    }
-    fn apply_title_called(s: &mut Self, e: &TitleCalled, _: &PageContext<'_>) {
-        s.fold(&e.clone().into());
-    }
-    fn apply_title_set(s: &mut Self, e: &TitleSet, _: &PageContext<'_>) {
-        s.fold(&e.clone().into());
-    }
-    fn apply_title_failed(s: &mut Self, e: &TitleFailed, _: &PageContext<'_>) {
-        s.fold(&e.clone().into());
-    }
+    apply_by_fold!(
+        apply_session_opened(SessionOpened),
+        apply_message_taken(MessageTaken),
+        apply_start_wanted(StartWanted),
+        apply_start_awaited(StartAwaited),
+        apply_start_made(StartMade),
+        apply_start_refused(StartRefused),
+        apply_run_taken_over(RunTakenOver),
+        apply_run_started(RunStarted),
+        apply_model_chosen(ModelChosen),
+        apply_messages_settled(MessagesSettled),
+        apply_stop_asked(StopAsked),
+        apply_clear_asked(ClearAsked),
+        apply_end_asked(EndAsked),
+        apply_runner_end_wanted(RunnerEndWanted),
+        apply_runner_lost(RunnerLost),
+        apply_run_ended(RunEnded),
+        apply_session_given_up(SessionGivenUp),
+        apply_session_ended(SessionEnded),
+        apply_title_wanted(TitleWanted),
+        apply_title_called(TitleCalled),
+        apply_title_set(TitleSet),
+        apply_title_failed(TitleFailed),
+    );
 }
 
 /// This crate's en-US messages, under the name that the codes of its refusals begin with.

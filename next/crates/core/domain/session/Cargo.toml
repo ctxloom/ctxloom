@@ -26,5 +26,5 @@ workspace = true
 ignored = ["angzarr-scheduler", "prost", "prost-types"]
 
 [dev-dependencies]
-run-v2.workspace = true
-worker-v2.workspace = true
+run-v2 = { workspace = true, features = ["test-support"] }
+worker-v2 = { workspace = true, features = ["test-support"] }

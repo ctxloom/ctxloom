@@ -11,4 +11,5 @@ ctxloom-next-worker-v2-notclearable = this worker has no session that can be cle
 ctxloom-next-worker-v2-openchildren = this worker has children that are not closed: { $names }; close them too, or name them
 ctxloom-next-worker-v2-storeisnotdamaged = the store of this worker's runs is not damaged, so there is nothing to set aside
 ctxloom-next-worker-v2-notinitsworktree = the file lies outside this worker's own worktree; ask only for a change to a file in it
-ctxloom-next-worker-v2-notfromachild = this worker is not a child, and has no one to ask the person for it
+ctxloom-next-worker-v2-notfromachild = this worker is a child that has no children, and has no one to ask the person for it; it asks its orchestrator, which asks for it
+ctxloom-next-worker-v2-nosuchworker = there is no worker of this name; check the name

@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use words_v2::domain::{Ending, Item, TurnHow, Urgency};
 
 use crate::domain::*;
+use words_v2::{apply_by_fold, emits};
 
 /// One ask: what the program may be answered, and how it ended.
 #[derive(Clone, Debug, PartialEq)]
@@ -62,7 +63,6 @@ pub struct DefaultRun {
     title: String,
     model: String,
     effort: String,
-    sent: BTreeSet<String>,
     limit_until: Option<angzarr_embedded::Timestamp>,
     fresh_conversation: bool,
     typed_seen: bool,
@@ -175,9 +175,7 @@ impl DefaultRun {
                     self.effort = e.effort.clone();
                 }
             }
-            RunEvent::MessageSent(e) => {
-                self.sent.insert(e.id.clone());
-            }
+            RunEvent::MessageSent(_) => {}
             RunEvent::LimitReached(e) => self.limit_until = Some(e.until),
             RunEvent::StopAsked(_) => self.stopping = true,
             RunEvent::EndAsked(e) => {
@@ -479,16 +477,19 @@ impl DefaultRun {
     }
 
     /// Whether the run is over.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn is_over(&self) -> bool {
         self.over
     }
 
     /// The ids handed over and not answered.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn unanswered(&self) -> &[String] {
         &self.handed
     }
 
     /// The ids that wait, in the order in which they would go.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn waiting(&self) -> Vec<String> {
         let mut at: Vec<&Waiting> = self.waiting.iter().collect();
         at.sort_by_key(|w| {
@@ -661,9 +662,6 @@ impl DefaultRun {
     pub fn send(&self, cmd: &SendMessage) -> Result<Vec<RunEvent>, RunIsOver> {
         if self.over {
             return Err(RunIsOver {});
-        }
-        if self.sent.contains(&cmd.id) {
-            return Ok(Vec::new());
         }
         Ok(vec![MessageSent {
             run: self.name.clone(),
@@ -924,268 +922,210 @@ fn w_id(w: &Option<Waiting>) -> String {
     w.as_ref().map(|w| w.item.id.clone()).unwrap_or_default()
 }
 
-/// The generated `Emits` of a handler, from the events that the decision recorded, in order.
-macro_rules! emits {
-    ($emits:ident, $($event:ident),+) => {
-        |events: Vec<RunEvent>| {
-            $emits::Each(
-                events
-                    .into_iter()
-                    .filter_map(|event| match event {
-                        $(RunEvent::$event(inner) => Some($emits::from(inner)),)+
-                        _ => None,
-                    })
-                    .collect(),
-            )
-        }
-    };
-}
-
 impl Run for DefaultRun {
     fn begin_run(
         &self,
         cmd: &BeginRun,
         _: &Context,
     ) -> Result<BeginRunEmits<Self>, Failed<BeginRunRefuses>> {
-        self.begin(cmd)
-            .map(emits!(BeginRunEmits, RunBegun, RunEnded))
-            .map_err(Failed::from)
+        self.begin(cmd).map_err(Failed::from).and_then(|events| {
+            emits!(RunEvent, BeginRunEmits, RunBegun, RunEnded)(events).map_err(Failed::from)
+        })
     }
     fn post_message(
         &self,
         cmd: &PostMessage,
         _: &Context,
     ) -> Result<PostMessageEmits<Self>, Failed<RunIsOver>> {
-        self.post(cmd)
-            .map(emits!(
+        self.post(cmd).map_err(Failed::from).and_then(|events| {
+            emits!(
+                RunEvent,
                 PostMessageEmits,
                 MessagePosted,
                 MessageHandedOver,
                 MessageNotTaken
-            ))
+            )(events)
             .map_err(Failed::from)
+        })
     }
     fn stop_run(
         &self,
         cmd: &StopRun,
         _: &Context,
     ) -> Result<StopRunEmits<Self>, Failed<RunIsOver>> {
-        self.stop(cmd)
-            .map(emits!(StopRunEmits, StopAsked))
-            .map_err(Failed::from)
+        self.stop(cmd).map_err(Failed::from).and_then(|events| {
+            emits!(RunEvent, StopRunEmits, StopAsked)(events).map_err(Failed::from)
+        })
     }
     fn end_run(&self, cmd: &EndRun, _: &Context) -> Result<EndRunEmits<Self>, Failed<RunIsOver>> {
-        self.end(cmd)
-            .map(emits!(EndRunEmits, EndAsked, AskEnded, EndBegun))
-            .map_err(Failed::from)
+        self.end(cmd).map_err(Failed::from).and_then(|events| {
+            emits!(RunEvent, EndRunEmits, EndAsked, AskEnded, EndBegun)(events)
+                .map_err(Failed::from)
+        })
     }
     fn ask_permission(
         &self,
         cmd: &AskPermission,
         _: &Context,
     ) -> Result<AskPermissionEmits<Self>, Failed<RunIsOver>> {
-        self.ask(cmd)
-            .map(emits!(AskPermissionEmits, AskRaised))
-            .map_err(Failed::from)
+        self.ask(cmd).map_err(Failed::from).and_then(|events| {
+            emits!(RunEvent, AskPermissionEmits, AskRaised)(events).map_err(Failed::from)
+        })
     }
     fn send_message(
         &self,
         cmd: &SendMessage,
         _: &Context,
     ) -> Result<SendMessageEmits<Self>, Failed<RunIsOver>> {
-        self.send(cmd)
-            .map(emits!(SendMessageEmits, MessageSent))
-            .map_err(Failed::from)
+        self.send(cmd).map_err(Failed::from).and_then(|events| {
+            emits!(RunEvent, SendMessageEmits, MessageSent)(events).map_err(Failed::from)
+        })
     }
     fn record_prepared(&self, f: &RecordPrepared, _: &Context) -> Result<RecordPreparedEmits, Bug> {
-        Ok(emits!(RecordPreparedEmits, RunPrepared, RunEnded)(
-            self.prepared(f),
-        ))
+        emits!(RunEvent, RecordPreparedEmits, RunPrepared, RunEnded)(self.prepared(f))
     }
     fn record_agent_started(
         &self,
         f: &RecordAgentStarted,
         _: &Context,
     ) -> Result<RecordAgentStartedEmits, Bug> {
-        Ok(emits!(
+        emits!(
+            RunEvent,
             RecordAgentStartedEmits,
             AgentStarted,
             MessageHandedOver
-        )(self.agent_started(f)))
+        )(self.agent_started(f))
     }
     fn record_message_given(
         &self,
         f: &RecordMessageGiven,
         _: &Context,
     ) -> Result<RecordMessageGivenEmits, Bug> {
-        Ok(emits!(
+        emits!(
+            RunEvent,
             RecordMessageGivenEmits,
             MessageGiven,
             MessageHandedOver
-        )(self.message_given(f)))
+        )(self.message_given(f))
     }
     fn record_message_not_taken(
         &self,
         f: &RecordMessageNotTaken,
         _: &Context,
     ) -> Result<RecordMessageNotTakenEmits, Bug> {
-        Ok(emits!(
+        emits!(
+            RunEvent,
             RecordMessageNotTakenEmits,
             MessageNotTaken,
             MessageHandedOver
-        )(self.message_not_taken(f)))
+        )(self.message_not_taken(f))
     }
     fn record_ready_for_hand_over(
         &self,
         f: &RecordReadyForHandOver,
         _: &Context,
     ) -> Result<RecordReadyForHandOverEmits, Bug> {
-        Ok(emits!(
+        emits!(
+            RunEvent,
             RecordReadyForHandOverEmits,
             MessageHandedOver,
             EndBegun
-        )(self.ready_for_hand_over(f)))
+        )(self.ready_for_hand_over(f))
     }
     fn record_turn_started(
         &self,
         f: &RecordTurnStarted,
         _: &Context,
     ) -> Result<RecordTurnStartedEmits, Bug> {
-        Ok(emits!(RecordTurnStartedEmits, TurnStarted)(
-            self.turn_started(f),
-        ))
+        emits!(RunEvent, RecordTurnStartedEmits, TurnStarted)(self.turn_started(f))
     }
     fn record_turn_ended(
         &self,
         f: &RecordTurnEnded,
         _: &Context,
     ) -> Result<RecordTurnEndedEmits, Bug> {
-        Ok(emits!(
+        emits!(
+            RunEvent,
             RecordTurnEndedEmits,
             TurnEnded,
             AskEnded,
             EndBegun,
             MessageHandedOver
-        )(self.turn_ended(f)))
+        )(self.turn_ended(f))
     }
     fn record_conversation_shortened(
         &self,
         f: &RecordConversationShortened,
         _: &Context,
     ) -> Result<RecordConversationShortenedEmits, Bug> {
-        Ok(emits!(
+        emits!(
+            RunEvent,
             RecordConversationShortenedEmits,
             ConversationShortened,
             MessageHandedOver
-        )(self.conversation_shortened(f)))
+        )(self.conversation_shortened(f))
     }
     fn record_title(&self, f: &RecordTitle, _: &Context) -> Result<RecordTitleEmits, Bug> {
-        Ok(emits!(RecordTitleEmits, TitleMade)(self.title(f)))
+        emits!(RunEvent, RecordTitleEmits, TitleMade)(self.title(f))
     }
     fn record_model_chosen(
         &self,
         f: &RecordModelChosen,
         _: &Context,
     ) -> Result<RecordModelChosenEmits, Bug> {
-        Ok(emits!(RecordModelChosenEmits, ModelChosen)(
-            self.model_chosen(f),
-        ))
+        emits!(RunEvent, RecordModelChosenEmits, ModelChosen)(self.model_chosen(f))
     }
     fn record_limit_reached(
         &self,
         f: &RecordLimitReached,
         _: &Context,
     ) -> Result<RecordLimitReachedEmits, Bug> {
-        Ok(emits!(RecordLimitReachedEmits, LimitReached)(
-            self.limit_reached(f),
-        ))
+        emits!(RunEvent, RecordLimitReachedEmits, LimitReached)(self.limit_reached(f))
     }
     fn record_ask_answered(
         &self,
         f: &RecordAskAnswered,
         _: &Context,
     ) -> Result<RecordAskAnsweredEmits, Bug> {
-        Ok(emits!(RecordAskAnsweredEmits, AskEnded)(
-            self.ask_answered(f),
-        ))
+        emits!(RunEvent, RecordAskAnsweredEmits, AskEnded)(self.ask_answered(f))
     }
     fn record_ask_overdue(
         &self,
         f: &RecordAskOverdue,
         _: &Context,
     ) -> Result<RecordAskOverdueEmits, Bug> {
-        Ok(emits!(RecordAskOverdueEmits, AskEnded)(self.ask_overdue(f)))
+        emits!(RunEvent, RecordAskOverdueEmits, AskEnded)(self.ask_overdue(f))
     }
     fn record_run_ended(
         &self,
         f: &RecordRunEnded,
         _: &Context,
     ) -> Result<RecordRunEndedEmits, Bug> {
-        Ok(emits!(RecordRunEndedEmits, AskEnded, RunEnded)(
-            self.run_over(f),
-        ))
+        emits!(RunEvent, RecordRunEndedEmits, AskEnded, RunEnded)(self.run_over(f))
     }
 
-    fn apply_run_begun(s: &mut Self, e: &RunBegun, _: &PageContext<'_>) {
-        s.fold(&e.clone().into());
-    }
-    fn apply_run_ended(s: &mut Self, e: &RunEnded, _: &PageContext<'_>) {
-        s.fold(&e.clone().into());
-    }
-    fn apply_message_posted(s: &mut Self, e: &MessagePosted, _: &PageContext<'_>) {
-        s.fold(&e.clone().into());
-    }
-    fn apply_message_handed_over(s: &mut Self, e: &MessageHandedOver, _: &PageContext<'_>) {
-        s.fold(&e.clone().into());
-    }
-    fn apply_message_not_taken(s: &mut Self, e: &MessageNotTaken, _: &PageContext<'_>) {
-        s.fold(&e.clone().into());
-    }
-    fn apply_stop_asked(s: &mut Self, e: &StopAsked, _: &PageContext<'_>) {
-        s.fold(&e.clone().into());
-    }
-    fn apply_end_asked(s: &mut Self, e: &EndAsked, _: &PageContext<'_>) {
-        s.fold(&e.clone().into());
-    }
-    fn apply_ask_ended(s: &mut Self, e: &AskEnded, _: &PageContext<'_>) {
-        s.fold(&e.clone().into());
-    }
-    fn apply_end_begun(s: &mut Self, e: &EndBegun, _: &PageContext<'_>) {
-        s.fold(&e.clone().into());
-    }
-    fn apply_ask_raised(s: &mut Self, e: &AskRaised, _: &PageContext<'_>) {
-        s.fold(&e.clone().into());
-    }
-    fn apply_message_sent(s: &mut Self, e: &MessageSent, _: &PageContext<'_>) {
-        s.fold(&e.clone().into());
-    }
-    fn apply_run_prepared(s: &mut Self, e: &RunPrepared, _: &PageContext<'_>) {
-        s.fold(&e.clone().into());
-    }
-    fn apply_agent_started(s: &mut Self, e: &AgentStarted, _: &PageContext<'_>) {
-        s.fold(&e.clone().into());
-    }
-    fn apply_message_given(s: &mut Self, e: &MessageGiven, _: &PageContext<'_>) {
-        s.fold(&e.clone().into());
-    }
-    fn apply_turn_started(s: &mut Self, e: &TurnStarted, _: &PageContext<'_>) {
-        s.fold(&e.clone().into());
-    }
-    fn apply_turn_ended(s: &mut Self, e: &TurnEnded, _: &PageContext<'_>) {
-        s.fold(&e.clone().into());
-    }
-    fn apply_conversation_shortened(s: &mut Self, e: &ConversationShortened, _: &PageContext<'_>) {
-        s.fold(&e.clone().into());
-    }
-    fn apply_title_made(s: &mut Self, e: &TitleMade, _: &PageContext<'_>) {
-        s.fold(&e.clone().into());
-    }
-    fn apply_model_chosen(s: &mut Self, e: &ModelChosen, _: &PageContext<'_>) {
-        s.fold(&e.clone().into());
-    }
-    fn apply_limit_reached(s: &mut Self, e: &LimitReached, _: &PageContext<'_>) {
-        s.fold(&e.clone().into());
-    }
+    apply_by_fold!(
+        apply_run_begun(RunBegun),
+        apply_run_ended(RunEnded),
+        apply_message_posted(MessagePosted),
+        apply_message_handed_over(MessageHandedOver),
+        apply_message_not_taken(MessageNotTaken),
+        apply_stop_asked(StopAsked),
+        apply_end_asked(EndAsked),
+        apply_ask_ended(AskEnded),
+        apply_end_begun(EndBegun),
+        apply_ask_raised(AskRaised),
+        apply_message_sent(MessageSent),
+        apply_run_prepared(RunPrepared),
+        apply_agent_started(AgentStarted),
+        apply_message_given(MessageGiven),
+        apply_turn_started(TurnStarted),
+        apply_turn_ended(TurnEnded),
+        apply_conversation_shortened(ConversationShortened),
+        apply_title_made(TitleMade),
+        apply_model_chosen(ModelChosen),
+        apply_limit_reached(LimitReached),
+    );
 }
 
 #[cfg(test)]

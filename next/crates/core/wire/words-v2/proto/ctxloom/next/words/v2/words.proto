@@ -75,7 +75,8 @@ message Waits {
 // What a run is launched with: the one large thing, whole, so that the run needs no earlier event.
 message Launch {
   string run = 1;
-  string why = 2;
+  // Why the run is started.
+  StartWhy why = 2;
   // The program's id to go on with, or none.
   string conversation = 3;
   // The messages that are owed, whole, and which of them were given before.
@@ -186,4 +187,17 @@ enum RefusedWhy {
   REFUSED_WHY_NEEDS_THE_HOST = 5;
   // None of these; also what a halt that is no refusal carries.
   REFUSED_WHY_OTHER = 6;
+}
+
+enum StartWhy {
+  START_WHY_UNSPECIFIED = 0;
+  START_WHY_FIRST = 1;
+  START_WHY_MESSAGE = 2;
+  START_WHY_RESUME = 3;
+  START_WHY_YES = 4;
+  START_WHY_STORE_ASIDE = 5;
+  START_WHY_RESTART = 6;
+  START_WHY_LIMIT = 7;
+  START_WHY_UPGRADE = 8;
+  START_WHY_SERVER = 9;
 }

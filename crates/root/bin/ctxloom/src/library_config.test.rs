@@ -582,7 +582,7 @@ fn test_a_first_json_read_from_a_subdirectory_names_the_roots_project() {
     );
     let mut after = project.tree("");
     assert!(
-        after.remove(".ctxloom/project-id").is_some(),
+        after.remove(".ctxloom/project").is_some(),
         "minted at the root"
     );
     // The read observes the checkout at the root first (step 10a U2, L2).

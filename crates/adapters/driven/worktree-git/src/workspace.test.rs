@@ -20,7 +20,7 @@ use crate::fixtures::{
 
 const PATTERNS: [&str; 5] = [
     ".ctxloom/cache/",
-    ".ctxloom/project-id",
+    ".ctxloom/project",
     ".claude/",
     ".mcp.json",
     "CLAUDE.md",

@@ -836,7 +836,7 @@ fn test_a_templated_companion_home_is_the_users_own_not_the_session_homes() {
         let launch = made(&asked);
         assert_eq!(
             launch.env.get("TASKLOOM_HOME").map(String::as_str),
-            Some("/home/alice/.ctxloom"),
+            Some("/home/alice/.taskloom"),
             "{kind:?}"
         );
         let mut hers = with_user_home(kind, Some("/home/alice"), &[("TASKLOOM_HOME", "/data/tl")]);

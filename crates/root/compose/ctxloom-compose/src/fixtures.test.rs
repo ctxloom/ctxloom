@@ -168,7 +168,9 @@ pub static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 /// Whether the variable `name` is one an enclosing ctxloom session gives the
 /// engine its tests may be run under (an agent's shell runs `just test`):
 /// ctxloom's own (`CTXLOOM_*`: its home, the run's listener, bearer and
-/// certificate, the session's id and harp, a permit) and the directories the
+/// certificate, the session's id and harp, a permit), the place of taskloom's
+/// data (`TASKLOOM_HOME`, which a session of the earlier ctxloom has at
+/// ctxloom's own directory) and the directories the
 /// engine is relocated into (`CLAUDE_CONFIG_DIR`, `OPENCODE_*`, the XDG
 /// bases). A test that kept them would read the caller's ctxloom home and
 /// deliver its hooks' facts to the caller's listener; none of them is the
@@ -179,6 +181,7 @@ pub fn enclosing_session(name: &OsStr) -> bool {
             || name.starts_with("OPENCODE_")
             || name.starts_with("XDG_")
             || name == "CLAUDE_CONFIG_DIR"
+            || name == "TASKLOOM_HOME"
     })
 }
 

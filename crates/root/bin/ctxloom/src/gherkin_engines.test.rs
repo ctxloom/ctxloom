@@ -131,7 +131,7 @@ impl World {
     }
 
     /// The project's files outside the sessions' own directories, and
-    /// outside the project's identity (`.ctxloom/project-id`, git-ignored,
+    /// outside the project's identity (`.ctxloom/project`, git-ignored,
     /// which the first command to open the project's store writes, whatever
     /// the command) and its checkout's (`.ctxloom/state/checkout`, which the
     /// daemon writes at the tree's first observation: a live session's tree
@@ -143,7 +143,7 @@ impl World {
             .into_iter()
             .filter(|(path, _)| {
                 !path.starts_with(".ctxloom/sessions/")
-                    && path != ".ctxloom/project-id"
+                    && path != ".ctxloom/project"
                     && path != ".ctxloom/state/checkout"
             })
             .collect()

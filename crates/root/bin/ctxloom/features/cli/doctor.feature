@@ -269,7 +269,7 @@ Feature: doctor — the deterministic diagnosis, and the one finding that fails 
       And the project already has the file ".gitignore":
         """
         .ctxloom/cache/
-        .ctxloom/project-id
+        .ctxloom/project
         .ctxloom/state/
         .ctxloom/*.lock
         """

@@ -25,7 +25,7 @@ fn a_childs_home_and_its_files_are_in_its_projects_session_directory() {
     let root = fixtures::root();
     let project = root.root().join("work");
     fixtures::mkdirs(&project);
-    let homes = Homes::new(&fixtures::fs(), &project);
+    let homes = Homes::new(&fixtures::fs(), &project, Arc::new(session_ports::SameDirs));
     let mut records = homes.records("p-1");
     // Joined as the platform joins (`\` on Windows), as the records join it.
     assert_eq!(
@@ -180,7 +180,7 @@ fn a_childs_session_lock_is_held_once_and_let_go_when_dropped() {
     let root = fixtures::root();
     let project = root.root().join("work");
     fixtures::mkdirs(&project);
-    let homes = Homes::new(&fixtures::fs(), &project);
+    let homes = Homes::new(&fixtures::fs(), &project, Arc::new(session_ports::SameDirs));
     let held = homes.hold_session("p-1", "kid").unwrap();
     assert_eq!(
         held.path(),
@@ -2013,26 +2013,42 @@ fn a_moved_projects_session_paths_are_under_its_harp() {
     use daemon_api::SessionStates as _;
     let root = fixtures::root();
     let fs = fixtures::fs();
-    let home = fs.canonicalize(root.root()).unwrap().join(".ctxloom");
+    let top = fs.canonicalize(root.root()).unwrap();
+    let (home, taskloom) = (top.join(".ctxloom"), top.join(".taskloom"));
     fixtures::mkdirs(home.join("projects/high-tight-gulf/locks"));
+    fixtures::mkdirs(taskloom.join("projects/high-tight-gulf"));
+    let dirs = || -> Arc<dyn session_ports::ProjectDirs> {
+        Arc::new(super::super::project_dirs::RegistryDirs::new(
+            Arc::clone(&fs),
+            &taskloom,
+        ))
+    };
     let lock = |locks: &super::Locks| locks.lock("high-tight-gulf", "kid");
-    assert!(lock(&super::Locks::new(&fs, &home)).contains("/projects/high-tight-gulf/locks/"));
+    assert!(
+        lock(&super::Locks::new(&fs, &home, dirs())).contains("/projects/high-tight-gulf/locks/")
+    );
     let environment = project_registry::Environment {
         home: None,
-        data_dir: Some(home.clone()),
+        data_dir: Some(taskloom.clone()),
         root: None,
         project_id: None,
     };
     ctxloom_compose::registry(Arc::clone(&fs), environment, harp_names::HarpNames)
         .rename_project("high-tight-gulf", "crushing-unhappy-switch", true)
         .unwrap();
-    let after = lock(&super::Locks::new(&fs, &home));
+    // ctxloom's own directory is moved by ctxloom, not by taskloom's rename.
+    fs.rename_noreplace(
+        &home.join("projects/high-tight-gulf"),
+        &home.join("projects/crushing-unhappy-switch"),
+    )
+    .unwrap();
+    let after = lock(&super::Locks::new(&fs, &home, dirs()));
     assert!(
         after.contains("/projects/crushing-unhappy-switch/locks/kid.lock"),
         "{after}"
     );
     use daemon_application::ChildHomes as _;
-    super::Homes::new(&fs, &home)
+    super::Homes::new(&fs, &home, dirs())
         .leave_session_lock("high-tight-gulf", "kid")
         .unwrap();
     let left = home.join("projects/crushing-unhappy-switch/locks/kid.lock");
@@ -2084,5 +2100,57 @@ fn a_daemon_start_moves_split_projects_before_it_serves() {
     assert!(
         lines[moved.unwrap()].contains("ctxloom-daemon-project-move-own-home"),
         "{lines:?}"
+    );
+}
+
+// A daemon started in a shell of the earlier ctxloom has `TASKLOOM_HOME` at
+// ctxloom's own directory: it neither sends sessions there nor reads a
+// registry there, and its log says the value was taken as not set.
+#[test]
+fn a_daemon_started_with_taskloom_home_at_ctxlooms_own_directory_says_so() {
+    let root = fixtures::root();
+    let account = root.root().join("account");
+    let home = account.join(".ctxloom");
+    fixtures::mkdirs(&home);
+    let temp = root.root().join("tmp");
+    fixtures::mkdirs(&temp);
+    let (account_text, home_text) = (account.display().to_string(), home.display().to_string());
+    let place = super::Place {
+        stamp: "v0.0.0-test".to_string(),
+        home: home.clone(),
+        instance_lock: root.root().join("instance.lock"),
+        temp,
+        os: std::env::consts::OS.to_string(),
+        user_home: Some(account.clone()),
+        engines: Vec::new(),
+        env: Arc::new(process_env::EnvSnapshot::of([
+            ("HOME", account_text.as_str()),
+            ("TASKLOOM_HOME", home_text.as_str()),
+        ])),
+    };
+    let pace = super::Pace {
+        idle: Duration::from_millis(300),
+        poll: Duration::from_millis(20),
+        hand_over: Duration::from_secs(1),
+    };
+    let lines: Arc<Mutex<Vec<String>>> = Arc::default();
+    let log = Arc::clone(&lines);
+    let say: Box<dyn FnMut(&str) + Send> =
+        Box::new(move |line: &str| log.lock().unwrap().push(line.to_string()));
+    super::serve(fixtures::fs(), place, pace, say).expect("served to its idle end");
+    let lines = lines.lock().unwrap();
+    let said = lines
+        .iter()
+        .find(|line| line.starts_with("TASKLOOM_HOME names ctxloom's own directory"))
+        .unwrap_or_else(|| panic!("{lines:?}"));
+    assert!(
+        said.contains(&home_text) && said.contains(".taskloom"),
+        "{said}"
+    );
+    assert!(
+        !fixtures::fs()
+            .exists(&account.join(".ctxloom/projects/index.yaml"))
+            .unwrap(),
+        "no registry is made in ctxloom's directory"
     );
 }

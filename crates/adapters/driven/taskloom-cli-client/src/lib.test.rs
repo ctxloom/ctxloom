@@ -282,6 +282,35 @@ fn a_program_that_cannot_be_started_is_unrunnable_not_missing() {
     assert!(why.contains("Permission denied"), "{why}");
 }
 
+/// A session or a daemon of the earlier ctxloom has `TASKLOOM_HOME` at
+/// ctxloom's own directory: the program is given the directory ctxloom
+/// resolved, once, and never the stale one beside it.
+#[test]
+fn taskloom_is_given_the_directory_ctxloom_resolved_over_the_one_it_inherited() {
+    if !runs_scripts() {
+        return;
+    }
+    let dir = Rooted::temp().unwrap();
+    let real = program(
+        &dir,
+        b"#!/bin/sh\nenv | sort > \"$(dirname \"$0\")/seen\"\necho '{\"tidemark\":1,\"source\":\"taskloom\",\"type\":null,\"value\":[],\"notes\":[],\"error\":null}'\n",
+    );
+    let shown = real.to_str().unwrap();
+    let cli = TaskloomCli::new(
+        env(&[
+            (BIN_VAR, shown),
+            ("PATH", SHELL_PATH),
+            ("TASKLOOM_HOME", "/home/a/.ctxloom"),
+        ]),
+        "p1",
+    )
+    .with_home(std::path::Path::new("/home/a/.taskloom"));
+    cli.deferred().unwrap();
+    let seen = read(&dir, "seen");
+    assert!(seen.contains("TASKLOOM_HOME=/home/a/.taskloom\n"), "{seen}");
+    assert_eq!(seen.matches("TASKLOOM_HOME=").count(), 1, "{seen}");
+}
+
 #[test]
 fn a_failing_taskloom_with_its_envelope_is_passed_through_as_the_cause() {
     if !runs_scripts() {

@@ -51,6 +51,10 @@ pub fn ignored_notice(ignored: &Ignored) -> Notice {
             reference: reference.clone(),
         },
         Ignored::UntrustedDotenv => Notice::UntrustedDotenv,
+        Ignored::DataDirSetAside { variable, value } => Notice::DataDirSetAside {
+            variable: variable.clone(),
+            value: value.clone(),
+        },
     }
 }
 

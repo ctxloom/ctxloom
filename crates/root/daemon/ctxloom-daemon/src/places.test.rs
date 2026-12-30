@@ -1,16 +1,23 @@
 //! A project's places as the daemon's destroy reaches them, under a
 //! temporary root (never the real home).
 
+use std::sync::Arc;
+
 use daemon_api::Places;
 
 use super::{ProjectPlaces, ProjectScratches};
 use crate::fixtures;
+
+fn same_dirs() -> Arc<dyn session_ports::ProjectDirs> {
+    Arc::new(session_ports::SameDirs)
+}
 
 fn places(root: &file_system::Rooted) -> ProjectPlaces {
     ProjectPlaces::at(
         &fixtures::fs(),
         &root.root().join("home"),
         &root.root().join("tmp"),
+        &same_dirs(),
     )
 }
 
@@ -62,6 +69,7 @@ fn scratches(root: &file_system::Rooted) -> ProjectScratches {
         &fixtures::fs(),
         &root.root().join("home"),
         &root.root().join("tmp"),
+        &same_dirs(),
     )
 }
 
@@ -320,7 +328,7 @@ fn a_sessions_trees_are_its_checkouts_then_the_homes() {
         fixtures::mkdirs(dir.join(".ctxloom/state"));
         fixtures::put_mode(dir.join(".ctxloom/state/checkout"), harp, 0o644);
     }
-    let trees = super::LibraryTrees::at(&fixtures::fs(), &home);
+    let trees = super::LibraryTrees::at(&fixtures::fs(), &home, Arc::new(session_ports::SameDirs));
     assert_eq!(
         trees.trees(&session, Some("proj")),
         [
@@ -358,7 +366,7 @@ fn a_roots_recorded_project_is_the_id_its_marker_holds() {
     let at = project.display().to_string();
     assert_eq!(libraries.recorded_project(&at, &[]), None);
     fixtures::put_mode(
-        project.join(".ctxloom/project-id"),
+        project.join(".ctxloom/project"),
         "deflected-sultry-viability\n",
         0o644,
     );

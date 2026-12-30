@@ -93,7 +93,11 @@ impl Loop {
                 shared.wake(),
                 0,
             ),
-            (Arc::clone(&say), daemon_api::Holders::default()),
+            (
+                Arc::clone(&say),
+                daemon_api::Holders::default(),
+                Arc::new(session_ports::SameDirs),
+            ),
         );
         let files = DaemonFiles::new(Arc::clone(&fs), &home);
         let held = files.hold_instance(Duration::ZERO).expect("the lock");

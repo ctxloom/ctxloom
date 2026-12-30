@@ -9,6 +9,7 @@ fn project() -> Project {
         id: "calm-otter".to_string(),
         root: Some("/work/proj".to_string()),
         store: "/h/.ctxloom/projects/calm-otter/ctxloom.db".into(),
+        legacy_dissent: None,
     }
 }
 
@@ -97,7 +98,7 @@ mod told {
         assert_eq!(project.id, "jolly-mute-magma");
         assert_eq!(project.root.as_deref(), Some(at("/work/proj").as_str()));
         assert_eq!(
-            text(&fs, &at("/work/proj/.ctxloom/project-id")).as_deref(),
+            text(&fs, &at("/work/proj/.ctxloom/project")).as_deref(),
             Some("jolly-mute-magma\n")
         );
         assert!(!fs.exists(Path::new(&at("/work/proj/.project-id"))).unwrap());
@@ -125,7 +126,7 @@ mod told {
         let project = tell_project(fs.clone(), env, Scripted(VecDeque::new())).unwrap();
         assert_eq!(project.id, "calm-otter");
         assert_eq!(
-            text(&fs, &at("/work/proj/.ctxloom/project-id")).as_deref(),
+            text(&fs, &at("/work/proj/.ctxloom/project")).as_deref(),
             Some("calm-otter\n")
         );
         // The root marker is left where it is.
@@ -135,13 +136,34 @@ mod told {
         );
     }
 
+    /// Retired markers that disagree with each other are refused with the registry's marker-conflict code: there is no
+    /// `.ctxloom/project` to adopt one into, and none is picked.
     #[test]
-    fn markers_that_disagree_are_refused_with_the_registrys_code() {
+    fn retired_markers_that_disagree_are_refused_with_the_registrys_code() {
         let (fs, env) = world();
         mark(&fs, &at("/work/proj/.project-id"), "calm-otter");
         mark(&fs, &at("/work/proj/.ctxloom/project-id"), "bold-heron");
         let refused = tell_project(fs, env, Scripted(VecDeque::new())).unwrap_err();
         assert_eq!(refused.code(), "project-registry-marker-conflict");
+    }
+
+    /// A retired marker that differs from `.ctxloom/project` is not the project: the marker's id stands, nothing is
+    /// refused, and the retired file is left as it was.
+    #[test]
+    fn a_retired_marker_that_differs_from_the_marker_is_not_the_project() {
+        let (fs, env) = world();
+        mark(&fs, &at("/work/proj/.project-id"), "calm-otter");
+        mark(&fs, &at("/work/proj/.ctxloom/project"), "bold-heron");
+        let project = tell_project(fs.clone(), env, Scripted(VecDeque::new())).unwrap();
+        assert_eq!(project.id, "bold-heron");
+        assert_eq!(
+            text(&fs, &at("/work/proj/.project-id")).as_deref(),
+            Some("calm-otter\n")
+        );
+        assert_eq!(
+            text(&fs, &at("/work/proj/.ctxloom/project")).as_deref(),
+            Some("bold-heron\n")
+        );
     }
 }
 

@@ -16,8 +16,8 @@
 //! document with its `error` on standard output; one that prints none
 //! ctxloom can read is reported by its standard error.
 
-use std::ffi::OsString;
-use std::path::Path;
+use std::ffi::{OsStr, OsString};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -31,6 +31,9 @@ use time::OffsetDateTime;
 
 /// The variable naming the taskloom program.
 pub const BIN_VAR: &str = "TASKLOOM_BIN";
+
+/// The variable naming taskloom's data directory.
+const HOME_VAR: &str = "TASKLOOM_HOME";
 
 /// How long one taskloom run may take.
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
@@ -47,6 +50,9 @@ pub struct TaskloomCli {
     timeout: Duration,
     drain_grace: Duration,
     env: Arc<EnvSnapshot>,
+    /// taskloom's own directory, given as `TASKLOOM_HOME` in place of what
+    /// the environment holds (a stale value of the earlier ctxloom's).
+    home: Option<PathBuf>,
 }
 
 impl TaskloomCli {
@@ -63,7 +69,15 @@ impl TaskloomCli {
             timeout: DEFAULT_TIMEOUT,
             drain_grace: DEFAULT_DRAIN_GRACE,
             env,
+            home: None,
         }
+    }
+
+    /// The same client running taskloom with `home` as its `TASKLOOM_HOME`
+    /// (its data directory), whatever the environment holds of it.
+    pub fn with_home(mut self, home: &Path) -> TaskloomCli {
+        self.home = Some(home.to_path_buf());
+        self
     }
 
     /// The same client with `timeout` as the limit on a run.
@@ -104,7 +118,15 @@ impl TaskloomCli {
     /// its standard output where it succeeded.
     fn run(&self, args: &[&str], dir: Option<&Path>) -> Result<Vec<u8>, TasksError> {
         let program = self.name();
-        let mut spec = Spec::new(&self.program).args(args).envs(self.env.vars());
+        let kept = self
+            .env
+            .vars()
+            .filter(|(name, _)| self.home.is_none() || *name != OsStr::new(HOME_VAR));
+        let given = self
+            .home
+            .iter()
+            .map(|home| (OsStr::new(HOME_VAR), home.as_os_str()));
+        let mut spec = Spec::new(&self.program).args(args).envs(kept.chain(given));
         if let Some(dir) = dir {
             spec = spec.current_dir(dir);
         }

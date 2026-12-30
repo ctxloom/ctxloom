@@ -28,9 +28,6 @@ use crate::{
     MountPlan, Origin, PlanInput, PlanRefusal, PlannedMount, RunShape, TreeKind, Walked,
 };
 
-/// The pattern that names the project marker: a file that is restored, never
-/// made as a directory, when absent.
-const MARKER_PATTERN: &str = "/project-id";
 const APP_DIR: &str = ".ctxloom";
 const HOOKS_DIR: &str = "hooks";
 
@@ -181,12 +178,11 @@ fn private_state(
         } else if let Some(name) = pattern.strip_prefix('/') {
             match walk(tree, &app, Path::new(name))? {
                 Walked::Found(host, _) => out.push(present(host)),
-                Walked::Absent(host) if *pattern != MARKER_PATTERN => out.push(Protected {
+                Walked::Absent(host) => out.push(Protected {
                     host,
                     kind: MountKind::PrivateState,
                     absent: Some((app.clone(), name.to_string())),
                 }),
-                Walked::Absent(_) => {}
             }
         }
     }

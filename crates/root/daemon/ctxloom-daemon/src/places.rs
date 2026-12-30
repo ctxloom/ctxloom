@@ -53,12 +53,17 @@ pub(crate) struct ProjectScratches {
 impl ProjectScratches {
     /// The scratch worktrees under `home`, git run with `temp` as its
     /// temporary root.
-    pub(crate) fn at(fs: &Arc<dyn Fs>, home: &std::path::Path, temp: &std::path::Path) -> Self {
+    pub(crate) fn at(
+        fs: &Arc<dyn Fs>,
+        home: &std::path::Path,
+        temp: &std::path::Path,
+        dirs: &Arc<dyn session_ports::ProjectDirs>,
+    ) -> Self {
         ProjectScratches {
             fs: Arc::clone(fs),
             home: home.to_path_buf(),
             temp: temp.to_path_buf(),
-            dirs: Arc::new(super::project_dirs::RegistryDirs::new(Arc::clone(fs), home)),
+            dirs: Arc::clone(dirs),
         }
     }
 
@@ -111,12 +116,17 @@ pub(crate) struct ProjectPlaces {
 #[cfg(feature = "purge")]
 impl ProjectPlaces {
     /// The places under `home`, git run with `temp` as its temporary root.
-    pub(crate) fn at(fs: &Arc<dyn Fs>, home: &std::path::Path, temp: &std::path::Path) -> Self {
+    pub(crate) fn at(
+        fs: &Arc<dyn Fs>,
+        home: &std::path::Path,
+        temp: &std::path::Path,
+        dirs: &Arc<dyn session_ports::ProjectDirs>,
+    ) -> Self {
         ProjectPlaces {
             fs: Arc::clone(fs),
             home: home.to_path_buf(),
             temp: temp.to_path_buf(),
-            dirs: Arc::new(super::project_dirs::RegistryDirs::new(Arc::clone(fs), home)),
+            dirs: Arc::clone(dirs),
         }
     }
 }
@@ -422,11 +432,15 @@ pub(crate) struct LibraryTrees {
 
 impl LibraryTrees {
     /// The trees under the ctxloom home `home`.
-    pub(crate) fn at(fs: &Arc<dyn Fs>, home: &std::path::Path) -> Self {
+    pub(crate) fn at(
+        fs: &Arc<dyn Fs>,
+        home: &std::path::Path,
+        dirs: Arc<dyn session_ports::ProjectDirs>,
+    ) -> Self {
         LibraryTrees {
             fs: Arc::clone(fs),
             home: home.to_path_buf(),
-            dirs: Arc::new(super::project_dirs::RegistryDirs::new(Arc::clone(fs), home)),
+            dirs,
         }
     }
 }

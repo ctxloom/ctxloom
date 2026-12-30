@@ -290,7 +290,11 @@ async fn started_through_the_daemon() {
             shared.wake(),
             0,
         ),
-        (say, daemon_api::Holders::default()),
+        (
+            say,
+            daemon_api::Holders::default(),
+            Arc::new(session_ports::SameDirs),
+        ),
     );
     owner_launches_child(&core.edge(), &project, &path).await;
     for _ in 0..40 {
@@ -352,7 +356,7 @@ fn lay_project(fs: &Arc<dyn file_system::Fs>, project: &Path) {
             ".devcontainer/Dockerfile",
             "FROM docker.io/library/alpine:3.20\n",
         ),
-        (".ctxloom/project-id", PROJECT),
+        (".ctxloom/project", PROJECT),
     ] {
         fs.write_atomic(
             &project.join(name),

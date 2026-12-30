@@ -267,7 +267,7 @@ fn test_each_data_directory_is_moved_by_its_own_variable_only() {
     let by = |a: &str, b: &str| (Some(a.to_string()), Some(b.to_string()));
     assert_eq!(
         at(&[("CTXLOOM_DATA_DIR", "/d/cl")]),
-        by("/d/cl", "/home/a/.ctxloom")
+        by("/d/cl", "/home/a/.taskloom")
     );
     assert_eq!(
         at(&[("TASKLOOM_HOME", "/d/tl")]),
@@ -275,7 +275,7 @@ fn test_each_data_directory_is_moved_by_its_own_variable_only() {
     );
     assert_eq!(
         at(&[("CTXLOOM_HOME", "/retired")]),
-        by("/home/a/.ctxloom", "/home/a/.ctxloom"),
+        by("/home/a/.ctxloom", "/home/a/.taskloom"),
         "the retired variable is read by nothing"
     );
 }
@@ -422,4 +422,96 @@ fn test_an_entrys_line_reads_back_as_the_entry() {
 fn test_a_bare_line_passes_its_name_through_and_a_broken_one_is_none() {
     assert_eq!(Entry::of_line("HOME"), Some(Entry::pass_through("HOME")));
     assert_eq!(Entry::of_line("TOKEN=${env:GH_TOKEN"), None);
+}
+
+// ---- taskloom's directory is its own, never ctxloom's ----
+
+#[test]
+fn test_taskloom_home_defaults_to_its_own_directory_under_the_users_home() {
+    let got = taskloom_home(None, None, Some("/home/a/"));
+    assert_eq!(got.path.as_deref(), Some("/home/a/.taskloom"));
+    assert_eq!(got.ignored, None);
+    assert_eq!(taskloom_home(None, None, None).path, None);
+    assert_eq!(
+        taskloom_home(Some(""), None, None).path,
+        None,
+        "empty is unset"
+    );
+}
+
+#[test]
+fn test_taskloom_home_follows_its_own_variable() {
+    let got = taskloom_home(Some("/d/tl"), None, Some("/home/a"));
+    assert_eq!(got.path.as_deref(), Some("/d/tl"));
+    assert_eq!(got.ignored, None);
+}
+
+/// Every session of the old ctxloom has `TASKLOOM_HOME=~/.ctxloom`, and a
+/// daemon may have been started in one: the value that names ctxloom's own
+/// directory counts as not set, and is said.
+#[test]
+fn test_a_taskloom_home_that_names_ctxlooms_own_directory_counts_as_not_set() {
+    let by_default = taskloom_home(Some("/home/a/.ctxloom"), None, Some("/home/a"));
+    assert_eq!(by_default.path.as_deref(), Some("/home/a/.taskloom"));
+    assert_eq!(by_default.ignored.as_deref(), Some("/home/a/.ctxloom"));
+    let trailing = taskloom_home(Some("/home/a/.ctxloom/"), None, Some("/home/a"));
+    assert_eq!(trailing.path.as_deref(), Some("/home/a/.taskloom"));
+    let moved = taskloom_home(Some("/d/cl"), Some("/d/cl"), Some("/home/a"));
+    assert_eq!(moved.path.as_deref(), Some("/home/a/.taskloom"));
+    assert_eq!(moved.ignored.as_deref(), Some("/d/cl"));
+    let other = taskloom_home(Some("/home/a/.ctxloom"), Some("/d/cl"), Some("/home/a"));
+    assert_eq!(
+        other.path.as_deref(),
+        Some("/home/a/.ctxloom"),
+        "ctxloom's own directory is /d/cl here, so this one is taskloom's choice"
+    );
+    assert_eq!(other.ignored, None);
+}
+
+#[test]
+fn test_the_world_gives_taskloom_the_new_place_when_the_caller_holds_the_old_one() {
+    let caller = map(&[("TASKLOOM_HOME", "/home/a/.ctxloom")]);
+    let world = World {
+        caller: &caller,
+        dotenv: None,
+        user_home: Some("/home/a"),
+        project_root: None,
+        session_home: None,
+    };
+    assert_eq!(
+        world.ctxloom(Ctx::TaskloomHome).as_deref(),
+        Some("/home/a/.taskloom")
+    );
+    assert_eq!(
+        world.ctxloom(Ctx::CtxloomHome).as_deref(),
+        Some("/home/a/.ctxloom")
+    );
+}
+
+#[test]
+fn test_the_world_names_the_taskloom_home_it_set_aside_and_a_template_that_reads_it() {
+    let caller = map(&[("TASKLOOM_HOME", "/home/a/.ctxloom")]);
+    let world = World {
+        caller: &caller,
+        dotenv: None,
+        user_home: Some("/home/a"),
+        project_root: None,
+        session_home: None,
+    };
+    assert_eq!(
+        world.set_aside_data_dir(),
+        Some(("TASKLOOM_HOME", "/home/a/.ctxloom".to_string()))
+    );
+    let mine = map(&[("TASKLOOM_HOME", "/d/tl")]);
+    let hers = World {
+        caller: &mine,
+        ..world
+    };
+    assert_eq!(hers.set_aside_data_dir(), None);
+    assert!(Template::parse("${ctxloom:taskloom_home}")
+        .unwrap()
+        .reads_data_dir());
+    assert!(!Template::parse("${env:TASKLOOM_HOME}")
+        .unwrap()
+        .reads_data_dir());
 }

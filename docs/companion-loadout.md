@@ -247,9 +247,9 @@ does not model. The pattern, as taskloom's loadout uses it:
 - say what to do when the person declines (often: nothing).
 
 taskloom's paragraph on its data directory is the example: it says taskloom
-keeps its stores in `TASKLOOM_HOME` (else `$HOME/.ctxloom`), that an agent
+keeps its stores in `TASKLOOM_HOME` (else `$HOME/.taskloom`), that an agent
 with a session home of its own must map `TASKLOOM_HOME` to the person's own
-`~/.ctxloom` in ctxloom's environment config so every session reads the same
+`~/.taskloom` in ctxloom's environment config so every session reads the same
 stores, what goes wrong without it (an empty, unregistered project and no
 error), and to show the person the change before writing it.
 

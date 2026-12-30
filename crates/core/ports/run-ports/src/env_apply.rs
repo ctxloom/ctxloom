@@ -32,6 +32,11 @@ pub enum Ignored {
     /// The project's `.env` is held back until the project is trusted, and an
     /// entry would have read it.
     UntrustedDotenv,
+    /// The caller's `variable`, a program's data directory, names ctxloom's
+    /// own directory (a shell of the earlier ctxloom's): counted as not set,
+    /// that program's own directory given instead. `value` is the directory
+    /// it named, a path and no secret.
+    DataDirSetAside { variable: String, value: String },
 }
 
 /// What the project's `.env` came to for this launch.
@@ -128,6 +133,14 @@ pub fn apply_env(
 ) -> Vec<Ignored> {
     let mut said = Vec::new();
     let mut held_said = false;
+    if let Some((variable, value)) = world.set_aside_data_dir() {
+        if entries.iter().any(|e| e.template.reads_data_dir()) {
+            said.push(Ignored::DataDirSetAside {
+                variable: variable.to_string(),
+                value,
+            });
+        }
+    }
     for entry in entries {
         let variable = entry.variable.as_str();
         if owned.contains(variable) || variable.starts_with("CTXLOOM_") {

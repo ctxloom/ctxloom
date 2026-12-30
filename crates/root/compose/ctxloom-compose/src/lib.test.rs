@@ -63,6 +63,7 @@ pub use crate::fixtures::{enclosing_session, host_snapshot, without_enclosing_se
 fn test_a_test_starts_from_none_of_an_enclosing_session_s_variables() {
     let caller = EnvSnapshot::of([
         ("CTXLOOM_DATA_DIR", "/caller/.ctxloom-rs"),
+        ("TASKLOOM_HOME", "/caller/.ctxloom"),
         ("CTXLOOM_ENDPOINT", "https://127.0.0.1:4000"),
         ("CTXLOOM_BEARER", "run.secret"),
         ("CLAUDE_CONFIG_DIR", "/caller/session/home"),
@@ -184,6 +185,7 @@ impl Env {
             .collect();
         for var in enclosing.iter().map(String::as_str).chain([
             "CTXLOOM_DATA_DIR",
+            "TASKLOOM_HOME",
             "CTXLOOM_ROOT",
             "CTXLOOM_PROJECT_ID",
             "CTXLOOM_DEGRADED",
@@ -600,8 +602,8 @@ fn test_the_project_is_the_one_the_environment_pins_and_its_store_is_state_db_un
     assert_eq!(project.id, "pinned-by-env");
     assert_eq!(
         project.store,
-        env.home().join(".ctxloom/projects/pinned-by-env/state.db"),
-        "the identity's store is taskloom's; ctxloom's own is ctxloom.db beside it"
+        env.home().join(".taskloom/projects/pinned-by-env/state.db"),
+        "the identity's store is in taskloom's own directory, not ctxloom's"
     );
 }
 
@@ -650,7 +652,7 @@ fn test_the_root_variable_makes_the_work_root_and_the_project_is_marked_there() 
         Some(canonical(&root).as_path())
     );
     assert!(
-        exists(root.join(".ctxloom/project-id")),
+        exists(root.join(".ctxloom/project")),
         "marked inside the root's .ctxloom"
     );
     assert!(!exists(root.join(".project-id")), "not at the root");
@@ -690,9 +692,9 @@ fn test_an_inherited_root_in_another_repository_gives_way_to_the_projects_the_co
         Some(canonical(&here).as_path()),
         "the project named is the working directory's, as the notice said"
     );
-    assert!(exists(here.join(".ctxloom/project-id")));
+    assert!(exists(here.join(".ctxloom/project")));
     assert!(
-        !exists(inherited.join(".ctxloom/project-id")),
+        !exists(inherited.join(".ctxloom/project")),
         "the inherited root's project was not touched"
     );
 }
@@ -813,7 +815,7 @@ fn test_a_name_needing_read_mints_at_the_root_and_a_dry_run_never_does() {
     use super::Minting;
     let world = crate::fixtures::world_without_programs("names-mint");
     let wiring = world.wiring();
-    let marker = world.work().join(".ctxloom/project-id");
+    let marker = world.work().join(".ctxloom/project");
     let refused = wiring.library_registration(Minting::Never).unwrap_err();
     assert!(
         matches!(refused, LibError::ProjectUnnamed { .. }),
@@ -857,4 +859,79 @@ fn test_a_root_with_a_ctxloom_directory_is_a_made_project() {
     let wiring = world.wiring();
     assert_eq!(wiring.made_project(), Some(world.work()));
     assert!(wiring.read_registration().unwrap().is_some());
+}
+
+// ---------------------------------------------------------------- taskloom's own directory
+
+#[test]
+fn test_the_registry_is_taskloom_s_own_directory_not_ctxloom_s() {
+    let env = Env::new("taskloom-home-default");
+    let wiring = from_process().ok().unwrap();
+    assert_eq!(
+        wiring.environment().data_dir,
+        Some(env.home().join(".taskloom"))
+    );
+    assert_eq!(
+        wiring.home(),
+        env.home().join(".ctxloom"),
+        "ctxloom's stays"
+    );
+    assert_eq!(wiring.taskloom_home().ignored, None);
+}
+
+#[test]
+fn test_taskloom_home_moves_the_registry_and_ctxloom_s_home_does_not() {
+    let mut env = Env::new("taskloom-home-set");
+    let elsewhere = env.dir.join("tl");
+    env.set("TASKLOOM_HOME", &elsewhere);
+    env.set("CTXLOOM_DATA_DIR", env.dir.join("cl"));
+    let wiring = from_process().ok().unwrap();
+    assert_eq!(wiring.environment().data_dir, Some(elsewhere));
+}
+
+/// A daemon started in a shell of the earlier ctxloom has `TASKLOOM_HOME` at
+/// ctxloom's own directory: the registry is not read there, and it is said.
+#[test]
+fn test_a_taskloom_home_at_ctxloom_s_own_directory_counts_as_not_set_and_is_said() {
+    let mut env = Env::new("taskloom-home-old");
+    env.set("TASKLOOM_HOME", env.home().join(".ctxloom"));
+    let wiring = from_process().ok().unwrap();
+    assert_eq!(
+        wiring.environment().data_dir,
+        Some(env.home().join(".taskloom"))
+    );
+    assert_eq!(
+        wiring.taskloom_home().ignored,
+        Some(env.home().join(".ctxloom").display().to_string())
+    );
+}
+
+/// After the move the old place holds notes in place of the registry and the
+/// lists. A stale `TASKLOOM_HOME` that still names it (ctxloom's own directory
+/// is another one, so it is taskloom's choice and is honoured) must then fail
+/// loudly, and make no registry or list there.
+#[test]
+fn test_a_registry_set_aside_at_the_old_place_fails_loudly_and_makes_nothing() {
+    let mut env = Env::new("old-place-noted");
+    let old = env.dir.join("old");
+    mkdirs(old.join("projects/index.yaml"));
+    mkdirs(old.join("projects/calm-otter/state.db"));
+    env.set("TASKLOOM_HOME", &old);
+    env.set("CTXLOOM_DATA_DIR", env.dir.join("cl"));
+    let wiring = from_process().ok().unwrap();
+    let mut identity = crate::registry(wiring.fs(), wiring.environment(), harp_names::HarpNames);
+    let refused = identity.for_write(Some("calm-otter"));
+    assert!(
+        refused.is_err(),
+        "a project was bound at the old place: {refused:?}"
+    );
+    assert!(
+        std::fs::metadata(old.join("projects/index.yaml"))
+            .unwrap()
+            .is_dir(),
+        "the note is still a directory: no registry was made over it"
+    );
+    assert!(std::fs::metadata(old.join("projects/calm-otter/state.db"))
+        .unwrap()
+        .is_dir());
 }

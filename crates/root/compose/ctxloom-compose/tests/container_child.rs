@@ -143,7 +143,7 @@ fn run_child(process: &EnvSnapshot, child: Child<'_>) -> String {
     fs.create_dir_all(&home, os::Mode::from_bits(0o755))
         .expect("home");
     fs.write_atomic(
-        &project.join(".ctxloom/project-id"),
+        &project.join(".ctxloom/project"),
         b"calm-otter",
         file_system::Perms::Exact(os::Mode::from_bits(0o644)),
     )

@@ -137,9 +137,18 @@ impl World {
     }
 }
 
+/// Taskloom's own directory, which holds its lists and its registry of
+/// projects, is the companion's: it is not ctxloom's to leave clean.
+fn outside_taskloom<V: Clone>(tree: &BTreeMap<String, V>) -> BTreeMap<String, V> {
+    tree.iter()
+        .filter(|(path, _)| !path.starts_with(".taskloom/"))
+        .map(|(path, v)| (path.clone(), v.clone()))
+        .collect()
+}
+
 fn outside_ctxloom<V: Clone>(tree: &BTreeMap<String, V>) -> BTreeMap<String, V> {
     tree.iter()
-        .filter(|(path, _)| !path.starts_with(".ctxloom/"))
+        .filter(|(path, _)| !path.starts_with(".ctxloom/") && !path.starts_with(".taskloom/"))
         .map(|(path, v)| (path.clone(), v.clone()))
         .collect()
 }
@@ -702,7 +711,7 @@ fn exited_within(pid: u32, within: std::time::Duration) -> bool {
     }
 }
 
-#[then("nothing in her home directory outside ~/.ctxloom was written")]
+#[then("nothing in her home directory outside ~/.ctxloom and ~/.taskloom was written")]
 fn home_kept_to_its_directory(w: &mut World) {
     let before = w.adopt.home_before.clone().expect("a command ran");
     let (now, before) = (outside_ctxloom(&w.home_now()), outside_ctxloom(&before));
@@ -713,14 +722,14 @@ fn home_kept_to_its_directory(w: &mut World) {
         .collect();
     assert!(
         changed.is_empty(),
-        "ctxloom wrote outside ~/.ctxloom: {changed:?}"
+        "ctxloom wrote outside ~/.ctxloom and ~/.taskloom: {changed:?}"
     );
 }
 
-#[then("her home directory is exactly as it was before she set ctxloom up")]
+#[then("her home directory is exactly as it was before she set ctxloom up, but for taskloom's ~/.taskloom")]
 fn home_as_it_was(w: &mut World) {
-    let before = w.adopt.home_before.clone().expect("a command ran");
-    let now = w.home_now();
+    let before = outside_taskloom(&w.adopt.home_before.clone().expect("a command ran"));
+    let now = outside_taskloom(&w.home_now());
     let changed: Vec<&String> = now
         .keys()
         .chain(before.keys())

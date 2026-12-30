@@ -40,7 +40,7 @@ fn tree(project: &str) -> FakeTree {
         .dir(&format!("{project}/.git/hooks"))
         .dir(&format!("{project}/.ctxloom/cache"))
         .dir(&format!("{project}/.ctxloom/state"))
-        .file(&format!("{project}/.ctxloom/project-id"), "calm-otter")
+        .file(&format!("{project}/.ctxloom/project"), "calm-otter")
         .dir(&format!("{HOME}/keys"))
         .dir(&format!("{HOME}/daemon"));
     for file in [

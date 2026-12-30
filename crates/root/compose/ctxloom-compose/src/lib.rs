@@ -85,16 +85,35 @@ pub use test_error::TestError;
 /// Where ctxloom keeps a project's id marker, under the work root.
 ///
 /// Invariant: it lives under `.ctxloom`, so a ctxloom session writes nothing
-/// outside `.ctxloom` and `~/.ctxloom` (leaving is deleting them). A project
-/// that already has taskloom's root `.project-id` is read and adopted into
-/// this marker; markers that disagree are refused (`marker-conflict`).
-pub const PROJECT_MARKER: &str = ".ctxloom/project-id";
+/// outside `.ctxloom` and `~/.ctxloom` (leaving is deleting them), and it is
+/// COMMITTED, not private state (ruling K4): a clone, a shallow clone and a
+/// linked worktree all carry it, so they are one project, and a fork shares
+/// it until it is re-minted. It holds the project's harp. taskloom's registry
+/// reads and writes this marker alone: a retired marker (`.project-id`,
+/// `.ctxloom/project-id`) is adopted once into it, keeping its id.
+pub const PROJECT_MARKER: &str = project_registry::MARKER;
 
 /// The project registry, its marker at [`PROJECT_MARKER`].
 pub fn registry<N>(fs: Arc<dyn Fs>, environment: Environment, names: N) -> ProjectRegistry<N> {
     ProjectRegistry::new(fs, environment, names)
-        .with_marker(PROJECT_MARKER)
-        .expect("PROJECT_MARKER is a relative path of plain names")
+}
+
+/// taskloom's data directory for a process with `env`, ctxloom's own
+/// directory `ctxloom_home` and the user's home `user_home`
+/// ([`env_template::taskloom_home`]).
+pub fn taskloom_home(
+    env: &EnvSnapshot,
+    ctxloom_home: &std::path::Path,
+    user_home: Option<&std::path::Path>,
+) -> env_template::TaskloomHome {
+    let text = |p: Option<&std::path::Path>| p.map(|p| p.display().to_string());
+    env_template::taskloom_home(
+        env.non_empty("TASKLOOM_HOME")
+            .and_then(|v| v.to_str().map(String::from))
+            .as_deref(),
+        text(Some(ctxloom_home)).as_deref(),
+        text(user_home).as_deref(),
+    )
 }
 
 /// The names a first init's project is minted with (step 10c U6): its id
@@ -326,6 +345,14 @@ impl Wiring {
         &self.home
     }
 
+    /// taskloom's data directory, which holds its registry and its lists:
+    /// `TASKLOOM_HOME`, else `<the user's home>/.taskloom`, never ctxloom's
+    /// own directory (a `TASKLOOM_HOME` that names it counts as not set:
+    /// [`env_template::TaskloomHome::ignored`]).
+    pub fn taskloom_home(&self) -> env_template::TaskloomHome {
+        taskloom_home(&self.env, &self.home, self.user_home.as_deref())
+    }
+
     /// The user's own home: the platform's home variable (`HOME`, and
     /// `USERPROFILE` on Windows, Go's `os.UserHomeDir`), as [`Wiring::new`]
     /// falls back to it; none when unset or empty; the user daemon's is the
@@ -457,7 +484,7 @@ impl Wiring {
         let given_way = self.root_overridden().is_some();
         Environment {
             home: self.user_home.clone(),
-            data_dir: Some(self.home.clone()),
+            data_dir: self.taskloom_home().path.map(PathBuf::from),
             root: self
                 .env
                 .non_empty(run_ports::ROOT_VARIABLE)
@@ -515,7 +542,11 @@ impl Wiring {
             let root = identity
                 .identity_root()
                 .map_err(|e| LibError::Project(coded_diagnostic::Report::of(&e)))?;
-            let taskloom = taskloom_cli_client::TaskloomCli::new(Arc::clone(&self.env), project_id);
+            let mut taskloom =
+                taskloom_cli_client::TaskloomCli::new(Arc::clone(&self.env), project_id);
+            if let Some(home) = self.taskloom_home().path {
+                taskloom = taskloom.with_home(std::path::Path::new(&home));
+            }
             unreleased =
                 rebind::release_stale(&taskloom, &root, project_id).map_err(LibError::Project)?;
         }
@@ -554,7 +585,7 @@ impl Wiring {
     }
 
     /// The registration of a command that must NAME its project (owner
-    /// ruling 2026-11-14, since `.ctxloom/project-id` is gitignored and every
+    /// ruling 2026-11-14, since `.ctxloom/project` is gitignored and every
     /// fresh clone has none): [`Wiring::registration`]'s, but a ctxloom
     /// project nothing has named has its id minted at its resolved root
     /// first ([`Wiring::mint_project`]).

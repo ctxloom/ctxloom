@@ -14,7 +14,10 @@ Feature: Adopting ctxloom without regret — the first hour, and the exit verifi
   of it, she takes it back out again and checks that her project is as she
   left it.
 
-  Leaving is deleting `.ctxloom` and `~/.ctxloom`, and nothing more. Every session ctxloom
+  Leaving is deleting `.ctxloom` and `~/.ctxloom`, and nothing more of ctxloom's. (taskloom,
+  the companion that keeps her task lists and the registry of her projects, has a
+  directory of its own, `~/.taskloom`, which ctxloom writes to when it names a
+  project, and which she keeps or deletes with taskloom.) Every session ctxloom
   starts for her carries its hooks, its MCP server and her project's context
   in a session home of its own, so nothing is written into her project or
   into her assistant's own configuration. Started on its own, her assistant
@@ -41,7 +44,7 @@ Feature: Adopting ctxloom without regret — the first hour, and the exit verifi
       """
     Then the command succeeds
     And nothing in her project outside .ctxloom was written
-    And nothing in her home directory outside ~/.ctxloom was written
+    And nothing in her home directory outside ~/.ctxloom and ~/.taskloom was written
     And the file ".ctxloom/.gitignore" contains "/state"
     And the file ".ctxloom/.gitignore" contains "/cache"
 
@@ -60,7 +63,7 @@ Feature: Adopting ctxloom without regret — the first hour, and the exit verifi
     And the output contains "J000100-ASSISTANT-REPLY"
     And her assistant was handed none of ctxloom's own prompts
     And nothing in her project outside .ctxloom was written
-    And nothing in her home directory outside ~/.ctxloom was written
+    And nothing in her home directory outside ~/.ctxloom and ~/.taskloom was written
 
   @json-default
   Scenario: Alice asks ctxloom whether everything is in order
@@ -79,5 +82,5 @@ Feature: Adopting ctxloom without regret — the first hour, and the exit verifi
     And her project has a .ctxloom directory
     When Alice takes ctxloom back out by deleting .ctxloom and ~/.ctxloom
     Then her project is exactly as it was before she set ctxloom up
-    And her home directory is exactly as it was before she set ctxloom up
+    And her home directory is exactly as it was before she set ctxloom up, but for taskloom's ~/.taskloom
     And her assistant, started on its own, is exactly as it was before she set ctxloom up

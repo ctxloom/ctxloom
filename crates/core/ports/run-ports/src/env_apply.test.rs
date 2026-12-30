@@ -147,3 +147,50 @@ fn the_dotenv_is_read_only_when_it_was_and_held_back_is_said_once() {
     assert_eq!(said, [Ignored::UntrustedDotenv]);
     assert_eq!(env, map(&[("C", "/p")]));
 }
+
+// A session of the earlier ctxloom has TASKLOOM_HOME at ctxloom's own
+// directory: the entry that gives taskloom its place gives the new one, and
+// the launch says the old value was set aside; a caller who named another
+// place hears nothing.
+#[test]
+fn a_taskloom_home_at_ctxlooms_own_directory_is_set_aside_and_said() {
+    let caller = map(&[("TASKLOOM_HOME", "/home/alice/.ctxloom")]);
+    let entries = [entry("TASKLOOM_HOME", "${ctxloom:taskloom_home}")];
+    let mut env = map(&[("TASKLOOM_HOME", "/home/alice/.ctxloom")]);
+    let said = apply_env(
+        &entries,
+        &world(&caller, None),
+        Dotenv::Absent,
+        &mut env,
+        &names(&[]),
+    );
+    assert_eq!(env, map(&[("TASKLOOM_HOME", "/home/alice/.taskloom")]));
+    assert_eq!(
+        said,
+        [Ignored::DataDirSetAside {
+            variable: "TASKLOOM_HOME".to_string(),
+            value: "/home/alice/.ctxloom".to_string()
+        }]
+    );
+    let hers = map(&[("TASKLOOM_HOME", "/data/tl")]);
+    let mut env = BTreeMap::new();
+    let said = apply_env(
+        &entries,
+        &world(&hers, None),
+        Dotenv::Absent,
+        &mut env,
+        &names(&[]),
+    );
+    assert!(said.is_empty(), "{said:?}");
+    assert_eq!(env, map(&[("TASKLOOM_HOME", "/data/tl")]));
+    let mut env = BTreeMap::new();
+    let none = [entry("OTHER", "x")];
+    let said = apply_env(
+        &none,
+        &world(&caller, None),
+        Dotenv::Absent,
+        &mut env,
+        &names(&[]),
+    );
+    assert!(said.is_empty(), "nothing reads taskloom's place: {said:?}");
+}

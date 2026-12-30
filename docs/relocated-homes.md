@@ -19,8 +19,11 @@ external client (the VS Code extension) must do. Verified against the code on
    The one exception is `CTXLOOM_PROJECT_ID` (owner ruling 2026-12-01):
    project identity is shared across the family, so taskloom reads it too.
 4. A home variable names the data directory itself (`CARGO_HOME` style), not
-   its parent. `CTXLOOM_DATA_DIR` is the `.ctxloom` directory; so is
-   `TASKLOOM_HOME`.
+   its parent. `CTXLOOM_DATA_DIR` is the `.ctxloom` directory; `TASKLOOM_HOME`
+   is taskloom's own directory, `.taskloom`, never ctxloom's: a value that
+   names ctxloom's own directory (every session of the earlier ctxloom has
+   it, and a daemon may have been started in one) counts as not set, and is
+   said.
 5. A relocated `HOME` is a relocation, not a home to resolve against. A
    process whose `HOME` was moved finds its data only through its home
    variable, or the account database; it never infers the account's home from
@@ -72,7 +75,7 @@ The variable has since been renamed `CTXLOOM_DATA_DIR`, with no alias.
 
 | Question | Flag | Variable | Default |
 |---|---|---|---|
-| Data directory | none | `TASKLOOM_HOME` (the `.ctxloom`-style directory holding `projects/`) | `<home>/.ctxloom` |
+| Data directory | none | `TASKLOOM_HOME` (taskloom's own directory, holding `projects/`: the registry and the lists) | `<home>/.taskloom` |
 | Config home | none | the PARENT of `TASKLOOM_HOME` when set | `HOME` (`USERPROFILE` on Windows), else the account's home, and only where `HOME` is unset |
 | Project id | `--project` | see the known gap | the root's marker / registry |
 | Project root | none yet | see the known gap | the nearest ancestor holding `.git`, else the working directory |
@@ -144,7 +147,7 @@ has its own in `engine_opencode::drive`) plus what the launch sets:
 | `CTXLOOM_SESSION` | `run_ports::name_the_run` (`run_ports::SESSION_VARIABLE`) | the run's session resource name, `projects/{p}/sessions/{s}`; the one session variable (`CTXLOOM_SESSION_HARP` is retired) |
 | `CTXLOOM_RUN` | `name_the_run` (`run_ports::RUN_VARIABLE`) | the run's id (UUID), not a secret |
 | `CTXLOOM_DELEGATION_LIMIT` | `name_the_run` (`run_ports::DELEGATION_LIMIT_VARIABLE`) | how many open children the session's launch grant lets it hold; its MCP server lists no `child_launch` when it is `0`. Absent: no grant says otherwise. Never inherited from the caller. The runner's launch context replaces it (R6) |
-| `TASKLOOM_HOME` | the engine env's lowest layer, `library::config::engines::DEFAULT_ENV` = `${ctxloom:taskloom_home}` (`env_template::World`) | the user's real taskloom store, because `HOME` is relocated (opencode); a config entry of the same name replaces it |
+| `TASKLOOM_HOME` | the engine env's lowest layer, `library::config::engines::DEFAULT_ENV` = `${ctxloom:taskloom_home}` (`env_template::World`) | the user's real taskloom directory (`~/.taskloom`), because `HOME` is relocated (opencode); a config entry of the same name replaces it; a caller's value that names ctxloom's own directory is set aside, and the launch says so |
 | `RUSTUP_HOME`, `CARGO_HOME`, `npm_config_cache` | `run_ports::tool_homes` | the user's real toolchain data, because `HOME` is relocated (opencode); owned |
 | engine credential (the variables of the credential type `auth.use` selects: `CLAUDE_CODE_OAUTH_TOKEN` for `subscription`, `ANTHROPIC_API_KEY` for `api-key`; interactive: `ANTHROPIC_AUTH_TOKEN`) | passed from the caller, allowlisted | authenticates the engine |
 
@@ -226,9 +229,9 @@ session terminal inherits all of the above. It is not that session.
 
 ## XDG Base Directory
 
-The XDG spec is not followed for ctxloom's or taskloom's own data: both use
-`~/.ctxloom` (`<HOME>/.ctxloom`, one directory the two share, with
-`projects/` for taskloom), not `$XDG_DATA_HOME`/`$XDG_CONFIG_HOME`.
+The XDG spec is not followed for ctxloom's or taskloom's own data: ctxloom
+uses `~/.ctxloom` (`<HOME>/.ctxloom`) and taskloom its own `~/.taskloom`
+(its lists and registry, `projects/`), not `$XDG_DATA_HOME`/`$XDG_CONFIG_HOME`.
 No decision recording a reason for choosing it over XDG was found. What is
 recorded is narrower: `docs/decisions/daemon-night-20261110.md` D-N23 rejects
 `$XDG_RUNTIME_DIR` for the daemon's discovery file (tests reach the
@@ -239,3 +242,10 @@ does honour XDG for other tools' settings it reads (opencode's
 alongside `HOME`. The reason for `~/.ctxloom` is unrecorded; a new tool
 follows the family (`<TOOL>_HOME`, default under `~/.ctxloom`) unless the
 owner rules otherwise.
+
+## Leaving ctxloom
+
+ctxloom keeps its own data in `.ctxloom` of the project and in `~/.ctxloom`;
+deleting both removes it. taskloom's data (its lists and the registry of
+projects) is in `~/.taskloom`, which is taskloom's: it may stay behind when
+someone leaves ctxloom, and is deleted only with taskloom.

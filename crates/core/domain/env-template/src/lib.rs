@@ -342,6 +342,20 @@ impl Template {
         paths
     }
 
+    /// Whether the template reads a program's data directory
+    /// (`${ctxloom:taskloom_home}`, `${ctxloom:ctxloom_home}`).
+    pub fn reads_data_dir(&self) -> bool {
+        self.parts.iter().any(|part| {
+            matches!(
+                part,
+                Part::Ref {
+                    source: Source::Ctxloom(Ctx::TaskloomHome | Ctx::CtxloomHome),
+                    ..
+                }
+            )
+        })
+    }
+
     /// The path of a template that is one `${file:PATH}` and nothing else: its
     /// whole value is a secret file, which a container can show where it
     /// reads it. None for a composed template or any other source.
@@ -563,14 +577,62 @@ pub struct World<'a> {
     pub session_home: Option<&'a str>,
 }
 
+/// Where taskloom keeps its data and whether a value was set aside.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TaskloomHome {
+    /// The directory; none with neither the variable nor a user home.
+    pub path: Option<String>,
+    /// The value of `TASKLOOM_HOME` that named ctxloom's own directory and so
+    /// counted as not set, for the caller to say.
+    pub ignored: Option<String>,
+}
+
+fn same_place(a: &str, b: &str) -> bool {
+    a.trim_end_matches('/') == b.trim_end_matches('/')
+}
+
+/// taskloom's data directory: `taskloom_var` (its `TASKLOOM_HOME`) where set,
+/// else `<user home>/.taskloom`. Every session the earlier ctxloom started has
+/// `TASKLOOM_HOME` at ctxloom's own directory (`ctxloom_home`, else
+/// `<user home>/.ctxloom`), and a daemon may have been started in one: a value
+/// that names ctxloom's own directory counts as not set, and is returned in
+/// [`TaskloomHome::ignored`]. taskloom's lists are never in ctxloom's directory.
+pub fn taskloom_home(
+    taskloom_var: Option<&str>,
+    ctxloom_home: Option<&str>,
+    user_home: Option<&str>,
+) -> TaskloomHome {
+    let under = |name: &str| {
+        user_home
+            .filter(|h| !h.is_empty())
+            .map(|h| format!("{}/{name}", h.trim_end_matches('/')))
+    };
+    let own = ctxloom_home
+        .filter(|h| !h.is_empty())
+        .map(ToString::to_string)
+        .or_else(|| under(".ctxloom"));
+    match taskloom_var.filter(|v| !v.is_empty()) {
+        Some(set) if own.as_deref().is_some_and(|own| same_place(set, own)) => TaskloomHome {
+            path: under(".taskloom"),
+            ignored: Some(set.to_string()),
+        },
+        Some(set) => TaskloomHome {
+            path: Some(set.to_string()),
+            ignored: None,
+        },
+        None => TaskloomHome {
+            path: under(".taskloom"),
+            ignored: None,
+        },
+    }
+}
+
 impl World<'_> {
-    /// A data directory: where its own variable puts it (as cargo's
-    /// `CARGO_HOME` moves `~/.cargo`), else `<user home>/.ctxloom`, which
-    /// is where both programs keep their stores until moved (taskloom's own
-    /// rule, `docs/relocated-homes.md`).
-    fn data_dir(&self, which: DataDir) -> Option<String> {
+    /// ctxloom's data directory: where `CTXLOOM_DATA_DIR` puts it (as cargo's
+    /// `CARGO_HOME` moves `~/.cargo`), else `<user home>/.ctxloom`.
+    fn ctxloom_dir(&self) -> Option<String> {
         self.caller
-            .get(which.variable())
+            .get(DataDir::Ctxloom.variable())
             .filter(|v| !v.is_empty())
             .cloned()
             .or_else(|| {
@@ -578,6 +640,30 @@ impl World<'_> {
                     .filter(|h| !h.is_empty())
                     .map(|h| format!("{}/.ctxloom", h.trim_end_matches('/')))
             })
+    }
+
+    fn taskloom(&self) -> TaskloomHome {
+        taskloom_home(
+            self.caller
+                .get(DataDir::Taskloom.variable())
+                .map(String::as_str),
+            self.ctxloom_dir().as_deref(),
+            self.user_home,
+        )
+    }
+
+    /// taskloom's data directory ([`taskloom_home`]), never ctxloom's.
+    fn taskloom_dir(&self) -> Option<String> {
+        self.taskloom().path
+    }
+
+    /// The variable of a program's data directory, and its caller's value,
+    /// when the value names ctxloom's own directory and so counts as not set
+    /// ([`TaskloomHome::ignored`]).
+    pub fn set_aside_data_dir(&self) -> Option<(&'static str, String)> {
+        self.taskloom()
+            .ignored
+            .map(|value| (DataDir::Taskloom.variable(), value))
     }
 }
 
@@ -602,8 +688,8 @@ impl Lookup for World<'_> {
             Ctx::UserHome => some(self.user_home),
             Ctx::ProjectRoot => some(self.project_root),
             Ctx::SessionHome => some(self.session_home),
-            Ctx::CtxloomHome => self.data_dir(DataDir::Ctxloom),
-            Ctx::TaskloomHome => self.data_dir(DataDir::Taskloom),
+            Ctx::CtxloomHome => self.ctxloom_dir(),
+            Ctx::TaskloomHome => self.taskloom_dir(),
         }
     }
 }

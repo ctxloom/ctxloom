@@ -310,7 +310,7 @@ fn opencode_env_tool_homes(w: &mut World) {
     );
     assert_eq!(env.get("CARGO_HOME"), Some(&format!("{hers}/.cargo")));
     assert_eq!(env.get("npm_config_cache"), Some(&format!("{hers}/.npm")));
-    assert_eq!(env.get("TASKLOOM_HOME"), Some(&format!("{hers}/.ctxloom")));
+    assert_eq!(env.get("TASKLOOM_HOME"), Some(&format!("{hers}/.taskloom")));
     let session = w.opencode_session_dir().to_string_lossy().to_string();
     assert!(env
         .iter()

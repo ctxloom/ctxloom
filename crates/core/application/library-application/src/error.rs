@@ -599,6 +599,11 @@ pub enum Notice {
     /// The project's `.env` is read only once the project is trusted, and a
     /// template of this launch would have read it.
     UntrustedDotenv,
+    /// The launch was given `variable`, a program's data directory, at
+    /// ctxloom's own directory `value` (a shell of the earlier ctxloom's):
+    /// counted as not set, and the program's own directory given in its
+    /// place.
+    DataDirSetAside { variable: String, value: String },
     /// A skill a bundle ships that does not load: left out; why (the
     /// loader's own words).
     SkillWithheld { name: String, why: String },
@@ -735,6 +740,7 @@ impl Diagnostic for Notice {
             Notice::EnvUnset { .. } => code!("notice-env-unset"),
             Notice::EnvNotPassed { .. } => code!("notice-env-not-passed"),
             Notice::UntrustedDotenv => code!("notice-untrusted-dotenv"),
+            Notice::DataDirSetAside { .. } => code!("notice-data-dir-set-aside"),
             Notice::SkillWithheld { .. } => code!("notice-skill-withheld"),
             Notice::DotenvLinesSkipped { .. } => code!("notice-dotenv-lines-skipped"),
             Notice::AgentUnbound { .. } => code!("notice-agent-unbound"),
@@ -889,6 +895,10 @@ impl Diagnostic for Notice {
                 ("reference", reference.as_str().into()),
             ],
             Notice::EnvNotPassed { variable } => vec![("variable", variable.as_str().into())],
+            Notice::DataDirSetAside { variable, value } => vec![
+                ("variable", variable.as_str().into()),
+                ("value", value.as_str().into()),
+            ],
             Notice::UntrustedDotenv | Notice::StoppedByDaemon => Vec::new(),
             Notice::SkillWithheld { name, why } => {
                 vec![("name", name.as_str().into()), ("why", why.as_str().into())]
@@ -1213,6 +1223,10 @@ fn notice_samples() -> Vec<Box<dyn Diagnostic>> {
             variable: s("HOME"),
         }),
         Box::new(Notice::UntrustedDotenv),
+        Box::new(Notice::DataDirSetAside {
+            variable: s("TASKLOOM_HOME"),
+            value: s("/home/u/.ctxloom"),
+        }),
         Box::new(Notice::StaleDistilled {
             kind: s("fragment"),
             reference: s("demo#fragments/rules"),

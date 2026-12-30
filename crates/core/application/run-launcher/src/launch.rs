@@ -312,7 +312,7 @@ fn secret_files_of(request: &LaunchRequest, ignored: &[Ignored]) -> Vec<run_port
                 Ignored::Owned { variable } | Ignored::Unset { variable, .. } => {
                     *variable == entry.variable
                 }
-                Ignored::UntrustedDotenv => false,
+                Ignored::UntrustedDotenv | Ignored::DataDirSetAside { .. } => false,
             });
             let host = match path.strip_prefix("~/") {
                 Some(rest) => format!(

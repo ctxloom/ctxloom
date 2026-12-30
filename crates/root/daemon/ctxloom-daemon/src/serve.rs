@@ -977,6 +977,11 @@ async fn start(
     ),
 ) -> Result<(HookListener, Daemon<CoreEdge>, Discovery), String> {
     let edge = core.edge();
+    // taskloom's lists and registry are in its own directory, not ctxloom's.
+    let (taskloom, dirs) =
+        super::project_dirs::registry_dirs(fs, env, (home, user_home.as_deref()), &mut |line| {
+            said(say, line)
+        });
     // The user bearer (T12): minted at each start, advertised in the
     // discovery file alone.
     let bearer = OsTokenSource.mint();
@@ -996,7 +1001,7 @@ async fn start(
         pending: kept.pending.clone().unwrap_or_default(),
         board: kept.board.clone().unwrap_or_default(),
         hosting: Arc::clone(shared) as Arc<dyn daemon_api::Hosting>,
-        states: Arc::new(Locks::new(fs, home)),
+        states: Arc::new(Locks::new(fs, home, Arc::clone(&dirs))),
         harps: Arc::new(FreshHarps),
         about: about(&stamp, seconds_now(), pace),
     })
@@ -1017,15 +1022,15 @@ async fn start(
     .logging(Arc::new(DaemonSays(Arc::clone(say))))
     .running_containers(super::container_work::workers(home, temp, env))
     // `session worktrees`, in every build (a listing removes nothing).
-    .scratching(Arc::new(ProjectScratches::at(fs, home, temp)));
+    .scratching(Arc::new(ProjectScratches::at(fs, home, temp, &dirs)));
     #[cfg(feature = "purge")]
     let api = api.destroying(
-        Arc::new(super::places::ProjectPlaces::at(fs, home, temp)),
+        Arc::new(super::places::ProjectPlaces::at(fs, home, temp, &dirs)),
         Arc::new(super::places::StorePurges(core.share())),
     );
     // Before anything is served, so no session of this daemon starts
     // meanwhile: each split project's directories moved to its one id.
-    move_split_projects(fs, home, env, kept, &api, say).await;
+    move_split_projects(fs, (home, &taskloom), env, kept, &api, say).await;
     let calls = served(
         api,
         (fs, files, trash_clock(env)?),
@@ -1053,7 +1058,7 @@ async fn start(
             shared.wake(),
             daemon_port,
         ),
-        (Arc::clone(say), holders.clone()),
+        (Arc::clone(say), holders.clone(), Arc::clone(&dirs)),
     )
     .hosting_one_shots(Arc::clone(one_shots))
     .keeping_liveness(liveness)
@@ -1096,7 +1101,7 @@ async fn start(
 /// the project's stream, which is what lets a client name it by its harp.
 async fn move_split_projects<E: run_ports::Edge + 'static>(
     fs: &Arc<dyn Fs>,
-    home: &Path,
+    (home, taskloom): (&Path, &Path),
     env: &Arc<process_env::EnvSnapshot>,
     kept: &Projectors,
     api: &daemon_api::Api<E>,
@@ -1116,7 +1121,7 @@ async fn move_split_projects<E: run_ports::Edge + 'static>(
             root: row.root,
         })
         .collect();
-    let mover = match Mover::new(Arc::clone(fs), home, Arc::clone(env)) {
+    let mover = match Mover::new(Arc::clone(fs), home, taskloom, Arc::clone(env)) {
         Ok(mover) => mover,
         Err(refused) => return said(say, &format!("no project moved: {refused}")),
     };
@@ -1775,7 +1780,11 @@ fn launcher(
         Arc<tokio::sync::Notify>,
         u16,
     ),
-    (say, holders): (Say, daemon_api::Holders),
+    (say, holders, dirs): (
+        Say,
+        daemon_api::Holders,
+        Arc<dyn session_ports::ProjectDirs>,
+    ),
 ) -> Daemon<CoreEdge> {
     let lease_seconds = ctxloom_compose::daemon::lease_seconds(env);
     Daemon::new(Ports {
@@ -1787,7 +1796,7 @@ fn launcher(
             user_home,
         }),
         sealing: Arc::clone(sealing),
-        homes: Box::new(Homes::new(fs, home)),
+        homes: Box::new(Homes::new(fs, home, Arc::clone(&dirs))),
         ears: Box::new(Pumps::new(
             tokio::runtime::Handle::current(),
             wake,
@@ -1811,7 +1820,11 @@ fn launcher(
     })
     // What each live session is owed, recorded as each round catches up
     // (step 10c U13 rework).
-    .owing(Arc::new(super::places::LibraryTrees::at(fs, home)))
+    .owing(Arc::new(super::places::LibraryTrees::at(
+        fs,
+        home,
+        Arc::clone(&dirs),
+    )))
     // A child's program found on its own PATH, as every launch's (T10).
     .finding(Arc::new(
         host_launcher::HostLauncher::default().searching(Arc::clone(fs)),
@@ -1823,7 +1836,7 @@ fn launcher(
         fs: Arc::clone(fs),
         home: home.to_path_buf(),
         env: Arc::clone(env),
-        dirs: Arc::new(super::project_dirs::RegistryDirs::new(Arc::clone(fs), home)),
+        dirs: Arc::clone(&dirs),
     }))
     // A container session's child starts in a container, or is refused: the
     // daemon never starts it on the host.
@@ -2717,11 +2730,11 @@ struct Locks {
 }
 
 impl Locks {
-    fn new(fs: &Arc<dyn Fs>, home: &Path) -> Locks {
+    fn new(fs: &Arc<dyn Fs>, home: &Path, dirs: Arc<dyn session_ports::ProjectDirs>) -> Locks {
         Locks {
             fs: Arc::clone(fs),
             home: home.to_path_buf(),
-            dirs: Arc::new(super::project_dirs::RegistryDirs::new(Arc::clone(fs), home)),
+            dirs,
         }
     }
 
@@ -2925,11 +2938,11 @@ struct Homes {
 }
 
 impl Homes {
-    fn new(fs: &Arc<dyn Fs>, home: &Path) -> Homes {
+    fn new(fs: &Arc<dyn Fs>, home: &Path, dirs: Arc<dyn session_ports::ProjectDirs>) -> Homes {
         Homes {
             fs: Arc::clone(fs),
             home: home.to_path_buf(),
-            dirs: Arc::new(super::project_dirs::RegistryDirs::new(Arc::clone(fs), home)),
+            dirs,
         }
     }
 }

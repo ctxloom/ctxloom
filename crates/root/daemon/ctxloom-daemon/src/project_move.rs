@@ -8,8 +8,11 @@
 //! 1. refused, touching nothing, while any of its sessions is live (its lock
 //!    held) or taskloom's rename would refuse (its task store open);
 //! 2. its legacy checkouts renamed into its entry's `worktrees`;
-//! 3. its entry renamed to its harp, with taskloom's registry
-//!    (`ProjectRegistry::rename_project`, which keeps the id as an alias);
+//! 3. its entry renamed to its harp by ctxloom itself, then taskloom's list
+//!    and registry (`ProjectRegistry::rename_project`, which keeps the id as
+//!    an alias), checked for in-use before anything moves; taskloom's
+//!    directory is its own, and a project taskloom has nothing of
+//!    (`rename-unknown`) has only ctxloom's moved;
 //! 4. each moved checkout reconnected with its repository
 //!    (`git worktree repair`);
 //! 5. each session home's engine state (claude's transcripts folders, state
@@ -31,6 +34,7 @@ use coded_diagnostic::{code, Arg, Diagnostic, Report};
 use engine_claude::Relocation;
 use file_system::{Fs, Kind, Perms};
 use os::Mode;
+use ports::Renamed;
 use session_ports::{Liveness, LockState};
 
 /// The directory of a session that is its engine's config dir (the launch
@@ -38,7 +42,7 @@ use session_ports::{Liveness, LockState};
 const SESSION_HOME: &str = "home";
 
 /// The project marker under a checkout's root (`ctxloom_compose::PROJECT_MARKER`).
-const MARKER: &str = ".ctxloom/project-id";
+const MARKER: &str = ".ctxloom/project";
 
 /// A project as its stream registers it: its uid (the id its directories
 /// are keyed by until moved), its harp and its checkout's root.
@@ -132,8 +136,8 @@ fn io(path: &Path) -> impl Fn(std::io::Error) -> MoveError + '_ {
     }
 }
 
-/// The move, over the filesystem `fs` and the ctxloom home `home`, its git
-/// run in `env`.
+/// The move, over the filesystem `fs`, the ctxloom home `home` and taskloom's
+/// own directory, its git run in `env`.
 pub(crate) struct Mover {
     fs: Arc<dyn Fs>,
     home: PathBuf,
@@ -142,25 +146,29 @@ pub(crate) struct Mover {
 }
 
 impl Mover {
-    /// A mover of the projects under `home`. A test build (its unit tests,
-    /// or a `test-support` binary the acceptance tests drive) refuses the
-    /// account's own home: its tests move temporary homes only.
+    /// A mover of the projects under `home`, with taskloom's lists and
+    /// registry under `taskloom`. A test build (its unit tests, or a
+    /// `test-support` binary the acceptance tests drive) refuses the
+    /// account's own homes: its tests move temporary homes only.
     pub(crate) fn new(
         fs: Arc<dyn Fs>,
         home: &Path,
+        taskloom: &Path,
         env: Arc<process_env::EnvSnapshot>,
     ) -> Result<Mover, MoveError> {
         #[cfg(any(test, feature = "test-support"))]
-        if let Some(own) = env.home().map(|h| Path::new(h).join(".ctxloom")) {
-            if home.starts_with(&own) {
-                return Err(MoveError::OwnHome {
-                    home: home.display().to_string(),
-                });
+        for (place, name) in [(home, ".ctxloom"), (taskloom, ".taskloom")] {
+            if let Some(own) = env.home().map(|h| Path::new(h).join(name)) {
+                if place.starts_with(&own) {
+                    return Err(MoveError::OwnHome {
+                        home: place.display().to_string(),
+                    });
+                }
             }
         }
         let environment = project_registry::Environment {
             home: None,
-            data_dir: Some(home.to_path_buf()),
+            data_dir: Some(taskloom.to_path_buf()),
             root: None,
             project_id: None,
         };
@@ -180,9 +188,16 @@ impl Mover {
         let entries = self.home.join("projects");
         let (from, to) = (entries.join(uid), entries.join(harp));
         let legacy = isolation_ports::legacy_worktrees_root(&self.home, uid);
-        let rename = uid != harp && self.is_dir(&from);
+        let own_rename = uid != harp && self.is_dir(&from);
+        // taskloom's part is open: its list or registry still name the uid.
+        // Asked first, so a list in use refuses before anything of ctxloom's
+        // moves.
+        let list_pending = uid != harp && self.list_pending(uid, harp)?;
+        // ctxloom's directory is at the harp, taskloom's part was cut short:
+        // the engine state and checkouts are finished with it.
+        let finishing = list_pending && !own_rename && self.is_dir(&to);
         let relocate = self.is_dir(&legacy);
-        if !rename && !relocate {
+        if !own_rename && !relocate && !list_pending {
             return Ok(Moved {
                 marker: self.mark(project)?,
                 ..Moved::default()
@@ -190,27 +205,27 @@ impl Mover {
         }
         let now = if self.is_dir(&from) { &from } else { &to };
         self.refuse_if_live(uid, now)?;
-        if rename {
-            self.rename(uid, harp, false)?;
-        }
         let worktrees = |entry: &Path| entry.join("worktrees");
         let relocated = match relocate {
             true => self.relocate_legacy(&legacy, &worktrees(now))?,
             false => Vec::new(),
         };
-        // A rename refused now (taskloom's store opened since the look) has
-        // moved nothing, but the checkouts relocated above are reconnected
-        // all the same before it is said; the next start renames.
-        let renamed = match rename {
-            true => self.rename(uid, harp, true).map(|()| true),
-            false => Ok(false),
+        if own_rename {
+            self.rename_own(&from, &to)?;
+        }
+        // taskloom's rename refused now (its list opened since the look) has
+        // moved nothing, but ctxloom's directory and its checkouts are
+        // reconnected all the same before it is said; the next start renames.
+        let listed = match list_pending {
+            true => self.rename(uid, harp, true),
+            false => Ok(()),
         };
-        let at = if renamed == Ok(true) { &to } else { now };
+        let at = if own_rename { &to } else { now };
         let mut relocations = Vec::new();
         if relocate {
             relocations.push(Relocation::new(text(&legacy), text(&worktrees(at))));
         }
-        let sessions = match renamed == Ok(true) {
+        let sessions = match own_rename || finishing {
             true => {
                 relocations.push(Relocation::new(text(&from), text(&to)));
                 self.children(&worktrees(at))?
@@ -219,8 +234,9 @@ impl Mover {
         };
         let checkouts = self.repair(&sessions)?;
         let homes = self.relocate_homes(&at.join("sessions"), &relocations)?;
+        listed?;
         Ok(Moved {
-            renamed: renamed?,
+            renamed: own_rename || list_pending,
             checkouts,
             homes,
             marker: self.mark(project)?,
@@ -255,8 +271,9 @@ impl Mover {
     }
 
     /// Whether `project`'s directories are wholly its harp's: its entry
-    /// under the harp, none under its id, no legacy checkouts. Never for a
-    /// project whose id is its harp, which moves nothing to.
+    /// under the harp, none under its id, no legacy checkouts, and nothing of
+    /// taskloom's left under its id. Never for a project whose id is its
+    /// harp, which moves nothing to.
     pub(crate) fn moved_whole(&self, project: &Split) -> bool {
         let entries = self.home.join("projects");
         let legacy = isolation_ports::legacy_worktrees_root(&self.home, &project.uid);
@@ -264,6 +281,9 @@ impl Mover {
             && !self.is_dir(&entries.join(&project.uid))
             && self.is_dir(&entries.join(&project.harp))
             && !self.is_dir(&legacy)
+            && !self
+                .list_pending(&project.uid, &project.harp)
+                .unwrap_or(true)
     }
 
     /// Refused while any lock under `entry`'s `locks` is held.
@@ -285,21 +305,42 @@ impl Mover {
         Ok(())
     }
 
-    /// taskloom's rename of `uid` to `harp`, made only when `apply`.
+    /// Whether taskloom still has the project's list or registry under
+    /// `uid`: its rename asked without making it. A project taskloom has
+    /// nothing of (`rename-unknown`) has nothing pending.
+    fn list_pending(&self, uid: &str, harp: &str) -> Result<bool, MoveError> {
+        match self.registry.rename_project(uid, harp, false) {
+            Ok(Renamed::Planned) => Ok(true),
+            Ok(_) | Err(project_registry::RegistryError::RenameUnknown { .. }) => Ok(false),
+            Err(error) => Err(Self::refused(uid, error)),
+        }
+    }
+
+    /// taskloom's rename of `uid` to `harp`, its list and registry.
     fn rename(&self, uid: &str, harp: &str, apply: bool) -> Result<(), MoveError> {
         self.registry
             .rename_project(uid, harp, apply)
             .map(drop)
-            .map_err(|error| match error {
-                project_registry::RegistryError::RenameHeld { lock, .. } => MoveError::Live {
-                    project: uid.to_string(),
-                    lock,
-                },
-                other => MoveError::Rename {
-                    project: uid.to_string(),
-                    report: Report::of(&other),
-                },
-            })
+            .map_err(|error| Self::refused(uid, error))
+    }
+
+    fn refused(uid: &str, error: project_registry::RegistryError) -> MoveError {
+        match error {
+            project_registry::RegistryError::RenameHeld { lock, .. } => MoveError::Live {
+                project: uid.to_string(),
+                lock,
+            },
+            other => MoveError::Rename {
+                project: uid.to_string(),
+                report: Report::of(&other),
+            },
+        }
+    }
+
+    /// ctxloom's own directory of the project, renamed and never over
+    /// anything: a directory already at the harp is not replaced.
+    fn rename_own(&self, from: &Path, to: &Path) -> Result<(), MoveError> {
+        self.fs.rename_noreplace(from, to).map_err(io(from))
     }
 
     /// Each session's checkouts directory under `legacy` renamed into

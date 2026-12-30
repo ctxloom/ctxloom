@@ -61,6 +61,8 @@ struct World {
     _root: file_system::Rooted,
     fs: Arc<dyn Fs>,
     home: PathBuf,
+    /// taskloom's own directory: the registry and the lists.
+    taskloom: PathBuf,
     project: PathBuf,
     uid: &'static str,
 }
@@ -71,13 +73,16 @@ impl World {
         let fs = fs();
         let top = fs.canonicalize(root.root()).unwrap();
         let (home, project) = (top.join("home/.ctxloom"), top.join("project"));
+        let taskloom = top.join("home/.taskloom");
         let world = World {
             _root: root,
             fs,
             home,
+            taskloom,
             project,
             uid,
         };
+        world.put(&world.list(uid), "list\n");
         world.dir(&world.project);
         git(&world.project, &["init", "-q"]);
         world.put(&world.project.join("README.md"), "hello\n");
@@ -118,8 +123,28 @@ impl World {
         self.fs.read_to_string(path).unwrap()
     }
 
+    /// The project's list in taskloom's directory.
+    fn list(&self, id: &str) -> PathBuf {
+        self.taskloom.join("projects").join(id).join("state.db")
+    }
+
+    /// What taskloom's registry says the directory of `id` is now.
+    fn named(&self, id: &str) -> String {
+        use ports::ProjectIdentity as _;
+        let environment = project_registry::Environment {
+            home: None,
+            data_dir: Some(self.taskloom.clone()),
+            root: None,
+            project_id: None,
+        };
+        ctxloom_compose::registry(Arc::clone(&self.fs), environment, harp_names::HarpNames)
+            .for_read(Some(id))
+            .unwrap()
+            .map_or_else(|| id.to_string(), |project| project.id)
+    }
+
     fn marker(&self) -> PathBuf {
-        self.project.join(".ctxloom/project-id")
+        self.project.join(".ctxloom/project")
     }
 
     fn legacy_checkout(&self) -> PathBuf {
@@ -149,7 +174,7 @@ impl World {
     }
 
     fn mover(&self) -> Mover {
-        Mover::new(Arc::clone(&self.fs), &self.home, env()).unwrap()
+        Mover::new(Arc::clone(&self.fs), &self.home, &self.taskloom, env()).unwrap()
     }
 
     fn moved(&self, harp: &str) -> Result<Moved, MoveError> {
@@ -284,12 +309,25 @@ fn a_marker_naming_another_id_is_left_alone() {
 #[test]
 fn a_test_build_refuses_the_accounts_own_home() {
     let snapshot = env();
-    let own = Path::new(snapshot.home().expect("a home")).join(".ctxloom");
-    let refused = Mover::new(fs(), &own, env()).err().expect("refused");
+    let account = Path::new(snapshot.home().expect("a home"));
+    let (own, theirs) = (account.join(".ctxloom"), account.join(".taskloom"));
+    let elsewhere = account.join("elsewhere");
+    let refused = Mover::new(fs(), &own, &elsewhere, env())
+        .err()
+        .expect("refused");
     assert_eq!(
         refused,
         MoveError::OwnHome {
             home: own.display().to_string(),
+        }
+    );
+    let refused = Mover::new(fs(), &elsewhere, &theirs, env())
+        .err()
+        .expect("refused");
+    assert_eq!(
+        refused,
+        MoveError::OwnHome {
+            home: theirs.display().to_string(),
         }
     );
 }
@@ -431,6 +469,7 @@ fn a_project_with_no_entry_keeps_its_marker_and_is_not_moved_whole() {
     let w = World::new(UID);
     w.fs.remove_dir_all(&w.home.join("projects").join(UID))
         .unwrap();
+    w.fs.remove_dir_all(w.list(UID).parent().unwrap()).unwrap();
     w.fs.remove_dir_all(&w.home.join("worktrees")).unwrap();
     let moved = w.moved(HARP).unwrap();
     assert_eq!(moved, Moved::default());
@@ -489,4 +528,146 @@ fn a_start_moves_every_project_and_says_each_refusal_by_its_code() {
         "recorded again: a resend is a DUPLICATE"
     );
     assert!(lines.is_empty(), "nothing moved, nothing said: {lines:?}");
+}
+
+// ---- taskloom's list and registry are taskloom's: two directories move ----
+
+// The project's list goes to the harp with taskloom's registry (the id kept
+// as an alias), ctxloom's directory by ctxloom's own rename; neither leaves
+// anything under the old id.
+#[test]
+fn a_rename_moves_ctxlooms_directory_itself_and_taskloom_moves_its_list() {
+    let w = World::new(UID);
+    w.moved(HARP).unwrap();
+    assert!(
+        w.exists(&w.list(HARP)),
+        "the list followed taskloom's rename"
+    );
+    assert!(!w.exists(&w.list(UID)));
+    assert_eq!(w.named(UID), HARP, "the alias is in taskloom's registry");
+    assert!(w.exists(&w.home.join("projects").join(HARP).join("sessions")));
+    assert!(
+        !w.exists(&w.home.join("projects").join(HARP).join("state.db")),
+        "ctxloom's directory holds no list, nor was one made there"
+    );
+    assert!(w.mover().moved_whole(&w.split(HARP)));
+}
+
+// `rename-unknown`: taskloom has neither a list nor a registry entry of the
+// project. ctxloom's own directory moves all the same, and the project is
+// moved whole.
+#[test]
+fn a_project_taskloom_knows_nothing_of_still_has_its_own_directory_moved() {
+    let w = World::new(UID);
+    w.fs.remove_dir_all(w.list(UID).parent().unwrap()).unwrap();
+    let moved = w.moved(HARP).unwrap();
+    assert!(moved.renamed && moved.marker, "{moved:?}");
+    assert!(w.exists(&w.home.join("projects").join(HARP)));
+    assert!(w.mover().moved_whole(&w.split(HARP)));
+    assert!(
+        !w.exists(&w.taskloom.join("projects").join(HARP)),
+        "nothing made for it"
+    );
+}
+
+// A list in use (its store lock held) refuses the move before anything of
+// ctxloom's moved, and says which project.
+#[test]
+fn a_list_in_use_refuses_the_move_before_ctxlooms_directory_moves() {
+    let w = World::new(UID);
+    let lock = w.list(UID).with_file_name("state.db.lock");
+    w.put(&lock, "");
+    let file = w.fs.open(&lock, Open::Read).unwrap();
+    assert!(w.fs.os().try_lock(&file, os::LockKind::Shared).unwrap());
+    let refused = w.moved(HARP).unwrap_err();
+    assert!(
+        matches!(&refused, MoveError::Live { project, .. } if project == UID),
+        "{refused:?}"
+    );
+    assert!(
+        w.exists(&w.home.join("projects").join(UID)),
+        "ctxloom's stayed"
+    );
+    assert!(w.exists(&w.legacy_checkout()), "so did its checkouts");
+    assert!(!w.exists(&w.home.join("projects").join(HARP)));
+    assert!(w.exists(&w.list(UID)));
+    assert_eq!(w.read(&w.marker()).trim(), UID);
+}
+
+// Cut short after ctxloom's directory was renamed and before taskloom moved
+// its list: the next run finishes taskloom's part, the engine state of the
+// sessions follows, and only then is the project moved whole and its marker
+// rewritten.
+#[test]
+fn a_move_cut_short_after_ctxlooms_rename_is_finished_by_the_next_run() {
+    let w = World::new(UID);
+    let entries = w.home.join("projects");
+    w.moved(HARP).unwrap();
+    // Put the world back to the cut: taskloom's part undone by hand.
+    w.fs.rename_noreplace(
+        w.list(HARP).parent().unwrap(),
+        &w.taskloom.join("projects").join(UID),
+    )
+    .unwrap();
+    w.fs.remove_file(&w.taskloom.join("projects/index.yaml"))
+        .ok();
+    w.put(&w.marker(), &format!("{UID}\n"));
+    assert!(w.exists(&entries.join(HARP)) && !w.exists(&entries.join(UID)));
+    assert!(
+        !w.mover().moved_whole(&w.split(HARP)),
+        "taskloom's part is open"
+    );
+
+    let moved = w.moved(HARP).unwrap();
+
+    assert!(moved.renamed, "{moved:?}");
+    assert!(w.exists(&w.list(HARP)) && !w.exists(&w.list(UID)));
+    assert_eq!(w.named(UID), HARP);
+    assert!(w.mover().moved_whole(&w.split(HARP)));
+    assert_eq!(w.read(&w.marker()).trim(), HARP);
+    assert_eq!(
+        w.moved(HARP).unwrap(),
+        Moved::default(),
+        "and then nothing is left"
+    );
+}
+
+// Cut short after taskloom moved its list and ctxloom's directory had not:
+// the next run moves ctxloom's, and nothing is lost on either side.
+#[test]
+fn a_move_cut_short_before_ctxlooms_rename_is_finished_by_the_next_run() {
+    let w = World::new(UID);
+    w.mover().rename(UID, HARP, true).unwrap();
+    assert!(w.exists(&w.list(HARP)));
+    assert!(w.exists(&w.home.join("projects").join(UID)));
+    assert!(!w.mover().moved_whole(&w.split(HARP)));
+
+    let moved = w.moved(HARP).unwrap();
+
+    assert!(
+        moved.renamed && moved.checkouts == 1 && moved.homes == 1,
+        "{moved:?}"
+    );
+    assert!(w.exists(&w.home.join("projects").join(HARP)));
+    assert!(w.exists(&w.list(HARP)));
+    assert!(w.mover().moved_whole(&w.split(HARP)));
+    assert_eq!(w.read(&w.marker()).trim(), HARP);
+}
+
+// Cut short after both directories moved and before the marker: the marker
+// is the next run's alone.
+#[test]
+fn a_move_cut_short_before_the_marker_is_finished_by_the_next_run() {
+    let w = World::new(UID);
+    w.moved(HARP).unwrap();
+    w.put(&w.marker(), &format!("{UID}\n"));
+    let moved = w.moved(HARP).unwrap();
+    assert_eq!(
+        moved,
+        Moved {
+            marker: true,
+            ..Moved::default()
+        }
+    );
+    assert_eq!(w.read(&w.marker()).trim(), HARP);
 }

@@ -29,7 +29,7 @@ impl World {
     fn new() -> World {
         let root = file_system::Rooted::temp().unwrap();
         let fs = fs();
-        let home = fs.canonicalize(root.root()).unwrap().join(".ctxloom");
+        let home = fs.canonicalize(root.root()).unwrap().join(".taskloom");
         let entry = home.join("projects").join(UID).join("sessions");
         fs.create_dir_all(&entry, Mode::from_bits(0o755)).unwrap();
         World {

@@ -66,30 +66,41 @@ impl Tabulated {
     }
 }
 
-fn rows_of(table: &Table) -> Vec<Row> {
+/// The events that a cell records: the words that are camel case, and the words that are events of the page's own table (a plain word
+/// such as `Knocked` cannot be told from the start of a sentence by its shape).
+fn recorded_in(cell: &str, events: &BTreeSet<String>) -> BTreeSet<String> {
+    let plain = cell
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|word| events.contains(*word))
+        .map(str::to_owned);
+    camel_words(cell).into_iter().chain(plain).collect()
+}
+
+fn rows_of(table: &Table, events: &BTreeSet<String>) -> Vec<Row> {
     let records = table.column("records");
     (table.rows.iter())
         .map(|row| Row {
             names: bold_names(&row[0]),
             records: records
-                .map(|at| camel_words(&row[at]))
-                .unwrap_or_default()
-                .into_iter()
-                .collect(),
+                .map(|at| recorded_in(&row[at], events))
+                .unwrap_or_default(),
         })
         .collect()
 }
 
 /// The tables of a page whose first header cell is `Command`, `Fact` or `Event`.
 pub fn tabulated(page: &str) -> Tabulated {
+    let all = tables(page);
     let mut found = Tabulated::default();
-    for table in tables(page) {
+    for table in all.iter().filter(|table| table.starts_with("event")) {
+        found.events.extend(rows_of(table, &BTreeSet::new()));
+    }
+    let events = found.names(Kind::Event);
+    for table in &all {
         if table.starts_with("command") {
-            found.commands.extend(rows_of(&table));
+            found.commands.extend(rows_of(table, &events));
         } else if table.starts_with("fact") {
-            found.facts.extend(rows_of(&table));
-        } else if table.starts_with("event") {
-            found.events.extend(rows_of(&table));
+            found.facts.extend(rows_of(table, &events));
         }
     }
     found

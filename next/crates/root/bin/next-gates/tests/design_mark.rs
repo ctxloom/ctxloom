@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use next_gates::exceptions;
+mod support;
 
 use next_gates::mark::{findings, is_approved, UNWRITTEN};
 use next_gates::model::LINKED;
@@ -38,7 +38,7 @@ fn a_page_that_says_it_is_unwritten_is_never_approved() {
 #[test]
 fn a_crate_of_a_part_without_a_mark_is_a_finding() {
     let table = parts::parse("crate | engine | motors\ncrate | cli | -\ncrate | gauge | dials\n");
-    let pages = pages(&[
+    let pages = support::pages(&[
         ("motors", "---\nprefix: M\n---\n# M\n"),
         ("dials", "---\napproved: 2026-12-01\n---\n# D\n"),
     ]);
@@ -49,7 +49,7 @@ fn a_crate_of_a_part_without_a_mark_is_a_finding() {
 #[test]
 fn a_crate_that_is_in_no_row_is_a_finding_and_so_is_a_row_without_a_crate() {
     let table = parts::parse("crate | ghost | motors\n");
-    let found = findings(&table, &pages(&[]), &names(&["stray"]));
+    let found = findings(&table, &support::pages(&[]), &names(&["stray"]));
     assert!(found.contains_key("crate stray"));
     assert!(found.contains_key("crate ghost"));
 }
@@ -104,10 +104,7 @@ fn the_crates_that_the_checks_read_are_every_crate_that_declares_a_component() {
 }
 
 fn real_findings(fs: &dyn file_system::Fs) -> BTreeMap<String, String> {
-    let table = parts::parse(
-        &fs.read_to_string(&tree::gate_file("parts.txt"))
-            .expect("parts.txt"),
-    );
+    let table = support::real_parts();
     let pages = tree::pages(fs).expect("pages");
     let crates: Vec<String> = tree::crates(fs).expect("crates").into_keys().collect();
     findings(&table, &pages, &crates)
@@ -116,24 +113,13 @@ fn real_findings(fs: &dyn file_system::Fs) -> BTreeMap<String, String> {
 #[test]
 fn the_tree_holds_to_its_exceptions() {
     let fs = tree::fs().expect("fs");
-    let found = real_findings(fs.as_ref());
-    let text = fs
-        .read_to_string(&tree::gate_file("design-mark.exceptions"))
-        .unwrap_or_default();
-    let wrong = exceptions::judge("design-mark", &found, &exceptions::parse(&text));
-    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    support::hold("design-mark", &real_findings(fs.as_ref()));
 }
 
-/// Writes next/gates/design-mark.exceptions afresh for a person to read: `just next-test -p next-gates --run-ignored only write_`.
+/// Writes next/gates/design-mark.exceptions afresh for a person to read.
 #[test]
 #[ignore = "writes next/gates/design-mark.exceptions"]
 fn write_the_exceptions() {
     let fs = tree::fs().expect("fs");
-    let found = real_findings(fs.as_ref());
-    tree::write_gate_file(
-        fs.as_ref(),
-        "design-mark.exceptions",
-        &exceptions::render("design-mark", &found),
-    )
-    .expect("write");
+    support::write("design-mark", &real_findings(fs.as_ref()));
 }

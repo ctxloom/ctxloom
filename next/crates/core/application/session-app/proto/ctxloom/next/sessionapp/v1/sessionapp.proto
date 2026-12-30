@@ -19,10 +19,12 @@ message ToRun {
   message Follows {
     ctxloom.next.session.v1.StartMade start_made = 1;
     ctxloom.next.session.v1.MessageTaken message_taken = 2;
+    ctxloom.next.session.v1.ClearAsked clear_asked = 3;
   }
   message Sends {
     ctxloom.next.run.v2.BeginRun begin_run = 1;
     ctxloom.next.run.v2.PostMessage post_message = 2;
+    ctxloom.next.run.v2.EndRun end_run = 3;
   }
 }
 

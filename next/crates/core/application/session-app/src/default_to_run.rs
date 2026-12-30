@@ -1,7 +1,8 @@
 //! DefaultToRun: a start that was made is the command that begins its run. The policy sees the event alone, which names the run.
 
-use run_v2::domain::{BeginRun, PostMessage, RunRoot, TookOver};
-use session::domain::{MessageTaken, StartMade};
+use run_v2::domain::{BeginRun, EndRun, PostMessage, RunRoot, TookOver};
+use session::domain::{ClearAsked, MessageTaken, StartMade};
+use words_v2::domain::Ending;
 use words_v2::domain::Item;
 
 use crate::domain::*;
@@ -41,7 +42,32 @@ pub fn post(event: &MessageTaken) -> Option<(RunRoot, PostMessage)> {
     ))
 }
 
+/// The end that a clear asks of the run it names: the run ends as cleared, when its turn has ended. A clear with no run asks nothing.
+pub fn clear(event: &ClearAsked) -> Option<(RunRoot, EndRun)> {
+    if event.run.is_empty() {
+        return None;
+    }
+    Some((
+        RunRoot::of(crate::run_root(&event.run)),
+        EndRun {
+            why: Ending::Cleared,
+            until: angzarr_embedded::Timestamp::UNIX_EPOCH,
+        },
+    ))
+}
+
 impl ToRun for DefaultToRun {
+    fn clear_asked(
+        &self,
+        event: &ClearAsked,
+        _: &PolicyContext,
+    ) -> Result<Outputs<ToRunSends>, Bug> {
+        Ok(match clear(event) {
+            Some((root, command)) => Outputs::new().send_to(root, command),
+            None => Outputs::new(),
+        })
+    }
+
     fn start_made(&self, event: &StartMade, _: &PolicyContext) -> Result<Outputs<ToRunSends>, Bug> {
         let (root, command) = begin(event);
         Ok(Outputs::new().send_to(root, command))

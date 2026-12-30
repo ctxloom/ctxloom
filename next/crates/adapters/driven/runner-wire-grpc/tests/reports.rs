@@ -81,12 +81,79 @@ fn fs() -> Arc<dyn file_system::Fs> {
 
 type Shop = App<Arc<SqliteStore>>;
 
+/// The daemon's command half, with its answer lost for the first `lose` facts: the fact is recorded, and the runner is told nothing but
+/// that the call did not come back, as when the daemon is killed after recording and before answering.
+struct Forgetful<C> {
+    inner: C,
+    lose: std::sync::atomic::AtomicUsize,
+    /// How many answers were lost.
+    lost: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+impl<C: angzarr_coordinator::Served> angzarr_coordinator::Served for Forgetful<C> {
+    fn exposure(&self) -> &Exposure {
+        self.inner.exposure()
+    }
+}
+
+impl<C: angzarr_coordinator::Commands<Failure = angzarr_embedded::CodedError>>
+    angzarr_coordinator::Commands for Forgetful<C>
+{
+    type Failure = angzarr_embedded::CodedError;
+
+    fn unknown_aggregate(&self, aggregate: &str) -> angzarr_embedded::CodedError {
+        self.inner.unknown_aggregate(aggregate)
+    }
+
+    fn handle<'a>(
+        &'a self,
+        book: angzarr_embedded::v1::CommandBook,
+    ) -> angzarr_embedded::BoxFuture<
+        'a,
+        Result<angzarr_coordinator::angzarr_coordinator_base::Answer, angzarr_embedded::CodedError>,
+    > {
+        self.inner.handle(book)
+    }
+
+    fn record<'a>(
+        &'a self,
+        book: angzarr_embedded::v1::ReferenceBook,
+    ) -> angzarr_embedded::BoxFuture<
+        'a,
+        Result<
+            angzarr_coordinator::angzarr_coordinator_base::Answered,
+            angzarr_embedded::CodedError,
+        >,
+    > {
+        Box::pin(async move {
+            let recorded = self.inner.record(book).await;
+            let lost = self
+                .lose
+                .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+                .is_ok();
+            match (recorded, lost) {
+                (Ok(_), true) => {
+                    self.lost.fetch_add(1, Ordering::SeqCst);
+                    Err(angzarr_proto_status::call::unavailable(
+                        "worker",
+                        angzarr_proto_status::call::TRANSPORT,
+                    ))
+                }
+                (other, _) => other,
+            }
+        })
+    }
+}
+
 /// The daemon's side: its application with the worker, opened, and its door, served over the worker's keys.
 struct Daemon {
     app: Arc<Shop>,
     keys: Arc<RunDoorKeys>,
     door: Option<RunnersDoor>,
     store: Arc<SqliteStore>,
+    /// How many answers of the next door are lost.
+    lose: usize,
+    lost: Arc<std::sync::atomic::AtomicUsize>,
 }
 
 impl Daemon {
@@ -126,6 +193,8 @@ impl Daemon {
             keys,
             door: None,
             store,
+            lose: 0,
+            lost: Arc::default(),
         };
         daemon.open_door().await;
         daemon
@@ -135,7 +204,11 @@ impl Daemon {
         let spawn: Arc<dyn Spawn> = Arc::new(TokioSpawn::current());
         let time: Arc<dyn Time> = Arc::new(TokioTime::new());
         let served = edge(
-            ServedApp::new(Arc::clone(&self.app)),
+            Forgetful {
+                inner: ServedApp::new(Arc::clone(&self.app)),
+                lose: std::sync::atomic::AtomicUsize::new(self.lose),
+                lost: Arc::clone(&self.lost),
+            },
             reads(
                 Arc::clone(&self.store),
                 self.app.exposure().clone(),
@@ -360,5 +433,49 @@ async fn a_turn_of_more_than_four_mebibytes_is_recorded() {
         .send("turn-big", Duration::from_secs(10))
         .await;
     assert!(sent.is_ok(), "{:?}", sent.err());
+    daemon.close_door().await;
+}
+
+/// The daemon is killed after it recorded a report and before it answered: the runner, which repeats under the same id, finds the fact
+/// recorded once; the reports that follow are recorded in the order they were told, each once, and nothing is lost.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_report_recorded_and_not_answered_is_recorded_once_and_the_order_stands() {
+    use angzarr_embedded::markup::AggregateRoot as _;
+    let dir = TestDir::new("reports-unanswered");
+    let mut daemon = Daemon::start(&dir).await;
+    daemon.open_worker().await;
+    // The next door loses the answer of the first fact that it records.
+    daemon.close_door().await;
+    daemon.lose = 1;
+    daemon.open_door().await;
+    let app = runner(&dir, record_of(&dir)).await;
+    // The answer is lost (angzarr itself may repeat the call under its id, or the caller does); the fact is there once.
+    let _ = say_connected(&app, "connected-1").await;
+    assert_eq!(daemon.lost.load(Ordering::SeqCst), 1, "an answer was lost");
+    assert_eq!(count(&daemon.events().await, "RunnerConnected"), 1);
+    // The runner tells it again, and the next report after it.
+    say_connected(&app, "connected-1")
+        .await
+        .expect("told again");
+    let handed = WorkerClient::new(Arc::clone(&app))
+        .record_handed_over(worker::domain::WorkerRoot::of(
+            angzarr_embedded::v1::Uuid::from_bytes(worker_rules::worker_root(WORKER)),
+        ))
+        .run(RUN)
+        .message("t1")
+        .send("handed-1", Duration::from_secs(10))
+        .await;
+    assert!(handed.is_ok(), "{:?}", handed.err());
+    let events = daemon.events().await;
+    assert_eq!(count(&events, "RunnerConnected"), 1, "{events:?}");
+    let connected = events
+        .iter()
+        .position(|e| e == "RunnerConnected")
+        .expect("connected");
+    let handed = events
+        .iter()
+        .position(|e| e == "HandedOver")
+        .expect("handed over");
+    assert!(connected < handed, "in order: {events:?}");
     daemon.close_door().await;
 }

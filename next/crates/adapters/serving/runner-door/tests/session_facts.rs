@@ -116,7 +116,6 @@ struct Rig {
     channel: tonic::transport::Channel,
     a: Token,
     keys: RunKeys,
-    app: Arc<App<Arc<SqliteStore>>>,
 }
 
 #[expect(
@@ -190,7 +189,6 @@ async fn rig() -> Rig {
         channel,
         a,
         keys,
-        app,
     }
 }
 

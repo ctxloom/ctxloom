@@ -29,7 +29,7 @@ impl RecordExtra for Names {
         let run = fields.get("run")?;
         let worker = fields.get("worker").cloned().unwrap_or_default();
         let session = fields.get("session").cloned().unwrap_or_default();
-        (!run.is_empty() && !(worker.is_empty() && session.is_empty())).then(|| Names {
+        (!(run.is_empty() || worker.is_empty() && session.is_empty())).then(|| Names {
             worker,
             session,
             run: run.clone(),

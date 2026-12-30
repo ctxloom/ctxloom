@@ -15,9 +15,10 @@ use container_rules::RulesError;
 
 use super::*;
 use crate::stand_in::{self, Fakes, PROGRAM_SHA};
-use crate::Containers;
+use crate::{BuildRequest, Containers};
 
 struct Rig {
+    owners: Arc<FakeOwners>,
     runtimes: Arc<FakeRuntimes>,
     containers: Containers,
     fakes: Fakes,
@@ -26,9 +27,10 @@ struct Rig {
 fn rig() -> Rig {
     let runtimes = Arc::new(FakeRuntimes::podman());
     let (way, fakes) = stand_in::way();
+    let owners = Arc::new(FakeOwners::default());
     let containers = Containers {
         runtimes: runtimes.clone(),
-        owners: Arc::new(FakeOwners::default()),
+        owners: owners.clone(),
         project: Arc::new(FakeProject {
             folder: PathBuf::from("/work/acme"),
             devcontainer: None,
@@ -42,6 +44,7 @@ fn rig() -> Rig {
         way,
     };
     Rig {
+        owners,
         runtimes,
         containers,
         fakes,
@@ -817,4 +820,69 @@ fn the_starts_own_probe_is_no_connection_of_the_run_and_stands_in_no_record() {
         .map(|c| c.id.clone())
         .collect::<Vec<_>>();
     assert_eq!(kept, vec!["c1", "c2"], "all but the probe's own connection");
+}
+
+/// A proxy that a killed command left: its owner is gone, and its log tells of a connection.
+fn a_proxy_left_behind(rig: &Rig, runtime: &FakeRuntime) {
+    let thing = container_ports::Labelled {
+        name: "ctxloom-next-dead-proxy".into(),
+        ..container_ports::fakes::leftover_container("dead")
+    };
+    runtime
+        .state()
+        .logs
+        .insert(thing.id.clone(), "c1 crates.io 443 allowed\n".into());
+    runtime.state().leftovers = vec![thing];
+    rig.owners.gone.lock().unwrap().insert("dead".into());
+}
+
+fn its_record_was_kept_and_it_is_gone(rig: &Rig, runtime: &FakeRuntime, command: &str) {
+    let kept = rig.fakes.records.kept.lock().unwrap();
+    assert_eq!(
+        kept.get("dead").map(Vec::len),
+        Some(1),
+        "{command}: the record of what it left was kept before the box went"
+    );
+    assert!(
+        runtime.state().leftovers.is_empty(),
+        "{command}: and it is cleared"
+    );
+}
+
+#[test]
+fn build_check_and_the_build_of_the_proxy_each_keep_the_record_of_a_proxy_that_they_clear() {
+    // Each command clears what an earlier one left, and each hands the keeping of the record to the clearing: a command that cleared
+    // without it would lose what the proxy told.
+    let request = BuildRequest {
+        programs: vec![],
+        own_base: "FROM scratch\n".into(),
+        own_image: true,
+        runtime: None,
+        ctxloom_version: "t".into(),
+    };
+    {
+        let rig = rig();
+        let runtime = podman(&rig);
+        a_proxy_left_behind(&rig, &runtime);
+        rig.containers
+            .build(&request, &mut |_| {}, &mut |_| {})
+            .unwrap();
+        its_record_was_kept_and_it_is_gone(&rig, &runtime, "build");
+    }
+    {
+        let rig = rig();
+        let runtime = podman(&rig);
+        a_proxy_left_behind(&rig, &runtime);
+        rig.containers.check(None).unwrap();
+        its_record_was_kept_and_it_is_gone(&rig, &runtime, "check");
+    }
+    {
+        let rig = rig();
+        let runtime = podman(&rig);
+        a_proxy_left_behind(&rig, &runtime);
+        rig.containers
+            .build_proxy_image(None, &mut |_| {}, &mut |_| {})
+            .unwrap();
+        its_record_was_kept_and_it_is_gone(&rig, &runtime, "build --proxy");
+    }
 }

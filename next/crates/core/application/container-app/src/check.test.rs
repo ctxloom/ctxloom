@@ -737,6 +737,7 @@ fn a_name_that_only_went_quiet_is_not_counted_as_refused_when_the_proxy_does_not
 
 #[test]
 fn a_proxy_with_no_record_of_any_request_is_not_known_to_have_refused_anything() {
+    // A log that is whole gives the start's probe at least; this is a log that was lost (rotated away, a proxy that began again).
     let (rig, podman) = runtime_with_image();
     the_proxy_image(&rig, &podman);
     podman.state().logs.clear();

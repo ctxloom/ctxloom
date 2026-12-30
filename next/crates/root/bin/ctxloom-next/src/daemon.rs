@@ -57,8 +57,32 @@ const GRACE: Duration = Duration::from_secs(5);
 #[derive(Default)]
 struct SessionSwitch {
     keeper: std::sync::Mutex<Option<Arc<dyn SessionKeeper>>>,
+    workers: std::sync::Mutex<Option<Arc<dyn worker_ports::WorkerKeeper>>>,
     /// The new core itself, held for its shutdown.
     core: tokio::sync::Mutex<Option<NewCore>>,
+}
+
+impl worker_ports::WorkerKeeper for SessionSwitch {
+    fn call(
+        &self,
+        call: worker_ports::CallId,
+        what: worker_ports::WorkerCall,
+    ) -> futures::future::BoxFuture<'_, Result<worker_ports::WorkerDone, worker_ports::WorkerFailure>>
+    {
+        let keeper = self
+            .workers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        Box::pin(async move {
+            match keeper {
+                Some(keeper) => keeper.call(call, what).await,
+                None => Err(worker_ports::WorkerFailure::Unavailable {
+                    why: "the daemon is starting".to_owned(),
+                }),
+            }
+        })
+    }
 }
 
 impl SessionSwitch {
@@ -164,7 +188,7 @@ async fn serve_local(
     places: &Places,
     seams: &Seams,
     person: Arc<dyn PersonKeeper>,
-    sessions: Arc<dyn SessionKeeper>,
+    sessions: Arc<SessionSwitch>,
 ) -> Result<LocalServer, Failure> {
     let failed = |why: String| boxed(NextError::DaemonFailed { why });
     // A certificate's window is the real time's: whoever dials checks it against the clock of the machine, whatever clock
@@ -187,7 +211,8 @@ async fn serve_local(
         DigestVerifier::new(key.digest()),
     )
     .add_service(door_grpc::person_door(person))
-    .add_service(door_grpc::session_door(sessions))
+    .add_service(door_grpc::session_door(sessions.clone()))
+    .add_service(door_grpc::worker_door(sessions))
     .serve()
     .await
     .map_err(|e| failed(e.to_string()))?;
@@ -251,6 +276,10 @@ async fn start_new_core(
         })
     })?;
     sessions.fill(core.keeper());
+    *sessions
+        .workers
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(core.worker_keeper());
     *sessions.core.lock().await = Some(core);
     Ok(())
 }

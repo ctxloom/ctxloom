@@ -34,6 +34,14 @@ pub mod sessiondoor {
     }
 }
 
+/// The person's service for the workers of the new core, `ctxloom.next.workerdoor.v1`.
+#[allow(clippy::all, clippy::pedantic, clippy::nursery)] // generated code
+pub mod workerdoor {
+    pub mod v1 {
+        include!(concat!(env!("OUT_DIR"), "/ctxloom.next.workerdoor.v1.rs"));
+    }
+}
+
 /// The compiled descriptor set of every package of this crate.
 pub const DESCRIPTOR_SET: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/doors.descriptor.bin"));
 

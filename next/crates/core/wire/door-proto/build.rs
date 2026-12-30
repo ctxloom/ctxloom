@@ -19,12 +19,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "ctxloom.next.sessiondoor.v1",
             "#[cfg(feature = \"client\")]",
         )
+        .server_mod_attribute("ctxloom.next.workerdoor.v1", "#[cfg(feature = \"server\")]")
+        .client_mod_attribute("ctxloom.next.workerdoor.v1", "#[cfg(feature = \"client\")]")
         .file_descriptor_set_path(out.join("doors.descriptor.bin"))
         .compile_protos(
             &[
                 "proto/ctxloom/next/agent/v1/agent.proto",
                 "proto/ctxloom/next/person/v1/person.proto",
                 "proto/ctxloom/next/sessiondoor/v1/sessiondoor.proto",
+                "proto/ctxloom/next/workerdoor/v1/workerdoor.proto",
             ],
             &["proto"],
         )?;

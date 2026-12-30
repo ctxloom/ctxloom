@@ -39,7 +39,7 @@ use session_views::Views;
 
 use crate::Failure;
 
-type Shop = App<Arc<SqliteStore>>;
+pub(crate) type Shop = App<Arc<SqliteStore>>;
 
 /// Reached when the start-maker is about to read for a start that the session wants: the session is opened, the start is not made. A
 /// scenario holds or kills the daemon here.
@@ -200,6 +200,14 @@ impl NewCore {
         })
     }
 
+    /// What the person's door asks of it for the workers.
+    pub fn worker_keeper(&self) -> Arc<dyn worker_ports::WorkerKeeper> {
+        Arc::new(crate::worker_door::Keeper {
+            app: Arc::clone(&self.app),
+            making: Arc::clone(&self.making),
+        })
+    }
+
     /// What the person's door asks of it.
     pub fn keeper(&self) -> Arc<dyn SessionKeeper> {
         Arc::new(Keeper {
@@ -307,6 +315,20 @@ struct Keeper {
     app: Arc<Shop>,
     keys: Arc<RunDoorKeys>,
     making: Arc<dyn Making>,
+}
+
+/// The start that a worker of a person's own would want first: the reading is asked the same.
+pub(crate) fn wanted_of(name: &str, role: &str, directory: &str) -> StartWanted {
+    wanted(
+        name,
+        &format!("{name}.1.1"),
+        &OpenSession {
+            role: role.to_owned(),
+            directory: directory.into(),
+            text: String::new(),
+            degraded: false,
+        },
+    )
 }
 
 /// What the session wants of a start, as far as the person's request says it: the reading is asked the same.

@@ -688,9 +688,12 @@ impl DefaultWorker {
     }
 
     /// SetStoreAside.
-    pub fn set_store_aside(&self) -> Result<Vec<WorkerEvent>, StoreIsNotDamaged> {
+    pub fn set_store_aside(&self) -> Result<Vec<WorkerEvent>, SetStoreAsideRefuses> {
+        if self.closed {
+            return Err(IsClosed {}.into());
+        }
         if !self.store_damaged {
-            return Err(StoreIsNotDamaged {});
+            return Err(StoreIsNotDamaged {}.into());
         }
         Ok(vec![StoreAsideWanted {
             name: self.name.clone(),
@@ -1427,7 +1430,7 @@ impl Worker for DefaultWorker {
         &self,
         _: &SetStoreAside,
         _: &Context,
-    ) -> Result<SetStoreAsideEmits<Self>, Failed<StoreIsNotDamaged>> {
+    ) -> Result<SetStoreAsideEmits<Self>, Failed<SetStoreAsideRefuses>> {
         DefaultWorker::set_store_aside(self)
             .map_err(Failed::from)
             .and_then(|events| {

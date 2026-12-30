@@ -16,6 +16,7 @@ mod record;
 mod records;
 mod session;
 mod time;
+mod worker_door;
 
 pub use body::{
     AgentBody, HandOver, MaybeGiven, NotGiven, NotTaken, Place, Role, StartError, StartOrder,
@@ -39,6 +40,7 @@ pub use record::{RecordError, RunRecord, Seen, TurnEnd};
 pub use records::{NoRecords, ReadFailure, Record, RunRecords, Runner};
 pub use session::{OpenSession, SessionKeeper, SessionOpened, SessionRefusal, SessionRow};
 pub use time::{Clock, Moment, Moments, NoMoments};
+pub use worker_door::{WorkerCall, WorkerDone, WorkerFailure, WorkerKeeper, WorkerRefusal};
 pub use worker_rules::{run_root, At, MessageId, Way};
 
 /// This crate's en-US messages, its name first.

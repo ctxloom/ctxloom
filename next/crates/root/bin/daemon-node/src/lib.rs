@@ -9,6 +9,7 @@
 
 pub mod new_core;
 pub mod tree_files;
+mod worker_door;
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};

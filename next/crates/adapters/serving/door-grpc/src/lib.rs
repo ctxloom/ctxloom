@@ -18,11 +18,13 @@ mod error;
 mod person;
 mod running;
 mod session;
+mod worker;
 
 pub use error::DoorGrpcError;
 pub use person::{person_door, refused, PersonService};
 pub use running::{open, DoorSetup, RunningDoor, CERT_LIFETIME, REQUEST_TIMEOUT};
 pub use session::{session_door, SessionService};
+pub use worker::{worker_door, WorkerService};
 
 /// This crate's en-US messages, its name first.
 pub const EN_US: (&str, &str) = (

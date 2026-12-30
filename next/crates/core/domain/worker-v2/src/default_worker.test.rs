@@ -780,7 +780,10 @@ fn a_close_is_refused_to_a_stranger_and_when_closed_and_asked_again_while_it_clo
 
 #[test]
 fn the_store_is_set_aside_only_when_it_is_damaged() {
-    assert_eq!(w(ready()).set_store_aside(), Err(StoreIsNotDamaged {}));
+    assert_eq!(
+        w(ready()).set_store_aside(),
+        Err(StoreIsNotDamaged {}.into())
+    );
     let damaged = then(
         ready(),
         vec![StoreDamaged {
@@ -794,6 +797,27 @@ fn the_store_is_set_aside_only_when_it_is_damaged() {
     assert_eq!(
         w(damaged).set_store_aside().unwrap(),
         vec![StoreAsideWanted { name: NAME.into() }.into()]
+    );
+}
+
+#[test]
+fn a_closed_worker_refuses_to_set_its_store_aside_like_every_later_command() {
+    let closed_damaged = then(
+        ready(),
+        vec![
+            StoreDamaged {
+                run: "r".into(),
+                unreadable: "x".into(),
+                name: NAME.into(),
+                orchestrator: BOSS.into(),
+            }
+            .into(),
+            closed_ev(),
+        ],
+    );
+    assert_eq!(
+        w(closed_damaged).set_store_aside(),
+        Err(SetStoreAsideRefuses::IsClosed(Box::new(IsClosed {})))
     );
 }
 

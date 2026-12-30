@@ -171,6 +171,7 @@ message SetStoreAside {
   }
   message Refuses {
     StoreIsNotDamaged store_is_not_damaged = 1;
+    IsClosed is_closed = 2;
   }
 }
 

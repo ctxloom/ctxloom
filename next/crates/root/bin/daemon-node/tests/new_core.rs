@@ -61,7 +61,6 @@ async fn core(dir: &TestDir, making: Result<Admission, Refused>) -> NewCore {
         making: Arc::new(Fake(making)),
         clock: Arc::new(real_time_clock(dir.path())),
         files: Arc::new(worker_app::NoFiles),
-        files: Arc::new(worker_app::NoFiles),
         moments: Arc::new(worker_test_support::TestMoments::open(dir.path()).expect("moments")),
         held_retry: Backoff {
             initial: SignedDuration::from_millis(50),

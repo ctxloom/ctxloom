@@ -22,7 +22,7 @@ run without asking, so also when the role says nothing (Agents).
 flowchart LR
   terminal[Person's terminal] <--> runner
   subgraph machine[The person's machine]
-    runner[Runner, one for each worker] <-->|events over NATS, calls over gRPC| daemon[Daemon]
+    runner[Runner, one for each worker] <-->|gRPC| daemon[Daemon]
     protected[(.ctxloom, assistants' settings,<br/>version control's folder)]
     tree[(The agent's worktree)]
     rest[(Everything else)]
@@ -58,7 +58,7 @@ and runner are on the machine also when the agent is an orchestrator.
 | **Ports that the user opened** | single services on the machine, such as a local model | they differ from machine to machine and user to user, so only the user's own settings can open them, for each project; an entry in a role or in the project's files does not count, and the start says so. The port is found inside at its usual address, 127.0.0.1; it comes in as a socket file, like the runner's, so no other port opens with it |
 | **A login** | a token in its environment, which the agent can read | see "The login" |
 | **Environment** | what ctxloom needs, and the variables that the role names | the rest of the person's environment may hold secrets |
-| **The network** | the internet, through a proxy, or only the sites on a list in the user's own settings; never a private network, and no service of the machine, ctxloom's daemon and NATS included, except the ports above | see "The way out" |
+| **The network** | the internet, through a proxy, or only the sites on a list in the user's own settings; never a private network, and no service of the machine, ctxloom's daemon included, except the ports above | see "The way out" |
 | **The person's own plugins of the agent's program** | read-only (AGENT-PLUGIN-001) `[inferred]`; what a plugin starts, such as a language's server, has to be in the image | they are hers, for every worker |
 | **Registered companions' programs** | read-only, whichever they are; a start says if one cannot run there | their hooks and tools run inside |
 | **A name for version control** | the user's name and e-mail address, and no keys | agents commit; pushing is the user's, or done by a role with a token of its own |

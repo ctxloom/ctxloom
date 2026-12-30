@@ -142,8 +142,7 @@ flowchart LR
     agent -->|hooks, asks for a permission, ctxloom's tools: gRPC| runner
   end
   cli <-->|gRPC| daemon
-  daemon -->|the worker's events: NATS| runner
-  runner -->|what it reports and asks: gRPC| daemon
+  runner <-->|one gRPC connection, opened by the runner| daemon
   daemon[Daemon: aggregates, policies, projectors, on angzarr] <--> store[(Event store)]
   cli <--> files[(Library files)]
   runner <--> files
@@ -211,23 +210,22 @@ twice, and knows it by the id. A turn that was cut on purpose, by a stop or a cl
 
 ### One daemon, one record
 One daemon per user owns the event store for all projects. Only the runs are recorded elsewhere, by their runners. The first command that needs it starts it, and it runs
-until it is stopped or the computer shuts down. NATS, which carries the workers' events to the runners, is started with it. NATS is always on
-and is restarted after growing waits for as long as it takes; the lists say when it is away. The daemon is event sourced: whatever it
+until it is stopped or the computer shuts down. The daemon is event sourced: whatever it
 must still do is in its events, and a new one resumes from them. angzarr
-offers an event again only at its stream's next event, or when it is asked to. So each time a runner connects, it asks for what its worker's record holds beyond the place it had reached. Runners connect again after
+offers an event again only at its stream's next event, or when it is asked to. What is meant for a runner that is away waits in the daemon, and goes on when the runner connects. Runners connect again after
 the daemon restarts, so that is covered too. At its start it looks only at the runs that its events show
 as running, to see whether their processes still exist.
 
 ### A run is decided and recorded by its runner
-The runner keeps its run in a store of its own, one for each worker, open in one process at a time. The daemon
-never calls it. A wish (stop, post a turn) is an event in the worker's record; the runner follows the events of its own worker and turns each wish into a command to its run.
-What came of it the runner reports to the daemon as a fact, and it asks the daemon what it needs to know.
+The runner keeps its run in a store of its own, one for each worker, open in one process at a time. The run is an
+aggregate of the runner's, the worker one of the daemon's. Each side owns its events; neither reads the other's store nor follows the other's events.
+**A policy on each side carries what the other needs.** One in the daemon follows the worker and sends the run a command for each wish (stop, post a turn); one in the runner follows the run
+and sends the worker a fact for what happened, or a command where the daemon may refuse. A policy sees the event alone: it chooses which events matter and where they go, and decides nothing, so an event that is meant for a runner names its run.
 
-**In normal work events travel over the message bus and everything else is a call over gRPC**; inside one process both are function calls. Events go over gRPC only in exceptional cases, such as catching up on many of them after a break. This is angzarr's own split between processes,
-so ctxloom, though always embedded, uses the roads that angzarr's distributed form uses and tests. Sending wishes and reports as commands over NATS was the alternative, and
-was the design until 29 December 2026: a road that only ctxloom used. Following the events over angzarr's gRPC stream in normal work too, without NATS, was another: one program less, but again a road of
-ctxloom's own. Accepted: a second program runs beside the daemon. While NATS
-is away the agent works on and what it did is recorded and reported, but nothing new reaches it. The runner listens only for its own agent: its hooks, its asks for a permission, and its use of ctxloom's tools, which the runner passes on to the daemon. The daemon keeps a copy
+Both go over **one gRPC connection that the runner opened**; the daemon looks for no runner. No event costs a read over the network. While one side is away, what is meant for it waits at the other, and nothing is given up: the agent works on and what it did is recorded, but nothing new reaches it.
+A message bus between the two was the design until 29 December 2026: first for commands, then, for a few hours, for the worker's events, which each runner would have followed. It needed a second program beside the daemon, a lasting subscription for each run,
+and angzarr offers no following of a single stream over a bus. Accepted: ctxloom does not use the bus of angzarr's distributed form.
+The runner listens only for its own agent: its hooks, its asks for a permission, and its use of ctxloom's tools, which the runner passes on to the daemon. The daemon keeps a copy
 of each finished turn, and watching a run live shows what the runner sends over its own connection to the daemon, from a given place on `[inferred]`. If a runner dies with something unsent, the worker's
 next runner sends it, started for that alone if no new run is wanted. Keeping runs in the daemon was the alternative; the runner then had to be fed from another
 process's store.
@@ -386,7 +384,7 @@ has been agreed in detail, both exist.
 ### The Agent Client Protocol's words and shapes come first
 Where the Agent Client Protocol (ACP, agentclientprotocol.com) has a word or a message for something, ctxloom uses it. The
 protocol itself is spoken where ctxloom meets another program: the agents it runs that offer it, and later the editors
-that show its workers. ctxloom's own processes speak gRPC to each other, and the runners follow events over NATS. Speaking ACP between them too was the
+that show its workers. ctxloom's own processes speak gRPC to each other. Speaking ACP between them too was the
 alternative; it is made for driving an agent and not for keeping a record, and would need many additions.
 
 | ACP | In ctxloom |

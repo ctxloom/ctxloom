@@ -13,6 +13,7 @@ use local_serve::{Limits, LocalServer, ServerBuilder};
 use local_tls::CertNames;
 use runner_wire::DaemonAnswers;
 
+use crate::attach::Attached;
 use crate::error::RunnerDoorError;
 use crate::gate::RunVerifier;
 use crate::keys::RunKeys;
@@ -59,6 +60,7 @@ where
 pub struct RunnersDoor {
     server: LocalServer,
     cert: PublicCert,
+    attached: Attached,
 }
 
 /// Begins a door on a loopback port the system gives, with a certificate made now, answering ctxloom's questions by `daemon`.
@@ -69,6 +71,7 @@ pub async fn open(
     now: SystemTime,
     add: impl FnOnce(DoorBuilder) -> DoorBuilder,
 ) -> Result<RunnersDoor, RunnerDoorError> {
+    let attached = Attached::new();
     let loopback = IpAddr::V4(Ipv4Addr::LOCALHOST);
     let identity =
         local_tls::mint(&CertNames::dialing(loopback), now, CERT_LIFETIME).map_err(|e| {
@@ -79,7 +82,7 @@ pub async fn open(
     let cert = identity.public().clone();
     let server = LocalServer::builder(SocketAddr::new(loopback, 0), identity, RunVerifier(keys))
         .limits(Limits::default())
-        .add_service(questions(daemon));
+        .add_service(questions(daemon, attached.clone()));
     let built = add(DoorBuilder { server, cert });
     let cert = built.cert.clone();
     let server = built
@@ -89,13 +92,22 @@ pub async fn open(
         .map_err(|e| RunnerDoorError::CannotServe {
             ext_err_txt: e.to_string(),
         })?;
-    Ok(RunnersDoor { server, cert })
+    Ok(RunnersDoor {
+        server,
+        cert,
+        attached,
+    })
 }
 
 impl RunnersDoor {
     /// Where the door listens, `https://127.0.0.1:port`.
     pub fn endpoint(&self) -> String {
         format!("https://{}", self.server.local_addr())
+    }
+
+    /// The runners that are attached to this door, by worker.
+    pub fn attached(&self) -> &Attached {
+        &self.attached
     }
 
     /// The certificate that a runner trusts, and nothing else.

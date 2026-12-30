@@ -14,6 +14,15 @@ import "ctxloom/next/words/v1/words.proto";
 // calls a runner. The caller is the key's: the worker that a request names must be the one the key names.
 service RunnerDoor {
   rpc Ask(Request) returns (Answer);
+  // The one call by which the daemon reaches a runner: the runner opens it, and what runs over it is an ordinary HTTP/2 connection in
+  // which the RUNNER is the server. The daemon is its client; the bytes of each side travel as the chunks of the two streams.
+  // Which runner is the key's (the key is of one run, which names its worker), never anything the stream says.
+  rpc Attach(stream Chunk) returns (stream Chunk);
+}
+
+// A piece of the bytes of the HTTP/2 connection that an `Attach` carries, in the order they were written.
+message Chunk {
+  bytes data = 1;
 }
 
 message Request {

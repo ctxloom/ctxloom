@@ -4,6 +4,7 @@
 //! belongs to one run and names its worker ([`RunKeys`]); a runner hears and says only what belongs to that worker. ctxloom's questions
 //! ([`questions`]) and angzarr's served record ([`angzarr_services`]) stand behind the same judgement of who calls.
 
+mod attach;
 mod door;
 mod error;
 mod gate;
@@ -11,6 +12,7 @@ mod keys;
 mod records;
 mod service;
 
+pub use attach::Attached;
 pub use door::{angzarr_services, open, DoorBuilder, RunnersDoor, CERT_LIFETIME};
 pub use error::RunnerDoorError;
 pub use gate::{RunGate, RunVerifier};

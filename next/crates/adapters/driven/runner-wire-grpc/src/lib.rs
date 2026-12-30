@@ -10,6 +10,7 @@
 //! - **A call is bounded** by `within` (half a minute unless set), and says [`AskError::NoAnswer`] then; a late answer is dropped.
 //! - **The key is never shown**: not in an error, a log or a `Debug`.
 
+mod attach;
 mod link;
 mod reports;
 

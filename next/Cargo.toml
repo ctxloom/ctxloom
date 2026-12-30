@@ -114,6 +114,8 @@ tokio-stream = { version = "0.1", features = ["net"] }
 futures = "0.3"
 tonic = { version = "0.14", default-features = false, features = ["codegen"] }
 tonic-prost = "0.14"
+# Already in the lock (tonic's own): the one wrapper that lets a tokio byte stream be a connection of tonic's client (the attached runner's).
+hyper-util = { version = "0.1", default-features = false, features = ["tokio"] }
 tonic-health = "0.14"
 tonic-prost-build = { version = "0.14", default-features = false }
 prost = "0.14"

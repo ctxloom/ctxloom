@@ -15,12 +15,16 @@
 //! - *An unequal protocol* is refused by the daemon without being served ([`Refusal::ProtocolUnequal`]), and an answer
 //!   whose protocol is not the asker's is refused by the asker, so that neither side acts on words it may misread.
 
+#[cfg(feature = "carry")]
+mod carry;
 mod door_record;
 mod error;
 pub mod limits;
 mod refusal;
 mod side;
 
+#[cfg(feature = "carry")]
+pub use carry::{Carrying, CHUNK};
 pub use door_record::DoorRecord;
 pub use error::AskError;
 pub use refusal::{Advice, Refusal};

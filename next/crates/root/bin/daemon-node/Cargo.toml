@@ -10,7 +10,9 @@ publish.workspace = true
 [dependencies]
 alerts.workspace = true
 angzarr-bus-nats.workspace = true
+angzarr-coordinator.workspace = true
 angzarr-embedded.workspace = true
+angzarr-embedded-serve.workspace = true
 angzarr-embedded-host.workspace = true
 angzarr-scheduler.workspace = true
 angzarr-store-sqlite.workspace = true
@@ -23,6 +25,7 @@ worker-ports.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time"] }
 
 [dev-dependencies]
+angzarr-proto-status.workspace = true
 prost.workspace = true
 loadout.workspace = true
 angzarr-store-sqlite.workspace = true

@@ -321,10 +321,10 @@ async fn a_daemon_that_is_away_fails_a_call_as_one_that_did_not_arrive_and_is_fo
         .expect_err("nobody answers");
     assert!(away.contains("HANDLER_UNAVAILABLE"), "{away}");
     assert_eq!(count(&daemon.events().await, "RunnerConnected"), 0);
-    let before = std::fs::read(record_of(&dir)).expect("the record");
+    let before = fs().read(&record_of(&dir)).expect("the record");
     daemon.open_door().await;
     assert_ne!(
-        std::fs::read(record_of(&dir)).expect("the record"),
+        fs().read(&record_of(&dir)).expect("the record"),
         before,
         "another address"
     );

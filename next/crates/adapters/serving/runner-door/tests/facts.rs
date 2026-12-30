@@ -103,11 +103,9 @@ fn fact<M: angzarr_embedded::markup::DomainMessage>(
             provenance: Some(fact_page::Provenance::External(FactOrigin {
                 external_id: id.to_owned(),
                 description: "a test".to_owned(),
-                ..FactOrigin::default()
             })),
             ..FactPage::default()
         }),
-        ..ReferenceBook::default()
     }
 }
 
@@ -290,7 +288,6 @@ async fn a_command_is_refused_though_the_worker_is_its_own() {
             })),
             ..CommandPage::default()
         }),
-        ..CommandBook::default()
     };
     let mut client = CommandHandlerCoordinatorServiceClient::new(rig.channel.clone());
     let refused = client

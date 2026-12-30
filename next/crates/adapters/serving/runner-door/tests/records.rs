@@ -189,7 +189,7 @@ fn the_runs_that_hold_a_key_are_told_and_a_record_that_no_key_has_is_swept() {
     )
     .expect("written");
     keys.sweep_records();
-    assert!(!stale.exists());
+    assert!(!fs().exists(&stale).unwrap());
     assert!(record_of(&dir, "c-d.1").is_some());
 }
 
@@ -205,4 +205,104 @@ fn a_key_that_cannot_be_made_leaves_nothing_behind() {
     keys.opened("https://127.0.0.1:4433", cert()).expect("open");
     assert!(keys.ensure_key("a-b", "a-b.1").is_err());
     assert!(record_of(&dir, "a-b.1").is_none());
+}
+
+/// A kill between a record's staging and its rename leaves a file with a key in it, which no run's record is: it goes at the next start.
+#[test]
+fn a_staged_file_that_a_killed_daemon_left_is_removed_at_the_start() {
+    let dir = TestDir::new("keys-staged");
+    let fs = fs();
+    fs.create_dir_all(&dir.path().join("runners"), os::Mode::from_bits(0o700))
+        .expect("a dir");
+    let staged = dir.path().join("runners").join(".a-b.1.door.x1y2z3.tmp");
+    fs.write_atomic(
+        &staged,
+        b"a key",
+        file_system::Perms::Exact(os::Mode::PRIVATE_FILE),
+    )
+    .expect("written");
+    // A file of another name is not the door's, and stays.
+    let other = dir.path().join("runners").join("notes.txt");
+    fs.write_atomic(
+        &other,
+        b"mine",
+        file_system::Perms::Exact(os::Mode::PRIVATE_FILE),
+    )
+    .expect("written");
+    keys_in(&dir).restore();
+    assert!(
+        !fs.exists(&staged).unwrap(),
+        "the staged key is still there"
+    );
+    assert!(
+        fs.exists(&other).unwrap(),
+        "a file that is not the door's was removed"
+    );
+}
+
+/// One record that cannot be written does not keep the others from being written: each is tried, the failures are told, and the one that
+/// failed is written when the run's key is asked for again.
+#[test]
+fn a_record_that_cannot_be_written_does_not_stop_the_records_after_it() {
+    let dir = TestDir::new("keys-unwritable");
+    let keys = keys_in(&dir);
+    keys.ensure_key("a-b", "a-b.1").expect("made");
+    keys.ensure_key("c-d", "c-d.1").expect("made");
+    keys.ensure_key("e-f", "e-f.1").expect("made");
+    // A folder where the first record is to be, so that it cannot be written.
+    fs().create_dir_all(
+        &dir.path().join("runners").join("a-b.1.door"),
+        os::Mode::from_bits(0o700),
+    )
+    .expect("a folder");
+    let failed = keys
+        .opened("https://127.0.0.1:4433", cert())
+        .expect_err("one failed");
+    assert_eq!(failed.len(), 1, "{failed:?}");
+    assert!(record_of(&dir, "c-d.1").is_some() && record_of(&dir, "e-f.1").is_some());
+    // The obstacle is gone: the key is asked for again (as the start of its run does), and its record is written.
+    fs().remove_dir(&dir.path().join("runners").join("a-b.1.door"))
+        .expect("removed");
+    keys.ensure_key("a-b", "a-b.1").expect("again");
+    assert!(record_of(&dir, "a-b.1").is_some());
+}
+
+/// A record that says another address than the door's is written again when the key is asked for again.
+#[test]
+fn a_record_that_names_an_old_address_is_written_again_when_its_key_is_asked_for() {
+    let dir = TestDir::new("keys-stale");
+    let keys = keys_in(&dir);
+    keys.opened("https://127.0.0.1:4433", cert()).expect("open");
+    keys.ensure_key("a-b", "a-b.1").expect("made");
+    let key = record_of(&dir, "a-b.1").expect("a record").key;
+    let new = keys_in(&dir);
+    new.restore();
+    new.opened("https://127.0.0.1:5544", cert()).expect("open");
+    // Put the old record back, as a write that failed leaves it.
+    fs().write_atomic(
+        &dir.path().join("runners").join("a-b.1.door"),
+        &keys_old(&dir),
+        file_system::Perms::Exact(os::Mode::PRIVATE_FILE),
+    )
+    .expect("a stale record");
+    new.ensure_key("a-b", "a-b.1").expect("again");
+    let record = record_of(&dir, "a-b.1").expect("a record");
+    assert_eq!(record.endpoint, "https://127.0.0.1:5544");
+    assert_eq!(
+        record.key, key,
+        "the run's key is the one in memory, not the one that was in the stale file"
+    );
+}
+
+fn keys_old(_: &TestDir) -> Vec<u8> {
+    DoorRecord {
+        worker: "a-b".into(),
+        run: "a-b.1".into(),
+        endpoint: "https://127.0.0.1:4433".into(),
+        cert: cert(),
+        key: bearer_token::Token::from_bytes([9; 32]),
+        pid: 1,
+    }
+    .encode()
+    .expect("encoded")
 }

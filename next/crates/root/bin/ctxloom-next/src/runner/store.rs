@@ -5,7 +5,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use angzarr_bus_nats::{CommandReceiver, CommandSender};
+use angzarr_bus_nats::CommandReceiver;
 use angzarr_embedded::angzarr_bus::{Backoff, Stop};
 use angzarr_embedded::angzarr_proto_transport_distributed::v1::{
     Accepted, AcceptedSync, CommandResult, CommandSyncResult, HandleSyncRequest, RecordSyncRequest,
@@ -127,10 +127,11 @@ pub fn held_retry() -> Backoff {
 }
 
 /// What a run's App is made of.
-pub struct Parts<'a> {
+pub struct Parts {
     /// The pauses before a held event is sent again: [`held_retry`].
     pub held_retry: Backoff,
-    pub nats: &'a async_nats::Client,
+    /// The worker's coordinator, which is the daemon's: reached over the runners' door by the record of this run.
+    pub reports: runner_wire_grpc::GrpcReports,
     pub names: Arc<Names>,
     /// The reactors act in this run only.
     pub handling: Option<Arc<Handling>>,
@@ -148,17 +149,12 @@ pub fn stderr_alert() -> Arc<dyn Fn(&str) + Send + Sync> {
     clippy::disallowed_methods,
     reason = "the runner is the one writer of its run's own store"
 )]
-pub async fn open(
-    worker: &WorkerName,
-    file: &Path,
-    parts: &Parts<'_>,
-) -> Result<Arc<Shop>, Failure> {
+pub async fn open(worker: &WorkerName, file: &Path, parts: &Parts) -> Result<Arc<Shop>, Failure> {
     let store = Arc::new(SqliteStore::over(
         connect::to_write(file, &connect::Settings::default())
             .await
             .map_err(|e| cannot_open(worker, file, "the run's store", e))?,
     ));
-    let time = Arc::new(TokioTime::new());
     let mut registry = Registry::new();
     run::register_run(&mut registry, DefaultRun::default).map_err(|e| failed("the run", e))?;
     runner_app::register_to_worker(
@@ -206,9 +202,11 @@ pub async fn open(
         )
         .map_err(fail)?;
     }
-    let sender = CommandSender::new(parts.nats.clone(), time.clone());
     registry
-        .remote("worker", Remote::new(sender).limit(WORKER_WITHIN))
+        .remote(
+            "worker",
+            Remote::new(parts.reports.clone()).limit(WORKER_WITHIN),
+        )
         .map_err(|e| failed("the worker", e))?;
     let alert = Arc::clone(&parts.alert);
     let app = App::builder(store, registry, TokioTime::new())

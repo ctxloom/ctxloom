@@ -19,7 +19,7 @@ use angzarr_embedded::angzarr_proto_transport_distributed::BearerInterceptor;
 use angzarr_embedded::v1::{CommandBook, ReferenceBook};
 use angzarr_embedded::{BoxFuture, CodedError, CommandHandlerCoordinatorService, Deadline};
 use angzarr_embedded_host::{RemoteCoordinator, TokioTime};
-use angzarr_proto_status::call::unavailable;
+use angzarr_proto_status::call::{unavailable, TRANSPORT};
 use file_system::Fs;
 use runner_wire::MAX_MESSAGE;
 
@@ -54,7 +54,9 @@ impl GrpcReports {
         >,
         CodedError,
     > {
-        let away = |why: &str| unavailable(WORKER, why);
+        // The cause is the transport's: a target that could not be reached is held and tried again (no dead letter); any other cause of
+        // the same reason is a failure of the event that was given to it.
+        let away = |_why: &str| unavailable(WORKER, TRANSPORT);
         let (channel, key) = self
             .link
             .channel()
@@ -79,7 +81,7 @@ impl GrpcReports {
                     == angzarr_embedded::angzarr_proto::google::rpc::Code::Unauthenticated =>
             {
                 self.link.forget();
-                Err(unavailable(WORKER, "the door refused the run's key"))
+                Err(unavailable(WORKER, TRANSPORT))
             }
             Err(error) if angzarr_embedded_host::is_retryable(&error) => {
                 self.link.forget();

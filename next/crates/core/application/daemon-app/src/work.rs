@@ -53,6 +53,8 @@ pub struct Work {
     /// One gate for each worker that has children: a child's start holds it for reading, a close of the worker for writing. In memory
     /// only, which is allowed: see `closing`.
     families: Arc<Mutex<std::collections::BTreeMap<String, Arc<tokio::sync::RwLock<()>>>>>,
+    /// One lock for each call that is being answered: a call that is asked twice at the same moment is answered by one at a time.
+    calls: Arc<Mutex<std::collections::BTreeMap<String, std::sync::Weak<tokio::sync::Mutex<()>>>>>,
     /// The tries of a title that this process asked for.
     titles: Arc<Mutex<BTreeSet<(String, u32, u32)>>>,
     /// What the runners told of the turns that run, which watchers are shown.
@@ -84,9 +86,28 @@ impl Work {
             ended: Arc::new(tokio::sync::watch::channel(0).0),
             watched: Arc::default(),
             families: Arc::default(),
+            calls: Arc::default(),
             titles: Arc::default(),
             texts: Arc::default(),
         }
+    }
+
+    /// Holds the one answer of `call` at a time. A repeat that comes while the first is still at work waits for it, and then finds what the
+    /// record says of it. The lock is in memory only: what survives a restart is the record, which every answer reads first.
+    pub async fn one_at_a_time(&self, call: &str) -> tokio::sync::OwnedMutexGuard<()> {
+        let lock = {
+            let mut calls = self.calls.lock().unwrap_or_else(PoisonError::into_inner);
+            calls.retain(|_, lock| lock.strong_count() > 0);
+            match calls.get(call).and_then(std::sync::Weak::upgrade) {
+                Some(lock) => lock,
+                None => {
+                    let lock = Arc::new(tokio::sync::Mutex::new(()));
+                    calls.insert(call.to_owned(), Arc::downgrade(&lock));
+                    lock
+                }
+            }
+        };
+        lock.lock_owned().await
     }
 
     /// The gate of a worker's family: see `closing`.

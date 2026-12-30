@@ -4,6 +4,7 @@ use std::sync::Mutex;
 
 use door_proto::person::v1 as wire;
 use door_proto::sessiondoor::v1 as sessions;
+use door_proto::workerdoor::v1 as workers;
 use futures::future::BoxFuture;
 
 use crate::desk::{Desk, SessionDesk};
@@ -20,6 +21,8 @@ pub struct Script {
     /// The row of a session whose start was refused, once the daemon says so; none while it does not.
     pub refused_row: Mutex<Option<sessions::SessionRow>>,
     pub resume: Mutex<Option<wire::resume_worker_answer::Answer>>,
+    /// What running a worker of the new core is answered: started, by default.
+    pub own: Mutex<Option<workers::worker_answer::Answer>>,
     pub shown: Mutex<Option<wire::show_worker_answer::Shown>>,
     pub turns: Mutex<Vec<wire::Turn>>,
     /// The transcript is answered as not whole.
@@ -483,6 +486,30 @@ impl Script {
 }
 
 impl SessionDesk for Script {
+    fn door_run(
+        &self,
+        request: workers::RunWorkerRequest,
+    ) -> BoxFuture<'_, Result<workers::WorkerAnswer, CliError>> {
+        self.note(format!(
+            "run_worker id={} role={} title={} dir={}",
+            request.call_id, request.role, request.title, request.directory
+        ));
+        let answer = self.own.lock().unwrap().clone().unwrap_or_else(|| {
+            workers::worker_answer::Answer::Done(workers::Done {
+                worker: "amber-quiet-heron".to_owned(),
+                session: "amber-quiet-heron.1".to_owned(),
+                run: "amber-quiet-heron.1.1".to_owned(),
+                record: "/data/runners/amber-quiet-heron.1.1.door".to_owned(),
+                ..workers::Done::default()
+            })
+        });
+        Box::pin(async move {
+            Ok(workers::WorkerAnswer {
+                answer: Some(answer),
+            })
+        })
+    }
+
     fn open_session(
         &self,
         request: sessions::OpenSessionRequest,

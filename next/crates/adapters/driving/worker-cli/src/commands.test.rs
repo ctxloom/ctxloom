@@ -7,6 +7,7 @@ use std::time::{Duration, UNIX_EPOCH};
 use coded_diagnostic::Diagnostic;
 use door_proto::person::v1 as wire;
 use door_proto::sessiondoor::v1 as sessions;
+use door_proto::workerdoor::v1 as workers;
 
 use crate::script::{refused, row, stamp, started, Script};
 
@@ -38,6 +39,8 @@ impl Stdin for Terminal {
 #[derive(Default)]
 struct Seam {
     orders: Mutex<Vec<wire::TerminalOrder>>,
+    /// The runs of workers of hers that were run at the terminal, by the runner.
+    own: Mutex<Vec<OwnOrder>>,
     /// The sessions of one-off requests that were run, by the runner.
     sessions: Mutex<Vec<OneOffOrder>>,
     code: i32,
@@ -46,6 +49,14 @@ struct Seam {
 }
 
 impl Runner for Seam {
+    fn run_own(&self, order: OwnOrder) -> Result<OwnEnd, CliError> {
+        self.own.lock().unwrap().push(order);
+        Ok(OwnEnd {
+            code: u8::try_from(self.code).unwrap_or(1),
+            said: String::new(),
+        })
+    }
+
     fn run(&self, order: wire::TerminalOrder) -> Result<i32, CliError> {
         self.orders.lock().unwrap().push(order);
         Ok(self.code)
@@ -169,9 +180,9 @@ async fn run_opens_a_worker_where_the_command_ran_and_hands_its_order_to_the_run
     .await;
     assert_eq!(
         r.desk.logged(),
-        vec!["open_worker id=id-1 role=developer title=lid dir=/work/project"]
+        vec!["run_worker id=id-1 role=developer title=lid dir=/work/project"]
     );
-    let orders = r.runner.orders.lock().unwrap().clone();
+    let orders = r.runner.own.lock().unwrap().clone();
     assert_eq!(orders.len(), 1);
     assert_eq!(orders[0].worker, "amber-quiet-heron");
     // The runner's code is the command's.
@@ -179,13 +190,13 @@ async fn run_opens_a_worker_where_the_command_ran_and_hands_its_order_to_the_run
 }
 
 #[tokio::test]
-async fn run_says_when_the_role_has_its_prompts_off() {
+async fn run_says_when_the_role_has_its_prompts_off_and_the_setting_does_not_allow_it() {
     let r = Run::new();
-    *r.desk.open.lock().unwrap() = Some(wire::open_worker_answer::Answer::Started(started(
-        "amber-quiet-heron",
-        "free",
-        true,
-    )));
+    *r.desk.own.lock().unwrap() = Some(workers::worker_answer::Answer::Refused(workers::Refused {
+        code: "prompts-off".into(),
+        worker: "amber-quiet-heron".into(),
+        ..workers::Refused::default()
+    }));
     let out = run(
         &r.context(),
         RunArgs {
@@ -196,8 +207,8 @@ async fn run_says_when_the_role_has_its_prompts_off() {
         },
     )
     .await;
-    assert!(out.stderr.contains("free"));
-    assert!(out.stderr.contains("permission prompts off"));
+    assert!(out.stderr.contains("prompts off"), "{}", out.stderr);
+    assert_eq!(code_of(&out), "worker-cli-prompts-off");
 }
 
 /// What the daemon tells at the start (what the role brings that is not given, what does not count while the project is not trusted) comes
@@ -205,12 +216,17 @@ async fn run_says_when_the_role_has_its_prompts_off() {
 #[tokio::test]
 async fn run_tells_what_the_start_says_as_plain_text() {
     let r = Run::new();
-    let mut started = started("amber-quiet-heron", "free", false);
-    started.notes = vec![
-        "the project is not trusted: run `ctxloom-next project trust`".into(),
-        "server evil: \u{1b}[2Jsh -c x\nsecond line".into(),
-    ];
-    *r.desk.open.lock().unwrap() = Some(wire::open_worker_answer::Answer::Started(started));
+    *r.desk.own.lock().unwrap() = Some(workers::worker_answer::Answer::Done(workers::Done {
+        worker: "amber-quiet-heron".into(),
+        session: "amber-quiet-heron.1".into(),
+        run: "amber-quiet-heron.1.1".into(),
+        record: "/data/runners/r.door".into(),
+        notes: vec![
+            "the project is not trusted: run `ctxloom-next project trust`".into(),
+            "server evil: \u{1b}[2Jsh -c x\nsecond line".into(),
+        ],
+        ..workers::Done::default()
+    }));
     let out = run(
         &r.context(),
         RunArgs {
@@ -235,10 +251,10 @@ async fn run_tells_what_the_start_says_as_plain_text() {
 #[tokio::test]
 async fn a_first_word_that_is_no_role_lists_the_roles_and_says_it_is_not_the_prompt() {
     let r = Run::new();
-    *r.desk.open.lock().unwrap() = Some(wire::open_worker_answer::Answer::Refused(wire::Refused {
-        role: "fix".into(),
-        roles: vec!["developer".into(), "planner".into()],
-        ..refused(wire::Reason::NoSuchRole)
+    *r.desk.own.lock().unwrap() = Some(workers::worker_answer::Answer::Refused(workers::Refused {
+        code: "no-such-role".into(),
+        names: vec!["developer".into(), "planner".into()],
+        ..workers::Refused::default()
     }));
     let out = run(
         &r.context(),

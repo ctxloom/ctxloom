@@ -89,10 +89,14 @@ async fn core(dir: &TestDir, role_there: bool) -> NewCore {
 }
 
 fn open() -> WorkerCall {
+    open_in("/work".into())
+}
+
+fn open_in(directory: std::path::PathBuf) -> WorkerCall {
     WorkerCall::Open {
         role: "default".into(),
         title: "docs".into(),
-        directory: "/work".into(),
+        directory,
         may_miss: false,
     }
 }
@@ -137,7 +141,7 @@ async fn a_resume_starts_her_worker_and_a_message_to_it_waits_until_one() {
     let core = core(&dir, true).await;
     let keeper = core.worker_keeper();
     let worker = keeper
-        .call(CallId::from("call-1"), open())
+        .call(CallId::from("call-1"), open_in(std::env::temp_dir()))
         .await
         .expect("opened")
         .worker;

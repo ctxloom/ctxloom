@@ -862,8 +862,9 @@ async fn worker_inner(ctx: &Context<'_>, command: WorkerCommand) -> Result<Outco
                 .list_workers(wire::ListWorkersRequest {})
                 .await?
                 .workers;
-            rows.extend(new_lines(ctx).await?.iter().map(row_of_line));
-            rows.sort_by(|a, b| a.name.cmp(&b.name));
+            let mut new = new_lines(ctx).await?;
+            new.sort_by(|a, b| a.name.cmp(&b.name));
+            rows.extend(new.iter().map(row_of_line));
             Ok(Outcome::done(render::worker_list(
                 &rows, ctx.now, ctx.zone, ctx.json,
             )))

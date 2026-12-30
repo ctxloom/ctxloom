@@ -105,10 +105,13 @@ fn aggregate_of(
     }
 }
 
+/// The generated descriptors of a crate: each component's name and its encoded `ComponentDescriptor`.
+type Descriptors = &'static [(&'static str, &'static [u8])];
+
 /// Every crate of the workspace that declares a component, by its cargo name. A crate with protos that is not here is found by
 /// `crates_with_components`, which a test holds this list to.
 pub fn linked() -> Result<Model, String> {
-    let sets: [(&str, &[(&str, &[u8])]); 9] = [
+    let sets: [(&str, Descriptors); 9] = [
         ("daemon-app", daemon_app::descriptors::DESCRIPTORS),
         ("library-changes", library_changes::descriptors::DESCRIPTORS),
         ("pin-proof", pin_proof::descriptors::DESCRIPTORS),

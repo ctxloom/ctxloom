@@ -9,12 +9,6 @@ use next_gates::model::LINKED;
 use next_gates::parts;
 use next_gates::tree;
 
-fn pages(list: &[(&str, &str)]) -> BTreeMap<String, String> {
-    list.iter()
-        .map(|(part, text)| ((*part).to_owned(), (*text).to_owned()))
-        .collect()
-}
-
 fn names(list: &[&str]) -> Vec<String> {
     list.iter().map(|name| (*name).to_owned()).collect()
 }

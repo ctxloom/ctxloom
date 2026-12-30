@@ -60,11 +60,11 @@ A name that one can write to, and what outlives every conversation: its role, it
 |---|---|---|---|---|
 | **OpenWorker** | the person's door; another worker (policy) | name, kind, role, orchestrator and whether that one's agent is in a container, project, title, the first message; the directory, or that a worktree is wanted and from which commit; whether it may start without what is missing; whether the role exists, looked up at the door | WorkerOpened, MessageAccepted?, then WorktreeWanted or SessionWanted | NameTaken, BadName, NoSuchRole |
 | **SendToWorker** | the person's door; another worker (policy) | id, text, urgency, who sends | MessageAccepted; if it wakes: MessagesPassedOn?, WorktreeWanted? | NoSuchWorker `[inferred]`, if it was never opened; IsClosed, IsClosing |
-| **StopWorker** | the person's door; its orchestrator's agent, by a tool | who asks, until when it may take | WorkerStopped; an open question for the host is over with it | NotYourChild, IsClosed |
-| **ResumeWorker** | the person's door; an orchestrator wakes its child with a message | whether it may start without what is missing | WorkerResumed, MessagesPassedOn?, WorktreeWanted? | StoreIsDamaged, IsClosed, IsClosing |
-| **ClearWorker** | the person's door; its orchestrator's agent, by a tool | who asks | ClearAsked | NotYourChild, NotClearable, IsClosed |
+| **StopWorker** | the person's door; its orchestrator's agent, by a tool | who asks, until when it may take | WorkerStopped; an open question for the host is over with it | NoSuchWorker `[inferred]`, NotYourChild, IsClosed |
+| **ResumeWorker** | the person's door; an orchestrator wakes its child with a message | whether it may start without what is missing | WorkerResumed, MessagesPassedOn?, WorktreeWanted? | NoSuchWorker `[inferred]`, StoreIsDamaged, IsClosed, IsClosing |
+| **ClearWorker** | the person's door; its orchestrator's agent, by a tool | who asks | ClearAsked | NoSuchWorker `[inferred]`, NotYourChild, NotClearable, IsClosed |
 | **CloseWorker** | the person's door; its orchestrator's agent, by a tool; its closing orchestrator (policy) | who asks, with its children or not, until when it may take | CloseAsked, then what CloseAsked waits for has come: SessionEndWanted or WorkerClosed | NoSuchWorker `[inferred]`, NotYourChild, OpenChildren (their names), IsClosed |
-| **SetStoreAside** | the person's door | | StoreAsideWanted | StoreIsNotDamaged |
+| **SetStoreAside** | the person's door | | StoreAsideWanted | NoSuchWorker `[inferred]`, StoreIsNotDamaged, IsClosed |
 | **SendMessage** | its own agent's tool, by its run (policy) | to whom, id, text, urgency | MessageSent; if that one is not within reach: MessageAccepted from ctxloom, which names whom it can write to `[inferred]` | IsClosed |
 | **OpenChild** | its own agent's tool | role, message, title, from which commit, "same directory", whether it may start without what is missing; the name is made at the door. Kind, orchestrator, project and directory come from this worker, not from the agent | ChildWanted | NoSuchRole, IsClosing |
 | **AskPerson** | its own agent's tool | a question about the work with its choices; or a change to a protected file: which, the id of its present text, the new text, the reason | PersonAsked | NotInItsWorktree `[inferred]`, for a file elsewhere; NotFromAChild, for one that has no children |
@@ -77,7 +77,7 @@ An agent stops, clears and closes its child by asking the child, which knows its
 | **RecordWorktreeMade** | reactor `worker-files` | directory, branch, what was left out | WorktreeMade; with it, in the same step, SessionWanted, which sleeps if the worker was stopped meanwhile; or WorkerClosed if it is closing |
 | **RecordWorktreeRefused** | reactor `worker-files` | why | WorktreeRefused; or WorkerClosed if it is closing |
 | **RecordWorktreeEnded** | reactor `worker-files` | removed, already gone, kept or failed; what keeps it | WorktreeEnded |
-| **RecordStoreSetAside** | reactor `worker-files` | where it lies now | StoreSetAside, MessagesPassedOn? |
+| **RecordStoreSetAside** | reactor `worker-files` | which file, where it lies now; or why it could not be moved | StoreSetAside, MessagesPassedOn?; if it could not be moved, StoreDamaged with that reason, and the person can ask again `[inferred]` |
 | **RecordWorkerSetUp** | session (policy), at each start | run, program, model, effort, permissions, which of them a project gave, where it runs | WorkerSetUp, MessagesPassedOn?: the first time; when it runs somewhere else; when the person switched the model; when it takes a reason to rest off. Else nothing |
 | **RecordStartRefused** | session (policy) | run, why, what to do, what a yes would allow | PersonAsked, if a yes would allow it, unless that question is open; else WorkerHalted |
 | **RecordSessionGivenUp** | session (policy) | run, since when, tries, the cause; or that a run could not be settled, and where its agent runs | WorkerHalted |
@@ -86,7 +86,7 @@ An agent stops, clears and closes its child by asking the child, which knows its
 | **RecordMessageTurnedDown** | the policy whose message the session refused as too much | the message, why | MessageTurnedDown |
 | **RecordStoreDamaged** | session (policy) | run, what cannot be read | StoreDamaged; nothing if it is known to be damaged |
 | **RecordPersonAnswered** | the person's door, from what the inbox shows | which question, the answer, who | PersonAnswered; with it for the host and yes: MessagesPassedOn?; for the host and no: WorkerHalted; for a question: MessageAccepted. Nothing if it is answered or over |
-| **RecordChangeMade** | reactor `worker-files` | which question; written, or not since the file had changed | MessageAccepted, from ctxloom: its agent is told |
+| **RecordChangeMade** | reactor `worker-files` | which question; written, or not since the file had changed, or why it could not be written | MessageAccepted, from ctxloom: its agent is told |
 | **RecordEntryDismissed** | the person's door, from what the inbox shows | which entry | EntryDismissed, also after the close |
 | **RecordChildNotOpened** | the policy whose OpenWorker was refused | child, why | ChildNotOpened, MessageAccepted: its agent is told |
 | **RecordChildClosed** | the child's worker (policy) | child | ChildClosed; the last one of a close: SessionEndWanted or WorkerClosed |
@@ -109,7 +109,7 @@ An agent stops, clears and closes its child by asking the child, which knows its
 | **WorkerSetUp** | run, program, model, effort, permissions; which of them a project gave; where it runs | keeps the four of the first start for every later session, and a model that the person chose instead; where it runs; takes off "given up", "refused" and the question for the host | |
 | **WorkerHalted** | why: refused, with what to do; or kept crashing, with since when and how many tries; or where an old agent still runs; for the policy: name, orchestrator | waits, for that reason; if an old agent still runs, the present session counts again, and no next one is awaited | its orchestrator |
 | **StoreDamaged** | run, what cannot be read; for the policy: name, orchestrator | misses a readable store | its orchestrator |
-| **StoreAsideWanted** | name | | `worker-files` |
+| **StoreAsideWanted** | name; for the reactor: the session and the file that cannot be read, as StoreDamaged said `[inferred]` | | `worker-files` |
 | **StoreSetAside** | where it lies; for the policy: session, name, orchestrator, and whether it still waits | has a store again | session, unless it waits; its orchestrator: something may be missing |
 | **PersonAsked** | what for: the host for this worker, a question, a change; the text, the choices, until when, which only the question for the host has: a question or a change stays open `[inferred]`; for a change all that AskPerson says; for the policy, for the host: name, orchestrator | an open question, with the change that is asked for; for the host: rests while it is open, and no message starts it | alarm `person`; its orchestrator, for the host |
 | **PersonAnswered** | which, the answer, who; for policy and reactor: for a yes for the host the session, and whether something else still holds it, for a yes to a change the directory, file, old id and new text | takes it off; keeps a yes for the host until a stop | session; `worker-files`, for a change |
@@ -166,6 +166,7 @@ Each row is a policy of the daemon that follows `worker`. It sees the event alon
 | | WorktreeEnded; WorkerClosed without a directory of its own | fact RecordChildClosed, and RecordNews if the directory stays | the orchestrator | |
 | | MessageTurnedDown; WorkerClosed, for messages nobody took | fact RecordNews | the sender | |
 | | CloseFailed, CloseDelayed, asked by another worker | fact RecordNews | who asked | |
+| `Alarms` | PersonAsked, CloseAsked, SessionEndWanted, CloseDelayed, and what ends them | sets or cancels an alarm of angzarr's | worker | |
 
 Both stay inside the daemon; `Alarms` sets the alarms of PersonAsked, CloseAsked, SessionEndWanted and CloseDelayed, and cancels them. The flows across all domains stand in Sessions, "How it flows". A close with children is a matter of several workers, and the worker that is closing joins it: it records whom it waits for and goes on when the last has reported.
 

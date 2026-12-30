@@ -215,7 +215,7 @@ prove nothing about that refusal. A name that changes where it points, and a cha
 - **Never reached:** the machine, every private network, other runs and their proxies. A closed network still has an address of the runtime's own on it, and what
   listens beside that could be reached; so ctxloom has the runtime leave that address out, and turns IPv6 off in both containers.
 - **Public addresses of the machine itself** look like any site. ctxloom reads them from the machine's network cards at each start and has the proxy refuse
-  them; when they change during a run, the proxy is started anew with the new list `[inferred]`. That of a router is not on the machine; the user can name it in their settings
+  them; when they change during a run, the proxy is started anew with the new list, and the run goes on. That of a router is not on the machine; the user can name it in their settings
   `[inferred]`. A company's network that uses public addresses, such as one behind a VPN, looks like any site too, and is named in the same place `[inferred]`. Sites that have only
   IPv6 are not reached.
 - **A list of sites**, for a project or a role, only in the user's own settings. Without one the whole internet is open. When a project and a role both have a list, a
@@ -324,6 +324,7 @@ tried `[inferred]`, and so is every runtime that is not supported; the refusal s
 | How an added directory is mounted | Read-only, unless its entry says otherwise | Writable | The safe one is what one gets by saying nothing |
 | What of the network an agent in a container reaches | The internet, or a list of sites for a project or a role from the user's own settings; never the machine or a private network | The local network as well; closed, with a list for everybody | The programs need the internet, and hardly ever the local network, where other machines trust their neighbours. Accepted: it can send out what it can read, its token included; a server in the local network is not reached |
 | How an agent in a container reaches the internet | Through a proxy in a container of its own, on a closed network made for the run | No network, and a socket file to a proxy on the machine; the runtime's own network with rules; a filter that ctxloom writes | It holds on docker and podman alike, with what they bring, and if the proxy fails nothing is reached. Accepted: programs that know no proxy have no network; a start takes about a second more |
+| What follows for a run when the machine gets another public address | Only the proxy is started anew, with the new list. What the agent's program does when the network beneath it changes is not ctxloom's concern | The run ends and goes on | Nothing has to be known of any program. Accepted: open connections break, and the agent adapts or fails |
 | Which proxy | smokescreen, with strict settings and nothing of ctxloom's around it. It is a setting of the user's own; an adapter for each | iron-proxy, the likely second one: it keeps the login outside the agent's container and logs each request, but it opens the encrypted traffic and so holds the login itself; one written by ctxloom | It is enough for the wall, and leaves encrypted traffic closed. Accepted: the gaps named under "The proxy", and that the token is inside |
 | Which file of smokescreen | The makers' released version 1.0.1, fixed by checksum, its origin verified, and compared once with a build of the source that was read, for each kind of processor | A build of ctxloom's own, in a repository of its own | The two are equal byte for byte on amd64, and nothing has to be kept up. Accepted: a mended version is waited for |
 | Where the daemon and the runner are | On the machine, always, also for an orchestrator in a container; the runner is reached by a socket file mounted into the agent's container | In the container; through the proxy, with an exception for the machine | Nothing on the agent's network leads to them, and the proxy needs no exception |
@@ -337,8 +338,6 @@ tried `[inferred]`, and so is every runtime that is not supported; the refusal s
   asked before it is taken out.
 - **Are containers refused when `ctxloom container check` can prove nothing**, for example without a network? The check is a command, and a start makes its own few attempts. The plan and ISO-WALL-003 say yes. Recommended: no; the
   check says that it proves nothing, and the start goes by its own attempts. Refusing needs the last check to be remembered, and a machine without a network could then not use a local model.
-- **What follows when the machine gets another public address during a run?** Written here is that the proxy is started anew, which breaks open connections. Recommended: the run ends as when
-  its proxy ends, and goes on with the new list; one way for both, and it is rare.
 
 To be tried before it is built: whether each agent's program starts with all protected files and stand-ins read-only, opencode at a terminal too, and works for hours
 through the proxy with a real login.

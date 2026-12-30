@@ -49,6 +49,22 @@ struct Files {
     unsaved: bool,
 }
 
+/// What the runner that settles a lost run does, as `runner-processes` starts it.
+#[derive(Clone, Copy, Default, PartialEq)]
+enum Settler {
+    /// Nothing: the scenario says what the runners tell.
+    #[default]
+    Manual,
+    /// It ends the old agent and records the end of the run.
+    Succeeds,
+    /// It is lost itself, as the first runner was.
+    Lost,
+    /// It cannot end the old agent, which still runs.
+    CannotEnd,
+    /// It hangs: it is there, and tells nothing, till it is ended.
+    Hangs,
+}
+
 /// What a model says when it is asked for a title.
 #[derive(Clone, Default)]
 enum ModelSays {
@@ -81,6 +97,8 @@ struct World {
     now: i64,
     /// What `worker-files` finds outside.
     files: Files,
+    /// What a runner that settles a lost run does.
+    settler: Settler,
     /// The run store cannot be read: a runner that is started finds it so and ends its run, till `worker-files` has set it aside.
     store_broken: bool,
     /// What the program and the model do about titles.
@@ -104,6 +122,7 @@ impl World {
             now: 1000,
             files: Files::default(),
             kids_end: BTreeSet::new(),
+            settler: Settler::Manual,
             store_broken: false,
             titles: Titles::default(),
             told: BTreeSet::new(),
@@ -572,6 +591,29 @@ fn route_session(n: u32, e: &s::SessionEvent, rec: i64) -> Vec<Msg> {
             );
             world.do_session(n, events)
         })],
+        // The reactor `runner-processes`: it starts a runner that settles, and ends one that hangs.
+        E::RunnerLost(l) => {
+            let run = l.run.clone();
+            vec![m(&q("runner-processes"), move |world| {
+                match world.settler {
+                    Settler::Succeeds => killed_in_settling(&run),
+                    Settler::Lost => vec![runner_gone(&run)],
+                    Settler::CannotEnd => vec![cannot_end(&run)],
+                    Settler::Hangs | Settler::Manual => Vec::new(),
+                }
+            })]
+        }
+        E::RunnerEndWanted(e) => {
+            let run = e.run.clone();
+            vec![m(&q("runner-processes"), move |world| {
+                // A process that is ended leaves its lock free: the daemon's look finds it so.
+                if world.settler == Settler::Hangs {
+                    vec![runner_gone(&run)]
+                } else {
+                    Vec::new()
+                }
+            })]
+        }
         // The reactor `titles`: the call is on record before the model is asked, and a call that is on record is not made again.
         E::TitleWanted(_) => vec![m(&q("titles"), move |world| {
             let until = at(world.now + 90);
@@ -2864,6 +2906,273 @@ fn a_repair_starts_the_session_that_waited_even_if_the_worker_kept_no_message() 
             ]),
         ],
         check: store_repaired_by_itself,
+    }
+    .play(WALKS);
+}
+
+// ======== A run that cannot be settled
+
+/// The daemon looks at the lock of a runner and finds it free.
+fn runner_gone(run: &str) -> Msg {
+    let run = run.to_owned();
+    se(
+        &format!("daemon-looks:{run}"),
+        session_of_run(&run),
+        move |d, now| d.runner_gone(&s::RecordRunnerGone { run: run.clone() }, now),
+    )
+}
+
+/// The runner that settles cannot end the old agent, and says where it runs.
+fn cannot_end(run: &str) -> Msg {
+    let run = run.to_owned();
+    se(
+        &format!("runner-settles:{run}"),
+        session_of_run(&run),
+        move |d, _| {
+            d.not_settled(&s::RecordNotSettled {
+                run: run.clone(),
+                r#where: "pid 77".into(),
+            })
+        },
+    )
+}
+
+fn settler_is(settler: Settler) -> Msg {
+    m("outside", move |world| {
+        world.settler = settler;
+        Vec::new()
+    })
+}
+
+impl World {
+    fn session_has(&self, n: u32, f: impl Fn(&s::SessionEvent) -> bool) -> bool {
+        self.count_s(n, f) > 0
+    }
+}
+
+/// A run whose runners are lost one after the other is given up at the third, and then it is not started again behind the back of an
+/// agent that may still run; the next message settles it, and only then does a new run begin.
+fn settled_in_the_end(world: &World, tag: &str) {
+    assert_eq!(
+        world.count_s(1, |e| matches!(e, s::SessionEvent::SessionGivenUp(g) if g.why == s::GiveUpWhy::RunnerKeptVanishing)),
+        1,
+        "{tag}: given up once\n{}",
+        dump(world)
+    );
+    let ended = world.s.get(&1).and_then(|v| {
+        v.iter()
+            .position(|e| matches!(e, s::SessionEvent::RunEnded(_)))
+    });
+    let restarted = world.s.get(&1).and_then(|v| {
+        v.iter()
+            .rposition(|e| matches!(e, s::SessionEvent::StartWanted(_)))
+    });
+    assert!(
+        ended.is_some() && ended < restarted,
+        "{tag}: nothing starts before the old run has ended\n{}",
+        dump(world)
+    );
+    let se = world.session();
+    assert_eq!(se.run(), run_name(1, 2), "{tag}\n{}", dump(world));
+    assert_eq!(se.phase_name(), "running", "{tag}\n{}", dump(world));
+    assert!(se.owed().is_empty(), "{tag}\n{}", dump(world));
+    assert!(world.run_of(&run_name(1, 1)).is_over(), "{tag}");
+    assert!(!world.run_of(&run_name(1, 2)).is_over(), "{tag}");
+    assert!(
+        !world.worker().rests(),
+        "{tag}: a message woke it\n{}",
+        dump(world)
+    );
+}
+
+#[test]
+fn a_runner_that_is_lost_again_and_again_is_given_up_and_a_message_settles_the_run_before_a_new_one_begins(
+) {
+    let first = run_name(1, 1);
+    let second = run_name(1, 2);
+    Scenario {
+        name: "unsettled: the settling runner is lost, too",
+        stages: after_up(vec![
+            stage(vec![turn_started(&first, &["task"])]),
+            stage(vec![settler_is(Settler::Lost)]),
+            stage(vec![runner_gone(&first)]),
+            stage(vec![settler_is(Settler::Succeeds)]),
+            stage(vec![send("m2", BOSS)]),
+            late(60, vec![]),
+            stage(vec![
+                turn_started(&second, &["task", "m2"]),
+                turn_ended(&second, x::TurnHow::Completed),
+            ]),
+        ]),
+        check: settled_in_the_end,
+    }
+    .play(WALKS);
+}
+
+/// An old agent that cannot be ended: nothing starts, whatever comes, until it has gone and the person resumes.
+fn old_agent_still_runs(world: &World, tag: &str) {
+    let se = world.session();
+    assert_eq!(
+        se.run(),
+        run_name(1, 1),
+        "{tag}: the old run is still the present one\n{}",
+        dump(world)
+    );
+    assert!(
+        world.r.keys().all(|k| k == &run_name(1, 1)),
+        "{tag}: no other run began\n{}",
+        dump(world)
+    );
+    assert_eq!(se.phase_name(), "resting", "{tag}\n{}", dump(world));
+    assert!(
+        world.worker().rests(),
+        "{tag}: it waits for the person\n{}",
+        dump(world)
+    );
+    assert!(
+        world.w.iter().any(|e| matches!(e, w::WorkerEvent::WorkerHalted(h) if h.why == w::HaltWhy::OldAgentRuns && h.r#where == "pid 77")),
+        "{tag}: the person is told where it runs\n{}",
+        dump(world)
+    );
+}
+
+#[test]
+fn an_old_agent_that_cannot_be_ended_holds_every_start_back_whatever_comes() {
+    let first = run_name(1, 1);
+    Scenario {
+        name: "unsettled: the old agent cannot be ended",
+        stages: after_up(vec![
+            stage(vec![turn_started(&first, &["task"])]),
+            stage(vec![settler_is(Settler::CannotEnd)]),
+            stage(vec![runner_gone(&first)]),
+            stage(vec![send("m2", BOSS), resume_cmd(), send("m3", PERSON)]),
+        ]),
+        check: old_agent_still_runs,
+    }
+    .play(WALKS);
+}
+
+/// The old agent has gone: the resume settles the run, and the new run begins after it, with what was owed.
+fn old_agent_gone(world: &World, tag: &str) {
+    let se = world.session();
+    assert_eq!(se.run(), run_name(1, 2), "{tag}\n{}", dump(world));
+    assert_eq!(se.phase_name(), "running", "{tag}\n{}", dump(world));
+    assert!(world.run_of(&run_name(1, 1)).is_over(), "{tag}");
+    assert!(!world.worker().rests(), "{tag}\n{}", dump(world));
+    assert!(se.owed().is_empty(), "{tag}\n{}", dump(world));
+}
+
+#[test]
+fn when_the_old_agent_has_gone_a_resume_settles_the_run_and_a_new_one_begins() {
+    let first = run_name(1, 1);
+    let second = run_name(1, 2);
+    Scenario {
+        name: "unsettled: the old agent has gone",
+        stages: after_up(vec![
+            stage(vec![turn_started(&first, &["task"])]),
+            stage(vec![settler_is(Settler::CannotEnd)]),
+            stage(vec![runner_gone(&first)]),
+            stage(vec![send("m2", BOSS)]),
+            stage(vec![settler_is(Settler::Succeeds)]),
+            stage(vec![resume_cmd()]),
+            stage(vec![
+                turn_started(&second, &["task", "m2"]),
+                turn_ended(&second, x::TurnHow::Completed),
+            ]),
+        ]),
+        check: old_agent_gone,
+    }
+    .play(WALKS);
+}
+
+/// A clear that comes while a run cannot be settled is not forgotten: it is carried out when the run has been settled.
+fn cleared_after_settling(world: &World, tag: &str) {
+    let wk = world.worker();
+    assert_eq!(
+        (wk.session(), wk.awaits_session()),
+        (2, false),
+        "{tag}\n{}",
+        dump(world)
+    );
+    assert!(world.session_of(1).is_over(), "{tag}\n{}", dump(world));
+    assert!(
+        world.run_of(&run_name(1, 1)).is_over(),
+        "{tag}\n{}",
+        dump(world)
+    );
+    assert!(
+        world.session_has(2, |e| matches!(e, s::SessionEvent::SessionOpened(_))),
+        "{tag}\n{}",
+        dump(world)
+    );
+}
+
+#[test]
+fn a_clear_of_a_run_that_could_not_be_settled_is_carried_out_when_it_has_been() {
+    let first = run_name(1, 1);
+    Scenario {
+        name: "unsettled: clear",
+        stages: after_up(vec![
+            stage(vec![turn_started(&first, &["task"])]),
+            stage(vec![settler_is(Settler::CannotEnd)]),
+            stage(vec![runner_gone(&first)]),
+            stage(vec![settler_is(Settler::Succeeds)]),
+            stage(vec![clear_cmd()]),
+        ]),
+        check: cleared_after_settling,
+    }
+    .play(WALKS);
+}
+
+#[test]
+fn a_close_of_a_run_that_could_not_be_settled_is_carried_out_when_it_has_been() {
+    let first = run_name(1, 1);
+    Scenario {
+        name: "unsettled: close",
+        stages: after_up(vec![
+            stage(vec![turn_started(&first, &["task"])]),
+            stage(vec![settler_is(Settler::CannotEnd)]),
+            stage(vec![runner_gone(&first)]),
+            stage(vec![settler_is(Settler::Succeeds)]),
+            stage(vec![close_cmd()]),
+        ]),
+        check: closed,
+    }
+    .play(WALKS);
+}
+
+/// A settling runner that hangs is ended at its time, and not waited for: after three of them the run is given up.
+fn hanging_runners_are_ended(world: &World, tag: &str) {
+    assert!(
+        world.session_has(1, |e| matches!(e, s::SessionEvent::RunnerEndWanted(r) if r.why == s::RunnerEndWhy::DoesNotSettle)),
+        "{tag}: it is ended when its time is over\n{}",
+        dump(world)
+    );
+    assert_eq!(
+        world.count_s(1, |e| matches!(e, s::SessionEvent::SessionGivenUp(g) if g.why == s::GiveUpWhy::RunnerKeptVanishing)),
+        1,
+        "{tag}: and given up at the third\n{}",
+        dump(world)
+    );
+    assert!(world.worker().rests(), "{tag}\n{}", dump(world));
+}
+
+#[test]
+fn a_settling_runner_that_hangs_is_ended_when_its_time_is_over_and_the_run_is_given_up_at_the_third(
+) {
+    let first = run_name(1, 1);
+    Scenario {
+        name: "unsettled: the settling runner hangs",
+        stages: after_up(vec![
+            stage(vec![turn_started(&first, &["task"])]),
+            stage(vec![settler_is(Settler::Hangs)]),
+            stage(vec![runner_gone(&first)]),
+            late(100, vec![]),
+            late(100, vec![]),
+            late(100, vec![]),
+            late(100, vec![]),
+        ]),
+        check: hanging_runners_are_ended,
     }
     .play(WALKS);
 }

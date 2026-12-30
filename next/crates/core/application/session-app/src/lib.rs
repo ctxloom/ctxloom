@@ -14,7 +14,7 @@ pub mod runners;
 
 pub use keys::{RunKeys, TakesBack};
 pub use making::{Admission, Making, Refused, StartMaking};
-pub use runners::{NoRunners, RunnerHost, RunnerStart, Runners};
+pub use runners::{NoRunners, RunnerStart, Runners};
 
 use angzarr_embedded::v1::Uuid;
 

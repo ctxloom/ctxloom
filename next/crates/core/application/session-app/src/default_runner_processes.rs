@@ -19,12 +19,11 @@ use angzarr_embedded::markup::AggregateRoot as _;
 
 use crate::domain::*;
 use crate::keys::RunKeys;
-use crate::runners::{RunnerHost, RunnerStart};
+use crate::runners::RunnerStart;
 
 #[derive(Clone, Debug, Default)]
 pub struct DefaultRunnerProcesses {
     pub keys: Option<RunKeys>,
-    pub runners: Option<RunnerHost>,
 }
 
 /// The fact that a run whose runner never came is over, at `when`.
@@ -61,10 +60,8 @@ impl DefaultRunnerProcesses {
         // A runner that has gone takes with it the key of a run that has ended: a runner that settles does not attach, and there is nothing
         // else to tell the door that it is gone.
         let (keys, run) = (keys.clone(), start.run.clone());
-        match &self.runners {
-            Some(host) => host.start(start, Box::new(move || keys.runner_gone(&run))),
-            None => Ok(()),
-        }
+        let exited = keys.clone();
+        keys.start(start, Box::new(move || exited.runner_gone(&run)))
     }
 }
 
@@ -197,8 +194,8 @@ impl RunnerProcesses for DefaultRunnerProcesses {
     ) -> Result<Outputs<RunnerProcessesSends>, Bug> {
         // Whatever lives and holds the lock of the run's session is ended, with all it started: a runner that hangs is ended before the
         // next is started. Ending twice does nothing.
-        if let Some(host) = &self.runners {
-            host.end(worker_rules::session_of(&event.run), &event.run);
+        if let Some(keys) = &self.keys {
+            keys.end(worker_rules::session_of(&event.run), &event.run);
         }
         Ok(match event.why {
             RunnerEndWhy::DidNotStart => Outputs::new().send_to(

@@ -257,19 +257,32 @@ pub fn credential_names() -> &'static [&'static str] {
     crate::program::chosen().credential_names()
 }
 
+/// What starts `ctxloom-next` as a runner beside the daemon: in a scope of its own where one answers, with the login by the names that
+/// the program's adapter allows (in the runner's environment and nowhere else).
+pub fn runner_spawner(
+    places: Places,
+    fs: Arc<dyn Fs>,
+    program: PathBuf,
+    env: EnvSnapshot,
+) -> RunnerSpawner {
+    let placement = SystemdScope::new(Arc::clone(&fs), copy_of(&env), ScopeSettings::default());
+    let mut spawner = RunnerSpawner::new(places, fs, program, Arc::new(placement), env);
+    for name in credential_names() {
+        spawner = spawner.pass(name);
+    }
+    // A runner of a test home runs on the home's clock and moments, as the daemon does: the variable that names the home is passed.
+    #[cfg(feature = "test-support")]
+    {
+        spawner = spawner.pass(worker_test_support::TEST_HOME_VARIABLE);
+    }
+    spawner
+}
+
 impl RealRunners {
     pub fn new(places: Places, fs: Arc<dyn Fs>, program: PathBuf, env: EnvSnapshot) -> RealRunners {
-        let placement = SystemdScope::new(Arc::clone(&fs), copy_of(&env), ScopeSettings::default());
-        let mut spawner = RunnerSpawner::new(places, fs, program, Arc::new(placement), env);
-        for name in credential_names() {
-            spawner = spawner.pass(name);
+        RealRunners {
+            spawner: runner_spawner(places, fs, program, env),
         }
-        // A runner of a test home runs on the home's clock and moments, as the daemon does: the variable that names the home is passed.
-        #[cfg(feature = "test-support")]
-        {
-            spawner = spawner.pass(worker_test_support::TEST_HOME_VARIABLE);
-        }
-        RealRunners { spawner }
     }
 }
 

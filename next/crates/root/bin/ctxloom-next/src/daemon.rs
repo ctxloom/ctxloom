@@ -295,30 +295,51 @@ async fn start_new_core(
     places: &Places,
     outside: &daemon_app::ports::Outside,
     sessions: &SessionSwitch,
+    env: &EnvSnapshot,
 ) -> Result<(), Failure> {
     let entropy = os_entropy(Arc::clone(fs));
-    let core = NewCore::start(NewCoreSettings {
-        file: places.daemon_dir().join("sessions.db"),
-        doors: places.daemon_dir().join("session-doors"),
-        fs: Arc::clone(fs),
-        entropy: Arc::new(move || entropy().map_err(|e| e.to_string())),
-        making: Arc::new(ConfigMaking::new(Arc::clone(&outside.config))),
-        held_retry: crate::runner::store::held_retry(),
-        clock: Arc::clone(&outside.clock),
-        // A settings file that cannot be read is told to the person by each request that needs it: here ctxloom's own choice stands.
-        runner_wait: outside
-            .config
-            .times()
-            .map_or(std::time::Duration::from_secs(30), |t| t.runner_wait),
-        moments: Arc::clone(&outside.moments),
-        files: Arc::new(TreeFiles::new(
-            Arc::clone(&outside.trees),
+    // The runners of children are started beside the daemon, as `ctxloom-next session-runner`: the key is in the record that the daemon
+    // wrote for the run, and the login is in the runner's environment by the names the program's adapter allows.
+    let program = std::env::current_exe().map_err(|e| {
+        boxed(NextError::ThisProgram {
+            ext_err_txt: e.to_string(),
+        })
+    })?;
+    let runners = daemon_node::runners::HostRunners::new(
+        places.clone(),
+        Arc::clone(fs),
+        crate::real::runner_spawner(
+            places.clone(),
             Arc::clone(fs),
-            outside.layout.trees_dir(),
-            worker_host::aside::setter(Arc::clone(fs), places.clone()),
-            outside.config.ignored_rule(),
-        )),
-    })
+            program,
+            crate::real::copy_of(env),
+        ),
+    );
+    let core = NewCore::start_with(
+        NewCoreSettings {
+            file: places.daemon_dir().join("sessions.db"),
+            doors: places.daemon_dir().join("session-doors"),
+            fs: Arc::clone(fs),
+            entropy: Arc::new(move || entropy().map_err(|e| e.to_string())),
+            making: Arc::new(ConfigMaking::new(Arc::clone(&outside.config))),
+            held_retry: crate::runner::store::held_retry(),
+            clock: Arc::clone(&outside.clock),
+            // A settings file that cannot be read is told to the person by each request that needs it: here ctxloom's own choice stands.
+            runner_wait: outside
+                .config
+                .times()
+                .map_or(std::time::Duration::from_secs(30), |t| t.runner_wait),
+            moments: Arc::clone(&outside.moments),
+            files: Arc::new(TreeFiles::new(
+                Arc::clone(&outside.trees),
+                Arc::clone(fs),
+                outside.layout.trees_dir(),
+                worker_host::aside::setter(Arc::clone(fs), places.clone()),
+                outside.config.ignored_rule(),
+            )),
+        },
+        Arc::new(runners),
+    )
     .await
     // [inferred] A new core that cannot start ends the daemon with it, the old core too: nobody is told that half of it serves. Said so.
     .map_err(|e| {
@@ -400,7 +421,7 @@ pub async fn serve(
                     std::process::id(),
                 ));
                 let outside = real::outside(&fs, &places, &seams, &env, door.clone())?;
-                start_new_core(&fs, &places, &outside, &sessions).await?;
+                start_new_core(&fs, &places, &outside, &sessions, &env).await?;
                 let settings = Settings {
                     file: places.daemon_dir().join("store.db"),
                     nats: client,

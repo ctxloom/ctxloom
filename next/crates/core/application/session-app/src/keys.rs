@@ -2,6 +2,8 @@
 
 use std::sync::Arc;
 
+use crate::runners::{RunnerStart, Runners};
+
 /// What takes back the key with which a runner attached, and the file that holds it. Asked twice, it does nothing the second time.
 pub trait TakesBack: Send + Sync {
     /// The run of a session has its key, made if there is none: the runner that is started reads it from its file.
@@ -14,13 +16,26 @@ pub trait TakesBack: Send + Sync {
     fn take_back_session(&self, session: &str);
 }
 
-/// The host's, held by the reactor: a named type, so that the reactor holds a field and no channel or table.
+/// The host's, held by the reactor: a named type, so that the reactor holds a field and no channel or table. It is the means by which the
+/// reactor acts on the host: the keys of the runs, and the processes of their runners.
 #[derive(Clone)]
-pub struct RunKeys(Arc<dyn TakesBack>);
+pub struct RunKeys(Arc<dyn TakesBack>, Arc<dyn Runners>);
 
 impl RunKeys {
-    pub fn new(keys: Arc<dyn TakesBack>) -> RunKeys {
-        RunKeys(keys)
+    pub fn new(keys: Arc<dyn TakesBack>, runners: Arc<dyn Runners>) -> RunKeys {
+        RunKeys(keys, runners)
+    }
+
+    pub(crate) fn start(
+        &self,
+        start: &RunnerStart,
+        exited: Box<dyn FnOnce() + Send>,
+    ) -> Result<(), String> {
+        self.1.start(start, exited)
+    }
+
+    pub(crate) fn end(&self, session: &str, run: &str) {
+        self.1.end(session, run);
     }
 
     pub(crate) fn make(&self, session: &str, run: &str) -> Result<(), String> {

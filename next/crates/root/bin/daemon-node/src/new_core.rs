@@ -31,9 +31,7 @@ use session_app::default_runner_processes::DefaultRunnerProcesses;
 use session_app::default_start_maker::DefaultStartMaker;
 use session_app::default_stop_to_run::DefaultStopToRun;
 use session_app::default_to_run::DefaultToRun;
-use session_app::{
-    Making, NoRunners, Refused, RunKeys, RunnerHost, Runners, StartMaking, TakesBack,
-};
+use session_app::{Making, NoRunners, Refused, RunKeys, Runners, StartMaking, TakesBack};
 use words_v2::domain::{Kind, Message, Opening, Setup, StartWhy, Urgency};
 use worker_ports::{CallId, OpenSession, SessionKeeper, SessionOpened, SessionRefusal, SessionRow};
 
@@ -198,17 +196,19 @@ impl NewCore {
         let (registry, alarms) = registry_of(
             &keys,
             &attached,
-            Arc::clone(&runners),
-            Arc::clone(&settings.moments),
-            Arc::new(StagedFiles {
-                inner: Arc::clone(&settings.files),
+            Hosts {
+                runners: Arc::clone(&runners),
                 moments: Arc::clone(&settings.moments),
-            }),
-            Arc::new(Staged {
-                inner: Arc::clone(&settings.making),
-                moments: Arc::clone(&settings.moments),
-                keys: Arc::clone(&keys),
-            }),
+                files: Arc::new(StagedFiles {
+                    inner: Arc::clone(&settings.files),
+                    moments: Arc::clone(&settings.moments),
+                }),
+                making: Arc::new(Staged {
+                    inner: Arc::clone(&settings.making),
+                    moments: Arc::clone(&settings.moments),
+                    keys: Arc::clone(&keys),
+                }),
+            },
             &views,
             pool.clone(),
         )
@@ -260,24 +260,11 @@ impl NewCore {
             |door| projector_service(angzarr_services(door, served), handlers),
         )
         .await?;
-        if let Err(failed) = keys.opened(&door.endpoint(), door.cert().clone()) {
-            return Err(failed
-                .into_iter()
-                .map(|e| e.to_string())
-                .collect::<Vec<_>>()
-                .join("; ")
-                .into());
-        }
+        record_door(&keys, &door)?;
         // What a kill lost of what was recorded and not handled is handled now, each component of its own.
         catch_up(&app).await;
         // The lock of every run that is not over is waited for, whoever started its runner: a loss is told as a fact.
-        let watch = tokio::spawn(crate::lock_watch::watch(
-            Arc::clone(&app),
-            views.clone(),
-            Arc::clone(&runners),
-            Arc::clone(&settings.clock),
-            stopped.clone(),
-        ));
+        let watch = crate::lock_watch::begin(&app, &views, &runners, &settings.clock, &stopped);
         Ok(NewCore {
             app,
             keys,
@@ -659,17 +646,41 @@ async fn catch_up(app: &Arc<Shop>) {
     }
 }
 
-/// What the new core is made of: the session, its policies and reactors, the runs behind the way to them, and the alarms.
-async fn registry_of(
-    keys: &Arc<RunDoorKeys>,
-    attached: &Attached,
+/// The records of the runs' keys say where the door is and which certificate it shows.
+fn record_door(keys: &RunDoorKeys, door: &RunnersDoor) -> Result<(), Failure> {
+    keys.opened(&door.endpoint(), door.cert().clone())
+        .map_err(|failed| {
+            failed
+                .into_iter()
+                .map(|e| e.to_string())
+                .collect::<Vec<_>>()
+                .join("; ")
+                .into()
+        })
+}
+
+/// What the host does for the new core: the runners, the named moments, the files of the workers and the reading of a start.
+struct Hosts {
     runners: Arc<dyn Runners>,
     moments: Arc<dyn worker_ports::Moments>,
     files: Arc<dyn worker_app::Files>,
     making: Arc<dyn Making>,
+}
+
+/// What the new core is made of: the session, its policies and reactors, the runs behind the way to them, and the alarms.
+async fn registry_of(
+    keys: &Arc<RunDoorKeys>,
+    attached: &Attached,
+    hosts: Hosts,
     views: &Views,
     pool: SqlitePool,
 ) -> Result<(Registry, angzarr_scheduler::Alarms), Failure> {
+    let Hosts {
+        runners,
+        moments,
+        files,
+        making,
+    } = hosts;
     let mut registry = Registry::new();
     session::register_session(&mut registry, DefaultSession::default)?;
     session_app::register_to_run(&mut registry, DefaultToRun)?;
@@ -702,8 +713,7 @@ async fn registry_of(
     session_app::register_runner_processes(
         &mut registry,
         DefaultRunnerProcesses {
-            keys: Some(RunKeys::new(Arc::new(Ended(Arc::clone(keys))))),
-            runners: Some(RunnerHost::new(runners)),
+            keys: Some(RunKeys::new(Arc::new(Ended(Arc::clone(keys))), runners)),
         },
     )?;
     session_views::register_worker_list(

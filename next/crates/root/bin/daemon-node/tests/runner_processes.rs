@@ -2,6 +2,11 @@
 //! start makes its key and starts its runner in the directory of the start; a start that cannot be made is the end of that run as one
 //! that could not start; a run that is lost has a runner started that settles it; a runner that did not stop is ended by its session.
 
+#![allow(
+    clippy::disallowed_methods,
+    reason = "a test looks at the files of its own directory"
+)]
+
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -110,6 +115,18 @@ impl Runners for Asked {
             .push(format!("end {session} {run}"));
         self.told.notify_waiters();
     }
+}
+
+/// Keys that are made nowhere: the reactor is asked to end a runner, and nothing else.
+struct NoKeys;
+
+impl session_app::TakesBack for NoKeys {
+    fn make(&self, _: &str, _: &str) -> Result<(), String> {
+        Ok(())
+    }
+    fn runner_gone(&self, _: &str) {}
+    fn take_back(&self, _: &str) {}
+    fn take_back_session(&self, _: &str) {}
 }
 
 fn fs() -> Arc<dyn file_system::Fs> {
@@ -322,9 +339,9 @@ async fn a_runner_that_does_not_stop_is_ended_by_its_session_and_the_run_is_not_
     child_of_an_orchestrator(&core, "brisk-copper-moth").await;
     asked(&host, 1).await;
     let reactor = session_app::default_runner_processes::DefaultRunnerProcesses {
-        keys: None,
-        runners: Some(session_app::RunnerHost::new(
-            Arc::clone(&host) as Arc<dyn Runners>
+        keys: Some(session_app::RunKeys::new(
+            Arc::new(NoKeys),
+            Arc::clone(&host) as Arc<dyn Runners>,
         )),
     };
     for why in [

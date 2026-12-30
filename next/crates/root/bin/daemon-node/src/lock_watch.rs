@@ -24,8 +24,25 @@ fn lives(row: &Listed) -> bool {
     !row.run.is_empty() && matches!(row.state.as_str(), "starting" | "working" | "idle")
 }
 
+/// Begins the watch, on a task of its own, until `stopped`.
+pub(crate) fn begin(
+    app: &Arc<Shop>,
+    views: &Views,
+    runners: &Arc<dyn Runners>,
+    clock: &Arc<dyn worker_ports::Clock>,
+    stopped: &Stop,
+) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(watch(
+        Arc::clone(app),
+        views.clone(),
+        Arc::clone(runners),
+        Arc::clone(clock),
+        stopped.clone(),
+    ))
+}
+
 /// Watches until `stopped`.
-pub(crate) async fn watch(
+async fn watch(
     app: Arc<Shop>,
     views: Views,
     runners: Arc<dyn Runners>,

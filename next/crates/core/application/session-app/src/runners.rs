@@ -1,8 +1,6 @@
 //! The host's part of the reactor `runner-processes`: starting a runner as a process of its own, and ending one. A named type, so that the
 //! reactor holds a field and no channel or table; what the host holds of the processes it started is its own.
 
-use std::sync::Arc;
-
 /// A runner to be started.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RunnerStart {
@@ -38,32 +36,4 @@ impl Runners for NoRunners {
     }
 
     fn end(&self, _: &str, _: &str) {}
-}
-
-/// The host's, held by the reactor.
-#[derive(Clone)]
-pub struct RunnerHost(Arc<dyn Runners>);
-
-impl RunnerHost {
-    pub fn new(runners: Arc<dyn Runners>) -> RunnerHost {
-        RunnerHost(runners)
-    }
-
-    pub(crate) fn start(
-        &self,
-        start: &RunnerStart,
-        exited: Box<dyn FnOnce() + Send>,
-    ) -> Result<(), String> {
-        self.0.start(start, exited)
-    }
-
-    pub(crate) fn end(&self, session: &str, run: &str) {
-        self.0.end(session, run);
-    }
-}
-
-impl std::fmt::Debug for RunnerHost {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("RunnerHost")
-    }
 }

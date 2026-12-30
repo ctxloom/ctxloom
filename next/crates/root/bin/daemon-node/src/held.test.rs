@@ -10,7 +10,6 @@ use std::path::Path;
 use test_dir::TestDir;
 
 use super::*;
-use worker_ports::Ending as _;
 
 fn fs() -> Arc<dyn Fs> {
     Arc::new(file_system::Os::new(os::host(), Path::new("/")).unwrap())

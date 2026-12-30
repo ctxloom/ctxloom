@@ -166,6 +166,14 @@ impl Rig {
         .expect("the new core")
     }
 
+    /// The daemon ends and another starts on the same files; the runners go on, as they do when the daemon is killed.
+    async fn restart(&mut self) {
+        if let Some(core) = self.core.take() {
+            core.shutdown(Duration::ZERO).await;
+        }
+        self.core = Some(Rig::start_core(&self.dir, &self.places).await);
+    }
+
     fn core(&self) -> &NewCore {
         self.core.as_ref().expect("the core")
     }
@@ -295,6 +303,23 @@ impl Rig {
             .filter_map(angzarr_embedded::angzarr_router::page_event)
             .filter_map(|any| SessionEvent::from_any(any).ok())
             .collect()
+    }
+
+    /// Until the session has recorded that the run started: only then is a free lock a lost runner (in "starting" it means nothing, and
+    /// only the time counts). Nothing tells the test when, so the record is looked at, at a backstop's pace.
+    async fn run_started(&self) {
+        let waited = tokio::time::timeout(BACKSTOP, async {
+            while !self
+                .session_events()
+                .await
+                .iter()
+                .any(|e| matches!(e, SessionEvent::RunStarted(_)))
+            {
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+        })
+        .await;
+        assert!(waited.is_ok(), "the run never started");
     }
 
     /// The state of the child's session in the list, once it is `state`.
@@ -490,6 +515,7 @@ async fn a_runner_that_is_killed_in_its_turn_is_noticed_its_agent_is_ended_and_t
     rig.agent_did("turn-begun", 1).await;
     // The turn is on record when the runner is killed: the daemon has been told that the agent works.
     rig.listed_as("working").await;
+    rig.run_started().await;
     let (runner, agents) = (rig.runner().expect("a runner"), rig.agents());
     assert_eq!(agents.len(), 1);
     kill(runner);
@@ -521,7 +547,7 @@ async fn a_runner_that_is_killed_in_its_turn_is_noticed_its_agent_is_ended_and_t
 #[tokio::test(flavor = "multi_thread")]
 async fn a_one_off_command_that_is_killed_in_its_turn_with_an_ask_open_is_settled_and_its_session_is_over(
 ) {
-    use worker_ports::{OpenSession, SessionKeeper as _};
+    use worker_ports::OpenSession;
     const ONE: &str = "call-1";
     let dir = TestDir::new("children-one-off-killed");
     let work = dir.path().join("work");
@@ -592,6 +618,30 @@ async fn a_one_off_command_that_is_killed_in_its_turn_with_an_ask_open_is_settle
         .collect();
     let record = places.run_door(&opened.run);
     assert!(record.exists(), "the key stands");
+    // The session has recorded that the run started.
+    tokio::time::timeout(BACKSTOP, async {
+        loop {
+            let started = core
+                .app()
+                .events(&Cover {
+                    aggregate: "session".to_owned(),
+                    root: Some(Uuid::from_bytes(worker_rules::session_root(ONE))),
+                    edition: None,
+                })
+                .await
+                .unwrap_or_default()
+                .iter()
+                .filter_map(angzarr_embedded::angzarr_router::page_event)
+                .filter_map(|any| SessionEvent::from_any(any).ok())
+                .any(|e| matches!(e, SessionEvent::RunStarted(_)));
+            if started {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    })
+    .await
+    .expect("the run started");
     // The command is killed in its turn.
     command.kill().expect("killed");
     let _ = command.wait();
@@ -665,4 +715,78 @@ async fn a_one_off_command_that_is_killed_in_its_turn_with_an_ask_open_is_settle
         .await
         .expect("the list");
     core.shutdown(Duration::ZERO).await;
+}
+
+/// Wakes the runners that wait on the clock of the test home (they attach again after a pause): the clock is moved, nothing sleeps.
+async fn wake_runners(rig: &Rig) {
+    let home = Rig::home(&rig.dir);
+    tokio::task::spawn_blocking(move || {
+        let clock = worker_test_support::SharedClock::open(&home).expect("the clock");
+        clock.wait_for_sleepers(1).expect("a sleeper");
+        clock.advance(Duration::from_secs(2)).expect("advanced");
+    })
+    .await
+    .expect("joined");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_daemon_that_ends_in_the_childs_turn_finds_the_runner_again_and_the_turn_ends_once() {
+    let mut rig = Rig::new("children-daemon-killed").await;
+    rig.agent()
+        .configure(&json!({"held": true}))
+        .expect("planned");
+    rig.open_child().await;
+    rig.agent_did("turn-begun", 1).await;
+    rig.listed_as("working").await;
+    rig.run_started().await;
+    let (runner, agents) = (rig.runner().expect("a runner"), rig.agents());
+    rig.restart().await;
+    wake_runners(&rig).await;
+    // The same runner and the same agent go on; the turn ends, and the new daemon is told.
+    rig.agent().write("one").expect("written");
+    rig.agent().end_turn().expect("ended");
+    rig.agent_did("turn-ended", 1).await;
+    rig.listed_as("idle").await;
+    assert_eq!(rig.runner(), Some(runner), "the runner went on");
+    assert_eq!(rig.agents(), agents, "no new agent");
+    assert_eq!(rig.given("words of first"), 1, "nothing is given twice");
+    // Stopped by the new daemon: nothing is left.
+    rig.call(
+        "stop-1",
+        WorkerCall::Stop {
+            worker: CHILD.into(),
+        },
+    )
+    .await;
+    assert!(gone(runner).await, "the runner is left");
+    rig.assert_nothing_left("stopped").await;
+    rig.end().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_runner_that_is_killed_while_the_daemon_is_away_is_found_at_the_daemons_start() {
+    let mut rig = Rig::new("children-both-killed").await;
+    rig.agent()
+        .configure(&json!({"held": true}))
+        .expect("planned");
+    rig.open_child().await;
+    rig.agent_did("turn-begun", 1).await;
+    rig.listed_as("working").await;
+    rig.run_started().await;
+    let (runner, agents) = (rig.runner().expect("a runner"), rig.agents());
+    // Both are gone: the daemon is away when the runner is killed.
+    if let Some(core) = rig.core.take() {
+        core.shutdown(Duration::ZERO).await;
+    }
+    kill(runner);
+    assert!(gone(runner).await);
+    rig.core = Some(Rig::start_core(&rig.dir, &rig.places).await);
+    // The new daemon looks at the run that lives, finds its lock free, and a runner settles it: the agent is ended, a new run goes on.
+    assert!(gone(agents[0]).await, "the agent was left");
+    rig.agent_did("start", 2).await;
+    rig.agent_did("cut-turn-left", 1).await;
+    assert_eq!(rig.given("words of first"), 1, "nothing is given twice");
+    let events = rig.session_events().await;
+    assert_eq!(ends(&events), vec![Ending::RunnerLost], "{events:?}");
+    rig.end().await;
 }

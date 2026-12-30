@@ -30,6 +30,7 @@ angzarr-coordinator-grpc.workspace = true
 run-v2.workspace = true
 session.workspace = true
 session-app.workspace = true
+run-app.workspace = true
 tonic = { workspace = true, features = ["channel", "router", "server"] }
 words-v2.workspace = true
 angzarr-proto-status.workspace = true

@@ -22,16 +22,17 @@ use angzarr_embedded_serve::{edge, reads, ServedApp};
 use angzarr_store_sqlite::{connect, SqliteStore};
 use file_system::Fs;
 use run_v2::default_run::DefaultRun;
-use run_v2::domain::{BeginRun, RunEvent, StopRun};
-use runner_door::{open_with, Attached, RunDoorKeys, ToRuns};
+use run_v2::domain::{BeginRun, RunClient, RunEvent, RunRoot, StopRun};
+use runner_door::{
+    angzarr_services, open_with, Attached, RunDoorKeys, SessionGate, ToRuns,
+};
 use runner_wire::{DaemonAnswers, Refusal, Who};
-use runner_wire_grpc::GrpcAsks;
+use runner_wire_grpc::{GrpcAsks, GrpcReports};
 use session::default_session::DefaultSession;
 use session::domain::{OpensAs, SessionClient, SessionEvent, SessionRoot};
 use test_dir::TestDir;
-use worker_ports::RunDoor as _;
 use tonic::service::Routes;
-use words_v2::domain::{Kind, Launch, Message, Opening, Place, Setup, StartWhy, Urgency, Waits};
+use words_v2::domain::{Ending, Kind, Launch, Message, Opening, Place, Setup, StartWhy, Urgency, Waits};
 
 type Shop = App<Arc<SqliteStore>>;
 
@@ -165,6 +166,20 @@ async fn runner(dir: &TestDir, door: &runner_door::RunnersDoor) -> Runner {
     let store = store(dir, "runner").await;
     let mut registry = Registry::new();
     run_v2::register_run(&mut registry, DefaultRun::default).expect("registered");
+    run_app::register_to_daemon(&mut registry, run_app::default_to_daemon::DefaultToDaemon)
+        .expect("to daemon");
+    // What the policy sends to the session goes to the daemon over the runner's own connection, as the run's key says.
+    registry
+        .remote(
+            "session",
+            Remote::new(GrpcReports::for_session(
+                fs(),
+                dir.path().join("runners").join(format!("{RUN}.door")),
+                SESSION,
+            ))
+            .limit(LIMIT),
+        )
+        .expect("the session is remote");
     let app = Arc::new(
         App::builder(Arc::clone(&store), registry, TokioTime::new())
             .spawn_on(Arc::new(TokioSpawn::current()))
@@ -188,7 +203,7 @@ async fn runner(dir: &TestDir, door: &runner_door::RunnersDoor) -> Runner {
             .max_encoding_message_size(runner_wire::MAX_MESSAGE),
         Arrival::Loopback,
     ));
-    let asks = GrpcAsks::new(
+    let asks = GrpcAsks::for_session(
         fs(),
         dir.path().join("runners").join(format!("{RUN}.door")),
         SESSION,
@@ -197,7 +212,7 @@ async fn runner(dir: &TestDir, door: &runner_door::RunnersDoor) -> Runner {
     let attached = tokio::spawn(async move {
         let _ = asks.attach(routes).await;
     });
-    door.attached().attachment_after(SESSION, 1).await;
+    door.attached().attachment_after(RUN, 1).await;
     Runner { app, attached }
 }
 
@@ -314,20 +329,9 @@ async fn rig(name: &str) -> (TestDir, runner_door::RunnersDoor, Daemon, Runner) 
         Arc::new(move || Ok([u8::try_from(next.fetch_add(1, Ordering::SeqCst)).unwrap(); 32])),
         1,
     ));
-    // As the daemon does: the way to the runs is made over the runners that attach, before the door that they attach to.
+    // As the daemon does: the way to the runs is made over the runners that attach, before the door that they attach to; the door
+    // needs the application, which needs the way.
     let attached = Attached::new();
-    let door = open_with(
-        attached.clone(),
-        keys.keys(),
-        Arc::new(Silent),
-        SystemTime::now(),
-        |b| b,
-    )
-    .await
-    .expect("a door");
-    keys.opened(&door.endpoint(), door.cert().clone())
-        .expect("records");
-    keys.ensure_key(SESSION, RUN).expect("a key");
     let mut registry = Registry::new();
     session::register_session(&mut registry, DefaultSession::default).expect("session");
     session_app::register_to_run(&mut registry, session_app::default_to_run::DefaultToRun)
@@ -340,16 +344,39 @@ async fn rig(name: &str) -> (TestDir, runner_door::RunnersDoor, Daemon, Runner) 
     registry
         .remote(
             "run",
-            Remote::new(ToRuns::new(attached, Arc::new(|_: &[u8]| false))).limit(LIMIT),
+            Remote::new(ToRuns::new(attached.clone(), Arc::new(|_: &[u8]| false))).limit(LIMIT),
         )
         .expect("the run is remote");
+    let daemon_store = store(&dir, "daemon").await;
     let app = Arc::new(
-        App::builder(store(&dir, "daemon").await, registry, TokioTime::new())
+        App::builder(Arc::clone(&daemon_store), registry, TokioTime::new())
             .spawn_on(Arc::new(TokioSpawn::current()))
+            .exposed(Exposure::new([("session", Reach::Loopback)]))
             .start()
             .await
             .expect("the daemon's app"),
     );
+    let spawn: Arc<dyn Spawn> = Arc::new(TokioSpawn::current());
+    let time: Arc<dyn Time> = Arc::new(TokioTime::new());
+    let served = edge(
+        ServedApp::new(Arc::clone(&app)),
+        reads(Arc::clone(&daemon_store), app.exposure().clone(), &app),
+        SessionGate(keys.keys()),
+        spawn,
+        time,
+    );
+    let door = open_with(
+        attached,
+        keys.keys(),
+        Arc::new(Silent),
+        SystemTime::now(),
+        |b| angzarr_services(b, served),
+    )
+    .await
+    .expect("a door");
+    keys.opened(&door.endpoint(), door.cert().clone())
+        .expect("records");
+    keys.ensure_session_key(SESSION, RUN).expect("a key");
     let runner = runner(&dir, &door).await;
     (dir, door, Daemon { app }, runner)
 }
@@ -448,5 +475,56 @@ async fn a_stop_that_the_session_asked_is_asked_of_its_run_once() {
         .expect("stopped");
     daemon.app.quiet().await;
     assert_eq!(count(&runner.events().await, "StopAsked"), 1);
+    end(dir, door, daemon, runner).await;
+}
+
+/// What the agent-driver will do, said by the test: the agent is prepared and started, and the run ends.
+async fn script_agent(runner: &Runner, conversation: &str, how: Ending) {
+    let client = || RunClient::new(Arc::clone(&runner.app));
+    let root = || RunRoot::of(Uuid::from_bytes(worker_rules::run_root(RUN)));
+    client()
+        .record_prepared(root())
+        .servers(vec![])
+        .held(vec![])
+        .answered(vec![])
+        .differs(vec![])
+        .send("prepared", LIMIT)
+        .await
+        .expect("prepared");
+    client()
+        .record_agent_started(root())
+        .conversation(conversation.to_owned())
+        .pid(1)
+        .process_started(String::new())
+        .send("started", LIMIT)
+        .await
+        .expect("started");
+    client()
+        .record_run_ended(root())
+        .how(how)
+        .code(0)
+        .signal(0)
+        .goes_on_as(String::new())
+        .run(RUN.to_owned())
+        .send("ended", LIMIT)
+        .await
+        .expect("ended");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_the_run_records_reaches_its_session_and_a_one_off_request_ends_with_its_run() {
+    let (dir, door, daemon, runner) = rig("session-both-ways").await;
+    open_session(&daemon).await;
+    make_start(&daemon).await;
+    daemon.app.quiet().await;
+    script_agent(&runner, "conv-1", Ending::Exited).await;
+    // Both applications are quiet when nothing is owed: the runner has told what it recorded, and the daemon has recorded it.
+    runner.app.quiet().await;
+    daemon.app.quiet().await;
+    let events = daemon.events().await;
+    let has = |f: fn(&SessionEvent) -> bool| events.iter().filter(|e| f(e)).count();
+    assert_eq!(has(|e| matches!(e, SessionEvent::RunStarted(_))), 1);
+    assert_eq!(has(|e| matches!(e, SessionEvent::RunEnded(_))), 1);
+    assert_eq!(has(|e| matches!(e, SessionEvent::SessionEnded(_))), 1);
     end(dir, door, daemon, runner).await;
 }

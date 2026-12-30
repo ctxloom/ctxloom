@@ -80,3 +80,7 @@ pub(crate) fn pulled(fs: &Arc<dyn Fs>, app: &Path) -> Rc<dyn RemoteLibrary> {
         Arc::new(ContentFs::new(Arc::clone(fs), app)),
     ))
 }
+
+#[cfg(test)]
+#[path = "pulled.test.rs"]
+mod tests;

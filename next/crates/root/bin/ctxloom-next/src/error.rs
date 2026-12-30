@@ -409,6 +409,9 @@ fn earlier_samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(NextError::ConversationLink {
             link: some("/data/workers/amber-quiet-heron/home/projects"),
         }),
+        Box::new(NextError::RemoteRefused {
+            what: some("refresh"),
+        }),
         Box::new(NextError::DaemonNotAsked {
             why: some("it did not serve within 15 seconds"),
         }),

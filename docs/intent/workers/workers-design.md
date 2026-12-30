@@ -147,7 +147,7 @@ A child stays in its family as long as it is open: one that was refused, given u
 | no folder | TreeRefused | TreeMade |
 | not started, given up | WorkerNotStarted, WorkerGivenUp | WorkerResumed, a MessageAccepted that may wake, WorkerSetUp, EntryDismissed |
 | a damaged store | StoreDamaged | StoreSetAside |
-| goes on without something | StartReady of the session | the next StartReady, EntryDismissed |
+| goes on without something | StartMade of the session | the next StartMade, EntryDismissed |
 | a message turned down, or left at a close, of the person's | MessageTurnedDown, WorkerClosed | EntryDismissed only |
 | a close that does not end | CloseDelayed | nothing else |
 

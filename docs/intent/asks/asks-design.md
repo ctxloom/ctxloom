@@ -68,7 +68,7 @@ run in containers, where none can answer.
 | Permission ask | AskRaised, `session` | `session`, RecordAskAnswered; a policy passes it on to the run |
 | Question, change of a protected file, yes for a child on the host | PersonAsked, `worker` | `worker`, RecordPersonAnswered |
 | What only tells: no folder, not started, given up, a damaged store, a message turned down or left at a close, a close that does not end | the event of that name, `worker` | `worker`, RecordEntryDismissed, also after its close |
-| Goes on without something | StartReady, `session` | `worker`, RecordEntryDismissed |
+| Goes on without something | StartMade, `session` | `worker`, RecordEntryDismissed |
 
 What settles which entry stands in Workers. A one-off request raises only asks; the rest it says at its terminal.
 

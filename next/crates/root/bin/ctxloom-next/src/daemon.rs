@@ -208,6 +208,39 @@ async fn serve_local(
     Ok(server)
 }
 
+/// The clock that the new core's alarms are waited on: the machine's time, moved as ctxloom's clock moves (a test moves it, and it stands at
+/// another day). The events of the new core are stamped by the machine, and what falls due is compared with this. The two times that anchor
+/// it are read once, and kept in a file beside the core's own, so that a daemon that is started again is anchored where the one before was.
+fn anchored(
+    fs: &Arc<dyn Fs>,
+    places: &Places,
+    clock: &Arc<dyn worker_ports::Clock>,
+) -> Arc<dyn worker_ports::Clock> {
+    let file = places.daemon_dir().join("new-core-clock");
+    let read = fs.read_to_string(&file).ok().and_then(|text| {
+        let (machine, then) = text.trim().split_once(' ')?;
+        Some((
+            std::time::Duration::from_millis(machine.parse().ok()?),
+            worker_rules::At::from_unix(std::time::Duration::from_millis(then.parse().ok()?)),
+        ))
+    });
+    let anchored = match read {
+        Some((machine, then)) => {
+            daemon_node::new_core::Anchored::at(Arc::clone(clock), machine, then)
+        }
+        None => daemon_node::new_core::Anchored::on(Arc::clone(clock)),
+    };
+    if read.is_none() {
+        let (machine, then) = anchored.base();
+        let _ = places.write_private(
+            fs.as_ref(),
+            &file,
+            format!("{} {}", machine.as_millis(), then.since_epoch().as_millis()).as_bytes(),
+        );
+    }
+    Arc::new(anchored)
+}
+
 /// The new core: its own file, its own keys and records, its own door. One-off requests open their sessions there.
 async fn start_new_core(
     fs: &Arc<dyn Fs>,
@@ -216,6 +249,7 @@ async fn start_new_core(
     sessions: &SessionSwitch,
 ) -> Result<(), Failure> {
     let entropy = os_entropy(Arc::clone(fs));
+    let clock = anchored(fs, places, &outside.clock);
     let core = NewCore::start(NewCoreSettings {
         file: places.daemon_dir().join("sessions.db"),
         doors: places.daemon_dir().join("session-doors"),
@@ -223,7 +257,7 @@ async fn start_new_core(
         entropy: Arc::new(move || entropy().map_err(|e| e.to_string())),
         making: Arc::new(ConfigMaking::new(Arc::clone(&outside.config))),
         held_retry: crate::runner::store::held_retry(),
-        clock: Arc::clone(&outside.clock),
+        clock,
         moments: Arc::clone(&outside.moments),
     })
     .await

@@ -79,7 +79,6 @@ pub struct NewCore {
     stop: Option<StopHandle>,
     clock_task: Option<tokio::task::JoinHandle<()>>,
     making: Arc<dyn Making>,
-    clock: Arc<dyn worker_ports::Clock>,
 }
 
 /// The session of a one-off request is named by its call, and its one run by the session's name [inferred]. A dot in the call is
@@ -94,9 +93,6 @@ impl NewCore {
         reason = "the daemon's composition: the one place that opens the store and hosts the application"
     )]
     pub async fn start(settings: NewCoreSettings) -> Result<NewCore, Failure> {
-        // The clock of the alarms and of the person's request is the machine's, moved as the clock given is moved.
-        let clock_of: Arc<dyn worker_ports::Clock> =
-            Arc::new(Anchored::on(Arc::clone(&settings.clock)));
         let keys = Arc::new(RunDoorKeys::new(
             Arc::clone(&settings.fs),
             settings.doors,
@@ -140,7 +136,7 @@ impl NewCore {
         let (stop_all, stopped) = stop();
         let clock = alarms.clock(
             SchedulerAggregateClient::new(Arc::clone(&app)),
-            crate::ClockTime::new(Arc::clone(&clock_of)),
+            crate::ClockTime::new(settings.clock),
         );
         let clock_task = tokio::spawn(clock.run(stopped, |e| {
             eprintln!("session alarm clock: {e}");
@@ -185,14 +181,12 @@ impl NewCore {
             stop: Some(stop_all),
             clock_task: Some(clock_task),
             making: settings.making,
-            clock: clock_of,
         })
     }
 
     /// What the person's door asks of it.
     pub fn keeper(&self) -> Arc<dyn SessionKeeper> {
         Arc::new(Keeper {
-            clock: Arc::clone(&self.clock),
             views: self.views.clone(),
             app: Arc::clone(&self.app),
             keys: Arc::clone(&self.keys),
@@ -291,7 +285,6 @@ impl runner_wire::DaemonAnswers for NoQuestions {
 }
 
 struct Keeper {
-    clock: Arc<dyn worker_ports::Clock>,
     views: Views,
     app: Arc<Shop>,
     keys: Arc<RunDoorKeys>,
@@ -335,9 +328,11 @@ fn opening(session: &str, asked: &OpenSession, directory: &str) -> Opening {
     }
 }
 
-/// The moment of the person's request, on ctxloom's clock (the machine's, and a test's own where a test moves it): the daemon's door is the edge, where a clock may be read.
-fn now(clock: &dyn worker_ports::Clock) -> Timestamp {
-    let since = clock.now().since_epoch();
+/// The moment of the person's request, on the machine's clock: the daemon's door is the edge, where a clock may be read.
+fn now() -> Timestamp {
+    let since = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .unwrap_or_default();
     Timestamp::UNIX_EPOCH
         .checked_add(since)
         .unwrap_or(Timestamp::UNIX_EPOCH)
@@ -447,7 +442,7 @@ impl SessionKeeper for Keeper {
                     text: asked.text,
                     urgency: Urgency::Wake,
                     from: "you".to_owned(),
-                    accepted: now(self.clock.as_ref()),
+                    accepted: now(),
                     may_wake: true,
                 }])
                 .yes(false)
@@ -573,12 +568,31 @@ pub struct Anchored {
 }
 
 impl Anchored {
+    /// Anchored now: the machine's time and the clock's, read together.
     pub fn on(clock: Arc<dyn worker_ports::Clock>) -> Anchored {
         let machine = SystemTime::now()
             .duration_since(SystemTime::UNIX_EPOCH)
             .unwrap_or_default();
         let base = (machine, clock.now());
         Anchored { clock, base }
+    }
+
+    /// Anchored where it was before: the machine's time, and the clock's, as they were read together once. A daemon that is started again
+    /// is anchored where the one before was, so that what passed on the clock while none ran has passed.
+    pub fn at(
+        clock: Arc<dyn worker_ports::Clock>,
+        machine: Duration,
+        clock_then: worker_rules::At,
+    ) -> Anchored {
+        Anchored {
+            clock,
+            base: (machine, clock_then),
+        }
+    }
+
+    /// The two times that anchor it, to be kept for the next daemon.
+    pub fn base(&self) -> (Duration, worker_rules::At) {
+        self.base
     }
 
     /// The clock's own moment of the time `at` on this clock.

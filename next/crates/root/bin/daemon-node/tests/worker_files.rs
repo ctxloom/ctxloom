@@ -106,7 +106,7 @@ impl World {
     }
 
     fn places(&self) -> worker_host::Places {
-        worker_host::Places::at(&self.dir.path().join("data")).expect("places")
+        worker_host::Places::at(self.dir.path().join("data")).expect("places")
     }
 
     fn files(&self) -> TreeFiles {
@@ -528,7 +528,7 @@ async fn a_daemon_that_ends_between_making_a_worktree_and_recording_it_finds_it_
 /// is moved.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_record_that_cannot_be_moved_is_told_with_its_reason_and_the_person_can_ask_again() {
-    use worker_ports::{CallId, RunnerLock as _, WorkerCall, WorkerKeeper as _};
+    use worker_ports::{CallId, RunnerLock as _, WorkerCall};
     let world = world("files-aside-fact");
     let home = world.dir.path().to_owned();
     let clock = worker_test_support::SharedClock::open(&home).expect("a clock");

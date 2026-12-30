@@ -1025,6 +1025,7 @@ fn send(id: &'static str, from: &'static str) -> Msg {
     person(move |d, now| {
         d.send_to(
             &w::SendToWorker {
+                name: NAME.to_owned(),
                 message: message(id, from),
             },
             now,
@@ -1067,6 +1068,7 @@ fn clear_cmd() -> Msg {
 fn close_cmd() -> Msg {
     person(|d, _| {
         d.close(&w::CloseWorker {
+            name: NAME.to_owned(),
             caller: caller(),
             with_children: false,
             until: at(1100),
@@ -2263,6 +2265,7 @@ fn tool_opens(child: &str) -> Msg {
 fn close_with_children() -> Msg {
     person(|d, _| {
         d.close(&w::CloseWorker {
+            name: NAME.to_owned(),
             caller: caller(),
             with_children: true,
             until: at(1100),
@@ -2408,6 +2411,7 @@ fn a_close_that_failed_for_a_child_is_asked_again_and_closes_when_the_child_has_
     stages.push(stage(vec![child_closed(KIDS[2])]));
     stages.push(stage(vec![person(|d, _| {
         d.close(&w::CloseWorker {
+            name: NAME.to_owned(),
             caller: caller(),
             with_children: false,
             until: at(1500),

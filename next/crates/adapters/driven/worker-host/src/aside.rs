@@ -109,12 +109,12 @@ pub fn set_file_aside(
     }
 }
 
+/// A function of the worker and the file, that sets the file aside.
+pub type SetsAside = std::sync::Arc<dyn Fn(&str, &str) -> Result<String, String> + Send + Sync>;
+
 /// What the daemon's reactor calls: the worker and the file, and where the file lies now, or why it could not be moved (a word that the
 /// person reads, and can ask again after).
-pub fn setter(
-    fs: std::sync::Arc<dyn Fs>,
-    places: Places,
-) -> std::sync::Arc<dyn Fn(&str, &str) -> Result<String, String> + Send + Sync> {
+pub fn setter(fs: std::sync::Arc<dyn Fs>, places: Places) -> SetsAside {
     std::sync::Arc::new(move |worker: &str, file: &str| {
         match set_file_aside(&fs, &places, &WorkerName::from(worker), Path::new(file)) {
             Ok(Aside::Moved(moved)) => Ok(moved.to.display().to_string()),

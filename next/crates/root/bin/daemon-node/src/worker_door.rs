@@ -380,6 +380,36 @@ impl Keeper {
         ))
     }
 
+    /// The person writes to a worker.
+    async fn send(
+        &self,
+        call: &CallId,
+        worker: String,
+        text: String,
+        way: &str,
+    ) -> Result<WorkerDone, WorkerFailure> {
+        let message = Message {
+            id: call.as_str().to_owned(),
+            text,
+            urgency: urgency(way),
+            from: worker_v2::default_worker::PERSON.to_owned(),
+            accepted: now(),
+            may_wake: true,
+        };
+        match self
+            .client()
+            .send_to_worker(root(&worker))
+            .message(message)
+            .name(worker.clone())
+            .send(command(call, "send"), LIMIT)
+            .await
+            .map_err(unavailable)?
+        {
+            Answer::Accepted(a) => done(&worker, &a.events().map_err(unavailable)?),
+            Answer::Refused(r) => Err(refused_send(&r, &worker)),
+        }
+    }
+
     async fn run(&self, call: CallId, what: WorkerCall) -> Result<WorkerDone, WorkerFailure> {
         let person = Caller {
             person: true,
@@ -414,28 +444,7 @@ impl Keeper {
                     Answer::Refused(r) => Err(refused_resume(&r, &worker)),
                 }
             }
-            WorkerCall::Send { worker, text, way } => {
-                let message = Message {
-                    id: call.as_str().to_owned(),
-                    text,
-                    urgency: urgency(&way),
-                    from: worker_v2::default_worker::PERSON.to_owned(),
-                    accepted: now(),
-                    may_wake: true,
-                };
-                match self
-                    .client()
-                    .send_to_worker(root(&worker))
-                    .message(message)
-                    .name(worker.clone())
-                    .send(command(&call, "send"), LIMIT)
-                    .await
-                    .map_err(unavailable)?
-                {
-                    Answer::Accepted(a) => done(&worker, &a.events().map_err(unavailable)?),
-                    Answer::Refused(r) => Err(refused_send(&r, &worker)),
-                }
-            }
+            WorkerCall::Send { worker, text, way } => self.send(&call, worker, text, &way).await,
             WorkerCall::Stop { worker } => {
                 let until = now().checked_add(STOP_WITHIN).unwrap_or(Timestamp::MAX);
                 match self

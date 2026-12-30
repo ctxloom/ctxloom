@@ -38,6 +38,7 @@ runner-wire = { workspace = true, features = ["server"] }
 worker-list.workspace = true
 worker-ports.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time"] }
+worker-host.workspace = true
 
 [dev-dependencies]
 git-cli.workspace = true
@@ -58,7 +59,6 @@ loadout.workspace = true
 angzarr-store-sqlite.workspace = true
 file-system.workspace = true
 os.workspace = true
-worker-host.workspace = true
 runner-wire-grpc.workspace = true
 angzarr-bus-nats.workspace = true
 angzarr-embedded-host.workspace = true

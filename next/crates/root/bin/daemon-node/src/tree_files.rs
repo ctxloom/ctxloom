@@ -20,7 +20,7 @@ pub struct TreeFiles {
     /// Under it each worker's worktree lies, outside every repository.
     trees_dir: PathBuf,
     /// Sets a file of a worker aside (`worker_host::aside::setter`).
-    aside: Arc<dyn Fn(&str, &str) -> Result<String, String> + Send + Sync>,
+    aside: worker_host::aside::SetsAside,
     rule: IgnoredRule,
 }
 
@@ -29,7 +29,7 @@ impl TreeFiles {
         trees: Arc<dyn WorkerTrees + Send + Sync>,
         fs: Arc<dyn Fs>,
         trees_dir: PathBuf,
-        aside: Arc<dyn Fn(&str, &str) -> Result<String, String> + Send + Sync>,
+        aside: worker_host::aside::SetsAside,
         rule: IgnoredRule,
     ) -> TreeFiles {
         TreeFiles {

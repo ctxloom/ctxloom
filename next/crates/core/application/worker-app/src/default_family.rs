@@ -123,7 +123,7 @@ impl Family for DefaultFamily {
         ))
     }
 
-    fn close_asked(&self, e: &CloseAsked, ctx: &PolicyContext) -> Said {
+    fn close_asked(&self, e: &CloseAsked, _: &PolicyContext) -> Said {
         let mut out = Outputs::new();
         for child in &e.children {
             out = out.send_to(

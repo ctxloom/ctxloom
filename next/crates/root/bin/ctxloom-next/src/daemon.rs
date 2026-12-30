@@ -15,6 +15,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use bearer_token::Token;
+use daemon_node::new_core::{NewCore, NewCoreSettings};
 use daemon_node::{wait_for_bus, Daemon, Settings};
 use file_system::Fs;
 use futures::StreamExt;
@@ -26,12 +27,13 @@ use runner_wire::spoken;
 use tokio::signal::unix::{signal, SignalKind};
 use worker_bus::{client_options, endpoint_in, os_entropy, KeyFile, Keys};
 use worker_host::Places;
-use worker_ports::{Moment, PersonKeeper};
+use worker_ports::{Moment, PersonKeeper, SessionKeeper};
 
 use crate::error::{boxed, Failure, NextError};
 use crate::keeper::InterimKeeper;
 use crate::real;
 use crate::seams::Seams;
+use crate::session_making::ConfigMaking;
 use crate::switch::Switch;
 
 /// The subject on which the daemon answers that it serves.
@@ -48,6 +50,49 @@ const CERT_LIFETIME: Duration = Duration::from_secs(366 * 24 * 60 * 60);
 
 /// How long the calls that are open are given to end when the daemon is told to end.
 const GRACE: Duration = Duration::from_secs(5);
+
+/// The keeper of the sessions of the new core, which is there when the daemon on angzarr is: until then the door says that it cannot
+/// answer, and the client asks again.
+#[derive(Default)]
+struct SessionSwitch {
+    keeper: std::sync::Mutex<Option<Arc<dyn SessionKeeper>>>,
+    /// The new core itself, held for its shutdown.
+    core: tokio::sync::Mutex<Option<NewCore>>,
+}
+
+impl SessionSwitch {
+    fn fill(&self, keeper: Arc<dyn SessionKeeper>) {
+        *self
+            .keeper
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(keeper);
+    }
+}
+
+impl SessionKeeper for SessionSwitch {
+    fn open_session(
+        &self,
+        call: worker_ports::CallId,
+        asked: worker_ports::OpenSession,
+    ) -> futures::future::BoxFuture<
+        '_,
+        Result<worker_ports::SessionOpened, worker_ports::SessionRefusal>,
+    > {
+        let keeper = self
+            .keeper
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        Box::pin(async move {
+            match keeper {
+                Some(keeper) => keeper.open_session(call, asked).await,
+                None => Err(worker_ports::SessionRefusal::Unavailable {
+                    why: "the daemon is starting".to_owned(),
+                }),
+            }
+        })
+    }
+}
 
 /// What the daemon says: that it serves, and the protocol it speaks.
 pub fn serving_text() -> String {
@@ -103,6 +148,7 @@ async fn serve_local(
     places: &Places,
     seams: &Seams,
     person: Arc<dyn PersonKeeper>,
+    sessions: Arc<dyn SessionKeeper>,
 ) -> Result<LocalServer, Failure> {
     let failed = |why: String| boxed(NextError::DaemonFailed { why });
     // A certificate's window is the real time's: whoever dials checks it against the clock of the machine, whatever clock
@@ -125,6 +171,7 @@ async fn serve_local(
         DigestVerifier::new(key.digest()),
     )
     .add_service(door_grpc::person_door(person))
+    .add_service(door_grpc::session_door(sessions))
     .serve()
     .await
     .map_err(|e| failed(e.to_string()))?;
@@ -146,6 +193,28 @@ async fn serve_local(
     Ok(server)
 }
 
+/// The new core: its own file, its own keys and records, its own door. One-off requests open their sessions there.
+async fn start_new_core(
+    fs: &Arc<dyn Fs>,
+    places: &Places,
+    outside: &daemon_app::ports::Outside,
+    sessions: &SessionSwitch,
+) -> Result<(), Failure> {
+    let entropy = os_entropy(Arc::clone(fs));
+    let core = NewCore::start(NewCoreSettings {
+        file: places.daemon_dir().join("sessions.db"),
+        doors: places.daemon_dir().join("session-doors"),
+        fs: Arc::clone(fs),
+        entropy: Arc::new(move || entropy().map_err(|e| e.to_string())),
+        making: Arc::new(ConfigMaking::new(Arc::clone(&outside.config))),
+    })
+    .await
+    .map_err(|e| boxed(NextError::DaemonFailed { why: e.to_string() }))?;
+    sessions.fill(core.keeper());
+    *sessions.core.lock().await = Some(core);
+    Ok(())
+}
+
 /// Serves until told to end by a signal, and ends cleanly.
 pub async fn serve(
     fs: Arc<dyn Fs>,
@@ -165,7 +234,8 @@ pub async fn serve(
         Arc::clone(&fs),
         places.root(),
     )));
-    let server = serve_local(&fs, places, seams, switch.clone()).await?;
+    let sessions = Arc::new(SessionSwitch::default());
+    let server = serve_local(&fs, places, seams, switch.clone(), sessions.clone()).await?;
     seams.moments.reached(SERVING);
     let keys = KeyFile::new(Arc::clone(&fs), &places.bus_key());
     let started: Arc<tokio::sync::Mutex<Option<Daemon>>> = Arc::default();
@@ -176,7 +246,7 @@ pub async fn serve(
             seams.clone(),
             real::copy_of(env),
         );
-        let (switch, started) = (switch.clone(), started.clone());
+        let (switch, started, sessions) = (switch.clone(), started.clone(), sessions.clone());
         async move {
             let url = bus_address(fs.as_ref(), &places).await;
             let key: Token = keys.shared().map_err(boxed)?;
@@ -207,10 +277,12 @@ pub async fn serve(
                     Arc::new(move || entropy().map_err(|e| e.to_string())),
                     std::process::id(),
                 ));
+                let outside = real::outside(&fs, &places, &seams, &env, door.clone())?;
+                start_new_core(&fs, &places, &outside, &sessions).await?;
                 let settings = Settings {
                     file: places.daemon_dir().join("store.db"),
                     nats: client,
-                    outside: real::outside(&fs, &places, &seams, &env, door.clone())?,
+                    outside,
                     door,
                     held_retry: crate::runner::store::held_retry(),
                 };
@@ -241,6 +313,9 @@ pub async fn serve(
     let _ = fs.remove_file(&places.daemon_record());
     if let Some(daemon) = started.lock().await.take() {
         daemon.shutdown(GRACE).await;
+    }
+    if let Some(core) = sessions.core.lock().await.take() {
+        core.shutdown(GRACE).await;
     }
     server
         .stop_within(GRACE)

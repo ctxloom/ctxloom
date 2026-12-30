@@ -26,6 +26,7 @@ mod runner;
 mod runtime_end;
 mod scope;
 mod seams;
+mod session_making;
 mod start;
 mod status;
 mod supervise;

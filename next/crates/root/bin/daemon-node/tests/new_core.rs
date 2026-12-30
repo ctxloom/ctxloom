@@ -107,7 +107,7 @@ async fn a_one_off_request_opens_a_session_whose_start_is_made_and_whose_door_ha
     );
     assert_eq!(opened.notes, ["server search is held back"]);
     assert!(
-        opened.record.exists(),
+        fs().read(&opened.record).is_ok(),
         "the record of the run's door is written"
     );
     settled(&core).await;

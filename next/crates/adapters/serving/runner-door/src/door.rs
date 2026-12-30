@@ -13,6 +13,7 @@ use local_serve::{Limits, LocalServer, ServerBuilder};
 use local_tls::CertNames;
 use runner_wire::DaemonAnswers;
 
+use crate::attach::Attached;
 use crate::error::RunnerDoorError;
 use crate::gate::RunVerifier;
 use crate::keys::RunKeys;
@@ -55,10 +56,42 @@ where
     }
 }
 
+/// The daemon's projectors as one service of this door, each a handler of its own: the runners' coordinators run a projector for each
+/// name, whose handler is the daemon, over plain calls of the runner's (`ProjectorService.Project`, angzarr's own). The request names no
+/// projector, so each call carries its name in the header [`runner_wire::PROJECTOR_HEADER`] and is routed by it; a name that is not
+/// here, or none, is refused with [`RunnerDoorError::UnknownProjector`]. Each name has its own position, kept by the runner.
+pub fn projector_service(
+    builder: DoorBuilder,
+    handlers: Vec<(
+        String,
+        Arc<dyn angzarr_embedded::angzarr_router::cpb::ProjectorService>,
+    )>,
+) -> DoorBuilder {
+    use angzarr_embedded::angzarr_router::cpb::{projector_service_grpc, projector_service_server};
+    let routed = crate::projectors::Routed::new(
+        handlers
+            .into_iter()
+            .map(|(name, handler)| {
+                let served: Arc<dyn projector_service_server::ProjectorService> =
+                    Arc::new(projector_service_grpc::Server(handler));
+                (name, served)
+            })
+            .collect(),
+    );
+    let served = projector_service_server::ProjectorServiceServer::new(routed)
+        .max_decoding_message_size(crate::MAX_MESSAGE)
+        .max_encoding_message_size(crate::MAX_MESSAGE);
+    DoorBuilder {
+        server: builder.server.add_service(served),
+        cert: builder.cert,
+    }
+}
+
 /// The door, serving. Dropping it stops it at once, calls and all.
 pub struct RunnersDoor {
     server: LocalServer,
     cert: PublicCert,
+    attached: Attached,
 }
 
 /// Begins a door on a loopback port the system gives, with a certificate made now, answering ctxloom's questions by `daemon`.
@@ -69,6 +102,7 @@ pub async fn open(
     now: SystemTime,
     add: impl FnOnce(DoorBuilder) -> DoorBuilder,
 ) -> Result<RunnersDoor, RunnerDoorError> {
+    let attached = Attached::new();
     let loopback = IpAddr::V4(Ipv4Addr::LOCALHOST);
     let identity =
         local_tls::mint(&CertNames::dialing(loopback), now, CERT_LIFETIME).map_err(|e| {
@@ -79,7 +113,7 @@ pub async fn open(
     let cert = identity.public().clone();
     let server = LocalServer::builder(SocketAddr::new(loopback, 0), identity, RunVerifier(keys))
         .limits(Limits::default())
-        .add_service(questions(daemon));
+        .add_service(questions(daemon, attached.clone()));
     let built = add(DoorBuilder { server, cert });
     let cert = built.cert.clone();
     let server = built
@@ -89,13 +123,22 @@ pub async fn open(
         .map_err(|e| RunnerDoorError::CannotServe {
             ext_err_txt: e.to_string(),
         })?;
-    Ok(RunnersDoor { server, cert })
+    Ok(RunnersDoor {
+        server,
+        cert,
+        attached,
+    })
 }
 
 impl RunnersDoor {
     /// Where the door listens, `https://127.0.0.1:port`.
     pub fn endpoint(&self) -> String {
         format!("https://{}", self.server.local_addr())
+    }
+
+    /// The runners that are attached to this door, by worker.
+    pub fn attached(&self) -> &Attached {
+        &self.attached
     }
 
     /// The certificate that a runner trusts, and nothing else.

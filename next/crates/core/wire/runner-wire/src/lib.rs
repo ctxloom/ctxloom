@@ -15,12 +15,16 @@
 //! - *An unequal protocol* is refused by the daemon without being served ([`Refusal::ProtocolUnequal`]), and an answer
 //!   whose protocol is not the asker's is refused by the asker, so that neither side acts on words it may misread.
 
+#[cfg(feature = "carry")]
+mod carry;
 mod door_record;
 mod error;
 pub mod limits;
 mod refusal;
 mod side;
 
+#[cfg(feature = "carry")]
+pub use carry::{Carrying, CHUNK};
 pub use door_record::DoorRecord;
 pub use error::AskError;
 pub use refusal::{Advice, Refusal};
@@ -66,6 +70,10 @@ pub fn speak(version: u32) {
 pub fn compatible(runner: u32, daemon: u32) -> bool {
     runner == daemon
 }
+
+/// The header by which a call of the projectors' service says which of the daemon's projectors it is for: the request of angzarr's
+/// `ProjectorService` names none. The door routes by it, and a name it does not know is refused.
+pub const PROJECTOR_HEADER: &str = "x-ctxloom-projector";
 
 /// The most a message of the runners' door may be, either way: the order to a run holds its guidance whole, and a turn's text crosses whole.
 pub const MAX_MESSAGE: usize = 64 * 1024 * 1024;

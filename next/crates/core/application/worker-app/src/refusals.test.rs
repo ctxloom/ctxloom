@@ -140,3 +140,19 @@ fn a_message_that_a_worker_does_not_take_and_a_close_that_is_refused_name_that_w
     assert_eq!(closed("one").about, "one");
     assert_ne!(closed("one").id, closed("two").id);
 }
+
+#[test]
+fn the_orchestrator_is_told_of_a_directory_that_stays_or_could_not_be_settled_and_of_none_that_is_gone(
+) {
+    use crate::default_family::ended_news;
+    use worker_v2::domain::WorktreeHow;
+    assert_eq!(ended_news(WorktreeHow::Removed, "/d", "", ""), None);
+    assert_eq!(ended_news(WorktreeHow::AlreadyGone, "/d", "", ""), None);
+    let (kept, _) = ended_news(WorktreeHow::Kept, "/d", "2 files", "").unwrap();
+    assert!(kept.contains("stays") && kept.contains("2 files"), "{kept}");
+    let (failed, _) = ended_news(WorktreeHow::Failed, "/d", "", "git said no").unwrap();
+    assert!(
+        failed.contains("git said no") && !failed.contains("stays"),
+        "{failed}"
+    );
+}

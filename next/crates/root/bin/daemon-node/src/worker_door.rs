@@ -220,6 +220,7 @@ fn refused_close(r: &CloseWorkerRefuses, worker: &str) -> WorkerFailure {
             worker,
             c.names
                 .split(',')
+                .map(str::trim)
                 .filter(|n| !n.is_empty())
                 .map(str::to_owned)
                 .collect(),
@@ -506,5 +507,25 @@ impl WorkerKeeper for Keeper {
         what: WorkerCall,
     ) -> BoxFuture<'_, Result<WorkerDone, WorkerFailure>> {
         Box::pin(self.run(call, what))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_children_that_stay_open_are_named_without_the_space_that_joined_them() {
+        let failure = refused_close(
+            &worker_v2::domain::OpenChildren {
+                names: "brisk-copper-moth, calm-silver-newt".to_owned(),
+            }
+            .into(),
+            "boss",
+        );
+        let WorkerFailure::Refused(r) = failure else {
+            panic!("a refusal: {failure:?}");
+        };
+        assert_eq!(r.names, ["brisk-copper-moth", "calm-silver-newt"]);
     }
 }

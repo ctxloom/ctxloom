@@ -38,6 +38,27 @@ fn at(ctx: &PolicyContext) -> u64 {
     ctx.trigger().sequence.map_or(0, |s| s.sequence)
 }
 
+/// What the orchestrator is told of the directory of a child that is closed, and what to do: nothing for one that was removed or is gone
+/// already (there is nothing left to look at), what it keeps for one that stays, and why for one that could not be settled.
+pub fn ended_news(
+    how: WorktreeHow,
+    directory: &str,
+    keeps: &str,
+    why: &str,
+) -> Option<(String, String)> {
+    match how {
+        WorktreeHow::Removed | WorktreeHow::AlreadyGone => None,
+        WorktreeHow::Failed => Some((
+            format!("is closed, but its directory {directory} could not be settled: {why}"),
+            "look at the directory, and remove it when it is saved".to_owned(),
+        )),
+        _ => Some((
+            format!("is closed and its directory {directory} stays: {keeps}"),
+            "look at what it holds, and remove it when it is saved".to_owned(),
+        )),
+    }
+}
+
 /// What is told to an orchestrator, if there is one.
 fn told(orchestrator: &str, news: RecordNews) -> Said {
     if orchestrator.is_empty() {
@@ -196,16 +217,13 @@ impl Family for DefaultFamily {
                 child: e.name.clone(),
             },
         );
-        if e.how != WorktreeHow::Removed {
+        if let Some((what, todo)) = ended_news(e.how, &e.directory, &e.keeps, &e.why) {
             out = out.send_to(
                 root(&e.orchestrator),
                 news(
                     &e.name,
-                    &format!(
-                        "is closed and its directory {} stays: {}",
-                        e.directory, e.keeps
-                    ),
-                    "look at what it holds, and remove it when it is saved",
+                    &what,
+                    &todo,
                     &format!("directory-stays:{}:{}", e.name, at(ctx)),
                 ),
             );

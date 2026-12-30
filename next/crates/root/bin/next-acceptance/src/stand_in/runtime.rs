@@ -32,7 +32,8 @@ case "$1" in
  image) echo '[{{"Id":"aa11bb22","RepoTags":["localhost/t:1"],"Created":"2026-12-29T00:00:00Z","Size":621305109,"Config":{{"Labels":{{"io.ctxloom.next.image":"agent"}}}}}}]';;
  images) echo aa11bb22;;
  network) case "$2" in
-   inspect) echo '[{{"subnets":[{{"subnet":"10.89.5.0/24","gateway":"10.89.5.1"}}]}}]';;
+   inspect) case "$3" in *-open) dns=true;; *) dns=false;; esac
+     echo '[{{"internal":true,"dns_enabled":'$dns',"subnets":[{{"subnet":"10.89.5.0/24","gateway":"10.89.5.1"}}]}}]';;
  esac;;
  run)
    net=default

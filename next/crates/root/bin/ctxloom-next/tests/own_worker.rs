@@ -311,6 +311,22 @@ fn running(world: &mut World) -> (next_acceptance::driver::Terminal, u32) {
     (terminal, pid)
 }
 
+/// Waits until the list says that the worker's run is begun and idle: the daemon has the run's start, and its runner's loss is looked for.
+fn idle(world: &mut World) {
+    let began = std::time::Instant::now();
+    loop {
+        let row = world.worker_row(WORKER).expect("the worker is listed");
+        if row.kind == "idle" {
+            return;
+        }
+        assert!(
+            began.elapsed() < next_acceptance::agent_handle::deadline(),
+            "the worker is not idle: {row:?}"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
 #[test]
 fn ctrl_c_is_the_programs_and_does_not_end_her_command() {
     let mut world = world();
@@ -393,6 +409,7 @@ fn an_agent_that_is_killed_leaves_a_worker_that_rests_and_that_she_resumes() {
 fn a_killed_command_leaves_no_agent_behind_and_the_worker_rests() {
     let mut world = world();
     let (terminal, agent) = running(&mut world);
+    idle(&mut world);
     World::signal(&[terminal.child.id()], libc::SIGKILL);
     assert!(
         world
@@ -404,9 +421,19 @@ fn a_killed_command_leaves_no_agent_behind_and_the_worker_rests() {
         .d
         .terminal(&["worker".into(), "resume".into(), WORKER.into()])
         .expect("a terminal");
-    world
-        .wait_event(PLACE, "ready", 2)
-        .unwrap_or_else(|e| panic!("{e:?}; the resume showed: {}", second.screen()));
+    world.wait_event(PLACE, "ready", 2).unwrap_or_else(|e| {
+        panic!(
+            "{e:?}; the resume showed: {}; the daemon: {}",
+            second.screen(),
+            std::fs::read_to_string(world.d.data.join("supervisor/daemon.log"))
+                .unwrap_or_default()
+                .lines()
+                .rev()
+                .take(15)
+                .collect::<Vec<_>>()
+                .join("\n")
+        )
+    });
 }
 
 #[test]
@@ -439,4 +466,35 @@ fn a_resume_whose_directory_is_gone_is_refused_and_names_it() {
         "{}",
         ran.said()
     );
+}
+
+#[test]
+fn a_session_after_a_clear_from_outside_is_given_the_whole_guidance_once() {
+    let mut world = world();
+    world.role("developer").guidance = vec!["Always say what you ran.".to_owned()];
+    world.d.write_files();
+    let (_terminal, agent) = running(&mut world);
+    idle(&mut world);
+    world
+        .cmd(&format!("ctxloom worker clear {WORKER}"))
+        .expect("cleared");
+    assert!(world
+        .d
+        .wait_gone(agent, next_acceptance::agent_handle::deadline()));
+    let second = world
+        .d
+        .terminal(&["worker".into(), "resume".into(), WORKER.into()])
+        .expect("a terminal");
+    world
+        .wait_event(PLACE, "ready", 2)
+        .unwrap_or_else(|e| panic!("{e:?}; the resume showed: {}", second.screen()));
+    let given = guidance_of(&world);
+    assert_eq!(given.len(), 2, "{given:?}");
+    for text in &given {
+        assert_eq!(
+            text.matches("Always say what you ran.").count(),
+            1,
+            "{text:?}"
+        );
+    }
 }

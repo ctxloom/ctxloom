@@ -740,6 +740,10 @@ impl Keeper {
             let gone = self.runners.lock_is_free(&session);
             let until = if gone { patient } else { grace };
             if state.in_use() && tokio::time::Instant::now() >= until {
+                eprintln!(
+                    "DEBUG in-use refused: session {session} phase {} gone {gone}",
+                    state.phase_name()
+                );
                 let since = events
                     .iter()
                     .rev()
@@ -785,33 +789,17 @@ impl Keeper {
         mut recorded: Vec<String>,
     ) -> Result<WorkerDone, WorkerFailure> {
         let (before, mut notes) = self.ready_to_resume(worker).await?;
-        let n = self.present_session(worker).await?;
-        let resumed = match self
-            .client()
-            .resume_worker(root(worker))
-            .may_miss(may_miss)
-            .send(command(call, "resume"), LIMIT)
-            .await
-            .map_err(unavailable)?
-        {
-            Answer::Accepted(a) => a.events().map_err(unavailable)?,
-            Answer::Refused(r) => return Err(refused_resume(&r, worker)),
-        };
-        recorded.extend(self::recorded(&resumed));
-        let session = resumed
-            .iter()
-            .find_map(|e| match e {
-                WorkerEvent::WorkerResumed(r) if r.session > 0 => Some(r.session),
-                _ => None,
-            })
-            .unwrap_or(n);
-        if session == 0 {
-            return done(worker, &resumed);
-        }
-        let session = worker_ports_session(worker, session);
+        let first = self.present_session(worker).await?;
+        let mut sent_for: Vec<u32> = Vec::new();
         let mut changed = self.views.watch();
         loop {
-            let events = self.session_events(&session).await?;
+            let n = self.present_session(worker).await?;
+            let session = worker_ports_session(worker, n);
+            let events = if n == 0 {
+                Vec::new()
+            } else {
+                self.session_events(&session).await?
+            };
             let wanted: Vec<&session::domain::StartWanted> = events
                 .iter()
                 .filter_map(|(e, _)| match e {
@@ -819,7 +807,34 @@ impl Keeper {
                     _ => None,
                 })
                 .collect();
-            if let Some(ours) = wanted.get(before) {
+            let over = events
+                .iter()
+                .any(|(e, _)| matches!(e, SessionEvent::SessionEnded(_)));
+            // The resume is sent once for each session that is the worker's present one: a clear that crosses with it ends the session that
+            // the resume was for, and the worker's next session is asked again.
+            if !sent_for.contains(&n) && !over && (n == first || wanted.is_empty()) {
+                sent_for.push(n);
+                let id = if sent_for.len() == 1 {
+                    command(call, "resume")
+                } else {
+                    command(call, &format!("resume/{n}"))
+                };
+                let resumed = match self
+                    .client()
+                    .resume_worker(root(worker))
+                    .may_miss(may_miss)
+                    .send(id, LIMIT)
+                    .await
+                    .map_err(unavailable)?
+                {
+                    Answer::Accepted(a) => a.events().map_err(unavailable)?,
+                    Answer::Refused(r) => return Err(refused_resume(&r, worker)),
+                };
+                recorded.extend(self::recorded(&resumed));
+                continue;
+            }
+            let skip = if n == first { before } else { 0 };
+            if let Some(ours) = wanted.get(skip) {
                 let made = events.iter().find_map(|(e, _)| match e {
                     SessionEvent::StartMade(m) if m.launch.run == ours.run => Some(m.clone()),
                     _ => None,

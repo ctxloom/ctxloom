@@ -111,10 +111,7 @@ fn run_cover() -> Cover {
     clippy::disallowed_methods,
     reason = "a test's App on a store of its own, in its own directory"
 )]
-async fn runner_app(
-    dir: &TestDir,
-    record: &std::path::Path,
-) -> (Arc<Shop>, tokio::task::JoinHandle<()>) {
+async fn runner_app(dir: &TestDir, record: &std::path::Path) -> (Arc<Shop>, Arc<GrpcAsks>, Routes) {
     let store = Arc::new(SqliteStore::over(
         connect::to_write(&dir.path().join("runner.db"), &connect::Settings::default())
             .await
@@ -168,12 +165,18 @@ async fn runner_app(
             .max_encoding_message_size(runner_wire::MAX_MESSAGE),
         Arrival::Loopback,
     ));
-    let asks =
-        GrpcAsks::for_session(fs(), record.to_owned(), SESSION).within(Duration::from_secs(5));
-    let attached = tokio::spawn(async move {
+    let asks = Arc::new(
+        GrpcAsks::for_session(fs(), record.to_owned(), SESSION).within(Duration::from_secs(5)),
+    );
+    (app, asks, routes)
+}
+
+/// The runner attaches, as a task that ends when the attachment does: it attaches again by calling this again.
+fn attach(asks: &Arc<GrpcAsks>, routes: &Routes) -> tokio::task::JoinHandle<()> {
+    let (asks, routes) = (Arc::clone(asks), routes.clone());
+    tokio::spawn(async move {
         let _ = asks.attach(routes).await;
-    });
-    (app, attached)
+    })
 }
 
 fn held() -> Backoff {
@@ -190,22 +193,32 @@ struct Rig {
     core: NewCore,
     runner: Arc<Shop>,
     attached: tokio::task::JoinHandle<()>,
+    asks: Arc<GrpcAsks>,
+    routes: Routes,
     opened: SessionOpened,
+    settings: Arc<dyn Fn() -> NewCoreSettings>,
 }
 
 async fn rig(name: &str) -> Rig {
     let dir = TestDir::new(name);
-    let next = std::sync::atomic::AtomicU8::new(1);
-    let core = NewCore::start(NewCoreSettings {
-        file: dir.path().join("sessions.db"),
-        doors: dir.path().join("session-doors"),
-        fs: fs(),
-        entropy: Arc::new(move || Ok([next.fetch_add(1, std::sync::atomic::Ordering::SeqCst); 32])),
-        making: Arc::new(Fake),
-        held_retry: held(),
-    })
-    .await
-    .expect("the new core");
+    let (file, doors) = (
+        dir.path().join("sessions.db"),
+        dir.path().join("session-doors"),
+    );
+    let settings: Arc<dyn Fn() -> NewCoreSettings> = Arc::new(move || {
+        let next = std::sync::atomic::AtomicU8::new(1);
+        NewCoreSettings {
+            file: file.clone(),
+            doors: doors.clone(),
+            fs: fs(),
+            entropy: Arc::new(move || {
+                Ok([next.fetch_add(1, std::sync::atomic::Ordering::SeqCst); 32])
+            }),
+            making: Arc::new(Fake),
+            held_retry: held(),
+        }
+    });
+    let core = NewCore::start(settings()).await.expect("the new core");
     let opened = core
         .keeper()
         .open_session(
@@ -219,13 +232,17 @@ async fn rig(name: &str) -> Rig {
         )
         .await
         .expect("opened");
-    let (runner, attached) = runner_app(&dir, &opened.record).await;
+    let (runner, asks, routes) = runner_app(&dir, &opened.record).await;
+    let attached = attach(&asks, &routes);
     Rig {
         dir,
         core,
         runner,
         attached,
+        asks,
+        routes,
         opened,
+        settings,
     }
 }
 
@@ -286,6 +303,17 @@ impl Rig {
             .send("started", LIMIT)
             .await
             .expect("started");
+    }
+
+    /// The daemon ends and is started again on the same file and the same records, and the runner attaches to it again.
+    async fn restart(mut self) -> Rig {
+        self.core.shutdown(Duration::ZERO).await;
+        self.core = NewCore::start((self.settings)())
+            .await
+            .expect("started again");
+        self.attached.abort();
+        self.attached = attach(&self.asks, &self.routes);
+        self
     }
 
     async fn end(self) {
@@ -413,5 +441,95 @@ async fn the_transcript_and_the_list_follow_the_turns_of_the_run() {
     assert!(events
         .iter()
         .any(|e| matches!(e, SessionEvent::MessagesSettled(_))));
+    rig.end().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_daemon_that_ends_before_the_run_is_begun_is_back_and_the_run_is_begun_once() {
+    // The runner is not attached when the daemon ends: what was recorded waits, and is sent when the runner is there.
+    let dir_name = "flow-killed-before";
+    let rig = rig(dir_name).await;
+    let rig = rig.restart().await;
+    rig.quiet().await;
+    assert_eq!(
+        count(&rig.runner_events().await, |e| matches!(
+            e,
+            RunEvent::RunBegun(_)
+        )),
+        1
+    );
+    let events = rig.session_events().await;
+    assert_eq!(
+        events
+            .iter()
+            .filter(|e| matches!(e, SessionEvent::StartMade(_)))
+            .count(),
+        1,
+        "the start was made once"
+    );
+    assert_eq!(
+        events
+            .iter()
+            .filter(|e| matches!(e, SessionEvent::SessionOpened(_)))
+            .count(),
+        1
+    );
+    rig.end().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_daemon_that_ends_after_the_run_began_begins_nothing_twice_and_the_stop_still_comes() {
+    let rig = rig("flow-killed-after").await;
+    rig.quiet().await;
+    rig.script_turn().await;
+    let rig = rig.restart().await;
+    rig.quiet().await;
+    assert_eq!(
+        count(&rig.runner_events().await, |e| matches!(
+            e,
+            RunEvent::RunBegun(_)
+        )),
+        1
+    );
+    // The same call, made again after the restart, is the same session and the same answer, and opens nothing twice.
+    let again = rig
+        .core
+        .keeper()
+        .open_session(
+            CallId::from(SESSION),
+            OpenSession {
+                role: "default".into(),
+                directory: "/work".into(),
+                text: "check the tests".into(),
+                degraded: false,
+            },
+        )
+        .await
+        .expect("answered again");
+    assert_eq!(again, rig.opened);
+    SessionClient::new(rig.core.app())
+        .stop_session(SessionRoot::of(Uuid::from_bytes(
+            worker_rules::session_root(SESSION),
+        )))
+        .until(angzarr_embedded::Timestamp::constant(60, 0))
+        .send(Uuid::from_bytes([9; 16]), LIMIT)
+        .await
+        .expect("stopped");
+    rig.quiet().await;
+    assert_eq!(
+        count(&rig.runner_events().await, |e| matches!(
+            e,
+            RunEvent::StopAsked(_)
+        )),
+        1
+    );
+    assert_eq!(
+        rig.session_events()
+            .await
+            .iter()
+            .filter(|e| matches!(e, SessionEvent::SessionOpened(_)))
+            .count(),
+        1
+    );
     rig.end().await;
 }

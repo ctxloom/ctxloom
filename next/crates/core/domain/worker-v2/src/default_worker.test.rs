@@ -196,6 +196,7 @@ fn closed_ev() -> WorkerEvent {
         branch: "b".into(),
         own_directory: true,
         senders: vec![],
+        project: "/work".into(),
     }
     .into()
 }

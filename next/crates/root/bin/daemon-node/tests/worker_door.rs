@@ -424,3 +424,34 @@ async fn a_call_that_is_repeated_after_the_role_is_gone_gets_the_answer_it_got()
     );
     core.shutdown(Duration::ZERO).await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_close_that_is_repeated_after_the_end_gets_the_answer_it_got() {
+    let dir = TestDir::new("worker-door-close-repeat");
+    let core = core(&dir, true).await;
+    let keeper = core.worker_keeper();
+    let worker = keeper
+        .call(CallId::from("call-1"), open())
+        .await
+        .expect("opened")
+        .worker;
+    let close = || WorkerCall::Close {
+        worker: worker.clone(),
+        with_children: false,
+    };
+    let first = keeper.call(CallId::from("call-2"), close()).await;
+    assert!(first.is_ok(), "{first:?}");
+    core.views()
+        .until_workers(|ws| ws.iter().any(|w| w.name == worker && w.state == "closed"))
+        .await
+        .expect("the workers");
+    // The same call comes again, after the end: it is the same answer, and not a refusal of a closed worker.
+    assert_eq!(keeper.call(CallId::from("call-2"), close()).await, first);
+    // Another call is another close, and is refused as closed.
+    let Err(WorkerFailure::Refused(other)) = keeper.call(CallId::from("call-3"), close()).await
+    else {
+        panic!("refused");
+    };
+    assert_eq!(other.code, "is-closed");
+    core.shutdown(Duration::ZERO).await;
+}

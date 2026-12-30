@@ -142,7 +142,7 @@ flowchart LR
     agent -->|hooks, asks for a permission, ctxloom's tools: gRPC| runner
   end
   cli <-->|gRPC| daemon
-  runner <-->|commands, facts, questions: one gRPC connection, opened by the runner| daemon
+  runner <-->|commands, facts, queries: one gRPC connection, opened by the runner| daemon
   daemon[Daemon: aggregates, policies, projectors, on angzarr] <--> store[(Event store)]
   cli <--> files[(Library files)]
   runner <--> files
@@ -236,12 +236,12 @@ flowchart LR
   RP ==>|fact, or command: gRPC| W
 ```
 
-Daemon and runner are two programs on purpose: a daemon that stops, crashes or is replaced touches no agent. **Only commands, facts and questions cross between them, over one gRPC connection that the runner opened**; the daemon looks for no runner. An event stays in the program that recorded it: angzarr hands it to
+Daemon and runner are two programs on purpose: a daemon that stops, crashes or is replaced touches no agent. **Only commands, facts and queries cross between them, over one gRPC connection that the runner opened**; the daemon looks for no runner. An event stays in the program that recorded it: angzarr hands it to
 the policies there directly, without a bus and without a read over the network.
 
 While one side is away, what is meant for it waits in the other's store, for as long as it takes, and nothing is given up: the agent works on and what it did is recorded, but nothing new reaches it.
 
-**Whatever changes or reports something between daemon and runner is angzarr's: a command, a fact or an event.** Calls of ctxloom's own are for the edges, where a person or an agent speaks, and for questions that change nothing `[inferred]`.
+**Whatever changes or reports something between daemon and runner is angzarr's: a command, a fact or an event.** A query reads and changes nothing. Calls of ctxloom's own are for the edges, where a person or an agent speaks. One exception between the two: the text of a turn while it is written, which is passed on for whoever watches and never recorded; the finished turn is a fact.
 
 Commands over NATS were the design until 29 December 2026: they want an answer, and angzarr's distributed form sends them over gRPC. Letting the events themselves cross over JetStream, angzarr's event bus, with the policy on the receiving side, was the other way: each side would then know the other's events,
 each runner would need a stream of its own on the bus, and the bus forgets what waits too long. Accepted: ctxloom does not use the event bus of angzarr's distributed form. It is the road for a program that is to follow another's events, should one come.

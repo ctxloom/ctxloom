@@ -63,6 +63,8 @@ const GRACE: Duration = Duration::from_secs(10);
 const LEFTOVER_GRACE: Duration = Duration::from_secs(10);
 /// Reached when a runner that settles a run begins: a test kills or holds it here.
 pub const SETTLING: worker_ports::Moment = worker_ports::Moment::new("runner-settling");
+/// A runner that has its start and has not yet looked at its lock: a test kills a command here.
+pub const BEFORE_LOCK: worker_ports::Moment = worker_ports::Moment::new("runner-before-lock");
 /// How long a call to the daemon's session is given.
 const SESSION_WITHIN: Duration = Duration::from_secs(10);
 /// How long a call to the run's own application is given.
@@ -1078,6 +1080,7 @@ async fn take_the_lock(
     params: &Params,
 ) -> Result<Option<worker_ports::Held>, Failure> {
     let worker = params.worker();
+    host.seams.moments.reached(BEFORE_LOCK);
     let locks = worker_host::FileLocks::new(host.places.clone(), Arc::clone(&host.fs))
         .with_moments(Arc::clone(&host.seams.moments));
     let mut said = false;

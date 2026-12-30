@@ -440,7 +440,10 @@ fn a_start_at_a_terminal_has_no_time_limit_that_a_login_or_a_dialog_could_run_in
     at_a_terminal.opening.kind = OpeningKind::Own;
     let made = making(dir.path()).admit(&at_a_terminal).expect("admitted");
     let launch = session_app::making::compose(&at_a_terminal, made);
-    assert!(launch.waits.start >= 24 * 3600, "{}", launch.waits.start);
+    assert_eq!(
+        launch.waits.start, 0,
+        "no time at all: no alarm is set for such a start"
+    );
     // Every other start keeps its time.
     let other = making(dir.path())
         .admit(&wanted(&project, "scribe"))

@@ -879,6 +879,26 @@ fn made_fact(n: u32, titles: bool) -> RecordStartMade {
     }
 }
 
+/// A start whose time is none (a program at a person's terminal: a login or a dialog may take as long as it takes) has no end to wait
+/// for: no moment is recorded, so no alarm is set for it, and the runner's lock and connection are its way out.
+#[test]
+fn a_start_with_no_time_records_no_moment_and_no_alarm_can_end_it() {
+    let given = then(
+        resting(),
+        vec![taken_ev("m1", ""), wanted_ev(1, StartWhy::Message)],
+    );
+    let mut fact = made_fact(1, false);
+    fact.launch.waits.start = 0;
+    let events = s(given.clone()).start_made(&fact, at(10));
+    let SessionEvent::StartMade(m) = &events[0] else {
+        panic!()
+    };
+    assert_eq!(m.until, Timestamp::UNIX_EPOCH);
+    let made = s(then(given, events.clone()));
+    assert_eq!(made.alarm("runner", at(10), at(10)), vec![]);
+    assert_eq!(made.alarm("runner", Timestamp::UNIX_EPOCH, at(10)), vec![]);
+}
+
 #[test]
 fn a_start_that_is_made_holds_what_the_session_adds_and_an_old_one_records_nothing() {
     let given = then(

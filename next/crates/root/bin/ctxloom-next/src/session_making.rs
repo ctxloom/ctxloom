@@ -15,9 +15,9 @@ use worker_ports::Refusal;
 /// [inferred] The times a start is given; the settings hold no name for them yet.
 const START_WITHIN: u32 = 120;
 const SETTLE_WITHIN: u32 = 60;
-/// How long the start of a program at a person's terminal may take before the program has started: no time that a login or a dialog
-/// could run into, so ten years `[inferred]`.
-const AT_A_TERMINAL_START_WITHIN: u32 = 10 * 365 * 24 * 3600;
+/// How long the start of a program at a person's terminal may take before the program has started: none. A login or a dialog takes as
+/// long as it takes; no alarm is set for such a start, and its way out is the lock and the runner's connection.
+const AT_A_TERMINAL_START_WITHIN: u32 = 0;
 
 /// How much a start may hold whole, together: guidance, commands, skills (all their files), hooks and denied tools. [inferred] 48 MiB: what
 /// crosses to the runner may be 64 MiB, and the rest of the start, and the messages that are owed, need the room.

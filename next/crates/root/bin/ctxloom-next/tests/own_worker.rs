@@ -911,3 +911,42 @@ fn a_resume_gives_the_guidance_as_it_is_now_and_her_terminal_says_what_changed()
         "{screen}"
     );
 }
+
+/// What the list says of the worker: `starting` is a state that nothing alarms, so it must not be one that lasts.
+fn waits_to_rest(world: &mut World) {
+    let began = std::time::Instant::now();
+    loop {
+        let row = world.worker_row(WORKER).expect("the worker is listed");
+        if row.kind != "starting" && row.kind != "working" {
+            return;
+        }
+        assert!(
+            began.elapsed() < next_acceptance::agent_handle::deadline(),
+            "the worker is in {:?} for ever: no alarm is set for a start at a terminal, and nothing else ended it",
+            row.kind
+        );
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+}
+
+// Seen red: with no alarm for a start at a terminal, the daemon looks at a run only once its runner has taken the lock, and a command
+// that dies before that leaves the session `starting` for ever. Its way out needs the daemon to know the command (its process, sent with
+// the request, or the connection of the door's call kept open until the lock is taken): a change of the wire that a page has to name.
+#[test]
+#[ignore = "red: a command killed before its runner took the lock leaves the session starting (no way for the daemon to know the command)"]
+fn a_command_killed_before_its_runner_took_the_lock_leaves_no_start_for_ever() {
+    let mut world = world();
+    world.d.moments.hold("runner-before-lock").expect("held");
+    let terminal = world
+        .d
+        .terminal(&["run".into(), "developer".into()])
+        .expect("a terminal");
+    world
+        .d
+        .wait_held("runner-before-lock", 1)
+        .expect("the runner is held before its lock");
+    World::signal(&[terminal.child.id()], libc::SIGKILL);
+    waits_to_rest(&mut world);
+    // The worker rests: a resume starts it.
+    let _second = resume_for(&mut world, 1);
+}

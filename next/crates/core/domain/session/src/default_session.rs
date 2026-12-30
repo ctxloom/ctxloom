@@ -319,7 +319,8 @@ impl DefaultSession {
                 project_gave: e.launch.project_gave.clone(),
             };
         }
-        self.deadline = Some((DeadlineKind::Start, e.until));
+        self.deadline =
+            (e.until != Timestamp::UNIX_EPOCH).then_some((DeadlineKind::Start, e.until));
     }
 
     fn fold_stop_asked(&mut self, e: &StopAsked) {
@@ -825,7 +826,12 @@ impl DefaultSession {
         launch.opening = self.opening.clone().unwrap_or_else(empty_opening);
         launch.titled = !self.title.is_empty();
         launch.resumes_cut_turn = self.cut_turn && !self.run_stopping;
-        let until = plus(now, launch.waits.start);
+        // A start with no time (a program at a person's terminal) has no moment: its way out is the runner's lock and connection.
+        let until = if launch.waits.start == 0 {
+            Timestamp::UNIX_EPOCH
+        } else {
+            plus(now, launch.waits.start)
+        };
         let mut tx = Tx::new(self);
         tx.push(StartMade { launch, until });
         let s = &tx.state;

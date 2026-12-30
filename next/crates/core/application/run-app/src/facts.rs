@@ -63,6 +63,11 @@ impl Facts {
         }
     }
 
+    /// Whether the run is a one-off request's.
+    pub fn one_off(&self) -> bool {
+        self.one_off
+    }
+
     /// The run's name.
     pub fn run(&self) -> &str {
         &self.run
@@ -157,7 +162,7 @@ impl Facts {
     }
 
     /// The runner asks the run to end, for `why`.
-    async fn end_run(&self, why: Ending, until: Timestamp) -> Result<(), RecordError> {
+    pub async fn end_run(&self, why: Ending, until: Timestamp) -> Result<(), RecordError> {
         let sent = self
             .client
             .end_run(self.root())
@@ -215,7 +220,11 @@ impl RunRecord for Facts {
                         .await;
                     self.told(sent)
                 }
-                Seen::CouldNotStart { .. } => self.ended(Ending::CouldNotStart, 0, 0).await,
+                Seen::CouldNotStart { .. } => {
+                    // A start that a stop or an end overtook did not fail: it was ended.
+                    let how = self.state().ending.unwrap_or(Ending::CouldNotStart);
+                    self.ended(how, 0, 0).await
+                }
                 Seen::TurnStarted { messages } => {
                     let sent = self
                         .client

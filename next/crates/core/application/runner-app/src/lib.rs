@@ -35,7 +35,7 @@ pub mod default_to_worker;
 pub use default_to_worker::Names;
 pub use default_to_worker::NO_ANSWER;
 pub use desk::{Desk, Settled, Unasked};
-pub use door::{HookCell, HookSink, RunnerDoor};
+pub use door::{HookCell, HookSink, RunnerDoor, NOBODY_ANSWERED, RUN_IS_OVER, SAID_NO, TURN_ENDED};
 pub use facts::{tried_until_recorded, RunFacts, LIMIT_UNTIL};
 pub use gather::{Flushes, Gathering, Recording, GATHER_BYTES, GATHER_FOR};
 pub use handling::{Handling, Wiring};

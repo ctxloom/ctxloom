@@ -53,5 +53,6 @@ message AgentDriver {
     ctxloom.next.run.v2.RecordPrepared record_prepared = 1;
     ctxloom.next.run.v2.RecordMessageGiven record_message_given = 2;
     ctxloom.next.run.v2.RecordRunEnded record_run_ended = 3;
+    ctxloom.next.run.v2.EndRun end_run = 4;
   }
 }

@@ -556,4 +556,11 @@ async fn an_ask_that_nobody_answers_is_declined_when_its_time_is_over_and_ends_t
     assert_eq!(settled.how, AskHow::Declined);
     declined.changed().await.expect("told");
     assert_eq!(declined.borrow().as_deref(), Some("call-9"));
+    // The request is ended at the ask nobody answered, and its agent with it.
+    let events = rig.until_over().await;
+    let Some(RunEvent::RunEnded(ended)) = events.last() else {
+        panic!("not ended")
+    };
+    assert_eq!(ended.how, Ending::AskUnanswered, "{events:?}");
+    assert_eq!(rig.body.stops.load(Ordering::SeqCst), 1);
 }

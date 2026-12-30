@@ -1177,7 +1177,7 @@ fn brought_of(host: &Host<'_>, order: &Order, held: &super::asked::Held) -> Opti
 }
 
 /// The body of this run's agent, on what the host has: Claude's adapter, the real launcher and ending, the door's record.
-fn make_body(
+pub(super) fn make_body(
     host: &Host<'_>,
     at: WorkerAt,
     one_off: bool,

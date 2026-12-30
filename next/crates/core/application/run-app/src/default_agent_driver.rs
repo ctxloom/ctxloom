@@ -4,9 +4,10 @@
 
 use std::sync::Arc;
 
+use angzarr_embedded::Timestamp;
 use run_v2::domain::{
-    AskEnded, EndBegun, MessageHandedOver, NotTaken, RecordMessageGiven, RecordPrepared,
-    RecordRunEnded, RunBegun, RunPrepared, RunRoot, StopAsked,
+    AskEnded, AskHow, EndBegun, EndRun, MessageHandedOver, NotTaken, RecordMessageGiven,
+    RecordPrepared, RecordRunEnded, RunBegun, RunPrepared, RunRoot, StopAsked,
 };
 use words_v2::domain::Ending;
 use worker_ports::{HandOver, MessageId, NotGiven};
@@ -30,6 +31,14 @@ fn nothing() -> Outputs<AgentDriverSends> {
 impl DefaultAgentDriver {
     fn active(&self) -> Option<&Arc<Driving>> {
         self.driving.get().filter(|d| d.active())
+    }
+
+    /// An event of the run has come to the reactor: whoever waits for the run's record looks again, after what this event causes is
+    /// on it (the wait asks the application to be quiet first).
+    fn heard(&self) {
+        if let Some(driving) = self.driving.get() {
+            driving.facts.notify();
+        }
     }
 
     /// The agent is ended, once, and the run's end is told when the program has gone: `how` is what that end is. If nothing has been
@@ -60,6 +69,7 @@ impl DefaultAgentDriver {
 
 impl AgentDriver for DefaultAgentDriver {
     async fn run_begun_verdict(&self, _: &RunBegun, _: &ReactorContext) -> Judged {
+        self.heard();
         Ok(match self.active() {
             Some(driving) if !driving.stopped() => Verdict::Deliver,
             _ => Verdict::Skip(nothing()),
@@ -85,6 +95,7 @@ impl AgentDriver for DefaultAgentDriver {
     }
 
     async fn run_prepared_verdict(&self, _: &RunPrepared, _: &ReactorContext) -> Judged {
+        self.heard();
         Ok(match self.active() {
             Some(driving) if !driving.started() && !driving.stopped() => Verdict::Deliver,
             _ => Verdict::Skip(nothing()),
@@ -112,6 +123,7 @@ impl AgentDriver for DefaultAgentDriver {
         _: &MessageHandedOver,
         _: &ReactorContext,
     ) -> Judged {
+        self.heard();
         Ok(match self.active() {
             Some(driving) if !driving.stopped() => Verdict::Deliver,
             _ => Verdict::Skip(nothing()),
@@ -160,6 +172,7 @@ impl AgentDriver for DefaultAgentDriver {
     }
 
     async fn stop_asked_verdict(&self, _: &StopAsked, _: &ReactorContext) -> Judged {
+        self.heard();
         Ok(match self.active() {
             Some(driving) if !driving.stopped() => Verdict::Deliver,
             _ => Verdict::Skip(nothing()),
@@ -174,6 +187,7 @@ impl AgentDriver for DefaultAgentDriver {
     }
 
     async fn end_begun_verdict(&self, _: &EndBegun, _: &ReactorContext) -> Judged {
+        self.heard();
         Ok(match self.active() {
             Some(driving) if !driving.stopped() => Verdict::Deliver,
             _ => Verdict::Skip(nothing()),
@@ -188,6 +202,7 @@ impl AgentDriver for DefaultAgentDriver {
     }
 
     async fn ask_ended_verdict(&self, _: &AskEnded, _: &ReactorContext) -> Judged {
+        self.heard();
         Ok(match self.active() {
             Some(_) => Verdict::Deliver,
             None => Verdict::Skip(nothing()),
@@ -196,11 +211,42 @@ impl AgentDriver for DefaultAgentDriver {
 
     /// The call of the agent that waits for its ask is told how the ask ended. [inferred] The page lists no such event for this reactor;
     /// the call is in this process, and a second reactor for it is not allowed.
-    async fn ask_ended(&self, event: &AskEnded, _: &ReactorContext) -> Said {
-        if let Some(driving) = self.active() {
-            driving.desk.settle(&event.call, event.how, &event.option);
+    ///
+    /// A one-off request whose ask nobody answered in time ends there: the run is asked to end, for that.
+    async fn ask_ended(&self, event: &AskEnded, ctx: &ReactorContext) -> Said {
+        let Some(driving) = self.active() else {
+            return Ok(nothing());
+        };
+        driving.desk.settle(&event.call, event.how, &event.option);
+        if event.how == AskHow::Declined && driving.facts.one_off() {
+            return Ok(Outputs::new().send_to(
+                RunRoot::of(ctx.source_root().clone()),
+                EndRun {
+                    why: Ending::AskUnanswered,
+                    until: Timestamp::UNIX_EPOCH,
+                },
+            ));
         }
         Ok(nothing())
+    }
+
+    /// The run refuses the end that was asked of it when it is over already: there is nothing more to do.
+    async fn refused_verdict(
+        &self,
+        _: AgentDriverCommand,
+        _: AgentDriverRefusal,
+        _: &ReactorContext,
+    ) -> Result<Verdict<Option<AgentDriverCompensation>>, Bug> {
+        Ok(Verdict::Deliver)
+    }
+
+    async fn refused(
+        &self,
+        _: AgentDriverCommand,
+        _: AgentDriverRefusal,
+        _: &ReactorContext,
+    ) -> Result<Option<AgentDriverCompensation>, Bug> {
+        Ok(None)
     }
 
     async fn stream_deleted_verdict(&self, _: &ReactorContext) -> Judged {

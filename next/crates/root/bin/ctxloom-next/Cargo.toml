@@ -30,8 +30,13 @@ angzarr-bus-nats.workspace = true
 angzarr-embedded.workspace = true
 angzarr-embedded-host.workspace = true
 angzarr-store-sqlite.workspace = true
+angzarr-coordinator.workspace = true
+angzarr-coordinator-grpc.workspace = true
+angzarr-embedded-serve.workspace = true
 host-launcher.workspace = true
 run.workspace = true
+run-app.workspace = true
+run-v2.workspace = true
 runner-app.workspace = true
 runner-wire.workspace = true
 runner-door.workspace = true
@@ -80,10 +85,15 @@ serde.workspace = true
 serde_json.workspace = true
 uuid.workspace = true
 words.workspace = true
+words-v2.workspace = true
+worker-rules.workspace = true
+prost.workspace = true
+tonic = { workspace = true, features = ["channel", "router", "server"] }
 
 [dev-dependencies]
-angzarr-coordinator.workspace = true
-angzarr-embedded-serve.workspace = true
+runner-door = { workspace = true, features = ["test-support"] }
+session.workspace = true
+session-app.workspace = true
 next-acceptance = { path = "../next-acceptance" }
 local-dial.workspace = true
 local-record.workspace = true

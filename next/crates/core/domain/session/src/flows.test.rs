@@ -5,7 +5,7 @@
 //! are set from the events as `Alarms` would set them. A scenario is played in the order of the page, and then by a fixed number of
 //! seeded walks; what it asserts holds in each.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::rc::Rc;
 
 use angzarr_embedded::Timestamp;
@@ -40,14 +40,28 @@ struct Msg {
     counted: bool,
 }
 
+/// What `worker-files` finds when it acts: the first `refuses` attempts to make a worktree are refused, and a worktree that is
+/// removed may hold work that is not saved.
+#[derive(Clone, Default)]
+struct Files {
+    refuses: u32,
+    calls: u32,
+    unsaved: bool,
+}
+
 /// The three streams of one worker, its sessions and its runs, and the alarms that `Alarms` has set.
 #[derive(Clone)]
 struct World {
     w: Vec<w::WorkerEvent>,
     s: BTreeMap<u32, Vec<s::SessionEvent>>,
     r: BTreeMap<String, Vec<r::RunEvent>>,
-    alarms: Vec<(u32, &'static str, Timestamp)>,
+    /// The alarms of the session with that number; of the worker, number 0.
+    alarms: Vec<(u32, String, Timestamp)>,
     now: i64,
+    /// What `worker-files` finds outside.
+    files: Files,
+    /// What the policy `Family` has told the orchestrator, by one word each: a repeat tells it once.
+    told: BTreeSet<String>,
     /// While it is set, the end that `agent-driver` reports waits: the program is slow to end.
     hold: bool,
     held: Vec<Msg>,
@@ -61,6 +75,8 @@ impl World {
             r: BTreeMap::new(),
             alarms: Vec::new(),
             now: 1000,
+            files: Files::default(),
+            told: BTreeSet::new(),
             hold: false,
             held: Vec::new(),
         }
@@ -232,7 +248,41 @@ fn message(id: &str, from: &str) -> x::Message {
 
 // ---- the policies and reactors that follow the worker
 
-fn route_worker(e: &w::WorkerEvent, _rec: i64) -> Vec<Msg> {
+fn route_worker(e: &w::WorkerEvent, rec: i64) -> Vec<Msg> {
+    let mut out = route_worker_inner(e, rec);
+    out.extend(worker_alarms(e));
+    out
+}
+
+fn told(what: &str) -> Msg {
+    let what = what.to_owned();
+    m("Family:worker", move |world| {
+        world.told.insert(what.clone());
+        Vec::new()
+    })
+}
+
+/// The policy `Alarms` of the worker: `close` and `person`.
+fn worker_alarms(e: &w::WorkerEvent) -> Vec<Msg> {
+    use w::WorkerEvent as E;
+    let set = |id: String, when: Timestamp| {
+        m("Alarms:worker", move |world| {
+            world.alarms.push((0, id.clone(), when));
+            Vec::new()
+        })
+    };
+    match e {
+        E::CloseAsked(c) => vec![set("close".into(), c.until)],
+        E::SessionEndWanted(c) => vec![set("close".into(), c.until)],
+        E::CloseDelayed(c) => vec![set("close".into(), c.until)],
+        E::PersonAsked(q) if q.what == w::Asks::Host => {
+            vec![set(format!("person:{}", q.id), q.until)]
+        }
+        _ => Vec::new(),
+    }
+}
+
+fn route_worker_inner(e: &w::WorkerEvent, _rec: i64) -> Vec<Msg> {
     use w::WorkerEvent as E;
     let to_session = "ToSession:worker";
     match e.clone() {
@@ -307,21 +357,43 @@ fn route_worker(e: &w::WorkerEvent, _rec: i64) -> Vec<Msg> {
             d.end(&s::EndSession { until: c.until }, now)
                 .unwrap_or_default()
         })],
-        // The reactor `worker-files`.
-        E::WorktreeWanted(_) => vec![wk("worker-files:worker", |d, _| {
-            d.worktree_made(&w::RecordWorktreeMade {
-                directory: "/work/wt".into(),
-                branch: "b".into(),
-                left_out: vec![],
+        // The reactor `worker-files`: the platform spots a repeat of its fact by its id.
+        E::WorktreeWanted(_) => vec![Msg {
+            counted: true,
+            ..m("worker-files:worker", |world| {
+                world.files.calls += 1;
+                let refused = world.files.calls <= world.files.refuses;
+                let events = if refused {
+                    world.worker().worktree_refused(&w::RecordWorktreeRefused {
+                        why: "no".into(),
+                        todo: "free the branch".into(),
+                    })
+                } else {
+                    world.worker().worktree_made(&w::RecordWorktreeMade {
+                        directory: "/work/wt".into(),
+                        branch: "b".into(),
+                        left_out: vec![],
+                    })
+                };
+                world.do_worker(events)
             })
-        })],
-        E::WorkerClosed(_) => vec![wk("worker-files:worker", |d, _| {
-            d.worktree_ended(&w::RecordWorktreeEnded {
-                how: w::WorktreeHow::Removed,
-                keeps: String::new(),
+        }],
+        E::WorkerClosed(_) => vec![m("worker-files:worker", |world| {
+            let (how, keeps) = if world.files.unsaved {
+                (w::WorktreeHow::Kept, "work that is not saved".to_owned())
+            } else {
+                (w::WorktreeHow::Removed, String::new())
+            };
+            let events = world.worker().worktree_ended(&w::RecordWorktreeEnded {
+                how,
+                keeps,
                 why: String::new(),
-            })
+            });
+            world.do_worker(events)
         })],
+        // The policy `Family`, as far as the orchestrator is told: one word for each thing.
+        E::WorktreeRefused(_) => vec![told("refused")],
+        E::WorktreeEnded(en) => vec![told(&format!("ended:{:?}", en.how))],
         _ => Vec::new(),
     }
 }
@@ -537,7 +609,7 @@ fn alarms_of(n: u32, e: &s::SessionEvent) -> Vec<Msg> {
     use s::SessionEvent as E;
     let set = |id: &'static str, when: Timestamp| {
         m(&format!("Alarms:session:{n}"), move |world| {
-            world.alarms.push((n, id, when));
+            world.alarms.push((n, id.to_owned(), when));
             Vec::new()
         })
     };
@@ -901,7 +973,11 @@ impl Net {
                     .partition(|(_, _, at)| *at <= now);
                 self.world.alarms = rest;
                 for (n, id, when) in due {
-                    let alarm = se("clock", n, move |d, now| d.alarm(id, when, now));
+                    let alarm = if n == 0 {
+                        wk("clock", move |d, now| d.alarm(&id, when, now))
+                    } else {
+                        se("clock", n, move |d, now| d.alarm(&id, when, now))
+                    };
                     self.put(vec![alarm]);
                 }
             }
@@ -1612,4 +1688,332 @@ fn a_command_and_a_fact_that_are_sent_again_record_nothing_in_any_of_the_three()
     ]);
     net.settle();
     assert_eq!(sizes(&net), before);
+}
+
+// ======== A worker with a worktree of its own
+
+fn open_worktree_child(message: bool) -> Msg {
+    person(move |d, now| {
+        d.open(
+            &w::OpenWorker {
+                name: NAME.into(),
+                kind: x::Kind::Child,
+                role: "worker".into(),
+                orchestrator: BOSS.into(),
+                orchestrator_in_container: false,
+                project: "/work".into(),
+                title: String::new(),
+                message: message_with_wake("task"),
+                has_message: message,
+                directory: String::new(),
+                commit: "c0".into(),
+                may_miss: false,
+                role_exists: true,
+            },
+            now,
+        )
+        .unwrap_or_default()
+    })
+}
+
+impl World {
+    /// How many events of the worker's stream are of the kind that `f` says.
+    fn count_w(&self, f: impl Fn(&w::WorkerEvent) -> bool) -> usize {
+        self.w.iter().filter(|e| f(e)).count()
+    }
+
+    fn at_w(&self, f: impl Fn(&w::WorkerEvent) -> bool) -> Option<usize> {
+        self.w.iter().position(f)
+    }
+}
+
+impl Scenario {
+    /// As `play`, with what the files do outside.
+    fn play_with(&self, files: &Files, walks: u64) {
+        let start = || {
+            let mut net = Net::new();
+            net.world.files = files.clone();
+            net
+        };
+        let mut page = start();
+        for st in &self.stages {
+            page.stage(st, |net| net.settle());
+        }
+        (self.check)(
+            &page.world,
+            &format!("{}: the order of the page", self.name),
+        );
+        for seed in 0..walks {
+            let mut net = start();
+            for st in &self.stages {
+                net.stage(st, |n| n.walk(seed.wrapping_add(17)));
+            }
+            (self.check)(&net.world, &format!("{}: walk {seed}", self.name));
+        }
+    }
+}
+
+fn opened_with_a_worktree() -> Vec<Stage> {
+    vec![stage(vec![open_worktree_child(true)])]
+}
+
+/// Made, started, closed, removed: no session before the directory is there, one directory, and at the end nothing is left.
+fn worktree_lived_and_ended(world: &World, tag: &str) {
+    let made = world.at_w(|e| matches!(e, w::WorkerEvent::WorktreeMade(_)));
+    let wanted = world.at_w(|e| matches!(e, w::WorkerEvent::SessionWanted(_)));
+    assert!(
+        made.is_some() && made < wanted,
+        "{tag}: the first session waits for the directory\n{}",
+        dump(world)
+    );
+    assert_eq!(
+        world.count_w(|e| matches!(e, w::WorkerEvent::WorktreeMade(_))),
+        1,
+        "{tag}: one directory"
+    );
+    assert!(world.worker().is_closed(), "{tag}\n{}", dump(world));
+    assert!(world.session().is_over(), "{tag}\n{}", dump(world));
+    assert!(
+        world.run_of(&run_name(1, 1)).is_over(),
+        "{tag}\n{}",
+        dump(world)
+    );
+    let closed = world.at_w(|e| matches!(e, w::WorkerEvent::WorkerClosed(_)));
+    let ended = world.at_w(
+        |e| matches!(e, w::WorkerEvent::WorktreeEnded(en) if en.how == w::WorktreeHow::Removed),
+    );
+    assert!(
+        closed.is_some() && closed < ended,
+        "{tag}: the directory is removed after the close, and removed\n{}",
+        dump(world)
+    );
+    assert!(
+        world.told.contains("ended:Removed"),
+        "{tag}: the orchestrator is told"
+    );
+}
+
+#[test]
+fn a_worker_with_a_worktree_of_its_own_is_started_in_it_and_removes_it_when_it_is_closed() {
+    let first = run_name(1, 1);
+    let mut stages = opened_with_a_worktree();
+    stages.push(stage(vec![
+        turn_started(&first, &["task"]),
+        turn_ended(&first, x::TurnHow::Completed),
+    ]));
+    stages.push(stage(vec![close_cmd()]));
+    Scenario {
+        name: "worktree: made, started, closed, removed",
+        stages,
+        check: worktree_lived_and_ended,
+    }
+    .play(WALKS);
+}
+
+/// The making fails: nothing starts, what was written is kept for the day it is made, and the orchestrator is told.
+fn worktree_refused_and_resting(world: &World, tag: &str) {
+    assert!(world.worker().rests(), "{tag}\n{}", dump(world));
+    assert!(world.s.is_empty(), "{tag}: no session\n{}", dump(world));
+    assert!(world.r.is_empty(), "{tag}: no run\n{}", dump(world));
+    assert_eq!(
+        world.worker().held(),
+        ["task"],
+        "{tag}: the message is kept"
+    );
+    assert!(
+        world.told.contains("refused"),
+        "{tag}: the orchestrator is told"
+    );
+}
+
+#[test]
+fn a_worktree_that_cannot_be_made_starts_nothing_and_keeps_the_message_and_tells_the_orchestrator()
+{
+    Scenario {
+        name: "worktree: refused",
+        stages: opened_with_a_worktree(),
+        check: worktree_refused_and_resting,
+    }
+    .play_with(
+        &Files {
+            refuses: 1,
+            ..Files::default()
+        },
+        WALKS,
+    );
+}
+
+/// A resume makes the directory again, and what waited is given.
+fn worktree_made_by_the_second_try(world: &World, tag: &str) {
+    let wk = world.worker();
+    assert!(!wk.rests(), "{tag}\n{}", dump(world));
+    assert_eq!(
+        (wk.session(), wk.held()),
+        (1, vec![]),
+        "{tag}\n{}",
+        dump(world)
+    );
+    assert_eq!(
+        world.count_w(|e| matches!(e, w::WorkerEvent::WorktreeWanted(_))),
+        2,
+        "{tag}: asked once more, and no more"
+    );
+    let se = world.session();
+    assert_eq!(se.phase_name(), "running", "{tag}\n{}", dump(world));
+    assert!(se.owed().is_empty(), "{tag}: the turn answered the message");
+}
+
+#[test]
+fn a_resume_makes_the_worktree_again_and_the_worker_goes_on_with_what_was_kept() {
+    let first = run_name(1, 1);
+    let mut stages = opened_with_a_worktree();
+    stages.push(stage(vec![resume_cmd()]));
+    stages.push(stage(vec![
+        turn_started(&first, &["task"]),
+        turn_ended(&first, x::TurnHow::Completed),
+    ]));
+    Scenario {
+        name: "worktree: refused, then a resume",
+        stages,
+        check: worktree_made_by_the_second_try,
+    }
+    .play_with(
+        &Files {
+            refuses: 1,
+            ..Files::default()
+        },
+        WALKS,
+    );
+}
+
+/// A close that comes while the directory is being made waits for it and closes without a session; one that comes after it ends
+/// the session first. Whichever it was, the directory is removed, nothing lives and the one whose message nobody took is told.
+fn closed_while_making(world: &World, tag: &str) {
+    assert!(world.worker().is_closed(), "{tag}\n{}", dump(world));
+    let got_a_session = world
+        .at_w(|e| matches!(e, w::WorkerEvent::SessionWanted(_)))
+        .is_some();
+    assert_eq!(
+        !world.s.is_empty(),
+        got_a_session,
+        "{tag}: a session only where the worker asked for one\n{}",
+        dump(world)
+    );
+    assert!(
+        world
+            .s
+            .values()
+            .all(|v| matches!(v.last(), Some(s::SessionEvent::SessionEnded(_)))),
+        "{tag}: no session goes on\n{}",
+        dump(world)
+    );
+    assert!(
+        world.r.keys().all(|k| world.run_of(k).is_over()),
+        "{tag}: no run goes on\n{}",
+        dump(world)
+    );
+    let made = world.at_w(|e| matches!(e, w::WorkerEvent::WorktreeMade(_)));
+    let closed = world.at_w(|e| matches!(e, w::WorkerEvent::WorkerClosed(_)));
+    assert!(
+        made.is_some() && made < closed,
+        "{tag}: the close waits for the directory\n{}",
+        dump(world)
+    );
+    assert!(
+        world.told.contains("ended:Removed"),
+        "{tag}: the directory that was made is removed\n{}",
+        dump(world)
+    );
+    if !got_a_session {
+        let senders = world.w.iter().find_map(|e| match e {
+            w::WorkerEvent::WorkerClosed(c) => Some(c.senders.clone()),
+            _ => None,
+        });
+        assert_eq!(
+            senders,
+            Some(vec![BOSS.to_owned()]),
+            "{tag}: the one whose message nobody took is told\n{}",
+            dump(world)
+        );
+    }
+}
+
+#[test]
+fn a_close_while_the_worktree_is_being_made_waits_for_it_and_removes_it_and_starts_nothing() {
+    Scenario {
+        name: "worktree: closed while it is made",
+        stages: vec![stage(vec![open_worktree_child(true), close_cmd()])],
+        check: closed_while_making,
+    }
+    .play(WALKS);
+}
+
+/// The same, and the making fails: closed, and nothing to remove.
+fn closed_while_refused(world: &World, tag: &str) {
+    assert!(world.worker().is_closed(), "{tag}\n{}", dump(world));
+    assert!(
+        world.s.is_empty() && world.r.is_empty(),
+        "{tag}\n{}",
+        dump(world)
+    );
+    assert_eq!(
+        world.count_w(|e| matches!(e, w::WorkerEvent::WorktreeEnded(_))),
+        0,
+        "{tag}: there is no directory to end"
+    );
+}
+
+#[test]
+fn a_close_while_the_worktree_is_refused_closes_the_worker_with_nothing_to_remove() {
+    Scenario {
+        name: "worktree: closed while it is refused",
+        stages: vec![stage(vec![open_worktree_child(true), close_cmd()])],
+        check: closed_while_refused,
+    }
+    .play_with(
+        &Files {
+            refuses: 1,
+            ..Files::default()
+        },
+        WALKS,
+    );
+}
+
+/// Work that is not saved in the directory: it is kept, the worker is closed all the same, and the orchestrator is told.
+fn closed_and_kept(world: &World, tag: &str) {
+    assert!(world.worker().is_closed(), "{tag}\n{}", dump(world));
+    assert!(world.session().is_over(), "{tag}\n{}", dump(world));
+    assert!(world.told.contains("ended:Kept"), "{tag}\n{}", dump(world));
+    assert!(
+        !world.told.contains("ended:Removed"),
+        "{tag}: nothing is said to be removed that is kept"
+    );
+    assert_eq!(
+        world.count_w(|e| matches!(e, w::WorkerEvent::WorktreeEnded(en) if en.keeps.is_empty())),
+        0,
+        "{tag}: what keeps it is on record"
+    );
+}
+
+#[test]
+fn a_worktree_with_work_that_is_not_saved_is_kept_and_the_orchestrator_is_told_what_keeps_it() {
+    let first = run_name(1, 1);
+    let mut stages = opened_with_a_worktree();
+    stages.push(stage(vec![
+        turn_started(&first, &["task"]),
+        turn_ended(&first, x::TurnHow::Completed),
+    ]));
+    stages.push(stage(vec![close_cmd()]));
+    Scenario {
+        name: "worktree: kept",
+        stages,
+        check: closed_and_kept,
+    }
+    .play_with(
+        &Files {
+            unsaved: true,
+            ..Files::default()
+        },
+        WALKS,
+    );
 }

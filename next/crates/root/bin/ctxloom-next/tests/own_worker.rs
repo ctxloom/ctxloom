@@ -653,7 +653,7 @@ fn a_daemon_killed_at_the_prompt_leaves_the_agent_going_and_the_new_daemon_has_t
     let mut world = world();
     world.plan(PLACE)["held"] = json!(false);
     world.flush_plan(PLACE).expect("planned");
-    let (terminal, agent) = running(&mut world);
+    let (_terminal, agent) = running(&mut world);
     world
         .cmd(&format!(
             "ctxloom worker send {WORKER} wake \"check the tests\""
@@ -669,37 +669,7 @@ fn a_daemon_killed_at_the_prompt_leaves_the_agent_going_and_the_new_daemon_has_t
             "ctxloom worker send {WORKER} wake \"now the docs\""
         ))
         .expect("sent");
-    if let Err(e) = world.wait_event(PLACE, "turn-ended", 2) {
-        let shown = world
-            .d
-            .run(&["worker".into(), "show".into(), WORKER.into()])
-            .expect("ran");
-        eprintln!("DEBUG show: {}\n{}", shown.said(), shown.stderr);
-        eprintln!("DEBUG screen: {}", terminal.screen());
-        eprintln!(
-            "DEBUG last: {:?}",
-            world.last().map(|r| (r.said(), r.stderr.clone()))
-        );
-        for f in ["data/supervisor/daemon.log"] {
-            eprintln!(
-                "DEBUG {f}: {}",
-                std::fs::read_to_string(world.d.root().join(f))
-                    .unwrap_or_default()
-                    .lines()
-                    .rev()
-                    .take(40)
-                    .collect::<Vec<_>>()
-                    .join("\n")
-            );
-        }
-        let out = std::process::Command::new("find")
-            .arg(world.d.root().join("data/workers"))
-            .output()
-            .expect("find");
-        eprintln!("DEBUG files: {}", String::from_utf8_lossy(&out.stdout));
-        eprintln!("DEBUG events: {:?}", world.agent(PLACE).events());
-        panic!("{e:?}");
-    }
+    world.wait_event(PLACE, "turn-ended", 2).expect("answered");
     all_there_after_the_daemon_came_back(&mut world, 2);
     assert_eq!(world.agent(PLACE).events_of("turn-begun").len(), 2);
     assert!(world.d.is_alive(agent), "the agent is gone");

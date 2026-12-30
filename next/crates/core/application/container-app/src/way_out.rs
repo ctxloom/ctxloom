@@ -163,7 +163,50 @@ fn seed(owner: &str) -> u64 {
     })
 }
 
+/// The proxy's image as `container build --proxy` leaves it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BuiltProxy {
+    pub runtime: container_ports::Runtime,
+    pub proxy: String,
+    pub version: String,
+    pub tag: String,
+    pub id: String,
+    pub size: u64,
+    /// What an earlier command left, and was removed.
+    pub cleared: usize,
+}
+
 impl crate::Containers {
+    /// `container build --proxy`: the runtime that is asked for, or the one that the rules choose; what an earlier command left is
+    /// cleared first, as every command does.
+    pub fn build_proxy_image(
+        &self,
+        asked: Option<container_ports::Runtime>,
+        say: &mut dyn FnMut(&str),
+        log: &mut dyn FnMut(&str),
+    ) -> Result<BuiltProxy, crate::Failure> {
+        let runtime = self.pick(asked)?;
+        let _claim = self.owners.claim().map_err(crate::boxed)?;
+        let cleared = crate::leftovers::clear(&*runtime, &*self.owners).map_err(crate::boxed)?;
+        let image = self
+            .build_proxy(&*runtime, say, log)
+            .map_err(crate::boxed)?;
+        let adapter = self
+            .way
+            .proxies
+            .pick(self.way.settings.proxy.as_deref())
+            .map_err(crate::boxed)?;
+        Ok(BuiltProxy {
+            runtime: runtime.runtime(),
+            proxy: adapter.name().to_owned(),
+            version: adapter.version().to_owned(),
+            tag: image.tags.first().cloned().unwrap_or_default(),
+            id: image.id,
+            size: image.size,
+            cleared,
+        })
+    }
+
     /// Makes the proxy's image: the released program, by its checksum, on nothing. What the person runs as `container build --proxy`.
     pub fn build_proxy(
         &self,

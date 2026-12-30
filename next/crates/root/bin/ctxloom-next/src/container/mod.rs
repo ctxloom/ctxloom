@@ -9,11 +9,14 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use clap::{Args, Subcommand, ValueEnum};
-use container_app::{BuildRequest, Containers};
-use container_host::{FileOwners, HostAddresses, HostBeacons, HostRuntimes};
-use container_ports::Runtime;
+use container_app::{BuildRequest, Containers, WayPorts, WaySettings};
+use container_host::{
+    FileOwners, FileRecords, FileRunFiles, HostAddresses, HostBeacons, HostReleases, HostRuntimes,
+};
+use container_ports::{Proxies, Runtime};
 use file_system::Fs;
 use process_env::EnvSnapshot;
+use proxy_smokescreen::Smokescreen;
 use worker_host::Places;
 
 use crate::error::{boxed, Failure, NextError};
@@ -59,6 +62,11 @@ pub struct BuildArgs {
     /// The runtime to build for: podman when it can be used, else docker.
     #[arg(long, value_enum)]
     runtime: Option<RuntimeName>,
+    /// Build the image of the proxy that the way out of an agent in a container goes through, and nothing else: its released program
+    /// is fetched, compared with the checksum that ctxloom has for it (another file is refused), and put into an image with its
+    /// licence. It is run only in a closed box of its own.
+    #[arg(long)]
+    proxy: bool,
 }
 
 #[derive(Args)]
@@ -86,6 +94,26 @@ pub fn run(
         env.temp_dir().to_owned(),
         env.vars().map(|(k, v)| (k.to_owned(), v.to_owned())),
     ));
+    let settings = worker_config::read_settings(fs.as_ref(), places.root()).map_err(boxed)?;
+    let way = WayPorts {
+        proxies: Proxies::new(vec![Arc::new(Smokescreen)], "smokescreen"),
+        files: Arc::new(FileRunFiles::new(Arc::clone(fs), root.join("way"))),
+        releases: Arc::new(HostReleases::new(
+            Arc::clone(fs),
+            root.join("scratch"),
+            std::env::join_paths(own.search_path()).unwrap_or_default(),
+        )),
+        records: Arc::new(FileRecords::new(Arc::clone(fs), root.join("records"))),
+        settings: WaySettings {
+            proxy: Some(settings.container_proxy.clone()).filter(|p| !p.is_empty()),
+            own_public: settings.container_own_public.clone(),
+            own: settings
+                .container_proxies
+                .get("smokescreen")
+                .cloned()
+                .unwrap_or_default(),
+        },
+    };
     let containers = Containers {
         runtimes: Arc::new(HostRuntimes::from_env(
             Arc::clone(fs),
@@ -94,8 +122,9 @@ pub fn run(
         )),
         owners: Arc::new(FileOwners::new(Arc::clone(fs), root.join("owners"))),
         project: Arc::new(ProjectHere::new(fs, places, own, folder)),
-        addresses: Arc::new(HostAddresses),
+        addresses: Arc::new(HostAddresses::new(Arc::clone(fs))),
         beacons: Arc::new(HostBeacons),
+        way,
     };
     match command {
         ContainerCommand::Build(args) => build(&containers, &args, json),
@@ -104,6 +133,9 @@ pub fn run(
 }
 
 fn build(containers: &Containers, args: &BuildArgs, json: bool) -> Result<ExitCode, Failure> {
+    if args.proxy {
+        return build_proxy(containers, args, json);
+    }
     let known = image_programs();
     let programs = match args.programs.as_slice() {
         [] => known,
@@ -145,6 +177,24 @@ fn build(containers: &Containers, args: &BuildArgs, json: bool) -> Result<ExitCo
         print(&render::build_json(&report))?;
     } else {
         for line in render::build_text(&report) {
+            println!("{line}");
+        }
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn build_proxy(containers: &Containers, args: &BuildArgs, json: bool) -> Result<ExitCode, Failure> {
+    let mut say = |line: &str| {
+        if !json {
+            println!("{line}");
+        }
+    };
+    let built =
+        containers.build_proxy_image(args.runtime.map(Runtime::from), &mut say, &mut |_| {})?;
+    if json {
+        print(&render::proxy_json(&built))?;
+    } else {
+        for line in render::proxy_text(&built) {
             println!("{line}");
         }
     }

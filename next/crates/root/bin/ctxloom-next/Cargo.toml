@@ -56,6 +56,7 @@ run-records.workspace = true
 sha2.workspace = true
 surface-ports.workspace = true
 worker-config.workspace = true
+proxy-smokescreen.workspace = true
 worker-host.workspace = true
 worker-ports.workspace = true
 supervisor.workspace = true

@@ -30,7 +30,9 @@ pub use build::{BaseSource, BuildReport, BuildRequest, BuiltImage, ImageProgram}
 pub use check::{CheckReport, RuntimeCheck, Tried, WayTried};
 pub use container_rules::wall::{Attempt, Verdict};
 pub use error::{boxed, diagnostic_samples, AppError, Failure, EN_US};
-pub use way_out::{proxy_image, Way, WayFailure, WayPorts, WaySettings, WaySpec, PROXY_PORT};
+pub use way_out::{
+    proxy_image, BuiltProxy, Way, WayFailure, WayPorts, WaySettings, WaySpec, PROXY_PORT,
+};
 
 /// The commands, over the ports that they need.
 pub struct Containers {

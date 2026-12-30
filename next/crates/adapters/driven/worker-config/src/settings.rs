@@ -3,6 +3,7 @@
 //! `allow_prompts_off_on_host`. A key that is not here is not set, and its value is ctxloom's own choice.
 
 use std::collections::BTreeMap;
+use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -45,6 +46,15 @@ pub const COMPANIONS_LEFT_OUT: &str = "companions.left-out";
 /// (`BUNDLE#fragments/NAME`) or a server (`BUNDLE#mcp/NAME`), of any bundle, a companion's too. An entry that names nothing is no error.
 /// `[inferred]` name.
 pub const LEAVE_OUT_BY_ROLE: &str = "leave-out.by-role";
+
+/// The proxy that the agents in containers go through, by the name of its adapter; empty: ctxloom's own choice (smokescreen). Her own
+/// file only. `[inferred]` name.
+pub const CONTAINER_PROXY: &str = "container.proxy";
+/// Public addresses of this machine that its network cards do not show (the router's), which the proxy refuses as it refuses the cards'.
+/// `[inferred]` name.
+pub const CONTAINER_OWN_PUBLIC: &str = "container.own-public-addresses";
+/// What only one proxy's adapter understands, by the proxy's name: `{"smokescreen": {}}`. Today none understands anything. `[inferred]` name.
+pub const CONTAINER_PROXIES: &str = "container.proxies";
 
 pub const ASK_WAIT: &str = "ask.wait";
 pub const GIVE_UP_AFTER: &str = "child.give-up-after";
@@ -93,6 +103,12 @@ pub struct Settings {
     pub allow_lost_guards_for: Vec<String>,
     /// How long a companion's program has to answer.
     pub companions_within: Duration,
+    /// The proxy of the way out of an agent in a container, by the name of its adapter; empty: the default one.
+    pub container_proxy: String,
+    /// Public addresses of the machine that its cards do not show.
+    pub container_own_public: Vec<Ipv4Addr>,
+    /// What only a proxy's own adapter understands, by the proxy's name.
+    pub container_proxies: BTreeMap<String, BTreeMap<String, Value>>,
     companions_left_out: BTreeMap<String, Vec<String>>,
     leave_out: BTreeMap<String, Vec<String>>,
     file: PathBuf,
@@ -114,6 +130,9 @@ impl Settings {
             trusted: Vec::new(),
             allow_lost_guards_for: Vec::new(),
             companions_within: Duration::from_secs(3),
+            container_proxy: String::new(),
+            container_own_public: Vec::new(),
+            container_proxies: BTreeMap::new(),
             companions_left_out: BTreeMap::new(),
             leave_out: BTreeMap::new(),
             file,
@@ -180,6 +199,30 @@ impl Settings {
             time(COMPANIONS_WITHIN, self.companions_within),
             list(COMPANIONS_LEFT_OUT, by_role(&self.companions_left_out)),
             list(LEAVE_OUT_BY_ROLE, by_role(&self.leave_out)),
+            Setting {
+                name: CONTAINER_PROXY.to_owned(),
+                value: SettingValue::Text(self.container_proxy.clone()),
+                file: from(CONTAINER_PROXY),
+            },
+            list(
+                CONTAINER_OWN_PUBLIC,
+                self.container_own_public
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect(),
+            ),
+            list(
+                CONTAINER_PROXIES,
+                self.container_proxies
+                    .iter()
+                    .map(|(proxy, own)| {
+                        format!(
+                            "{proxy}: {}",
+                            Value::Object(own.clone().into_iter().collect())
+                        )
+                    })
+                    .collect(),
+            ),
             Setting {
                 name: TITLE_MODEL.to_owned(),
                 value: SettingValue::Text(self.title_model.clone()),
@@ -281,6 +324,9 @@ pub fn read_settings(fs: &dyn Fs, data: &Path) -> Result<Settings, ConfigError> 
         COMPANIONS_WITHIN,
         COMPANIONS_LEFT_OUT,
         LEAVE_OUT_BY_ROLE,
+        CONTAINER_PROXY,
+        CONTAINER_OWN_PUBLIC,
+        CONTAINER_PROXIES,
     ]);
     for (key, value) in &object {
         let Some(name) = known.iter().copied().find(|k| k == key) else {
@@ -315,6 +361,8 @@ pub fn read_settings(fs: &dyn Fs, data: &Path) -> Result<Settings, ConfigError> 
             })?;
         } else if let Some(taken) = companion_setting(&mut settings, name, value) {
             taken.map_err(bad)?;
+        } else if let Some(taken) = container_setting(&mut settings, name, value) {
+            taken.map_err(bad)?;
         } else if name == GUARDS_ALLOW_LOST_FOR {
             settings.allow_lost_guards_for = folder_names(value)
                 .ok_or_else(|| bad("a list of role names, such as [\"developer\"]"))?;
@@ -348,6 +396,62 @@ pub fn read_settings(fs: &dyn Fs, data: &Path) -> Result<Settings, ConfigError> 
 
 /// The settings of companions and of what the person leaves out of a role: `None` for a setting that is another's; else whether `value` is
 /// one that it may be, and if not what it may be.
+fn container_setting(
+    settings: &mut Settings,
+    name: &str,
+    value: &Value,
+) -> Option<Result<(), &'static str>> {
+    Some(match name {
+        CONTAINER_PROXY => match value.as_str() {
+            Some(proxy) => {
+                settings.container_proxy = proxy.trim().to_owned();
+                Ok(())
+            }
+            None => Err(
+                "the name of a proxy, such as \"smokescreen\", or \"\" for ctxloom's own choice",
+            ),
+        },
+        CONTAINER_OWN_PUBLIC => {
+            let addresses: Option<Vec<Ipv4Addr>> = value.as_array().and_then(|list| {
+                list.iter()
+                    .map(|a| a.as_str().and_then(|a| a.trim().parse().ok()))
+                    .collect()
+            });
+            match addresses {
+                Some(addresses) => {
+                    settings.container_own_public = addresses;
+                    Ok(())
+                }
+                None => Err("a list of IPv4 addresses, such as [\"203.0.113.9\"]"),
+            }
+        }
+        CONTAINER_PROXIES => {
+            let proxies: Option<BTreeMap<String, BTreeMap<String, Value>>> =
+                value.as_object().and_then(|object| {
+                    object
+                        .iter()
+                        .map(|(proxy, own)| {
+                            own.as_object().map(|own| {
+                                (
+                                    proxy.clone(),
+                                    own.iter().map(|(k, v)| (k.clone(), v.clone())).collect(),
+                                )
+                            })
+                        })
+                        .collect()
+                });
+            match proxies {
+                Some(proxies) => {
+                    settings.container_proxies = proxies;
+                    Ok(())
+                }
+                None => Err("an object of proxy names, each with an object of its own entries, such as {\"smokescreen\": {}}"),
+            }
+        }
+        _ => return None,
+    })
+}
+
 fn companion_setting(
     settings: &mut Settings,
     name: &str,

@@ -398,6 +398,19 @@ impl Reading for Reader {
         differs
     }
 
+    fn resumable(&self, launch: &Launch) -> bool {
+        let Some(home) = &self.home else {
+            return true;
+        };
+        let at = worker_ports::ConversationAt {
+            worker: self.worker.clone(),
+            home: home.clone(),
+            directory: PathBuf::from(&launch.opening.directory),
+            conversation: launch.conversation.as_str().into(),
+        };
+        crate::program::chosen().conversation_is_there(Arc::clone(&self.fs), &at)
+    }
+
     /// What the conversation that is resumed holds of what an earlier run gave: the agent knows it, and is not given it again.
     fn holds(&self, launch: &Launch) -> Held {
         // Every text that is owed is asked about: one that a run before gave and did not see taken (it was on its way when the runner was

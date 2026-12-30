@@ -795,3 +795,42 @@ async fn a_runner_that_is_killed_while_the_daemon_is_away_is_found_at_the_daemon
     assert_eq!(ends(&events), vec![Ending::RunnerLost], "{events:?}");
     rig.end().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_conversation_whose_file_is_not_there_is_not_resumed_a_new_one_is_started() {
+    let mut rig = Rig::new("children-no-conversation").await;
+    rig.agent()
+        .configure(&json!({"held": true}))
+        .expect("planned");
+    rig.open_child().await;
+    rig.agent_did("turn-begun", 1).await;
+    rig.listed_as("working").await;
+    rig.run_started().await;
+    let (runner, agents) = (rig.runner().expect("a runner"), rig.agents());
+    let file = rig.agent().events_of("conversation-file")[0]["path"]
+        .as_str()
+        .map(PathBuf::from)
+        .expect("the conversation file");
+    if let Some(core) = rig.core.take() {
+        core.shutdown(Duration::ZERO).await;
+    }
+    kill(runner);
+    assert!(gone(runner).await);
+    // What the program wrote of the conversation is not there when the run is begun again.
+    std::fs::remove_file(&file).expect("removed");
+    rig.core = Some(Rig::start_core(&rig.dir, &rig.places).await);
+    assert!(gone(agents[0]).await, "the agent was left");
+    rig.agent_did("start", 2).await;
+    let starts = rig.agent().events_of("start");
+    let args: Vec<String> = starts[1]["args"]
+        .as_array()
+        .expect("the arguments")
+        .iter()
+        .filter_map(|a| a.as_str().map(str::to_owned))
+        .collect();
+    assert!(
+        !args.contains(&"--resume".to_owned()),
+        "a conversation that is not there is resumed: {args:?}"
+    );
+    rig.end().await;
+}

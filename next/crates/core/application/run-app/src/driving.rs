@@ -26,6 +26,11 @@ pub trait Reading: Send + Sync {
     fn holds(&self, _launch: &Launch) -> Held {
         Held::default()
     }
+    /// Whether the conversation of the launch can be resumed: its file is there. Nothing was ever written to one whose file is not, and
+    /// the program that is told to resume it fails.
+    fn resumable(&self, _launch: &Launch) -> bool {
+        true
+    }
 }
 
 /// What the conversation of a launch holds of what was given before.
@@ -151,6 +156,14 @@ impl Driving {
 
     /// The order for the body, from what the run was launched with.
     pub(crate) fn order(&self, launch: &Launch, cut: &[String]) -> StartOrder {
+        let resumable = launch.conversation.is_empty() || self.reading.resumable(launch);
+        if !resumable {
+            eprintln!(
+                "run-app: the conversation {} of {} is not there: a new one is started",
+                launch.conversation,
+                self.facts.run()
+            );
+        }
         let guidance: Vec<&str> = launch.guidance.iter().map(|g| g.text.as_str()).collect();
         StartOrder {
             run: RunId::from(self.facts.run()),
@@ -171,14 +184,14 @@ impl Driving {
             },
             guidance: guidance.join("\n\n"),
             resume: Some(launch.conversation.clone())
-                .filter(|c| !c.is_empty())
+                .filter(|c| !c.is_empty() && resumable)
                 .map(ConversationId::from),
             directory: PathBuf::from(&launch.opening.directory),
             at: self.setting.at,
             door: self.setting.door.clone(),
             // The turn that was cut goes on by the program's own way, unless the cut was on purpose (the launch says so): the messages that
             // the conversation holds and has not answered are what it goes on with.
-            continues: if launch.resumes_cut_turn {
+            continues: if launch.resumes_cut_turn && resumable {
                 cut.iter().map(|id| MessageId::from(id.as_str())).collect()
             } else {
                 Vec::new()

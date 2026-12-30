@@ -15,6 +15,9 @@ use worker_ports::Refusal;
 /// [inferred] The times a start is given; the settings hold no name for them yet.
 const START_WITHIN: u32 = 120;
 const SETTLE_WITHIN: u32 = 60;
+/// How long the start of a program at a person's terminal may take before the program has started: no time that a login or a dialog
+/// could run into, so ten years `[inferred]`.
+const AT_A_TERMINAL_START_WITHIN: u32 = 10 * 365 * 24 * 3600;
 
 /// How much a start may hold whole, together: guidance, commands, skills (all their files), hooks and denied tools. [inferred] 48 MiB: what
 /// crosses to the runner may be 64 MiB, and the rest of the start, and the messages that are owed, need the room.
@@ -182,7 +185,11 @@ fn within_limits(admission: &Admission) -> Result<(), Refused> {
     }
 }
 
-fn admission(admitted: Admitted, config: &dyn Config) -> Result<Admission, Refused> {
+fn admission(
+    admitted: Admitted,
+    config: &dyn Config,
+    at_a_terminal: bool,
+) -> Result<Admission, Refused> {
     let times = config.times().map_err(refused)?;
     let seconds = |d: std::time::Duration| u32::try_from(d.as_secs()).unwrap_or(u32::MAX);
     let guidance = if admitted.guidance.is_empty() {
@@ -228,7 +235,11 @@ fn admission(admitted: Admitted, config: &dyn Config) -> Result<Admission, Refus
         servers: servers_of(&admitted.items),
         place: Place::default(),
         waits: Waits {
-            start: START_WITHIN,
+            start: if at_a_terminal {
+                AT_A_TERMINAL_START_WITHIN
+            } else {
+                START_WITHIN
+            },
             stop: seconds(times.stop_wait),
             settle: SETTLE_WITHIN,
             first_retry: seconds(times.first_wait),
@@ -301,13 +312,21 @@ impl Making for ConfigMaking {
     fn admit(&self, wanted: &StartWanted) -> Result<Admission, Refused> {
         let mut admitted = self.judged(wanted)?;
         let leave_out = self.with_companions(&mut admitted, wanted)?;
-        let mut made = admission(admitted, self.config.as_ref())?;
+        let mut made = admission(
+            admitted,
+            self.config.as_ref(),
+            wanted.opening.kind == words_v2::domain::Kind::Own,
+        )?;
         made.leave_out = leave_out;
         Ok(made)
     }
 
     fn judge(&self, wanted: &StartWanted) -> Result<Admission, Refused> {
-        admission(self.judged(wanted)?, self.config.as_ref())
+        admission(
+            self.judged(wanted)?,
+            self.config.as_ref(),
+            wanted.opening.kind == words_v2::domain::Kind::Own,
+        )
     }
 }
 

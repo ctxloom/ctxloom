@@ -585,3 +585,17 @@ fn a_command_killed_before_its_run_has_started_is_looked_for_too_and_the_worker_
         .wait_event(PLACE, "ready", 2)
         .unwrap_or_else(|e| panic!("{e:?}; the resume showed: {}", second.screen()));
 }
+
+#[test]
+fn a_role_with_its_prompts_off_that_the_setting_allows_is_said_on_her_terminal_before_the_program()
+{
+    let mut world = world();
+    world.set_setting(next_acceptance::driver::layout::PROMPTS_OFF_ON_HOST, "true");
+    world.role("developer").prompts_off = true;
+    let (terminal, _agent) = running(&mut world);
+    let screen = terminal.screen();
+    assert!(
+        screen.contains("the role developer has its permission prompts off, and the setting allows that on the host"),
+        "{screen}"
+    );
+}

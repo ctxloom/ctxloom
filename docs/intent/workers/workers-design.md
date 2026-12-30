@@ -67,7 +67,7 @@ A name that one can write to, and what outlives every conversation: its role, it
 | **SetStoreAside** | the person's door | | StoreAsideWanted | StoreIsNotDamaged |
 | **SendMessage** | its own agent's tool, by its run (policy) | to whom, id, text, urgency | MessageSent; if that one is not within reach: MessageAccepted from ctxloom, which names whom it can write to `[inferred]` | IsClosed |
 | **OpenChild** | its own agent's tool | role, message, title, from which commit, "same directory", whether it may start without what is missing; the name is made at the door. Kind, orchestrator, project and directory come from this worker, not from the agent | ChildWanted | NoSuchRole, IsClosing |
-| **AskPerson** | its own agent's tool | a question about the work with its choices; or a change to a protected file: which, the id of its present text, the new text, the reason | PersonAsked | NotFromAChild, for one that has no children |
+| **AskPerson** | its own agent's tool | a question about the work with its choices; or a change to a protected file: which, the id of its present text, the new text, the reason | PersonAsked | NotInItsWorktree `[inferred]`, for a file elsewhere; NotFromAChild, for one that has no children |
 
 An agent stops, clears and closes its child by asking the child, which knows its orchestrator and refuses everybody else. For a message and a new child it asks its own worker, which alone knows whom it may reach and which children it has. A person who resumes a worker that is in use is told so by the door, which reads the lists; a resume that crosses with a start changes nothing.
 
@@ -111,7 +111,7 @@ An agent stops, clears and closes its child by asking the child, which knows its
 | **StoreDamaged** | run, what cannot be read; for the policy: name, orchestrator | misses a readable store | its orchestrator |
 | **StoreAsideWanted** | name | | `worker-files` |
 | **StoreSetAside** | where it lies; for the policy: session, name, orchestrator, and whether it still waits | has a store again | session, unless it waits; its orchestrator: something may be missing |
-| **PersonAsked** | what for: the host for this worker, a question, a change; the text, the choices, until when; for a change all that AskPerson says; for the policy, for the host: name, orchestrator | an open question, with the change that is asked for; for the host: rests while it is open, and no message starts it | alarm `person`; its orchestrator, for the host |
+| **PersonAsked** | what for: the host for this worker, a question, a change; the text, the choices, until when, which only the question for the host has: a question or a change stays open `[inferred]`; for a change all that AskPerson says; for the policy, for the host: name, orchestrator | an open question, with the change that is asked for; for the host: rests while it is open, and no message starts it | alarm `person`; its orchestrator, for the host |
 | **PersonAnswered** | which, the answer, who; for policy and reactor: for a yes for the host the session, and whether something else still holds it, for a yes to a change the directory, file, old id and new text | takes it off; keeps a yes for the host until a stop | session; `worker-files`, for a change |
 | **EntryDismissed** | which entry | | |
 | **ClearAsked** | session | the next session is awaited: messages are held | session |

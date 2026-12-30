@@ -550,7 +550,11 @@ fn evidence_the_old_composing_against_the_new_for_every_role_of_this_repository(
     let dir = TestDir::new("library-compare");
     // A copy of the repository's library without the roles of an engine that ctxloom-next does not drive (opencode): the library
     // refuses the whole file for one of them.
-    let own = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../../.ctxloom");
+    // `STEP3_COMPARE_FROM` names another `.ctxloom` to read (a copy that holds what was pulled).
+    let own = std::env::var_os("STEP3_COMPARE_FROM").map_or_else(
+        || Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../../.ctxloom"),
+        PathBuf::from,
+    );
     let folder = dir.path().join("this-repository");
     let copy = |from: &Path, to: &Path| {
         let mut todo = vec![(from.to_path_buf(), to.to_path_buf())];

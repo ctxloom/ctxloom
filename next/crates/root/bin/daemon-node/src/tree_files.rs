@@ -116,8 +116,12 @@ impl Files for TreeFiles {
         }
     }
 
-    fn end_tree(&self, worker: &str, _project: &str, _directory: &str, _branch: &str) -> Ended {
-        match self.trees.close_with(&self.site(worker, ""), &self.rule) {
+    fn end_tree(&self, worker: &str, project: &str, _directory: &str, _branch: &str) -> Ended {
+        // The project is where the repository is looked for: a directory that was deleted by hand has its entry cleared, that one only.
+        match self
+            .trees
+            .close_with(&self.site(worker, project), &self.rule)
+        {
             Ok(Closed::Removed { .. }) => Ended::Removed,
             Ok(Closed::AlreadyGone { .. }) => Ended::AlreadyGone,
             Ok(Closed::Kept { because, .. }) => Ended::Kept {

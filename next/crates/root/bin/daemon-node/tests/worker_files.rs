@@ -81,6 +81,14 @@ impl World {
             .unwrap_or_else(|e| panic!("git {args:?}: {e:?}"));
     }
 
+    fn git_out(&self, dir: &Path, args: &[&str]) -> String {
+        let ran = self
+            .git
+            .run(&Invocation::new(Some(dir), args))
+            .unwrap_or_else(|e| panic!("git {args:?}: {e:?}"));
+        String::from_utf8_lossy(&ran.stdout).into_owned()
+    }
+
     fn put(&self, path: &Path, text: &str) {
         self.fs
             .create_dir_all(path.parent().unwrap(), Mode::DIR)
@@ -756,5 +764,39 @@ fn a_child_starts_at_the_commit_it_is_given_and_else_at_the_commit_of_its_orches
             .exists(&Path::new(&child.directory).join("c.txt"))
             .unwrap(),
         "the orchestrator's commit is in it"
+    );
+}
+
+/// A directory that somebody deleted by hand leaves no entry in version control behind when the worker is ended: the entry of that very
+/// directory goes, and no other.
+#[test]
+fn a_directory_deleted_by_hand_leaves_no_entry_behind_when_the_tree_is_ended() {
+    let world = world("files-end-deleted");
+    let project = world.project();
+    let files = world.files();
+    let here = project.display().to_string();
+    let tree = files
+        .make_tree("brisk-copper-moth", &here, "")
+        .expect("made");
+    let other = files
+        .make_tree("amber-quiet-heron", &here, "")
+        .expect("made");
+    let before = world.git_out(&project, &["worktree", "list", "--porcelain"]);
+    assert!(
+        before.contains(tree.directory.trim_end_matches('/')),
+        "{before} {}",
+        tree.directory
+    );
+    world.fs.remove_dir_all(Path::new(&tree.directory)).unwrap();
+    let ended = files.end_tree("brisk-copper-moth", &here, &tree.directory, &tree.branch);
+    assert!(matches!(ended, Ended::AlreadyGone), "{ended:?}");
+    let listed = world.git_out(&project, &["worktree", "list", "--porcelain"]);
+    assert!(
+        !listed.contains(tree.directory.trim_end_matches('/')),
+        "{listed}"
+    );
+    assert!(
+        listed.contains(other.directory.trim_end_matches('/')),
+        "the other worker's entry stays: {listed}"
     );
 }

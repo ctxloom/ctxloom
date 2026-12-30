@@ -650,6 +650,8 @@ message WorkerClosed {
   bool own_directory = 5;
   // Senders of messages that nobody took.
   repeated string senders = 6;
+  // For the reactor: where the repository is looked for, to clear the entry of a directory that was deleted by hand `[inferred]`.
+  string project = 7;
 }
 
 message WorktreeEnded {

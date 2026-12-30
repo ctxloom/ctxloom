@@ -86,9 +86,10 @@ impl WorkerFiles for DefaultWorkerFiles {
         if !e.own_directory {
             return Ok(Outputs::new());
         }
-        let (name, directory, branch) = (e.name.clone(), e.directory.clone(), e.branch.clone());
+        let (name, project) = (e.name.clone(), e.project.clone());
+        let (directory, branch) = (e.directory.clone(), e.branch.clone());
         let how = self
-            .host(move |files| files.end_tree(&name, "", &directory, &branch))
+            .host(move |files| files.end_tree(&name, &project, &directory, &branch))
             .await?;
         Ok(Outputs::new().send_to(WorkerRoot::of(ctx.source_root().clone()), ended(how)))
     }

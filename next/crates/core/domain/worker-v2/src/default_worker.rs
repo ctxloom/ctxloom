@@ -467,6 +467,7 @@ impl DefaultWorker {
             branch: self.branch.clone(),
             own_directory: self.own_directory,
             senders,
+            project: self.project.clone(),
         }
     }
 

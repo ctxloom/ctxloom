@@ -91,6 +91,9 @@ pub struct Params {
     /// A test's seam: the life fails when the store is open, to show that one way out stops the application and clears the secret files.
     #[cfg(test)]
     pub(crate) fails_when_open: bool,
+    /// A test's seam: a read of the run's record fails once the agent has started, to show that the agent is ended and waited for.
+    #[cfg(test)]
+    pub(crate) fails_reading_when_agent_is_up: bool,
 }
 
 impl Params {
@@ -105,6 +108,8 @@ impl Params {
             tell_within: TELL_WITHIN,
             #[cfg(test)]
             fails_when_open: false,
+            #[cfg(test)]
+            fails_reading_when_agent_is_up: false,
         }
     }
 
@@ -397,6 +402,8 @@ impl Reading for Reader {
 
 /// The run's App, served to the daemon that attaches, and the pieces to serve it again at each attachment.
 struct Opened {
+    #[cfg(test)]
+    fails_reading_when_agent_is_up: bool,
     app: Arc<Shop>,
     store: Arc<SqliteStore>,
     act_on_stop: Arc<dyn Fn() + Send + Sync>,
@@ -475,6 +482,8 @@ async fn open_store(
         .await
         .map_err(|e| failed("the run's application", e))?;
     Ok(Opened {
+        #[cfg(test)]
+        fails_reading_when_agent_is_up: params.fails_reading_when_agent_is_up,
         app: Arc::new(app),
         store: sqlite,
         act_on_stop,
@@ -517,11 +526,20 @@ impl Opened {
             .events(&run_cover(run))
             .await
             .map_err(|e| failed("the run's record", e))?;
-        Ok(pages
+        let events: Vec<RunEvent> = pages
             .iter()
             .filter_map(angzarr_embedded::angzarr_router::page_event)
             .filter_map(|any| RunEvent::from_any(any).ok())
-            .collect())
+            .collect();
+        #[cfg(test)]
+        if self.fails_reading_when_agent_is_up
+            && events
+                .iter()
+                .any(|e| matches!(e, RunEvent::AgentStarted(_)))
+        {
+            return Err(failed("the run's record", "a test's read fails"));
+        }
+        Ok(events)
     }
 }
 
@@ -894,6 +912,11 @@ async fn between(
     }
     if let Ok(door) = Arc::try_unwrap(door) {
         let _ = door.stop_within(Duration::from_secs(1)).await;
+    }
+    // A read that failed has left the wait without the run's end: the agent is ended and waited for before the failure is handed on. It
+    // must not run on in a person's machine after the request has said that it failed.
+    if waited.is_err() {
+        driving.end_and_wait(Ending::Stopped).await;
     }
     let (events, start_refused) = waited?;
     let signalled = *signalled

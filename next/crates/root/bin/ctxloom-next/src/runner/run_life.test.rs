@@ -852,6 +852,36 @@ async fn a_second_signal_while_the_first_is_waited_for_ends_the_wait_at_once() {
     rig.end().await;
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_read_of_the_record_that_fails_while_the_agent_runs_ends_the_agent_and_waits_for_it() {
+    let rig = Rig::new("life-read-fails").await;
+    rig.agent()
+        .configure(&json!({"held": true}))
+        .expect("planned");
+    let mut params = rig.params();
+    params.fails_reading_when_agent_is_up = true;
+    let failed = tokio::time::timeout(
+        Duration::from_secs(60),
+        serve(params, rig.host(), Box::pin(std::future::pending())),
+    )
+    .await
+    .expect("the request ended");
+    assert!(failed.is_err(), "the failure is handed on");
+    // Gone at the moment the request says it failed: not left to run on a person's machine.
+    let agent = rig.agent().events_of("start")[0]["pid"]
+        .as_u64()
+        .expect("a pid");
+    let stat = std::fs::read_to_string(format!("/proc/{agent}/stat")).unwrap_or_default();
+    assert!(
+        stat.is_empty()
+            || stat
+                .rsplit_once(')')
+                .is_some_and(|(_, r)| r.trim_start().starts_with('Z')),
+        "the agent of the request is left behind: {stat}"
+    );
+    rig.end().await;
+}
+
 mod reading {
     //! What the runner reads of the library when it compares the servers of a start: the library that the start was judged from, and what
     //! her settings left out of the role.

@@ -61,7 +61,7 @@ The rest goes.
 - **One reaction, one event.** Split only when a consumer does something else with each part. A wish and its result are two when the work between them is outside and can fail or be killed.
 - **Whoever can check it, gets it.** If the target can tell whether the sender may, the command goes there, not first to the sender's own aggregate.
 
-Go through a finished page once more just to delete: for each event, name the decision, the consumer or the specified projection that needs it. Example: `session` went from 33 events to 23 when it stopped passing on what the agent does.
+Go through a finished page once more just to delete: for each event, name the decision, the consumer or the specified projection that needs it. Example: `session` went from 33 events to 21, most of it by no longer passing on what the agent does.
 
 ## 5. Plan it and show how it flows
 A domain's page has all of these, in this order:

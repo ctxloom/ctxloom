@@ -27,7 +27,7 @@ stateDiagram-v2
   Settling --> Decided: RunEnded
   Decided --> Resting: nothing to do, or SessionGivenUp
   Decided --> Making: StartWanted
-  Decided --> Waiting: RestartPlanned
+  Decided --> Waiting: the next try has a time
   Waiting --> Making: StartWanted, by the alarm
   Decided --> [*]: SessionEnded
   Resting --> [*]: SessionEnded
@@ -69,13 +69,12 @@ A fact about a run that is not the present one, or that comes after SessionEnded
 | **RecordStartRefused** | reactor `start-maker` | the run, why, what to do, and what the person's yes would allow | StartRefused; for a one-off request also SessionEnded |
 | **RecordRunTakenOver** | run (policy), after a typed clear | run, the program's id, the guidance that the run holds, by content id; what SessionOpened says | SessionOpened if it is not open, RunTakenOver |
 | **RecordMessagesSettled** | run (policy) | run, ids of messages that a turn has answered, or that the conversation held and had answered already | MessagesSettled |
-| **RecordRunStarted** | run (policy) | run, the program's id for the conversation | RunStarted; nothing if that run was lost |
-| **RecordRunEnded** | run (policy); the runner itself, when its store takes nothing or cannot be read; reactor `runner-processes` when no process could be started | run, how and with what code or signal, the run that goes on after a typed clear, whether the store is damaged and what cannot be read, until when a limit holds, which server differs, ids handed over and not answered, whether they were cut on purpose, the one that was on its way, whether a turn was completed in it and whether one was cut, when | RunEnded, then one of: StartWanted, RestartPlanned, SessionGivenUp, StartRefused, SessionEnded, nothing |
+| **RecordRunStarted** | run (policy) | run, the program's id for the conversation | RunStarted, also for a run that was lost meanwhile: then only the id counts |
+| **RecordRunEnded** | run (policy); the runner itself, when its store takes nothing or cannot be read; reactor `runner-processes` when no process could be started | run, how and with what code or signal, the run that goes on after a typed clear, whether the store is damaged and what cannot be read, until when a limit holds, which server differs, ids handed over and not answered, whether they were cut on purpose, the one that was on its way, whether a turn was completed in it and whether one was cut, when | RunEnded, then one of: StartWanted, SessionGivenUp, StartRefused, SessionEnded, nothing |
 | **RecordNotSettled** | the runner that settles | run, why: the old agent still runs and cannot be ended, and where | SessionGivenUp |
 | **RecordRunnerGone** | the daemon's look at the runner's lock | run | RunnerLost; the third time for one run: SessionGivenUp |
 | **RecordTitle** | run (policy), from the program; the short run that asks a model | title, from whom | TitleSet; nothing if one was set by hand |
 | **RecordTitleCalled**, **RecordTitleFailed** | the short run that asks a model | the try, and until when it may take; why, and when to try again or never | TitleCalled; TitleFailed |
-| **RecordGuidanceMade** | reactor `start-maker`, after a typed clear | run, the present guidance that the run does not have, or none | GuidanceMade |
 | an alarm: `runner`, `restart`, `title` | angzarr's scheduler | which one | `runner`: RunnerEndWanted, or StartRefused if nothing came of a start; `restart`: StartWanted; `title`: TitleWanted; nothing if it no longer counts |
 
 ## Events
@@ -83,22 +82,20 @@ A fact about a run that is not the present one, or that comes after SessionEnded
 | Event | Carries | What the fold does with it | Who acts on it |
 |---|---|---|---|
 | **SessionOpened** | worker or none, kind, role, orchestrator and whether that one's agent is in a container, project, folder and whether it is the worker's own, branch; program, model, effort, permissions and which of them a project gave, or none before its first start; the person's yes; whether it may start without what is missing; whether it sleeps; the run that goes on in it after a typed clear, or none | sets them. With a run: phase "running" with that one | |
-| **MessageTaken** | the message; for the policy the present run, if it is to have it now: from StartMade on, and not while guidance is being made or the run ends | adds it to what is owed; if it may wake: sleeps no more | run |
+| **MessageTaken** | the message; for the policy the present run, if it is to have it now: from StartMade on, and not while the run ends | adds it to what is owed; if it may wake: sleeps no more | run |
 | **StartWanted** | run, why; for the reactor, which knows nothing else: what SessionOpened said, the four of the first start, the yes, whether it may start without what is missing; whether it goes on with a conversation, and with a cut turn; until when | phase "making"; nothing is planned any more; sleeps no more; keeps the yes and what may be missing. By a person or a message: no ends in a row | `start-maker`; alarm `runner` |
 | **StartAwaited** | why; the yes; whether it may start without what is missing | keeps them; starts as soon as the run has ended; sleeps no more | |
 | **StartMade** | run, the launch (below), until when the run has to be started | phase "starting"; keeps the waiting times, whether titles are asked for, and program, model, effort and permissions if it had none; **not** the text. The messages listed count as sent to that run | `runner-processes` for a child; run; worker; alarm `runner` |
 | **StartRefused** | run, why, what to do, what a yes would allow | phase "resting"; sleeps; no ends in a row | worker |
-| **RunTakenOver** | run, the program's id; for the reactor: role, kind, orchestrator, project, folder, and the guidance the run holds, by content id | phase "running" with that run; a start that was being made is void; guidance is being made: messages wait for it | `start-maker` |
-| **GuidanceMade** | run, the items, or none; for the policy: the messages owed, whole | guidance is made; those messages count as sent to that run | run: the guidance first, then the messages |
-| **RunStarted** | run, the program's id for the conversation | phase "running"; keeps the id, to go on with; the time for the start is no longer counted | |
+| **RunTakenOver** | run, the program's id; for the reactor: role, kind, orchestrator, project, folder, and the guidance the run holds, by content id; for the policy: the messages owed, whole | phase "running" with that run; a start that was being made is void; those messages count as sent to it | run; `start-maker` |
+| **RunStarted** | run, the program's id for the conversation | keeps the id, to go on with; from "starting": phase "running", and the time for the start is no longer counted, but one set by a stop still is | |
 | **MessagesSettled** | ids | takes them off; no ends in a row | |
 | **StopAsked** | run, or none if none lives; until when | sleeps; the yes and "without what is missing" are over; nothing is planned or awaited any more; no turn counts as cut; a start that is being made is void; phase "resting" without a run | run; alarms |
 | **ClearAsked** | run | ends with its run, as cleared | run |
 | **EndAsked** | run, until when | ends with its run, as closed | run; alarm `runner` |
 | **RunnerEndWanted** | run, why: did not start, did not stop, does not settle | phase "ending" | `runner-processes` |
 | **RunnerLost** | run, until when it has to be settled | phase "settling"; one more for this run | `runner-processes`: a runner that settles; alarm `runner` |
-| **RunEnded** | how, code or signal, the cause as judged, when; whether a turn was cut; ids that are settled (cut on purpose), ids that are owed again; for the worker: a damaged store, and what cannot be read | no run; settled ones off, the others marked "given before"; one more end in a row by this cause, the first keeps its time; if a turn was completed in that run, it is the first again. Keeps whether a turn was cut. The one that was on its way counts as never given. While it sleeps, or with a damaged store: rests, nothing is planned, and no turn counts as cut | worker, if the store is damaged |
-| **RestartPlanned** | when | due then | alarm `restart` |
+| **RunEnded** | how, code or signal, the cause as judged, when; whether a turn was cut, but never one that was cut on purpose; when the next try is due, if there is to be one; ids that are settled (cut on purpose), ids that are owed again; for the worker: a damaged store, and what cannot be read | no run; settled ones off, the others marked "given before"; one more end in a row by this cause, the first keeps its time; if a turn was completed in that run, it is the first again. Keeps whether a turn was cut. The one that was on its way counts as never given. While it sleeps, or with a damaged store: rests, and nothing is planned | worker, if the store is damaged; alarm `restart` |
 | **SessionGivenUp** | for the worker: run, since when, how many tries, the last cause; or why a run could not be settled, and where its agent still runs | sleeps; no ends in a row; phase "resting", but a run that is not settled stays the present one, and nothing starts before it has ended | worker |
 | **SessionEnded** | how; for the worker: the messages that were never handed over, with text; the run that goes on in the next session after a typed clear | over: every later command is refused | worker |
 | **TitleWanted** | the beginning of the first message, or of what the person typed | a title is wanted; one set by hand counts no more | `runner-processes` |
@@ -114,12 +111,12 @@ A child is written to, its agent crashes once in a turn, and goes on. Each event
 | SessionOpened, MessageTaken m1, StartWanted `.1` | m1 | `.1` making | 0 | |
 | StartMade, RunStarted | m1 | `.1` running | 0 | |
 | RunnerLost | m1 | `.1` settling | 0 | |
-| RunEnded (m1 owed again, a turn was cut), RestartPlanned | m1, given before | none | 1 crash, since 09:14 | restart |
+| RunEnded (m1 owed again, a turn was cut, next try at 09:15) | m1, given before | none | 1 crash, since 09:14 | restart |
 | StartWanted `.2` by the alarm | m1, given before | `.2` making | 1 crash, since 09:14 | |
 | StartMade, RunStarted | m1, given before | `.2` running | 1 crash, since 09:14 | |
 | MessagesSettled m1 | none | `.2` running | 0 | |
 
-So RestartPlanned does not count tries, and MessagesSettled does not name its run: whoever folds the stream has them. **Giving up needs no alarm:** it is decided when a run ends in a crash and the next try would fall at or after the end of the time. A session whose agent works is therefore never given up.
+So RunEnded does not count tries, and MessagesSettled does not name its run: whoever folds the stream has them. **Giving up needs no alarm:** it is decided when a run ends in a crash and the next try would fall at or after the end of the time. A session whose agent works is therefore never given up.
 
 **What the end of a run leads to** `[inferred]`, the first that fits: a clear, a close, or a one-off request: the session ends. A damaged store: rest. It still sleeps after a stop: rest. A start awaited, or a message that came after the stop and may wake, a new version of ctxloom, or a server that differs, three times at most: a new start at once. A limit: a start planned for its time. Else, if a message is owed or a turn was cut: a start planned after a growing wait, or given up. Else rest: an agent that was idle has nothing to go on with. What the session itself knows of a stop counts more than what a killed run could say.
 
@@ -147,9 +144,9 @@ An entry of a server can hold a secret, so no event holds one: the runner reads 
 |---|---|---|
 | `worker-list`, one for all domains (Workers) | openings, starts, ends, plans, giving up, titles; what the agent does now from `run` | works, idle, waits for an answer, for a limit or for its next try |
 | `transcript` | `run`: what was handed over, typed and answered, and the end; from here only which run is of which session | what was said, in the order in which it happened |
-| `inbox`, one for all domains (Asks) | StartMade, if something is missing; TitleSet | what a worker goes on without |
+| `inbox`, one for all domains (Asks) | StartMade, if something is missing; TitleSet; RunEnded, which closes every ask that the run has left open | what a worker goes on without |
 
-These live in the daemon and follow `run` over the connection that the runner opened `[inferred]`: angzarr's own page still marks a projector in another process as planned, so this is tried first. If it does not hold, the owner is asked; the session does not become a relay again.
+These live in the daemon and follow `run` over the connection that the runner opened `[inferred]`: angzarr's own page still marks a projector in another process as planned, so this is tried first. If it does not hold, the owner is asked; the session does not become a relay again. To build such a list anew, a runner is started for each run store that has none; it delivers and leaves `[inferred]`. So nobody else ever opens a run store.
 
 ## What goes out to another domain
 Each row is a policy of the daemon that follows `session`. It sees the event alone.
@@ -163,8 +160,8 @@ Each row is a policy of the daemon that follows `session`. It sees the event alo
 | | SessionEnded | fact RecordSessionEnded | worker | |
 | `ToRun` | StartMade | command BeginRun, with all of it | run | nothing: it has begun, or is over |
 | | MessageTaken with a run | command PostMessage | run | nothing: the session still owes the message, and the run's end follows |
-| | GuidanceMade | command PostMessage: the guidance, then each message it names | run | the same |
-| | ClearAsked | command ClearRun | run | nothing |
+| | RunTakenOver | command PostMessage, for each message it names | run | the same |
+| | ClearAsked | command EndRun, as cleared | run | nothing |
 | `StopToRun` | StopAsked with a run, EndAsked | command StopRun | run | nothing |
 
 For a one-off request `ToWorker` sends nothing. The stop has a policy of its own, because one that waits for a full or busy runner holds back everything behind it. All that goes to a run crosses to the runner over gRPC. An answer to an ask goes from the application straight to the run.
@@ -176,12 +173,12 @@ For a one-off request `ToWorker` sends nothing. The stop has a policy of its own
 ## Its reactors
 | Reactor | On | Does outside | Why neither a policy nor the aggregate can | Asked twice, or killed |
 |---|---|---|---|---|
-| `start-maker` | StartWanted; RunTakenOver, for the present guidance, and always with an answer | reads library, settings and trust, asks the companions; judges the role; puts the text together | both see no files | reads again; the first result counts |
+| `start-maker` | StartWanted; RunTakenOver: the present guidance that the run lacks, sent straight to the run, and always with an answer | reads library, settings and trust, asks the companions; judges the role; puts the text together | both see no files | reads again; the first result counts |
 | `runner-processes` | StartMade of a child, RunnerLost, TitleWanted; RunnerEndWanted | starts one process, or ends one | a run lives inside its runner: it cannot start itself, and one that hangs cannot end itself | a second process finds the runner's lock taken and leaves; which process to end stands in that lock `[inferred]`; ending twice does nothing |
 
 **A runner that settles** is told so when it is started. It begins nothing and answers that the run is over; it ends an agent that was left over, records the text of a cut turn as the program's own record has it, has everything delivered that was not, and records the end of the run, also of one that never began. If it cannot open the store it still tells the end, and that the store is damaged; if the old agent cannot be ended, it says so, and nothing starts until the person resumes and that agent has gone. Then the session's fold has the end last.
 
-Looking whether a runner's lock is free is no reactor: it follows no event and changes nothing. It reports a fact. It looks at every run that is ready, live, ending or settling.
+Looking whether a runner's lock is free is no reactor: it follows no event and changes nothing. It reports a fact. It looks at every run that is running, ending or settling; in "starting" a free lock means nothing, and only the time counts.
 
 ## How it flows
 Each line is one step: who acts on what, where it goes, what is recorded there. A name in brackets is a command; `policy` and `reactor` name the event they act on. Wherever something has a time to be done by, `Alarms` sets the alarm; the flows leave that out.
@@ -208,7 +205,8 @@ projectors in the daemon follow run            the list shows "works", the trans
 
 **A message to an agent that works**
 ```
-from an agent:           its tool, by its run  -> its worker MessageSent
+from an agent:           its tool              -> its run    MessageSent
+  policy ToDaemon        MessageSent           -> its worker MessageSent
   policy Family          MessageSent           -> worker     MessageAccepted
 from the person:         (SendToWorker)        -> worker     MessageAccepted
 policy ToSession         MessageAccepted       -> session    MessageTaken
@@ -224,14 +222,14 @@ policy ToDaemon          TurnEnded             -> session    MessagesSettled
 the daemon finds the lock free                 -> session    RunnerLost
 reactor runner-processes RunnerLost            starts a runner that settles
 the runner that settles                        -> run        TurnEnded (cut), RunEnded
-policy ToDaemon          RunEnded              -> session    RunEnded, RestartPlanned
+policy ToDaemon          RunEnded              -> session    RunEnded              with the next try's time
 alarm restart                                  -> session    StartWanted           on as above, with what is owed
 ```
 Again and again: each RunEnded finds one more end in a row, and the wait grows. When the next try would fall after the time:
 ```
 policy ToDaemon          RunEnded              -> session    RunEnded, SessionGivenUp
-policy ToWorker          SessionGivenUp        -> worker     WorkerGivenUp         the inbox shows it
-policy Family            WorkerGivenUp         -> worker P   MessageAccepted       its agent is told
+policy ToWorker          SessionGivenUp        -> worker     WorkerHalted          the inbox shows it
+policy Family            WorkerHalted          -> worker P   MessageAccepted       its agent is told
 ```
 
 **A usage limit that the program does not wait out**
@@ -239,7 +237,7 @@ policy Family            WorkerGivenUp         -> worker P   MessageAccepted    
 the agent's program                            -> run        TurnEnded (limit)
 the runner               (EndRun)              -> run        EndAsked, EndBegun
 reactor stop             EndBegun: ends the program -> run     RunEnded              until when
-policy ToDaemon          RunEnded              -> session    RunEnded, RestartPlanned   for that time
+policy ToDaemon          RunEnded              -> session    RunEnded              next try at that time
 ```
 
 **The agent asks for permission**
@@ -258,8 +256,8 @@ policy ToWorker          StartRefused          -> worker     PersonAsked        
 policy Family            PersonAsked           -> worker P   MessageAccepted       its agent knows that it waits
 yes: the application     RecordPersonAnswered  -> worker     PersonAnswered, MessagesPassedOn
      policy ToSession    PersonAnswered        -> session    StartWanted           with the yes
-no, or no answer in time                       -> worker     PersonAnswered, WorkerNotStarted
-     policy Family       WorkerNotStarted      -> worker P   MessageAccepted
+no, or no answer in time                       -> worker     PersonAnswered, WorkerHalted
+     policy Family       WorkerHalted          -> worker P   MessageAccepted
 ```
 
 **A stop, and at once a new order**
@@ -267,7 +265,7 @@ no, or no answer in time                       -> worker     PersonAnswered, Wor
 person                   (StopWorker)          -> worker     WorkerStopped
 policy ToSession         WorkerStopped         -> session    StopAsked             it sleeps
 policy StopToRun         StopAsked             -> run        StopAsked
-the application          sees StopAsked of the run: the person's command returns
+the application          sees StopAsked of the run, or that none lives: the command returns
 person                   (SendToWorker)        -> worker     MessageAccepted       it may wake
 policy ToSession         MessageAccepted       -> session    MessageTaken          owed; it sleeps no more
 reactor stop             ends the program      -> run        TurnEnded (cut), RunEnded
@@ -279,8 +277,8 @@ Without the new order the last line ends with RunEnded: it rests.
 ```
 person or orchestrator   (ClearWorker)         -> worker     ClearAsked            messages are held from here on
 policy ToSession         ClearAsked            -> session 1  ClearAsked
-policy ToRun             ClearAsked            -> run        ClearAsked            nothing more is handed over
-the application          sees ClearAsked of the run: the command returns
+policy ToRun             ClearAsked            -> run        EndAsked (cleared)    nothing more is handed over
+the application          sees EndAsked of the run: the command returns
 the agent's program      the turn has ended    -> run        TurnEnded, EndBegun     without a turn: EndBegun at once
 reactor stop             EndBegun                -> run        RunEnded
 policy ToDaemon          RunEnded              -> session 1  RunEnded, SessionEnded
@@ -297,8 +295,8 @@ policy ToDaemon, of each run; in either order:
     policy ToWorker      SessionEnded          -> worker     SessionWanted 2       names 2.1, with what was never given
     policy ToSession     SessionWanted         -> session 2  SessionOpened, or only the messages
   RunBegun                                     -> session 2  SessionOpened?, RunTakenOver
-    reactor start-maker  RunTakenOver          -> session 2  GuidanceMade         with the messages owed
-    policy ToRun         GuidanceMade         -> run 2.1    the guidance, then the messages
+    policy ToRun         RunTakenOver          -> run 2.1    MessagePosted         waits for the guidance
+    reactor start-maker  RunTakenOver          -> run 2.1    MessageHandedOver     the guidance, then the messages
 ```
 
 **A close**

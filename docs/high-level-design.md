@@ -262,7 +262,7 @@ as running, to see whether their processes still exist.
 
 ### A run is decided and recorded by its runner
 The runner keeps its run in a store of its own, one for each worker, open in one process at a time. The run is an
-aggregate of the runner's, the worker one of the daemon's. Each side owns its events; neither reads the other's store nor follows the other's events.
+aggregate of the runner's, the worker one of the daemon's. Each side owns its events; neither reads the other's store. The daemon's projectors follow the run's events, which the runner delivers to them; nothing in the daemon decides on them.
 **A policy on each side carries what the other needs.** One in the daemon follows the worker and sends the run a command for each wish (stop, post a turn); one in the runner follows the run
 and sends the worker a fact for what happened, or a command where the daemon may refuse. A policy sees the event alone: it chooses which events matter and where they go, and decides nothing, so an event that is meant for a runner names its run.
 
@@ -280,7 +280,7 @@ flowchart LR
   RP ==>|fact, or command: gRPC| W
 ```
 
-Daemon and runner are two programs on purpose: a daemon that stops, crashes or is replaced touches no agent. **Only commands, facts and queries cross between them, over one gRPC connection that the runner opened**; the daemon looks for no runner. An event stays in the program that recorded it: angzarr hands it to
+Daemon and runner are two programs on purpose: a daemon that stops, crashes or is replaced touches no agent. **What one wants of the other crosses as a command, a fact or a query, over one gRPC connection that the runner opened; and over the same one the runner delivers its run's events to the daemon's projectors `[inferred]`, to be shown and nothing else**; the daemon looks for no runner. An event stays in the program that recorded it: angzarr hands it to
 the policies there directly, without a bus and without a read over the network.
 
 While one side is away, what is meant for it waits in the other's store, for as long as it takes, and nothing is given up: the agent works on and what it did is recorded, but nothing new reaches it.
@@ -294,7 +294,7 @@ of each finished turn, and watching a run live shows what the runner sends over 
 next runner sends it, started for that alone if no new run is wanted. Keeping runs in the daemon was the alternative; the runner then had to be fed from another
 process's store.
 
-The daemon keeps the person's permission answers itself, and never takes a runner's record as proof that one was given.
+The person's answer to a permission ask goes straight to the run, which records it with who gave it.
 
 ### A run's store is out of the agent's reach
 The runner is in the same space as the daemon and outside the agent's container. It launches the agent into the container,

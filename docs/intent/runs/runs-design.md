@@ -75,7 +75,7 @@ One life of the agent. Its aggregate lives in the runner, in the worker's run st
 
 **It decides:** what the agent is given and when; when a turn is over; which comes first, an answer to an ask or its end; when the agent has to be ended.
 
-**It holds in mind:** which session it is of · what waits to be given, whole: messages and guidance · the one on its way to the agent, whole, until it is known that the agent has it · the turn that runs, and the ids handed over and not answered · open and ended asks · a stop, a clear or another end that is waited for · the guidance, whole, since a compaction can lose it, and which of it the conversation holds · what a hook's last call was answered. **Not** the other text of the start.
+**It holds in mind:** which session it is of · what waits to be given, whole: messages and guidance · the one on its way to the agent, whole, until it is known that the agent has it · the turn that runs, and the ids handed over and not answered · open and ended asks · a stop or another end that is waited for, and why · the guidance, whole, since a compaction can lose it, and which of it the conversation holds · what a hook's last call was answered. **Not** the other text of the start.
 
 **It works back and forth:** the run decides, a reactor acts on the agent, what came of it returns as a fact, and the run decides the next step.
 
@@ -85,10 +85,9 @@ One life of the agent. Its aggregate lives in the runner, in the worker's run st
 | Command | From | Carries | Records | Refused as |
 |---|---|---|---|---|
 | **BeginRun** | session (policy); the runner itself after a typed clear | all of StartMade; after a typed clear without its messages, and with the run it takes over from, the process and the program's new id | RunBegun; after a stop that came first, also RunEnded | AlreadyBegun, RunIsOver |
-| **PostMessage** | session (policy) | a message, or guidance: items with content ids | MessageHandedOver, or MessagePosted if it has to wait | RunIsOver |
+| **PostMessage** | session (policy); reactor `start-maker`, for guidance | a message, or guidance: items with content ids, or none after a typed clear | MessageHandedOver, or MessagePosted if it has to wait | RunIsOver |
 | **StopRun** | session (policy) | | StopAsked | RunIsOver |
-| **ClearRun** | session (policy) | | ClearAsked, AskEnded*, EndBegun? | RunIsOver |
-| **EndRun** | the runner | why: a limit that the program does not wait out and until when, a new version of ctxloom, a way out that is gone, an ask of a one-off request that nobody answered | EndAsked, EndBegun? | RunIsOver |
+| **EndRun** | session (policy), as cleared; the runner | why: cleared; a limit that the program does not wait out and until when, a new version of ctxloom, a way out that is gone, an ask of a one-off request that nobody answered | EndAsked, AskEnded*, EndBegun? | RunIsOver |
 | **AskPermission** | the agent's program, at the runner's door | call, tool, input, options, when, until when | AskRaised | RunIsOver |
 | **SendMessage** | the agent's tool, at the runner's door | to whom, id, text, urgency | MessageSent | RunIsOver |
 
@@ -112,7 +111,7 @@ One life of the agent. Its aggregate lives in the runner, in the worker's run st
 ### Events
 | Event | Carries | What the fold does with it | Who acts on it |
 |---|---|---|---|
-| **RunBegun** | StartMade's launch, whole; or, after a typed clear, that launch without its messages, the run it took over from, the process and the program's id | keeps the messages, whole, as waiting, and the guidance; **not** the other text | `prepare`, unless it took over; session, if it took over |
+| **RunBegun** | StartMade's launch, whole; or, after a typed clear, that launch without its messages, the run it took over from, the process and the program's id | keeps the messages, whole, as waiting, and the guidance; **not** the other text. After a typed clear messages wait until the present guidance has come | `prepare`, unless it took over; session, if it took over |
 | **RunPrepared** | only what was added: servers by content id; ids that the conversation holds, answered or cut | answered ones off; cut ones count as handed over and not answered | `start`; session, for the answered ones |
 | **AgentStarted** | the program's id, process | the agent is there | session |
 | **MessagePosted** | the message or guidance, whole, that has to wait | adds it to what waits | |
@@ -126,11 +125,10 @@ One life of the agent. Its aggregate lives in the runner, in the worker's run st
 | **MessageSent** | to whom, id, text, urgency | | worker |
 | **LimitReached** | until when | | projectors |
 | **StopAsked** | nothing | nothing is handed over any more; what is not answered was cut on purpose | `stop`; projectors |
-| **ClearAsked** | nothing | nothing is handed over any more; the end is a clear | projectors |
-| **EndAsked** | why, until when a limit holds | nothing is handed over any more; ends when the turn has | |
+| **EndAsked** | why, until when a limit holds | nothing is handed over any more; ends when the turn has | projectors; the clear command returns on it |
 | **EndBegun** | why: cleared, a limit, a new version, a way out that is gone, a one-off request that is answered | the agent is being ended | `stop` |
 | **AskRaised** | call, tool, input, options, when, until when | an open ask, without its input | projectors |
-| **AskEnded** | call, how, option | keeps how, for a call that is repeated | the program that waits at the runner's door; projectors |
+| **AskEnded** | call, how, option, and who answered: user, terminal and process | keeps how, for a call that is repeated | the program that waits at the runner's door; projectors |
 | **RunEnded** | how, code or signal, until when a limit holds, which server differs; the run that goes on after a typed clear; for the session: ids handed over and not answered, whether they were cut on purpose, and the one that was on its way, which no agent has seen for certain; whether a turn was completed in it, and whether one was cut | over: every later command is refused | session |
 
 An event that is sent on also names its run, since the policy sees nothing else; the name holds worker and session (`brisk-copper-moth.2.1`). What can be given at once is recorded once, as MessageHandedOver; only what had to wait has its text twice, because `feed` acts on that one event. **Guidance goes the same way as a message**: handed over, then given; a hook is one of the ways.
@@ -324,7 +322,7 @@ log is no proof: a silent agent may be thinking or running a long command.
 | How it is known that an agent still runs | The program's adapter is asked; for Claude Code it reads Claude's own file | A lock that the agent holds; the agent's log | Each program knows best. A silent log proves nothing |
 | How a wish reaches the runner | A policy in the daemon follows the worker and sends the run a command, over the connection that the runner opened | The runner follows its worker's events over NATS, decided and withdrawn on 29 December 2026; a command over NATS, the design before; the daemon calls the runner | Run and worker are aggregates like any others, and a policy is the normal way between two. No second program, no subscription for each run, and no address of the runner's. Accepted: while the daemon is away nothing new reaches an agent |
 | Who judges whether a wish still counts | The run, which refuses what is over or came twice | The policy, by a look at the worker's record for each event | A policy sees the event alone and decides nothing, and a look for each event grows with the worker's history |
-| Whether events cross between daemon and runner | No: commands and facts do, and each side's policies are handed its own events directly | The events cross over JetStream, and the policy sits with the receiver; each side's events go out to JetStream and back to its own policies | What waits lies in the sender's own store, for as long as it takes; JetStream forgets after a time, and what waits for one absent runner can hold up the others. Accepted: ctxloom does not exercise the event bus that angzarr's distributed form uses |
+| Whether events cross between daemon and runner | Only to projectors, to be shown: the runner delivers its run's events to the daemon's. For what the other side has to do, commands and facts cross, and each side's policies follow its own events | The events cross over JetStream, and the policy sits with the receiver; each side's events go out to JetStream and back to its own policies | What waits lies in the sender's own store, for as long as it takes; JetStream forgets after a time, and what waits for one absent runner can hold up the others. Accepted: ctxloom does not exercise the event bus that angzarr's distributed form uses |
 | Over what commands and facts travel | gRPC, over the runner's connection | angzarr's command bus over NATS, the design until 29 December 2026 | They want an answer, and angzarr's distributed form sends them over gRPC |
 | How recorded events are read from another process | angzarr's gRPC, which hands them out in books of limited size | Reading the other's store file; a service of ctxloom's own | One way for every reader, behind one gate, and only the daemon opens its store. It is for reading what is recorded, not for being told of what is new. One exception: the store of a run whose runner is dead is opened directly by whoever takes over, since nobody serves it. People's own programs, such as the command line and an editor, get ctxloom's answers and never raw events |
 | How a runner's facts, commands and queries reach the daemon | gRPC, at a door of the daemon's for runners only | Over NATS | All three want an answer |

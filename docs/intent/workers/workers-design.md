@@ -78,19 +78,19 @@ An agent stops, clears and closes its child by asking the child, which knows its
 | **RecordTreeEnded** | reactor `worker-folders` | removed, already gone, kept or failed; what keeps it | TreeEnded |
 | **RecordStoreSetAside** | reactor `worker-folders` | where it lies now | StoreSetAside, MessagesPassedOn? |
 | **RecordWorkerSetUp** | session (policy), at each start | run, program, model, effort, permissions, which of them a project gave, where it runs | WorkerSetUp, MessagesPassedOn?: the first time; when it runs somewhere else; when it takes a reason to rest off. Else nothing |
-| **RecordStartRefused** | session (policy) | run, why, what to do, what a yes would allow | PersonAsked, if a yes would allow it, unless that question is open; else WorkerNotStarted |
-| **RecordSessionGivenUp** | session (policy) | run, since when, tries, the cause; or that a run could not be settled, and where its agent runs | WorkerGivenUp |
+| **RecordStartRefused** | session (policy) | run, why, what to do, what a yes would allow | PersonAsked, if a yes would allow it, unless that question is open; else WorkerHalted |
+| **RecordSessionGivenUp** | session (policy) | run, since when, tries, the cause; or that a run could not be settled, and where its agent runs | WorkerHalted |
 | **RecordSessionEnded** | session (policy) | session, how, the messages never given; the run that goes on in the next one after a typed clear | of the present session or a later one: SessionWanted for the number after it, if it is not closing; if it is closing WorkerClosed, but with a run that goes on SessionWanted and SessionEndWanted for that session. Of an earlier one: MessagesPassedOn? |
 | **RecordMessagesReturned** | the policy whose messages the session refused as over | session, the messages, whole | MessagesPassedOn to a newer session; if that session is still the present one: MessagesPassedOn to none; if it is closed: MessageTurnedDown* |
 | **RecordMessageTurnedDown** | the policy whose message the session refused as too much | the message, why | MessageTurnedDown |
 | **RecordStoreDamaged** | session (policy) | run, what cannot be read | StoreDamaged; nothing if it is known to be damaged |
-| **RecordPersonAnswered** | the person's door, from what the inbox shows | which question, the answer, who | PersonAnswered; with it for the host and yes: MessagesPassedOn?; for the host and no: WorkerNotStarted; for a question: MessageAccepted. Nothing if it is answered or over |
+| **RecordPersonAnswered** | the person's door, from what the inbox shows | which question, the answer, who | PersonAnswered; with it for the host and yes: MessagesPassedOn?; for the host and no: WorkerHalted; for a question: MessageAccepted. Nothing if it is answered or over |
 | **RecordChangeMade** | reactor `worker-folders` | which question; written, or not since the file had changed | MessageAccepted, from ctxloom: its agent is told |
 | **RecordEntryDismissed** | the person's door, from what the inbox shows | which entry | EntryDismissed, also after the close |
 | **RecordChildNotOpened** | the policy whose OpenWorker was refused | child, why | ChildNotOpened, MessageAccepted: its agent is told |
 | **RecordChildClosed** | the child's worker (policy) | child | ChildClosed; the last one of a close: SessionEndWanted or WorkerClosed |
 | **RecordNews** | another worker, or a policy whose command another worker refused | about whom, what happened, what to do | MessageAccepted, from ctxloom: its agent is told |
-| the alarms `close`, `person` | angzarr's scheduler | which one | `close`: CloseFailed while children are waited for, else CloseDelayed, and the alarm is set again; `person`, one for each question, with its name: PersonAnswered as declined, for the host with WorkerNotStarted |
+| the alarms `close`, `person` | angzarr's scheduler | which one | `close`: CloseFailed while children are waited for, else CloseDelayed, and the alarm is set again; `person`, one for each question, with its name: PersonAnswered as declined, for the host with WorkerHalted |
 
 ### Events
 | Event | Carries | What the fold does with it | Who acts on it |
@@ -106,8 +106,7 @@ An agent stops, clears and closes its child by asking the child, which knows its
 | **WorkerStopped** | session or none, until when | waits: stopped; the person's yes and "without what is missing" are over, and an open question for the host too | session |
 | **WorkerResumed** | session or none, whether it may start without what is missing; for the session: the person's yes; whether something still holds it | waits no more; keeps what may be missing | session, unless something holds it |
 | **WorkerSetUp** | run, program, model, effort, permissions; which of them a project gave; where it runs | keeps the four of the first start for every later session; where it runs; takes off "given up", "refused" and the question for the host | |
-| **WorkerNotStarted** | why, what to do; for the policy: name, orchestrator | waits: refused | its orchestrator |
-| **WorkerGivenUp** | since when, tries, why; or where an old agent still runs; for the policy: name, orchestrator | waits: given up | its orchestrator |
+| **WorkerHalted** | why: refused, with what to do; or kept crashing, with since when and how many tries; or where an old agent still runs; for the policy: name, orchestrator | waits, for that reason | its orchestrator |
 | **StoreDamaged** | run, what cannot be read; for the policy: name, orchestrator | misses a readable store | its orchestrator |
 | **StoreAsideWanted** | name | | `worker-folders` |
 | **StoreSetAside** | where it lies; for the policy: session, name, orchestrator, and whether it still waits | has a store again | session, unless it waits; its orchestrator: something may be missing |
@@ -142,7 +141,7 @@ A child stays in its family as long as it is open: one that was refused, given u
 |---|---|---|
 | yes for the host, question, change | PersonAsked | PersonAnswered; for the host also WorkerStopped |
 | no folder | TreeRefused | TreeMade |
-| not started, given up | WorkerNotStarted, WorkerGivenUp | WorkerResumed, a MessageAccepted that may wake, WorkerSetUp, EntryDismissed |
+| not started, given up | WorkerHalted | WorkerResumed, a MessageAccepted that may wake, WorkerSetUp, EntryDismissed |
 | a damaged store | StoreDamaged | StoreSetAside |
 | goes on without something | StartMade of the session | the next StartMade, EntryDismissed |
 | a message turned down, or left at a close, of the person's | MessageTurnedDown, WorkerClosed | EntryDismissed only |
@@ -162,7 +161,7 @@ Each row is a policy of the daemon that follows `worker`. It sees the event alon
 | `Family` | ChildWanted | command OpenWorker | the child | fact RecordChildNotOpened, to this worker |
 | | MessageSent | command SendToWorker | the other worker | fact RecordNews, to this worker |
 | | CloseAsked, for each child | command CloseWorker, with its children | the child | the same |
-| | PersonAsked for the host, TreeRefused, WorkerNotStarted, WorkerGivenUp, StoreDamaged, StoreSetAside | fact RecordNews | the orchestrator | cannot be |
+| | PersonAsked for the host, TreeRefused, WorkerHalted, StoreDamaged, StoreSetAside | fact RecordNews | the orchestrator | cannot be |
 | | TreeEnded; WorkerClosed without a folder of its own | fact RecordChildClosed, and RecordNews if the folder stays | the orchestrator | |
 | | MessageTurnedDown; WorkerClosed, for messages nobody took | fact RecordNews | the sender | |
 | | CloseFailed, CloseDelayed, asked by another worker | fact RecordNews | who asked | |

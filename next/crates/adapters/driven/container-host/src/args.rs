@@ -237,7 +237,7 @@ pub fn inspect_container(id: &str) -> Vec<String> {
     words(&[
         "inspect",
         "--format",
-        "{\"id\":{{json .Id}},\"name\":{{json .Name}},\"labels\":{{json .Config.Labels}}}",
+        "{\"id\":{{json .ID}},\"name\":{{json .Name}},\"labels\":{{json .Config.Labels}}}",
         id,
     ])
 }

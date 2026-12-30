@@ -257,3 +257,42 @@ fn the_image_holds_the_program_and_its_licence_and_nothing_else() {
     assert!(text.contains("ENTRYPOINT [\"/smokescreen\"]"));
     assert_eq!(text.matches("COPY").count(), 2);
 }
+
+#[test]
+fn the_control_without_a_limit_on_tunnels_changes_that_number_and_nothing_else() {
+    let wall = Smokescreen.plan(&needs(Sites::Open), None).unwrap();
+    let weak = Smokescreen
+        .plan(&needs(Sites::Open), Some(Weakening::NoTunnelLimit))
+        .unwrap();
+    let (mut a, mut b) = (file(&wall, "config.yaml"), file(&weak, "config.yaml"));
+    assert_eq!(b["max_concurrent_connect_tunnels"], 100_000);
+    a["max_concurrent_connect_tunnels"] = json!(0);
+    b["max_concurrent_connect_tunnels"] = json!(0);
+    assert_eq!(a, b);
+    assert_eq!(weak.command, wall.command);
+    assert_eq!(file(&wall, "acl.yaml"), file(&weak, "acl.yaml"));
+    // The files are read back against the same weakening.
+    assert_eq!(
+        Smokescreen.verify(
+            &needs(Sites::Open),
+            Some(Weakening::NoTunnelLimit),
+            &weak.files
+        ),
+        Ok(())
+    );
+    assert!(Smokescreen
+        .verify(&needs(Sites::Open), None, &weak.files)
+        .is_err());
+}
+
+#[test]
+fn a_tunnel_that_the_client_reset_was_made_and_stays_allowed_with_how_it_ended() {
+    let close = ALLOWED_CLOSE.replace(
+        r#""error":"""#,
+        r#""error":"read tcp 10.231.7.2:4750->10.231.7.1:49066: read: connection reset by peer""#,
+    );
+    let kept = Smokescreen.connections(&format!("{ALLOWED_DECISION}\n{close}\n"));
+    assert_eq!(kept[0].outcome, Outcome::Allowed);
+    assert_eq!(kept[0].error_type.as_deref(), Some("connection_reset"));
+    assert_eq!(kept[0].peer_address.as_deref(), Some("104.20.23.154"));
+}

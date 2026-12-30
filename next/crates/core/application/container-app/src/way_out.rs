@@ -66,6 +66,8 @@ pub struct Way {
     pub closed: String,
     pub outward: String,
     pub range: Cidr,
+    /// The range of the network that leads out.
+    pub outward_range: Cidr,
     pub proxy_box: String,
     pub proxy: Ipv4Addr,
     pub port: u16,
@@ -278,7 +280,7 @@ impl crate::Containers {
             format!("ctxloom-next-{owner}-out"),
         );
         let mut tries = 0;
-        let range = loop {
+        let (range, outward_range) = loop {
             let ranges = pick_subnets(&used, 2, seed(owner).wrapping_add(tries))
                 .ok_or(RulesError::NoFreeRange)?;
             match self.make_networks(
@@ -287,7 +289,7 @@ impl crate::Containers {
                 (&closed, &outward),
                 (&ranges[0], &ranges[1]),
             ) {
-                Ok(()) => break ranges[0],
+                Ok(()) => break (ranges[0], ranges[1]),
                 Err(_) if tries + 1 < RANGE_TRIES => {
                     // A range that the runtime refused is one that something has: not tried again.
                     used.extend(ranges);
@@ -304,6 +306,7 @@ impl crate::Containers {
             closed,
             outward,
             range,
+            outward_range,
             proxy_box: box_name,
             proxy,
             port: PROXY_PORT,

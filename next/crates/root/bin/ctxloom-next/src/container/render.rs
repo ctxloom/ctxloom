@@ -124,7 +124,7 @@ fn way_text(way: &WayTried) -> String {
                     "; {} could not be judged, as {} not reached with the private ranges allowed either: {}",
                     unjudged.len(),
                     if unjudged.len() == 1 { "it was" } else { "they were" },
-                    unjudged.iter().map(|a| a.said()).collect::<Vec<_>>().join(", ")
+                    unjudged.iter().map(|a| a.target.said()).collect::<Vec<_>>().join(", ")
                 ));
             }
             line
@@ -137,7 +137,7 @@ fn way_text(way: &WayTried) -> String {
         } => format!(
             "way out does not hold: {proxy} {version}, {} of {names} names of this machine got through, and reached: {}",
             reached.len(),
-            reached.iter().map(|a| a.said()).collect::<Vec<_>>().join(", ")
+            reached.iter().map(|a| a.target.said()).collect::<Vec<_>>().join(", ")
         ),
         WayTried::Verdict {
             proxy,

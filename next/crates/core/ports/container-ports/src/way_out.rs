@@ -60,6 +60,8 @@ pub struct ProxyPlan {
 pub enum Weakening {
     /// The proxy no longer refuses the private ranges.
     PrivateRangesAllowed,
+    /// The proxy no longer limits how many tunnels are open at once.
+    NoTunnelLimit,
 }
 
 /// A member of a release's archive, and the checksum that it must have.

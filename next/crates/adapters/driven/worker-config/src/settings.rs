@@ -56,6 +56,9 @@ pub const CONTAINER_OWN_PUBLIC: &str = "container.own-public-addresses";
 /// What only one proxy's adapter understands, by the proxy's name: `{"smokescreen": {}}`. Today none understands anything. `[inferred]` name.
 pub const CONTAINER_PROXIES: &str = "container.proxies";
 
+/// The keys of the way out, in the order that `config show` lists them.
+const CONTAINER_KEYS: [&str; 3] = [CONTAINER_PROXY, CONTAINER_OWN_PUBLIC, CONTAINER_PROXIES];
+
 pub const ASK_WAIT: &str = "ask.wait";
 pub const GIVE_UP_AFTER: &str = "child.give-up-after";
 pub const LONGEST_WAIT: &str = "child.longest-wait";
@@ -312,7 +315,7 @@ pub fn read_settings(fs: &dyn Fs, data: &Path) -> Result<Settings, ConfigError> 
             ext_err_txt: "it holds no object".into(),
         });
     };
-    let mut known: Vec<&'static str> = TIMES.to_vec();
+    let mut known: Vec<&'static str> = TIMES.iter().chain(&CONTAINER_KEYS).copied().collect();
     known.extend([
         BUILD_FOLDERS,
         IGNORED_SIZE,
@@ -324,9 +327,6 @@ pub fn read_settings(fs: &dyn Fs, data: &Path) -> Result<Settings, ConfigError> 
         COMPANIONS_WITHIN,
         COMPANIONS_LEFT_OUT,
         LEAVE_OUT_BY_ROLE,
-        CONTAINER_PROXY,
-        CONTAINER_OWN_PUBLIC,
-        CONTAINER_PROXIES,
     ]);
     for (key, value) in &object {
         let Some(name) = known.iter().copied().find(|k| k == key) else {
@@ -359,9 +359,9 @@ pub fn read_settings(fs: &dyn Fs, data: &Path) -> Result<Settings, ConfigError> 
             settings.trusted = trusted_projects(value).ok_or_else(|| {
                 bad("a list of {\"path\": an absolute path, \"digest\": text}, as `project trust` writes it")
             })?;
-        } else if let Some(taken) = companion_setting(&mut settings, name, value) {
-            taken.map_err(bad)?;
-        } else if let Some(taken) = container_setting(&mut settings, name, value) {
+        } else if let Some(taken) = companion_setting(&mut settings, name, value)
+            .or_else(|| container_setting(&mut settings, name, value))
+        {
             taken.map_err(bad)?;
         } else if name == GUARDS_ALLOW_LOST_FOR {
             settings.allow_lost_guards_for = folder_names(value)

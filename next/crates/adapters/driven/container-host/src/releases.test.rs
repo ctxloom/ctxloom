@@ -1,5 +1,10 @@
 //! The release is taken by its checksum or not at all. `curl` is a stand-in that copies a prepared archive; `tar` is the machine's own.
 
+#![allow(
+    clippy::disallowed_methods,
+    reason = "the test looks at what real programs (the stand-in curl, tar) left on the disk of its own temporary tree, as it lies there"
+)]
+
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::Arc;

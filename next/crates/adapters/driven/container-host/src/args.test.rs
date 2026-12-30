@@ -379,3 +379,16 @@ fn what_is_asked_of_a_box_that_stays() {
     assert_eq!(kill("b1"), ["kill", "b1"]);
     assert_eq!(networks_all(), ["network", "ls", "--quiet"]);
 }
+
+#[test]
+fn a_container_is_looked_at_by_its_id_field_which_both_runtimes_have_podman_has_no_id_field_for_a_running_one(
+) {
+    // Found against a running container: podman's `{{.Id}}` is no field there, `{{.ID}}` is one on both runtimes.
+    let args = inspect_container("c1");
+    let format = args
+        .iter()
+        .find(|a| a.contains("labels"))
+        .expect("a format");
+    assert!(format.contains("{{json .ID}}"), "{format}");
+    assert!(!format.contains(".Id"), "{format}");
+}

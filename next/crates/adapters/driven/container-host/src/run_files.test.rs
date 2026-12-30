@@ -1,5 +1,10 @@
 //! The files of a run are written, read back, and removed with the run.
 
+#![allow(
+    clippy::disallowed_methods,
+    reason = "the test looks at what real programs (the stand-in curl, tar) left on the disk of its own temporary tree, as it lies there"
+)]
+
 use std::sync::Arc;
 
 use container_ports::{PlanFile, RunFiles};

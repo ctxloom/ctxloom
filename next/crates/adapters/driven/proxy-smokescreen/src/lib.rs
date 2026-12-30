@@ -25,7 +25,7 @@ pub struct Smokescreen;
 
 impl Smokescreen {
     /// The two documents of a run, as the adapter means them.
-    fn documents(needs: &ProxyNeeds) -> [(&'static str, Value); 2] {
+    fn documents(needs: &ProxyNeeds, weakened: Option<Weakening>) -> [(&'static str, Value); 2] {
         let config = json!({
             "ip": needs.listen.to_string(),
             "port": needs.port,
@@ -37,7 +37,7 @@ impl Smokescreen {
             "read_header_timeout": "10s",
             "connect_timeout": "10s",
             "dns_timeout": "5s",
-            "max_concurrent_connect_tunnels": 256,
+            "max_concurrent_connect_tunnels": if weakened == Some(Weakening::NoTunnelLimit) { 100_000 } else { 256 },
             "transport_max_idle_conns": 32,
             "acl_file": format!("{INSIDE}/acl.yaml"),
         });
@@ -94,7 +94,7 @@ impl ProxyAdapter for Smokescreen {
                 entry: format!("container.proxies.{NAME}.{entry}"),
             });
         }
-        let files = Smokescreen::documents(needs)
+        let files = Smokescreen::documents(needs, weakened)
             .into_iter()
             .map(|(name, document)| PlanFile {
                 name: name.to_owned(),
@@ -123,10 +123,10 @@ impl ProxyAdapter for Smokescreen {
     fn verify(
         &self,
         needs: &ProxyNeeds,
-        _weakened: Option<Weakening>,
+        weakened: Option<Weakening>,
         read_back: &[PlanFile],
     ) -> Result<(), ProxyError> {
-        for (name, meant) in Smokescreen::documents(needs) {
+        for (name, meant) in Smokescreen::documents(needs, weakened) {
             let read: Option<Value> = read_back
                 .iter()
                 .find(|f| f.name == name)
@@ -232,9 +232,14 @@ fn closed(connection: &mut Connection, line: &Value) {
     connection.bytes_in = line.get("bytes_in").and_then(Value::as_u64);
     connection.bytes_out = line.get("bytes_out").and_then(Value::as_u64);
     connection.peer_address = text("outbound_remote_addr").map(|a| split_host(a).0);
+    // A tunnel that ended badly was made all the same: it stays allowed, and says how it ended. Only a request that could not be made
+    // is failed, and that is told by the decision.
     if let (Outcome::Allowed, Some(error)) = (connection.outcome, text("error")) {
-        connection.outcome = Outcome::Failed;
-        connection.error_type = Some(failure_type(error));
+        connection.error_type = Some(if error.contains("reset by peer") {
+            "connection_reset".to_owned()
+        } else {
+            failure_type(error)
+        });
     }
 }
 

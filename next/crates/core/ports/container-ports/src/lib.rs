@@ -16,7 +16,7 @@ use std::net::Ipv4Addr;
 use std::sync::Arc;
 use std::time::Duration;
 
-pub use container_rules::way_out::{Answer, Cidr, Sites};
+pub use container_rules::way_out::{answer, Answer, Cidr, Sites};
 pub use container_rules::{Runtime, RuntimeFacts};
 pub use error::{diagnostic_samples, ProxyError, RuntimeError, EN_US};
 pub use types::{

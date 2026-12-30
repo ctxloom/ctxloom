@@ -32,7 +32,7 @@ Feature: Workers: who is asked for an answer, and how a person's own worker is u
       And the message says "ctxloom, for amber-quiet-heron: nothing from you has reached amber-quiet-heron for 20 minutes. Send amber-quiet-heron your status with message_send: done, still working on what, or blocked by what. Then go on."
       And "amber-quiet-heron" is told nothing yet
       When 20 minutes pass again, in silence
-      Then its agent is asked a second time, in the same words but for 40 minutes
+      Then its agent is asked a second time, in the same words but for 40 minutes, the time since its message
       And "amber-quiet-heron" is told nothing yet
       When 20 minutes pass again, in silence
       Then "amber-quiet-heron" is told that "brisk-copper-moth" has not answered, and <what it says>

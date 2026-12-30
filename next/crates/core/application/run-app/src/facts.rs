@@ -175,14 +175,16 @@ impl Facts {
         &self,
         servers: Vec<words_v2::domain::Server>,
         differs: Vec<String>,
+        held: Vec<String>,
+        answered: Vec<String>,
     ) -> Result<(), RecordError> {
         let id = format!("{}/prepared", self.run);
         self.until_taken(|| async {
             self.client
                 .record_prepared(self.root())
                 .servers(servers.clone())
-                .held(Vec::new())
-                .answered(Vec::new())
+                .held(held.clone())
+                .answered(answered.clone())
                 .differs(differs.clone())
                 .send(&id, WITHIN)
                 .await

@@ -354,6 +354,8 @@ impl Views {
         .bind(root)
         .execute(&self.pool)
         .await?;
+        // Whoever follows the list looks again: a run that moves on is a row that changes.
+        self.changed();
         Ok(())
     }
 
@@ -410,6 +412,7 @@ impl Views {
                 .bind(seq)
                 .execute(&self.pool)
                 .await?;
+                self.changed();
             }
             RunEvent::AgentStarted(_) | RunEvent::TurnEnded(_) => {
                 self.move_on(root, seq, "idle", "").await?;

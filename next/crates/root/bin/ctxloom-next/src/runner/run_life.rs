@@ -31,7 +31,7 @@ use angzarr_embedded_host::{App, TokioSpawn, TokioTime};
 use angzarr_embedded_serve::{edge, reads, ServedApp};
 use angzarr_store_sqlite::{connect, SqliteStore};
 use run_app::default_agent_driver::DefaultAgentDriver;
-use run_app::{Desk, Driving, Facts, Reading, Setting};
+use run_app::{Desk, Driving, Facts, Held, Reading, Setting};
 use run_v2::default_run::DefaultRun;
 use run_v2::domain::{
     BeginRun, EndRun, PostMessage, RecordAskAnswered, RunClient, RunEvent, RunRoot, StopRun,
@@ -356,6 +356,8 @@ impl<S: Served> Served for ActsOnStop<S> {
 /// judged. What it read is kept for the launch itself: the agent is given that, and nothing that was not compared.
 struct Reader {
     fs: Arc<dyn file_system::Fs>,
+    worker: WorkerName,
+    home: Option<PathBuf>,
     places: (PathBuf, Option<PathBuf>, PathBuf),
     brought: Arc<OnceLock<Brought>>,
 }
@@ -374,6 +376,36 @@ impl Reading for Reader {
         };
         let _ = self.brought.set(brought);
         differs
+    }
+
+    /// What the conversation that is resumed holds of what an earlier run gave: the agent knows it, and is not given it again.
+    fn holds(&self, launch: &Launch) -> Held {
+        let given_before: Vec<worker_ports::MessageId> = launch
+            .given_before
+            .iter()
+            .map(|id| worker_ports::MessageId::from(id.as_str()))
+            .collect();
+        let Some(home) = &self.home else {
+            return Held::default();
+        };
+        if launch.conversation.is_empty() || given_before.is_empty() {
+            return Held::default();
+        }
+        let at = worker_ports::ConversationAt {
+            worker: self.worker.clone(),
+            home: home.clone(),
+            directory: PathBuf::from(&launch.opening.directory),
+            conversation: launch.conversation.as_str().into(),
+        };
+        let conversations = crate::program::chosen().conversations(Arc::clone(&self.fs));
+        let settled = worker_runner::settle(&*conversations, &at, &given_before);
+        let held: Vec<String> = settled.held.iter().map(ToString::to_string).collect();
+        let answered = if settled.turn == worker_runner::TurnAfter::Over {
+            held.clone()
+        } else {
+            Vec::new()
+        };
+        Held { held, answered }
     }
 }
 
@@ -616,6 +648,8 @@ async fn assemble(
     );
     let reader = Reader {
         fs,
+        worker: params.worker(),
+        home: host.places.worker_home(&params.worker()).ok(),
         places: crate::real::library_places(host.env, &params.library_home),
         brought,
     };

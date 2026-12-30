@@ -20,6 +20,18 @@ use crate::{Desk, Facts};
 pub trait Reading: Send + Sync {
     /// The names of the servers whose entry is not the one that was judged; none if all are, and also where there is no server.
     fn differs(&self, launch: &Launch) -> Vec<String>;
+    /// Which of the messages that an earlier run gave (`given_before`) the conversation holds, and of these which it has answered. The
+    /// agent that is resumed knows what its conversation holds: it is not given it again. Nothing held where nothing can be said.
+    fn holds(&self, _launch: &Launch) -> Held {
+        Held::default()
+    }
+}
+
+/// What the conversation of a launch holds of what was given before.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Held {
+    pub held: Vec<String>,
+    pub answered: Vec<String>,
 }
 
 /// Reads nothing: what was judged is taken to be what is there. For a run that has no server in its launch.

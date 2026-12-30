@@ -9,7 +9,7 @@ use std::time::Duration;
 use file_system::Fs;
 use session_app::{RunnerStart, Runners};
 use worker_host::{HostEnding, Places, RunnerSpawner};
-use worker_ports::Ending as _;
+use worker_ports::{Ending as _, RunnerLock as _};
 
 use crate::held;
 
@@ -61,6 +61,12 @@ impl Runners for HostRunners {
             .spawn_with(&worker, &args)
             .map(drop)
             .map_err(|e| e.to_string())
+    }
+
+    fn wait_until_free(&self, session: &str) -> bool {
+        worker_host::FileLocks::new(self.places.clone(), Arc::clone(&self.fs))
+            .wait_until_free(&held::place_of(session))
+            .is_ok()
     }
 
     /// By what the holder of the lock wrote of itself, and only for the process that has that number and start time. It begins and

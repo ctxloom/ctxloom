@@ -153,6 +153,7 @@ pub struct NewCore {
     views: Views,
     stop: Option<StopHandle>,
     clock_task: Option<tokio::task::JoinHandle<()>>,
+    watch_task: Option<tokio::task::JoinHandle<()>>,
     making: Arc<dyn Making>,
     clock: Arc<dyn worker_ports::Clock>,
 }
@@ -197,7 +198,7 @@ impl NewCore {
         let (registry, alarms) = registry_of(
             &keys,
             &attached,
-            runners,
+            Arc::clone(&runners),
             Arc::clone(&settings.moments),
             Arc::new(StagedFiles {
                 inner: Arc::clone(&settings.files),
@@ -236,7 +237,7 @@ impl NewCore {
             Arc::clone(&settings.clock),
             settings.runner_wait,
             clock,
-            stopped,
+            stopped.clone(),
         ));
         let handlers = session_views::NAMES
             .into_iter()
@@ -269,6 +270,14 @@ impl NewCore {
         }
         // What a kill lost of what was recorded and not handled is handled now, each component of its own.
         catch_up(&app).await;
+        // The lock of every run that is not over is waited for, whoever started its runner: a loss is told as a fact.
+        let watch = tokio::spawn(crate::lock_watch::watch(
+            Arc::clone(&app),
+            views.clone(),
+            Arc::clone(&runners),
+            Arc::clone(&settings.clock),
+            stopped.clone(),
+        ));
         Ok(NewCore {
             app,
             keys,
@@ -277,6 +286,7 @@ impl NewCore {
             views,
             stop: Some(stop_all),
             clock_task: Some(clock_task),
+            watch_task: Some(watch),
             making: settings.making,
             clock: settings.clock,
         })
@@ -317,6 +327,10 @@ impl NewCore {
         }
         if let Some(task) = self.clock_task.take() {
             let _ = task.await;
+        }
+        if let Some(task) = self.watch_task.take() {
+            // The waits for locks are on threads that no signal ends: the task is dropped, and they end with the program.
+            task.abort();
         }
         if let Some(door) = self.door.take() {
             let _ = door.stop_within(Duration::from_secs(1)).await;

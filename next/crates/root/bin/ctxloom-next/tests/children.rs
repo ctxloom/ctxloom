@@ -32,7 +32,7 @@ use serde_json::json;
 use session::domain::SessionEvent;
 use session_app::{Admission, Making, Refused};
 use test_dir::TestDir;
-use words_v2::domain::{Kind, Message, Place, Urgency, Waits};
+use words_v2::domain::{Ending, Kind, Message, Place, Urgency, Waits};
 use worker_host::{InPlace, Places, RunnerSpawner};
 use worker_ports::{CallId, WorkerCall};
 use worker_test_support::TEST_HOME_VARIABLE;
@@ -79,7 +79,7 @@ impl Making for Fake {
                 start: 120,
                 stop: 10,
                 settle: 60,
-                first_retry: 5,
+                first_retry: 1,
                 longest_retry: 300,
                 give_up_after: 3600,
                 ask: 0,
@@ -156,7 +156,7 @@ impl Rig {
                     jitter: 0.0,
                 },
                 clock: Arc::new(worker_host::SystemClock),
-                runner_wait: Duration::from_secs(30),
+                runner_wait: Duration::ZERO,
                 files: Arc::new(worker_app::NoFiles),
                 moments: Arc::new(worker_ports::NoMoments),
             },
@@ -464,6 +464,54 @@ async fn a_child_is_started_answers_takes_a_message_while_idle_and_is_stopped_re
         events
             .iter()
             .any(|e| matches!(e, SessionEvent::SessionEnded(_))),
+        "{events:?}"
+    );
+    rig.end().await;
+}
+
+/// How a run of the child ended, from what the session recorded.
+fn ends(events: &[SessionEvent]) -> Vec<Ending> {
+    events
+        .iter()
+        .filter_map(|e| match e {
+            SessionEvent::RunEnded(ended) => Some(ended.how),
+            _ => None,
+        })
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_runner_that_is_killed_in_its_turn_is_noticed_its_agent_is_ended_and_the_child_goes_on() {
+    let rig = Rig::new("children-runner-killed").await;
+    rig.agent()
+        .configure(&json!({"held": true}))
+        .expect("planned");
+    rig.open_child().await;
+    rig.agent_did("turn-begun", 1).await;
+    // The turn is on record when the runner is killed: the daemon has been told that the agent works.
+    rig.listed_as("working").await;
+    let (runner, agents) = (rig.runner().expect("a runner"), rig.agents());
+    assert_eq!(agents.len(), 1);
+    kill(runner);
+    // The daemon finds the lock free, a runner settles the run: the agent that was left is ended.
+    let ended = gone(agents[0]).await;
+    assert!(
+        ended,
+        "the agent was left: {:?}\n{}",
+        rig.session_events().await,
+        rig.log()
+    );
+    // The child goes on in a new run, with a new agent; the turn that was cut is its own to go on with.
+    rig.agent_did("start", 2).await;
+    // Its conversation holds the message, and the program finds the turn that was cut: the message is not given again.
+    rig.agent_did("cut-turn-left", 1).await;
+    assert_eq!(rig.given("words of first"), 1, "nothing is given twice");
+    let events = rig.session_events().await;
+    assert!(ends(&events).contains(&Ending::RunnerLost), "{events:?}");
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, SessionEvent::RunnerLost(_))),
         "{events:?}"
     );
     rig.end().await;

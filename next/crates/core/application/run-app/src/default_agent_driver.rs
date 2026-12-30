@@ -68,10 +68,14 @@ impl AgentDriver for DefaultAgentDriver {
         );
         drop(driving.runtime.spawn(async move {
             let servers = launch.servers.clone();
-            let differs = tokio::task::spawn_blocking(move || reading.differs(&launch))
+            let (differs, held) = tokio::task::spawn_blocking(move || {
+                (reading.differs(&launch), reading.holds(&launch))
+            })
+            .await
+            .unwrap_or_default();
+            facts
+                .prepared(servers, differs, held.held, held.answered)
                 .await
-                .unwrap_or_default();
-            facts.prepared(servers, differs).await
         }));
         Ok(nothing())
     }

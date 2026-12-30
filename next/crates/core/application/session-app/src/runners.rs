@@ -21,6 +21,11 @@ pub trait Runners: Send + Sync {
     fn start(&self, start: &RunnerStart) -> Result<(), String>;
     /// Ends the runner that holds the lock of `session`, and all it started, by what stands in that lock. Ending twice does nothing.
     fn end(&self, session: &str, run: &str);
+    /// Blocks until nobody holds the lock of `session`'s runner, which the system lets go of the moment its holder is gone, however it
+    /// went (nothing polls). `false`: this host cannot tell, and the loss of a runner is not noticed.
+    fn wait_until_free(&self, _session: &str) -> bool {
+        false
+    }
 }
 
 /// A host that starts and ends nothing: for an application that serves no child.

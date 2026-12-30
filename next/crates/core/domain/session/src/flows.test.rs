@@ -1787,6 +1787,18 @@ fn a_typed_clear_ends_one_run_and_begins_the_next_in_either_order_and_the_next_s
         })
         .unwrap_or_default()
     });
+    let taken_over_again = {
+        let opening = opening.clone();
+        se("ToDaemon:late", 2, move |d, _| {
+            d.run_taken_over(&s::RecordRunTakenOver {
+                run: run_name(2, 1),
+                conversation: "c2".into(),
+                guidance: vec![],
+                opening: opening.clone(),
+                setup: x::Setup::default(),
+            })
+        })
+    };
     Scenario {
         name: "typed clear",
         stages: after_up(vec![
@@ -1805,6 +1817,8 @@ fn a_typed_clear_ends_one_run_and_begins_the_next_in_either_order_and_the_next_s
                 String::new(),
             )]),
             late(60, vec![]),
+            // The report of the take-over comes once more, when a later run is the present one.
+            stage(vec![taken_over_again]),
         ]),
         check: typed_clear_done,
     }

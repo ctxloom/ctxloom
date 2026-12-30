@@ -877,7 +877,11 @@ impl DefaultSession {
 
     /// RecordRunTakenOver.
     pub fn run_taken_over(&self, fact: &RecordRunTakenOver) -> Vec<SessionEvent> {
-        if self.over || (self.run == fact.run && self.conversation == fact.conversation) {
+        // A repeat, or the take-over of a run that a later one has followed: that one is not the present run again.
+        if self.over
+            || (self.run == fact.run && self.conversation == fact.conversation)
+            || run_number(&fact.run) < self.runs_made
+        {
             return Vec::new();
         }
         let mut tx = Tx::new(self);

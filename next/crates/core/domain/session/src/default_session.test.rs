@@ -987,6 +987,21 @@ fn a_run_taken_over_opens_the_session_if_it_is_not_open_and_a_repeat_changes_not
 }
 
 #[test]
+fn a_run_taken_over_that_is_told_when_a_later_run_is_the_present_one_records_nothing() {
+    let later = RecordRunTakenOver {
+        run: "brisk-copper-moth.3.2".into(),
+        ..taken_over_fact()
+    };
+    let now = s(then(vec![], s(vec![]).run_taken_over(&later)));
+    assert_eq!(now.run(), "brisk-copper-moth.3.2");
+    assert_eq!(
+        now.run_taken_over(&taken_over_fact()),
+        vec![],
+        "the earlier run is not the present one again"
+    );
+}
+
+#[test]
 fn a_run_taken_over_makes_a_start_that_was_made_void_and_names_the_messages_owed() {
     let given = then(
         resting(),

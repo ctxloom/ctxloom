@@ -89,7 +89,7 @@ One life of the agent. Its aggregate lives in the runner, in the worker's run st
 | **BeginRun** | session (policy); the runner itself after a typed clear | all of StartMade; after a typed clear without its messages, with the model and effort in use, and with the run it takes over from, the process and the program's new id | RunBegun; after a stop that came first, also RunEnded | AlreadyBegun, RunIsOver |
 | **PostMessage** | session (policy); reactor `start-maker`, for guidance | a message, or guidance: items with content ids, or none after a typed clear | MessageHandedOver, or MessagePosted if it has to wait. An interrupt does not wait for another one that is on its way: with it MessageNotTaken for that one. None after a typed clear: MessagePosted without an item `[inferred]`, then MessageHandedOver? | RunIsOver |
 | **StopRun** | session (policy) | | StopAsked | RunIsOver |
-| **EndRun** | session (policy), as cleared; the runner | why: cleared; a limit that the program does not wait out and until when, a new version of ctxloom, a way out that is gone, an ask of a one-off request that nobody answered | EndAsked, AskEnded*, EndBegun?. Sent again for a new version while the end waits for a turn: EndBegun, the time for that turn is over `[inferred]` | RunIsOver |
+| **EndRun** | session (policy), as cleared; the runner | why: cleared; a limit that the program does not wait out and until when, a new version of ctxloom, an ask of a one-off request that nobody answered | EndAsked, AskEnded*, EndBegun?. Sent again for a new version while the end waits for a turn: EndBegun, the time for that turn is over `[inferred]` | RunIsOver |
 | **AskPermission** | the agent's program, at the runner's door | call, tool, input, options, when, until when | AskRaised | RunIsOver |
 | **SendMessage** | the agent's tool, at the runner's door | to whom, id, text, urgency | MessageSent | RunIsOver |
 
@@ -130,7 +130,7 @@ One life of the agent. Its aggregate lives in the runner, in the worker's run st
 | **LimitReached** | until when | | projectors |
 | **StopAsked** | nothing | nothing is handed over any more; what is not answered was cut on purpose | `agent-driver`; projectors |
 | **EndAsked** | why, until when a limit holds | nothing is handed over any more; ends when the turn has | projectors; the clear command returns on it |
-| **EndBegun** | why: cleared, a limit, a new version, a way out that is gone, a one-off request that is answered | the agent is being ended | `agent-driver` |
+| **EndBegun** | why: cleared, a limit, a new version, a one-off request that is answered | the agent is being ended | `agent-driver` |
 | **AskRaised** | call, tool, input, options, when, until when | an open ask, without its input | projectors |
 | **AskEnded** | call, how, option, and who answered: user, terminal and process | keeps how, for a call that is repeated | the program that waits at the runner's door; projectors |
 | **RunEnded** | how, code or signal, until when a limit holds, which server differs; the run that goes on after a typed clear; for the session: ids handed over and not answered, whether they were cut on purpose, and the one that was on its way, which no agent has seen for certain; whether a turn was completed in it, and whether one was cut | over: every later command is refused | session |
@@ -238,6 +238,8 @@ Which messages a turn has answered is told to the session, and at the run's end 
   whether it comes, is the agent's own affair; ctxloom promises no moment.
 - **What was cut on purpose is not given again.** A stop or a closed terminal cuts a turn; its message stays in the agent's own conversation,
   and the next run waits for a word.
+- **A closed terminal is a stop.** The runner sees that the terminal is gone and gives its own run StopRun; so StopAsked stands before RunEnded, which says that the turn was cut
+  on purpose. The session needs no message of its own for it: that of a person's own worker rests after every end, until she resumes it.
 - **A clear ends the session, and with it the run.** It waits until the turn that is running has ended. The worker stays, with its name and its role. Its next session begins empty,
   with the current guidance, and gets the messages that waited. When ctxloom clears, it starts the program anew. When a person types
   a clear, the program goes on; the runner sees it, and records the end of the one and the start of the other.

@@ -15,7 +15,7 @@ Feature: What the program of an agent makes of its role
   Rule: What a role brings and its agent's program cannot take is named at the start and in the role's list, with the reason.
 
     An agent that lacks a hook does not know it, and neither would Alice. A
-    hook that can forbid something is AGENT-GUARD-001's.
+    hook that says `on_failure: deny` is AGENT-GUARD-001's.
 
     Scenario Outline: The start names the one thing that the program cannot take, and the rest is given
       # new: one row for each kind that a program is known not to take, and both who can start a worker.
@@ -39,14 +39,14 @@ Feature: What the program of an agent makes of its role
       And the hook has run once
 
   @AGENT-GUARD-001 @pending
-  Rule: If an agent's program cannot take a hook that can forbid something, the start is refused, naming the hook and the program, unless Alice's own settings allow it for that role.
+  Rule: If an agent's program cannot take a hook that says `on_failure: deny`, the start is refused, naming the hook and the program, unless Alice's own settings allow it for that role.
 
     Whoever wrote such a hook relies on it. One that is silently missing is
     worse than a role that does not start.
 
     Scenario Outline: A role with a guard that its program cannot take
       # new: from the owner's answer. The yes counts for the role that it names, and only from Alice's own settings.
-      Given a role "developer" with a hook "no-push" that can forbid what the agent asks for, and whose program has no such hook
+      Given a role "developer" with a hook "no-push" that says `on_failure: deny`, and whose program has no such hook
       And <who allows it>
       When an orchestrator launches a child in the role "developer"
       Then <what follows>

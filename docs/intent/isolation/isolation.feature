@@ -28,7 +28,7 @@ Feature: What an agent in a container can reach
   # ---- The wall ----
 
   @ISO-WALL-001 @pending
-  Rule: An agent in a container reaches nothing on the machine but its project, what ctxloom gives it, and what the user's own settings add.
+  Rule: An agent in a container reaches nothing on the machine but its project, what ctxloom gives it, what a companion that the user registered asks for, and what the user's own settings add.
 
     A misled agent must not be able to do more harm than its work allows, even
     with its permission prompts off. A service of the machine that listens on
@@ -117,12 +117,12 @@ Feature: What an agent in a container can reach
       And nothing that its agent is given holds "4711"
 
   @ISO-WALL-002 @pending
-  Rule: Only the user's own settings add a directory or open a port of the machine to a container, for one project at a time; a directory is read-only unless the entry says otherwise, and the start warns what it opens.
+  Rule: Beside what a companion that the user registered asks for, only the user's own settings add a directory or open a port of the machine to a container, for one project at a time; a directory is read-only unless the entry says otherwise, and the start warns what it opens.
 
-    A project could otherwise open its own wall. This is also how a companion
-    that keeps its data outside the project works in a container. Any directory
-    is allowed, the home with the program's login files and a parent of the
-    project too: the warning is what stands between the user and a wide entry.
+    A project could otherwise open its own wall. Any directory is allowed, the
+    home with the program's login files and a parent of the project too: the
+    warning is what stands between the user and a wide entry. What a companion
+    asks for is ISO-WALL-005's.
 
     @probe @every-container-runtime
     Scenario Outline: An added directory is there as its entry says
@@ -197,38 +197,33 @@ Feature: What an agent in a container can reach
         | the role, in a project that Alice trusts,  | cannot        | the start says that the entry does not count, and where it belongs |
 
   @ISO-WALL-003 @pending
-  Rule: If the wall does not hold on this machine, no agent is started in a container, and the refusal says what was reached.
+  Rule: A start in a container checks first that everything it needs is there; if anything is missing it is refused, naming all of it at once with what to do, and nothing was made.
 
-    `[inferred]` Runtimes and their versions differ, so the wall is tried from
-    inside at each start and not taken from a list. A start makes a few attempts;
-    "ctxloom container check" makes all of them, without an agent.
-
-    @probe @every-container-runtime
-    Scenario: A wall with a hole starts nobody
-      # new: the hole is made on purpose, by leaving out the option that closes the network.
-      Given a container runtime that leaves an address of the machine open to containers
-      When an orchestrator launches a child whose agent runs in a container
-      Then it is refused, naming the address that was reached and the command "ctxloom container check"
-      And no agent was started
+    Alice should not repair one thing only to be told of the next. Nothing is
+    built or fetched for it unasked. A start does not try whether the wall holds:
+    that is shown by ctxloom's own tests.
 
     @probe @every-container-runtime
-    Scenario Outline: The check says whether the wall holds
-      # new: a check that could not have failed must not pass; so it is also made once without the wall.
-      Given a container runtime whose wall <holds or not>
-      When I run "ctxloom container check"
-      Then it says that <what it says>
+    Scenario Outline: Everything that is missing is said at once
+      # new: several things together, since each one alone is told by the rule that it belongs to.
+      Given a role "developer" that runs in a container
+      And <several things> are missing
+      When Alice makes a one-off request in the role "developer", without a terminal
+      Then it is refused, naming <several things>, each with what to do
+      And no worktree, container or network was made, nothing was built or fetched, and no agent was started
 
       Examples:
-        | holds or not                                                    | what it says                                         |
-        | holds                                                           | the wall holds, and how many attempts were refused   |
-        | leaves an address of the machine open to containers             | the wall does not hold, and what was reached         |
-        | cannot be judged, as nothing is reached without the wall either | the check proves nothing, and containers are refused |
+        | several things                                                 |
+        | the image, the program of the proxy, and the token             |
+        | the container runtime and the token                            |
+        | the image, and a fragment that the profile of the role names   |
 
   @ISO-WALL-004 @pending
-  Rule: An agent's container is made by podman or docker without administrator's rights, podman first; a runtime whose wall was not tried is refused, never taken in place of another.
+  Rule: An agent's container is made by podman or docker without administrator's rights, podman first; a runtime whose wall was not tried, such as docker with these rights, is refused, never taken in place of another.
 
-    `[inferred]` A hole in a runtime with administrator's rights gives away the
-    whole machine. That a start is refused where there is no runtime at all is
+    A hole in a runtime with administrator's rights gives away the whole machine.
+    Docker with them is therefore tried first, by ctxloom's own tests, and then
+    allowed. The rest is `[inferred]`. That a start is refused where there is no runtime at all is
     RUN-LIFE-006's.
 
     @probe
@@ -243,6 +238,116 @@ Feature: What an agent in a container can reach
         | podman and docker, both without administrator's rights  | the child runs in a container of podman's            |
         | docker without administrator's rights                   | the child runs in a container of docker's            |
         | docker with administrator's rights                      | it is refused, naming these rights as the reason     |
+
+  @ISO-WALL-005 @pending
+  Rule: A companion that the user registered says at each start which directories and variables it needs in a container, and gets them; ctxloom's own directory, what lies in it and what lies above it is refused by name, and the start goes on without. Each start lists what was mounted.
+
+    The user's own registering is the yes, so nobody is asked again. A project
+    could otherwise open its own wall: of a companion that only a trusted project
+    registers, the directories stay out. ctxloom knows nothing special of any
+    companion: each works out the paths itself. What a companion brings besides, and
+    which roles get it, is told by LIB-COMPANION-001.
+
+    @probe @every-container-runtime
+    Scenario Outline: A companion's directory is there as it says
+      # new: a companion that keeps its data outside the project, such as a list of tasks; both kinds.
+      Given a registered companion "acme" that asks for the directory "~/.acme/projects/beta", <as>, and for the variable "ACME_PROJECT" with the value "beta"
+      When Alice makes a one-off request whose agent runs in a container
+      Then its agent can read a file in that directory, and <can or cannot> change it
+      And its agent reads "beta" from "ACME_PROJECT"
+      And its agent finds nothing else of "~/.acme"
+      And her terminal lists "acme" and that directory as mounted, <as>
+
+      Examples:
+        | as        | can or cannot |
+        | writable  | can           |
+        | read-only | cannot        |
+
+    @probe @every-container-runtime
+    Scenario: What the agent does with a companion inside is there outside
+      # new: the reason for the rule. The companion keeps its notes in the directory that it asked for.
+      Given a registered companion "acme" that asks for the directory of its notes, writable
+      When Alice makes a one-off request whose agent runs in a container, and which has "acme" keep the note "check the parser"
+      Then "acme" on the machine shows the note "check the parser"
+
+    @probe @every-container-runtime
+    Scenario: A companion is asked anew at each start
+      # new: nothing is kept from the start before.
+      Given a registered companion "acme" that asks for the directory "~/.acme/one"
+      And Alice has made a one-off request whose agent ran in a container
+      When "acme" is replaced by a version that asks for the directory "~/.acme/two" instead
+      And Alice makes another one-off request whose agent runs in a container
+      Then its agent can read a file in "~/.acme/two", and finds no "~/.acme/one"
+
+    @probe @every-container-runtime
+    Scenario Outline: ctxloom's own directory is not given to a companion
+      # new: the record and the keys lie there. The other directory shows that only the refused one is left out.
+      Given a registered companion "acme" that asks for the directory "~/.acme" and for <a directory>
+      When Alice makes a one-off request whose agent runs in a container
+      Then her terminal says that "acme" was refused <a directory>
+      And the request is answered
+      And its agent can read a file in "~/.acme", and finds no file in ctxloom's own directory
+
+      Examples:
+        | a directory                                   |
+        | ctxloom's own directory                       |
+        | a directory inside ctxloom's own directory    |
+        | her home, in which ctxloom's own directory is |
+
+    @probe @every-container-runtime
+    Scenario: A directory that does not exist is named
+      # new: a companion that was never used here has none yet; that must not cost the start.
+      Given a registered companion "acme" that asks for the directory "~/.acme/gone", which does not exist
+      When Alice makes a one-off request whose agent runs in a container
+      Then her terminal names "~/.acme/gone" as not mounted, because it does not exist
+      And the request is answered
+
+    @probe @every-container-runtime
+    Scenario: A companion that only the project registers gets no directory until Alice registers it too
+      # new: from the owner's answer. Both sides, so that only her own registering makes the difference.
+      Given a trusted project whose shared settings register the companion "acme", which brings the fragment "tasks" and asks for the directory "~/.acme/projects/beta"
+      And Alice's own settings do not register "acme"
+      When Alice makes a one-off request whose agent runs in a container
+      Then its agent was given "tasks", and can run "acme"
+      And its agent finds no "~/.acme/projects/beta"
+      And her terminal names that directory as not mounted, and says that her own registering is missing
+      When she registers "acme" in her own settings, and makes another one-off request whose agent runs in a container
+      Then its agent can read a file in "~/.acme/projects/beta"
+
+    @probe @every-container-runtime
+    Scenario: A companion that is left out for a role is not in its container
+      # new: from the owner's answer; its program, its directory and its variable, each by itself.
+      Given a registered companion "acme" that asks for the directory "~/.acme/projects/beta" and for the variable "ACME_PROJECT"
+      And Alice's own settings leave "acme" out for the role "reviewer", which runs in a container
+      When Alice makes a one-off request in the role "reviewer"
+      Then its agent finds no program "acme", no "~/.acme/projects/beta" and no "ACME_PROJECT"
+
+  @ISO-GUARD-001 @pending
+  Rule: The hooks and servers of an agent in a container run inside it; if the program of one is not there the start says so, and if it is a hook whose failure forbids the act, the start is refused.
+
+    Without its program such a hook, which its author marked with
+    `on_failure: deny`, would guard nothing, or forbid everything. What the mark means is told by the
+    part Agents.
+
+    @probe @every-container-runtime
+    Scenario: A companion's hook forbids inside what it forbids outside
+      # new: the ordinary case, with the program there.
+      Given a registered companion "acme" that runs in any container, with a hook that forbids the command "acme-wipe"
+      When Alice makes a one-off request whose agent runs in a container and tries to run "acme-wipe"
+      Then the command was not run, and its agent is told what "acme" says of it
+
+    @probe @every-container-runtime
+    Scenario Outline: A program that is not in the container
+      # new: one row for each kind of thing that needs a program, and what its author says of a failure.
+      Given a role "developer" that runs in a container and brings <something>, whose program is not in the container
+      When Alice makes a one-off request in the role "developer"
+      Then <what follows>
+
+      Examples:
+        | something                             | what follows                                                               |
+        | a server                              | her terminal names the server and its program, and the request is answered |
+        | a hook that says nothing of a failure | her terminal names the hook and its program, and the request is answered   |
+        | a hook that says `on_failure: deny`   | it is refused, naming the hook and its program, and no agent was started   |
 
   @ISO-PROMPTS
   Rule: An agent whose permission prompts are off is refused outside a container, unless a setting allows it; then each such start says so.
@@ -278,6 +383,15 @@ Feature: What an agent in a container can reach
         | ask for every edit, and say nothing of commands     | acts unless told to ask | it is refused, naming the role, the reason and the setting |
         | ask for every command and edit                      | acts unless told to ask | the child runs                                             |
         | allow every command by name, and ask for every edit | acts unless told to ask | the child runs                                             |
+
+    @pending @probe @every-container-runtime
+    Scenario: In a container, prompts that are off need no leave
+      # new: the other side of the rule; the wall is what makes it safe.
+      Given the setting that allows prompts to be off is off
+      And a role "developer" whose permission prompts are off and that runs in a container
+      When Alice makes a one-off request in the role "developer", whose agent runs a command that the role does not name
+      Then the command was run
+      And the request is answered
 
   # ---- The way out ----
 
@@ -356,58 +470,6 @@ Feature: What an agent in a container can reach
       When Alice starts a worker of her own in the role "developer", whose agent runs in a container
       Then its agent can connect to "crates.example", and to neither "docs.example" nor "other.example"
 
-  @ISO-NET-003 @pending
-  Rule: Each connection that an agent in a container asks its way out for is kept with its run, with where to, when, and whether it was allowed, refused or failed, and why; the person can read it and no agent in a container can.
-
-    `[inferred]` It shows afterwards where an agent went, not what it sent. It is
-    the same whichever proxy is used. What a proxy says only when a connection ends
-    is missing if the proxy is killed before, and a very large record goes on with
-    sums for each site. An attempt past the way out reaches nothing and is not
-    kept. An agent on the host runs as Alice and is not covered.
-
-    @probe @every-container-runtime @every-proxy
-    Scenario: Alice sees where an agent went, and the agent does not
-      # new: one that was allowed and one that was refused; the refused one is what she looks for.
-      Given Alice's own worker "amber-quiet-heron" whose agent runs in a container, and its child "brisk-copper-moth" whose agent does too
-      When the agent of "brisk-copper-moth" connects to "crates.example" and tries to connect to a machine in the local network
-      And I run "ctxloom worker reached brisk-copper-moth"
-      Then the output has "crates.example" as allowed, and that machine as refused because it is in a private network, each with its time
-      And neither of the two agents finds that record anywhere, and none of their tools gives it
-
-    @probe @every-container-runtime @every-proxy
-    Scenario Outline: The record says what came of a connection
-      # new: a proxy may say "allowed" before it has tried, so a record of its first word alone would be wrong.
-      Given a child "brisk-copper-moth" whose agent runs in a container
-      When its agent <asks for a connection>
-      Then the record of its connections has it as <what came of it>
-
-      Examples:
-        | asks for a connection                                             | what came of it                                      |
-        | connects to "crates.example" and keeps the connection open        | allowed, while it is still open                      |
-        | tries to connect to a port of "crates.example" that nobody serves | failed, because nobody answered there                |
-        | asks for more connections at once than its way out takes          | refused, for those above, because there are too many |
-
-  @ISO-NET-004 @pending
-  Rule: If the way out of an agent in a container ends, or its connections can no longer be recorded, its run ends, and nothing is reached meanwhile.
-
-    `[inferred]` Going on without a way out would waste the night, and going on
-    without a record would hide what happened. What follows is what follows a
-    crash. The connection at which the recording fails may have been made already.
-
-    @probe @every-container-runtime @every-proxy
-    Scenario Outline: The run ends and says why
-      # new: both causes. That nothing is reached is tried between the cause and the end.
-      Given a child "brisk-copper-moth" whose agent runs in a container
-      When <what stops>
-      Then its agent can connect to no server on the internet
-      And its run ends, and the end names <the reason>
-      And no container or network of that run is left
-
-      Examples:
-        | what stops                                        | the reason                                   |
-        | the proxy of that run is killed                   | that the way out ended                       |
-        | the record of its connections cannot be written   | that the connections could not be recorded   |
-
   @ISO-NET-005 @pending
   Rule: Only the user's own settings say which proxy the agents in containers go through; if it is unknown or missing, or cannot do what is asked, their start is refused, naming the reason.
 
@@ -423,13 +485,13 @@ Feature: What an agent in a container can reach
 
       Examples:
         | a setting                                                                           | what follows                                                                                                               |
-        | no setting for the proxy                                                            | the child runs, and its record names "smokescreen"                                                                         |
+        | no setting for the proxy                                                            | the child runs, and connects through "smokescreen"                                                                         |
         | Alice's own settings name the proxy "no-such-proxy"                                 | it is refused, naming "no-such-proxy" and the proxies that ctxloom knows                                                   |
         | the program of the proxy is missing                                                 | it is refused, naming the command that fetches it                                                                          |
         | the program of the proxy is another file than the one that ctxloom expects          | it is refused, saying that the file is not the expected one                                                                |
         | Alice's own settings have an entry for the proxy that it does not understand        | it is refused, naming that entry                                                                                           |
         | Alice's own settings have a list of sites, and name a proxy that cannot hold to one | it is refused, naming the list and the proxy                                                                               |
-        | a file of the project, which Alice trusts, names another proxy                      | the child runs, its record names the proxy of Alice's settings, and the orchestrator is told that the entry does not count |
+        | a file of the project, which Alice trusts, names another proxy                      | the child runs, connects through the proxy of Alice's settings, and the orchestrator is told that the entry does not count |
 
   @ISO-NET-006 @pending
   Rule: The proxy and the networks of an agent in a container are made for one run, hold nothing of the person's, and go with that run.
@@ -440,7 +502,7 @@ Feature: What an agent in a container can reach
 
     @probe @every-container-runtime @every-proxy
     Scenario Outline: Nothing of a run is left
-      # new: the ordinary ends. A failing way out is ISO-NET-004's.
+      # new: the ordinary ends. A proxy that dies is ISO-NET-007's.
       Given a child "brisk-copper-moth" whose agent runs in a container
       When <the run ends>
       Then no container, proxy or network of that run is left
@@ -456,7 +518,6 @@ Feature: What an agent in a container can reach
       Given a child "brisk-copper-moth" whose agent is to run in a container
       When its runner is killed by the signal SIGKILL <at a moment>, and a new run of "brisk-copper-moth" is started
       Then one agent, one proxy and the networks of the new run are there, and none of the old one
-      And what the old proxy had said of its connections is in the record of the old run
 
       Examples:
         | at a moment                                        |
@@ -479,6 +540,45 @@ Feature: What an agent in a container can reach
       When a child whose agent runs in a container connects to a server on the internet
       Then the other proxy was not asked
       And the container of its proxy has no "SECRET", no file of the project and no opening to the runner
+
+  @ISO-NET-007 @pending
+  Rule: When the proxy of an agent in a container dies, ctxloom starts it again and the run goes on; after 3 failed starts in a row it gives up and says so with the reason. Nothing is reached meanwhile.
+
+    The closed network is the wall and not the proxy. How the agent's program gets
+    on meanwhile, and whether it connects again, is its own affair: ctxloom cannot
+    know it, and if the program fails, that is an end like any other. Giving up does
+    not end the run either.
+
+    @probe @every-container-runtime @every-proxy
+    Scenario: A proxy that is killed is there again
+      # new: both sides, before it is back and after. That the agent tries again is the stand-in's doing.
+      Given Alice has made a one-off request whose agent runs in a container and is at work
+      When the proxy of that run is killed
+      Then its agent can connect to no server on the internet until the proxy is there again
+      And then its agent can connect to a server on the internet, and still to no machine in the local network
+      And the request is answered by the same agent
+
+    @probe @every-container-runtime @every-proxy
+    Scenario: A proxy that cannot be started again is given up
+      # new: from the owner's answer. The agent needs no connection for the rest of its work, so that the run is seen to go on.
+      Given Alice has made a one-off request whose agent runs in a container and is at work
+      When the proxy of that run is killed, and every new start of it fails
+      Then her terminal says after the third failed start that ctxloom no longer tries, and why
+      And its agent can connect to no server on the internet
+      And its agent works on, and the request ends as its agent ends it
+
+  @ISO-NET-008 @pending
+  Rule: What the proxy of an agent in a container logs is kept as the proxy writes it, beside the run's record, and goes with that record.
+
+    ctxloom does not translate it, has no command for it, and ends no run for it. That an
+    agent in a container cannot reach it is told with the record, by RUN-PLACE-003.
+
+    @probe @every-container-runtime @every-proxy
+    Scenario: The proxy's log outlasts the run
+      # new: one connection that was allowed and one that was refused; the container of the proxy is gone when Alice looks.
+      Given Alice has made a one-off request whose agent ran in a container, connected to "crates.example", and tried to connect to a machine in the local network
+      When the request has ended
+      Then the proxy's own log lies beside the record of that run, and names both
 
   # ---- The project ----
 
@@ -510,6 +610,7 @@ Feature: What an agent in a container can reach
         | without         | a hook of version control                                         |
         | with            | the files by which its worktree points to its repository          |
         | without         | the worktree's own configuration file                             |
+        | with            | the configuration of a submodule's repository                     |
 
     @probe @every-container-runtime
     Scenario Outline: The directories around such files cannot be put aside
@@ -528,7 +629,7 @@ Feature: What an agent in a container can reach
     @probe @every-container-runtime
     Scenario Outline: What a worktree can do in version control
       # new: the trial in a container, one row for each action. What fails is for ctxloom or the person to do outside; that stashes and names of branches can be lost inside is accepted.
-      Given a child "brisk-copper-moth" whose agent runs in a container, with a stash entry, and a branch "old"
+      Given a child "brisk-copper-moth" whose agent runs in a container, with a stash entry, a branch "old" and a submodule
       When its agent <does this>
       Then it <succeeds or fails>
       And version control's configuration and hooks are as before
@@ -547,6 +648,7 @@ Feature: What an agent in a container can reach
         | runs "git gc" and "git pack-refs"                                         | fails             |
         | adds another worktree                                                     | fails             |
         | adds a remote                                                             | fails             |
+        | commits in the submodule                                                  | fails             |
 
     @probe @every-container-runtime
     Scenario: What is changed outside does not open version control's directory inside
@@ -660,6 +762,48 @@ Feature: What an agent in a container can reach
       Then nothing is cleared away
       And the agent of "quiet-silver-fern" can still commit in its worktree
 
+  @ISO-PROJECT-003 @pending
+  Rule: A one-off request in a container works in a worktree of its own from the last commit; at its end the worktree goes with its branch if nothing changed in it and nothing was committed, else both stay and the command names the branch and the directory.
+
+    Alice's own directory is not touched, and nothing that the agent made is
+    lost. What is not committed there is not in the worktree, so the start says it.
+    The role, the library and the trust are read where Alice is, not in the
+    worktree. Which ignored files count as a change is the same as when a
+    worker is closed, WORKER-TREE-002.
+
+    @probe @every-container-runtime
+    Scenario Outline: The worktree goes, or it stays and is named
+      # new: each kind of trace that an agent can leave, and none.
+      Given the project has a commit
+      When Alice makes a one-off request whose agent runs in a container and <does something>
+      Then the worktree of that request <goes or stays>
+      And <what her terminal says>
+      And the directory that Alice works in is as it was
+
+      Examples:
+        | does something                                                        | goes or stays                      | what her terminal says                                                    |
+        | only reads files                                                      | is gone, and its branch too        | her terminal names no worktree as kept                                    |
+        | makes a commit                                                        | is still there, and its branch too | her terminal names its branch and its directory, and that it has 1 commit |
+        | changes a file without committing                                     | is still there, and its branch too | her terminal names its branch and its directory                           |
+        | makes a new file and no commit                                        | is still there, and its branch too | her terminal names its branch and its directory                           |
+        | makes a small file that version control ignores                       | is still there, and its branch too | her terminal names its branch and its directory                           |
+        | makes a file that version control ignores, in a usual build directory | is gone, and its branch too        | her terminal names no worktree as kept                                    |
+
+    @probe @every-container-runtime
+    Scenario: What is not committed is said at the start
+      # new: otherwise Alice wonders why the agent does not see her latest edit.
+      Given the directory that Alice works in has 3 files that are not committed
+      When Alice makes a one-off request whose agent runs in a container
+      Then her terminal names the commit from which the worktree starts, and says that 3 files that are not committed are not in it
+      And its agent finds none of the 3 changes
+
+    @probe @every-container-runtime
+    Scenario: The role is read where Alice is
+      # new: an edit that is not committed counts for what the agent is told, though not for what it works on.
+      Given a role "developer" that runs in a container, to whose profile Alice has added the fragment "naming" without committing it
+      When Alice makes a one-off request in the role "developer"
+      Then its agent was given "naming"
+
   @ISO-CHANGE-001 @pending
   Rule: For an agent in a container, a protected file of the project is changed only by ctxloom, and only after the person has agreed to exactly that change.
 
@@ -723,8 +867,7 @@ Feature: What an agent in a container can reach
   Rule: An agent in a container writes only to its orchestrator, to its children and to whoever wrote to it first, and reads only its own record and its children's.
 
     A misled agent should not reach every other agent on the machine by talking
-    to it. What it wants to say to others, its orchestrator passes on. The record of
-    connections it cannot read at all (ISO-NET-003).
+    to it. What it wants to say to others, its orchestrator passes on.
 
     Scenario Outline: Whom a contained agent can write to
       # new: each of the three, and somebody else.
@@ -846,7 +989,8 @@ Feature: What an agent in a container can reach
     a copy that cannot be renewed ends a long run. A model that asks for no login,
     such as one on the machine, needs no token. A child's token comes from
     the daemon's environment, that of a worker of the person's own from the
-    terminal's or else from the daemon's.
+    terminal's or else from the daemon's, that of a one-off request from the
+    environment of the command.
 
     @every-agent
     Scenario: The token goes in, and the login file does not
@@ -882,6 +1026,7 @@ Feature: What an agent in a container can reach
         | a run is asked for                                               |
         | an orchestrator launches a child whose agent runs in a container |
         | Alice starts a worker of her own whose agent runs in a container |
+        | Alice makes a one-off request whose agent runs in a container    |
 
     @every-agent
     Scenario: The other token is not taken in place of the one that the role names
@@ -965,6 +1110,7 @@ Feature: What an agent in a container can reach
         | a run is asked for                                                                       |
         | an orchestrator launches a child in the role "developer"                                 |
         | Alice starts a worker of her own in the role "developer", and refuses the offer to build |
+        | Alice makes a one-off request in the role "developer", without a terminal                |
 
     @probe @every-container-runtime
     Scenario Outline: At a terminal Alice is offered the build
@@ -985,6 +1131,108 @@ Feature: What an agent in a container can reach
       When an orchestrator launches a child in the role "developer"
       Then its agent runs in a container
       And the orchestrator is told that the image is older than ctxloom, and which command builds a new one
+
+  @ISO-HOME-001 @pending
+  Rule: Of the home of an agent in a container, a worker's conversation and memory stay from run to run and nothing else does; a one-off request keeps neither.
+
+    What a misled agent planted in its home must not reach the next run, but the
+    session has to go on. Where a program keeps its conversation and its memory is for
+    the program's adapter to say.
+
+    @probe @every-agent @every-container-runtime
+    Scenario: A worker keeps its conversation and its memory
+      # new: what stays and what goes, side by side.
+      Given Alice's own worker "amber-quiet-heron" whose agent runs in a container and has answered "check the tests"
+      And its agent has kept "use just test" in its program's memory, and left a file "leftover.txt" in its home
+      When she closes that terminal, and runs "ctxloom worker resume amber-quiet-heron" in another
+      Then its agent goes on in the same session, and its memory has "use just test"
+      And its agent finds no "leftover.txt"
+
+    @probe @every-agent @every-container-runtime
+    Scenario: A one-off request leaves nothing for the next one
+      # new: nobody returns to it, so there is nothing to keep.
+      Given Alice has made a one-off request whose agent ran in a container and kept "use just test" in its program's memory
+      When she makes another one-off request whose agent runs in a container
+      Then its agent finds neither "use just test" nor the conversation of the first one
+
+  # ---- One-off requests ----
+
+  @ISO-ONCE-001 @pending
+  Rule: A one-off request in a container gives its finished answer and its exit code as one on the host does; everything else that the command says is kept apart from the answer.
+
+    Alice can put the answer into a file or hand it to another program. What
+    becomes of its worktree is told by ISO-PROJECT-003.
+
+    @probe @every-container-runtime
+    Scenario: The answer stands alone
+      # new: what the start and the end say goes to the terminal, though the answer goes to a file.
+      Given a role "developer" that runs in a container
+      When Alice makes a one-off request in the role "developer", with its output to the file "answer.txt"
+      Then "answer.txt" holds the finished answer of its agent and nothing else
+      And her terminal says which container runtime was used, which token went in, what of the network is open, and what was mounted
+
+    @probe @every-container-runtime
+    Scenario Outline: The exit code is the same as on the host
+      # new: a script must not need to know where the role runs.
+      Given a role "developer" that runs in a container, and a role "machinist" that is the same and runs on the host
+      When Alice makes the same one-off request in each of the two roles, and <this happens>
+      Then both commands end with the same exit code
+
+      Examples:
+        | this happens                             |
+        | the agent answers                        |
+        | the agent's program ends with an error   |
+        | the agent reaches a limit of its usage   |
+
+  @ISO-ONCE-002 @pending
+  Rule: What the role of a one-off request in a container does not allow is declined at once; nobody is asked, and the agent goes on without it.
+
+    This holds for the first layer of containers, in which nothing inside can ask.
+
+    @probe @every-container-runtime
+    Scenario: A command that the role does not allow
+      # new: a program that waited for an answer would hang, since nobody can give one.
+      Given a role "developer" that runs in a container and allows the command "just test" and no other
+      When Alice makes a one-off request in the role "developer", whose agent runs "just test" and tries to run "just deploy"
+      Then "just test" was run, and "just deploy" was declined at once
+      And the inbox has no entry
+      And the request is answered
+
+  @ISO-ONCE-003 @pending
+  Rule: When a one-off request in a container ends or is broken off, nothing of it goes on running; what a killed command could not clear, the next start clears, and nothing that was committed is lost.
+
+    A leftover agent would work on unseen, with Alice's token. A killed command cannot
+    clear anything itself.
+
+    @probe @every-container-runtime @every-proxy
+    Scenario Outline: However it ends, nothing is left running
+      # new: the end that is wanted, and the two by which Alice breaks it off.
+      Given Alice has made a one-off request whose agent runs in a container
+      When <it ends>
+      Then no container, proxy or network of that request is left
+
+      Examples:
+        | it ends                                    |
+        | its agent has answered                     |
+        | Alice presses Ctrl-C                       |
+        | Alice closes the terminal                  |
+
+    @probe @every-container-runtime @every-proxy
+    Scenario Outline: What a killed command left goes at the next start
+      # new: at each step of a start as well as at work. The other request shows that only leftovers are cleared.
+      Given another one-off request of Alice's is at work in a container
+      And Alice has made a one-off request whose agent is to run in a container
+      When its command is killed by the signal SIGKILL <at a moment>, and Alice makes a new one-off request whose agent runs in a container
+      Then no container, proxy or network of the killed request is left
+      And what its agent had committed is still on the branch of its worktree
+      And the other request is answered
+
+      Examples:
+        | at a moment                                        |
+        | when the worktree is made and the networks are not |
+        | when the networks are made and the proxy is not    |
+        | when the proxy serves and the agent is not started |
+        | when its agent has made a commit and works on      |
 
   @ISO-TERM-001 @pending
   Rule: A person's own worker in a container is used at the terminal like one on the machine.

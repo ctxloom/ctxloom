@@ -155,6 +155,7 @@ pub fn way() -> (WayPorts, Fakes) {
         images: fakes.images.clone(),
         settings: WaySettings::default(),
         image_prefix: "ctxloom-next-proxy".to_owned(),
+        base_tag: crate::OWN_BASE_TAG.to_owned(),
     };
     (ports, fakes)
 }

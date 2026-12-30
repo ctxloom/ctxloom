@@ -171,9 +171,9 @@ impl ContainerRuntime for FakeRuntime {
             });
         }
         state.networks.push(make.clone());
-        let gateway = match make.walled {
-            true => state.closed_gateway,
-            false => state.open_gateway,
+        let gateway = match make.kind {
+            crate::NetworkKind::Closed => state.closed_gateway,
+            crate::NetworkKind::ClosedWithHole | crate::NetworkKind::Outward => state.open_gateway,
         };
         Ok(NetworkFacts {
             gateway,
@@ -442,6 +442,10 @@ pub struct FakeBeacons {
 struct FakeBeacon(Arc<Mutex<BTreeSet<String>>>);
 
 impl Beacon for FakeBeacon {
+    fn connected(&self) -> usize {
+        self.0.lock().expect("a fake").len()
+    }
+
     fn port(&self) -> u16 {
         4242
     }

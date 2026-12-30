@@ -110,6 +110,7 @@ pub fn run(
             root.join("proxy-images"),
         )),
         image_prefix: "ctxloom-next-proxy".to_owned(),
+        base_tag: container_app::OWN_BASE_TAG.to_owned(),
         settings: WaySettings {
             proxy: Some(settings.container_proxy.clone()).filter(|p| !p.is_empty()),
             own_public: settings.container_own_public.clone(),

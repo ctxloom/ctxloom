@@ -22,6 +22,16 @@ const INSIDE: &str = "/etc/smokescreen";
 /// The program's own option for a control run, where the private ranges are allowed. Never in a plan that is not that.
 const ALLOW_PRIVATE: &str = "--unsafe-allow-private-ranges";
 
+/// How many tunnels may be open at once: 256, and in the attack suite's control none that a run could reach.
+fn tunnel_limit(weakened: Option<Weakening>) -> u32 {
+    #[cfg(feature = "test-support")]
+    if weakened == Some(Weakening::NoTunnelLimit) {
+        return 100_000;
+    }
+    let _ = weakened;
+    256
+}
+
 /// The adapter.
 pub struct Smokescreen;
 
@@ -39,7 +49,7 @@ impl Smokescreen {
             "read_header_timeout": "10s",
             "connect_timeout": "10s",
             "dns_timeout": "5s",
-            "max_concurrent_connect_tunnels": if weakened == Some(Weakening::NoTunnelLimit) { 100_000 } else { 256 },
+            "max_concurrent_connect_tunnels": tunnel_limit(weakened),
             "transport_max_idle_conns": 32,
             "acl_file": format!("{INSIDE}/acl.yaml"),
         });

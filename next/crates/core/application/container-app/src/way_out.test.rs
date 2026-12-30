@@ -7,7 +7,7 @@ use container_ports::fakes::{
     FakeAddresses, FakeBeacons, FakeOwners, FakeProject, FakeRuntime, FakeRuntimes,
 };
 use container_ports::{
-    ImageFacts, Kind, ProxyError, Runtime, RuntimeError, Sites, Weakening, LABEL_OWNER,
+    BoxNetwork, ImageFacts, Kind, ProxyError, Runtime, RuntimeError, Sites, Weakening, LABEL_OWNER,
     LABEL_PROXY, LABEL_PROXY_SHA256,
 };
 use container_rules::way_out::Cidr;
@@ -51,6 +51,17 @@ fn rig() -> Rig {
 fn podman(rig: &Rig) -> Arc<FakeRuntime> {
     let runtime = rig.runtimes.fake(Runtime::Podman);
     runtime.state().ready = true;
+    runtime.state().on_box = Some(Box::new(|run| {
+        Ok(container_ports::BoxOutcome {
+            exit: Some(0),
+            stdout: if run.name.ends_with("-probe") {
+                "served\n".into()
+            } else {
+                String::new()
+            },
+            stderr: String::new(),
+        })
+    }));
     runtime
 }
 
@@ -79,13 +90,14 @@ fn the_proxy_image(rig: &Rig, runtime: &FakeRuntime, sha: &str) {
 
 fn spec() -> WaySpec {
     WaySpec {
+        probe_image: "sha256:base".to_owned(),
         sites: Sites::Open,
         host_name: false,
     }
 }
 
 fn open(rig: &Rig, runtime: &FakeRuntime) -> Result<Way, WayFailure> {
-    rig.containers.open_way(runtime, "o1", &spec(), None)
+    rig.containers.open_way(runtime, "o1", &spec())
 }
 
 #[test]
@@ -102,7 +114,8 @@ fn the_way_is_made_in_order_two_networks_the_files_then_the_proxy_which_is_waite
             "make_network",
             "make_network",
             "start_service",
-            "wait_logged"
+            "wait_logged",
+            "run_box"
         ]
     );
     let (closed, outward) = (&state.networks[0], &state.networks[1]);
@@ -110,12 +123,14 @@ fn the_way_is_made_in_order_two_networks_the_files_then_the_proxy_which_is_waite
         (closed.name.as_str(), outward.name.as_str()),
         ("ctxloom-next-o1-in", "ctxloom-next-o1-out")
     );
-    assert!(
-        closed.walled && !closed.outward,
+    assert_eq!(
+        closed.kind,
+        container_ports::NetworkKind::Closed,
         "the closed network has the wall's options and leads nowhere"
     );
-    assert!(
-        outward.outward && !outward.walled,
+    assert_eq!(
+        outward.kind,
+        container_ports::NetworkKind::Outward,
         "the other leads out and has no wall's option"
     );
     for network in [closed, outward] {
@@ -455,12 +470,7 @@ fn the_control_run_is_the_same_way_with_one_part_of_the_wall_taken_away() {
     let runtime = podman(&rig);
     the_proxy_image(&rig, &runtime, PROGRAM_SHA);
     rig.containers
-        .open_way(
-            &*runtime,
-            "o1",
-            &spec(),
-            Some(Weakening::PrivateRangesAllowed),
-        )
+        .open_weakened(&*runtime, "o1", &spec(), Weakening::PrivateRangesAllowed)
         .unwrap();
     let put = rig.fakes.files.put.lock().unwrap();
     assert!(put[0][0].text.contains("weakened true"));
@@ -646,4 +656,74 @@ fn what_a_killed_run_left_has_its_proxys_record_kept_before_clean_up_removes_it(
     rig.containers
         .keep_before_removal(&*runtime, &other)
         .unwrap();
+}
+
+#[test]
+fn a_proxy_that_says_it_is_ready_and_does_not_serve_ends_the_start() {
+    let rig = rig();
+    let runtime = podman(&rig);
+    the_proxy_image(&rig, &runtime, PROGRAM_SHA);
+    runtime.state().on_box = Some(Box::new(|_| {
+        Ok(container_ports::BoxOutcome {
+            exit: Some(0),
+            stdout: "notserved: no connection\n".into(),
+            stderr: String::new(),
+        })
+    }));
+    let failed = open(&rig, &runtime).err().unwrap();
+    assert!(
+        matches!(&failed, WayFailure::App(AppError::WayDidNotStart { last, .. }) if last.contains("did not serve")),
+        "{failed:?}"
+    );
+    assert!(
+        runtime.state().removed.len() >= 3,
+        "nothing of it is left: {:?}",
+        runtime.state().removed
+    );
+}
+
+#[test]
+fn the_probe_is_made_on_the_closed_network_from_the_image_it_is_given() {
+    let rig = rig();
+    let runtime = podman(&rig);
+    the_proxy_image(&rig, &runtime, PROGRAM_SHA);
+    open(&rig, &runtime).unwrap();
+    let state = runtime.state();
+    let probe = state
+        .boxes
+        .iter()
+        .find(|b| b.name.ends_with("-probe"))
+        .expect("a probe");
+    assert_eq!(probe.image, "sha256:base");
+    assert!(matches!(&probe.network, BoxNetwork::Closed(n) if n.name().ends_with("-in")));
+    assert_eq!(
+        state.calls.last().map(String::as_str),
+        Some("run_box"),
+        "the probe is the last thing of the start"
+    );
+}
+
+#[test]
+fn a_refusal_that_is_no_taken_range_is_the_answer_and_is_not_tried_again_and_nothing_stays() {
+    let rig = rig();
+    let runtime = podman(&rig);
+    the_proxy_image(&rig, &runtime, PROGRAM_SHA);
+    runtime.state().refuse_networks =
+        vec!["network name ctxloom-next-o1-in already exists".to_owned()];
+    let failed = open(&rig, &runtime).err().unwrap();
+    assert!(
+        matches!(failed, WayFailure::Runtime(RuntimeError::Refused { ref last, .. }) if last.contains("already exists")),
+        "{failed:?}"
+    );
+    assert_eq!(
+        runtime
+            .state()
+            .calls
+            .iter()
+            .filter(|c| *c == "make_network")
+            .count(),
+        1
+    );
+    // A network whose make failed after it was made is removed by its name.
+    assert_eq!(runtime.state().removed.len(), 1);
 }

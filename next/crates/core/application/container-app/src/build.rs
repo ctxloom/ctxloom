@@ -13,6 +13,11 @@ use sha2::{Digest, Sha256};
 use crate::error::{boxed, AppError, Failure};
 use crate::{leftovers, Containers};
 
+/// The tag of every base image, before its handle.
+const OWN_BASE_PREFIX: &str = "ctxloom-next-base:";
+/// The tag of the base that is made of ctxloom's own text and nothing of a project's: the one that the check's boxes are made from.
+pub const OWN_BASE_TAG: &str = "ctxloom-next-base:own";
+
 /// How long the program may take to say its version.
 const PROBE_WITHIN: Duration = Duration::from_secs(120);
 
@@ -222,7 +227,7 @@ fn base_build(
         (LABEL_IMAGE.to_owned(), "base".to_owned()),
         (LABEL_VERSION.to_owned(), version.to_owned()),
     ];
-    let tag = format!("ctxloom-next-base:{handle}");
+    let tag = format!("{OWN_BASE_PREFIX}{handle}");
     match dev.map(|d| &d.base) {
         Some(Base::Dockerfile {
             file,

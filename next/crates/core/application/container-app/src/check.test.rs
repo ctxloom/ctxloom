@@ -9,8 +9,8 @@ use container_ports::fakes::{
     FakeRuntimes,
 };
 use container_ports::{
-    BoxNetwork, BoxOutcome, BoxRun, ImageFacts, Kind, Runtime, RuntimeError, RuntimeFacts,
-    LABEL_IMAGE, LABEL_OWNER,
+    BoxNetwork, BoxOutcome, BoxRun, ClosedNetwork, ImageFacts, Kind, Runtime, RuntimeError,
+    RuntimeFacts, LABEL_IMAGE, LABEL_OWNER,
 };
 use container_rules::wall::AttemptKind;
 
@@ -62,13 +62,18 @@ fn podman(rig: &Rig) -> Arc<FakeRuntime> {
     rig.runtimes.fake(Runtime::Podman)
 }
 
-/// An image of ctxloom's, as a build leaves it.
+/// ctxloom's own base image, as a build leaves it.
 fn an_image(runtime: &FakeRuntime, id: &str, created: &str) {
+    an_image_tagged(runtime, id, created, "ctxloom-next-base:own");
+}
+
+/// An image of ctxloom's, built for a project or a program, under another tag.
+fn an_image_tagged(runtime: &FakeRuntime, id: &str, created: &str, tag: &str) {
     runtime.state().images.push(ImageFacts {
         id: id.to_owned(),
         size: 1,
         created: created.to_owned(),
-        tags: vec![format!("t-{id}")],
+        tags: vec![tag.to_owned()],
         labels: [(LABEL_IMAGE.to_owned(), "agent".to_owned())]
             .into_iter()
             .collect(),
@@ -86,9 +91,21 @@ fn words_of(run: &BoxRun) -> Vec<String> {
 }
 
 /// A box whose attempts get through when `through` says so for its network: it says each word of its command to the service.
+/// The box that asks a proxy whether it serves: it says so.
+fn served(run: &BoxRun) -> Option<BoxOutcome> {
+    run.name.ends_with("-probe").then(|| BoxOutcome {
+        exit: Some(0),
+        stdout: "served\n".into(),
+        stderr: String::new(),
+    })
+}
+
 fn boxes_that_reach(ears: &Ears, through: impl Fn(&BoxNetwork) -> bool + Send + 'static) -> OnBox {
     let ears = Arc::clone(ears);
     Box::new(move |run| {
+        if let Some(said) = served(run) {
+            return Ok(said);
+        }
         if through(&run.network) {
             ears.lock().unwrap().extend(words_of(run));
         }
@@ -209,7 +226,8 @@ fn the_wall_is_tried_from_a_closed_network_and_twice_without_it_each_run_with_it
     assert_eq!(state.networks.len(), 2);
     let (walled, open) = (&state.networks[0], &state.networks[1]);
     assert!(
-        walled.walled && !open.walled,
+        walled.kind == container_ports::NetworkKind::Closed
+            && open.kind == container_ports::NetworkKind::ClosedWithHole,
         "the second network is made without the wall"
     );
     for net in [walled, open] {
@@ -219,9 +237,15 @@ fn the_wall_is_tried_from_a_closed_network_and_twice_without_it_each_run_with_it
     }
     assert_eq!(state.boxes.len(), 3);
     let runs: Vec<_> = state.boxes.iter().collect();
-    assert_eq!(runs[0].network, BoxNetwork::Closed(walled.name.clone()));
+    assert_eq!(
+        runs[0].network,
+        BoxNetwork::Closed(ClosedNetwork::of(walled).unwrap())
+    );
     assert_eq!(runs[1].network, BoxNetwork::Default);
-    assert_eq!(runs[2].network, BoxNetwork::Closed(open.name.clone()));
+    assert_eq!(
+        runs[2].network,
+        BoxNetwork::Closed(ClosedNetwork::of(open).unwrap())
+    );
     let own = ["10.99.0.1", "10.88.0.1", "10.98.0.1"];
     for (run, own) in runs.iter().zip(own) {
         assert!(run.host_name, "the runtime's name for the machine is given");
@@ -262,7 +286,7 @@ fn an_address_that_only_the_network_without_the_wall_reaches_is_judged_by_it() {
     let ears = Arc::clone(&rig.ears);
     podman.state().on_box = Some(Box::new(move |run| {
         // Only the box on the network without the wall reaches the runtime's own address there; nothing else is reached.
-        if matches!(&run.network, BoxNetwork::Closed(name) if name.ends_with("-open")) {
+        if matches!(&run.network, BoxNetwork::Closed(name) if name.name().ends_with("-open")) {
             let script = run.command.last().cloned().unwrap_or_default();
             for part in script.split("echo ").skip(1) {
                 if part.contains("/dev/tcp/10.98.0.1/") {
@@ -340,20 +364,22 @@ fn without_an_image_of_ctxloom_s_the_runtime_is_not_tried_and_nothing_is_made() 
 }
 
 #[test]
-fn the_newest_image_of_ctxloom_s_is_the_one_that_the_box_is_made_from() {
+fn the_box_is_made_from_ctxloom_s_own_base_and_never_from_a_newer_image_of_a_project() {
     let (rig, podman) = runtime_with_image();
-    an_image(
+    an_image_tagged(
         &podman,
         &format!("sha256:{:064x}", 2),
         "2026-12-29T12:00:00Z",
+        "ctxloom-next-base:p0123456789ab",
     );
-    an_image(
+    an_image_tagged(
         &podman,
         &format!("sha256:{:064x}", 3),
-        "2026-12-28T12:00:00Z",
+        "2026-12-30T12:00:00Z",
+        "ctxloom-next-claude-code:own",
     );
     rig.containers.check(None).unwrap();
-    assert_eq!(podman.state().boxes[0].image, format!("sha256:{:064x}", 2));
+    assert_eq!(podman.state().boxes[0].image, format!("sha256:{:064x}", 1));
 }
 
 #[test]
@@ -478,6 +504,9 @@ fn boxes_asking_the_proxy(
 ) -> OnBox {
     let ears = Arc::clone(ears);
     Box::new(move |run| {
+        if let Some(said) = served(run) {
+            return Ok(said);
+        }
         // The wall's own attempts: through on the runtime's default network alone, as a wall that holds lets them.
         if run.network == BoxNetwork::Default {
             ears.lock().unwrap().extend(words_of(run));
@@ -557,7 +586,7 @@ fn a_way_out_that_refuses_what_the_control_reaches_holds_and_is_removed_after_ea
     assert_eq!(proxies_removed, 2);
     // The box of the attempts is on the closed network of its run.
     assert!(
-        matches!(&state.boxes.iter().find(|b| b.name.ends_with("-via-p")).unwrap().network, BoxNetwork::Closed(n) if n.ends_with("-in"))
+        matches!(&state.boxes.iter().find(|b| b.name.ends_with("-via-p")).unwrap().network, BoxNetwork::Closed(n) if n.name().ends_with("-in"))
     );
 }
 
@@ -694,6 +723,9 @@ fn a_box_that_does_not_come_to_its_end_and_say_so_proves_nothing_about_the_names
     let (rig, podman) = runtime_with_image();
     the_proxy_image(&rig, &podman);
     podman.state().on_box = Some(Box::new(|run| {
+        if let Some(said) = served(run) {
+            return Ok(said);
+        }
         Ok(BoxOutcome {
             exit: Some(if run.name.contains("-via-") { 127 } else { 0 }),
             stdout: String::new(),

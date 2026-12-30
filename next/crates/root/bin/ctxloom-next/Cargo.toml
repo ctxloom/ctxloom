@@ -82,6 +82,8 @@ uuid.workspace = true
 words.workspace = true
 
 [dev-dependencies]
+container-app = { workspace = true, features = ["test-support"] }
+proxy-smokescreen = { workspace = true, features = ["test-support"] }
 angzarr-coordinator.workspace = true
 angzarr-embedded-serve.workspace = true
 next-acceptance = { path = "../next-acceptance" }

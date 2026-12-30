@@ -4,7 +4,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use container_ports::{
-    BoxNetwork, BoxRun, BuildContext, Containerfile, ImageBuild, NetworkMake, Runtime,
+    BoxNetwork, BoxRun, BuildContext, Containerfile, ImageBuild, NetworkKind, NetworkMake, Runtime,
 };
 
 use super::*;
@@ -19,6 +19,16 @@ fn a_run(network: BoxNetwork, host_name: bool) -> BoxRun {
         labels: vec![("io.ctxloom.next.owner".into(), "o1".into())],
         wait: Duration::from_secs(5),
     }
+}
+
+fn a_closed(name: &str) -> container_ports::ClosedNetwork {
+    container_ports::ClosedNetwork::of(&NetworkMake {
+        name: name.into(),
+        labels: vec![],
+        subnet: None,
+        kind: NetworkKind::Closed,
+    })
+    .unwrap()
 }
 
 fn has(args: &[String], word: &str) -> bool {
@@ -66,7 +76,7 @@ fn a_box_has_no_rights_nothing_writable_and_no_environment_of_the_machine_on_bot
 fn the_command_follows_the_image_and_the_image_follows_every_option() {
     let args = run(
         Runtime::Docker,
-        &a_run(BoxNetwork::Closed("net1".into()), false),
+        &a_run(BoxNetwork::Closed(a_closed("net1")), false),
     );
     let image = args.iter().position(|a| a == "sha256:abc").unwrap();
     assert_eq!(args[image + 1..], ["sh", "-c", "true"]);
@@ -114,9 +124,8 @@ fn a_closed_network_is_internal_and_each_runtime_takes_its_own_address_away_its_
     let make = NetworkMake {
         name: "n1".into(),
         labels: vec![("io.ctxloom.next.owner".into(), "o1".into())],
-        walled: true,
         subnet: None,
-        outward: false,
+        kind: NetworkKind::Closed,
     };
     let docker = network_create(Runtime::Docker, &make);
     assert!(has(&docker, "--internal"));
@@ -222,9 +231,8 @@ fn a_network_without_the_wall_is_still_internal_and_keeps_the_runtimes_own_addre
     let make = NetworkMake {
         name: "n2".into(),
         labels: vec![],
-        walled: false,
         subnet: None,
-        outward: false,
+        kind: NetworkKind::ClosedWithHole,
     };
     for runtime in Runtime::PREFERENCE {
         let args = network_create(runtime, &make);
@@ -344,9 +352,8 @@ fn a_network_with_a_range_and_one_that_leads_out() {
     let make = NetworkMake {
         name: "n1".into(),
         labels: vec![("io.ctxloom.next.owner".into(), "o1".into())],
-        walled: true,
         subnet: Some("10.231.7.0/28".into()),
-        outward: false,
+        kind: NetworkKind::Closed,
     };
     for runtime in Runtime::PREFERENCE {
         let closed = network_create(runtime, &make);
@@ -361,8 +368,7 @@ fn a_network_with_a_range_and_one_that_leads_out() {
         let out = network_create(
             runtime,
             &NetworkMake {
-                walled: false,
-                outward: true,
+                kind: NetworkKind::Outward,
                 ..make.clone()
             },
         );
@@ -412,4 +418,16 @@ fn what_a_service_says_is_kept_to_a_size_on_both_runtimes_so_that_an_agent_canno
         &service_commands(Runtime::Docker, &a_service())[0],
         "--log-opt=max-file=2"
     ));
+}
+
+#[test]
+fn podman_is_told_not_to_hand_the_persons_proxy_variables_to_a_service() {
+    assert!(has(
+        &service_commands(Runtime::Podman, &a_service())[0],
+        "--http-proxy=false"
+    ));
+    assert_eq!(
+        inspect_env("b1"),
+        ["inspect", "--format", "{{json .Config.Env}}", "b1"]
+    );
 }

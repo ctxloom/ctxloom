@@ -316,7 +316,7 @@ fn a_closed_network_is_made_and_its_gateway_read_from_the_runtime() {
     lab.runtime(
         "docker",
         r#"case "$1 $2" in
- "network inspect") echo '[{"IPAM":{"Config":[{"Subnet":"172.30.0.0/24"}]}}]';;
+ "network inspect") echo '[{"Internal":true,"Options":{"com.docker.network.bridge.gateway_mode_ipv4":"isolated"},"IPAM":{"Config":[{"Subnet":"172.30.0.0/24"}]}}]';;
 esac"#,
     );
     let facts = lab
@@ -325,9 +325,8 @@ esac"#,
         .make_network(&NetworkMake {
             name: "n1".into(),
             labels: vec![],
-            walled: true,
             subnet: None,
-            outward: false,
+            kind: container_ports::NetworkKind::Closed,
         })
         .unwrap();
     assert_eq!(facts.gateway, Some("172.30.0.1".parse().unwrap()));
@@ -367,5 +366,92 @@ fn the_images_that_carry_a_label_are_listed_by_it() {
     assert_eq!(
         log[1], "image inspect aa11",
         "the same id is asked about once: {log:?}"
+    );
+}
+
+#[test]
+fn a_network_that_is_not_as_it_was_asked_is_removed_and_refused() {
+    let lab = Lab::new();
+    // The runtime passed over the option without a word.
+    lab.runtime(
+        "docker",
+        r#"case "$1 $2" in
+ "network inspect") echo '[{"Internal":true,"Options":{},"IPAM":{"Config":[{"Subnet":"172.30.0.0/24","Gateway":"172.30.0.1"}]}}]';;
+esac"#,
+    );
+    let failed = lab
+        .runtimes()
+        .open(Runtime::Docker)
+        .make_network(&NetworkMake {
+            name: "n1".into(),
+            labels: vec![],
+            subnet: None,
+            kind: container_ports::NetworkKind::Closed,
+        })
+        .unwrap_err();
+    assert!(
+        matches!(&failed, RuntimeError::Unexpected { what, .. } if what.contains("gateway mode")),
+        "{failed:?}"
+    );
+    assert!(
+        lab.logged().iter().any(|l| l == "network rm n1"),
+        "{:?}",
+        lab.logged()
+    );
+}
+
+fn a_service_box() -> container_ports::ServiceBox {
+    container_ports::ServiceBox {
+        name: "b1".into(),
+        image: "sha256:feed".into(),
+        labels: vec![],
+        networks: vec![container_ports::ServiceNetwork {
+            name: "n1".into(),
+            ip: None,
+        }],
+        read_only: vec![],
+        command: vec![],
+        memory_mb: 256,
+        cpus: 1,
+        pids: 256,
+        host_name: false,
+    }
+}
+
+#[test]
+fn a_box_made_with_a_proxy_variable_in_it_is_removed_before_it_is_started() {
+    let lab = Lab::new();
+    lab.runtime(
+        "docker",
+        r#"case "$1" in
+ inspect) echo '["PATH=/bin","HTTP_PROXY=http://elsewhere:3128"]';;
+esac"#,
+    );
+    let failed = lab
+        .runtimes()
+        .open(Runtime::Docker)
+        .start_service(&a_service_box())
+        .unwrap_err();
+    assert!(
+        matches!(&failed, RuntimeError::Unexpected { what, .. } if what.contains("HTTP_PROXY")),
+        "{failed:?}"
+    );
+    let log = lab.logged();
+    assert!(!log.iter().any(|l| l.starts_with("start ")), "{log:?}");
+    assert!(log.iter().any(|l| l == "rm --force b1"), "{log:?}");
+}
+
+#[test]
+fn a_box_with_the_environment_of_an_image_that_says_nothing_is_started() {
+    let lab = Lab::new();
+    lab.runtime("docker", r#"case "$1" in inspect) echo 'null';; esac"#);
+    lab.runtimes()
+        .open(Runtime::Docker)
+        .start_service(&a_service_box())
+        .unwrap();
+    assert!(
+        lab.logged().iter().any(|l| l == "start b1"),
+        "{:?}",
+        lab.logged()
     );
 }

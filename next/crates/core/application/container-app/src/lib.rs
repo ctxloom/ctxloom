@@ -26,12 +26,13 @@ use container_ports::{
 };
 use container_rules::choose;
 
-pub use build::{BaseSource, BuildReport, BuildRequest, BuiltImage, ImageProgram};
+pub use build::{BaseSource, BuildReport, BuildRequest, BuiltImage, ImageProgram, OWN_BASE_TAG};
 pub use check::{CheckReport, RuntimeCheck, Tried, WayTried};
 pub use container_rules::wall::{Attempt, Verdict};
 pub use error::{boxed, diagnostic_samples, AppError, Failure, EN_US};
 pub use way_out::{
-    proxy_image, BuiltProxy, Way, WayFailure, WayPorts, WaySettings, WaySpec, PROXY_PORT,
+    proxy_image, BuiltProxy, Way, WayFailure, WayPorts, WaySettings, WaySpec, WeakenedWay,
+    PROXY_PORT,
 };
 
 /// The commands, over the ports that they need.

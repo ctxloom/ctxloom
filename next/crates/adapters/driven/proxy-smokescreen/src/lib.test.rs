@@ -258,6 +258,7 @@ fn the_image_holds_the_program_and_its_licence_and_nothing_else() {
     assert_eq!(text.matches("COPY").count(), 2);
 }
 
+#[cfg(feature = "test-support")]
 #[test]
 fn the_control_without_a_limit_on_tunnels_changes_that_number_and_nothing_else() {
     let wall = Smokescreen.plan(&needs(Sites::Open), None).unwrap();

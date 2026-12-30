@@ -60,7 +60,8 @@ pub struct ProxyPlan {
 pub enum Weakening {
     /// The proxy no longer refuses the private ranges.
     PrivateRangesAllowed,
-    /// The proxy no longer limits how many tunnels are open at once.
+    /// The proxy no longer limits how many tunnels are open at once. Only the attack suite can say it: it is not in the program.
+    #[cfg(feature = "test-support")]
     NoTunnelLimit,
 }
 

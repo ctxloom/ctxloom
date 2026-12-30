@@ -253,7 +253,25 @@ impl ContainerRuntime for CliRuntime {
             ASK_WITHIN,
             "make a network",
         )?;
-        self.network_facts(&make.name)
+        // What was made is looked at, not taken for what was asked: a runtime that does not know an option may pass it over in silence.
+        let ran = self.program.ok(
+            &args::network_inspect_all(&make.name),
+            ASK_WITHIN,
+            "look at a network",
+        )?;
+        let looked = parse::network_is(self.program.runtime, make.kind, &ran.stdout)
+            .and_then(|()| parse::network(&ran.stdout));
+        looked.map_err(|why| {
+            let _ = self.program.run(
+                &args::remove_network(&make.name),
+                REMOVE_WITHIN,
+                "remove a network",
+            );
+            self.unexpected(format!(
+                "the network {} is not as it was asked: {why}",
+                make.name
+            ))
+        })
     }
 
     fn default_network(&self) -> Result<NetworkFacts, RuntimeError> {
@@ -262,6 +280,22 @@ impl ContainerRuntime for CliRuntime {
 
     fn start_service(&self, service: &ServiceBox) -> Result<(), RuntimeError> {
         for command in args::service_commands(self.program.runtime, service) {
+            if command.first().map(String::as_str) == Some("start") {
+                // Between its making and its start, before it can do anything: what its environment is, as the runtime says it.
+                let refused = self.env_refused(&service.name)?;
+                if !refused.is_empty() {
+                    let _ = self.program.run(
+                        &args::remove_container(self.program.runtime, &service.name),
+                        REMOVE_WITHIN,
+                        "remove a box",
+                    );
+                    return Err(self.unexpected(format!(
+                        "the box {} was made with variables that ctxloom does not allow in it ({}), and is not started",
+                        service.name,
+                        refused.join(", ")
+                    )));
+                }
+            }
             self.program
                 .ok(&command, ASK_WITHIN, "start a box that stays")?;
         }
@@ -334,6 +368,15 @@ impl ContainerRuntime for CliRuntime {
 }
 
 impl CliRuntime {
+    /// The variables of a box that ctxloom does not allow in it.
+    fn env_refused(&self, name: &str) -> Result<Vec<String>, RuntimeError> {
+        let ran = self
+            .program
+            .ok(&args::inspect_env(name), ASK_WITHIN, "look at a box")?;
+        let names = parse::env_names(&ran.stdout).map_err(|e| self.unexpected(e))?;
+        Ok(parse::env_refused(&names))
+    }
+
     fn network_facts(&self, name: &str) -> Result<NetworkFacts, RuntimeError> {
         let ran = self.program.ok(
             &args::network_inspect_all(name),

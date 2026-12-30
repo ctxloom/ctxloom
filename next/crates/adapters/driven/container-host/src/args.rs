@@ -3,7 +3,9 @@
 
 use std::path::Path;
 
-use container_ports::{BoxNetwork, BoxRun, ImageBuild, NetworkMake, Runtime, ServiceBox};
+use container_ports::{
+    BoxNetwork, BoxRun, ImageBuild, NetworkKind, NetworkMake, Runtime, ServiceBox,
+};
 
 /// The name by which a box of this runtime reaches the machine.
 pub fn host_name(runtime: Runtime) -> &'static str {
@@ -86,7 +88,8 @@ pub fn run(runtime: Runtime, run: &BoxRun) -> Vec<String> {
     }
     match &run.network {
         BoxNetwork::Nothing => args.push("--network=none".to_owned()),
-        BoxNetwork::Closed(name) => args.push(format!("--network={name}")),
+        BoxNetwork::Closed(network) => args.push(format!("--network={}", network.name())),
+        BoxNetwork::Outward(network) => args.push(format!("--network={}", network.name())),
         BoxNetwork::Default => {}
     }
     if run.host_name && runtime == Runtime::Docker {
@@ -101,10 +104,10 @@ pub fn run(runtime: Runtime, run: &BoxRun) -> Vec<String> {
 /// its gateway mode, podman by turning its name service off, which is what keeps its gateway answering.
 pub fn network_create(runtime: Runtime, make: &NetworkMake) -> Vec<String> {
     let mut args = words(&["network", "create"]);
-    if !make.outward {
+    if make.kind != NetworkKind::Outward {
         args.push("--internal".to_owned());
     }
-    match (runtime, make.walled && !make.outward) {
+    match (runtime, make.kind == NetworkKind::Closed) {
         (_, false) => {}
         (Runtime::Docker, true) => args.extend(words(&[
             "--opt",
@@ -154,6 +157,8 @@ pub fn service_commands(runtime: Runtime, service: &ServiceBox) -> Vec<Vec<Strin
     create.push(format!("--pids-limit={}", service.pids));
     if runtime == Runtime::Podman {
         create.push("--userns=keep-id".to_owned());
+        // Podman's own configuration may put the proxy variables of the person's shell into every box; not into this one.
+        create.push("--http-proxy=false".to_owned());
     }
     if service.host_name && runtime == Runtime::Docker {
         create.push(format!("--add-host={}:host-gateway", host_name(runtime)));
@@ -193,6 +198,11 @@ pub fn service_commands(runtime: Runtime, service: &ServiceBox) -> Vec<Vec<Strin
     commands.extend(more);
     commands.push(words(&["start", &service.name]));
     commands
+}
+
+/// The environment that a box was made with, as a list of `NAME=value`.
+pub fn inspect_env(name: &str) -> Vec<String> {
+    words(&["inspect", "--format", "{{json .Config.Env}}", name])
 }
 
 /// What a box has said.

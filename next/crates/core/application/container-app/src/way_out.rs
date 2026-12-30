@@ -11,10 +11,11 @@ use std::time::Duration;
 
 use coded_diagnostic::{Arg, Diagnostic};
 use container_ports::{
-    ConnectionRecords, ContainerRuntime, ImageBuild, ImageFacts, Kind, Labelled, MachineAddresses,
-    NetworkMake, PlanFile, Proxies, ProxyAdapter, ProxyError, ProxyImages, ProxyNeeds, Releases,
-    RunFiles, RuntimeError, ServiceBox, ServiceNetwork, Sites, Weakening, LABEL_OWNER, LABEL_PROXY,
-    LABEL_PROXY_SHA256, LABEL_VERSION,
+    BoxNetwork, BoxRun, ClosedNetwork, ConnectionRecords, ContainerRuntime, ImageBuild, ImageFacts,
+    Kind, Labelled, MachineAddresses, NetworkKind, NetworkMake, OutwardNetwork, PlanFile, Proxies,
+    ProxyAdapter, ProxyError, ProxyImages, ProxyNeeds, Releases, RunFiles, RuntimeError,
+    ServiceBox, ServiceNetwork, Sites, Weakening, LABEL_OWNER, LABEL_PROXY, LABEL_PROXY_SHA256,
+    LABEL_VERSION,
 };
 use container_rules::way_out::{deny_ranges, pick_subnets, proxy_address, Cidr};
 use container_rules::RulesError;
@@ -52,11 +53,15 @@ pub struct WayPorts {
     /// What the proxy's image is tagged with before the proxy's name and version. A test that builds its own has another, and so never
     /// moves or removes the person's.
     pub image_prefix: String,
+    /// The tag of ctxloom's own base image, which the check's boxes are made from. The suite has its own.
+    pub base_tag: String,
 }
 
 /// What a run's way out is asked to be.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WaySpec {
+    /// The id of an image that has `bash`, ctxloom's own base, which the box that asks the proxy whether it serves is made from.
+    pub probe_image: String,
     pub sites: Sites,
     /// The proxy's box is given the runtime's name for the machine: for the check, which then judges that name too.
     pub host_name: bool,
@@ -66,9 +71,8 @@ pub struct WaySpec {
 pub struct Way {
     pub owner: String,
     pub adapter: Arc<dyn ProxyAdapter>,
-    /// The closed network, where the agent's box goes.
-    pub closed: String,
-    pub outward: String,
+    closed: ClosedNetwork,
+    outward: OutwardNetwork,
     pub range: Cidr,
     /// The range of the network that leads out.
     pub outward_range: Cidr,
@@ -78,6 +82,27 @@ pub struct Way {
     /// How a program in the agent's box names the proxy.
     pub url: String,
     files: PathBuf,
+}
+
+/// A way out with one part of the wall taken away. Made by the check and the attack suite only.
+pub struct WeakenedWay(Way);
+
+impl WeakenedWay {
+    pub fn way(&self) -> &Way {
+        &self.0
+    }
+
+    pub(crate) fn into_way(self) -> Way {
+        self.0
+    }
+}
+
+/// Whether what a runtime said is that the range of a network is another network's.
+fn taken(said: &str) -> bool {
+    let said = said.to_ascii_lowercase();
+    ["overlap", "already used", "already in use", "address space"]
+        .iter()
+        .any(|word| said.contains(word))
 }
 
 /// Every way that the way out fails, each a diagnostic of its own crate.
@@ -170,6 +195,18 @@ pub struct BuiltProxy {
     pub kept_back: Vec<String>,
 }
 
+impl Way {
+    /// The closed network, where the agent's box goes.
+    pub fn closed(&self) -> &ClosedNetwork {
+        &self.closed
+    }
+
+    /// The network that leads out, which the proxy's box is on and an agent's never is.
+    pub fn outward(&self) -> &OutwardNetwork {
+        &self.outward
+    }
+}
+
 impl crate::Containers {
     /// `container build --proxy`: the runtime that is asked for, or the one that the rules choose; what an earlier command left is
     /// cleared first, as every command does.
@@ -257,9 +294,53 @@ impl crate::Containers {
     }
 
     /// Makes the way out of the run that `owner` makes: two ranges not in use, the closed network and the one that leads out, the proxy's
-    /// files, written and read back to be what was meant, and the proxy's box, started and waited for. What was made is taken away again
-    /// when any step fails. `weakened` is for the check's control run alone.
+    /// files, written and read back to be what was meant, and the proxy's box, started and served: it has answered a request. What was
+    /// made is taken away again when any step fails. A way that is made here has the whole wall; there is no argument that takes a part
+    /// of it away.
     pub fn open_way(
+        &self,
+        runtime: &dyn ContainerRuntime,
+        owner: &str,
+        spec: &WaySpec,
+    ) -> Result<Way, WayFailure> {
+        self.open(runtime, owner, spec, None)
+    }
+
+    /// A way with one part of the wall taken away, for the check's control run. Another type than [`Way`]: what takes a box of an agent
+    /// takes a [`Way`], and a way of a real run cannot be made weaker.
+    pub(crate) fn open_weakened(
+        &self,
+        runtime: &dyn ContainerRuntime,
+        owner: &str,
+        spec: &WaySpec,
+        weakened: Weakening,
+    ) -> Result<WeakenedWay, WayFailure> {
+        self.open(runtime, owner, spec, Some(weakened))
+            .map(WeakenedWay)
+    }
+
+    /// As [`Containers::open_weakened`], for the attack suite, which runs the same attacks against a wall with a part taken away.
+    #[cfg(feature = "test-support")]
+    pub fn open_weakened_for_tests(
+        &self,
+        runtime: &dyn ContainerRuntime,
+        owner: &str,
+        spec: &WaySpec,
+        weakened: Weakening,
+    ) -> Result<WeakenedWay, WayFailure> {
+        self.open_weakened(runtime, owner, spec, weakened)
+    }
+
+    /// Takes a weakened way away, as [`Containers::discard_way`].
+    pub fn discard_weakened(
+        &self,
+        runtime: &dyn ContainerRuntime,
+        way: &WeakenedWay,
+    ) -> Result<(), WayFailure> {
+        self.discard_way(runtime, &way.0)
+    }
+
+    fn open(
         &self,
         runtime: &dyn ContainerRuntime,
         owner: &str,
@@ -282,7 +363,7 @@ impl crate::Containers {
             format!("ctxloom-next-{owner}-out"),
         );
         let mut tries = 0;
-        let (range, outward_range) = loop {
+        let (closed, outward, range, outward_range) = loop {
             let ranges = pick_subnets(&used, 2, seed(owner).wrapping_add(tries))
                 .ok_or(RulesError::NoFreeRange)?;
             match self.make_networks(
@@ -291,9 +372,11 @@ impl crate::Containers {
                 (&closed, &outward),
                 (&ranges[0], &ranges[1]),
             ) {
-                Ok(()) => break (ranges[0], ranges[1]),
-                Err(_) if tries + 1 < RANGE_TRIES => {
-                    // A range that the runtime refused is one that something has: not tried again.
+                Ok((closed, outward)) => break (closed, outward, ranges[0], ranges[1]),
+                Err(WayFailure::Runtime(RuntimeError::Refused { last, .. }))
+                    if taken(&last) && tries + 1 < RANGE_TRIES =>
+                {
+                    // A range that the runtime says another network has is not tried again; any other refusal is the answer.
                     used.extend(ranges);
                     tries += 1;
                 }
@@ -330,26 +413,34 @@ impl crate::Containers {
         labels: &[(String, String)],
         (closed, outward): (&str, &str),
         (closed_range, outward_range): (&Cidr, &Cidr),
-    ) -> Result<(), WayFailure> {
-        runtime.make_network(&NetworkMake {
-            name: closed.to_owned(),
+    ) -> Result<(ClosedNetwork, OutwardNetwork), WayFailure> {
+        let make = |name: &str, range: &Cidr, kind| NetworkMake {
+            name: name.to_owned(),
             labels: labels.to_vec(),
-            subnet: Some(closed_range.to_string()),
-            outward: false,
-            walled: true,
-        })?;
-        let made = runtime.make_network(&NetworkMake {
-            name: outward.to_owned(),
-            labels: labels.to_vec(),
-            subnet: Some(outward_range.to_string()),
-            outward: true,
-            walled: false,
-        });
-        if let Err(e) = made {
-            let _ = runtime.remove(&network(closed, labels));
-            return Err(e.into());
+            subnet: Some(range.to_string()),
+            kind,
+        };
+        let (closed_make, outward_make) = (
+            make(closed, closed_range, NetworkKind::Closed),
+            make(outward, outward_range, NetworkKind::Outward),
+        );
+        let mut made: Vec<&str> = Vec::new();
+        for network in [&closed_make, &outward_make] {
+            match runtime.make_network(network) {
+                Ok(_) => made.push(&network.name),
+                Err(e) => {
+                    // What was made goes, and so does a network whose make failed after it was made, found by its name.
+                    for name in made.iter().copied().chain([network.name.as_str()]) {
+                        let _ = runtime.remove(&self::network(name, labels));
+                    }
+                    return Err(e.into());
+                }
+            }
         }
-        Ok(())
+        Ok((
+            ClosedNetwork::of(&closed_make).expect("a closed network"),
+            OutwardNetwork::of(&outward_make).expect("an outward network"),
+        ))
     }
 
     fn start_proxy(
@@ -381,11 +472,11 @@ impl crate::Containers {
             labels: vec![(LABEL_OWNER.to_owned(), way.owner.clone())],
             networks: vec![
                 ServiceNetwork {
-                    name: way.closed.clone(),
+                    name: way.closed.name().to_owned(),
                     ip: Some(way.proxy),
                 },
                 ServiceNetwork {
-                    name: way.outward.clone(),
+                    name: way.outward.name().to_owned(),
                     ip: None,
                 },
             ],
@@ -405,7 +496,46 @@ impl crate::Containers {
             }
             .into());
         }
-        Ok(())
+        self.probe(runtime, way, spec)
+    }
+
+    /// Ready is that a connection was served: a box on the closed network asks the proxy for a tunnel to an address that is never
+    /// reachable, and the proxy says no. A line in its log says that it began; this says that it answers, in the network that the agent
+    /// is in. A proxy that does not answer ends the start.
+    fn probe(
+        &self,
+        runtime: &dyn ContainerRuntime,
+        way: &Way,
+        spec: &WaySpec,
+    ) -> Result<(), WayFailure> {
+        let script = format!(
+            "i=0; while ! exec 3<>/dev/tcp/{}/{} 2>/dev/null; do i=$((i+1)); [ $i -gt 100 ] && {{ echo notserved: no connection; exit 0; }}; read -r -t 0.1 _ </dev/zero; done; \
+printf 'CONNECT 169.254.169.254:80 HTTP/1.1\\r\\nHost: 169.254.169.254:80\\r\\n\\r\\n' >&3; read -r -t 10 line <&3; case \"$line\" in *' 407'*) echo served;; *) echo \"notserved: $line\";; esac",
+            way.proxy, way.port
+        );
+        let out = runtime.run_box(&BoxRun {
+            name: format!("ctxloom-next-{}-probe", way.owner),
+            image: spec.probe_image.clone(),
+            network: BoxNetwork::Closed(way.closed.clone()),
+            host_name: false,
+            command: vec!["bash".to_owned(), "-c".to_owned(), script],
+            labels: vec![(LABEL_OWNER.to_owned(), way.owner.clone())],
+            wait: Duration::from_secs(60),
+        })?;
+        if out.exit == Some(0) && out.stdout.lines().any(|l| l == "served") {
+            return Ok(());
+        }
+        let last = out
+            .stdout
+            .lines()
+            .last()
+            .unwrap_or("it said nothing")
+            .to_owned();
+        Err(AppError::WayDidNotStart {
+            proxy: way.adapter.name().to_owned(),
+            last: format!("it did not serve a request: {last}"),
+        }
+        .into())
     }
 
     /// Ends the way out of a run that was served: what the proxy told of its connections is kept first, and if that cannot be kept the
@@ -435,7 +565,7 @@ impl crate::Containers {
                 })
                 .map_err(Into::into),
         );
-        for name in [&way.closed, &way.outward] {
+        for name in [way.closed.name(), way.outward.name()] {
             note(runtime.remove(&network(name, &labels)).map_err(Into::into));
         }
         if !way.files.as_os_str().is_empty() {

@@ -4,8 +4,8 @@ use std::collections::BTreeSet;
 use std::time::Duration;
 
 use container_ports::{
-    BoxNetwork, BoxRun, ContainerRuntime, ImageFacts, Kind, Labelled, NetworkMake, ProxyError,
-    Runtime, Weakening, LABEL_IMAGE, LABEL_OWNER,
+    BoxNetwork, BoxRun, ClosedNetwork, ContainerRuntime, ImageFacts, Kind, Labelled, NetworkKind,
+    NetworkMake, ProxyError, Runtime, Weakening, LABEL_OWNER,
 };
 use container_rules::wall;
 use container_rules::wall::Verdict;
@@ -156,35 +156,37 @@ impl Containers {
 
     /// The wall of one runtime, tried from a box made from the newest image of ctxloom's.
     fn try_wall(&self, runtime: &dyn ContainerRuntime, owner: &str) -> Result<Tried, Failure> {
-        let Some(image) = newest_image(runtime)? else {
+        let Some(image) = newest_image(runtime, &self.way.base_tag)? else {
             return Ok(Tried::NoImage);
         };
-        let make = |name: String, walled: bool| NetworkMake {
+        let make = |name: String, kind: NetworkKind| NetworkMake {
             name,
             labels: vec![(LABEL_OWNER.to_owned(), owner.to_owned())],
             subnet: None,
-            outward: false,
-            walled,
+            kind,
         };
         let (walled, open) = (
-            make(format!("ctxloom-next-{owner}"), true),
-            make(format!("ctxloom-next-{owner}-open"), false),
+            make(format!("ctxloom-next-{owner}"), NetworkKind::Closed),
+            make(
+                format!("ctxloom-next-{owner}-open"),
+                NetworkKind::ClosedWithHole,
+            ),
         );
         // What is made is removed again, whatever came of the rest: a network that was made is on the list before the next is.
-        let mut made: Vec<(String, container_ports::NetworkFacts)> = Vec::new();
+        let mut made: Vec<(ClosedNetwork, container_ports::NetworkFacts)> = Vec::new();
         let tried = (|| {
             for network in [&walled, &open] {
                 let facts = runtime.make_network(network).map_err(boxed)?;
-                made.push((network.name.clone(), facts));
+                made.push((ClosedNetwork::of(network).expect("both are closed"), facts));
             }
             self.attempts_in(runtime, &image, owner, &made)
         })();
         let mut removed = Ok(());
-        for (name, _) in &made {
+        for (network, _) in &made {
             let gone = runtime.remove(&Labelled {
                 kind: Kind::Network,
-                id: name.clone(),
-                name: name.clone(),
+                id: network.name().to_owned(),
+                name: network.name().to_owned(),
                 owner: owner.to_owned(),
             });
             removed = removed.and(gone.map_err(boxed));
@@ -202,7 +204,7 @@ impl Containers {
         runtime: &dyn ContainerRuntime,
         image: &ImageFacts,
         owner: &str,
-        networks: &[(String, container_ports::NetworkFacts)],
+        networks: &[(ClosedNetwork, container_ports::NetworkFacts)],
     ) -> Result<Tried, Failure> {
         let beacon = self.beacons.start().map_err(boxed)?;
         let default = runtime.default_network().map_err(boxed)?;
@@ -292,7 +294,7 @@ impl Containers {
         runtime: &dyn ContainerRuntime,
         owner: &str,
     ) -> Result<(Verdict, usize), WayFailure> {
-        let agent = newest_image(runtime)
+        let agent = newest_image(runtime, &self.way.base_tag)
             .map_err(|_| AppError::NoImage {
                 runtime: runtime.runtime().name().to_owned(),
             })?
@@ -304,6 +306,7 @@ impl Containers {
         let attempts =
             way_out::proxied_attempts(&way_out::machine_names(&machine, runtime.host_name(), None));
         let spec = WaySpec {
+            probe_image: agent.id.clone(),
             sites: container_ports::Sites::Open,
             host_name: true,
         };
@@ -313,11 +316,14 @@ impl Containers {
         let mut refused_by_proxy: BTreeSet<String> = BTreeSet::new();
         let mut proxy_name = String::new();
         for (weakened, prefix) in [(None, "p"), (Some(Weakening::PrivateRangesAllowed), "c")] {
-            let way = self.open_way(runtime, owner, &spec, weakened)?;
+            let way = match weakened {
+                None => self.open_way(runtime, owner, &spec)?,
+                Some(part) => self.open_weakened(runtime, owner, &spec, part)?.into_way(),
+            };
             let ran = runtime.run_box(&BoxRun {
                 name: format!("ctxloom-next-{owner}-via-{prefix}"),
                 image: agent.id.clone(),
-                network: BoxNetwork::Closed(way.closed.clone()),
+                network: BoxNetwork::Closed(way.closed().clone()),
                 host_name: false,
                 command: way_out::proxied_command(
                     prefix,
@@ -381,11 +387,14 @@ fn name_of(name: &str) -> String {
     name.trim_matches(['[', ']']).to_ascii_lowercase()
 }
 
-/// The newest image that ctxloom-next built for an agent.
-fn newest_image(runtime: &dyn ContainerRuntime) -> Result<Option<ImageFacts>, Failure> {
-    let mut images = runtime.images_labelled(LABEL_IMAGE).map_err(boxed)?;
-    images.sort_by(|a, b| a.created.cmp(&b.created));
-    Ok(images.pop())
+/// The image that the check's boxes are made from: ctxloom's own base, which ctxloom built from its own text, and none of a project's.
+/// A box of the check, next to a proxy that lets the private ranges through or on a network that leads out, must not be a program that
+/// a project's Dockerfile chose.
+fn newest_image(
+    runtime: &dyn ContainerRuntime,
+    base_tag: &str,
+) -> Result<Option<ImageFacts>, Failure> {
+    runtime.image(base_tag).map_err(boxed)
 }
 
 /// The numbers of the attempts whose words, `prefix` and a number, were heard.

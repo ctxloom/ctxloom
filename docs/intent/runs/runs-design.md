@@ -101,7 +101,7 @@ One life of the agent. Its aggregate lives in the runner, in the worker's run st
 | **RecordMessageNotTaken** | reactor `feed` | id, why: refused, or it cannot be told | MessageNotTaken |
 | **RecordReadyForHandOver** | the agent's program: a hook or its stream | the hook's call, if it is one | MessageHandedOver?, EndDue?; a repeated call gets the same answer |
 | **RecordTurnStarted** | the agent's program | the ids it took, what the person typed | TurnStarted |
-| **RecordTurnEnded** | the agent's program; the runner, for a turn that was cut, from the program's own record | how: completed, interrupted by the person, cut, or stopped by a limit; text, whether it goes on by itself | TurnEnded, AskEnded*, MessageHandedOver?, EndDue? |
+| **RecordTurnEnded** | the agent's program; the runner, for a turn that was cut, from the program's own record | how: completed, interrupted by the person, cut, or stopped by a limit; text, whether it goes on by itself | TurnEnded, AskEnded*, EndDue?; MessageHandedOver? only if it was completed or interrupted |
 | **RecordConversationShortened** | the agent's program: a compaction or a typed clear | which guidance it lost, by content id | ConversationShortened, MessageHandedOver? |
 | **RecordTitle** | the agent's program, if it makes titles | title | TitleMade |
 | **RecordLimitWaiting** | the agent's program, one that waits out a limit by itself | until when | LimitWaiting |
@@ -131,7 +131,7 @@ One life of the agent. Its aggregate lives in the runner, in the worker's run st
 | **EndDue** | why: cleared, a limit, a new version, a way out that is gone, a one-off request that is answered | the agent is being ended | `stop` |
 | **AskRaised** | call, tool, input, options, when, until when | an open ask, without its input | session |
 | **AskEnded** | call, how, option | keeps how, for a call that is repeated | the program that waits at the runner's door; session |
-| **RunEnded** | how, code or signal, until when a limit holds, which server differs; for the session: ids handed over and not answered, whether they were cut on purpose, and the one that was on its way, which is owed in any case | over: every later command is refused | session |
+| **RunEnded** | how, code or signal, until when a limit holds, which server differs; the run that goes on after a typed clear; for the session: ids handed over and not answered, whether they were cut on purpose, and the one that was on its way, which no agent has seen for certain | over: every later command is refused | session |
 
 An event that is sent on also names its run, since the policy sees nothing else; the name holds worker and session (`brisk-copper-moth.2.1`). What can be given at once is recorded once, as MessageHandedOver; only what had to wait has its text twice, because `feed` acts on that one event. **Guidance goes the same way as a message**: handed over, then given; a hook is one of the ways.
 
@@ -140,7 +140,7 @@ One policy of the runner, `ToDaemon`, follows `run`: one and not two, so that a 
 
 | Event | becomes | in |
 |---|---|---|
-| RunBegun, if it took over after a typed clear | fact RecordRunTakenOver | the new session |
+| RunBegun, if it took over after a typed clear | fact RecordRunTakenOver, with all that a session opens with | the new session |
 | RunPrepared, if the conversation holds answered messages | fact RecordMessagesHeld | session |
 | AgentStarted | fact RecordAgentStarted | session |
 | TurnStarted, TurnEnded | fact RecordTurnStarted, RecordTurnEnded | session |
@@ -167,6 +167,8 @@ Each acts only in the process that began the run, so a repeat never feeds an age
 
 ### What does not go through the record
 The text of a turn while it is written is passed on to whoever watches; what a cut turn had written is read from the program's own record by the runner, or by the one that settles; what cannot be read there is lost. A hook's answer that gives the agent nothing is given to it at once. A stop that the store cannot take is carried out all the same.
+
+**Flows** across all domains stand in Sessions, "How it flows".
 
 **After a typed clear** the new run goes on in the same process with the key of the run it took over from `[inferred]`. Its messages come from the session, after the guidance.
 

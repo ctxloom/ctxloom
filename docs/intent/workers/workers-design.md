@@ -48,9 +48,9 @@ A name that one can write to, and what outlives every conversation: its role, it
 
 **It decides:** who may stop, clear or close it, and wake it; whom its own agent may reach; whether a session may take a message now; whether it may close.
 
-**It holds in mind:** kind, role, orchestrator, project · folder and branch, or that they are being made · **why it rests**, each reason beside the others: *something is missing* (its folder, a readable store, the person's yes for the host), which only its repair takes off; *it waits* (stopped, given up, refused), which whoever may wake it takes off · what it was opened with: program, model, effort, permissions, and which of them a project gave · whether it may start without what is missing · whether its agent runs in a container · the person's yes for the host · children that are not closed · who wrote to it · the number of its present session, and whether the next one is awaited · messages that no session has, whole · open questions to the person · closing or closed. "A message" is what Sessions says.
+**It holds in mind:** kind, role, orchestrator, project · folder and branch, or that they are being made · **why it rests**, each reason beside the others: *something is missing* (its folder, a readable store), which only its repair takes off; the person *is asked* about the host, which lasts as long as the question is open; *it waits* (stopped, given up, refused), which whoever may wake it takes off · what it was opened with: program, model, effort, permissions, and which of them a project gave · whether it may start without what is missing · whether its agent runs in a container · the person's yes for the host · children that are not closed · who wrote to it · the number of its present session, and whether the next one is awaited · messages that no session has, whole · open questions to the person · closing or closed. "A message" is what Sessions says.
 
-**Who may wake it:** a child, the person or its orchestrator, by a message; the person also by a resume. A person's own worker only a resume, since its agent needs her terminal. If then no reason is left, it rests no more, and what it held is passed on; if its folder is missing, that is made first. A start that is ready takes off "given up", "refused" and the question for the host, but never "stopped".
+**Who may wake it:** for a child, the person or its orchestrator by a message, and the person by a resume. Its own children never wake a worker. A person's own worker only a resume, since its agent needs her terminal. If then no reason is left, it rests no more, and what it held is passed on; if its folder is missing, that is made first. A start that is ready takes off "given up", "refused" and the question for the host, but never "stopped".
 
 **Whom its agent may write to:** on the host everybody. In a container its orchestrator, its children, and each one who wrote to it first.
 
@@ -85,13 +85,13 @@ An agent's tool speaks only to its own worker, which alone knows whom that agent
 | **RecordMessagesReturned** | the policy whose messages the session refused as over | session, the messages, whole | MessagesPassedOn to a newer session; if that session is still the present one: MessagesHeld; if it is closed: MessageTurnedDown* |
 | **RecordMessageTurnedDown** | the policy whose message the session refused as too much | the message, why | MessageTurnedDown |
 | **RecordStoreDamaged** | session (policy) | run, what cannot be read | StoreDamaged; nothing if it is known to be damaged |
-| **RecordPersonAnswered** | the person's door, from what the inbox shows | which question, the answer, who | PersonAnswered; with it for the host and no: WorkerNotStarted; for a question: MessageAccepted. Nothing if it is answered or over |
+| **RecordPersonAnswered** | the person's door, from what the inbox shows | which question, the answer, who | PersonAnswered; with it for the host and yes: MessagesPassedOn?; for the host and no: WorkerNotStarted; for a question: MessageAccepted. Nothing if it is answered or over |
 | **RecordChangeMade** | reactor `worker-folders` | which question; written, or not since the file had changed | MessageAccepted, from ctxloom: its agent is told |
 | **RecordEntryDismissed** | the person's door, from what the inbox shows | which entry | EntryDismissed, also after the close |
 | **RecordChildNotOpened** | the policy whose OpenWorker was refused | child, why | ChildNotOpened, MessageAccepted: its agent is told |
 | **RecordChildClosed** | the child's worker (policy) | child | ChildClosed; the last one of a close: SessionEndWanted or WorkerClosed |
 | **RecordNews** | another worker, or a policy whose command another worker refused | about whom, what happened, what to do | MessageAccepted, from ctxloom: its agent is told |
-| the alarms `close`, `person` | angzarr's scheduler | which one | `close`: CloseFailed while children are waited for, else CloseDelayed; `person`, set to the earliest open question: PersonAnswered as declined, for the host with WorkerNotStarted |
+| the alarms `close`, `person` | angzarr's scheduler | which one | `close`: CloseFailed while children are waited for, else CloseDelayed, and the alarm is set again; `person`, one for each question, with its name: PersonAnswered as declined, for the host with WorkerNotStarted |
 
 ### Events
 | Event | Carries | What the fold does with it | Who acts on it |
@@ -101,25 +101,25 @@ An agent's tool speaks only to its own worker, which alone knows whom that agent
 | **TreeMade** | folder, branch, what was left out | keeps folder and branch, and that they are its own; the answer of the launching tool reads what was left out | |
 | **TreeRefused** | why, what to do; for the policy: name, orchestrator | misses its folder | its orchestrator |
 | **SessionWanted** | number; whether it sleeps, starts with a message, or starts at once; for the session, which knows nothing yet: all of SessionOpened, with the yes and what may be missing, and the run that goes on in it; for the first one the title; the messages held, whole | that session is the present one; holds no message | session |
-| **MessageAccepted** | the message; the session it goes to, or none | none: holds it. The sender counts as one who wrote to it. If it may wake: waits no more | session |
+| **MessageAccepted** | the message, and whether it may wake; the session it goes to, or none | none: holds it. The sender counts as one who wrote to it. If it may wake: waits no more | session |
 | **MessagesHeld** | the messages, whole | holds them | |
 | **MessagesPassedOn** | session, the messages, whole | holds them no more | session |
 | **MessageTurnedDown** | id, sender, why | | the sender's worker |
-| **WorkerStopped** | session or none, until when | waits: stopped; the person's yes is over, and an open question for the host too | session |
-| **WorkerResumed** | session or none, whether it may start without what is missing; for the session: the person's yes | waits no more; keeps what may be missing | session |
+| **WorkerStopped** | session or none, until when | waits: stopped; the person's yes and "without what is missing" are over, and an open question for the host too | session |
+| **WorkerResumed** | session or none, whether it may start without what is missing; for the session: the person's yes; whether something still holds it | waits no more; keeps what may be missing | session, unless something holds it |
 | **WorkerSetUp** | run, program, model, effort, permissions; which of them a project gave; where it runs | keeps the four of the first start for every later session; where it runs; takes off "given up", "refused" and the question for the host | |
 | **WorkerNotStarted** | why, what to do; for the policy: name, orchestrator | waits: refused | its orchestrator |
 | **WorkerGivenUp** | since when, tries, why; or where an old agent still runs; for the policy: name, orchestrator | waits: given up | its orchestrator |
 | **StoreDamaged** | run, what cannot be read; for the policy: name, orchestrator | misses a readable store | its orchestrator |
 | **StoreAsideWanted** | name | | `worker-folders` |
 | **StoreSetAside** | where it lies; for the policy: session, name, orchestrator, and whether it still waits | has a store again | session, unless it waits; its orchestrator: something may be missing |
-| **PersonAsked** | what for: the host for this worker, a question, a change; the text, the choices, until when; for a change all that AskPerson says | an open question; for the host: misses the yes, and no message starts it | alarm `person` |
-| **PersonAnswered** | which, the answer, who; for policy and reactor: for a yes for the host the session, for a yes to a change the folder, file, old id and new text | takes it off; keeps a yes for the host until a stop | session; `worker-folders`, for a change |
+| **PersonAsked** | what for: the host for this worker, a question, a change; the text, the choices, until when; for a change all that AskPerson says; for the policy, for the host: name, orchestrator | an open question, with the change that is asked for; for the host: rests while it is open, and no message starts it | alarm `person`; its orchestrator, for the host |
+| **PersonAnswered** | which, the answer, who; for policy and reactor: for a yes for the host the session, and whether something else still holds it, for a yes to a change the folder, file, old id and new text | takes it off; keeps a yes for the host until a stop | session; `worker-folders`, for a change |
 | **EntryDismissed** | which entry | | |
 | **ClearAsked** | session | the next session is awaited: messages are held | session |
 | **CloseAsked** | who asked, the children to be closed, until when | closing; waits for those children, and for a folder that is being made | those children; alarm `close` |
 | **CloseFailed** | the children still open; for the policy: who asked | no longer closing. Only while children are waited for | alarm; who asked |
-| **CloseDelayed** | the session that has not ended; for the policy: who asked | goes on closing | who asked |
+| **CloseDelayed** | the session that has not ended, until when it is tried again; for the policy: who asked | goes on closing | session: EndSession once more; alarm `close`; who asked, the first time |
 | **SessionEndWanted** | session, until when | closing for good: there is no way back | session; alarm `close` |
 | **WorkerClosed** | for policy and reactor: name, orchestrator, folder, branch, whether they are its own; senders of messages that nobody took | closed: every later command is refused, facts of the person are still taken | `worker-folders`; its orchestrator, if there is no folder to settle; those senders |
 | **TreeEnded** | how, the folder, what keeps it, why; for the policy: name, orchestrator | the folder is gone, or stays | its orchestrator |
@@ -145,7 +145,7 @@ A child stays in its family as long as it is open: one that was refused, given u
 |---|---|---|
 | yes for the host, question, change | PersonAsked | PersonAnswered; for the host also WorkerStopped |
 | no folder | TreeRefused | TreeMade |
-| not started, given up | WorkerNotStarted, WorkerGivenUp | WorkerSetUp, EntryDismissed |
+| not started, given up | WorkerNotStarted, WorkerGivenUp | WorkerResumed, a MessageAccepted that may wake, WorkerSetUp, EntryDismissed |
 | a damaged store | StoreDamaged | StoreSetAside |
 | goes on without something | StartReady of the session | the next StartReady, EntryDismissed |
 | a message turned down, or left at a close, of the person's | MessageTurnedDown, WorkerClosed | EntryDismissed only |
@@ -161,22 +161,22 @@ Each row is a policy of the daemon that follows `worker`. It sees the event alon
 | | WorkerStopped with a session | command StopSession | session | nothing: it is over |
 | | WorkerResumed, StoreSetAside, PersonAnswered with a yes for the host, each with a session and nothing that still holds it | command StartSession | session | nothing: it runs, or is over |
 | | ClearAsked | command ClearSession | session | nothing: it is over |
-| | SessionEndWanted | command EndSession | session | nothing: it is over |
+| | SessionEndWanted, CloseDelayed | command EndSession | session | nothing: it is over |
 | `Family` | ChildWanted | command OpenWorker | the child | fact RecordChildNotOpened, to this worker |
 | | MessageSent | command SendToWorker | the other worker | fact RecordNews, to this worker |
 | | ChildStopAsked, ChildClearAsked, ChildCloseAsked | command StopWorker, ClearWorker, CloseWorker | the child | the same |
 | | CloseAsked, for each child | command CloseWorker, with its children | the child | the same |
-| | TreeRefused, WorkerNotStarted, WorkerGivenUp, StoreDamaged, StoreSetAside | fact RecordNews | the orchestrator | cannot be |
+| | PersonAsked for the host, TreeRefused, WorkerNotStarted, WorkerGivenUp, StoreDamaged, StoreSetAside | fact RecordNews | the orchestrator | cannot be |
 | | TreeEnded; WorkerClosed without a folder of its own | fact RecordChildClosed, and RecordNews if the folder stays | the orchestrator | |
 | | MessageTurnedDown; WorkerClosed, for messages nobody took | fact RecordNews | the sender | |
 | | CloseFailed, CloseDelayed, asked by another worker | fact RecordNews | who asked | |
 
-Both stay inside the daemon. A close with children is a matter of several workers, and the worker that is closing joins it: it records whom it waits for and goes on when the last has reported.
+Both stay inside the daemon; `Alarms` sets the alarms of PersonAsked, CloseAsked, SessionEndWanted and CloseDelayed, and cancels them. The flows across all domains stand in Sessions, "How it flows". A close with children is a matter of several workers, and the worker that is closing joins it: it records whom it waits for and goes on when the last has reported.
 
 ### Its reactor
 | Reactor | On | Does outside | Why neither a policy nor the aggregate can | Asked twice, or killed |
 |---|---|---|---|---|
-| `worker-folders` | TreeWanted; WorkerClosed with a worktree of its own; StoreAsideWanted; PersonAnswered with a yes to a change | makes a worktree, removes it, moves a damaged run store aside, or writes the agreed text, if the file is still the one that was asked about | both touch no files; and no run lives when a worktree is removed, so a runner cannot | the first commit is written down before the folder is made, and both are found again; what is removed or moved already is found so |
+| `worker-folders` | TreeWanted; WorkerClosed with a worktree of its own; StoreAsideWanted; PersonAnswered with a yes to a change | makes a worktree, removes it, moves a damaged run store aside, or writes the agreed text, if the file is still the one that was asked about | both touch no files. A runner cannot either: no run lives when a worktree is removed, and none need live when a change is agreed to | the first commit is written down before the folder is made, and both are found again; what is removed or moved already is found so. A file that has the agreed text already counts as written; one that has neither the old nor the new is left alone |
 
 ## What a child is told
 The approved text, at its launch. `{worker}` is the child's name, `{orchestrator}` the orchestrator's, `{folder}` where the child works and `{branch}` its

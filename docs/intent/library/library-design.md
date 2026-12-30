@@ -115,7 +115,7 @@ What changed in a library, one stream for each library (its `.ctxloom` folder). 
 | Fact | From | Carries | Records |
 |---|---|---|---|
 | **BaselineLibrary** | the command that sees the library for the first time | all files with their content ids | LibraryBaselined, once |
-| **RecordChange** | the command of ctxloom that made the change | the change's id; each file with its id before and after | ChangeRecorded, by ctxloom; first one by somebody else, if a file's id before is not the one on record `[inferred]` |
+| **RecordChange** | the command of ctxloom that made the change | the change's id; each file with its id before and after | ChangeRecorded, by ctxloom; first one by somebody else, if a file's id before is not the one on record `[inferred]`. The change's id is the id of the fact: sent again it records nothing |
 | **ObserveLibrary** | a command that looks at the library | all files with their content ids; how far the record was when it looked `[inferred]` | ChangeRecorded, by somebody else, if anything differs |
 
 | Event | Carries | What the fold does with it | Who acts on it |

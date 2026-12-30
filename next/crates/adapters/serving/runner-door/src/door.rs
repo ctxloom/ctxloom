@@ -56,6 +56,25 @@ where
     }
 }
 
+/// The daemon's projectors as ONE service of this door: the runners' coordinators run a projector whose handler is the daemon, over plain
+/// calls of the runner's (`ProjectorService.Project`, angzarr's own). The request names no projector, so what stands behind this is one
+/// handler for the events of every run, which the daemon fans out to its read models itself.
+pub fn projector_service(
+    builder: DoorBuilder,
+    handler: impl angzarr_embedded::angzarr_router::cpb::ProjectorService + 'static,
+) -> DoorBuilder {
+    use angzarr_embedded::angzarr_router::cpb::{projector_service_grpc, projector_service_server};
+    let served = projector_service_server::ProjectorServiceServer::new(
+        projector_service_grpc::Server(Arc::new(handler)),
+    )
+    .max_decoding_message_size(crate::MAX_MESSAGE)
+    .max_encoding_message_size(crate::MAX_MESSAGE);
+    DoorBuilder {
+        server: builder.server.add_service(served),
+        cert: builder.cert,
+    }
+}
+
 /// The door, serving. Dropping it stops it at once, calls and all.
 pub struct RunnersDoor {
     server: LocalServer,

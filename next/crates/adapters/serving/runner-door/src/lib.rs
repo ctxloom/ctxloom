@@ -13,7 +13,9 @@ mod records;
 mod service;
 
 pub use attach::Attached;
-pub use door::{angzarr_services, open, DoorBuilder, RunnersDoor, CERT_LIFETIME};
+pub use door::{
+    angzarr_services, open, projector_service, DoorBuilder, RunnersDoor, CERT_LIFETIME,
+};
 pub use error::RunnerDoorError;
 pub use gate::{RunGate, RunVerifier};
 pub use keys::{RunCaller, RunKeys};

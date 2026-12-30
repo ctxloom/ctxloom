@@ -12,6 +12,7 @@
 
 mod attach;
 mod link;
+mod projections;
 mod reports;
 
 use std::path::PathBuf;
@@ -30,6 +31,7 @@ use tonic::Code;
 
 use link::Link;
 
+pub use projections::GrpcProjector;
 pub use reports::GrpcReports;
 
 /// The runner's end: asks as `worker`, by the record at `record`.

@@ -4,7 +4,6 @@
 //! replaces the first; a key speaks for its own worker alone; a command that waits for one runner holds up no other.
 
 use std::collections::BTreeMap;
-use std::path::Path;
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
@@ -31,9 +30,8 @@ use angzarr_embedded::{
 use angzarr_embedded_host::{App, RemoteCoordinator, TokioSpawn, TokioTime};
 use angzarr_embedded_serve::{edge, reads, ServedApp};
 use angzarr_store_sqlite::{connect, SqliteStore};
-use file_system::Fs;
 use runner_door::{open, Attached, RunDoorKeys, RunnersDoor};
-use runner_wire::{AskError, DaemonAnswers, Refusal, Who};
+use runner_wire::AskError;
 use runner_wire_grpc::GrpcAsks;
 use run::default_run::DefaultRun;
 use run::domain::{PostMessage, RunClient, RunEvent, RunRoot, StopRun};
@@ -46,63 +44,9 @@ type Shop = App<Arc<SqliteStore>>;
 
 const LIMIT: Duration = Duration::from_secs(10);
 
-/// The daemon as far as these tests go: it answers no question.
-struct Silent;
+mod common;
 
-macro_rules! no {
-    ($name:ident, $ask:ty, $answer:ty) => {
-        fn $name(
-            &self,
-            _: Who,
-            _: $ask,
-        ) -> futures::future::BoxFuture<'_, Result<$answer, Refusal>> {
-            unreachable!()
-        }
-    };
-}
-
-impl DaemonAnswers for Silent {
-    no!(
-        what_to_start,
-        runner_wire::wire::WhatToStart,
-        runner_wire::ToStart
-    );
-    no!(
-        open_child,
-        runner_wire::wire::OpenChild,
-        runner_wire::wire::ChildOpened
-    );
-    no!(
-        send_message,
-        runner_wire::wire::SendMessage,
-        runner_wire::wire::Sent
-    );
-    no!(
-        stop_child,
-        runner_wire::wire::StopChild,
-        runner_wire::wire::ChildStopped
-    );
-    no!(
-        clear_child,
-        runner_wire::wire::ClearChild,
-        runner_wire::wire::ChildCleared
-    );
-    no!(
-        close_child,
-        runner_wire::wire::CloseChild,
-        runner_wire::wire::ChildClosed
-    );
-    fn list_workers(
-        &self,
-        _: Who,
-    ) -> futures::future::BoxFuture<'_, Result<runner_wire::wire::Workers, Refusal>> {
-        unreachable!()
-    }
-}
-
-fn fs() -> Arc<dyn Fs> {
-    Arc::new(file_system::Os::new(os::host(), Path::new("/")).expect("a file system"))
-}
+use common::{fs, Silent};
 
 fn url<M: DomainMessage>() -> String {
     <M::Wire as prost::Name>::type_url()

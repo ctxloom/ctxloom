@@ -1,8 +1,7 @@
 # The exceptions of the check `components`: one line for each finding that is let through, `key | reason`. This list only shrinks
 # (`count` is the number of entries); a finding that is mended has its line removed.
-count: 28
+count: 27
 code: policy policy-run-to-worker: on no page | declared in `pin-proof`, and no table of any page names it
-code: policy policy-to-daemon: on no page | declared in `run-app`; the runs page names the policy `ToDaemon` in its prose and its table of events has no column for it [inferred, new: the page is not mine to change]
 code: policy policy-worker-alarm: on no page | declared in `pin-proof-alarm`, and no table of any page names it
 code: policy policy-worker-alarms: on no page | declared in `worker-alarms`, and no table of any page names it
 code: projector projector-run-list: on no page | declared in `pin-proof`, and no table of any page names it

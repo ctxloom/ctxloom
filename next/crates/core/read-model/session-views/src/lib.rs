@@ -22,7 +22,7 @@ pub const TRANSCRIPT: &str = "transcript";
 const TABLES: [&str; 4] = [
     "CREATE TABLE IF NOT EXISTS new_workers (name TEXT PRIMARY KEY, role TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL DEFAULT '', \
      orchestrator TEXT NOT NULL DEFAULT '', title TEXT NOT NULL DEFAULT '', state TEXT NOT NULL DEFAULT 'resting', \
-     why TEXT NOT NULL DEFAULT '', session INTEGER NOT NULL DEFAULT 0, waits INTEGER NOT NULL DEFAULT 0, seq INTEGER NOT NULL DEFAULT -1)",
+     why TEXT NOT NULL DEFAULT '', session INTEGER NOT NULL DEFAULT 0, waits INTEGER NOT NULL DEFAULT 0, accepted INTEGER NOT NULL DEFAULT 0, seq INTEGER NOT NULL DEFAULT -1)",
     "CREATE TABLE IF NOT EXISTS new_sessions (session TEXT PRIMARY KEY, state TEXT NOT NULL, why TEXT NOT NULL DEFAULT '', \
      detail TEXT NOT NULL DEFAULT '', seq INTEGER NOT NULL)",
     "CREATE TABLE IF NOT EXISTS new_runs (root BLOB PRIMARY KEY, run TEXT NOT NULL, session TEXT NOT NULL, state TEXT NOT NULL, \
@@ -45,6 +45,8 @@ pub struct Worked {
     pub why: String,
     pub session: u32,
     pub waits: u32,
+    /// How many messages the worker has accepted in all, held or given on.
+    pub accepted: u32,
 }
 
 /// What an event of the worker changes of its row; the row is moved on by an event that is later than the last it has.
@@ -59,6 +61,7 @@ pub(crate) enum Patch<'a> {
     State(&'a str, &'a str),
     Waits(u32),
     Waiting,
+    Accepted,
 }
 
 /// One run in the list.
@@ -161,7 +164,7 @@ impl Views {
 
     /// Every worker, by its name.
     pub async fn workers(&self) -> Result<Vec<Worked>, sqlx::Error> {
-        let rows = sqlx::query("SELECT name, role, kind, orchestrator, title, state, why, session, waits FROM new_workers ORDER BY name")
+        let rows = sqlx::query("SELECT name, role, kind, orchestrator, title, state, why, session, waits, accepted FROM new_workers ORDER BY name")
             .fetch_all(&self.pool)
             .await?;
         Ok(rows
@@ -176,6 +179,7 @@ impl Views {
                 why: r.get("why"),
                 session: u32::try_from(r.get::<i64, _>("session")).unwrap_or(0),
                 waits: u32::try_from(r.get::<i64, _>("waits")).unwrap_or(0),
+                accepted: u32::try_from(r.get::<i64, _>("accepted")).unwrap_or(0),
             })
             .collect())
     }
@@ -224,8 +228,12 @@ impl Views {
                 "UPDATE new_workers SET waits = CAST(?3 AS INTEGER), seq = ?2 WHERE name = ?1 AND seq < ?2",
                 n.to_string(), String::new(), String::new(), String::new(),
             ),
+            Patch::Accepted => (
+                "UPDATE new_workers SET accepted = accepted + 1, seq = ?2 WHERE name = ?1 AND seq < ?2",
+                String::new(), String::new(), String::new(), String::new(),
+            ),
             Patch::Waiting => (
-                "UPDATE new_workers SET waits = waits + 1, seq = ?2 WHERE name = ?1 AND seq < ?2",
+                "UPDATE new_workers SET waits = waits + 1, accepted = accepted + 1, seq = ?2 WHERE name = ?1 AND seq < ?2",
                 String::new(), String::new(), String::new(), String::new(),
             ),
         };

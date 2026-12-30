@@ -8,4 +8,8 @@ pub mod default_to_session;
 pub mod default_worker_files;
 pub mod files;
 
+#[cfg(test)]
+#[path = "refusals.test.rs"]
+mod refusals;
+
 pub use files::{Ended, Files, HostFiles, NoFiles, NoTree, Tree, Written};

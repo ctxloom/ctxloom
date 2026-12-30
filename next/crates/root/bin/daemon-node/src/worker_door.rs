@@ -426,6 +426,7 @@ impl Keeper {
                     .client()
                     .send_to_worker(root(&worker))
                     .message(message)
+                    .name(worker.clone())
                     .send(command(&call, "send"), LIMIT)
                     .await
                     .map_err(unavailable)?
@@ -470,6 +471,7 @@ impl Keeper {
                 match self
                     .client()
                     .close_worker(root(&worker))
+                    .name(worker.clone())
                     .caller(person)
                     .with_children(with_children)
                     .until(until)

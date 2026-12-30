@@ -128,7 +128,7 @@ impl WorkerList for DefaultWorkerList {
         if e.session == 0 {
             return self.worker(&e.name, ctx, Patch::Waiting).await;
         }
-        Ok(())
+        self.worker(&e.name, ctx, Patch::Accepted).await
     }
 
     async fn messages_passed_on(

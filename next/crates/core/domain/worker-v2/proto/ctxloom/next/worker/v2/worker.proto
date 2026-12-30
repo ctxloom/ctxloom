@@ -99,6 +99,8 @@ message SendToWorker {
   }
   // id, text, urgency, who sends.
   ctxloom.next.words.v2.Message message = 1;
+  // To whom: what a policy that sees only a refusal of this command needs to say who did not take it `[inferred]`.
+  string name = 2;
 }
 
 message StopWorker {
@@ -165,6 +167,8 @@ message CloseWorker {
   // With its children or not.
   bool with_children = 2;
   google.protobuf.Timestamp until = 3;
+  // Which worker: for the same reason `[inferred]`.
+  string name = 4;
 }
 
 message SetStoreAside {

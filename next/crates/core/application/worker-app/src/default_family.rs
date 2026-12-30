@@ -32,6 +32,12 @@ pub fn news(about: &str, what: &str, todo: &str, id: &str) -> RecordNews {
     }
 }
 
+/// The sequence of the event that is being followed, in its own stream: what makes the id of a news its own, so that the same thing
+/// befalling a child again is told again, and a repeat of the one event is the same news.
+fn at(ctx: &PolicyContext) -> u64 {
+    ctx.trigger().sequence.map_or(0, |s| s.sequence)
+}
+
 /// What is told to an orchestrator, if there is one.
 fn told(orchestrator: &str, news: RecordNews) -> Said {
     if orchestrator.is_empty() {
@@ -87,28 +93,36 @@ impl Family for DefaultFamily {
             accepted: angzarr_embedded::Timestamp::UNIX_EPOCH,
             may_wake: false,
         };
-        Ok(Outputs::new().send_to(root(&e.to), SendToWorker { message }))
+        Ok(Outputs::new().send_to(
+            root(&e.to),
+            SendToWorker {
+                message,
+                name: e.to.clone(),
+            },
+        ))
     }
 
-    fn close_asked(&self, e: &CloseAsked, _: &PolicyContext) -> Said {
+    fn close_asked(&self, e: &CloseAsked, ctx: &PolicyContext) -> Said {
         let mut out = Outputs::new();
         for child in &e.children {
             out = out.send_to(
                 root(child),
                 CloseWorker {
+                    name: child.clone(),
                     caller: Caller {
                         person: false,
                         worker: e.name.clone(),
                     },
                     with_children: true,
-                    until: e.until,
+                    // The parent waits longer than the child has: the child ends, and says so, before the parent gives up.
+                    until: e.until - std::time::Duration::from_secs(3),
                 },
             );
         }
         Ok(out)
     }
 
-    fn person_asked(&self, e: &PersonAsked, _: &PolicyContext) -> Said {
+    fn person_asked(&self, e: &PersonAsked, ctx: &PolicyContext) -> Said {
         if e.what != Asks::Host {
             return Ok(Outputs::new());
         }
@@ -118,60 +132,60 @@ impl Family for DefaultFamily {
                 &e.name,
                 "waits for your person's yes to run on the host",
                 "ask the person to answer in the inbox",
-                &format!("host:{}", e.id),
+                &format!("host:{}:{}", e.id, at(ctx)),
             ),
         )
     }
 
-    fn worktree_refused(&self, e: &WorktreeRefused, _: &PolicyContext) -> Said {
+    fn worktree_refused(&self, e: &WorktreeRefused, ctx: &PolicyContext) -> Said {
         told(
             &e.orchestrator,
             news(
                 &e.name,
                 &format!("has no worktree: {}", e.why),
                 &e.todo,
-                &format!("worktree-refused:{}", e.name),
+                &format!("worktree-refused:{}:{}", e.name, at(ctx)),
             ),
         )
     }
 
-    fn worker_halted(&self, e: &WorkerHalted, _: &PolicyContext) -> Said {
+    fn worker_halted(&self, e: &WorkerHalted, ctx: &PolicyContext) -> Said {
         told(
             &e.orchestrator,
             news(
                 &e.name,
                 &format!("is not running: {:?}{}", e.why, detail(&e.detail)),
                 "resume it, or write to it",
-                &format!("halted:{}:{}", e.name, e.tries),
+                &format!("halted:{}:{}:{}", e.name, e.tries, at(ctx)),
             ),
         )
     }
 
-    fn store_damaged(&self, e: &StoreDamaged, _: &PolicyContext) -> Said {
+    fn store_damaged(&self, e: &StoreDamaged, ctx: &PolicyContext) -> Said {
         told(
             &e.orchestrator,
             news(
                 &e.name,
                 &format!("has a record that cannot be read ({})", e.unreadable),
                 "ask the person to set the store aside",
-                &format!("store-damaged:{}", e.run),
+                &format!("store-damaged:{}:{}", e.run, at(ctx)),
             ),
         )
     }
 
-    fn store_set_aside(&self, e: &StoreSetAside, _: &PolicyContext) -> Said {
+    fn store_set_aside(&self, e: &StoreSetAside, ctx: &PolicyContext) -> Said {
         told(
             &e.orchestrator,
             news(
                 &e.name,
                 &format!("has its damaged record set aside at {}", e.r#where),
                 "something may be missing from what it knew",
-                &format!("store-aside:{}", e.name),
+                &format!("store-aside:{}:{}", e.name, at(ctx)),
             ),
         )
     }
 
-    fn worktree_ended(&self, e: &WorktreeEnded, _: &PolicyContext) -> Said {
+    fn worktree_ended(&self, e: &WorktreeEnded, ctx: &PolicyContext) -> Said {
         let mut out = Outputs::new();
         if e.orchestrator.is_empty() {
             return Ok(out);
@@ -192,14 +206,14 @@ impl Family for DefaultFamily {
                         e.directory, e.keeps
                     ),
                     "look at what it holds, and remove it when it is saved",
-                    &format!("directory-stays:{}", e.name),
+                    &format!("directory-stays:{}:{}", e.name, at(ctx)),
                 ),
             );
         }
         Ok(out)
     }
 
-    fn worker_closed(&self, e: &WorkerClosed, _: &PolicyContext) -> Said {
+    fn worker_closed(&self, e: &WorkerClosed, ctx: &PolicyContext) -> Said {
         let mut out = Outputs::new();
         // Without a directory of its own there is nothing to settle: the orchestrator hears that it is closed now.
         if !e.orchestrator.is_empty() && !e.own_directory {
@@ -217,14 +231,14 @@ impl Family for DefaultFamily {
                     &e.name,
                     "was closed before it took your message",
                     "write it again to another worker",
-                    &format!("left:{}:{sender}", e.name),
+                    &format!("left:{}:{sender}:{}", e.name, at(ctx)),
                 ),
             );
         }
         Ok(out)
     }
 
-    fn message_turned_down(&self, e: &MessageTurnedDown, _: &PolicyContext) -> Said {
+    fn message_turned_down(&self, e: &MessageTurnedDown, ctx: &PolicyContext) -> Said {
         if e.sender.is_empty() {
             return Ok(Outputs::new());
         }
@@ -234,12 +248,12 @@ impl Family for DefaultFamily {
                 &e.name,
                 &format!("did not take your message {} ({:?})", e.id, e.why),
                 "write it again later",
-                &format!("turned-down:{}", e.id),
+                &format!("turned-down:{}:{}", e.id, at(ctx)),
             ),
         ))
     }
 
-    fn close_failed(&self, e: &CloseFailed, _: &PolicyContext) -> Said {
+    fn close_failed(&self, e: &CloseFailed, ctx: &PolicyContext) -> Said {
         if e.caller.person || e.caller.worker.is_empty() {
             return Ok(Outputs::new());
         }
@@ -249,12 +263,12 @@ impl Family for DefaultFamily {
                 &e.name,
                 &format!("is not closed: {} are still open", e.children.join(", ")),
                 "close them first, or close with them",
-                &format!("close-failed:{}", e.name),
+                &format!("close-failed:{}:{}", e.name, at(ctx)),
             ),
         ))
     }
 
-    fn close_delayed(&self, e: &CloseDelayed, _: &PolicyContext) -> Said {
+    fn close_delayed(&self, e: &CloseDelayed, ctx: &PolicyContext) -> Said {
         // Told the first time only, and to a worker: the person reads the list.
         if !e.first || e.caller.person || e.caller.worker.is_empty() {
             return Ok(Outputs::new());
@@ -265,7 +279,7 @@ impl Family for DefaultFamily {
                 &e.name,
                 "is not closed yet: its run does not end",
                 "ask again in a while",
-                &format!("close-delayed:{}", e.name),
+                &format!("close-delayed:{}:{}", e.name, at(ctx)),
             ),
         ))
     }
@@ -276,7 +290,7 @@ impl Family for DefaultFamily {
         &self,
         command: FamilyCommand,
         refusal: FamilyRefusal,
-        _: &Refused,
+        r: &Refused,
     ) -> Result<Option<FamilyCompensation>, Bug> {
         Ok(match command {
             FamilyCommand::OpenWorker(c) => Some(
@@ -288,7 +302,7 @@ impl Family for DefaultFamily {
             ),
             FamilyCommand::SendToWorker(c) => Some(
                 news(
-                    &c.message.from,
+                    &c.name,
                     &format!("did not take your message {} ({refusal:?})", c.message.id),
                     "see whom you can write to",
                     &format!("not-taken:{}", c.message.id),
@@ -297,10 +311,14 @@ impl Family for DefaultFamily {
             ),
             FamilyCommand::CloseWorker(c) => Some(
                 news(
-                    &c.caller.worker,
+                    &c.name,
                     &format!("was not closed ({refusal:?})"),
                     "see its state",
-                    &format!("not-closed:{}", c.caller.worker),
+                    &format!(
+                        "not-closed:{}:{}",
+                        c.name,
+                        r.trigger().sequence.map_or(0, |s| s.sequence)
+                    ),
                 )
                 .into(),
             ),

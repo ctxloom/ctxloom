@@ -806,3 +806,47 @@ async fn an_ask_waits_the_time_that_the_start_was_judged_with() {
         .expect("settled");
     assert_eq!(settled.how, AskHow::Declined);
 }
+
+/// A typed clear: the agent is there already, in the process that began the run before. The run that takes over starts nothing, and what
+/// ends the run ends that agent.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_that_took_over_starts_no_agent_and_its_stop_ends_the_one_that_is_there() {
+    let rig = rig("took-over", true).await;
+    rig.driving.took_over(&launch());
+    rig.client()
+        .begin_run(root())
+        .launch(launch())
+        .took_over(run_v2::domain::TookOver {
+            from_run: "call-0.1".to_owned(),
+            pid: 41,
+            process_started: "t".to_owned(),
+            conversation: "conv-2".to_owned(),
+        })
+        .send(Uuid::from_bytes([1; 16]), LIMIT)
+        .await
+        .expect("begun");
+    rig.app.quiet().await;
+    assert_eq!(
+        rig.body.started(),
+        0,
+        "an agent was started for a take-over"
+    );
+    rig.client()
+        .stop_run(root())
+        .send(Uuid::from_bytes([2; 16]), LIMIT)
+        .await
+        .expect("stopped");
+    let events = rig.until_over().await;
+    assert_eq!(count(&events, "RunEnded"), 1);
+    assert_eq!(
+        count(&events, "RunPrepared"),
+        0,
+        "a take-over reads its servers again"
+    );
+    assert_eq!(
+        rig.body.stops.load(Ordering::SeqCst),
+        1,
+        "the agent that is there was not ended"
+    );
+    assert_eq!(rig.body.started(), 0);
+}

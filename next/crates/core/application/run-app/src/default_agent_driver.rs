@@ -44,10 +44,11 @@ impl DefaultAgentDriver {
 }
 
 impl AgentDriver for DefaultAgentDriver {
-    async fn run_begun_verdict(&self, _: &RunBegun, _: &ReactorContext) -> Judged {
+    async fn run_begun_verdict(&self, event: &RunBegun, _: &ReactorContext) -> Judged {
         self.heard();
         Ok(match self.active() {
-            Some(_) => Verdict::Deliver,
+            // The agent of a run that took over is there already, with what it was started with: nothing is read or started for it.
+            Some(_) if event.took_over == run_v2::domain::TookOver::default() => Verdict::Deliver,
             _ => Verdict::Skip(nothing()),
         })
     }

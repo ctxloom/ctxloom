@@ -115,6 +115,14 @@ impl Driving {
         self.begun.store(true, Ordering::SeqCst);
     }
 
+    /// This process's agent is the one of the run before, and goes on in this run after a typed clear: nothing is started for it, and what
+    /// ends the run ends it. What the run was launched with is kept as it was, for a stop and an end.
+    pub fn took_over(&self, launch: &Launch) {
+        self.began();
+        self.started.store(true, Ordering::SeqCst);
+        self.keep(launch);
+    }
+
     pub(crate) fn active(&self) -> bool {
         self.begun.load(Ordering::SeqCst)
     }

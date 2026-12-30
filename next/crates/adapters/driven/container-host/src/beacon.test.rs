@@ -63,5 +63,5 @@ fn a_connection_that_says_nothing_or_says_more_than_a_word_is_counted_but_not_he
         std::thread::yield_now();
     }
     assert_eq!(beacon.connected(), 3);
-    assert_eq!(beacon.heard().len() <= 1, true);
+    assert!(beacon.heard().len() <= 1);
 }

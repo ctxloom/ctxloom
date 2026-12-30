@@ -1,5 +1,10 @@
 //! The record is a file for each run, in the names of OpenTelemetry's semantic conventions.
 
+#![allow(
+    clippy::disallowed_methods,
+    reason = "the test damages the file of its own temporary tree on the disk, as a disk or a person could"
+)]
+
 use std::sync::Arc;
 
 use container_ports::{Connection, ConnectionRecords, Outcome};

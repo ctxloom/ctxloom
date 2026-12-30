@@ -206,6 +206,8 @@ fn the_fetch_is_only_over_https_and_only_to_a_file() {
     assert!(said.contains("--proto =https"), "{said}");
     assert!(said.contains("--proto-redir =https"), "{said}");
     assert!(said.contains("--fail"), "{said}");
+    assert!(said.starts_with("--disable "), "{said}");
+    assert!(said.contains("--max-filesize 52428800"), "{said}");
     assert!(
         said.trim_end()
             .ends_with("https://example.invalid/rel.tar.gz"),

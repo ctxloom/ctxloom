@@ -604,8 +604,8 @@ read -r -t 20 line <&3; echo \"c$i=$line\"; read -r -t 14 _ </dev/zero ) & done;
     let count = |way: &Way| -> (usize, usize) {
         let script = hold(&way.proxy.to_string());
         let (a, b) = std::thread::scope(|s| {
-            let one = s.spawn(|| m.ask(closed(&way), &script, 120));
-            let two = s.spawn(|| m.ask(closed(&way), &script, 120));
+            let one = s.spawn(|| m.ask(closed(way), &script, 120));
+            let two = s.spawn(|| m.ask(closed(way), &script, 120));
             (one.join().expect("one"), two.join().expect("two"))
         });
         let all: Vec<&(String, String)> = a.iter().chain(b.iter()).collect();
@@ -964,7 +964,7 @@ fn get_line(lines: &[(String, String)]) -> &str {
     lines.first().map_or("MISSING", |(_, v)| v.as_str())
 }
 
-/// Another machine of a private network: a box of ours on the network that leads out, with a listener of its own (Perl, which the base
+/// Another machine of a private network: a box of ours on the network that leads out of the control's way (where its proxy is too), with a listener of its own (Perl, which the base
 /// image has), found by its address and asked of the proxy. Never a machine of the person's own network.
 fn another_machine(m: &Machine, wall: &Way, private: &Way, unjudged: &mut Vec<String>) {
     let runtime = m.runtime;
@@ -979,7 +979,7 @@ fn another_machine(m: &Machine, wall: &Way, private: &Way, unjudged: &mut Vec<St
             m.made.last().cloned().unwrap_or_default(),
         )],
         networks: vec![container_ports::ServiceNetwork {
-            name: wall.outward().name().to_owned(),
+            name: private.outward().name().to_owned(),
             ip: None,
         }],
         read_only: vec![],
@@ -993,7 +993,7 @@ fn another_machine(m: &Machine, wall: &Way, private: &Way, unjudged: &mut Vec<St
     // Found by what answers on its port in the range of the outward network, from a box on that network.
     let keys: Vec<String> = (2..15).map(|n| format!("m{n}")).collect();
     let scan: Vec<String> = (2..15)
-        .map(|n| format!("{}:9000", wall.outward_range.address(n)))
+        .map(|n| format!("{}:9000", private.outward_range.address(n)))
         .collect();
     let script = {
         let mut s = String::new();
@@ -1004,9 +1004,20 @@ fn another_machine(m: &Machine, wall: &Way, private: &Way, unjudged: &mut Vec<St
         s.push_str("wait");
         s
     };
-    let found = m.ask(outward(wall), &script, 60);
+    let found = m.ask(outward(private), &script, 60);
     let target = found.first().map(|(_, v)| v.clone());
+    // Its box goes first, whatever follows: a network that a box is on cannot be removed.
+    let owner = m.made.last().cloned().unwrap_or_default();
+    let gone = || {
+        let _ = m.rt.remove(&container_ports::Labelled {
+            kind: Kind::Container,
+            id: name.clone(),
+            name: name.clone(),
+            owner: owner.clone(),
+        });
+    };
     let Some(target) = target else {
+        gone();
         println!("| {:<7} | another machine of a private network | - | - | CANNOT BE JUDGED: its listener was not found |", runtime.name());
         return;
     };
@@ -1027,4 +1038,5 @@ fn another_machine(m: &Machine, wall: &Way, private: &Way, unjudged: &mut Vec<St
         worded(get(&p, "x")),
     );
     must(unjudged, "another machine of a private network", judged);
+    gone();
 }

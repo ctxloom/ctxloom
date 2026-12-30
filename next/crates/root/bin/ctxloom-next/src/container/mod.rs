@@ -116,7 +116,11 @@ pub fn run(
             own_public: settings.container_own_public.clone(),
             own: settings
                 .container_proxies
-                .get("smokescreen")
+                .get(if settings.container_proxy.is_empty() {
+                    "smokescreen"
+                } else {
+                    settings.container_proxy.as_str()
+                })
                 .cloned()
                 .unwrap_or_default(),
         },

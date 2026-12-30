@@ -878,6 +878,60 @@ dependencies = [
 ]
 
 [[package]]
+name = "container-app"
+version = "0.1.0"
+dependencies = [
+ "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
+ "container-ports",
+ "container-rules",
+ "sha2 0.10.9",
+]
+
+[[package]]
+name = "container-application"
+version = "0.1.0"
+dependencies = [
+ "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
+ "ctxloom-ports",
+ "exit-code",
+ "isolation-axes",
+ "isolation-ports",
+ "serde",
+]
+
+[[package]]
+name = "container-host"
+version = "0.1.0"
+dependencies = [
+ "container-ports",
+ "file-lock",
+ "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
+ "fixture-program",
+ "libc",
+ "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
+ "process-env",
+ "run-within",
+ "serde_json",
+ "uuid",
+]
+
+[[package]]
+name = "container-ports"
+version = "0.1.0"
+dependencies = [
+ "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
+ "container-rules",
+]
+
+[[package]]
+name = "container-rules"
+version = "0.1.0"
+dependencies = [
+ "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
+ "serde_json",
+]
+
+[[package]]
 name = "content-fs"
 version = "0.1.0"
 dependencies = [
@@ -1041,6 +1095,11 @@ dependencies = [
  "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
  "companion-probe",
  "config-files",
+ "container-app",
+ "container-application",
+ "container-host",
+ "container-ports",
+ "container-rules",
  "content-fs",
  "ctxloom-ports",
  "daemon-app",
@@ -2383,6 +2442,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "isolation-ports"
+version = "0.1.0"
+dependencies = [
+ "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
+ "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
+ "hex",
+ "sha2 0.10.9",
+]
+
+[[package]]
 name = "itertools"
 version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2784,6 +2853,7 @@ dependencies = [
  "cucumber",
  "engine-claude",
  "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
+ "fixture-program",
  "futures",
  "libc",
  "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",

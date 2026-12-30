@@ -1,0 +1,28 @@
+[package]
+name = "container-host"
+version = "0.1.0"
+description = "The container-ports over this machine: podman and docker by their command lines, the owners of what a command makes by lock files, the machine's addresses, and the check's own service."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+container-ports.workspace = true
+file-lock.workspace = true
+file-system.workspace = true
+libc.workspace = true
+os.workspace = true
+process-env.workspace = true
+run-within.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+container-ports = { workspace = true, features = ["test-support"] }
+fixture-program.workspace = true
+file-system = { workspace = true, features = ["test-support"] }
+os = { workspace = true, features = ["test-support"] }
+
+[lints]
+workspace = true

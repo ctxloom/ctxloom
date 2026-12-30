@@ -12,6 +12,7 @@ runner-wire.workspace = true
 angzarr-store-sqlite.workspace = true
 cucumber.workspace = true
 file-system.workspace = true
+fixture-program.workspace = true
 os.workspace = true
 futures.workspace = true
 libc.workspace = true

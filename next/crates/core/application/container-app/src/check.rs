@@ -1,0 +1,231 @@
+//! `container check` (ISO-WALL-003).
+
+use std::collections::BTreeSet;
+use std::time::Duration;
+
+use container_ports::{
+    BoxNetwork, BoxRun, ContainerRuntime, ImageFacts, Kind, Labelled, NetworkMake, Runtime,
+    LABEL_IMAGE, LABEL_OWNER,
+};
+use container_rules::wall;
+use container_rules::wall::Verdict;
+use container_rules::RulesError;
+use container_rules::{choose, RuntimeFacts};
+
+use crate::error::{boxed, AppError, Failure};
+use crate::{leftovers, Containers};
+
+/// What came of one runtime.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Tried {
+    /// The wall was tried.
+    Verdict { verdict: Verdict, attempts: usize },
+    /// The runtime is not one that containers are made by: the reason.
+    Refused(RulesError),
+    /// The runtime has no image of ctxloom's to make the box from.
+    NoImage,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RuntimeCheck {
+    pub runtime: Runtime,
+    pub tried: Tried,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CheckReport {
+    pub runtimes: Vec<RuntimeCheck>,
+    pub cleared: usize,
+}
+
+impl CheckReport {
+    /// Whether the check can say that containers may be used: every runtime that was tried holds, and one was.
+    pub fn holds(&self) -> bool {
+        let tried: Vec<&Tried> = self
+            .runtimes
+            .iter()
+            .map(|r| &r.tried)
+            .filter(|t| matches!(t, Tried::Verdict { .. }))
+            .collect();
+        !tried.is_empty()
+            && tried.iter().all(|t| {
+                matches!(
+                    t,
+                    Tried::Verdict {
+                        verdict: Verdict::Holds { .. },
+                        ..
+                    }
+                )
+            })
+    }
+}
+
+/// How long one attempt has before it is given up, in seconds.
+const EACH_WITHIN_S: u32 = 2;
+/// How long a box has, besides each attempt: the box has to start.
+const BOX_START: Duration = Duration::from_secs(60);
+
+impl Containers {
+    /// Tries the wall of `asked`, or of each runtime that is installed when none is asked for.
+    pub fn check(&self, asked: Option<Runtime>) -> Result<CheckReport, Failure> {
+        let found = self.runtimes.installed();
+        let wanted: Vec<RuntimeFacts> = match asked {
+            None => found,
+            Some(runtime) => {
+                let facts = found.iter().find(|facts| facts.runtime == runtime);
+                vec![*facts.ok_or_else(|| {
+                    boxed(AppError::RuntimeNotInstalled {
+                        runtime: runtime.name().to_owned(),
+                    })
+                })?]
+            }
+        };
+        if wanted.is_empty() {
+            return Err(boxed(choose(&[]).expect_err("no runtime is no choice")));
+        }
+        let claim = self.owners.claim().map_err(boxed)?;
+        let mut report = CheckReport {
+            runtimes: Vec::new(),
+            cleared: 0,
+        };
+        for facts in wanted {
+            let tried = match choose(&[facts]) {
+                Err(refused) => Tried::Refused(refused),
+                Ok(runtime) => {
+                    let runtime = self.runtimes.open(runtime);
+                    report.cleared += leftovers::clear(&*runtime, &*self.owners).map_err(boxed)?;
+                    self.try_wall(&*runtime, &claim.id)?
+                }
+            };
+            report.runtimes.push(RuntimeCheck {
+                runtime: facts.runtime,
+                tried,
+            });
+        }
+        Ok(report)
+    }
+
+    /// The wall of one runtime, tried from a box made from the newest image of ctxloom's.
+    fn try_wall(&self, runtime: &dyn ContainerRuntime, owner: &str) -> Result<Tried, Failure> {
+        let Some(image) = newest_image(runtime)? else {
+            return Ok(Tried::NoImage);
+        };
+        let make = |name: String, walled: bool| NetworkMake {
+            name,
+            labels: vec![(LABEL_OWNER.to_owned(), owner.to_owned())],
+            walled,
+        };
+        let (walled, open) = (
+            make(format!("ctxloom-next-{owner}"), true),
+            make(format!("ctxloom-next-{owner}-open"), false),
+        );
+        // What is made is removed again, whatever came of the rest: a network that was made is on the list before the next is.
+        let mut made: Vec<(String, container_ports::NetworkFacts)> = Vec::new();
+        let tried = (|| {
+            for network in [&walled, &open] {
+                let facts = runtime.make_network(network).map_err(boxed)?;
+                made.push((network.name.clone(), facts));
+            }
+            self.attempts_in(runtime, &image, owner, &made)
+        })();
+        let mut removed = Ok(());
+        for (name, _) in &made {
+            let gone = runtime.remove(&Labelled {
+                kind: Kind::Network,
+                id: name.clone(),
+                name: name.clone(),
+                owner: owner.to_owned(),
+            });
+            removed = removed.and(gone.map_err(boxed));
+        }
+        let tried = tried?;
+        removed?;
+        Ok(tried)
+    }
+
+    /// The three runs: with the wall, without it on the default network (where the machine's addresses and its name are reached), and
+    /// on a network that leads nowhere and keeps the runtime's own address (where that is reached). What the last two reached is what
+    /// the first is judged by.
+    fn attempts_in(
+        &self,
+        runtime: &dyn ContainerRuntime,
+        image: &ImageFacts,
+        owner: &str,
+        networks: &[(String, container_ports::NetworkFacts)],
+    ) -> Result<Tried, Failure> {
+        let beacon = self.beacons.start().map_err(boxed)?;
+        let default = runtime.default_network().map_err(boxed)?;
+        // The machine's addresses are read once the networks are there: a runtime's bridge is an address of the machine too.
+        let machine = self.addresses.ipv4().map_err(boxed)?;
+        let (walled, open) = (&networks[0], &networks[1]);
+        let runtimes: Vec<_> = [walled.1.gateway, open.1.gateway, default.gateway]
+            .into_iter()
+            .flatten()
+            .collect();
+        let attempts = wall::attempts(&machine, &runtimes, walled.1.gateway, runtime.host_name());
+        let within =
+            BOX_START + Duration::from_secs(attempts.len() as u64 * u64::from(EACH_WITHIN_S) + 1);
+        let run =
+            |name: &str, network: BoxNetwork, own: Option<std::net::Ipv4Addr>, prefix: &str| {
+                runtime
+                    .run_box(&BoxRun {
+                        name: format!("ctxloom-next-{owner}-{name}"),
+                        image: image.id.clone(),
+                        network,
+                        host_name: true,
+                        command: wall::command(
+                            prefix,
+                            &wall::with_own(&attempts, own),
+                            beacon.port(),
+                            EACH_WITHIN_S,
+                        ),
+                        labels: vec![(LABEL_OWNER.to_owned(), owner.to_owned())],
+                        wait: within,
+                    })
+                    .map_err(boxed)
+            };
+        // What the service heard is the proof of what got through: nothing that a box says is.
+        run(
+            "wall",
+            BoxNetwork::Closed(walled.0.clone()),
+            walled.1.gateway,
+            "w",
+        )?;
+        run("open", BoxNetwork::Default, default.gateway, "o")?;
+        run(
+            "hole",
+            BoxNetwork::Closed(open.0.clone()),
+            open.1.gateway,
+            "g",
+        )?;
+        let heard = beacon.heard();
+        let with_wall = indices(&heard, "w");
+        let without_wall: BTreeSet<usize> = indices(&heard, "o")
+            .union(&indices(&heard, "g"))
+            .copied()
+            .collect();
+        Ok(Tried::Verdict {
+            verdict: wall::judge(&attempts, &with_wall, &without_wall),
+            attempts: attempts.len(),
+        })
+    }
+}
+
+/// The newest image that ctxloom-next built for an agent.
+fn newest_image(runtime: &dyn ContainerRuntime) -> Result<Option<ImageFacts>, Failure> {
+    let mut images = runtime.images_labelled(LABEL_IMAGE).map_err(boxed)?;
+    images.sort_by(|a, b| a.created.cmp(&b.created));
+    Ok(images.pop())
+}
+
+/// The numbers of the attempts whose words, `prefix` and a number, were heard.
+fn indices(heard: &BTreeSet<String>, prefix: &str) -> BTreeSet<usize> {
+    heard
+        .iter()
+        .filter_map(|word| word.strip_prefix(prefix)?.parse().ok())
+        .collect()
+}
+
+#[cfg(test)]
+#[path = "check.test.rs"]
+mod tests;

@@ -1,0 +1,65 @@
+//! `container build` and `container check`.
+//!
+//! **build**: the image for an agent's program, from the project's dev container (a Dockerfile, or the name of an image) when the
+//! person trusts the project, else from the image that ctxloom brings; the program is laid on top of it. What the dev container asks
+//! of the runtime, or would run, is not taken, and said. The program is tried in a closed box, and its version said. What a start
+//! uses is the image's id.
+//!
+//! **check**: a closed network and a box on it try what the wall must stop, against a service of the check's own on every address of
+//! the machine; the same attempts are made once without the wall, where they must succeed, or the check proves nothing.
+//!
+//! Both clear first what an earlier command left that carries ctxloom's label and has no living owner, and nothing else.
+
+mod build;
+mod check;
+mod error;
+mod leftovers;
+
+use std::sync::Arc;
+
+use container_ports::{
+    Beacons, ContainerRuntime, MachineAddresses, Owners, ProjectFiles, Runtime, RuntimeFacts,
+    Runtimes,
+};
+use container_rules::choose;
+
+pub use build::{BaseSource, BuildReport, BuildRequest, BuiltImage, ImageProgram};
+pub use check::{CheckReport, RuntimeCheck, Tried};
+pub use container_rules::wall::{Attempt, Verdict};
+pub use error::{boxed, diagnostic_samples, AppError, Failure, EN_US};
+
+/// The commands, over the ports that they need.
+pub struct Containers {
+    pub runtimes: Arc<dyn Runtimes>,
+    pub owners: Arc<dyn Owners>,
+    pub project: Arc<dyn ProjectFiles>,
+    pub addresses: Arc<dyn MachineAddresses>,
+    pub beacons: Arc<dyn Beacons>,
+}
+
+impl Containers {
+    /// The runtime that `asked` names, else the one that makes containers by the rules; a refusal says why.
+    pub(crate) fn pick(
+        &self,
+        asked: Option<Runtime>,
+    ) -> Result<Arc<dyn ContainerRuntime>, Failure> {
+        let found = self.runtimes.installed();
+        let usable: Vec<RuntimeFacts> = match asked {
+            Some(runtime) => {
+                let facts = found
+                    .iter()
+                    .find(|facts| facts.runtime == runtime)
+                    .copied()
+                    .ok_or_else(|| {
+                        boxed(AppError::RuntimeNotInstalled {
+                            runtime: runtime.name().to_owned(),
+                        })
+                    })?;
+                vec![facts]
+            }
+            None => found,
+        };
+        let chosen = choose(&usable).map_err(boxed)?;
+        Ok(self.runtimes.open(chosen))
+    }
+}

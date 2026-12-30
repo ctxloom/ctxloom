@@ -1,0 +1,108 @@
+//! What ctxloom-next asks of the outside to build an image and to try the wall: the container runtimes on the machine (podman and
+//! docker, both without administrator's rights), the project's own files, the machine's addresses, a service of the check's own, and
+//! the owners of what is made. As small as those two commands need; what the proxy and the start need is added when they are built.
+//!
+//! Everything a command makes in a runtime carries ctxloom's label with its owner ([`LABEL_OWNER`]), so that the next command finds
+//! what a killed one left (an owner that is gone) and nothing else.
+
+mod error;
+#[cfg(feature = "test-support")]
+pub mod fakes;
+mod types;
+
+use std::collections::BTreeSet;
+use std::net::Ipv4Addr;
+use std::sync::Arc;
+
+pub use container_rules::{Runtime, RuntimeFacts};
+pub use error::{diagnostic_samples, RuntimeError, EN_US};
+pub use types::{
+    BoxNetwork, BoxOutcome, BoxRun, BuildContext, Claim, Containerfile, DevcontainerFile,
+    ImageBuild, ImageFacts, Kind, Labelled, NetworkFacts, NetworkMake, LABEL_IMAGE, LABEL_OWNER,
+    LABEL_PROGRAM, LABEL_VERSION,
+};
+
+/// The runtimes that are installed on the machine.
+pub trait Runtimes: Send + Sync {
+    /// Each runtime that is installed, with what is known of it: whether it answers and whether it runs without administrator's rights.
+    fn installed(&self) -> Vec<RuntimeFacts>;
+    /// The runtime, to be driven.
+    fn open(&self, runtime: Runtime) -> Arc<dyn ContainerRuntime>;
+}
+
+/// One container runtime. Every box it makes keeps the wall of ISO-WALL-001 but for the network that the request names: no right of an
+/// administrator, nothing of the person's mounted, an empty environment, IPv6 off.
+pub trait ContainerRuntime: Send + Sync {
+    fn runtime(&self) -> Runtime;
+
+    /// The name by which a box of this runtime reaches the machine, for the attempt at it.
+    fn host_name(&self) -> &'static str;
+
+    /// Builds an image, telling `log` each line the runtime said; its facts.
+    fn build(
+        &self,
+        build: &ImageBuild,
+        log: &mut dyn FnMut(&str),
+    ) -> Result<ImageFacts, RuntimeError>;
+
+    /// The image that `reference` (a tag or an id) names, if it is there.
+    fn image(&self, reference: &str) -> Result<Option<ImageFacts>, RuntimeError>;
+
+    /// The images that carry the label `label`, whatever its value.
+    fn images_labelled(&self, label: &str) -> Result<Vec<ImageFacts>, RuntimeError>;
+
+    /// Removes the image `reference` names, only its names and what nothing else uses.
+    fn remove_image(&self, reference: &str) -> Result<(), RuntimeError>;
+
+    /// Makes a box, runs its command to its end (ended after `run.wait`), takes what it said, and removes it, whatever came of it.
+    fn run_box(&self, run: &BoxRun) -> Result<BoxOutcome, RuntimeError>;
+
+    /// A closed network: one that leads nowhere, without an address of the runtime's own on it.
+    fn make_network(&self, make: &NetworkMake) -> Result<NetworkFacts, RuntimeError>;
+
+    /// The network that a box without a network of its own is on: the runtime's default.
+    fn default_network(&self) -> Result<NetworkFacts, RuntimeError>;
+
+    /// The containers and networks that carry the label `label`, whatever its value.
+    fn labelled(&self, label: &str) -> Result<Vec<Labelled>, RuntimeError>;
+
+    /// Removes a container (running or not) or a network that [`ContainerRuntime::labelled`] named.
+    fn remove(&self, thing: &Labelled) -> Result<(), RuntimeError>;
+}
+
+/// Who owns what a command makes: the command itself, until it ends or is killed.
+pub trait Owners: Send + Sync {
+    /// A new owner, living until the claim is dropped or the process ends.
+    fn claim(&self) -> Result<Claim, RuntimeError>;
+    /// Whether the owner `owner` is gone: it was claimed by a process that ended. An owner that is not known is gone.
+    fn is_gone(&self, owner: &str) -> bool;
+}
+
+/// The project that the command is run in.
+pub trait ProjectFiles: Send + Sync {
+    /// The project's dev container file, where the dev container specification puts it; none when it has none.
+    fn devcontainer(&self) -> Result<Option<DevcontainerFile>, RuntimeError>;
+    /// Whether the person has trusted the project (`ctxloom-next project trust`).
+    fn trusted(&self) -> bool;
+    /// The project's folder, where an image's Dockerfile and context lie.
+    fn folder(&self) -> std::path::PathBuf;
+}
+
+/// The machine's own addresses.
+pub trait MachineAddresses: Send + Sync {
+    /// Every IPv4 address of the machine's network cards but the loopback's.
+    fn ipv4(&self) -> Result<Vec<Ipv4Addr>, RuntimeError>;
+}
+
+/// A service of the check's own, on every address of the machine, which says what was said to it.
+pub trait Beacons: Send + Sync {
+    fn start(&self) -> Result<Box<dyn Beacon>, RuntimeError>;
+}
+
+/// A running service. It is ended when it is dropped.
+pub trait Beacon: Send {
+    /// The port it listens on.
+    fn port(&self) -> u16;
+    /// Each word that a connection brought, one for each connection made.
+    fn heard(&self) -> BTreeSet<String>;
+}

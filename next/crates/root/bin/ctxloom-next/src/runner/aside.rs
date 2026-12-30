@@ -2,7 +2,7 @@
 //! are (a move changes no byte of them), under a name that no earlier one has, and their place is told. Nothing is deleted. Only the
 //! person's command makes it: no tool of the agent's door does, and the daemon is not asked.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use file_system::Fs;

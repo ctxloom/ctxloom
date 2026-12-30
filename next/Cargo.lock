@@ -1161,6 +1161,7 @@ dependencies = [
  "words",
  "words-v2",
  "worker",
+ "worker-app",
  "worker-bus",
  "worker-cli",
  "worker-config",

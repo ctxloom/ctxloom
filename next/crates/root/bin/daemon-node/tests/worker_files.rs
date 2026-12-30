@@ -425,6 +425,7 @@ async fn a_child_that_needs_a_worktree_has_it_made_and_is_set_up() {
 /// The daemon ends while the worktree is made and not yet recorded (the moment is held there), and is started again on the same file: what
 /// it recorded and had not handled is handled, the reactor asks again, finds the tree it made, and the worker has one worktree and one record
 /// of it.
+#[allow(clippy::too_many_lines, reason = "one flow, told step by step")]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_daemon_that_ends_between_making_a_worktree_and_recording_it_finds_it_when_it_is_back() {
     let world = world("files-killed");
@@ -537,6 +538,7 @@ async fn a_daemon_that_ends_between_making_a_worktree_and_recording_it_finds_it_
 
 /// A record that cannot be moved is told with its reason, as a fact, and does not stop the worker's stream; the person asks again, and it
 /// is moved.
+#[allow(clippy::too_many_lines, reason = "one flow, told step by step")]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_record_that_cannot_be_moved_is_told_with_its_reason_and_the_person_can_ask_again() {
     use worker_ports::{CallId, RunnerLock as _, WorkerCall};

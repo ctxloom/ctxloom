@@ -4,7 +4,7 @@ use angzarr_embedded::v1::{CommandBook, EventMeta, EventRef};
 use angzarr_embedded::Refused;
 use session::domain::{SessionIsOver, TakeMessage, TooMuchWaiting};
 use words_v2::domain::{Message, Urgency};
-use worker_v2::domain::{Caller, CloseWorker, OpenWorker, SendToWorker};
+use worker_v2::domain::{Caller, CloseWorker, SendToWorker};
 
 use crate::default_family::DefaultFamily;
 use crate::default_to_session::DefaultToSession;

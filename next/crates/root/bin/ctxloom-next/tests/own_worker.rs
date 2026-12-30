@@ -208,3 +208,235 @@ fn a_run_whose_start_is_refused_leaves_the_worker_in_the_list_resting_and_says_w
         "no agent was started"
     );
 }
+
+/// The guidance that the stand-in was given by its system prompt, one text for each of its starts, in order.
+fn guidance_of(world: &World) -> Vec<String> {
+    world
+        .agent(PLACE)
+        .events_of("guidance")
+        .iter()
+        .map(|e| e["text"].as_str().unwrap_or_default().to_owned())
+        .collect()
+}
+
+#[test]
+fn the_whole_guidance_of_the_role_is_in_the_system_prompt_at_the_first_start_and_at_every_resume_and_none_twice(
+) {
+    let mut world = world();
+    world.role("developer").guidance = vec!["Always say what you ran.".to_owned()];
+    world.d.write_files();
+    let mut terminal = world
+        .d
+        .terminal(&["run".into(), "developer".into()])
+        .expect("a terminal");
+    world
+        .wait_event(PLACE, "ready", 1)
+        .expect("the agent is up");
+    let first = agent_pid(&world, PLACE);
+    terminal.hang_up();
+    assert!(world
+        .d
+        .wait_gone(first, next_acceptance::agent_handle::deadline()));
+    let second = world
+        .d
+        .terminal(&["worker".into(), "resume".into(), WORKER.into()])
+        .expect("a terminal");
+    world
+        .wait_event(PLACE, "ready", 2)
+        .unwrap_or_else(|e| panic!("{e:?}; the resume showed: {}", second.screen()));
+    let given = guidance_of(&world);
+    assert_eq!(given.len(), 2, "the system prompt of each start: {given:?}");
+    for text in &given {
+        assert_eq!(
+            text.matches("Always say what you ran.").count(),
+            1,
+            "each start has the guidance once and whole: {text:?}"
+        );
+    }
+    // Nothing was handed to the agent as a message: the guidance is in the system prompt alone.
+    assert!(
+        !world
+            .agent(PLACE)
+            .events_of("received")
+            .iter()
+            .any(|e| e["text"]
+                .as_str()
+                .is_some_and(|t| t.contains("Always say what you ran."))),
+        "the guidance came as a message too"
+    );
+}
+
+#[test]
+fn a_clear_that_she_types_keeps_the_system_prompt_and_nothing_is_given_again() {
+    let mut world = world();
+    world.role("developer").guidance = vec!["Always say what you ran.".to_owned()];
+    world.d.write_files();
+    let mut terminal = world
+        .d
+        .terminal(&["run".into(), "developer".into()])
+        .expect("a terminal");
+    world
+        .wait_event(PLACE, "ready", 1)
+        .expect("the agent is up");
+    terminal.type_line("/clear").expect("typed");
+    world
+        .wait_event(PLACE, "cleared", 1)
+        .expect("the program cleared its conversation");
+    assert_eq!(
+        world.agent(PLACE).events_of("start").len(),
+        1,
+        "a typed clear is the same process"
+    );
+    assert_eq!(
+        guidance_of(&world).len(),
+        1,
+        "the system prompt is given once"
+    );
+    assert!(
+        world.agent(PLACE).events_of("received").is_empty(),
+        "nothing is handed over after the typed clear"
+    );
+}
+
+/// A worker of hers at a terminal, its agent up and in no turn: the terminal and the agent's pid.
+fn running(world: &mut World) -> (next_acceptance::driver::Terminal, u32) {
+    let terminal = world
+        .d
+        .terminal(&["run".into(), "developer".into()])
+        .expect("a terminal");
+    world
+        .wait_event(PLACE, "ready", 1)
+        .expect("the agent is up");
+    let pid = agent_pid(world, PLACE);
+    (terminal, pid)
+}
+
+#[test]
+fn ctrl_c_is_the_programs_and_does_not_end_her_command() {
+    let mut world = world();
+    let (terminal, agent) = running(&mut world);
+    World::signal(&[terminal.child.id()], libc::SIGINT);
+    // Nothing comes of it that an event could be waited for: the one wait of this test is the harness's own, for an absence.
+    world.settle();
+    assert!(
+        world.d.is_alive(terminal.child.id()),
+        "Ctrl-C ended her command"
+    );
+    assert!(world.d.is_alive(agent), "Ctrl-C ended the program");
+}
+
+#[test]
+fn a_terminate_to_her_command_is_a_stop_with_the_code_of_the_signal_and_a_line_to_resume() {
+    let mut world = world();
+    let (terminal, agent) = running(&mut world);
+    World::signal(&[terminal.child.id()], libc::SIGTERM);
+    assert!(world.d.wait_gone(
+        terminal.child.id(),
+        next_acceptance::agent_handle::deadline()
+    ));
+    assert!(world
+        .d
+        .wait_gone(agent, next_acceptance::agent_handle::deadline()));
+    let ran = terminal.peek().expect("it ended");
+    assert_eq!(ran.code, Some(128 + libc::SIGTERM), "{}", ran.said());
+    assert!(
+        ran.said()
+            .contains("ctxloom worker resume amber-quiet-heron"),
+        "{}",
+        ran.said()
+    );
+}
+
+#[test]
+fn a_second_terminal_is_refused_at_once_saying_that_the_worker_is_in_use() {
+    let mut world = world();
+    let (_first, _agent) = running(&mut world);
+    let second = world
+        .d
+        .terminal(&["worker".into(), "resume".into(), WORKER.into()])
+        .expect("a terminal");
+    assert!(world
+        .d
+        .wait_gone(second.child.id(), next_acceptance::agent_handle::deadline()));
+    let ran = second.peek().expect("it ended");
+    assert_eq!(ran.code, Some(1), "{}", ran.said());
+    assert!(ran.said().contains("in use"), "{}", ran.said());
+    assert_eq!(
+        world.agent(PLACE).events_of("start").len(),
+        1,
+        "no second agent"
+    );
+}
+
+#[test]
+fn an_agent_that_is_killed_leaves_a_worker_that_rests_and_that_she_resumes() {
+    let mut world = world();
+    let (terminal, agent) = running(&mut world);
+    World::signal(&[agent], libc::SIGKILL);
+    assert!(world.d.wait_gone(
+        terminal.child.id(),
+        next_acceptance::agent_handle::deadline()
+    ));
+    let ran = terminal.peek().expect("it ended");
+    assert_eq!(ran.code, Some(128 + libc::SIGKILL), "{}", ran.said());
+    assert!(ran.said().contains("worker resume"), "{}", ran.said());
+    let second = world
+        .d
+        .terminal(&["worker".into(), "resume".into(), WORKER.into()])
+        .expect("a terminal");
+    world
+        .wait_event(PLACE, "ready", 2)
+        .unwrap_or_else(|e| panic!("{e:?}; the resume showed: {}", second.screen()));
+}
+
+#[test]
+fn a_killed_command_leaves_no_agent_behind_and_the_worker_rests() {
+    let mut world = world();
+    let (terminal, agent) = running(&mut world);
+    World::signal(&[terminal.child.id()], libc::SIGKILL);
+    assert!(
+        world
+            .d
+            .wait_gone(agent, next_acceptance::agent_handle::deadline()),
+        "the daemon's settler did not end the agent of a command that was killed"
+    );
+    let second = world
+        .d
+        .terminal(&["worker".into(), "resume".into(), WORKER.into()])
+        .expect("a terminal");
+    world
+        .wait_event(PLACE, "ready", 2)
+        .unwrap_or_else(|e| panic!("{e:?}; the resume showed: {}", second.screen()));
+}
+
+#[test]
+fn a_resume_whose_directory_is_gone_is_refused_and_names_it() {
+    let mut world = world();
+    world.d.ensure_project();
+    let (work, elsewhere) = (world.d.project.join("work"), world.d.project.join("else"));
+    std::fs::create_dir_all(&work).expect("made");
+    std::fs::create_dir_all(&elsewhere).expect("made");
+    world.d.works_in = Some(work.clone());
+    let (mut terminal, agent) = running(&mut world);
+    terminal.hang_up();
+    assert!(world
+        .d
+        .wait_gone(agent, next_acceptance::agent_handle::deadline()));
+    std::fs::remove_dir_all(&work).expect("removed");
+    // She resumes from another directory: the worker works in its own, and that is gone.
+    world.d.works_in = Some(elsewhere);
+    let resume = world
+        .d
+        .terminal(&["worker".into(), "resume".into(), WORKER.into()])
+        .expect("a terminal");
+    assert!(world
+        .d
+        .wait_gone(resume.child.id(), next_acceptance::agent_handle::deadline()));
+    let ran = resume.peek().expect("it ended");
+    assert_eq!(ran.code, Some(1), "{}", ran.said());
+    assert!(
+        ran.said().contains(&work.display().to_string()),
+        "{}",
+        ran.said()
+    );
+}

@@ -737,6 +737,10 @@ fn worker_refusal(refused: workers::Refused, role: &str, zone: &dyn Zone) -> Cli
         "no-such-worker" => CliError::NoSuchWorker {
             worker: refused.worker,
         },
+        "directory-gone" => CliError::DirectoryGone {
+            worker: refused.worker,
+            directory: refused.names.first().cloned().unwrap_or_default(),
+        },
         "is-closed" => CliError::IsClosed {
             worker: refused.worker,
         },

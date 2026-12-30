@@ -35,6 +35,10 @@ const LIMIT: Duration = Duration::from_secs(30);
 /// How long a worker that is stopped has to take it. [inferred] The setting `stop.wait` has ten seconds; the door reads no setting.
 const STOP_WITHIN: Duration = Duration::from_secs(10);
 
+/// How long a start waits for a run before it whose runner still lives, before it says that the worker is in use: a runner whose agent
+/// has just gone is being ended. `[inferred]` The page says "at once"; a second terminal is told after this.
+const IN_USE_GRACE: Duration = Duration::from_secs(3);
+
 /// How long a start waits for a run before it whose runner is gone, before it says that the worker is in use.
 const IN_USE_WITHIN: Duration = Duration::from_secs(20);
 
@@ -48,6 +52,7 @@ pub(crate) struct Keeper {
     pub(crate) keys: Arc<RunDoorKeys>,
     pub(crate) names: Arc<dyn WorkerNames>,
     pub(crate) runners: Arc<dyn session_app::Runners>,
+    pub(crate) fs: Arc<dyn file_system::Fs>,
 }
 
 fn root(name: &str) -> WorkerRoot {
@@ -696,11 +701,37 @@ impl Keeper {
         may_miss: bool,
         mut recorded: Vec<String>,
     ) -> Result<WorkerDone, WorkerFailure> {
+        // She works in the directory that the worker has, wherever she resumes from: if that is gone, nothing is started and the refusal
+        // names it.
+        if let Some(own) = self
+            .views
+            .workers()
+            .await
+            .map_err(unavailable)?
+            .into_iter()
+            .find(|w| w.name == worker && !w.directory.is_empty())
+        {
+            if !self
+                .fs
+                .exists(std::path::Path::new(&own.directory))
+                .unwrap_or(true)
+            {
+                return Err(refusal(
+                    "directory-gone",
+                    "make the directory again and resume it",
+                    worker,
+                    vec![own.directory],
+                ));
+            }
+        }
         let mut notes = Vec::new();
         let mut before = 0;
         // A session that has a run that lives is in use. A run whose runner is gone (the lock is free) is being settled: the start waits for
         // that, a little while, and says so; a runner that holds its lock is a worker that is in use, and is told so at once.
         let patient = tokio::time::Instant::now() + IN_USE_WITHIN;
+        // A runner that lives while its run's agent has just gone (a terminal that was closed, a stop) is being ended: it is not told "in
+        // use" before it has had a moment to be over.
+        let grace = tokio::time::Instant::now() + IN_USE_GRACE;
         let mut changed = self.views.watch();
         loop {
             let n = self.present_session(worker).await?;
@@ -711,7 +742,8 @@ impl Keeper {
             let events = self.session_events(&session).await?;
             let state = DefaultSession::folded(events.iter().map(|(e, _)| e.clone()));
             let gone = self.runners.lock_is_free(&session);
-            if state.in_use() && (!gone || tokio::time::Instant::now() >= patient) {
+            let until = if gone { patient } else { grace };
+            if state.in_use() && tokio::time::Instant::now() >= until {
                 let since = events
                     .iter()
                     .rev()

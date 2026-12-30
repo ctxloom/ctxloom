@@ -159,6 +159,7 @@ pub struct NewCore {
     clock: Arc<dyn worker_ports::Clock>,
     names: Arc<dyn daemon_app::ports::WorkerNames>,
     runners: Arc<dyn Runners>,
+    fs: Arc<dyn Fs>,
 }
 
 /// The session of a one-off request is named by its call, and its one run by the session's name [inferred]. A dot in the call is
@@ -315,6 +316,7 @@ impl NewCore {
             clock: settings.clock,
             names: Arc::new(daemon_app::ports::OwnNames),
             runners,
+            fs: settings.fs,
         })
     }
 
@@ -334,6 +336,7 @@ impl NewCore {
             keys: Arc::clone(&self.keys),
             names: Arc::clone(&self.names),
             runners: Arc::clone(&self.runners),
+            fs: Arc::clone(&self.fs),
         })
     }
 

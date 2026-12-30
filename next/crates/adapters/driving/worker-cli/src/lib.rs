@@ -92,6 +92,10 @@ pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
         Box::new(CliError::NotRunning {
             worker: s("brisk-copper-moth"),
         }),
+        Box::new(CliError::DirectoryGone {
+            worker: s("brisk-copper-moth"),
+            directory: s("/work/own"),
+        }),
         Box::new(CliError::IsClosed {
             worker: s("brisk-copper-moth"),
         }),

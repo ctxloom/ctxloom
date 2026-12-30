@@ -15,6 +15,7 @@ worker-cli-entry-ended = the entry { $entry } ended at { $since }: { $how }. Not
 worker-cli-not-an-option = the answers to { $entry } are: { $options }. Write one of them as it is; "ctxloom inbox show { $entry }" has them.
 worker-cli-wrong-kind = "{ $entry }" is not an entry that this command fits. The commands fit { $kinds }.
 worker-cli-role-invalid = the role { $role } cannot be read: the file { $file } has a fault at { $key } ({ $problem }); it may be { $allowed }. Mend the file and try again.
+worker-cli-directory-gone = { $worker } works in { $directory }, which is gone, so it is not started. Make the directory again and resume it, or close the worker with "ctxloom worker close { $worker }".
 worker-cli-not-running = { $worker } has no run to stop. Start it again with "ctxloom worker resume { $worker }" or write to it with "ctxloom worker send".
 worker-cli-not-clearable = { $worker } is a worker that you type into: clear it by typing the clear of its program in its terminal. ctxloom clears the workers of agents.
 worker-cli-is-closed = { $worker } was closed and is gone for good: it is not started, written to, stopped or closed again. Start a new worker with "ctxloom run".

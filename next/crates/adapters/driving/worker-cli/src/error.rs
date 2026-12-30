@@ -69,6 +69,11 @@ pub enum CliError {
     NotRunning {
         worker: String,
     },
+    /// The directory of a worker that she resumes is gone: it works in its own, and the start is refused.
+    DirectoryGone {
+        worker: String,
+        directory: String,
+    },
     IsClosed {
         worker: String,
     },
@@ -222,6 +227,7 @@ impl Diagnostic for CliError {
             Self::RoleInvalid { .. } => code!("role-invalid"),
             Self::NotAnOption { .. } => code!("not-an-option"),
             Self::NotRunning { .. } => code!("not-running"),
+            Self::DirectoryGone { .. } => code!("directory-gone"),
             Self::IsClosed { .. } => code!("is-closed"),
             Self::HasOpenChildren { .. } => code!("has-open-children"),
             Self::NotClearable { .. } => code!("not-clearable"),
@@ -287,6 +293,9 @@ impl Diagnostic for CliError {
             | Self::NotClearable { worker }
             | Self::StopNotOver { worker } => {
                 vec![s("worker", worker)]
+            }
+            Self::DirectoryGone { worker, directory } => {
+                vec![s("worker", worker), s("directory", directory)]
             }
             Self::HasOpenChildren { worker, children } => {
                 vec![s("worker", worker), s("children", children)]

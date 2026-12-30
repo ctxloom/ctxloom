@@ -368,3 +368,59 @@ async fn a_message_of_the_person_wakes_a_child_that_has_no_worktree() {
     );
     core.shutdown(Duration::ZERO).await;
 }
+
+/// A reading of roles that the test turns off: the role was there when the worker was opened, and is gone when the call is repeated.
+struct Goes(std::sync::atomic::AtomicBool);
+
+impl session_app::Making for Goes {
+    fn admit(
+        &self,
+        wanted: &session::domain::StartWanted,
+    ) -> Result<session_app::Admission, session_app::Refused> {
+        if self.0.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err(session_app::Refused::Role {
+                detail: "no-such-role".into(),
+                roles: vec!["developer".into()],
+            });
+        }
+        Fake(true).admit(wanted)
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_call_that_is_repeated_after_the_role_is_gone_gets_the_answer_it_got() {
+    let dir = TestDir::new("worker-door-repeat");
+    let goes = Arc::new(Goes(std::sync::atomic::AtomicBool::new(false)));
+    let next = std::sync::atomic::AtomicU8::new(1);
+    let core = NewCore::start(NewCoreSettings {
+        file: dir.path().join("sessions.db"),
+        doors: dir.path().join("session-doors"),
+        fs: fs(),
+        entropy: Arc::new(move || Ok([next.fetch_add(1, std::sync::atomic::Ordering::SeqCst); 32])),
+        making: goes.clone(),
+        clock: Arc::new(worker_test_support::SharedClock::open(dir.path()).expect("a clock")),
+        moments: Arc::new(worker_test_support::TestMoments::open(dir.path()).expect("moments")),
+        files: Arc::new(worker_app::NoFiles),
+        held_retry: Backoff {
+            initial: SignedDuration::from_millis(50),
+            multiplier: 1.6,
+            max: SignedDuration::from_millis(200),
+            jitter: 0.0,
+        },
+    })
+    .await
+    .expect("the new core");
+    let keeper = core.worker_keeper();
+    let first = keeper
+        .call(CallId::from("call-1"), open())
+        .await
+        .expect("opened");
+    goes.0.store(true, std::sync::atomic::Ordering::SeqCst);
+    let again = keeper.call(CallId::from("call-1"), open()).await;
+    assert_eq!(
+        again,
+        Ok(first),
+        "a call that is known is answered from the worker, before the role is judged"
+    );
+    core.shutdown(Duration::ZERO).await;
+}

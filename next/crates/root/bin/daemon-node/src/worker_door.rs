@@ -296,6 +296,20 @@ impl Keeper {
         }
     }
 
+    /// Whether a worker of this name has events.
+    async fn has_stream(&self, name: &str) -> bool {
+        let cover = angzarr_embedded::v1::Cover {
+            aggregate: "worker".to_owned(),
+            root: Some(Uuid::from_bytes(worker_rules::worker_root(name))),
+            edition: None,
+        };
+        self.app
+            .events(&cover)
+            .await
+            .map(|pages| !pages.is_empty())
+            .unwrap_or(false)
+    }
+
     async fn open(
         &self,
         call: &CallId,
@@ -304,7 +318,7 @@ impl Keeper {
         directory: &str,
         may_miss: bool,
     ) -> Result<WorkerDone, WorkerFailure> {
-        self.role_exists(role, directory, "").await?;
+        let mut judged = false;
         for attempt in 0..NAMES {
             let input = if attempt == 0 {
                 call.as_str().to_owned()
@@ -318,6 +332,12 @@ impl Keeper {
                 |_| false,
             )
             .map_err(unavailable)?;
+            // A name that has a stream may be this call's own, opened before: the command is sent, and the worker answers (a repeat is
+            // the same answer). The role is judged only for a name that is new, once.
+            if !judged && !self.has_stream(&name).await {
+                self.role_exists(role, directory, &name).await?;
+                judged = true;
+            }
             let answer = self
                 .client()
                 .open_worker(root(&name))

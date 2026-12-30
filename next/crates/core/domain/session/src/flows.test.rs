@@ -1231,6 +1231,18 @@ struct Stage {
     msgs: Vec<Msg>,
     /// The daemon is away for these seconds: what the runners tell it waits, and is told when they are over.
     away: i64,
+    /// What must hold when the stage is played to rest, in every order.
+    holds: Option<fn(&World, &str)>,
+}
+
+impl Stage {
+    /// What holds after this stage, before the next one begins.
+    fn then(self, holds: fn(&World, &str)) -> Self {
+        Self {
+            holds: Some(holds),
+            ..self
+        }
+    }
 }
 
 fn stage(msgs: Vec<Msg>) -> Stage {
@@ -1238,6 +1250,7 @@ fn stage(msgs: Vec<Msg>) -> Stage {
         after: 0,
         msgs,
         away: 0,
+        holds: None,
     }
 }
 
@@ -1246,6 +1259,7 @@ fn late(after: i64, msgs: Vec<Msg>) -> Stage {
         after,
         msgs,
         away: 0,
+        holds: None,
     }
 }
 
@@ -1255,27 +1269,14 @@ fn away(seconds: i64, msgs: Vec<Msg>) -> Stage {
         after: 0,
         msgs,
         away: seconds,
+        holds: None,
     }
 }
 
 impl Scenario {
     /// In the order of the page, then by the walks.
     fn play(&self, walks: u64) {
-        let mut page = Net::new();
-        for st in &self.stages {
-            page.stage(st, |net| net.settle());
-        }
-        (self.check)(
-            &page.world,
-            &format!("{}: the order of the page", self.name),
-        );
-        for seed in 0..walks {
-            let mut net = Net::new();
-            for st in &self.stages {
-                net.stage(st, |n| n.walk(seed.wrapping_add(17)));
-            }
-            (self.check)(&net.world, &format!("{}: walk {seed}", self.name));
-        }
+        self.play_in(|_| {}, walks);
     }
 }
 
@@ -1916,19 +1917,24 @@ impl Scenario {
             net
         };
         let mut page = start();
-        for st in &self.stages {
+        let tag = format!("{}: the order of the page", self.name);
+        for (i, st) in self.stages.iter().enumerate() {
             page.stage(st, |net| net.settle());
+            if let Some(holds) = st.holds {
+                holds(&page.world, &format!("{tag}, after stage {i}"));
+            }
         }
-        (self.check)(
-            &page.world,
-            &format!("{}: the order of the page", self.name),
-        );
+        (self.check)(&page.world, &tag);
         for seed in 0..walks {
             let mut net = start();
-            for st in &self.stages {
+            let tag = format!("{}: walk {seed}", self.name);
+            for (i, st) in self.stages.iter().enumerate() {
                 net.stage(st, |n| n.walk(seed.wrapping_add(17)));
+                if let Some(holds) = st.holds {
+                    holds(&net.world, &format!("{tag}, after stage {i}"));
+                }
             }
-            (self.check)(&net.world, &format!("{}: walk {seed}", self.name));
+            (self.check)(&net.world, &tag);
         }
     }
 
@@ -3173,6 +3179,357 @@ fn a_settling_runner_that_hangs_is_ended_when_its_time_is_over_and_the_run_is_gi
             late(100, vec![]),
         ]),
         check: hanging_runners_are_ended,
+    }
+    .play(WALKS);
+}
+
+// ======== A person's own worker
+
+/// `ctxloom run ROLE`: a worker that the person types into. Its session rests until she resumes it.
+fn open_own() -> Msg {
+    person(|d, now| {
+        d.open(
+            &w::OpenWorker {
+                name: NAME.into(),
+                kind: x::Kind::Own,
+                role: "me".into(),
+                orchestrator: String::new(),
+                orchestrator_in_container: false,
+                project: "/work".into(),
+                title: String::new(),
+                message: message("none", PERSON),
+                has_message: false,
+                directory: "/work/own".into(),
+                commit: String::new(),
+                may_miss: false,
+                role_exists: true,
+            },
+            now,
+        )
+        .unwrap_or_default()
+    })
+}
+
+/// What she typed, at the terminal of the agent.
+fn typed(run: &str, took: &'static [&'static str], text: &'static str) -> Msg {
+    ru(&format!("program:{run}"), run, move |d| {
+        d.turn_started(&r::RecordTurnStarted {
+            took: took.iter().map(|t| (*t).to_owned()).collect(),
+            typed: text.to_owned(),
+        })
+    })
+}
+
+/// `/model`: the program tells which model she has switched to.
+fn model_switched(run: &str, model: &'static str) -> Msg {
+    once(ru(&format!("program:{run}"), run, move |d| {
+        d.model_chosen(&r::RecordModelChosen {
+            model: model.to_owned(),
+            effort: String::new(),
+        })
+    }))
+}
+
+/// She hangs up: the program ends with her terminal, in no turn.
+fn hangs_up(run: &str) -> Msg {
+    runner_ends(
+        &format!("runner:{run}"),
+        run,
+        x::Ending::Exited,
+        0,
+        String::new(),
+    )
+}
+
+impl World {
+    /// The `StartWanted` events of a session, in order.
+    fn starts(&self, n: u32) -> Vec<s::StartWanted> {
+        self.s.get(&n).map_or_else(Vec::new, |v| {
+            v.iter()
+                .filter_map(|e| match e {
+                    s::SessionEvent::StartWanted(w) => Some(w.clone()),
+                    _ => None,
+                })
+                .collect()
+        })
+    }
+}
+
+/// Nobody is at the terminal: no run lives, none is planned, and the worker is not halted. It waits for her.
+fn waits_for_her(world: &World, tag: &str) {
+    let se = world.session();
+    assert_eq!(se.phase_name(), "resting", "{tag}\n{}", dump(world));
+    assert!(se.run().is_empty(), "{tag}\n{}", dump(world));
+    assert!(
+        se.planned().is_none(),
+        "{tag}: no restart is planned for her terminal's sake"
+    );
+    assert!(
+        !world.worker().rests(),
+        "{tag}: a worker that waits for her is not given up\n{}",
+        dump(world)
+    );
+}
+
+fn not_started_yet(world: &World, tag: &str) {
+    waits_for_her(world, tag);
+    assert!(
+        world.r.is_empty(),
+        "{tag}: nothing has begun\n{}",
+        dump(world)
+    );
+    assert!(
+        world.starts(1).is_empty(),
+        "{tag}: no start was wanted\n{}",
+        dump(world)
+    );
+}
+
+fn message_is_kept(world: &World, tag: &str) {
+    not_started_yet(world, tag);
+    assert!(
+        world.session().owed().contains(&"m2".to_owned()),
+        "{tag}: the session holds it\n{}",
+        dump(world)
+    );
+}
+
+/// Her terminal life: opened, a message comes while she is away, she resumes and types, switches the model, hangs up, is away for
+/// a day, a message comes, she resumes: the conversation goes on with the model she chose, and each message is given once.
+fn own_worker_life(world: &World, tag: &str) {
+    assert_eq!(
+        world.starts(1).len(),
+        2,
+        "{tag}: one start for each resume\n{}",
+        dump(world)
+    );
+    assert_eq!(
+        world.count_w(|e| matches!(e, w::WorkerEvent::WorkerResumed(_))),
+        2,
+        "{tag}"
+    );
+    let second_start = &world.starts(1)[1];
+    assert_eq!(
+        second_start.conversation, "c1",
+        "{tag}: the conversation goes on"
+    );
+    assert_eq!(
+        second_start.setup.model, "opus",
+        "{tag}: with the model she switched to"
+    );
+    assert!(
+        !second_start.resumes_cut_turn,
+        "{tag}: no turn was cut by her hanging up"
+    );
+    let se = world.session();
+    assert_eq!(se.phase_name(), "running", "{tag}\n{}", dump(world));
+    assert_eq!(se.run(), run_name(1, 2), "{tag}\n{}", dump(world));
+    assert!(
+        se.owed().is_empty(),
+        "{tag}: what came while she was away is answered\n{}",
+        dump(world)
+    );
+    let handed: Vec<String> = world
+        .r
+        .get(&run_name(1, 2))
+        .into_iter()
+        .flatten()
+        .filter_map(|e| match e {
+            r::RunEvent::MessageHandedOver(h) => Some(h.item.id.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        handed,
+        ["m3"],
+        "{tag}: m2 was answered in the first run and is not given again\n{}",
+        dump(world)
+    );
+    assert_eq!(
+        world.session().title(),
+        "named 1",
+        "{tag}: titled from what was first said\n{}",
+        dump(world)
+    );
+}
+
+#[test]
+fn a_persons_own_worker_waits_for_her_resume_and_goes_on_with_her_conversation_and_her_model() {
+    let first = run_name(1, 1);
+    let second = run_name(1, 2);
+    Scenario {
+        name: "own worker: her terminal",
+        stages: vec![
+            stage(vec![open_own()]).then(not_started_yet),
+            stage(vec![send("m2", BOSS)]).then(message_is_kept),
+            late(3600, vec![]).then(message_is_kept),
+            stage(vec![resume_cmd()]),
+            stage(vec![
+                typed(&first, &["m2"], "fix the build"),
+                model_switched(&first, "opus"),
+            ]),
+            stage(vec![turn_ended(&first, x::TurnHow::Completed)]),
+            stage(vec![hangs_up(&first)]).then(waits_for_her),
+            late(24 * HOUR, vec![]).then(waits_for_her),
+            stage(vec![send("m3", BOSS)]).then(waits_for_her),
+            stage(vec![resume_cmd()]),
+            stage(vec![
+                turn_started(&second, &["m3"]),
+                turn_ended(&second, x::TurnHow::Completed),
+            ]),
+        ],
+        check: own_worker_life,
+    }
+    .play_in(titles_by(false, true, ModelSays::Answers("named")), WALKS);
+}
+
+/// Her agent crashes in a turn: nothing starts it again, as a child's would be; her resume goes on with the turn that was cut.
+fn own_worker_crashed(world: &World, tag: &str) {
+    assert_eq!(world.starts(1).len(), 2, "{tag}\n{}", dump(world));
+    let second_start = &world.starts(1)[1];
+    assert!(
+        second_start.resumes_cut_turn,
+        "{tag}: it goes on with the turn that was cut"
+    );
+    assert_eq!(second_start.conversation, "c1", "{tag}");
+    assert_eq!(
+        world.session().run(),
+        run_name(1, 2),
+        "{tag}\n{}",
+        dump(world)
+    );
+    assert!(
+        world.s.get(&1).is_some_and(|v| v.iter().any(
+            |e| matches!(e, s::SessionEvent::TitleWanted(t) if t.beginning == "fix the build")
+        )),
+        "{tag}: her first words are what the title is made of\n{}",
+        dump(world)
+    );
+}
+
+#[test]
+fn a_persons_own_worker_whose_agent_crashes_is_not_started_again_and_her_resume_goes_on_with_the_cut_turn(
+) {
+    let first = run_name(1, 1);
+    Scenario {
+        name: "own worker: a crash",
+        stages: vec![
+            stage(vec![open_own()]),
+            stage(vec![resume_cmd()]),
+            stage(vec![typed(&first, &[], "fix the build")]),
+            stage(killed(&first)).then(waits_for_her),
+            late(3600, vec![]).then(waits_for_her),
+            stage(vec![resume_cmd()]),
+        ],
+        check: own_worker_crashed,
+    }
+    .play_in(titles_by(false, true, ModelSays::Answers("named")), WALKS);
+}
+
+/// She clears by typing, in her program: the next session goes on in the same process, with the model she switched to before, and
+/// the next hang-up and resume go on with that conversation and the model she switched to after.
+fn own_worker_cleared_by_typing(world: &World, tag: &str) {
+    let wk = world.worker();
+    assert_eq!(
+        (wk.session(), wk.awaits_session()),
+        (2, false),
+        "{tag}\n{}",
+        dump(world)
+    );
+    assert!(world.session_of(1).is_over(), "{tag}\n{}", dump(world));
+    let opened = world.s.get(&2).and_then(|v| {
+        v.iter().find_map(|e| match e {
+            s::SessionEvent::SessionOpened(o) => Some(o.setup.model.clone()),
+            _ => None,
+        })
+    });
+    assert_eq!(
+        opened.as_deref(),
+        Some("opus"),
+        "{tag}: the model of the first goes into the next\n{}",
+        dump(world)
+    );
+    let starts = world.starts(2);
+    assert_eq!(
+        starts.len(),
+        1,
+        "{tag}: one start, for the resume\n{}",
+        dump(world)
+    );
+    assert_eq!(starts[0].conversation, "c2", "{tag}\n{}", dump(world));
+    assert_eq!(
+        starts[0].setup.model,
+        "sonnet",
+        "{tag}: the later switch counts\n{}",
+        dump(world)
+    );
+    assert_eq!(
+        world.session().run(),
+        run_name(2, 2),
+        "{tag}\n{}",
+        dump(world)
+    );
+    assert_eq!(
+        world.session().phase_name(),
+        "running",
+        "{tag}\n{}",
+        dump(world)
+    );
+}
+
+#[test]
+fn a_clear_that_she_types_goes_on_in_the_same_process_and_the_conversation_and_the_model_go_on_after_her_hang_up(
+) {
+    let first = run_name(1, 1);
+    let second = run_name(2, 1);
+    let opening = x::Opening {
+        name: format!("{NAME}.2"),
+        worker: NAME.into(),
+        kind: x::Kind::Own,
+        role: "me".into(),
+        orchestrator: String::new(),
+        orchestrator_in_container: false,
+        project: "/work".into(),
+        directory: "/work/own".into(),
+        own_directory: false,
+        branch: String::new(),
+    };
+    let launch = x::Launch {
+        run: second.clone(),
+        program: "claude".into(),
+        model: "opus".into(),
+        ..bare_launch(&opening)
+    };
+    let end = runner_ends("runner:1", &first, x::Ending::Cleared, 0, second.clone());
+    let begin = ru("runner:2", &second, move |d| {
+        d.begin(&r::BeginRun {
+            launch: launch.clone(),
+            took_over: r::TookOver {
+                from_run: run_name(1, 1),
+                pid: 7,
+                process_started: "t".into(),
+                conversation: "c2".into(),
+            },
+        })
+        .unwrap_or_default()
+    });
+    Scenario {
+        name: "own worker: a clear that she types",
+        stages: vec![
+            stage(vec![open_own()]),
+            stage(vec![resume_cmd()]),
+            stage(vec![
+                typed(&first, &[], "hello"),
+                model_switched(&first, "opus"),
+            ]),
+            stage(vec![turn_ended(&first, x::TurnHow::Completed)]),
+            // The two ends of her clear have no order between them.
+            stage(vec![end, begin]),
+            stage(vec![model_switched(&second, "sonnet")]),
+            stage(vec![hangs_up(&second)]).then(waits_for_her),
+            stage(vec![resume_cmd()]),
+        ],
+        check: own_worker_cleared_by_typing,
     }
     .play(WALKS);
 }

@@ -26,6 +26,30 @@
 #       In the stop window, before the new daemon starts: STAGE's taskloom
 #       renamed over DEST's (`ok   installed`); nothing when none was staged.
 #
+# taskloom's data is in a directory of its own (~/.taskloom), no longer
+# among ctxloom's files (~/.ctxloom): its lists and its registry are moved
+# there by `taskloom manage migrate home`, run by the staged program (else
+# the installed one) with TASKLOOM_HOME at the NEW directory, whatever the
+# caller's holds (a shell of the earlier ctxloom has it at the old one).
+# The move is repeatable, deletes nothing, and refuses a list in use, naming
+# it.
+#   pending STAGE DEST FROM TO
+#       Exit 0 when a list or the registry is still to be moved (a preview
+#       that would move, or one that refuses something), 1 when none is, no
+#       older projects directory is there, or there is no taskloom. Asked before the daemon is stopped: a
+#       ctxloom already in place whose install was cut short is finished
+#       by the next run.
+#   move STAGE DEST FROM TO
+#       In the stop window, BEFORE any program is replaced: the move itself,
+#       by the staged program (else the installed one). It is all or
+#       nothing: if one list cannot go, taskloom changes nothing, names every
+#       obstacle, and this fails the install LOUDLY (exit 1) with the old
+#       programs and the old lists as they were; run again once a move has
+#       succeeded, it succeeds at once. Only after it are the new programs
+#       placed, so a cut between the two leaves an old taskloom that fails
+#       with an error at the old place, and the next `just install` (whose
+#       `pending` is then false) places what is left.
+#
 # A taskloom already installed that is NEWER than the pin is kept (owner
 # ruling 2026-12-11, amending the above: a store moved to a newer format
 # fails every command of an older taskloom, so an install must not
@@ -175,8 +199,76 @@ place() {
     echo "ok   installed taskloom $(sed -En 's/.*v[0-9.]+-([0-9a-f]{7}).*/\1/p' <<< "$said") ($dest/bin/taskloom)"
 }
 
+# The program that moves the lists: the staged one, else the installed one.
+mover() {
+    if [ -x "$1/bin/taskloom" ]; then echo "$1/bin/taskloom"; else echo "$2/bin/taskloom"; fi
+}
+
+# `manage migrate home` of the program $1, moving from the directory $2 to
+# $3 (the new one is TASKLOOM_HOME whatever the caller holds); the rest of
+# the arguments after it. Its output and its exit code, which alone decide:
+# 0 done, 16 nothing to move (a preview), 17 a preview that would move, 48 a
+# refusal. `--detailed-exitcode` is what makes a preview exit 16 or 17: without
+# it a preview that would move exits 0.
+migrate() {
+    local program=$1 from=$2 to=$3
+    shift 3
+    # Only a preview takes the flag: a real run exits 0 when it is done.
+    [ "${1:-}" != --dry-run ] || set -- --detailed-exitcode "$@"
+    TASKLOOM_HOME=$to "$program" manage migrate home --from "$from" --format text "$@" 2>&1
+}
+
+# Whether there is an older projects directory to move from: none (a new
+# machine, or the old directory deleted) is nothing to move.
+has_older() { [ -d "$1/projects" ]; }
+
+# Fails the install for a move that refused or could not run, showing the
+# program's whole answer: its words name every obstacle, and only its exit
+# code decides what kind of failure this is.
+refusal() {
+    local rc=$1 out=$2 program=$3
+    if grep -qE 'tasks-cli-usage|command line is wrong|unrecognized subcommand|unexpected argument' <<< "$out"; then
+        fail "$program has no \`manage migrate home\` (exit $rc), so it cannot move taskloom's lists: install taskloom from its own checkout first: \`just install\` there, then run this again. Its answer: $out"
+    fi
+    case $rc in
+        48) fail "taskloom's lists are not moved and nothing was changed: the old programs and lists stand. taskloom's answer, which names what stands in the way: $out
+stop what uses them, then run just install again" ;;
+        *) fail "taskloom's move stopped half way (exit $rc), which a second run finishes: remove the cause named below (a full disk, a failing directory), then run just install again. taskloom's answer: $out" ;;
+    esac
+}
+
+pending() {
+    local stage=$1 dest=$2 from=$3 to=$4 program rc=0 out
+    program=$(mover "$stage" "$dest")
+    [ -x "$program" ] || return 1
+    has_older "$from" || return 1
+    out=$(migrate "$program" "$from" "$to" --dry-run) || rc=$?
+    case $rc in
+        0 | 16) return 1 ;;
+        17 | 48) return 0 ;;
+        *) refusal "$rc" "$out" "$program" ;;
+    esac
+}
+
+move() {
+    local stage=$1 dest=$2 from=$3 to=$4 program rc=0 out
+    program=$(mover "$stage" "$dest")
+    [ -x "$program" ] || fail "no taskloom to move the lists with: $program"
+    if ! has_older "$from"; then
+        echo "ok   no taskloom lists to move: $from/projects is not there"
+        return 0
+    fi
+    out=$(migrate "$program" "$from" "$to") || rc=$?
+    case $rc in
+        0) echo "ok   moved taskloom's lists to $to"; echo "$out" | sed 's/^/ok   taskloom: /' ;;
+        *) refusal "$rc" "$out" "$program" ;;
+    esac
+}
+
 case "${1:-}" in
+    pending) shift; [ $# = 4 ] || fail "usage: taskloom-install.sh pending STAGE DEST FROM TO"; pending "$@" ;;
+    move) shift; [ $# = 4 ] || fail "usage: taskloom-install.sh move STAGE DEST FROM TO"; move "$@" ;;
     stage) shift; [ $# = 4 ] || fail "usage: taskloom-install.sh stage TOP CHECKOUT STAGE DEST"; stage "$@" ;;
     place) shift; [ $# = 2 ] || fail "usage: taskloom-install.sh place STAGE DEST"; place "$@" ;;
-    *) fail "usage: taskloom-install.sh stage TOP CHECKOUT STAGE DEST | place STAGE DEST" ;;
+    *) fail "usage: taskloom-install.sh stage TOP CHECKOUT STAGE DEST | place STAGE DEST | pending STAGE DEST FROM TO | move STAGE DEST FROM TO" ;;
 esac

@@ -172,6 +172,8 @@ done
 # removed), only then rename it into place, and finally start the new
 # binary's daemon (`daemon ensure`), which replaces any older idle one a
 # surviving session started between the stop and the rename.
+# (A refused move starts the OLD daemon again before the rename: the new
+# binary's daemon is the LAST `daemon ensure`.)
 line_of() { grep -n -- "$1" <<< "$body" | head -n "${2:-1}" | tail -n 1 | cut -d: -f1 || true; }
 for r in "^install[ :]" "^install-windows:"; do
     body=$(sed -n "/$r/,/^    user_var()\|^    text=/p" "$here/../justfile")
@@ -179,7 +181,7 @@ for r in "^install[ :]" "^install-windows:"; do
     stop=$(line_of 'install-shutdown.sh')
     refused=$(grep -n 'rm -f "\$program.new"' <<< "$body" | head -n 1 | cut -d: -f1 || true)
     renamed=$(grep -n 'mv -f "\$program.new" "\$program"' <<< "$body" | head -n 1 | cut -d: -f1 || true)
-    ensured=$(grep -n 'daemon ensure' <<< "$body" | head -n 1 | cut -d: -f1 || true)
+    ensured=$(grep -n 'daemon ensure' <<< "$body" | tail -n 1 | cut -d: -f1 || true)
     [ -n "$beside" ] && [ -n "$stop" ] || fail "recipe $r: no beside copy or no stop ($beside, $stop)"
     [ -n "$refused" ] && [ -n "$renamed" ] || fail "recipe $r: no refusal cleanup or no rename ($refused, $renamed)"
     [ -n "$ensured" ] || fail "recipe $r never starts the new binary's daemon (\`daemon ensure\`)"

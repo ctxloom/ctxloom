@@ -1,21 +1,24 @@
 #!/usr/bin/env python3
 """The one-time move of a split project's directories, as `just install` runs it.
 
-Usage: project-move-once.py HOME [CHECKOUT...] -- START...
+Usage: project-move-once.py HOME TASKLOOM [CHECKOUT...] -- START...
 
 Runs while install has the daemon stopped. START is install's own start of
 the new daemon (`daemon ensure`); the move itself is that daemon's
 start-time mover, since only the daemon writes the store. This script only
 says whether the move can happen, starts the daemon, and checks what it left.
 
+  HOME is ctxloom's directory; TASKLOOM is taskloom's own, which holds its
+  registry (projects/index.yaml) and its lists.
+
   - A live session lock (flock held) under HOME/projects/*/locks: names
     them, starts the daemon (its mover refuses the move too), prints one
     `skip` line and exits 0. The install never fails for it.
-  - Otherwise, after START: every id taskloom's registry gained as an alias
-    is a move. Each must leave no HOME/projects/<old> and no
+  - Otherwise, after START: every id taskloom's registry (under TASKLOOM)
+    gained as an alias is a move. Each must leave no HOME/projects/<old> and no
     HOME/worktrees/<old>, every checkout under HOME/projects/<new>/worktrees
     must be connected both ways to its repository, and no registered
-    or named CHECKOUT's .ctxloom/project-id may still name an alias (a
+    or named CHECKOUT's .ctxloom/project may still name an alias (a
     checkout split before it was registered has no entry). One `ok` line,
     or one `warn` line naming what is wrong.
 
@@ -28,7 +31,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-MARKER = Path(".ctxloom") / "project-id"
+MARKER = Path(".ctxloom") / "project"
 # How deep a checkout sits under a project's worktrees directory
 # (<session>/<repository>), with room for one more level.
 CHECKOUT_DEPTH = 3
@@ -50,9 +53,9 @@ def held_locks(home):
     return held
 
 
-def registry(home):
+def registry(taskloom):
     """taskloom's registry index: (aliases, registered checkout paths)."""
-    index = home / "projects" / "index.yaml"
+    index = taskloom / "projects" / "index.yaml"
     if not index.is_file():
         return {}, []
     import yaml
@@ -115,15 +118,19 @@ def problems_of(home, moves, aliases, paths):
 
 
 def main(argv):
-    if "--" not in argv[2:] or argv[-1] == "--":
-        print("usage: project-move-once.py HOME [CHECKOUT...] -- START...", file=sys.stderr)
+    if "--" not in argv[3:] or argv[-1] == "--":
+        print(
+            "usage: project-move-once.py HOME TASKLOOM [CHECKOUT...] -- START...",
+            file=sys.stderr,
+        )
         return 2
-    cut = argv.index("--", 2)
+    cut = argv.index("--", 3)
     home = Path(argv[1])
-    named = argv[2:cut]
+    taskloom = Path(argv[2])
+    named = argv[3:cut]
     start = argv[cut + 1 :]
     held = held_locks(home)
-    before, _ = registry(home)
+    before, _ = registry(taskloom)
     status = subprocess.run(start).returncode
     if status != 0:
         return status
@@ -135,7 +142,7 @@ def main(argv):
         )
         return 0
     try:
-        after, paths = registry(home)
+        after, paths = registry(taskloom)
     except ImportError:
         print("warn project move: not checked, python3 has no yaml module")
         return 0

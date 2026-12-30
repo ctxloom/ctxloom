@@ -20,7 +20,15 @@
 #     when that crate changed, or when its commit is not in the checkout;
 #     an OLDER one (or an unreadable stamp) is replaced by the pin as ever;
 #   - `place`: rename the staged binary over the installed one, or do
-#     nothing when nothing was staged.
+#     nothing when nothing was staged;
+#   - the move of taskloom's lists to its own directory (`manage migrate
+#     home`), run by the staged program, else the installed one, always with
+#     TASKLOOM_HOME at the new directory whatever the caller's holds:
+#     `pending` says (by `--detailed-exitcode`) whether any list is left to
+#     move, `move` does it, before
+#     any program is replaced, and refuses LOUDLY, naming every obstacle,
+#     when taskloom changed nothing; a program without the move is a failure
+#     that says so.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 rev_of=$here/taskloom-rev.sh
@@ -260,5 +268,119 @@ out=$("$install" stage "$local" "$tmp/absent" "$stage" "$dest") || fail "restagi
 case "$out" in "ok   unchanged taskloom ${second:0:7} from the local pin"*) ;; *) fail "restaging an unchanged local pin said: $out" ;; esac
 [ ! -e "$stage/bin/taskloom" ] || fail "an unchanged local pin's taskloom was staged"
 g checkout -q -- crates
+
+# ---- the move of taskloom's lists: `pending`, `move` ----
+#
+# A taskloom that answers with what the REAL program answered
+# (scripts/taskloom-install.answers/<case>.txt and .code, recorded from a
+# build of taskloom's `manage migrate home` in throwaway directories) and
+# records how it was run. Like the real one, a preview exits 0, not 16 or 17,
+# without `--detailed-exitcode`.
+answers=$here/taskloom-install.answers
+mv_stage=$tmp/mv-stage
+mv_dest=$tmp/mv-dest
+old_home=$tmp/older
+new_home=$tmp/newer
+mkdir -p "$mv_stage/bin" "$mv_dest/bin" "$old_home/projects"
+fake_taskloom() {
+    cat > "$1" <<'T'
+#!/bin/sh
+here=$(dirname "$0")
+{ echo "args: $*"; echo "TASKLOOM_HOME=$TASKLOOM_HOME"; } >> "$here/log"
+cat "$here/says"
+code=$(cat "$here/code")
+case " $* " in
+    *" --dry-run "*) case " $* " in *" --detailed-exitcode "*) ;; *) [ "$code" = 16 ] || [ "$code" = 17 ] && code=0 ;; esac ;;
+esac
+exit "$code"
+T
+    chmod +x "$1"
+}
+fake_taskloom "$mv_stage/bin/taskloom"
+fake_taskloom "$mv_dest/bin/taskloom"
+# `answer SIDE CASE`: SIDE's taskloom gives the real answer of CASE.
+answer() { cp "$answers/$2.txt" "$1/bin/says"; cp "$answers/$2.code" "$1/bin/code"; }
+export TASKLOOM_HOME=$old_home   # the caller's stale one: never what the move sees
+for side in "$mv_stage" "$mv_dest"; do : > "$side/bin/log"; answer "$side" nothing; done
+
+# Nothing left to move (the real answer, exit 16): not pending.
+"$install" pending "$mv_stage" "$mv_dest" "$old_home" "$new_home" && fail "pending, with nothing to move"
+grep -q -- "args: manage migrate home --from $old_home --format text --detailed-exitcode --dry-run" "$mv_stage/bin/log" || fail "pending did not preview the move with --detailed-exitcode: $(cat "$mv_stage/bin/log")"
+grep -qx "TASKLOOM_HOME=$new_home" "$mv_stage/bin/log" || fail "the move saw the caller's TASKLOOM_HOME"
+[ ! -s "$mv_dest/bin/log" ] || fail "the installed taskloom was asked while a staged one was there"
+# A move waiting (the real answer, exit 17): pending. A refusal: pending.
+answer "$mv_stage" would-move
+"$install" pending "$mv_stage" "$mv_dest" "$old_home" "$new_home" || fail "not pending, with a list to move"
+answer "$mv_stage" refused
+"$install" pending "$mv_stage" "$mv_dest" "$old_home" "$new_home" || fail "not pending, with a list refused"
+# Nothing staged: the installed program is asked.
+rm "$mv_stage/bin/taskloom"
+answer "$mv_dest" would-move
+"$install" pending "$mv_stage" "$mv_dest" "$old_home" "$new_home" || fail "the installed taskloom was not asked"
+fake_taskloom "$mv_stage/bin/taskloom"; : > "$mv_stage/bin/log"; answer "$mv_stage" nothing
+# No taskloom at all, and no older projects directory: nothing to move.
+"$install" pending "$tmp/no-stage" "$tmp/no-dest" "$old_home" "$new_home" && fail "pending, with no taskloom"
+"$install" pending "$mv_stage" "$mv_dest" "$tmp/no-older" "$new_home" && fail "pending, with no older projects directory"
+
+# `move` with a refusal: the program's WHOLE answer is shown, whatever its
+# words, and nothing says the move was a preview.
+: > "$mv_stage/bin/log"; answer "$mv_stage" refused
+rc=0; out=$("$install" move "$mv_stage" "$mv_dest" "$old_home" "$new_home" 2>&1) || rc=$?
+[ "$rc" = 1 ] || fail "a refused list exited $rc: $out"
+while IFS= read -r line; do
+    case "$out" in *"$line"*) ;; *) fail "the refusal hid a line of the program's answer ($line): $out" ;; esac
+done < "$answers/refused.txt"
+case "$out" in *"FAIL taskloom install:"*"nothing was changed"*"run just install again"*) ;; *) fail "a refusal: $out" ;; esac
+grep -q -- '--dry-run' "$mv_stage/bin/log" && fail "move was a preview"
+# A taskloom with no such move (its real usage answer, the pin's own program
+# while an older one is installed): install it from its own checkout, not "run again".
+answer "$mv_stage" usage
+rc=0; out=$("$install" move "$mv_stage" "$mv_dest" "$old_home" "$new_home" 2>&1) || rc=$?
+[ "$rc" = 1 ] || fail "a program without the move exited $rc: $out"
+case "$out" in *"install taskloom from its own checkout first: \`just install\` there, then run this again"*) ;; *) fail "a program without the move: $out" ;; esac
+# A move that stopped half way (a full disk): the advice is to run again.
+printf 'taskloom: cannot write /x: No space left on device\n' > "$mv_stage/bin/says"; echo 1 > "$mv_stage/bin/code"
+rc=0; out=$("$install" move "$mv_stage" "$mv_dest" "$old_home" "$new_home" 2>&1) || rc=$?
+[ "$rc" = 1 ] || fail "a half-way failure exited $rc: $out"
+case "$out" in *"second run finishes"*"No space left"*) ;; *) fail "a half-way failure: $out" ;; esac
+case "$out" in *repin*) fail "a half-way failure was put down to the program: $out" ;; esac
+
+# `move`, nothing staged: the installed program runs it, and runs it again.
+: > "$mv_dest/bin/log"; answer "$mv_dest" moved
+out=$("$install" move "$tmp/no-stage" "$mv_dest" "$old_home" "$new_home" 2>&1) || fail "the move failed: $out"
+grep -q -- "args: manage migrate home --from $old_home --format text$" "$mv_dest/bin/log" || fail "the move was a preview or had other arguments: $(cat "$mv_dest/bin/log")"
+grep -qx "TASKLOOM_HOME=$new_home" "$mv_dest/bin/log" || fail "the move saw the caller's TASKLOOM_HOME"
+case "$out" in "ok   moved taskloom's lists"*) ;; *) fail "the move said: $out" ;; esac
+"$install" move "$tmp/no-stage" "$mv_dest" "$old_home" "$new_home" > /dev/null || fail "the move run again failed"
+# No older projects directory (a machine that never had one): goes through.
+: > "$mv_dest/bin/log"
+out=$("$install" move "$tmp/no-stage" "$mv_dest" "$tmp/no-older" "$new_home" 2>&1) || fail "an install with no ~/.ctxloom/projects failed: $out"
+[ ! -s "$mv_dest/bin/log" ] || fail "taskloom was run with nothing to move from"
+
+# Against the real program, when one that has the move is there (TASKLOOM_PROGRAM,
+# else `taskloom` on PATH): a throwaway home, two lists, one in use. The refusal
+# shows the program's own words and changes nothing; the move done, a preview
+# says nothing is left and the install's `pending` agrees.
+real=${TASKLOOM_PROGRAM:-$(command -v taskloom || true)}
+if [ -n "$real" ] && "$real" manage migrate home --help > /dev/null 2>&1; then
+    rh=$tmp/real; mkdir -p "$rh/work" "$rh/older"; git init -q "$rh/work"
+    rt() { (cd "$rh/work" && env -i PATH=/usr/bin:/bin HOME="$rh/home" TASKLOOM_HOME="$1" "$real" "${@:2}"); }
+    rt "$rh/older" tasks add one --format json > /dev/null
+    rt "$rh/older" tasks add two --project bold-heron --format json > /dev/null
+    mkdir -p "$rh/stage/bin"; ln -s "$real" "$rh/stage/bin/taskloom"
+    "$install" pending "$rh/stage" "$tmp/none" "$rh/older" "$rh/newer" || fail "the real program: a move waiting was not seen"
+    flock "$rh/older/projects/bold-heron/state.db.lock" sleep 20 & holder=$!
+    sleep 1
+    rc=0; out=$(TASKLOOM_HOME= "$install" move "$rh/stage" "$tmp/none" "$rh/older" "$rh/newer" 2>&1) || rc=$?
+    pkill -P "$holder" 2> /dev/null || true; kill "$holder" 2> /dev/null || true; wait "$holder" 2> /dev/null || true
+    [ "$rc" = 1 ] || fail "the real program: a list in use exited $rc: $out"
+    case "$out" in *"bold-heron"*"nothing was changed"*) ;; *) fail "the real program's refusal was hidden: $out" ;; esac
+    [ ! -e "$rh/newer" ] || fail "the real program changed something on a refusal"
+    "$install" move "$rh/stage" "$tmp/none" "$rh/older" "$rh/newer" > /dev/null || fail "the real program's move failed"
+    "$install" pending "$rh/stage" "$tmp/none" "$rh/older" "$rh/newer" && fail "the real program: a move done is still waiting"
+    "$install" move "$rh/stage" "$tmp/none" "$rh/older" "$rh/newer" > /dev/null || fail "the real program's move, run again, failed"
+else
+    echo "skip taskloom-install.selftest: no taskloom with \`manage migrate home\` (set TASKLOOM_PROGRAM): the real program was not run"
+fi
 
 echo "ok   taskloom-install.selftest"

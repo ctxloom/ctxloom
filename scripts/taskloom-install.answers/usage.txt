@@ -1,0 +1,26 @@
+{
+  "tidemark": 1,
+  "source": "taskloom",
+  "type": null,
+  "value": null,
+  "notes": [],
+  "error": {
+    "tidemark": 1,
+    "source": "taskloom",
+    "message": "the command line is wrong at \"--bogus-option\", which expects taskloom manage migrate home [OPTIONS]",
+    "code": "tasks-cli-usage",
+    "severity_text": "ERROR",
+    "severity_number": 17,
+    "tags": [],
+    "children": [],
+    "rendered": "taskloom: error: the command line is wrong at \"--bogus-option\", which expects taskloom manage migrate home [OPTIONS]\n",
+    "ext": {
+      "tidemark": 1,
+      "args": {
+        "argument": "--bogus-option",
+        "usage": "taskloom manage migrate home [OPTIONS]"
+      },
+      "exit": 48
+    }
+  }
+}

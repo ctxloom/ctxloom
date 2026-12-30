@@ -286,18 +286,35 @@ install profile="dev":
     # (scripts/taskloom-install.sh, its self-test in `just selftest`).
     taskloom_dest=${TASKLOOM_RS_ROOT:-$HOME/.local/share/taskloom-rs}
     taskloom_stage="$target/taskloom-install"
+    # taskloom's data is in a directory of its own, not ctxloom's: its lists
+    # and registry are moved there by the staged taskloom in the stop window
+    # (scripts/taskloom-install.sh: pending, move), all or nothing, before
+    # any program is replaced, and is run again, so an
+    # install cut short is finished by the next, whatever ctxloom's binary.
+    data="$HOME/.ctxloom"
+    taskloom_data="$HOME/.taskloom"
     "{{TOP}}/scripts/taskloom-install.sh" stage {{TOP}} "${TASKLOOM_CHECKOUT:-$HOME/workspace/ctxloom/taskloom}" "$taskloom_stage" "$taskloom_dest"
-    if cmp -s "$built" "$program"; then
+    if cmp -s "$built" "$program" &&
+        ! "{{TOP}}/scripts/taskloom-install.sh" pending "$taskloom_stage" "$taskloom_dest" "$data" "$taskloom_data"; then
         echo "ok   unchanged $program"
         "{{TOP}}/scripts/taskloom-install.sh" place "$taskloom_stage" "$taskloom_dest"
     else
         # Beside it first; then the daemon is stopped by the new binary
         # (refused, the installed binary kept, while it hosts children), its
-        # process confirmed exited; then renamed over it: a running ctxloom
-        # keeps its file.
+        # process confirmed exited; then taskloom's lists are moved by the
+        # staged taskloom, ALL OR NOTHING, before any program is replaced:
+        # refused, the old programs and lists stand, the old daemon is
+        # started again and the obstacles are named; then the new programs
+        # are renamed over the old: a running ctxloom keeps its file.
         install -m 0755 "$built" "$program.new"
-        "{{TOP}}/scripts/install-shutdown.sh" "$built" "$HOME/.ctxloom" || {
+        "{{TOP}}/scripts/install-shutdown.sh" "$built" "$data" || {
             rm -f "$program.new"
+            exit 1
+        }
+        "{{TOP}}/scripts/taskloom-install.sh" move "$taskloom_stage" "$taskloom_dest" "$data" "$taskloom_data" || {
+            rm -f "$program.new"
+            CTXLOOM_DATA_DIR="$data" "$program" daemon ensure --format text > /dev/null 2>&1 ||
+                echo "warn the old ctxloom daemon was not started again" >&2
             exit 1
         }
         mv -f "$program.new" "$program"
@@ -314,10 +331,9 @@ install profile="dev":
         # the install not failed); the script checks what it left and says
         # so in one line. The main checkout is named for its marker.
         main=$(dirname "$(git -C "{{TOP}}" rev-parse --path-format=absolute --git-common-dir)")
-        data="$HOME/.ctxloom"
-        "{{TOP}}/scripts/project-move-once.py" "$data" "$main" -- \
-            bash -c 'set -o pipefail; CTXLOOM_DATA_DIR="$1" "$2" daemon ensure --format text | sed "s/^/ok   daemon ensure: /"' \
-            ensure "$data" "$program" ||
+        "{{TOP}}/scripts/project-move-once.py" "$data" "$taskloom_data" "$main" -- \
+            bash -c 'set -o pipefail; CTXLOOM_DATA_DIR="$1" TASKLOOM_HOME="$3" "$2" daemon ensure --format text | sed "s/^/ok   daemon ensure: /"' \
+            ensure "$data" "$program" "$taskloom_data" ||
             echo "warn the new ctxloom daemon was not started (\`ctxloom daemon ensure\` said above)" >&2
     fi
     text='#!/bin/sh

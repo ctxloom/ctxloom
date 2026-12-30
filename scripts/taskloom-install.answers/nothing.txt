@@ -1,0 +1,5 @@
+already-moved bold-heron /throwaway/new/projects/bold-heron/state.db
+already-moved chosen-urgent-vision /throwaway/new/projects/chosen-urgent-vision/state.db
+registered 0 entries and 0 old names (preview: nothing changed)
+note: A list written by the installed taskloom is of a format this build cannot export, so its export was not compared with the copy's: it was checked byte for byte and by SQLite's own integrity check (`checked` says which, for each list).
+note: A connection that ignores a list's lock (a taskloom from before the lock, or any program that opens the file) can still write into the file set aside as state.db.moved-<time>, or into its log (state.db-wal.moved-<time>, which SQLite does not pair with it), after the move: such a write is not in the new list.

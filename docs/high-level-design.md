@@ -105,12 +105,12 @@ The agent does the thinking. ctxloom decides what it is told, where it runs and 
 | **Library** | The bundles, profiles and roles that a directory can use: in a project those of its `.ctxloom`, elsewhere the user's own. Roles are read from both. |
 | **Loadout** | Exactly what one run was given, each item with its version. |
 | **Project** | One body of work, whatever the number of clones and worktrees. Its id is committed with it. |
-| **Worker** | One use of a role, with a name of its own, kept until it is closed, through crashes and clears: its name, which ctxloom makes up, its waiting messages, its orchestrator and children, its worktree. It has one session at a time. The program that does its work is its agent; the process beside that agent is the runner. Today's ctxloom says "session" for what is a worker here. |
+| **Worker** | One use of a role, with a name of its own, kept until it is closed, through crashes and clears: its name, which ctxloom makes up, its waiting messages, who spawned it and its children, its worktree. It has one live session at a time, for now: a rule that its aggregate holds in one place, with nothing stored counting on it (Workers). The program that does its work is its agent; the process beside that agent is the runner. Today's ctxloom says "session" for what is a worker here. |
 | **Session** | One conversation with an agent, through crashes and resumes. A clear ends it and begins the worker's next one, empty, with the current guidance. A one-off request has one without a worker. The programs and ACP use the word in the same sense. |
 | **Run** | One life of the agent within a session. A session that is resumed has a new run. |
 | **Runner** | The process that starts one worker's agent, speaks to it, and reads and writes files for it. It decides for its run and keeps that run's record. |
 | **Daemon** | The one process per user that keeps the record of everything but the runs: workers with their messages and families, sessions, and what changed in the library. |
-| **Orchestrator** | The agent that started a worker, and that this worker reports to. It is itself the agent of a worker and is addressed by that worker, so the bond outlasts a clear, a crash and a new run. |
+| **Spawning, spawned** | The relation between two workers, whatever their roles: the spawning worker started the spawned one, its child, which reports to it. The spawning agent is itself the agent of a worker and is addressed by that worker, so the bond outlasts a clear, a crash and a new run. *Orchestrator* is a role, a way of working with children; no rule, field or message about this relation names it. |
 | **Companion** | Another program on the machine that the user registered, and that brings content of its own. Which roles get it is said in the user's own settings of this machine, never in a shared file. |
 
 ### Where one word ends and the next begins
@@ -121,7 +121,7 @@ Each fact has one home. The home is the thing whose end is also the end of the f
 |---|---|---|---|---|
 | **Profile** | What is the agent told? | A choice of bundles, items and other profiles | Program, model, permissions, a name to write to | It is edited in the library |
 | **Role** | What is a worker started with? | Program, model, effort, permissions, profiles, tools, and whether it runs on the host or in a container | Anything about one particular worker | It is edited in the library |
-| **Worker** | Which one, and where? | Its name, waiting messages (it lends them to the session, which gives back what was never given), orchestrator and children, its worktree, which role it is a use of and what it was opened with, and why it rests | What the agent is told or remembers | It is closed |
+| **Worker** | Which one, and where? | Its name, waiting messages (it lends them to the session, which gives back what was never given), who spawned it and its children, its worktree, which role it is a use of and what it was opened with, and why it rests | What the agent is told or remembers | It is closed |
 | **Session** | What does the agent remember, and what is it still owed? | The program's own id for the conversation, the messages lent to it until they are answered, when its agent is started again, its title; and, in the program, the conversation itself and any yes given "for this session" | The name, messages that no session has, what the agent did in its turns | A clear, or the close of its worker |
 | **Run** | What is alive now? | The place it set up, the agent's input and output, the process, the loadout it was given, its turns and asks, how it ended | Anything needed after its end, except as record | The program ends, or its session does |
 
@@ -191,7 +191,7 @@ flowchart LR
   daemon[Daemon: aggregates, policies, projectors, on angzarr] <--> store[(Event store)]
   cli <--> files[(Library files)]
   runner <--> files
-  runner <--> runstore[(The worker's run store)]
+  runner <--> runstore[(The run's store)]
 ```
 
 The daemon is an application on **angzarr**, embedded, and ctxloom always runs that way: never as angzarr's distributed form. How aggregates, projectors, policies and reactors work, and how
@@ -209,7 +209,7 @@ built is built in another order: the Library, then containers, then opencode's c
 |---|---|---|
 | **Runs** | One life of an agent, in its runner: its turns and asks, what it is fed and when, stopping, the run's store | Whether it may start; what happens when its runner is gone |
 | **Asks** | What needs the person: what lies in the inbox, what an entry shows and is called, who may answer | Whether the matter is still open, and acting on the answer: that is for the domain that raised it |
-| **Workers** | Names, parents and children, who may write to a worker and ask what of it, whether it may work at all, its worktree, closing; the history and the lists | When its agent is started, and what a session is owed |
+| **Workers** | Names, spawning and spawned workers, who may write to a worker and ask what of it, whether it may work at all, its worktree, the timer on a child's answer, closing; the history and the lists | When its agent is started, and what a session is owed |
 | **Sessions** | One session through crashes: whether a launch may go ahead, what it is given, what is owed after an end, starting again and giving up, ending a run whose runner is gone, its title | How an agent is fed |
 | **Isolation** | Containers and what they let through; worktrees; where an agent with prompts off may run; keeping the stores out of reach | What the agent is told |
 | **Agents** | What each program's adapter must do: write a loadout in its form, start it, speak to it, tell whether it still runs, read its transcript, and say what it cannot carry | What the agent is told, or when |
@@ -228,7 +228,7 @@ The files are the truth, under version control or not; version control, today gi
 contents in events was the alternative; two copies could disagree, and secrets in files would be stored for good.
 ctxloom commits only in the home library it created itself. In a project it changes files, and the user commits.
 
-A child reads the library of the directory where its orchestrator was started, edits that are not committed included. The library in the child's own
+A child reads the library of the directory where its spawning worker was started, edits that are not committed included. The library in the child's own
 worktree was the alternative; it lacks those edits, and a project whose version control ignores `.ctxloom` would have no roles for children. Accepted:
 what a child changes in the `.ctxloom` of its worktree counts only after the merge.
 
@@ -263,7 +263,7 @@ the daemon restarts, so that is covered too. At its start it looks only at the r
 as running, ending or not settled, to see whether their runners still exist.
 
 ### A run is decided and recorded by its runner
-The runner keeps its run in a store of its own, one for each worker and for each one-off request, open in one process at a time. The run is an
+The runner keeps its run in a store of its own: one file for each run, so a worker that was resumed or cleared has one for each of its runs, and a one-off request has one too. It is open in one process at a time. The run is an
 aggregate of the runner's; session and worker are the daemon's. Each side owns its events; neither reads the other's store. The daemon's projectors follow the run's events, which the runner delivers to them; nothing in the daemon decides on them.
 **A policy on each side carries what the other needs.** In the daemon they follow the session and send the run a command for what is wanted of it (begin, post a message, stop); one in the runner follows the run
 and sends the session a fact for what the session decides something by, and the worker a command when its agent writes to somebody. A policy sees the event alone: it chooses which events matter and where they go, and decides nothing, so an event that is meant for a runner names its run.
@@ -336,14 +336,14 @@ which directories and variables it needs inside; the user's own registering is t
 gets no directory, and one that the user has left out for a role is not in that role's container. If the container cannot be had, the run is refused, and the reason is named. The wall also holds
 for ctxloom's own part: a child of a contained agent is in a container too, unless the person agrees to that child (it may reach another project that the user trusts), and the project's `.ctxloom` is mounted read-only,
 so it cannot leave a hook, server or setting there for a later worker outside to run. An edit there is refused, and the
-refusal says what to do: ask the orchestrator for the change, which asks the person before making it. Letting the agent
+refusal says what to do: ask the spawning worker for the change, which asks the person before making it. Letting the agent
 write there and asking the user afterwards was the alternative; it needs tracking, and the mount needs none. Relying on the agent's permission
 prompts was another; people turn those off, because nobody can work while approving every step.
 
 The wall has gates. The agent can change its project, use the internet and the agent login it was given, and send
-messages to its orchestrator, its children and whoever wrote to it first. What it leaves in the project is the user's to look at before running it.
+messages to its spawning worker, its children and whoever wrote to it first. What it leaves in the project is the user's to look at before running it.
 Every agent in a container, orchestrators and the person's own workers too, works in a worktree of its own, on a branch of its own from the last commit, a child's
-from the commit its orchestrator is on. An orchestrator merges its children's branches there, and the person takes the result. The worktree is what the agent is there for, so it may do nearly
+from the commit its spawning worker is on. A spawning worker merges its children's branches there, and the person takes the result. The worktree is what the agent is there for, so it may do nearly
 anything to it. It sees that worktree and the project's version control, not the directory that the user works in, where there may be secrets that were never
 committed. Version control's own directory is read-only as a whole, but where commits go: inside, a garbage
 collection and adding a worktree fail. Giving the agent a separate clone was the alternative; it stands in the way of the work. Accepted: the person's open
@@ -411,14 +411,17 @@ crashes. Accepted: what the agent left running in the background ends with its r
 Unusual spending, or very many children, is put in the person's inbox, and the work goes on. Accepted: a real runaway
 continues until somebody looks. Limits that hold work back were the alternative; set wrongly, they cost the night too.
 
+### A spawned worker that goes quiet is asked, and then its spawning worker is told
+A message of the spawning worker to the spawned one makes the spawned worker owe an answer, until its agent sends the spawning worker anything, or it is stopped, cleared or closed. ctxloom counts the agent's silence, not the time since the message: 30 minutes unless set otherwise, from its last sign of life, which is any output of the agent. A sign of life is recorded nowhere: the runner keeps the time in memory, and the daemon asks it when the alarm falls due. An agent that shows signs of life is never asked, without an upper limit; an agent that goes in circles is found only when somebody looks. After 30 minutes of silence with the turn over and a plain answer, that answer goes to the spawning worker whole, marked as the agent's last answer that it did not send itself, and no question is put. After 30 minutes of silence otherwise ctxloom asks the agent for its status on the spawning agent's behalf, and 30 minutes of silence later a second time; after 30 more the spawning worker gets one message: no answer, the state of the spawned worker (at work since, at rest, waiting for a yes, waiting for a limit until), and its last plain answer if there is one. Then it is quiet until the spawning worker writes again. The spawned worker's own aggregate decides it (Workers).
+
 ### What needs the person is in one place: the inbox
 Permission asks and questions about the work ("which of these two designs?") are in the same inbox, whichever agent or
 project they come from, and so is what only tells: a child given up, a worker that did not start, a run store that cannot be read, a message that nobody took (whether `resend` is still needed is open, see Asks). Each entry has a short name of its own,
 and `ctxloom inbox` lists, shows, answers, resends or dismisses it. Each can be understood by somebody who has forgotten the matter.
 
 How it gets there depends on its kind. A permission ask comes straight to the person, and no agent can answer it. A
-question about the work goes to the orchestrator first. It answers what the plan settles, says which it answered, and puts
-the rest in the inbox with what the person needs to decide. A change to `.ctxloom` goes through the orchestrator too, but
+question about the work goes to the spawning worker first. It answers what the plan settles, says which it answered, and puts
+the rest in the inbox with what the person needs to decide. A change to `.ctxloom` goes through the spawning worker too, but
 ctxloom makes it only on the person's yes. Sending everything straight to the person was the alternative; the same
 question then comes from three agents, without context. Leaving questions in messages,
 reports and files was the alternative; the person must then hunt for them.

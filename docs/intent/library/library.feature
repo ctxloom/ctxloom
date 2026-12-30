@@ -353,7 +353,7 @@ Feature: What guidance there is, and what a run is given of it
       And no file has changed
 
   @LIB-FILES-004 @pending
-  Rule: A child is given the library of the directory where its orchestrator was started, with the edits there that are not committed, and not that of its own worktree.
+  Rule: A child is given the library of the directory where its spawning worker was started, with the edits there that are not committed, and not that of its own worktree.
 
     A child's worktree is made from a commit. Alice's latest edits are not in
     it, nor is a ".ctxloom" that version control ignores.

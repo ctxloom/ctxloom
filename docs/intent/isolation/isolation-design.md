@@ -171,7 +171,7 @@ an accepted cost, written down where users read about containers.
 ### How a change is asked for
 1. The agent's edit fails. From a file tool, the refusal says what to do; from a shell command only the system's "read-only" appears, so the agent is
    told at its launch as well `[inferred]`.
-2. A child tells its orchestrator. An orchestrator, or the agent of any worker of a person's own, asks with a tool of ctxloom's, giving the new text and
+2. A child tells its spawning worker. A spawning worker, or the agent of any worker of a person's own, asks with a tool of ctxloom's, giving the new text and
    the reason.
 3. The person finds it in the inbox, with the difference between old and new. The agent does not wait; it is told the answer in a message
    `[inferred]`.
@@ -227,13 +227,13 @@ worktree.
 
 ### Starting children from inside
 Nothing is needed in the container for it. The agent uses ctxloom's tool; the call goes to its runner and on to the daemon, which starts the child's
-runner **outside**. The child gets a container of its own, beside its orchestrator's and not within it.
+runner **outside**. The child gets a container of its own, beside its spawning worker's and not within it.
 
-- An orchestrator in a container sees the child's branch, because both share version control, but not the child's directory. It merges its children's
-  branches in its own worktree, and the person takes the result from the orchestrator's branch.
-- A child may not be less contained than its orchestrator without the person's yes. Less contained means for now: on the host. A
-  child in a container that reaches more than its orchestrator needs no yes.
-- A child's directory does not exist inside its orchestrator's container, so git there would take the child's worktree for a leftover (`git worktree
+- A spawning worker in a container sees the child's branch, because both share version control, but not the child's directory. It merges its children's
+  branches in its own worktree, and the person takes the result from the spawning worker's branch.
+- A child may not be less contained than its spawning worker without the person's yes. Less contained means for now: on the host. A
+  child in a container that reaches more than its spawning worker needs no yes.
+- A child's directory does not exist inside its spawning worker's container, so git there would take the child's worktree for a leftover (`git worktree
   prune`). Version control's directory is read-only there, so that command reports an error and clears away nothing (tried with git 2.47.3); no lock is needed for it.
 
 ### A child on the host
@@ -246,12 +246,12 @@ An agent on the host is not contained, and an agent in a container that starts o
 
 ## The worktree
 Every agent in a container works in a worktree, orchestrators and the person's own workers too, on a branch of its own that starts at the last commit (a
-child's: at the commit its orchestrator is on). It has that worktree and version control's directory with all branches, as above. It does not have the directory
+child's: at the commit its spawning worker is on). It has that worktree and version control's directory with all branches, as above. It does not have the directory
 that the person works in, so files that were never handed to version control stay out of its reach. What was once staged or stashed is **in** version
 control, and the agent can read it. Where a worktree starts and what becomes of it is in WORKER-TREE-001 and -002; ctxloom makes it outside, since adding a
 worktree fails inside. The worktree of a one-off request starts at the last commit, and what becomes of it is told above.
 
-A role that says "same directory" (Workers says from when it can) gives a contained child its orchestrator's worktree, which the two then share. A project without version control, or
+A role that says "same directory" (Workers says from when it can) gives a contained child its spawning worker's worktree, which the two then share. A project without version control, or
 without a commit, allows no worktree at all: the start in a container is refused, and the refusal names the commands that make a repository and a first
 commit.
 
@@ -344,7 +344,7 @@ allowed; until then it is refused. A runtime that is not supported is refused `[
 | Decision | Chosen | Alternatives Considered | Rationale |
 |---|---|---|---|
 | A child that would be less contained than the agent that starts it | Starts only when the person agrees to that child | Refused always; left to the role | Some work needs the machine, and the person can judge it. Accepted: declined at night, when nobody answers, and a hurried yes opens the wall |
-| Whom an agent in a container may write to | Its orchestrator, its own children, and whoever wrote to it first | Any agent | A misled agent should not be able to talk to every agent on the machine. Accepted: it cannot begin a talk with another project's agent; its orchestrator passes that on |
+| Whom an agent in a container may write to | Its spawning worker, its own children, and whoever wrote to it first | Any agent | A misled agent should not be able to talk to every agent on the machine. Accepted: it cannot begin a talk with another project's agent; its spawning worker passes that on |
 | How ctxloom's tools get out of a container | Through its runner, by the same opening as its hooks | A second opening, to the daemon | One opening and one key, and the daemon never listens to a container |
 | What may add a directory to a container | Only the user's own settings, for each project | The project's files | A project could open its own wall |
 | Who may open a port of the machine to a container | Only the user's own settings, for each project | The role, as today | Ports belong to a machine and its user. A project could also open one later, unseen. Accepted: the entry moves out of the role |
@@ -367,7 +367,7 @@ allowed; until then it is refused. A runtime that is not supported is refused `[
 | The worktree's own configuration file, `config.worktree` | Protected like the rest, with an empty stand-in when there is none | Left writable, since git reads it only when `extensions.worktreeConfig` is on | A person's `git sparse-checkout init` turns the extension on, and git then runs a command that the file names. Accepted: commands that write it fail inside |
 | A project without version control, or without a commit | The start in a container is refused, naming the commands that make a repository and a first commit | The project's directory itself, writable; a start on the host | No worktree is possible, and the person's directory is not given to a contained agent. Accepted: one step before the first start |
 | Where an approved change to a protected file is written | Into the worker's worktree, onto its branch; it counts when the branch is merged | Into the directory that the person works in, where it counts at once | That directory may hold edits of the person's own. Accepted: a changed role has no effect before the merge |
-| Who has a worktree | Every agent in a container, orchestrators and the person's own workers too, on a branch of its own from the last commit, a child's from the commit its orchestrator is on; an orchestrator merges its children's branches there and the person takes the result | The person's own directory for the person's own workers | In that directory git could not even `add`, because the index lies in version control's directory. Accepted: the person's open editor shows no change, and unsaved work in it is not in the worktree |
+| Who has a worktree | Every agent in a container, orchestrators and the person's own workers too, on a branch of its own from the last commit, a child's from the commit its spawning worker is on; a spawning worker merges its children's branches there and the person takes the result | The person's own directory for the person's own workers | In that directory git could not even `add`, because the index lies in version control's directory. Accepted: the person's open editor shows no change, and unsaved work in it is not in the worktree |
 | A protected file at the worktree's root that somebody replaces outside while the agent runs | Not watched; an accepted cost `[inferred]` | The runner watches these files and restarts the run in a new container | It is rare now: nobody works in the agent's worktree, and version control's directory is mounted whole. Accepted: a short time in which the file is open |
 | Repositories inside the project | ctxloom's own calls of version control run no hook, no file watcher and no filter that comes from a project; for what the person runs there, an accepted cost, written down | Looking for such repositories after each turn and warning | Nothing of ctxloom's runs what the agent wrote. Accepted: `git status` that the person runs inside one runs what it holds |
 | The hook managers' files (lefthook, husky, pre-commit) | Not protected; accepted and documented, in this design and where users read about containers | Protected like the hooks that call them | Changing them would need a yes each time, and they are the project's code like a makefile. Accepted: a hook that the person's commit starts may run what the agent wrote there |
@@ -377,7 +377,7 @@ allowed; until then it is refused. A runtime that is not supported is refused `[
 | ctxloom's own requests to a model, such as titles | Run without tools | With tools, as an agent's | They read what a contained agent wrote. Accepted: none known |
 | What a transcript shows of an agent's terminal signs | A transcript is shown without control signs; the live screen is left as it is | Stripped on the live screen too | The programs use the signs for copying. Accepted: a misled agent can put a command into the clipboard |
 | Empty stand-ins and version control inside | ctxloom excludes them from version control in that container | Left to the agent | `git add -A` would commit them. Accepted: a real new file of that name has to come by an ask |
-| What "less contained" compares | Only the host with a container. **For now**; it may be reworked | Also the directories, ports and projects that are reached | Simple, and work across projects goes on at night. Accepted: an orchestrator can reach, through a child, every project that the user trusts |
+| What "less contained" compares | Only the host with a container. **For now**; it may be reworked | Also the directories, ports and projects that are reached | Simple, and work across projects goes on at night. Accepted: a spawning worker can reach, through a child, every project that the user trusts |
 | Companions' programs in a container | Every registered one is mounted, read-only, but for those that the user has left out for the role | Installed in the image; only certain ones | The same version inside and outside, and none is special. Accepted: a companion has to be built so that it runs in any image |
 | A login for a person's own worker in a container | As for a child: a token, or the start is refused | Starting, and logging in there | One rule, and the full login never lies inside. Accepted: one step before the first worker |
 | Git's name and keys | The name and e-mail address, no keys | The keys as well; neither | A misled agent could push wherever the user can. Accepted: nothing is pushed at night unless a role has a token for it |

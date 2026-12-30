@@ -21,7 +21,7 @@ programs differ, the adapter names an ability, and the rule speaks of the abilit
 | **How does a role reach it?** The part Library gives the items, the adapter writes them in the program's form into the worker's home | command line and settings file | `opencode.json`, `AGENTS.md` and directories in the directory that `OPENCODE_CONFIG_DIR` names |
 | **What of it can it not carry?** | the adapter's list | see "What opencode does not carry" |
 | **How is a child spoken to?** | its own stream of JSON | ACP version 1, `opencode acp` |
-| **How is a worker at a terminal spoken to?** | through its hooks | through ctxloom's plugin, which runs inside it and calls the runner |
+| **How is a worker at a terminal spoken to?** | through Claude's own message socket, which Claude does not document, so that a new version may change it; not through hooks, which cannot wake a program that waits | through ctxloom's plugin, which runs inside it and calls the runner |
 | **Which ways of delivery has it?** | see Runs | see Runs |
 | **What has it presented?** Unless the adapter looks for itself, the answer is "deliver" | the conversation's file | `session/load` replays the whole conversation, each message with its text |
 | **Does it go on with a turn that was cut?** | yes, with a variable at its start | not by itself; see the open questions |
@@ -51,7 +51,7 @@ so its author says it; a hook that says nothing or `allow` and cannot be carried
 **Tools that a profile denies** (`deny_tools`) are a guard too: the adapter writes them into the program's settings, and a program that cannot take them has
 lost a guard `[inferred]`. They hold in a project that is not trusted as well, since they only forbid.
 
-A worker that goes on, after a resume, a clear or a crash, is judged like a new one, and is refused for a guard that its program cannot carry; the person's inbox
+A worker that goes on, after a resume, a clear or a crash, is judged like a new one; it is refused only for safety (a guard that its program cannot carry, or prompts that are off, Workers), and the person's inbox
 says so `[inferred]`. `--degraded` does not change that: it is for guidance that is missing.
 
 ### Several hooks for one moment
@@ -129,7 +129,7 @@ Every rule of Runs, Sessions and Workers that is not named here does not touch t
 | Guidance after a clear or a compaction (RUN-FEED-006, -009) | holds, nothing to do | the same | read from its file at every step |
 | Changed guidance (RUN-FEED-011) | holds in another way for fragments; a command, a skill or a server comes with the next run | the same | the file is written anew; the rest is read once, at the program's start |
 | A stop (RUN-STOP-001), a closed terminal (RUN-LIFE-004), never two agents (RUN-LIFE-005) | holds | holds | process number and start time |
-| Going on with a cut turn (WORKER-LOST) | **not known** | does not apply | it does not go on by itself; open question 3 |
+| Going on with a cut turn (WORKER-LOST) | **not known** | does not apply | it does not go on by itself; open question 1 |
 | A usage limit (RUN-LIMIT-001, -004, -002) | holds: it waits by itself. Until when is known only if the provider says it | the same | a one-off request has to be ended by the runner, since the program would wait on |
 | An ask waits, is answered, is declined (RUN-ASK-001, -002, -005) | holds, the decline by the plugin | does not apply | a plain rejection ends its turn |
 | "Always" and "for this session" (RUN-ASK-006) | holds; "always" lasts as long as the program runs, and "for this session" is not offered | does not apply | the program offers once, always, reject |
@@ -197,18 +197,17 @@ runner has the process's number and its start time from the moment it started it
 ## Open Questions & Future Decisions
 1. How does an opencode child go on with a turn that was cut? It does not by itself. Candidate: a prompt without content, on which it takes up the session as it stands; ctxloom
    would add no word. If that fails, the adapter needs a short text of ctxloom's, which Runs has decided against, or the child waits for its next message.
-2. Is a worker that goes on, after a crash or a resume, also refused when a guard cannot be carried? It happens when the role was changed meanwhile. Taken until the owner
-   has answered: yes, as the table says. The cost: that child's work stops until the morning.
-3. Does the measure for "prompts off" hold for Claude Code too? In its mode `acceptEdits` edits run unasked that no entry names, and the mode counts as asking today. Proposed: leave it; the answer
+2. Does the measure for "prompts off" hold for Claude Code too? In its mode `acceptEdits` edits run unasked that no entry names, and the mode counts as asking today. Proposed: leave it; the answer
    was given for opencode, and the shell is still asked about.
-4. Where are the person's answers about plugins kept? Proposed: by ctxloom, in one place for all her workers, read together with her own files; nothing is written into the program's own configuration.
+3. Where are the person's answers about plugins kept? Proposed: by ctxloom, in one place for all her workers, read together with her own files; nothing is written into the program's own configuration.
    The alternative is to let the program write them there, as it does without ctxloom; then her other sessions have them too, and a worker's agent changes them.
-5. Would a program without a switch for the project's files be refused in a project that is not trusted, or only named? It matters with the third program. Proposed: refused, by the
+4. Would a program without a switch for the project's files be refused in a project that is not trusted, or only named? It matters with the third program. Proposed: refused, by the
    tenet "refuse rather than weaken".
-6. In which files does each program keep a worker's conversation and its memory, so that these can stay from run to run in a container while the rest of the home goes? It differs from
+5. In which files does each program keep a worker's conversation and its memory, so that these can stay from run to run in a container while the rest of the home goes? It differs from
    program to program, so each adapter names the places. A one-off request keeps neither.
 
 To be tried with the real program and a local model, before it is built:
+- Claude Code's message socket at a terminal: that a message starts a turn at the prompt, that in a turn a wake comes after it, a steer at the next step, and an urgent message and an interrupt at once, and what a new version of Claude changes. Claude does not document it; today's ctxloom uses it.
 - From which moment a message is in the replayed conversation, when the program is killed at different moments. The same as the plugin sees it at a terminal.
 - A prompt without content after a turn that was cut in a tool call, in the model's answer, and before the first word.
 - Whether a changed `AGENTS.md` reaches a program that is running at its next step.

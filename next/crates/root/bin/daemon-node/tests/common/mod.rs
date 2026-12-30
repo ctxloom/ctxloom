@@ -780,7 +780,13 @@ pub struct World {
     door: Mutex<Option<Arc<runner_door::RunDoorKeys>>>,
     /// The daemon that started last: its runtime, and its application, which is asked to be quiet before a test is given a key.
     settle: Mutex<Option<(tokio::runtime::Handle, Arc<Shop>)>>,
+    /// What the daemon's own parts see of the keys, if a test puts something around them (the raw keys stay the daemon's table).
+    pub wrap_door: Mutex<Option<WrapDoor>>,
 }
+
+/// Something put around the keys that the daemon's reactors make them by.
+pub type WrapDoor =
+    Box<dyn Fn(Arc<runner_door::RunDoorKeys>) -> Arc<dyn worker_ports::RunDoor> + Send + Sync>;
 
 impl World {
     pub fn new(name: &str) -> World {
@@ -827,6 +833,7 @@ impl World {
             places,
             door: Mutex::new(None),
             settle: Mutex::new(None),
+            wrap_door: Mutex::new(None),
         }
     }
 
@@ -965,11 +972,19 @@ impl World {
     /// The same, with these pauses for an event that is held because its target is away.
     pub async fn start_held(&self, held_retry: Backoff) -> Node {
         let door = self.new_door();
+        let seen: Arc<dyn worker_ports::RunDoor> = match &*self
+            .wrap_door
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+        {
+            Some(wrap) => wrap(Arc::clone(&door)),
+            None => Arc::clone(&door) as _,
+        };
         let settings = Settings {
             file: self.db(),
             nats: self.nats().client().await,
             outside: Outside {
-                door: Arc::clone(&door) as _,
+                door: seen,
                 ..self.outside()
             },
             door,

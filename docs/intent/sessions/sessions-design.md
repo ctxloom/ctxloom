@@ -54,7 +54,7 @@ A fact about a run that is not the present one, or that comes after SessionEnded
 
 | Command | From | Carries | Records | Refused as |
 |---|---|---|---|---|
-| **OpenSession** | worker (policy); the person's door for a one-off request | what SessionOpened says; the title, if there is one; messages; whether it sleeps, starts with a message, or starts at once; until when a stop may take | SessionOpened, TitleSet?, MessageTaken*, StartWanted?. If it is open already: only the messages it lacks, and StopAsked if it is to sleep and a run lives | SessionIsOver |
+| **OpenSession** | worker (policy); the person's door for a one-off request | what SessionOpened says; the title, if there is one; messages; whether it sleeps, starts with a message, or starts at once; until when a stop may take | SessionOpened, TitleSet?, MessageTaken*, then StopAsked, if it is to sleep and a run goes on in it, or else StartWanted?. If it is open already: only the messages it lacks, and StopAsked if it is to sleep and a run lives | SessionIsOver |
 | **TakeMessage** | worker (policy) | the message | MessageTaken, TitleWanted?, then StartWanted?; if it may wake and the last run could not be settled: RunnerLost, to try that again | SessionIsOver, TooMuchWaiting |
 | **StartSession** | worker (policy): a resume, the person's yes, a store set aside | why; the person's yes, if there is one; whether it may start without what is missing | StartWanted; while a run still ends or is settled: StartAwaited; while one could not be settled: StartAwaited and RunnerLost, to try that again | InUse, SessionIsOver |
 | **StopSession** | worker (policy) | until when it may take | StopAsked | SessionIsOver |
@@ -150,7 +150,7 @@ An entry of a server can hold a secret, so no event holds one: the runner reads 
 | `transcript` | `run`: what was handed over, typed and answered, and the end; from here only which run is of which session | what was said, in the order in which it happened |
 | `inbox`, one for all domains (Asks) | StartMade, if something is missing; TitleSet; RunEnded, which closes every ask that the run has left open | what a worker goes on without |
 
-These live in the daemon and follow `run` over the connection that the runner opened `[inferred]`: angzarr's own page still marks a projector in another process as planned, so this is tried first. If it does not hold, the owner is asked; the session does not become a relay again. To build such a list anew, a runner is started for each run store that has none; it delivers and leaves `[inferred]`. So nobody else ever opens a run store.
+These live in the daemon and follow `run` over the connection that the runner opened `[inferred]`: tried on 29 December 2026 with our version of angzarr, and it holds, also when the daemon was away or restarted. Each projector is called by its own name, so a slow one holds up no other. To build such a list anew, a runner is started for each run store that has none; it delivers and leaves `[inferred]`. So nobody else ever opens a run store.
 
 ## What goes out to another domain
 Each row is a policy of the daemon that follows `session`. It sees the event alone.
@@ -179,12 +179,12 @@ For a one-off request `ToWorker` sends nothing. The stop has a policy of its own
 | Reactor | On | Does outside | Why neither a policy nor the aggregate can | Asked twice, or killed |
 |---|---|---|---|---|
 | `start-maker` | StartWanted; RunTakenOver: the present guidance that the run lacks, sent straight to the run, and always with an answer | reads library, settings and trust, asks the companions; judges the role; puts the text together | both see no files | reads again; the first result counts |
-| `runner-processes` | StartMade of a child, RunnerLost, RunnerEndWanted | starts one process, or ends one | a run lives inside its runner: it cannot start itself, and one that hangs cannot end itself | a second process finds the runner's lock taken and leaves; which process to end stands in that lock `[inferred]`; ending twice does nothing |
+| `runner-processes` | StartMade of a child, RunnerLost, RunnerEndWanted | starts one process, or ends one | a run lives inside its runner: it cannot start itself, and one that hangs cannot end itself | a second process for the same run finds the runner's lock taken and leaves; one for a later run waits for the lock until its time is over; which run and which process hold it stands in that lock `[inferred]`; ending twice does nothing |
 | `titles` | TitleWanted | runs the short run that asks a model for a title | it costs a call to a model | TitleCalled is on record before the model is asked; if that has come already, it is not asked again |
 
 **A runner that settles** is told so when it is started. It begins nothing and answers that the run is over; it ends an agent that was left over, records the text of a cut turn as the program's own record has it, has everything delivered that was not, and records the end of the run, also of one that never began. If it cannot open the store it still tells the end, and that the store is damaged; if the old agent cannot be ended, it says so, and nothing starts until the person resumes and that agent has gone. Then the session's fold has the end last.
 
-Three, by what may wait for what: a runner that hangs is ended before the next is started, so both are one reactor; a slow model must hold up neither.
+Three. The daemon can be another one than the one that started a runner, so it has no hold of the process and ends it by what stands in the lock. By what may wait for what: a runner that hangs is ended before the next is started, so both are one reactor; a slow model must hold up neither.
 
 Looking whether a runner's lock is free is no reactor: it follows no event and changes nothing. It reports a fact. It looks at every run that is running, ending or settling; in "starting" a free lock means nothing, and only the time counts.
 
@@ -244,7 +244,7 @@ policy Family            WorkerHalted          -> worker P   MessageAccepted    
 ```
 the agent's program                            -> run        TurnEnded (limit)
 the runner               (EndRun)              -> run        EndAsked, EndBegun
-reactor agent-stop       EndBegun: ends the program -> run     RunEnded              until when
+reactor agent-driver     EndBegun: ends the program -> run     RunEnded              until when
 policy ToDaemon          RunEnded              -> session    RunEnded              next try at that time
 ```
 
@@ -276,7 +276,7 @@ policy StopToRun         StopAsked             -> run        StopAsked
 the application          sees StopAsked of the run, or that none lives: the command returns
 person                   (SendToWorker)        -> worker     MessageAccepted       it may wake
 policy ToSession         MessageAccepted       -> session    MessageTaken          owed; it sleeps no more
-reactor agent-stop       ends the program      -> run        TurnEnded (cut), RunEnded
+reactor agent-driver     ends the program      -> run        TurnEnded (cut), RunEnded
 policy ToDaemon          RunEnded              -> session    RunEnded, StartWanted
 ```
 Without the new order the last line ends with RunEnded: it rests.
@@ -288,7 +288,7 @@ policy ToSession         ClearAsked            -> session 1  ClearAsked
 policy ToRun             ClearAsked            -> run        EndAsked (cleared)    nothing more is handed over
 the application          sees EndAsked of the run: the command returns
 the agent's program      the turn has ended    -> run        TurnEnded, EndBegun     without a turn: EndBegun at once
-reactor agent-stop       EndBegun                -> run        RunEnded
+reactor agent-driver     EndBegun                -> run        RunEnded
 policy ToDaemon          RunEnded              -> session 1  RunEnded, SessionEnded
 policy ToWorker          SessionEnded          -> worker     SessionWanted 2       with what was held
 policy ToSession         SessionWanted         -> session 2  SessionOpened         a start only with a message

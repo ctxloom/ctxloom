@@ -10,7 +10,7 @@ what is still to be tried; what was tried with the program itself says so. What 
 ## Purpose
 What the adapter of an agent's program has to do, and how each program that ctxloom drives does it. An adapter is all that ctxloom knows of one program;
 no other part names one. It decides **how** something is said to its program. It does **not** decide what the agent is told (Library), when (Runs), whether it
-may start (Workers) or where (Isolation).
+may start (Sessions) or where (Isolation).
 
 A rule of ctxloom's holds for every program and stands once, in the part that owns it. Its scenarios are run with every program that has an adapter. Where
 programs differ, the adapter names an ability, and the rule speaks of the ability. So a new program brings an adapter and few rules, or none.
@@ -73,28 +73,28 @@ read, a key in it that nothing reads, and a hook that a profile brings for one p
 | Fragments, commands, servers, model | all, with the exceptions below |
 | A server whose value from the environment holds a quote, a backslash or a line break | given. opencode puts the value into its file as raw text, which would break the file, so the adapter hands it the value escaped, in a variable of its own (tried) |
 | Skills | all that have a name and a description. The documentation asks for a name of 1 to 64 small letters, digits and single hyphens; this version loads others too (tried) |
-| Hooks before and after a tool or a shell command, after an edit, at the start of a conversation, at the start and end of a turn | through ctxloom's plugin |
-| Hooks at the end of a conversation, at an ask, after a group of tools, at a shown message, before and after a compaction | not given. opencode tells a plugin of some of these, so more can follow; but none of them can forbid: the hook that would answer an ask is declared and never called |
+| Hooks before and after a tool or a shell command, after an edit, at the start of a session, at the start and end of a turn | through ctxloom's plugin |
+| Hooks at the end of a session, at an ask, after a group of tools, at a shown message, before and after a compaction | not given. opencode tells a plugin of some of these, so more can follow; but none of them can forbid: the hook that would answer an ask is declared and never called |
 | Hooks that are not a command line | not given |
 | Effort | by ACP's session option, when the model has that effort; opencode refuses another |
 
 ## opencode as a child
 The runner starts `opencode acp` in the child's directory, with a home of its own, and speaks ACP with it over its input and output. The home holds its configuration and its
-database, so a worker's conversations are its own and stay as long as the worker.
+database, so a worker's sessions are its own and stay as long as the worker.
 
 - **Messages.** A wake waits in the runner until the turn has ended. A second prompt during a turn joins it: opencode saves it at once and takes it
   at its next step, also when the turn was about to end. That is a steer. There is no way to end a turn at its next point, so an urgent message becomes a steer, and the
   sender is told. `session/cancel` cuts the turn.
-- **What it has presented.** opencode saves a message before the model is asked. A new runner loads the conversation, reads the replay, and looks for the id
+- **What it has presented.** opencode saves a message before the model is asked. A new runner loads the session, reads the replay, and looks for the id
   in it.
 - **Guidance.** opencode reads its instruction files anew at every step of the model. The adapter gives a changed fragment by writing the file, and it is
   presented with the next step `[inferred]`. Nothing has to be given again after a compaction or a clear. Commands, skills and servers are read once, when the
   program starts, so a changed one is given with the next run.
 - **A clear** is a new session of the same program. ctxloom starts the program anew all the same, as for every child (Runs).
-- **An ask** comes as ACP's permission request. The runner passes it on, and answers with one of the options that opencode offers: once, always, reject.
+- **An ask** comes as ACP's permission request. It is recorded with the run, the inbox shows it (Asks), and the runner answers with one of the options that opencode offers: once, always, reject.
   A plain rejection ends opencode's turn, and says only that the user rejected it. The decline of an ask that nobody answered has to leave the agent at work and tell it so
   (RUN-ASK-002). opencode's own server, which the plugin can call, takes a rejection with a text, and the turn then goes on; the plugin uses that for a decline
-  and for a "no" `[inferred]`. Any rejection also rejects every other ask that is open in the conversation, without a text, and that would end the turn after all. The
+  and for a "no" `[inferred]`. Any rejection also rejects every other ask that is open in the session, without a text, and that would end the turn after all. The
   adapter therefore sets `experimental.continue_loop_on_deny`, with which no rejection ends the turn `[inferred]`.
 - **A usage limit.** opencode waits and tries again by itself, without an end. ACP does not tell of it. opencode's own stream of events does, with the time of the next
   try; ctxloom's plugin passes that on. If the provider names no time, that is only the next try, and the lists say so `[inferred]`.
@@ -103,7 +103,7 @@ database, so a worker's conversations are its own and stay as long as the worker
 
 ## opencode at a terminal
 The person sees opencode's own screen. What the runner does by ACP for a child, the plugin does here, inside the program: a prompt, a steer, a cut, the
-conversation's messages. The program asks its person on its own screen, and ctxloom is not asked.
+session's messages. The program asks its person on its own screen, and ctxloom is not asked.
 
 ctxloom's plugin is one file for both. It carries the hooks, tells the events that the runner needs, and does what ACP cannot. It holds no rule and keeps
 nothing. **It calls the runner, never the other way round** `[inferred]`: by the agent's one opening and with the key of its run, and it keeps that call open to be
@@ -120,7 +120,7 @@ entry for everything, `"*": "allow"`, names nothing `[inferred]`.
 For Claude Code its mode decides, as before: the modes that never ask count as off. See the open questions for `acceptEdits`.
 
 ## Which rules opencode keeps, and how
-Every rule of Runs and Workers that is not named here does not touch the program, and holds as it stands.
+Every rule of Runs, Sessions and Workers that is not named here does not touch the program, and holds as it stands.
 
 | Rule | Child | At a terminal | Why |
 |---|---|---|---|
@@ -169,7 +169,7 @@ for every worker of that program, and what she has answered about one is not ask
 
 ## How a leftover agent is known
 opencode keeps no file for a running process. A child ends by itself once its runner is gone, since its input is then closed. For what does not, the
-runner has the process's number and its start time from the moment it started it, and records both; the next runner compares them with the system `[inferred]`.
+runner has the process's number and its start time from the moment it started it, and records both; the runner that settles a lost run compares them with the system `[inferred]`.
 
 ## Relies on
 - **Library** for the items, **Runs** for when each question is asked, **Isolation** for where the program runs and what it may see.
@@ -195,7 +195,7 @@ runner has the process's number and its start time from the moment it started it
 | Plugins of Claude Code | Supported: the program goes on managing them, and what the person has set up or answered holds for every worker | Each worker asks anew, as today; plugins as a kind of item in ctxloom's library | ctxloom does not replace what the program does. Accepted: what a plugin brings is not in the role's list `[inferred]` |
 
 ## Open Questions & Future Decisions
-1. How does an opencode child go on with a turn that was cut? It does not by itself. Candidate: a prompt without content, on which it takes up the conversation as it stands; ctxloom
+1. How does an opencode child go on with a turn that was cut? It does not by itself. Candidate: a prompt without content, on which it takes up the session as it stands; ctxloom
    would add no word. If that fails, the adapter needs a short text of ctxloom's, which Runs has decided against, or the child waits for its next message.
 2. Is a worker that goes on, after a crash or a resume, also refused when a guard cannot be carried? It happens when the role was changed meanwhile. Taken until the owner
    has answered: yes, as the table says. The cost: that child's work stops until the morning.

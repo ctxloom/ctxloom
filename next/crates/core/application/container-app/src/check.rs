@@ -58,6 +58,8 @@ pub struct CheckReport {
     pub cleared: usize,
     /// What another data directory made, left alone.
     pub left_alone: Vec<String>,
+    /// What stayed because its record could not be kept first.
+    pub kept_back: Vec<String>,
 }
 
 impl CheckReport {
@@ -120,15 +122,20 @@ impl Containers {
             runtimes: Vec::new(),
             cleared: 0,
             left_alone: Vec::new(),
+            kept_back: Vec::new(),
         };
         for facts in wanted {
             let tried = match choose(&[facts]) {
                 Err(refused) => Tried::Refused(refused),
                 Ok(runtime) => {
                     let runtime = self.runtimes.open(runtime);
-                    let done = leftovers::clear(&*runtime, &*self.owners).map_err(boxed)?;
+                    let done = leftovers::clear(&*runtime, &*self.owners, &mut |t| {
+                        self.keep_before_removal(&*runtime, t)
+                    })
+                    .map_err(boxed)?;
                     report.cleared += done.removed;
                     report.left_alone.extend(done.left_alone);
+                    report.kept_back.extend(done.kept_back);
                     self.try_wall(&*runtime, &claim.id)?
                 }
             };
@@ -325,7 +332,7 @@ impl Containers {
             // The way goes whatever came of the box; a failure to take it away is said after.
             // What the proxy itself says it refused is read before it goes: silence is not a refusal.
             let record = (weakened.is_none()).then(|| runtime.logs(&way.proxy_box));
-            let closed = self.close_way(runtime, &way);
+            let closed = self.discard_way(runtime, &way);
             let ran = ran?;
             closed?;
             let proxy = way.adapter.name().to_owned();

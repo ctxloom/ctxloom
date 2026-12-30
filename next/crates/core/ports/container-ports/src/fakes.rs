@@ -411,10 +411,18 @@ impl crate::ProxyImages for FakeProxyImages {
 #[derive(Default)]
 pub struct FakeRecords {
     pub kept: Mutex<BTreeMap<String, Vec<Connection>>>,
+    /// The record cannot be kept: the disk is full.
+    pub full: Mutex<bool>,
 }
 
 impl ConnectionRecords for FakeRecords {
     fn keep(&self, run: &str, connections: &[Connection]) -> Result<(), RuntimeError> {
+        if *self.full.lock().expect("a fake") {
+            return Err(RuntimeError::Files {
+                path: format!("{run}.jsonl"),
+                ext_err_txt: "no space left on device".into(),
+            });
+        }
         let mut kept = self.kept.lock().expect("a fake");
         let held = kept.entry(run.to_owned()).or_default();
         for connection in connections {

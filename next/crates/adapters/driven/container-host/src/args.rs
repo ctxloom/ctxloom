@@ -135,7 +135,20 @@ pub fn service_commands(runtime: Runtime, service: &ServiceBox) -> Vec<Vec<Strin
         "--security-opt=no-new-privileges",
         "--read-only",
         "--sysctl=net.ipv6.conf.all.disable_ipv6=1",
+        // What the box says is kept to a size: an agent that makes the proxy say a great deal fills no disk with it, and what a read of
+        // the log takes stays below what a call keeps.
+        "--log-opt=max-size=16m",
     ]));
+    create.push(
+        match runtime {
+            Runtime::Podman => "--log-driver=k8s-file",
+            Runtime::Docker => "--log-driver=json-file",
+        }
+        .to_owned(),
+    );
+    if runtime == Runtime::Docker {
+        create.push("--log-opt=max-file=2".to_owned());
+    }
     create.push(format!("--memory={}m", service.memory_mb));
     create.push(format!("--cpus={}", service.cpus));
     create.push(format!("--pids-limit={}", service.pids));

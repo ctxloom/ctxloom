@@ -566,3 +566,84 @@ fn no_free_range_in_the_pool_is_said() {
     );
     assert!(runtime.state().networks.is_empty());
 }
+
+#[test]
+fn a_way_whose_record_cannot_be_kept_is_not_closed_and_the_failure_is_said() {
+    let rig = rig();
+    let runtime = podman(&rig);
+    the_proxy_image(&rig, &runtime, PROGRAM_SHA);
+    let way = open(&rig, &runtime).unwrap();
+    *rig.fakes.records.full.lock().unwrap() = true;
+    let failed = rig.containers.close_way(&*runtime, &way).err().unwrap();
+    assert!(
+        matches!(failed, WayFailure::Runtime(RuntimeError::Files { .. })),
+        "{failed:?}"
+    );
+    assert!(
+        runtime.state().removed.is_empty(),
+        "the proxy and the networks stay: {:?}",
+        runtime.state().removed
+    );
+    // When the disk has room again, it goes, and the record is kept first.
+    *rig.fakes.records.full.lock().unwrap() = false;
+    runtime.state().logs.insert(
+        "ctxloom-next-o1-proxy".into(),
+        "c1 crates.io 443 allowed\n".into(),
+    );
+    rig.containers.close_way(&*runtime, &way).unwrap();
+    assert_eq!(rig.fakes.records.kept.lock().unwrap()["o1"].len(), 1);
+    assert_eq!(runtime.state().removed.len(), 3);
+}
+
+#[test]
+fn the_record_is_kept_before_the_box_goes_not_after() {
+    let rig = rig();
+    let runtime = podman(&rig);
+    the_proxy_image(&rig, &runtime, PROGRAM_SHA);
+    let way = open(&rig, &runtime).unwrap();
+    runtime.state().logs.insert(
+        "ctxloom-next-o1-proxy".into(),
+        "c1 crates.io 443 allowed\n".into(),
+    );
+    rig.containers.close_way(&*runtime, &way).unwrap();
+    // The fake keeps what it was given when it was given: the box was still there then, as the log had to be read from it.
+    let calls = runtime.state().calls.clone();
+    assert!(calls.iter().position(|c| c == "remove").is_some());
+    assert_eq!(
+        rig.fakes.records.kept.lock().unwrap()["o1"][0].server_address,
+        "crates.io"
+    );
+}
+
+#[test]
+fn what_a_killed_run_left_has_its_proxys_record_kept_before_clean_up_removes_it() {
+    let rig = rig();
+    let runtime = podman(&rig);
+    runtime.state().leftovers = vec![
+        container_ports::fakes::leftover_container("dead"),
+        container_ports::fakes::leftover_network("dead"),
+    ];
+    let thing = runtime.state().leftovers[0].clone();
+    runtime.state().logs.insert(
+        thing.id.clone(),
+        "c1 crates.io 443 allowed\nc2 192.168.1.1 80 refused\n".into(),
+    );
+    // Its name ends as a proxy's does.
+    let proxy = container_ports::Labelled {
+        name: "ctxloom-next-dead-proxy".into(),
+        ..thing
+    };
+    runtime.state().leftovers[0] = proxy.clone();
+    rig.containers
+        .keep_before_removal(&*runtime, &proxy)
+        .unwrap();
+    assert_eq!(rig.fakes.records.kept.lock().unwrap()["dead"].len(), 2);
+    // A box that is no proxy's has no record to keep.
+    let other = container_ports::Labelled {
+        name: "ctxloom-next-dead-via-p".into(),
+        ..proxy
+    };
+    rig.containers
+        .keep_before_removal(&*runtime, &other)
+        .unwrap();
+}

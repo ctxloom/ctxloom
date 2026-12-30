@@ -33,6 +33,7 @@ mod way {
             }],
             cleared: 0,
             left_alone: Vec::new(),
+            kept_back: Vec::new(),
         }
     }
 
@@ -114,6 +115,7 @@ mod way {
             size: 14_450_848,
             cleared: 0,
             left_alone: Vec::new(),
+            kept_back: Vec::new(),
         };
         let lines = proxy_text(&built);
         assert_eq!(

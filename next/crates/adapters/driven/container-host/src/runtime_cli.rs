@@ -285,6 +285,12 @@ impl ContainerRuntime for CliRuntime {
         let ran = self
             .program
             .ok(&args::logs(name), ASK_WITHIN, "read what a box said")?;
+        // What was cut is what was said last: a log that is read as a whole and is not whole is no record, and is not taken for one.
+        if ran.truncated {
+            return Err(self.unexpected(format!(
+                "the log of {name} is longer than a read keeps, and its end was cut"
+            )));
+        }
         // A box's two streams are told apart by the runtime: what was said last is not known to be last, and the log is read as a whole.
         Ok(format!("{}{}", ran.stdout, ran.stderr))
     }

@@ -392,3 +392,24 @@ fn a_container_is_looked_at_by_its_id_field_which_both_runtimes_have_podman_has_
     assert!(format.contains("{{json .ID}}"), "{format}");
     assert!(!format.contains(".Id"), "{format}");
 }
+
+#[test]
+fn what_a_service_says_is_kept_to_a_size_on_both_runtimes_so_that_an_agent_cannot_fill_the_disk_with_its_log(
+) {
+    for runtime in Runtime::PREFERENCE {
+        let create = &service_commands(runtime, &a_service())[0];
+        assert!(
+            has(create, "--log-opt=max-size=16m"),
+            "{runtime:?}: {create:?}"
+        );
+        let driver = match runtime {
+            Runtime::Podman => "--log-driver=k8s-file",
+            Runtime::Docker => "--log-driver=json-file",
+        };
+        assert!(has(create, driver), "{runtime:?}: {create:?}");
+    }
+    assert!(has(
+        &service_commands(Runtime::Docker, &a_service())[0],
+        "--log-opt=max-file=2"
+    ));
+}

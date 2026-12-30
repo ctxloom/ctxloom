@@ -76,6 +76,8 @@ pub struct BuildReport {
     pub cleared: usize,
     /// What another data directory made, left alone.
     pub left_alone: Vec<String>,
+    /// What stayed because its record could not be kept first.
+    pub kept_back: Vec<String>,
 }
 
 impl Containers {
@@ -88,8 +90,12 @@ impl Containers {
     ) -> Result<BuildReport, Failure> {
         let runtime = self.pick(request.runtime)?;
         let claim = self.owners.claim().map_err(boxed)?;
-        let cleared = leftovers::clear(&*runtime, &*self.owners).map_err(boxed)?;
-        let (left_alone, cleared) = (cleared.left_alone, cleared.removed);
+        let cleared = leftovers::clear(&*runtime, &*self.owners, &mut |t| {
+            self.keep_before_removal(&*runtime, t)
+        })
+        .map_err(boxed)?;
+        let (left_alone, kept_back, cleared) =
+            (cleared.left_alone, cleared.kept_back, cleared.removed);
         let (source, dev) = self.base_source(request)?;
         let folder = self.project.folder();
         let handle = handle_of(&source, &folder);
@@ -142,6 +148,7 @@ impl Containers {
             images,
             cleared,
             left_alone,
+            kept_back,
         })
     }
 

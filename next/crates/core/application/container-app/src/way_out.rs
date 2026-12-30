@@ -166,6 +166,8 @@ pub struct BuiltProxy {
     pub cleared: usize,
     /// What another data directory made, left alone.
     pub left_alone: Vec<String>,
+    /// What stayed because its record could not be kept first.
+    pub kept_back: Vec<String>,
 }
 
 impl crate::Containers {
@@ -179,7 +181,10 @@ impl crate::Containers {
     ) -> Result<BuiltProxy, crate::Failure> {
         let runtime = self.pick(asked)?;
         let _claim = self.owners.claim().map_err(crate::boxed)?;
-        let done = crate::leftovers::clear(&*runtime, &*self.owners).map_err(crate::boxed)?;
+        let done = crate::leftovers::clear(&*runtime, &*self.owners, &mut |t| {
+            self.keep_before_removal(&*runtime, t)
+        })
+        .map_err(crate::boxed)?;
         let image = self
             .build_proxy(&*runtime, say, log)
             .map_err(crate::boxed)?;
@@ -197,6 +202,7 @@ impl crate::Containers {
             size: image.size,
             cleared: done.removed,
             left_alone: done.left_alone,
+            kept_back: done.kept_back,
         })
     }
 
@@ -312,7 +318,7 @@ impl crate::Containers {
         let started = self.start_proxy(runtime, &mut way, &image, spec, &machine, weakened);
         if let Err(e) = started {
             // Nothing of a start that failed is left; what could not be removed is said by the next command that clears.
-            let _ = self.close_way(runtime, &way);
+            let _ = self.discard_way(runtime, &way);
             return Err(e);
         }
         Ok(way)
@@ -402,9 +408,16 @@ impl crate::Containers {
         Ok(())
     }
 
-    /// Takes the way out away: the proxy's box, then the networks, then the proxy's files. All of it is tried, and the first thing that
-    /// could not be done is the failure.
+    /// Ends the way out of a run that was served: what the proxy told of its connections is kept first, and if that cannot be kept the
+    /// proxy stays, with its networks, and the failure is said; a record that is not kept is a record lost. Then as [`Containers::discard_way`].
     pub fn close_way(&self, runtime: &dyn ContainerRuntime, way: &Way) -> Result<(), WayFailure> {
+        self.keep_record(runtime, way, &way.owner)?;
+        self.discard_way(runtime, way)
+    }
+
+    /// Takes the way out away: the proxy's box, then the networks, then the proxy's files. All of it is tried, and the first thing that
+    /// could not be done is the failure. Nothing of the record is kept: for a way that never served (a start that failed, the check's own).
+    pub fn discard_way(&self, runtime: &dyn ContainerRuntime, way: &Way) -> Result<(), WayFailure> {
         let labels = vec![(LABEL_OWNER.to_owned(), way.owner.clone())];
         let mut first: Option<WayFailure> = None;
         let mut note = |done: Result<(), WayFailure>| {
@@ -443,6 +456,25 @@ impl crate::Containers {
         let connections = way.adapter.connections(&log);
         self.way.records.keep(run, &connections)?;
         Ok(connections.len())
+    }
+
+    /// What the proxy of a left-over box told of its connections, kept in the record of its owner before the box goes.
+    pub(crate) fn keep_before_removal(
+        &self,
+        runtime: &dyn ContainerRuntime,
+        thing: &Labelled,
+    ) -> Result<(), String> {
+        if !thing.name.ends_with("-proxy") {
+            return Ok(());
+        }
+        let Ok(adapter) = self.way.proxies.pick(self.way.settings.proxy.as_deref()) else {
+            return Ok(());
+        };
+        let log = runtime.logs(&thing.id).map_err(|e| e.to_string())?;
+        self.way
+            .records
+            .keep(&thing.owner, &adapter.connections(&log))
+            .map_err(|e| e.to_string())
     }
 
     /// The machine's addresses, for the check's attempts through the way out.

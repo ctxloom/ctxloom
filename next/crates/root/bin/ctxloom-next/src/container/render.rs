@@ -14,6 +14,16 @@ fn left_alone_line(names: &[String]) -> Option<String> {
     })
 }
 
+/// The line that names what stayed because its record could not be kept first.
+fn kept_back_line(names: &[String]) -> Option<String> {
+    (!names.is_empty()).then(|| {
+        format!(
+            "Not removed, as what the proxy told of its connections could not be kept first: {}.",
+            names.join(", ")
+        )
+    })
+}
+
 /// A size as a person reads it: `1.2 GB`.
 pub fn size(bytes: u64) -> String {
     const UNITS: [&str; 5] = ["B", "kB", "MB", "GB", "TB"];
@@ -60,6 +70,7 @@ pub fn build_text(report: &BuildReport) -> Vec<String> {
         ));
     }
     lines.extend(left_alone_line(&report.left_alone));
+    lines.extend(kept_back_line(&report.kept_back));
     lines
 }
 
@@ -78,6 +89,7 @@ pub fn build_json(report: &BuildReport) -> Value {
         "left_out": report.left_out,
         "cleared": report.cleared,
         "left_alone": report.left_alone,
+        "kept_back": report.kept_back,
         "images": report.images.iter().map(|image| json!({
             "program": image.program,
             "tag": image.tag,
@@ -107,6 +119,7 @@ pub fn proxy_text(built: &BuiltProxy) -> Vec<String> {
         ));
     }
     lines.extend(left_alone_line(&built.left_alone));
+    lines.extend(kept_back_line(&built.kept_back));
     lines
 }
 
@@ -120,6 +133,7 @@ pub fn proxy_json(built: &BuiltProxy) -> Value {
         "size_bytes": built.size,
         "cleared": built.cleared,
         "left_alone": built.left_alone,
+        "kept_back": built.kept_back,
     })
 }
 
@@ -222,6 +236,7 @@ pub fn check_text(report: &CheckReport) -> Vec<String> {
         ));
     }
     lines.extend(left_alone_line(&report.left_alone));
+    lines.extend(kept_back_line(&report.kept_back));
     lines
 }
 
@@ -297,7 +312,7 @@ pub fn check_json(report: &CheckReport) -> Value {
             one
         })
         .collect();
-    json!({"holds": report.holds(), "cleared": report.cleared, "left_alone": report.left_alone, "runtimes": runtimes})
+    json!({"holds": report.holds(), "cleared": report.cleared, "left_alone": report.left_alone, "kept_back": report.kept_back, "runtimes": runtimes})
 }
 
 #[cfg(test)]

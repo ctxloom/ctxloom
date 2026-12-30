@@ -296,3 +296,29 @@ fn a_tunnel_that_the_client_reset_was_made_and_stays_allowed_with_how_it_ended()
     assert_eq!(kept[0].error_type.as_deref(), Some("connection_reset"));
     assert_eq!(kept[0].peer_address.as_deref(), Some("104.20.23.154"));
 }
+
+#[test]
+fn a_hundred_thousand_connections_are_read_without_looking_each_one_up_in_a_list() {
+    let mut log = String::new();
+    for n in 0..100_000 {
+        log.push_str(&REFUSED.replace("dcq7amkc2c3s73fpcseg", &format!("id{n}")));
+        log.push('\n');
+    }
+    let started = std::time::Instant::now();
+    let kept = Smokescreen.connections(&log);
+    assert_eq!(kept.len(), 100_000);
+    // Comparing each with every one before it would take minutes; a map takes well under a few seconds even at opt-level 0.
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(20),
+        "{:?}",
+        started.elapsed()
+    );
+}
+
+#[test]
+fn a_host_name_of_any_length_is_cut_when_the_connection_is_made() {
+    let line = REFUSED.replace("192.168.1.1:80", &format!("{}:80", "a".repeat(5000)));
+    let kept = Smokescreen.connections(&line);
+    assert_eq!(kept[0].server_address.len(), 253 + "[cut]".len());
+    assert!(kept[0].server_address.ends_with("[cut]"));
+}

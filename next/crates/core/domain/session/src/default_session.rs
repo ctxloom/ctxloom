@@ -246,15 +246,17 @@ impl DefaultSession {
                 self.title_called = None;
                 self.title_again = None;
             }
-            SessionEvent::TitleFailed(e) => {
-                self.title_called = None;
-                if e.never {
-                    self.title_wanted = false;
-                    self.title_again = None;
-                } else {
-                    self.title_again = Some(e.again);
-                }
-            }
+            SessionEvent::TitleFailed(e) => self.fold_title_failed(e),
+        }
+    }
+
+    fn fold_title_failed(&mut self, e: &TitleFailed) {
+        self.title_called = None;
+        if e.never {
+            self.title_wanted = false;
+            self.title_again = None;
+        } else {
+            self.title_again = Some(e.again);
         }
     }
 

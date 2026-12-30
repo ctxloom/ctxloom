@@ -333,6 +333,7 @@ fn worker_alarms(e: &w::WorkerEvent) -> Vec<Msg> {
     }
 }
 
+#[allow(clippy::too_many_lines)]
 fn route_worker_inner(e: &w::WorkerEvent, _rec: i64) -> Vec<Msg> {
     use w::WorkerEvent as E;
     let to_session = "ToSession:worker";

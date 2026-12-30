@@ -63,7 +63,7 @@ pub fn build(runtime: Runtime, build: &ImageBuild, file: &Path, context: &Path) 
 
 /// `run`: a box that keeps the wall but for the network it is given: no right of an administrator, no new right, nothing writable but
 /// a small scratch, a few processes and little memory, IPv6 off. Nothing of the machine is mounted and nothing of the environment is
-/// given: what the box has is what its image says.
+/// given but the home, which is the scratch: what the box has is what its image says.
 pub fn run(runtime: Runtime, run: &BoxRun) -> Vec<String> {
     let mut args = words(&["run", "--name", &run.name]);
     for (name, value) in &run.labels {
@@ -74,6 +74,8 @@ pub fn run(runtime: Runtime, run: &BoxRun) -> Vec<String> {
         "--security-opt=no-new-privileges",
         "--read-only",
         "--tmpfs=/tmp:rw,size=64m",
+        // A program that keeps its state in its home (OpenCode does) stops on a home that cannot be written to; this one is the scratch's.
+        "--env=HOME=/tmp",
         "--pids-limit=256",
         "--memory=512m",
         "--sysctl=net.ipv6.conf.all.disable_ipv6=1",

@@ -38,12 +38,18 @@ fn a_box_has_no_rights_nothing_writable_and_no_environment_of_the_machine_on_bot
             assert!(has(&args, kept), "{runtime:?} lacks {kept}: {args:?}");
         }
         assert!(
-            args.iter().all(|a| a != "--env"
-                && a != "-e"
-                && !a.starts_with("--volume")
-                && a != "-v"
-                && !a.starts_with("--mount")),
+            args.iter()
+                .all(|a| !a.starts_with("--volume") && a != "-v" && !a.starts_with("--mount")),
             "nothing of the machine goes in: {args:?}"
+        );
+        let environment: Vec<&String> = args
+            .iter()
+            .filter(|a| a.starts_with("--env") || *a == "-e" || *a == "-v")
+            .collect();
+        assert_eq!(
+            environment,
+            ["--env=HOME=/tmp"],
+            "the home is the scratch, and nothing else is given: {args:?}"
         );
         assert!(
             !args.iter().any(|a| a.starts_with("--privileged")),

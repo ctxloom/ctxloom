@@ -37,7 +37,6 @@ async fn a_child_and_a_grandchild_read_the_library_of_the_folder_where_the_orche
                         role: "planner".to_owned(),
                         title: None,
                         directory: "/work/project".into(),
-                        one_off: None,
                         degraded: false,
                     },
                 )

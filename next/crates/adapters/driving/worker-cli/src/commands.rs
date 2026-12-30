@@ -505,8 +505,6 @@ async fn run_inner(ctx: &Context<'_>, args: RunArgs) -> Result<Outcome, CliError
             role: args.role.unwrap_or_default(),
             title: args.title.unwrap_or_default(),
             directory: ctx.directory.display().to_string(),
-            one_off: false,
-            text: String::new(),
             degraded: args.degraded,
         })
         .await?;

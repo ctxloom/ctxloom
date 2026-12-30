@@ -119,8 +119,6 @@ pub enum Opening {
         /// The person said `--degraded`.
         degraded: bool,
     },
-    /// A one-off request: as a worker of a person's in where it works, with nobody to restart it and in no list.
-    OneOff { directory: PathBuf },
     /// A child: it works in a tree of its own, from where its orchestrator is, unless its role says otherwise.
     Child {
         orchestrator: String,
@@ -332,9 +330,7 @@ impl Core {
 
     async fn library_folder_of(&self, opening: &Opening) -> PathBuf {
         match opening {
-            Opening::Terminal { directory, .. } | Opening::OneOff { directory } => {
-                directory.clone()
-            }
+            Opening::Terminal { directory, .. } => directory.clone(),
             Opening::Child {
                 directory: Some(directory),
                 ..
@@ -497,9 +493,8 @@ impl Core {
             ..
         } = opening
         else {
-            let (Opening::Terminal { directory, .. } | Opening::OneOff { directory }) = opening
-            else {
-                unreachable!("an opening is a terminal, a one-off request or a child")
+            let Opening::Terminal { directory, .. } = opening else {
+                unreachable!("an opening is a terminal or a child")
             };
             let folder = directory.display().to_string();
             let record = Worktree {
@@ -590,7 +585,6 @@ impl Core {
 fn kind_of(opening: &Opening) -> (Kind, String, String) {
     match opening {
         Opening::Terminal { title, .. } => (Kind::Terminal, String::new(), title.clone()),
-        Opening::OneOff { .. } => (Kind::OneOff, String::new(), String::new()),
         Opening::Child {
             orchestrator,
             title,

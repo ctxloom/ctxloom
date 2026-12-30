@@ -2,7 +2,7 @@
 //! (`runs-design.md`, "The domain `run`"). Given: events. When: a command or a fact. Then: events, or a refusal.
 
 use super::*;
-use words_v2::domain::{Launch, Message, Piece, Server};
+use words_v2::domain::{Kind, Launch, Message, Opening, Piece, Place, Server, Waits};
 
 fn ts(s: i64) -> angzarr_embedded::Timestamp {
     angzarr_embedded::Timestamp::constant(s, 0)
@@ -33,13 +33,53 @@ const ALL: [Urgency; 4] = [
     Urgency::Interrupt,
 ];
 
+fn bare_launch() -> Launch {
+    Launch {
+        run: String::new(),
+        why: String::new(),
+        conversation: String::new(),
+        owed: vec![],
+        given_before: vec![],
+        guidance: vec![],
+        commands: vec![],
+        skills: vec![],
+        hooks: vec![],
+        denied: vec![],
+        servers: vec![],
+        program: String::new(),
+        model: String::new(),
+        effort: String::new(),
+        permissions: String::new(),
+        resumes_cut_turn: false,
+        program_titles: false,
+        model_for_titles: false,
+        place: Place::default(),
+        waits: Waits::default(),
+        missing: vec![],
+        ways: vec![],
+        titled: false,
+        opening: Opening {
+            name: String::new(),
+            worker: String::new(),
+            kind: Kind::Child,
+            role: String::new(),
+            orchestrator: String::new(),
+            orchestrator_in_container: false,
+            project: String::new(),
+            directory: String::new(),
+            own_directory: false,
+            branch: String::new(),
+        },
+    }
+}
+
 fn launch() -> Launch {
     Launch {
         run: "brisk-copper-moth.1.1".to_owned(),
         model: "m".to_owned(),
         effort: "e".to_owned(),
         ways: ALL.to_vec(),
-        ..Launch::default()
+        ..bare_launch()
     }
 }
 

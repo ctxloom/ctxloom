@@ -63,6 +63,10 @@ message Waits {
   uint32 start = 1;
   uint32 stop = 2;
   uint32 settle = 3;
+  // The first wait before a new start after a crash, the longest one, and how long a crash is tried again before it is given up.
+  uint32 first_retry = 4;
+  uint32 longest_retry = 5;
+  uint32 give_up_after = 6;
 }
 
 // What a run is launched with: the one large thing, whole, so that the run needs no earlier event.
@@ -97,6 +101,8 @@ message Launch {
   repeated Urgency ways = 22;
   // Whether the conversation has a title already.
   bool titled = 23;
+  // All that the session was opened with.
+  Opening opening = 24;
 }
 
 // How a run ended.
@@ -123,4 +129,39 @@ enum TurnHow {
   TURN_HOW_INTERRUPTED = 2;
   TURN_HOW_CUT = 3;
   TURN_HOW_LIMIT = 4;
+}
+
+// What kind of worker a session belongs to.
+enum Kind {
+  KIND_UNSPECIFIED = 0;
+  // A child, started by an orchestrator.
+  KIND_CHILD = 1;
+  // A worker that a person types into: started by a resume only.
+  KIND_OWN = 2;
+  // A one-off request: a session without a worker, ended with its one run.
+  KIND_ONE_OFF = 3;
+}
+
+// Program, model, effort and permissions, and which of them a project gave.
+message Setup {
+  string program = 1;
+  string model = 2;
+  string effort = 3;
+  string permissions = 4;
+  repeated string project_gave = 5;
+}
+
+// What a session is opened with, apart from its setup.
+message Opening {
+  // The session's name, `<worker>.<number>`.
+  string name = 1;
+  string worker = 2;
+  Kind kind = 3;
+  string role = 4;
+  string orchestrator = 5;
+  bool orchestrator_in_container = 6;
+  string project = 7;
+  string directory = 8;
+  bool own_directory = 9;
+  string branch = 10;
 }

@@ -32,6 +32,7 @@ crate | runner-door | runs
 crate | words | runs
 crate | words-v2 | runs
 crate | run-v2 | runs
+crate | session | sessions
 # library
 crate | library-changes | library
 crate | library-vcs | library
@@ -60,4 +61,4 @@ crate | worker-test-support | -
 domain | workers | worker | worker
 domain | runs | run | run-v2
 domain | library | library-changes | library-changes
-domain | sessions | session | -
+domain | sessions | session | session

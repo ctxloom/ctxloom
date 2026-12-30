@@ -20,6 +20,7 @@ pin-proof-alarm.workspace = true
 run.workspace = true
 run-v2.workspace = true
 runner-app.workspace = true
+session.workspace = true
 worker.workspace = true
 worker-alarms.workspace = true
 worker-list.workspace = true

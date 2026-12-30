@@ -479,11 +479,15 @@ message MessageAccepted {
   ctxloom.next.words.v2.Message message = 1;
   // The session it goes to, or none.
   uint32 session = 2;
+  // For the policy: this worker's name, which the session's name is made of `[inferred]`.
+  string name = 3;
 }
 
 message MessagesPassedOn {
   repeated ctxloom.next.words.v2.Message messages = 1;
   uint32 session = 2;
+  // For the policy: this worker's name, which the session's name is made of `[inferred]`.
+  string name = 3;
 }
 
 message MessageTurnedDown {
@@ -497,6 +501,8 @@ message MessageTurnedDown {
 message WorkerStopped {
   uint32 session = 1;
   google.protobuf.Timestamp until = 2;
+  // For the policy: this worker's name, which the session's name is made of `[inferred]`.
+  string name = 3;
 }
 
 message WorkerResumed {
@@ -505,6 +511,8 @@ message WorkerResumed {
   // For the session: the person's yes, and whether something still holds it.
   bool yes = 3;
   bool held = 4;
+  // For the policy: this worker's name, which the session's name is made of `[inferred]`.
+  string name = 5;
 }
 
 message WorkerSetUp {
@@ -571,11 +579,13 @@ message PersonAnswered {
   bool held = 6;
   string directory = 7;
   Change change = 8;
+  // For the policy: this worker's name, which the session's name is made of `[inferred]`.
+  string name = 9;
 }
 
 message EntryDismissed { string entry = 1; }
 
-message ClearAsked { uint32 session = 1; }
+message ClearAsked { uint32 session = 1;  string name = 2; }
 
 message CloseAsked {
   Caller caller = 1;
@@ -602,6 +612,8 @@ message CloseDelayed {
 message SessionEndWanted {
   uint32 session = 1;
   google.protobuf.Timestamp until = 2;
+  // For the policy: this worker's name, which the session's name is made of `[inferred]`.
+  string name = 3;
 }
 
 message WorkerClosed {

@@ -95,7 +95,11 @@ impl Tx {
         let session = self.state.target_session();
         if session > 0 && !self.state.held.is_empty() {
             let messages = self.state.held.clone();
-            self.push(MessagesPassedOn { messages, session });
+            self.push(MessagesPassedOn {
+                messages,
+                session,
+                name: self.state.name.clone(),
+            });
         }
     }
 
@@ -123,7 +127,11 @@ impl Tx {
         }
         if s.session > 0 {
             let session = s.session;
-            self.push(SessionEndWanted { session, until });
+            self.push(SessionEndWanted {
+                session,
+                until,
+                name: self.state.name.clone(),
+            });
         } else {
             let closed = self.state.worker_closed();
             self.push(closed);
@@ -490,7 +498,11 @@ impl DefaultWorker {
         }
         let session = tx.state.target_session();
         let message = self.news(id, text, now);
-        tx.push(MessageAccepted { message, session });
+        tx.push(MessageAccepted {
+            message,
+            session,
+            name: self.name.clone(),
+        });
     }
 
     // ---- commands
@@ -529,6 +541,7 @@ impl DefaultWorker {
             tx.push(MessageAccepted {
                 message,
                 session: 0,
+                name: self.name.clone(),
             });
         }
         if cmd.directory.is_empty() {
@@ -569,7 +582,11 @@ impl DefaultWorker {
         let mut tx = Tx::new(self);
         let session = self.target_session();
         let wakes = message.may_wake;
-        tx.push(MessageAccepted { message, session });
+        tx.push(MessageAccepted {
+            message,
+            session,
+            name: self.name.clone(),
+        });
         if wakes {
             tx.after_wake();
         }
@@ -588,6 +605,7 @@ impl DefaultWorker {
         Ok(vec![WorkerStopped {
             session: self.session,
             until: cmd.until,
+            name: self.name.clone(),
         }
         .into()])
     }
@@ -609,6 +627,7 @@ impl DefaultWorker {
             may_miss: cmd.may_miss,
             yes: self.yes_host,
             held: self.missing_worktree || self.host.is_some(),
+            name: self.name.clone(),
         });
         tx.after_wake();
         Ok(tx.done())
@@ -627,6 +646,7 @@ impl DefaultWorker {
         }
         Ok(vec![ClearAsked {
             session: self.session,
+            name: self.name.clone(),
         }
         .into()])
     }
@@ -973,6 +993,7 @@ impl DefaultWorker {
                 tx.push(MessagesPassedOn {
                     messages: f.never_handed.clone(),
                     session,
+                    name: self.name.clone(),
                 });
             }
             return tx.done();
@@ -1009,6 +1030,7 @@ impl DefaultWorker {
             tx.push(SessionEndWanted {
                 session: next,
                 until,
+                name: self.name.clone(),
             });
         }
         tx.done()
@@ -1041,12 +1063,14 @@ impl DefaultWorker {
             return vec![MessagesPassedOn {
                 messages: f.messages.clone(),
                 session: self.target_session(),
+                name: self.name.clone(),
             }
             .into()];
         }
         vec![MessagesPassedOn {
             messages: f.messages.clone(),
             session: 0,
+            name: self.name.clone(),
         }
         .into()]
     }
@@ -1110,6 +1134,7 @@ impl DefaultWorker {
                 String::new()
             },
             change: q.change.clone().unwrap_or_else(empty_change),
+            name: self.name.clone(),
         });
         match (q.what, yes) {
             (Asks::Host, true) => tx.release(),
@@ -1241,6 +1266,7 @@ impl DefaultWorker {
             held: false,
             directory: String::new(),
             change: empty_change(),
+            name: self.name.clone(),
         });
         let halted = self.halted_event(HaltWhy::Refused, RefusedWhy::NeedsTheHost, "unanswered");
         tx.push(halted);

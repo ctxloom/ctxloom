@@ -174,6 +174,7 @@ fn accepted_ev(m: Message, session: u32) -> WorkerEvent {
     MessageAccepted {
         message: m,
         session,
+        name: NAME.to_owned(),
     }
     .into()
 }
@@ -182,6 +183,7 @@ fn stopped_ev() -> WorkerEvent {
     WorkerStopped {
         session: 1,
         until: at(50),
+        name: NAME.to_owned(),
     }
     .into()
 }
@@ -428,7 +430,11 @@ fn a_waking_message_after_the_waits_passes_on_what_was_held() {
     let given = then(
         ready(),
         vec![
-            ClearAsked { session: 1 }.into(),
+            ClearAsked {
+                session: 1,
+                name: NAME.to_owned(),
+            }
+            .into(),
             accepted_ev(msg("held", BOSS), 0),
         ],
     );
@@ -539,7 +545,8 @@ fn a_stop_before_a_session_names_none() {
         events,
         vec![WorkerEvent::from(WorkerStopped {
             session: 0,
-            until: at(5)
+            until: at(5),
+            name: NAME.to_owned(),
         })]
     );
 }
@@ -556,7 +563,8 @@ fn a_resume_takes_off_the_waits_and_passes_on_what_it_held() {
             session: 1,
             may_miss: true,
             yes: false,
-            held: false
+            held: false,
+            name: NAME.to_owned(),
         }
         .into()]
     );
@@ -606,7 +614,14 @@ fn a_resume_is_refused_for_a_damaged_store_a_close_and_a_closed_worker() {
 #[test]
 fn a_clear_holds_the_messages_from_here_on_and_is_refused_where_it_cannot_be_done() {
     let events = w(ready()).clear(&ClearWorker { caller: person() }).unwrap();
-    assert_eq!(events, vec![ClearAsked { session: 1 }.into()]);
+    assert_eq!(
+        events,
+        vec![ClearAsked {
+            session: 1,
+            name: NAME.to_owned(),
+        }
+        .into()]
+    );
     let after = w(then(ready(), events));
     assert!(after.awaits_session());
     assert_eq!(
@@ -645,7 +660,8 @@ fn a_close_with_no_children_asks_its_session_to_end() {
         events[1],
         SessionEndWanted {
             session: 1,
-            until: at(100)
+            until: at(100),
+            name: NAME.to_owned(),
         }
         .into()
     );
@@ -1059,6 +1075,7 @@ fn a_worktree_that_is_made_starts_the_first_session_which_sleeps_if_it_was_stopp
         vec![WorkerStopped {
             session: 0,
             until: at(70),
+            name: NAME.to_owned(),
         }
         .into()],
     );
@@ -1306,12 +1323,27 @@ fn a_session_given_up_halts_the_worker_and_an_old_agent_that_still_runs_counts_t
         r#where: "pid 7".into(),
         ..fact
     };
-    let events = w(then(ready(), vec![ClearAsked { session: 1 }.into()])).session_given_up(&old);
+    let events = w(then(
+        ready(),
+        vec![ClearAsked {
+            session: 1,
+            name: NAME.to_owned(),
+        }
+        .into()],
+    ))
+    .session_given_up(&old);
     assert!(
         matches!(&events[..], [WorkerEvent::WorkerHalted(h)] if h.why == HaltWhy::OldAgentRuns && h.r#where == "pid 7")
     );
     let after = w(then(
-        then(ready(), vec![ClearAsked { session: 1 }.into()]),
+        then(
+            ready(),
+            vec![ClearAsked {
+                session: 1,
+                name: NAME.to_owned(),
+            }
+            .into()],
+        ),
         events,
     ));
     assert!(!after.awaits_session(), "no next one is awaited");
@@ -1332,7 +1364,11 @@ fn the_end_of_the_present_session_wants_the_next_with_what_was_held_and_never_ha
     let given = then(
         ready(),
         vec![
-            ClearAsked { session: 1 }.into(),
+            ClearAsked {
+                session: 1,
+                name: NAME.to_owned(),
+            }
+            .into(),
             accepted_ev(msg("held", BOSS), 0),
         ],
     );
@@ -1377,6 +1413,7 @@ fn the_end_of_a_session_while_closing_closes_the_worker_or_ends_the_session_that
             SessionEndWanted {
                 session: 1,
                 until: at(9),
+                name: NAME.to_owned(),
             }
             .into(),
         ],
@@ -1488,7 +1525,8 @@ fn a_yes_for_the_host_is_kept_until_a_stop_passes_on_what_was_held_and_a_no_halt
                 session: 1,
                 held: false,
                 directory: String::new(),
-                change: no_change()
+                change: no_change(),
+                name: NAME.to_owned(),
             }
             .into()]
         ))
@@ -1516,6 +1554,7 @@ fn a_yes_for_the_host_while_something_else_holds_says_so_and_a_yes_stops_with_a_
                 held: false,
                 directory: String::new(),
                 change: no_change(),
+                name: NAME.to_owned(),
             }
             .into(),
         ],
@@ -1680,6 +1719,7 @@ fn the_close_alarm_fails_while_children_are_waited_for_and_else_delays_the_close
             SessionEndWanted {
                 session: 1,
                 until: at(100),
+                name: NAME.to_owned(),
             }
             .into(),
         ],
@@ -1748,7 +1788,14 @@ fn the_catalog_has_a_message_for_every_refusal_and_no_other() {
 
 #[test]
 fn finding_4_a_stop_while_the_next_session_is_awaited_names_the_session_that_lives() {
-    let given = then(ready(), vec![ClearAsked { session: 1 }.into()]);
+    let given = then(
+        ready(),
+        vec![ClearAsked {
+            session: 1,
+            name: NAME.to_owned(),
+        }
+        .into()],
+    );
     let events = w(given)
         .stop(&StopWorker {
             caller: person(),
@@ -1759,7 +1806,8 @@ fn finding_4_a_stop_while_the_next_session_is_awaited_names_the_session_that_liv
         events,
         vec![WorkerStopped {
             session: 1,
-            until: at(50)
+            until: at(50),
+            name: NAME.to_owned(),
         }
         .into()]
     );
@@ -1793,6 +1841,7 @@ fn finding_8_a_resume_before_there_is_a_session_makes_the_first_one_start_at_onc
         vec![WorkerStopped {
             session: 0,
             until: at(9),
+            name: NAME.to_owned(),
         }
         .into()],
     );
@@ -1808,7 +1857,14 @@ fn finding_8_a_resume_before_there_is_a_session_makes_the_first_one_start_at_onc
 fn finding_8_a_resume_while_a_clear_waits_starts_the_next_session_at_once() {
     let awaiting = then(
         ready(),
-        vec![ClearAsked { session: 1 }.into(), stopped_ev()],
+        vec![
+            ClearAsked {
+                session: 1,
+                name: NAME.to_owned(),
+            }
+            .into(),
+            stopped_ev(),
+        ],
     );
     let events = w(awaiting.clone())
         .resume(&ResumeWorker { may_miss: false })
@@ -1838,7 +1894,11 @@ fn finding_13_while_children_are_waited_for_a_session_that_ends_is_followed_by_t
         ready(),
         vec![
             child.into(),
-            ClearAsked { session: 1 }.into(),
+            ClearAsked {
+                session: 1,
+                name: NAME.to_owned(),
+            }
+            .into(),
             CloseAsked {
                 caller: person(),
                 children: vec!["k1".into()],
@@ -1989,6 +2049,7 @@ fn a_close_that_is_found_late_is_tried_again_from_the_moment_of_finding_it() {
             SessionEndWanted {
                 session: 1,
                 until: at(100),
+                name: NAME.to_owned(),
             }
             .into(),
         ],

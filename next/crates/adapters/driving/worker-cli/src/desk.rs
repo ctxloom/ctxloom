@@ -70,9 +70,28 @@ pub trait SessionDesk: Send + Sync {
         &self,
         request: sessions::OpenSessionRequest,
     ) -> BoxFuture<'_, Result<sessions::OpenSessionAnswer, CliError>>;
+
+    /// Comes with the row of the session when its start is refused, and never otherwise: a session whose rows end for another reason, or
+    /// that cannot be followed, is not one that was refused. What a command that waits for its run waits beside.
+    fn refused_start(&self, session: String) -> BoxFuture<'_, sessions::SessionRow>;
 }
 
 impl SessionDesk for GrpcDesk {
+    fn refused_start(&self, session: String) -> BoxFuture<'_, sessions::SessionRow> {
+        Box::pin(async move {
+            let row = self
+                .follow_session_until(&session, |row| row.state == "refused")
+                .await
+                .ok()
+                .flatten()
+                .filter(|row| row.state == "refused");
+            match row {
+                Some(row) => row,
+                None => std::future::pending().await,
+            }
+        })
+    }
+
     fn open_session(
         &self,
         request: sessions::OpenSessionRequest,

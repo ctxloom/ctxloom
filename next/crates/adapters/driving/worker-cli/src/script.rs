@@ -3,9 +3,10 @@
 use std::sync::Mutex;
 
 use door_proto::person::v1 as wire;
+use door_proto::sessiondoor::v1 as sessions;
 use futures::future::BoxFuture;
 
-use crate::desk::Desk;
+use crate::desk::{Desk, SessionDesk};
 use crate::error::CliError;
 
 #[derive(Default)]
@@ -14,6 +15,10 @@ pub struct Script {
     pub workers: Mutex<Vec<wire::WorkerRow>>,
     pub entries: Mutex<Vec<wire::Entry>>,
     pub open: Mutex<Option<wire::open_worker_answer::Answer>>,
+    /// What opening a session of the new core is answered: opened, by default.
+    pub opened: Mutex<Option<sessions::open_session_answer::Answer>>,
+    /// The row of a session whose start was refused, once the daemon says so; none while it does not.
+    pub refused_row: Mutex<Option<sessions::SessionRow>>,
     pub resume: Mutex<Option<wire::resume_worker_answer::Answer>>,
     pub shown: Mutex<Option<wire::show_worker_answer::Shown>>,
     pub turns: Mutex<Vec<wire::Turn>>,
@@ -479,5 +484,40 @@ impl Script {
         wire::EntryAnswer {
             answer: Some(answer),
         }
+    }
+}
+
+impl SessionDesk for Script {
+    fn open_session(
+        &self,
+        request: sessions::OpenSessionRequest,
+    ) -> BoxFuture<'_, Result<sessions::OpenSessionAnswer, CliError>> {
+        self.note(format!(
+            "open_session id={} role={} dir={} text={}",
+            request.call_id, request.role, request.directory, request.text
+        ));
+        let answer = self.opened.lock().unwrap().clone().unwrap_or_else(|| {
+            sessions::open_session_answer::Answer::Opened(sessions::Opened {
+                session: request.call_id.clone(),
+                run: format!("{}.1", request.call_id),
+                record: format!("/data/runners/{}.1.door", request.call_id),
+                notes: Vec::new(),
+            })
+        });
+        Box::pin(async move {
+            Ok(sessions::OpenSessionAnswer {
+                answer: Some(answer),
+            })
+        })
+    }
+
+    fn refused_start(&self, _: String) -> BoxFuture<'_, sessions::SessionRow> {
+        Box::pin(async move {
+            let row = self.refused_row.lock().unwrap().clone();
+            match row {
+                Some(row) => row,
+                None => std::future::pending().await,
+            }
+        })
     }
 }

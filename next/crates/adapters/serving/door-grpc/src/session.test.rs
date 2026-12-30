@@ -118,3 +118,22 @@ async fn a_followed_session_is_sent_its_row_with_why_and_what_to_do() {
     assert_eq!(row.advice, "choose a role that is");
     assert!(rows.next().await.is_none());
 }
+
+#[tokio::test]
+async fn a_request_over_the_limit_is_refused_with_its_size_and_the_limit_and_the_keeper_is_not_asked(
+) {
+    // The keeper would fail the test if it were asked: its text is not the one it checks for.
+    let big = "x".repeat(600_000);
+    let answer = service(Err(SessionRefusal::Unavailable {
+        why: "asked".into(),
+    }))
+    .open_session(request(&big))
+    .await
+    .expect("answered")
+    .into_inner();
+    let Some(wire::open_session_answer::Answer::Refused(r)) = answer.answer else {
+        panic!("refused");
+    };
+    assert_eq!(r.code, "too-large");
+    assert_eq!(r.detail, "600000 524288");
+}

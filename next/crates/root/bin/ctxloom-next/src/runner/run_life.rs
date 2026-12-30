@@ -657,7 +657,7 @@ fn stop_on_signals(
 pub async fn serve(
     params: Params,
     host: Host<'_>,
-    refused: BoxFuture<'static, StartRefused>,
+    refused: BoxFuture<'_, StartRefused>,
 ) -> Result<Done, Failure> {
     let fs = Arc::clone(&host.fs);
     let worker = WorkerName::from(params.session.as_str());
@@ -766,7 +766,7 @@ async fn until_over(
     opened: &Opened,
     run: &str,
     facts: &Arc<Facts>,
-    refused: BoxFuture<'static, StartRefused>,
+    refused: BoxFuture<'_, StartRefused>,
 ) -> Result<(Vec<RunEvent>, Option<StartRefused>), Failure> {
     let mut changed = facts.changed();
     let mut refused = refused;

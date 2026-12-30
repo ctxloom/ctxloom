@@ -297,7 +297,7 @@ fn done(worker: &str, events: &[WorkerEvent]) -> Result<WorkerDone, WorkerFailur
     Ok(WorkerDone {
         worker: worker.to_owned(),
         recorded: recorded(events),
-        run: None,
+        ..WorkerDone::default()
     })
 }
 
@@ -337,6 +337,154 @@ impl Keeper {
             )),
             // A role that is refused for another reason is judged by the start, and told with it: the worker is opened all the same.
             Err(_) => Ok(()),
+        }
+    }
+
+    /// The words of how a run ended, for the list of runs.
+    fn how_words(how: words_v2::domain::Ending) -> &'static str {
+        use words_v2::domain::Ending as E;
+        match how {
+            E::Exited => "exited",
+            E::Killed => "killed",
+            E::Stopped => "stopped",
+            E::CouldNotStart => "could-not-start",
+            E::Limit => "limit",
+            E::Cleared => "cleared",
+            E::Upgrade => "upgrade",
+            E::RunnerLost => "runner-lost",
+            _ => "ended",
+        }
+    }
+
+    /// The workers of the new core, as the list shows them: the state is that of the worker's present session's last run.
+    async fn lines(&self) -> Result<Vec<worker_ports::WorkerLine>, WorkerFailure> {
+        let workers = self.views.workers().await.map_err(unavailable)?;
+        let runs = self.views.list().await.map_err(unavailable)?;
+        Ok(workers
+            .into_iter()
+            .filter(|w| w.state != "closed")
+            .map(|w| {
+                let session = worker_ports_session(&w.name, w.session);
+                let latest = runs.iter().rev().find(|r| r.session == session);
+                let state = match latest {
+                    _ if w.state == "halted" => "given-up",
+                    Some(r) if matches!(r.state.as_str(), "starting" | "working" | "idle") => {
+                        r.state.as_str()
+                    }
+                    None if w.state == "running" => "starting",
+                    _ => "stopped",
+                };
+                worker_ports::WorkerLine {
+                    name: w.name,
+                    role: w.role,
+                    state: state.to_owned(),
+                    since: 0,
+                    spawner: w.orchestrator,
+                    title: w.title,
+                }
+            })
+            .collect())
+    }
+
+    async fn shown(&self, worker: &str) -> Result<worker_ports::WorkerShown, WorkerFailure> {
+        let line = self
+            .lines()
+            .await?
+            .into_iter()
+            .find(|l| l.name == worker)
+            .ok_or_else(|| {
+                refusal(
+                    "no-such-worker",
+                    "there is no worker of that name: ctxloom worker list",
+                    worker,
+                    vec![],
+                )
+            })?;
+        let present = self.present_session(worker).await?;
+        let mut runs: Vec<worker_ports::RunSummary> = Vec::new();
+        let mut folder = String::new();
+        for n in 1..=present {
+            let events = self
+                .session_events(&worker_ports_session(worker, n))
+                .await?;
+            let mut number = 0;
+            for (event, at) in &events {
+                match event {
+                    SessionEvent::SessionOpened(o) if folder.is_empty() => {
+                        folder.clone_from(&o.opening.directory);
+                    }
+                    SessionEvent::StartWanted(w) => {
+                        number += 1;
+                        runs.push(worker_ports::RunSummary {
+                            number: u32::try_from(runs.len() + 1).unwrap_or(u32::MAX),
+                            since: *at,
+                            until: 0,
+                            how: format!("working {}", w.run),
+                            code: 0,
+                            signal: 0,
+                        });
+                    }
+                    SessionEvent::RunEnded(e) => {
+                        if let Some(last) = runs.last_mut() {
+                            last.until = *at;
+                            last.how = Self::how_words(e.how).to_owned();
+                            last.code = e.code;
+                            last.signal = e.signal;
+                        }
+                    }
+                    SessionEvent::StartRefused(_) => {
+                        if let Some(last) = runs.pop() {
+                            let _ = last;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            let _ = number;
+        }
+        for run in &mut runs {
+            if run.how.starts_with("working") {
+                "working".clone_into(&mut run.how);
+            }
+        }
+        Ok(worker_ports::WorkerShown {
+            line,
+            runs,
+            folder,
+            children: Vec::new(),
+        })
+    }
+
+    /// The session of the worker's present session, folded, or none when it has no session.
+    async fn present_state(&self, worker: &str) -> Result<Option<DefaultSession>, WorkerFailure> {
+        let n = self.present_session(worker).await?;
+        if n == 0 {
+            return Ok(None);
+        }
+        let events = self
+            .session_events(&worker_ports_session(worker, n))
+            .await?;
+        Ok(Some(DefaultSession::folded(
+            events.into_iter().map(|(e, _)| e),
+        )))
+    }
+
+    /// Waits until the worker's present session has no run that lives or ends, up to `within`: whether it has none.
+    async fn until_no_run(&self, worker: &str, within: Duration) -> Result<bool, WorkerFailure> {
+        let mut changed = self.views.watch();
+        let end = tokio::time::Instant::now() + within;
+        loop {
+            let live = self
+                .present_state(worker)
+                .await?
+                .is_some_and(|s| s.in_use() || s.run_is_ending());
+            if !live {
+                return Ok(true);
+            }
+            if tokio::time::Instant::now() >= end {
+                return Ok(false);
+            }
+            let _ = tokio::time::timeout(Duration::from_secs(1), changed.changed()).await;
         }
     }
 
@@ -624,6 +772,7 @@ impl Keeper {
                             record: self.keys.record_path(&ours.run),
                             notes,
                         }),
+                        ..WorkerDone::default()
                     });
                 }
                 let refused = events.iter().find_map(|(e, _)| match e {
@@ -679,6 +828,15 @@ impl Keeper {
                 self.start_own(&call, &opened.worker, may_miss, opened.recorded)
                     .await
             }
+            WorkerCall::List => Ok(WorkerDone {
+                lines: self.lines().await?,
+                ..WorkerDone::default()
+            }),
+            WorkerCall::Show { worker } => Ok(WorkerDone {
+                worker: worker.clone(),
+                shown: Some(self.shown(&worker).await?),
+                ..WorkerDone::default()
+            }),
             WorkerCall::Resume { worker, may_miss } if self.is_own(&worker).await? => {
                 self.start_own(&call, &worker, may_miss, Vec::new()).await
             }
@@ -698,6 +856,10 @@ impl Keeper {
             WorkerCall::Send { worker, text, way } => self.send(&call, worker, text, &way).await,
             WorkerCall::Stop { worker } => {
                 let until = now().checked_add(STOP_WITHIN).unwrap_or(Timestamp::MAX);
+                let had_run = self
+                    .present_state(&worker)
+                    .await?
+                    .is_some_and(|s| s.in_use() || s.run_is_ending());
                 match self
                     .client()
                     .stop_worker(root(&worker))
@@ -707,7 +869,16 @@ impl Keeper {
                     .await
                     .map_err(unavailable)?
                 {
-                    Answer::Accepted(a) => done(&worker, &a.events().map_err(unavailable)?),
+                    Answer::Accepted(a) => {
+                        let mut stopped = done(&worker, &a.events().map_err(unavailable)?)?;
+                        stopped.had_run = had_run;
+                        // The stop is over when its run is: the person's command says so when it is.
+                        stopped.over = !had_run
+                            || self
+                                .until_no_run(&worker, STOP_WITHIN + Duration::from_secs(10))
+                                .await?;
+                        Ok(stopped)
+                    }
                     Answer::Refused(r) => Err(refused_stop(&r, &worker)),
                 }
             }
@@ -720,7 +891,14 @@ impl Keeper {
                     .await
                     .map_err(unavailable)?
                 {
-                    Answer::Accepted(a) => done(&worker, &a.events().map_err(unavailable)?),
+                    Answer::Accepted(a) => {
+                        let mut cleared = done(&worker, &a.events().map_err(unavailable)?)?;
+                        cleared.had_run = self
+                            .present_state(&worker)
+                            .await?
+                            .is_some_and(|s| s.in_use() || s.run_is_ending());
+                        Ok(cleared)
+                    }
                     Answer::Refused(r) => Err(refused_clear(&r, &worker)),
                 }
             }

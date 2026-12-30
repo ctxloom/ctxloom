@@ -46,15 +46,65 @@ pub enum WorkerCall {
     SetStoreAside {
         worker: String,
     },
+    /// The workers of the new core, as the list shows them.
+    List,
+    /// One worker with its runs.
+    Show {
+        worker: String,
+    },
 }
 
 /// What came of it: the worker, and the names of what it recorded.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct WorkerDone {
     pub worker: String,
     pub recorded: Vec<String>,
     /// For a start whose runner is the person's own command: the run that she is to serve.
     pub run: Option<RunPlace>,
+    /// For a stop or a clear: whether the worker had a run, and for a stop whether that run is over when the answer comes.
+    pub had_run: bool,
+    pub over: bool,
+    /// For a list: the workers.
+    pub lines: Vec<WorkerLine>,
+    /// For a show: the worker with its runs.
+    pub shown: Option<WorkerShown>,
+}
+
+/// One worker in the list.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct WorkerLine {
+    pub name: String,
+    pub role: String,
+    /// `starting`, `working`, `idle`, `stopped` or `given-up`.
+    pub state: String,
+    /// Since when it is so (seconds since the epoch), or `0` when that is not known.
+    pub since: i64,
+    /// The worker that spawned it, or empty.
+    pub spawner: String,
+    pub title: String,
+}
+
+/// One run of a worker.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RunSummary {
+    pub number: u32,
+    pub since: i64,
+    /// `0` while it runs.
+    pub until: i64,
+    /// `working` while it runs, else how it ended: `exited`, `killed`, `stopped`, `could-not-start`, `limit`, `cleared`, `upgrade`,
+    /// `runner-lost` or `ended`.
+    pub how: String,
+    pub code: i32,
+    pub signal: i32,
+}
+
+/// One worker with its runs and where it works.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct WorkerShown {
+    pub line: WorkerLine,
+    pub runs: Vec<RunSummary>,
+    pub folder: String,
+    pub children: Vec<String>,
 }
 
 /// The run that the person's own command serves: its session and name, the record of its door (which holds the key; the key is in no

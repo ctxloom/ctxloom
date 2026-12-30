@@ -41,7 +41,8 @@ pub use records::{NoRecords, ReadFailure, Record, RunRecords, Runner};
 pub use session::{OpenSession, SessionKeeper, SessionOpened, SessionRefusal, SessionRow};
 pub use time::{Clock, Moment, Moments, NoMoments};
 pub use worker_door::{
-    RunPlace, WorkerCall, WorkerDone, WorkerFailure, WorkerKeeper, WorkerRefusal,
+    RunPlace, RunSummary, WorkerCall, WorkerDone, WorkerFailure, WorkerKeeper, WorkerLine,
+    WorkerRefusal, WorkerShown,
 };
 pub use worker_rules::{run_root, At, MessageId, Way};
 

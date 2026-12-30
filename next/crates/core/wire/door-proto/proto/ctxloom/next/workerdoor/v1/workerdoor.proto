@@ -16,6 +16,53 @@ service WorkerDoor {
   rpc ClearWorker(NamedRequest) returns (WorkerAnswer);
   rpc CloseWorker(CloseRequest) returns (WorkerAnswer);
   rpc SetStoreAside(NamedRequest) returns (WorkerAnswer);
+  // The workers of the new core, as the list shows them, and one of them with its runs.
+  rpc ListWorkers(ListWorkersRequest) returns (ListWorkersAnswer);
+  rpc ShowWorker(NamedRequest) returns (ShowWorkerAnswer);
+}
+
+message ListWorkersRequest {}
+
+message WorkerLine {
+  string name = 1;
+  string role = 2;
+  // `starting`, `working`, `idle`, `stopped` or `given-up`.
+  string state = 3;
+  // Since when (seconds since the epoch); zero when it is not known.
+  int64 since = 4;
+  // The worker that spawned it, or empty.
+  string spawner = 5;
+  string title = 6;
+}
+
+message ListWorkersAnswer {
+  repeated WorkerLine workers = 1;
+}
+
+message RunLine {
+  uint32 number = 1;
+  int64 since = 2;
+  // Zero while it runs.
+  int64 until = 3;
+  // `working` while it runs, else how it ended: `exited`, `killed`, `stopped`, `could-not-start`, `limit`, `cleared`, `upgrade`,
+  // `runner-lost` or `ended`.
+  string how = 4;
+  int32 code = 5;
+  int32 signal = 6;
+}
+
+message Shown {
+  WorkerLine line = 1;
+  repeated RunLine runs = 2;
+  string folder = 3;
+  repeated string children = 4;
+}
+
+message ShowWorkerAnswer {
+  oneof answer {
+    Shown shown = 1;
+    Refused refused = 2;
+  }
 }
 
 // A worker that the person types into: ctxloom names it, it has the directory the command ran in, and its session rests until a resume.
@@ -78,6 +125,9 @@ message Done {
   string run = 4;
   string record = 5;
   repeated string notes = 6;
+  // For a stop or a clear: whether the worker had a run, and for a stop whether that run is over when the answer comes.
+  bool had_run = 7;
+  bool over = 8;
 }
 
 message Refused {

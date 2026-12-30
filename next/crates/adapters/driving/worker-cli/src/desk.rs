@@ -66,6 +66,34 @@ desk! {
     record_library_change(RecordLibraryChangeRequest) -> RecordLibraryChangeAnswer;
 }
 
+fn no_door<T: Send + 'static>(call: &str) -> BoxFuture<'static, Result<T, CliError>> {
+    let call = call.to_owned();
+    Box::pin(async move { Err(CliError::EmptyAnswer { call }) })
+}
+
+/// The calls of the workers' door, each made as the person's calls are: a connection of its own for each try, the same request.
+macro_rules! door_calls {
+    ($($name:ident($method:ident: $request:ident) -> $answer:ident;)*) => {
+        $(fn $name(
+            &self,
+            request: workers::$request,
+        ) -> BoxFuture<'_, Result<workers::$answer, CliError>> {
+            Box::pin(async move {
+                self.repeating_as(
+                    |desk| Box::pin(desk.connect_workers()),
+                    |mut client| {
+                        let request = request.clone();
+                        async move {
+                            client.$method(request).await.map(tonic::Response::into_inner)
+                        }
+                    },
+                )
+                .await
+            })
+        })*
+    };
+}
+
 /// The person's calls for the sessions of the new core.
 pub trait SessionDesk: Send + Sync {
     fn open_session(
@@ -78,23 +106,58 @@ pub trait SessionDesk: Send + Sync {
         &self,
         _request: workers::RunWorkerRequest,
     ) -> BoxFuture<'_, Result<workers::WorkerAnswer, CliError>> {
-        Box::pin(async {
-            Err(CliError::EmptyAnswer {
-                call: "run_worker".to_owned(),
-            })
-        })
+        no_door("run_worker")
     }
 
-    /// The other commands on a worker of the new core.
+    /// The other commands on a worker of the new core, and its list and its show. A desk that has no such door says so, and the command
+    /// goes the old way.
     fn door_resume(
         &self,
         _request: workers::ResumeWorkerRequest,
     ) -> BoxFuture<'_, Result<workers::WorkerAnswer, CliError>> {
-        Box::pin(async {
-            Err(CliError::EmptyAnswer {
-                call: "resume_worker".to_owned(),
-            })
-        })
+        no_door("resume_worker")
+    }
+
+    fn door_send(
+        &self,
+        _request: workers::SendRequest,
+    ) -> BoxFuture<'_, Result<workers::WorkerAnswer, CliError>> {
+        no_door("send_to_worker")
+    }
+
+    fn door_stop(
+        &self,
+        _request: workers::NamedRequest,
+    ) -> BoxFuture<'_, Result<workers::WorkerAnswer, CliError>> {
+        no_door("stop_worker")
+    }
+
+    fn door_clear(
+        &self,
+        _request: workers::NamedRequest,
+    ) -> BoxFuture<'_, Result<workers::WorkerAnswer, CliError>> {
+        no_door("clear_worker")
+    }
+
+    fn door_close(
+        &self,
+        _request: workers::CloseRequest,
+    ) -> BoxFuture<'_, Result<workers::WorkerAnswer, CliError>> {
+        no_door("close_worker")
+    }
+
+    fn door_list(
+        &self,
+        _request: workers::ListWorkersRequest,
+    ) -> BoxFuture<'_, Result<workers::ListWorkersAnswer, CliError>> {
+        no_door("list_workers")
+    }
+
+    fn door_show(
+        &self,
+        _request: workers::NamedRequest,
+    ) -> BoxFuture<'_, Result<workers::ShowWorkerAnswer, CliError>> {
+        no_door("show_worker")
     }
 
     /// Comes with the row of the session when its start is refused, and never otherwise: a session whose rows end for another reason, or
@@ -112,46 +175,15 @@ pub fn ends_without_a_run(row: &sessions::SessionRow) -> bool {
 const FOLLOW_AGAIN: Duration = Duration::from_secs(1);
 
 impl SessionDesk for GrpcDesk {
-    fn door_run(
-        &self,
-        request: workers::RunWorkerRequest,
-    ) -> BoxFuture<'_, Result<workers::WorkerAnswer, CliError>> {
-        Box::pin(async move {
-            self.repeating_as(
-                |desk| Box::pin(desk.connect_workers()),
-                |mut client| {
-                    let request = request.clone();
-                    async move {
-                        client
-                            .run_worker(request)
-                            .await
-                            .map(tonic::Response::into_inner)
-                    }
-                },
-            )
-            .await
-        })
-    }
-
-    fn door_resume(
-        &self,
-        request: workers::ResumeWorkerRequest,
-    ) -> BoxFuture<'_, Result<workers::WorkerAnswer, CliError>> {
-        Box::pin(async move {
-            self.repeating_as(
-                |desk| Box::pin(desk.connect_workers()),
-                |mut client| {
-                    let request = request.clone();
-                    async move {
-                        client
-                            .resume_worker(request)
-                            .await
-                            .map(tonic::Response::into_inner)
-                    }
-                },
-            )
-            .await
-        })
+    door_calls! {
+        door_run(run_worker: RunWorkerRequest) -> WorkerAnswer;
+        door_resume(resume_worker: ResumeWorkerRequest) -> WorkerAnswer;
+        door_send(send_to_worker: SendRequest) -> WorkerAnswer;
+        door_stop(stop_worker: NamedRequest) -> WorkerAnswer;
+        door_clear(clear_worker: NamedRequest) -> WorkerAnswer;
+        door_close(close_worker: CloseRequest) -> WorkerAnswer;
+        door_list(list_workers: ListWorkersRequest) -> ListWorkersAnswer;
+        door_show(show_worker: NamedRequest) -> ShowWorkerAnswer;
     }
 
     fn refused_start(&self, session: String) -> BoxFuture<'_, sessions::SessionRow> {

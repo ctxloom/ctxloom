@@ -237,7 +237,7 @@ fn a_box_says_what_it_said_and_is_removed_after_it() {
     let lab = Lab::new();
     lab.runtime(
         "podman",
-        "case \"$1\" in run) echo '2.1.334 (Claude Code)'; echo oops >&2; exit 3;; esac",
+        "case \"$1\" in inspect) echo '[\"PATH=/bin\",\"HOME=/tmp\"]';; start) echo '2.1.334 (Claude Code)'; echo oops >&2; exit 3;; esac",
     );
     let outcome = lab
         .runtimes()
@@ -248,14 +248,57 @@ fn a_box_says_what_it_said_and_is_removed_after_it() {
     assert_eq!(outcome.stdout.trim(), "2.1.334 (Claude Code)");
     assert_eq!(outcome.stderr.trim(), "oops");
     let log = lab.logged();
-    assert!(log[0].starts_with("run --name ctxloom-next-b1 "), "{log:?}");
-    assert_eq!(log[1], "rm --force --ignore ctxloom-next-b1");
+    assert!(
+        log[0].starts_with("create --name ctxloom-next-b1 "),
+        "{log:?}"
+    );
+    assert_eq!(
+        log[1],
+        "inspect --format {{json .Config.Env}} ctxloom-next-b1"
+    );
+    assert_eq!(log[2], "start --attach ctxloom-next-b1");
+    assert_eq!(log[3], "rm --force --ignore ctxloom-next-b1");
+}
+
+#[test]
+fn a_box_that_the_runtime_made_with_a_proxy_variable_in_it_is_removed_and_never_started() {
+    // Docker's own configuration (`proxies` in its config.json) puts variables into every box that it makes: it is looked at before the
+    // box can do anything, for an agent's box as for the proxy's.
+    let lab = Lab::new();
+    lab.runtime(
+        "docker",
+        r#"case "$1" in
+ inspect) echo '["PATH=/bin","HOME=/tmp","HTTP_PROXY=http://elsewhere:3128"]';;
+esac"#,
+    );
+    let failed = lab
+        .runtimes()
+        .open(Runtime::Docker)
+        .run_box(&a_box(Duration::from_secs(30)))
+        .unwrap_err();
+    assert!(
+        matches!(&failed, RuntimeError::Unexpected { what, .. } if what.contains("HTTP_PROXY")),
+        "{failed:?}"
+    );
+    let log = lab.logged();
+    assert!(
+        !log.iter()
+            .any(|l| l.starts_with("start ") || l.starts_with("run ")),
+        "the box was started: {log:?}"
+    );
+    assert!(
+        log.iter().any(|l| l.starts_with("rm --force")),
+        "and it is removed: {log:?}"
+    );
 }
 
 #[test]
 fn a_box_that_outlasts_its_time_is_ended_and_removed_all_the_same() {
     let lab = Lab::new();
-    lab.runtime("docker", "case \"$1\" in run) exec sleep 600;; esac");
+    lab.runtime(
+        "docker",
+        "case \"$1\" in inspect) echo '[\"PATH=/bin\"]';; start) exec sleep 600;; esac",
+    );
     let runtime = lab.runtimes().open(Runtime::Docker);
     let ended = runtime
         .run_box(&a_box(Duration::from_millis(300)))

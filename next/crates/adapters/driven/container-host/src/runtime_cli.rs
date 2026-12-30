@@ -229,9 +229,30 @@ impl ContainerRuntime for CliRuntime {
     }
 
     fn run_box(&self, run: &BoxRun) -> Result<BoxOutcome, RuntimeError> {
-        let ran = self
-            .program
-            .run(&args::run(self.program.runtime, run), run.wait, "run a box");
+        // Made, looked at before it can do anything, then started: what a runtime's own configuration puts into every box (docker's
+        // `proxies`) is as much in an agent's box as in the proxy's, and an agent's must not send its traffic where ctxloom did not say.
+        let made = self.program.ok(
+            &args::create_box(self.program.runtime, run),
+            ASK_WITHIN,
+            "make a box",
+        );
+        let ran = made
+            .and_then(|_| self.env_refused(&run.name))
+            .and_then(|refused| {
+                if refused.is_empty() {
+                    self.program.run(
+                        &args::start_attached(&run.name),
+                        run.wait,
+                        "run a box",
+                    )
+                } else {
+                    Err(self.unexpected(format!(
+                        "the box {} was made with variables that ctxloom does not allow in it ({}), and is not started",
+                        run.name,
+                        refused.join(", ")
+                    )))
+                }
+            });
         // A box is removed whatever came of it: it ended, was not made, or was ended for taking too long.
         let removed = self.program.ok(
             &args::remove_container(self.program.runtime, &run.name),

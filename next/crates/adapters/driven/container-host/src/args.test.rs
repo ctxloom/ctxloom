@@ -38,7 +38,7 @@ fn has(args: &[String], word: &str) -> bool {
 #[test]
 fn a_box_has_no_rights_nothing_writable_and_no_environment_of_the_machine_on_both_runtimes() {
     for runtime in Runtime::PREFERENCE {
-        let args = run(runtime, &a_run(BoxNetwork::Nothing, false));
+        let args = create_box(runtime, &a_run(BoxNetwork::Nothing, false));
         for kept in [
             "--cap-drop=ALL",
             "--security-opt=no-new-privileges",
@@ -74,7 +74,7 @@ fn a_box_has_no_rights_nothing_writable_and_no_environment_of_the_machine_on_bot
 
 #[test]
 fn the_command_follows_the_image_and_the_image_follows_every_option() {
-    let args = run(
+    let args = create_box(
         Runtime::Docker,
         &a_run(BoxNetwork::Closed(a_closed("net1")), false),
     );
@@ -89,29 +89,29 @@ fn the_command_follows_the_image_and_the_image_follows_every_option() {
 #[test]
 fn podman_makes_the_agent_an_ordinary_user_and_docker_asks_for_nothing_of_the_kind() {
     assert!(has(
-        &run(Runtime::Podman, &a_run(BoxNetwork::Nothing, false)),
+        &create_box(Runtime::Podman, &a_run(BoxNetwork::Nothing, false)),
         "--userns=keep-id"
     ));
     assert!(!has(
-        &run(Runtime::Docker, &a_run(BoxNetwork::Nothing, false)),
+        &create_box(Runtime::Docker, &a_run(BoxNetwork::Nothing, false)),
         "--userns=keep-id"
     ));
 }
 
 #[test]
 fn the_default_network_is_the_one_that_is_not_named() {
-    let args = run(Runtime::Podman, &a_run(BoxNetwork::Default, false));
+    let args = create_box(Runtime::Podman, &a_run(BoxNetwork::Default, false));
     assert!(!args.iter().any(|a| a.starts_with("--network")), "{args:?}");
 }
 
 #[test]
 fn docker_is_told_the_machines_name_and_podman_has_it_already() {
-    let docker = run(Runtime::Docker, &a_run(BoxNetwork::Default, true));
+    let docker = create_box(Runtime::Docker, &a_run(BoxNetwork::Default, true));
     assert!(
         has(&docker, "--add-host=host.docker.internal:host-gateway"),
         "{docker:?}"
     );
-    let podman = run(Runtime::Podman, &a_run(BoxNetwork::Default, true));
+    let podman = create_box(Runtime::Podman, &a_run(BoxNetwork::Default, true));
     assert!(
         !podman.iter().any(|a| a.starts_with("--add-host")),
         "{podman:?}"

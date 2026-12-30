@@ -35,11 +35,18 @@ case "$1" in
    inspect) case "$3" in *-open) dns=true;; *) dns=false;; esac
      echo '[{{"internal":true,"dns_enabled":'$dns',"subnets":[{{"subnet":"10.89.5.0/24","gateway":"10.89.5.1"}}]}}]';;
  esac;;
- run)
+ create)
+   # What a box is made with is kept, for the start that follows to run.
    net=default
    for a in "$@"; do case "$a" in --network=none) net=none;; --network=*) net=closed;; esac; done
    script=""
    for a in "$@"; do script="$a"; done
+   echo "$net" > '{env}.net'
+   printf '%s' "$script" > '{env}.script';;
+ inspect) echo '["PATH=/usr/bin","HOME=/tmp"]';;
+ start)
+   net=$(cat '{env}.net')
+   script=$(cat '{env}.script')
    case "$net" in
      none) echo '2.1.334 (Claude Code)';;
      closed) if [ {walled} = 1 ]; then sh -c "$script"; else echo done; fi;;

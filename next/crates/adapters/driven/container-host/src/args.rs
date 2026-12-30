@@ -63,11 +63,11 @@ pub fn build(runtime: Runtime, build: &ImageBuild, file: &Path, context: &Path) 
     args
 }
 
-/// `run`: a box that keeps the wall but for the network it is given: no right of an administrator, no new right, nothing writable but
+/// `create`: a box that keeps the wall but for the network it is given: no right of an administrator, no new right, nothing writable but
 /// a small scratch, a few processes and little memory, IPv6 off. Nothing of the machine is mounted and nothing of the environment is
 /// given but the home, which is the scratch: what the box has is what its image says.
-pub fn run(runtime: Runtime, run: &BoxRun) -> Vec<String> {
-    let mut args = words(&["run", "--name", &run.name]);
+pub fn create_box(runtime: Runtime, run: &BoxRun) -> Vec<String> {
+    let mut args = words(&["create", "--name", &run.name]);
     for (name, value) in &run.labels {
         args.extend(["--label".to_owned(), format!("{name}={value}")]);
     }
@@ -85,6 +85,8 @@ pub fn run(runtime: Runtime, run: &BoxRun) -> Vec<String> {
     if runtime == Runtime::Podman {
         // An ordinary user of the person's own number, as the design has it.
         args.push("--userns=keep-id".to_owned());
+        // Podman's own configuration may put the proxy variables of the person's shell into every box; not into this one.
+        args.push("--http-proxy=false".to_owned());
     }
     match &run.network {
         BoxNetwork::Nothing => args.push("--network=none".to_owned()),
@@ -99,6 +101,11 @@ pub fn run(runtime: Runtime, run: &BoxRun) -> Vec<String> {
     args.push(run.image.clone());
     args.extend(run.command.iter().cloned());
     args
+}
+
+/// `start`: a box that was made, started and waited for, and what it said is read.
+pub fn start_attached(name: &str) -> Vec<String> {
+    words(&["start", "--attach", name])
 }
 
 /// `network create`: a network that leads nowhere and has no address of the runtime's own on it. Docker takes the address away by

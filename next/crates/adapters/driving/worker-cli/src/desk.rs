@@ -76,18 +76,29 @@ pub trait SessionDesk: Send + Sync {
     fn refused_start(&self, session: String) -> BoxFuture<'_, sessions::SessionRow>;
 }
 
+/// Whether the row says that the session has come to its end without a run that could answer: its start was refused, or it ended with no
+/// run (the start was not made, or no runner came in its time). Whoever waits for a run waits for no more.
+pub fn ends_without_a_run(row: &sessions::SessionRow) -> bool {
+    row.state == "refused" || (row.state == "ended" && row.run.is_empty())
+}
+
+/// How long the follow of a session waits before it asks again when the daemon is away or its rows ended before a final one.
+const FOLLOW_AGAIN: Duration = Duration::from_secs(1);
+
 impl SessionDesk for GrpcDesk {
     fn refused_start(&self, session: String) -> BoxFuture<'_, sessions::SessionRow> {
         Box::pin(async move {
-            let row = self
-                .follow_session_until(&session, |row| row.state == "refused")
-                .await
-                .ok()
-                .flatten()
-                .filter(|row| row.state == "refused");
-            match row {
-                Some(row) => row,
-                None => std::future::pending().await,
+            // Followed until a row that is final, however long the daemon is away: no count of tries, since a daemon that comes back may
+            // refuse the start. A session that ended with no run is an end too, with its reason.
+            loop {
+                let row = self
+                    .follow_session_until_once(&session, ends_without_a_run)
+                    .await;
+                if let Some(row) = row.filter(ends_without_a_run) {
+                    return row;
+                }
+                tokio::time::sleep(FOLLOW_AGAIN).await;
+                self.renew();
             }
         })
     }
@@ -115,6 +126,32 @@ impl SessionDesk for GrpcDesk {
 }
 
 impl GrpcDesk {
+    /// One following of the session's rows: the row that `wanted` asks for, or the last one if the rows end; none if the daemon cannot
+    /// be reached or the rows broke.
+    async fn follow_session_until_once(
+        &self,
+        session: &str,
+        wanted: impl Fn(&sessions::SessionRow) -> bool,
+    ) -> Option<sessions::SessionRow> {
+        let mut client = self.connect_sessions().await.ok()?;
+        let mut rows = client
+            .follow_session(sessions::FollowSessionRequest {
+                session: session.to_owned(),
+            })
+            .await
+            .ok()?
+            .into_inner();
+        let mut seen = None;
+        while let Ok(Some(row)) = rows.message().await {
+            let done = wanted(&row);
+            seen = Some(row);
+            if done {
+                break;
+            }
+        }
+        seen
+    }
+
     /// The rows of the session's entry in the list, as the daemon sends them, until one of them is what `wanted` asks for (or the daemon
     /// ends them: the session has ended or its start was refused). That row, or the last one. A daemon that is away or ended while the
     /// rows come is followed again as a call is repeated: the rows are states, so seeing one twice changes nothing.
@@ -349,5 +386,27 @@ impl GrpcDesk {
             attempts: self.patience.attempts,
             ext_err_txt: last,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn row(state: &str, run: &str) -> sessions::SessionRow {
+        sessions::SessionRow {
+            state: state.to_owned(),
+            run: run.to_owned(),
+            ..sessions::SessionRow::default()
+        }
+    }
+
+    #[test]
+    fn a_refused_start_and_a_session_that_ended_with_no_run_are_ends_and_nothing_else_is() {
+        assert!(ends_without_a_run(&row("refused", "")));
+        assert!(ends_without_a_run(&row("ended", "")));
+        assert!(!ends_without_a_run(&row("ended", "call-1.1")));
+        assert!(!ends_without_a_run(&row("starting", "")));
+        assert!(!ends_without_a_run(&row("opened", "")));
     }
 }

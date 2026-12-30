@@ -85,6 +85,14 @@ pub(crate) async fn run(
         let row = ctx.sessions.refused_start(session);
         Box::pin(async move {
             let row = row.await;
+            // A session that ended with no run says nothing of why in its row: no start was made in its time, or no runner came.
+            if row.state == "ended" {
+                return StartRefusal {
+                    why: "StartNotMade".to_owned(),
+                    detail: String::new(),
+                    advice: "the start was not made in its time: ask again".to_owned(),
+                };
+            }
             StartRefusal {
                 why: row.why,
                 detail: row.detail,

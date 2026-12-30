@@ -2321,6 +2321,31 @@ fn finding_16_what_was_given_before_stays_given_before_when_the_next_run_dies_ea
     );
 }
 
+/// A message that was on its way when the run ended is not in `unanswered` (the run's own end names the ones that were handed over and
+/// not answered); the session treats it as never given, so the next run gets it with no mark "given before", and a clear hands it on.
+#[test]
+fn a_message_on_its_way_when_the_run_ends_is_never_given_and_goes_to_the_next_run_unmarked() {
+    let mut f = ended_fact(1, Ending::Killed, 100);
+    f.turn_cut = true;
+    let (events, state) = after(running_with(&["m1"]), f);
+    let SessionEvent::RunEnded(e) = &events[0] else {
+        panic!()
+    };
+    assert!(e.owed_again.is_empty(), "nothing is marked as given before");
+    let ended = state.clear(at(0)).unwrap();
+    let SessionEvent::SessionEnded(e) = ended.last().unwrap() else {
+        panic!()
+    };
+    assert_eq!(
+        e.never_handed
+            .iter()
+            .map(|m| m.id.as_str())
+            .collect::<Vec<_>>(),
+        ["m1"],
+        "m1 goes on as never given"
+    );
+}
+
 #[test]
 fn a_limit_that_names_no_time_takes_the_growing_wait_and_not_a_start_at_once() {
     let f = ended_fact(1, Ending::Limit, 100);

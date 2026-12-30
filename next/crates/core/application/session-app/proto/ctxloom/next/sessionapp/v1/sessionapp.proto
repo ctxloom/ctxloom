@@ -37,3 +37,19 @@ message StopToRun {
     ctxloom.next.run.v2.StopRun stop_run = 1;
   }
 }
+
+// A start that the session wants is made: the files and the settings are read, the role is judged, and the launch is put together. What
+// came of it is a fact into the same session: the start made, or refused. An entry of a server is never carried, only its content id.
+message StartMaker {
+  option (io.angzarr.v1.component) = {
+    component_name: "reactor-start-maker"
+    reactor: {}
+  };
+  message Follows {
+    ctxloom.next.session.v1.StartWanted start_wanted = 1;
+  }
+  message Sends {
+    ctxloom.next.session.v1.RecordStartMade record_start_made = 1;
+    ctxloom.next.session.v1.RecordStartRefused record_start_refused = 2;
+  }
+}

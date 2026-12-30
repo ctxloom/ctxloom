@@ -87,9 +87,9 @@ One life of the agent. Its aggregate lives in the runner, in the worker's run st
 | Command | From | Carries | Records | Refused as |
 |---|---|---|---|---|
 | **BeginRun** | session (policy); the runner itself after a typed clear | all of StartMade; after a typed clear without its messages, with the model and effort in use, and with the run it takes over from, the process and the program's new id | RunBegun; after a stop that came first, also RunEnded | AlreadyBegun, RunIsOver |
-| **PostMessage** | session (policy); reactor `start-maker`, for guidance | a message, or guidance: items with content ids, or none after a typed clear | MessageHandedOver, or MessagePosted if it has to wait. An interrupt does not wait for another one that is on its way: with it MessageNotTaken for that one | RunIsOver |
+| **PostMessage** | session (policy); reactor `start-maker`, for guidance | a message, or guidance: items with content ids, or none after a typed clear | MessageHandedOver, or MessagePosted if it has to wait. An interrupt does not wait for another one that is on its way: with it MessageNotTaken for that one. None after a typed clear: MessagePosted without an item `[inferred]`, then MessageHandedOver? | RunIsOver |
 | **StopRun** | session (policy) | | StopAsked | RunIsOver |
-| **EndRun** | session (policy), as cleared; the runner | why: cleared; a limit that the program does not wait out and until when, a new version of ctxloom, a way out that is gone, an ask of a one-off request that nobody answered | EndAsked, AskEnded*, EndBegun? | RunIsOver |
+| **EndRun** | session (policy), as cleared; the runner | why: cleared; a limit that the program does not wait out and until when, a new version of ctxloom, a way out that is gone, an ask of a one-off request that nobody answered | EndAsked, AskEnded*, EndBegun?. Sent again for a new version while the end waits for a turn: EndBegun, the time for that turn is over `[inferred]` | RunIsOver |
 | **AskPermission** | the agent's program, at the runner's door | call, tool, input, options, when, until when | AskRaised | RunIsOver |
 | **SendMessage** | the agent's tool, at the runner's door | to whom, id, text, urgency | MessageSent | RunIsOver |
 
@@ -117,7 +117,7 @@ One life of the agent. Its aggregate lives in the runner, in the worker's run st
 | **RunBegun** | StartMade's launch, whole; or, after a typed clear, that launch without its messages, the run it took over from, the process and the program's id | keeps the messages, whole, as waiting, and the guidance; **not** the other text. After a typed clear the agent is there already, with the process and the program's id that this event carries; messages wait until the present guidance has come | `agent-driver`, unless it took over; session, if it took over |
 | **RunPrepared** | only what was added: servers by content id; ids that the conversation holds, answered or cut | answered ones off; cut ones count as handed over and not answered | `agent-driver`; session, for the answered ones |
 | **AgentStarted** | the program's id, process | the agent is there | session |
-| **MessagePosted** | the message or guidance, whole, that has to wait | adds it to what waits | |
+| **MessagePosted** | the message or guidance, whole, that has to wait; or no item: after a typed clear the present guidance is complete | adds it to what waits; without an item, or with guidance, the messages need not wait for the guidance any more | |
 | **MessageHandedOver** | the message or guidance, whole, how it is given, and the hook's call, if one asked. The intent, before the agent is given anything | the one on its way; off what waits | `agent-driver` |
 | **MessageGiven** | nothing | none is on its way. A message: handed over and not answered; guidance: the conversation holds it | |
 | **MessageNotTaken** | why: refused, or it cannot be told | back among what waits; it is offered at the next prompt, and `agent-driver` first asks whether the conversation holds it | |

@@ -233,3 +233,49 @@ fn a_one_off_request_says_at_its_start_what_the_project_holds_back_and_what_it_g
         ran.stderr
     );
 }
+
+#[test]
+fn guidance_that_the_library_gained_during_a_request_reaches_its_agent_through_a_hook_as_before() {
+    let mut world = World::new();
+    world.d.library.fragment("house", "naming", "NAMING");
+    world.d.library.role("scribe", &["house"]);
+    world.d.ensure_project();
+    world.role("scribe");
+    world.d.library_roles.push("scribe".to_owned());
+    world.d.library.write(&world.d.project);
+    world.plan(AGENT)["held"] = json!(true);
+    world.plan(AGENT)["hooks"] = json!(true);
+    world.flush_plan(AGENT).expect("planned");
+    world
+        .start_cmd(r#"ctxloom run scribe --one-shot "check the tests""#)
+        .expect("started");
+    world.wait_event(AGENT, "turn-begun", 1).expect("in a turn");
+    // The person writes one more fragment of the role while its agent works: the next hook of the agent's prompt gives it.
+    world.d.library.fragment("house", "tasks", "EXTRA-GUIDANCE");
+    world.d.library.write(&world.d.project);
+    world
+        .agent(AGENT)
+        .order(&json!({"op":"hook","event":"UserPromptSubmit","payload":{}}))
+        .expect("ordered");
+    world
+        .wait_event(AGENT, "given", 1)
+        .expect("the agent was given what the library gained");
+    let given = world
+        .agent(AGENT)
+        .events_of("given")
+        .iter()
+        .map(|e| e["text"].to_string())
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(given.contains("EXTRA-GUIDANCE"), "{given}");
+    assert!(
+        !given.contains("NAMING"),
+        "what the agent had is not given again: {given}"
+    );
+    world
+        .agent(AGENT)
+        .order(&json!({"op":"end"}))
+        .expect("ended");
+    let ran = world.started[0].wait();
+    assert_eq!(ran.code, Some(0), "{}", ran.said());
+}

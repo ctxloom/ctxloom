@@ -763,7 +763,12 @@ fn stop_on_hangup(
 }
 
 /// The hooks of the agent, as the body hears them: read by Claude's adapter into what the agent's stream would say.
-struct BodyHooks(Arc<RunnerBody>, Arc<Guidance>, Arc<GuidanceRecord>);
+pub(super) struct BodyHooks(
+    pub(super) Arc<RunnerBody>,
+    pub(super) Arc<Guidance>,
+    /// Where what hooks gave of the guidance is told before it is given: the run's own stream of a worker; nothing for a request.
+    pub(super) Arc<dyn Fn(Vec<String>) + Send + Sync>,
+);
 
 /// Where what hooks give of the guidance is recorded, before it is given: the run's own stream (rule 6 of the architecture: what
 /// reaches a model is a recorded fact, and a run that follows reads it, never gives it again).
@@ -803,7 +808,7 @@ impl GuidanceRecord {
 /// What the role loads, as the agent has it: the text it was launched with, and what the library says now.
 /// [inferred] The runner reads the role's files itself (the daemon's own reader, in the same data folder), so that it needs no call of
 /// the daemon to know what changed.
-struct Guidance {
+pub(super) struct Guidance {
     config: crate::real::FileConfig,
     role: String,
     /// The folder whose library the role is read from.
@@ -818,7 +823,7 @@ struct Guidance {
 }
 
 impl Guidance {
-    fn new(
+    pub(super) fn new(
         config: crate::real::FileConfig,
         role: &str,
         folder: &str,
@@ -1083,7 +1088,7 @@ impl HookSink for BodyHooks {
                         let (text, held) = guidance.due(lost);
                         // Recorded before it is given, and when a clear or a compaction took what hooks had given.
                         if let Some(held) = held {
-                            record.held(held);
+                            record(held);
                         }
                         text.map(|text| program::chosen().hook_answer(&event, &text))
                             .unwrap_or_default()
@@ -1108,7 +1113,11 @@ async fn body_hooks(
 ) -> Arc<BodyHooks> {
     let guidance = guidance_of(host, args, order, held).await;
     let record = Arc::new(GuidanceRecord::of(app, &args.run));
-    Arc::new(BodyHooks(Arc::clone(body), guidance, record))
+    Arc::new(BodyHooks(
+        Arc::clone(body),
+        guidance,
+        Arc::new(move |held| record.held(held)),
+    ))
 }
 
 /// The program's adapter, its hooks and its tools calling this very program by its path: the name `ctxloom` is the installed one's, or

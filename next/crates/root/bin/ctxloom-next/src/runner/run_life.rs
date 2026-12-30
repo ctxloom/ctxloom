@@ -353,12 +353,47 @@ impl<S: Served> Served for ActsOnStop<S> {
 /// judged. What it read is kept for the launch itself: the agent is given that, and nothing that was not compared.
 struct Reader {
     at: crate::asked::Where,
+    /// The agent's body, which hears what the agent's hooks report, and the cell where the door finds what hears them.
+    hooks: Option<(Arc<worker_runner::RunnerBody>, runner_app::HookCell)>,
     brought: Arc<OnceLock<Brought>>,
     /// What the person was told already of the start.
     noted: Vec<String>,
 }
 
 impl Reader {
+    /// The hooks of the agent: what they report goes to the body, and the guidance that the library gained since the start is given by
+    /// them, as it was for every run. What the agent was launched with is the start's own text: what it holds of the library's blocks
+    /// is not given again. [inferred] A request has no later run to read what hooks gave, so nothing of it is recorded.
+    fn hear_hooks(&self, launch: &Launch) {
+        use std::path::Path;
+        let Some((body, cell)) = &self.hooks else {
+            return;
+        };
+        let config = crate::real::FileConfig::new(Arc::clone(&self.at.fs), self.at.root.clone())
+            .with_libraries(self.at.libraries(&launch.library_home));
+        let (role, folder) = (&launch.opening.role, &launch.opening.directory);
+        let names = std::collections::BTreeMap::new();
+        let items: Vec<String> = config
+            .guidance_items(role, Path::new(folder), &names)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|i| i.block)
+            .collect();
+        let text = launch
+            .guidance
+            .iter()
+            .map(|g| g.text.as_str())
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        let launched = super::guidance::held_in(&text, &items);
+        let guidance = super::life::Guidance::new(config, role, folder, names, launched);
+        let _ = cell.set(Arc::new(super::life::BodyHooks(
+            Arc::clone(body),
+            Arc::new(guidance),
+            Arc::new(|_| {}),
+        )));
+    }
+
     fn compare(brought: &Brought) -> Vec<String> {
         match brought.check() {
             Some(Check::Same) => Vec::new(),
@@ -396,6 +431,7 @@ impl Reading for Reader {
             }
         }
         let _ = self.brought.set(brought);
+        self.hear_hooks(launch);
         differs
     }
 }
@@ -630,6 +666,7 @@ async fn assemble(
     ));
     let asks_door: Arc<dyn RunnerAsks> = asks.clone();
     let keeper = Arc::new(RunDoor::new(asks_door, Arc::clone(&desk)));
+    let hooks = keeper.hooks();
     let entropy = os_entropy(Arc::clone(&fs))().map_err(|e| failed("the door's key", e))?;
     let door = door_grpc::open(
         keeper,
@@ -652,6 +689,7 @@ async fn assemble(
     );
     let reader = Reader {
         at: crate::asked::Where::of(&fs, host.env, host.places.root()),
+        hooks: Some((Arc::clone(&body), hooks)),
         brought,
         noted: params.noted.clone(),
     };

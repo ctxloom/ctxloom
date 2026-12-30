@@ -69,6 +69,7 @@ fn made_ev() -> WorkerEvent {
         directory: "/work/wt".into(),
         branch: "b".into(),
         left_out: vec![],
+        name: NAME.into(),
     }
     .into()
 }

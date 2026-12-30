@@ -820,6 +820,7 @@ impl DefaultWorker {
             directory: f.directory.clone(),
             branch: f.branch.clone(),
             left_out: f.left_out.clone(),
+            name: self.name.clone(),
         });
         tx.session_or_close();
         tx.done()

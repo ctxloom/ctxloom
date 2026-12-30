@@ -30,5 +30,6 @@ message WorkerList {
     ctxloom.next.worker.v2.StoreSetAside store_set_aside = 19;
     ctxloom.next.worker.v2.WorkerClosed worker_closed = 20;
     ctxloom.next.worker.v2.WorktreeRefused worktree_refused = 21;
+    ctxloom.next.worker.v2.WorktreeMade worktree_made = 22;
   }
 }

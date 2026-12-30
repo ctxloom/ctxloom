@@ -266,6 +266,35 @@ impl GitWorkerTrees {
         )
     }
 
+    /// The branch that stands checked out in the worker's tree: the one it is said to be on. Another than its own is refused with that
+    /// branch as the reason, and nothing is changed.
+    fn stands_on(
+        git: &Git,
+        site: &WorkerSite,
+        folder: &Path,
+        branch: &str,
+    ) -> Result<String, TreeError> {
+        let on_branch = match git.run(folder, &["symbolic-ref", "--quiet", "--short", "HEAD"]) {
+            Ok(ran) => String::from_utf8_lossy(&ran.stdout).trim().to_owned(),
+            Err(Failure::Exited { .. }) => String::new(),
+            Err(f) => return Err(fail("read the branch of the tree", f)),
+        };
+        if on_branch == branch {
+            return Ok(on_branch);
+        }
+        let why = if on_branch.is_empty() {
+            format!("it stands on no branch, and not on {branch}")
+        } else {
+            format!("it stands on the branch {on_branch}, and not on {branch}")
+        };
+        Err(TreeError::Occupied {
+            folder: folder.display().to_string(),
+            worker: site.worker.clone(),
+            branch: branch.to_owned(),
+            why,
+        })
+    }
+
     /// The commit the worker's branch started at: the record if it names a
     /// commit the repository has, else where the branch and `head` part.
     fn base_of(
@@ -345,26 +374,7 @@ impl WorkerTrees for GitWorkerTrees {
 
         let mut on_branch = branch.clone();
         let base = if is_registered && present {
-            // The branch that stands checked out there is the one it is said to be on; another than its own is refused, and left alone.
-            let stands = git.run(&folder, &["symbolic-ref", "--quiet", "--short", "HEAD"]);
-            on_branch = match stands {
-                Ok(ran) => String::from_utf8_lossy(&ran.stdout).trim().to_owned(),
-                Err(Failure::Exited { .. }) => String::new(),
-                Err(f) => return Err(fail("read the branch of the tree", f)),
-            };
-            if on_branch != branch {
-                let why = if on_branch.is_empty() {
-                    format!("it stands on no branch, and not on {branch}")
-                } else {
-                    format!("it stands on the branch {on_branch}, and not on {branch}")
-                };
-                return Err(TreeError::Occupied {
-                    folder: folder.display().to_string(),
-                    worker: site.worker.clone(),
-                    branch,
-                    why,
-                });
-            }
+            on_branch = Self::stands_on(&git, site, &folder, &branch)?;
             self.base_of(&top, &record, &branch, &head)?
         } else {
             if is_registered {

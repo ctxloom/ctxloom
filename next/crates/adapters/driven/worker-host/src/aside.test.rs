@@ -20,7 +20,7 @@ fn world() -> World {
     let dir = TestDir::new("host-aside");
     let fs: Arc<dyn Fs> =
         Arc::new(file_system::Os::new(os::host(), Path::new("/")).expect("a file system"));
-    let places = Places::at(&dir.path().join("data")).expect("places");
+    let places = Places::at(dir.path().join("data")).expect("places");
     World { dir, fs, places }
 }
 

@@ -426,6 +426,28 @@ async fn a_call_that_is_repeated_after_the_role_is_gone_gets_the_answer_it_got()
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn the_list_shows_the_directory_a_worker_works_in() {
+    let dir = TestDir::new("worker-door-directory");
+    let core = core(&dir, true).await;
+    let worker = core
+        .worker_keeper()
+        .call(CallId::from("call-1"), open())
+        .await
+        .expect("opened")
+        .worker;
+    let rows = core
+        .views()
+        .until_workers(|ws| {
+            ws.iter()
+                .any(|w| w.name == worker && w.directory == "/work")
+        })
+        .await
+        .expect("the workers");
+    assert!(rows.iter().any(|w| w.directory == "/work"));
+    core.shutdown(Duration::ZERO).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_close_that_is_repeated_after_the_end_gets_the_answer_it_got() {
     let dir = TestDir::new("worker-door-close-repeat");
     let core = core(&dir, true).await;

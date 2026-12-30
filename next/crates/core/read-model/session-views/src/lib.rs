@@ -22,7 +22,7 @@ pub const TRANSCRIPT: &str = "transcript";
 const TABLES: [&str; 4] = [
     "CREATE TABLE IF NOT EXISTS new_workers (name TEXT PRIMARY KEY, role TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL DEFAULT '', \
      orchestrator TEXT NOT NULL DEFAULT '', title TEXT NOT NULL DEFAULT '', state TEXT NOT NULL DEFAULT 'resting', \
-     why TEXT NOT NULL DEFAULT '', session INTEGER NOT NULL DEFAULT 0, waits INTEGER NOT NULL DEFAULT 0, accepted INTEGER NOT NULL DEFAULT 0, seq INTEGER NOT NULL DEFAULT -1)",
+     why TEXT NOT NULL DEFAULT '', session INTEGER NOT NULL DEFAULT 0, waits INTEGER NOT NULL DEFAULT 0, accepted INTEGER NOT NULL DEFAULT 0, directory TEXT NOT NULL DEFAULT '', seq INTEGER NOT NULL DEFAULT -1)",
     "CREATE TABLE IF NOT EXISTS new_sessions (session TEXT PRIMARY KEY, state TEXT NOT NULL, why TEXT NOT NULL DEFAULT '', \
      detail TEXT NOT NULL DEFAULT '', seq INTEGER NOT NULL)",
     "CREATE TABLE IF NOT EXISTS new_runs (root BLOB PRIMARY KEY, run TEXT NOT NULL, session TEXT NOT NULL, state TEXT NOT NULL, \
@@ -47,15 +47,20 @@ pub struct Worked {
     pub waits: u32,
     /// How many messages the worker has accepted in all, held or given on.
     pub accepted: u32,
+    /// Where it works: its own worktree once made, else its orchestrator's directory or the one it was opened in.
+    pub directory: String,
 }
 
 /// What an event of the worker changes of its row; the row is moved on by an event that is later than the last it has.
 pub(crate) enum Patch<'a> {
+    /// Its own worktree is made, and it works there.
+    Directory(&'a str),
     Opened {
         role: &'a str,
         kind: &'a str,
         orchestrator: &'a str,
         title: &'a str,
+        directory: &'a str,
     },
     /// A session of the worker is wanted, and what its state is by then: it starts (running), rests, or sleeps (stopped).
     Session(u32, &'static str),
@@ -165,7 +170,7 @@ impl Views {
 
     /// Every worker, by its name.
     pub async fn workers(&self) -> Result<Vec<Worked>, sqlx::Error> {
-        let rows = sqlx::query("SELECT name, role, kind, orchestrator, title, state, why, session, waits, accepted FROM new_workers ORDER BY name")
+        let rows = sqlx::query("SELECT name, role, kind, orchestrator, title, state, why, session, waits, accepted, directory FROM new_workers ORDER BY name")
             .fetch_all(&self.pool)
             .await?;
         Ok(rows
@@ -181,6 +186,7 @@ impl Views {
                 session: u32::try_from(r.get::<i64, _>("session")).unwrap_or(0),
                 waits: u32::try_from(r.get::<i64, _>("waits")).unwrap_or(0),
                 accepted: u32::try_from(r.get::<i64, _>("accepted")).unwrap_or(0),
+                directory: r.get("directory"),
             })
             .collect())
     }
@@ -213,9 +219,13 @@ impl Views {
             .execute(&self.pool)
             .await?;
         let (sql, a, b, c, d): (&str, String, String, String, String) = match patch {
-            Patch::Opened { role, kind, orchestrator, title } => (
-                "UPDATE new_workers SET role = ?3, kind = ?4, orchestrator = ?5, title = ?6, seq = ?2 WHERE name = ?1 AND seq < ?2",
+            Patch::Opened { role, kind, orchestrator, title, .. } => (
+                "UPDATE new_workers SET role = ?3, kind = ?4, orchestrator = ?5, title = ?6, directory = ?7, seq = ?2 WHERE name = ?1 AND seq < ?2",
                 role.to_owned(), kind.to_owned(), orchestrator.to_owned(), title.to_owned(),
+            ),
+            Patch::Directory(_) => (
+                "UPDATE new_workers SET directory = ?7, seq = ?2 WHERE name = ?1 AND seq < ?2",
+                String::new(), String::new(), String::new(), String::new(),
             ),
             Patch::Session(n, state) => (
                 "UPDATE new_workers SET session = CAST(?3 AS INTEGER), state = ?4, seq = ?2 WHERE name = ?1 AND seq < ?2",
@@ -238,6 +248,12 @@ impl Views {
                 String::new(), String::new(), String::new(), String::new(),
             ),
         };
+        let directory = match &patch {
+            Patch::Opened { directory, .. } | Patch::Directory(directory) => {
+                (*directory).to_owned()
+            }
+            _ => String::new(),
+        };
         sqlx::query(sql)
             .bind(name)
             .bind(seq)
@@ -245,6 +261,7 @@ impl Views {
             .bind(b)
             .bind(c)
             .bind(d)
+            .bind(directory)
             .execute(&self.pool)
             .await?;
         self.changed();

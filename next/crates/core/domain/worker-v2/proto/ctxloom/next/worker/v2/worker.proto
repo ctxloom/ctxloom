@@ -464,6 +464,8 @@ message WorktreeMade {
   string directory = 1;
   string branch = 2;
   repeated string left_out = 3;
+  // For the list: whose worktree `[inferred]`.
+  string name = 4;
 }
 
 message WorktreeRefused {

@@ -3,7 +3,7 @@
 count: 22
 code: policy policy-run-to-worker: on no page | declared in `pin-proof`, and no table of any page names it
 code: policy policy-worker-alarm: on no page | declared in `pin-proof-alarm`, and no table of any page names it
-code: policy policy-worker-alarms-v2: on no page | declared in `worker-alarms-v2`; the workers page names the policy `Alarms` in its prose and in no table, and the sessions' own is `policy-alarms` in the same application
+code: policy policy-worker-alarms-v2: on no page | declared in `worker-alarms-v2`; the workers page names the policy `Alarms` in its table, which the gate reads as the sessions' `policy-alarms` of the same application: the two cannot share a name. It stays until the old core goes, and then the worker one takes the name
 code: policy policy-worker-alarms: on no page | declared in `worker-alarms`, and no table of any page names it
 code: projector projector-run-list: on no page | declared in `pin-proof`, and no table of any page names it
 code: reactor feeder: on no page | declared in `pin-proof`, and no table of any page names it

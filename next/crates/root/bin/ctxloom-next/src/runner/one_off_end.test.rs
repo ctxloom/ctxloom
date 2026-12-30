@@ -44,6 +44,7 @@ fn done(events: Vec<RunEvent>) -> Done {
         reasons: vec![],
         signalled: None,
         told: true,
+        trouble: None,
     }
 }
 

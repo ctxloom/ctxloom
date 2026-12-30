@@ -41,6 +41,8 @@ struct State {
     limit_until: Option<Timestamp>,
     /// What the program said of why it could not start or has gone: told to whoever asks in this process, and in no event.
     reasons: Vec<String>,
+    /// Why the store would not take a fact, the first time it did not: the one thing that lasts, told once by whoever gives up waiting.
+    trouble: Option<String>,
 }
 
 /// How long, on the clock, before a fact that the store refused is told again. [inferred]
@@ -84,6 +86,11 @@ impl Facts {
     /// What the program said of why it could not start or has gone, in this process.
     pub fn reasons(&self) -> Vec<String> {
         self.state().reasons.clone()
+    }
+
+    /// Why the record would not take what was told, as the first refusal said it; none while it took everything.
+    pub fn trouble(&self) -> Option<String> {
+        self.state().trouble.clone()
     }
 
     /// Whether the run is a one-off request's.
@@ -157,10 +164,13 @@ impl Facts {
             }
             match attempt().await {
                 Ok(()) => {
+                    // A refusal that passed is no trouble: only one that lasts is told.
+                    self.state().trouble = None;
                     self.notify();
                     return Ok(());
                 }
-                Err(_) => {
+                Err(why) => {
+                    self.state().trouble.get_or_insert(why);
                     let now = self.clock.now();
                     self.clock
                         .sleep_until(now.checked_add(AGAIN).unwrap_or(now))

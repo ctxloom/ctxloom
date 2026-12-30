@@ -763,6 +763,95 @@ async fn the_guards_and_servers_that_were_judged_reach_the_agent_and_a_server_th
     }
 }
 
+/// The store of this process takes nothing more: the limit of a file's size is nought for it. The program ignores the signal that a write
+/// beyond the limit would end it by (a test-support seam, as the old runner had), and says no to the write.
+fn no_room() {
+    let limit = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: libc::RLIM_INFINITY,
+    };
+    // SAFETY: `prlimit` of this process, with a limit that is read and no limit that is written.
+    let set = unsafe { libc::prlimit(0, libc::RLIMIT_FSIZE, &limit, std::ptr::null_mut()) };
+    assert_eq!(set, 0, "the limit was set");
+}
+
+fn signal_this_process(signal: i32) {
+    // SAFETY: a signal to this very process, whose handler `serve` has set.
+    assert_eq!(
+        unsafe { libc::kill(std::process::id().try_into().unwrap(), signal) },
+        0
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_signal_ends_the_request_though_its_record_takes_nothing_and_it_says_what_could_not_be_recorded(
+) {
+    let rig = Rig::new("life-signal-no-room").await;
+    rig.agent()
+        .configure(&json!({"held": true}))
+        .expect("planned");
+    let (done, ()) = tokio::join!(
+        async {
+            tokio::time::timeout(Duration::from_secs(60), rig.serve())
+                .await
+                .expect("the request ended")
+        },
+        async {
+            rig.agent_did("turn-begun").await;
+            no_room();
+            signal_this_process(libc::SIGINT);
+        }
+    );
+    assert_eq!(done.signalled, Some(libc::SIGINT), "{:?}", done.events);
+    assert!(done.trouble.is_some(), "it says what could not be recorded");
+    assert!(!done.told);
+    let agent = rig.agent().events_of("start")[0]["pid"]
+        .as_u64()
+        .expect("a pid");
+    assert!(
+        !std::path::Path::new(&format!("/proc/{agent}")).exists()
+            || std::fs::read_to_string(format!("/proc/{agent}/stat")).is_ok_and(|stat| stat
+                .rsplit_once(')')
+                .is_some_and(|(_, r)| r.trim_start().starts_with('Z'))),
+        "the agent of the request is left behind"
+    );
+    rig.end().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_second_signal_while_the_first_is_waited_for_ends_the_wait_at_once() {
+    let rig = Rig::new("life-signal-twice").await;
+    rig.agent()
+        .configure(&json!({"held": true}))
+        .expect("planned");
+    let began = std::time::Instant::now();
+    let (done, ()) = tokio::join!(
+        async {
+            tokio::time::timeout(Duration::from_secs(60), rig.serve())
+                .await
+                .expect("the request ended")
+        },
+        async {
+            rig.agent_did("turn-begun").await;
+            no_room();
+            signal_this_process(libc::SIGINT);
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            signal_this_process(libc::SIGTERM);
+        }
+    );
+    assert_eq!(
+        done.signalled,
+        Some(libc::SIGINT),
+        "the first is the signal of the request"
+    );
+    assert!(
+        began.elapsed() < super::super::run_life::SIGNAL_RECORD_WITHIN,
+        "the second signal did not wait for the bound: {:?}",
+        began.elapsed()
+    );
+    rig.end().await;
+}
+
 mod reading {
     //! What the runner reads of the library when it compares the servers of a start: the library that the start was judged from, and what
     //! her settings left out of the role.

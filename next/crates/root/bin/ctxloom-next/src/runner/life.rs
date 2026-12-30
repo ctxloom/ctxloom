@@ -1303,7 +1303,7 @@ async fn until_over(
 /// A test makes a disk with no room by a limit on the size of a file for this process alone, whose default answer is a signal that
 /// ends it; a full disk has none, and says no to the write. The real program is not told to ignore it.
 #[cfg(feature = "test-support")]
-fn ignore_the_file_size_signal() {
+pub(super) fn ignore_the_file_size_signal() {
     use tokio::signal::unix::{signal, SignalKind};
     if let Ok(mut caught) = signal(SignalKind::from_raw(libc::SIGXFSZ)) {
         drop(tokio::spawn(async move {

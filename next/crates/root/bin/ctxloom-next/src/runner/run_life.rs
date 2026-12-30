@@ -66,6 +66,9 @@ const WITHIN: Duration = Duration::from_secs(10);
 /// How long a one-off request waits, at its end, for the daemon to take what the run has to tell. A request does not wait for ever for a
 /// daemon that is away: what is left stays in the run's own store.
 pub const TELL_WITHIN: Duration = Duration::from_secs(10);
+/// How long, after a signal, the request waits for its end to be recorded: the agent is ended at once (and by force when its time to go,
+/// [`GRACE`], is over), and a record that takes nothing does not hold the person's command beyond that and a few seconds `[inferred]`.
+pub const SIGNAL_RECORD_WITHIN: Duration = Duration::from_secs(15);
 /// How long before the runner attaches again when its attachment was lost or the daemon is away.
 const ATTACH_AGAIN: Duration = Duration::from_secs(1);
 
@@ -157,6 +160,9 @@ pub struct Done {
     /// Whether the daemon took all that the run had to tell it, in the time that was given: a daemon that is away does not hold the
     /// request, and what is left stays in the run's own store.
     pub told: bool,
+    /// Why the record would not take what the run told, when it did not and the request ended all the same (a signal ended the wait): said
+    /// once, by whoever prints it.
+    pub trouble: Option<String>,
 }
 
 impl Done {
@@ -656,43 +662,93 @@ async fn assemble(
     Ok((driving, door))
 }
 
+/// How long the record is given to take the stop that a signal is: the agent is ended whether it does or not.
+const SIGNAL_STOP_WITHIN: Duration = Duration::from_secs(2);
+
 /// A hang-up, Ctrl-C or a terminate is a stop. It is recorded, and the agent is ended at once whether or not the record takes it: a
-/// disk with no room never keeps an agent running. The signal is told in `signalled`.
+/// disk with no room never keeps an agent running. The first signal is told in `signalled`; every signal is counted in the returned
+/// receiver, so that whoever waits for the run's end can stop waiting for it.
 fn stop_on_signals(
     opened: &Opened,
     run: &str,
     driving: &Arc<Driving>,
     signalled: &Arc<std::sync::Mutex<Option<i32>>>,
-) -> Result<tokio::task::JoinHandle<()>, Failure> {
+) -> Result<
+    (
+        tokio::task::JoinHandle<()>,
+        tokio::sync::watch::Receiver<u32>,
+    ),
+    Failure,
+> {
     use tokio::signal::unix::SignalKind;
-    let heard = signal_heard(&[
+    let kinds = [
         SignalKind::hangup(),
         SignalKind::interrupt(),
         SignalKind::terminate(),
-    ])?;
+    ];
+    let heard = signal_heard(&kinds)?;
     let (client, run, driving, signalled) = (
         RunClient::new(Arc::clone(&opened.app)),
         run.to_owned(),
         Arc::clone(driving),
         Arc::clone(signalled),
     );
-    Ok(tokio::spawn(async move {
+    let (count, counted) = tokio::sync::watch::channel(0_u32);
+    let task = tokio::spawn(async move {
         let Some(number) = heard.await else { return };
-        *signalled
+        signalled
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(number);
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get_or_insert(number);
+        count.send_modify(|n| *n += 1);
+        // Later signals are heard too: the person who presses again is not made to wait for the first.
+        let again = signal_heard(&kinds).ok();
         let id = uuid::Uuid::new_v5(
             &uuid::Uuid::NAMESPACE_OID,
             format!("{run}/signal").as_bytes(),
         );
         let recorded = client
             .stop_run(RunRoot::of(Uuid::from_bytes(worker_rules::run_root(&run))))
-            .send(Uuid::from_bytes(*id.as_bytes()), WITHIN)
+            .send(Uuid::from_bytes(*id.as_bytes()), SIGNAL_STOP_WITHIN)
             .await;
         if recorded.is_err() {
             driving.end(Ending::Stopped);
         }
-    }))
+        if let Some(again) = again {
+            if again.await.is_some() {
+                count.send_modify(|n| *n += 1);
+            }
+        }
+    });
+    Ok((task, counted))
+}
+
+/// What `waiting` comes to, or none when a signal was heard and the run's end was not on record `bound` after it (or another signal was
+/// heard): a record that takes nothing does not hold the person's command for ever.
+async fn until_over_or_given_up<T>(
+    waiting: impl std::future::Future<Output = T>,
+    mut signals: tokio::sync::watch::Receiver<u32>,
+    bound: Duration,
+) -> Option<T> {
+    async fn heard(signals: &mut tokio::sync::watch::Receiver<u32>, at_least: u32) {
+        while *signals.borrow_and_update() < at_least {
+            if signals.changed().await.is_err() {
+                std::future::pending::<()>().await;
+            }
+        }
+    }
+    let given_up = async {
+        heard(&mut signals, 1).await;
+        tokio::select! {
+            () = tokio::time::sleep(bound) => {}
+            () = heard(&mut signals, 2) => {}
+        }
+    };
+    tokio::pin!(waiting);
+    tokio::select! {
+        done = &mut waiting => Some(done),
+        () = given_up => None,
+    }
 }
 
 /// The run's life, to its answer. `refused` comes when the session says that the start was refused: a run that never began is then no
@@ -702,6 +758,8 @@ pub async fn serve(
     host: Host<'_>,
     refused: BoxFuture<'_, StartRefused>,
 ) -> Result<Done, Failure> {
+    #[cfg(feature = "test-support")]
+    super::life::ignore_the_file_size_signal();
     let fs = Arc::clone(&host.fs);
     let worker = WorkerName::from(params.session.as_str());
     // Held until this function ends; the agent does not inherit it. The daemon notices a killed runner by it.
@@ -783,7 +841,7 @@ async fn between(
 
     // Hang-up, Ctrl-C and a terminate are a stop: the request ends, and so does the agent with all it started.
     let signalled = Arc::new(std::sync::Mutex::new(None));
-    let signals = match stop_on_signals(opened, &params.run, &driving, &signalled) {
+    let (signals, heard) = match stop_on_signals(opened, &params.run, &driving, &signalled) {
         Ok(signals) => signals,
         Err(failure) => {
             facts.close();
@@ -805,10 +863,23 @@ async fn between(
         ))
     });
 
-    let waited = until_over(opened, &params.run, &facts, refused).await;
+    let waited = until_over_or_given_up(
+        until_over(opened, &params.run, &facts, refused),
+        heard,
+        SIGNAL_RECORD_WITHIN,
+    )
+    .await;
+    // A signal that was not answered by a record in time ended the wait: what is there is read as it stands, and the request says what
+    // could not be recorded.
+    let given_up = waited.is_none();
+    let waited = match waited {
+        Some(waited) => waited,
+        None => Ok((opened.events(&params.run).await.unwrap_or_default(), None)),
+    };
 
     // What the run has to tell the daemon is told, for a bound.
     let told = match &waited {
+        _ if given_up => false,
         Ok((_, Some(_))) | Err(_) => true,
         Ok((_, None)) => tokio::time::timeout(params.tell_within, opened.app.quiet())
             .await
@@ -834,6 +905,11 @@ async fn between(
         reasons: facts.reasons(),
         signalled,
         told,
+        trouble: given_up.then(|| {
+            facts
+                .trouble()
+                .unwrap_or_else(|| "the end of the run was not on record in time".to_owned())
+        }),
     })
 }
 

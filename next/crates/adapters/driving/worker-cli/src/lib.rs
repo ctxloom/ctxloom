@@ -24,7 +24,7 @@ pub use commands::{
     TranscriptCommand, WayArg, WorkerCommand, EXIT_CODES, REFUSED, UNANSWERED_ASK, USAGE_LIMIT,
     WRITTEN_WRONGLY,
 };
-pub use desk::{new_call_id, Desk, GrpcDesk, Patience};
+pub use desk::{new_call_id, Desk, GrpcDesk, Patience, SessionDesk};
 pub use door_proto::person::v1::TerminalOrder;
 pub use error::CliError;
 pub use names::{resolve, Resolved};

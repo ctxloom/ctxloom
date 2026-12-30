@@ -138,7 +138,7 @@ fn a_planted_secret_is_in_the_agents_home_and_in_no_event_message_log_or_argumen
     world
         .start_own("amber-quiet-heron", "scribe")
         .expect("started");
-    let home = world.d.data.join("workers/amber-quiet-heron/home");
+    let home = world.d.data.join("workers/amber-quiet-heron_1/home");
     // It is given: the program's file in the home has the values, for the program to read.
     let mcp: serde_json::Value = serde_json::from_str(
         &std::fs::read_to_string(home.join("ctxloom-mcp.json")).expect("the servers' file"),

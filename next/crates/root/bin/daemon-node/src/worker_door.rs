@@ -328,7 +328,7 @@ impl Keeper {
     ) -> Result<(), WorkerFailure> {
         let making = Arc::clone(&self.making);
         let wanted = crate::new_core::wanted_of(name, role, directory);
-        let read = tokio::task::spawn_blocking(move || making.admit(&wanted))
+        let read = tokio::task::spawn_blocking(move || making.judge(&wanted))
             .await
             .map_err(unavailable)?;
         match read {

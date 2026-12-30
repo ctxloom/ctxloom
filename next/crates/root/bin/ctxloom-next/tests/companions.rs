@@ -201,7 +201,7 @@ fn a_secret_in_a_companions_answer_reaches_the_agents_home_and_no_event_message_
         "  mcp:\n    search:\n      command: search\n      env:\n        TOKEN: {secret}\n      headers:\n        Authorization: {secret}\n"
     );
     world.start_own(WORKER, "scribe").expect("started");
-    let home = world.d.data.join("workers/amber-quiet-heron/home");
+    let home = world.d.data.join("workers/amber-quiet-heron_1/home");
     // It is given: a companion's server is the program's to read, as any bundle's.
     let mcp: serde_json::Value = serde_json::from_str(
         &std::fs::read_to_string(home.join("ctxloom-mcp.json")).expect("the servers' file"),

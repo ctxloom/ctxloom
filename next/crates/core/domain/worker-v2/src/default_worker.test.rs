@@ -463,15 +463,6 @@ fn a_waking_message_after_the_waits_passes_on_what_was_held() {
 }
 
 #[test]
-fn a_message_that_comes_twice_is_accepted_once() {
-    let given = then(ready(), vec![accepted_ev(msg("m1", PERSON), 1)]);
-    assert_eq!(
-        w(given).send_to(&send_cmd("m1", PERSON), at(0)).unwrap(),
-        vec![]
-    );
-}
-
-#[test]
 fn a_message_to_a_worker_that_is_closed_or_closing_is_refused() {
     assert_eq!(
         w(then(ready(), vec![closed_ev()])).send_to(&send_cmd("m", PERSON), at(0)),
@@ -979,43 +970,6 @@ fn on_the_host_a_message_of_the_agent_reaches_everybody() {
             from: NAME.into()
         }
         .into()]
-    );
-    assert_eq!(
-        w(then(ready(), events))
-            .send_message(&send_msg("anybody", "s1"), at(0))
-            .unwrap(),
-        vec![]
-    );
-}
-
-#[test]
-fn the_ids_that_a_worker_remembers_are_bounded_and_the_latest_are_kept() {
-    let sent = |i: usize| -> WorkerEvent {
-        MessageSent {
-            to: "anybody".into(),
-            id: format!("s{i}"),
-            text: "done".into(),
-            urgency: Urgency::Wake,
-            from: NAME.into(),
-        }
-        .into()
-    };
-    let more = MAX_SEEN + 10;
-    let state = w(then(ready(), (0..more).map(sent).collect()));
-    assert_eq!(state.seen.len(), MAX_SEEN, "it lets go of the oldest");
-    let again = |id: &str| {
-        w(then(ready(), (0..more).map(sent).collect()))
-            .send_message(&send_msg("anybody", id), at(0))
-    };
-    assert_eq!(
-        again(&format!("s{}", more - 1)).unwrap(),
-        vec![],
-        "a late repeat of a recent one is known"
-    );
-    assert_eq!(
-        names(&again("s0").unwrap()),
-        ["MessageSent"],
-        "one from long ago is the platform's to know"
     );
 }
 
@@ -1754,7 +1708,7 @@ fn an_answer_to_a_question_is_told_to_its_agent_and_a_change_that_was_agreed_goe
 }
 
 #[test]
-fn a_change_that_was_made_is_told_once() {
+fn a_change_that_was_made_is_told() {
     let fact = RecordChangeMade {
         id: "c1".into(),
         written: true,
@@ -1762,7 +1716,6 @@ fn a_change_that_was_made_is_told_once() {
     };
     let events = w(ready()).change_made(&fact, at(3));
     assert_eq!(names(&events), ["MessageAccepted"]);
-    assert_eq!(w(then(ready(), events)).change_made(&fact, at(4)), vec![]);
     let not_written = w(ready()).change_made(
         &RecordChangeMade {
             id: "c2".into(),
@@ -1819,7 +1772,6 @@ fn news_from_another_worker_is_told_to_the_agent_and_a_closed_worker_takes_none(
     assert!(
         matches!(&events[..], [WorkerEvent::MessageAccepted(m)] if m.message.text.contains("k1") && m.message.from == CTXLOOM)
     );
-    assert_eq!(w(then(ready(), events)).news_fact(&fact, at(4)), vec![]);
     assert_eq!(
         w(then(ready(), vec![closed_ev()])).news_fact(&fact, at(3)),
         vec![]

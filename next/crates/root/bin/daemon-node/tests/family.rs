@@ -367,3 +367,60 @@ async fn a_close_that_a_child_refuses_is_told_to_its_orchestrator_naming_the_chi
     );
     core.shutdown(Duration::ZERO).await;
 }
+
+/// The worker no longer remembers the ids it has seen: a command that comes again, also after the daemon was ended and started, is
+/// dropped by the platform by its id, and so is a fact.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_command_and_a_fact_that_come_again_after_the_daemon_was_ended_count_once() {
+    let dir = TestDir::new("family-repeat");
+    let first = core(&dir).await;
+    orchestrator(&first).await;
+    let say = |core: &NewCore, call: &'static str| {
+        let keeper = core.worker_keeper();
+        async move {
+            keeper
+                .call(
+                    CallId::from(call),
+                    WorkerCall::Send {
+                        worker: ORCHESTRATOR.into(),
+                        text: "hello".into(),
+                        way: String::new(),
+                    },
+                )
+                .await
+                .expect("sent")
+        }
+    };
+    say(&first, "call-1").await;
+    let fact = |core: &NewCore| {
+        let client = WorkerClient::new(core.app());
+        async move {
+            client
+                .record_news(root(ORCHESTRATOR))
+                .about("child".to_owned())
+                .what("did something".to_owned())
+                .todo(String::new())
+                .id("news-1".to_owned())
+                .send("fact-1", LIMIT)
+                .await
+                .expect("told");
+        }
+    };
+    fact(&first).await;
+    first.shutdown(Duration::ZERO).await;
+    // The daemon is started again, and the same call and the same fact come again.
+    let second = core(&dir).await;
+    say(&second, "call-1").await;
+    fact(&second).await;
+    let events = events(&second, ORCHESTRATOR).await;
+    let from_person = events
+        .iter()
+        .filter(|e| matches!(e, WorkerEvent::MessageAccepted(m) if m.message.id == "call-1"))
+        .count();
+    let news = events
+        .iter()
+        .filter(|e| matches!(e, WorkerEvent::MessageAccepted(m) if m.message.from == "ctxloom"))
+        .count();
+    assert_eq!((from_person, news), (1, 1), "{events:?}");
+    second.shutdown(Duration::ZERO).await;
+}

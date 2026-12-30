@@ -1863,33 +1863,8 @@ fn what_is_told_hours_late_is_not_judged_to_have_failed_at_once() {
     .play(WALKS);
 }
 
-// ---- the same thing twice
-
-#[test]
-fn a_command_and_a_fact_that_are_sent_again_record_nothing_in_any_of_the_three() {
-    let first = run_name(1, 1);
-    let mut net = Net::new();
-    net.put(vec![open_child(true), turn_started(&first, &["task"])]);
-    net.settle();
-    net.put(vec![turn_ended(&first, x::TurnHow::Completed)]);
-    net.settle();
-    let sizes = |net: &Net| {
-        (
-            net.world.w.len(),
-            net.world.s.values().map(Vec::len).sum::<usize>(),
-            net.world.r.values().map(Vec::len).sum::<usize>(),
-        )
-    };
-    let before = sizes(&net);
-    // Every message of the flow once more.
-    net.put(vec![
-        open_child(true),
-        send("task", BOSS),
-        turn_ended(&first, x::TurnHow::Completed),
-    ]);
-    net.settle();
-    assert_eq!(sizes(&net), before);
-}
+// ---- the same thing twice: the platform spots a repeat of a command or a fact by its id, so the worker does not (the real application is
+// tested in daemon-node, tests/family.rs: a command and a fact that come again after the daemon was ended count once)
 
 // ======== A worker with a worktree of its own
 

@@ -2,7 +2,7 @@
 //! the state, the input and the moment `now` (the time at which it is recorded, which the caller gives) and returns the events it
 //! records; the fold is the one place where the state changes. No clock, no thread, no I/O.
 
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::BTreeSet;
 
 use angzarr_embedded::Timestamp;
 use words_v2::domain::{Kind, Message, Opening, RefusedWhy, Setup, Urgency};
@@ -15,9 +15,6 @@ use words_v2::{apply_by_fold, emits, plus};
 pub const PERSON: &str = "you";
 /// The name that a message has when ctxloom sent it.
 pub const CTXLOOM: &str = "ctxloom";
-/// How many message ids a worker remembers, to know a message that comes twice. `[inferred]`: the platform spots a repeat by the id of
-/// the command or the fact, so this is the second hand, and it lets go of the oldest, or it would grow with the life of the worker.
-pub const MAX_SEEN: usize = 4096;
 /// How long after an alarm a close that does not end is tried again, in seconds. `[inferred]`
 pub const CLOSE_RETRY: u64 = 30;
 
@@ -72,9 +69,6 @@ pub struct DefaultWorker {
     awaited: bool,
     held: Vec<Message>,
     questions: Vec<Question>,
-    seen: BTreeSet<String>,
-    /// The ids of `seen`, oldest first.
-    seen_order: VecDeque<String>,
     closing: Option<Closing>,
     end_wanted: bool,
     /// A resume came while there was no session to start: the next one starts at once.
@@ -182,7 +176,7 @@ impl DefaultWorker {
             WorkerEvent::MessageAccepted(e) => self.fold_accepted(e),
             WorkerEvent::MessagesPassedOn(e) => self.fold_passed_on(e),
             WorkerEvent::MessageTurnedDown(_) | WorkerEvent::EntryDismissed(_) => {}
-            WorkerEvent::MessageSent(e) => self.remember(&e.id),
+            WorkerEvent::MessageSent(_) => {}
             WorkerEvent::WorkerStopped(e) => {
                 self.stopped = Some(e.until);
                 self.yes_host = false;
@@ -260,18 +254,6 @@ impl DefaultWorker {
         }
     }
 
-    /// Remembers an id, and lets go of the oldest when there are too many.
-    fn remember(&mut self, id: &str) {
-        if self.seen.insert(id.to_owned()) {
-            self.seen_order.push_back(id.to_owned());
-            if self.seen_order.len() > MAX_SEEN {
-                if let Some(oldest) = self.seen_order.pop_front() {
-                    self.seen.remove(&oldest);
-                }
-            }
-        }
-    }
-
     fn fold_asked(&mut self, e: &PersonAsked) {
         self.questions.push(Question {
             id: e.id.clone(),
@@ -306,7 +288,6 @@ impl DefaultWorker {
     }
 
     fn fold_accepted(&mut self, e: &MessageAccepted) {
-        self.remember(&e.message.id);
         if e.message.from != CTXLOOM {
             self.writers.insert(e.message.from.clone());
         }
@@ -502,9 +483,6 @@ impl DefaultWorker {
 
     /// A message of ctxloom to this worker's agent: it is told.
     fn tell(&self, tx: &mut Tx, id: &str, text: &str, now: Timestamp) {
-        if tx.state.seen.contains(id) {
-            return;
-        }
         let session = tx.state.target_session();
         let message = self.news(id, text, now);
         tx.push(MessageAccepted {
@@ -579,9 +557,6 @@ impl DefaultWorker {
         }
         if self.closing.is_some() {
             return Err(IsClosing {}.into());
-        }
-        if self.seen.contains(&cmd.message.id) {
-            return Ok(Vec::new());
         }
         let mut message = cmd.message.clone();
         message.accepted = now;
@@ -742,9 +717,6 @@ impl DefaultWorker {
     ) -> Result<Vec<WorkerEvent>, IsClosed> {
         if self.closed {
             return Err(IsClosed {});
-        }
-        if self.seen.contains(&cmd.id) {
-            return Ok(Vec::new());
         }
         let in_reach = self.image.is_empty()
             || cmd.to == self.orchestrator

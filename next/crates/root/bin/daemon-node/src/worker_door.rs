@@ -433,6 +433,17 @@ impl Keeper {
                             signal: 0,
                         });
                     }
+                    // A run that goes on after a typed clear began with no start of its own: it is one more line.
+                    SessionEvent::RunTakenOver(_) => {
+                        runs.push(worker_ports::RunSummary {
+                            number: u32::try_from(runs.len() + 1).unwrap_or(u32::MAX),
+                            since: *at,
+                            until: 0,
+                            how: "working".to_owned(),
+                            code: 0,
+                            signal: 0,
+                        });
+                    }
                     SessionEvent::RunEnded(e) => {
                         if let Some(last) = runs.last_mut() {
                             last.until = *at;

@@ -49,11 +49,12 @@ use super::brought::{Brought, Check};
 use super::life::{leftovers, make_body, signal_heard, Host};
 use super::run_door::RunDoor;
 use super::store;
+use super::take_over::{take_over, Current, Life, Shared, Target};
 use crate::error::{boxed, Failure, NextError};
 
-type Shop = App<Arc<SqliteStore>>;
+pub(super) type Shop = App<Arc<SqliteStore>>;
 /// The hold of the agent as the reactor and the process have it: filled once.
-type Cell = Arc<OnceLock<Arc<Driving>>>;
+pub(super) type Cell = Arc<OnceLock<Arc<Driving>>>;
 
 /// How long an ask of the agent waits for an answer before the run declines it: five minutes, a setting of the program `[inferred]`.
 pub const ASK_WAIT: Duration = Duration::from_secs(300);
@@ -195,7 +196,7 @@ impl Params {
     }
 
     /// The name that the session has among the worker's files.
-    fn worker(&self) -> WorkerName {
+    pub(super) fn worker(&self) -> WorkerName {
         held::place_of(&self.session)
     }
 
@@ -316,7 +317,7 @@ impl Done {
     }
 }
 
-fn failed(what: &str, e: impl std::fmt::Display) -> Failure {
+pub(super) fn failed(what: &str, e: impl std::fmt::Display) -> Failure {
     boxed(NextError::RunnerFailed {
         why: format!("{what}: {e}"),
     })
@@ -575,10 +576,10 @@ impl Reading for Reader {
 }
 
 /// The run's App, served to the daemon that attaches, and the pieces to serve it again at each attachment.
-struct Opened {
+pub(super) struct Opened {
     #[cfg(test)]
     fails_reading_when_agent_is_up: bool,
-    app: Arc<Shop>,
+    pub(super) app: Arc<Shop>,
     store: Arc<SqliteStore>,
     act_on_stop: Arc<dyn Fn() + Send + Sync>,
 }
@@ -587,7 +588,7 @@ struct Opened {
     clippy::disallowed_methods,
     reason = "the runner is the one writer of its run's own store"
 )]
-async fn open_store(
+pub(super) async fn open_store(
     host: &Host<'_>,
     params: &Params,
     hold: &Cell,
@@ -718,7 +719,7 @@ impl Opened {
 }
 
 /// Attaches to the daemon, and again each time the attachment is lost or the daemon is away, until the run is over: never given up.
-async fn stay_attached(
+pub(super) async fn stay_attached(
     asks: Arc<GrpcAsks>,
     opened: Arc<Opened>,
     run: String,
@@ -903,7 +904,7 @@ async fn assemble(
     asks: &Arc<GrpcAsks>,
     (hold, act): (&Cell, &Cell),
     begins: bool,
-) -> Result<(Arc<Driving>, Arc<door_grpc::RunningDoor>), Failure> {
+) -> Result<Assembled, Failure> {
     let fs = Arc::clone(&host.fs);
     let runtime = tokio::runtime::Handle::current();
     let desk = Arc::new(Desk::new(
@@ -916,6 +917,7 @@ async fn assemble(
     let asks_door: Arc<dyn RunnerAsks> = asks.clone();
     let keeper = Arc::new(RunDoor::new(asks_door, Arc::clone(&desk)));
     let hooks = keeper.hooks();
+    let door_keeper = Arc::clone(&keeper);
     let entropy = os_entropy(Arc::clone(&fs))().map_err(|e| failed("the door's key", e))?;
     let door = door_grpc::open(
         keeper,
@@ -928,14 +930,22 @@ async fn assemble(
 
     // What the launch brings is read when the run begins and is the launch's own: the agent is given what was read and compared.
     let brought = Arc::new(OnceLock::new());
+    let current = Arc::new(Current::new(Arc::clone(facts)));
     let body = make_body(
         host,
         params.at(),
         !params.lives_on(),
-        facts.clone(),
+        current.clone(),
         &door,
         Some(Arc::clone(&brought)),
     );
+    // A clear that she types at the terminal is the take-over of a new run: the body tells it here, and nothing of it to the record.
+    let (cleared, clears) = tokio::sync::mpsc::unbounded_channel();
+    if params.terminal {
+        body.when_cleared(Arc::new(move |conversation, process| {
+            let _ = cleared.send((conversation, process));
+        }));
+    }
     let reader = Reader {
         at: crate::asked::Where::of(&fs, host.env, host.places.root()),
         hooks: Some((Arc::clone(&body), hooks)),
@@ -947,7 +957,7 @@ async fn assemble(
     };
     let driving = Arc::new(
         Driving::new(
-            body,
+            body as Arc<dyn worker_ports::AgentBody>,
             Arc::clone(facts),
             desk,
             Setting {
@@ -967,7 +977,23 @@ async fn assemble(
     }
     let _ = hold.set(Arc::clone(&driving));
     let _ = act.set(Arc::clone(&driving));
-    Ok((driving, door))
+    Ok(Assembled {
+        driving,
+        door,
+        keeper: door_keeper,
+        current,
+        clears,
+    })
+}
+
+/// What `assemble` made: the hold of the agent, its door, what the next run is switched over with, and the clears that she types.
+struct Assembled {
+    driving: Arc<Driving>,
+    door: Arc<door_grpc::RunningDoor>,
+    keeper: Arc<RunDoor>,
+    current: Arc<Current>,
+    clears:
+        tokio::sync::mpsc::UnboundedReceiver<(worker_ports::ConversationId, worker_ports::Process)>,
 }
 
 /// How long the record is given to take the stop that a signal is: the agent is ended whether it does or not.
@@ -978,9 +1004,7 @@ const SIGNAL_STOP_WITHIN: Duration = Duration::from_secs(2);
 /// receiver, so that whoever waits for the run's end can stop waiting for it.
 fn stop_on_signals(
     terminal: bool,
-    opened: &Opened,
-    run: &str,
-    driving: &Arc<Driving>,
+    target: &Arc<std::sync::Mutex<Target>>,
     signalled: &Arc<std::sync::Mutex<Option<i32>>>,
 ) -> Result<
     (
@@ -1005,12 +1029,7 @@ fn stop_on_signals(
         .transpose()
         .map_err(|e| failed("the signals", e))?;
     let heard = signal_heard(&kinds)?;
-    let (client, run, driving, signalled) = (
-        RunClient::new(Arc::clone(&opened.app)),
-        run.to_owned(),
-        Arc::clone(driving),
-        Arc::clone(signalled),
-    );
+    let (target, signalled) = (Arc::clone(target), Arc::clone(signalled));
     let (count, counted) = tokio::sync::watch::channel(0_u32);
     let task = tokio::spawn(async move {
         let _ctrl_c = leave_ctrl_c_alone;
@@ -1022,6 +1041,18 @@ fn stop_on_signals(
         count.send_modify(|n| *n += 1);
         // Later signals are heard too: the person who presses again is not made to wait for the first.
         let again = signal_heard(&kinds).ok();
+        // The run that is current when the signal comes is the one that is stopped: a clear that she typed may have gone on in another.
+        let (app, run, driving) = {
+            let held = target
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            (
+                Arc::clone(&held.app),
+                held.run.clone(),
+                Arc::clone(&held.driving),
+            )
+        };
+        let client = RunClient::new(app);
         let id = uuid::Uuid::new_v5(
             &uuid::Uuid::NAMESPACE_OID,
             format!("{run}/signal").as_bytes(),
@@ -1222,7 +1253,13 @@ async fn between(
         return Ok(nothing_to_do());
     }
 
-    let (driving, door) = assemble(
+    let Assembled {
+        driving,
+        door,
+        keeper,
+        current,
+        mut clears,
+    } = assemble(
         host,
         params,
         opened,
@@ -1232,58 +1269,127 @@ async fn between(
         earlier.is_empty() && !params.settles,
     )
     .await?;
+    let target = Arc::new(std::sync::Mutex::new(Target {
+        app: Arc::clone(&opened.app),
+        run: params.run.clone(),
+        driving: Arc::clone(&driving),
+    }));
+    let shared = Shared {
+        current,
+        door: keeper,
+        target: Arc::clone(&target),
+    };
 
     // Hang-up, Ctrl-C and a terminate are a stop: the request ends, and so does the agent with all it started.
     let signalled = Arc::new(std::sync::Mutex::new(None));
-    let (signals, heard) =
-        match stop_on_signals(params.terminal, opened, &params.run, &driving, &signalled) {
-            Ok(signals) => signals,
-            Err(failure) => {
-                facts.close();
-                if let Ok(door) = Arc::try_unwrap(door) {
-                    let _ = door.stop_within(Duration::from_secs(1)).await;
-                }
-                return Err(failure);
+    let (signals, heard) = match stop_on_signals(params.terminal, &target, &signalled) {
+        Ok(signals) => signals,
+        Err(failure) => {
+            facts.close();
+            if let Ok(door) = Arc::try_unwrap(door) {
+                let _ = door.stop_within(Duration::from_secs(1)).await;
             }
-        };
+            return Err(failure);
+        }
+    };
 
     let (over_tx, over_rx) = tokio::sync::watch::channel(false);
-    let attached = (!finished && !lost).then(|| {
-        tokio::spawn(stay_attached(
-            Arc::clone(asks),
-            Arc::clone(opened),
-            params.run.clone(),
-            Arc::clone(&host.seams.clock),
-            over_rx,
-        ))
-    });
+    let mut attached: Vec<tokio::task::JoinHandle<()>> = (!finished && !lost)
+        .then(|| {
+            tokio::spawn(stay_attached(
+                Arc::clone(asks),
+                Arc::clone(opened),
+                params.run.clone(),
+                Arc::clone(&host.seams.clock),
+                over_rx.clone(),
+            ))
+        })
+        .into_iter()
+        .collect();
 
-    let waited = until_over_or_given_up(
-        until_over(opened, &params.run, &facts, refused),
-        heard,
-        SIGNAL_RECORD_WITHIN,
-    )
-    .await;
+    // The runs of this process, the first to the last: a typed clear ends one and goes on in the next, and what the earlier ones have
+    // yet to tell the daemon is told all the same.
+    let mut lives: Vec<Life> = vec![Life {
+        params: params.clone(),
+        opened: Arc::clone(opened),
+        facts: Arc::clone(&facts),
+        driving: Arc::clone(&driving),
+        asks: Arc::clone(asks),
+        _lock: None,
+    }];
+    let mut refused = Some(refused);
+    let waited = {
+        let lives = &mut lives;
+        until_over_or_given_up(
+            async {
+                loop {
+                    let now = lives.last().expect("a run");
+                    let (opened_now, run_now, facts_now) =
+                        (Arc::clone(&now.opened), now.params.run.clone(), Arc::clone(&now.facts));
+                    let refusal: BoxFuture<'_, StartRefused> = refused
+                        .take()
+                        .unwrap_or_else(|| Box::pin(std::future::pending()));
+                    tokio::select! {
+                        done = until_over(&opened_now, &run_now, &facts_now, refusal) => return done,
+                        Some(cleared) = clears.recv() => {
+                            let next = {
+                                let from = lives.last().expect("a run");
+                                take_over(host, &shared, from, cleared).await
+                            };
+                            match next {
+                                Ok(next) => {
+                                    attached.push(tokio::spawn(stay_attached(
+                                        Arc::clone(&next.asks),
+                                        Arc::clone(&next.opened),
+                                        next.params.run.clone(),
+                                        Arc::clone(&host.seams.clock),
+                                        over_rx.clone(),
+                                    )));
+                                    lives.push(next);
+                                }
+                                Err(e) => return Err(e),
+                            }
+                        }
+                    }
+                }
+            },
+            heard,
+            SIGNAL_RECORD_WITHIN,
+        )
+        .await
+    };
+    let (opened, facts, driving) = {
+        let last = lives.last().expect("a run");
+        (
+            Arc::clone(&last.opened),
+            Arc::clone(&last.facts),
+            Arc::clone(&last.driving),
+        )
+    };
+    let run = lives.last().expect("a run").params.run.clone();
     // A signal that was not answered by a record in time ended the wait: what is there is read as it stands, and the request says what
     // could not be recorded.
     let given_up = waited.is_none();
     let waited = match waited {
         Some(waited) => waited,
-        None => Ok((opened.events(&params.run).await.unwrap_or_default(), None)),
+        None => Ok((opened.events(&run).await.unwrap_or_default(), None)),
     };
 
     // What the run has to tell the daemon is told, for a bound.
     let told = match &waited {
         _ if given_up => false,
         Ok((_, Some(_))) | Err(_) => true,
-        Ok((_, None)) => tokio::time::timeout(params.tell_within, opened.app.quiet())
-            .await
-            .is_ok(),
+        Ok((_, None)) => {
+            let all = futures::future::join_all(lives.iter().map(|l| l.opened.app.quiet()));
+            tokio::time::timeout(params.tell_within, all).await.is_ok()
+        }
     };
     let _ = over_tx.send(true);
-    facts.close();
+    for life in &lives {
+        life.facts.close();
+    }
     signals.abort();
-    if let Some(attached) = attached {
+    for attached in attached {
         attached.abort();
         let _ = attached.await;
     }

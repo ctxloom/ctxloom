@@ -19,6 +19,7 @@ message WorkerList {
     ctxloom.next.session.v1.StartMade start_made = 4;
     ctxloom.next.session.v1.SessionEnded session_ended = 3;
     ctxloom.next.session.v1.RunStarted run_started = 30;
+    ctxloom.next.session.v1.RunTakenOver run_taken_over = 34;
     ctxloom.next.session.v1.RunnerEndWanted runner_end_wanted = 31;
     ctxloom.next.session.v1.RunnerLost runner_lost = 32;
     ctxloom.next.session.v1.RunEnded run_ended = 33;

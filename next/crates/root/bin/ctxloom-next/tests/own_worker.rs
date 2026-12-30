@@ -298,6 +298,125 @@ fn a_clear_that_she_types_keeps_the_system_prompt_and_nothing_is_given_again() {
     );
 }
 
+/// What `worker show` says of the worker, once it says `wanted`: the list follows the runs over the connection, so it is waited for.
+fn shown_with(world: &mut World, wanted: &[&str]) -> String {
+    let began = std::time::Instant::now();
+    loop {
+        world
+            .cmd(&format!("ctxloom worker show {WORKER}"))
+            .expect("shown");
+        let said = world.said().expect("it said").said();
+        if wanted.iter().all(|w| said.contains(w)) {
+            return said;
+        }
+        assert!(
+            began.elapsed() < next_acceptance::agent_handle::deadline(),
+            "`worker show` never said {wanted:?}: {said}"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+}
+
+#[test]
+fn a_clear_that_she_types_ends_the_run_as_cleared_and_the_next_one_goes_on_in_the_same_process() {
+    let mut world = world();
+    let (mut terminal, agent) = running(&mut world);
+    terminal.type_line("/clear").expect("typed");
+    world
+        .wait_event(PLACE, "cleared", 1)
+        .expect("the program cleared its conversation");
+    let said = shown_with(&mut world, &["cleared", "  2  "]);
+    assert!(
+        said.contains("cleared"),
+        "the run before is not said to be cleared: {said}"
+    );
+    assert!(world.d.is_alive(agent), "the agent was ended by the clear");
+    assert!(world.d.is_alive(terminal.child.id()), "her command ended");
+    assert_eq!(
+        world.agent(PLACE).events_of("start").len(),
+        1,
+        "a second process"
+    );
+}
+
+#[test]
+fn a_clear_typed_twice_in_a_row_goes_on_in_the_third_session_in_the_same_process() {
+    let mut world = world();
+    let (mut terminal, agent) = running(&mut world);
+    terminal.type_line("/clear").expect("typed");
+    world.wait_event(PLACE, "cleared", 1).expect("cleared");
+    shown_with(&mut world, &["cleared", "  2  "]);
+    terminal.type_line("/clear").expect("typed");
+    world
+        .wait_event(PLACE, "cleared", 2)
+        .expect("cleared again");
+    let said = shown_with(&mut world, &["  3  "]);
+    assert_eq!(said.matches("cleared").count(), 2, "{said}");
+    assert!(world.d.is_alive(agent), "the agent was ended by a clear");
+    assert_eq!(world.agent(PLACE).events_of("start").len(), 1);
+}
+
+#[test]
+fn a_message_after_a_typed_clear_is_given_once_to_the_agent_that_is_there() {
+    let mut world = world();
+    let (mut terminal, _agent) = running(&mut world);
+    terminal.type_line("/clear").expect("typed");
+    world.wait_event(PLACE, "cleared", 1).expect("cleared");
+    shown_with(&mut world, &["cleared", "  2  "]);
+    world
+        .cmd(&format!(
+            "ctxloom worker send {WORKER} wake \"after the clear\""
+        ))
+        .expect("sent");
+    world.wait_event(PLACE, "turn-begun", 1).expect("a turn");
+    world.settle();
+    let received: Vec<String> = world
+        .agent(PLACE)
+        .events_of("received")
+        .iter()
+        .filter_map(|e| e["text"].as_str().map(str::to_owned))
+        .filter(|t| t.contains("after the clear"))
+        .collect();
+    assert_eq!(received.len(), 1, "{received:?}");
+    assert_eq!(world.agent(PLACE).events_of("start").len(), 1);
+}
+
+#[test]
+fn a_resume_after_a_typed_clear_goes_on_in_the_conversation_that_the_clear_began() {
+    let mut world = world();
+    let (mut terminal, agent) = running(&mut world);
+    terminal.type_line("/clear").expect("typed");
+    world.wait_event(PLACE, "cleared", 1).expect("cleared");
+    shown_with(&mut world, &["cleared", "  2  "]);
+    let new_conversation = world.agent(PLACE).events_of("cleared")[0]["session"]
+        .as_str()
+        .map(str::to_owned)
+        .expect("the program's new conversation");
+    // The program writes a conversation's file with its first turn: until then there is nothing to resume.
+    world
+        .cmd(&format!("ctxloom worker send {WORKER} wake \"first word\""))
+        .expect("sent");
+    world.wait_event(PLACE, "turn-begun", 1).expect("a turn");
+    terminal.hang_up();
+    assert!(world
+        .d
+        .wait_gone(agent, next_acceptance::agent_handle::deadline()));
+    let second = world
+        .d
+        .terminal(&["worker".into(), "resume".into(), WORKER.into()])
+        .expect("a terminal");
+    world
+        .wait_event(PLACE, "ready", 2)
+        .unwrap_or_else(|e| panic!("{e:?}; the resume showed: {}", second.screen()));
+    let starts = world.agent(PLACE).events_of("start");
+    assert_eq!(
+        resumes(&starts[1]),
+        Some(new_conversation),
+        "the resume goes on in the conversation that the clear began; the resume showed: {}",
+        second.screen()
+    );
+}
+
 /// A worker of hers at a terminal, its agent up and in no turn: the terminal and the agent's pid.
 fn running(world: &mut World) -> (next_acceptance::driver::Terminal, u32) {
     let terminal = world

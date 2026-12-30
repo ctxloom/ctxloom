@@ -151,3 +151,32 @@ fn a_run_has_a_store_of_its_own_in_the_workers_folder() {
         assert!(places.run_store(&worker, bad).is_err(), "{bad:?}");
     }
 }
+
+/// The conversations of a worker's agent are in one home for all its sessions: a session after a typed clear resumes the conversation
+/// that the clear began, which the program wrote in the home it was started with.
+#[test]
+fn a_later_session_of_a_worker_has_the_home_of_its_first() {
+    let places = Places::at("/data").unwrap();
+    let home = |name: &str| places.worker_home(&WorkerName::from(name)).unwrap();
+    assert_eq!(home("wren_2"), home("wren_1"));
+    assert_eq!(home("wren_13"), home("wren_1"));
+    assert_eq!(home("wren_1"), Path::new("/data/workers/wren_1/home"));
+}
+
+/// Everything else of a session is its own: its lock, its runs.
+#[test]
+fn the_lock_and_the_runs_of_a_later_session_are_its_own() {
+    let places = Places::at("/data").unwrap();
+    let lock = |name: &str| places.runner_lock(&WorkerName::from(name)).unwrap();
+    assert_ne!(lock("wren_2"), lock("wren_1"));
+}
+
+/// A name that is no session's place keeps its own home.
+#[test]
+fn a_name_that_is_no_session_place_keeps_its_own_home() {
+    let places = Places::at("/data").unwrap();
+    let home = |name: &str| places.worker_home(&WorkerName::from(name)).unwrap();
+    assert_eq!(home("call-2"), Path::new("/data/workers/call-2/home"));
+    assert_eq!(home("wren_x"), Path::new("/data/workers/wren_x/home"));
+    assert_eq!(home("wren_0"), Path::new("/data/workers/wren_0/home"));
+}

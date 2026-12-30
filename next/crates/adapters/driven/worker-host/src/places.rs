@@ -187,8 +187,21 @@ impl Places {
     }
 
     /// The configuration folder of the worker's agent program (Claude's `CLAUDE_CONFIG_DIR`).
+    ///
+    /// One home for all the sessions of a worker: a session after the first has the home of the first (`wren_2` that of `wren_1`), since the
+    /// conversation that a typed clear began is in the home the program was started with, and the program resumes it only there.
     pub fn worker_home(&self, worker: &WorkerName) -> Result<PathBuf, HostError> {
-        Ok(self.worker_dir(worker)?.join("home"))
+        let first = match worker.as_str().rsplit_once('_') {
+            Some((base, number))
+                if !base.is_empty()
+                    && number.parse::<u64>().is_ok_and(|n| n > 1)
+                    && number.bytes().all(|b| b.is_ascii_digit()) =>
+            {
+                WorkerName::from(format!("{base}_1"))
+            }
+            _ => worker.clone(),
+        };
+        Ok(self.worker_dir(&first)?.join("home"))
     }
 
     /// Makes `dir` and every folder above it that is not there, each `0700`. Only under the data directory.

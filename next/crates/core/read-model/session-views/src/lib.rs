@@ -481,13 +481,20 @@ impl Views {
         match event {
             RunEvent::RunBegun(begun) => {
                 let run = &begun.launch.run;
+                // A run that goes on after a typed clear has its agent already.
+                let state = if begun.took_over == run_v2::domain::TookOver::default() {
+                    "starting"
+                } else {
+                    "idle"
+                };
                 sqlx::query(
-                    "INSERT OR IGNORE INTO new_runs (root, run, session, state, seq) VALUES (?1, ?2, ?3, 'starting', ?4)",
+                    "INSERT OR IGNORE INTO new_runs (root, run, session, state, seq) VALUES (?1, ?2, ?3, ?5, ?4)",
                 )
                 .bind(root)
                 .bind(run)
                 .bind(worker_rules::session_of(run))
                 .bind(seq)
+                .bind(state)
                 .execute(&self.pool)
                 .await?;
                 self.changed();

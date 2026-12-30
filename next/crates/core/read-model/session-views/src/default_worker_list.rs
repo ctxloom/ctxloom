@@ -1,8 +1,8 @@
 //! The list of the sessions, from the session's own events: one row for each session, moved on by a later event only.
 
 use session::domain::{
-    RunEnded, RunStarted, RunnerEndWanted, RunnerLost, SessionEnded, SessionOpened, StartMade,
-    StartRefused,
+    RunEnded, RunStarted, RunTakenOver, RunnerEndWanted, RunnerLost, SessionEnded, SessionOpened,
+    StartMade, StartRefused,
 };
 use worker_v2::domain::{
     MessageAccepted, MessagesPassedOn, SessionWanted, StoreDamaged, StoreSetAside, WorkerClosed,
@@ -98,6 +98,15 @@ impl WorkerList for DefaultWorkerList {
 
     /// The runs whose runners the daemon looks at, by the session's phase: running, ending, settling.
     async fn run_started(&mut self, e: &RunStarted, ctx: &ProjectionContext) -> Result<(), Bug> {
+        self.look(&e.run, "running", ctx).await
+    }
+
+    /// A run that goes on after a typed clear has its agent, and its runner is looked at as one that runs.
+    async fn run_taken_over(
+        &mut self,
+        e: &RunTakenOver,
+        ctx: &ProjectionContext,
+    ) -> Result<(), Bug> {
         self.look(&e.run, "running", ctx).await
     }
 

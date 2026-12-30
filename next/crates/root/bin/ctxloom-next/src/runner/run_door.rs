@@ -15,7 +15,8 @@ const DENY: &str = "deny";
 
 pub struct RunDoor {
     inner: RunnerDoor,
-    desk: Arc<Desk>,
+    /// The desk of the run that is the agent's now: a run that goes on after a typed clear puts another in its place.
+    desk: std::sync::Mutex<Arc<Desk>>,
 }
 
 impl RunDoor {
@@ -23,10 +24,26 @@ impl RunDoor {
     pub fn new(asks: Arc<dyn RunnerAsks>, desk: Arc<Desk>) -> RunDoor {
         RunDoor {
             inner: RunnerDoor::new(asks),
-            desk,
+            desk: std::sync::Mutex::new(desk),
         }
     }
 
+    /// The agent's asks are put to `desk` from now on: the run that took over after a typed clear holds them.
+    pub fn switch(&self, desk: Arc<Desk>) {
+        *self
+            .desk
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = desk;
+    }
+
+    fn desk(&self) -> Arc<Desk> {
+        Arc::clone(
+            &self
+                .desk
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        )
+    }
     /// Where the reports of the agent's hooks go once there is a sink.
     pub fn hooks(&self) -> HookCell {
         self.inner.hooks()
@@ -58,7 +75,8 @@ impl DoorKeeper for RunDoor {
                     why: why.to_owned(),
                 })
             };
-            match self.desk.ask(call.as_str(), &tool, input, options).await {
+            let desk = self.desk();
+            match desk.ask(call.as_str(), &tool, input, options).await {
                 Ok(settled) => match (settled.how, settled.option.as_str()) {
                     (AskHow::Answered, DENY) => denied(SAID_NO),
                     (AskHow::Answered, _) => Ok(AskAnswer::Allowed {

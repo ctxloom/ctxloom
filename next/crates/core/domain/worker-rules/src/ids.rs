@@ -45,6 +45,12 @@ pub fn worker_root(name: &str) -> [u8; 16] {
     *Uuid::new_v5(&NAMESPACE, format!("worker:{name}").as_bytes()).as_bytes()
 }
 
+/// The root of the stream of a session, by its name. [inferred] `session:` before the name, as the other two have their kind: the pages
+/// say that a session has a name and a stream, and no more.
+pub fn session_root(name: &str) -> [u8; 16] {
+    *Uuid::new_v5(&NAMESPACE, format!("session:{name}").as_bytes()).as_bytes()
+}
+
 /// The root of the stream of a run, by its id.
 pub fn run_root(run: &str) -> [u8; 16] {
     *Uuid::new_v5(&NAMESPACE, format!("run:{run}").as_bytes()).as_bytes()

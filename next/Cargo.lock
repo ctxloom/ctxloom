@@ -1267,6 +1267,7 @@ dependencies = [
  "alerts",
  "angzarr-bus-nats",
  "angzarr-coordinator",
+ "angzarr-coordinator-grpc",
  "angzarr-embedded",
  "angzarr-embedded-host",
  "angzarr-embedded-serve",
@@ -1283,14 +1284,19 @@ dependencies = [
  "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
  "prost",
  "run",
+ "run-v2",
  "runner-door",
  "runner-wire",
  "runner-wire-grpc",
+ "session",
+ "session-app",
  "test-dir",
  "tokio",
+ "tonic",
  "tree-ports",
  "uuid",
  "words",
+ "words-v2",
  "worker",
  "worker-host",
  "worker-list",
@@ -4094,6 +4100,19 @@ dependencies = [
  "run-v2",
  "words-v2",
  "worker-v2",
+]
+
+[[package]]
+name = "session-app"
+version = "0.1.0"
+dependencies = [
+ "angzarr-build",
+ "angzarr-embedded",
+ "prost",
+ "run-v2",
+ "session",
+ "words-v2",
+ "worker-rules",
 ]
 
 [[package]]

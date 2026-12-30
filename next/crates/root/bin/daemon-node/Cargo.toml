@@ -25,6 +25,13 @@ worker-ports.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time"] }
 
 [dev-dependencies]
+runner-door = { workspace = true, features = ["test-support"] }
+angzarr-coordinator-grpc.workspace = true
+run-v2.workspace = true
+session.workspace = true
+session-app.workspace = true
+tonic = { workspace = true, features = ["channel", "router", "server"] }
+words-v2.workspace = true
 angzarr-proto-status.workspace = true
 prost.workspace = true
 loadout.workspace = true

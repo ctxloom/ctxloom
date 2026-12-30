@@ -1,0 +1,39 @@
+syntax = "proto3";
+
+// What the daemon does about what its sessions record, for the run that lives in the runner's process (sessions-design, "What goes out to
+// another domain"). A policy sees the one event; what it sends is in it.
+package ctxloom.next.sessionapp.v1;
+
+import "ctxloom/next/run/v2/run.proto";
+import "ctxloom/next/session/v1/session.proto";
+import "io/angzarr/v1/options.proto";
+
+// A start that was made begins its run: the launch is the command.
+message ToRun {
+  option (io.angzarr.v1.component) = {
+    component_name: "policy-to-run"
+    policy: {}
+  };
+  message Follows {
+    ctxloom.next.session.v1.StartMade start_made = 1;
+  }
+  message Sends {
+    ctxloom.next.run.v2.BeginRun begin_run = 1;
+  }
+}
+
+// A stop or an end that the session asked is asked of its run, apart from what else goes to it: a stop that waits for a full or busy
+// runner holds back everything behind it.
+message StopToRun {
+  option (io.angzarr.v1.component) = {
+    component_name: "policy-stop-to-run"
+    policy: {}
+  };
+  message Follows {
+    ctxloom.next.session.v1.StopAsked stop_asked = 1;
+    ctxloom.next.session.v1.EndAsked end_asked = 2;
+  }
+  message Sends {
+    ctxloom.next.run.v2.StopRun stop_run = 1;
+  }
+}

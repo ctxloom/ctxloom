@@ -10,7 +10,6 @@ use angzarr_embedded::v1::Uuid;
 use angzarr_embedded::Payload as _;
 use angzarr_embedded::{Answer, Timestamp};
 use futures::future::BoxFuture;
-use harp_core::{name_for, HashSize, NameOptions};
 use runner_door::RunDoorKeys;
 use session::default_session::DefaultSession;
 use session::domain::SessionEvent;
@@ -750,13 +749,7 @@ impl Keeper {
                 .make(input.as_bytes(), &|n: &str| used.iter().any(|u| u == n))
             {
                 Some(name) => name,
-                None => name_for(
-                    input.as_bytes(),
-                    &NameOptions::default(),
-                    HashSize::Bits64,
-                    |_| false,
-                )
-                .map_err(unavailable)?,
+                None => crate::names::harp_name(input.as_bytes()).map_err(unavailable)?,
             };
             tried.push(name.clone());
             // A name that has a stream may be this call's own, opened before: the command is sent, and the worker answers (a repeat is

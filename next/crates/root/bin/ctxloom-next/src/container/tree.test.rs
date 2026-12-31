@@ -12,7 +12,7 @@ use process_env::EnvSnapshot;
 use test_dir::TestDir;
 use tree_ports::{IgnoredRule, WorkerSite};
 
-use super::{Ended, OneOffTree};
+use super::{free_site, Ended, OneOffTree};
 
 struct World {
     root: TestDir,
@@ -431,4 +431,37 @@ fn two_requests_at_once_each_keep_their_own_stand_ins_out_and_the_end_of_one_lea
     );
     assert!(matches!(end(&w, two), Ended::Gone));
     assert_eq!(w.closed_part(&project), before);
+}
+
+#[test]
+fn the_request_s_tree_and_branch_have_a_short_readable_name_that_is_not_the_session_s_id_and_one_in_use_is_not_taken(
+) {
+    let w = world();
+    let project = w.project();
+    let mut site = w.site(&project);
+    site.worker = "s_01J9Z7K3-4".to_owned();
+    let first = free_site(&w.fs, &w.git, &site).unwrap();
+    assert_ne!(first.worker, site.worker, "the id stays with ctxloom");
+    assert!(
+        first.worker.contains('-') && !first.worker.contains('_'),
+        "{}",
+        first.worker
+    );
+    // The same request gets the same name; a folder in use makes the next one.
+    assert_eq!(
+        free_site(&w.fs, &w.git, &site).unwrap().worker,
+        first.worker
+    );
+    w.fs.create_dir_all(&first.folder(), Mode::DIR).unwrap();
+    let second = free_site(&w.fs, &w.git, &site).unwrap();
+    assert_ne!(second.worker, first.worker);
+    // A branch in use does the same.
+    w.run(&project, &["branch", &second.branch()]);
+    let third = free_site(&w.fs, &w.git, &site).unwrap();
+    assert!(![&first.worker, &second.worker].contains(&&third.worker));
+    let tree = OneOffTree::make(&w.trees, &w.fs, &w.git, &third).unwrap();
+    assert_eq!(
+        w.run(tree.work_dir(), &["branch", "--show-current"]),
+        format!("ctxloom/{}", third.worker)
+    );
 }

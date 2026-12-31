@@ -75,6 +75,41 @@ pub(crate) enum Ended {
     },
 }
 
+/// The site of a request, with the short readable name (`swift-otter`) that its worktree and branch have: made by the one maker of
+/// names that workers use, from the session's id, which stays where only ctxloom reads it. A name whose directory or branch is in use is
+/// not taken.
+pub(crate) fn free_site(
+    fs: &Arc<dyn Fs>,
+    git: &Runner,
+    site: &WorkerSite,
+) -> Result<WorkerSite, String> {
+    let git = git.clone().contained();
+    let taken = |name: &str| {
+        let of = WorkerSite {
+            worker: name.to_owned(),
+            ..site.clone()
+        };
+        fs.symlink_metadata(&of.folder()).is_ok()
+            || git
+                .run(&Invocation::new(
+                    Some(&site.orchestrator_dir),
+                    &[
+                        "rev-parse",
+                        "--verify",
+                        "--quiet",
+                        &format!("refs/heads/{}", of.branch()),
+                    ],
+                ))
+                .is_ok()
+    };
+    let worker = daemon_node::names::free_harp_name(site.worker.as_bytes(), 50, &taken)
+        .map_err(|e| format!("a name for the worktree could not be made: {e}"))?;
+    Ok(WorkerSite {
+        worker,
+        ..site.clone()
+    })
+}
+
 fn plural(n: usize, one: &str, many: &str) -> String {
     match n {
         1 => format!("1 {one}"),

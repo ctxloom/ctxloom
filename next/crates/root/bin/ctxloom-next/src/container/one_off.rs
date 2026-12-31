@@ -16,7 +16,7 @@ use git_cli::{Invocation, Runner};
 use tree_ports::{IgnoredRule, WorkerSite, WorkerTrees};
 
 use super::launcher::{BoxStart, Started};
-use super::tree::{Ended, OneOffTree};
+use super::tree::{free_site, Ended, OneOffTree};
 
 /// The names that the command's environment never lends a box: ctxloom's own (the door above all), and the path of the machine's
 /// programs, which the box finds in its image.
@@ -180,7 +180,8 @@ impl BoxStart for OneOffBox {
     }
 
     fn start(&self, command: &TurnCommand) -> Result<Started, String> {
-        let tree = OneOffTree::make(&*self.trees, &self.fs, &self.git, &self.site)?;
+        let site = free_site(&self.fs, &self.git, &self.site)?;
+        let tree = OneOffTree::make(&*self.trees, &self.fs, &self.git, &site)?;
         for line in tree.lines() {
             eprintln!("{line}");
         }

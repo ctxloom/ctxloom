@@ -151,6 +151,8 @@ impl Whereabouts {
             Err(_) => Vec::new(),
         };
         start.person_env = person;
+        start.login = vec![crate::programs::chosen().plan_token().to_owned()];
+        start.plugins = crate::programs::chosen().persons_plugins(&self.env, &*self.fs);
         start.role = launch.opening.role.clone();
         start.record = Some(self.record.clone());
         start.user_home = self.env.home().map(PathBuf::from);

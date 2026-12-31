@@ -146,6 +146,10 @@ impl AgentProgram for ClaudeCode {
         Box::new(model::ClaudeModel::new(fs, env))
     }
 
+    fn persons_plugins(&self, env: &EnvSnapshot, fs: &dyn Fs) -> Option<std::path::PathBuf> {
+        plugins::of_person(env, fs).map(|p| std::path::PathBuf::from(p.plugins_dir))
+    }
+
     fn plan_token(&self) -> &'static str {
         // The first of the credential variables: what `claude setup-token` makes.
         engine_claude::CHILD_CREDENTIAL_ENV[0]

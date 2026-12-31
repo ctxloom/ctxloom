@@ -117,6 +117,11 @@ pub trait AgentProgram: Send + Sync {
     fn model(&self, fs: Arc<dyn Fs>, env: EnvSnapshot) -> Box<dyn Model>;
     /// The variable that holds the token of the person's plan, the login that an agent in a container is given: by name, never its value.
     fn plan_token(&self) -> &'static str;
+    /// The folder of the person's own plugins of the program, where there is one: what an agent in a container is shown read-only, at the
+    /// same path. None for a program that has none.
+    fn persons_plugins(&self, _env: &EnvSnapshot, _fs: &dyn Fs) -> Option<std::path::PathBuf> {
+        None
+    }
     /// The variables by which a child's login is handed on, by name.
     fn credential_names(&self) -> &'static [&'static str];
     /// The files of a worker's home that can hold a secret.

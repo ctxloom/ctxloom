@@ -27,9 +27,6 @@ pub(crate) const CLAIMED: worker_ports::Moment = worker_ports::Moment::new("box-
 const TREE_MADE: worker_ports::Moment = worker_ports::Moment::new("box-tree-made");
 const WAY_MADE: worker_ports::Moment = worker_ports::Moment::new("box-way-made");
 
-/// The plan token, which is the login of the box and the only credential that it is lent by name.
-const LOGIN: [&str; 1] = ["CLAUDE_CODE_OAUTH_TOKEN"];
-
 /// Whether the command's variable `name` is lent to the box. Only what ctxloom or the program's adapter set itself (what the person's
 /// own environment does not hold with the same value), the plan token, what the role names and what a test lends: the person's own
 /// `HOME`, `TMPDIR`, `NO_PROXY`, another credential (`ANTHROPIC_API_KEY`) that the adapter copied from the environment do not reach the
@@ -38,7 +35,7 @@ fn lent(name: &str, value: &str, own: &Own<'_>) -> bool {
     if name == "PATH" || (name.starts_with("CTXLOOM") && !own.also.iter().any(|a| a == name)) {
         return false;
     }
-    if LOGIN.contains(&name)
+    if own.login.iter().any(|l| l == name)
         || own.role.iter().any(|r| r == name)
         || own.also.iter().any(|a| a == name)
     {
@@ -48,11 +45,10 @@ fn lent(name: &str, value: &str, own: &Own<'_>) -> bool {
     !own.person.iter().any(|(n, v)| n == name && v == value)
 }
 
-/// The variable through which the program is told where her plugins are.
-const PLUGIN_SEED: &str = "CLAUDE_CODE_PLUGIN_SEED_DIR";
-
 /// What decides which of the command's variables the box is lent.
 struct Own<'a> {
+    /// The names of the login: the plan token, which the program says.
+    login: &'a [String],
     /// The names that the role names: lent whatever their value.
     role: &'a [String],
     /// The person's own environment.
@@ -90,6 +86,9 @@ pub(crate) struct OneOffBox {
     pub user_home: Option<PathBuf>,
     /// The names that the role gives variables, and the person's own environment: what the box is lent by name is decided by them.
     pub role_variables: Vec<String>,
+    /// The variable of the login (the plan token), and the person's plugins folder, both as the program says them.
+    pub login: Vec<String>,
+    pub plugins: Option<PathBuf>,
     pub person_env: Vec<(String, String)>,
     /// The programs that the companions' hooks and servers call, which run inside.
     pub needs: Vec<Needed>,
@@ -171,6 +170,8 @@ impl OneOffBox {
             role: String::new(),
             user_home: None,
             role_variables: Vec::new(),
+            login: Vec::new(),
+            plugins: None,
             person_env: Vec::new(),
             stand_in: None,
             shared: Arc::new(Shared::default()),
@@ -328,6 +329,7 @@ impl OneOffBox {
             given.push(("GIT_COMMITTER_EMAIL".to_owned(), email));
         }
         let own = Own {
+            login: &self.login,
             role: &self.role_variables,
             person: &self.person_env,
             also: self.stand_in.as_ref().map_or(&[], |s| &s.lend),
@@ -344,13 +346,12 @@ impl OneOffBox {
         env
     }
 
-    /// The person's Claude plugins, read-only, where the program is told to read them (`CLAUDE_CODE_PLUGIN_SEED_DIR`, which only the
-    /// program's adapter sets, to her own folder): at the same path inside, since the plugins' records name their install paths.
-    pub(crate) fn plugin_mounts(&self, command: &TurnCommand) -> Vec<Mount> {
-        let Some(dir) = command
-            .env
-            .get(PLUGIN_SEED)
-            .map(PathBuf::from)
+    /// The person's plugins of the program, read-only, at the same path inside: the program's records of them name install paths. None
+    /// where there is no folder now.
+    pub(crate) fn plugin_mounts(&self) -> Vec<Mount> {
+        let Some(dir) = self
+            .plugins
+            .clone()
             .filter(|dir| dir.is_absolute() && self.fs.symlink_metadata(dir).is_ok())
         else {
             return Vec::new();
@@ -445,7 +446,7 @@ impl OneOffBox {
             )
         };
         mounts.extend(self.more_mounts());
-        mounts.extend(self.plugin_mounts(command));
+        mounts.extend(self.plugin_mounts());
         let agent = AgentBox {
             name: self.box_name(),
             image: self.image.clone(),

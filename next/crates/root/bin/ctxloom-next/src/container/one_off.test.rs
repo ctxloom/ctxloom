@@ -140,6 +140,7 @@ fn value<'a>(env: &'a [(String, String)], name: &str) -> Option<&'a str> {
 fn the_box_is_lent_the_login_and_what_the_role_names_and_nothing_of_the_machine_s_own() {
     let mut rig = rig();
     rig.start.role_variables = vec!["ROLE_VARIABLE".to_owned(), "SAME_AS_THE_PERSONS".to_owned()];
+    rig.start.login = vec!["CLAUDE_CODE_OAUTH_TOKEN".to_owned()];
     // What the adapter copied from the person's own environment, and what the role names that happens to be the same.
     let mut person: Vec<(String, String)> = [
         ("ANTHROPIC_API_KEY", "persons-key"),
@@ -399,25 +400,19 @@ fn a_record_of_the_intent_is_there_before_the_tree_is() {
 }
 
 #[test]
-fn the_persons_plugins_folder_is_mounted_read_only_where_the_program_is_told_to_read_it() {
-    let rig = rig();
+fn the_persons_plugins_folder_is_mounted_read_only_at_the_same_path() {
+    let mut rig = rig();
     let plugins = rig.root.path().join("persons-claude/plugins");
     std::fs::create_dir_all(&plugins).unwrap();
-    let mut command = command();
-    command.env.insert(
-        "CLAUDE_CODE_PLUGIN_SEED_DIR".to_owned(),
-        plugins.display().to_string(),
-    );
-    let mounts = rig.start.plugin_mounts(&command);
+    rig.start.plugins = Some(plugins.clone());
+    let mounts = rig.start.plugin_mounts();
     assert_eq!(mounts.len(), 1);
     assert_eq!(mounts[0].outside, plugins);
     assert_eq!(mounts[0].inside, plugins);
     assert!(!mounts[0].write);
-    // A variable that names a folder that is not there mounts nothing; no variable, nothing.
-    command.env.insert(
-        "CLAUDE_CODE_PLUGIN_SEED_DIR".to_owned(),
-        "/no/such/plugins".to_owned(),
-    );
-    assert!(rig.start.plugin_mounts(&command).is_empty());
-    assert!(rig.start.plugin_mounts(&self::command()).is_empty());
+    // A folder that is not there mounts nothing; no folder, nothing.
+    rig.start.plugins = Some("/no/such/plugins".into());
+    assert!(rig.start.plugin_mounts().is_empty());
+    rig.start.plugins = None;
+    assert!(rig.start.plugin_mounts().is_empty());
 }

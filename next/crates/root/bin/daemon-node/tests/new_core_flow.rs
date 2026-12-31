@@ -1124,6 +1124,56 @@ async fn a_daemon_that_is_away_while_the_time_falls_due_gives_the_runner_a_short
     rig.end().await;
 }
 
+/// A stop that the run ignores falls overdue while no daemon runs: the next daemon gives the runner its short time to say how it stands,
+/// then ends it by force, once.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_that_falls_overdue_while_the_daemon_is_away_is_ended_by_force_once_after_the_short_time(
+) {
+    let rig = rig("alarm-stop-away").await;
+    rig.quiet().await;
+    rig.script_turn().await;
+    rig.quiet().await;
+    let now = rig.clock.advance(Duration::ZERO).expect("the time");
+    let until = angzarr_embedded::Timestamp::constant(
+        i64::try_from(now.since_epoch().as_secs()).expect("seconds") + 10,
+        0,
+    );
+    SessionClient::new(rig.core.app())
+        .stop_session(SessionRoot::of(Uuid::from_bytes(
+            worker_rules::session_root(SESSION),
+        )))
+        .until(until)
+        .send(Uuid::from_bytes([9; 16]), LIMIT)
+        .await
+        .expect("stopped");
+    rig.quiet().await;
+    // The run ignores the stop; before its time, nothing is forced.
+    let ends =
+        |events: &[SessionEvent]| has(events, |e| matches!(e, SessionEvent::RunnerEndWanted(_)));
+    assert_eq!(ends(&rig.session_events().await), 0);
+    // The daemon is away while the time of the stop passes.
+    let rig = rig.restart_after(Duration::from_secs(60)).await;
+    rig.settle().await;
+    assert_eq!(
+        ends(&rig.session_events().await),
+        0,
+        "the runner has its short time first"
+    );
+    rig.pass(CONNECT_WAIT).await;
+    tokio::time::timeout(LIMIT, async {
+        while ends(&rig.session_events().await) == 0 {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the end by force is asked");
+    rig.settle().await;
+    let events = rig.session_events().await;
+    assert_eq!(ends(&events), 1, "once");
+    assert_eq!(has(&events, |e| matches!(e, SessionEvent::StopAsked(_))), 1);
+    rig.end().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_daemon_that_is_away_longer_than_the_time_of_a_start_finds_its_runner_alive_and_ends_nothing(
 ) {

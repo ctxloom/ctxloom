@@ -51,14 +51,14 @@ pub(crate) fn judge(
 }
 
 /// Which of the programs in `needs` the image does not have: asked of the image in a box with no network. Companions' programs are
-/// mounted at the box's path and are not asked. `None` where the image could not be asked (nothing is said then, and nothing refused).
+/// mounted at the box's path and are not asked. An image that could not be asked is an error with its cause, never "nothing is missing".
 pub(crate) fn missing_in(
     runtime: &dyn ContainerRuntime,
     image: &str,
     owner: &str,
     needs: &[Needed],
     companions: &[(String, PathBuf)],
-) -> Option<Vec<String>> {
+) -> Result<Vec<String>, String> {
     let asked: Vec<String> = needs
         .iter()
         .map(|n| n.program.clone())
@@ -68,7 +68,7 @@ pub(crate) fn missing_in(
         })
         .collect();
     if asked.is_empty() {
-        return Some(Vec::new());
+        return Ok(Vec::new());
     }
     let mut command = vec![
         "sh".to_owned(),
@@ -87,8 +87,14 @@ pub(crate) fn missing_in(
             labels: vec![(LABEL_OWNER.to_owned(), owner.to_owned())],
             wait: Duration::from_secs(60),
         })
-        .ok()?;
-    (out.exit == Some(0)).then(|| out.stdout.lines().map(str::to_owned).collect())
+        .map_err(|e| format!("the programs that hooks and servers call could not be looked for in the image: {e}"))?;
+    match out.exit {
+        Some(0) => Ok(out.stdout.lines().map(str::to_owned).collect()),
+        other => Err(format!(
+            "the look for the programs that hooks and servers call in the image ended with {}",
+            other.map_or("a signal".to_owned(), |c| format!("code {c}"))
+        )),
+    }
 }
 
 #[cfg(test)]

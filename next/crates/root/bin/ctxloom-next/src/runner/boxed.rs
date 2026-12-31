@@ -116,7 +116,7 @@ impl Whereabouts {
                 found(&*self.fs, &self.at.path, &r.name).map(|program| (r.name, program))
             })
             .collect();
-        let needs = self.needs_of(launch, &project);
+        let needs = self.needs_of(launch, &project)?;
         let mut start = crate::container::OneOffBox::new(
             Arc::new(containers),
             runtime,
@@ -137,13 +137,20 @@ impl Whereabouts {
     }
 
     /// The programs that the hooks and the servers of the companions call, which run inside the box. ctxloom's own callbacks are not
-    /// among them (they are not part of a container). A hook that cannot be read is left to the start of the program, which says so.
-    fn needs_of(&self, launch: &Launch, project: &Path) -> Vec<crate::container::Needed> {
+    /// among them (they are not part of a container). A hook that cannot be read cannot be told from a guard (`on_failure: deny`), so it refuses the start by its name; so does a server whose entries cannot be read.
+    fn needs_of(
+        &self,
+        launch: &Launch,
+        project: &Path,
+    ) -> Result<Vec<crate::container::Needed>, String> {
         let mut needs = Vec::new();
         for piece in &launch.hooks {
-            let Ok(authored) = crate::start_pieces::to_hook(piece) else {
-                continue;
-            };
+            let authored = crate::start_pieces::to_hook(piece).map_err(|why| {
+                format!(
+                    "the hook {} cannot be read, so whether it is a guard cannot be judged: {why}",
+                    piece.name
+                )
+            })?;
             let hook = authored.hook;
             if hook.command.is_empty() || hook.is_callback() {
                 continue;
@@ -165,7 +172,9 @@ impl Whereabouts {
                     launch.trusted,
                     (&asked.asked, &launch.leave_out),
                 )
-                .unwrap_or_default();
+                .ok_or_else(|| {
+                    "the servers of the role cannot be read, so the programs they call cannot be judged".to_owned()
+                })?;
             for server in servers {
                 if launch.servers.iter().any(|s| s.name == server.item.name)
                     && !server.item.command.is_empty()
@@ -178,7 +187,7 @@ impl Whereabouts {
                 }
             }
         }
-        needs
+        Ok(needs)
     }
 }
 

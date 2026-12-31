@@ -44,3 +44,20 @@ fn a_guard_whose_program_is_not_there_refuses_the_start() {
     );
     assert!(!refusal.contains("no-such-other"), "{refusal}");
 }
+
+#[test]
+fn an_image_that_could_not_be_asked_is_an_error_with_its_cause_and_not_nothing_missing() {
+    use container_ports::fakes::FakeRuntimes;
+    use container_ports::{Runtime, RuntimeError};
+    let runtimes = FakeRuntimes::podman();
+    let fake = runtimes.fake(Runtime::Podman);
+    fake.state().on_box = Some(Box::new(|_| {
+        Err(RuntimeError::NotStarted {
+            runtime: "podman".to_owned(),
+            ext_err_txt: "no such image".to_owned(),
+        })
+    }));
+    let asked = super::missing_in(&*fake, "sha256:x", "o1", &[need("hook h", "jq", true)], &[]);
+    let why = asked.expect_err("an image that cannot be asked is not an image that lacks nothing");
+    assert!(why.contains("no such image"), "{why}");
+}

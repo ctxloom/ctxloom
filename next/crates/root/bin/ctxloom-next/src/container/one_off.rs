@@ -171,9 +171,8 @@ impl OneOffBox {
                 &self.claim.id,
                 &self.needs,
                 &self.companions,
-            );
-            let (said, refusal) =
-                judge(&self.needs, &self.companions, &missing.unwrap_or_default());
+            )?;
+            let (said, refusal) = judge(&self.needs, &self.companions, &missing);
             if let Some(refusal) = refusal {
                 return Err(refusal);
             }

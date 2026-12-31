@@ -195,12 +195,47 @@ fn alive(pid: u32, started: &str) -> bool {
     fs().read_to_string(Path::new(&format!("/proc/{pid}/stat")))
         .ok()
         .and_then(|stat| {
-            stat[stat.rfind(')')? + 1..]
-                .split_whitespace()
-                .nth(19)
-                .map(str::to_string)
+            let mut fields = stat[stat.rfind(')')? + 1..].split_whitespace();
+            // A zombie (state Z) has ended and awaits its parent's reap: the entry is there and nothing runs.
+            (fields.next()? != "Z").then(|| fields.nth(18).map(str::to_string))?
         })
         .is_some_and(|now| now == started)
+}
+
+/// A process that has ended and has not been reaped yet (its new parent is slow, as under load) is a zombie: its `/proc` entry stays
+/// with the same start time, and it runs nothing. The stop says "ended" when the daemon's lock is free, which is at its exit, before
+/// its parent reaps it, so what "alive" asks must not count a zombie.
+#[test]
+fn a_process_that_ended_and_is_not_reaped_is_not_alive() {
+    let mut child = Command::new("/bin/sleep").arg("60").spawn().unwrap();
+    let pid = child.id();
+    let started = fs()
+        .read_to_string(Path::new(&format!("/proc/{pid}/stat")))
+        .map(|stat| {
+            stat[stat.rfind(')').unwrap() + 1..]
+                .split_whitespace()
+                .nth(19)
+                .unwrap()
+                .to_string()
+        })
+        .unwrap();
+    assert!(alive(pid, &started));
+    // SAFETY: kill takes two integers and touches no memory of ours.
+    unsafe { libc::kill(i32::try_from(pid).unwrap(), libc::SIGKILL) };
+    // Not waited for: it stays a zombie until `wait`. The exit is awaited by its process descriptor, not by a reap.
+    let mut info = std::mem::MaybeUninit::<libc::siginfo_t>::zeroed();
+    // SAFETY: waitid with WNOWAIT leaves the child unreaped; `info` is ours and large enough.
+    let seen = unsafe {
+        libc::waitid(
+            libc::P_PID,
+            pid,
+            info.as_mut_ptr(),
+            libc::WEXITED | libc::WNOWAIT,
+        )
+    };
+    assert_eq!(seen, 0);
+    assert!(!alive(pid, &started), "a zombie runs nothing");
+    child.wait().unwrap();
 }
 
 /// A stop that arrives once the supervisor's record stands, before it has done anything else, is a stop: the supervisor ends

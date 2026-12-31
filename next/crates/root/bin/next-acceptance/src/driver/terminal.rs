@@ -98,59 +98,7 @@ impl Terminal {
         }
         // SAFETY: `pipe` made these descriptors and nothing else owns them.
         let (wake_read, wake) = unsafe { (File::from_raw_fd(ends[0]), File::from_raw_fd(ends[1])) };
-        std::thread::spawn(move || {
-            use std::os::fd::AsRawFd;
-            let mut buffer = [0u8; 4096];
-            loop {
-                let mut watched = [
-                    libc::pollfd {
-                        fd: reader.as_raw_fd(),
-                        events: libc::POLLIN,
-                        revents: 0,
-                    },
-                    libc::pollfd {
-                        fd: wake_read.as_raw_fd(),
-                        events: libc::POLLIN,
-                        revents: 0,
-                    },
-                ];
-                // What is there is read first; when nothing is, the screen is complete as far as the terminal holds, and the wait for what
-                // the program shows, or for the window to be closed, begins.
-                // SAFETY: two valid pollfds, and a count of two.
-                let mut ready = unsafe { libc::poll(watched.as_mut_ptr(), 2, 0) };
-                if ready == 0 {
-                    shown.idle.store(true, Ordering::SeqCst);
-                    let _ = crate::stand_in::ring_all(&bells_dir);
-                    // SAFETY: as above.
-                    ready = unsafe { libc::poll(watched.as_mut_ptr(), 2, -1) };
-                    shown.idle.store(false, Ordering::SeqCst);
-                }
-                if ready < 0
-                    && std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted
-                {
-                    break;
-                }
-                if watched[1].revents != 0 {
-                    break;
-                }
-                if watched[0].revents == 0 {
-                    continue;
-                }
-                match reader.read(&mut buffer) {
-                    Ok(0) | Err(_) => break,
-                    Ok(n) => {
-                        shown
-                            .text
-                            .lock()
-                            .expect("not poisoned")
-                            .push_str(&String::from_utf8_lossy(&buffer[..n]));
-                        let _ = crate::stand_in::ring_all(&bells_dir);
-                    }
-                }
-            }
-            shown.closed.store(true, Ordering::SeqCst);
-            let _ = crate::stand_in::ring_all(&bells_dir);
-        });
+        std::thread::spawn(move || read_screen(&mut reader, &wake_read, &shown, &bells_dir));
         Ok(Terminal {
             master: Some(master),
             wake: Some(wake),
@@ -270,6 +218,60 @@ impl Terminal {
             bell.wait().map_err(|e| e.to_string())?;
         }
     }
+}
+
+/// The reader of the screen: what the program shows is read to `shown`, and the end is told when the terminal closes or the window is
+/// closed (`wake_read` has a byte).
+fn read_screen(reader: &mut File, wake_read: &File, shown: &Screen, bells_dir: &Path) {
+    use std::os::fd::AsRawFd;
+    let mut buffer = [0u8; 4096];
+    loop {
+        let mut watched = [
+            libc::pollfd {
+                fd: reader.as_raw_fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            },
+            libc::pollfd {
+                fd: wake_read.as_raw_fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            },
+        ];
+        // What is there is read first; when nothing is, the screen is complete as far as the terminal holds, and the wait for what
+        // the program shows, or for the window to be closed, begins.
+        // SAFETY: two valid pollfds, and a count of two.
+        let mut ready = unsafe { libc::poll(watched.as_mut_ptr(), 2, 0) };
+        if ready == 0 {
+            shown.idle.store(true, Ordering::SeqCst);
+            let _ = crate::stand_in::ring_all(bells_dir);
+            // SAFETY: as above.
+            ready = unsafe { libc::poll(watched.as_mut_ptr(), 2, -1) };
+            shown.idle.store(false, Ordering::SeqCst);
+        }
+        if ready < 0 && std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted {
+            break;
+        }
+        if watched[1].revents != 0 {
+            break;
+        }
+        if watched[0].revents == 0 {
+            continue;
+        }
+        match reader.read(&mut buffer) {
+            Ok(0) | Err(_) => break,
+            Ok(n) => {
+                shown
+                    .text
+                    .lock()
+                    .expect("not poisoned")
+                    .push_str(&String::from_utf8_lossy(&buffer[..n]));
+                let _ = crate::stand_in::ring_all(bells_dir);
+            }
+        }
+    }
+    shown.closed.store(true, Ordering::SeqCst);
+    let _ = crate::stand_in::ring_all(bells_dir);
 }
 
 /// Blocks until process `pid` is gone, by its process file descriptor: no polling. `false` when it is still there after `within`.

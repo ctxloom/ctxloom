@@ -45,6 +45,7 @@ fn made(run: &str) -> StartMade {
     StartMade {
         launch,
         until: angzarr_embedded::Timestamp::UNIX_EPOCH,
+        again: false,
     }
 }
 

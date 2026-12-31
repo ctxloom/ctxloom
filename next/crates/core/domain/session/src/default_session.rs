@@ -32,6 +32,7 @@ const DEFAULT_GIVE_UP_AFTER: u32 = 86_400;
 impl StartWanted {
     fn once_more(run: &str, until: Timestamp) -> Self {
         StartWanted {
+            for_message: false,
             run: run.to_owned(),
             why: StartWhy::First,
             opening: empty_opening(),
@@ -53,8 +54,7 @@ impl StartMade {
                 run: run.to_owned(),
                 why: StartWhy::First,
                 conversation: String::new(),
-                owed: Vec::new(),
-                given_before: Vec::new(),
+                request: String::new(),
                 guidance: Vec::new(),
                 commands: Vec::new(),
                 skills: Vec::new(),

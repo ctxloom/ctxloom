@@ -450,6 +450,9 @@ struct Reader {
     /// The agent's body, which hears what the agent's hooks report, and the cell where the door finds what hears them.
     hooks: Option<(Arc<worker_runner::RunnerBody>, super::door::HookCell)>,
     brought: Arc<OnceLock<Brought>>,
+    /// What the agent's box is made of, where the launch puts it in one: shared with the launcher, as `brought` is with the surroundings.
+    #[allow(dead_code, reason = "the start in a box fills it")]
+    boxed: crate::container::SharedSetup,
     /// What the person was told already of the start.
     noted: Vec<String>,
 }
@@ -940,6 +943,7 @@ async fn assemble(
 
     // What the launch brings is read when the run begins and is the launch's own: the agent is given what was read and compared.
     let brought = Arc::new(OnceLock::new());
+    let boxed: crate::container::SharedSetup = Arc::new(OnceLock::new());
     let current = Arc::new(Current::new(Arc::clone(facts)));
     let handover = Arc::new(Handover::of(host));
     let body = make_body(
@@ -949,6 +953,7 @@ async fn assemble(
         current.clone(),
         &door,
         Some(Arc::clone(&brought)),
+        Arc::clone(&boxed),
     );
     // A clear that she types at the terminal is the take-over of a new run. It is on record in the run that is cleared where the program
     // reports it, before the hook is answered, and what the body hears from then on is kept for the run that goes on; the loop that
@@ -971,6 +976,7 @@ async fn assemble(
         worker: params.worker(),
         home: host.places.worker_home(&params.worker()).ok(),
         brought,
+        boxed,
         noted: params.noted.clone(),
     };
     let driving = Arc::new(

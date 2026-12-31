@@ -1,6 +1,7 @@
 //! `container build`: the image that an agent's program runs in, and the image of the proxy. The person's own command: it needs no daemon. Arguments in and the report out; what is decided is `container-app`'s.
 
 mod before;
+mod launcher;
 mod place;
 mod project;
 mod render;
@@ -79,6 +80,7 @@ pub struct BuildArgs {
 }
 
 pub(crate) use before::{before_start, AtTheTerminal, Offer};
+pub(crate) use launcher::{BoxLauncher, SharedSetup};
 #[allow(
     unused_imports,
     reason = "the start of a one-off request in a container uses it"

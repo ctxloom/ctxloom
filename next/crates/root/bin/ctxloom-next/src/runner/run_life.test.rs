@@ -1014,6 +1014,7 @@ mod reading {
             at: at(root, bin).0,
             hooks: None,
             brought: Arc::new(std::sync::OnceLock::new()),
+            boxed: Arc::new(std::sync::OnceLock::new()),
             noted: Vec::new(),
         }
     }

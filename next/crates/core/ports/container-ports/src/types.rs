@@ -135,8 +135,13 @@ pub struct AgentPipes {
 /// thread or any later command.
 pub trait RunningBox: Send + Sync {
     fn name(&self) -> &str;
+    /// The process id, on this machine, of the runtime's own client that is attached to the box: what the run records of its agent.
+    /// Ending that process is not ending the box; [`crate::ContainerRuntime::kill`] with the name is.
+    fn pid(&self) -> u32;
     /// Waits until the box has ended and removes it, whatever came of it: the command's exit code, none when it was ended by a signal.
     fn wait(&self) -> Result<Option<i32>, crate::RuntimeError>;
+    /// As [`RunningBox::wait`] when the box has ended, without waiting: none while it runs.
+    fn try_wait(&self) -> Result<Option<Option<i32>>, crate::RuntimeError>;
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

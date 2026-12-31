@@ -13,6 +13,7 @@ use worker_runner::{ChildEnv, Equipment, Leftovers, RunnerBody};
 
 use super::brought::Brought;
 use super::surroundings::HostSurroundings;
+use crate::container::{BoxLauncher, SharedSetup};
 use crate::error::{boxed, Failure, NextError};
 use crate::programs;
 use crate::seams::Seams;
@@ -83,13 +84,15 @@ pub(super) fn make_body(
     record: Arc<dyn worker_ports::RunRecord>,
     door: &Arc<door_grpc::RunningDoor>,
     brought: Option<Arc<std::sync::OnceLock<Brought>>>,
+    boxed: SharedSetup,
 ) -> Arc<RunnerBody> {
     let user_home = host.env.home().map_or_else(PathBuf::new, PathBuf::from);
     let adapter = adapter_here(host);
     let equipment = Equipment {
         program: adapter.program,
         wake: programs::chosen().wake(),
-        launcher: Arc::new(HostLauncher::default()),
+        // The host's launcher, until the reader of the launch finds that the agent is to work in a box and says what it is made of.
+        launcher: Arc::new(BoxLauncher::over(Arc::new(HostLauncher::default()), boxed)),
         ending: Arc::new(HostEnding::with_moments(
             Arc::clone(&host.fs),
             Arc::clone(&host.seams.moments),

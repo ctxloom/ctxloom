@@ -315,8 +315,16 @@ impl RunningBox for FakeBox {
         &self.name
     }
 
+    fn pid(&self) -> u32 {
+        std::process::id()
+    }
+
     fn wait(&self) -> Result<Option<i32>, RuntimeError> {
         Ok(self.exit)
+    }
+
+    fn try_wait(&self) -> Result<Option<Option<i32>>, RuntimeError> {
+        Ok(Some(self.exit))
     }
 }
 

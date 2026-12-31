@@ -38,6 +38,43 @@ struct CliBox {
     name: String,
     program: Program,
     piped: run_within::Piped,
+    /// How the box ended, once it has been waited for and removed: the same answer ever after.
+    ended: std::sync::Mutex<Option<Option<i32>>>,
+}
+
+impl CliBox {
+    /// The box has ended: removed, whatever came of the wait, and its code kept.
+    fn finish(
+        &self,
+        waited: Result<Option<i32>, RuntimeError>,
+    ) -> Result<Option<i32>, RuntimeError> {
+        let removed = self.program.ok(
+            &args::remove_container(self.program.runtime, &self.name),
+            REMOVE_WITHIN,
+            "remove a box",
+        );
+        let code = waited?;
+        removed?;
+        *self
+            .ended
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(code);
+        Ok(code)
+    }
+
+    fn wait_failed(&self, e: impl std::fmt::Display) -> RuntimeError {
+        RuntimeError::Unexpected {
+            runtime: self.program.runtime.name().to_owned(),
+            what: format!("waiting for the box {}: {e}", self.name),
+        }
+    }
+
+    fn already(&self) -> Option<Option<i32>> {
+        *self
+            .ended
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
 }
 
 impl RunningBox for CliBox {
@@ -45,20 +82,32 @@ impl RunningBox for CliBox {
         &self.name
     }
 
+    fn pid(&self) -> u32 {
+        self.piped.id()
+    }
+
     fn wait(&self) -> Result<Option<i32>, RuntimeError> {
-        let ended = self.piped.wait().map_err(|e| RuntimeError::Unexpected {
-            runtime: self.program.runtime.name().to_owned(),
-            what: format!("waiting for the box {}: {e}", self.name),
-        });
         // The box is removed whatever came of the wait: it ended, or it was ended from outside.
-        let removed = self.program.ok(
-            &args::remove_container(self.program.runtime, &self.name),
-            REMOVE_WITHIN,
-            "remove a box",
-        );
-        let ended = ended?;
-        removed?;
-        Ok(ended.code())
+        if let Some(code) = self.already() {
+            return Ok(code);
+        }
+        let waited = self
+            .piped
+            .wait()
+            .map(|status| status.code())
+            .map_err(|e| self.wait_failed(e));
+        self.finish(waited)
+    }
+
+    fn try_wait(&self) -> Result<Option<Option<i32>>, RuntimeError> {
+        if let Some(code) = self.already() {
+            return Ok(Some(code));
+        }
+        match self.piped.try_wait() {
+            Ok(None) => Ok(None),
+            Ok(Some(status)) => self.finish(Ok(status.code())).map(Some),
+            Err(e) => Err(self.wait_failed(e)),
+        }
     }
 }
 
@@ -338,6 +387,7 @@ impl ContainerRuntime for CliRuntime {
                 name: agent.name.clone(),
                 program: self.program.clone(),
                 piped,
+                ended: std::sync::Mutex::new(None),
             }),
             AgentPipes {
                 stdin: Box::new(pipes.stdin),

@@ -42,7 +42,6 @@ run-app.workspace = true
 run-v2.workspace = true
 session-views.workspace = true
 runner-wire.workspace = true
-runner-door.workspace = true
 runner-wire-grpc.workspace = true
 worker-runner.workspace = true
 bearer-token.workspace = true

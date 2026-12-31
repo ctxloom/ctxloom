@@ -41,3 +41,6 @@ run-ports-not-given-server-empty = the { $engine } engine does not carry the { $
 run-ports-not-given-replaced-by-own = the { $engine } engine does not carry the { $kind } { $item }: the { $name } server of ctxloom's own takes its place
 run-ports-guard-not-carried = the { $engine } engine cannot carry the hook { $hook }, which can forbid something, so the role { $role } does not start with it; to start it without that hook, name the role in the setting { $setting }
 run-ports-no-project-switch = the { $engine } engine has no switch that leaves a project's own settings out, and the project is not trusted, so it is not started there; see what the project would run, and say yes, with `project trust`
+run-ports-model-usage-limit = the model's usage limit is reached
+run-ports-model-no-login = the model's program has no login: none was handed on by name
+run-ports-model-failed = the model could not be asked: { $why }

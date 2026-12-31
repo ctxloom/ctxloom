@@ -27,16 +27,22 @@ macro_rules! run_ports_code {
     };
 }
 
+mod agent_program;
 mod argv;
 mod brings;
 mod child;
+mod conversation;
 mod engine;
 mod env_apply;
+#[cfg(any(test, feature = "test-support"))]
+mod fake_program;
 mod future;
 mod hook;
 mod host;
 mod launch;
 mod launcher;
+mod mode;
+mod model;
 mod native_env;
 mod permit;
 mod process;
@@ -52,6 +58,7 @@ mod tool_homes;
 mod version;
 mod wake;
 
+pub use agent_program::{Adapter, AgentProgram, Heard, Lent, Program, ProgramImage};
 pub use argv::{check_command_line, CommandTooLong, Measure, MAX_ARG_STRLEN, WINDOWS_COMMAND_LINE};
 pub use brings::{
     judge_guards, Answer, AuthoredHook, Brings, Carried, GuardLost, GuardVerdict, ItemKind, Named,
@@ -62,6 +69,7 @@ pub use child::{
     NativeTool, StartedChild,
 };
 // What an engine declares for the config (`Engine::declared`), re-exported so a driven adapter names it without reaching the domain.
+pub use conversation::{ConversationAt, Conversations, Holding, LaunchVariables, Looked};
 pub use declared_engines::{Declared, DeclaredEngine};
 pub use engine::{
     copy_in, Advice, Credentials, Engine, EngineError, FailureClass, HomeFile, LaunchSurfaces,
@@ -74,6 +82,8 @@ pub use env_apply::{apply_env, Dotenv, Ignored, ProjectDotenv};
 pub use env_template::{
     Ctx as EnvCtx, Entry as EnvEntry, Template as EnvTemplate, World as EnvWorld,
 };
+#[cfg(any(test, feature = "test-support"))]
+pub use fake_program::FakeProgram;
 pub use future::BoxFuture;
 pub use hook::{
     endpoint_url, hook_environment, name_the_run, parse_endpoint, Bearer, BearerError, Dial,
@@ -92,6 +102,8 @@ pub use launcher::{
     Exit, LaunchEvent, LaunchFailure, Limits, Parks, RunnerLauncher, Running, TurnCommand,
     TurnLaunch, TurnOutput,
 };
+pub use mode::Mode;
+pub use model::{Model, ModelFailure};
 pub use native_env::{
     handed_on, native_names, native_references, without_governed, Spelling, Withheld,
 };
@@ -146,6 +158,11 @@ pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
     samples.extend(child::diagnostic_samples());
     samples.extend(process::diagnostic_samples());
     samples.extend(running::diagnostic_samples());
+    samples.push(Box::new(ModelFailure::UsageLimit { lifts_at: None }));
+    samples.push(Box::new(ModelFailure::NoLogin));
+    samples.push(Box::new(ModelFailure::Failed {
+        why: "the program timed out".to_string(),
+    }));
     samples.push(Box::new(EngineError::NotYet {
         engine: "claude-code".to_string(),
         operation: "drive_interactive".to_string(),

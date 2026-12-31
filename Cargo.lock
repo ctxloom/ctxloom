@@ -2452,8 +2452,10 @@ dependencies = [
  "coded-diagnostic",
  "declared-engines",
  "env-template",
+ "file-system",
  "local-record",
  "mutants",
+ "process-env",
  "surface-ports",
 ]
 

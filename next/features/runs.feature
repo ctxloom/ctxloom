@@ -1421,14 +1421,14 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
         | no longer reacts |
 
   @WORKER-STORE
-  Rule: If a worker's run record cannot be opened, nothing starts and the person is told; on their word it is set aside and the worker goes on with a new one.
+  Rule: If the record of a worker's run that has not properly ended cannot be opened, nothing starts and the person is told; on their word it is set aside and the worker goes on with a new one.
 
     The record may be all that says what an agent was given, so ctxloom does
     not throw it away by itself.
 
     Scenario Outline: A damaged record keeps the worker from starting, until Alice has it set aside
       # new: both kinds of worker; the old record is kept as it was.
-      Given <worker> that has no running agent, and whose run record is damaged
+      Given <worker> whose agent and runner were killed, and whose run record is damaged
       When <the worker would go on>
       Then no agent of "<name>" is running
       And Alice is told that the run record of "<name>" cannot be opened

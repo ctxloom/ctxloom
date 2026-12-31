@@ -191,27 +191,30 @@ fn runs_dir(w: &World, worker: &str) -> std::path::PathBuf {
     w.d.data.join("workers").join(worker).join("runs")
 }
 
-/// The worker has no agent that runs and its newest record is spoilt: stopped, waited for until its runner has gone (which is
-/// when its record is let go of), and then overwritten with bytes that are no database.
-pub fn spoil(w: &mut World, worker: &str) -> Check {
-    w.cmd(&format!("ctxloom worker stop {worker}"))?;
+/// The worker's agent and runner are killed outright, and the daemon with them: a daemon that lived would settle the run at once, and
+/// its settling would open the record before the scenario has spoilt it. The next command starts a daemon, which finds the lost run.
+pub fn kill_agent_and_runner(w: &mut World, worker: &str) -> Check {
     let run = w.runs_of(worker).last().cloned().ok_or_else(|| {
         wrong(format!(
-            "no agent of {worker} was started, so there is no record"
+            "no agent of {worker} was started, so there is nothing to kill"
         ))
     })?;
-    expect(
-        w.d.wait_gone(
-            u32::try_from(run.pid).unwrap_or(0),
-            crate::agent_handle::deadline(),
-        ),
-        || format!("the agent of {worker} still runs"),
-    )?;
-    for pid in w.runner_of(worker) {
+    let agent = u32::try_from(run.pid).unwrap_or(0);
+    let mut all: Vec<u32> = w.d.daemons().iter().map(|p| p.pid).collect();
+    all.extend(w.runner_of(worker));
+    all.push(agent);
+    World::signal(&all, libc::SIGKILL);
+    for pid in all {
         expect(w.d.wait_gone(pid, crate::agent_handle::deadline()), || {
-            format!("the runner of {worker} still runs")
+            format!("the process {pid} of {worker} was not killed")
         })?;
     }
+    Ok(())
+}
+
+/// The newest run record of the worker, whose runner has gone (which is when its record is let go of), is overwritten with bytes that
+/// are no database.
+pub fn spoil(w: &mut World, worker: &str) -> Check {
     let dir = runs_dir(w, worker);
     let mut files: Vec<std::path::PathBuf> = std::fs::read_dir(&dir)
         .map_err(|e| wrong(format!("{}: {e}", dir.display())))?

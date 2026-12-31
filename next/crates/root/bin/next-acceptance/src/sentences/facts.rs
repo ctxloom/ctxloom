@@ -27,6 +27,9 @@ pub enum Fact {
     NoRunningAgent,
     /// The worker's newest run record is spoilt, so that it cannot be opened.
     RecordDamaged,
+    /// The worker's agent and runner were killed outright, with the daemon that would have settled the run: nothing of the life is ended
+    /// properly.
+    AgentAndRunnerKilled,
     Refuses(String),
     Crashes(String),
     Nothing,
@@ -163,6 +166,7 @@ fn patterns() -> &'static [Pattern] {
             }),
             (format!(r"that was started in the role {q}"), |g| Fact::Role(g[1].clone())),
             (r"that has no running agent".to_string(), |_| Fact::NoRunningAgent),
+            (r"whose agent and runner were killed".to_string(), |_| Fact::AgentAndRunnerKilled),
             (r"whose run record is damaged".to_string(), |_| Fact::RecordDamaged),
         ];
         table.into_iter().map(|(p, f)| (Regex::new(&p).unwrap_or_else(|e| panic!("{p}: {e}")), f)).collect()
@@ -564,6 +568,7 @@ fn apply(world: &mut World, name: &str, fact: &Fact, existed: bool) -> Check {
             world.folders.insert(name.to_string(), (folder, branch));
         }
         Fact::Stopped => world.cmd(&format!("ctxloom worker stop {name}"))?,
+        Fact::AgentAndRunnerKilled => super::upgrades::kill_agent_and_runner(world, name)?,
         Fact::RecordDamaged => super::upgrades::spoil(world, name)?,
         // The daemon is put in place of the running one, by one that speaks another protocol: the runner of the worker has learned of it.
         Fact::Protocol => {

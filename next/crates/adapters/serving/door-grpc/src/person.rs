@@ -5,7 +5,6 @@
 //! Nothing here words anything: a refusal goes out as its reason and names. A call that changes something must have its call
 //! id, and the keeper is given it.
 
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -15,8 +14,8 @@ use door_proto::person::v1::person_door_server::{PersonDoor, PersonDoorServer};
 use prost_types::Timestamp;
 use tonic::{Request, Response, Status};
 use worker_ports::{
-    At, CallId, DoorError, End, Entry, EntryDetail, EntryKind, PersonFailure, PersonKeeper, Place,
-    Refusal, Reply, Role, SettingValue, StateKind, TurnHow, Way, WorkerName,
+    At, CallId, DoorError, Entry, EntryDetail, EntryKind, PersonFailure, PersonKeeper, Refusal,
+    Reply, SettingValue, TurnHow, Way, WorkerName,
 };
 
 use crate::error::BadCall;
@@ -53,10 +52,6 @@ fn required(value: String, field: &'static str) -> Result<String, BadCall> {
 
 fn worker(value: String) -> Result<WorkerName, BadCall> {
     required(value, "worker").map(WorkerName::from)
-}
-
-fn way_in(value: i32) -> Result<Way, BadCall> {
-    crate::door::way(value)
 }
 
 fn way_out(way: Way) -> agent::Way {
@@ -104,16 +99,6 @@ pub fn refused(refusal: Refusal) -> wire::Refused {
     let mut out = wire::Refused::default();
     let mut reason = |r: R| out.reason = r as i32;
     match refusal {
-        Refusal::WorkerInUse {
-            worker,
-            since,
-            orchestrator,
-        } => {
-            reason(R::WorkerInUse);
-            out.worker = worker.to_string();
-            out.since = Some(ts(since));
-            out.orchestrator = orchestrator.map(|o| o.to_string()).unwrap_or_default();
-        }
         Refusal::NoSuchWorker { worker } => {
             reason(R::NoSuchWorker);
             out.worker = worker;
@@ -165,33 +150,6 @@ pub fn refused(refusal: Refusal) -> wire::Refused {
             out.entry = entry;
             out.allowed = options;
         }
-        Refusal::NotRunning { worker } => {
-            reason(R::NotRunning);
-            out.worker = worker;
-        }
-        Refusal::IsClosed { worker } => {
-            reason(R::IsClosed);
-            out.worker = worker;
-        }
-        Refusal::HasOpenChildren { worker, children } => {
-            reason(R::HasOpenChildren);
-            out.worker = worker;
-            out.children = children;
-        }
-        Refusal::NotClearable { worker } => {
-            reason(R::NotClearable);
-            out.worker = worker;
-        }
-        Refusal::TooLarge { what, size, limit } => {
-            reason(R::TooLarge);
-            out.what = what;
-            out.size = size;
-            out.limit = limit;
-        }
-        Refusal::IdUsed { id } => {
-            reason(R::IdUsed);
-            out.id = id;
-        }
         Refusal::ModeNotSupported { role, mode } => {
             reason(R::ModeNotSupported);
             out.role = role;
@@ -213,118 +171,8 @@ pub fn refused(refusal: Refusal) -> wire::Refused {
     out
 }
 
-fn not_removed(n: worker_ports::NotRemoved) -> wire::close_worker_answer::NotRemoved {
-    wire::close_worker_answer::NotRemoved {
-        folder: path(&n.folder),
-        why: n.why,
-    }
-}
-
-fn place(place: Place) -> wire::Place {
-    match place {
-        Place::Host => wire::Place::Host,
-        Place::Container => wire::Place::Container,
-    }
-}
-
-fn loadout(role: Role) -> wire::Loadout {
-    wire::Loadout {
-        role: role.name,
-        program: role.program,
-        model: role.model,
-        effort: role.effort,
-        settings: role.settings.unwrap_or_default(),
-        place: place(role.place) as i32,
-        same_folder: role.same_folder,
-    }
-}
-
-fn started(done: worker_ports::Started) -> wire::Started {
-    wire::Started {
-        worker: done.worker.to_string(),
-        run: done.run.to_string(),
-        prompts_off: done.prompts_off,
-        notes: done.notes,
-        order: done.order.map(|order| wire::TerminalOrder {
-            worker: order.worker.to_string(),
-            run: order.run.to_string(),
-            loadout: Some(loadout(order.role)),
-            guidance: order.guidance,
-            conversation: order.resume.map(|c| c.to_string()).unwrap_or_default(),
-            directory: path(&order.directory),
-        }),
-    }
-}
-
 fn path(path: &std::path::Path) -> String {
     path.display().to_string()
-}
-
-fn state(state: worker_ports::State) -> wire::State {
-    use wire::StateKind as K;
-    let kind = match state.kind {
-        StateKind::Starting => K::StateStarting,
-        StateKind::Working => K::StateWorking,
-        StateKind::Idle => K::StateIdle,
-        StateKind::WaitsForYou => K::StateWaitsForYou,
-        StateKind::StartsAgain => K::StateStartsAgain,
-        StateKind::UsageLimit => K::StateUsageLimit,
-        StateKind::Stopping => K::StateStopping,
-        StateKind::Stopped => K::StateStopped,
-        StateKind::GivenUp => K::StateGivenUp,
-        StateKind::NotReachable => K::StateNotReachable,
-    };
-    wire::State {
-        kind: kind as i32,
-        since: ts_opt(state.since),
-        at: ts_opt(state.at),
-        tries: state.tries,
-        until: ts_opt(state.until),
-    }
-}
-
-fn row(row: worker_ports::WorkerRow) -> wire::WorkerRow {
-    wire::WorkerRow {
-        name: row.name.to_string(),
-        role: row.role,
-        state: Some(state(row.state)),
-        orchestrator: row.orchestrator.map(|o| o.to_string()).unwrap_or_default(),
-        title: row.title.unwrap_or_default(),
-    }
-}
-
-fn end(end: End) -> wire::End {
-    use wire::EndKind as K;
-    let mut out = wire::End::default();
-    let kind = match end {
-        End::Running => K::EndRunning,
-        End::Exited { code } => {
-            out.code = code;
-            K::EndExited
-        }
-        End::CrashedSignal { signal } => {
-            out.signal = signal;
-            K::EndCrashedSignal
-        }
-        End::CrashedExit { code } => {
-            out.code = code;
-            K::EndCrashedExit
-        }
-        End::StoppedBy { worker } => {
-            out.who = worker.map(|s| s.to_string()).unwrap_or_default();
-            K::EndStoppedBy
-        }
-        End::CouldNotStart { detail } => {
-            out.detail = detail;
-            K::EndCouldNotStart
-        }
-        End::UsageLimit => K::EndUsageLimit,
-        End::Cleared => K::EndCleared,
-        End::Upgrade => K::EndUpgrade,
-        End::RunnerLost => K::EndRunnerLost,
-    };
-    out.kind = kind as i32;
-    out
 }
 
 fn entry(entry: Entry) -> wire::Entry {
@@ -373,7 +221,6 @@ fn answered<T, A>(
         Err(PersonFailure::Refused(r)) => Ok(no(refused(r))),
         Err(PersonFailure::Unavailable(e)) => Err(unavailable(&e)),
         Err(PersonFailure::NotBuilt(e)) => Err(Status::unimplemented(e.to_string())),
-        Err(PersonFailure::NoBus(e)) => Err(Status::failed_precondition(e.to_string())),
     }
 }
 
@@ -383,121 +230,6 @@ fn unavailable(error: &DoorError) -> Status {
 
 #[tonic::async_trait]
 impl PersonDoor for PersonService {
-    async fn open_worker(
-        &self,
-        request: Request<wire::OpenWorkerRequest>,
-    ) -> Result<Response<wire::OpenWorkerAnswer>, Status> {
-        use wire::open_worker_answer::Answer;
-        let r = request.into_inner();
-        let call = call_id(r.call_id)?;
-        let asked = worker_ports::OpenWorker {
-            role: required(r.role, "role")?,
-            title: Some(r.title).filter(|t| !t.is_empty()),
-            directory: PathBuf::from(required(r.directory, "directory")?),
-            degraded: r.degraded,
-        };
-        let reply = self.keeper.open_worker(call, asked).await;
-        let answer = answered(reply, |s| Answer::Started(started(s)), Answer::Refused)?;
-        Ok(Response::new(wire::OpenWorkerAnswer {
-            answer: Some(answer),
-        }))
-    }
-
-    async fn resume_worker(
-        &self,
-        request: Request<wire::ResumeWorkerRequest>,
-    ) -> Result<Response<wire::ResumeWorkerAnswer>, Status> {
-        use wire::resume_worker_answer::Answer;
-        let r = request.into_inner();
-        let call = call_id(r.call_id)?;
-        let asked = worker_ports::ResumeWorker {
-            worker: worker(r.worker)?,
-            directory: PathBuf::from(required(r.directory, "directory")?),
-        };
-        let reply = self.keeper.resume_worker(call, asked).await;
-        let answer = answered(reply, |s| Answer::Started(started(s)), Answer::Refused)?;
-        Ok(Response::new(wire::ResumeWorkerAnswer {
-            answer: Some(answer),
-        }))
-    }
-
-    async fn send_to_worker(
-        &self,
-        request: Request<wire::SendRequest>,
-    ) -> Result<Response<wire::SendAnswer>, Status> {
-        use wire::send_answer::{Answer, Sent};
-        let r = request.into_inner();
-        let call = call_id(r.call_id)?;
-        let asked = worker_ports::SendTo {
-            worker: worker(r.worker)?,
-            way: way_in(r.way)?,
-            text: required(r.text, "text")?,
-        };
-        let reply = self.keeper.send(call, asked).await;
-        let answer = answered(
-            reply,
-            |s| {
-                Answer::Sent(Sent {
-                    message_id: s.message.to_string(),
-                    resumed: s.resumed,
-                })
-            },
-            Answer::Refused,
-        )?;
-        Ok(Response::new(wire::SendAnswer {
-            answer: Some(answer),
-        }))
-    }
-
-    async fn stop_worker(
-        &self,
-        request: Request<wire::StopWorkerRequest>,
-    ) -> Result<Response<wire::StopWorkerAnswer>, Status> {
-        use wire::stop_worker_answer::{Answer, Asked};
-        let r = request.into_inner();
-        let call = call_id(r.call_id)?;
-        let name = worker(r.worker)?;
-        let reply = self.keeper.stop_worker(call, name.clone()).await;
-        let answer = answered(
-            reply,
-            |stopped| {
-                Answer::Asked(Asked {
-                    worker: name.to_string(),
-                    had_run: stopped.had_run,
-                })
-            },
-            Answer::Refused,
-        )?;
-        Ok(Response::new(wire::StopWorkerAnswer {
-            answer: Some(answer),
-        }))
-    }
-
-    async fn clear_worker(
-        &self,
-        request: Request<wire::ClearWorkerRequest>,
-    ) -> Result<Response<wire::ClearWorkerAnswer>, Status> {
-        use wire::clear_worker_answer::{Answer, Asked};
-        let r = request.into_inner();
-        let call = call_id(r.call_id)?;
-        let name = worker(r.worker)?;
-        let reply = self.keeper.clear_worker(call, name.clone()).await;
-        let answer = answered(
-            reply,
-            |cleared| {
-                Answer::Asked(Asked {
-                    worker: name.to_string(),
-                    had_run: cleared.had_run,
-                    waits: cleared.waits,
-                })
-            },
-            Answer::Refused,
-        )?;
-        Ok(Response::new(wire::ClearWorkerAnswer {
-            answer: Some(answer),
-        }))
-    }
-
     async fn retitle_worker(
         &self,
         request: Request<wire::RetitleWorkerRequest>,
@@ -585,102 +317,6 @@ impl PersonDoor for PersonService {
             Answer::Refused,
         )?;
         Ok(Response::new(wire::RecordLibraryChangeAnswer {
-            answer: Some(answer),
-        }))
-    }
-
-    async fn close_worker(
-        &self,
-        request: Request<wire::CloseWorkerRequest>,
-    ) -> Result<Response<wire::CloseWorkerAnswer>, Status> {
-        use wire::close_worker_answer::{Answer, Closed};
-        let r = request.into_inner();
-        let call = call_id(r.call_id)?;
-        let reply = match r.with_children {
-            true => {
-                self.keeper
-                    .close_worker_with_children(call, worker(r.worker)?)
-                    .await
-            }
-            false => self.keeper.close_worker(call, worker(r.worker)?).await,
-        };
-        let answer = answered(
-            reply,
-            |c| {
-                Answer::Closed(Closed {
-                    worker: c.worker.to_string(),
-                    kept_worktree: c.kept_worktree.map(|p| path(&p)).unwrap_or_default(),
-                    kept_ignored: c.kept_ignored,
-                    not_removed: c.not_removed.map(not_removed),
-                    children: c
-                        .children
-                        .into_iter()
-                        .map(|c| wire::close_worker_answer::ClosedChild {
-                            worker: c.worker.to_string(),
-                            kept_worktree: c.kept_worktree.map(|p| path(&p)).unwrap_or_default(),
-                            kept_ignored: c.kept_ignored,
-                            not_removed: c.not_removed.map(not_removed),
-                        })
-                        .collect(),
-                })
-            },
-            Answer::Refused,
-        )?;
-        Ok(Response::new(wire::CloseWorkerAnswer {
-            answer: Some(answer),
-        }))
-    }
-
-    async fn list_workers(
-        &self,
-        _: Request<wire::ListWorkersRequest>,
-    ) -> Result<Response<wire::ListWorkersAnswer>, Status> {
-        match self.keeper.list_workers().await {
-            Ok(rows) => Ok(Response::new(wire::ListWorkersAnswer {
-                workers: rows.into_iter().map(row).collect(),
-            })),
-            // A list has no refusal: only a keeper that cannot answer now.
-            Err(PersonFailure::Refused(_)) => Err(Status::internal("a list was refused")),
-            Err(PersonFailure::Unavailable(e)) => Err(unavailable(&e)),
-            Err(PersonFailure::NotBuilt(e)) => Err(Status::unimplemented(e.to_string())),
-            Err(PersonFailure::NoBus(e)) => Err(Status::failed_precondition(e.to_string())),
-        }
-    }
-
-    async fn show_worker(
-        &self,
-        request: Request<wire::ShowWorkerRequest>,
-    ) -> Result<Response<wire::ShowWorkerAnswer>, Status> {
-        use wire::show_worker_answer::{Answer, Shown};
-        let reply = self
-            .keeper
-            .show_worker(worker(request.into_inner().worker)?)
-            .await;
-        let answer = answered(
-            reply,
-            |d| {
-                Answer::Shown(Shown {
-                    row: Some(row(d.row)),
-                    folder: path(&d.folder),
-                    branch: d.branch,
-                    program: d.program,
-                    model: d.model,
-                    children: d.children.iter().map(ToString::to_string).collect(),
-                    runs: d
-                        .runs
-                        .into_iter()
-                        .map(|r| wire::RunLine {
-                            number: r.number,
-                            since: Some(ts(r.since)),
-                            until: ts_opt(r.until),
-                            end: Some(end(r.end)),
-                        })
-                        .collect(),
-                })
-            },
-            Answer::Refused,
-        )?;
-        Ok(Response::new(wire::ShowWorkerAnswer {
             answer: Some(answer),
         }))
     }
@@ -794,25 +430,6 @@ impl PersonDoor for PersonService {
         }))
     }
 
-    async fn wait_stopped(
-        &self,
-        request: Request<wire::WaitStoppedRequest>,
-    ) -> Result<Response<wire::WaitStoppedAnswer>, Status> {
-        use wire::wait_stopped_answer::{Answer, Waited};
-        let reply = self
-            .keeper
-            .wait_stopped(worker(request.into_inner().worker)?)
-            .await;
-        let answer = answered(
-            reply,
-            |over| Answer::Waited(Waited { over }),
-            Answer::Refused,
-        )?;
-        Ok(Response::new(wire::WaitStoppedAnswer {
-            answer: Some(answer),
-        }))
-    }
-
     async fn list_inbox(
         &self,
         request: Request<wire::ListInboxRequest>,
@@ -824,7 +441,6 @@ impl PersonDoor for PersonService {
             Err(PersonFailure::Refused(_)) => Err(Status::internal("a list was refused")),
             Err(PersonFailure::Unavailable(e)) => Err(unavailable(&e)),
             Err(PersonFailure::NotBuilt(e)) => Err(Status::unimplemented(e.to_string())),
-            Err(PersonFailure::NoBus(e)) => Err(Status::failed_precondition(e.to_string())),
         }
     }
 

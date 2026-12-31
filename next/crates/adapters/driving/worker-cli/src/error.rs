@@ -16,12 +16,6 @@ pub enum CliError {
         /// Where it runs: `this machine`.
         place: String,
     },
-    /// In use, and a child of an orchestrator.
-    WorkerInUseByOrchestrator {
-        worker: String,
-        since: String,
-        orchestrator: String,
-    },
     NoSuchWorker {
         worker: String,
     },
@@ -68,9 +62,6 @@ pub enum CliError {
         entry: String,
         options: String,
     },
-    NotRunning {
-        worker: String,
-    },
     /// The directory of a worker that she resumes is gone: it works in its own, and the start is refused.
     DirectoryGone {
         worker: String,
@@ -106,10 +97,6 @@ pub enum CliError {
         what: String,
         size: u64,
         limit: u64,
-    },
-    /// The id was used before, for other words.
-    IdUsed {
-        id: String,
     },
     /// What is wrong in the settings file.
     ConfigInvalid {
@@ -185,10 +172,6 @@ pub enum CliError {
     },
     /// The daemon refused the key: the daemon's record is not the one of the daemon that serves.
     KeyRefused,
-    /// The daemon serves, and its bus has not answered: it cannot tell what it holds in truth.
-    NoBus {
-        ext_err_txt: String,
-    },
     CallFailed {
         status: String,
         ext_err_txt: String,
@@ -229,7 +212,6 @@ impl Diagnostic for CliError {
         match self {
             Self::NeedsTerminal { .. } => code!("needs-terminal"),
             Self::WorkerInUse { .. } => code!("worker-in-use"),
-            Self::WorkerInUseByOrchestrator { .. } => code!("worker-in-use-by-orchestrator"),
             Self::NoSuchWorker { .. } => code!("no-such-worker"),
             Self::NoSuchRole { .. } => code!("no-such-role"),
             Self::NoRoles { .. } => code!("no-roles"),
@@ -241,7 +223,6 @@ impl Diagnostic for CliError {
             Self::WrongKind { .. } => code!("wrong-kind"),
             Self::RoleInvalid { .. } => code!("role-invalid"),
             Self::NotAnOption { .. } => code!("not-an-option"),
-            Self::NotRunning { .. } => code!("not-running"),
             Self::DirectoryGone { .. } => code!("directory-gone"),
             Self::IsClosed { .. } => code!("is-closed"),
             Self::HasOpenChildren { .. } => code!("has-open-children"),
@@ -250,7 +231,6 @@ impl Diagnostic for CliError {
             Self::RecordDamaged { .. } => code!("record-damaged"),
             Self::OldAgentRuns { .. } => code!("old-agent-runs"),
             Self::TooLarge { .. } => code!("too-large"),
-            Self::IdUsed { .. } => code!("id-used"),
             Self::ConfigInvalid { .. } => code!("config-invalid"),
             Self::AmbiguousWorker { .. } => code!("ambiguous-worker"),
             Self::AmbiguousEntry { .. } => code!("ambiguous-entry"),
@@ -269,7 +249,6 @@ impl Diagnostic for CliError {
             Self::RunnerFailed { .. } => code!("runner-failed"),
             Self::DaemonGone { .. } => code!("daemon-gone"),
             Self::KeyRefused => code!("key-refused"),
-            Self::NoBus { .. } => code!("no-bus"),
             Self::CallFailed { .. } => code!("call-failed"),
             Self::EmptyAnswer { .. } => code!("empty-answer"),
         }
@@ -288,15 +267,6 @@ impl Diagnostic for CliError {
                 since,
                 place,
             } => vec![s("worker", worker), s("since", since), s("place", place)],
-            Self::WorkerInUseByOrchestrator {
-                worker,
-                since,
-                orchestrator,
-            } => vec![
-                s("worker", worker),
-                s("since", since),
-                s("orchestrator", orchestrator),
-            ],
             Self::ConfigInvalid {
                 file,
                 key,
@@ -308,9 +278,7 @@ impl Diagnostic for CliError {
                 s("allowed", allowed),
                 s("problem", problem),
             ],
-            Self::IdUsed { id } => vec![s("id", id)],
             Self::NoSuchWorker { worker }
-            | Self::NotRunning { worker }
             | Self::IsClosed { worker }
             | Self::StoppedBeforeStarted { worker }
             | Self::RecordDamaged { worker }
@@ -384,7 +352,6 @@ impl Diagnostic for CliError {
                 ("attempts", Arg::Uint(u64::from(*attempts))),
                 s("ext_err_txt", ext_err_txt),
             ],
-            Self::NoBus { ext_err_txt } => vec![s("ext_err_txt", ext_err_txt)],
             Self::CallFailed {
                 status,
                 ext_err_txt,

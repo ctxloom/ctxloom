@@ -268,12 +268,7 @@ pub fn worker_list(
     table(&["NAME", "ROLE", "STATE", "ORCHESTRATOR", "TITLE"], &cells)
 }
 
-pub fn worker_show(
-    shown: &wire::show_worker_answer::Shown,
-    now: SystemTime,
-    zone: &dyn Zone,
-    json: bool,
-) -> String {
+pub fn worker_show(shown: &wire::Shown, now: SystemTime, zone: &dyn Zone, json: bool) -> String {
     let default = wire::WorkerRow::default();
     let row = shown.row.as_ref().unwrap_or(&default);
     if json {

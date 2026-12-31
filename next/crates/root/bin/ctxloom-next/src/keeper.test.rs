@@ -229,36 +229,15 @@ async fn the_library_is_looked_at_and_changed_through_the_new_cores_history() {
     );
 }
 
-/// The workers are the workers' door's: the list of this door holds none, and no name is a worker here.
+/// The workers are the workers' door's: no name is a worker here, and the transcript of one is refused as such.
 #[tokio::test]
-async fn no_worker_is_this_doors_and_the_list_is_empty() {
+async fn no_name_is_a_worker_of_this_door() {
     let dir = TestDir::new("keeper-workers");
     let (door, _) = door(&dir);
-    let call = || CallId::from("c");
-    let worker = || WorkerName::from("x-y");
-    assert!(door.list_workers().await.unwrap().is_empty());
-    let missing = |what: &str, failure: PersonFailure| {
-        assert_eq!(
-            failure,
-            PersonFailure::Refused(Refusal::NoSuchWorker {
-                worker: "x-y".to_owned()
-            }),
-            "{what}"
-        );
-    };
-    missing("show", door.show_worker(worker()).await.unwrap_err());
-    missing(
-        "stop",
-        door.stop_worker(call(), worker()).await.unwrap_err(),
+    assert_eq!(
+        door.transcript(WorkerName::from("x-y")).await.unwrap_err(),
+        PersonFailure::Refused(Refusal::NoSuchWorker {
+            worker: "x-y".to_owned()
+        })
     );
-    missing(
-        "clear",
-        door.clear_worker(call(), worker()).await.unwrap_err(),
-    );
-    missing(
-        "close",
-        door.close_worker(call(), worker()).await.unwrap_err(),
-    );
-    missing("wait", door.wait_stopped(worker()).await.unwrap_err());
-    missing("transcript", door.transcript(worker()).await.unwrap_err());
 }

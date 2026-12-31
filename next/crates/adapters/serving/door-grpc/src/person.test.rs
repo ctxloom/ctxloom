@@ -14,11 +14,7 @@ use tonic::metadata::{Ascii, MetadataValue};
 use tonic::service::interceptor::InterceptedService;
 use tonic::transport::Channel;
 use tonic::{Code, Request, Status};
-use worker_ports::{
-    At, Cleared, Closed, DaemonStopped, DoorKeeper, Entry, EntryDetail, EntryDone, EntryKind,
-    OpenWorker, Place, Role, RunId, SendTo, Sent, Setting, Started, State, StateKind, Stopped,
-    TerminalOrder, WorkerDetail, WorkerRow,
-};
+use worker_ports::{DaemonStopped, DoorKeeper, Entry, EntryDetail, EntryDone, EntryKind, Setting};
 
 use super::*;
 
@@ -28,7 +24,6 @@ struct Keeper {
     asked: Mutex<Vec<String>>,
     /// How many of the next calls cannot be answered now.
     fail: Mutex<usize>,
-    refuse_open: Mutex<Option<Refusal>>,
 }
 
 impl Keeper {
@@ -47,79 +42,9 @@ impl Keeper {
     }
 }
 
-fn role() -> Role {
-    Role {
-        name: "developer".into(),
-        program: "/bin/agent".into(),
-        model: "m".into(),
-        effort: "high".into(),
-        settings: Some("{}".into()),
-        same_folder: false,
-        place: Place::Host,
-    }
-}
-
-fn started() -> Started {
-    Started {
-        worker: "amber-quiet-heron".into(),
-        run: RunId::from("run-1"),
-        order: Some(TerminalOrder {
-            worker: "amber-quiet-heron".into(),
-            run: RunId::from("run-1"),
-            role: role(),
-            guidance: "be brief".into(),
-            resume: None,
-            directory: "/work".into(),
-        }),
-        prompts_off: true,
-        notes: vec!["the project is not trusted".into()],
-    }
-}
-
-fn row() -> WorkerRow {
-    WorkerRow {
-        name: "amber-quiet-heron".into(),
-        role: "developer".into(),
-        state: State {
-            kind: StateKind::UsageLimit,
-            until: Some(At::from_unix(Duration::from_secs(65_520))),
-            ..State::of(StateKind::UsageLimit)
-        },
-        orchestrator: None,
-        title: Some("lid conversion".into()),
-    }
-}
-
 type Reply<T> = BoxFuture<'static, worker_ports::Reply<T>>;
 
 impl PersonKeeper for Keeper {
-    fn open_worker(&self, call: CallId, asked: OpenWorker) -> Reply<Started> {
-        let noted = self.note(format!(
-            "open {call} {} {:?} {:?}",
-            asked.role, asked.title, asked.directory
-        ));
-        let refusal = self.refuse_open.lock().unwrap().clone();
-        Box::pin(async move {
-            noted?;
-            refusal.map_or(Ok(started()), |r| Err(r.into()))
-        })
-    }
-    fn resume_worker(&self, call: CallId, asked: worker_ports::ResumeWorker) -> Reply<Started> {
-        let noted = self.note(format!("resume {call} {}", asked.worker));
-        Box::pin(async move { noted.map(|()| started()) })
-    }
-    fn send(&self, call: CallId, asked: SendTo) -> Reply<Sent> {
-        let noted = self.note(format!(
-            "send {call} {} {:?} {}",
-            asked.worker, asked.way, asked.text
-        ));
-        Box::pin(async move {
-            noted.map(|()| Sent {
-                message: worker_ports::MessageId::from("m1"),
-                resumed: true,
-            })
-        })
-    }
     fn observe_library(
         &self,
         call: CallId,
@@ -147,62 +72,6 @@ impl PersonKeeper for Keeper {
         Box::pin(
             async move { noted.map(|()| worker_ports::LibraryChangeRecorded { recorded: true }) },
         )
-    }
-    fn stop_worker(&self, call: CallId, worker: WorkerName) -> Reply<Stopped> {
-        let noted = self.note(format!("stop {call} {worker}"));
-        Box::pin(async move { noted.map(|()| Stopped { had_run: true }) })
-    }
-    fn clear_worker(&self, call: CallId, worker: WorkerName) -> Reply<Cleared> {
-        let noted = self.note(format!("clear {call} {worker}"));
-        Box::pin(async move {
-            noted.map(|()| Cleared {
-                had_run: true,
-                waits: false,
-            })
-        })
-    }
-    fn close_worker(&self, call: CallId, worker: WorkerName) -> Reply<Closed> {
-        let noted = self.note(format!("close {call} {worker}"));
-        Box::pin(async move {
-            noted.map(|()| Closed {
-                worker,
-                kept_worktree: Some("/trees/x".into()),
-                kept_ignored: vec!["deploy.key".into()],
-                not_removed: None,
-                children: Vec::new(),
-            })
-        })
-    }
-    fn close_worker_with_children(&self, call: CallId, worker: WorkerName) -> Reply<Closed> {
-        let noted = self.note(format!("close-with-children {call} {worker}"));
-        Box::pin(async move {
-            noted.map(|()| Closed {
-                worker,
-                kept_worktree: None,
-                kept_ignored: Vec::new(),
-                not_removed: None,
-                children: vec![worker_ports::ClosedChild {
-                    worker: "brisk-copper-moth".into(),
-                    kept_worktree: Some("/trees/c".into()),
-                    kept_ignored: vec!["a.key".into(), "b.key".into()],
-                    not_removed: None,
-                }],
-            })
-        })
-    }
-    fn list_workers(&self) -> Reply<Vec<WorkerRow>> {
-        let noted = self.note("list".into());
-        Box::pin(async move { noted.map(|()| vec![row()]) })
-    }
-    fn show_worker(&self, worker: WorkerName) -> Reply<WorkerDetail> {
-        let noted = self.note(format!("show {worker}"));
-        Box::pin(async move {
-            noted?;
-            Err(Refusal::NoSuchWorker {
-                worker: worker.to_string(),
-            }
-            .into())
-        })
     }
     fn transcript(&self, worker: WorkerName) -> Reply<worker_ports::Transcript> {
         let noted = self.note(format!("transcript {worker}"));
@@ -239,10 +108,6 @@ impl PersonKeeper for Keeper {
                 },
             })
         })
-    }
-    fn wait_stopped(&self, worker: WorkerName) -> Reply<bool> {
-        let noted = self.note(format!("wait {worker}"));
-        Box::pin(async move { noted.map(|()| true) })
     }
     fn list_inbox(&self, _: bool) -> Reply<Vec<Entry>> {
         let noted = self.note("inbox".into());
@@ -415,32 +280,6 @@ async fn a_call_that_changes_something_reaches_the_keeper_with_the_id_the_client
     let served = serve(&keeper, &key(1)).await;
     let mut client = person(&served, &key(1)).await;
     client
-        .open_worker(wire::OpenWorkerRequest {
-            call_id: "c-1".into(),
-            role: "developer".into(),
-            title: "lid conversion".into(),
-            directory: "/work".into(),
-            ..wire::OpenWorkerRequest::default()
-        })
-        .await
-        .unwrap();
-    client
-        .send_to_worker(wire::SendRequest {
-            call_id: "m1".into(),
-            worker: "amber-quiet-heron".into(),
-            way: agent::Way::Steer as i32,
-            text: "check".into(),
-        })
-        .await
-        .unwrap();
-    client
-        .stop_worker(wire::StopWorkerRequest {
-            call_id: "c-3".into(),
-            worker: "amber-quiet-heron".into(),
-        })
-        .await
-        .unwrap();
-    client
         .answer_entry(wire::AnswerEntryRequest {
             call_id: "c-4".into(),
             name: "calm-amber-otter".into(),
@@ -458,120 +297,40 @@ async fn a_call_that_changes_something_reaches_the_keeper_with_the_id_the_client
     assert_eq!(
         keeper.asked(),
         vec![
-            "open c-1 developer Some(\"lid conversion\") \"/work\"",
-            "send m1 amber-quiet-heron Steer check",
-            "stop c-3 amber-quiet-heron",
             "answer c-4 calm-amber-otter allow-once",
-            "stop-daemon c-5 true",
+            "stop-daemon c-5 true"
         ]
     );
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn the_answer_to_an_opening_holds_all_the_runner_needs() {
-    let keeper = Arc::new(Keeper::default());
-    let served = serve(&keeper, &key(1)).await;
-    let mut client = person(&served, &key(1)).await;
-    let answer = client
-        .open_worker(wire::OpenWorkerRequest {
-            call_id: "c-1".into(),
-            role: "developer".into(),
-            title: String::new(),
-            directory: "/work".into(),
-            ..wire::OpenWorkerRequest::default()
-        })
-        .await
-        .unwrap()
-        .into_inner();
-    let Some(wire::open_worker_answer::Answer::Started(started)) = answer.answer else {
-        panic!("no opening: {answer:?}");
-    };
-    assert!(started.prompts_off);
-    assert_eq!(started.notes, ["the project is not trusted"]);
-    assert_eq!(
-        (started.worker.as_str(), started.run.as_str()),
-        ("amber-quiet-heron", "run-1")
-    );
-    let order = started.order.unwrap();
-    assert_eq!(order.guidance, "be brief");
-    assert_eq!(order.directory, "/work");
-    assert_eq!(order.conversation, "");
-    let loadout = order.loadout.unwrap();
-    assert_eq!(
-        (
-            loadout.role.as_str(),
-            loadout.program.as_str(),
-            loadout.model.as_str(),
-            loadout.effort.as_str()
-        ),
-        ("developer", "/bin/agent", "m", "high")
-    );
-    assert_eq!(loadout.place, wire::Place::Host as i32);
-    // No title was given: the keeper heard none.
-    assert_eq!(keeper.asked(), vec!["open c-1 developer None \"/work\""]);
 }
 
 /// A refusal goes out as its reason and the names, and is an answer, not a failure of the call.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_refusal_is_a_typed_answer_with_the_names_a_sentence_needs() {
     let keeper = Arc::new(Keeper::default());
-    *keeper.refuse_open.lock().unwrap() = Some(Refusal::NoSuchRole {
-        role: "plan".into(),
-        roles: vec!["developer".into(), "planner".into()],
-    });
     let served = serve(&keeper, &key(1)).await;
     let mut client = person(&served, &key(1)).await;
-    let answer = client
-        .open_worker(wire::OpenWorkerRequest {
-            call_id: "c-1".into(),
-            role: "plan".into(),
-            title: String::new(),
-            directory: "/work".into(),
-            ..wire::OpenWorkerRequest::default()
-        })
-        .await
-        .unwrap()
-        .into_inner();
-    let Some(wire::open_worker_answer::Answer::Refused(refused)) = answer.answer else {
-        panic!("not refused: {answer:?}");
-    };
-    assert_eq!(refused.reason, wire::Reason::NoSuchRole as i32);
-    assert_eq!(refused.role, "plan");
-    assert_eq!(refused.roles, vec!["developer", "planner"]);
-
     let shown = client
-        .show_worker(wire::ShowWorkerRequest {
-            worker: "x-y".into(),
+        .show_entry(wire::ShowEntryRequest {
+            name: "calm-amber-otter".into(),
         })
         .await
         .unwrap()
         .into_inner();
-    let Some(wire::show_worker_answer::Answer::Refused(refused)) = shown.answer else {
+    let Some(wire::show_entry_answer::Answer::Refused(refused)) = shown.answer else {
         panic!("not refused");
     };
     assert_eq!(
-        (refused.reason, refused.worker.as_str()),
-        (wire::Reason::NoSuchWorker as i32, "x-y")
+        (refused.reason, refused.entry.as_str()),
+        (wire::Reason::WrongKind as i32, "calm-amber-otter")
     );
+    assert_eq!(refused.kinds, [wire::EntryKind::EntryMayBeLost as i32]);
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn lists_settings_and_the_state_of_a_worker_are_typed_and_carry_times() {
+async fn settings_are_typed_and_carry_times() {
     let keeper = Arc::new(Keeper::default());
     let served = serve(&keeper, &key(1)).await;
     let mut client = person(&served, &key(1)).await;
-    let workers = client
-        .list_workers(wire::ListWorkersRequest {})
-        .await
-        .unwrap()
-        .into_inner()
-        .workers;
-    let state = workers[0].state.unwrap();
-    assert_eq!(state.kind, wire::StateKind::StateUsageLimit as i32);
-    assert_eq!(state.until.unwrap().seconds, 65_520);
-    assert_eq!(workers[0].title, "lid conversion");
-    assert_eq!(workers[0].orchestrator, "");
-
     let settings = client
         .show_settings(wire::ShowSettingsRequest {})
         .await
@@ -603,61 +362,24 @@ async fn a_call_the_keeper_cannot_answer_now_is_unavailable_and_repeats_under_it
     *keeper.fail.lock().unwrap() = 1;
     let served = serve(&keeper, &key(1)).await;
     let mut client = person(&served, &key(1)).await;
-    let request = wire::CloseWorkerRequest {
+    let request = wire::AnswerEntryRequest {
         call_id: "c-9".into(),
-        worker: "amber-quiet-heron".into(),
-        with_children: false,
+        name: "calm-amber-otter".into(),
+        answer: "allow-once".into(),
     };
-    let first = client.close_worker(request.clone()).await.unwrap_err();
+    let first = client.answer_entry(request.clone()).await.unwrap_err();
     assert_eq!(first.code(), Code::Unavailable);
-    let second = client.close_worker(request).await.unwrap().into_inner();
+    let second = client.answer_entry(request).await.unwrap().into_inner();
     assert!(
-        matches!(second.answer, Some(wire::close_worker_answer::Answer::Closed(c)) if c.kept_worktree == "/trees/x" && c.kept_ignored == ["deploy.key"])
+        matches!(second.answer, Some(wire::entry_answer::Answer::Done(d)) if d.name == "calm-amber-otter")
     );
     assert_eq!(
         keeper.asked(),
-        vec!["close c-9 amber-quiet-heron", "close c-9 amber-quiet-heron"]
+        vec![
+            "answer c-9 calm-amber-otter allow-once",
+            "answer c-9 calm-amber-otter allow-once"
+        ]
     );
-}
-
-/// A close that asks for the children too reaches the keeper's other call, and the answer names each child it closed.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_close_with_children_reaches_the_keepers_close_with_children_and_names_the_children() {
-    let keeper = Arc::new(Keeper::default());
-    let served = serve(&keeper, &key(1)).await;
-    let mut client = person(&served, &key(1)).await;
-    let answer = client
-        .close_worker(wire::CloseWorkerRequest {
-            call_id: "c-1".into(),
-            worker: "amber-quiet-heron".into(),
-            with_children: true,
-        })
-        .await
-        .unwrap()
-        .into_inner();
-    let Some(wire::close_worker_answer::Answer::Closed(closed)) = answer.answer else {
-        panic!("{answer:?}")
-    };
-    assert_eq!(closed.children.len(), 1);
-    assert_eq!(closed.children[0].worker, "brisk-copper-moth");
-    assert_eq!(closed.children[0].kept_worktree, "/trees/c");
-    assert_eq!(closed.children[0].kept_ignored, ["a.key", "b.key"]);
-    assert_eq!(
-        keeper.asked(),
-        vec!["close-with-children c-1 amber-quiet-heron"]
-    );
-}
-
-/// A refusal for open children names them.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_refusal_for_open_children_carries_their_names() {
-    let refused = refused(Refusal::HasOpenChildren {
-        worker: "amber-quiet-heron".into(),
-        children: vec!["brisk-copper-moth".into(), "quiet-silver-fern".into()],
-    });
-    assert_eq!(refused.reason, wire::Reason::HasOpenChildren as i32);
-    assert_eq!(refused.worker, "amber-quiet-heron");
-    assert_eq!(refused.children, ["brisk-copper-moth", "quiet-silver-fern"]);
 }
 
 /// A call that changes something with no call id is wrong, and nothing of it reaches the keeper.
@@ -667,19 +389,10 @@ async fn a_call_that_changes_something_without_an_id_is_refused_before_the_keepe
     let served = serve(&keeper, &key(1)).await;
     let mut client = person(&served, &key(1)).await;
     let status = client
-        .stop_worker(wire::StopWorkerRequest {
+        .answer_entry(wire::AnswerEntryRequest {
             call_id: String::new(),
-            worker: "a-b".into(),
-        })
-        .await
-        .unwrap_err();
-    assert_eq!(status.code(), Code::InvalidArgument);
-    let status = client
-        .send_to_worker(wire::SendRequest {
-            call_id: "m".into(),
-            worker: "a-b".into(),
-            way: 99,
-            text: "x".into(),
+            name: "calm-amber-otter".into(),
+            answer: "allow-once".into(),
         })
         .await
         .unwrap_err();
@@ -698,14 +411,7 @@ async fn no_call_of_the_person_is_reachable_with_the_agents_key() {
     let mut client = person(&served, &agents_key).await;
     let refused = [
         client
-            .list_workers(wire::ListWorkersRequest {})
-            .await
-            .unwrap_err(),
-        client
-            .stop_worker(wire::StopWorkerRequest {
-                call_id: "c".into(),
-                worker: "a-b".into(),
-            })
+            .list_inbox(wire::ListInboxRequest { ended: false })
             .await
             .unwrap_err(),
         client

@@ -87,94 +87,36 @@ fn nothing_that_steers_a_terminal_survives_a_line_or_a_block() {
 
 // --- the real desk -----------------------------------------------------------------------------------------------------------------
 
-/// A daemon that only counts: its first `fail` answers to a stop are lost, as an answer is that never arrives.
+/// A daemon that only counts: its first `fail` answers to a retitle are lost, as an answer is that never arrives.
 struct Daemon {
-    stops: Mutex<Vec<String>>,
+    calls: Mutex<Vec<String>>,
     fail: Mutex<usize>,
 }
 
 #[tonic::async_trait]
 impl PersonDoor for Daemon {
-    async fn stop_worker(
+    async fn retitle_worker(
         &self,
-        request: Request<wire::StopWorkerRequest>,
-    ) -> Result<Response<wire::StopWorkerAnswer>, Status> {
+        request: Request<wire::RetitleWorkerRequest>,
+    ) -> Result<Response<wire::RetitleWorkerAnswer>, Status> {
         let r = request.into_inner();
-        self.stops.lock().unwrap().push(r.call_id);
+        self.calls.lock().unwrap().push(r.call_id);
         let mut fail = self.fail.lock().unwrap();
         if *fail > 0 {
             *fail -= 1;
             return Err(Status::unavailable("the answer is lost"));
         }
-        Ok(Response::new(wire::StopWorkerAnswer {
-            answer: Some(wire::stop_worker_answer::Answer::Asked(
-                wire::stop_worker_answer::Asked {
+        Ok(Response::new(wire::RetitleWorkerAnswer {
+            answer: Some(wire::retitle_worker_answer::Answer::Done(
+                wire::retitle_worker_answer::Done {
                     worker: r.worker,
-                    had_run: true,
+                    set: true,
+                    asked: false,
                 },
             )),
         }))
     }
 
-    async fn clear_worker(
-        &self,
-        request: Request<wire::ClearWorkerRequest>,
-    ) -> Result<Response<wire::ClearWorkerAnswer>, Status> {
-        let r = request.into_inner();
-        Ok(Response::new(wire::ClearWorkerAnswer {
-            answer: Some(wire::clear_worker_answer::Answer::Asked(
-                wire::clear_worker_answer::Asked {
-                    worker: r.worker,
-                    had_run: true,
-                    waits: false,
-                },
-            )),
-        }))
-    }
-
-    async fn retitle_worker(
-        &self,
-        _: Request<wire::RetitleWorkerRequest>,
-    ) -> Result<Response<wire::RetitleWorkerAnswer>, Status> {
-        Err(Status::unimplemented("not scripted"))
-    }
-
-    async fn open_worker(
-        &self,
-        _: Request<wire::OpenWorkerRequest>,
-    ) -> Result<Response<wire::OpenWorkerAnswer>, Status> {
-        Err(Status::unimplemented("not in this test"))
-    }
-    async fn resume_worker(
-        &self,
-        _: Request<wire::ResumeWorkerRequest>,
-    ) -> Result<Response<wire::ResumeWorkerAnswer>, Status> {
-        Err(Status::unimplemented("not in this test"))
-    }
-    async fn send_to_worker(
-        &self,
-        _: Request<wire::SendRequest>,
-    ) -> Result<Response<wire::SendAnswer>, Status> {
-        Err(Status::unimplemented("not in this test"))
-    }
-    async fn close_worker(
-        &self,
-        _: Request<wire::CloseWorkerRequest>,
-    ) -> Result<Response<wire::CloseWorkerAnswer>, Status> {
-        Err(Status::unimplemented("not in this test"))
-    }
-    async fn list_workers(
-        &self,
-        _: Request<wire::ListWorkersRequest>,
-    ) -> Result<Response<wire::ListWorkersAnswer>, Status> {
-        Err(Status::unimplemented("not in this test"))
-    }
-    async fn show_worker(
-        &self,
-        _: Request<wire::ShowWorkerRequest>,
-    ) -> Result<Response<wire::ShowWorkerAnswer>, Status> {
-        Err(Status::unimplemented("not in this test"))
-    }
     async fn transcript(
         &self,
         _: Request<wire::TranscriptRequest>,
@@ -185,12 +127,6 @@ impl PersonDoor for Daemon {
         &self,
         _: Request<wire::WatchRequest>,
     ) -> Result<Response<wire::WatchAnswer>, Status> {
-        Err(Status::unimplemented("not in this test"))
-    }
-    async fn wait_stopped(
-        &self,
-        _: Request<wire::WaitStoppedRequest>,
-    ) -> Result<Response<wire::WaitStoppedAnswer>, Status> {
         Err(Status::unimplemented("not in this test"))
     }
     async fn list_inbox(
@@ -292,21 +228,22 @@ fn quick() -> Patience {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_call_whose_answer_is_lost_is_repeated_under_the_same_id() {
     let daemon = Daemon {
-        stops: Mutex::default(),
+        calls: Mutex::default(),
         fail: Mutex::new(2),
     };
     let key = Token::from_bytes([7; 32]);
     let (server, record) = serve(daemon, &key).await;
     let desk = GrpcDesk::new(record, quick());
     let answer = desk
-        .stop_worker(wire::StopWorkerRequest {
+        .retitle_worker(wire::RetitleWorkerRequest {
             call_id: "id-1".into(),
             worker: "x-y".into(),
+            title: "t".into(),
         })
         .await
         .unwrap();
     assert!(
-        matches!(answer.answer, Some(wire::stop_worker_answer::Answer::Asked(a)) if a.worker == "x-y")
+        matches!(answer.answer, Some(wire::retitle_worker_answer::Answer::Done(a)) if a.worker == "x-y")
     );
     // The server was reached three times, and always under the one id.
     drop(server);
@@ -315,16 +252,17 @@ async fn a_call_whose_answer_is_lost_is_repeated_under_the_same_id() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_daemon_that_never_answers_is_gone_after_the_tries_and_a_wrong_key_is_refused() {
     let daemon = Daemon {
-        stops: Mutex::default(),
+        calls: Mutex::default(),
         fail: Mutex::new(100),
     };
     let key = Token::from_bytes([7; 32]);
     let (server, record) = serve(daemon, &key).await;
     let desk = GrpcDesk::new(record.clone(), quick());
     let error = desk
-        .stop_worker(wire::StopWorkerRequest {
+        .retitle_worker(wire::RetitleWorkerRequest {
             call_id: "id-1".into(),
             worker: "x-y".into(),
+            title: "t".into(),
         })
         .await
         .unwrap_err();
@@ -339,9 +277,10 @@ async fn a_daemon_that_never_answers_is_gone_after_the_tries_and_a_wrong_key_is_
     };
     let desk = GrpcDesk::new(wrong, quick());
     let error = desk
-        .stop_worker(wire::StopWorkerRequest {
+        .retitle_worker(wire::RetitleWorkerRequest {
             call_id: "id-2".into(),
             worker: "x-y".into(),
+            title: "t".into(),
         })
         .await
         .unwrap_err();
@@ -356,35 +295,37 @@ async fn a_daemon_that_never_answers_is_gone_after_the_tries_and_a_wrong_key_is_
 async fn a_call_that_is_repeated_goes_to_the_daemon_that_serves_by_then() {
     let key = Token::from_bytes([7; 32]);
     let gone = Daemon {
-        stops: Mutex::default(),
+        calls: Mutex::default(),
         fail: Mutex::new(0),
     };
     let (old, old_record) = serve(gone, &key).await;
     drop(old);
     let now = Daemon {
-        stops: Mutex::default(),
+        calls: Mutex::default(),
         fail: Mutex::new(0),
     };
     let (_new, new_record) = serve(now, &Token::from_bytes([9; 32])).await;
     let desk = GrpcDesk::new(old_record.clone(), quick());
     let error = desk
-        .stop_worker(wire::StopWorkerRequest {
+        .retitle_worker(wire::RetitleWorkerRequest {
             call_id: "id-1".into(),
             worker: "x-y".into(),
+            title: "t".into(),
         })
         .await
         .unwrap_err();
     assert!(matches!(error, CliError::DaemonGone { .. }), "{error:?}");
     let desk = GrpcDesk::new(old_record, quick()).renewing(move || Some(new_record.clone()));
     let answer = desk
-        .stop_worker(wire::StopWorkerRequest {
+        .retitle_worker(wire::RetitleWorkerRequest {
             call_id: "id-2".into(),
             worker: "x-y".into(),
+            title: "t".into(),
         })
         .await
         .unwrap();
     assert!(
-        matches!(answer.answer, Some(wire::stop_worker_answer::Answer::Asked(a)) if a.worker == "x-y")
+        matches!(answer.answer, Some(wire::retitle_worker_answer::Answer::Done(a)) if a.worker == "x-y")
     );
 }
 
@@ -395,18 +336,6 @@ fn the_format_is_what_was_asked_else_json_off_a_terminal_and_text_on_one() {
     assert_eq!(Format::choose(None, true), Format::Text);
     assert_eq!(Format::choose(Some(Format::Text), false), Format::Text);
     assert_eq!(Format::choose(Some(Format::Json), true), Format::Json);
-}
-
-/// A daemon whose bus has not answered fails the call, with its own stable code and an exit code that is not 0, and the words say what
-/// it means and what to do.
-#[test]
-fn a_daemon_without_a_bus_is_a_failure_with_a_code_and_words_that_say_what_to_do() {
-    use coded_diagnostic::Diagnostic as _;
-    let error = CliError::NoBus {
-        ext_err_txt: "the daemon has no bus yet".into(),
-    };
-    assert_eq!(error.code(), "worker-cli-no-bus");
-    assert_ne!(error.exit_code(), 0);
 }
 
 /// The session door of a daemon that follows a session: the rows it says at each following, one following after the other.

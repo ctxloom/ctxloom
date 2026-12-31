@@ -13,31 +13,26 @@ use crate::error::CliError;
 #[derive(Default)]
 pub struct Script {
     pub log: Mutex<Vec<String>>,
-    pub workers: Mutex<Vec<wire::WorkerRow>>,
     pub entries: Mutex<Vec<wire::Entry>>,
-    pub open: Mutex<Option<wire::open_worker_answer::Answer>>,
     /// What opening a session of the new core is answered: opened, by default.
     pub opened: Mutex<Option<sessions::open_session_answer::Answer>>,
     /// The row of a session whose start was refused, once the daemon says so; none while it does not.
     pub refused_row: Mutex<Option<sessions::SessionRow>>,
-    pub resume: Mutex<Option<wire::resume_worker_answer::Answer>>,
     /// What running a worker of the new core is answered: started, by default.
     pub own: Mutex<Option<workers::worker_answer::Answer>>,
     /// The workers of the new core, as its list says them; its door answers a resume only when `own_resume` is set.
     pub lines: Mutex<Vec<workers::WorkerLine>>,
     pub own_resume: Mutex<Option<workers::worker_answer::Answer>>,
-    pub shown: Mutex<Option<wire::show_worker_answer::Shown>>,
+    /// What a send, a stop, a clear or a close of a worker of the new core is answered: done, with a run that is over, by default.
+    pub done: Mutex<Option<workers::worker_answer::Answer>>,
+    /// What showing a worker of the new core is answered.
+    pub shown: Mutex<Option<workers::Shown>>,
     pub turns: Mutex<Vec<wire::Turn>>,
     /// The transcript is answered as not whole.
     pub behind: Mutex<bool>,
-    pub sent: Mutex<Option<wire::send_answer::Answer>>,
-    pub not_over: Mutex<bool>,
     /// What a watch is answered, one for each call, oldest first; when none is left the worker is closed. The cursors that were asked with
     /// are noted in the log.
     pub watches: Mutex<std::collections::VecDeque<Result<wire::WatchAnswer, CliError>>>,
-    /// The worker answers a stop that it had no run to stop.
-    pub no_run: Mutex<bool>,
-    pub closed: Mutex<Option<wire::close_worker_answer::Answer>>,
     pub entry: Mutex<Option<wire::entry_answer::Answer>>,
     pub entry_shown: Mutex<Option<wire::show_entry_answer::Answer>>,
     pub settings: Mutex<Vec<wire::Setting>>,
@@ -55,48 +50,10 @@ impl Script {
     }
 }
 
-pub fn order(worker: &str, role: &str) -> wire::TerminalOrder {
-    wire::TerminalOrder {
-        worker: worker.into(),
-        run: "run-1".into(),
-        loadout: Some(wire::Loadout {
-            role: role.into(),
-            program: "/bin/agent".into(),
-            ..wire::Loadout::default()
-        }),
-        guidance: String::new(),
-        conversation: String::new(),
-        directory: "/work".into(),
-    }
-}
-
-pub fn started(worker: &str, role: &str, prompts_off: bool) -> wire::Started {
-    wire::Started {
-        worker: worker.into(),
-        run: "run-1".into(),
-        order: Some(order(worker, role)),
-        prompts_off,
-        notes: Vec::new(),
-    }
-}
-
 pub fn refused(reason: wire::Reason) -> wire::Refused {
     wire::Refused {
         reason: reason as i32,
         ..wire::Refused::default()
-    }
-}
-
-pub fn row(name: &str, role: &str, kind: wire::StateKind) -> wire::WorkerRow {
-    wire::WorkerRow {
-        name: name.into(),
-        role: role.into(),
-        state: Some(wire::State {
-            kind: kind as i32,
-            ..wire::State::default()
-        }),
-        orchestrator: String::new(),
-        title: String::new(),
     }
 }
 
@@ -105,112 +62,6 @@ pub fn stamp(seconds: i64) -> Option<prost_types::Timestamp> {
 }
 
 impl Desk for Script {
-    fn open_worker(
-        &self,
-        request: wire::OpenWorkerRequest,
-    ) -> BoxFuture<'_, Result<wire::OpenWorkerAnswer, CliError>> {
-        self.note(format!(
-            "open_worker id={} role={} title={} dir={}",
-            request.call_id, request.role, request.title, request.directory
-        ));
-        let answer = self.open.lock().unwrap().clone().unwrap_or_else(|| {
-            wire::open_worker_answer::Answer::Started(started(
-                "amber-quiet-heron",
-                &request.role,
-                false,
-            ))
-        });
-        Box::pin(async move {
-            Ok(wire::OpenWorkerAnswer {
-                answer: Some(answer),
-            })
-        })
-    }
-
-    fn resume_worker(
-        &self,
-        request: wire::ResumeWorkerRequest,
-    ) -> BoxFuture<'_, Result<wire::ResumeWorkerAnswer, CliError>> {
-        self.note(format!(
-            "resume_worker id={} worker={}",
-            request.call_id, request.worker
-        ));
-        let answer = self.resume.lock().unwrap().clone().unwrap_or_else(|| {
-            wire::resume_worker_answer::Answer::Started(started(
-                &request.worker,
-                "developer",
-                false,
-            ))
-        });
-        Box::pin(async move {
-            Ok(wire::ResumeWorkerAnswer {
-                answer: Some(answer),
-            })
-        })
-    }
-
-    fn send_to_worker(
-        &self,
-        request: wire::SendRequest,
-    ) -> BoxFuture<'_, Result<wire::SendAnswer, CliError>> {
-        self.note(format!(
-            "send id={} worker={} way={} text={}",
-            request.call_id, request.worker, request.way, request.text
-        ));
-        let answer = self.sent.lock().unwrap().clone().unwrap_or_else(|| {
-            wire::send_answer::Answer::Sent(wire::send_answer::Sent {
-                message_id: request.call_id.clone(),
-                resumed: false,
-            })
-        });
-        Box::pin(async move {
-            Ok(wire::SendAnswer {
-                answer: Some(answer),
-            })
-        })
-    }
-
-    fn stop_worker(
-        &self,
-        request: wire::StopWorkerRequest,
-    ) -> BoxFuture<'_, Result<wire::StopWorkerAnswer, CliError>> {
-        self.note(format!(
-            "stop id={} worker={}",
-            request.call_id, request.worker
-        ));
-        Box::pin(async move {
-            Ok(wire::StopWorkerAnswer {
-                answer: Some(wire::stop_worker_answer::Answer::Asked(
-                    wire::stop_worker_answer::Asked {
-                        worker: request.worker,
-                        had_run: !*self.no_run.lock().unwrap(),
-                    },
-                )),
-            })
-        })
-    }
-
-    fn clear_worker(
-        &self,
-        request: wire::ClearWorkerRequest,
-    ) -> BoxFuture<'_, Result<wire::ClearWorkerAnswer, CliError>> {
-        self.note(format!(
-            "clear id={} worker={}",
-            request.call_id, request.worker
-        ));
-        Box::pin(async move {
-            Ok(wire::ClearWorkerAnswer {
-                answer: Some(wire::clear_worker_answer::Answer::Asked(
-                    wire::clear_worker_answer::Asked {
-                        worker: request.worker,
-                        had_run: !*self.no_run.lock().unwrap(),
-                        waits: false,
-                    },
-                )),
-            })
-        })
-    }
-
     fn retitle_worker(
         &self,
         request: wire::RetitleWorkerRequest,
@@ -228,64 +79,6 @@ impl Desk for Script {
                         asked: request.title.is_empty(),
                     },
                 )),
-            })
-        })
-    }
-
-    fn close_worker(
-        &self,
-        request: wire::CloseWorkerRequest,
-    ) -> BoxFuture<'_, Result<wire::CloseWorkerAnswer, CliError>> {
-        self.note(format!(
-            "close id={} worker={}{}",
-            request.call_id,
-            request.worker,
-            if request.with_children {
-                " with-children"
-            } else {
-                ""
-            }
-        ));
-        let answer = self.closed.lock().unwrap().clone().unwrap_or_else(|| {
-            wire::close_worker_answer::Answer::Closed(wire::close_worker_answer::Closed {
-                worker: request.worker.clone(),
-                kept_worktree: String::new(),
-                kept_ignored: Vec::new(),
-                not_removed: None,
-                children: Vec::new(),
-            })
-        });
-        Box::pin(async move {
-            Ok(wire::CloseWorkerAnswer {
-                answer: Some(answer),
-            })
-        })
-    }
-
-    fn list_workers(
-        &self,
-        _: wire::ListWorkersRequest,
-    ) -> BoxFuture<'_, Result<wire::ListWorkersAnswer, CliError>> {
-        self.note("list_workers".into());
-        let workers = self.workers.lock().unwrap().clone();
-        Box::pin(async move { Ok(wire::ListWorkersAnswer { workers }) })
-    }
-
-    fn show_worker(
-        &self,
-        request: wire::ShowWorkerRequest,
-    ) -> BoxFuture<'_, Result<wire::ShowWorkerAnswer, CliError>> {
-        self.note(format!("show_worker worker={}", request.worker));
-        let answer = match self.shown.lock().unwrap().clone() {
-            Some(shown) => wire::show_worker_answer::Answer::Shown(shown),
-            None => wire::show_worker_answer::Answer::Refused(wire::Refused {
-                worker: request.worker,
-                ..refused(wire::Reason::NoSuchWorker)
-            }),
-        };
-        Box::pin(async move {
-            Ok(wire::ShowWorkerAnswer {
-                answer: Some(answer),
             })
         })
     }
@@ -328,21 +121,6 @@ impl Desk for Script {
                         },
                     )),
                 })
-            })
-        })
-    }
-
-    fn wait_stopped(
-        &self,
-        request: wire::WaitStoppedRequest,
-    ) -> BoxFuture<'_, Result<wire::WaitStoppedAnswer, CliError>> {
-        self.note(format!("wait_stopped worker={}", request.worker));
-        let over = !*self.not_over.lock().unwrap();
-        Box::pin(async move {
-            Ok(wire::WaitStoppedAnswer {
-                answer: Some(wire::wait_stopped_answer::Answer::Waited(
-                    wire::wait_stopped_answer::Waited { over },
-                )),
             })
         })
     }
@@ -474,6 +252,22 @@ impl Desk for Script {
 }
 
 impl Script {
+    fn done_answer(&self, worker: &str) -> BoxFuture<'_, Result<workers::WorkerAnswer, CliError>> {
+        let answer = self.done.lock().unwrap().clone().unwrap_or_else(|| {
+            workers::worker_answer::Answer::Done(workers::Done {
+                worker: worker.to_owned(),
+                had_run: true,
+                over: true,
+                ..workers::Done::default()
+            })
+        });
+        Box::pin(async move {
+            Ok(workers::WorkerAnswer {
+                answer: Some(answer),
+            })
+        })
+    }
+
     fn entry_answer(&self, name: &str) -> wire::EntryAnswer {
         let answer = self.entry.lock().unwrap().clone().unwrap_or_else(|| {
             wire::entry_answer::Answer::Done(wire::entry_answer::Done {
@@ -536,6 +330,76 @@ impl SessionDesk for Script {
                     call: "resume_worker".to_owned(),
                 }),
             }
+        })
+    }
+
+    fn door_send(
+        &self,
+        request: workers::SendRequest,
+    ) -> BoxFuture<'_, Result<workers::WorkerAnswer, CliError>> {
+        self.note(format!(
+            "door_send id={} worker={} way={} text={}",
+            request.call_id, request.worker, request.way, request.text
+        ));
+        self.done_answer(&request.worker)
+    }
+
+    fn door_stop(
+        &self,
+        request: workers::NamedRequest,
+    ) -> BoxFuture<'_, Result<workers::WorkerAnswer, CliError>> {
+        self.note(format!(
+            "door_stop id={} worker={}",
+            request.call_id, request.worker
+        ));
+        self.done_answer(&request.worker)
+    }
+
+    fn door_clear(
+        &self,
+        request: workers::NamedRequest,
+    ) -> BoxFuture<'_, Result<workers::WorkerAnswer, CliError>> {
+        self.note(format!(
+            "door_clear id={} worker={}",
+            request.call_id, request.worker
+        ));
+        self.done_answer(&request.worker)
+    }
+
+    fn door_close(
+        &self,
+        request: workers::CloseRequest,
+    ) -> BoxFuture<'_, Result<workers::WorkerAnswer, CliError>> {
+        self.note(format!(
+            "door_close id={} worker={}{}",
+            request.call_id,
+            request.worker,
+            if request.with_children {
+                " with-children"
+            } else {
+                ""
+            }
+        ));
+        self.done_answer(&request.worker)
+    }
+
+    fn door_show(
+        &self,
+        request: workers::NamedRequest,
+    ) -> BoxFuture<'_, Result<workers::ShowWorkerAnswer, CliError>> {
+        self.note(format!("door_show worker={}", request.worker));
+        let shown = self.shown.lock().unwrap().clone();
+        Box::pin(async move {
+            Ok(workers::ShowWorkerAnswer {
+                answer: Some(match shown {
+                    Some(shown) => workers::show_worker_answer::Answer::Shown(shown),
+                    None => workers::show_worker_answer::Answer::Refused(workers::Refused {
+                        code: "no-such-worker".into(),
+                        worker: request.worker.clone(),
+                        ..workers::Refused::default()
+                    }),
+                }),
+            })
         })
     }
 

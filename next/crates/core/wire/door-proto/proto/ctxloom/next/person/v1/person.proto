@@ -14,25 +14,12 @@ import "ctxloom/next/agent/v1/agent.proto";
 // sentence needs; the client words it. A call that changes something has a `call_id`, made once by
 // the client and kept while it repeats the call: a call repeated under one changes nothing twice.
 service PersonDoor {
-  // Opens a worker of a role for the person's terminal. The answer holds all that the runner needs.
-  rpc OpenWorker(OpenWorkerRequest) returns (OpenWorkerAnswer);
-  // Brings a worker back, in the same conversation, for the person's terminal.
-  rpc ResumeWorker(ResumeWorkerRequest) returns (ResumeWorkerAnswer);
-  rpc SendToWorker(SendRequest) returns (SendAnswer);
-  rpc StopWorker(StopWorkerRequest) returns (StopWorkerAnswer);
-  // Clears the conversation of a child: its run ends when its turn has, and the worker goes on in a new one.
-  rpc ClearWorker(ClearWorkerRequest) returns (ClearWorkerAnswer);
   // Sets the title of the present conversation by hand, which stays until the next clear; with no title, asks the model for a new one.
   rpc RetitleWorker(RetitleWorkerRequest) returns (RetitleWorkerAnswer);
-  rpc CloseWorker(CloseWorkerRequest) returns (CloseWorkerAnswer);
-  rpc ListWorkers(ListWorkersRequest) returns (ListWorkersAnswer);
-  rpc ShowWorker(ShowWorkerRequest) returns (ShowWorkerAnswer);
   rpc Transcript(TranscriptRequest) returns (TranscriptAnswer);
   // What an agent wrote after the watcher's cursor, waiting until there is something: the pieces of the turn that runs and the turns that
   // ended. The client asks again with the cursor of the answer, and with the same one when the answer was lost.
   rpc WatchWorker(WatchRequest) returns (WatchAnswer);
-  // Answers when a stop that was asked for is over, or when the time for it is.
-  rpc WaitStopped(WaitStoppedRequest) returns (WaitStoppedAnswer);
   rpc ListInbox(ListInboxRequest) returns (ListInboxAnswer);
   rpc ShowEntry(ShowEntryRequest) returns (ShowEntryAnswer);
   rpc AnswerEntry(AnswerEntryRequest) returns (EntryAnswer);
@@ -52,8 +39,9 @@ service PersonDoor {
 
 enum Reason {
   REASON_UNSPECIFIED = 0;
-  // `worker`; `since`; `orchestrator` when it is a child of one.
-  REASON_WORKER_IN_USE = 1;
+  // The numbers and names of the reasons of worker commands, which the workers' door (`workerdoor`) answers, are not used again.
+  reserved 1, 10, 13, 14, 15, 40, 120;
+  reserved "REASON_WORKER_IN_USE", "REASON_NOT_RUNNING", "REASON_IS_CLOSED", "REASON_TOO_LARGE", "REASON_ID_USED", "REASON_NOT_CLEARABLE", "REASON_HAS_OPEN_CHILDREN";
   // `worker`.
   REASON_NO_SUCH_WORKER = 2;
   // `role`; `roles` are the roles that there are.
@@ -70,31 +58,18 @@ enum Reason {
   REASON_WRONG_KIND = 8;
   // `role`, and `file`, `key`, `allowed` and `problem` of what is wrong in its file.
   REASON_ROLE_INVALID = 9;
-  // `worker`: it has no run to stop, or one that does not end.
-  REASON_NOT_RUNNING = 10;
   // `file`, `key`, `allowed` and `problem` of what is wrong in the settings file.
   REASON_CONFIG_INVALID = 11;
   // `role`, and `key` is the mode of its settings that the host does not support yet.
   REASON_MODE_NOT_SUPPORTED = 12;
-  // `worker`: it was closed for good.
-  REASON_IS_CLOSED = 13;
-  // `worker`: a worker that a person types into is cleared by typing, in its terminal.
-  REASON_NOT_CLEARABLE = 40;
-  // `what` is too large to arrive (a message, a task, guidance, or the messages that wait together): `size` and `limit` in bytes.
-  REASON_TOO_LARGE = 14;
-  // `id`: the sender used it before for other words.
-  REASON_ID_USED = 15;
   // `entry`; `allowed` are the options that answer it.
   REASON_NOT_AN_OPTION = 16;
-  // `worker`; `children` are the children of it that are not closed. A close with its children closes them first.
-  REASON_HAS_OPEN_CHILDREN = 120;
 }
 
 message Refused {
   Reason reason = 1;
   string worker = 2;
   string role = 3;
-  string orchestrator = 4;
   string entry = 5;
   google.protobuf.Timestamp since = 6;
   repeated string roles = 7;
@@ -104,142 +79,40 @@ message Refused {
   repeated string allowed = 11;
   // The stable code of what is wrong in a file (`worker-config-bad-key`, ...).
   string problem = 12;
-  string what = 13;
-  uint64 size = 14;
-  uint64 limit = 15;
-  string id = 16;
   // How an entry ended, in a word: answered, declined, closed, resent, dismissed.
   string how = 17;
-  // The children of `worker` that are not closed.
-  repeated string children = 120;
+  reserved 4, 13, 14, 15, 16, 120;
+  reserved "orchestrator", "what", "size", "limit", "id", "children";
 }
 
-// --- opening, resuming -------------------------------------------------------------------------------------------------
-
-enum Place { PLACE_UNSPECIFIED = 0; PLACE_HOST = 1; PLACE_CONTAINER = 2; }
-
-// What the runner starts the agent with.
-message Loadout {
-  string role = 1;
-  string program = 2;
-  string model = 3;
-  string effort = 4;
-  // The program's own settings, as JSON text; empty when the role sets none.
-  string settings = 5;
-  Place place = 6;
-  // A child of this role works in its starter's folder.
-  bool same_folder = 7;
-}
-
-// All that the runner needs to start on this terminal.
-message TerminalOrder {
-  string worker = 1;
-  string run = 2;
-  Loadout loadout = 3;
-  // The role's guidance, as text, in the order of the role.
-  string guidance = 4;
-  // The program's id of the conversation to take up; empty for a first run.
-  string conversation = 5;
-  // Where the agent runs.
-  string directory = 6;
-}
-
-message Started {
-  string worker = 1;
-  string run = 2;
-  TerminalOrder order = 3;
-  // The role has its prompts off and the setting allows it on the host: the opening says so.
-  bool prompts_off = 4;
-  // What the person is told at the start, one thing to a line. Text that may come from a project.
-  repeated string notes = 5;
-}
-
-message OpenWorkerRequest {
-  string call_id = 1;
-  string role = 2;
-  // Empty: none.
-  string title = 3;
-  // The folder the command ran in.
-  string directory = 4;
-  // Numbers 5 and 6 were a one-off request's flag and text, which now go over the sessions' door (`OpenSession`): not used again.
-  reserved 5, 6;
-  reserved "one_off", "text";
-  // The person goes on without what the role's profiles cannot give (`--degraded`): a fragment, bundle or parent that is not there. An
-  // addition: false for a client that does not send it.
-  bool degraded = 7;
-}
-message OpenWorkerAnswer { oneof answer { Started started = 1; Refused refused = 2; } }
-
-message ResumeWorkerRequest {
-  string call_id = 1;
-  string worker = 2;
-  string directory = 3;
-}
-message ResumeWorkerAnswer { oneof answer { Started started = 1; Refused refused = 2; } }
-
-// --- messages, stop, close -------------------------------------------------------------------------------------------
-
-message SendRequest {
-  // The id of the message: the person's own with `--id`, else made by the client.
-  string call_id = 1;
-  string worker = 2;
-  ctxloom.next.agent.v1.Way way = 3;
-  string text = 4;
-}
-message SendAnswer {
-  oneof answer { Sent sent = 1; Refused refused = 2; }
-  message Sent {
-    string message_id = 1;
-    // The worker was stopped, and this message has brought it back.
-    bool resumed = 2;
-  }
-}
+// --- retitle -------------------------------------------------------------------------------------------
 
 message RetitleWorkerRequest { string call_id = 1; string worker = 2; /* Empty: ask the model anew. */ string title = 3; }
 message RetitleWorkerAnswer { oneof answer { Done done = 1; Refused refused = 2; } message Done { string worker = 1; /* The title was set by hand. */ bool set = 2; /* A new title was asked of the model. */ bool asked = 3; } }
-message ClearWorkerRequest { string call_id = 1; string worker = 2; }
-message ClearWorkerAnswer { oneof answer { Asked asked = 1; Refused refused = 2; } message Asked { string worker = 1; /* The worker had a run that lives; false: there was none, and the next conversation begins empty. */ bool had_run = 2; /* The run had not taken the clear when the wait for it ended: it is recorded and will be carried out, not yet confirmed. */ bool waits = 3; } }
-message StopWorkerRequest { string call_id = 1; string worker = 2; }
-message StopWorkerAnswer { oneof answer { Asked asked = 1; Refused refused = 2; } message Asked { string worker = 1; /* The worker had a run that lives; false: there was none to stop. */ bool had_run = 2; } }
 
-message CloseWorkerRequest {
-  string call_id = 1;
-  string worker = 2;
-  // Close the children of the worker first, each worker's own before it, the deepest first; false refuses while there are open ones.
-  bool with_children = 120;
+// What a close of a worker reports of its worktree, and of its children's.
+message Closed {
+  string worker = 1;
+  // The worker's worktree, kept because something in it is not committed; empty when it is gone or there was none.
+  string kept_worktree = 2;
+  // The children that a close with children closed first, the deepest first.
+  repeated ClosedChild children = 120;
+  // The small files that version control ignores, which are why the worktree is kept; empty when something is not saved instead.
+  repeated string kept_ignored = 121;
+  // The worker is closed, and its worktree could not be taken back.
+  NotRemoved not_removed = 122;
 }
-message CloseWorkerAnswer {
-  oneof answer { Closed closed = 1; Refused refused = 2; }
-  message Closed {
-    string worker = 1;
-    // The worker's worktree, kept because something in it is not committed; empty when it is gone or there was none.
-    string kept_worktree = 2;
-    // The children that a close with children closed first, the deepest first.
-    repeated ClosedChild children = 120;
-    // The small files that version control ignores, which are why the worktree is kept; empty when something is not saved instead.
-    repeated string kept_ignored = 121;
-    // The worker is closed, and its worktree could not be taken back.
-    NotRemoved not_removed = 122;
-  }
-  message ClosedChild {
-    string worker = 1;
-    // Its worktree, kept for what is in it; empty when it is gone or there was none.
-    string kept_worktree = 2;
-    repeated string kept_ignored = 3;
-    NotRemoved not_removed = 4;
-  }
-  message NotRemoved {
-    string folder = 1;
-    // What git or the file system said.
-    string why = 2;
-  }
+message ClosedChild {
+  string worker = 1;
+  // Its worktree, kept for what is in it; empty when it is gone or there was none.
+  string kept_worktree = 2;
+  repeated string kept_ignored = 3;
+  NotRemoved not_removed = 4;
 }
-
-message WaitStoppedRequest { string worker = 1; }
-message WaitStoppedAnswer {
-  oneof answer { Waited waited = 1; Refused refused = 2; }
-  // `over` is false when the time for the stop passed first.
-  message Waited { bool over = 1; }
+message NotRemoved {
+  string folder = 1;
+  // What git or the file system said.
+  string why = 2;
 }
 
 // --- the list ---------------------------------------------------------------------------------------------------------
@@ -282,9 +155,6 @@ message WorkerRow {
   string orchestrator = 4;
   string title = 5;
 }
-message ListWorkersRequest {}
-message ListWorkersAnswer { repeated WorkerRow workers = 1; }
-
 enum EndKind {
   END_KIND_UNSPECIFIED = 0;
   // Not ended.
@@ -318,20 +188,17 @@ message RunLine {
   google.protobuf.Timestamp until = 3;
   End end = 4;
 }
-message ShowWorkerRequest { string worker = 1; }
-message ShowWorkerAnswer {
-  oneof answer { Shown shown = 1; Refused refused = 2; }
-  message Shown {
-    WorkerRow row = 1;
-    string folder = 2;
-    string branch = 3;
-    string program = 4;
-    string model = 5;
-    // Newest first.
-    repeated RunLine runs = 6;
-    // The workers whose orchestrator it is, in the order they were opened.
-    repeated string children = 40;
-  }
+// What `worker show` prints of one worker.
+message Shown {
+  WorkerRow row = 1;
+  string folder = 2;
+  string branch = 3;
+  string program = 4;
+  string model = 5;
+  // Newest first.
+  repeated RunLine runs = 6;
+  // The workers whose orchestrator it is, in the order they were opened.
+  repeated string children = 40;
 }
 
 message TranscriptRequest { string worker = 1; }

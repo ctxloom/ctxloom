@@ -43,18 +43,9 @@ macro_rules! desk {
 }
 
 desk! {
-    open_worker(OpenWorkerRequest) -> OpenWorkerAnswer;
-    resume_worker(ResumeWorkerRequest) -> ResumeWorkerAnswer;
-    send_to_worker(SendRequest) -> SendAnswer;
-    stop_worker(StopWorkerRequest) -> StopWorkerAnswer;
-    clear_worker(ClearWorkerRequest) -> ClearWorkerAnswer;
     retitle_worker(RetitleWorkerRequest) -> RetitleWorkerAnswer;
-    close_worker(CloseWorkerRequest) -> CloseWorkerAnswer;
-    list_workers(ListWorkersRequest) -> ListWorkersAnswer;
-    show_worker(ShowWorkerRequest) -> ShowWorkerAnswer;
     transcript(TranscriptRequest) -> TranscriptAnswer;
     watch_worker(WatchRequest) -> WatchAnswer;
-    wait_stopped(WaitStoppedRequest) -> WaitStoppedAnswer;
     list_inbox(ListInboxRequest) -> ListInboxAnswer;
     show_entry(ShowEntryRequest) -> ShowEntryAnswer;
     answer_entry(AnswerEntryRequest) -> EntryAnswer;
@@ -563,11 +554,6 @@ impl GrpcDesk {
                 Ok(Err(status)) => match status.code() {
                     Code::Unauthenticated | Code::PermissionDenied => {
                         return Err(CliError::KeyRefused)
-                    }
-                    Code::FailedPrecondition => {
-                        return Err(CliError::NoBus {
-                            ext_err_txt: status.message().to_owned(),
-                        })
                     }
                     Code::Unavailable
                     | Code::DeadlineExceeded

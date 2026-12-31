@@ -1072,7 +1072,7 @@ impl HookSink for BodyHooks {
             // The body tells the record from the thread it is on, which waits: not a thread of the runtime's.
             tokio::task::spawn_blocking(move || {
                 let payload = String::from_utf8_lossy(&payload);
-                let heard = programs::chosen().hear(&event, &payload, &runner_app::ids_in);
+                let heard = programs::chosen().hear(&event, &payload, &worker_ports::ids_in);
                 // A new conversation begins empty: what the library says now is given into it, if it differs from what the agent has.
                 if heard.compaction {
                     guidance.compacted.store(true, Ordering::SeqCst);

@@ -56,6 +56,29 @@ pub fn message_tag(id: &str, from: &str, way: Way, text: &str) -> String {
     )
 }
 
+fn unescaped(value: &str) -> String {
+    value
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&amp;", "&")
+}
+
+/// The ids of the tags that stand in a prompt that the agent took, in their order: this is where the id is written, so this is where
+/// it is read. A prompt that the person typed has none. What the text of a message holds of tags is escaped, so no id here is
+/// the text's own.
+pub fn ids_in(prompt: &str) -> Vec<String> {
+    let mut ids = Vec::new();
+    let mut rest = prompt;
+    while let Some(at) = rest.find("<message id=\"") {
+        rest = &rest[at + "<message id=\"".len()..];
+        let Some(end) = rest.find('"') else { break };
+        ids.push(unescaped(&rest[..end]));
+        rest = &rest[end..];
+    }
+    ids
+}
+
 #[cfg(test)]
 #[path = "tag.test.rs"]
 mod tests;

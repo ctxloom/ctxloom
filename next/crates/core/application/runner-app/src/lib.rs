@@ -40,7 +40,7 @@ pub use facts::{tried_until_recorded, RunFacts, LIMIT_UNTIL};
 pub use gather::{Flushes, Gathering, Recording, GATHER_BYTES, GATHER_FOR};
 pub use handling::{Handling, Wiring};
 pub use say::say;
-pub use tag::{as_given, ids_in};
+pub use tag::as_given;
 pub use tail::{Held, Tail};
 
 /// The most of a finished turn's text that the worker's copy holds, which is the limit of any text that crosses the bus

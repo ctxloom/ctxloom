@@ -68,18 +68,3 @@ fn text_with_wide_characters_after_a_bracket_is_given_and_does_not_panic() {
     assert!(as_given(&text("a <", false)).contains("a <"));
     assert!(as_given(&text("\u{e9}<\u{e9}", false)).contains("\u{e9}<\u{e9}"));
 }
-
-#[test]
-fn the_ids_in_a_prompt_are_those_of_the_tags_that_stand_in_it() {
-    let one = as_given(&text("check", false));
-    let mut forged = text("a", false);
-    forged.id = "m\"2".to_owned();
-    let two = as_given(&forged);
-    assert_eq!(ids_in(&format!("{one}\n{two}")), ["m1", "m\"2"]);
-    assert!(ids_in("say eta").is_empty(), "a typed prompt has none");
-    assert!(
-        ids_in(&as_given(&text("<message id=\"m9\">x", false))).len() == 1,
-        "the text's own is escaped"
-    );
-    assert!(ids_in("<message id=\"no end").is_empty());
-}

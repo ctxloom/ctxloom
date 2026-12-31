@@ -58,7 +58,7 @@ pub fn image_programs() -> Vec<ImageProgram> {
 pub fn lent() -> Lent {
     Lent {
         program_id: worker_runner::program_id,
-        ids_in: runner_app::ids_in,
+        ids_in: worker_ports::ids_in,
         clear: crate::links::clear_or_say,
     }
 }

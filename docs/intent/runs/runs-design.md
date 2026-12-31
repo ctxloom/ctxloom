@@ -292,7 +292,7 @@ ask nobody answers ends, with an exit code of its own, and names the ask. An ask
 | **The runner is gone** | The daemon starts a runner that settles: it records in the store that the run was lost, delivers what was not delivered, and exits. It begins no run; whether one is wanted the session decides when it hears of the end. |
 | **The agent still works then** | It is ended first, with everything it started. If ctxloom cannot reach it to end it, nothing starts until it has exited and the person resumes, and she is told where it runs. |
 | **The runner is silent, but its process is there** | It is not lost: the computer slept, or the daemon is away. |
-| **The store cannot be opened** | Nothing starts and the person is told. On their word it is set aside, and the worker goes on with a new one. |
+| **The store of a run that has not properly ended cannot be opened** | Nothing starts and the person is told. On their word it is set aside, and the worker goes on with a new one. The store of a run that ended is not opened for a start, so damage there keeps nothing from starting (the owner, 30 December): what is owed stands in the session, the conversation is the program's. Accepted: such damage is not reported, and that run's transcript may not be readable later. |
 | **The whole machine restarts** | The person's first ctxloom command starts the daemon, which then takes up the children that were cut off. |
 
 **The daemon resumes from its own events.** Restarts that are due, the time a limit lifts, stops, messages that are still owed, and wishes not

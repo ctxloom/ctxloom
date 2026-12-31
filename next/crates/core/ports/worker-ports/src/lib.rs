@@ -11,6 +11,7 @@ mod ids;
 mod lock;
 mod mode;
 mod model;
+pub mod outside;
 mod person;
 mod record;
 mod records;

@@ -9,8 +9,11 @@ publish.workspace = true
 
 [dependencies]
 coded-diagnostic.workspace = true
+engine-ports.workspace = true
 futures.workspace = true
+loadout.workspace = true
 runner-wire.workspace = true
+tree-ports.workspace = true
 worker-rules.workspace = true
 
 [features]

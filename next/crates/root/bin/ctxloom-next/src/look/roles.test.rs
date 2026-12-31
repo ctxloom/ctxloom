@@ -3,12 +3,12 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use daemon_app::ports::Config;
 use file_system::{Fs, Perms};
 use process_env::EnvSnapshot;
 use serde_json::Value;
 use test_dir::TestDir;
 use worker_host::Places;
+use worker_ports::outside::Config;
 
 use super::super::{Ctx, Looked};
 use super::*;

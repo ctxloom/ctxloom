@@ -75,7 +75,7 @@ fn admit(
     folder: &Path,
     role: &str,
     trusted: &[TrustedProject],
-) -> Box<daemon_app::ports::Admitted> {
+) -> Box<worker_ports::outside::Admitted> {
     match libraries.admit(
         role,
         folder,
@@ -867,7 +867,7 @@ fn admit_working(
     dir: &Path,
     working: &Path,
     yes: &[TrustedProject],
-) -> Box<daemon_app::ports::Admitted> {
+) -> Box<worker_ports::outside::Admitted> {
     let _ = dir;
     match l.admit(
         "scribe",

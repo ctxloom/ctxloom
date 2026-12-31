@@ -6,10 +6,10 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::{Clock, Ending, Moments, Refusal, Role, RunId, RunnerLock, Setting, WorkerName};
 use engine_ports::RunningAgents;
 use futures::future::BoxFuture;
 use tree_ports::WorkerTrees;
-use worker_ports::{Clock, Ending, Moments, Refusal, Role, RunId, RunnerLock, Setting, WorkerName};
 
 /// A runner that was started, as far as the daemon can tell: the moment it exits (its process is the daemon's child until then).
 pub type Exited = BoxFuture<'static, ()>;
@@ -157,7 +157,7 @@ pub trait Config: Send + Sync {
             .ok()
             .and_then(|all| {
                 all.into_iter().find_map(|s| match s.value {
-                    worker_ports::SettingValue::Text(model) if s.name == TITLE_MODEL => Some(model),
+                    crate::SettingValue::Text(model) if s.name == TITLE_MODEL => Some(model),
                     _ => None,
                 })
             })
@@ -207,7 +207,7 @@ pub struct Outside {
     pub locks: Arc<dyn RunnerLock>,
     pub runners: Arc<dyn Runners>,
     /// The runners' door: a key for each run that lives, made when the run is wished and ended with it.
-    pub door: Arc<dyn worker_ports::RunDoor>,
+    pub door: Arc<dyn crate::RunDoor>,
     pub trees: Arc<dyn WorkerTrees + Send + Sync>,
     pub config: Arc<dyn Config>,
     pub layout: Arc<dyn Layout>,
@@ -216,7 +216,7 @@ pub struct Outside {
     pub log: Arc<dyn Log>,
     pub names: Arc<dyn WorkerNames>,
     /// The kept records of the runs, read when a run's runner is gone.
-    pub records: Arc<dyn worker_ports::RunRecords>,
+    pub records: Arc<dyn crate::RunRecords>,
     /// What ctxloom asks a model for itself (a title): one question, one answer, no tools.
-    pub model: Arc<dyn worker_ports::Model>,
+    pub model: Arc<dyn crate::Model>,
 }

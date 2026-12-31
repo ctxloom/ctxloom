@@ -8,7 +8,7 @@ use worker_ports::Refusal;
 
 use crate::core::Core;
 use crate::facts::WorkerFacts;
-use crate::ports::Admitted;
+use worker_ports::outside::Admitted;
 
 /// How often a role is asked for when its library cannot be read, and how long the daemon waits between two tries (ctxloom's clock): a
 /// file that is half written is whole a moment later, so a start is not refused for ever for it.

@@ -749,7 +749,7 @@ fn bringing(dir: &Path) -> PathBuf {
     folder
 }
 
-fn states(got: &daemon_app::ports::Admitted) -> Vec<(String, String, String)> {
+fn states(got: &worker_ports::outside::Admitted) -> Vec<(String, String, String)> {
     got.items
         .iter()
         .filter(|i| i.kind != loadout::Kind::Fragment)

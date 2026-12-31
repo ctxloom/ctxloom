@@ -177,7 +177,7 @@ pub struct NewCore {
     claims: crate::lock_watch::Claims,
     making: Arc<dyn Making>,
     clock: Arc<dyn worker_ports::Clock>,
-    names: Arc<dyn daemon_app::ports::WorkerNames>,
+    names: Arc<dyn worker_ports::outside::WorkerNames>,
     runners: Arc<dyn Runners>,
     fs: Arc<dyn Fs>,
     moments: Arc<dyn worker_ports::Moments>,
@@ -361,7 +361,7 @@ impl NewCore {
             claims,
             making: settings.making,
             clock: settings.clock,
-            names: Arc::new(daemon_app::ports::OwnNames),
+            names: Arc::new(worker_ports::outside::OwnNames),
             runners,
             fs: settings.fs,
             moments: settings.moments,
@@ -370,7 +370,7 @@ impl NewCore {
 
     /// The names of the workers that the person opens come from `names`: the daemon's own harp names unless a test home gives them.
     #[must_use]
-    pub fn naming(mut self, names: Arc<dyn daemon_app::ports::WorkerNames>) -> NewCore {
+    pub fn naming(mut self, names: Arc<dyn worker_ports::outside::WorkerNames>) -> NewCore {
         self.names = names;
         self
     }

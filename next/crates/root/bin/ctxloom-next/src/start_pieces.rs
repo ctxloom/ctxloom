@@ -6,12 +6,12 @@
 //! A hook's command can hold a secret, and it stands here as the author wrote it (the page's "whole"): what is said of an item names it
 //! and shows none of its content.
 
-use daemon_app::ports::{Whole, WholeFile};
 use engine_ports::AuthoredHook;
 use loadout::Kind;
 use serde_json::{json, Value};
 use surface_ports::{Command, Hook, Skill, SkillFile};
 use words_v2::domain::{File, Piece};
+use worker_ports::outside::{Whole, WholeFile};
 
 use crate::gives;
 

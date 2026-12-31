@@ -6,13 +6,15 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use coded_diagnostic::Diagnostic;
-use daemon_app::ports::{Admitted, Config, CouldNotStart, Exited, Layout, Outside, Runners, Times};
 use file_system::Fs;
 use process_env::EnvSnapshot;
 use scope_systemd::settings::Settings as ScopeSettings;
 use tree_ports::WorkerTrees;
 use worker_config::{read_settings, ConfigError};
 use worker_host::{FileLocks, HostEnding, Places, RunnerSpawner};
+use worker_ports::outside::{
+    Admitted, Config, CouldNotStart, Exited, Layout, Outside, Runners, Times,
+};
 use worker_ports::{Refusal, RunId, Setting, WorkerName};
 
 use crate::companions::Asked;
@@ -316,7 +318,7 @@ pub fn copy_of(env: &EnvSnapshot) -> EnvSnapshot {
 /// the contents of a message.
 pub struct StderrLog;
 
-impl daemon_app::ports::Log for StderrLog {
+impl worker_ports::outside::Log for StderrLog {
     fn line(&self, text: &str) {
         eprintln!("daemon: {text}");
     }

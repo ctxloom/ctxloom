@@ -345,7 +345,7 @@ async fn start_new_core(
     fs: &Arc<dyn Fs>,
     places: &Places,
     env: &EnvSnapshot,
-    outside: &daemon_app::ports::Outside,
+    outside: &worker_ports::outside::Outside,
     sessions: &SessionSwitch,
 ) -> Result<(), Failure> {
     let entropy = os_entropy(Arc::clone(fs));

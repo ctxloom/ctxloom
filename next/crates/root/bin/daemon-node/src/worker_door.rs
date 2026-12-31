@@ -9,7 +9,6 @@ use angzarr_embedded::markup::AggregateRoot as _;
 use angzarr_embedded::v1::Uuid;
 use angzarr_embedded::Payload as _;
 use angzarr_embedded::{Answer, Timestamp};
-use daemon_app::ports::WorkerNames;
 use futures::future::BoxFuture;
 use harp_core::{name_for, HashSize, NameOptions};
 use runner_door::RunDoorKeys;
@@ -18,6 +17,7 @@ use session::domain::SessionEvent;
 use session_app::{Making, Refused};
 use session_views::Views;
 use words_v2::domain::{Kind, Message, Urgency};
+use worker_ports::outside::WorkerNames;
 use worker_ports::{
     CallId, RunPlace, WorkerCall, WorkerDone, WorkerFailure, WorkerKeeper, WorkerRefusal,
 };

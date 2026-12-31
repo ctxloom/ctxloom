@@ -37,13 +37,13 @@ use daemon_app::answerer::Answerer;
 use daemon_app::core::Core;
 use daemon_app::default_watch_runner::watch;
 use daemon_app::keeper::Keeper;
-use daemon_app::ports::Outside;
 use daemon_app::recover::recover;
 use daemon_app::shop::{Handle, Shop, LIMIT};
 use daemon_app::work::Work;
 use daemon_app::{components, register_all};
 use futures::StreamExt as _;
 use tokio::task::JoinHandle;
+use worker_ports::outside::Outside;
 use worker_ports::{At, Clock};
 
 pub type Failure = Box<dyn std::error::Error + Send + Sync>;

@@ -27,7 +27,6 @@ use angzarr_embedded::v1::{Cover, Uuid};
 use angzarr_embedded::{Payload as _, Registry, Remote};
 use angzarr_embedded_host::{App, TokioSpawn, TokioTime};
 use angzarr_store_sqlite::{connect, SqliteStore};
-use daemon_app::ports::{Admitted, Config, CouldNotStart, Exited, Layout, Outside, Runners, Times};
 use daemon_node::{Daemon, Settings};
 use engine_ports::{CannotTell, Leftover, RunningAgents};
 use file_system::{Fs, Os};
@@ -42,6 +41,9 @@ use tree_ports::{
 };
 use worker::domain::{WorkerClient, WorkerEvent};
 use worker_host::{FileLocks, Places};
+use worker_ports::outside::{
+    Admitted, Config, CouldNotStart, Exited, Layout, Outside, Runners, Times,
+};
 use worker_ports::{
     CannotEnd, CannotIdentify, Ended, Ending, Held, Process, Refusal, Role, RunnerLock, Setting,
     WorkerName,
@@ -56,7 +58,7 @@ pub const STOP_WAIT: Duration = Duration::from_secs(10);
 /// Names in a given order, passing over those in use.
 pub struct ScriptedNames(pub Vec<&'static str>);
 
-impl daemon_app::ports::WorkerNames for ScriptedNames {
+impl worker_ports::outside::WorkerNames for ScriptedNames {
     fn make(&self, _: &[u8], taken: &dyn Fn(&str) -> bool) -> Option<String> {
         self.0.iter().find(|n| !taken(n)).map(|n| (*n).to_owned())
     }
@@ -585,7 +587,7 @@ impl Ending for FakeEnding {
 #[derive(Default)]
 pub struct FakeLog(pub Mutex<Vec<String>>, pub tokio::sync::Notify);
 
-impl daemon_app::ports::Log for FakeLog {
+impl worker_ports::outside::Log for FakeLog {
     fn line(&self, text: &str) {
         self.0
             .lock()
@@ -787,7 +789,7 @@ pub struct World {
     pub running: Arc<FakeRunning>,
     pub log: Arc<FakeLog>,
     pub model: Arc<FakeModel>,
-    pub names: Arc<dyn daemon_app::ports::WorkerNames>,
+    pub names: Arc<dyn worker_ports::outside::WorkerNames>,
     pub records: Arc<FakeRecords>,
     pub places: Places,
     /// The keys of the daemon that started last: what a test speaks as is given a key there when its run has ended, as a test of a
@@ -843,7 +845,7 @@ impl World {
             running: Arc::default(),
             log: Arc::default(),
             model: Arc::default(),
-            names: Arc::new(daemon_app::ports::OwnNames),
+            names: Arc::new(worker_ports::outside::OwnNames),
             records: Arc::default(),
             places,
             door: Mutex::new(None),

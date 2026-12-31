@@ -14,8 +14,8 @@ use worker_ports::{At, WorkerName};
 use worker_rules::run_root;
 
 use crate::facts::WorkerFacts;
-use crate::ports::Outside;
 use crate::shop::{cover, events, Handle, Unreadable, LIMIT};
+use worker_ports::outside::Outside;
 
 /// How long a fact that could not be told waits before it is told again, by ctxloom's clock.
 const RETRY: Duration = Duration::from_secs(1);

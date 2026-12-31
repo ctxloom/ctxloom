@@ -324,7 +324,7 @@ impl Keeper {
         if title.trim().is_empty() && self.core.work.outside.config.title_model().is_empty() {
             return Err(PersonFailure::NotBuilt(DoorError::new(format!(
                 "no title is made without a model: the setting `{}` names none. Name one, or give the title as text",
-                crate::ports::TITLE_MODEL
+                worker_ports::outside::TITLE_MODEL
             ))));
         }
         let answer = WorkerClient::new(shop)
@@ -986,7 +986,7 @@ pub const STOP_LISTED: worker_ports::Moment = worker_ports::Moment::new("daemon-
 const MOST_PASSES: usize = 8;
 
 fn loadout_of(
-    admitted: &crate::ports::Admitted,
+    admitted: &worker_ports::outside::Admitted,
     facts: &crate::facts::WorkerFacts,
 ) -> words::domain::Loadout {
     crate::core::loadout_of(

@@ -10,13 +10,13 @@ use client_args::{Flags, RunRequest};
 use config_files::{find_app_dir, ConfigFilesFs, Surroundings};
 use content_fs::ContentFs;
 use ctxloom_ports::ConfigFiles;
-use daemon_app::ports::Admitted;
 use engine_ports::{Declared, GuardVerdict, ProjectSwitch};
 use file_system::Fs;
 use library::config::engines::DEFAULT_ENV;
 use library::config::evaluated::LAYER_DEFAULT;
 use library_application::{AgentRow, DryRun, Library, Materials};
 use worker_config::{TrustedProject, GUARDS_ALLOW_LOST_FOR};
+use worker_ports::outside::Admitted;
 use worker_ports::{Mode, Place, Refusal, Role, GUARD_LOST};
 
 use crate::companions::{Asked, By, Registered};
@@ -155,7 +155,7 @@ pub(crate) struct RunGives {
     pub fragments: Vec<String>,
     pub items: Vec<loadout::Item>,
     /// The commands, skills and hooks that are given, whole, the companions' among them: what a start carries.
-    pub whole: Vec<daemon_app::ports::Whole>,
+    pub whole: Vec<worker_ports::outside::Whole>,
     /// The tools that the profiles, the companions' among them, deny the agent.
     pub denied: Vec<String>,
 }

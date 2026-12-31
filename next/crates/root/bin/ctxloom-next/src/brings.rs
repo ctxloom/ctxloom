@@ -273,7 +273,10 @@ pub(crate) fn brings_of(
 
 /// What the given commands, skills and hooks of `loadout` are, whole: for each, the content that its id was made of, as a start carries
 /// it. An item that the library no longer has is left out, and so not given.
-pub(crate) fn wholes_of(materials: &Materials, loadout: &Loadout) -> Vec<daemon_app::ports::Whole> {
+pub(crate) fn wholes_of(
+    materials: &Materials,
+    loadout: &Loadout,
+) -> Vec<worker_ports::outside::Whole> {
     use crate::start_pieces::{command_whole, hook_whole, skill_whole};
     let catalog = &materials.catalog;
     let mut wholes = Vec::new();

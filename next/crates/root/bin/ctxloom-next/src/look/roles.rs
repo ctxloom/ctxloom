@@ -6,10 +6,10 @@
 use std::path::PathBuf;
 
 use content_fs::ContentFs;
-use daemon_app::ports::{Admitted, Config};
 use loadout::Item;
 use serde_json::{json, Value};
 use worker_cli::plain;
+use worker_ports::outside::{Admitted, Config};
 use worker_ports::{Place, Refusal};
 
 use super::index::{dirs_of, Index};

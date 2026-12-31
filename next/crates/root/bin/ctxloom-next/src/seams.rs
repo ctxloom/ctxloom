@@ -29,7 +29,7 @@ impl worker_cli::Zone for SystemZone {
 struct TestHomeNames(worker_test_support::TestNames);
 
 #[cfg(feature = "test-support")]
-impl daemon_app::ports::WorkerNames for TestHomeNames {
+impl worker_ports::outside::WorkerNames for TestHomeNames {
     fn make(&self, _: &[u8], taken: &dyn Fn(&str) -> bool) -> Option<String> {
         self.0.next(taken)
     }
@@ -133,12 +133,12 @@ impl Seams {
     }
 
     /// Where the daemon's workers get their names: its own, unless a test home gives them.
-    pub fn names(&self) -> Arc<dyn daemon_app::ports::WorkerNames> {
+    pub fn names(&self) -> Arc<dyn worker_ports::outside::WorkerNames> {
         #[cfg(feature = "test-support")]
         if let Some(names) = &self.test_names {
             return Arc::new(TestHomeNames(names.clone()));
         }
-        Arc::new(daemon_app::ports::OwnNames)
+        Arc::new(worker_ports::outside::OwnNames)
     }
 
     /// The seams of the program started in `env`.

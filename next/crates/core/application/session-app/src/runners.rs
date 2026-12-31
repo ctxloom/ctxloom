@@ -23,9 +23,11 @@ pub trait Runners: Send + Sync {
     /// `exited` is called once when that process has exited, however it went.
     fn start(&self, start: &RunnerStart, exited: Box<dyn FnOnce() + Send>) -> Result<(), String>;
     /// Ends the runner that holds the lock of `session`, and the process that was started for `run` if it has not exited, with all they
-    /// started, by what stands in the lock and by what was started. Ending twice does nothing. Says whether a runner of `run` ever held the
-    /// lock or made a store: only a run for which none did can be said never to have come.
-    fn end(&self, session: &str, run: &str) -> bool;
+    /// started, by what stands in the lock and by what was started, and returns when they are gone: the run is over only then, so that a
+    /// daemon killed meanwhile has the wish to end given again, and an end that fails is tried again. Ending twice does nothing. Says
+    /// whether a runner of `run` ever held the lock or made a store: only a run for which none did can be said never to have come. `Err`
+    /// says why a process is still there.
+    fn end(&self, session: &str, run: &str) -> Result<bool, String>;
     /// Whether nobody holds the lock of `session`'s runner now. `false` also where this host cannot tell.
     fn lock_is_free(&self, _session: &str) -> bool {
         false
@@ -58,7 +60,7 @@ impl Runners for NoRunners {
         Ok(())
     }
 
-    fn end(&self, _: &str, _: &str) -> bool {
-        false
+    fn end(&self, _: &str, _: &str) -> Result<bool, String> {
+        Ok(false)
     }
 }

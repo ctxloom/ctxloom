@@ -53,7 +53,7 @@ impl RunKeys {
         self.1.start(start, exited)
     }
 
-    pub(crate) fn end(&self, session: &str, run: &str) -> bool {
+    pub(crate) fn end(&self, session: &str, run: &str) -> Result<bool, String> {
         self.1.end(session, run)
     }
 

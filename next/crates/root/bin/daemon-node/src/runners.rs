@@ -118,9 +118,9 @@ impl Runners for HostRunners {
     }
 
     /// By what the holder of the lock wrote of itself (believed only with the lock held and in the boot it was written in, and only for
-    /// the process that has that number and start time), and by what was started for the run. It begins and returns: ending takes the
+    /// the process that has that number and start time), and by what was started for the run. It returns when they are gone, which takes the
     /// time that a process is given to go.
-    fn end(&self, session: &str, run: &str) -> bool {
+    fn end(&self, session: &str, run: &str) -> Result<bool, String> {
         let worker = held::place_of(session);
         let holder = held::holder(&*self.fs, &self.places, &worker);
         let made_a_store = self
@@ -145,16 +145,18 @@ impl Runners for HostRunners {
                 who.push(started.clone());
             }
         }
-        let (fs, run) = (Arc::clone(&self.fs), run.to_owned());
-        // A thread of its own: a process is given its time to go, and nothing behind this waits for it.
-        std::thread::spawn(move || {
-            for process in who {
-                if let Err(e) = HostEnding::new(Arc::clone(&fs)).end(&process, GRACE) {
-                    eprintln!("runner-processes: the runner of {run} could not be ended: {e}");
-                }
+        // Each process is given its time to go, and the answer comes when they are gone: the caller is a thread meant for it.
+        let mut failed = Vec::new();
+        for process in who {
+            if let Err(e) = HostEnding::new(Arc::clone(&self.fs)).end(&process, GRACE) {
+                failed.push(e.to_string());
             }
-        });
-        came
+        }
+        if failed.is_empty() {
+            Ok(came)
+        } else {
+            Err(failed.join("; "))
+        }
     }
 
     fn lock_is_free(&self, session: &str) -> bool {

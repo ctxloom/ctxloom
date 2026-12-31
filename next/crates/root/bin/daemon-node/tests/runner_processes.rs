@@ -59,6 +59,9 @@ impl Making for Fake {
     }
 }
 
+/// A hold that a test opens: whether it is open, and who waits for it.
+type Held = Arc<(Mutex<bool>, std::sync::Condvar)>;
+
 /// What the host was asked, in order: `start session run directory settles` and `end session run`.
 #[derive(Default)]
 struct Asked {
@@ -67,6 +70,10 @@ struct Asked {
     told: tokio::sync::Notify,
     /// What the host says of a run that is ended: whether a runner of it ever came.
     came: std::sync::atomic::AtomicBool,
+    /// How many of the next endings fail, as one that does not go does.
+    end_fails: std::sync::atomic::AtomicUsize,
+    /// While it is closed an ending does not return: the process is not gone.
+    end_held: Mutex<Option<Held>>,
 }
 
 impl Asked {
@@ -112,13 +119,31 @@ impl Runners for Asked {
         }
     }
 
-    fn end(&self, session: &str, run: &str) -> bool {
+    fn end(&self, session: &str, run: &str) -> Result<bool, String> {
         self.calls
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .push(format!("end {session} {run}"));
         self.told.notify_waiters();
-        self.came.load(std::sync::atomic::Ordering::SeqCst)
+        let held = self
+            .end_held
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        if let Some(held) = held {
+            let (open, wake) = &*held;
+            let mut open_now = open.lock().unwrap_or_else(PoisonError::into_inner);
+            while !*open_now {
+                open_now = wake.wait(open_now).unwrap_or_else(PoisonError::into_inner);
+            }
+        }
+        let fails = self.end_fails.load(std::sync::atomic::Ordering::SeqCst);
+        if fails > 0 {
+            self.end_fails
+                .store(fails - 1, std::sync::atomic::Ordering::SeqCst);
+            return Err("still running after it was killed".to_owned());
+        }
+        Ok(self.came.load(std::sync::atomic::Ordering::SeqCst))
     }
 }
 
@@ -140,8 +165,21 @@ fn fs() -> Arc<dyn file_system::Fs> {
 }
 
 async fn core(dir: &TestDir, host: Arc<Asked>) -> NewCore {
+    core_on(
+        dir,
+        host,
+        &worker_test_support::SharedClock::open(dir.path()).expect("a clock"),
+    )
+    .await
+}
+
+async fn core_on(
+    dir: &TestDir,
+    host: Arc<Asked>,
+    clock: &worker_test_support::SharedClock,
+) -> NewCore {
     let next = std::sync::atomic::AtomicU8::new(1);
-    let clock = worker_test_support::SharedClock::open(dir.path()).expect("a clock");
+    let clock = clock.clone();
     clock
         .set(worker_ports::At::from_unix(
             std::time::SystemTime::now()
@@ -450,4 +488,105 @@ async fn a_start_that_did_not_come_in_time_is_never_come_only_if_no_runner_ever_
     assert!(never.contains("RecordRunEnded"), "{never}");
     assert!(came.contains("RecordRunnerGone"), "{came}");
     core.shutdown(Duration::ZERO).await;
+}
+
+/// The reactor that ends runners, over `host`.
+fn ending_reactor(
+    host: &Arc<Asked>,
+) -> session_app::default_runner_processes::DefaultRunnerProcesses {
+    session_app::default_runner_processes::DefaultRunnerProcesses {
+        keys: Some(session_app::RunKeys::new(
+            Arc::new(NoKeys),
+            Arc::clone(host) as Arc<dyn Runners>,
+        )),
+    }
+}
+
+/// A runner that is not gone after the end is a failure that may pass: angzarr tries the event again, and the run is not told over until
+/// the process is gone. The second try finds it gone, and the run is then said to be over once.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_ending_that_fails_is_a_failure_that_is_tried_again_and_the_run_is_told_over_when_it_has_gone(
+) {
+    use session_app::domain::{PolicyContext, ReactorContext, RunnerProcesses as _};
+    let host = Arc::new(Asked::default());
+    host.end_fails.store(1, std::sync::atomic::Ordering::SeqCst);
+    let reactor = ending_reactor(&host);
+    let wanted = session::domain::RunnerEndWanted {
+        run: "brisk-copper-moth.1.1".to_owned(),
+        why: session::domain::RunnerEndWhy::DidNotStop,
+    };
+    let context = || {
+        ReactorContext::new(
+            PolicyContext::of(
+                EventRef {
+                    stream: Some(Cover::default()),
+                    sequence: Some(angzarr_embedded::v1::Sequence { sequence: 1 }),
+                },
+                EventMeta::default(),
+            ),
+            Uuid::default(),
+        )
+    };
+    let first = reactor.runner_end_wanted(&wanted, &context()).await;
+    let Err(failed) = first else {
+        panic!("the run is not over while its runner is not gone");
+    };
+    assert!(
+        format!("{failed:?}").contains("Unavailable"),
+        "a failure that may pass: {failed:?}"
+    );
+    let second = sent_for(&reactor, &wanted).await;
+    assert!(second.contains("RecordRunnerGone"), "{second}");
+    assert_eq!(host.calls().len(), 2, "{:?}", host.calls());
+}
+
+/// The daemon is killed while the end of a runner is made: nothing says the run is over. The next daemon is given the wish again, ends
+/// the runner, and the run is over.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_runner_that_is_being_ended_when_the_daemon_is_killed_is_ended_by_the_next_daemon_and_its_run_is_over(
+) {
+    let dir = TestDir::new("runner-processes-killed-ending");
+    let clock = worker_test_support::SharedClock::open(dir.path()).expect("a clock");
+    let before = Arc::new(Asked::default());
+    let held = Arc::new((Mutex::new(false), std::sync::Condvar::new()));
+    *before.end_held.lock().expect("held") = Some(Arc::clone(&held));
+    let first = core_on(&dir, Arc::clone(&before), &clock).await;
+    child_of_an_orchestrator(&first, "brisk-copper-moth").await;
+    asked(&before, 1).await;
+    // The time of the start is over and no runner came: the end is wanted, and the host is in it.
+    let moved = clock.clone();
+    tokio::task::spawn_blocking(move || {
+        moved.wait_for_sleepers(1).expect("the alarm clock waits");
+        moved
+            .advance(Duration::from_secs(130))
+            .expect("the clock moves");
+    })
+    .await
+    .expect("moved");
+    asked(&before, 2).await;
+    let events = session_events(&first, "brisk-copper-moth.1").await;
+    assert!(
+        !events
+            .iter()
+            .any(|e| matches!(e, SessionEvent::RunEnded(_))),
+        "the process is not gone: {events:?}"
+    );
+    first.shutdown(Duration::ZERO).await;
+    let after = Arc::new(Asked::default());
+    let second = core_on(&dir, Arc::clone(&after), &clock).await;
+    asked(&after, 1).await;
+    recorded(&second, "brisk-copper-moth.1", |events| {
+        events
+            .iter()
+            .any(|e| matches!(e, SessionEvent::RunEnded(_)))
+            .then_some(())
+    })
+    .await;
+    assert_eq!(
+        after.calls(),
+        ["end brisk-copper-moth.1 brisk-copper-moth.1.1"]
+    );
+    *held.0.lock().expect("held") = true;
+    held.1.notify_all();
+    second.shutdown(Duration::ZERO).await;
 }

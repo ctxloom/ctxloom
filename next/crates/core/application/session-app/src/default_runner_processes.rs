@@ -47,6 +47,10 @@ pub fn never_came(run: &str, when: angzarr_embedded::Timestamp) -> RecordRunEnde
     }
 }
 
+fn not_ended(what: &'static str) -> Bug {
+    Bug::new(what).retryable(RetryableStatus::Unavailable)
+}
+
 impl DefaultRunnerProcesses {
     fn keys(&self) -> Result<&RunKeys, Bug> {
         self.keys
@@ -224,8 +228,25 @@ impl RunnerProcesses for DefaultRunnerProcesses {
     ) -> Result<Outputs<RunnerProcessesSends>, Bug> {
         // Whatever lives and holds the lock of the run's session is ended, with all it started, and so is the process that was started for
         // the run; a runner that hangs is ended before the next is started.
-        let came = match &self.keys {
-            Some(keys) => keys.end(worker_rules::session_of(&event.run), &event.run),
+        // The run is over only when the process is gone: the act waits for that, on a thread meant for it, and one that is not gone is a
+        // failure that may pass, which angzarr tries again, and gives again when the daemon has been killed meanwhile.
+        let came = match self.keys.clone() {
+            Some(keys) => {
+                let (session, run) = (
+                    worker_rules::session_of(&event.run).to_owned(),
+                    event.run.clone(),
+                );
+                tokio::task::spawn_blocking(move || keys.end(&session, &run))
+                    .await
+                    .map_err(|_| not_ended("session-app-runner-end-did-not-return"))?
+                    .map_err(|why| {
+                        eprintln!(
+                            "runner-processes: the runner of {} is not gone: {why}",
+                            event.run
+                        );
+                        not_ended("session-app-runner-not-gone")
+                    })?
+            }
             None => false,
         };
         let session = SessionRoot::of(ctx.source_root().clone());

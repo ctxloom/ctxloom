@@ -120,8 +120,8 @@ impl session_app::Runners for NoLock {
         Ok(())
     }
 
-    fn end(&self, _: &str, _: &str) -> bool {
-        false
+    fn end(&self, _: &str, _: &str) -> Result<bool, String> {
+        Ok(false)
     }
 
     fn runner_took_lock(&self, _: &str, _: &str) -> bool {
@@ -1463,8 +1463,8 @@ impl session_app::Runners for StaleRecord {
         Ok(())
     }
 
-    fn end(&self, _: &str, _: &str) -> bool {
-        false
+    fn end(&self, _: &str, _: &str) -> Result<bool, String> {
+        Ok(false)
     }
 
     fn lock_is_free(&self, _: &str) -> bool {

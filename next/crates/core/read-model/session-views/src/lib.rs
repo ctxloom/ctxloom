@@ -86,6 +86,15 @@ pub(crate) enum Patch<'a> {
     Accepted,
 }
 
+/// A name of a session (`worker.3`) or a run (`worker.3.2`; empty for a session that has no run) as what it is counted by: what comes
+/// before its last number, and the number.
+fn counted(name: &str) -> (String, u64) {
+    name.rsplit_once('.')
+        .map_or((name.to_owned(), 0), |(before, n)| {
+            (before.to_owned(), n.parse().unwrap_or(0))
+        })
+}
+
 /// One run in the list.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Listed {
@@ -403,7 +412,7 @@ impl Views {
         )
         .fetch_all(&self.pool)
         .await?;
-        Ok(rows
+        let mut listed: Vec<Listed> = rows
             .iter()
             .map(|r| {
                 let (how, detail): (String, String) = (r.get("how"), r.get(4));
@@ -421,7 +430,10 @@ impl Views {
                     detail,
                 }
             })
-            .collect())
+            .collect();
+        // By the numbers of the session and of the run: as text, run 10 would stand before run 2, and the latest run would be a wrong one.
+        listed.sort_by_cached_key(|l| (counted(&l.session), counted(&l.run)));
+        Ok(listed)
     }
 
     /// What was said in the session, run by run and in the order of the events.

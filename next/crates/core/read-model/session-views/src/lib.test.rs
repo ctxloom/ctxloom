@@ -77,3 +77,25 @@ async fn a_worker_is_damaged_through_later_states_until_its_record_is_set_aside(
     views.damaged_is("w", 6, false).await.expect("aside");
     assert!(!views.workers().await.expect("workers")[0].damaged);
 }
+
+/// The list is in the order of the numbers of the session and of the run, not of their text: the latest run of a session is the last,
+/// run 10 after run 9, and session 10 after session 9.
+#[tokio::test]
+async fn runs_are_listed_by_the_numbers_of_the_session_and_the_run() {
+    let views = views().await;
+    for run in ["w.1.10", "w.1.2", "w.1.9", "w.10.1", "w.9.1", "w.2.1"] {
+        let session = run.rsplit_once('.').expect("a run").0;
+        run_row(&views, run, session, "ended").await;
+    }
+    let listed: Vec<String> = views
+        .list()
+        .await
+        .expect("list")
+        .into_iter()
+        .map(|l| l.run)
+        .collect();
+    assert_eq!(
+        listed,
+        ["w.1.2", "w.1.9", "w.1.10", "w.2.1", "w.9.1", "w.10.1"]
+    );
+}

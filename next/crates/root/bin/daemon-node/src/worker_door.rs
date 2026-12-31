@@ -337,6 +337,35 @@ fn is_start(e: &SessionEvent) -> bool {
     matches!(e, SessionEvent::StartWanted(w) if !w.again)
 }
 
+/// Whether the session has recorded the end of a run whose record cannot be read, and the worker does not yet hold it against a resume:
+/// the damage travels from the session to the worker by a policy, a moment after the end is recorded, and a resume that is sent in that
+/// moment is accepted by a worker that does not know. Only the last end counts, and not if a start was wanted after it. A worker that
+/// holds a damaged record already (it will refuse), or has had it set aside, does not wait.
+fn damage_not_yet_on_the_worker(session: &[SessionEvent], worker: &[WorkerEvent]) -> bool {
+    let Some(at) = session
+        .iter()
+        .rposition(|e| matches!(e, SessionEvent::RunEnded(_)))
+    else {
+        return false;
+    };
+    let SessionEvent::RunEnded(ended) = &session[at] else {
+        return false;
+    };
+    if !ended.store_damaged || session[at + 1..].iter().any(is_start) {
+        return false;
+    }
+    // Held now (it refuses by itself), or heard of before and set aside since: nothing to wait for.
+    let held = worker.iter().fold(false, |held, e| match e {
+        WorkerEvent::StoreDamaged(_) => true,
+        WorkerEvent::StoreSetAside(_) => false,
+        _ => held,
+    });
+    let heard = worker
+        .iter()
+        .any(|e| matches!(e, WorkerEvent::StoreDamaged(d) if d.run == ended.run));
+    !(held || heard)
+}
+
 /// Since when a session is as it is: from the start that it last wanted, or, for a session that a typed clear began (it wanted none: its
 /// run goes on in the process that is there), from its opening.
 fn since_of(events: &[(SessionEvent, i64)]) -> i64 {
@@ -916,16 +945,21 @@ impl Keeper {
         .await
     }
 
-    /// The number of the worker's present session: nought when it has none.
-    async fn present_session(&self, worker: &str) -> Result<u32, WorkerFailure> {
-        let events: Vec<WorkerEvent> = self
+    /// What the worker has recorded, in order.
+    async fn worker_events(&self, worker: &str) -> Result<Vec<WorkerEvent>, WorkerFailure> {
+        Ok(self
             .stream(worker, "worker", worker_rules::worker_root(worker), |any| {
                 WorkerEvent::from_any(any).ok()
             })
             .await?
             .into_iter()
             .map(|(e, _)| e)
-            .collect();
+            .collect())
+    }
+
+    /// The number of the worker's present session: nought when it has none.
+    async fn present_session(&self, worker: &str) -> Result<u32, WorkerFailure> {
+        let events = self.worker_events(worker).await?;
         Ok(worker_v2::default_worker::DefaultWorker::folded(events).session())
     }
 
@@ -1014,6 +1048,15 @@ impl Keeper {
             }
             if state.run_is_ending() && !told {
                 note_cleanup(say, &mut notes);
+            }
+            // The run before ended with a record that cannot be read, and the worker has not yet been told: it would accept this resume,
+            // and the session would start beside a run that was never settled. The worker is waited for, and then refuses it.
+            let plain: Vec<SessionEvent> = events.iter().map(|(e, _)| e.clone()).collect();
+            if tokio::time::Instant::now() < patient
+                && damage_not_yet_on_the_worker(&plain, &self.worker_events(worker).await?)
+            {
+                let _ = tokio::time::timeout(Duration::from_millis(200), changed.changed()).await;
+                continue;
             }
             before = events.iter().filter(|(e, _)| is_start(e)).count();
             break;
@@ -2029,6 +2072,87 @@ mod tests {
         assert!(
             judged(vec![awaited, ended(true)]).is_none(),
             "no start follows a run that ended with a damaged record: nothing holds the worker"
+        );
+    }
+
+    #[test]
+    fn a_resume_waits_while_the_damage_that_the_session_has_is_not_yet_on_the_worker() {
+        use session::domain::{Cause, RunEnded, StartWanted};
+        use words_v2::domain::Ending;
+        use words_v2::domain::{Kind, Opening, Setup, StartWhy};
+        use worker_v2::domain::{StoreDamaged, StoreSetAside};
+        let wanted = SessionEvent::StartWanted(StartWanted {
+            again: false,
+            run: "w.1.2".into(),
+            why: StartWhy::Resume,
+            opening: Opening {
+                name: "w.1".into(),
+                worker: "w".into(),
+                kind: Kind::Own,
+                role: "r".into(),
+                orchestrator: String::new(),
+                orchestrator_in_container: false,
+                project: "/p".into(),
+                directory: "/p".into(),
+                own_directory: false,
+                branch: String::new(),
+            },
+            setup: Setup {
+                program: String::new(),
+                model: String::new(),
+                effort: String::new(),
+            },
+            yes: false,
+            may_miss: false,
+            conversation: String::new(),
+            resumes_cut_turn: false,
+            until: Default::default(),
+        });
+        let ended = |run: &str, damaged: bool| {
+            SessionEvent::RunEnded(RunEnded {
+                run: run.into(),
+                how: Ending::RunnerLost,
+                code: 0,
+                signal: 0,
+                cause: Cause::Crash,
+                when: Timestamp::UNIX_EPOCH,
+                turn_cut: false,
+                plans: false,
+                next_try: Timestamp::UNIX_EPOCH,
+                settled: Vec::new(),
+                owed_again: Vec::new(),
+                store_damaged: damaged,
+                unreadable: String::new(),
+                turn_completed: false,
+                problem: String::new(),
+            })
+        };
+        let damaged = |run: &str| {
+            WorkerEvent::StoreDamaged(StoreDamaged {
+                run: run.into(),
+                ..Default::default()
+            })
+        };
+        let aside = WorkerEvent::StoreSetAside(StoreSetAside::default());
+        assert!(
+            damage_not_yet_on_the_worker(&[ended("w.1.1", true)], &[]),
+            "the end is recorded, the worker has not heard: wait"
+        );
+        assert!(
+            !damage_not_yet_on_the_worker(&[ended("w.1.1", false)], &[]),
+            "a plain end has nothing to wait for"
+        );
+        assert!(
+            !damage_not_yet_on_the_worker(&[ended("w.1.1", true)], &[damaged("w.1.1")]),
+            "the worker holds it: it refuses by itself"
+        );
+        assert!(
+            !damage_not_yet_on_the_worker(&[ended("w.1.1", true)], &[damaged("w.1.1"), aside]),
+            "set aside: the worker heard, and the resume goes on"
+        );
+        assert!(
+            !damage_not_yet_on_the_worker(&[ended("w.1.1", true), wanted], &[]),
+            "a start after the end: the run is another"
         );
     }
 

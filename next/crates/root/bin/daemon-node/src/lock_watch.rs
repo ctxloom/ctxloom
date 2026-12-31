@@ -31,21 +31,67 @@ use crate::new_core::Shop;
 pub const START_GRACE: std::time::Duration = std::time::Duration::from_secs(20);
 
 /// The runs whose command has come back to the daemon with its call (the call that stays open for the start): it says by itself when its
-/// command is gone, so the watch does not judge such a start by the grace.
+/// command is gone, so the watch does not judge such a start by the grace. A command that repeats its call has more than one open for a
+/// run, and a call that breaks says something of the run only if it was the last.
 #[derive(Clone, Default)]
 pub(crate) struct Claims {
     runs: Arc<Mutex<HashSet<String>>>,
+    open: Arc<Mutex<std::collections::HashMap<String, usize>>>,
     told: Arc<tokio::sync::Notify>,
 }
 
+/// A call of a command that stays open for `run`, until it is dropped.
+pub(crate) struct OpenCall {
+    claims: Claims,
+    run: String,
+}
+
+impl OpenCall {
+    /// Whether another call for the same run is open beside this one.
+    pub(crate) fn another_is_open(&self) -> bool {
+        self.claims
+            .open
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&self.run)
+            .is_some_and(|count| *count > 1)
+    }
+}
+
+impl Drop for OpenCall {
+    fn drop(&mut self) {
+        let mut open = self
+            .claims
+            .open
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Some(count) = open.get_mut(&self.run) {
+            *count -= 1;
+            if *count == 0 {
+                open.remove(&self.run);
+            }
+        }
+    }
+}
+
 impl Claims {
-    /// The command of `run` has come back.
-    pub(crate) fn claim(&self, run: &str) {
+    /// The command of `run` has come back with a call that it keeps open.
+    pub(crate) fn open_call(&self, run: &str) -> OpenCall {
+        *self
+            .open
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .entry(run.to_owned())
+            .or_default() += 1;
         self.runs
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .insert(run.to_owned());
         self.told.notify_waiters();
+        OpenCall {
+            claims: self.clone(),
+            run: run.to_owned(),
+        }
     }
 
     fn is_claimed(&self, run: &str) -> bool {
@@ -122,7 +168,12 @@ async fn watch(
             () = stopped.fired() => return,
             looks = views.until_looks(|looks| looks.iter().any(fresh)) => match looks {
                 Ok(looks) => looks,
-                Err(_) => return,
+                // The list could not be read: that is said, and the watch goes on, or no loss would ever be found again.
+                Err(e) => {
+                    eprintln!("lock watch: the runs that live could not be read: {e}");
+                    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                    continue;
+                }
             },
         };
         let wanted: Vec<(String, String, bool)> = looks

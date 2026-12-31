@@ -1225,6 +1225,31 @@ fn the_first_resume_after_a_typed_clear_says_what_the_role_brings_differently() 
     );
 }
 
+#[test]
+fn the_first_resume_after_two_typed_clears_says_what_the_role_brings_differently() {
+    let mut world = world();
+    world.role("developer").guidance = vec!["Always say what you ran.".to_owned()];
+    world.d.write_files();
+    let (mut terminal, agent) = running(&mut world);
+    terminal.type_line("/clear").expect("typed");
+    world.wait_event(PLACE, "cleared", 1).expect("cleared");
+    shown_with(&mut world, &["cleared", "  2  "]);
+    terminal.type_line("/clear").expect("typed");
+    world
+        .wait_event(PLACE, "cleared", 2)
+        .expect("cleared again");
+    shown_with(&mut world, &["  3  "]);
+    rest(&mut world, terminal, agent);
+    world.role("developer").guidance = vec!["Always say what you saw.".to_owned()];
+    world.d.write_files();
+    let second = resume_for(&mut world, 2);
+    let screen = second.screen();
+    assert!(
+        screen.contains("the guidance developer changed since the worker was last started"),
+        "after two clears nothing of the role is said: {screen}"
+    );
+}
+
 /// What the list says of the worker: `starting` is a state that nothing alarms, so it must not be one that lasts.
 fn waits_to_rest(world: &mut World) {
     let began = std::time::Instant::now();

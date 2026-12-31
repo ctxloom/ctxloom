@@ -1354,3 +1354,99 @@ async fn a_resume_whose_session_gives_up_for_an_old_agent_is_told_where_it_runs_
     assert_eq!(asked, 1, "it asked the session again");
     core.shutdown(Duration::ZERO).await;
 }
+
+/// A call that breaks while its command lives says nothing of the run when the command has repeated it and that call is open: the
+/// start is the repeat's, and recording it as never come would end what the repeat has.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_call_that_breaks_is_silent_while_a_call_of_the_same_run_is_open() {
+    let dir = TestDir::new("worker-door-broken-call");
+    let core = core_full(&dir, true, None, Arc::new(NoLock)).await;
+    let keeper = core.worker_keeper();
+    let worker = opened(&keeper, &core.views(), &dir).await;
+    let place = keeper
+        .call(CallId::from("the-call"), resume(&worker))
+        .await
+        .expect("started")
+        .run
+        .expect("a run");
+    // Both calls are made (the second is the command's repeat) before the first breaks.
+    let repeat = keeper.keep_start(place.clone(), Box::pin(futures::future::pending()));
+    let broken = keeper.keep_start(place.clone(), Box::pin(futures::future::ready(())));
+    broken.await;
+    assert!(
+        !lost(&core, &place.session).await,
+        "the broken call recorded the start as never come while the repeat was open"
+    );
+    // When the last call breaks, the start is over.
+    drop(repeat);
+    let last = keeper.keep_start(place.clone(), Box::pin(futures::future::ready(())));
+    last.await;
+    assert!(
+        lost(&core, &place.session).await,
+        "the last call said nothing"
+    );
+    core.shutdown(Duration::ZERO).await;
+}
+
+/// A host whose runner record names the run, and whose lock is free: the record of a start that never began (a hook wrote it early),
+/// until the host is told to forget it.
+struct StaleRecord(std::sync::atomic::AtomicBool);
+
+impl session_app::Runners for StaleRecord {
+    fn start(
+        &self,
+        _: &session_app::RunnerStart,
+        _: Box<dyn FnOnce() + Send>,
+    ) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn end(&self, _: &str, _: &str) -> bool {
+        false
+    }
+
+    fn lock_is_free(&self, _: &str) -> bool {
+        true
+    }
+
+    fn runner_took_lock(&self, _: &str, _: &str) -> bool {
+        !self.0.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    fn forget_stale_record(&self, _: &str, _: &str) {
+        self.0.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    fn wait_until_free(&self, _: &str) -> bool {
+        true
+    }
+}
+
+/// A record that says "the runner of this run holds the lock", found when a start of the run is made and answered, was written early and
+/// stayed: it is taken away, and is not a runner that was lost.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_record_of_a_lock_that_is_free_is_not_a_runner_that_was_lost_for_a_start_that_has_not_begun(
+) {
+    let dir = TestDir::new("worker-door-stale-record");
+    let core = core_full(
+        &dir,
+        true,
+        None,
+        Arc::new(StaleRecord(std::sync::atomic::AtomicBool::new(false))),
+    )
+    .await;
+    let keeper = core.worker_keeper();
+    let worker = opened(&keeper, &core.views(), &dir).await;
+    let place = keeper
+        .call(CallId::from("the-call"), resume(&worker))
+        .await
+        .expect("started")
+        .run
+        .expect("a run");
+    tokio::time::sleep(Duration::from_millis(800)).await;
+    assert!(
+        !lost(&core, &place.session).await,
+        "a stale record made a start that has not begun a lost runner"
+    );
+    core.shutdown(Duration::ZERO).await;
+}

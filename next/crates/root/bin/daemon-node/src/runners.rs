@@ -161,6 +161,17 @@ impl Runners for HostRunners {
             .is_some_and(|h| h.run == run)
     }
 
+    fn forget_stale_record(&self, session: &str, run: &str) {
+        let worker = held::place_of(session);
+        let names_run =
+            held::holder(&*self.fs, &self.places, &worker).is_some_and(|h| h.run == run);
+        if names_run && self.lock_is_free(session) {
+            if let Ok(file) = self.places.runner_process(&worker) {
+                let _ = self.fs.remove_file(&file);
+            }
+        }
+    }
+
     /// A lock file that is not there says nothing of a runner: it is not taken for a runner that is gone.
     fn wait_until_free(&self, session: &str) -> bool {
         let worker = held::place_of(session);

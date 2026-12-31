@@ -314,6 +314,21 @@ fn refused_start(worker: &str, refused: &session::domain::StartRefused) -> Worke
     }))
 }
 
+/// Since when a session is as it is: from the start that it last wanted, or, for a session that a typed clear began (it wanted none: its
+/// run goes on in the process that is there), from its opening.
+fn since_of(events: &[(SessionEvent, i64)]) -> i64 {
+    events
+        .iter()
+        .rev()
+        .find(|(e, _)| matches!(e, SessionEvent::StartWanted(_)))
+        .or_else(|| {
+            events
+                .iter()
+                .find(|(e, _)| matches!(e, SessionEvent::SessionOpened(_)))
+        })
+        .map_or(0, |(_, at)| *at)
+}
+
 /// The names of what was recorded, each the name of its event.
 fn recorded(events: &[WorkerEvent]) -> Vec<String> {
     events
@@ -411,12 +426,7 @@ impl Keeper {
             };
             // How long it has been so shows as its age: from the start that the present session last wanted.
             let since = if matches!(state, "starting" | "working" | "idle") {
-                self.session_events(&session)
-                    .await?
-                    .iter()
-                    .rev()
-                    .find(|(e, _)| matches!(e, SessionEvent::StartWanted(_)))
-                    .map_or(0, |(_, at)| *at)
+                since_of(&self.session_events(&session).await?)
             } else {
                 0
             };
@@ -1076,6 +1086,8 @@ impl Keeper {
                 Err(failure) => return Some(Err(failure)),
             }
             notes.extend(made.launch.missing.clone());
+            // Her command has not had the answer yet, so no runner of this run has written of itself: a record that names it is early.
+            self.runners.forget_stale_record(session, &ours.run);
             return Some(Ok(WorkerDone {
                 worker: worker.to_owned(),
                 recorded: std::mem::take(recorded),
@@ -1158,17 +1170,21 @@ impl Keeper {
                 _ => None,
             })
         };
-        match last(events) {
-            Some(found) => Ok(Some(found)),
-            None if n > 1 => {
-                let before = self
-                    .session_events(&worker_ports_session(worker, n - 1))
-                    .await?;
-                let before: Vec<SessionEvent> = before.into_iter().map(|(e, _)| e).collect();
-                Ok(last(&before))
-            }
-            None => Ok(None),
+        if let Some(found) = last(events) {
+            return Ok(Some(found));
         }
+        // A session that a clear began made none: the last of the sessions before it, as far back as there is one (two clears in a row
+        // leave a session between that made none either).
+        for earlier in (1..n).rev() {
+            let before = self
+                .session_events(&worker_ports_session(worker, earlier))
+                .await?;
+            let before: Vec<SessionEvent> = before.into_iter().map(|(e, _)| e).collect();
+            if let Some(found) = last(&before) {
+                return Ok(Some(found));
+            }
+        }
+        Ok(None)
     }
 
     /// Whether the session that the worker has now holds a start that the call with the resume id `first_id` asked for.
@@ -1541,16 +1557,18 @@ fn note_cleanup(say: Option<&Say>, notes: &mut Vec<String>) {
 
 impl WorkerKeeper for Keeper {
     fn keep_start(&self, place: RunPlace, hung_up: BoxFuture<'static, ()>) -> BoxFuture<'_, ()> {
+        // Her command is here: the watch's grace for a start that it found when the daemon began is over. The call is counted when it is
+        // made, so that a repeat of it is known to be open.
+        let open = self.claims.open_call(&place.run);
         Box::pin(async move {
             let mut hung_up = hung_up;
-            // Her command is here: the watch's grace for a start that it found when the daemon began is over.
-            self.claims.claim(&place.run);
             // The lock is looked at as the lock watch looks at it: the file that the runner writes of itself tells that it was taken.
             while !self.runners.runner_took_lock(&place.session, &place.run) {
                 tokio::select! {
                     () = &mut hung_up => {
-                        // A command that took the lock and went after that is a lost runner, found by the lock watch.
-                        if !self.runners.runner_took_lock(&place.session, &place.run) {
+                        // A call that breaks while another of the same run is open (the command repeated it) says nothing: the start is
+                        // the repeat's. A command that took the lock and went after that is a lost runner, found by the lock watch.
+                        if !open.another_is_open() && !self.runners.runner_took_lock(&place.session, &place.run) {
                             let id = format!("{}/never-came", place.run);
                             crate::lock_watch::record_gone(&self.app, &place.session, &place.run, &id).await;
                         }
@@ -1583,6 +1601,61 @@ impl WorkerKeeper for Keeper {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_session_that_a_typed_clear_began_has_its_age_from_its_opening() {
+        use session::domain::{SessionOpened, StartWanted};
+        use words_v2::domain::{Kind, Opening, Setup, StartWhy};
+        let opening = Opening {
+            name: "w.1".into(),
+            worker: "w".into(),
+            kind: Kind::Own,
+            role: "r".into(),
+            orchestrator: String::new(),
+            orchestrator_in_container: false,
+            project: "/p".into(),
+            directory: "/p".into(),
+            own_directory: false,
+            branch: String::new(),
+        };
+        let setup = Setup {
+            program: String::new(),
+            model: String::new(),
+            effort: String::new(),
+        };
+        let opened = (
+            SessionEvent::SessionOpened(SessionOpened {
+                opening: opening.clone(),
+                setup: setup.clone(),
+                yes: false,
+                may_miss: false,
+                sleeps: false,
+                run_goes_on: "w.1.1".into(),
+            }),
+            77,
+        );
+        assert_eq!(since_of(std::slice::from_ref(&opened)), 77);
+        let wanted = (
+            SessionEvent::StartWanted(StartWanted {
+                run: "w.1.2".into(),
+                why: StartWhy::Resume,
+                opening,
+                setup,
+                yes: false,
+                may_miss: false,
+                conversation: String::new(),
+                resumes_cut_turn: false,
+                until: Default::default(),
+            }),
+            90,
+        );
+        assert_eq!(
+            since_of(&[opened, wanted]),
+            90,
+            "the start that it last wanted is the age"
+        );
+        assert_eq!(since_of(&[]), 0);
+    }
 
     #[test]
     fn the_children_that_stay_open_are_named_without_the_space_that_joined_them() {

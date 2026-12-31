@@ -41,8 +41,10 @@ const STOP_WITHIN: Duration = Duration::from_secs(10);
 /// How long the answer to a set-aside waits for the record to be moved, or for the reason that it was not.
 const ASIDE_WITHIN: Duration = Duration::from_secs(20);
 
-/// How long a start waits for a run before it whose runner is gone, before it says that the worker is in use.
-const IN_USE_WITHIN: Duration = Duration::from_secs(20);
+/// How long a start waits for a run before it whose runner is gone, before it says that the worker is in use. A start that was lost
+/// with its daemon is recorded as lost after the grace, and the refusal must come clearly after that record, or the worker is called in
+/// use by nobody: so this is longer than the grace by more than the record takes. A test of `ctxloom-next` holds the relation.
+pub const IN_USE_WITHIN: Duration = Duration::from_secs(30);
 
 /// How long a resume that has caused no start is waited for before the session is asked again. [inferred]
 const ASK_AGAIN: Duration = Duration::from_secs(2);

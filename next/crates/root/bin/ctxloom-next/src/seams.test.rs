@@ -90,3 +90,16 @@ fn the_grace_of_a_found_start_is_longer_than_the_longest_gap_between_two_tries_o
         daemon_node::START_GRACE
     );
 }
+
+/// A start that waits for a run whose runner is gone says "in use" only after the wait, and a start lost with its daemon is recorded as
+/// lost after the grace: the refusal must come clearly after the record, or she is told that nobody uses a worker that nobody uses.
+#[test]
+fn the_wait_before_in_use_is_clearly_longer_than_the_grace_of_a_found_start() {
+    let margin = std::time::Duration::from_secs(5);
+    assert!(
+        daemon_node::IN_USE_WITHIN >= daemon_node::START_GRACE + margin,
+        "the wait {:?} is not clearly longer than the grace {:?}",
+        daemon_node::IN_USE_WITHIN,
+        daemon_node::START_GRACE
+    );
+}

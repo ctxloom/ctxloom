@@ -16,6 +16,7 @@ mod new_core_stop;
 pub mod runners;
 pub mod tree_files;
 mod worker_door;
+pub use worker_door::IN_USE_WITHIN;
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};

@@ -419,6 +419,26 @@ impl NewCore {
         })
     }
 
+    /// The library as it is now: what differs from what the record holds is recorded as somebody else's change. `call` is the look.
+    pub async fn observe_library(
+        &self,
+        call: &str,
+        library: &str,
+        files: Vec<worker_ports::LibraryFile>,
+    ) -> Result<worker_ports::LibraryObserved, String> {
+        worker_app::library_changes::observe(self.app(), call, library, files).await
+    }
+
+    /// What a command did to the files of a library, told once under `change`.
+    pub async fn record_library_change(
+        &self,
+        library: &str,
+        change: &str,
+        files: Vec<worker_ports::LibraryChange>,
+    ) -> Result<worker_ports::LibraryChangeRecorded, String> {
+        worker_app::library_changes::record(self.app(), library, change, files).await
+    }
+
     /// What the daemon reads of the runs: the list of sessions and the transcript.
     pub fn views(&self) -> Views {
         self.views.clone()
@@ -867,6 +887,11 @@ async fn registry_of(
     } = hosts;
     let mut registry = Registry::new();
     session::register_session(&mut registry, DefaultSession::default)?;
+    // The history of the libraries' changes: kept beside the sessions, for the person's commands that change a library.
+    library_changes::register_library_changes(
+        &mut registry,
+        library_changes::default_library_changes::DefaultLibraryChanges::default,
+    )?;
     session_app::register_to_run(&mut registry, DefaultToRun)?;
     session_app::register_stop_to_run(&mut registry, DefaultStopToRun)?;
     // The worker beside the session, with what the page puts around it.

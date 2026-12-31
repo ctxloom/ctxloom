@@ -27,6 +27,7 @@ futures.workspace = true
 session.workspace = true
 session-alarms.workspace = true
 worker-alarms-v2.workspace = true
+library-changes.workspace = true
 worker-app.workspace = true
 worker-v2.workspace = true
 session-app.workspace = true

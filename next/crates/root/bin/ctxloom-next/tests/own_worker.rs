@@ -1894,3 +1894,55 @@ fn a_second_runner_that_leaves_because_the_lock_is_held_does_not_end_the_first_r
         .expect("the first agent is given the message");
     assert!(world.d.is_alive(agent));
 }
+
+/// A runner of the worker's session still holds the lock of its place (it has not let go of it yet): the resume finds the lock held and
+/// waits, no agent begins beside it, and the agent of the resume begins when the lock is free.
+#[test]
+fn a_resume_that_finds_the_lock_held_waits_and_its_agent_begins_only_when_it_is_free() {
+    use worker_ports::RunnerLock as _;
+    let mut world = world();
+    rested(&mut world);
+    // The place of the session that the resume goes on in: the lock of the runner before it.
+    let places = worker_host::Places::at(world.d.data.clone()).expect("the places");
+    let fs: std::sync::Arc<dyn file_system::Fs> = std::sync::Arc::new(
+        file_system::Os::new(os::host(), std::path::Path::new("/")).expect("a file system"),
+    );
+    let locks = worker_host::FileLocks::new(places, fs);
+    let place = worker_ports::WorkerName::from(format!("{WORKER}_1"));
+    // The runner that rested the worker may still be letting go of the lock: it is taken when it is free.
+    let began = std::time::Instant::now();
+    let held = loop {
+        match locks.take(&place) {
+            Ok(held) => break held,
+            Err(e) => assert!(
+                began.elapsed() < next_acceptance::agent_handle::deadline(),
+                "the lock is not free: {e:?}"
+            ),
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    };
+    let second = world
+        .d
+        .terminal(&["worker".into(), "resume".into(), WORKER.into()])
+        .expect("a terminal");
+    // The resume has not given up and has begun nothing, for as long as the lock is held.
+    std::thread::sleep(std::time::Duration::from_secs(3));
+    assert!(
+        world.d.is_alive(second.child.id()),
+        "the resume ended while the lock was held: {}",
+        second.screen()
+    );
+    assert_eq!(
+        world.agent(PLACE).events_of("start").len(),
+        1,
+        "an agent began beside the old runner: {}",
+        second.screen()
+    );
+    drop(held);
+    world
+        .pass(std::time::Duration::from_secs(10))
+        .expect("the time passes");
+    world
+        .wait_event(PLACE, "ready", 2)
+        .unwrap_or_else(|e| panic!("{e:?}; the resume showed: {}", second.screen()));
+}

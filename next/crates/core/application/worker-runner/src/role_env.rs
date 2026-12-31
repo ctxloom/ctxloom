@@ -38,6 +38,11 @@ impl RoleEnv {
         }
     }
 
+    /// The names of the variables that the role names.
+    pub fn names(&self) -> Vec<String> {
+        self.entries.iter().map(|e| e.variable.clone()).collect()
+    }
+
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }

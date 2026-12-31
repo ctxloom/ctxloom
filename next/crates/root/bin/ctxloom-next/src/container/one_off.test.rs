@@ -120,6 +120,10 @@ fn command() -> TurnCommand {
         ("PATH".to_owned(), "/host/bin".to_owned()),
         ("CTXLOOM_DOOR".to_owned(), "/host/door".to_owned()),
         ("HTTPS_PROXY".to_owned(), "http://outside:1".to_owned()),
+        ("ANTHROPIC_API_KEY".to_owned(), "persons-key".to_owned()),
+        ("TMPDIR".to_owned(), "/persons/tmp".to_owned()),
+        ("NO_PROXY".to_owned(), "persons.internal".to_owned()),
+        ("SAME_AS_THE_PERSONS".to_owned(), "same".to_owned()),
     ]);
     command
 }
@@ -130,7 +134,19 @@ fn value<'a>(env: &'a [(String, String)], name: &str) -> Option<&'a str> {
 
 #[test]
 fn the_box_is_lent_the_login_and_what_the_role_names_and_nothing_of_the_machine_s_own() {
-    let rig = rig();
+    let mut rig = rig();
+    rig.start.role_variables = vec!["ROLE_VARIABLE".to_owned(), "SAME_AS_THE_PERSONS".to_owned()];
+    // What the adapter copied from the person's own environment, and what the role names that happens to be the same.
+    let mut person: Vec<(String, String)> = [
+        ("ANTHROPIC_API_KEY", "persons-key"),
+        ("TMPDIR", "/persons/tmp"),
+        ("NO_PROXY", "persons.internal"),
+        ("SAME_AS_THE_PERSONS", "same"),
+    ]
+    .map(|(n, v)| (n.to_owned(), v.to_owned()))
+    .into();
+    person.push(("HOME".to_owned(), "/persons/home".to_owned()));
+    rig.start.person_env = person;
     let env = rig.start.environment(
         &command(),
         "http://10.9.0.2:4750",
@@ -142,6 +158,10 @@ fn the_box_is_lent_the_login_and_what_the_role_names_and_nothing_of_the_machine_
     );
     assert_eq!(value(&env, "ROLE_VARIABLE"), Some("from-the-role"));
     assert_eq!(value(&env, "HOME"), Some("/agent/home"));
+    assert_eq!(value(&env, "SAME_AS_THE_PERSONS"), Some("same"));
+    for copied in ["ANTHROPIC_API_KEY", "TMPDIR", "NO_PROXY"] {
+        assert_eq!(value(&env, copied), None, "{copied} reached the box");
+    }
     // The machine's path and ctxloom's door are not in it.
     assert_eq!(value(&env, "PATH"), None);
     assert_eq!(value(&env, "CTXLOOM_DOOR"), None);

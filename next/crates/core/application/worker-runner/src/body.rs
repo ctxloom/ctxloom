@@ -534,7 +534,11 @@ impl Shared {
                 .role_env
                 .apply(self.eq.env.vars(), &mut launch.env, &owned);
             for line in crate::role_env::said(&told) {
-                eprintln!("note: {line}");
+                // A line that cannot be written (a reader that has gone) is dropped: no telling ends or blocks a start.
+                let _ = std::io::Write::write_fmt(
+                    &mut std::io::stderr(),
+                    format_args!("note: {line}\n"),
+                );
             }
         }
         self.apply_go_on(&mut launch, order);

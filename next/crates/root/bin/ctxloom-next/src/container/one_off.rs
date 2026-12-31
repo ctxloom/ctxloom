@@ -27,10 +27,35 @@ pub(crate) const CLAIMED: worker_ports::Moment = worker_ports::Moment::new("box-
 const TREE_MADE: worker_ports::Moment = worker_ports::Moment::new("box-tree-made");
 const WAY_MADE: worker_ports::Moment = worker_ports::Moment::new("box-way-made");
 
-/// The names that the command's environment never lends a box: ctxloom's own (the door above all), and the path of the machine's
-/// programs, which the box finds in its image.
-fn lent(name: &str, also: &[String]) -> bool {
-    also.iter().any(|a| a == name) || (name != "PATH" && !name.starts_with("CTXLOOM"))
+/// The plan token, which is the login of the box and the only credential that it is lent by name.
+const LOGIN: [&str; 1] = ["CLAUDE_CODE_OAUTH_TOKEN"];
+
+/// Whether the command's variable `name` is lent to the box. Only what ctxloom or the program's adapter set itself (what the person's
+/// own environment does not hold with the same value), the plan token, what the role names and what a test lends: the person's own
+/// `HOME`, `TMPDIR`, `NO_PROXY`, another credential (`ANTHROPIC_API_KEY`) that the adapter copied from the environment do not reach the
+/// box. ctxloom's own names (the door above all) and the path of the machine's programs never do; the box finds them in its image.
+fn lent(name: &str, value: &str, own: &Own<'_>) -> bool {
+    if name == "PATH" || (name.starts_with("CTXLOOM") && !own.also.iter().any(|a| a == name)) {
+        return false;
+    }
+    if LOGIN.contains(&name)
+        || own.role.iter().any(|r| r == name)
+        || own.also.iter().any(|a| a == name)
+    {
+        return true;
+    }
+    // A name that the person's environment holds with this very value was copied, not set: it is not the box's.
+    !own.person.iter().any(|(n, v)| n == name && v == value)
+}
+
+/// What decides which of the command's variables the box is lent.
+struct Own<'a> {
+    /// The names that the role names: lent whatever their value.
+    role: &'a [String],
+    /// The person's own environment.
+    person: &'a [(String, String)],
+    /// The names of a test's own that are lent all the same.
+    also: &'a [String],
 }
 
 /// What the start needs that is not made until the box is.
@@ -60,6 +85,9 @@ pub(crate) struct OneOffBox {
     pub role: String,
     /// The person's own home: a path under it is written with `~` in what the person is told.
     pub user_home: Option<PathBuf>,
+    /// The names that the role gives variables, and the person's own environment: what the box is lent by name is decided by them.
+    pub role_variables: Vec<String>,
+    pub person_env: Vec<(String, String)>,
     /// The programs that the companions' hooks and servers call, which run inside.
     pub needs: Vec<Needed>,
     /// What a test mounts besides: the directories of its stand-in agent (read-only) and of its home (writable), and the stand-in's path.
@@ -139,6 +167,8 @@ impl OneOffBox {
             watch_pace: None,
             role: String::new(),
             user_home: None,
+            role_variables: Vec::new(),
+            person_env: Vec::new(),
             stand_in: None,
             shared: Arc::new(Shared::default()),
             way: Arc::new(Mutex::new(None)),
@@ -294,11 +324,17 @@ impl OneOffBox {
             given.push(("GIT_AUTHOR_EMAIL".to_owned(), email.clone()));
             given.push(("GIT_COMMITTER_EMAIL".to_owned(), email));
         }
-        let also: &[String] = self.stand_in.as_ref().map_or(&[], |s| &s.lend);
+        let own = Own {
+            role: &self.role_variables,
+            person: &self.person_env,
+            also: self.stand_in.as_ref().map_or(&[], |s| &s.lend),
+        };
         let mut env: Vec<(String, String)> = command
             .env
             .iter()
-            .filter(|(name, _)| lent(name, also) && !given.iter().any(|(g, _)| g == *name))
+            .filter(|(name, value)| {
+                lent(name, value, &own) && !given.iter().any(|(g, _)| g == *name)
+            })
             .map(|(name, value)| (name.clone(), value.clone()))
             .collect();
         env.extend(given);

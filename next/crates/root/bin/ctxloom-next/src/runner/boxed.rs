@@ -130,6 +130,27 @@ impl Whereabouts {
         start.moments = Arc::clone(&self.moments);
         start.moments.reached(crate::container::CLAIMED);
         start.needs = needs;
+        let person: Vec<(String, String)> = self
+            .env
+            .vars()
+            .map(|(k, v)| {
+                (
+                    k.to_string_lossy().into_owned(),
+                    v.to_string_lossy().into_owned(),
+                )
+            })
+            .collect();
+        // What the role names comes in by name; a role that cannot be read now names nothing, which the start of the program says.
+        start.role_variables = match self.at.libraries(&launch.library_home).launch_env(
+            &launch.opening.role,
+            &project,
+            launch.trusted,
+            person.clone(),
+        ) {
+            Ok(made) => made.names(),
+            Err(_) => Vec::new(),
+        };
+        start.person_env = person;
         start.role = launch.opening.role.clone();
         start.record = Some(self.record.clone());
         start.user_home = self.env.home().map(PathBuf::from);

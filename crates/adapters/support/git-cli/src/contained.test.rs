@@ -131,6 +131,7 @@ fn runner(spies: &Path) -> Runner {
     .contained()
 }
 
+/// Plain git runs every mark of the repository which is what the policy is held against.
 #[test]
 fn plain_git_runs_every_mark_of_the_repository_which_is_what_the_policy_is_held_against() {
     if !runs_scripts() {
@@ -163,6 +164,7 @@ fn plain_git_runs_every_mark_of_the_repository_which_is_what_the_policy_is_held_
     );
 }
 
+/// A contained git runs no hook no watcher no filter no converter and no external diff.
 #[test]
 fn a_contained_git_runs_no_hook_no_watcher_no_filter_no_converter_and_no_external_diff() {
     if !runs_scripts() {
@@ -189,6 +191,7 @@ fn a_contained_git_runs_no_hook_no_watcher_no_filter_no_converter_and_no_externa
     assert_eq!(marks_in(&log), Vec::<String>::new());
 }
 
+/// A contained git hashes the bytes of the file whatever filter the repository names.
 #[test]
 fn a_contained_git_hashes_the_bytes_of_the_file_whatever_filter_the_repository_names() {
     if !runs_scripts() {

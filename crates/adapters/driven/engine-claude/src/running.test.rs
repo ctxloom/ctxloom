@@ -153,6 +153,7 @@ fn a_name_that_is_near_the_key_kind_is_still_an_error() {
     }
 }
 
+/// A directory of the name of a key file is an error.
 #[test]
 fn a_directory_of_the_name_of_a_key_file_is_an_error() {
     let (fs, processes) = rig();

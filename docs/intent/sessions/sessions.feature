@@ -10,7 +10,7 @@ Feature: Sessions: when an agent is started, and when a start is given up
     Given an initialized ctxloom project
 
   @SESSION-START-001 @pending
-  Rule: A start that is overdue is given up only after its whole time has passed while the daemon was there and the computer awake.
+  Rule: A start whose time runs out while the daemon is away or the computer sleeps is not given up for that: its whole time begins anew when the daemon is back or the computer awake.
 
     While the daemon is away or the computer sleeps, an agent can start and
     nobody hears of it. A stop is another matter: it does not take longer
@@ -42,9 +42,9 @@ Feature: Sessions: when an agent is started, and when a start is given up
       # new: the other side: it is noticed later, and it is noticed.
       Given a child's agent has 40 seconds to start
       And the daemon was killed while "brisk-copper-moth" was being started, and its agent never starts
-      When the daemon is back, and 39 seconds pass
+      When the daemon is back after 10 minutes, and 39 seconds pass
       Then the start of "brisk-copper-moth" is not given up yet
-      When 1 more second passes
+      When 1 more minute passes
       Then that start is given up, and what is left of it is ended
 
     @pending
@@ -53,4 +53,4 @@ Feature: Sessions: when an agent is started, and when a start is given up
       Given an agent and its runner have 20 seconds to react to a stop
       And Alice has stopped "brisk-copper-moth", whose runner does not react
       When the daemon is killed, and is back after 10 minutes
-      Then the agent of "brisk-copper-moth" is ended without another 20 seconds
+      Then the agent of "brisk-copper-moth" is ended as soon as the runners have had their short time to connect

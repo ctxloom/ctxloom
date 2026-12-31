@@ -45,7 +45,7 @@ Whether a run is wanted now, and with what it is launched; what follows when a r
 
 **What a one-off request asks is no message:** nobody can write to that session, and it has one run. Its text is part of what the session is opened with, goes into its start, and nothing is crossed off; the end of the run ends the session.
 
-**Once more, with only the later end.** StartWanted, StartMade, RunnerLost and TitleCalled can be recorded a second time for the same start, settling or try, when their time begins anew ("When an alarm is overdue"). Then they carry the run or the try and the new end, and nothing else: the fold keeps the new end and since when it is waited, and counts nothing; `Alarms` sets the alarm; every other policy and reactor does nothing with them.
+**Once more, with only the later end.** StartWanted, StartMade, RunnerLost and TitleCalled can be recorded a second time for the same start, settling or try, when their time begins anew ("When an alarm is overdue"). Then they carry the run or the try and the new end, and nothing else: the fold keeps the new end and counts nothing; `Alarms` sets the alarm; every other policy and reactor does nothing with them. Nothing smaller does it: an alarm that has fired is gone, only an event lets `Alarms` set the next, and the fold needs the new end to know that alarm by.
 
 **The session of a person's own worker is started by a resume only,** never by a message or an alarm: its agent needs her terminal. Where a row below says that a start is wanted or planned, it rests instead.
 
@@ -78,7 +78,7 @@ A fact about a run that is not the present one, or that comes after SessionEnded
 | **RecordFirstWords** | run (policy), for every worker and for a one-off request | run, the beginning of what the conversation began with: a message, or what the person typed | TitleWanted?; nothing if there is a title or one is wanted |
 | **RecordModelChosen** | run (policy) | run, model, effort | ModelChosen |
 | **RecordTitleCalled**, **RecordTitleFailed** | the short run that asks a model | the try, and until when it may take; why, and when to try again or never | TitleCalled; TitleFailed |
-| an alarm: `runner`, `restart`, `title` | angzarr's scheduler | which one; with `runner` and `title` also since when the daemon could hear ("When an alarm is overdue") `[inferred]` | `runner`, for a start that is being made or has not been reported, and for a run that is being settled, if the wait began before the daemon could hear: StartWanted, StartMade or RunnerLost once more, with nothing but the run and the later end. Else `runner`: RunnerEndWanted, or StartRefused if nothing came of a start; `restart`: StartWanted; `title`: TitleWanted when a new try is due, TitleFailed with "never" if the model gave no answer in time `[inferred]`, and before that TitleCalled once more with the later end, as above; nothing if it no longer counts |
+| an alarm: `runner`, `restart`, `title` | angzarr's scheduler | which one, and the time it was set for | `runner`, for a start that is being made or has not been reported, and for a run that is being settled, if the alarm comes late ("When an alarm is overdue"): StartWanted, StartMade or RunnerLost once more, with nothing but the run and the later end. Else `runner`: RunnerEndWanted, or StartRefused if nothing came of a start; `restart`: StartWanted; `title`: TitleWanted when a new try is due, TitleFailed with "never" if the model gave no answer in time `[inferred]`, but if that alarm comes late, TitleCalled once more with the later end; nothing if it no longer counts |
 
 ## Events
 
@@ -181,10 +181,10 @@ For a one-off request `ToWorker` sends nothing. The stop has a policy of its own
 `Alarms` follows the same events and sets or cancels angzarr's alarms; they come back to the same session. After a start of the daemon runners get a short time to connect before any alarm counts.
 
 ### When an alarm is overdue
-An alarm that falls due while the daemon is away, or while the computer sleeps, comes the moment both are back. Then it says only that a time is over, and not that nothing happened in it: the report may lie in the runner's store and be on its way.
+An alarm that falls due while the daemon is away, or while the computer sleeps, comes when both are back. Then it says only that a time is over, and not that nothing happened in it: the report may lie in the runner's store and be on its way.
 
-**The daemon keeps in memory since when it can hear**: the later of its own start and the last waking of the computer. It is recorded nowhere, and it is the one thing that every such timer asks, the one on a child's answer too (Workers). A sleep shows in two clocks of the system, of which one stands still meanwhile; the daemon compares them at least once a minute and before it hands on an alarm, and
-takes the moment at which it finds a difference for the waking `[inferred]`. A daemon that is started anew needs to know nothing from before, since its own start is the later moment. The application hands the moment on with the alarm, as evidence; the session decides `[inferred]`: *the wait began before it*: the whole time begins anew from that moment; *it did not*: the time is really over.
+**That it comes late is the evidence.** The session has both times: the one the alarm was set for, which the alarm names, and now, which angzarr gives with every fact. Later by more than 10 seconds `[inferred]`: nobody could hear when it was due, and the whole time begins anew from now. Otherwise the time is really over. Nothing is kept in memory and nothing is handed on. An alarm that is late for
+another reason, such as a daemon that was busy, only gives more time. The timer on a child's answer goes by the same evidence (Workers).
 
 | Alarm | Does its time begin anew? | Why |
 |---|---|---|
@@ -195,6 +195,10 @@ takes the moment at which it finds a difference for the waking `[inferred]`. A d
 | `restart` | **no** `[inferred]` | It waits for a time on the wall and for no report: a wait that is over, or a limit that has lifted. Beginning anew would only delay the work |
 | `title`, a new try that is due (TitleFailed) | **no** `[inferred]` | The same |
 | `title`, a model that was asked (TitleCalled) | yes `[inferred]` | The answer may come after the waking. After a new start of the daemon none comes, and the try fails that much later, which harms nobody |
+
+**What remains, and is accepted** `[inferred]`: the daemon is back, or the computer awake, shortly before the alarm is due, so that it comes on time.
+- *The daemon.* No alarm comes in its first 30 seconds, unless changed; a runner tries to connect every second, and what waited is sent within about 3 seconds. So an alarm that counts as on time finds that the runners had at least 20 seconds to connect and report. That is enough for a start and for a run that is settled. `start-maker`, which begins again with the daemon, has the same 20 seconds at least; if it needs longer, the start is refused, and a resume starts it.
+- *The computer.* The agent slept too, and may lack a few seconds of its start. Then it is ended and counts as one end in a row; what was given to it stays owed, and the next try follows by itself. A one-off request ends with that reason, and the person makes it again. Nothing that is recorded is lost.
 
 ## Its reactors
 | Reactor | On | Does outside | Why neither a policy nor the aggregate can | Asked twice, or killed |
@@ -263,17 +267,17 @@ If it rests, was given up, or needs a terminal, no start is wanted, and the mess
 reactor start-maker      StartWanted           -> session    StartMade             until 10:02
 reactor runner-processes StartMade             starts the runner
 the daemon is killed; the agent starts at 10:01, and its runner keeps the report
-the daemon is back at 11:00, and can hear since then
-the alarm `runner`       of 10:02, with 11:00  -> session    StartMade once more   only the run, until 11:02
-policy Alarms            StartMade             sets the alarm `runner` for 11:02
-policy ToDaemon          AgentStarted          -> session    RunStarted            the alarm of 11:02 finds nothing
+the daemon is back at 11:00; the runners have their short time to connect, and this one is slow
+the alarm `runner`       of 10:02, at 11:00:30 -> session    StartMade once more   only the run, until 11:02:30
+policy Alarms            StartMade             sets the alarm `runner` for 11:02:30
+policy ToDaemon          AgentStarted          -> session    RunStarted            the alarm of 11:02:30 finds nothing
 ```
-If no report comes: the alarm of 11:02 brings 11:00 again, the wait did not begin before it, and RunnerEndWanted is recorded. Played in time:
+If no report comes: the alarm of 11:02:30 comes on time, and RunnerEndWanted is recorded. Played in time:
 - *The report arrives before the alarm.* RunStarted: the start is done, and the alarm finds nothing.
 - *With it.* Whichever is recorded first: after RunStarted the alarm finds nothing; after StartMade once more RunStarted ends the wait as usual.
 - *After the new end.* RunnerEndWanted stands, and the runner is ended; RunStarted then gives only the program's id, and what follows is what follows every end.
-- *The daemon is killed again before 11:02.* The alarm of 11:02 comes to the next daemon, which can hear since later still: the time begins anew once more. Accepted: while the daemon keeps dying, a failed start is not noticed.
-- *The computer sleeps.* The alarm comes at the waking, with that moment: as above. Asleep and then a new daemon: the later of the two counts.
+- *The daemon is killed again before 11:02:30.* Back after that time, the alarm comes late, and the time begins anew once more. Back before it: it comes on time, see above. Accepted: while the daemon keeps dying, a failed start is not noticed.
+- *The computer sleeps.* The alarm comes late, at most a minute after the waking, which is how long angzarr's clock waits between two looks: as above.
 - *The same alarm twice.* The second names an end that the fold has left behind, and records nothing.
 - *A stop meanwhile.* StopAsked takes the place of the start; its time does not begin anew.
 
@@ -466,7 +470,7 @@ It joins the flows that end a run, and has no way of its own:
 | Where the title is kept | Split: the run hears the program's own title and sends it up; the session keeps the title, wants one of a model if the program makes none, and lets one that the person set win | All of it in the run | A title outlives the run, and the person can ask for a new one while no agent lives |
 | Which model the next run has when the person switched at the terminal | The one she chose; the engine's adapter reports it | The one of the first start | She would not notice that a crash took it back. Accepted: an engine that does not show the switch goes on with the old one |
 | When a child is given up | When a run ends in a crash and the next try would fall at or after the end of the time `[inferred]` | By an alarm at that time | An alarm can meet an agent that works. Accepted: up to one wait, at most 5 minutes, early |
-| A start that is overdue though nobody could hear of it: the daemon was away, or the computer slept | It is looked at again before it is given up: its time begins anew when the daemon is back or the computer awake (SESSION-START-001). StartMade is recorded once more with the later end; no event of its own | The runner reports as soon as it has taken the start; leave it | "Same rule as for silence": the owner, 31 December. The alarm of an absent daemon comes at its return, before the report, and a living runner would be ended. Accepted: a start that really failed in such a gap is noticed up to 2 minutes later |
+| A start that is overdue though nobody could hear of it: the daemon was away, or the computer slept | It is looked at again before it is given up: its time begins anew when the daemon is back or the computer awake (SESSION-START-001). That the alarm comes late says so `[inferred]`. StartMade is recorded once more with the later end; no event of its own | The runner reports as soon as it has taken the start; leave it; the daemon keeps in memory since when it can hear, and hands that on | "Same rule as for silence": the owner, 31 December. The alarm of an absent daemon comes at its return, before the report, and a living runner would be ended. Accepted: a start that really failed in such a gap is noticed that much later: 2 minutes from the alarm, unless changed |
 | What a message does while a restart is planned | It waits for it; a resume starts at once `[inferred]` | It starts at once | Each message would run into the same limit or fault |
 
 ## Open Questions & Future Decisions
@@ -476,4 +480,3 @@ It joins the flows that end a run, and has no way of its own:
 4. How the sender learns that its message was given in a less urgent way than asked for.
 5. What a short run is recorded as that only asks a model for a title: it has no session, and TitleCalled stands for it.
 6. `[inferred]` For a run that is over the daemon's side answers a fact with "nothing recorded". To be built and tried with Finished.
-7. How the moment since when the daemon can hear comes to the session with the alarm: angzarr's scheduler tells the target itself, with the alarm's name and instant and nothing else. To be tried `[inferred]`; the same question stands for the alarms `answer` and `person` (Workers).

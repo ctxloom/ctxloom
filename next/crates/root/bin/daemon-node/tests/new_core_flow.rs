@@ -326,8 +326,6 @@ impl Rig {
         client()
             .record_prepared(root())
             .servers(vec![])
-            .held(vec![])
-            .answered(vec![])
             .differs(vec![])
             .send_with(angzarr_embedded::SendOptions::new("prepared").within(LIMIT))
             .await
@@ -612,11 +610,7 @@ async fn the_transcript_and_the_list_follow_the_turns_of_the_run() {
             .any(|s| s.kind == "answer" && s.text == "the tests pass"),
         "{said:?}"
     );
-    // What the turn settled is told to the session, which owes nothing any more.
-    let events = rig.session_events().await;
-    assert!(events
-        .iter()
-        .any(|e| matches!(e, SessionEvent::MessagesSettled(_))));
+    // A one-off request has no worker: what its turn answered is crossed off nowhere, and the session holds no message.
     rig.end().await;
 }
 
@@ -1262,7 +1256,9 @@ async fn a_post_to_a_run_that_is_over_is_refused_and_a_fact_to_it_records_nothin
                 guidance: false,
                 from: "boss".into(),
                 accepted: angzarr_embedded::Timestamp::UNIX_EPOCH,
+                passed_before: false,
             }])
+            .run(RUN.to_owned())
             .send_with(angzarr_embedded::SendOptions::new(Uuid::from_bytes([id; 16])).within(LIMIT))
             .await
             .expect("answered");

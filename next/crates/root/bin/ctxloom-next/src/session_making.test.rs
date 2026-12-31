@@ -24,6 +24,7 @@ fn put(path: &Path, text: &str) {
 fn wanted(project: &Path, role: &str) -> StartWanted {
     let directory = project.display().to_string();
     StartWanted {
+        for_message: false,
         run: "call-1.1".into(),
         why: StartWhy::First,
         opening: Opening {

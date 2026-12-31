@@ -532,7 +532,7 @@ impl Shared {
     /// What the program's adapter says to its launch: go on with the turn that was cut (by itself), or not; and, for a child,
     /// wait out a usage limit unattended. Never after a cut on purpose: then the variable is taken out.
     fn apply_go_on(&self, launch: &mut Launch, order: &StartOrder) {
-        let go_on = order.at == WorkerAt::Pipes && !order.continues.is_empty();
+        let go_on = order.at == WorkerAt::Pipes && order.goes_on;
         let variables = self.eq.conversations.launch_variables(go_on);
         for name in variables.unset {
             launch.env.remove(&name);
@@ -913,15 +913,6 @@ impl AgentBody for RunnerBody {
                 ));
             }
             let plan = shared.plan(&order)?;
-            {
-                // What the agent holds is noted before it is launched: whatever it says of those messages finds them.
-                let mut state = shared.state();
-                for message in &order.continues {
-                    state
-                        .ledger
-                        .took(&program_id(&order.worker, message), message);
-                }
-            }
             shared.launch(plan)
         })();
         if let Err(error) = &result {
@@ -945,6 +936,13 @@ impl AgentBody for RunnerBody {
         for message in messages {
             state.ledger.decide(&program_id(&worker, message), message);
         }
+    }
+
+    fn holds_already(&self, message: &MessageId) {
+        // What the agent holds is noted before anything is told of it: whatever it says of this message finds it.
+        let mut state = self.shared.state();
+        let worker = state.worker.clone().unwrap_or_else(|| WorkerName::from(""));
+        state.ledger.took(&program_id(&worker, message), message);
     }
 
     fn hand_over(&self, given: HandOver) -> Result<(), NotGiven> {

@@ -23,3 +23,7 @@ pub use mailbox::{Accepted, Mailbox, Offer, Turn};
 pub use patience::{Next, Patience};
 pub use title::{made_of as title_made_of, request as title_request, TITLE_LIMIT};
 pub use way::{lowered, MessageId, Way};
+
+/// The most that one message may hold, in bytes: it must fit into what the agent can hold in its conversation. How many messages wait
+/// for a worker has no limit.
+pub const MESSAGE_LIMIT: usize = 512 * 1024;

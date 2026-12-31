@@ -27,8 +27,7 @@ fn launch() -> Launch {
         run: String::new(),
         why: StartWhy::First,
         conversation: String::new(),
-        owed: vec![],
-        given_before: vec![],
+        request: String::new(),
         guidance: vec![],
         commands: vec![],
         skills: vec![],
@@ -57,6 +56,7 @@ fn launch() -> Launch {
 
 fn wanted(until: Timestamp) -> StartWanted {
     StartWanted {
+        for_message: false,
         run: "w.1.1".to_owned(),
         why: StartWhy::First,
         opening: opening(),
@@ -87,8 +87,6 @@ fn ended(plans: bool, next_try: Timestamp) -> RunEnded {
         turn_cut: true,
         plans,
         next_try,
-        settled: vec![],
-        owed_again: vec![],
         store_damaged: false,
         unreadable: String::new(),
         problem: String::new(),

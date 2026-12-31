@@ -27,6 +27,7 @@ message WorkerList {
     ctxloom.next.worker.v2.SessionWanted session_wanted = 11;
     ctxloom.next.worker.v2.MessageAccepted message_accepted = 12;
     ctxloom.next.worker.v2.MessagesPassedOn messages_passed_on = 13;
+    ctxloom.next.worker.v2.MessagesLeft messages_left = 25;
     ctxloom.next.worker.v2.WorkerStopped worker_stopped = 14;
     ctxloom.next.worker.v2.WorkerResumed worker_resumed = 15;
     ctxloom.next.worker.v2.WorkerSetUp worker_set_up = 16;

@@ -96,7 +96,6 @@ fn session_ev(n: u32) -> WorkerEvent {
         may_miss: false,
         run_goes_on: String::new(),
         title: String::new(),
-        messages: vec![],
     }
     .into()
 }
@@ -176,6 +175,8 @@ fn accepted_ev(m: Message, session: u32) -> WorkerEvent {
         message: m,
         session,
         name: NAME.to_owned(),
+        run: String::new(),
+        start: false,
     }
     .into()
 }
@@ -299,13 +300,14 @@ fn a_child_that_needs_a_worktree_is_opened_with_its_message_and_waits_for_the_di
     );
     let state = w(events);
     assert_eq!(
-        (state.session(), state.held()),
+        (state.session(), state.owed()),
         (0, vec!["first".to_owned()])
     );
 }
 
 #[test]
-fn a_worker_that_needs_no_worktree_gets_its_first_session_at_once_with_what_was_held() {
+fn a_worker_that_needs_no_worktree_gets_its_first_session_at_once_which_starts_for_the_message_it_owes(
+) {
     let events = w(vec![])
         .open(&open_cmd(Kind::Child, "/work", true), at(5))
         .unwrap();
@@ -317,12 +319,15 @@ fn a_worker_that_needs_no_worktree_gets_its_first_session_at_once_with_what_was_
         panic!()
     };
     assert_eq!(
-        (s.number, s.starts, s.title.as_str(), s.messages.len()),
-        (1, Starts::WithMessage, "Fix", 1)
+        (s.number, s.starts, s.title.as_str()),
+        (1, Starts::WithMessage, "Fix")
     );
     assert_eq!(s.opening.name, "brisk-copper-moth.1");
     let state = w(events);
-    assert_eq!((state.session(), state.held()), (1, vec![]));
+    assert_eq!(
+        (state.session(), state.owed()),
+        (1, vec!["first".to_owned()])
+    );
 }
 
 #[test]
@@ -408,14 +413,14 @@ fn a_message_that_wakes_takes_off_stopped_and_given_up_and_a_message_that_does_n
 }
 
 #[test]
-fn what_is_held_goes_to_the_session_when_nothing_holds_it_any_more() {
+fn what_holds_the_worker_asks_for_no_start_and_a_waking_message_makes_a_missing_directory_first() {
     // The worktree is missing: messages are held, and a waking message makes the directory first.
     let missing = then(ready(), vec![refused_ev()]);
     let events = w(missing.clone())
         .send_to(&send_cmd("m1", PERSON), at(0))
         .unwrap();
     assert_eq!(names(&events), ["MessageAccepted", "WorktreeWanted"]);
-    assert!(matches!(&events[0], WorkerEvent::MessageAccepted(m) if m.session == 0));
+    assert!(matches!(&events[0], WorkerEvent::MessageAccepted(m) if !m.start));
     // While it is being made another waking message makes no second one.
     let making = then(missing, events);
     assert_eq!(
@@ -426,11 +431,11 @@ fn what_is_held_goes_to_the_session_when_nothing_holds_it_any_more() {
     let asked = then(ready(), vec![host_asked_ev()]);
     let events = w(asked).send_to(&send_cmd("m1", PERSON), at(0)).unwrap();
     assert_eq!(names(&events), ["MessageAccepted"]);
-    assert!(matches!(&events[0], WorkerEvent::MessageAccepted(m) if m.session == 0));
+    assert!(matches!(&events[0], WorkerEvent::MessageAccepted(m) if !m.start));
 }
 
 #[test]
-fn a_waking_message_after_the_waits_passes_on_what_was_held() {
+fn a_message_while_the_next_session_is_awaited_or_the_store_is_damaged_stays_owed() {
     let given = then(
         ready(),
         vec![
@@ -442,7 +447,7 @@ fn a_waking_message_after_the_waits_passes_on_what_was_held() {
             accepted_ev(msg("held", BOSS), 0),
         ],
     );
-    assert_eq!(w(given.clone()).held(), ["held"]);
+    assert_eq!(w(given.clone()).owed(), ["held"]);
     // While the next session is awaited the worker holds.
     let events = w(given).send_to(&send_cmd("m1", PERSON), at(0)).unwrap();
     assert_eq!(names(&events), ["MessageAccepted"]);
@@ -462,7 +467,7 @@ fn a_waking_message_after_the_waits_passes_on_what_was_held() {
             accepted_ev(msg("held", BOSS), 0),
         ],
     );
-    assert_eq!(w(damaged).held(), ["held"]);
+    assert_eq!(w(damaged).owed(), ["held"]);
 }
 
 #[test]
@@ -1175,9 +1180,8 @@ fn a_worktree_that_is_made_starts_the_first_session_which_sleeps_if_it_was_stopp
             s.starts,
             s.opening.directory.as_str(),
             s.opening.own_directory,
-            s.messages.len()
         ),
-        (1, Starts::WithMessage, "/work/wt", true, 1)
+        (1, Starts::WithMessage, "/work/wt", true)
     );
     let stopped = then(
         making.clone(),
@@ -1283,7 +1287,7 @@ fn a_worktree_that_ends_is_told_after_the_close_only() {
 // ---- the store
 
 #[test]
-fn a_damaged_store_is_told_once_and_set_aside_it_passes_on_what_it_held() {
+fn a_damaged_store_is_told_once_and_set_aside_the_next_run_is_passed_what_it_held() {
     let fact = RecordStoreDamaged {
         run: "r".into(),
         unreadable: "run.db".into(),
@@ -1299,7 +1303,7 @@ fn a_damaged_store_is_told_once_and_set_aside_it_passes_on_what_it_held() {
         file: String::new(),
         why: String::new(),
     });
-    assert_eq!(names(&events), ["StoreSetAside", "MessagesPassedOn"]);
+    assert_eq!(names(&events), ["StoreSetAside"]);
     assert_eq!(
         w(ready()).store_set_aside(&RecordStoreSetAside {
             r#where: "/old".into(),
@@ -1464,16 +1468,15 @@ fn a_session_given_up_halts_the_worker_and_an_old_agent_that_still_runs_counts_t
 
 // ---- RecordSessionEnded
 
-fn ended_fact(session: u32, never: Vec<Message>, goes_on: &str) -> RecordSessionEnded {
+fn ended_fact(session: u32, goes_on: &str) -> RecordSessionEnded {
     RecordSessionEnded {
         session,
-        never_handed: never,
         run_goes_on: goes_on.into(),
     }
 }
 
 #[test]
-fn the_end_of_the_present_session_wants_the_next_with_what_was_held_and_never_handed() {
+fn the_end_of_the_present_session_wants_the_next_which_starts_with_a_message_when_one_is_owed() {
     let given = then(
         ready(),
         vec![
@@ -1485,34 +1488,32 @@ fn the_end_of_the_present_session_wants_the_next_with_what_was_held_and_never_ha
             accepted_ev(msg("held", BOSS), 0),
         ],
     );
-    let events =
-        w(given.clone()).session_ended(&ended_fact(1, vec![msg("never", BOSS)], ""), at(0));
+    let events = w(given.clone()).session_ended(&ended_fact(1, ""), at(0));
     assert_eq!(names(&events), ["SessionWanted"]);
     let WorkerEvent::SessionWanted(s) = &events[0] else {
         panic!()
     };
     assert_eq!(
-        (s.number, s.starts, s.messages.len(), s.title.as_str()),
-        (2, Starts::WithMessage, 2, "")
+        (s.number, s.starts, s.title.as_str()),
+        (2, Starts::WithMessage, "")
     );
-    // The one that was never handed to the session is older than the one that came after it.
-    let ids: Vec<_> = s.messages.iter().map(|m| m.id.as_str()).collect();
-    assert_eq!(ids, ["never", "held"]);
     assert_eq!(s.opening.name, "brisk-copper-moth.2");
     let after = w(then(given, events));
     assert_eq!(
-        (after.session(), after.awaits_session(), after.held()),
-        (2, false, vec![])
+        (after.session(), after.awaits_session(), after.owed()),
+        (2, false, vec!["held".to_owned()]),
+        "the messages stay owed: the run gets them"
     );
 }
 
 #[test]
 fn a_session_after_a_typed_clear_names_the_run_that_goes_on_and_sleeps_if_stopped() {
     let stopped = then(ready(), vec![stopped_ev()]);
-    let events = w(stopped).session_ended(&ended_fact(1, vec![], "brisk-copper-moth.2.1"), at(0));
+    let events = w(stopped).session_ended(&ended_fact(1, "brisk-copper-moth.2.1"), at(0));
     assert!(
         matches!(&events[0], WorkerEvent::SessionWanted(s) if s.starts == Starts::Sleeps && s.run_goes_on == "brisk-copper-moth.2.1" && s.until == at(50))
     );
+    assert_eq!(events.len(), 1, "stopped: nothing is passed on");
 }
 
 #[test]
@@ -1520,6 +1521,7 @@ fn the_end_of_a_session_while_closing_closes_the_worker_or_ends_the_session_that
     let closing = then(
         ready(),
         vec![
+            accepted_ev(msg("never", "alice"), 0),
             CloseAsked {
                 caller: person(),
                 children: vec![],
@@ -1535,11 +1537,10 @@ fn the_end_of_a_session_while_closing_closes_the_worker_or_ends_the_session_that
             .into(),
         ],
     );
-    let events =
-        w(closing.clone()).session_ended(&ended_fact(1, vec![msg("never", "alice")], ""), at(0));
+    let events = w(closing.clone()).session_ended(&ended_fact(1, ""), at(0));
     assert_eq!(names(&events), ["WorkerClosed"]);
     assert!(matches!(&events[0], WorkerEvent::WorkerClosed(c) if c.senders == ["alice"]));
-    let events = w(closing).session_ended(&ended_fact(1, vec![], "brisk-copper-moth.2.1"), at(0));
+    let events = w(closing).session_ended(&ended_fact(1, "brisk-copper-moth.2.1"), at(0));
     assert_eq!(names(&events), ["SessionWanted", "SessionEndWanted"]);
     assert!(
         matches!(&events[1], WorkerEvent::SessionEndWanted(e) if e.session == 2 && e.until == at(9))
@@ -1547,62 +1548,13 @@ fn the_end_of_a_session_while_closing_closes_the_worker_or_ends_the_session_that
 }
 
 #[test]
-fn the_end_of_an_earlier_session_passes_its_messages_on_and_a_closed_worker_records_nothing() {
+fn the_end_of_an_earlier_session_records_nothing_and_neither_does_a_closed_worker() {
     let given = then(ready(), vec![session_ev(2)]);
-    let events = w(given).session_ended(&ended_fact(1, vec![msg("never", BOSS)], ""), at(0));
-    assert!(matches!(&events[..], [WorkerEvent::MessagesPassedOn(p)] if p.session == 2));
+    assert_eq!(w(given).session_ended(&ended_fact(1, ""), at(0)), vec![]);
+    assert_eq!(w(ready()).session_ended(&ended_fact(0, ""), at(0)), vec![]);
     assert_eq!(
-        w(ready()).session_ended(&ended_fact(0, vec![], ""), at(0)),
+        w(then(ready(), vec![closed_ev()])).session_ended(&ended_fact(1, ""), at(0)),
         vec![]
-    );
-    assert_eq!(
-        w(then(ready(), vec![closed_ev()])).session_ended(&ended_fact(1, vec![], ""), at(0)),
-        vec![]
-    );
-}
-
-// ---- returned messages, turned down
-
-#[test]
-fn messages_that_a_session_returned_go_to_a_newer_session_or_are_held_or_turned_down_if_closed() {
-    let two = then(ready(), vec![session_ev(2)]);
-    let fact = RecordMessagesReturned {
-        session: 1,
-        messages: vec![msg("a", BOSS)],
-    };
-    assert!(
-        matches!(&w(two).messages_returned(&fact)[..], [WorkerEvent::MessagesPassedOn(p)] if p.session == 2)
-    );
-    let present = w(ready()).messages_returned(&fact);
-    assert!(matches!(&present[..], [WorkerEvent::MessagesPassedOn(p)] if p.session == 0));
-    let closed = w(then(ready(), vec![closed_ev()])).messages_returned(&fact);
-    assert!(
-        matches!(&closed[..], [WorkerEvent::MessageTurnedDown(t)] if t.id == "a" && t.sender == BOSS)
-    );
-    assert_eq!(
-        w(ready()).messages_returned(&RecordMessagesReturned {
-            session: 1,
-            messages: vec![]
-        }),
-        vec![]
-    );
-}
-
-#[test]
-fn a_message_that_the_session_turned_down_is_told_to_its_sender() {
-    let events = w(ready()).message_turned_down(&RecordMessageTurnedDown {
-        message: msg("a", "alice"),
-        why: TurnDownWhy::TooMuchWaiting,
-    });
-    assert_eq!(
-        events,
-        vec![MessageTurnedDown {
-            id: "a".into(),
-            sender: "alice".into(),
-            why: TurnDownWhy::TooMuchWaiting,
-            name: NAME.into()
-        }
-        .into()]
     );
 }
 
@@ -1617,13 +1569,13 @@ fn answer(id: &str, answer: &str) -> RecordPersonAnswered {
 }
 
 #[test]
-fn a_yes_for_the_host_is_kept_until_a_stop_passes_on_what_was_held_and_a_no_halts() {
+fn a_yes_for_the_host_is_kept_until_a_stop_and_a_no_halts() {
     let asked = then(
         ready(),
         vec![host_asked_ev(), accepted_ev(msg("m1", BOSS), 0)],
     );
     let events = w(asked.clone()).person_answered(&answer("host:1", "yes"), at(0));
-    assert_eq!(names(&events), ["PersonAnswered", "MessagesPassedOn"]);
+    assert_eq!(names(&events), ["PersonAnswered"]);
     assert!(
         matches!(&events[0], WorkerEvent::PersonAnswered(a) if a.what == Asks::Host && a.session == 1 && !a.held)
     );
@@ -1988,7 +1940,7 @@ fn finding_8_a_resume_while_a_clear_waits_starts_the_next_session_at_once() {
     let events = w(awaiting.clone())
         .resume(&ResumeWorker { may_miss: false })
         .unwrap();
-    let ended = w(then(awaiting, events)).session_ended(&ended_fact(1, vec![], ""), at(0));
+    let ended = w(then(awaiting, events)).session_ended(&ended_fact(1, ""), at(0));
     assert!(matches!(&ended[0], WorkerEvent::SessionWanted(s) if s.starts == Starts::AtOnce));
 }
 
@@ -2027,7 +1979,7 @@ fn finding_13_while_children_are_waited_for_a_session_that_ends_is_followed_by_t
             .into(),
         ],
     );
-    let ended = w(given.clone()).session_ended(&ended_fact(1, vec![], ""), at(0));
+    let ended = w(given.clone()).session_ended(&ended_fact(1, ""), at(0));
     assert_eq!(names(&ended), ["SessionWanted"]);
     assert!(matches!(&ended[0], WorkerEvent::SessionWanted(s) if s.starts == Starts::Sleeps));
     let last = w(then(given, ended)).child_closed(&RecordChildClosed { child: "k1".into() });
@@ -2195,4 +2147,559 @@ fn a_close_that_is_found_late_is_tried_again_from_the_moment_of_finding_it() {
         matches!(&next[..], [WorkerEvent::CloseDelayed(d)] if !d.first),
         "the person is told the first time only"
     );
+}
+
+// ---- the one mailbox: what the worker owes, and to which run it goes
+
+fn passed(id: &str, before: bool) -> Passed {
+    Passed {
+        message: msg(id, BOSS),
+        passed_before: before,
+    }
+}
+
+fn passed_on_ev(run: &str, ids: &[&str]) -> WorkerEvent {
+    MessagesPassedOn {
+        name: NAME.to_owned(),
+        run: run.to_owned(),
+        messages: ids.iter().map(|id| passed(id, false)).collect(),
+    }
+    .into()
+}
+
+fn up_fact(run: &str) -> RecordWorkerSetUp {
+    RecordWorkerSetUp {
+        run: run.into(),
+        setup: Setup {
+            program: "claude".into(),
+            model: "m".into(),
+            effort: String::new(),
+        },
+        image: String::new(),
+    }
+}
+
+fn up_ev(run: &str) -> WorkerEvent {
+    WorkerSetUp {
+        run: run.into(),
+        setup: up_fact(run).setup,
+        image: String::new(),
+    }
+    .into()
+}
+
+fn owing(ids: &[&str]) -> Vec<WorkerEvent> {
+    ids.iter().map(|id| accepted_ev(msg(id, BOSS), 0)).collect()
+}
+
+fn accepted_of(events: &[WorkerEvent]) -> &MessageAccepted {
+    events
+        .iter()
+        .find_map(|e| match e {
+            WorkerEvent::MessageAccepted(m) => Some(m),
+            _ => None,
+        })
+        .expect("a message was accepted")
+}
+
+#[test]
+fn a_message_with_no_run_asks_for_a_start_and_one_for_a_present_run_goes_to_it() {
+    let events = w(ready()).send_to(&send_cmd("m1", PERSON), at(9)).unwrap();
+    let m = accepted_of(&events);
+    assert_eq!(
+        (m.run.as_str(), m.start, m.session),
+        ("", true, 1),
+        "no run yet: the session is asked to start"
+    );
+    let running = then(
+        ready(),
+        vec![
+            up_ev("brisk-copper-moth.1.1"),
+            passed_on_ev("brisk-copper-moth.1.1", &[]),
+        ],
+    );
+    let events = w(running).send_to(&send_cmd("m2", PERSON), at(9)).unwrap();
+    let m = accepted_of(&events);
+    assert_eq!((m.run.as_str(), m.start), ("brisk-copper-moth.1.1", false));
+}
+
+#[test]
+fn what_rests_the_worker_or_is_waited_for_asks_for_no_start() {
+    // Stopped, and the message does not wake; the person's own worker; a clear that is waited for; a host question.
+    let stopped = then(ready(), vec![stopped_ev()]);
+    let events = w(stopped).send_to(&send_cmd("m", "child"), at(0)).unwrap();
+    assert!(!accepted_of(&events).start);
+    let own = w(vec![opened_ev(Kind::Own, "/work"), session_ev(1)]);
+    let events = own.send_to(&send_cmd("m", PERSON), at(0)).unwrap();
+    assert!(
+        !accepted_of(&events).start,
+        "a person's own worker is started by a resume only"
+    );
+    let clearing = then(
+        ready(),
+        vec![ClearAsked {
+            session: 1,
+            name: NAME.to_owned(),
+        }
+        .into()],
+    );
+    let events = w(clearing).send_to(&send_cmd("m", PERSON), at(0)).unwrap();
+    let m = accepted_of(&events);
+    assert_eq!((m.start, m.session), (false, 0));
+    let asked = then(ready(), vec![host_asked_ev()]);
+    let events = w(asked).send_to(&send_cmd("m", PERSON), at(0)).unwrap();
+    assert!(!accepted_of(&events).start);
+}
+
+#[test]
+fn a_message_that_wakes_a_stopped_worker_asks_for_a_start() {
+    let stopped = then(ready(), vec![stopped_ev()]);
+    let events = w(stopped).send_to(&send_cmd("m", PERSON), at(0)).unwrap();
+    let m = accepted_of(&events);
+    assert_eq!((m.start, m.session), (true, 1));
+}
+
+#[test]
+fn a_message_that_is_too_large_is_refused_before_it_is_recorded_with_its_size_and_the_limit() {
+    let mut big = send_cmd("m", PERSON);
+    big.message.text = "x".repeat(MESSAGE_LIMIT + 1);
+    assert_eq!(
+        w(ready()).send_to(&big, at(0)),
+        Err(MessageTooLarge {
+            size: (MESSAGE_LIMIT + 1) as u64,
+            limit: MESSAGE_LIMIT as u64
+        }
+        .into())
+    );
+    let mut exact = send_cmd("m", PERSON);
+    exact.message.text = "x".repeat(MESSAGE_LIMIT);
+    assert!(w(ready()).send_to(&exact, at(0)).is_ok());
+    let mut opened = open_cmd(Kind::Child, "/work", true);
+    opened.message.text = "x".repeat(MESSAGE_LIMIT + 1);
+    assert_eq!(
+        w(vec![]).open(&opened, at(0)),
+        Err(MessageTooLarge {
+            size: (MESSAGE_LIMIT + 1) as u64,
+            limit: MESSAGE_LIMIT as u64
+        }
+        .into())
+    );
+    let mut child = child_cmd("kid");
+    child.message.text = "x".repeat(MESSAGE_LIMIT + 1);
+    assert!(matches!(
+        w(ready()).open_child(&child, at(0)),
+        Err(OpenChildRefuses::MessageTooLarge(_))
+    ));
+}
+
+#[test]
+fn there_is_no_limit_on_what_waits_for_a_worker() {
+    let many: Vec<WorkerEvent> = (0..1500)
+        .map(|n| accepted_ev(msg(&format!("m{n}"), BOSS), 0))
+        .collect();
+    let events = w(then(ready(), many))
+        .send_to(&send_cmd("one-more", PERSON), at(0))
+        .unwrap();
+    assert!(matches!(&events[0], WorkerEvent::MessageAccepted(_)));
+}
+
+#[test]
+fn a_message_whose_id_is_owed_already_changes_nothing() {
+    let given = then(ready(), owing(&["m1"]));
+    assert_eq!(
+        w(given).send_to(&send_cmd("m1", PERSON), at(0)).unwrap(),
+        vec![]
+    );
+}
+
+#[test]
+fn the_set_up_of_a_run_passes_on_all_that_is_owed_the_most_urgent_first_and_then_the_oldest() {
+    let mut urgent = msg("late-but-urgent", BOSS);
+    urgent.urgency = Urgency::Urgent;
+    urgent.accepted = at(5);
+    let mut old = msg("old", BOSS);
+    old.accepted = at(1);
+    let mut newer = msg("newer", BOSS);
+    newer.accepted = at(3);
+    let given = then(
+        ready(),
+        vec![
+            accepted_ev(newer, 0),
+            accepted_ev(urgent, 0),
+            accepted_ev(old, 0),
+        ],
+    );
+    let events = w(given).worker_set_up(&up_fact("brisk-copper-moth.1.1"));
+    assert_eq!(names(&events), ["WorkerSetUp", "MessagesPassedOn"]);
+    let WorkerEvent::MessagesPassedOn(p) = &events[1] else {
+        panic!()
+    };
+    assert_eq!(p.run, "brisk-copper-moth.1.1");
+    let ids: Vec<&str> = p.messages.iter().map(|m| m.message.id.as_str()).collect();
+    assert_eq!(ids, ["late-but-urgent", "old", "newer"]);
+    assert!(p.messages.iter().all(|m| !m.passed_before));
+}
+
+#[test]
+fn a_second_run_is_passed_what_is_still_owed_and_each_marked_as_passed_before() {
+    let given = then(
+        ready(),
+        then(
+            owing(&["a", "b"]),
+            vec![
+                up_ev("brisk-copper-moth.1.1"),
+                passed_on_ev("brisk-copper-moth.1.1", &["a", "b"]),
+                MessagesSettled {
+                    ids: vec!["a".into()],
+                }
+                .into(),
+            ],
+        ),
+    );
+    let events = w(given).worker_set_up(&up_fact("brisk-copper-moth.1.2"));
+    let WorkerEvent::MessagesPassedOn(p) = &events[0] else {
+        panic!("{events:?}")
+    };
+    assert_eq!(p.run, "brisk-copper-moth.1.2");
+    assert_eq!(
+        p.messages
+            .iter()
+            .map(|m| (m.message.id.as_str(), m.passed_before))
+            .collect::<Vec<_>>(),
+        [("b", true)]
+    );
+}
+
+#[test]
+fn a_run_with_nothing_owed_is_named_all_the_same_and_a_run_that_is_known_is_not_passed_to_twice() {
+    let events = w(ready()).worker_set_up(&up_fact("brisk-copper-moth.1.1"));
+    assert_eq!(names(&events), ["WorkerSetUp", "MessagesPassedOn"]);
+    let given = then(ready(), events);
+    assert_eq!(
+        w(given.clone()).worker_set_up(&up_fact("brisk-copper-moth.1.1")),
+        vec![],
+        "each fact twice: that run is known"
+    );
+    // The model alone, of the present run, passes nothing.
+    let model = RecordWorkerSetUp {
+        run: "brisk-copper-moth.1.1".into(),
+        setup: Setup {
+            program: String::new(),
+            model: "n".into(),
+            effort: String::new(),
+        },
+        image: String::new(),
+    };
+    assert_eq!(names(&w(given).worker_set_up(&model)), ["WorkerSetUp"]);
+}
+
+#[test]
+fn nothing_is_passed_on_while_stopped_closing_or_waiting_for_the_next_session() {
+    let base = then(ready(), owing(&["m1"]));
+    for rest in [
+        vec![stopped_ev()],
+        vec![ClearAsked {
+            session: 1,
+            name: NAME.to_owned(),
+        }
+        .into()],
+        vec![CloseAsked {
+            caller: person(),
+            children: vec![],
+            until: at(1),
+            name: NAME.to_owned(),
+        }
+        .into()],
+    ] {
+        let events = w(then(base.clone(), rest)).worker_set_up(&up_fact("brisk-copper-moth.1.1"));
+        assert!(
+            !names(&events).contains(&"MessagesPassedOn".to_owned()),
+            "{events:?}"
+        );
+    }
+}
+
+#[test]
+fn a_message_that_comes_after_the_hand_over_goes_singly_to_that_run_and_none_is_lost_or_twice() {
+    let passed_all = then(
+        then(ready(), owing(&["m1"])),
+        vec![
+            up_ev("brisk-copper-moth.1.1"),
+            passed_on_ev("brisk-copper-moth.1.1", &["m1"]),
+        ],
+    );
+    let events = w(passed_all.clone())
+        .send_to(&send_cmd("m2", BOSS), at(3))
+        .unwrap();
+    assert_eq!(accepted_of(&events).run, "brisk-copper-moth.1.1");
+    let after = w(then(passed_all, events));
+    assert_eq!(after.owed(), ["m1", "m2"]);
+}
+
+#[test]
+fn what_a_turn_answered_is_owed_no_more_and_an_id_that_is_off_already_records_nothing() {
+    let given = then(ready(), owing(&["a", "b"]));
+    let fact = RecordMessagesSettled {
+        run: "brisk-copper-moth.1.1".into(),
+        answered: vec!["a".into(), "zzz".into()],
+        cut: vec![],
+        on_purpose: false,
+    };
+    let events = w(given.clone()).messages_settled(&fact);
+    assert_eq!(
+        events,
+        vec![MessagesSettled {
+            ids: vec!["a".into()]
+        }
+        .into()]
+    );
+    let after = then(given, events);
+    assert_eq!(w(after.clone()).owed(), ["b"]);
+    assert_eq!(w(after).messages_settled(&fact), vec![], "twice");
+}
+
+#[test]
+fn what_a_cut_turn_had_taken_is_off_only_if_it_was_cut_on_purpose_or_the_worker_stopped_that_run() {
+    let given = then(ready(), owing(&["a"]));
+    let cut = |run: &str, on_purpose: bool| RecordMessagesSettled {
+        run: run.into(),
+        answered: vec![],
+        cut: vec!["a".into()],
+        on_purpose,
+    };
+    // A crash, or a usage limit: not on purpose, and the worker stopped nothing: still owed.
+    assert_eq!(
+        w(given.clone()).messages_settled(&cut("brisk-copper-moth.1.1", false)),
+        vec![]
+    );
+    // On purpose: off.
+    assert_eq!(
+        names(&w(given.clone()).messages_settled(&cut("brisk-copper-moth.1.1", true))),
+        ["MessagesSettled"]
+    );
+    // A runner that was killed and never heard of the stop reports "not on purpose": the worker stopped that very run.
+    let stopped_run = then(
+        then(
+            given.clone(),
+            vec![
+                up_ev("brisk-copper-moth.1.1"),
+                passed_on_ev("brisk-copper-moth.1.1", &["a"]),
+            ],
+        ),
+        vec![stopped_ev()],
+    );
+    assert_eq!(
+        names(&w(stopped_run.clone()).messages_settled(&cut("brisk-copper-moth.1.1", false))),
+        ["MessagesSettled"]
+    );
+    // Another run than the one that was stopped: not.
+    assert_eq!(
+        w(stopped_run).messages_settled(&cut("brisk-copper-moth.1.2", false)),
+        vec![]
+    );
+    // A clear counts as the stop of that run, too.
+    let cleared = then(
+        then(
+            given,
+            vec![
+                up_ev("brisk-copper-moth.1.1"),
+                passed_on_ev("brisk-copper-moth.1.1", &["a"]),
+            ],
+        ),
+        vec![ClearAsked {
+            session: 1,
+            name: NAME.to_owned(),
+        }
+        .into()],
+    );
+    assert_eq!(
+        names(&w(cleared).messages_settled(&cut("brisk-copper-moth.1.1", false))),
+        ["MessagesSettled"]
+    );
+}
+
+#[test]
+fn a_run_that_refused_is_no_longer_the_present_one_and_a_start_is_wanted_unless_something_rests_the_worker(
+) {
+    let running = then(
+        then(ready(), owing(&["m1"])),
+        vec![
+            up_ev("brisk-copper-moth.1.1"),
+            passed_on_ev("brisk-copper-moth.1.1", &["m1"]),
+        ],
+    );
+    let fact = RecordMessagesLeft {
+        run: "brisk-copper-moth.1.1".into(),
+    };
+    let events = w(running.clone()).messages_left(&fact);
+    assert_eq!(
+        events,
+        vec![MessagesLeft {
+            run: "brisk-copper-moth.1.1".into(),
+            session: 1,
+            name: NAME.into(),
+            start: true,
+        }
+        .into()]
+    );
+    let after = then(running.clone(), events);
+    assert_eq!(w(after.clone()).owed(), ["m1"], "owed as before");
+    assert_eq!(
+        w(after.clone()).messages_left(&fact),
+        vec![],
+        "twice: no longer the present one"
+    );
+    // The next message finds no run.
+    let next = w(after).send_to(&send_cmd("m2", PERSON), at(0)).unwrap();
+    assert_eq!(accepted_of(&next).run, "");
+    // A worker that rests starts nothing.
+    let stopped = then(running.clone(), vec![stopped_ev()]);
+    // (a stop took the run away already: nothing to leave)
+    assert_eq!(w(stopped).messages_left(&fact), vec![]);
+    let halted = then(running.clone(), vec![halted_ev(HaltWhy::GivenUp)]);
+    assert_eq!(
+        w(halted).messages_left(&fact),
+        vec![],
+        "halted: no present run"
+    );
+    let damaged = then(
+        running.clone(),
+        vec![StoreDamaged {
+            run: "r".into(),
+            unreadable: "x".into(),
+            name: NAME.into(),
+            orchestrator: BOSS.into(),
+            why: String::new(),
+            problem: String::new(),
+        }
+        .into()],
+    );
+    let events = w(damaged).messages_left(&fact);
+    assert!(matches!(&events[..], [WorkerEvent::MessagesLeft(l)] if !l.start));
+    // Another run than the present one: nothing.
+    assert_eq!(
+        w(running).messages_left(&RecordMessagesLeft {
+            run: "brisk-copper-moth.1.2".into()
+        }),
+        vec![]
+    );
+}
+
+#[test]
+fn a_stop_or_a_clear_takes_the_present_run_away() {
+    let running = then(
+        ready(),
+        vec![
+            up_ev("brisk-copper-moth.1.1"),
+            passed_on_ev("brisk-copper-moth.1.1", &[]),
+        ],
+    );
+    let stopped = then(running.clone(), vec![stopped_ev()]);
+    let events = w(stopped).send_to(&send_cmd("m", "child"), at(0)).unwrap();
+    assert_eq!(accepted_of(&events).run, "");
+    let cleared = then(
+        running,
+        vec![ClearAsked {
+            session: 1,
+            name: NAME.to_owned(),
+        }
+        .into()],
+    );
+    let events = w(cleared).send_to(&send_cmd("m", PERSON), at(0)).unwrap();
+    assert_eq!(accepted_of(&events).run, "");
+}
+
+// W1: a message that the old run answered must not be given to the new, empty conversation.
+#[test]
+fn w1_after_a_typed_clear_the_new_run_gets_the_messages_only_when_both_the_end_of_the_old_session_and_the_new_run_are_known(
+) {
+    let old = then(
+        then(ready(), owing(&["m1", "m2"])),
+        vec![
+            up_ev("brisk-copper-moth.1.1"),
+            passed_on_ev("brisk-copper-moth.1.1", &["m1", "m2"]),
+        ],
+    );
+    // The new run reports first: it is kept, nothing is passed on.
+    let first = w(old.clone()).worker_set_up(&up_fact("brisk-copper-moth.2.1"));
+    assert_eq!(names(&first), ["WorkerSetUp"], "kept, not passed on");
+    // The old run's last report, that m1 was answered, and then the end of the old session: both known now.
+    let settled = MessagesSettled {
+        ids: vec!["m1".into()],
+    }
+    .into();
+    let ended = w(then(then(old.clone(), first), vec![settled]))
+        .session_ended(&ended_fact(1, "brisk-copper-moth.2.1"), at(20));
+    assert_eq!(names(&ended), ["SessionWanted", "MessagesPassedOn"]);
+    let WorkerEvent::MessagesPassedOn(p) = &ended[1] else {
+        panic!()
+    };
+    assert_eq!(
+        p.messages
+            .iter()
+            .map(|m| m.message.id.as_str())
+            .collect::<Vec<_>>(),
+        ["m2"],
+        "m1 was answered by the old run: not given again in the new conversation"
+    );
+    assert_eq!(p.run, "brisk-copper-moth.2.1");
+}
+
+#[test]
+fn w1_the_other_way_round_the_end_of_the_session_first_then_the_word_that_the_new_run_has_begun() {
+    let old = then(
+        then(ready(), owing(&["m1"])),
+        vec![
+            up_ev("brisk-copper-moth.1.1"),
+            passed_on_ev("brisk-copper-moth.1.1", &["m1"]),
+        ],
+    );
+    let ended = w(old.clone()).session_ended(&ended_fact(1, "brisk-copper-moth.2.1"), at(20));
+    assert_eq!(
+        names(&ended),
+        ["SessionWanted"],
+        "the run has not been heard of"
+    );
+    let after = then(old, ended);
+    let events = w(after).worker_set_up(&up_fact("brisk-copper-moth.2.1"));
+    assert_eq!(names(&events), ["MessagesPassedOn"]);
+}
+
+#[test]
+fn a_session_that_ends_with_something_owed_starts_the_next_with_a_message_and_with_nothing_it_rests(
+) {
+    let owed = then(ready(), owing(&["m1"]));
+    let events = w(owed).session_ended(&ended_fact(1, ""), at(20));
+    assert!(
+        matches!(&events[..], [WorkerEvent::SessionWanted(s)] if s.starts == Starts::WithMessage && s.number == 2)
+    );
+    let none = w(ready()).session_ended(&ended_fact(1, ""), at(20));
+    assert!(matches!(&none[..], [WorkerEvent::SessionWanted(s)] if s.starts == Starts::Rests));
+}
+
+#[test]
+fn a_worker_that_closes_names_the_senders_of_what_is_still_owed() {
+    let given = then(
+        ready(),
+        vec![
+            accepted_ev(msg("m1", "amber-quiet-heron"), 0),
+            accepted_ev(msg("m2", "you"), 0),
+            accepted_ev(msg("m3", "you"), 0),
+        ],
+    );
+    let closed = w(then(
+        given,
+        vec![CloseAsked {
+            caller: person(),
+            children: vec![],
+            until: at(1),
+            name: NAME.to_owned(),
+        }
+        .into()],
+    ))
+    .session_ended(&ended_fact(1, ""), at(5));
+    let WorkerEvent::WorkerClosed(c) = &closed[0] else {
+        panic!("{closed:?}")
+    };
+    assert_eq!(c.senders, ["amber-quiet-heron", "you"]);
 }

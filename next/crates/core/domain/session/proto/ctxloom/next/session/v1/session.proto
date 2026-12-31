@@ -16,7 +16,6 @@ message Session {
   };
   message Takes {
     OpenSession open_session = 1;
-    TakeMessage take_message = 2;
     StartSession start_session = 3;
     StopSession stop_session = 4;
     ClearSession clear_session = 5;
@@ -25,7 +24,6 @@ message Session {
     RecordStartMade record_start_made = 20;
     RecordStartRefused record_start_refused = 21;
     RecordRunTakenOver record_run_taken_over = 22;
-    RecordMessagesSettled record_messages_settled = 23;
     RecordRunStarted record_run_started = 24;
     RecordRunEnded record_run_ended = 25;
     RecordNotSettled record_not_settled = 26;
@@ -57,7 +55,6 @@ message OpenSession {
   message Emits {
     SessionOpened session_opened = 1;
     TitleSet title_set = 2;
-    MessageTaken message_taken = 3;
     StopAsked stop_asked = 4;
     StartWanted start_wanted = 5;
   }
@@ -68,7 +65,8 @@ message OpenSession {
   ctxloom.next.words.v2.Setup setup = 2;
   // The title, if there is one.
   string title = 3;
-  repeated ctxloom.next.words.v2.Message messages = 4;
+  reserved 4;
+  reserved "messages";
   bool yes = 5;
   bool may_miss = 6;
   OpensAs opens_as = 7;
@@ -76,25 +74,10 @@ message OpenSession {
   google.protobuf.Timestamp until = 8;
   // The run that goes on in it after a typed clear, or none.
   string run_goes_on = 9;
+  // Of a one-off request, what it asks: the session keeps it until its start is made.
+  string request = 10;
 }
 
-message TakeMessage {
-  option (io.angzarr.v1.command) = {};
-  message Emits {
-    MessageTaken message_taken = 1;
-    TitleWanted title_wanted = 2;
-    StartWanted start_wanted = 3;
-    RunnerLost runner_lost = 4;
-  }
-  message Refuses {
-    SessionIsOver session_is_over = 1;
-    TooMuchWaiting too_much_waiting = 2;
-  }
-  ctxloom.next.words.v2.Message message = 1;
-  // The number of the session that the worker meant: a policy that sees a refusal sees only the command, and the refusal says which session
-  // refused `[inferred]`. The session decides nothing by it.
-  uint32 session = 2;
-}
 
 message StartSession {
   option (io.angzarr.v1.command) = {};
@@ -110,6 +93,8 @@ message StartSession {
   ctxloom.next.words.v2.StartWhy why = 1;
   bool yes = 2;
   bool may_miss = 3;
+  // For a message that a run did not take: that run, which is over; none for a message that finds no run.
+  string over_run = 4;
 }
 
 message StopSession {
@@ -172,7 +157,6 @@ message RecordStartMade {
   option (io.angzarr.v1.fact) = {};
   message Emits {
     StartMade start_made = 1;
-    TitleWanted title_wanted = 2;
   }
   // The run it is for.
   string run = 1;
@@ -209,14 +193,6 @@ message RecordRunTakenOver {
   ctxloom.next.words.v2.Setup setup = 5;
 }
 
-message RecordMessagesSettled {
-  option (io.angzarr.v1.fact) = {};
-  message Emits {
-    MessagesSettled messages_settled = 1;
-  }
-  string run = 1;
-  repeated string ids = 2;
-}
 
 message RecordRunStarted {
   option (io.angzarr.v1.fact) = {};
@@ -246,13 +222,15 @@ message RecordRunEnded {
   string unreadable = 7;
   google.protobuf.Timestamp limit_until = 8;
   repeated string differs = 9;
-  repeated string unanswered = 10;
-  bool cut_on_purpose = 11;
+  reserved 10, 11;
+  reserved "unanswered", "cut_on_purpose";
   bool turn_completed = 13;
   bool turn_cut = 14;
   google.protobuf.Timestamp when = 15;
   // The words of the error that made the store damaged, beside `unreadable`, which is the file.
   string problem = 16;
+  // Whether something is left with the run: a message that it was passed and that is neither answered nor cut on purpose.
+  bool left = 17;
 }
 
 message RecordNotSettled {
@@ -332,13 +310,10 @@ message SessionOpened {
   bool sleeps = 5;
   // The run that goes on in it after a typed clear, or none.
   string run_goes_on = 6;
+  // Of a one-off request, what it asks, until its start is made.
+  string request = 7;
 }
 
-message MessageTaken {
-  ctxloom.next.words.v2.Message message = 1;
-  // For the policy: the present run, if it is to have it now.
-  string run = 2;
-}
 
 message StartWanted {
   string run = 1;
@@ -352,12 +327,16 @@ message StartWanted {
   string conversation = 7;
   bool resumes_cut_turn = 8;
   google.protobuf.Timestamp until = 9;
+  // Whether it is for a message that no turn has answered since.
+  bool for_message = 10;
 }
 
 message StartAwaited {
   ctxloom.next.words.v2.StartWhy why = 1;
   bool yes = 2;
   bool may_miss = 3;
+  // Whether it is for a message that a run did not take.
+  bool for_message = 4;
 }
 
 message StartMade {
@@ -378,8 +357,8 @@ message RunTakenOver {
   // For the reactor.
   ctxloom.next.words.v2.Opening opening = 3;
   repeated string guidance = 4;
-  // For the policy: the messages owed, whole.
-  repeated ctxloom.next.words.v2.Message owed = 5;
+  reserved 5;
+  reserved "owed";
 }
 
 message RunStarted {
@@ -394,7 +373,6 @@ message ModelChosen {
   string run = 3;
 }
 
-message MessagesSettled { repeated string ids = 1; }
 
 message StopAsked {
   string run = 1;
@@ -430,9 +408,8 @@ message RunEnded {
   // When the next try is due, if there is to be one.
   bool plans = 8;
   google.protobuf.Timestamp next_try = 9;
-  // Settled (cut on purpose) and owed again.
-  repeated string settled = 10;
-  repeated string owed_again = 11;
+  reserved 10, 11;
+  reserved "settled", "owed_again";
   // For the worker.
   bool store_damaged = 12;
   string unreadable = 13;
@@ -457,8 +434,9 @@ message SessionEnded {
   EndHow how = 1;
   // For the policy: the session's name, which the worker's fact needs.
   string session = 4;
-  // For the worker: the messages that were never handed over, with text, and the run that goes on in the next session.
-  repeated ctxloom.next.words.v2.Message never_handed = 2;
+  reserved 2;
+  reserved "never_handed";
+  // For the worker: the run that goes on in the next session.
   string run_goes_on = 3;
 }
 
@@ -480,7 +458,6 @@ message TitleFailed {
 // ---- refusals
 
 message SessionIsOver {}
-message TooMuchWaiting {}
 message InUse {}
 message NoModelForTitles {}
 

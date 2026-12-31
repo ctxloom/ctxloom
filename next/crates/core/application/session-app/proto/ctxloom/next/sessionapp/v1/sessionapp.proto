@@ -9,8 +9,8 @@ import "ctxloom/next/session/v1/session.proto";
 import "ctxloom/next/worker/v2/worker.proto";
 import "io/angzarr/v1/options.proto";
 
-// A start that was made begins its run: the launch is the command. A message that the session took for the run that it has is posted to
-// that run, which hands it over when its agent can take it.
+// A start that was made begins its run: the launch is the command. The messages come from the worker, which passes them on when it hears of
+// the same start.
 message ToRun {
   option (io.angzarr.v1.component) = {
     component_name: "policy-to-run"
@@ -18,13 +18,10 @@ message ToRun {
   };
   message Follows {
     ctxloom.next.session.v1.StartMade start_made = 1;
-    ctxloom.next.session.v1.MessageTaken message_taken = 2;
     ctxloom.next.session.v1.ClearAsked clear_asked = 3;
-    ctxloom.next.session.v1.RunTakenOver run_taken_over = 4;
   }
   message Sends {
     ctxloom.next.run.v2.BeginRun begin_run = 1;
-    ctxloom.next.run.v2.PostMessage post_message = 2;
     ctxloom.next.run.v2.EndRun end_run = 3;
   }
 }
@@ -95,6 +92,7 @@ message ToWorker {
   };
   message Follows {
     ctxloom.next.session.v1.StartMade start_made = 1;
+    ctxloom.next.session.v1.RunTakenOver run_taken_over = 7;
     ctxloom.next.session.v1.ModelChosen model_chosen = 2;
     ctxloom.next.session.v1.RunEnded run_ended = 3;
     ctxloom.next.session.v1.StartRefused start_refused = 4;

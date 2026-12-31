@@ -51,9 +51,10 @@ pub struct StartOrder {
     pub directory: PathBuf,
     pub at: WorkerAt,
     pub door: DoorAddress,
-    /// The messages of a cut turn that the conversation holds and that its agent goes on with by itself, once started: not
-    /// given to it again, and the end of that turn answers them. Empty for every other start.
-    pub continues: Vec<MessageId>,
+    /// Whether its agent is told to go on by itself with the turn that was cut (the program's own way), unless the cut was on purpose.
+    /// The messages of that turn that the conversation holds are found at the hand-over of each, when the run hands them over: not given
+    /// to the agent again, and the end of that turn answers them.
+    pub goes_on: bool,
     /// How long an ask of the agent may wait for the person (the setting `ask.wait`, as the order said): the agent's program is told to
     /// wait as long. Zero: not told, and the program's own limit stands.
     pub ask_wait: std::time::Duration,
@@ -144,6 +145,9 @@ pub trait AgentBody: Send + Sync {
     /// before the first of them, so that a turn of the agent that ends before the others are looked at is known to go on for them.
     /// Each is then handed over by `hand_over`, which may refuse it. The default knows nothing of it.
     fn will_hand_over(&self, _messages: &[MessageId]) {}
+    /// The conversation holds this message already and has not answered it: the agent has it, and the end of its turn answers it. It is
+    /// not given again. Called when the run hands it over and its program's record has been looked at. The default knows nothing of it.
+    fn holds_already(&self, _message: &MessageId) {}
     /// `Ok`: the agent has the message, once (the same message handed over again is `Ok` too and is not given again).
     /// `Err(NotGiven::NotTaken)`: certainly not given. `Err(NotGiven::MaybeGiven)`: perhaps given, never offered as new.
     fn hand_over(&self, given: HandOver) -> Result<(), NotGiven>;

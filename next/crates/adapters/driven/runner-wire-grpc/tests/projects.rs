@@ -295,7 +295,9 @@ impl Rig {
                 guidance: false,
                 from: "daemon".into(),
                 accepted: angzarr_embedded::Timestamp::constant(0, 0),
+                passed_before: false,
             }])
+            .run(RUN.to_owned())
             .send_with(angzarr_embedded::SendOptions::new(Uuid::from_bytes([n; 16])).within(LIMIT))
             .await
             .expect("the run takes the command");

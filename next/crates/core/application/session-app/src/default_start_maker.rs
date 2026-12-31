@@ -49,8 +49,11 @@ pub fn lacking(held: &[String], present: Vec<Piece>) -> PostMessage {
                 guidance: true,
                 from: String::new(),
                 accepted: angzarr_embedded::Timestamp::UNIX_EPOCH,
+                passed_before: false,
             })
             .collect(),
+        // Guidance is of no worker: a refusal of it needs no run's name.
+        run: String::new(),
     }
 }
 
@@ -70,6 +73,7 @@ fn judged_as(event: &RunTakenOver) -> StartWanted {
         conversation: event.conversation.clone(),
         resumes_cut_turn: false,
         until: angzarr_embedded::Timestamp::UNIX_EPOCH,
+        for_message: false,
     }
 }
 

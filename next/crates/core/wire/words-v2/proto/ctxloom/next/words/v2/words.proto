@@ -35,6 +35,8 @@ message Item {
   // Who sent it, and when the worker accepted it: a message is everywhere the same.
   string from = 5;
   google.protobuf.Timestamp accepted = 6;
+  // Whether it was passed to a run before this one: the program's own record is asked at the hand-over whether its conversation holds it.
+  bool passed_before = 7;
 }
 
 // One thing the start carries whole, with the id of its content: guidance, a command, a skill, a hook, a denied tool.
@@ -93,9 +95,10 @@ message Launch {
   StartWhy why = 2;
   // The program's id to go on with, or none.
   string conversation = 3;
-  // The messages that are owed, whole, and which of them were given before.
-  repeated Message owed = 4;
-  repeated string given_before = 5;
+  // Numbers 4 and 5 were the messages that are owed and which of them were given before: the worker passes them on when it hears of the
+  // run, so the start carries none.
+  reserved 4, 5;
+  reserved "owed", "given_before";
   repeated Piece guidance = 6;
   repeated Piece commands = 7;
   repeated Piece skills = 8;
@@ -130,6 +133,8 @@ message Launch {
   // `[inferred]`.
   string library_home = 27;
   repeated string leave_out = 28;
+  // Of a one-off request, what it asks: no message, since nobody can write to that session. Empty for every other start.
+  string request = 29;
 }
 
 // How a run ended.

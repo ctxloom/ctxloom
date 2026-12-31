@@ -127,7 +127,23 @@ fn refused_open(r: &OpenWorkerRefuses, worker: &str) -> WorkerFailure {
             worker,
             vec![],
         ),
+        OpenWorkerRefuses::MessageTooLarge(large) => too_large(large, worker),
     }
+}
+
+/// A message of more than the limit: how large it is, what the limit is, and what to do.
+fn too_large(large: &worker_v2::domain::MessageTooLarge, worker: &str) -> WorkerFailure {
+    let kib = |bytes: u64| bytes.div_ceil(1024);
+    refusal(
+        "message-too-large",
+        &format!(
+            "the message has {} KiB and at most {} KiB are taken: put the text into a file and write where it is",
+            kib(large.size),
+            kib(large.limit)
+        ),
+        worker,
+        vec![],
+    )
 }
 
 fn refused_send(r: &SendToWorkerRefuses, worker: &str) -> WorkerFailure {
@@ -150,6 +166,7 @@ fn refused_send(r: &SendToWorkerRefuses, worker: &str) -> WorkerFailure {
             worker,
             vec![],
         ),
+        SendToWorkerRefuses::MessageTooLarge(large) => too_large(large, worker),
     }
 }
 
@@ -1816,6 +1833,7 @@ mod tests {
         };
         let opened = (
             SessionEvent::SessionOpened(SessionOpened {
+                request: String::new(),
                 opening: opening.clone(),
                 setup: setup.clone(),
                 yes: false,
@@ -1828,6 +1846,7 @@ mod tests {
         assert_eq!(since_of(std::slice::from_ref(&opened)), 77);
         let wanted = (
             SessionEvent::StartWanted(StartWanted {
+                for_message: false,
                 run: "w.1.2".into(),
                 why: StartWhy::Resume,
                 opening,
@@ -1855,12 +1874,14 @@ mod tests {
         let (first, second) = (Uuid::from_bytes([1; 16]), Uuid::from_bytes([2; 16]));
         let awaited = || {
             SessionEvent::StartAwaited(StartAwaited {
+                for_message: false,
                 why: StartWhy::Resume,
                 yes: false,
                 may_miss: false,
             })
         };
         let wanted = SessionEvent::StartWanted(StartWanted {
+            for_message: false,
             run: "w.1.1".into(),
             why: StartWhy::Resume,
             opening: Opening {
@@ -1913,6 +1934,7 @@ mod tests {
         let awaited = |by: &Uuid| {
             (
                 SessionEvent::StartAwaited(StartAwaited {
+                    for_message: false,
                     why: StartWhy::Resume,
                     yes: false,
                     may_miss: false,
@@ -1942,6 +1964,7 @@ mod tests {
         let (mine, earlier) = (Uuid::from_bytes([1; 16]), Uuid::from_bytes([2; 16]));
         let awaited = (
             SessionEvent::StartAwaited(StartAwaited {
+                for_message: false,
                 why: StartWhy::Resume,
                 yes: false,
                 may_miss: false,
@@ -1961,8 +1984,6 @@ mod tests {
                     turn_cut: false,
                     plans: false,
                     next_try: Timestamp::UNIX_EPOCH,
-                    settled: Vec::new(),
-                    owed_again: Vec::new(),
                     store_damaged: damaged,
                     unreadable: String::new(),
                     turn_completed: false,
@@ -1999,6 +2020,7 @@ mod tests {
             "no session is no opening to wait for"
         );
         let wanted = SessionEvent::StartWanted(StartWanted {
+            for_message: false,
             run: "w.2.1".into(),
             why: StartWhy::Resume,
             opening: Opening {
@@ -2036,6 +2058,7 @@ mod tests {
             vec![
                 (
                     SessionEvent::StartAwaited(StartAwaited {
+                        for_message: false,
                         why: StartWhy::Resume,
                         yes: false,
                         may_miss: false,
@@ -2047,7 +2070,6 @@ mod tests {
                     SessionEvent::SessionEnded(SessionEnded {
                         how,
                         session: "w.1".into(),
-                        never_handed: Vec::new(),
                         run_goes_on: "w.2.1".into(),
                     }),
                     2,
@@ -2075,7 +2097,6 @@ mod tests {
                 SessionEvent::SessionEnded(SessionEnded {
                     how,
                     session: "w.1".into(),
-                    never_handed: Vec::new(),
                     run_goes_on: "w.2.1".into(),
                 }),
                 2,
@@ -2095,6 +2116,7 @@ mod tests {
             let events: Vec<Caused> = vec![
                 (
                     SessionEvent::StartAwaited(StartAwaited {
+                        for_message: false,
                         why: StartWhy::Resume,
                         yes: false,
                         may_miss: false,

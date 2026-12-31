@@ -6,7 +6,7 @@ use angzarr_embedded::markup::AggregateRoot as _;
 use angzarr_embedded::v1::Uuid;
 use angzarr_embedded::Timestamp;
 use session::domain::{
-    ModelChosen, RunEnded, SessionEnded, SessionGivenUp, StartMade, StartRefused,
+    ModelChosen, RunEnded, RunTakenOver, SessionEnded, SessionGivenUp, StartMade, StartRefused,
 };
 use words_v2::domain::Setup;
 use worker_v2::domain::{
@@ -66,6 +66,22 @@ impl ToWorker for DefaultToWorker {
                 run: e.launch.run.clone(),
                 setup: setup_of(e),
                 image: e.launch.place.image.clone(),
+            },
+        ))
+    }
+
+    /// A run that goes on after a typed clear: the worker hears of its name, with the run alone. It keeps it until the end of the session
+    /// before is known, and only then passes on what is owed.
+    fn run_taken_over(&self, e: &RunTakenOver, _: &PolicyContext) -> Said {
+        let Some(worker) = worker_of_run(&e.run) else {
+            return Ok(Outputs::new());
+        };
+        Ok(Outputs::new().send_to(
+            root(worker),
+            RecordWorkerSetUp {
+                run: e.run.clone(),
+                setup: Setup::default(),
+                image: String::new(),
             },
         ))
     }
@@ -148,7 +164,6 @@ impl ToWorker for DefaultToWorker {
             root(worker),
             RecordSessionEnded {
                 session: number_of(&e.session),
-                never_handed: e.never_handed.clone(),
                 run_goes_on: e.run_goes_on.clone(),
             },
         ))

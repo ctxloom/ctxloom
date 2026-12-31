@@ -8,9 +8,26 @@ fn a_run_is_of_the_session_without_its_number() {
 
 #[test]
 fn messages_settled_is_told_only_when_there_are_some() {
-    assert!(settled("call-1.1", &[]).is_none());
-    let fact = settled("call-1.1", &["m1".to_owned()]).expect("a fact");
-    assert_eq!((fact.run.as_str(), fact.ids.len()), ("call-1.1", 1));
+    assert!(settled("wren.1.1", &[], &[], true).is_none());
+    let fact = settled("wren.1.1", &["m1".to_owned()], &["m2".to_owned()], true).expect("a fact");
+    assert_eq!(
+        (
+            fact.run.as_str(),
+            fact.answered.len(),
+            fact.cut.len(),
+            fact.on_purpose
+        ),
+        ("wren.1.1", 1, 1, true)
+    );
+}
+
+#[test]
+fn what_a_run_settles_goes_to_its_worker_and_a_one_off_request_has_none() {
+    assert_eq!(
+        worker_of("brisk-copper-moth.2.1"),
+        Some("brisk-copper-moth")
+    );
+    assert_eq!(worker_of("call-1.1"), None);
 }
 
 fn launch() -> words_v2::domain::Launch {
@@ -19,8 +36,7 @@ fn launch() -> words_v2::domain::Launch {
         run: "wren.2.1".to_owned(),
         why: StartWhy::First,
         conversation: String::new(),
-        owed: vec![],
-        given_before: vec![],
+        request: String::new(),
         guidance: vec![Piece {
             name: "rules".to_owned(),
             id: "g1".to_owned(),

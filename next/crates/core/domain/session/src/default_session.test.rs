@@ -2,7 +2,7 @@
 //! (`sessions-design.md`). Given: events. When: a command or a fact. Then: events, or a refusal.
 
 use super::*;
-use words_v2::domain::{Place, Urgency};
+use words_v2::domain::Place;
 
 const NAME: &str = "brisk-copper-moth.2";
 
@@ -33,17 +33,6 @@ fn setup() -> Setup {
     }
 }
 
-fn msg(id: &str, may_wake: bool) -> Message {
-    Message {
-        id: id.to_owned(),
-        text: format!("words of {id}"),
-        urgency: Urgency::Wake,
-        from: "alice".into(),
-        accepted: at(1),
-        may_wake,
-    }
-}
-
 fn waits() -> Waits {
     Waits {
         start: 120,
@@ -61,8 +50,7 @@ fn bare_launch() -> Launch {
         run: String::new(),
         why: StartWhy::First,
         conversation: String::new(),
-        owed: vec![],
-        given_before: vec![],
+        request: String::new(),
         guidance: vec![],
         commands: vec![],
         skills: vec![],
@@ -97,6 +85,7 @@ fn opened_ev(kind: Kind, sleeps: bool) -> SessionEvent {
         may_miss: false,
         sleeps,
         run_goes_on: String::new(),
+        request: String::new(),
     }
     .into()
 }
@@ -116,6 +105,7 @@ fn wanted_ev(n: u32, why: StartWhy) -> SessionEvent {
         conversation: String::new(),
         resumes_cut_turn: false,
         until: at(120),
+        for_message: why == StartWhy::Message,
     }
     .into()
 }
@@ -138,14 +128,6 @@ fn started_ev(n: u32, conversation: &str) -> SessionEvent {
     RunStarted {
         run: run_name(n),
         conversation: conversation.to_owned(),
-    }
-    .into()
-}
-
-fn taken_ev(id: &str, run: &str) -> SessionEvent {
-    MessageTaken {
-        message: msg(id, true),
-        run: run.to_owned(),
     }
     .into()
 }
@@ -177,7 +159,6 @@ fn over_ev() -> SessionEvent {
     SessionEnded {
         how: EndHow::Closed,
         session: NAME.to_owned(),
-        never_handed: vec![],
         run_goes_on: String::new(),
     }
     .into()
@@ -195,8 +176,7 @@ fn ended_fact(n: u32, how: Ending, when: i64) -> RecordRunEnded {
         problem: String::new(),
         limit_until: at(0),
         differs: vec![],
-        unanswered: vec![],
-        cut_on_purpose: false,
+        left: false,
         turn_completed: false,
         turn_cut: false,
         when: at(when),
@@ -224,7 +204,6 @@ fn names(events: &[SessionEvent]) -> Vec<&'static str> {
         .iter()
         .map(|e| match e {
             SessionEvent::SessionOpened(_) => "SessionOpened",
-            SessionEvent::MessageTaken(_) => "MessageTaken",
             SessionEvent::StartWanted(_) => "StartWanted",
             SessionEvent::StartAwaited(_) => "StartAwaited",
             SessionEvent::StartMade(_) => "StartMade",
@@ -232,7 +211,6 @@ fn names(events: &[SessionEvent]) -> Vec<&'static str> {
             SessionEvent::RunTakenOver(_) => "RunTakenOver",
             SessionEvent::RunStarted(_) => "RunStarted",
             SessionEvent::ModelChosen(_) => "ModelChosen",
-            SessionEvent::MessagesSettled(_) => "MessagesSettled",
             SessionEvent::StopAsked(_) => "StopAsked",
             SessionEvent::ClearAsked(_) => "ClearAsked",
             SessionEvent::EndAsked(_) => "EndAsked",
@@ -249,12 +227,12 @@ fn names(events: &[SessionEvent]) -> Vec<&'static str> {
         .collect()
 }
 
-fn open_cmd(kind: Kind, opens_as: OpensAs, messages: Vec<Message>) -> OpenSession {
+fn open_cmd(kind: Kind, opens_as: OpensAs) -> OpenSession {
     OpenSession {
         opening: opening(kind),
         setup: setup(),
         title: String::new(),
-        messages,
+        request: String::new(),
         yes: false,
         may_miss: false,
         opens_as,
@@ -263,57 +241,43 @@ fn open_cmd(kind: Kind, opens_as: OpensAs, messages: Vec<Message>) -> OpenSessio
     }
 }
 
-fn take_cmd(id: &str, may_wake: bool) -> TakeMessage {
-    TakeMessage {
-        message: msg(id, may_wake),
-        session: 0,
-    }
-}
-
 fn start_cmd(why: StartWhy) -> StartSession {
     StartSession {
         why,
         yes: false,
         may_miss: false,
+        over_run: String::new(),
     }
 }
 
 // ---- OpenSession
 
 #[test]
-fn a_session_opens_resting_and_starts_with_its_first_message_or_at_once() {
+fn a_session_opens_resting_and_starts_when_a_message_is_owed_or_at_once() {
     let r = s(vec![]);
     let events = r
-        .open(
-            &open_cmd(Kind::Child, OpensAs::Resting, vec![msg("m1", true)]),
-            at(10),
-        )
-        .unwrap();
-    assert_eq!(names(&events), ["SessionOpened", "MessageTaken"]);
-    let events = r
-        .open(
-            &open_cmd(Kind::Child, OpensAs::WithMessage, vec![msg("m1", true)]),
-            at(10),
-        )
-        .unwrap();
-    assert_eq!(
-        names(&events),
-        ["SessionOpened", "MessageTaken", "StartWanted"]
-    );
-    let events = r
-        .open(&open_cmd(Kind::Child, OpensAs::AtOnce, vec![]), at(10))
-        .unwrap();
-    assert_eq!(names(&events), ["SessionOpened", "StartWanted"]);
-    let events = r
-        .open(&open_cmd(Kind::Child, OpensAs::WithMessage, vec![]), at(10))
+        .open(&open_cmd(Kind::Child, OpensAs::Resting), at(10))
         .unwrap();
     assert_eq!(names(&events), ["SessionOpened"]);
+    let events = r
+        .open(&open_cmd(Kind::Child, OpensAs::WithMessage), at(10))
+        .unwrap();
+    assert_eq!(names(&events), ["SessionOpened", "StartWanted"]);
+    assert!(
+        matches!(&events[1], SessionEvent::StartWanted(w) if w.for_message),
+        "a start for a message that is owed"
+    );
+    let events = r
+        .open(&open_cmd(Kind::Child, OpensAs::AtOnce), at(10))
+        .unwrap();
+    assert_eq!(names(&events), ["SessionOpened", "StartWanted"]);
+    assert!(matches!(&events[1], SessionEvent::StartWanted(w) if !w.for_message));
 }
 
 #[test]
 fn the_start_that_an_opening_wants_names_the_next_run_and_a_time_to_make_it() {
     let events = s(vec![])
-        .open(&open_cmd(Kind::Child, OpensAs::AtOnce, vec![]), at(10))
+        .open(&open_cmd(Kind::Child, OpensAs::AtOnce), at(10))
         .unwrap();
     let SessionEvent::StartWanted(w) = &events[1] else {
         panic!()
@@ -328,38 +292,24 @@ fn the_start_that_an_opening_wants_names_the_next_run_and_a_time_to_make_it() {
 fn a_session_that_sleeps_is_not_started_and_a_person_s_own_worker_only_by_a_resume() {
     let r = s(vec![]);
     let events = r
-        .open(
-            &open_cmd(Kind::Child, OpensAs::Sleeping, vec![msg("m1", true)]),
-            at(10),
-        )
+        .open(&open_cmd(Kind::Child, OpensAs::Sleeping), at(10))
         .unwrap();
-    assert_eq!(names(&events), ["SessionOpened", "MessageTaken"]);
-    // A person's own worker rests, with a message or without: only a resume starts it, and a resume that came while there was
+    assert_eq!(names(&events), ["SessionOpened"]);
+    // A person's own worker rests, with a message owed or without: only a resume starts it, and a resume that came while there was
     // no session is the "at once" that opens it.
     for opens_as in [OpensAs::Resting, OpensAs::WithMessage] {
-        let events = r
-            .open(
-                &open_cmd(Kind::Own, opens_as, vec![msg("m1", true)]),
-                at(10),
-            )
-            .unwrap();
-        assert_eq!(names(&events), ["SessionOpened", "MessageTaken"]);
+        let events = r.open(&open_cmd(Kind::Own, opens_as), at(10)).unwrap();
+        assert_eq!(names(&events), ["SessionOpened"]);
     }
     let events = r
-        .open(
-            &open_cmd(Kind::Own, OpensAs::AtOnce, vec![msg("m1", true)]),
-            at(10),
-        )
+        .open(&open_cmd(Kind::Own, OpensAs::AtOnce), at(10))
         .unwrap();
-    assert_eq!(
-        names(&events),
-        ["SessionOpened", "MessageTaken", "StartWanted"]
-    );
+    assert_eq!(names(&events), ["SessionOpened", "StartWanted"]);
 }
 
 #[test]
 fn a_title_that_comes_with_the_opening_is_set_by_the_person() {
-    let mut cmd = open_cmd(Kind::Child, OpensAs::Resting, vec![]);
+    let mut cmd = open_cmd(Kind::Child, OpensAs::Resting);
     cmd.title = "Fix".into();
     let events = s(vec![]).open(&cmd, at(0)).unwrap();
     assert_eq!(
@@ -374,7 +324,7 @@ fn a_title_that_comes_with_the_opening_is_set_by_the_person() {
 
 #[test]
 fn a_session_opened_to_sleep_with_a_run_that_goes_on_is_stopped_at_once() {
-    let mut cmd = open_cmd(Kind::Child, OpensAs::Sleeping, vec![]);
+    let mut cmd = open_cmd(Kind::Child, OpensAs::Sleeping);
     cmd.run_goes_on = run_name(1);
     let events = s(vec![]).open(&cmd, at(10)).unwrap();
     assert_eq!(names(&events), ["SessionOpened", "StopAsked"]);
@@ -391,35 +341,36 @@ fn a_session_opened_to_sleep_with_a_run_that_goes_on_is_stopped_at_once() {
 }
 
 #[test]
-fn an_open_session_that_is_opened_again_takes_only_the_messages_it_lacks() {
-    let r = s(then(resting(), vec![taken_ev("m1", "")]));
-    let events = r
-        .open(
-            &open_cmd(
-                Kind::Child,
-                OpensAs::AtOnce,
-                vec![msg("m1", true), msg("m2", true)],
-            ),
-            at(0),
-        )
-        .unwrap();
-    assert_eq!(names(&events), ["MessageTaken"]);
-    let SessionEvent::MessageTaken(m) = &events[0] else {
+fn a_one_off_request_is_part_of_what_the_session_is_opened_with_and_goes_into_its_start() {
+    let mut cmd = open_cmd(Kind::OneOff, OpensAs::AtOnce);
+    cmd.request = "check the tests".into();
+    let events = s(vec![]).open(&cmd, at(10)).unwrap();
+    assert_eq!(names(&events), ["SessionOpened", "StartWanted"]);
+    let SessionEvent::SessionOpened(o) = &events[0] else {
         panic!()
     };
-    assert_eq!(m.message.id, "m2");
+    assert_eq!(o.request, "check the tests");
+    let given = events;
+    let made = s(given.clone()).start_made(&made_fact(1, false), at(11));
+    let SessionEvent::StartMade(m) = &made[0] else {
+        panic!("{made:?}")
+    };
+    assert_eq!(m.launch.request, "check the tests", "the start carries it");
+    // The fold keeps it until the start is made, and not after.
+    let after = then(given, made);
+    assert!(s(after).start_made(&made_fact(1, false), at(12)).is_empty());
 }
 
 #[test]
 fn an_open_session_that_is_to_sleep_and_has_a_run_is_stopped() {
     let r = s(running());
     let events = r
-        .open(&open_cmd(Kind::Child, OpensAs::Sleeping, vec![]), at(0))
+        .open(&open_cmd(Kind::Child, OpensAs::Sleeping), at(0))
         .unwrap();
     assert_eq!(names(&events), ["StopAsked"]);
     let r = s(resting());
     assert_eq!(
-        r.open(&open_cmd(Kind::Child, OpensAs::Sleeping, vec![]), at(0))
+        r.open(&open_cmd(Kind::Child, OpensAs::Sleeping), at(0))
             .unwrap(),
         vec![]
     );
@@ -429,104 +380,114 @@ fn an_open_session_that_is_to_sleep_and_has_a_run_is_stopped() {
 fn a_session_that_is_over_is_not_opened() {
     let r = s(then(resting(), vec![over_ev()]));
     assert_eq!(
-        r.open(&open_cmd(Kind::Child, OpensAs::Resting, vec![]), at(0)),
+        r.open(&open_cmd(Kind::Child, OpensAs::Resting), at(0)),
         Err(SessionIsOver {})
     );
 }
 
-// ---- TakeMessage
+// ---- StartSession for a message: the session holds no message, only the yes or no
+
+fn message_cmd(over_run: &str) -> StartSession {
+    StartSession {
+        over_run: over_run.to_owned(),
+        ..start_cmd(StartWhy::Message)
+    }
+}
 
 #[test]
-fn a_message_that_may_wake_starts_a_resting_session() {
-    let events = s(resting()).take(&take_cmd("m1", true), at(10)).unwrap();
-    assert_eq!(names(&events), ["MessageTaken", "StartWanted"]);
-    let SessionEvent::StartWanted(w) = &events[1] else {
+fn a_start_for_a_message_starts_a_resting_session_and_remembers_that_it_was_for_a_message() {
+    let events = s(resting()).start(&message_cmd(""), at(10)).unwrap();
+    assert_eq!(names(&events), ["StartWanted"]);
+    let SessionEvent::StartWanted(w) = &events[0] else {
         panic!()
     };
-    assert_eq!(w.why, StartWhy::Message);
+    assert_eq!((w.why, w.for_message), (StartWhy::Message, true));
+    assert!(s(then(resting(), events)).for_message());
 }
 
 #[test]
-fn a_message_that_may_not_wake_leaves_a_sleeping_session_asleep() {
+fn a_start_for_a_message_wakes_a_session_that_sleeps_after_a_stop() {
     let r = s(vec![opened_ev(Kind::Child, true)]);
     assert_eq!(
-        names(&r.take(&take_cmd("m1", false), at(0)).unwrap()),
-        ["MessageTaken"]
-    );
-    assert_eq!(
-        names(&r.take(&take_cmd("m1", true), at(0)).unwrap()),
-        ["MessageTaken", "StartWanted"]
+        names(&r.start(&message_cmd(""), at(0)).unwrap()),
+        ["StartWanted"]
     );
 }
 
 #[test]
-fn a_message_to_a_running_session_goes_to_its_run_and_not_while_the_run_ends() {
-    let events = s(running()).take(&take_cmd("m1", true), at(0)).unwrap();
-    assert!(matches!(&events[..], [SessionEvent::MessageTaken(m)] if m.run == run_name(1)));
+fn a_start_for_a_message_while_a_run_lives_is_refused_and_while_it_ends_is_awaited() {
+    assert_eq!(
+        s(running()).start(&message_cmd(""), at(0)),
+        Err(InUse {}.into())
+    );
     let ending = then(
         running(),
+        vec![StopAsked {
+            run: run_name(1),
+            until: at(99),
+        }
+        .into()],
+    );
+    let events = s(ending).start(&message_cmd(""), at(0)).unwrap();
+    assert!(matches!(&events[..], [SessionEvent::StartAwaited(a)] if a.for_message));
+}
+
+#[test]
+fn a_start_for_a_message_that_a_run_did_not_take_waits_for_the_end_that_this_session_has_not_heard_of(
+) {
+    let events = s(running())
+        .start(&message_cmd(&run_name(1)), at(0))
+        .unwrap();
+    assert!(
+        matches!(&events[..], [SessionEvent::StartAwaited(a)] if a.for_message && a.why == StartWhy::Message),
+        "{events:?}"
+    );
+    // The end comes: the start follows at once, though nothing was left with the run.
+    let after = then(running(), events);
+    let ended = s(after).run_ended_when(&ended_fact(1, Ending::Exited, 100));
+    assert_eq!(names(&ended), ["RunEnded", "StartWanted"]);
+}
+
+#[test]
+fn a_start_for_a_message_that_a_run_did_not_take_is_nothing_if_a_later_run_is_there_or_the_session_sleeps(
+) {
+    // The second run is the present one: the first is over, and a start for it is nothing.
+    let later = then(
+        running(),
         vec![
-            EndAsked {
-                run: run_name(1),
-                until: at(99),
-            }
-            .into(),
-            RunnerEndWanted {
-                run: run_name(1),
-                why: RunnerEndWhy::DidNotStop,
-            }
-            .into(),
+            crashed_ev(1, 100, 200),
+            wanted_ev(2, StartWhy::Restart),
+            made_ev(2),
+            started_ev(2, "c2"),
         ],
     );
-    let events = s(ending).take(&take_cmd("m1", true), at(0)).unwrap();
-    assert!(matches!(&events[..], [SessionEvent::MessageTaken(m)] if m.run.is_empty()));
-}
-
-#[test]
-fn a_message_while_a_start_is_made_or_planned_waits_and_a_person_s_own_worker_never_starts() {
-    let making = then(resting(), vec![wanted_ev(1, StartWhy::First)]);
     assert_eq!(
-        names(&s(making).take(&take_cmd("m1", true), at(0)).unwrap()),
-        ["MessageTaken"]
+        s(later).start(&message_cmd(&run_name(1)), at(0)),
+        Ok(vec![])
     );
-    let waiting = then(
+    // Given up, or stopped: it sleeps, and a refused post starts nothing.
+    let stopped = then(
         running(),
-        vec![taken_ev("m0", &run_name(1)), crashed_ev(1, 100, 200)],
+        vec![StopAsked {
+            run: run_name(1),
+            until: at(99),
+        }
+        .into()],
     );
     assert_eq!(
-        names(&s(waiting).take(&take_cmd("m1", true), at(0)).unwrap()),
-        ["MessageTaken"]
+        s(stopped).start(&message_cmd(&run_name(1)), at(0)),
+        Ok(vec![])
     );
-    let own = s(vec![opened_ev(Kind::Own, false)]);
-    assert_eq!(
-        names(&own.take(&take_cmd("m1", true), at(0)).unwrap()),
-        ["MessageTaken"]
-    );
-}
-
-fn crashed_ev(n: u32, when: i64, next: i64) -> SessionEvent {
-    RunEnded {
-        run: run_name(n),
-        how: Ending::Killed,
-        code: 0,
-        signal: 9,
-        cause: Cause::Crash,
-        when: at(when),
-        turn_cut: true,
-        plans: true,
-        next_try: at(next),
-        settled: vec![],
-        owed_again: vec![],
-        store_damaged: false,
-        unreadable: String::new(),
-        problem: String::new(),
-        turn_completed: false,
-    }
-    .into()
 }
 
 #[test]
-fn a_message_that_may_wake_after_a_run_that_could_not_be_settled_tries_that_again() {
+fn a_start_for_a_message_while_a_restart_is_planned_waits_for_that() {
+    let waiting = then(running(), vec![crashed_ev(1, 100, 200)]);
+    assert_eq!(s(waiting).start(&message_cmd(""), at(0)), Ok(vec![]));
+}
+
+#[test]
+fn a_start_for_a_message_after_a_run_that_could_not_be_settled_tries_that_again() {
     let unsettled = then(
         running(),
         vec![
@@ -546,54 +507,27 @@ fn a_message_that_may_wake_after_a_run_that_could_not_be_settled_tries_that_agai
             .into(),
         ],
     );
-    let r = s(unsettled);
-    let events = r.take(&take_cmd("m1", true), at(100)).unwrap();
-    assert_eq!(names(&events), ["MessageTaken", "RunnerLost"]);
+    let events = s(unsettled).start(&message_cmd(""), at(100)).unwrap();
+    assert_eq!(names(&events), ["StartAwaited", "RunnerLost"]);
 }
 
-#[test]
-fn the_first_message_asks_for_a_title_where_titles_are_asked_for_and_a_repeat_changes_nothing() {
-    let launch = Launch {
-        run: run_name(1),
-        waits: waits(),
-        model_for_titles: true,
-        ..bare_launch()
-    };
-    let made = StartMade {
-        launch,
-        until: at(240),
+fn crashed_ev(n: u32, when: i64, next: i64) -> SessionEvent {
+    RunEnded {
+        run: run_name(n),
+        how: Ending::Killed,
+        code: 0,
+        signal: 9,
+        cause: Cause::Crash,
+        when: at(when),
+        turn_cut: true,
+        plans: true,
+        next_try: at(next),
+        store_damaged: false,
+        unreadable: String::new(),
+        problem: String::new(),
+        turn_completed: false,
     }
-    .into();
-    let given = vec![
-        opened_ev(Kind::Child, false),
-        wanted_ev(1, StartWhy::First),
-        made,
-        started_ev(1, "c"),
-    ];
-    let r = s(given.clone());
-    let events = r.take(&take_cmd("m1", true), at(0)).unwrap();
-    assert_eq!(names(&events), ["MessageTaken", "TitleWanted"]);
-    let after = s(then(given, events));
-    assert_eq!(after.take(&take_cmd("m1", true), at(0)).unwrap(), vec![]);
-    assert_eq!(
-        names(&after.take(&take_cmd("m2", true), at(0)).unwrap()),
-        ["MessageTaken"]
-    );
-}
-
-#[test]
-fn too_much_waiting_is_refused_and_so_is_a_message_to_a_session_that_is_over() {
-    let many: Vec<SessionEvent> = (0..MAX_OWED)
-        .map(|i| taken_ev(&format!("m{i}"), ""))
-        .collect();
-    assert_eq!(
-        s(then(resting(), many)).take(&take_cmd("x", true), at(0)),
-        Err(TooMuchWaiting {}.into())
-    );
-    assert_eq!(
-        s(then(resting(), vec![over_ev()])).take(&take_cmd("x", true), at(0)),
-        Err(SessionIsOver {}.into())
-    );
+    .into()
 }
 
 // ---- StartSession
@@ -604,10 +538,7 @@ fn a_resume_starts_a_resting_session_and_a_planned_wait_at_once() {
         .start(&start_cmd(StartWhy::Resume), at(0))
         .unwrap();
     assert_eq!(names(&events), ["StartWanted"]);
-    let planned = then(
-        running(),
-        vec![taken_ev("m", &run_name(1)), crashed_ev(1, 100, 200)],
-    );
+    let planned = then(running(), vec![crashed_ev(1, 100, 200)]);
     let events = s(planned)
         .start(&start_cmd(StartWhy::Resume), at(150))
         .unwrap();
@@ -705,6 +636,7 @@ fn the_yes_and_what_may_be_missing_are_kept_by_the_start() {
         why: StartWhy::Yes,
         yes: true,
         may_miss: true,
+        over_run: String::new(),
     };
     let events = s(resting()).start(&cmd, at(0)).unwrap();
     assert!(matches!(&events[0], SessionEvent::StartWanted(w) if w.yes && w.may_miss));
@@ -748,10 +680,7 @@ fn a_stop_voids_a_start_that_is_being_made_and_a_planned_try() {
         s(making).stop(&StopSession { until: at(5) }).unwrap(),
     ));
     assert_eq!(after.phase_name(), "resting");
-    let planned = then(
-        running(),
-        vec![taken_ev("m", &run_name(1)), crashed_ev(1, 100, 200)],
-    );
+    let planned = then(running(), vec![crashed_ev(1, 100, 200)]);
     let after = s(then(
         planned.clone(),
         s(planned).stop(&StopSession { until: at(5) }).unwrap(),
@@ -760,14 +689,14 @@ fn a_stop_voids_a_start_that_is_being_made_and_a_planned_try() {
 }
 
 #[test]
-fn a_clear_with_no_run_ends_at_once_and_hands_the_messages_on() {
-    let r = s(then(resting(), vec![taken_ev("m1", "")]));
+fn a_clear_with_no_run_ends_at_once() {
+    let r = s(resting());
     let events = r.clear(at(0)).unwrap();
     assert_eq!(names(&events), ["ClearAsked", "SessionEnded"]);
     let SessionEvent::SessionEnded(e) = &events[1] else {
         panic!()
     };
-    assert_eq!((e.how, e.never_handed.len()), (EndHow::Cleared, 1));
+    assert_eq!(e.how, EndHow::Cleared);
 }
 
 #[test]
@@ -883,10 +812,7 @@ fn made_fact(n: u32, titles: bool) -> RecordStartMade {
 /// for: no moment is recorded, so no alarm is set for it, and the runner's lock and connection are its way out.
 #[test]
 fn a_start_with_no_time_records_no_moment_and_no_alarm_can_end_it() {
-    let given = then(
-        resting(),
-        vec![taken_ev("m1", ""), wanted_ev(1, StartWhy::Message)],
-    );
+    let given = then(resting(), vec![wanted_ev(1, StartWhy::Message)]);
     let mut fact = made_fact(1, false);
     fact.launch.waits.start = 0;
     let events = s(given.clone()).start_made(&fact, at(10));
@@ -968,18 +894,15 @@ fn the_second_start_of_a_program_with_no_start_time_has_the_default_time_to_be_m
 
 #[test]
 fn a_start_that_is_made_holds_what_the_session_adds_and_an_old_one_records_nothing() {
-    let given = then(
-        resting(),
-        vec![taken_ev("m1", ""), wanted_ev(1, StartWhy::Message)],
-    );
+    let given = then(resting(), vec![wanted_ev(1, StartWhy::Message)]);
     let events = s(given.clone()).start_made(&made_fact(1, false), at(10));
     assert_eq!(names(&events), ["StartMade"]);
     let SessionEvent::StartMade(m) = &events[0] else {
         panic!()
     };
     assert_eq!(
-        (m.launch.run.as_str(), m.launch.owed.len(), m.until),
-        ("brisk-copper-moth.2.1", 1, at(130))
+        (m.launch.run.as_str(), m.launch.why, m.until),
+        ("brisk-copper-moth.2.1", StartWhy::Message, at(130))
     );
     assert_eq!(
         s(given.clone()).start_made(&made_fact(7, false), at(0)),
@@ -1003,30 +926,6 @@ fn a_start_that_is_made_holds_what_the_session_adds_and_an_old_one_records_nothi
         s(stopped).start_made(&made_fact(1, false), at(0)),
         vec![],
         "the start is void"
-    );
-}
-
-#[test]
-fn a_start_made_asks_for_a_title_when_the_model_does_it_and_there_is_none() {
-    let given = then(
-        resting(),
-        vec![taken_ev("m1", ""), wanted_ev(1, StartWhy::Message)],
-    );
-    assert_eq!(
-        names(&s(given.clone()).start_made(&made_fact(1, true), at(0))),
-        ["StartMade", "TitleWanted"]
-    );
-    let titled = then(
-        given,
-        vec![TitleSet {
-            title: "T".into(),
-            by: TitleBy::Person,
-        }
-        .into()],
-    );
-    assert_eq!(
-        names(&s(titled).start_made(&made_fact(1, true), at(0))),
-        ["StartMade"]
     );
 }
 
@@ -1093,16 +992,10 @@ fn a_run_taken_over_that_is_told_when_a_later_run_is_the_present_one_records_not
 }
 
 #[test]
-fn a_run_taken_over_makes_a_start_that_was_made_void_and_names_the_messages_owed() {
-    let given = then(
-        resting(),
-        vec![taken_ev("m1", ""), wanted_ev(1, StartWhy::Message)],
-    );
+fn a_run_taken_over_makes_a_start_that_was_made_void() {
+    let given = then(resting(), vec![wanted_ev(1, StartWhy::Message)]);
     let events = s(given.clone()).run_taken_over(&taken_over_fact());
-    let SessionEvent::RunTakenOver(e) = &events[0] else {
-        panic!()
-    };
-    assert_eq!(e.owed.len(), 1);
+    assert_eq!(names(&events), ["RunTakenOver"]);
     let after = s(then(given, events));
     assert_eq!(
         (after.phase_name(), after.run()),
@@ -1142,40 +1035,6 @@ fn a_run_started_keeps_the_id_and_a_lost_run_keeps_its_phase() {
     );
 }
 
-#[test]
-fn messages_settled_take_the_owed_off_and_what_is_not_owed_records_nothing() {
-    let given = then(
-        running(),
-        vec![taken_ev("m1", &run_name(1)), taken_ev("m2", &run_name(1))],
-    );
-    let events = s(given.clone()).messages_settled(&RecordMessagesSettled {
-        run: run_name(1),
-        ids: vec!["m1".into(), "zz".into()],
-    });
-    assert_eq!(
-        events,
-        vec![MessagesSettled {
-            ids: vec!["m1".into()]
-        }
-        .into()]
-    );
-    assert_eq!(s(then(given.clone(), events)).owed(), ["m2"]);
-    assert_eq!(
-        s(given.clone()).messages_settled(&RecordMessagesSettled {
-            run: run_name(1),
-            ids: vec!["zz".into()]
-        }),
-        vec![]
-    );
-    assert_eq!(
-        s(given).messages_settled(&RecordMessagesSettled {
-            run: run_name(8),
-            ids: vec!["m1".into()]
-        }),
-        vec![]
-    );
-}
-
 // ---- RecordRunEnded: what an end leads to, the first that fits
 
 fn after(given: Vec<SessionEvent>, f: RecordRunEnded) -> (Vec<SessionEvent>, DefaultSession) {
@@ -1184,31 +1043,19 @@ fn after(given: Vec<SessionEvent>, f: RecordRunEnded) -> (Vec<SessionEvent>, Def
     (events, state)
 }
 
-fn running_with(ids: &[&str]) -> Vec<SessionEvent> {
-    let mut given = running();
-    given.extend(ids.iter().map(|id| taken_ev(id, &run_name(1))));
-    given
-}
-
 #[test]
 fn a_crash_with_a_message_owed_plans_a_start_after_a_wait_that_grows() {
     let mut f = ended_fact(1, Ending::Killed, 100);
     f.turn_cut = true;
-    f.unanswered = vec!["m1".into()];
-    let (events, state) = after(running_with(&["m1"]), f.clone());
+    f.left = true;
+    let (events, state) = after(running(), f.clone());
     assert_eq!(names(&events), ["RunEnded"]);
     let SessionEvent::RunEnded(e) = &events[0] else {
         panic!()
     };
     assert_eq!(
-        (
-            e.cause,
-            e.plans,
-            e.next_try,
-            e.owed_again.clone(),
-            e.turn_cut
-        ),
-        (Cause::Crash, true, at(105), vec!["m1".to_owned()], true)
+        (e.cause, e.plans, e.next_try, e.turn_cut),
+        (Cause::Crash, true, at(105), true)
     );
     assert_eq!(
         (state.phase_name(), state.planned(), state.ends_in_a_row()),
@@ -1225,7 +1072,7 @@ fn a_crash_with_a_message_owed_plans_a_start_after_a_wait_that_grows() {
     );
     // The second crash in a row waits longer.
     let again = then(
-        then(running_with(&["m1"]), events_of(&f)),
+        then(running(), events_of(&f)),
         vec![events[0].clone(), made_ev(2), started_ev(2, "c1")],
     );
     let mut f2 = ended_fact(2, Ending::Killed, 200);
@@ -1237,7 +1084,7 @@ fn a_crash_with_a_message_owed_plans_a_start_after_a_wait_that_grows() {
 }
 
 fn events_of(f: &RecordRunEnded) -> Vec<SessionEvent> {
-    s(running_with(&["m1"])).run_ended_when(f)
+    s(running()).run_ended_when(f)
 }
 
 #[test]
@@ -1289,7 +1136,6 @@ impl StreakBuilder {
     fn events(&self) -> Vec<SessionEvent> {
         let mut given = vec![
             opened_ev(Kind::Child, false),
-            taken_ev("m1", ""),
             wanted_ev(1, StartWhy::Message),
             made_ev(1),
             started_ev(1, "c"),
@@ -1306,8 +1152,6 @@ impl StreakBuilder {
                     turn_cut: true,
                     plans: true,
                     next_try: at(i64::from(n) * 10),
-                    settled: vec![],
-                    owed_again: vec![],
                     store_damaged: false,
                     unreadable: String::new(),
                     problem: String::new(),
@@ -1337,55 +1181,52 @@ fn a_turn_that_was_completed_in_the_run_makes_the_end_the_first_again() {
 }
 
 #[test]
-fn messages_settled_end_the_ends_in_a_row() {
-    let mut f = ended_fact(1, Ending::Killed, 100);
-    f.turn_cut = true;
-    let (_, state) = after(running_with(&["m1"]), f);
-    assert_eq!(state.ends_in_a_row(), 1);
-    let settled = then(
-        running_with(&["m1"]),
-        vec![MessagesSettled {
-            ids: vec!["m1".into()],
-        }
-        .into()],
-    );
-    assert_eq!(s(settled).ends_in_a_row(), 0);
-}
-
-#[test]
 fn an_agent_that_was_idle_has_nothing_to_go_on_with_and_the_session_rests() {
     let (events, state) = after(running(), ended_fact(1, Ending::Exited, 100));
     assert_eq!(names(&events), ["RunEnded"]);
     assert_eq!((state.phase_name(), state.planned()), ("resting", None));
-    // A message is owed, so there is work: planned.
-    let (_, state) = after(running_with(&["m1"]), ended_fact(1, Ending::Exited, 100));
+    // Something is left with it: there is work, so a start is planned.
+    let mut left = ended_fact(1, Ending::Exited, 100);
+    left.left = true;
+    let (_, state) = after(running(), left);
     assert_eq!(state.phase_name(), "waiting");
+    // The start was for a message and no turn was completed: it ended before its messages came, and owes them all the same (W3).
+    let for_message = then(
+        resting(),
+        vec![
+            wanted_ev(1, StartWhy::Message),
+            made_ev(1),
+            started_ev(1, "c"),
+        ],
+    );
+    let (_, state) = after(for_message.clone(), ended_fact(1, Ending::Killed, 100));
+    assert_eq!(
+        state.phase_name(),
+        "waiting",
+        "an agent that dies at each start is not started at once"
+    );
+    assert_eq!(state.ends_in_a_row(), 1);
+    // A completed turn answers the start that was for a message.
+    let mut done = ended_fact(1, Ending::Exited, 100);
+    done.turn_completed = true;
+    let (_, state) = after(for_message, done);
+    assert_eq!(
+        (state.phase_name(), state.for_message()),
+        ("resting", false)
+    );
 }
 
 #[test]
-fn a_clear_a_close_and_a_one_off_request_end_the_session_with_what_was_never_handed() {
-    let asked = then(
-        running_with(&["m1", "m2"]),
-        vec![ClearAsked { run: run_name(1) }.into()],
-    );
+fn a_clear_a_close_and_a_one_off_request_end_the_session() {
+    let asked = then(running(), vec![ClearAsked { run: run_name(1) }.into()]);
     let mut f = ended_fact(1, Ending::Cleared, 100);
-    f.unanswered = vec!["m1".into()];
-    f.cut_on_purpose = false;
+    f.left = true;
     let (events, state) = after(asked, f);
     assert_eq!(names(&events), ["RunEnded", "SessionEnded"]);
     let SessionEvent::SessionEnded(e) = &events[1] else {
         panic!()
     };
-    assert_eq!(
-        (
-            e.how,
-            e.never_handed
-                .iter()
-                .map(|m| m.id.as_str())
-                .collect::<Vec<_>>()
-        ),
-        (EndHow::Cleared, vec!["m2"])
-    );
+    assert_eq!(e.how, EndHow::Cleared);
     assert!(state.is_over());
     let closed = then(
         running(),
@@ -1425,14 +1266,14 @@ fn a_damaged_store_or_a_sleep_after_a_stop_rests_and_plans_nothing() {
     f.turn_cut = true;
     f.store_damaged = true;
     f.unreadable = "run.db".into();
-    let (events, state) = after(running_with(&["m1"]), f);
+    let (events, state) = after(running(), f);
     assert_eq!(names(&events), ["RunEnded"]);
     assert!(
         matches!(&events[0], SessionEvent::RunEnded(e) if e.store_damaged && e.unreadable == "run.db")
     );
     assert_eq!(state.phase_name(), "resting");
     let stopped = then(
-        running_with(&["m1"]),
+        running(),
         vec![StopAsked {
             run: run_name(1),
             until: at(9),
@@ -1445,9 +1286,9 @@ fn a_damaged_store_or_a_sleep_after_a_stop_rests_and_plans_nothing() {
 }
 
 #[test]
-fn what_was_cut_on_purpose_is_settled_and_not_a_cut_turn() {
+fn what_was_cut_on_purpose_is_not_a_cut_turn() {
     let stopped = then(
-        running_with(&["m1"]),
+        running(),
         vec![StopAsked {
             run: run_name(1),
             until: at(9),
@@ -1455,17 +1296,18 @@ fn what_was_cut_on_purpose_is_settled_and_not_a_cut_turn() {
         .into()],
     );
     let mut f = ended_fact(1, Ending::Stopped, 100);
-    f.unanswered = vec!["m1".into()];
+    f.left = true;
     f.turn_cut = true;
     let (events, state) = after(stopped, f);
     let SessionEvent::RunEnded(e) = &events[0] else {
         panic!()
     };
+    assert!(!e.turn_cut, "whoever stopped it had a reason");
     assert_eq!(
-        (e.settled.clone(), e.owed_again.clone(), e.turn_cut),
-        (vec!["m1".to_owned()], vec![], false)
+        (state.phase_name(), state.sleeps()),
+        ("resting", true),
+        "something is left, but the session sleeps after a stop"
     );
-    assert!(state.owed().is_empty());
 }
 
 #[test]
@@ -1478,7 +1320,13 @@ fn a_message_after_a_stop_that_may_wake_starts_a_new_run_at_once() {
                 until: at(9),
             }
             .into(),
-            taken_ev("m2", ""),
+            StartAwaited {
+                why: StartWhy::Message,
+                yes: false,
+                may_miss: false,
+                for_message: true,
+            }
+            .into(),
         ],
     );
     let (events, _) = after(given, ended_fact(1, Ending::Stopped, 100));
@@ -1500,6 +1348,7 @@ fn a_start_awaited_a_new_version_and_a_server_that_differs_start_again_at_once()
             why: StartWhy::Resume,
             yes: true,
             may_miss: false,
+            for_message: false,
         }
         .into()],
     );
@@ -1879,7 +1728,7 @@ fn a_model_that_fails_is_asked_once_more_and_the_second_failure_is_for_good() {
 
 #[test]
 fn the_restart_alarm_starts_the_session_only_at_its_instant_while_it_waits() {
-    let planned = then(running_with(&["m1"]), vec![crashed_ev(1, 100, 105)]);
+    let planned = then(running(), vec![crashed_ev(1, 100, 105)]);
     let r = s(planned.clone());
     assert_eq!(names(&r.alarm_at("restart", at(105))), ["StartWanted"]);
     assert_eq!(
@@ -2022,6 +1871,7 @@ fn the_four_of_the_first_start_and_the_yes_are_kept_for_the_second_start() {
         may_miss: false,
         sleeps: false,
         run_goes_on: String::new(),
+        request: String::new(),
     };
     opened.setup = Setup::default();
     let launch = Launch {
@@ -2035,8 +1885,8 @@ fn the_four_of_the_first_start_and_the_yes_are_kept_for_the_second_start() {
     };
     let given = vec![
         opened.into(),
-        taken_ev("m1", ""),
         StartWanted {
+            for_message: true,
             run: run_name(1),
             why: StartWhy::Message,
             opening: opening(Kind::Child),
@@ -2077,7 +1927,7 @@ fn the_four_of_the_first_start_and_the_yes_are_kept_for_the_second_start() {
 #[test]
 fn a_stop_that_crosses_a_typed_clear_stops_the_run_in_either_order() {
     // time-4 section 2: the opening that comes first records the stop, and the run that is taken over after it is stopped, too.
-    let mut cmd = open_cmd(Kind::Child, OpensAs::Sleeping, vec![]);
+    let mut cmd = open_cmd(Kind::Child, OpensAs::Sleeping);
     cmd.run_goes_on = run_name(1);
     let first_open = s(vec![]).open(&cmd, at(0)).unwrap();
     assert_eq!(names(&first_open), ["SessionOpened", "StopAsked"]);
@@ -2134,13 +1984,12 @@ fn a_late_end_of_an_old_run_and_a_healthy_start_are_not_taken_for_a_lost_runner(
 fn the_fold_of_a_child_that_crashes_once_and_goes_on_is_the_one_of_the_page() {
     let mut events = vec![
         opened_ev(Kind::Child, false),
-        taken_ev("m1", ""),
         wanted_ev(1, StartWhy::Message),
     ];
     let r = s(events.clone());
     assert_eq!(
-        (r.owed(), r.phase_name(), r.ends_in_a_row()),
-        (vec!["m1".to_owned()], "making", 0)
+        (r.for_message(), r.phase_name(), r.ends_in_a_row()),
+        (true, "making", 0)
     );
     events.extend([made_ev(1), started_ev(1, "c1")]);
     assert_eq!(
@@ -2160,7 +2009,7 @@ fn the_fold_of_a_child_that_crashes_once_and_goes_on_is_the_one_of_the_page() {
     assert_eq!(s(events.clone()).phase_name(), "settling");
     let mut f = ended_fact(1, Ending::RunnerLost, 14);
     f.turn_cut = true;
-    f.unanswered = vec!["m1".into()];
+    f.left = true;
     events.extend(s(events.clone()).run_ended_when(&f));
     let r = s(events.clone());
     assert_eq!(
@@ -2171,17 +2020,15 @@ fn the_fold_of_a_child_that_crashes_once_and_goes_on_is_the_one_of_the_page() {
     events.extend([made_ev(2), started_ev(2, "c1")]);
     let r = s(events.clone());
     assert_eq!(
-        (r.run(), r.phase_name(), r.owed(), r.ends_in_a_row()),
-        ("brisk-copper-moth.2.2", "running", vec!["m1".to_owned()], 1)
+        (r.run(), r.phase_name(), r.for_message(), r.ends_in_a_row()),
+        ("brisk-copper-moth.2.2", "running", true, 1)
     );
-    events.push(
-        MessagesSettled {
-            ids: vec!["m1".into()],
-        }
-        .into(),
-    );
+    // A completed turn in that run answers the start for the message, and the ends in a row begin again with this one.
+    let mut done = ended_fact(2, Ending::Exited, 300);
+    done.turn_completed = true;
+    events.extend(s(events.clone()).run_ended_when(&done));
     let r = s(events);
-    assert_eq!((r.owed(), r.ends_in_a_row()), (vec![], 0));
+    assert_eq!((r.for_message(), r.ends_in_a_row()), (false, 1));
 }
 
 // ---- the generated handlers go the same way as the decisions, and the refusals have words
@@ -2190,8 +2037,8 @@ fn the_fold_of_a_child_that_crashes_once_and_goes_on_is_the_one_of_the_page() {
 fn the_generated_trait_returns_what_the_decision_records() {
     let ctx = Context::default();
     let r = s(resting());
-    let emits = r.take_message(&take_cmd("m1", true), &ctx).unwrap();
-    assert!(matches!(emits, TakeMessageEmits::Each(v) if v.len() == 2));
+    let emits = r.start_session(&message_cmd(""), &ctx).unwrap();
+    assert!(matches!(emits, StartSessionEmits::Each(v) if v.len() == 1));
 }
 
 #[test]
@@ -2235,6 +2082,7 @@ fn finding_1_a_take_over_after_the_opening_with_the_run_is_recorded_and_a_repeat
         may_miss: false,
         sleeps: false,
         run_goes_on: run_name(1),
+        request: String::new(),
     };
     let fact = RecordRunTakenOver {
         run: run_name(1),
@@ -2261,10 +2109,7 @@ fn finding_2_what_is_told_late_makes_its_start_time_from_the_moment_of_telling()
         panic!()
     };
     assert_eq!(w.until, at(100 + 3 * 3600 + 120));
-    let planned = then(
-        running(),
-        vec![taken_ev("m", &run_name(1)), crashed_ev(1, 100, 105)],
-    );
+    let planned = then(running(), vec![crashed_ev(1, 100, 105)]);
     let events = s(planned).alarm("restart", at(105), at(105 + 3 * 3600));
     assert!(
         matches!(&events[0], SessionEvent::StartWanted(w) if w.until == at(105 + 3 * 3600 + 120))
@@ -2328,7 +2173,7 @@ fn finding_5_a_resume_while_the_run_is_being_stopped_is_awaited_and_starts_when_
 }
 
 #[test]
-fn finding_5_a_message_to_a_run_that_is_being_stopped_is_not_sent_to_it() {
+fn finding_5_a_message_for_a_run_that_is_being_stopped_waits_for_its_end_and_starts_the_next_run() {
     let stopped = then(
         running(),
         vec![StopAsked {
@@ -2337,8 +2182,8 @@ fn finding_5_a_message_to_a_run_that_is_being_stopped_is_not_sent_to_it() {
         }
         .into()],
     );
-    let events = s(stopped).take(&take_cmd("m1", true), at(1)).unwrap();
-    assert!(matches!(&events[..], [SessionEvent::MessageTaken(m)] if m.run.is_empty()));
+    let events = s(stopped).start(&message_cmd(""), at(1)).unwrap();
+    assert_eq!(names(&events), ["StartAwaited"]);
 }
 
 #[test]
@@ -2405,24 +2250,15 @@ fn finding_7_a_title_wanted_after_one_set_by_hand_can_be_set_by_the_program_and_
 
 #[test]
 fn finding_9_a_message_of_a_child_starts_a_session_that_rests_and_is_awake() {
-    let message = msg("report", false);
-    let events = s(resting())
-        .take(
-            &TakeMessage {
-                message,
-                session: 0,
-            },
-            at(0),
-        )
-        .unwrap();
-    assert_eq!(names(&events), ["MessageTaken", "StartWanted"]);
+    let events = s(resting()).start(&message_cmd(""), at(0)).unwrap();
+    assert_eq!(names(&events), ["StartWanted"]);
 }
 
 #[test]
 fn finding_14_commands_to_a_session_that_was_never_opened_are_refused() {
     let r = s(vec![]);
     assert_eq!(
-        r.take(&take_cmd("m", true), at(0)),
+        r.start(&message_cmd(""), at(0)),
         Err(SessionIsOver {}.into())
     );
     assert_eq!(
@@ -2438,76 +2274,20 @@ fn finding_14_commands_to_a_session_that_was_never_opened_are_refused() {
 }
 
 #[test]
-fn finding_16_what_was_given_before_stays_given_before_when_the_next_run_dies_early() {
+fn a_clear_after_runs_that_died_leaves_nothing_with_the_session_to_hand_on() {
+    // The session holds no message: a clear with no run ends it, and the worker has all that is owed.
     let mut f = ended_fact(1, Ending::Killed, 100);
     f.turn_cut = true;
-    f.unanswered = vec!["m1".into()];
-    let (_, state) = after(running_with(&["m1"]), f);
-    let again = state.alarm(
-        "restart",
-        state.planned().unwrap(),
-        state.planned().unwrap(),
-    );
-    let mut given = then(running_with(&["m1"]), vec![]);
-    let mut f1 = ended_fact(1, Ending::Killed, 100);
-    f1.turn_cut = true;
-    f1.unanswered = vec!["m1".into()];
-    given.extend(s(given.clone()).run_ended_when(&f1));
-    given.extend(again);
-    given.push(made_ev(2));
-    given.push(started_ev(2, "c"));
-    // The second run ends before it names any id.
-    let mut f2 = ended_fact(2, Ending::Killed, 200);
-    f2.turn_cut = true;
-    given.extend(s(given.clone()).run_ended_when(&f2));
-    let SessionEvent::SessionEnded(_) = s(given.clone())
-        .clear(at(0))
-        .unwrap()
-        .last()
-        .cloned()
-        .unwrap()
-    else {
-        panic!("a clear with no run ends the session")
-    };
-    let ended = s(given).clear(at(0)).unwrap();
-    let SessionEvent::SessionEnded(e) = ended.last().unwrap() else {
-        panic!()
-    };
-    assert!(
-        e.never_handed.is_empty(),
-        "m1 was given before: it is not handed on as never given"
-    );
-}
-
-/// A message that was on its way when the run ended is not in `unanswered` (the run's own end names the ones that were handed over and
-/// not answered); the session treats it as never given, so the next run gets it with no mark "given before", and a clear hands it on.
-#[test]
-fn a_message_on_its_way_when_the_run_ends_is_never_given_and_goes_to_the_next_run_unmarked() {
-    let mut f = ended_fact(1, Ending::Killed, 100);
-    f.turn_cut = true;
-    let (events, state) = after(running_with(&["m1"]), f);
-    let SessionEvent::RunEnded(e) = &events[0] else {
-        panic!()
-    };
-    assert!(e.owed_again.is_empty(), "nothing is marked as given before");
+    f.left = true;
+    let (_, state) = after(running(), f);
     let ended = state.clear(at(0)).unwrap();
-    let SessionEvent::SessionEnded(e) = ended.last().unwrap() else {
-        panic!()
-    };
-    assert_eq!(
-        e.never_handed
-            .iter()
-            .map(|m| m.id.as_str())
-            .collect::<Vec<_>>(),
-        ["m1"],
-        "m1 goes on as never given"
-    );
+    assert_eq!(names(&ended), ["ClearAsked", "SessionEnded"]);
 }
 
 #[test]
 fn a_limit_that_names_no_time_takes_the_growing_wait_and_not_a_start_at_once() {
     let f = ended_fact(1, Ending::Limit, 100);
-    let (events, _) = after(running_with(&["m1"]), f);
+    let (events, _) = after(running(), f);
     let SessionEvent::RunEnded(e) = &events[0] else {
         panic!()
     };
@@ -2518,7 +2298,7 @@ fn a_limit_that_names_no_time_takes_the_growing_wait_and_not_a_start_at_once() {
 }
 
 #[test]
-fn a_message_that_came_after_a_stop_is_not_settled_as_cut_on_purpose() {
+fn something_left_with_a_run_that_was_stopped_is_owed_when_a_message_wakes_the_session_after_it() {
     let given = then(
         running(),
         vec![
@@ -2527,16 +2307,19 @@ fn a_message_that_came_after_a_stop_is_not_settled_as_cut_on_purpose() {
                 until: at(9),
             }
             .into(),
-            taken_ev("m2", &run_name(1)),
+            StartAwaited {
+                why: StartWhy::Message,
+                yes: false,
+                may_miss: false,
+                for_message: true,
+            }
+            .into(),
         ],
     );
     let mut f = ended_fact(1, Ending::Stopped, 100);
-    f.unanswered = vec!["m2".into()];
-    let (events, state) = after(given, f);
-    assert!(
-        matches!(&events[0], SessionEvent::RunEnded(e) if e.owed_again == ["m2"] && e.settled.is_empty())
-    );
-    assert_eq!(state.owed(), ["m2"]);
+    f.left = true;
+    let (events, _) = after(given, f);
+    assert_eq!(names(&events), ["RunEnded", "StartWanted"]);
 }
 
 #[test]

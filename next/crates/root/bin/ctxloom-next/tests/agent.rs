@@ -128,7 +128,7 @@ async fn world_at(name: &str, at: WorkerAt) -> World {
         directory: dir.path().to_path_buf(),
         at,
         door: DoorAddress::new("https://127.0.0.1:1".to_string(), "unused"),
-        continues: Vec::new(),
+        goes_on: false,
         ask_wait: std::time::Duration::ZERO,
         trusted: true,
     };

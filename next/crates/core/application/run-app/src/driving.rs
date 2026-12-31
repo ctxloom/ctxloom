@@ -9,8 +9,7 @@ use std::time::Duration;
 use tokio::runtime::Handle;
 use words_v2::domain::{Ending, Launch, Urgency};
 use worker_ports::{
-    AgentBody, ConversationId, DoorAddress, MessageId, Place, Role, RunId, StartOrder, WorkerAt,
-    WorkerName,
+    AgentBody, ConversationId, DoorAddress, Place, Role, RunId, StartOrder, WorkerAt, WorkerName,
 };
 use worker_rules::Way;
 
@@ -21,9 +20,10 @@ use crate::{Desk, Facts};
 pub trait Reading: Send + Sync {
     /// The names of the servers whose entry is not the one that was judged; none if all are, and also where there is no server.
     fn differs(&self, launch: &Launch) -> Vec<String>;
-    /// Which of the messages that an earlier run gave (`given_before`) the conversation holds, and of these which it has answered. The
-    /// agent that is resumed knows what its conversation holds: it is not given it again. Nothing held where nothing can be said.
-    fn holds(&self, _launch: &Launch) -> Held {
+    /// Whether the conversation of the launch holds the message `id`, which an earlier run was passed, and whether it has answered it.
+    /// Asked when the message is handed over, and not before the launch. The agent that is resumed knows what its conversation holds: it
+    /// is not given it again. Nothing held where nothing can be said: then it is given again, under the same id.
+    fn holds(&self, _launch: &Launch, _id: &str) -> Held {
         Held::default()
     }
     /// Whether the conversation of the launch can be resumed: its file is there. Nothing was ever written to one whose file is not, and
@@ -33,11 +33,11 @@ pub trait Reading: Send + Sync {
     }
 }
 
-/// What the conversation of a launch holds of what was given before.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+/// What the conversation of a launch holds of one message that an earlier run was passed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Held {
-    pub held: Vec<String>,
-    pub answered: Vec<String>,
+    pub held: bool,
+    pub answered: bool,
 }
 
 /// Reads nothing: what was judged is taken to be what is there. For a run that has no server in its launch.
@@ -179,7 +179,7 @@ impl Driving {
     }
 
     /// The order for the body, from what the run was launched with.
-    pub(crate) fn order(&self, launch: &Launch, cut: &[String]) -> StartOrder {
+    pub(crate) fn order(&self, launch: &Launch) -> StartOrder {
         let resumable = launch.conversation.is_empty() || self.reading.resumable(launch);
         if !resumable {
             eprintln!(
@@ -212,13 +212,8 @@ impl Driving {
             directory: PathBuf::from(&launch.opening.directory),
             at: self.setting.at,
             door: self.setting.door.clone(),
-            // The turn that was cut goes on by the program's own way, unless the cut was on purpose (the launch says so): the messages that
-            // the conversation holds and has not answered are what it goes on with.
-            continues: if launch.resumes_cut_turn && resumable {
-                cut.iter().map(|id| MessageId::from(id.as_str())).collect()
-            } else {
-                Vec::new()
-            },
+            // The turn that was cut goes on by the program's own way, unless the cut was on purpose (the launch says so).
+            goes_on: launch.resumes_cut_turn && resumable,
             ask_wait: Some(launch.waits.ask)
                 .filter(|ask| *ask > 0)
                 .map_or(self.setting.ask_wait, |ask| {

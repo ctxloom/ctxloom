@@ -623,7 +623,10 @@ async fn a_stop_that_the_store_cannot_take_acts_all_the_same_and_another_command
         }),
     };
     assert!(served
-        .handle(book_of(run_v2::domain::PostMessage { items: vec![] }))
+        .handle(book_of(run_v2::domain::PostMessage {
+            items: vec![],
+            run: String::new(),
+        }))
         .await
         .is_err());
     assert_eq!(acted.load(Ordering::SeqCst), 0);
@@ -701,6 +704,7 @@ fn judged(
         conversation: String::new(),
         resumes_cut_turn: false,
         until: angzarr_embedded::Timestamp::constant(0, 0),
+        for_message: false,
     };
     let admission = crate::session_making::ConfigMaking::new(Arc::new(config))
         .admit(&wanted)
@@ -992,6 +996,7 @@ mod reading {
             conversation: String::new(),
             resumes_cut_turn: false,
             until: angzarr_embedded::Timestamp::constant(0, 0),
+            for_message: false,
         };
         let admission = making.admit(&wanted).expect("admitted");
         session_app::making::compose(&wanted, admission)

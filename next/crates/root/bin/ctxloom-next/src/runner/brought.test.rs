@@ -97,6 +97,7 @@ fn launch_for(dir: &Path, folder: &Path) -> words_v2::domain::Launch {
         conversation: String::new(),
         resumes_cut_turn: false,
         until: angzarr_embedded::Timestamp::constant(0, 0),
+        for_message: false,
     };
     let admission = crate::session_making::ConfigMaking::new(Arc::new(config))
         .admit(&wanted)

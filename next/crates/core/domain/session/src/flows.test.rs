@@ -349,7 +349,7 @@ fn route_worker_inner(e: &w::WorkerEvent, _rec: i64) -> Vec<Msg> {
                 opening: e.opening.clone(),
                 setup: e.setup.clone(),
                 title: e.title.clone(),
-                messages: e.messages.clone(),
+                request: String::new(),
                 yes: e.yes,
                 may_miss: e.may_miss,
                 opens_as,
@@ -358,12 +358,25 @@ fn route_worker_inner(e: &w::WorkerEvent, _rec: i64) -> Vec<Msg> {
             };
             d.open(&cmd, now).unwrap_or_default()
         })],
-        E::MessageAccepted(a) if a.session > 0 => vec![take(to_session, a.session, a.message)],
-        E::MessagesPassedOn(p) if p.session > 0 => p
+        // The policy `ToSession`: a start for a message, when one is wanted; `MessagesToRun`: the message to the run that is the present one.
+        E::MessageAccepted(a) => {
+            let mut out = Vec::new();
+            if a.start && a.session > 0 {
+                out.push(start_for_message(to_session, a.session, ""));
+            }
+            if !a.run.is_empty() {
+                out.push(post_to_run(&a.run, item_of(&a.message, false)));
+            }
+            out
+        }
+        E::MessagesPassedOn(p) => p
             .messages
-            .into_iter()
-            .map(|msg| take(to_session, p.session, msg))
+            .iter()
+            .map(|passed| post_to_run(&p.run, item_of(&passed.message, passed.passed_before)))
             .collect(),
+        E::MessagesLeft(l) if l.start && l.session > 0 => {
+            vec![start_for_message(to_session, l.session, &l.run)]
+        }
         E::WorkerStopped(st) if st.session > 0 => {
             vec![se(to_session, st.session, move |d, _| {
                 d.stop(&s::StopSession { until: st.until })
@@ -377,6 +390,7 @@ fn route_worker_inner(e: &w::WorkerEvent, _rec: i64) -> Vec<Msg> {
                         why: x::StartWhy::Resume,
                         yes: rs.yes,
                         may_miss: rs.may_miss,
+                        over_run: String::new(),
                     },
                     now,
                 )
@@ -392,6 +406,7 @@ fn route_worker_inner(e: &w::WorkerEvent, _rec: i64) -> Vec<Msg> {
                         why: x::StartWhy::Yes,
                         yes: true,
                         may_miss: false,
+                        over_run: String::new(),
                     },
                     now,
                 )
@@ -465,6 +480,7 @@ fn route_worker_inner(e: &w::WorkerEvent, _rec: i64) -> Vec<Msg> {
                             why: x::StartWhy::StoreAside,
                             yes: false,
                             may_miss: false,
+                            over_run: String::new(),
                         },
                         now,
                     )
@@ -495,16 +511,39 @@ fn route_worker_inner(e: &w::WorkerEvent, _rec: i64) -> Vec<Msg> {
     }
 }
 
-fn take(queue: &str, n: u32, msg: x::Message) -> Msg {
+/// The policy `ToSession`: a start for a message, which the session answers by its state (a run that is over is named).
+fn start_for_message(queue: &str, n: u32, over_run: &str) -> Msg {
+    let over_run = over_run.to_owned();
     se(queue, n, move |d, now| {
-        d.take(
-            &s::TakeMessage {
-                message: msg.clone(),
-                session: n,
+        d.start(
+            &s::StartSession {
+                why: x::StartWhy::Message,
+                yes: false,
+                may_miss: false,
+                over_run: over_run.clone(),
             },
             now,
         )
         .unwrap_or_default()
+    })
+}
+
+/// The policy `MessagesToRun`: the message is posted to the run; a run that refuses (it is ending, or over) is told to the worker as a fact.
+fn post_to_run(run: &str, item: x::Item) -> Msg {
+    let run = run.to_owned();
+    m("MessagesToRun:worker", move |world| {
+        match world.run_of(&run).post(&r::PostMessage {
+            items: vec![item.clone()],
+            run: run.clone(),
+        }) {
+            Ok(events) => world.do_run(&run, events),
+            Err(_) => {
+                let events = world
+                    .worker()
+                    .messages_left(&w::RecordMessagesLeft { run: run.clone() });
+                world.do_worker(events)
+            }
+        }
     })
 }
 
@@ -525,8 +564,7 @@ fn bare_launch(opening: &x::Opening) -> x::Launch {
         run: String::new(),
         why: x::StartWhy::First,
         conversation: String::new(),
-        owed: vec![],
-        given_before: vec![],
+        request: String::new(),
         guidance: vec![],
         commands: vec![],
         skills: vec![],
@@ -553,7 +591,7 @@ fn bare_launch(opening: &x::Opening) -> x::Launch {
     }
 }
 
-fn item_of(msg: &x::Message) -> x::Item {
+fn item_of(msg: &x::Message, passed_before: bool) -> x::Item {
     x::Item {
         id: msg.id.clone(),
         text: msg.text.clone(),
@@ -561,6 +599,7 @@ fn item_of(msg: &x::Message) -> x::Item {
         guidance: false,
         from: msg.from.clone(),
         accepted: msg.accepted,
+        passed_before,
     }
 }
 
@@ -681,21 +720,26 @@ fn route_session(n: u32, e: &s::SessionEvent, rec: i64) -> Vec<Msg> {
                 }),
             ]
         }
-        E::MessageTaken(t) if !t.run.is_empty() => {
-            vec![post(&q("ToRun"), &t.run, item_of(&t.message))]
-        }
+        // The policy `ToWorker`: the run alone, for a run that goes on after a typed clear. The reactor `start-maker`: the guidance that the
+        // run lacks, sent straight to it, and always with an answer: here none.
         E::RunTakenOver(t) => {
-            let mut out: Vec<Msg> = t
-                .owed
-                .iter()
-                .map(|msg| post(&q("ToRun"), &t.run, item_of(msg)))
-                .collect();
-            // The reactor `start-maker`: the guidance that the run lacks, sent straight to it, and always with an answer: here none.
-            out.push(ru(&q("start-maker"), &t.run, |d| {
-                d.post(&r::PostMessage { items: vec![] })
+            let run = t.run.clone();
+            vec![
+                wk(&q("ToWorker"), move |d, _| {
+                    d.worker_set_up(&w::RecordWorkerSetUp {
+                        run: run.clone(),
+                        setup: x::Setup::default(),
+                        image: String::new(),
+                    })
+                }),
+                ru(&q("start-maker"), &t.run, |d| {
+                    d.post(&r::PostMessage {
+                        items: vec![],
+                        run: String::new(),
+                    })
                     .unwrap_or_default()
-            }));
-            out
+                }),
+            ]
         }
         E::ClearAsked(c) if !c.run.is_empty() => {
             vec![ru(&q("ToRun"), &c.run, |d| {
@@ -746,7 +790,6 @@ fn route_session(n: u32, e: &s::SessionEvent, rec: i64) -> Vec<Msg> {
             d.session_ended(
                 &w::RecordSessionEnded {
                     session: session_of_name(&en.session),
-                    never_handed: en.never_handed.clone(),
                     run_goes_on: en.run_goes_on.clone(),
                 },
                 now,
@@ -786,15 +829,6 @@ fn alarms_of(n: u32, e: &s::SessionEvent) -> Vec<Msg> {
         E::TitleFailed(t) if !t.never => vec![set("title", t.again)],
         _ => Vec::new(),
     }
-}
-
-fn post(queue: &str, run: &str, i: x::Item) -> Msg {
-    ru(queue, run, move |d| {
-        d.post(&r::PostMessage {
-            items: vec![i.clone()],
-        })
-        .unwrap_or_default()
-    })
 }
 
 // ---- the policies and reactors that follow a run
@@ -848,6 +882,8 @@ fn route_run(stream: &str, e: &r::RunEvent, rec: i64) -> Vec<Msg> {
             Box::new(move |d| {
                 d.message_given(&r::RecordMessageGiven {
                     id: h.item.id.clone(),
+                    held: false,
+                    answered: false,
                 })
             }),
         )],
@@ -881,11 +917,11 @@ fn route_run(stream: &str, e: &r::RunEvent, rec: i64) -> Vec<Msg> {
                 conversation: a.conversation.clone(),
             })
         })],
-        E::TurnStarted(t) if t.first_words => {
+        E::TurnStarted(t) if !t.beginning.is_empty() => {
             vec![se(&daemon, session_of_run(&t.run), move |d, _| {
                 d.first_words(&s::RecordFirstWords {
                     run: t.run.clone(),
-                    beginning: t.typed.clone(),
+                    beginning: t.beginning.clone(),
                 })
             })]
         }
@@ -902,11 +938,24 @@ fn route_run(stream: &str, e: &r::RunEvent, rec: i64) -> Vec<Msg> {
                 effort: c.effort.clone(),
             })
         })],
-        E::TurnEnded(t) if !t.settles.is_empty() => {
-            vec![se(&daemon, session_of_run(&t.run), move |d, _| {
-                d.messages_settled(&s::RecordMessagesSettled {
+        // The policy `ToDaemon`: what a turn answered, and what a cut turn had taken, go straight to the worker.
+        E::TurnEnded(t) if !t.settles.is_empty() || !t.took.is_empty() => {
+            vec![wk(&daemon, move |d, _| {
+                d.messages_settled(&w::RecordMessagesSettled {
                     run: t.run.clone(),
-                    ids: t.settles.clone(),
+                    answered: t.settles.clone(),
+                    cut: t.took.clone(),
+                    on_purpose: t.on_purpose,
+                })
+            })]
+        }
+        E::MessageGiven(g) if g.answered => {
+            vec![wk(&daemon, move |d, _| {
+                d.messages_settled(&w::RecordMessagesSettled {
+                    run: g.run.clone(),
+                    answered: vec![g.id.clone()],
+                    cut: vec![],
+                    on_purpose: false,
                 })
             })]
         }
@@ -924,8 +973,7 @@ fn route_run(stream: &str, e: &r::RunEvent, rec: i64) -> Vec<Msg> {
                         problem: String::new(),
                         limit_until: re.until,
                         differs: re.differs.clone(),
-                        unanswered: re.unanswered.clone(),
-                        cut_on_purpose: re.cut_on_purpose,
+                        left: re.left,
                         turn_completed: re.turn_completed,
                         turn_cut: re.turn_cut,
                         // The policy gives each fact the time at which the event was recorded.
@@ -1306,13 +1354,13 @@ fn first_start(world: &World, tag: &str) {
     let se = world.session();
     assert_eq!(se.phase_name(), "running", "{tag}\n{}", dump(world));
     assert!(
-        se.owed().is_empty(),
+        world.worker().owed().is_empty(),
         "{tag}: the turn settled the message: {:?}",
-        se.owed()
+        world.worker().owed()
     );
     let wk = world.worker();
     assert_eq!(
-        (wk.session(), wk.rests(), wk.held()),
+        (wk.session(), wk.rests(), wk.owed()),
         (1, false, vec![]),
         "{tag}"
     );
@@ -1345,7 +1393,7 @@ fn second_message(world: &World, tag: &str) {
         "{tag}: handed over at the turn's end"
     );
     assert_eq!(
-        world.session().owed(),
+        world.worker().owed(),
         ["m2"],
         "{tag}: the first is settled, the second is owed"
     );
@@ -1373,7 +1421,7 @@ fn restarted(world: &World, tag: &str) {
     assert_eq!(se.phase_name(), "running", "{tag}\n{}", dump(world));
     assert_eq!(se.run(), run_name(1, 2), "{tag}\n{}", dump(world));
     assert_eq!(
-        se.owed(),
+        world.worker().owed(),
         ["task"],
         "{tag}: what is owed stays until a turn answers it"
     );
@@ -1465,7 +1513,7 @@ fn given_up_or_waiting(world: &World, tag: &str) {
 
 fn limit_planned(world: &World, tag: &str) {
     let se = world.session();
-    assert_eq!(se.owed(), ["task"], "{tag}\n{}", dump(world));
+    assert_eq!(world.worker().owed(), ["task"], "{tag}\n{}", dump(world));
     assert!(
         matches!(
             se.phase_name(),
@@ -1595,7 +1643,7 @@ fn started_again_by_the_order(world: &World, tag: &str) {
         "{tag}: {}",
         se.phase_name()
     );
-    assert_eq!(se.owed(), ["m2"], "{tag}\n{}", dump(world));
+    assert_eq!(world.worker().owed(), ["m2"], "{tag}\n{}", dump(world));
     assert!(!se.sleeps(), "{tag}\n{}", dump(world));
     assert!(!world.worker().rests(), "{tag}\n{}", dump(world));
 }
@@ -1651,10 +1699,18 @@ fn a_stop_and_at_once_a_resume_starts_the_session_again() {
 
 fn cleared(world: &World, tag: &str) {
     let wk = world.worker();
+    // What was held goes to the run of the next session: it is owed until a turn there answers it.
     assert_eq!(
-        (wk.session(), wk.awaits_session(), wk.held()),
-        (2, false, vec![]),
-        "{tag}"
+        (wk.session(), wk.awaits_session(), wk.owed(), wk.run()),
+        (2, false, vec!["m2".to_owned()], run_name(2, 1).as_str()),
+        "{tag}\n{}",
+        dump(world)
+    );
+    let next = world.run_of(&run_name(2, 1));
+    assert!(
+        next.waiting().contains(&"m2".to_owned()) || next.unanswered().contains(&"m2".to_owned()),
+        "{tag}: the next run has it\n{}",
+        dump(world)
     );
     assert!(
         world.run_of(&run_name(1, 1)).is_over(),
@@ -2007,7 +2063,7 @@ fn worktree_refused_and_resting(world: &World, tag: &str) {
     assert!(world.s.is_empty(), "{tag}: no session\n{}", dump(world));
     assert!(world.r.is_empty(), "{tag}: no run\n{}", dump(world));
     assert_eq!(
-        world.worker().held(),
+        world.worker().owed(),
         ["task"],
         "{tag}: the message is kept"
     );
@@ -2039,7 +2095,7 @@ fn worktree_made_by_the_second_try(world: &World, tag: &str) {
     let wk = world.worker();
     assert!(!wk.rests(), "{tag}\n{}", dump(world));
     assert_eq!(
-        (wk.session(), wk.held()),
+        (wk.session(), wk.owed()),
         (1, vec![]),
         "{tag}\n{}",
         dump(world)
@@ -2051,7 +2107,10 @@ fn worktree_made_by_the_second_try(world: &World, tag: &str) {
     );
     let se = world.session();
     assert_eq!(se.phase_name(), "running", "{tag}\n{}", dump(world));
-    assert!(se.owed().is_empty(), "{tag}: the turn answered the message");
+    assert!(
+        world.worker().owed().is_empty(),
+        "{tag}: the turn answered the message"
+    );
 }
 
 #[test]
@@ -2340,7 +2399,7 @@ fn close_failed_and_worker_goes_on(world: &World, tag: &str) {
         dump(world)
     );
     assert!(
-        world.session().owed().contains(&"after".to_owned()),
+        world.worker().owed().contains(&"after".to_owned()),
         "{tag}: it takes a message again\n{}",
         dump(world)
     );
@@ -2583,9 +2642,12 @@ fn title_asked_anew(world: &World, tag: &str) {
 
 #[test]
 fn a_new_title_that_is_asked_for_replaces_one_that_was_set_by_hand() {
+    let first = run_name(1, 1);
     Scenario {
         name: "title anew",
         stages: after_up(vec![
+            // The first words come from the run, with the turn that takes the first message.
+            stage(vec![turn_started(&first, &["task"])]),
             stage(vec![retitle(1, "mine")]),
             stage(vec![retitle(1, "")]),
         ]),
@@ -2649,9 +2711,14 @@ fn model_gives_none(world: &World, tag: &str) {
 
 #[test]
 fn a_model_that_gives_no_title_in_its_time_is_given_up_and_not_asked_again() {
+    let first = run_name(1, 1);
     Scenario {
         name: "title: the model is silent",
-        stages: after_up(vec![late(100, vec![]), late(3 * 24 * HOUR, vec![])]),
+        stages: after_up(vec![
+            stage(vec![turn_started(&first, &["task"])]),
+            late(100, vec![]),
+            late(3 * 24 * HOUR, vec![]),
+        ]),
         check: model_gives_none,
     }
     .play_in(titles_by(false, true, ModelSays::Silent), WALKS);
@@ -2675,9 +2742,11 @@ fn model_limited(world: &World, tag: &str) {
 
 #[test]
 fn a_model_that_is_stopped_by_a_limit_is_asked_once_more_after_it_and_then_no_more() {
+    let first = run_name(1, 1);
     Scenario {
         name: "title: the model is limited",
         stages: after_up(vec![
+            stage(vec![turn_started(&first, &["task"])]),
             late(100, vec![]),
             late(2 * HOUR, vec![]),
             late(2 * HOUR, vec![]),
@@ -2709,8 +2778,7 @@ fn unreadable(run: &str) -> Msg {
                     problem: String::new(),
                     limit_until: at(0),
                     differs: vec![],
-                    unanswered: vec![],
-                    cut_on_purpose: false,
+                    left: false,
                     turn_completed: false,
                     turn_cut: false,
                     when: now,
@@ -2757,7 +2825,7 @@ fn store_damaged_and_waiting(world: &World, tag: &str) {
         dump(world)
     );
     assert!(
-        wk.held().contains(&"m2".to_owned()),
+        wk.owed().contains(&"m2".to_owned()),
         "{tag}: what came after is kept by the worker\n{}",
         dump(world)
     );
@@ -2814,7 +2882,7 @@ fn store_repaired(world: &World, tag: &str) {
     let wk = world.worker();
     assert!(!wk.rests(), "{tag}\n{}", dump(world));
     assert!(
-        wk.held().is_empty(),
+        wk.owed().is_empty(),
         "{tag}: what was kept is passed on\n{}",
         dump(world)
     );
@@ -2827,7 +2895,7 @@ fn store_repaired(world: &World, tag: &str) {
         dump(world)
     );
     assert!(
-        se.owed().is_empty(),
+        world.worker().owed().is_empty(),
         "{tag}: the turn answered both\n{}",
         dump(world)
     );
@@ -2865,7 +2933,10 @@ fn store_given_up(world: &World, tag: &str) {
     assert!(world.worker().is_closed(), "{tag}\n{}", dump(world));
     assert!(world.session().is_over(), "{tag}\n{}", dump(world));
     assert!(
-        world.r.values().all(Vec::is_empty),
+        world
+            .r
+            .values()
+            .all(|events| !events.iter().any(|e| matches!(e, r::RunEvent::RunBegun(_)))),
         "{tag}: no run ever lived\n{}",
         dump(world)
     );
@@ -2896,7 +2967,7 @@ fn store_repaired_by_itself(world: &World, tag: &str) {
     let se = world.session();
     assert_eq!(se.phase_name(), "running", "{tag}\n{}", dump(world));
     assert_eq!(se.run(), run_name(1, 2), "{tag}\n{}", dump(world));
-    assert!(se.owed().is_empty(), "{tag}\n{}", dump(world));
+    assert!(world.worker().owed().is_empty(), "{tag}\n{}", dump(world));
     assert!(!world.worker().rests(), "{tag}");
 }
 
@@ -2984,7 +3055,7 @@ fn settled_in_the_end(world: &World, tag: &str) {
     let se = world.session();
     assert_eq!(se.run(), run_name(1, 2), "{tag}\n{}", dump(world));
     assert_eq!(se.phase_name(), "running", "{tag}\n{}", dump(world));
-    assert!(se.owed().is_empty(), "{tag}\n{}", dump(world));
+    assert!(world.worker().owed().is_empty(), "{tag}\n{}", dump(world));
     assert!(world.run_of(&run_name(1, 1)).is_over(), "{tag}");
     assert!(!world.run_of(&run_name(1, 2)).is_over(), "{tag}");
     assert!(
@@ -3068,7 +3139,7 @@ fn old_agent_gone(world: &World, tag: &str) {
     assert_eq!(se.phase_name(), "running", "{tag}\n{}", dump(world));
     assert!(world.run_of(&run_name(1, 1)).is_over(), "{tag}");
     assert!(!world.worker().rests(), "{tag}\n{}", dump(world));
-    assert!(se.owed().is_empty(), "{tag}\n{}", dump(world));
+    assert!(world.worker().owed().is_empty(), "{tag}\n{}", dump(world));
 }
 
 #[test]
@@ -3350,7 +3421,7 @@ fn not_started_yet(world: &World, tag: &str) {
 fn message_is_kept(world: &World, tag: &str) {
     not_started_yet(world, tag);
     assert!(
-        world.session().owed().contains(&"m2".to_owned()),
+        world.worker().owed().contains(&"m2".to_owned()),
         "{tag}: the session holds it\n{}",
         dump(world)
     );
@@ -3387,7 +3458,7 @@ fn own_worker_life(world: &World, tag: &str) {
     assert_eq!(se.phase_name(), "running", "{tag}\n{}", dump(world));
     assert_eq!(se.run(), run_name(1, 2), "{tag}\n{}", dump(world));
     assert!(
-        se.owed().is_empty(),
+        world.worker().owed().is_empty(),
         "{tag}: what came while she was away is answered\n{}",
         dump(world)
     );

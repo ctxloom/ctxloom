@@ -12,6 +12,7 @@ angzarr-embedded.workspace = true
 angzarr-embedded-host.workspace = true
 angzarr-store-sqlite.workspace = true
 library-changes.workspace = true
+run-v2.workspace = true
 session.workspace = true
 worker-v2.workspace = true
 words-v2.workspace = true

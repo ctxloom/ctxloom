@@ -6,6 +6,7 @@ package ctxloom.next.runapp.v1;
 
 import "ctxloom/next/run/v2/run.proto";
 import "ctxloom/next/session/v1/session.proto";
+import "ctxloom/next/worker/v2/worker.proto";
 import "io/angzarr/v1/options.proto";
 
 // What the run recorded, told to the session that decides by it, in the daemon's process. One policy and not two, so that a last report
@@ -17,17 +18,17 @@ message ToDaemon {
   };
   message Follows {
     ctxloom.next.run.v2.AgentStarted agent_started = 1;
-    ctxloom.next.run.v2.RunPrepared run_prepared = 2;
     ctxloom.next.run.v2.TurnEnded turn_ended = 3;
     ctxloom.next.run.v2.TitleMade title_made = 4;
     ctxloom.next.run.v2.ModelChosen model_chosen = 5;
     ctxloom.next.run.v2.TurnStarted turn_started = 6;
     ctxloom.next.run.v2.RunEnded run_ended = 7;
     ctxloom.next.run.v2.RunBegun run_begun = 8;
+    ctxloom.next.run.v2.MessageGiven message_given = 9;
   }
   message Sends {
     ctxloom.next.session.v1.RecordRunStarted record_run_started = 1;
-    ctxloom.next.session.v1.RecordMessagesSettled record_messages_settled = 2;
+    ctxloom.next.worker.v2.RecordMessagesSettled record_messages_settled = 2;
     ctxloom.next.session.v1.RecordTitle record_title = 3;
     ctxloom.next.session.v1.RecordModelChosen record_model_chosen = 4;
     ctxloom.next.session.v1.RecordFirstWords record_first_words = 5;

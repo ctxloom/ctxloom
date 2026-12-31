@@ -69,20 +69,13 @@ impl AgentDriver for DefaultAgentDriver {
         );
         drop(driving.runtime.spawn(async move {
             let servers = launch.servers.clone();
-            let (differs, held) = tokio::task::spawn_blocking(move || {
-                (reading.differs(&launch), reading.holds(&launch))
-            })
-            .await
-            // A comparison that fails (a panic) refuses the start: a guard never fails open.
-            .unwrap_or_else(|_| {
-                (
-                    vec!["the comparison of the start's servers failed".to_owned()],
-                    crate::Held::default(),
-                )
-            });
-            facts
-                .prepared(servers, differs, held.held, held.answered)
+            let differs = tokio::task::spawn_blocking(move || reading.differs(&launch))
                 .await
+                // A comparison that fails (a panic) refuses the start: a guard never fails open.
+                .unwrap_or_else(
+                    |_| vec!["the comparison of the start's servers failed".to_owned()],
+                );
+            facts.prepared(servers, differs).await
         }));
         Ok(nothing())
     }
@@ -95,7 +88,7 @@ impl AgentDriver for DefaultAgentDriver {
         })
     }
 
-    async fn run_prepared(&self, event: &RunPrepared, _: &ReactorContext) -> Said {
+    async fn run_prepared(&self, _: &RunPrepared, _: &ReactorContext) -> Said {
         let Some(driving) = self.active() else {
             return Ok(nothing());
         };
@@ -106,7 +99,7 @@ impl AgentDriver for DefaultAgentDriver {
         let Some(launch) = driving.launch() else {
             return Err(Bug::new("run-app-without-launch"));
         };
-        let (body, order) = (Arc::clone(&driving.body), driving.order(launch, &event.cut));
+        let (body, order) = (Arc::clone(&driving.body), driving.order(launch));
         // The body tells what came of it (`CouldNotStart` included) to its record; the answer here is of no use.
         drop(driving.runtime.spawn_blocking(move || body.start(order)));
         Ok(nothing())
@@ -153,7 +146,29 @@ impl AgentDriver for DefaultAgentDriver {
         };
         let (body, facts) = (Arc::clone(&driving.body), Arc::clone(&driving.facts));
         let runtime = driving.runtime.clone();
+        let (reading, launch, passed_before) = (
+            Arc::clone(&driving.reading),
+            driving.launched().cloned(),
+            item.passed_before,
+        );
         drop(driving.runtime.spawn_blocking(move || {
+            // One that was passed to a run before is looked for in the conversation now, when its turn to be given has come, and not
+            // before the launch. Held: the agent knows it, and it is not given again; held and answered: the worker is told so. Not held,
+            // or nothing can be said: it is given, as new and under the same id.
+            if let (true, Some(launch)) = (passed_before, &launch) {
+                let found = reading.holds(launch, message.as_str());
+                if found.held {
+                    if !found.answered {
+                        body.holds_already(&message);
+                    }
+                    drop(runtime.block_on(facts.given_found(
+                        message.as_str(),
+                        true,
+                        found.answered,
+                    )));
+                    return;
+                }
+            }
             // The body does not give a message twice, so a second try of the same hand-over gives nothing.
             let told = match body.hand_over(given) {
                 Ok(()) => runtime.block_on(facts.given(message.as_str())),

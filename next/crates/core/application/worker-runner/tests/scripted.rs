@@ -910,9 +910,7 @@ fn a_child_is_launched_to_go_on_only_with_a_turn_it_holds() {
         }
         let body = rig.wiring.body(WorkerAt::Pipes);
         let mut order = order(rig.home.path(), WorkerAt::Pipes, "claude");
-        if held {
-            order.continues = vec![mid("m1")];
-        }
+        order.goes_on = held;
         body.start(order).unwrap();
         let env = rig.envs.lock().unwrap().last().cloned().unwrap();
         assert_eq!(
@@ -993,8 +991,11 @@ fn the_turn_that_an_agent_goes_on_with_answers_the_messages_it_holds() {
     let mut rig = Rig::new();
     let body = rig.wiring.body(WorkerAt::Pipes);
     let mut start = order(rig.home.path(), WorkerAt::Pipes, "claude");
-    start.continues = vec![mid("m1"), mid("m2")];
+    start.goes_on = true;
     body.start(start).unwrap();
+    // The conversation was found to hold them when the run handed them over: the agent has them, and the end of its turn answers them.
+    body.holds_already(&mid("m1"));
+    body.holds_already(&mid("m2"));
     let mut peer = rig.peer.take().unwrap();
     init(&peer);
     // Handed over again, as a second try of the hand-over may: it is held, not written.

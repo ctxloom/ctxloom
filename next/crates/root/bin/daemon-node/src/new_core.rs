@@ -33,7 +33,7 @@ use session_app::default_start_maker::DefaultStartMaker;
 use session_app::default_stop_to_run::DefaultStopToRun;
 use session_app::default_to_run::DefaultToRun;
 use session_app::{Making, NoRunners, Refused, RunKeys, Runners, StartMaking, TakesBack};
-use words_v2::domain::{Kind, Message, Opening, Setup, StartWhy, Urgency};
+use words_v2::domain::{Kind, Opening, Setup, StartWhy};
 use worker_ports::{CallId, OpenSession, SessionKeeper, SessionOpened, SessionRefusal, SessionRow};
 
 use session_views::Views;
@@ -581,6 +581,7 @@ fn wanted(session: &str, run: &str, asked: &OpenSession) -> StartWanted {
         conversation: String::new(),
         resumes_cut_turn: false,
         until: Timestamp::UNIX_EPOCH,
+        for_message: false,
     }
 }
 
@@ -759,14 +760,7 @@ impl SessionKeeper for Keeper {
                     effort: String::new(),
                 })
                 .title(String::new())
-                .messages(vec![Message {
-                    id: call.as_str().to_owned(),
-                    text: asked.text,
-                    urgency: Urgency::Wake,
-                    from: "you".to_owned(),
-                    accepted: timestamp(self.clock.now()),
-                    may_wake: true,
-                }])
+                .request(asked.text)
                 .yes(false)
                 .may_miss(asked.degraded)
                 .opens_as(OpensAs::AtOnce)
@@ -899,6 +893,11 @@ async fn registry_of(
     ))?;
     registry.with(worker_app::adapters::ToSession(
         worker_app::default_to_session::DefaultToSession,
+    ))?;
+    // The messages that the worker owes go to its present run, over the runners' connections: a policy of its own, so that a run that
+    // cannot be reached holds up no stop.
+    registry.with(worker_app::adapters::MessagesToRun(
+        worker_app::default_messages_to_run::DefaultMessagesToRun,
     ))?;
     registry.with(worker_app::adapters::WorkerFiles(
         worker_app::default_worker_files::DefaultWorkerFiles {

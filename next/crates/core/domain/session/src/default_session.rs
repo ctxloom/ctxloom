@@ -5,15 +5,11 @@
 use std::time::Duration;
 
 use angzarr_embedded::Timestamp;
-use words_v2::domain::{
-    Ending, Kind, Launch, Message, Opening, RefusedWhy, Setup, StartWhy, Waits,
-};
+use words_v2::domain::{Ending, Kind, Launch, Opening, RefusedWhy, Setup, StartWhy, Waits};
 
 use crate::domain::*;
 use words_v2::{apply_by_fold, emits, plus};
 
-/// The most messages that a session holds owed at once; one more is refused as too much waiting. `[inferred]`
-pub const MAX_OWED: usize = 1000;
 /// How often the model is asked for one title: once, and once more after a limit (Workers). `[inferred]`: the session counts.
 const MAX_TITLE_TRIES: u32 = 2;
 /// How often a start may be made again for a server that differs, one after the other. The page says three at most.
@@ -57,15 +53,6 @@ enum DeadlineKind {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-struct Owed {
-    message: Message,
-    /// Handed over once to an agent that did not answer it.
-    given_before: bool,
-    /// Taken after a stop was asked: the stop did not cut it on purpose.
-    after_stop: bool,
-}
-
-#[derive(Clone, Debug, PartialEq)]
 struct Streak {
     cause: Cause,
     count: u32,
@@ -83,7 +70,10 @@ pub struct DefaultSession {
     may_miss: bool,
     sleeps: bool,
     conversation: String,
-    owed: Vec<Owed>,
+    /// One yes or no: the present start was wanted for a message, and no turn has been completed since. A session holds no message and no id.
+    for_message: bool,
+    /// Of a one-off request, what it asks, until its start is made.
+    request: String,
     phase: Phase,
     run: String,
     runs_made: u32,
@@ -105,7 +95,9 @@ pub struct DefaultSession {
     /// How often the model was asked for the title that is wanted: it is asked twice at most.
     title_tries: u32,
     planned: Option<Timestamp>,
-    start_awaited: Option<(StartWhy, bool, bool)>,
+    /// A start that waits for the end of a run: why, the person's yes, whether it may start without what is missing, and whether it is for a
+    /// message that a run did not take.
+    start_awaited: Option<(StartWhy, bool, bool, bool)>,
     cut_turn: bool,
     deadline: Option<(DeadlineKind, Timestamp)>,
     lost_count: u32,
@@ -154,10 +146,9 @@ impl DefaultSession {
     pub fn fold(&mut self, event: &SessionEvent) {
         match event {
             SessionEvent::SessionOpened(e) => self.fold_opened(e),
-            SessionEvent::MessageTaken(e) => self.fold_taken(e),
             SessionEvent::StartWanted(e) => self.fold_start_wanted(e),
             SessionEvent::StartAwaited(e) => {
-                self.start_awaited = Some((e.why, e.yes, e.may_miss));
+                self.start_awaited = Some((e.why, e.yes, e.may_miss, e.for_message));
                 self.sleeps = false;
             }
             SessionEvent::StartMade(e) => self.fold_start_made(e),
@@ -193,10 +184,6 @@ impl DefaultSession {
                 if !e.effort.is_empty() {
                     self.setup.effort = e.effort.clone();
                 }
-            }
-            SessionEvent::MessagesSettled(e) => {
-                self.owed.retain(|o| !e.ids.contains(&o.message.id));
-                self.streak = None;
             }
             SessionEvent::StopAsked(e) => self.fold_stop_asked(e),
             SessionEvent::ClearAsked(_) => self.fold_asked(Wait::Clear, None),
@@ -267,25 +254,12 @@ impl DefaultSession {
         self.yes = e.yes;
         self.may_miss = e.may_miss;
         self.sleeps = e.sleeps;
+        self.request = e.request.clone();
         if !e.run_goes_on.is_empty() {
             self.phase = Phase::Running;
             self.run = e.run_goes_on.clone();
             self.runs_made = run_number(&e.run_goes_on);
         }
-    }
-
-    fn fold_taken(&mut self, e: &MessageTaken) {
-        if self.first_words.is_empty() {
-            self.first_words = beginning(&e.message.text);
-        }
-        if e.message.may_wake {
-            self.sleeps = false;
-        }
-        self.owed.push(Owed {
-            message: e.message.clone(),
-            given_before: false,
-            after_stop: self.run_stopping,
-        });
     }
 
     fn fold_start_wanted(&mut self, e: &StartWanted) {
@@ -298,6 +272,7 @@ impl DefaultSession {
         self.yes = e.yes;
         self.may_miss = e.may_miss;
         self.making_why = Some(e.why);
+        self.for_message = e.for_message;
         self.making_conversation = e.conversation.clone();
         self.deadline = Some((DeadlineKind::Making, e.until));
         if begins_afresh(e.why) {
@@ -307,6 +282,7 @@ impl DefaultSession {
 
     fn fold_start_made(&mut self, e: &StartMade) {
         self.phase = Phase::Starting;
+        self.request.clear();
         self.waits = e.launch.waits.clone().into();
         self.program_titles = e.launch.program_titles;
         self.model_for_titles = e.launch.model_for_titles;
@@ -361,9 +337,9 @@ impl DefaultSession {
     }
 
     fn fold_run_ended(&mut self, e: &RunEnded) {
-        self.owed.retain(|o| !e.settled.contains(&o.message.id));
-        for o in &mut self.owed {
-            o.given_before |= e.owed_again.contains(&o.message.id);
+        // A turn that was completed answers the start that was for a message.
+        if e.turn_completed {
+            self.for_message = false;
         }
         self.cut_turn = e.turn_cut;
         self.streak = match (&self.streak, counts(e.cause)) {
@@ -434,15 +410,6 @@ impl DefaultSession {
             || self.awaited.is_some()
     }
 
-    /// The run that is to have a message now: from StartMade on, and not while the run ends.
-    fn run_for_message(&self) -> String {
-        if matches!(self.phase, Phase::Starting | Phase::Running) && !self.run_ends() {
-            self.run.clone()
-        } else {
-            String::new()
-        }
-    }
-
     fn waits(&self) -> Waits {
         self.waits.clone().unwrap_or(Waits {
             start: DEFAULT_START,
@@ -480,10 +447,10 @@ impl DefaultSession {
         self.lives() && self.run_ends()
     }
 
-    /// The ids of the messages that are owed.
+    /// Whether the present start was wanted for a message and no turn has been completed since.
     #[cfg(test)]
-    pub fn owed(&self) -> Vec<String> {
-        self.owed.iter().map(|o| o.message.id.clone()).collect()
+    pub fn for_message(&self) -> bool {
+        self.for_message
     }
 
     /// The present run, or none.
@@ -542,7 +509,16 @@ impl DefaultSession {
         yes: bool,
         may_miss: bool,
     ) -> StartWanted {
+        // A start for a message stays so until a turn is completed: each next try of it is for the same message.
+        let for_message = match why {
+            StartWhy::Message => true,
+            StartWhy::Restart | StartWhy::Limit | StartWhy::Upgrade | StartWhy::Server => {
+                self.for_message
+            }
+            _ => false,
+        };
         StartWanted {
+            for_message,
             run: format!("{}.{}", self.name(), self.runs_made + 1),
             why,
             opening: self.opening.clone().unwrap_or_else(empty_opening),
@@ -565,19 +541,10 @@ impl DefaultSession {
         }
     }
 
-    fn never_handed(&self) -> Vec<Message> {
-        self.owed
-            .iter()
-            .filter(|o| !o.given_before)
-            .map(|o| o.message.clone())
-            .collect()
-    }
-
     fn session_ended(&self, how: EndHow, run_goes_on: &str) -> SessionEnded {
         SessionEnded {
             how,
             session: self.name(),
-            never_handed: self.never_handed(),
             run_goes_on: run_goes_on.to_owned(),
         }
     }
@@ -603,20 +570,12 @@ impl DefaultSession {
                 may_miss: cmd.may_miss,
                 sleeps,
                 run_goes_on: cmd.run_goes_on.clone(),
+                request: cmd.request.clone(),
             });
             if !cmd.title.is_empty() {
                 tx.push(TitleSet {
                     title: cmd.title.clone(),
                     by: TitleBy::Person,
-                });
-            }
-        }
-        for m in &cmd.messages {
-            if !tx.state.owed.iter().any(|o| o.message.id == m.id) {
-                let run = tx.state.run_for_message();
-                tx.push(MessageTaken {
-                    message: m.clone(),
-                    run,
                 });
             }
         }
@@ -631,63 +590,20 @@ impl DefaultSession {
             && tx.state.run.is_empty()
             && (cmd.opening.kind != Kind::Own || cmd.opens_as == OpensAs::AtOnce)
         {
-            let wanted = match cmd.opens_as {
-                OpensAs::AtOnce => true,
-                OpensAs::WithMessage => !cmd.messages.is_empty(),
-                _ => false,
-            };
-            if wanted {
-                let wanted = tx
+            // "With a message": the worker owes one, and the run that starts is passed it by the worker.
+            if matches!(cmd.opens_as, OpensAs::AtOnce | OpensAs::WithMessage) {
+                let mut wanted = tx
                     .state
                     .start_wanted(StartWhy::First, now, cmd.yes, cmd.may_miss);
+                wanted.for_message = cmd.opens_as == OpensAs::WithMessage;
                 tx.push(wanted);
             }
         }
         Ok(tx.done())
     }
 
-    /// TakeMessage.
-    pub fn take(
-        &self,
-        cmd: &TakeMessage,
-        now: Timestamp,
-    ) -> Result<Vec<SessionEvent>, TakeMessageRefuses> {
-        if self.over || !self.opened {
-            return Err(SessionIsOver {}.into());
-        }
-        if self.owed.iter().any(|o| o.message.id == cmd.message.id) {
-            return Ok(Vec::new());
-        }
-        if self.owed.len() >= MAX_OWED {
-            return Err(TooMuchWaiting {}.into());
-        }
-        let mut tx = Tx::new(self);
-        let run = self.run_for_message();
-        tx.push(MessageTaken {
-            message: cmd.message.clone(),
-            run,
-        });
-        let s = &tx.state;
-        if s.model_for_titles && !s.program_titles && s.title.is_empty() && !s.title_wanted {
-            let beginning = s.first_words.clone();
-            tx.push(TitleWanted { beginning });
-        }
-        let s = &tx.state;
-        let wakes = !s.sleeps && s.kind() != Some(Kind::Own);
-        if wakes && s.phase == Phase::Resting {
-            if s.unsettled {
-                let until = plus(now, s.waits().settle);
-                let run = s.run.clone();
-                tx.push(RunnerLost { run, until });
-            } else if s.run.is_empty() {
-                let wanted = s.start_wanted(StartWhy::Message, now, s.yes, s.may_miss);
-                tx.push(wanted);
-            }
-        }
-        Ok(tx.done())
-    }
-
-    /// StartSession.
+    /// StartSession. A start for a message that a run did not take names that run, which is over: nothing if a later run is there, or if
+    /// the session was given up or stopped; and while this session has not heard of the end, the start waits for it.
     pub fn start(
         &self,
         cmd: &StartSession,
@@ -696,8 +612,25 @@ impl DefaultSession {
         if self.over || !self.opened {
             return Err(SessionIsOver {}.into());
         }
+        let message = cmd.why == StartWhy::Message;
+        if message && !cmd.over_run.is_empty() {
+            let later = run_number(&cmd.over_run) < self.runs_made;
+            if later || self.sleeps {
+                return Ok(Vec::new());
+            }
+        }
+        // A message while a restart is planned waits for that.
+        if message && self.phase == Phase::Waiting {
+            return Ok(Vec::new());
+        }
+        // The run that refused the message is over, and this session has not heard: the start waits for its end.
+        let unheard = message
+            && !cmd.over_run.is_empty()
+            && self.lives()
+            && !self.run_ends()
+            && self.run == cmd.over_run;
         let busy = matches!(self.phase, Phase::Making | Phase::Starting | Phase::Running);
-        if busy && !(self.lives() && self.run_ends()) {
+        if busy && !(self.lives() && self.run_ends()) && !unheard {
             return Err(InUse {}.into());
         }
         // A record that is set aside lets a worker go on by itself; one that the person types into has no command to run in until she
@@ -709,11 +642,12 @@ impl DefaultSession {
         let may_miss = cmd.may_miss || self.may_miss;
         let mut tx = Tx::new(self);
         match self.phase {
-            _ if self.lives() && self.run_ends() => {
+            _ if unheard || (self.lives() && self.run_ends()) => {
                 tx.push(StartAwaited {
                     why: cmd.why,
                     yes,
                     may_miss,
+                    for_message: message,
                 });
             }
             Phase::Resting if self.unsettled => {
@@ -721,6 +655,7 @@ impl DefaultSession {
                     why: cmd.why,
                     yes,
                     may_miss,
+                    for_message: message,
                 });
                 let until = plus(now, self.waits().settle);
                 tx.push(RunnerLost {
@@ -829,13 +764,7 @@ impl DefaultSession {
         launch.run = fact.run.clone();
         launch.why = self.making_why.unwrap_or(StartWhy::First);
         launch.conversation = self.making_conversation.clone();
-        launch.owed = self.owed.iter().map(|o| o.message.clone()).collect();
-        launch.given_before = self
-            .owed
-            .iter()
-            .filter(|o| o.given_before)
-            .map(|o| o.message.id.clone())
-            .collect();
+        launch.request = self.request.clone();
         launch.opening = self.opening.clone().unwrap_or_else(empty_opening);
         launch.titled = !self.title.is_empty();
         launch.resumes_cut_turn = self.cut_turn && !self.run_stopping;
@@ -847,16 +776,6 @@ impl DefaultSession {
         };
         let mut tx = Tx::new(self);
         tx.push(StartMade { launch, until });
-        let s = &tx.state;
-        if s.model_for_titles
-            && !s.program_titles
-            && s.title.is_empty()
-            && !s.title_wanted
-            && !s.first_words.is_empty()
-        {
-            let beginning = s.first_words.clone();
-            tx.push(TitleWanted { beginning });
-        }
         tx.done()
     }
 
@@ -898,34 +817,16 @@ impl DefaultSession {
                 may_miss: false,
                 sleeps: false,
                 run_goes_on: fact.run.clone(),
+                request: String::new(),
             });
         }
-        let owed = tx.state.owed.iter().map(|o| o.message.clone()).collect();
         tx.push(RunTakenOver {
             run: fact.run.clone(),
             conversation: fact.conversation.clone(),
             opening: tx.state.opening.clone().unwrap_or_else(empty_opening),
             guidance: fact.guidance.clone(),
-            owed,
         });
         tx.done()
-    }
-
-    /// RecordMessagesSettled.
-    pub fn messages_settled(&self, fact: &RecordMessagesSettled) -> Vec<SessionEvent> {
-        if !self.is_present(&fact.run) {
-            return Vec::new();
-        }
-        let ids: Vec<String> = fact
-            .ids
-            .iter()
-            .filter(|id| self.owed.iter().any(|o| &o.message.id == *id))
-            .cloned()
-            .collect();
-        if ids.is_empty() {
-            return Vec::new();
-        }
-        vec![MessagesSettled { ids }.into()]
     }
 
     /// RecordRunStarted: also for a run that was lost meanwhile, where only the id counts.
@@ -1009,7 +910,13 @@ impl DefaultSession {
     /// RecordFirstWords.
     pub fn first_words(&self, fact: &RecordFirstWords) -> Vec<SessionEvent> {
         let asks = self.model_for_titles && !self.program_titles;
-        if !self.is_present(&fact.run) || !asks || !self.title.is_empty() || self.title_wanted {
+        // Once: a model that was asked and gave up is not asked again because the same first words are told again.
+        if !self.is_present(&fact.run)
+            || !asks
+            || !self.title.is_empty()
+            || self.title_wanted
+            || !self.first_words.is_empty()
+        {
             return Vec::new();
         }
         vec![TitleWanted {
@@ -1150,26 +1057,8 @@ impl DefaultSession {
         if self.over || self.run.is_empty() || self.run != fact.run {
             return Vec::new();
         }
-        let on_purpose = fact.cut_on_purpose || self.run_stopping;
+        let on_purpose = self.run_stopping;
         let cause = self.judge(fact);
-        let owed = |ids: &[String]| {
-            ids.iter()
-                .filter(|id| self.owed.iter().any(|o| &o.message.id == *id))
-                .cloned()
-                .collect::<Vec<_>>()
-        };
-        let after_stop = |id: &String| {
-            self.owed
-                .iter()
-                .any(|o| &o.message.id == id && o.after_stop)
-        };
-        let (settled, owed_again): (Vec<String>, Vec<String>) = if on_purpose {
-            owed(&fact.unanswered)
-                .into_iter()
-                .partition(|id| !after_stop(id))
-        } else {
-            (Vec::new(), owed(&fact.unanswered))
-        };
         let turn_cut = !on_purpose && (fact.turn_cut || (self.cut_turn && !fact.turn_completed));
         let mut ended = RunEnded {
             run: fact.run.clone(),
@@ -1181,8 +1070,6 @@ impl DefaultSession {
             turn_cut,
             plans: false,
             next_try: Timestamp::UNIX_EPOCH,
-            settled,
-            owed_again,
             store_damaged: fact.store_damaged,
             unreadable: fact.unreadable.clone(),
             problem: fact.problem.clone(),
@@ -1191,7 +1078,8 @@ impl DefaultSession {
         // The streak that this end makes, to know the wait and whether to give up.
         let mut probe = self.clone();
         probe.fold(&ended.clone().into());
-        let next = self.next_after(&probe, &ended, fact);
+        let owed = self.owes(fact);
+        let next = self.next_after(&probe, &ended, fact, owed);
         if let Next::Plan(at) = next {
             ended.plans = true;
             ended.next_try = at;
@@ -1254,7 +1142,24 @@ impl DefaultSession {
         }
     }
 
-    fn next_after(&self, probe: &DefaultSession, ended: &RunEnded, fact: &RecordRunEnded) -> Next {
+    /// Whether something is owed after this end: the run says that something was left with it, or a start is awaited for a message that a
+    /// run did not take, or the start was for a message and no turn was completed in the run (an agent that dies at each start ends before
+    /// its messages have come, and looks as if nothing were owed).
+    fn owes(&self, fact: &RecordRunEnded) -> bool {
+        fact.left
+            || self
+                .start_awaited
+                .is_some_and(|(_, _, _, for_message)| for_message)
+            || (self.for_message && !fact.turn_completed)
+    }
+
+    fn next_after(
+        &self,
+        probe: &DefaultSession,
+        ended: &RunEnded,
+        fact: &RecordRunEnded,
+        owed: bool,
+    ) -> Next {
         let own = self.kind() == Some(Kind::Own);
         match ended.cause {
             Cause::Cleared => return Next::End(EndHow::Cleared),
@@ -1267,13 +1172,13 @@ impl DefaultSession {
         if fact.store_damaged {
             return Next::Rest;
         }
-        if let Some((why, yes, may_miss)) = self.start_awaited {
+        if let Some((why, yes, may_miss, _)) = self.start_awaited {
             return Next::Start(why, yes, may_miss);
         }
         if probe.sleeps || own {
             return Next::Rest;
         }
-        let wakes = !self.owed.is_empty();
+        let wakes = owed;
         match ended.cause {
             Cause::Stopped if wakes => {
                 return Next::Start(StartWhy::Message, self.yes, self.may_miss)
@@ -1324,10 +1229,6 @@ enum Next {
     Refuse,
 }
 
-fn beginning(text: &str) -> String {
-    text.chars().take(200).collect()
-}
-
 fn empty_opening() -> Opening {
     Opening {
         name: String::new(),
@@ -1357,28 +1258,8 @@ impl Session for DefaultSession {
                     OpenSessionEmits,
                     SessionOpened,
                     TitleSet,
-                    MessageTaken,
                     StopAsked,
                     StartWanted
-                )(events)
-                .map_err(Failed::from)
-            })
-    }
-    fn take_message(
-        &self,
-        c: &TakeMessage,
-        ctx: &Context,
-    ) -> Result<TakeMessageEmits<Self>, Failed<TakeMessageRefuses>> {
-        self.take(c, ctx.recorded_at())
-            .map_err(Failed::from)
-            .and_then(|events| {
-                emits!(
-                    SessionEvent,
-                    TakeMessageEmits,
-                    MessageTaken,
-                    TitleWanted,
-                    StartWanted,
-                    RunnerLost
                 )(events)
                 .map_err(Failed::from)
             })
@@ -1463,9 +1344,7 @@ impl Session for DefaultSession {
         f: &RecordStartMade,
         ctx: &Context,
     ) -> Result<RecordStartMadeEmits, Bug> {
-        emits!(SessionEvent, RecordStartMadeEmits, StartMade, TitleWanted)(
-            self.start_made(f, ctx.recorded_at()),
-        )
+        emits!(SessionEvent, RecordStartMadeEmits, StartMade)(self.start_made(f, ctx.recorded_at()))
     }
     fn record_start_refused(
         &self,
@@ -1490,13 +1369,6 @@ impl Session for DefaultSession {
             SessionOpened,
             RunTakenOver
         )(self.run_taken_over(f))
-    }
-    fn record_messages_settled(
-        &self,
-        f: &RecordMessagesSettled,
-        _: &Context,
-    ) -> Result<RecordMessagesSettledEmits, Bug> {
-        emits!(SessionEvent, RecordMessagesSettledEmits, MessagesSettled)(self.messages_settled(f))
     }
     fn record_run_started(
         &self,
@@ -1584,7 +1456,6 @@ impl Session for DefaultSession {
     }
     apply_by_fold!(
         apply_session_opened(SessionOpened),
-        apply_message_taken(MessageTaken),
         apply_start_wanted(StartWanted),
         apply_start_awaited(StartAwaited),
         apply_start_made(StartMade),
@@ -1592,7 +1463,6 @@ impl Session for DefaultSession {
         apply_run_taken_over(RunTakenOver),
         apply_run_started(RunStarted),
         apply_model_chosen(ModelChosen),
-        apply_messages_settled(MessagesSettled),
         apply_stop_asked(StopAsked),
         apply_clear_asked(ClearAsked),
         apply_end_asked(EndAsked),
@@ -1618,7 +1488,6 @@ pub const EN_US: (&str, &str) = (
 pub fn diagnostic_samples() -> Vec<Box<dyn angzarr_embedded::coded_diagnostic::Diagnostic>> {
     vec![
         Box::new(SessionIsOver {}),
-        Box::new(TooMuchWaiting {}),
         Box::new(InUse {}),
         Box::new(NoModelForTitles {}),
     ]

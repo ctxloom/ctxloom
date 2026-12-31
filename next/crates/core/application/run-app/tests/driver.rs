@@ -22,7 +22,7 @@ use run_app::{Desk, Driving, Facts, Setting};
 use run_v2::default_run::DefaultRun;
 use run_v2::domain::{AskHow, RunClient, RunEvent, RunRoot};
 use test_dir::TestDir;
-use words_v2::domain::{Ending, Kind, Launch, Message, Opening, Place, StartWhy, Urgency, Waits};
+use words_v2::domain::{Ending, Kind, Launch, Opening, Place, StartWhy, Waits};
 use worker_ports::{
     AgentBody, Clock, ConversationId, DoorAddress, HandOver, NotGiven, Process, RunRecord, Seen,
     StartError, StartOrder, TurnEnd, WorkerAt, WorkerName,
@@ -65,6 +65,8 @@ struct FakeBody {
     runtime: OnceLock<tokio::runtime::Handle>,
     started: Mutex<Vec<StartOrder>>,
     handed: Mutex<Vec<HandOver>>,
+    /// What the conversation was found to hold already and not to have answered.
+    holds: Mutex<Vec<String>>,
     answers: Mutex<Vec<Result<(), NotGiven>>>,
     stops: AtomicUsize,
     /// The start waits for the test to let it go.
@@ -138,6 +140,10 @@ impl AgentBody for FakeBody {
         });
         Ok(())
     }
+    fn holds_already(&self, message: &worker_ports::MessageId) {
+        self.holds.lock().unwrap().push(message.to_string());
+        self.ring();
+    }
     fn hand_over(&self, given: HandOver) -> Result<(), NotGiven> {
         self.handed.lock().unwrap().push(given);
         self.ring();
@@ -191,15 +197,7 @@ fn launch() -> Launch {
         run: RUN.to_owned(),
         why: StartWhy::First,
         conversation: String::new(),
-        owed: vec![Message {
-            id: "call-1".to_owned(),
-            text: "check the tests".to_owned(),
-            urgency: Urgency::Wake,
-            from: "you".to_owned(),
-            accepted: angzarr_embedded::Timestamp::constant(1, 0),
-            may_wake: true,
-        }],
-        given_before: vec![],
+        request: "check the tests".to_owned(),
         guidance: vec![],
         commands: vec![],
         skills: vec![],
@@ -553,7 +551,14 @@ async fn a_stop_in_a_turn_ends_the_agent_once_and_the_run_as_stopped() {
         panic!("not ended")
     };
     assert_eq!(ended.how, Ending::Stopped);
-    assert!(ended.cut_on_purpose);
+    // The turn that was cut is recorded first, on purpose and with what it had taken, and the end leaves nothing.
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, RunEvent::TurnEnded(t) if t.on_purpose && t.took == ["call-1"])),
+        "{events:?}"
+    );
+    assert!(!ended.left, "{events:?}");
     assert_eq!(rig.body.stops.load(Ordering::SeqCst), 1);
 }
 
@@ -1025,3 +1030,91 @@ async fn another_signal_of_a_terminal_that_is_gone_is_still_a_kill() {
 
 /// The signal that a closed terminal sends to what runs on it.
 const SIGHUP: i32 = 1;
+
+// ---- the look into the conversation is at the hand-over, for a message that was passed to a run before
+
+/// A reading whose conversation holds the message, and has answered it or not.
+struct Looking {
+    held: bool,
+    answered: bool,
+}
+
+impl run_app::Reading for Looking {
+    fn differs(&self, _: &Launch) -> Vec<String> {
+        Vec::new()
+    }
+    fn holds(&self, _: &Launch, _: &str) -> run_app::Held {
+        run_app::Held {
+            held: self.held,
+            answered: self.answered,
+        }
+    }
+}
+
+/// A run with its agent up and its request given, and a message that an earlier run was passed posted to it.
+async fn with_a_message_passed_before(name: &str, held: bool, answered: bool) -> Rig {
+    let rig = rig_reading(name, true, Some(Arc::new(Looking { held, answered }))).await;
+    rig.begin(1).await;
+    rig.body
+        .wait("the text is given", |b| b.handed.lock().unwrap().len() == 1);
+    rig.until(|events| count(events, "MessageGiven") == 1).await;
+    rig.client()
+        .post_message(root())
+        .items(vec![words_v2::domain::Item {
+            id: "m2".to_owned(),
+            text: "now the docs".to_owned(),
+            urgency: words_v2::domain::Urgency::Wake,
+            guidance: false,
+            from: "boss".to_owned(),
+            accepted: angzarr_embedded::Timestamp::constant(2, 0),
+            passed_before: true,
+        }])
+        .run(RUN.to_owned())
+        .send_with(angzarr_embedded::SendOptions::new(Uuid::from_bytes([9; 16])).within(LIMIT))
+        .await
+        .expect("posted");
+    rig
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_that_the_conversation_does_not_hold_is_given_as_new() {
+    let rig = with_a_message_passed_before("driver-look-not-held", false, false).await;
+    rig.body
+        .wait("m2 is given", |b| b.handed.lock().unwrap().len() == 2);
+    let events = rig.until(|events| count(events, "MessageGiven") == 2).await;
+    assert!(rig.body.holds.lock().unwrap().is_empty());
+    assert!(matches!(
+        events.iter().rev().find_map(|e| match e { RunEvent::MessageGiven(g) => Some(g), _ => None }),
+        Some(g) if !g.held && !g.answered
+    ));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_that_the_conversation_holds_and_has_not_answered_is_not_given_again_and_counts_as_given(
+) {
+    let rig = with_a_message_passed_before("driver-look-held", true, false).await;
+    let events = rig.until(|events| count(events, "MessageGiven") == 2).await;
+    assert_eq!(rig.body.handed.lock().unwrap().len(), 1, "only the request");
+    assert_eq!(
+        *rig.body.holds.lock().unwrap(),
+        ["m2"],
+        "the body notes what the agent holds"
+    );
+    assert!(matches!(
+        events.iter().rev().find_map(|e| match e { RunEvent::MessageGiven(g) => Some(g), _ => None }),
+        Some(g) if g.held && !g.answered && g.id.is_empty()
+    ));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_that_the_conversation_holds_and_has_answered_is_reported_answered_and_not_given()
+{
+    let rig = with_a_message_passed_before("driver-look-answered", true, true).await;
+    let events = rig.until(|events| count(events, "MessageGiven") == 2).await;
+    assert_eq!(rig.body.handed.lock().unwrap().len(), 1);
+    assert!(rig.body.holds.lock().unwrap().is_empty());
+    assert!(matches!(
+        events.iter().rev().find_map(|e| match e { RunEvent::MessageGiven(g) => Some(g), _ => None }),
+        Some(g) if g.held && g.answered && g.id == "m2" && g.run == RUN
+    ));
+}

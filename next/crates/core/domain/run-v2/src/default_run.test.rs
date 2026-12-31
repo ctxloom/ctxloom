@@ -2,7 +2,7 @@
 //! (`runs-design.md`, "The domain `run`"). Given: events. When: a command or a fact. Then: events, or a refusal.
 
 use super::*;
-use words_v2::domain::{Kind, Launch, Message, Opening, Piece, Place, Server, StartWhy, Waits};
+use words_v2::domain::{Kind, Launch, Opening, Piece, Place, Server, StartWhy, Waits};
 
 fn ts(s: i64) -> angzarr_embedded::Timestamp {
     angzarr_embedded::Timestamp::constant(s, 0)
@@ -18,6 +18,7 @@ fn item(id: &str, urgency: Urgency) -> Item {
         text: format!("words of {id}"),
         urgency,
         guidance: false,
+        passed_before: false,
     }
 }
 
@@ -29,6 +30,7 @@ fn guide(id: &str) -> Item {
         text: format!("rule {id}"),
         urgency: Urgency::Wake,
         guidance: true,
+        passed_before: false,
     }
 }
 
@@ -44,8 +46,7 @@ fn bare_launch() -> Launch {
         run: String::new(),
         why: StartWhy::First,
         conversation: String::new(),
-        owed: vec![],
-        given_before: vec![],
+        request: String::new(),
         guidance: vec![],
         commands: vec![],
         skills: vec![],
@@ -93,21 +94,11 @@ fn launch() -> Launch {
     }
 }
 
-fn with_owed(ids: &[&str]) -> Launch {
-    Launch {
-        owed: ids
-            .iter()
-            .map(|id| Message {
-                id: (*id).to_owned(),
-                text: format!("words of {id}"),
-                urgency: Urgency::Wake,
-                from: "alice".to_owned(),
-                accepted: ts(0),
-                may_wake: true,
-            })
-            .collect(),
-        ..launch()
-    }
+/// The messages that wait in a run that has begun: posted, in this order.
+fn posts(ids: &[&str]) -> Vec<RunEvent> {
+    ids.iter()
+        .map(|id| posted(item(id, Urgency::Wake)))
+        .collect()
 }
 
 fn over_ev() -> RunEvent {
@@ -119,11 +110,9 @@ fn over_ev() -> RunEvent {
         until: ts(0),
         differs: vec![],
         goes_on_as: String::new(),
-        unanswered: vec![],
-        cut_on_purpose: false,
-        on_its_way: String::new(),
         turn_completed: false,
         turn_cut: false,
+        left: false,
     }
     .into()
 }
@@ -194,6 +183,15 @@ fn handed(i: Item, way: Urgency) -> RunEvent {
     .into()
 }
 
+fn given_ev() -> MessageGiven {
+    MessageGiven {
+        held: false,
+        answered: false,
+        id: String::new(),
+        run: String::new(),
+    }
+}
+
 fn posted(i: Item) -> RunEvent {
     MessagePosted {
         item: i,
@@ -203,7 +201,10 @@ fn posted(i: Item) -> RunEvent {
 }
 
 fn post(items: Vec<Item>) -> PostMessage {
-    PostMessage { items }
+    PostMessage {
+        items,
+        run: RUN.to_owned(),
+    }
 }
 
 fn turn_started(turn: u32, took: &[&str]) -> RunEvent {
@@ -212,7 +213,7 @@ fn turn_started(turn: u32, took: &[&str]) -> RunEvent {
         turn,
         took: took.iter().map(|s| (*s).to_owned()).collect(),
         typed: String::new(),
-        first_words: false,
+        beginning: String::new(),
     }
     .into()
 }
@@ -233,6 +234,8 @@ fn turn_ended(turn: u32, how: TurnHow, settles: &[&str]) -> RunEvent {
         settles: settles.iter().map(|s| (*s).to_owned()).collect(),
         text: "said".into(),
         goes_on: false,
+        took: vec![],
+        on_purpose: false,
     }
     .into()
 }
@@ -266,15 +269,23 @@ fn run_ended_fact(how: Ending) -> RecordRunEnded {
 // ---- BeginRun
 
 #[test]
-fn begin_records_the_launch_and_what_waits_is_the_owed_messages() {
+fn begin_records_the_launch_and_what_waits_is_the_request_of_a_one_off_session_and_no_message() {
     let r = run(Vec::new());
     let cmd = BeginRun {
-        launch: with_owed(&["m1"]),
+        launch: Launch {
+            request: "check the tests".into(),
+            ..launch()
+        },
         took_over: TookOver::default(),
     };
     let events = r.begin(&cmd).unwrap();
-    assert_eq!(events, vec![begun(with_owed(&["m1"]))]);
-    assert_eq!(run(events).waiting(), vec!["m1"]);
+    assert_eq!(events.len(), 1);
+    assert_eq!(run(events).waiting().len(), 1, "the request waits");
+    let plain = run(Vec::new()).begin(&BeginRun {
+        launch: launch(),
+        took_over: TookOver::default(),
+    });
+    assert_eq!(run(plain.unwrap()).waiting(), Vec::<String>::new());
 }
 
 #[test]
@@ -311,9 +322,7 @@ fn begin_after_a_stop_that_came_first_also_ends_the_run_as_stopped() {
         })
         .unwrap();
     assert_eq!(events.len(), 2);
-    assert!(
-        matches!(&events[1], RunEvent::RunEnded(e) if e.how == Ending::Stopped && e.cut_on_purpose)
-    );
+    assert!(matches!(&events[1], RunEvent::RunEnded(e) if e.how == Ending::Stopped));
     assert!(run(then(vec![StopAsked {}.into()], events)).is_over());
 }
 
@@ -335,7 +344,7 @@ fn begin_after_a_clear_or_a_close_that_came_first_also_ends_the_run_as_that() {
             })
             .unwrap();
         assert_eq!(events.len(), 2, "{how:?}");
-        assert!(matches!(&events[1], RunEvent::RunEnded(e) if e.how == how && !e.cut_on_purpose));
+        assert!(matches!(&events[1], RunEvent::RunEnded(e) if e.how == how));
     }
 }
 
@@ -356,8 +365,6 @@ fn what_is_found_prepared_after_an_end_was_asked_ends_the_run_and_starts_no_prog
     let events = r.prepared(&RecordPrepared {
         servers: vec![],
         differs: vec![],
-        held: vec![],
-        answered: vec![],
     });
     assert_eq!(events.len(), 1);
     assert!(matches!(&events[0], RunEvent::RunEnded(e) if e.how == Ending::Cleared));
@@ -369,13 +376,9 @@ fn what_is_found_prepared_after_a_stop_ends_the_run_as_stopped_and_starts_no_pro
     let events = r.prepared(&RecordPrepared {
         servers: vec![],
         differs: vec![],
-        held: vec![],
-        answered: vec![],
     });
     assert_eq!(events.len(), 1);
-    assert!(
-        matches!(&events[0], RunEvent::RunEnded(e) if e.how == Ending::Stopped && e.cut_on_purpose)
-    );
+    assert!(matches!(&events[0], RunEvent::RunEnded(e) if e.how == Ending::Stopped));
 }
 
 #[test]
@@ -627,11 +630,12 @@ fn several_items_at_once_hand_over_only_the_first_that_can_go() {
 }
 
 #[test]
-fn nothing_is_handed_over_after_a_stop_or_an_end_was_asked() {
+fn a_message_is_refused_from_stop_asked_and_end_asked_on_so_that_the_worker_keeps_it_for_the_next_run(
+) {
     let r = run(then(idle(), vec![StopAsked {}.into()]));
     assert_eq!(
-        r.post(&post(vec![item("m", Urgency::Wake)])).unwrap(),
-        vec![posted(item("m", Urgency::Wake))]
+        r.post(&post(vec![item("m", Urgency::Wake)])),
+        Err(RunIsOver {})
     );
     let r = run(then(
         idle(),
@@ -642,9 +646,21 @@ fn nothing_is_handed_over_after_a_stop_or_an_end_was_asked() {
         .into()],
     ));
     assert_eq!(
-        r.post(&post(vec![item("m", Urgency::Wake)])).unwrap(),
-        vec![posted(item("m", Urgency::Wake))]
+        r.post(&post(vec![item("m", Urgency::Wake)])),
+        Err(RunIsOver {})
     );
+    // Before that it is taken, also while the agent is not up yet.
+    assert!(run(vec![begun(launch())])
+        .post(&post(vec![item("m", Urgency::Wake)]))
+        .is_ok());
+}
+
+#[test]
+fn a_message_that_was_passed_to_a_run_before_is_handed_over_marked_so() {
+    let mut passed = item("m", Urgency::Wake);
+    passed.passed_before = true;
+    let events = run(idle()).post(&post(vec![passed.clone()])).unwrap();
+    assert_eq!(events, vec![handed(passed, Urgency::Wake)]);
 }
 
 // ---- StopRun, EndRun
@@ -840,15 +856,14 @@ fn a_message_of_the_agent_is_recorded_and_refused_when_over() {
 // ---- RecordPrepared
 
 #[test]
-fn prepared_records_what_was_added_and_answered_ones_come_off_what_waits() {
-    let r = run(vec![begun(with_owed(&["a", "b", "c"]))]);
+fn prepared_records_only_what_was_added_and_takes_nothing_off_what_waits() {
+    let begun_with = then(vec![begun(launch())], posts(&["a", "b", "c"]));
+    let r = run(begun_with.clone());
     let events = r.prepared(&RecordPrepared {
         servers: vec![Server {
             name: "s".into(),
             id: "x".into(),
         }],
-        held: vec!["a".into(), "b".into()],
-        answered: vec!["a".into()],
         differs: vec![],
     });
     assert_eq!(
@@ -859,14 +874,12 @@ fn prepared_records_what_was_added_and_answered_ones_come_off_what_waits() {
                 name: "s".into(),
                 id: "x".into()
             }],
-            answered: vec!["a".into()],
-            cut: vec!["b".into()]
         }
         .into()]
     );
-    let after = run(then(vec![begun(with_owed(&["a", "b", "c"]))], events));
-    assert_eq!(after.waiting(), vec!["c"]);
-    assert_eq!(after.unanswered(), ["b"]);
+    let after = run(then(begun_with, events));
+    assert_eq!(after.waiting(), vec!["a", "b", "c"]);
+    assert!(after.unanswered().is_empty());
 }
 
 #[test]
@@ -907,7 +920,10 @@ fn agent_fact() -> RecordAgentStarted {
 
 #[test]
 fn the_agent_started_is_recorded_and_the_first_waiting_goes() {
-    let r = run(vec![begun(with_owed(&["m1", "m2"])), prepared()]);
+    let r = run(then(
+        vec![begun(launch()), prepared()],
+        posts(&["m1", "m2"]),
+    ));
     let events = r.agent_started(&agent_fact());
     assert_eq!(
         events,
@@ -930,18 +946,17 @@ fn the_agent_started_twice_or_before_the_preparing_or_after_the_end_records_noth
 
 #[test]
 fn the_agent_that_starts_after_a_stop_is_recorded_and_given_nothing() {
-    let r = run(vec![
-        begun(with_owed(&["m1"])),
-        prepared(),
-        StopAsked {}.into(),
-    ]);
+    let r = run(then(
+        vec![begun(launch()), prepared()],
+        then(posts(&["m1"]), vec![StopAsked {}.into()]),
+    ));
     assert_eq!(r.agent_started(&agent_fact()), vec![started()]);
 }
 
 // ---- RecordMessageGiven, RecordMessageNotTaken
 
 fn on_its_way(ids: &[&str]) -> Vec<RunEvent> {
-    let mut given = vec![begun(with_owed(ids)), prepared()];
+    let mut given = then(vec![begun(launch()), prepared()], posts(ids));
     let r = run(given.clone());
     given.extend(r.agent_started(&agent_fact()));
     given
@@ -950,11 +965,15 @@ fn on_its_way(ids: &[&str]) -> Vec<RunEvent> {
 #[test]
 fn a_message_given_closes_the_hand_over_and_the_next_one_goes() {
     let given = on_its_way(&["a", "b"]);
-    let events = run(given.clone()).message_given(&RecordMessageGiven { id: "a".into() });
+    let events = run(given.clone()).message_given(&RecordMessageGiven {
+        id: "a".into(),
+        held: false,
+        answered: false,
+    });
     assert_eq!(
         events,
         vec![
-            MessageGiven {}.into(),
+            given_ev().into(),
             handed(item("b", Urgency::Wake), Urgency::Wake)
         ]
     );
@@ -965,11 +984,19 @@ fn a_message_given_closes_the_hand_over_and_the_next_one_goes() {
 fn a_given_that_is_not_the_one_on_its_way_records_nothing() {
     let r = run(on_its_way(&["a"]));
     assert_eq!(
-        r.message_given(&RecordMessageGiven { id: "zzz".into() }),
+        r.message_given(&RecordMessageGiven {
+            id: "zzz".into(),
+            held: false,
+            answered: false
+        }),
         vec![]
     );
     assert_eq!(
-        run(idle()).message_given(&RecordMessageGiven { id: "a".into() }),
+        run(idle()).message_given(&RecordMessageGiven {
+            id: "a".into(),
+            held: false,
+            answered: false
+        }),
         vec![]
     );
 }
@@ -997,7 +1024,7 @@ fn a_message_not_taken_goes_back_and_another_that_can_go_is_given() {
     let r = run(after.clone());
     assert!(r.waiting().contains(&"a".to_owned()));
     let mut at_prompt = after;
-    at_prompt.push(MessageGiven {}.into());
+    at_prompt.push(given_ev().into());
     at_prompt.push(turn_started(1, &["b"]));
     at_prompt.push(turn_ended(1, TurnHow::Completed, &["b"]));
     let r = run(at_prompt);
@@ -1085,6 +1112,8 @@ fn a_hook_that_is_ready_with_an_end_waited_for_and_no_turn_begins_the_end() {
                 settles: vec![],
                 text: String::new(),
                 goes_on: true,
+                took: vec![],
+                on_purpose: false,
             }
             .into(),
         ],
@@ -1132,7 +1161,7 @@ fn a_turn_starts_with_its_number_and_the_first_words_of_an_untitled_new_conversa
             turn: 1,
             took: vec![],
             typed: "fix the build".into(),
-            first_words: true
+            beginning: "fix the build".into(),
         }
         .into()]
     );
@@ -1149,7 +1178,9 @@ fn first_words_are_not_first_for_a_title_a_resumed_conversation_or_a_second_typi
         ..launch()
     };
     let r = run(vec![begun(resumed), prepared(), started()]);
-    assert!(matches!(&r.turn_started(&typed)[..], [RunEvent::TurnStarted(e)] if !e.first_words));
+    assert!(
+        matches!(&r.turn_started(&typed)[..], [RunEvent::TurnStarted(e)] if e.beginning.is_empty())
+    );
     let titled = then(
         idle(),
         vec![TitleMade {
@@ -1159,7 +1190,7 @@ fn first_words_are_not_first_for_a_title_a_resumed_conversation_or_a_second_typi
         .into()],
     );
     assert!(
-        matches!(&run(titled).turn_started(&typed)[..], [RunEvent::TurnStarted(e)] if !e.first_words)
+        matches!(&run(titled).turn_started(&typed)[..], [RunEvent::TurnStarted(e)] if e.beginning.is_empty())
     );
     let twice = then(
         idle(),
@@ -1175,14 +1206,14 @@ fn first_words_are_not_first_for_a_title_a_resumed_conversation_or_a_second_typi
         ],
     );
     assert!(
-        matches!(&run(twice).turn_started(&typed)[..], [RunEvent::TurnStarted(e)] if e.turn == 2 && !e.first_words)
+        matches!(&run(twice).turn_started(&typed)[..], [RunEvent::TurnStarted(e)] if e.turn == 2 && e.beginning.is_empty())
     );
     let machine = RecordTurnStarted {
         took: vec![],
         typed: String::new(),
     };
     assert!(
-        matches!(&run(idle()).turn_started(&machine)[..], [RunEvent::TurnStarted(e)] if !e.first_words)
+        matches!(&run(idle()).turn_started(&machine)[..], [RunEvent::TurnStarted(e)] if e.beginning.is_empty())
     );
 }
 
@@ -1199,7 +1230,7 @@ fn working(ids: &[&str]) -> Vec<RunEvent> {
     let mut given = idle();
     for id in ids {
         given.push(handed(item(id, Urgency::Wake), Urgency::Wake));
-        given.push(MessageGiven {}.into());
+        given.push(given_ev().into());
     }
     given.push(turn_started(1, ids));
     given
@@ -1228,9 +1259,49 @@ fn an_interrupted_turn_settles_and_hands_over_but_a_cut_one_a_failed_one_or_a_li
         given.push(posted(item("c", Urgency::Wake)));
         let r = run(given.clone());
         let events = r.turn_ended(&fact_turn_ended(how));
-        assert_eq!(events, vec![turn_ended(1, how, &[])], "{how:?}");
+        assert_eq!(events, vec![cut_ev(1, how, &["a"], false)], "{how:?}");
         assert_eq!(run(then(given, events)).unanswered(), ["a"]);
     }
+}
+
+/// A turn that was cut: the ids it had taken, for the policy, and whether it was cut on purpose.
+fn cut_ev(turn: u32, how: TurnHow, took: &[&str], on_purpose: bool) -> RunEvent {
+    TurnEnded {
+        took: took.iter().map(|s| (*s).to_owned()).collect(),
+        on_purpose,
+        ..match turn_ended(turn, how, &[]) {
+            RunEvent::TurnEnded(e) => e,
+            _ => unreachable!(),
+        }
+    }
+    .into()
+}
+
+#[test]
+fn a_turn_that_is_cut_after_a_stop_says_that_it_was_cut_on_purpose_and_what_it_had_taken_is_off() {
+    let given = then(working(&["a"]), vec![StopAsked {}.into()]);
+    let r = run(given.clone());
+    let events = r.turn_ended(&fact_turn_ended(TurnHow::Cut));
+    assert_eq!(events, vec![cut_ev(1, TurnHow::Cut, &["a"], true)]);
+    let after = run(then(given, events));
+    assert!(after.unanswered().is_empty(), "reported, so it is not left");
+}
+
+#[test]
+fn a_limit_is_never_on_purpose_and_what_the_turn_had_taken_stays_owed() {
+    let given = then(working(&["a"]), vec![StopAsked {}.into()]);
+    let events = run(given).turn_ended(&fact_turn_ended(TurnHow::Limit));
+    assert_eq!(events, vec![cut_ev(1, TurnHow::Limit, &["a"], false)]);
+}
+
+#[test]
+fn a_cut_turn_names_only_what_a_turn_took_and_not_what_was_given_and_no_turn_took() {
+    // "b" is handed over and given, but no turn has taken it.
+    let mut given = working(&["a"]);
+    given.push(handed(item("b", Urgency::Steer), Urgency::Steer));
+    given.push(given_ev().into());
+    let events = run(given).turn_ended(&fact_turn_ended(TurnHow::Cut));
+    assert_eq!(events, vec![cut_ev(1, TurnHow::Cut, &["a"], false)]);
 }
 
 #[test]
@@ -1249,7 +1320,9 @@ fn a_turn_that_goes_on_settles_nothing_and_runs_still() {
             how: TurnHow::Completed,
             settles: vec![],
             text: "t".into(),
-            goes_on: true
+            goes_on: true,
+            took: vec![],
+            on_purpose: false,
         }
         .into()]
     );
@@ -1370,7 +1443,7 @@ fn guidance_that_the_conversation_got_again_can_be_lost_again() {
         .into(),
     );
     given.push(handed(guide("g1"), Urgency::Wake));
-    given.push(MessageGiven {}.into());
+    given.push(given_ev().into());
     let events = run(given).conversation_shortened(&RecordConversationShortened {
         lost: vec!["g1".into()],
     });
@@ -1558,20 +1631,24 @@ fn an_overdue_ask_is_declined_once() {
 // ---- RecordRunEnded
 
 #[test]
-fn the_end_of_a_run_closes_open_asks_and_tells_the_session_what_it_still_owes() {
+fn a_run_that_ends_after_its_cut_turn_says_that_a_turn_was_cut_and_that_something_is_left() {
+    // The runner records the cut turn first, and then the end: never the end alone.
     let mut given = working(&["a"]);
     given.push(ask_raised("c1"));
     given.push(handed(item("b", Urgency::Steer), Urgency::Steer));
-    let r = run(given);
+    let cut = run(given.clone()).turn_ended(&fact_turn_ended(TurnHow::Cut));
+    assert_eq!(cut[0], cut_ev(1, TurnHow::Cut, &["a"], false));
+    assert!(matches!(&cut[1], RunEvent::AskEnded(e) if e.how == AskHow::Closed));
+    let r = run(then(given, cut));
     let events = r.run_over(&run_ended_fact(Ending::Killed));
-    assert_eq!(events.len(), 2);
-    assert!(matches!(&events[0], RunEvent::AskEnded(e) if e.how == AskHow::Closed));
-    match &events[1] {
+    assert_eq!(events.len(), 1);
+    match &events[0] {
         RunEvent::RunEnded(e) => {
-            assert_eq!(e.unanswered, ["a"]);
-            assert_eq!(e.on_its_way, "b");
-            assert!(!e.cut_on_purpose);
-            assert!(e.turn_cut, "a turn ran when the run ended");
+            assert!(
+                e.left,
+                "a was taken and cut, b is on its way: neither is answered"
+            );
+            assert!(e.turn_cut, "a turn was cut");
             assert!(!e.turn_completed);
         }
         other => panic!("{other:?}"),
@@ -1579,12 +1656,48 @@ fn the_end_of_a_run_closes_open_asks_and_tells_the_session_what_it_still_owes() 
 }
 
 #[test]
-fn a_run_that_ends_after_a_stop_says_that_what_was_cut_was_cut_on_purpose() {
-    let r = run(then(working(&["a"]), vec![StopAsked {}.into()]));
+fn a_run_that_ends_after_a_stop_and_its_cut_turn_leaves_nothing_that_was_taken() {
+    let stopped = then(working(&["a"]), vec![StopAsked {}.into()]);
+    let cut = run(stopped.clone()).turn_ended(&fact_turn_ended(TurnHow::Cut));
+    let r = run(then(stopped, cut));
     let events = r.run_over(&run_ended_fact(Ending::Stopped));
     assert!(
-        matches!(&events[..], [RunEvent::RunEnded(e)] if e.cut_on_purpose && e.unanswered == ["a"])
+        matches!(&events[..], [RunEvent::RunEnded(e)] if !e.left && !e.turn_cut),
+        "cut on purpose is no cut turn for the session: {events:?}"
     );
+}
+
+#[test]
+fn what_is_left_is_what_the_run_was_passed_and_neither_answered_nor_cut_on_purpose() {
+    let ended = |given: Vec<RunEvent>| match &run(given).run_over(&run_ended_fact(Ending::Exited))[..]
+    {
+        [RunEvent::RunEnded(e)] => e.left,
+        other => panic!("{other:?}"),
+    };
+    assert!(!ended(idle()), "nothing was passed");
+    // Waiting, on its way, given and not taken, taken: each is left.
+    assert!(ended(then(idle(), vec![posted(item("w", Urgency::Wake))])));
+    assert!(ended(then(
+        idle(),
+        vec![handed(item("o", Urgency::Wake), Urgency::Wake)]
+    )));
+    assert!(ended(then(
+        idle(),
+        vec![
+            handed(item("g", Urgency::Wake), Urgency::Wake),
+            given_ev().into()
+        ]
+    )));
+    // Answered: not left. A run whose guidance is held is not left by that.
+    let answered = then(
+        working(&["a"]),
+        vec![turn_ended(1, TurnHow::Completed, &["a"])],
+    );
+    assert!(!ended(answered));
+    assert!(!ended(then(
+        idle(),
+        vec![handed(guide("g1"), Urgency::Wake), given_ev().into()]
+    )));
 }
 
 #[test]
@@ -1674,7 +1787,7 @@ fn finding_10_what_is_handed_over_says_who_wrote_it() {
 fn finding_11_guidance_that_came_during_the_run_is_given_again_after_a_compaction() {
     let r = run(idle());
     let given = r.post(&post(vec![guide("g2")])).unwrap();
-    let after = then(idle(), then(given, vec![MessageGiven {}.into()]));
+    let after = then(idle(), then(given, vec![given_ev().into()]));
     let events = run(after).conversation_shortened(&RecordConversationShortened {
         lost: vec!["g2".into()],
     });
@@ -1820,5 +1933,119 @@ fn a_completed_turn_takes_off_the_cut_one_and_the_end_names_its_run() {
     let events = run(given).run_over(&run_ended_fact(Ending::Killed));
     assert!(
         matches!(&events[..], [RunEvent::RunEnded(e)] if !e.turn_cut && e.turn_completed && e.run == RUN)
+    );
+}
+
+// ---- the one mailbox: the look into the conversation is at the hand-over
+
+#[test]
+fn a_message_given_that_the_conversation_held_and_had_answered_is_off_and_the_policy_has_its_id() {
+    let given = on_its_way(&["a"]);
+    let events = run(given.clone()).message_given(&RecordMessageGiven {
+        id: "a".into(),
+        held: true,
+        answered: true,
+    });
+    assert_eq!(
+        events,
+        vec![MessageGiven {
+            held: true,
+            answered: true,
+            id: "a".into(),
+            run: RUN.into()
+        }
+        .into()]
+    );
+    assert!(run(then(given, events)).unanswered().is_empty());
+}
+
+#[test]
+fn a_message_given_that_the_conversation_held_and_had_not_answered_counts_as_given() {
+    let given = on_its_way(&["a"]);
+    let events = run(given.clone()).message_given(&RecordMessageGiven {
+        id: "a".into(),
+        held: true,
+        answered: false,
+    });
+    assert_eq!(
+        events,
+        vec![MessageGiven {
+            held: true,
+            answered: false,
+            id: String::new(),
+            run: String::new()
+        }
+        .into()]
+    );
+    assert_eq!(run(then(given, events)).unanswered(), ["a"]);
+}
+
+#[test]
+fn the_first_words_of_a_message_that_the_first_turn_took_are_its_beginning() {
+    let r = run(then(
+        idle(),
+        vec![
+            handed(item("a", Urgency::Wake), Urgency::Wake),
+            given_ev().into(),
+        ],
+    ));
+    let events = r.turn_started(&RecordTurnStarted {
+        took: vec!["a".into()],
+        typed: String::new(),
+    });
+    assert!(
+        matches!(&events[..], [RunEvent::TurnStarted(e)] if e.beginning == "words of a"),
+        "{events:?}"
+    );
+    // Once: the next turn has none.
+    let after = run(then(
+        idle(),
+        vec![
+            handed(item("a", Urgency::Wake), Urgency::Wake),
+            given_ev().into(),
+            events.into_iter().next().unwrap(),
+        ],
+    ));
+    let again = after.turn_started(&RecordTurnStarted {
+        took: vec![],
+        typed: "more".into(),
+    });
+    assert!(matches!(&again[..], [RunEvent::TurnStarted(e)] if e.beginning.is_empty()));
+}
+
+#[test]
+fn a_one_off_request_is_taken_by_the_first_turn_and_its_words_are_the_first_words() {
+    let begun_with_request = RunBegun {
+        launch: Launch {
+            request: "check the tests".into(),
+            ..launch()
+        },
+        took_over: TookOver::default(),
+    };
+    let r = run(vec![
+        begun_with_request.into(),
+        prepared(),
+        started(),
+        handed(
+            Item {
+                id: "request".into(),
+                text: "check the tests".into(),
+                urgency: Urgency::Wake,
+                guidance: false,
+                from: String::new(),
+                accepted: ts(0),
+                passed_before: false,
+            },
+            Urgency::Wake,
+        ),
+        given_ev().into(),
+    ]);
+    let events = r.turn_started(&RecordTurnStarted {
+        took: vec!["request".into()],
+        typed: String::new(),
+    });
+    assert!(
+        matches!(&events[..], [RunEvent::TurnStarted(e)] if e.beginning == "check the tests"),
+        "{events:?}"
     );
 }

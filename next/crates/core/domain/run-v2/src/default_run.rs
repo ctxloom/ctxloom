@@ -50,6 +50,10 @@ pub struct DefaultRun {
     on_way: Option<Waiting>,
     /// Handed over and not answered.
     handed: Vec<String>,
+    /// Of these, what a turn took: only that is crossed off when such a turn is cut on purpose.
+    taken: Vec<String>,
+    /// The first words of each message that came, by id: a turn that takes one has them as its first words.
+    begin: BTreeMap<String, String>,
     /// Every id taken in, so that a repeat changes nothing.
     seen: BTreeSet<String>,
     /// Refused ones, offered again at the next prompt.
@@ -68,6 +72,17 @@ pub struct DefaultRun {
     limit_until: Option<angzarr_embedded::Timestamp>,
     fresh_conversation: bool,
     typed_seen: bool,
+}
+
+/// The name that a person's message has: the one who asks a one-off request.
+const PERSON: &str = "you";
+
+/// The id of the request of a one-off session, which its run waits with, when the launch has no name for the session: else the name.
+pub const REQUEST: &str = "request";
+
+/// How much of a message is kept as its first words.
+fn beginning(text: &str) -> String {
+    text.chars().take(200).collect()
 }
 
 fn rank(urgency: Urgency) -> u8 {
@@ -144,7 +159,7 @@ impl DefaultRun {
             RunEvent::AgentStarted(_) => self.agent_ready = true,
             RunEvent::MessagePosted(e) => self.fold_posted(e),
             RunEvent::MessageHandedOver(e) => self.fold_handed_over(e),
-            RunEvent::MessageGiven(_) => self.fold_given(),
+            RunEvent::MessageGiven(e) => self.fold_given(e),
             RunEvent::MessageNotTaken(e) => self.fold_not_taken(&e.id),
             RunEvent::TurnStarted(e) => self.fold_turn_started(e),
             RunEvent::TurnEnded(e) => self.fold_turn_ended(e),
@@ -203,16 +218,16 @@ impl DefaultRun {
         self.accept(&e.item);
     }
 
-    fn fold_prepared(&mut self, e: &RunPrepared) {
+    fn fold_prepared(&mut self, _: &RunPrepared) {
         self.prepared = true;
-        for id in e.answered.iter().chain(e.cut.iter()) {
-            self.waiting.retain(|w| &w.item.id != id);
-        }
-        self.handed.extend(e.cut.iter().cloned());
     }
 
     fn fold_handed_over(&mut self, e: &MessageHandedOver) {
         self.seen.insert(e.item.id.clone());
+        if !e.item.guidance {
+            self.begin
+                .insert(e.item.id.clone(), beginning(&e.item.text));
+        }
         let at = self.waiting.iter().position(|w| w.item.id == e.item.id);
         let waiting = match at {
             Some(at) => self.waiting.remove(at),
@@ -225,13 +240,14 @@ impl DefaultRun {
     }
 
     /// The one on its way is had by the agent: guidance is held by the conversation, a message is handed over and not answered.
-    fn fold_given(&mut self) {
+    fn fold_given(&mut self, e: &MessageGiven) {
         let Some(w) = self.on_way.take() else { return };
-        if !w.item.guidance {
+        if w.item.guidance {
+            self.hold_guidance(w.item);
+        } else if !e.answered {
+            // A message that the conversation held and had answered is off: the worker is told.
             self.handed.push(w.item.id);
-            return;
         }
-        self.hold_guidance(w.item);
     }
 
     /// The conversation holds this guidance now; a correction that came during the run is among what a compaction can lose.
@@ -255,7 +271,7 @@ impl DefaultRun {
         self.turn = e.turn;
         self.turn_running = true;
         self.refused.clear();
-        if !e.typed.is_empty() {
+        if !e.typed.is_empty() || !e.beginning.is_empty() {
             self.typed_seen = true;
         }
         let on_way = self
@@ -278,19 +294,36 @@ impl DefaultRun {
         for w in taken {
             self.took(w.item);
         }
+        // What the agent was given already, and the turn took.
+        for id in &e.took {
+            if self.handed.contains(id) && !self.taken.contains(id) {
+                self.taken.push(id.clone());
+            }
+        }
     }
 
     /// The agent has it: a message is handed over and not answered, guidance is held by the conversation.
     fn took(&mut self, item: Item) {
         if item.guidance {
             self.hold_guidance(item);
-        } else if !self.handed.contains(&item.id) {
-            self.handed.push(item.id);
+        } else {
+            if !self.taken.contains(&item.id) {
+                self.taken.push(item.id.clone());
+            }
+            if !self.handed.contains(&item.id) {
+                self.handed.push(item.id);
+            }
         }
     }
 
     fn fold_turn_ended(&mut self, e: &TurnEnded) {
         self.handed.retain(|id| !e.settles.contains(id));
+        self.taken.retain(|id| !e.settles.contains(id));
+        // What a turn had taken and that was cut on purpose is reported: it is off.
+        if e.on_purpose {
+            self.handed.retain(|id| !e.took.contains(id));
+            self.taken.retain(|id| !e.took.contains(id));
+        }
         if !e.goes_on {
             self.turn_running = false;
         }
@@ -327,16 +360,21 @@ impl DefaultRun {
         self.model = e.launch.model.clone();
         self.effort = e.launch.effort.clone();
         self.fresh_conversation = e.launch.conversation.is_empty() && !e.launch.titled;
-        for m in &e.launch.owed {
-            let item = Item {
-                id: m.id.clone(),
-                text: m.text.clone(),
-                urgency: m.urgency,
+        if !e.launch.request.is_empty() {
+            // The request of a one-off session is what its run waits with; nobody can write to that session.
+            self.accept(&Item {
+                id: if e.launch.opening.name.is_empty() {
+                    REQUEST.to_owned()
+                } else {
+                    e.launch.opening.name.clone()
+                },
+                text: e.launch.request.clone(),
+                urgency: Urgency::Wake,
                 guidance: false,
-                from: m.from.clone(),
-                accepted: m.accepted,
-            };
-            self.accept(&item);
+                from: PERSON.to_owned(),
+                accepted: angzarr_embedded::Timestamp::UNIX_EPOCH,
+                passed_before: false,
+            });
         }
         for piece in &e.launch.guidance {
             self.seen.insert(piece.id.clone());
@@ -348,6 +386,7 @@ impl DefaultRun {
                     guidance: true,
                     from: String::new(),
                     accepted: angzarr_embedded::Timestamp::UNIX_EPOCH,
+                    passed_before: false,
                 },
                 true,
             ));
@@ -370,6 +409,9 @@ impl DefaultRun {
 
     fn accept(&mut self, item: &Item) {
         self.seen.insert(item.id.clone());
+        if !item.guidance {
+            self.begin.insert(item.id.clone(), beginning(&item.text));
+        }
         let w = self.next_waiting(item.clone());
         self.waiting.push(w);
     }
@@ -416,6 +458,13 @@ impl DefaultRun {
             .map(|w| w.item.clone())
     }
 
+    /// Whether something is left: a message that the run was passed and that is neither answered nor cut on purpose.
+    fn owes(&self) -> bool {
+        self.waiting.iter().any(|w| !w.item.guidance)
+            || self.on_way.as_ref().is_some_and(|w| !w.item.guidance)
+            || !self.handed.is_empty()
+    }
+
     fn run_ended(
         &self,
         run: &str,
@@ -444,15 +493,10 @@ impl DefaultRun {
                 .unwrap_or(angzarr_embedded::Timestamp::UNIX_EPOCH),
             differs,
             goes_on_as: goes_on_as.to_owned(),
-            unanswered: self.handed.clone(),
-            cut_on_purpose: self.stopping,
-            on_its_way: self
-                .on_way
-                .as_ref()
-                .map(|w| w.item.id.clone())
-                .unwrap_or_default(),
+            left: self.owes(),
             turn_completed: self.turn_completed,
-            turn_cut: self.turn_cut || self.turn_running,
+            // A turn that was cut on purpose is no cut turn for the session: whoever stopped it had a reason.
+            turn_cut: (self.turn_cut || self.turn_running) && !self.stopping,
         }
     }
 
@@ -520,7 +564,8 @@ impl DefaultRun {
 
     /// PostMessage.
     pub fn post(&self, cmd: &PostMessage) -> Result<Vec<RunEvent>, RunIsOver> {
-        if self.over {
+        // From StopAsked or EndAsked on a run takes nothing more: the worker keeps the message for the next run.
+        if self.over || self.stopping || self.ending.is_some() {
             return Err(RunIsOver {});
         }
         let mut tx = Tx::new(self);
@@ -581,6 +626,7 @@ impl DefaultRun {
                     guidance: false,
                     from: String::new(),
                     accepted: angzarr_embedded::Timestamp::UNIX_EPOCH,
+                    passed_before: false,
                 },
                 complete: true,
             });
@@ -688,17 +734,9 @@ impl DefaultRun {
             return tx.done();
         }
         if fact.differs.is_empty() {
-            let cut = fact
-                .held
-                .iter()
-                .filter(|id| !fact.answered.contains(id))
-                .cloned()
-                .collect();
             tx.push(RunPrepared {
                 run: self.name.clone(),
                 servers: fact.servers.clone(),
-                answered: fact.answered.clone(),
-                cut,
             });
         } else {
             let ended =
@@ -731,7 +769,20 @@ impl DefaultRun {
             return Vec::new();
         }
         let mut tx = Tx::new(self);
-        tx.push(MessageGiven {});
+        tx.push(MessageGiven {
+            held: fact.held,
+            answered: fact.answered,
+            id: if fact.answered {
+                fact.id.clone()
+            } else {
+                String::new()
+            },
+            run: if fact.answered {
+                self.name.clone()
+            } else {
+                String::new()
+            },
+        });
         tx.hand_over("");
         tx.done()
     }
@@ -768,7 +819,17 @@ impl DefaultRun {
         if !self.live() {
             return Vec::new();
         }
-        let first_words = !fact.typed.is_empty()
+        // The first words: what the person typed, or else the beginning of the message that the turn took.
+        let words = if fact.typed.is_empty() {
+            fact.took
+                .iter()
+                .find_map(|id| self.begin.get(id))
+                .cloned()
+                .unwrap_or_default()
+        } else {
+            fact.typed.clone()
+        };
+        let first_words = !words.is_empty()
             && self.title.is_empty()
             && !self.typed_seen
             && self.fresh_conversation;
@@ -782,7 +843,7 @@ impl DefaultRun {
             turn,
             took: fact.took.clone(),
             typed: fact.typed.clone(),
-            first_words,
+            beginning: if first_words { words } else { String::new() },
         }
         .into()]
     }
@@ -795,18 +856,7 @@ impl DefaultRun {
         let settling =
             matches!(fact.how, TurnHow::Completed | TurnHow::Interrupted) && !fact.goes_on;
         let mut tx = Tx::new(self);
-        tx.push(TurnEnded {
-            run: self.name.clone(),
-            turn: self.turn,
-            how: fact.how,
-            settles: if settling {
-                self.handed.clone()
-            } else {
-                Vec::new()
-            },
-            text: fact.text.clone(),
-            goes_on: fact.goes_on,
-        });
+        tx.push(self.turn_end(fact.how, settling, &fact.text, fact.goes_on));
         tx.close_asks();
         if !fact.goes_on {
             tx.begin_end_if_due();
@@ -815,6 +865,27 @@ impl DefaultRun {
             }
         }
         tx.done()
+    }
+
+    /// The end of the turn that runs: a turn that answered settles what was handed over; one that was cut tells what it had taken, and whether
+    /// it was cut on purpose, which a usage limit never is.
+    fn turn_end(&self, how: TurnHow, settling: bool, text: &str, goes_on: bool) -> TurnEnded {
+        let cut =
+            !settling && !goes_on && !matches!(how, TurnHow::Completed | TurnHow::Interrupted);
+        TurnEnded {
+            run: self.name.clone(),
+            turn: self.turn,
+            how,
+            settles: if settling {
+                self.handed.clone()
+            } else {
+                Vec::new()
+            },
+            text: text.to_owned(),
+            goes_on,
+            took: if cut { self.taken.clone() } else { Vec::new() },
+            on_purpose: cut && self.stopping && how != TurnHow::Limit,
+        }
     }
 
     /// RecordConversationShortened.

@@ -15,6 +15,8 @@ fn turn(how: TurnHow, text: &str) -> RunEvent {
         text: text.to_owned(),
         goes_on: false,
         run: "call-1.1".to_owned(),
+        took: vec![],
+        on_purpose: false,
     }
     .into()
 }
@@ -27,9 +29,7 @@ fn ended(how: Ending, code: i32, signal: i32, until: i64) -> RunEvent {
         until: angzarr_embedded::Timestamp::constant(until, 0),
         differs: vec![],
         goes_on_as: String::new(),
-        unanswered: vec![],
-        cut_on_purpose: false,
-        on_its_way: String::new(),
+        left: false,
         turn_completed: false,
         turn_cut: false,
         run: "call-1.1".to_owned(),

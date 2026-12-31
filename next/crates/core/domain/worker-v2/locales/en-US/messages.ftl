@@ -13,3 +13,4 @@ ctxloom-next-worker-v2-storeisnotdamaged = the store of this worker's runs is no
 ctxloom-next-worker-v2-notinitsworktree = the file lies outside this worker's own worktree; ask only for a change to a file in it
 ctxloom-next-worker-v2-notfromachild = this worker is a child that has no children, and has no one to ask the person for it; it asks its orchestrator, which asks for it
 ctxloom-next-worker-v2-nosuchworker = there is no worker of this name; check the name
+ctxloom-next-worker-v2-messagetoolarge = this message has { $size } bytes, and at most { $limit } are taken; put the text into a file and write where it is

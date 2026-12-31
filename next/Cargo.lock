@@ -3535,6 +3535,7 @@ dependencies = [
  "words-v2",
  "worker-ports",
  "worker-rules",
+ "worker-v2",
 ]
 
 [[package]]
@@ -3588,6 +3589,7 @@ dependencies = [
  "words-v2",
  "worker-ports",
  "worker-rules",
+ "worker-v2",
 ]
 
 [[package]]
@@ -5339,6 +5341,7 @@ dependencies = [
  "angzarr-store-sqlite",
  "library-changes",
  "prost",
+ "run-v2",
  "session",
  "tokio",
  "uuid",

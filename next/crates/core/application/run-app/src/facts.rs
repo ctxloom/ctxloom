@@ -34,6 +34,9 @@ struct State {
     ending: Option<Ending>,
     /// The turn that ends next goes on for what it did not name (told just before its end).
     goes_on: bool,
+    /// A turn runs: told at its start, and not yet at its end. An exit of the agent in a turn records the turn as cut first, and then the
+    /// end of the run: never the end alone.
+    turn_running: bool,
     /// A usage limit that the program does not wait out was seen: the exit that follows is the limit's, whichever of the end and the
     /// exit the run learns of first.
     limit_seen: bool,
@@ -203,16 +206,12 @@ impl Facts {
         &self,
         servers: Vec<words_v2::domain::Server>,
         differs: Vec<String>,
-        held: Vec<String>,
-        answered: Vec<String>,
     ) -> Result<(), RecordError> {
         let id = format!("{}/prepared", self.run);
         self.until_taken(|| async {
             self.client
                 .record_prepared(self.root())
                 .servers(servers.clone())
-                .held(held.clone())
-                .answered(answered.clone())
                 .differs(differs.clone())
                 .send_with(angzarr_embedded::SendOptions::new(id.as_str()).within(WITHIN))
                 .await
@@ -225,11 +224,23 @@ impl Facts {
     /// The agent has the message: it is given. Each telling is a fact of its own, under an id of its own: a late one that follows an
     /// interrupt does not use up the id of the next.
     pub async fn given(&self, id: &str) -> Result<(), RecordError> {
+        self.given_found(id, false, false).await
+    }
+
+    /// The agent has the message, and the conversation held it already (`held`), and had answered it too (`answered`): it was not given.
+    pub async fn given_found(
+        &self,
+        id: &str,
+        held: bool,
+        answered: bool,
+    ) -> Result<(), RecordError> {
         let fact = self.id(&format!("given/{id}"));
         self.until_taken(|| async {
             self.client
                 .record_message_given(self.root())
                 .id(id)
+                .held(held)
+                .answered(answered)
                 .send_with(angzarr_embedded::SendOptions::new(fact.as_str()).within(WITHIN))
                 .await
                 .map(drop)
@@ -299,6 +310,11 @@ impl Facts {
     }
 
     async fn ended(&self, how: Ending, code: i32, signal: i32) -> Result<(), RecordError> {
+        // The turn that the agent was in is cut by its exit: it is recorded first, as cut, and then the end of the run.
+        if std::mem::take(&mut self.state().turn_running) {
+            self.record_turn_end(&TurnEnd::Cut, String::new(), false)
+                .await?;
+        }
         self.ended_going_on(how, code, signal, "").await
     }
 
@@ -390,6 +406,7 @@ impl Facts {
     }
 
     async fn turn_started(&self, took: Vec<String>) -> Result<(), RecordError> {
+        self.state().turn_running = true;
         let fact = self.id("turn-started");
         self.until_taken(|| async {
             self.client
@@ -404,8 +421,13 @@ impl Facts {
         .await
     }
 
-    async fn turn_ended(&self, how: &TurnEnd, text: String) -> Result<(), RecordError> {
-        let goes_on = std::mem::take(&mut self.state().goes_on);
+    /// The end of the turn, recorded: how it ended, and whether it goes on for what it did not name.
+    async fn record_turn_end(
+        &self,
+        how: &TurnEnd,
+        text: String,
+        goes_on: bool,
+    ) -> Result<(), RecordError> {
         let (how_run, text) = match how {
             TurnEnd::Answered => (TurnHow::Completed, text),
             // A failed turn has a word of its own, and what the program said of it is its text, after the class of the failure. [inferred]
@@ -416,19 +438,24 @@ impl Facts {
             TurnEnd::Limit => (TurnHow::Limit, text),
         };
         let fact = self.id("turn-ended");
-        let told = self
-            .until_taken(|| async {
-                self.client
-                    .record_turn_ended(self.root())
-                    .how(how_run)
-                    .text(text.clone())
-                    .goes_on(goes_on)
-                    .send_with(angzarr_embedded::SendOptions::new(fact.as_str()).within(WITHIN))
-                    .await
-                    .map(drop)
-                    .map_err(|e| e.to_string())
-            })
-            .await;
+        self.until_taken(|| async {
+            self.client
+                .record_turn_ended(self.root())
+                .how(how_run)
+                .text(text.clone())
+                .goes_on(goes_on)
+                .send_with(angzarr_embedded::SendOptions::new(fact.as_str()).within(WITHIN))
+                .await
+                .map(drop)
+                .map_err(|e| e.to_string())
+        })
+        .await
+    }
+
+    async fn turn_ended(&self, how: &TurnEnd, text: String) -> Result<(), RecordError> {
+        let goes_on = std::mem::take(&mut self.state().goes_on);
+        self.state().turn_running = goes_on;
+        let told = self.record_turn_end(how, text, goes_on).await;
         // A one-off request has the one turn: its end is the request's. A limit ends it by itself, with its own time.
         if self.one_off && !goes_on && !matches!(how, TurnEnd::Limit) {
             return self

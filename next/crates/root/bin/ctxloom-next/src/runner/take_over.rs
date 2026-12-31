@@ -259,8 +259,7 @@ fn driving_of(
     let mut launch = launch.clone();
     launch.run.clone_from(run);
     launch.conversation = conversation.to_string();
-    launch.owed = Vec::new();
-    launch.given_before = Vec::new();
+    launch.request = String::new();
     launch.opening.name.clone_from(session);
     let driving = Arc::new(
         Driving::new(

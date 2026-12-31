@@ -65,6 +65,8 @@ message PostMessage {
   }
   // A message, or guidance: items with content ids, or none after a typed clear.
   repeated ctxloom.next.words.v2.Item items = 1;
+  // For the policy that sees a refusal: the run's name, which it needs to say whom the message was refused by.
+  string run = 2;
 }
 
 message StopRun {
@@ -130,9 +132,9 @@ message RecordPrepared {
     RunEnded run_ended = 2;
   }
   repeated ctxloom.next.words.v2.Server servers = 1;
-  // The messages that the conversation holds, and of these which it has answered.
-  repeated string held = 2;
-  repeated string answered = 3;
+  // Numbers 2 and 3 were the messages that the conversation holds and has answered: that is looked at when a message is handed over.
+  reserved 2, 3;
+  reserved "held", "answered";
   // Names of the servers that are not the one that was judged.
   repeated string differs = 4;
 }
@@ -155,6 +157,10 @@ message RecordMessageGiven {
     MessageHandedOver message_handed_over = 2;
   }
   string id = 1;
+  // Whether the conversation held it already, and whether it had answered it: the program's own record, asked when a message that was
+  // passed to a run before is handed over.
+  bool held = 2;
+  bool answered = 3;
 }
 
 message RecordMessageNotTaken {
@@ -287,10 +293,8 @@ message TookOver {
 // Only what was added.
 message RunPrepared {
   repeated ctxloom.next.words.v2.Server servers = 1;
-  // Held by the conversation and answered: off what waits.
-  repeated string answered = 2;
-  // Held and not answered: handed over and not answered.
-  repeated string cut = 3;
+  reserved 2, 3;
+  reserved "answered", "cut";
   // For the policy: the run's name, which it needs to say whom the fact is about.
   string run = 4;
 }
@@ -317,7 +321,14 @@ message MessageHandedOver {
   string call = 3;
 }
 
-message MessageGiven {}
+message MessageGiven {
+  // Whether the conversation held it already, and whether it had answered it.
+  bool held = 1;
+  bool answered = 2;
+  // For the policy, if it had answered it: the id, which the worker crosses off, and the run's name, which says whose it is.
+  string id = 3;
+  string run = 4;
+}
 
 message MessageNotTaken {
   string id = 1;
@@ -328,10 +339,12 @@ message TurnStarted {
   uint32 turn = 1;
   repeated string took = 2;
   string typed = 3;
-  // For the policy: these are the first words of a conversation that has no title.
-  bool first_words = 4;
+  reserved 4;
+  reserved "first_words";
   // For the policy: the run's name, which it needs to say whom the fact is about.
   string run = 5;
+  // For the policy, at the first turn of a conversation that has no title: the first words, of a message or typed. Empty otherwise.
+  string beginning = 6;
 }
 
 message TurnEnded {
@@ -343,6 +356,9 @@ message TurnEnded {
   bool goes_on = 5;
   // For the policy: the run's name, which it needs to say whom the fact is about.
   string run = 6;
+  // For the policy, if it was cut or stopped by a limit: the ids that it had taken, and whether it was cut on purpose.
+  repeated string took = 7;
+  bool on_purpose = 8;
 }
 
 message ConversationShortened {
@@ -406,14 +422,16 @@ message RunEnded {
   google.protobuf.Timestamp until = 4;
   repeated string differs = 5;
   string goes_on_as = 6;
-  // For the session: ids handed over and not answered, whether they were cut on purpose, and the one that was on its way.
-  repeated string unanswered = 7;
-  bool cut_on_purpose = 8;
-  string on_its_way = 9;
+  // For the session: whether something is left with it, that is a message that it was passed and that is neither answered nor cut on
+  // purpose.
+  reserved 7, 8, 9;
+  reserved "unanswered", "cut_on_purpose", "on_its_way";
   bool turn_completed = 10;
+  // Whether a turn was cut, never one that was cut on purpose.
   bool turn_cut = 11;
   // For the policy: the run's name, which it needs to say whom the fact is about.
   string run = 12;
+  bool left = 13;
 }
 
 // ---- refusals

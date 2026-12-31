@@ -96,7 +96,7 @@ impl std::fmt::Debug for StartMaking {
 }
 
 /// The launch of the start that the session wants: what the files gave, and what the session said (the four of the first start win over
-/// the role's, since they were chosen then). The session adds what it knows itself (the messages owed and which were given before).
+/// the role's, since they were chosen then). The session adds what it knows itself (the one-off request, if there is one).
 pub fn compose(wanted: &StartWanted, admitted: Admission) -> Launch {
     let first = |chosen: &str, read: String| {
         if chosen.is_empty() {
@@ -109,8 +109,7 @@ pub fn compose(wanted: &StartWanted, admitted: Admission) -> Launch {
         run: wanted.run.clone(),
         why: wanted.why,
         conversation: wanted.conversation.clone(),
-        owed: vec![],
-        given_before: vec![],
+        request: String::new(),
         guidance: admitted.guidance,
         commands: admitted.commands,
         skills: admitted.skills,

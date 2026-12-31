@@ -546,23 +546,14 @@ impl Reading for Reader {
         )
     }
 
-    /// What the conversation that is resumed holds of what an earlier run gave: the agent knows it, and is not given it again.
-    fn holds(&self, launch: &Launch) -> Held {
-        // Every text that is owed is asked about: one that a run before gave and did not see taken (it was on its way when the runner was
-        // lost) is in the conversation all the same.
-        let given_before: Vec<worker_ports::MessageId> = launch
-            .owed
-            .iter()
-            .map(|m| m.id.as_str())
-            .chain(launch.given_before.iter().map(String::as_str))
-            .collect::<std::collections::BTreeSet<_>>()
-            .into_iter()
-            .map(worker_ports::MessageId::from)
-            .collect();
+    /// What the conversation that is resumed holds of one message that an earlier run was passed: the agent knows it, and is not given it
+    /// again. Asked when the message is handed over, and not before the launch; one that the conversation does not show, or that cannot be
+    /// asked, is given as new.
+    fn holds(&self, launch: &Launch, id: &str) -> Held {
         let Some(home) = &self.home else {
             return Held::default();
         };
-        if launch.conversation.is_empty() || given_before.is_empty() {
+        if launch.conversation.is_empty() {
             return Held::default();
         }
         let at = engine_ports::ConversationAt {
@@ -573,14 +564,13 @@ impl Reading for Reader {
         };
         let conversations =
             crate::programs::chosen().conversations(Arc::clone(&self.fs), crate::programs::lent());
-        let settled = worker_runner::settle(&*conversations, &at, &given_before);
-        let held: Vec<String> = settled.held.iter().map(ToString::to_string).collect();
-        let answered = if settled.turn == worker_runner::TurnAfter::Over {
-            held.clone()
-        } else {
-            Vec::new()
-        };
-        Held { held, answered }
+        let asked = [worker_ports::MessageId::from(id)];
+        let settled = worker_runner::settle(&*conversations, &at, &asked);
+        let held = !settled.held.is_empty();
+        Held {
+            held,
+            answered: held && settled.turn == worker_runner::TurnAfter::Over,
+        }
     }
 }
 
@@ -840,8 +830,7 @@ async fn tell_damaged(host: &Host<'_>, params: &Params, file: &str, problem: &st
         .problem(problem.to_owned())
         .limit_until(angzarr_embedded::Timestamp::UNIX_EPOCH)
         .differs(Vec::new())
-        .unanswered(Vec::new())
-        .cut_on_purpose(false)
+        .left(false)
         .turn_completed(false)
         .turn_cut(false)
         .when(run_app::timestamp(host.seams.clock.now()))

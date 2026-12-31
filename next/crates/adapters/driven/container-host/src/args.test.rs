@@ -389,7 +389,13 @@ fn what_is_asked_of_a_box_that_stays() {
     assert_eq!(kill("b1"), ["kill", "b1"]);
     assert_eq!(
         running("b1"),
-        ["inspect", "--format", "{{.State.Running}}", "b1"]
+        [
+            "container",
+            "inspect",
+            "--format",
+            "{{.State.Running}}",
+            "b1"
+        ]
     );
     assert_eq!(networks_all(), ["network", "ls", "--quiet"]);
 }

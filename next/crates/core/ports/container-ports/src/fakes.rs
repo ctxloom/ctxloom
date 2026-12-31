@@ -65,6 +65,9 @@ pub struct FakeState {
     /// The words of a refusal to make a network that has a range, one for each make that is to be refused, in order: the way a runtime
     /// refuses a range that another network has.
     pub refuse_networks: Vec<String>,
+    /// The words of the refusal with which the runtime cannot say whether a box runs or has ended (its socket is out of reach): the
+    /// looks and the waits fail with it, as they do on a real runtime that cannot answer.
+    pub cannot_say: Option<String>,
 }
 
 pub struct FakeRuntime {
@@ -280,6 +283,13 @@ impl ContainerRuntime for FakeRuntime {
 
     fn is_running(&self, name: &str) -> Result<bool, RuntimeError> {
         let state = self.state();
+        if let Some(last) = state.cannot_say.clone() {
+            return Err(RuntimeError::Refused {
+                runtime: self.runtime.name().into(),
+                asked: "look at a box".into(),
+                last,
+            });
+        }
         Ok(state.services.iter().any(|s| s.name == name)
             && !state.stopped.contains(name)
             && !state.gone.contains(name))

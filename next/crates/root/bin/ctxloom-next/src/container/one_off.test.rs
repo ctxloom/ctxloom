@@ -31,6 +31,7 @@ use super::OneOffBox;
 struct Rig {
     root: TestDir,
     start: OneOffBox,
+    fake: Arc<container_ports::fakes::FakeRuntime>,
 }
 
 fn rig() -> Rig {
@@ -71,8 +72,9 @@ fn rig() -> Rig {
         .unwrap();
     let trees: Arc<dyn tree_ports::WorkerTrees + Send + Sync> =
         Arc::new(worker_tree::GitWorkerTrees::new(git.clone(), fs.clone()));
+    let runtimes = Arc::new(FakeRuntimes::podman());
     let containers = Containers {
-        runtimes: Arc::new(FakeRuntimes::podman()),
+        runtimes: runtimes.clone(),
         owners: Arc::new(FakeOwners::default()),
         project: Arc::new(FakeProject {
             folder: project.clone(),
@@ -91,6 +93,7 @@ fn rig() -> Rig {
         },
     };
     let runtime = containers.runtimes.open(Runtime::Podman);
+    let fake = runtimes.fake(Runtime::Podman);
     let start = OneOffBox::new(
         Arc::new(containers),
         runtime,
@@ -108,7 +111,7 @@ fn rig() -> Rig {
         vec![("taskloom".to_owned(), PathBuf::from("/opt/bin/taskloom"))],
     )
     .expect("a start");
-    Rig { root, start }
+    Rig { root, start, fake }
 }
 
 fn command() -> TurnCommand {
@@ -247,7 +250,9 @@ impl worker_ports::Moments for BreaksAt {
 
 /// The box over a project with a commit, whose start is broken off at the moment `at`, if one is named.
 fn broken_at(at: Option<&'static str>) -> (TestDir, Arc<OneOffBox>) {
-    let Rig { root, mut start } = rig();
+    let Rig {
+        root, mut start, ..
+    } = rig();
     let project = start.site.orchestrator_dir.clone();
     for args in [
         vec!["add", "a"],
@@ -347,6 +352,36 @@ fn the_end_of_a_request_waits_for_a_step_of_its_start_and_judges_the_tree_only_a
     start.settle();
     ender.join().unwrap();
     nothing_of_the_request_stays(&root, &start);
+}
+
+#[test]
+fn a_runtime_that_cannot_say_whether_the_box_runs_keeps_the_tree_and_the_record_for_the_next_start()
+{
+    let Rig { root, start, fake } = rig();
+    let project = start.site.orchestrator_dir.clone();
+    for args in [
+        vec!["add", "a"],
+        vec!["-c", "commit.gpgsign=false", "commit", "-q", "-m", "first"],
+    ] {
+        start
+            .git
+            .run(&Invocation::new(Some(&project), &args))
+            .unwrap();
+    }
+    // The way out cannot be made here (no proxy program): the tree and the home are there all the same.
+    let _ = start.start(&command());
+    fake.state().cannot_say = Some("Error: cannot connect to Podman socket".to_owned());
+    let lines = start.end();
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.contains("could not be shown to be gone")),
+        "{lines:?}"
+    );
+    let trees = std::fs::read_dir(root.path().join("trees"))
+        .map(|d| d.count())
+        .unwrap_or(0);
+    assert!(trees > 0, "the tree and the record stay");
 }
 
 #[test]

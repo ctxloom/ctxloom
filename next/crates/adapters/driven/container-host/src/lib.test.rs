@@ -279,7 +279,7 @@ fn what_carries_the_label_is_found_by_it_and_what_does_not_is_not_taken() {
         r#"case "$1 $2" in
  "ps --all") echo c1; echo c2;;
  "network ls") echo n1;;
- "inspect --format") case "$4" in
+ "container inspect") case "$5" in
    c1) echo '{"id":"c1","name":"/box-1","labels":{"io.ctxloom.next.owner":"o1"}}';;
    c2) echo '{"id":"c2","name":"/mine","labels":{"another":"x"}}';;
   esac;;
@@ -309,8 +309,8 @@ fn a_container_that_goes_between_the_list_and_the_look_is_not_a_failure_of_the_l
         r#"case "$1 $2" in
  "ps --all") echo gone; echo c1;;
  "network ls") ;;
- "inspect --format") case "$4" in
-   gone) echo "Error: no such object: gone" >&2; exit 125;;
+ "container inspect") case "$5" in
+   gone) echo "Error: no such container gone" >&2; exit 125;;
    c1) echo '{"id":"c1","name":"/box-1","labels":{"io.ctxloom.next.owner":"o1"}}';;
   esac;;
 esac"#,
@@ -322,6 +322,60 @@ esac"#,
         .expect("what is gone is not a failure");
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].id, "c1");
+}
+
+#[test]
+fn a_box_that_the_runtime_says_is_not_there_does_not_run_and_has_ended() {
+    let lab = Lab::new();
+    lab.runtime(
+        "podman",
+        r#"echo 'Error: no container with name or ID "b1" found: no such container' >&2; exit 125"#,
+    );
+    let runtime = lab.runtimes().open(Runtime::Podman);
+    assert!(!runtime.is_running("b1").expect("an answer"));
+    assert!(runtime
+        .wait_ended("b1", Duration::from_secs(5))
+        .expect("an answer"));
+}
+
+#[test]
+fn a_runtime_that_cannot_say_whether_a_box_runs_is_no_answer_and_is_not_taken_for_gone() {
+    for said in [
+        "Error: cannot connect to Podman socket",
+        "Error: open /x/y: no such file or directory",
+        "Error: a thing was not found",
+    ] {
+        let lab = Lab::new();
+        lab.runtime("podman", &format!("echo '{said}' >&2; exit 125"));
+        let runtime = lab.runtimes().open(Runtime::Podman);
+        let err = runtime.is_running("b1").expect_err(said);
+        assert!(matches!(err, RuntimeError::Refused { .. }), "{err:?}");
+        let err = runtime
+            .wait_ended("b1", Duration::from_secs(5))
+            .expect_err(said);
+        assert!(matches!(err, RuntimeError::Refused { .. }), "{err:?}");
+    }
+}
+
+#[test]
+fn a_look_at_a_container_that_fails_for_another_reason_than_its_absence_is_a_failure_of_the_list() {
+    let lab = Lab::new();
+    lab.runtime(
+        "podman",
+        r#"case "$1 $2" in
+ "ps --all") echo c1;;
+ "network ls") ;;
+ *) echo "Error: open /x/y: no such file or directory" >&2; exit 125;;
+esac"#,
+    );
+    let found = lab
+        .runtimes()
+        .open(Runtime::Podman)
+        .labelled("io.ctxloom.next.owner");
+    assert!(
+        matches!(found, Err(RuntimeError::Refused { .. })),
+        "{found:?}"
+    );
 }
 
 #[test]

@@ -310,9 +310,15 @@ pub fn logs(name: &str) -> Vec<String> {
     words(&["logs", name])
 }
 
-/// Whether a box is running: `true` or `false`, and a failure where there is no such box.
+/// Whether a box is running: `true` or `false`, and a failure that says "no such container" where there is no such box.
 pub fn running(name: &str) -> Vec<String> {
-    words(&["inspect", "--format", "{{.State.Running}}", name])
+    words(&[
+        "container",
+        "inspect",
+        "--format",
+        "{{.State.Running}}",
+        name,
+    ])
 }
 
 /// Waits until a box has ended; it says its exit code, and fails where there is no such box.
@@ -368,6 +374,7 @@ pub fn images_labelled(label: &str) -> Vec<String> {
 /// What a container says of itself that the commands read: its name and its labels, as one line of JSON.
 pub fn inspect_container(id: &str) -> Vec<String> {
     words(&[
+        "container",
         "inspect",
         "--format",
         "{\"id\":{{json .ID}},\"name\":{{json .Name}},\"labels\":{{json .Config.Labels}}}",

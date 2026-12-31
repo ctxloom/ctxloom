@@ -209,7 +209,7 @@ impl CliRuntime {
             let things = match self.inspected(args, asked) {
                 Ok(things) => things,
                 // Gone between the list and the look (a box that ended and was removed): there is nothing of it to find.
-                Err(RuntimeError::Refused { last, .. }) if said_to_be_gone(&last) => continue,
+                Err(RuntimeError::Refused { last, .. }) if said_to_be_gone(kind, &last) => continue,
                 Err(e) => return Err(e),
             };
             for thing in things {
@@ -228,10 +228,18 @@ impl CliRuntime {
     }
 }
 
-/// Whether a runtime's refusal says that what was asked about is not there (any runtime, any wording of it).
-fn said_to_be_gone(last: &str) -> bool {
+/// Whether a runtime's refusal says, in the runtime's own words, that what was asked about is not there: podman's and docker's "no such
+/// container", and the ways a network is said not to be there. Any other refusal (a socket that cannot be reached, a file that is
+/// missing) says nothing of the thing, and is not taken for its absence.
+fn said_to_be_gone(kind: Kind, last: &str) -> bool {
     let last = last.to_lowercase();
-    last.contains("no such") || last.contains("not found")
+    match kind {
+        Kind::Container => last.contains("no such container"),
+        Kind::Network => {
+            last.contains("no such network")
+                || (last.contains("network") && last.contains("not found"))
+        }
+    }
 }
 
 impl ContainerRuntime for CliRuntime {
@@ -494,11 +502,18 @@ impl ContainerRuntime for CliRuntime {
     }
 
     fn is_running(&self, name: &str) -> Result<bool, RuntimeError> {
-        // A box that is not there is not running: the runtime's refusal to look at it is the answer, and no failure.
+        // A box that is not there is not running: the runtime's own "no such container" is the answer. A runtime that cannot say is no
+        // answer, and is told.
         let ran = self
             .program
             .run(&args::running(name), ASK_WITHIN, "look at a box")?;
-        Ok(ran.code == Some(0) && ran.stdout.trim() == "true")
+        if ran.code == Some(0) {
+            return Ok(ran.stdout.trim() == "true");
+        }
+        if said_to_be_gone(Kind::Container, &ran.stderr) {
+            return Ok(false);
+        }
+        Err(self.program.refused("look at a box", &ran))
     }
 
     fn wait_ended(&self, name: &str, within: Duration) -> Result<bool, RuntimeError> {
@@ -506,8 +521,11 @@ impl ContainerRuntime for CliRuntime {
             .program
             .run(&args::wait_ended(name), within, "wait for a box to end")
         {
-            // It ended, or the runtime says there is no such box: either way it does not run.
-            Ok(_) => Ok(true),
+            // It ended, or the runtime says there is no such box: either way it does not run. Any other failure of the wait is no end.
+            Ok(ran) if ran.code == Some(0) || said_to_be_gone(Kind::Container, &ran.stderr) => {
+                Ok(true)
+            }
+            Ok(ran) => Err(self.program.refused("wait for a box to end", &ran)),
             Err(RuntimeError::TimedOut { .. }) => Ok(false),
             Err(other) => Err(other),
         }

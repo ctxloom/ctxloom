@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-use worker_ports::{LaunchVariables, Looked, WorkerName};
+use engine_ports::{LaunchVariables, Looked};
 
 use super::*;
 
@@ -42,7 +42,7 @@ fn holds(holding: &[Holding], turn_over: bool) -> Holds {
 
 fn at() -> ConversationAt {
     ConversationAt {
-        worker: WorkerName::from("brave-otter"),
+        worker: "brave-otter".to_owned(),
         home: PathBuf::from("/home"),
         directory: PathBuf::from("/work"),
         conversation: "c1".into(),

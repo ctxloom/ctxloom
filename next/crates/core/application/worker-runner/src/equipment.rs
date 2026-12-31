@@ -6,8 +6,8 @@ use std::fmt;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use engine_ports::{RedactedEnv, RunnerLauncher, TerminalWake};
-use worker_ports::{Conversations, Ending, Moments, RunRecord, StartError, StartOrder};
+use engine_ports::{Conversations, RedactedEnv, RunnerLauncher, TerminalWake};
+use worker_ports::{Ending, Moments, RunRecord, StartError, StartOrder};
 
 /// The environment the runner was given for its agent: where the agent's credentials come from. The program's adapter passes
 /// on the names it allows (for a child, `CHILD_CREDENTIAL_ENV` of Claude's adapter) and nothing else of it.
@@ -66,7 +66,7 @@ where
 /// Whether the settings of a role, as its program's adapter reads them, leave the program's own prompts off.
 pub type PromptsOff = fn(Option<&str>) -> bool;
 
-pub use program_ports::Program;
+pub use engine_ports::Program;
 
 /// Everything one body stands on.
 #[derive(Clone)]

@@ -2,7 +2,8 @@
 //! conversation holds. The runner asks this once, before it gives the new run anything, and records the answer in the run's
 //! first event, so that a runner killed in between asks again of the same conversation and comes to the same result.
 
-use worker_ports::{ConversationAt, Conversations, Holding, MessageId};
+use engine_ports::{ConversationAt, Conversations, Holding};
+use worker_ports::MessageId;
 
 /// What came of the turn that took the messages that are held.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -26,7 +26,6 @@ tokio.workspace = true
 [dev-dependencies]
 # The reading of claude's mode that the program hands to the role's reader, from the program's own adapter.
 engine-claude.workspace = true
-program-claude.workspace = true
 
 [lints]
 workspace = true

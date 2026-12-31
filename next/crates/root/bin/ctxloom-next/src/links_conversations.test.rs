@@ -9,9 +9,10 @@ use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use engine_ports::{ConversationAt, Holding};
 use file_system::Fs;
 use test_dir::TestDir;
-use worker_ports::{ConversationAt, Holding, MessageId, WorkerName};
+use worker_ports::{MessageId, WorkerName};
 
 use crate::programs::{chosen, lent};
 
@@ -25,10 +26,10 @@ fn fs() -> Arc<dyn Fs> {
 
 fn at(home: &Path) -> ConversationAt {
     ConversationAt {
-        worker: WorkerName::from(WORKER),
+        worker: WORKER.to_owned(),
         home: home.to_path_buf(),
         directory: PathBuf::from(FOLDER),
-        conversation: SESSION.into(),
+        conversation: SESSION.to_owned(),
     }
 }
 
@@ -40,7 +41,7 @@ fn line() -> String {
 
 /// Where the program keeps the conversation under `home`.
 fn file_of(home: &Path) -> PathBuf {
-    chosen().conversation_file(home, FOLDER, SESSION).unwrap()
+    engine_claude::transcript_file(home, FOLDER, SESSION).unwrap()
 }
 
 fn write(path: &Path, text: &str) {

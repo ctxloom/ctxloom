@@ -43,12 +43,8 @@ fn a_comment_is_not_code() {
 fn what_is_not_code_of_the_program_is_let_alone() {
     let violating = "const A: &str = \"claude\";\n";
     let found = run(&[
-        (
-            "next/crates/adapters/driven/program-claude/src/lib.rs",
-            violating,
-        ),
         (THE_ONE_LIST[0], violating),
-        (THE_ONE_LIST[1], "program-claude.workspace = true\n"),
+        (THE_ONE_LIST[1], "engine-claude.workspace = true\n"),
         ("next/crates/core/domain/x/src/a.test.rs", violating),
         ("next/crates/core/domain/x/tests/a.rs", violating),
         (
@@ -65,6 +61,16 @@ fn what_is_not_code_of_the_program_is_let_alone() {
         ),
     ]);
     assert!(found.is_empty(), "{found:#?}");
+}
+
+/// An adapter of the driven side is no adapter of a program: what names a program there is a finding, as anywhere else.
+#[test]
+fn a_driven_adapter_that_names_a_program_is_a_finding() {
+    let found = run(&[(
+        "next/crates/adapters/driven/worker-host/src/lib.rs",
+        "const A: &str = \"claude\";\n",
+    )]);
+    assert_eq!(found.len(), 1, "{found:#?}");
 }
 
 #[test]

@@ -19,7 +19,7 @@ pub trait Models {
 /// handed on by name.
 pub struct Programs {
     name: &'static str,
-    model: Box<dyn worker_ports::Model>,
+    model: Box<dyn engine_ports::Model>,
 }
 
 impl Programs {

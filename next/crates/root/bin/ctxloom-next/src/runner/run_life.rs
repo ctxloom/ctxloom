@@ -533,11 +533,11 @@ impl Reading for Reader {
         let Some(home) = &self.home else {
             return true;
         };
-        let at = worker_ports::ConversationAt {
-            worker: self.worker.clone(),
+        let at = engine_ports::ConversationAt {
+            worker: self.worker.to_string(),
             home: home.clone(),
             directory: PathBuf::from(&launch.opening.directory),
-            conversation: launch.conversation.as_str().into(),
+            conversation: launch.conversation.clone(),
         };
         crate::programs::chosen().conversation_is_there(
             Arc::clone(&self.fs),
@@ -565,11 +565,11 @@ impl Reading for Reader {
         if launch.conversation.is_empty() || given_before.is_empty() {
             return Held::default();
         }
-        let at = worker_ports::ConversationAt {
-            worker: self.worker.clone(),
+        let at = engine_ports::ConversationAt {
+            worker: self.worker.to_string(),
             home: home.clone(),
             directory: PathBuf::from(&launch.opening.directory),
-            conversation: launch.conversation.as_str().into(),
+            conversation: launch.conversation.clone(),
         };
         let conversations =
             crate::programs::chosen().conversations(Arc::clone(&self.fs), crate::programs::lent());

@@ -1,5 +1,5 @@
 //! The one place that names an agent program's adapter. The composition root chooses by the program's name (the word a role's `engine`
-//! carries: [`named`]); the runner and the rest of this program know the port (`program_ports::AgentProgram`) and the types of the ports it
+//! carries: [`named`]); the runner and the rest of this program know the port (`engine_ports::AgentProgram`) and the types of the ports it
 //! hands out, never an adapter's crate. The default program, the names that messages and the command line know, and the subcommands of
 //! `hook` are made from the lists here. `next-gates` holds that: no code of the crates outside the driven adapters and this file names a
 //! program.
@@ -7,10 +7,11 @@
 //! No setting chooses a program: [`chosen`] is the first of the list, the only one that an adapter here can run.
 
 use container_app::ImageProgram;
-use program_ports::{AgentProgram, Lent, ProgramImage};
+use engine_ports::{AgentProgram, Lent, ProgramImage};
+use worker_ports::{MessageId, WorkerName};
 
 /// The adapters this program has.
-static PROGRAMS: [&dyn AgentProgram; 1] = [&program_claude::ClaudeCode];
+static PROGRAMS: [&dyn AgentProgram; 1] = [&engine_claude::ClaudeCode];
 
 /// The program that `name` names (the engine of a role), if this program has an adapter for it.
 pub fn named(name: &str) -> Option<&'static dyn AgentProgram> {
@@ -27,10 +28,34 @@ pub fn runnable_names() -> Vec<&'static str> {
     PROGRAMS.iter().map(|p| p.name()).collect()
 }
 
+/// OpenCode, a program of today's ctxloom that this one has no adapter to run: its name as a role names it, the credential types that it
+/// declares as today's ctxloom has them, and the layer of the image it is installed by. `[inferred]` The layer is the file of the shared
+/// crate `engine-opencode` that today's ctxloom builds its image from, read by its path: that crate cannot be a dependency here, because
+/// its tree holds angzarr, which `next/old-crates.allow` does not let in.
+mod opencode {
+    use engine_ports::ProgramImage;
+
+    pub const NAME: &str = "opencode";
+
+    pub const CREDENTIAL_TYPES: [&str; 3] = ["provider-keys", "login", "none"];
+
+    pub const CONTAINERFILE: &str = include_str!(
+        "../../../../../../crates/adapters/driven/engine-opencode/assets/opencode.Containerfile"
+    );
+
+    pub fn image() -> ProgramImage {
+        ProgramImage {
+            name: NAME.to_owned(),
+            layer: CONTAINERFILE.to_owned(),
+            version_command: vec![NAME.to_owned(), "--version".to_owned()],
+        }
+    }
+}
+
 /// The programs of today's ctxloom that this one has no adapter to run, with the credential types each declares: known to the reader of
 /// the file so that a role that names one is refused by name, and no role that names one is ever given anything.
 pub fn other_programs() -> Vec<(&'static str, [&'static str; 3])> {
-    vec![(program_opencode::NAME, program_opencode::CREDENTIAL_TYPES)]
+    vec![(opencode::NAME, opencode::CREDENTIAL_TYPES)]
 }
 
 /// What each program that an image can be built for says of it, in the order that they are said.
@@ -38,7 +63,7 @@ pub fn images() -> Vec<ProgramImage> {
     PROGRAMS
         .iter()
         .map(|p| p.image())
-        .chain([program_opencode::image()])
+        .chain([opencode::image()])
         .collect()
 }
 
@@ -57,7 +82,9 @@ pub fn image_programs() -> Vec<ImageProgram> {
 /// What this program lends the adapters, which see ports alone.
 pub fn lent() -> Lent {
     Lent {
-        program_id: worker_runner::program_id,
+        program_id: |worker, message| {
+            worker_runner::program_id(&WorkerName::from(worker), &MessageId::from(message))
+        },
         ids_in: worker_ports::ids_in,
         clear: crate::links::clear_or_say,
     }

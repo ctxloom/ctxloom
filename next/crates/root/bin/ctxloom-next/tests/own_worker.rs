@@ -1751,3 +1751,47 @@ fn a_frozen_runner_is_ended_by_force_when_the_time_of_a_stop_is_over_and_its_age
     }
     let _ = terminal.child.try_wait();
 }
+
+/// The end of a turn is in the agent's conversation, and the runner is killed before it has told the daemon: the next run gives the
+/// message again to nobody.
+#[test]
+fn a_turn_that_ended_just_before_its_runner_was_killed_is_not_given_to_the_agent_again() {
+    let mut world = world();
+    let (_terminal, agent) = running(&mut world);
+    world
+        .cmd(&format!(
+            "ctxloom worker send {WORKER} wake \"check the tests\""
+        ))
+        .expect("sent");
+    world.wait_event(PLACE, "turn-begun", 1).expect("in a turn");
+    // The runner is frozen: it cannot hear the end of the turn. The conversation has it.
+    // Her command and the runner that it forks (both of `ctxloom run`): the end is told to neither.
+    let runner: Vec<u32> = world.d.runs("run").into_iter().map(|p| p.pid).collect();
+    assert!(!runner.is_empty(), "no runner");
+    World::signal(&runner, libc::SIGSTOP);
+    let handle = world.agent(PLACE);
+    handle.write("the tests pass").expect("written");
+    handle.end_turn().expect("ended");
+    world.wait_event(PLACE, "turn-ended", 1).expect("ended");
+    World::signal(&runner, libc::SIGKILL);
+    assert!(
+        world
+            .d
+            .wait_gone(agent, next_acceptance::agent_handle::deadline()),
+        "the agent of a killed runner is left running"
+    );
+    let second = resume_for(&mut world, 2);
+    world.settle();
+    assert_eq!(
+        handed(&world, "check the tests"),
+        1,
+        "a message whose turn had ended was given again: {:?}; {}",
+        world
+            .runs_of(PLACE)
+            .iter()
+            .map(|r| r.received.clone())
+            .collect::<Vec<_>>(),
+        second.screen()
+    );
+    assert_eq!(world.agent(PLACE).events_of("turn-begun").len(), 1);
+}

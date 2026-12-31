@@ -55,6 +55,17 @@ fn a_held_event_whose_alert_is_raised_is_a_line_with_handler_stream_and_code() {
     );
 }
 
+/// The alert is raised once the quick tries are spent: the event waited and is tried again. The line claims no state that lasts.
+#[test]
+fn the_line_of_a_held_event_claims_no_lasting_state() {
+    let line = said(Outcome::Held { alert: true }).expect("an alert");
+    assert!(!line.contains("holds"), "{line}");
+    assert!(
+        line.contains("had to wait") && line.contains("tried again"),
+        "{line}"
+    );
+}
+
 #[test]
 fn a_dead_letter_is_a_line_that_says_it_was_set_aside() {
     let line = said(Outcome::DeadLettered { behind: false }).expect("an alert");

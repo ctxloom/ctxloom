@@ -34,6 +34,9 @@ pub struct HostSurroundings {
     pub fs: Arc<dyn Fs>,
     pub homes: WorkerHomes,
     pub engine: Arc<dyn engine_ports::Engine>,
+    /// The same program's, for an agent in a container, where ctxloom's own program is not: its home names none of ctxloom's callbacks,
+    /// servers or tools.
+    pub in_box: Arc<dyn engine_ports::Engine>,
     pub door: Arc<RunningDoor>,
     /// The person's own home, for the link to their login in a worker with a terminal.
     pub user_home: PathBuf,
@@ -44,6 +47,18 @@ pub struct HostSurroundings {
     pub brought: Option<Arc<std::sync::OnceLock<super::brought::Brought>>>,
     /// The environment of whoever starts the agent (for a one-off request, the command's): what a role's `env:` reads.
     pub environ: Vec<(String, String)>,
+}
+
+/// The engine whose home an agent has: in a container, ctxloom's own program is not there, so the one whose home names none of it.
+fn engine_for<'a>(
+    place: worker_ports::Place,
+    own: &'a Arc<dyn engine_ports::Engine>,
+    in_box: &'a Arc<dyn engine_ports::Engine>,
+) -> &'a dyn engine_ports::Engine {
+    match place {
+        worker_ports::Place::Container => &**in_box,
+        _ => &**own,
+    }
 }
 
 impl Surroundings for HostSurroundings {
@@ -57,9 +72,10 @@ impl Surroundings for HostSurroundings {
             Some(brought) => brought.surfaces().map_err(|e| failed(&e))?,
             None => engine_ports::LaunchSurfaces::default(),
         };
+        let engine = engine_for(order.role.place, &self.engine, &self.in_box);
         let made = self
             .homes
-            .make_with(&*self.engine, order, &self.user_home, surfaces)
+            .make_with(engine, order, &self.user_home, surfaces)
             .map_err(|e| failed(&e))?;
         let worker = self
             .places

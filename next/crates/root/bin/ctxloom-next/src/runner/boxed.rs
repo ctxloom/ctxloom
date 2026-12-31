@@ -112,6 +112,7 @@ impl Whereabouts {
                 found(&*self.fs, &self.at.path, &r.name).map(|program| (r.name, program))
             })
             .collect();
+        let needs = self.needs_of(launch, &project);
         let mut start = crate::container::OneOffBox::new(
             Arc::new(containers),
             runtime,
@@ -122,7 +123,53 @@ impl Whereabouts {
             companions,
         )?;
         start.stand_in = self.stand_in.clone();
+        start.needs = needs;
         Ok(Arc::new(start))
+    }
+
+    /// The programs that the hooks and the servers of the companions call, which run inside the box. ctxloom's own callbacks are not
+    /// among them (they are not part of a container). A hook that cannot be read is left to the start of the program, which says so.
+    fn needs_of(&self, launch: &Launch, project: &Path) -> Vec<crate::container::Needed> {
+        let mut needs = Vec::new();
+        for piece in &launch.hooks {
+            let Ok(authored) = crate::start_pieces::to_hook(piece) else {
+                continue;
+            };
+            let hook = authored.hook;
+            if hook.command.is_empty() || hook.is_callback() {
+                continue;
+            }
+            needs.push(crate::container::Needed {
+                by: format!("hook {}", piece.name),
+                program: hook.command,
+                // `on_failure: deny`, by its name: this crate does not depend on the crate that defines it. [inferred]
+                guard: hook.on_failure.is_some_and(|f| format!("{f:?}") == "Deny"),
+            });
+        }
+        if !launch.servers.is_empty() {
+            let libraries = self.at.libraries(&launch.library_home);
+            let asked = crate::asked::Held::default();
+            let servers = libraries
+                .launch_servers(
+                    &launch.opening.role,
+                    project,
+                    launch.trusted,
+                    (&asked.asked, &launch.leave_out),
+                )
+                .unwrap_or_default();
+            for server in servers {
+                if launch.servers.iter().any(|s| s.name == server.item.name)
+                    && !server.item.command.is_empty()
+                {
+                    needs.push(crate::container::Needed {
+                        by: format!("server {}", server.item.name),
+                        program: server.item.command.clone(),
+                        guard: false,
+                    });
+                }
+            }
+        }
+        needs
     }
 }
 

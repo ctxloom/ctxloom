@@ -133,6 +133,9 @@ pub struct Claude {
     refuses_blocked_prompts: bool,
     /// Her plugins, when every home is to have them.
     person_plugins: Option<PersonPlugins>,
+    /// ctxloom's own callbacks, its server and its allowance of that server's tools are written into the home. Off for an agent in a
+    /// container, where ctxloom's program is not: the author's hooks and servers are written all the same.
+    callbacks: bool,
 }
 
 impl Default for Claude {
@@ -143,6 +146,7 @@ impl Default for Claude {
             user_settings: None,
             refuses_blocked_prompts: false,
             person_plugins: None,
+            callbacks: true,
         }
     }
 }
@@ -159,6 +163,15 @@ impl Claude {
         Claude {
             program: program.to_string(),
             ..Claude::default()
+        }
+    }
+
+    /// Claude, whose homes name none of ctxloom's own program: no callback (the capture events, the statusline), no server of its own and
+    /// no allowance of its tools. What an author's hook or server says stays.
+    pub fn without_callbacks(self) -> Claude {
+        Claude {
+            callbacks: false,
+            ..self
         }
     }
 

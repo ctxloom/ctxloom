@@ -118,6 +118,10 @@ impl AgentProgram for FakeProgram {
         }
     }
 
+    fn adapter_without_callbacks(&self, env: &EnvSnapshot, fs: &dyn Fs) -> Adapter {
+        self.adapter(None, env, fs)
+    }
+
     fn engine_calling(&self, _: &str) -> Arc<dyn Engine> {
         Arc::new(Engineless(self.name))
     }

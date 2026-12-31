@@ -6,7 +6,8 @@ use std::sync::Arc;
 use file_system::{Fs, Perms};
 use test_dir::TestDir;
 
-use super::{clear_secret_files, secret_files};
+use super::{clear_secret_files, engine_for, secret_files};
+use program_ports::AgentProgram as _;
 
 fn fs() -> Arc<dyn Fs> {
     Arc::new(file_system::Os::new(os::host(), Path::new("/")).unwrap())
@@ -27,4 +28,26 @@ fn the_files_that_can_hold_a_secret_go_and_the_others_and_a_missing_one_are_no_m
     assert!(fs.exists(&dir.path().join("settings.json")).unwrap());
     // Again, with nothing there.
     clear_secret_files(fs.as_ref(), dir.path());
+}
+
+#[test]
+fn an_agent_in_a_container_has_the_home_of_the_engine_that_names_none_of_ctxlooms_own_program() {
+    let own = program_ports::FakeProgram::named("one")
+        .adapter(
+            None,
+            &process_env::EnvSnapshot::from_process(),
+            fs().as_ref(),
+        )
+        .engine;
+    let in_box = program_ports::FakeProgram::named("two")
+        .adapter(
+            None,
+            &process_env::EnvSnapshot::from_process(),
+            fs().as_ref(),
+        )
+        .engine;
+    let host = engine_for(worker_ports::Place::Host, &own, &in_box);
+    let boxed = engine_for(worker_ports::Place::Container, &own, &in_box);
+    assert_eq!(host.name(), "one");
+    assert_eq!(boxed.name(), "two");
 }

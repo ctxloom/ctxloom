@@ -2224,3 +2224,56 @@ fn an_mcp_idle_timeout_is_set_only_for_an_ask_that_may_outwait_claudes_own() {
     let child = crate::child::child_command(&spec(&default)).unwrap();
     assert!(!child.env.contains_key(MCP_TOOL_IDLE_TIMEOUT));
 }
+
+/// A claude whose callbacks are left out (an agent in a container, where ctxloom's program is not): the home's settings and servers name
+/// none of ctxloom's own, and an author's hook and server stay.
+#[test]
+fn without_callbacks_no_file_of_the_home_names_ctxlooms_own_program_and_the_authored_ones_stay() {
+    let request = PrepareRequest {
+        home: "/h".to_string(),
+        context: "c".to_string(),
+        offered: Vec::new(),
+        interactive: false,
+        cwd: Some("/p".to_string()),
+        existing: Default::default(),
+        permissions: Some(r#"{"deny":["WebFetch"]}"#.to_string()),
+        session_home: SessionHome::Session,
+        surfaces: engine_ports::LaunchSurfaces(carried()),
+    };
+    let prepared = Claude::new().without_callbacks().prepare(&request).unwrap();
+    let doc = hooks_doc(&prepared);
+    for event in ["PreToolUse", "PostToolUse", "Stop", "UserPromptSubmit"] {
+        let ours: Vec<String> = commands_of(&doc, event)
+            .into_iter()
+            .filter(|c| c.starts_with("ctxloom"))
+            .collect();
+        assert!(ours.is_empty(), "{event}: {ours:?}");
+    }
+    assert!(commands_of(&doc, "PreToolUse").contains(&"echo AUTHORED".to_string()));
+    assert!(
+        doc.get("statusLine").is_none(),
+        "the statusline is a callback"
+    );
+    let mcp = surface_ports::Json::parse(&file_of(&prepared, MCP_CONFIG_FILE).unwrap()).unwrap();
+    let servers = mcp.get("mcpServers").expect("servers");
+    assert!(servers.get("ctxloom").is_none(), "{mcp:?}");
+    assert!(servers.get("tool").is_some());
+    let settings = file_of(&prepared, "settings.json").unwrap();
+    assert!(
+        !settings.contains("mcp__ctxloom"),
+        "no allowance of tools that are not there: {settings}"
+    );
+    assert!(
+        settings.contains("WebFetch"),
+        "the role's own denial stays: {settings}"
+    );
+    for file in &prepared.files {
+        let text = String::from_utf8_lossy(&file.bytes);
+        assert!(!text.contains("\"ctxloom\","), "{}: {text}", file.rel);
+        assert!(
+            !text.contains("hook claude-code execute"),
+            "{}: {text}",
+            file.rel
+        );
+    }
+}

@@ -16,6 +16,7 @@ use git_cli::{Invocation, Runner};
 use tree_ports::{IgnoredRule, WorkerSite, WorkerTrees};
 
 use super::launcher::{BoxStart, Started};
+use super::needs::{judge, missing_in, Needed};
 use super::tree::{free_site, Ended, OneOffTree};
 
 /// The names that the command's environment never lends a box: ctxloom's own (the door above all), and the path of the machine's
@@ -41,6 +42,8 @@ pub(crate) struct OneOffBox {
     /// The companions that are registered, with the program of each as this machine finds it: mounted read-only, each in the place that
     /// the box's path finds it.
     pub companions: Vec<(String, PathBuf)>,
+    /// The programs that the companions' hooks and servers call, which run inside.
+    pub needs: Vec<Needed>,
     /// What a test mounts besides: the directories of its stand-in agent (read-only) and of its home (writable), and the stand-in's path.
     pub stand_in: Option<StandIn>,
     state: Mutex<State>,
@@ -90,6 +93,7 @@ impl OneOffBox {
             rule,
             home,
             companions,
+            needs: Vec::new(),
             stand_in: None,
             state: Mutex::new(State::default()),
             way: Arc::new(Mutex::new(None)),
@@ -180,6 +184,25 @@ impl BoxStart for OneOffBox {
     }
 
     fn start(&self, command: &TurnCommand) -> Result<Started, String> {
+        // The programs that hooks and servers call run inside: what is not there is said, and a guard's refuses the start before anything
+        // is made.
+        if !self.needs.is_empty() {
+            let missing = missing_in(
+                &*self.runtime,
+                &self.image,
+                &self.claim.id,
+                &self.needs,
+                &self.companions,
+            );
+            let (said, refusal) =
+                judge(&self.needs, &self.companions, &missing.unwrap_or_default());
+            if let Some(refusal) = refusal {
+                return Err(refusal);
+            }
+            for line in said {
+                eprintln!("{line}");
+            }
+        }
         let site = free_site(&self.fs, &self.git, &self.site)?;
         let tree = OneOffTree::make(&*self.trees, &self.fs, &self.git, &site)?;
         for line in tree.lines() {

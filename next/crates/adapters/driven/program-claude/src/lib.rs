@@ -23,6 +23,21 @@ pub use mode::claude_mode;
 /// Claude Code.
 pub struct ClaudeCode;
 
+impl ClaudeCode {
+    fn with_plugins(engine: Claude, env: &EnvSnapshot, fs: &dyn Fs) -> Adapter {
+        // Her own plugins are in every worker (AGENT-PLUGIN-001), read at each start so that one she installs later is in the next.
+        let engine = match plugins::of_person(env, fs) {
+            Some(plugins) => engine.with_person_plugins(plugins),
+            None => engine,
+        };
+        let one = Arc::new(engine);
+        Adapter {
+            engine: one.clone(),
+            program: one,
+        }
+    }
+}
+
 impl AgentProgram for ClaudeCode {
     fn name(&self) -> &'static str {
         engine_claude::NAME
@@ -45,16 +60,15 @@ impl AgentProgram for ClaudeCode {
             Some(path) => Claude::calling(&path.display().to_string()).refusing_blocked_prompts(),
             None => Claude::new(),
         };
-        // Her own plugins are in every worker (AGENT-PLUGIN-001), read at each start so that one she installs later is in the next.
-        let engine = match plugins::of_person(env, fs) {
-            Some(plugins) => engine.with_person_plugins(plugins),
-            None => engine,
-        };
-        let one = Arc::new(engine);
-        Adapter {
-            engine: one.clone(),
-            program: one,
-        }
+        Self::with_plugins(engine, env, fs)
+    }
+
+    fn adapter_without_callbacks(&self, env: &EnvSnapshot, fs: &dyn Fs) -> Adapter {
+        Self::with_plugins(
+            Claude::new().refusing_blocked_prompts().without_callbacks(),
+            env,
+            fs,
+        )
     }
 
     fn engine_calling(&self, program: &str) -> Arc<dyn Engine> {

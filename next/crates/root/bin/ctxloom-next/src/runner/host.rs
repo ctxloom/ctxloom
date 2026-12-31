@@ -88,6 +88,9 @@ pub(super) fn make_body(
 ) -> Arc<RunnerBody> {
     let user_home = host.env.home().map_or_else(PathBuf::new, PathBuf::from);
     let adapter = adapter_here(host);
+    let in_box = programs::chosen()
+        .adapter_without_callbacks(host.env, host.fs.as_ref())
+        .engine;
     let equipment = Equipment {
         program: adapter.program,
         wake: programs::chosen().wake(),
@@ -102,6 +105,7 @@ pub(super) fn make_body(
             fs: Arc::clone(&host.fs),
             homes: WorkerHomes::new(host.places.clone(), Arc::clone(&host.fs)),
             engine: adapter.engine,
+            in_box,
             door: Arc::clone(door),
             user_home,
             more: host.agent_env.clone(),

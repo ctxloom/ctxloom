@@ -65,6 +65,9 @@ pub trait AgentProgram: Send + Sync {
     /// The adapter, its hooks and tools calling `here` (a program that runs this one wherever the agent's path goes), and the person's
     /// own plugins in every worker, read at each start so that one installed later is in the next.
     fn adapter(&self, here: Option<&Path>, env: &EnvSnapshot, fs: &dyn Fs) -> Adapter;
+    /// The adapter for an agent in a container, where ctxloom's own program is not: its homes name none of ctxloom's callbacks, servers or
+    /// tools, and what an author's hook or server says stays. The person's own plugins are in it as in [`AgentProgram::adapter`].
+    fn adapter_without_callbacks(&self, env: &EnvSnapshot, fs: &dyn Fs) -> Adapter;
     /// The adapter as the library reads it: calling `program`, with no person's plugins.
     fn engine_calling(&self, program: &str) -> Arc<dyn Engine>;
     /// How the person's terminal is woken to take a message.

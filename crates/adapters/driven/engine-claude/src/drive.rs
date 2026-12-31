@@ -326,13 +326,18 @@ impl Engine for Claude {
             HomeFile {
                 executable: false,
                 rel: HOOKS_FILE.to_string(),
-                bytes: hooks_settings(request, &self.program)?.into_bytes(),
+                bytes: hooks_settings(request, &self.program, self.callbacks)?.into_bytes(),
             },
             HomeFile {
                 executable: false,
                 rel: MCP_CONFIG_FILE.to_string(),
-                bytes: mcp_config(&request.surfaces.0, &self.program, request.interactive)
-                    .into_bytes(),
+                bytes: mcp_config(
+                    &request.surfaces.0,
+                    &self.program,
+                    request.interactive,
+                    self.callbacks,
+                )
+                .into_bytes(),
             },
         ];
         // The commands and skills: the session home's own (its
@@ -368,6 +373,7 @@ impl Engine for Claude {
                     request,
                     base,
                     self.plugin_keys(request.existing.get(USER_SETTINGS_FILE)),
+                    self.callbacks,
                 )?
                 .into_bytes(),
             });
@@ -557,12 +563,13 @@ fn user_settings(
     request: &PrepareRequest,
     base: Json,
     plugins: Vec<(&'static str, Json)>,
+    callbacks: bool,
 ) -> Result<String, EngineError> {
     let mut doc = base;
     for (key, value) in plugins {
         doc.set(key, value);
     }
-    match laid(request)? {
+    match laid(request, callbacks)? {
         Some(permissions) => {
             doc.set("permissions", permissions);
         }
@@ -585,10 +592,10 @@ pub const OUR_TOOLS: &str = "mcp__ctxloom__*";
 /// `deny_tools` laid into its `deny`, and, where ctxloom's server is offered
 /// (any launch with context; none without, OD-38), [`OUR_TOOLS`] into its
 /// `allow`. None only for no document, no deny list and no server.
-fn laid(request: &PrepareRequest) -> Result<Option<Json>, EngineError> {
+fn laid(request: &PrepareRequest, callbacks: bool) -> Result<Option<Json>, EngineError> {
     let surfaces = &request.surfaces.0;
     let permissions = with_deny(document(request)?, &surfaces.deny_tools);
-    if surfaces.no_context {
+    if surfaces.no_context || !callbacks {
         return Ok(permissions);
     }
     Ok(Some(with_ours(permissions)))
@@ -647,7 +654,12 @@ pub(crate) fn with_deny(document: Option<Json>, deny: &[String]) -> Option<Json>
 /// server named `ctxloom` is shadowed by it (OD-6; the plan names it). A
 /// launch with no context (OD-38) lists no server at all, ctxloom's own
 /// included.
-fn mcp_config(surfaces: &surface_ports::Inputs, program: &str, interactive: bool) -> String {
+fn mcp_config(
+    surfaces: &surface_ports::Inputs,
+    program: &str,
+    interactive: bool,
+    callbacks: bool,
+) -> String {
     if surfaces.no_context {
         let doc = Json::object([("mcpServers", Json::Object(Vec::new()))]);
         return format!("{}\n", doc.pretty());
@@ -658,6 +670,10 @@ fn mcp_config(surfaces: &surface_ports::Inputs, program: &str, interactive: bool
         .filter(|server| server.name != surface_ports::CTXLOOM_SERVER)
         .map(|server| (server.name.clone(), crate::mcp_entry(server)))
         .collect::<Vec<_>>();
+    if !callbacks {
+        let doc = Json::object([("mcpServers", Json::Object(servers))]);
+        return format!("{}\n", doc.pretty());
+    }
     // One delivery owner per session: a terminal session's server posts its
     // wake; a hosted child's is constructed without the poster.
     let args = match interactive {
@@ -733,8 +749,15 @@ fn user_base(user: Option<&engine_ports::UserSettings>) -> (Json, Option<LeftOut
 /// are this file's `permissions` there (the one key, so it never overwrites
 /// the hooks), with the cost ruling 145 avoids in the session home: one
 /// invalid value in them disables the hooks too.
-fn hooks_settings(request: &PrepareRequest, program: &str) -> Result<String, EngineError> {
-    let hooks = crate::hooks::home_settings(request.interactive, program);
+fn hooks_settings(
+    request: &PrepareRequest,
+    program: &str,
+    callbacks: bool,
+) -> Result<String, EngineError> {
+    let hooks = match callbacks {
+        true => crate::hooks::home_settings(request.interactive, program),
+        false => "{}".to_owned(),
+    };
     let mut settings = Json::parse(&hooks).map_err(|ext_err_txt| EngineError::BadPermissions {
         engine: NAME.to_string(),
         ext_err_txt,
@@ -743,20 +766,36 @@ fn hooks_settings(request: &PrepareRequest, program: &str) -> Result<String, Eng
     // 2026-11-12): the authored hooks and ctxloom's own callbacks beside the
     // capture events, and the statusline.
     let surfaces = &request.surfaces.0;
-    let ops = crate::hooks::launch_ops(&surfaces.hooks, program, request.interactive).map_err(
-        |ext_err_txt| EngineError::CannotCarry {
-            engine: NAME.to_string(),
-            ext_err_txt,
-        },
-    )?;
+    let authored: std::collections::BTreeMap<String, Vec<surface_ports::Hook>>;
+    let carried = match callbacks {
+        true => &surfaces.hooks,
+        false => {
+            authored = surfaces
+                .hooks
+                .iter()
+                .map(|(event, list)| {
+                    let own = list.iter().filter(|h| !h.is_callback()).cloned().collect();
+                    (event.clone(), own)
+                })
+                .collect();
+            &authored
+        }
+    };
+    let ops =
+        crate::hooks::launch_ops(carried, program, request.interactive).map_err(|ext_err_txt| {
+            EngineError::CannotCarry {
+                engine: NAME.to_string(),
+                ext_err_txt,
+            }
+        })?;
     for op in ops {
         crate::hooks::lay(&mut settings, op);
     }
-    if surfaces.statusline {
+    if surfaces.statusline && callbacks {
         settings.set("statusLine", crate::statusline_setting(program));
     }
     if request.session_home == SessionHome::Host {
-        if let Some(permissions) = laid(request)? {
+        if let Some(permissions) = laid(request, callbacks)? {
             settings.set("permissions", permissions);
         }
     }

@@ -129,6 +129,31 @@ impl session_app::Runners for NoLock {
     }
 }
 
+/// A host in which no runner has begun and the lock of every session is free: a start whose runner is not yet there.
+struct FreeLock;
+
+impl session_app::Runners for FreeLock {
+    fn start(
+        &self,
+        _: &session_app::RunnerStart,
+        _: Box<dyn FnOnce() + Send>,
+    ) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn end(&self, _: &str, _: &str) -> Result<bool, String> {
+        Ok(false)
+    }
+
+    fn lock_is_free(&self, _: &str) -> bool {
+        true
+    }
+
+    fn runner_took_lock(&self, _: &str, _: &str) -> bool {
+        false
+    }
+}
+
 async fn core_full(
     dir: &TestDir,
     role_there: bool,
@@ -1365,6 +1390,54 @@ async fn the_list_says_closing_for_a_worker_whose_close_waits_for_its_run() {
     core.shutdown(Duration::ZERO).await;
 }
 
+/// A resume that crosses with another's start that waits for the run before (whose runner is gone and settling) is told at once that the
+/// worker is in use by that start: it does not wait the time that a lost start is given while the other terminal's start waits.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_resume_that_crosses_with_a_start_that_waits_for_the_run_before_is_told_at_once_that_the_worker_is_in_use(
+) {
+    use angzarr_embedded::markup::AggregateRoot as _;
+    use angzarr_embedded::v1::Uuid;
+    use session::domain::{SessionClient, SessionEvent, SessionRoot};
+    let dir = TestDir::new("worker-door-cross-awaited");
+    let core = core(&dir, true).await;
+    let keeper = core.worker_keeper();
+    let worker = opened(&keeper, &core.views(), &dir).await;
+    let first = keeper
+        .call(CallId::from("first"), resume(&worker))
+        .await
+        .expect("started")
+        .run
+        .expect("a run");
+    let root = || SessionRoot::of(Uuid::from_bytes(worker_rules::session_root(&first.session)));
+    SessionClient::new(core.app())
+        .record_runner_gone(root())
+        .run(first.run.clone())
+        .send("gone", Duration::from_secs(10))
+        .await
+        .expect("lost");
+    let second = tokio::spawn({
+        let (keeper, worker) = (keeper.clone(), worker.clone());
+        async move { keeper.call(CallId::from("second"), resume(&worker)).await }
+    });
+    recorded(&core, &first.session, |e| {
+        matches!(e, SessionEvent::StartAwaited(_))
+    })
+    .await;
+    let told = tokio::time::timeout(
+        Duration::from_secs(5),
+        keeper.call(CallId::from("third"), resume(&worker)),
+    )
+    .await
+    .expect("the third resume is told at once, not after the time that a lost start is given")
+    .expect_err("a refusal");
+    let worker_ports::WorkerFailure::Refused(told) = told else {
+        panic!("a refusal: {told:?}");
+    };
+    assert_eq!(told.code, "worker-in-use");
+    second.abort();
+    core.shutdown(Duration::ZERO).await;
+}
+
 /// A resume that waits for the run before, which its session cannot settle (the old agent runs where ctxloom cannot end it), is answered
 /// when the session gives up: where the old agent still runs. It asks the session once, not again for as long as it lives.
 #[tokio::test(flavor = "multi_thread")]
@@ -1454,6 +1527,41 @@ async fn a_call_that_breaks_is_silent_while_a_call_of_the_same_run_is_open() {
         lost(&core, &place.session).await,
         "the last call said nothing"
     );
+    core.shutdown(Duration::ZERO).await;
+}
+
+/// A resume that crosses with a start whose command is still there (its call is open, the runner has not yet taken the lock) is told
+/// that the worker is in use at once: the lock is free because the runner has not begun, not because it is gone, and the person does
+/// not look at an empty terminal for the time that a lost start is given.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_resume_that_crosses_with_a_start_whose_command_is_there_is_told_at_once_that_the_worker_is_in_use(
+) {
+    let dir = TestDir::new("worker-door-cross-open");
+    let core = core_full(&dir, true, None, Arc::new(FreeLock)).await;
+    let keeper = core.worker_keeper();
+    let worker = opened(&keeper, &core.views(), &dir).await;
+    let place = keeper
+        .call(CallId::from("first"), resume(&worker))
+        .await
+        .expect("started")
+        .run
+        .expect("a run");
+    // The command of the first start is there: its call is open, and the lock is not taken.
+    let start = keeper.keep_start(place, Box::pin(futures::future::pending()));
+    let holding = tokio::spawn(start);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let told = tokio::time::timeout(
+        Duration::from_secs(5),
+        keeper.call(CallId::from("second"), resume(&worker)),
+    )
+    .await
+    .expect("the second resume is told at once, not after the time that a lost start is given")
+    .expect_err("a refusal");
+    let worker_ports::WorkerFailure::Refused(told) = told else {
+        panic!("a refusal: {told:?}");
+    };
+    assert_eq!(told.code, "worker-in-use");
+    holding.abort();
     core.shutdown(Duration::ZERO).await;
 }
 
@@ -1720,6 +1828,25 @@ async fn a_worker_whose_record_cannot_be_read_is_one_line_that_says_so_and_the_o
             .await
             .expect("started");
     }
+    // The list is a projection: both are waited for to be in it before one page is spoiled.
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let lines = keeper
+                .call(CallId::from("before"), WorkerCall::List)
+                .await
+                .expect("the list")
+                .lines;
+            if [&spoiled, &whole]
+                .iter()
+                .all(|w| lines.iter().any(|l| &l.name == *w))
+            {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("both are in the list");
     spoil_page(
         &dir,
         "session",
@@ -1813,6 +1940,26 @@ async fn a_worker_whose_run_the_record_says_is_idle_while_its_lock_is_free_is_li
             .expect("started")
             .run
             .expect("a run");
+        // The list is a projection: the start is waited for to be in it before the record of the run is changed, or the projection of the
+        // start folds after the change and the run is told as ended by a session that has not yet been told to start.
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                let lines = keeper
+                    .call(CallId::from("starting"), WorkerCall::List)
+                    .await
+                    .expect("the list")
+                    .lines;
+                if lines
+                    .iter()
+                    .any(|l| l.name == worker && l.state == "starting")
+                {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("the start is in the list");
         // The record of the run, as its runner left it: idle.
         let pool = SqlitePool::connect_with(
             SqliteConnectOptions::new().filename(dir.path().join("sessions.db")),

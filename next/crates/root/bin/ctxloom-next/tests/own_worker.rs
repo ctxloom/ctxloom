@@ -785,6 +785,8 @@ fn rest(world: &mut World, mut terminal: next_acceptance::driver::Terminal, agen
             .wait_gone(agent, next_acceptance::agent_handle::deadline()),
         "the agent of a closed terminal is left running"
     );
+    // Her command ends with its terminal: reaped, so that nothing of it is left to be seen.
+    let _ = terminal.child.try_wait();
 }
 
 /// Resumes the worker at a terminal and waits for the agent of its `n`th life.
@@ -999,4 +1001,153 @@ fn a_daemon_stop_names_the_agents_of_the_new_core_and_with_agents_ends_her_worke
         said.said()
     );
     assert!(agents_running(&world).is_empty(), "{:?}", world.d.live());
+}
+
+/// Opens the worker and rests it: the next start is a resume.
+fn rested(world: &mut World) {
+    let (terminal, agent) = running(world);
+    rest(world, terminal, agent);
+    // Nothing of the life before is left: the list says that the worker is stopped, which it does once the runner that settles what the
+    // life left is done.
+    let began = std::time::Instant::now();
+    while world
+        .worker_row(WORKER)
+        .map_or(true, |r| r.kind != "stopped")
+    {
+        assert!(
+            began.elapsed() < next_acceptance::agent_handle::deadline(),
+            "the life before is not over: {:?}",
+            world
+                .d
+                .live()
+                .iter()
+                .map(|p| p.argv.join(" "))
+                .collect::<Vec<_>>()
+        );
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
+#[test]
+fn two_terminals_that_resume_the_worker_at_once_start_exactly_one_agent() {
+    let mut world = world();
+    rested(&mut world);
+    // The first resume is held where its runner has its start and has not taken the lock: the second crosses with it.
+    world.d.moments.hold("runner-before-lock").expect("held");
+    let first = world
+        .d
+        .terminal(&["worker".into(), "resume".into(), WORKER.into()])
+        .expect("a terminal");
+    world
+        .d
+        .wait_held("runner-before-lock", 1)
+        .expect("the first runner is held");
+    let second = world
+        .d
+        .terminal(&["worker".into(), "resume".into(), WORKER.into()])
+        .expect("a terminal");
+    assert!(
+        world
+            .d
+            .wait_gone(second.child.id(), next_acceptance::agent_handle::deadline()),
+        "the second terminal is not told: {}; starts {}; {:?}",
+        second.screen(),
+        world.agent(PLACE).events_of("start").len(),
+        world
+            .d
+            .live()
+            .iter()
+            .map(|p| p.argv[1..].join(" "))
+            .collect::<Vec<_>>()
+    );
+    let said = second.peek().expect("it ended").said();
+    assert!(
+        said.contains("worker-in-use") || said.contains("in use"),
+        "{said}"
+    );
+    world
+        .d
+        .moments
+        .release("runner-before-lock")
+        .expect("released");
+    world
+        .wait_event(PLACE, "ready", 2)
+        .unwrap_or_else(|e| panic!("{e:?}; the first showed: {}", first.screen()));
+    assert_eq!(
+        world.agent(PLACE).events_of("start").len(),
+        2,
+        "exactly one more start"
+    );
+}
+
+#[test]
+fn a_stop_from_outside_before_the_program_has_started_leaves_the_worker_resting_and_starts_nothing()
+{
+    let mut world = world();
+    world.d.moments.hold("runner-before-lock").expect("held");
+    let terminal = world
+        .d
+        .terminal(&["run".into(), "developer".into()])
+        .expect("a terminal");
+    world
+        .d
+        .wait_held("runner-before-lock", 1)
+        .expect("the runner is held");
+    world
+        .start_cmd(&format!("ctxloom worker stop {WORKER}"))
+        .expect("started");
+    world
+        .d
+        .moments
+        .release("runner-before-lock")
+        .expect("released");
+    assert!(
+        world.d.wait_gone(
+            terminal.child.id(),
+            next_acceptance::agent_handle::deadline()
+        ),
+        "her command goes on after a stop: {}",
+        terminal.screen()
+    );
+    waits_to_rest(&mut world);
+    assert!(
+        world.agent(PLACE).events_of("start").is_empty() || agents_running(&world).is_empty(),
+        "an agent runs after the stop"
+    );
+}
+
+#[test]
+fn a_clear_from_outside_before_the_program_has_started_leaves_no_session_starting_and_the_resume_starts_empty(
+) {
+    let mut world = world();
+    world.d.moments.hold("runner-before-lock").expect("held");
+    let terminal = world
+        .d
+        .terminal(&["run".into(), "developer".into()])
+        .expect("a terminal");
+    world
+        .d
+        .wait_held("runner-before-lock", 1)
+        .expect("the runner is held");
+    world
+        .start_cmd(&format!("ctxloom worker clear {WORKER}"))
+        .expect("started");
+    world
+        .d
+        .moments
+        .release("runner-before-lock")
+        .expect("released");
+    assert!(
+        world.d.wait_gone(
+            terminal.child.id(),
+            next_acceptance::agent_handle::deadline()
+        ),
+        "her command goes on after a clear: {}",
+        terminal.screen()
+    );
+    waits_to_rest(&mut world);
+    assert!(
+        agents_running(&world).is_empty(),
+        "an agent runs after the clear"
+    );
 }

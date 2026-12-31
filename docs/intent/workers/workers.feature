@@ -188,6 +188,13 @@ Feature: Workers: whose messages wait, who is asked for an answer, when a child 
         | the word that "check the tests" is answered is held on its way  |
         | the word that the new conversation has begun is held on its way |
 
+    Scenario: The program itself takes a message along into the new conversation
+      # new: a message that was handed over just as Alice pressed Enter waits in the program, and outlives the clear.
+      Given Alice's own worker "amber-quiet-heron", whose program holds "now the docs" for after its turn
+      When Alice types her program's own clear in her terminal
+      And its agent begins a turn on "now the docs" in the new conversation, before ctxloom gives it anything there
+      Then the agent received "now the docs" once in all
+
   @WORKER-MAIL-002 @pending
   Rule: A message that is sent to a child whose agent is being ended is given to its next run, and that run starts for it.
 

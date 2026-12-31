@@ -267,7 +267,8 @@ fn a_record_is_not_moved_while_a_runner_of_the_worker_holds_its_lock_and_the_rea
     world.put(&damaged, "this is not a database");
     let locks = worker_host::FileLocks::new(world.places(), Arc::clone(&world.fs));
     let _runner = locks
-        .take(&worker_ports::WorkerName::from("brisk-copper-moth"))
+        // The lock that a runner holds is the one of its session's place, as the runner of the run takes it.
+        .take(&daemon_node::held::place_of("brisk-copper-moth.1"))
         .expect("the lock");
     let why = world
         .files()
@@ -631,7 +632,7 @@ async fn a_record_that_cannot_be_moved_is_told_with_its_reason_and_the_person_ca
     // A runner holds the lock of the worker: the record is not moved, and the reason is told.
     let locks = worker_host::FileLocks::new(world.places(), Arc::clone(&world.fs));
     let runner = locks
-        .take(&worker_ports::WorkerName::from(worker.as_str()))
+        .take(&daemon_node::held::place_of(&format!("{worker}.1")))
         .expect("the lock");
     // A record that could not be moved is an answer with a code and the reason, not a success.
     let refused = keeper

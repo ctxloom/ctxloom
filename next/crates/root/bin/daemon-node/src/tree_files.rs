@@ -133,9 +133,10 @@ impl Files for TreeFiles {
         }
     }
 
-    fn set_aside(&self, worker: &str, _session: &str, file: &str) -> Result<String, String> {
-        // The file is the one that the event names: no guess, and nothing else is moved.
-        (self.aside)(worker, file)
+    fn set_aside(&self, _worker: &str, session: &str, file: &str) -> Result<String, String> {
+        // The file is the one that the event names: no guess, and nothing else is moved. The lock that is taken for the move is the one
+        // that the runner of the session holds: the place of the session, never the worker's own name.
+        (self.aside)(crate::held::place_of(session).as_str(), file)
     }
 
     fn write_change(&self, directory: &str, change: &Change) -> Written {

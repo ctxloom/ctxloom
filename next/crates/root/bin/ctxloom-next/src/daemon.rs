@@ -12,6 +12,7 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
+use crate::entropy::os_entropy;
 use bearer_token::Token;
 use daemon_node::new_core::{NewCore, NewCoreSettings};
 use daemon_node::tree_files::TreeFiles;
@@ -21,7 +22,6 @@ use local_serve::{DigestVerifier, LocalServer};
 use local_tls::CertNames;
 use process_env::EnvSnapshot;
 use tokio::signal::unix::{signal, SignalKind};
-use worker_bus::os_entropy;
 use worker_host::Places;
 use worker_ports::{Moment, PersonKeeper, SessionKeeper, WorkerKeeper};
 

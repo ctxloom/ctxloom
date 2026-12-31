@@ -11,6 +11,7 @@ mod change;
 mod companions;
 mod container;
 mod daemon;
+mod entropy;
 mod error;
 mod gives;
 mod health;

@@ -42,7 +42,7 @@ use runner_wire_grpc::{GrpcAsks, GrpcProjector, GrpcReports};
 use tonic::service::Routes;
 use words_v2::domain::{Ending, Launch, TurnHow};
 use daemon_node::held;
-use worker_bus::os_entropy;
+use crate::entropy::os_entropy;
 use worker_ports::{DoorAddress, RunnerLock as _, WorkerAt, WorkerName};
 
 use super::brought::{Brought, Check};

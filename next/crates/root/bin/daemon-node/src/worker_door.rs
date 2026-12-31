@@ -38,6 +38,9 @@ const LIMIT: Duration = Duration::from_secs(30);
 /// How long a worker that is stopped has to take it. [inferred] The setting `stop.wait` has ten seconds; the door reads no setting.
 const STOP_WITHIN: Duration = Duration::from_secs(10);
 
+/// How long the answer to a set-aside waits for the record to be moved, or for the reason that it was not.
+const ASIDE_WITHIN: Duration = Duration::from_secs(20);
+
 /// How long a start waits for a run before it whose runner is gone, before it says that the worker is in use.
 const IN_USE_WITHIN: Duration = Duration::from_secs(20);
 
@@ -509,6 +512,38 @@ impl Keeper {
         Ok(Some(DefaultSession::folded(
             events.into_iter().map(|(e, _)| e),
         )))
+    }
+
+    /// Waits until what the last ask to set the damaged record aside came to is on record (it is set aside, or the reason that it could
+    /// not be), up to [`ASIDE_WITHIN`].
+    async fn until_aside_told(&self, worker: &str) -> Result<(), WorkerFailure> {
+        let mut changed = self.views.watch();
+        let end = tokio::time::Instant::now() + ASIDE_WITHIN;
+        loop {
+            let events: Vec<WorkerEvent> = self
+                .stream("worker", worker_rules::worker_root(worker), |any| {
+                    WorkerEvent::from_any(any).ok()
+                })
+                .await?
+                .into_iter()
+                .map(|(e, _)| e)
+                .collect();
+            let wanted = events
+                .iter()
+                .rposition(|e| matches!(e, WorkerEvent::StoreAsideWanted(_)));
+            let told = wanted.is_some_and(|at| {
+                events[at + 1..].iter().any(|e| {
+                    matches!(
+                        e,
+                        WorkerEvent::StoreSetAside(_) | WorkerEvent::StoreDamaged(_)
+                    )
+                })
+            });
+            if told || tokio::time::Instant::now() >= end {
+                return Ok(());
+            }
+            let _ = tokio::time::timeout(Duration::from_secs(1), changed.changed()).await;
+        }
     }
 
     /// Waits until the worker's present session has no run that lives or ends, up to `within`: whether it has none.
@@ -1381,7 +1416,13 @@ impl Keeper {
                     .await
                     .map_err(unavailable)?
                 {
-                    Answer::Accepted(a) => done(&worker, &a.events().map_err(unavailable)?),
+                    Answer::Accepted(a) => {
+                        let asked = done(&worker, &a.events().map_err(unavailable)?);
+                        // The record is moved by a reactor after the ask is on record: the answer comes when that is told, so that the
+                        // resume that she types next is not refused for a damage that is already mended.
+                        self.until_aside_told(&worker).await?;
+                        asked
+                    }
                     Answer::Refused(r) => Err(refused_aside(&r, &worker)),
                 }
             }

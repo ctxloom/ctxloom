@@ -657,6 +657,124 @@ async fn a_record_that_cannot_be_moved_is_told_with_its_reason_and_the_person_ca
     core.shutdown(Duration::ZERO).await;
 }
 
+/// The person's command to set the record aside is answered when the worker is free of the damage, so that her next resume is not
+/// refused for it: what the reactor does after the command is on record when the answer comes.
+#[allow(clippy::too_many_lines, reason = "one flow, told step by step")]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_set_aside_is_answered_when_the_worker_is_free_of_the_damage() {
+    use worker_ports::{CallId, WorkerCall};
+    let world = world("files-aside-answered");
+    let home = world.dir.path().to_owned();
+    let clock = worker_test_support::SharedClock::open(&home).expect("a clock");
+    clock
+        .set(worker_ports::At::from_unix(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("a time"),
+        ))
+        .expect("the clock is set");
+    let next = std::sync::atomic::AtomicU8::new(1);
+    let core = NewCore::start(NewCoreSettings {
+        file: home.join("sessions.db"),
+        doors: home.join("session-doors"),
+        fs: Arc::clone(&world.fs),
+        entropy: Arc::new(move || Ok([next.fetch_add(1, std::sync::atomic::Ordering::SeqCst); 32])),
+        making: Arc::new(Fake),
+        clock: Arc::new(clock),
+        moments: Arc::new(worker_test_support::TestMoments::open(&home).expect("moments")),
+        files: Arc::new(world.files()),
+        runner_wait: Duration::from_secs(30),
+        held_retry: Backoff {
+            initial: SignedDuration::from_millis(50),
+            multiplier: 1.6,
+            max: SignedDuration::from_millis(200),
+            jitter: 0.0,
+        },
+    })
+    .await
+    .expect("the new core");
+    let keeper = core.worker_keeper();
+    let worker = keeper
+        .call(
+            CallId::from("call-1"),
+            worker_ports::WorkerCall::Open {
+                role: "default".into(),
+                title: String::new(),
+                directory: home.clone(),
+                may_miss: false,
+            },
+        )
+        .await
+        .expect("opened")
+        .worker;
+    let runs = world
+        .dir
+        .path()
+        .join("data/workers")
+        .join(&worker)
+        .join("runs");
+    let damaged = runs.join(format!("{worker}.1.1.db"));
+    world.put(&damaged, "this is not a database");
+    core.views()
+        .until_workers(|ws| ws.iter().any(|w| w.name == worker && w.role == "default"))
+        .await
+        .expect("the workers");
+    // The session says that the record cannot be read.
+    WorkerClient::new(core.app())
+        .record_store_damaged(WorkerRoot::of(Uuid::from_bytes(worker_rules::worker_root(
+            &worker,
+        ))))
+        .run(format!("{worker}.1.1"))
+        .unreadable(damaged.display().to_string())
+        .send("damaged-1", LIMIT)
+        .await
+        .expect("recorded");
+    core.views()
+        .until_workers(|ws| ws.iter().any(|w| w.name == worker && w.state == "damaged"))
+        .await
+        .expect("the workers");
+    let keeper_call = keeper
+        .call(
+            CallId::from("call-2"),
+            WorkerCall::SetStoreAside {
+                worker: worker.clone(),
+            },
+        )
+        .await
+        .expect("asked");
+    assert!(!keeper_call.worker.is_empty());
+    let cover = angzarr_embedded::v1::Cover {
+        aggregate: "worker".to_owned(),
+        root: Some(Uuid::from_bytes(worker_rules::worker_root(&worker))),
+        edition: None,
+    };
+    let set_aside = core
+        .app()
+        .events(&cover)
+        .await
+        .unwrap_or_default()
+        .iter()
+        .filter_map(angzarr_embedded::angzarr_router::page_event)
+        .filter(|a| a.type_url.ends_with("StoreSetAside"))
+        .count();
+    assert_eq!(set_aside, 1, "the answer comes after the record is moved");
+    assert!(!world.fs.exists(&damaged).unwrap());
+    // The resume that she types next is not refused for the damage: the worker takes it.
+    let resumed = WorkerClient::new(core.app())
+        .resume_worker(WorkerRoot::of(Uuid::from_bytes(worker_rules::worker_root(
+            &worker,
+        ))))
+        .may_miss(false)
+        .send(Uuid::from_bytes([77; 16]), LIMIT)
+        .await
+        .expect("the worker answers");
+    assert!(
+        matches!(resumed, angzarr_embedded::Answer::Accepted(_)),
+        "{resumed:?}"
+    );
+    core.shutdown(Duration::ZERO).await;
+}
+
 fn change_for(file: &Path, old: &str, new: &str) -> Change {
     use sha2::{Digest as _, Sha256};
     Change {

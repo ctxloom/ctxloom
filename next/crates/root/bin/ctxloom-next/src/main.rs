@@ -342,11 +342,15 @@ async fn person(
 async fn set_aside_record(
     fs: &Arc<dyn Fs>,
     places: &Places,
+    seams: &Seams,
     name: &str,
     json: bool,
 ) -> Result<ExitCode, Failure> {
     let worker = worker_ports::WorkerName::from(name);
     let moved = runner::set_aside(fs, places, &worker).await?;
+    // The worker is held back by the damage until the daemon has it on record that the record is aside: it is asked, and answers when
+    // that is so (the record is already moved, which it finds where it lies). A daemon that does not serve holds no worker back.
+    person::lift_damage(fs, places, seams, &worker).await?;
     if json {
         let moved: Vec<serde_json::Value> = moved
             .iter()
@@ -730,7 +734,7 @@ async fn dispatch(cli: Cli, env: &EnvSnapshot, fs: Arc<dyn Fs>) -> Result<ExitCo
         }
         Command::Worker {
             command: WorkerCommand::SetAsideRecord { name },
-        } => set_aside_record(&fs, &places, &name, json).await,
+        } => set_aside_record(&fs, &places, &seams, &name, json).await,
         Command::Worker {
             command: WorkerCommand::Door(command),
         } => {

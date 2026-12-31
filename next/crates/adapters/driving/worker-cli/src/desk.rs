@@ -146,6 +146,14 @@ pub trait SessionDesk: Send + Sync {
         no_door("close_worker")
     }
 
+    /// The record of the worker's damaged run is set aside, and the worker is free of the damage when this is answered.
+    fn door_set_aside(
+        &self,
+        _request: workers::NamedRequest,
+    ) -> BoxFuture<'_, Result<workers::WorkerAnswer, CliError>> {
+        no_door("set_store_aside")
+    }
+
     fn door_list(
         &self,
         _request: workers::ListWorkersRequest,
@@ -227,6 +235,7 @@ impl SessionDesk for GrpcDesk {
         door_stop(stop_worker: NamedRequest) -> WorkerAnswer;
         door_clear(clear_worker: NamedRequest) -> WorkerAnswer;
         door_close(close_worker: CloseRequest) -> WorkerAnswer;
+        door_set_aside(set_store_aside: NamedRequest) -> WorkerAnswer;
         door_list(list_workers: ListWorkersRequest) -> ListWorkersAnswer;
         door_show(show_worker: NamedRequest) -> ShowWorkerAnswer;
     }

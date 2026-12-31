@@ -195,6 +195,34 @@ impl Stdin for RealStdin {
     }
 }
 
+/// Tells the daemon that the damaged run record of `worker` is set aside, and waits until it has that on record, so that a resume that
+/// follows is not refused for the damage. A daemon that does not serve, or that holds no damage for the worker, has nothing to lift.
+pub(crate) async fn lift_damage(
+    fs: &Arc<dyn Fs>,
+    places: &Places,
+    seams: &Seams,
+    worker: &worker_ports::WorkerName,
+) -> Result<(), Failure> {
+    use worker_cli::SessionDesk as _;
+    let Some(desk) = desk(fs, places, seams, false).await? else {
+        return Ok(());
+    };
+    // A refusal is the daemon's word that there is nothing to lift (the worker is not held back, or is gone): the record is moved, which
+    // is what the person asked for. A daemon that cannot be reached is the person's to see.
+    desk.door_set_aside(door_proto::workerdoor::v1::NamedRequest {
+        call_id: new_call_id(),
+        worker: worker.to_string(),
+    })
+    .await
+    .map(drop)
+    .map_err(|e| {
+        boxed(NextError::SetAsideFailed {
+            worker: worker.to_string(),
+            why: e.to_string(),
+        })
+    })
+}
+
 /// The desk of the daemon that serves at `places`, started if none does.
 pub(crate) async fn desk(
     fs: &Arc<dyn Fs>,

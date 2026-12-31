@@ -149,3 +149,34 @@ async fn a_worker_whose_lock_is_held_is_refused_and_nothing_is_moved() {
     let again = locks.take(&worker());
     assert!(again.is_ok(), "the move let the lock go");
 }
+
+/// The runs of a worker are in the directories of its sessions (a dot is a file's underscore), not in one of the worker's own: a record
+/// that is damaged there is found and moved, each directory under the lock of its own place.
+#[tokio::test]
+async fn a_damaged_record_in_the_directory_of_a_session_of_the_worker_is_found_and_moved() {
+    let dir = TestDir::new("aside-sessions");
+    let places = Places::at(dir.path().join("data")).unwrap();
+    let place = |n: u32| WorkerName::from(format!("brisk-copper-moth_{n}"));
+    let (first, second) = (
+        places.runs_dir(&place(1)).unwrap(),
+        places.runs_dir(&place(2)).unwrap(),
+    );
+    std::fs::create_dir_all(&first).unwrap();
+    std::fs::create_dir_all(&second).unwrap();
+    sound(&first.join("brisk-copper-moth.1.1.db")).await;
+    let damaged = second.join("brisk-copper-moth.2.1.db");
+    std::fs::write(&damaged, GARBAGE).unwrap();
+    // A worker whose name begins like this one is not this one's.
+    let other = places
+        .runs_dir(&WorkerName::from("brisk-copper-moth-too_1"))
+        .unwrap();
+    std::fs::create_dir_all(&other).unwrap();
+    let alien = other.join("brisk-copper-moth-too.1.1.db");
+    std::fs::write(&alien, GARBAGE).unwrap();
+    let moved = set_aside(&fs(), &places, &worker()).await.unwrap();
+    assert_eq!(moved.len(), 1, "{moved:?}");
+    assert_eq!(moved[0].from, damaged);
+    assert!(!damaged.exists());
+    assert_eq!(std::fs::read(&moved[0].to).unwrap(), GARBAGE);
+    assert!(alien.exists(), "another worker's record is not touched");
+}

@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use container_app::{Containers, WayPorts, WaySettings};
 use container_host::{
-    FileOwners, FileRecordedImages, FileRecords, FileRunFiles, HostAddresses, HostBeacons,
-    HostReleases, HostRuntimes,
+    FileOwners, FileRecordedImages, FileRecords, FileRunFiles, HostAddresses, HostReleases,
+    HostRuntimes,
 };
 use container_ports::fakes::FakeProject;
 use container_ports::Proxies;

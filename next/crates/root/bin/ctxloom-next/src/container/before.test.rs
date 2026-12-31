@@ -10,8 +10,8 @@ use std::sync::Arc;
 
 use container_app::{Containers, WayPorts, WaySettings};
 use container_ports::fakes::{
-    FakeAddresses, FakeBeacons, FakeOwners, FakeProject, FakeRecordedImages, FakeRecords,
-    FakeReleases, FakeRunFiles, FakeRuntimes,
+    FakeAddresses, FakeOwners, FakeProject, FakeRecordedImages, FakeRecords, FakeReleases,
+    FakeRunFiles, FakeRuntimes,
 };
 use container_ports::Proxies;
 use file_system::Fs;

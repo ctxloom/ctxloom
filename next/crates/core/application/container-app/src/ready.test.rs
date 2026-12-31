@@ -3,9 +3,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use container_ports::fakes::{
-    FakeAddresses, FakeBeacons, FakeOwners, FakeProject, FakeRuntime, FakeRuntimes,
-};
+use container_ports::fakes::{FakeAddresses, FakeOwners, FakeProject, FakeRuntime, FakeRuntimes};
 use container_ports::{
     ImageFacts, Runtime, RuntimeFacts, LABEL_IMAGE, LABEL_PROGRAM, LABEL_PROXY_SHA256,
 };

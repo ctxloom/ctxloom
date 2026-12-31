@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use container_ports::fakes::{
-    leftover_container, FakeAddresses, FakeBeacons, FakeOwners, FakeProject, FakeRuntimes,
+    leftover_container, FakeAddresses, FakeOwners, FakeProject, FakeRuntimes,
 };
 use container_ports::{
     BoxNetwork, BoxOutcome, BuildContext, Containerfile, DevcontainerFile, Runtime, RuntimeFacts,

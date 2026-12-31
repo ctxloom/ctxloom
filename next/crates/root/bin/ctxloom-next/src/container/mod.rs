@@ -4,6 +4,11 @@ mod before;
 mod place;
 mod project;
 mod render;
+#[allow(
+    dead_code,
+    reason = "the start of a one-off request in a container uses it"
+)]
+mod tree;
 
 use std::io::Write;
 use std::process::ExitCode;

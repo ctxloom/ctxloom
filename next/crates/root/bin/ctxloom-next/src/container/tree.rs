@@ -1,0 +1,397 @@
+//! The worktree of a one-off request in a container: made from the last commit before the box is made, what the box has of it (the
+//! tree writable, version control's directory read-only but where commits go, the assistants' and ctxloom's own files read-only), and what
+//! becomes of it at the end: it goes with its branch when nothing changed in it and nothing was committed, else both stay and are named.
+//!
+//! The tree itself is the port's (`tree-ports`); this is what a box needs of it. Nothing here runs a program of the project: git runs
+//! under the contained policy, and nothing is followed that leads out of the tree.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use container_ports::Mount;
+use file_system::{Fs, Kind, Perms};
+use git_cli::{Invocation, Runner};
+use os::Mode;
+use tree_ports::{
+    Closed, IgnoredRule, KeptBecause, NoTree, Placement, TreeAnswer, WorkerSite, WorkerTree,
+    WorkerTrees,
+};
+
+/// What the assistants and ctxloom keep at the root of a project, and that an agent in a container may not change: each is mounted
+/// read-only onto itself, and a missing one has an empty stand-in in its place (a file, or a directory for the three that are one).
+const PROTECTED: [(&str, bool); 8] = [
+    (".ctxloom", true),
+    (".mcp.json", false),
+    (".claude", true),
+    ("opencode.json", false),
+    ("opencode.jsonc", false),
+    ("tui.json", false),
+    ("tui.jsonc", false),
+    (".opencode", true),
+];
+
+/// What a commit needs to write in version control's directory.
+const WRITABLE: [&str; 3] = ["objects", "refs", "logs"];
+
+/// What of the worktree's own directory in version control's directory stays closed: configuration, the link to the common directory,
+/// and the place of the submodules.
+const CLOSED_OWN: [(&str, bool); 4] = [
+    ("commondir", false),
+    ("gitdir", false),
+    ("config.worktree", false),
+    ("modules", true),
+];
+
+pub(crate) struct OneOffTree {
+    site: WorkerSite,
+    tree: WorkerTree,
+    /// Version control's directory of the project, and the worktree's own directory in it.
+    common: PathBuf,
+    own: PathBuf,
+    /// The stand-ins that were made, with whether each is a directory.
+    stand_ins: Vec<(PathBuf, bool)>,
+    /// What was made in the worktree's own directory so that it could be closed, and goes before the tree does: git takes a directory
+    /// for submodules for a submodule.
+    closed_made: Vec<(PathBuf, bool)>,
+    /// What the protected files that exist are, so that each is mounted as what it is.
+    existing: Vec<(PathBuf, bool)>,
+}
+
+/// What became of the tree at the end of the request.
+#[derive(Debug)]
+pub(crate) enum Ended {
+    /// The tree and its branch are gone.
+    Gone,
+    /// One or both stay: the line that names them.
+    Kept { line: String, folder: PathBuf },
+}
+
+fn plural(n: usize, one: &str, many: &str) -> String {
+    match n {
+        1 => format!("1 {one}"),
+        n => format!("{n} {many}"),
+    }
+}
+
+impl OneOffTree {
+    /// The tree of the request `site.worker`, from the commit the project is on. A project that has no version control, or no commit, is
+    /// refused in words that name the commands that make them.
+    pub(crate) fn make(
+        trees: &dyn WorkerTrees,
+        fs: &Arc<dyn Fs>,
+        site: &WorkerSite,
+    ) -> Result<OneOffTree, String> {
+        let tree = match trees.make(site, Placement::OwnTree) {
+            Ok(TreeAnswer::Tree(tree)) => tree,
+            Ok(TreeAnswer::NoTree(why)) => return Err(refusal(&why, &site.orchestrator_dir)),
+            Err(e) => return Err(format!("the worktree could not be made: {e}")),
+        };
+        let own = own_directory(fs, &tree)?;
+        let common = own
+            .parent()
+            .filter(|w| w.file_name().is_some_and(|n| n == "worktrees"))
+            .and_then(Path::parent)
+            .ok_or_else(|| {
+                format!(
+                    "the worktree's version-control directory {} is not under a directory `worktrees`",
+                    own.display()
+                )
+            })?
+            .to_path_buf();
+        let mut made = OneOffTree {
+            site: site.clone(),
+            tree,
+            common,
+            own,
+            stand_ins: Vec::new(),
+            closed_made: Vec::new(),
+            existing: Vec::new(),
+        };
+        if let Err(e) = made.prepare(fs) {
+            made.take_stand_ins_away(fs);
+            return Err(e);
+        }
+        Ok(made)
+    }
+
+    /// Looks at each protected file, makes the stand-ins and the closed places, and keeps the stand-ins out of version control.
+    fn prepare(&mut self, fs: &Arc<dyn Fs>) -> Result<(), String> {
+        let files = |path: &Path, e: std::io::Error| format!("{}: {e}", path.display());
+        for (name, directory) in PROTECTED {
+            let at = self.tree.folder.join(name);
+            match fs.symlink_metadata(&at) {
+                Ok(meta) if meta.kind == Kind::Dir && directory => {
+                    self.existing.push((at, true));
+                }
+                Ok(meta) if meta.kind == Kind::File && !directory => {
+                    self.existing.push((at, false));
+                }
+                // What is there is not what the program keeps under that name, or is a link that leads who knows where: it is not mounted
+                // over, and the agent must not be left able to change it.
+                Ok(_) => {
+                    return Err(format!(
+                        "{} in the worktree is a link or not what its name is for, and cannot be protected; it is not followed",
+                        at.display()
+                    ))
+                }
+                Err(_) => {
+                    if directory {
+                        fs.create_dir_all(&at, Mode::DIR).map_err(|e| files(&at, e))?;
+                        if name == ".opencode" {
+                            // The program does not start in a read-only `.opencode` that has no `.gitignore`.
+                            let ignore = at.join(".gitignore");
+                            fs.write_atomic(&ignore, b"", Perms::Exact(Mode::FILE))
+                                .map_err(|e| files(&ignore, e))?;
+                        }
+                    } else {
+                        fs.write_atomic(&at, b"", Perms::Exact(Mode::FILE))
+                            .map_err(|e| files(&at, e))?;
+                    }
+                    self.stand_ins.push((at, directory));
+                }
+            }
+        }
+        // The worktree's own configuration and its place for submodules: closed, with an empty stand-in where there is none.
+        for (name, directory) in CLOSED_OWN {
+            let at = self.own.join(name);
+            if fs.symlink_metadata(&at).is_err() {
+                if directory {
+                    fs.create_dir_all(&at, Mode::DIR)
+                        .map_err(|e| files(&at, e))?;
+                } else {
+                    fs.write_atomic(&at, b"", Perms::Exact(Mode::FILE))
+                        .map_err(|e| files(&at, e))?;
+                }
+                self.closed_made.push((at, directory));
+            }
+        }
+        self.exclude(fs, true)
+    }
+
+    /// The marker of the lines that keep this tree's stand-ins out of version control, in the file that lists what every tree of the
+    /// repository leaves out.
+    fn markers(&self) -> (String, String) {
+        (
+            format!("# ctxloom {} begin", self.site.worker),
+            format!("# ctxloom {} end", self.site.worker),
+        )
+    }
+
+    /// Puts the lines of the stand-ins into the repository's exclude file, or takes them out again.
+    fn exclude(&self, fs: &Arc<dyn Fs>, put: bool) -> Result<(), String> {
+        let file = self.common.join("info/exclude");
+        let (begin, finish) = self.markers();
+        let text = fs.read_to_string(&file).unwrap_or_default();
+        let mut kept: Vec<&str> = Vec::new();
+        let mut inside = false;
+        for line in text.lines() {
+            if line == begin {
+                inside = true;
+            } else if line == finish {
+                inside = false;
+            } else if !inside {
+                kept.push(line);
+            }
+        }
+        let mut out = kept.join("\n");
+        if !out.is_empty() {
+            out.push('\n');
+        }
+        if put && !self.stand_ins.is_empty() {
+            out.push_str(&begin);
+            out.push('\n');
+            for (at, _) in &self.stand_ins {
+                if let Ok(rest) = at.strip_prefix(&self.tree.folder) {
+                    out.push_str(&format!("/{}\n", rest.display()));
+                }
+            }
+            out.push_str(&finish);
+            out.push('\n');
+        }
+        if out == text {
+            return Ok(());
+        }
+        fs.create_dir_all(file.parent().unwrap_or(Path::new("/")), Mode::DIR)
+            .map_err(|e| format!("{}: {e}", file.display()))?;
+        fs.write_atomic(&file, out.as_bytes(), Perms::Exact(Mode::FILE))
+            .map_err(|e| format!("{}: {e}", file.display()))
+    }
+
+    /// The directory the agent works in: the tree's folder, or the subdirectory of it that the project's directory is.
+    pub(crate) fn work_dir(&self) -> &Path {
+        &self.tree.work_dir
+    }
+
+    pub(crate) fn folder(&self) -> &Path {
+        &self.tree.folder
+    }
+
+    /// What the start tells the person of the tree, for the standard error.
+    pub(crate) fn lines(&self) -> Vec<String> {
+        let base: String = self.tree.base.chars().take(8).collect();
+        let mut lines = vec![format!(
+            "worktree: branch {}, from commit {base}",
+            self.tree.branch
+        )];
+        let left = self.tree.left_out.len();
+        if left > 0 {
+            let (n, is) = match left {
+                1 => ("1 file".to_owned(), "is"),
+                n => (format!("{n} files"), "are"),
+            };
+            lines.push(format!("not included: {n} that {is} not committed"));
+        }
+        lines
+    }
+
+    /// What the box has of the tree, each at the path it has outside, a directory always before what lies in it.
+    pub(crate) fn mounts(&self) -> Vec<Mount> {
+        let at = |p: PathBuf, write: bool| Mount {
+            outside: p.clone(),
+            inside: p,
+            write,
+        };
+        let mut mounts = vec![at(self.tree.folder.clone(), true)];
+        mounts.push(at(self.tree.folder.join(".git"), false));
+        for (path, _) in self.existing.iter().chain(&self.stand_ins) {
+            mounts.push(at(path.clone(), false));
+        }
+        mounts.push(at(self.common.clone(), false));
+        for name in WRITABLE {
+            mounts.push(at(self.common.join(name), true));
+        }
+        mounts.push(at(self.own.clone(), true));
+        for (name, _) in CLOSED_OWN {
+            mounts.push(at(self.own.join(name), false));
+        }
+        mounts
+    }
+
+    /// Takes the stand-ins away, as far as they are still what was made.
+    fn take_stand_ins_away(&self, fs: &Arc<dyn Fs>) {
+        for (at, directory) in self.stand_ins.iter().chain(&self.closed_made) {
+            match fs.symlink_metadata(at) {
+                Ok(meta) if directory == &(meta.kind == Kind::Dir) => {
+                    let _ = match directory {
+                        true => fs.remove_dir_all(at),
+                        false => fs.remove_file(at),
+                    };
+                }
+                _ => {}
+            }
+        }
+        let _ = self.exclude(fs, false);
+    }
+
+    /// The end: the stand-ins go, and the tree goes with its branch if nothing changed in it and nothing was committed; else both stay
+    /// and the line says where and what.
+    pub(crate) fn end(
+        self,
+        trees: &dyn WorkerTrees,
+        fs: &Arc<dyn Fs>,
+        git: &Runner,
+        ignored: &IgnoredRule,
+    ) -> Ended {
+        self.take_stand_ins_away(fs);
+        let git = git.clone().contained();
+        let branch = self.tree.branch.clone();
+        let folder = self.tree.folder.clone();
+        let project = &self.site.orchestrator_dir;
+        let commits = {
+            let range = format!("{}..{branch}", self.tree.base);
+            git.run(&Invocation::new(
+                Some(project),
+                &["rev-list", "--count", &range],
+            ))
+            .ok()
+            .and_then(|ran| {
+                String::from_utf8_lossy(&ran.stdout)
+                    .trim()
+                    .parse::<usize>()
+                    .ok()
+            })
+        };
+        let kept = |why: String| Ended::Kept {
+            line: format!("kept: branch {branch} in {}, {why}", folder.display()),
+            folder: folder.clone(),
+        };
+        match commits {
+            Some(0) => {}
+            Some(n) => return kept(plural(n, "commit", "commits")),
+            // What cannot be counted is not thrown away.
+            None => return kept("its commits could not be counted".to_owned()),
+        }
+        match trees.close_with(&self.site, ignored) {
+            Ok(Closed::Removed { .. } | Closed::AlreadyGone { .. }) => {
+                let gone = git
+                    .run(&Invocation::new(Some(project), &["branch", "-d", &branch]))
+                    .is_ok();
+                let _ = fs.remove_file(
+                    &self
+                        .site
+                        .trees_dir
+                        .join(format!("{}.base", self.site.worker)),
+                );
+                match gone {
+                    true => Ended::Gone,
+                    false => kept("no commit; the worktree is gone".to_owned()),
+                }
+            }
+            Ok(Closed::Kept { because, .. }) => kept(format!("no commit, {}", why_kept(&because))),
+            Err(e) => kept(format!("no commit; it could not be taken back: {e}")),
+        }
+    }
+}
+
+fn why_kept(because: &KeptBecause) -> String {
+    match because {
+        KeptBecause::Unsaved { files } => {
+            format!("{} not committed", plural(files.len(), "file", "files"))
+        }
+        KeptBecause::SmallIgnored { files } => format!(
+            "{} that version control ignores",
+            plural(files.len(), "small file", "small files")
+        ),
+        KeptBecause::DetachedCommits { head } => {
+            format!("commits on a detached head at {head}")
+        }
+        KeptBecause::GitRefused { why } => why.clone(),
+    }
+}
+
+/// The directory of the worktree in version control's directory, as the file `.git` of the tree names it.
+fn own_directory(fs: &Arc<dyn Fs>, tree: &WorkerTree) -> Result<PathBuf, String> {
+    let file = tree.folder.join(".git");
+    let text = fs
+        .read_to_string(&file)
+        .map_err(|e| format!("{}: {e}", file.display()))?;
+    let named = text
+        .lines()
+        .find_map(|l| l.strip_prefix("gitdir:"))
+        .map(str::trim)
+        .ok_or_else(|| format!("{} does not name a directory", file.display()))?;
+    fs.canonicalize(Path::new(named))
+        .map_err(|e| format!("{named}: {e}"))
+}
+
+fn refusal(why: &NoTree, project: &Path) -> String {
+    let there = project.display();
+    match why {
+        NoTree::NoVersionControl => format!(
+            "{there} is not in a git repository, and an agent in a container works in a worktree of it; make one: git init && git add -A && git commit -m first"
+        ),
+        NoTree::NoCommitYet => format!(
+            "{there} has no commit yet, and the worktree of an agent in a container starts at the last one; make one: git add -A && git commit -m first"
+        ),
+        NoTree::GitUnavailable => {
+            "git cannot be run, and an agent in a container works in a worktree".to_owned()
+        }
+        NoTree::RoleSaysSameFolder => {
+            "the role says to work in the same directory, which a container does not allow".to_owned()
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "tree.test.rs"]
+mod tests;

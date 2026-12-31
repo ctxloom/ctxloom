@@ -354,7 +354,6 @@ fn ended(events: &[SessionEvent]) -> bool {
         .any(|e| matches!(e, SessionEvent::SessionEnded(_)))
 }
 
-/// The name that the next run of `session` will have: one more than the last that it wanted.
 /// The run that the session's latest start (or its opening) made.
 fn latest_run_of(events: &[(SessionEvent, i64)]) -> String {
     events
@@ -368,6 +367,7 @@ fn latest_run_of(events: &[(SessionEvent, i64)]) -> String {
         .unwrap_or_default()
 }
 
+/// The name that the next run of `session` will have: one more than the last that it wanted.
 fn next_run_of(session: &str, events: &[SessionEvent]) -> String {
     let last = events
         .iter()
@@ -1263,8 +1263,13 @@ impl Keeper {
             _ => false,
         });
         // Another terminal's start that waits for the run before (its runner is gone and settling) holds the worker as a start does: until a
-        // start is made for it, it is refused, or a stop comes.
-        let awaiting = events
+        // start is made for it, it is refused, or a stop comes. Only a wait that was recorded before this call's own holds it: the session
+        // makes one start for the awaits it has, the first one's, and the later one is the one that is told the worker is in use.
+        let own_await = events.iter().rposition(|(e, _, belongs)| {
+            matches!(e, SessionEvent::StartAwaited(_))
+                && belongs.as_ref().is_some_and(|b| sent.contains(b))
+        });
+        let awaiting = events[..own_await.unwrap_or(events.len())]
             .iter()
             .rposition(|(e, _, belongs)| {
                 matches!(e, SessionEvent::StartAwaited(_))
@@ -1875,6 +1880,37 @@ mod tests {
             panic!("a refusal: {told:?}");
         };
         assert_eq!(r.code, "stopped-before-started");
+    }
+
+    #[test]
+    fn the_start_that_awaited_first_is_the_one_that_holds_the_worker_and_the_later_one_is_refused()
+    {
+        use session::domain::StartAwaited;
+        use words_v2::domain::StartWhy;
+        let (mine, other) = (Uuid::from_bytes([1; 16]), Uuid::from_bytes([2; 16]));
+        let awaited = |by: &Uuid| {
+            (
+                SessionEvent::StartAwaited(StartAwaited {
+                    why: StartWhy::Resume,
+                    yes: false,
+                    may_miss: false,
+                }),
+                1,
+                Some(by.clone()),
+            )
+        };
+        let judged = |events: Vec<Caused>| {
+            let plain: Vec<SessionEvent> = events.iter().map(|(e, _, _)| e.clone()).collect();
+            Keeper::in_use_by_another("w", &events, &plain, std::slice::from_ref(&mine))
+        };
+        assert!(
+            judged(vec![awaited(&other), awaited(&mine)]).is_some(),
+            "another's await came first: it holds the worker"
+        );
+        assert!(
+            judged(vec![awaited(&mine), awaited(&other)]).is_none(),
+            "this call's await came first: the later one of another is the one that is refused, not this"
+        );
     }
 
     #[test]

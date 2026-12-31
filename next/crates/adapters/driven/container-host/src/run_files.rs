@@ -74,6 +74,21 @@ impl RunFiles for FileRunFiles {
         })
     }
 
+    fn drop_owned(&self, owner: &str) {
+        if !plain(owner) {
+            return;
+        }
+        let Ok(entries) = self.fs.read_dir(&self.root) else {
+            return;
+        };
+        let prefix = format!("{owner}-");
+        for entry in entries {
+            if entry.name.to_string_lossy().starts_with(&prefix) {
+                let _ = self.fs.remove_dir_all(&self.root.join(&entry.name));
+            }
+        }
+    }
+
     fn drop_dir(&self, dir: &Path) -> Result<(), RuntimeError> {
         self.fs
             .remove_dir_all(dir)

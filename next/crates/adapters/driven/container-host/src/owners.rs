@@ -119,6 +119,13 @@ impl Owners for FileOwners {
             .is_ok_and(|id| owner.starts_with(&format!("ctxloom-{id}-")))
     }
 
+    fn forget(&self, owner: &str) {
+        if valid(owner) {
+            // The lock is held by the caller's claim, which the unlink does not disturb: the file goes, the lock lasts as long as it is held.
+            let _ = self.fs.remove_file(&self.lock_path(owner));
+        }
+    }
+
     fn is_gone(&self, owner: &str) -> bool {
         if !valid(owner) {
             return true;

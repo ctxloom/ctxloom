@@ -62,3 +62,19 @@ fn dropping_the_directory_removes_it() {
     files.drop_dir(&os::fixture("/files").join(name)).unwrap();
     assert!(!placed.dir.exists());
 }
+
+#[test]
+fn the_directories_of_an_owner_that_was_killed_are_removed_by_its_name_and_nobody_else_s_are() {
+    use container_ports::{PlanFile, RunFiles};
+    let fs = std::sync::Arc::new(file_system::Rooted::temp().unwrap());
+    let files = FileRunFiles::new(fs, os::fixture("/files"));
+    let one = [PlanFile {
+        name: "a".into(),
+        text: "1".into(),
+    }];
+    let mine = files.put("ctxloom-x-1", &one).unwrap().dir;
+    let theirs = files.put("ctxloom-x-10", &one).unwrap().dir;
+    files.drop_owned("ctxloom-x-1");
+    assert!(!mine.exists());
+    assert!(theirs.exists(), "another owner's directory went");
+}

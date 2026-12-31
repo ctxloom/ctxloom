@@ -659,7 +659,8 @@ impl OneOffTree {
         let own = count(&branch, &[]);
         let mut others: Vec<String> = Vec::new();
         let own_dir = format!("--git-dir={}", self.own.display());
-        let head_on = (!self.own.as_os_str().is_empty())
+        let own_there = !self.own.as_os_str().is_empty() && fs.symlink_metadata(&self.own).is_ok();
+        let head_on = own_there
             .then(|| {
                 git.run(&Invocation::new(
                     Some(project),
@@ -669,7 +670,7 @@ impl OneOffTree {
                 .map(|ran| String::from_utf8_lossy(&ran.stdout).trim().to_owned())
             })
             .flatten();
-        if !self.own.as_os_str().is_empty() && head_on.as_deref() != Some(branch.as_str()) {
+        if own_there && head_on.as_deref() != Some(branch.as_str()) {
             let range = format!("{}..HEAD", self.tree.base);
             let n = git
                 .run(&Invocation::new(
@@ -733,9 +734,30 @@ impl OneOffTree {
         }
         match trees.close_with(&self.site, ignored) {
             Ok(Closed::Removed { .. } | Closed::AlreadyGone { .. }) => {
-                let gone = git
-                    .run(&Invocation::new(Some(project), &["branch", "-d", &branch]))
-                    .is_ok();
+                // Nothing was committed (the count above), so the branch is where it began; it goes whatever the project's own HEAD is
+                // on, which `-d` would hold against it. A tip that is not the base is not deleted.
+                let tip = git
+                    .run(&Invocation::new(
+                        Some(project),
+                        &[
+                            "rev-parse",
+                            "--verify",
+                            "--quiet",
+                            &format!("refs/heads/{branch}"),
+                        ],
+                    ))
+                    .ok()
+                    .map(|ran| String::from_utf8_lossy(&ran.stdout).trim().to_owned());
+                let gone = match tip {
+                    // No branch is no branch to keep.
+                    None => true,
+                    Some(tip) => {
+                        tip == self.tree.base
+                            && git
+                                .run(&Invocation::new(Some(project), &["branch", "-D", &branch]))
+                                .is_ok()
+                    }
+                };
                 let _ = fs.remove_file(
                     &self
                         .site

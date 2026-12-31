@@ -147,6 +147,8 @@ impl Clearing<'_> {
                 let _ = self.fs.remove_dir_all(Path::new(home));
             }
             let _ = self.fs.remove_file(&at);
+            self.containers.way.files.drop_owned(owner);
+            owners.forget(owner);
         }
         said
     }

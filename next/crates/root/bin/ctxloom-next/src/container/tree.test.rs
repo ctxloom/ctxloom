@@ -702,3 +702,52 @@ fn a_stand_in_that_is_not_as_it_was_made_is_not_taken_away_and_the_tree_stays_wi
     };
     assert!(line.contains(".mcp.json"), "{line}");
 }
+
+#[test]
+fn an_empty_branch_goes_with_its_tree_though_the_projects_head_moved_somewhere_unrelated() {
+    let w = world();
+    let project = w.project();
+    let tree = w.make(&project);
+    // The person's own checkout moves to a line of history that does not hold the base.
+    let unrelated = w.run(
+        &project,
+        &[
+            "commit-tree",
+            "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+            "-m",
+            "elsewhere",
+        ],
+    );
+    w.run(&project, &["checkout", "-q", "--detach", &unrelated]);
+    let ended = end(&w, tree);
+    assert!(matches!(ended, Ended::Gone), "{ended:?}");
+    assert_eq!(
+        w.run(&project, &["branch", "--list", "ctxloom/*"]),
+        "",
+        "an empty branch stays"
+    );
+}
+
+#[test]
+fn a_tree_whose_folder_was_removed_before_the_end_leaves_neither_branch_nor_a_false_kept() {
+    let w = world();
+    let project = w.project();
+    let tree = w.make(&project);
+    let folder = tree.work_dir().to_path_buf();
+    // A kill between the two removals: the worktree is gone, its branch is not.
+    let marker = tree.marker();
+    let _ = tree.mounts();
+    w.run(
+        &project,
+        &[
+            "worktree",
+            "remove",
+            "--force",
+            &folder.display().to_string(),
+        ],
+    );
+    let again = OneOffTree::from_marker(&marker, &w.root.path().join("data/trees")).unwrap();
+    let ended = end(&w, again);
+    assert!(matches!(ended, Ended::Gone), "{ended:?}");
+    assert_eq!(w.run(&project, &["branch", "--list", "ctxloom/*"]), "");
+}

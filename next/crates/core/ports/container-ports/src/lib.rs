@@ -126,6 +126,8 @@ pub trait Owners: Send + Sync {
     fn mine(&self, _owner: &str) -> bool {
         true
     }
+    /// The owner has settled all that it made: what the owner kept of itself (its lock file) goes. Nothing where there is none.
+    fn forget(&self, _owner: &str) {}
 }
 
 /// The project that the command is run in.
@@ -162,6 +164,8 @@ pub trait RunFiles: Send + Sync {
     fn put(&self, owner: &str, files: &[PlanFile]) -> Result<Placed, RuntimeError>;
     /// Removes a directory that [`RunFiles::put`] made.
     fn drop_dir(&self, dir: &std::path::Path) -> Result<(), RuntimeError>;
+    /// Removes every directory that [`RunFiles::put`] made for `owner`, which a command that was killed did not remove itself.
+    fn drop_owned(&self, _owner: &str) {}
 }
 
 /// The program of a proxy, from where its makers released it.

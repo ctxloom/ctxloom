@@ -546,6 +546,9 @@ impl BoxStart for OneOffBox {
         let _ = self
             .fs
             .remove_file(&left::record_path(&self.site.trees_dir, &self.claim.id));
+        // All that the request made is settled: what it kept of itself goes too.
+        self.containers.way.files.drop_owned(&self.claim.id);
+        self.containers.owners.forget(&self.claim.id);
         lines
     }
 }

@@ -122,3 +122,15 @@ fn an_identity_file_that_is_empty_or_names_no_directory_is_made_anew() {
         assert!(a.mine(&claim.id), "{text:?}");
     }
 }
+
+#[test]
+fn an_owner_that_is_settled_leaves_no_lock_file() {
+    let (owners, fs) = owners();
+    let claim = owners.claim().unwrap();
+    let id = claim.id.clone();
+    let lock = owners.lock_path(&id);
+    assert!(fs.exists(&lock).unwrap());
+    owners.forget(&id);
+    assert!(!fs.exists(&lock).unwrap(), "the lock file stays");
+    drop(claim);
+}

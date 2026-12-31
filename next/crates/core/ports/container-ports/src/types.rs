@@ -68,11 +68,15 @@ pub enum BoxNetwork {
     Nothing,
     /// A closed network that [`crate::ContainerRuntime::make_network`] made, by name.
     Closed(ClosedNetwork),
-    /// A closed network that keeps the runtime's own address: the part of the wall taken away, for a control.
+    /// A closed network that keeps the runtime's own address: the part of the wall taken away, for a control. Only the attack suite
+    /// has it: the program that people use has no such box.
+    #[cfg(feature = "test-support")]
     Hole(HoleNetwork),
-    /// A network that leads out: the part of the wall taken away, for a control.
+    /// A network that leads out: the part of the wall taken away, for a control. Only the attack suite has it.
+    #[cfg(feature = "test-support")]
     Outward(OutwardNetwork),
-    /// The runtime's default network: without the wall.
+    /// The runtime's default network: without the wall. Only the attack suite has it.
+    #[cfg(feature = "test-support")]
     Default,
 }
 
@@ -159,6 +163,7 @@ pub enum NetworkKind {
     /// Leads nowhere, and has the options that take the runtime's own address away from it: the wall.
     Closed,
     /// Leads nowhere, and keeps the runtime's own address, which a box can reach: the hole that the options close. For the check's control.
+    #[cfg(feature = "test-support")]
     ClosedWithHole,
     /// Leads out, as the runtime's default does. No wall's option applies to it.
     Outward,
@@ -180,11 +185,13 @@ impl ClosedNetwork {
     }
 }
 
-/// A network that leads nowhere and keeps the runtime's own address, which a box can reach: the check's control. A box of an agent is
-/// never put on it.
+/// A network that leads nowhere and keeps the runtime's own address, which a box can reach: the attack suite's control. A box of an agent is
+/// never put on it, and the program that people use has no such type.
+#[cfg(feature = "test-support")]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HoleNetwork(String);
 
+#[cfg(feature = "test-support")]
 impl HoleNetwork {
     /// The network that [`crate::ContainerRuntime::make_network`] made and found to be one with the hole.
     pub fn of(made: &NetworkFacts) -> Option<HoleNetwork> {

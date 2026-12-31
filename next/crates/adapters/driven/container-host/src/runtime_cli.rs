@@ -177,6 +177,7 @@ impl ContainerRuntime for CliRuntime {
         self.program.runtime
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     fn host_name(&self) -> &'static str {
         args::host_name(self.program.runtime)
     }
@@ -406,6 +407,7 @@ impl ContainerRuntime for CliRuntime {
         })
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     fn default_network(&self) -> Result<NetworkFacts, RuntimeError> {
         self.network_facts(args::default_network(self.program.runtime))
     }

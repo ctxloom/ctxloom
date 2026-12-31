@@ -172,11 +172,14 @@ fn real_runtime_image_is_built_and_the_wall_holds_on_each_runtime_that_is_there(
         // The attack suite: the wall tried from inside a box, with the wall and without it, by the library and no command.
         let report = place
             .containers()
-            .check(Some(if runtime == "podman" {
-                container_ports::Runtime::Podman
-            } else {
-                container_ports::Runtime::Docker
-            }))
+            .check(
+                Some(if runtime == "podman" {
+                    container_ports::Runtime::Podman
+                } else {
+                    container_ports::Runtime::Docker
+                }),
+                &container_host::HostBeacons,
+            )
             .expect("a report");
         let verdict = &report.runtimes[0].tried;
         println!("{runtime}: {verdict:?}");
@@ -239,7 +242,9 @@ fn real_runtime_what_an_owner_that_is_gone_left_is_cleared_by_the_next_command_a
             .expect("the runtime")
             .status
             .success());
-        let report = containers.check(Some(kind)).expect("a report");
+        let report = containers
+            .check(Some(kind), &container_host::HostBeacons)
+            .expect("a report");
         let still = Command::new(runtime)
             .args([
                 "network",

@@ -258,7 +258,9 @@ fn a_wall_that_holds_is_refused_nothing_that_it_must_stop_and_the_way_out_is_not
 
     let place = Place::new("container-check-holds");
     place.podman(Reaches::OnlyWithoutTheWall);
-    let report = containers(&place).check(None).expect("a report");
+    let report = containers(&place)
+        .check(None, &container_host::HostBeacons)
+        .expect("a report");
     // Only the stand-in's podman is tried: a docker that the machine has is not a box of this test's.
     let checked = podman_of(&report);
     assert!(
@@ -281,7 +283,9 @@ fn a_wall_with_a_hole_is_judged_by_what_was_reached() {
 
     let place = Place::new("container-check-hole");
     place.podman(Reaches::Everything);
-    let report = containers(&place).check(None).expect("a report");
+    let report = containers(&place)
+        .check(None, &container_host::HostBeacons)
+        .expect("a report");
     assert!(!report.holds());
     assert!(
         matches!(&podman_of(&report).tried, Tried::Verdict { verdict: Verdict::DoesNotHold { reached }, .. } if !reached.is_empty()),
@@ -296,7 +300,9 @@ fn a_check_that_reaches_nothing_without_the_wall_proves_nothing() {
 
     let place = Place::new("container-check-nothing");
     place.podman(Reaches::Nothing);
-    let report = containers(&place).check(None).expect("a report");
+    let report = containers(&place)
+        .check(None, &container_host::HostBeacons)
+        .expect("a report");
     assert!(!report.holds());
     assert!(
         matches!(
@@ -315,7 +321,7 @@ fn a_check_that_reaches_nothing_without_the_wall_proves_nothing() {
 fn what_a_check_makes_is_gone_when_it_ends() {
     let place = Place::new("container-check-clean");
     place.podman(Reaches::OnlyWithoutTheWall);
-    let _ = containers(&place).check(None);
+    let _ = containers(&place).check(None, &container_host::HostBeacons);
     let log = place.logged();
     let made = log
         .iter()

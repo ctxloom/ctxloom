@@ -24,8 +24,7 @@ mod way_out;
 use std::sync::Arc;
 
 use container_ports::{
-    Beacons, ContainerRuntime, MachineAddresses, Owners, ProjectFiles, Runtime, RuntimeFacts,
-    Runtimes,
+    ContainerRuntime, MachineAddresses, Owners, ProjectFiles, Runtime, RuntimeFacts, Runtimes,
 };
 use container_rules::choose;
 
@@ -35,9 +34,10 @@ pub use check::{CheckReport, RuntimeCheck, Tried, WayTried};
 pub use container_rules::wall::{Attempt, Verdict};
 pub use error::{boxed, diagnostic_samples, AppError, Failure, EN_US};
 pub use ready::{Needs, Readiness};
+#[cfg(any(test, feature = "test-support"))]
+pub use way_out::WeakenedWay;
 pub use way_out::{
-    proxy_image, BuiltProxy, Way, WayFailure, WayPorts, WaySettings, WaySpec, WeakenedWay,
-    PROXY_PORT,
+    proxy_image, BuiltProxy, Way, WayFailure, WayPorts, WaySettings, WaySpec, PROXY_PORT,
 };
 
 /// The commands, over the ports that they need.
@@ -46,7 +46,6 @@ pub struct Containers {
     pub owners: Arc<dyn Owners>,
     pub project: Arc<dyn ProjectFiles>,
     pub addresses: Arc<dyn MachineAddresses>,
-    pub beacons: Arc<dyn Beacons>,
     /// What the way out is made with.
     pub way: WayPorts,
 }

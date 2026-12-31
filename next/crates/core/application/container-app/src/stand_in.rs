@@ -6,7 +6,7 @@ use std::sync::Arc;
 use container_ports::fakes::{FakeRecords, FakeReleases, FakeRunFiles};
 use container_ports::{
     ArchiveMember, Connection, Limits, Outcome, PlanFile, Proxies, ProxyAdapter, ProxyError,
-    ProxyNeeds, ProxyPlan, ReleasePin, Weakening,
+    ProxyNeeds, ProxyPlan, ReleasePin,
 };
 
 use crate::{WayPorts, WaySettings};
@@ -49,7 +49,7 @@ impl ProxyAdapter for StandIn {
     fn plan(
         &self,
         needs: &ProxyNeeds,
-        weakened: Option<Weakening>,
+        weakened: container_ports::Control,
     ) -> Result<ProxyPlan, ProxyError> {
         if let Some(entry) = needs.own.keys().next() {
             return Err(ProxyError::EntryNotUnderstood {
@@ -84,7 +84,7 @@ impl ProxyAdapter for StandIn {
     fn verify(
         &self,
         needs: &ProxyNeeds,
-        weakened: Option<Weakening>,
+        weakened: container_ports::Control,
         read_back: &[PlanFile],
     ) -> Result<(), ProxyError> {
         let meant = self.plan(needs, weakened)?.files;

@@ -3,6 +3,7 @@
 
 mod addresses;
 mod args;
+#[cfg(any(test, feature = "test-support"))]
 mod beacon;
 mod exec;
 mod owners;
@@ -23,6 +24,7 @@ use file_system::{Fs, Kind};
 use process_env::EnvSnapshot;
 
 pub use addresses::HostAddresses;
+#[cfg(any(test, feature = "test-support"))]
 pub use beacon::HostBeacons;
 use exec::Program;
 pub use exec::KEPT as RUNTIME_ENVIRONMENT;

@@ -19,6 +19,10 @@ serde_json.workspace = true
 sha2.workspace = true
 uuid.workspace = true
 
+[features]
+# The attack suite's own service and controls; not in the program that people use.
+test-support = ["container-ports/test-support"]
+
 [dev-dependencies]
 container-ports = { workspace = true, features = ["test-support"] }
 fixture-program.workspace = true

@@ -119,7 +119,6 @@ impl Machine {
             owners: owners.clone(),
             project: Arc::new(project),
             addresses: Arc::new(HostAddresses::new(Arc::clone(&fs))),
-            beacons: Arc::new(HostBeacons),
             way,
         };
         let rt = runtimes.open(runtime);
@@ -417,7 +416,10 @@ fn attacks(m: &mut Machine) {
 
     // 1. The machine, by every name: asked of the proxy with the wall and with the private ranges allowed (the check's own attempts,
     // judged by what a service of its own on the machine hears).
-    let report = m.containers.check(Some(runtime)).expect("the check");
+    let report = m
+        .containers
+        .check(Some(runtime), &container_host::HostBeacons)
+        .expect("the check");
     let way = report.runtimes[0].way.as_ref().expect("the way was tried");
     let WayTried::Verdict { verdict, names, .. } = way else {
         panic!("{runtime:?}: {way:?}")

@@ -5,9 +5,10 @@
 //! `[inferred]` The two files are written as JSON, which is YAML (the program's readers take it), so that what was written can be read
 //! back and compared exactly with what was meant, with no YAML reader of ours.
 
+use container_ports::Control;
 use container_ports::{
     ArchiveMember, Connection, Limits, Outcome, PlanFile, ProxyAdapter, ProxyError, ProxyNeeds,
-    ProxyPlan, ReleasePin, Sites, Weakening,
+    ProxyPlan, ReleasePin, Sites,
 };
 use std::collections::HashMap;
 
@@ -19,16 +20,18 @@ const NAME: &str = "smokescreen";
 const VERSION: &str = "1.0.1";
 /// Where the box sees its two files.
 const INSIDE: &str = "/etc/smokescreen";
-/// The program's own option for a control run, where the private ranges are allowed. Never in a plan that is not that.
+/// The program's own option for a control run, where the private ranges are allowed. Never in a plan that is not that, and not in the
+/// program that people use.
+#[cfg(feature = "test-support")]
 const ALLOW_PRIVATE: &str = "--unsafe-allow-private-ranges";
 
 /// How many tunnels may be open at once: 256, and in the attack suite's control none that a run could reach.
-fn tunnel_limit(weakened: Option<Weakening>) -> u32 {
+fn tunnel_limit(control: Control) -> u32 {
     #[cfg(feature = "test-support")]
-    if weakened == Some(Weakening::NoTunnelLimit) {
+    if control == Some(container_ports::Weakening::NoTunnelLimit) {
         return 100_000;
     }
-    let _ = weakened;
+    let _ = control;
     256
 }
 
@@ -37,7 +40,7 @@ pub struct Smokescreen;
 
 impl Smokescreen {
     /// The two documents of a run, as the adapter means them.
-    fn documents(needs: &ProxyNeeds, weakened: Option<Weakening>) -> [(&'static str, Value); 2] {
+    fn documents(needs: &ProxyNeeds, weakened: Control) -> [(&'static str, Value); 2] {
         let config = json!({
             "ip": needs.listen.to_string(),
             "port": needs.port,
@@ -95,11 +98,7 @@ impl ProxyAdapter for Smokescreen {
             .to_owned()
     }
 
-    fn plan(
-        &self,
-        needs: &ProxyNeeds,
-        weakened: Option<Weakening>,
-    ) -> Result<ProxyPlan, ProxyError> {
+    fn plan(&self, needs: &ProxyNeeds, weakened: Control) -> Result<ProxyPlan, ProxyError> {
         if let Some(entry) = needs.own.keys().next() {
             return Err(ProxyError::EntryNotUnderstood {
                 proxy: NAME.to_owned(),
@@ -114,7 +113,8 @@ impl ProxyAdapter for Smokescreen {
             })
             .collect();
         let mut command = vec!["--config-file".to_owned(), format!("{INSIDE}/config.yaml")];
-        if weakened == Some(Weakening::PrivateRangesAllowed) {
+        #[cfg(feature = "test-support")]
+        if weakened == Some(container_ports::Weakening::PrivateRangesAllowed) {
             command.push(ALLOW_PRIVATE.to_owned());
         }
         Ok(ProxyPlan {
@@ -135,7 +135,7 @@ impl ProxyAdapter for Smokescreen {
     fn verify(
         &self,
         needs: &ProxyNeeds,
-        weakened: Option<Weakening>,
+        weakened: Control,
         read_back: &[PlanFile],
     ) -> Result<(), ProxyError> {
         for (name, meant) in Smokescreen::documents(needs, weakened) {

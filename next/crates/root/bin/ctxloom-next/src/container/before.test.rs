@@ -64,7 +64,6 @@ fn containers(runtimes: FakeRuntimes) -> Containers {
             trusted: true,
         }),
         addresses: Arc::new(FakeAddresses(vec![])),
-        beacons: Arc::new(FakeBeacons::default()),
         way: WayPorts {
             proxies: Proxies::new(vec![Arc::new(Smokescreen)], "smokescreen"),
             files: Arc::new(FakeRunFiles::default()),

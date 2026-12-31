@@ -31,7 +31,6 @@ fn rig(runtimes: FakeRuntimes) -> Rig {
             trusted: true,
         }),
         addresses: Arc::new(FakeAddresses(vec![])),
-        beacons: Arc::new(FakeBeacons::default()),
         way,
     };
     Rig {

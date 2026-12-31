@@ -55,15 +55,23 @@ pub struct ProxyPlan {
     pub url: String,
 }
 
-/// A part of the wall taken away, for the check's control run and the attack suite: where what the wall stops must succeed.
+/// A part of the wall taken away, for the attack suite's control run: where what the wall stops must succeed. It exists only with the
+/// feature `test-support`: the program that people use has no way to say it.
+#[cfg(feature = "test-support")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Weakening {
     /// The proxy no longer refuses the private ranges.
     PrivateRangesAllowed,
-    /// The proxy no longer limits how many tunnels are open at once. Only the attack suite can say it: it is not in the program.
-    #[cfg(feature = "test-support")]
+    /// The proxy no longer limits how many tunnels are open at once.
     NoTunnelLimit,
 }
+
+/// Which control a plan is made for: none, in the program that people use (a unit value, which carries nothing); in the attack suite
+/// the part of the wall that is taken away, or none.
+#[cfg(feature = "test-support")]
+pub type Control = Option<Weakening>;
+#[cfg(not(feature = "test-support"))]
+pub type Control = ();
 
 /// A member of a release's archive, and the checksum that it must have.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -111,17 +119,13 @@ pub trait ProxyAdapter: Send + Sync {
     /// The instructions of the image that holds the program: it needs nothing but the pinned members.
     fn containerfile(&self) -> String;
     /// Where the program of the image is, for the checksum label.
-    fn plan(
-        &self,
-        needs: &ProxyNeeds,
-        weakened: Option<Weakening>,
-    ) -> Result<ProxyPlan, ProxyError>;
+    fn plan(&self, needs: &ProxyNeeds, control: Control) -> Result<ProxyPlan, ProxyError>;
     /// Whether the files as they were read back are what the plan meant: a word that the proxy does not know may be passed over by it in
     /// silence, and a refusal here stops the start instead.
     fn verify(
         &self,
         needs: &ProxyNeeds,
-        weakened: Option<Weakening>,
+        control: Control,
         read_back: &[PlanFile],
     ) -> Result<(), ProxyError>;
     /// The connections that its log tells of, in ctxloom's words; a line that is not about a connection is left out.

@@ -11,6 +11,7 @@ pub mod fakes;
 mod types;
 mod way_out;
 
+#[cfg(feature = "test-support")]
 use std::collections::BTreeSet;
 use std::net::Ipv4Addr;
 use std::sync::Arc;
@@ -19,16 +20,21 @@ use std::time::Duration;
 pub use container_rules::way_out::{answer, Answer, Cidr, Sites};
 pub use container_rules::{Runtime, RuntimeFacts};
 pub use error::{diagnostic_samples, ProxyError, RuntimeError, EN_US};
+#[cfg(feature = "test-support")]
+pub use types::HoleNetwork;
 pub use types::{
     AgentBox, AgentPipes, BoxNetwork, BoxOutcome, BoxRun, BuildContext, Claim, ClosedNetwork,
-    Connection, Containerfile, DevcontainerFile, HoleNetwork, ImageBuild, ImageFacts, Kind,
-    Labelled, Mount, NetworkFacts, NetworkKind, NetworkMake, Outcome, OutwardNetwork, RunningBox,
-    ServiceBox, ServiceNetwork, LABEL_IMAGE, LABEL_OWNER, LABEL_PROGRAM, LABEL_PROXY,
-    LABEL_PROXY_SHA256, LABEL_VERSION,
+    Connection, Containerfile, DevcontainerFile, ImageBuild, ImageFacts, Kind, Labelled, Mount,
+    NetworkFacts, NetworkKind, NetworkMake, Outcome, OutwardNetwork, RunningBox, ServiceBox,
+    ServiceNetwork, LABEL_IMAGE, LABEL_OWNER, LABEL_PROGRAM, LABEL_PROXY, LABEL_PROXY_SHA256,
+    LABEL_VERSION,
 };
+pub use way_out::Control;
+#[cfg(feature = "test-support")]
+pub use way_out::Weakening;
 pub use way_out::{
     ArchiveMember, Fetched, Limits, Placed, PlanFile, Proxies, ProxyAdapter, ProxyNeeds, ProxyPlan,
-    ReleasePin, Weakening,
+    ReleasePin,
 };
 
 /// The runtimes that are installed on the machine.
@@ -44,7 +50,8 @@ pub trait Runtimes: Send + Sync {
 pub trait ContainerRuntime: Send + Sync {
     fn runtime(&self) -> Runtime;
 
-    /// The name by which a box of this runtime reaches the machine, for the attempt at it.
+    /// The name by which a box of this runtime reaches the machine, for the attempt at it. Only the attack suite asks.
+    #[cfg(feature = "test-support")]
     fn host_name(&self) -> &'static str;
 
     /// Builds an image, telling `log` each line the runtime said; its facts.
@@ -77,7 +84,8 @@ pub trait ContainerRuntime: Send + Sync {
     /// A closed network: one that leads nowhere, without an address of the runtime's own on it.
     fn make_network(&self, make: &NetworkMake) -> Result<NetworkFacts, RuntimeError>;
 
-    /// The network that a box without a network of its own is on: the runtime's default.
+    /// The network that a box without a network of its own is on: the runtime's default. Only the attack suite asks.
+    #[cfg(feature = "test-support")]
     fn default_network(&self) -> Result<NetworkFacts, RuntimeError>;
 
     /// A box that stays: made, joined to each of its networks, and started. It is not removed when it ends: [`ContainerRuntime::remove`]
@@ -167,12 +175,14 @@ pub trait ConnectionRecords: Send + Sync {
     fn keep(&self, run: &str, connections: &[Connection]) -> Result<(), RuntimeError>;
 }
 
-/// A service of the check's own, on every address of the machine, which says what was said to it.
+/// A service of the attack suite's own, on every address of the machine, which says what was said to it.
+#[cfg(feature = "test-support")]
 pub trait Beacons: Send + Sync {
     fn start(&self) -> Result<Box<dyn Beacon>, RuntimeError>;
 }
 
 /// A running service. It is ended when it is dropped.
+#[cfg(feature = "test-support")]
 pub trait Beacon: Send {
     /// The port it listens on.
     fn port(&self) -> u16;

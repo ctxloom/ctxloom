@@ -37,7 +37,6 @@ fn rig(runtimes: FakeRuntimes, devcontainer: Option<&str>, trusted: bool) -> Rig
         owners: owners.clone(),
         project: Arc::new(project),
         addresses: Arc::new(FakeAddresses(vec![])),
-        beacons: Arc::new(FakeBeacons::default()),
         way: crate::stand_in::way().0,
     };
     Rig {

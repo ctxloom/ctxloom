@@ -14,8 +14,7 @@ use container_ports::{
     BoxNetwork, BoxRun, ClosedNetwork, ConnectionRecords, ContainerRuntime, ImageBuild, ImageFacts,
     Kind, Labelled, MachineAddresses, NetworkKind, NetworkMake, OutwardNetwork, PlanFile, Proxies,
     ProxyAdapter, ProxyError, ProxyNeeds, RecordedImages, Releases, RunFiles, RuntimeError,
-    ServiceBox, ServiceNetwork, Sites, Weakening, LABEL_OWNER, LABEL_PROXY, LABEL_PROXY_SHA256,
-    LABEL_VERSION,
+    ServiceBox, ServiceNetwork, Sites, LABEL_OWNER, LABEL_PROXY, LABEL_PROXY_SHA256, LABEL_VERSION,
 };
 use container_rules::way_out::{deny_ranges, pick_subnets, proxy_address, Cidr};
 use container_rules::RulesError;
@@ -88,8 +87,10 @@ pub struct Way {
 
 /// A way out with one part of the wall taken away. Made by the check and the attack suite only. It is never a [`Way`], and nothing
 /// gives one: what a box of the control needs of it is read from it, a part at a time, and what takes a box of an agent takes a [`Way`].
+#[cfg(any(test, feature = "test-support"))]
 pub struct WeakenedWay(Way);
 
+#[cfg(any(test, feature = "test-support"))]
 impl WeakenedWay {
     /// The closed network, where the control's box goes.
     pub fn closed(&self) -> &ClosedNetwork {
@@ -351,35 +352,37 @@ impl crate::Containers {
         owner: &str,
         spec: &WaySpec,
     ) -> Result<Way, WayFailure> {
-        self.open(runtime, owner, spec, None)
+        self.open(runtime, owner, spec, container_ports::Control::default())
     }
 
     /// A way with one part of the wall taken away, for the check's control run. Another type than [`Way`]: what takes a box of an agent
     /// takes a [`Way`], and a way of a real run cannot be made weaker.
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn open_weakened(
         &self,
         runtime: &dyn ContainerRuntime,
         owner: &str,
         spec: &WaySpec,
-        weakened: Weakening,
+        weakened: container_ports::Weakening,
     ) -> Result<WeakenedWay, WayFailure> {
         self.open(runtime, owner, spec, Some(weakened))
             .map(WeakenedWay)
     }
 
     /// As [`Containers::open_weakened`], for the attack suite, which runs the same attacks against a wall with a part taken away.
-    #[cfg(feature = "test-support")]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn open_weakened_for_tests(
         &self,
         runtime: &dyn ContainerRuntime,
         owner: &str,
         spec: &WaySpec,
-        weakened: Weakening,
+        weakened: container_ports::Weakening,
     ) -> Result<WeakenedWay, WayFailure> {
         self.open_weakened(runtime, owner, spec, weakened)
     }
 
     /// Takes a weakened way away, as [`Containers::discard_way`].
+    #[cfg(any(test, feature = "test-support"))]
     pub fn discard_weakened(
         &self,
         runtime: &dyn ContainerRuntime,
@@ -393,7 +396,7 @@ impl crate::Containers {
         runtime: &dyn ContainerRuntime,
         owner: &str,
         spec: &WaySpec,
-        weakened: Option<Weakening>,
+        weakened: container_ports::Control,
     ) -> Result<Way, WayFailure> {
         let settings = &self.way.settings;
         let adapter = self.way.proxies.pick(settings.proxy.as_deref())?;
@@ -517,7 +520,7 @@ impl crate::Containers {
         image: &ImageFacts,
         spec: &WaySpec,
         machine: &[Ipv4Addr],
-        weakened: Option<Weakening>,
+        weakened: container_ports::Control,
     ) -> Result<(), WayFailure> {
         let settings = &self.way.settings;
         let needs = ProxyNeeds {

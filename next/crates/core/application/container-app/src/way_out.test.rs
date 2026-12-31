@@ -40,7 +40,6 @@ fn rig() -> Rig {
             "192.168.0.7".parse().unwrap(),
             "81.2.69.142".parse().unwrap(),
         ])),
-        beacons: Arc::new(FakeBeacons::default()),
         way,
     };
     Rig {
@@ -873,7 +872,7 @@ fn build_check_and_the_build_of_the_proxy_each_keep_the_record_of_a_proxy_that_t
         let rig = rig();
         let runtime = podman(&rig);
         a_proxy_left_behind(&rig, &runtime);
-        rig.containers.check(None).unwrap();
+        rig.containers.check(None, &FakeBeacons::default()).unwrap();
         its_record_was_kept_and_it_is_gone(&rig, &runtime, "check");
     }
     {

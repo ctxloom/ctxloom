@@ -15,6 +15,7 @@ pub fn host_name(runtime: Runtime) -> &'static str {
     }
 }
 
+#[cfg(any(test, feature = "test-support"))]
 /// The default network's name.
 pub fn default_network(runtime: Runtime) -> &'static str {
     match runtime {
@@ -91,8 +92,11 @@ pub fn create_box(runtime: Runtime, run: &BoxRun) -> Vec<String> {
     match &run.network {
         BoxNetwork::Nothing => args.push("--network=none".to_owned()),
         BoxNetwork::Closed(network) => args.push(format!("--network={}", network.name())),
+        #[cfg(any(test, feature = "test-support"))]
         BoxNetwork::Hole(network) => args.push(format!("--network={}", network.name())),
+        #[cfg(any(test, feature = "test-support"))]
         BoxNetwork::Outward(network) => args.push(format!("--network={}", network.name())),
+        #[cfg(any(test, feature = "test-support"))]
         BoxNetwork::Default => {}
     }
     if run.host_name && runtime == Runtime::Docker {

@@ -105,6 +105,7 @@ program-ports = { workspace = true, features = ["test-support"] }
 worker-app.workspace = true
 container-app = { workspace = true, features = ["test-support"] }
 container-ports = { workspace = true, features = ["test-support"] }
+container-host = { workspace = true, features = ["test-support"] }
 proxy-smokescreen = { workspace = true, features = ["test-support"] }
 angzarr-proto-status.workspace = true
 runner-door = { workspace = true, features = ["test-support"] }

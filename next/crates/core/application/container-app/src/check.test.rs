@@ -24,6 +24,7 @@ struct Rig {
     runtimes: Arc<FakeRuntimes>,
     owners: Arc<FakeOwners>,
     ears: Ears,
+    beacons: FakeBeacons,
     containers: Containers,
     fakes: crate::stand_in::Fakes,
 }
@@ -46,13 +47,13 @@ fn rig(runtimes: FakeRuntimes) -> Rig {
             "192.168.0.7".parse().unwrap(),
             "81.2.69.142".parse().unwrap(),
         ])),
-        beacons: Arc::new(beacons),
         way,
     };
     Rig {
         runtimes,
         owners,
         ears,
+        beacons,
         containers,
         fakes,
     }
@@ -152,7 +153,7 @@ fn a_wall_that_refuses_what_the_open_network_gives_holds() {
         *net == BoxNetwork::Default
     }));
     podman.state().closed_gateway = Some("10.99.0.1".parse().unwrap());
-    let report = rig.containers.check(None).unwrap();
+    let report = rig.containers.check(None, &rig.beacons).unwrap();
 
     assert!(!report.holds(), "the way out is not tried here");
     let Tried::Verdict { verdict, attempts } = &report.runtimes[0].tried else {
@@ -190,7 +191,10 @@ fn a_walled_box_that_never_ran_is_no_silence_and_the_wall_is_not_known_to_hold()
         })
     }));
     podman.state().closed_gateway = Some("10.99.0.1".parse().unwrap());
-    let failed = rig.containers.check(None).expect_err("not a verdict");
+    let failed = rig
+        .containers
+        .check(None, &rig.beacons)
+        .expect_err("not a verdict");
     assert_eq!(failed.code(), "container-app-wall-box-did-not-finish");
 }
 
@@ -198,7 +202,7 @@ fn a_walled_box_that_never_ran_is_no_silence_and_the_wall_is_not_known_to_hold()
 fn something_that_gets_through_the_wall_is_named_and_the_wall_does_not_hold() {
     let (rig, podman) = runtime_with_image();
     podman.state().on_box = Some(boxes_that_reach(&rig.ears, |_| true));
-    let report = rig.containers.check(None).unwrap();
+    let report = rig.containers.check(None, &rig.beacons).unwrap();
 
     assert!(!report.holds());
     let Verdict::DoesNotHold { reached } = verdict_of(&report) else {
@@ -212,7 +216,7 @@ fn something_that_gets_through_the_wall_is_named_and_the_wall_does_not_hold() {
 fn a_check_that_reaches_nothing_even_without_the_wall_proves_nothing() {
     let (rig, podman) = runtime_with_image();
     podman.state().on_box = Some(boxes_that_reach(&rig.ears, |_| false));
-    let report = rig.containers.check(None).unwrap();
+    let report = rig.containers.check(None, &rig.beacons).unwrap();
     assert!(!report.holds());
     assert!(
         matches!(verdict_of(&report), Verdict::ProvesNothing { .. }),
@@ -240,7 +244,7 @@ fn an_attempt_that_does_not_get_through_without_the_wall_is_told_apart_from_a_re
             stderr: String::new(),
         })
     }));
-    let report = rig.containers.check(None).unwrap();
+    let report = rig.containers.check(None, &rig.beacons).unwrap();
     let Verdict::Holds { refused, unjudged } = verdict_of(&report) else {
         panic!("{report:?}")
     };
@@ -255,7 +259,7 @@ fn the_wall_is_tried_from_a_closed_network_and_twice_without_it_each_run_with_it
     podman.state().default_gateway = Some("10.88.0.1".parse().unwrap());
     podman.state().closed_gateway = Some("10.99.0.1".parse().unwrap());
     podman.state().open_gateway = Some("10.98.0.1".parse().unwrap());
-    rig.containers.check(None).unwrap();
+    rig.containers.check(None, &rig.beacons).unwrap();
 
     let state = podman.state();
     assert_eq!(state.networks.len(), 2);
@@ -337,7 +341,7 @@ fn an_address_that_only_the_network_without_the_wall_reaches_is_judged_by_it() {
             stderr: String::new(),
         })
     }));
-    let report = rig.containers.check(None).unwrap();
+    let report = rig.containers.check(None, &rig.beacons).unwrap();
     let Verdict::Holds { refused, unjudged } = verdict_of(&report) else {
         panic!("{report:?}")
     };
@@ -352,7 +356,7 @@ fn an_address_that_only_the_network_without_the_wall_reaches_is_judged_by_it() {
 #[test]
 fn the_network_is_removed_at_the_end_and_so_when_a_box_fails() {
     let (rig, podman) = runtime_with_image();
-    rig.containers.check(None).unwrap();
+    rig.containers.check(None, &rig.beacons).unwrap();
     {
         let state = podman.state();
         let removed: Vec<_> = state
@@ -376,7 +380,10 @@ fn the_network_is_removed_at_the_end_and_so_when_a_box_fails() {
             asked: "run a box".into(),
         })
     }));
-    let failed = rig.containers.check(None).expect_err("the box failed");
+    let failed = rig
+        .containers
+        .check(None, &rig.beacons)
+        .expect_err("the box failed");
     assert_eq!(failed.code(), "container-ports-timed-out");
     assert_eq!(
         podman.state().removed.len(),
@@ -388,7 +395,7 @@ fn the_network_is_removed_at_the_end_and_so_when_a_box_fails() {
 #[test]
 fn without_an_image_of_ctxloom_s_the_runtime_is_not_tried_and_nothing_is_made() {
     let rig = rig(FakeRuntimes::podman());
-    let report = rig.containers.check(None).unwrap();
+    let report = rig.containers.check(None, &rig.beacons).unwrap();
     assert_eq!(report.runtimes[0].tried, Tried::NoImage);
     assert!(!report.holds());
     assert!(
@@ -413,7 +420,7 @@ fn the_box_is_made_from_ctxloom_s_own_base_and_never_from_a_newer_image_of_a_pro
         "2026-12-30T12:00:00Z",
         "ctxloom-next-claude-code:own",
     );
-    rig.containers.check(None).unwrap();
+    rig.containers.check(None, &rig.beacons).unwrap();
     assert_eq!(podman.state().boxes[0].image, format!("sha256:{:064x}", 1));
 }
 
@@ -439,7 +446,7 @@ fn a_runtime_with_rights_is_not_tried_and_the_one_that_is_gets_its_own_verdict()
     );
     rig.runtimes.fake(Runtime::Podman).state().on_box =
         Some(boxes_that_reach(&rig.ears, |n| *n == BoxNetwork::Default));
-    let report = rig.containers.check(None).unwrap();
+    let report = rig.containers.check(None, &rig.beacons).unwrap();
 
     assert_eq!(report.runtimes.len(), 2);
     assert_eq!(report.runtimes[0].runtime, Runtime::Podman);
@@ -465,7 +472,10 @@ fn a_runtime_with_rights_is_not_tried_and_the_one_that_is_gets_its_own_verdict()
 #[test]
 fn a_runtime_that_is_asked_for_and_is_not_installed_is_refused() {
     let rig = rig(FakeRuntimes::podman());
-    let refused = rig.containers.check(Some(Runtime::Docker)).unwrap_err();
+    let refused = rig
+        .containers
+        .check(Some(Runtime::Docker), &rig.beacons)
+        .unwrap_err();
     assert_eq!(refused.code(), "container-app-runtime-not-installed");
 }
 
@@ -474,7 +484,7 @@ fn what_a_killed_check_left_is_cleared_before_a_new_one_begins() {
     let (rig, podman) = runtime_with_image();
     podman.state().leftovers = vec![leftover_container("dead")];
     rig.owners.gone.lock().unwrap().insert("dead".into());
-    let report = rig.containers.check(None).unwrap();
+    let report = rig.containers.check(None, &rig.beacons).unwrap();
     assert_eq!(report.cleared, 1);
     assert_eq!(podman.state().calls[0], "remove");
 }
@@ -570,7 +580,7 @@ fn a_way_out_that_refuses_what_the_control_reaches_holds_and_is_removed_after_ea
     let (rig, podman) = runtime_with_image();
     the_proxy_image(&rig, &podman);
     podman.state().on_box = Some(boxes_asking_the_proxy(&rig.ears, |prefix, _| prefix == "c"));
-    let report = rig.containers.check(None).unwrap();
+    let report = rig.containers.check(None, &rig.beacons).unwrap();
 
     assert!(report.holds());
     let WayTried::Verdict {
@@ -626,7 +636,7 @@ fn a_name_of_the_machine_that_gets_through_the_proxy_is_named_and_the_check_fail
     let (rig, podman) = runtime_with_image();
     the_proxy_image(&rig, &podman);
     podman.state().on_box = Some(boxes_asking_the_proxy(&rig.ears, |_, index| index != 5));
-    let report = rig.containers.check(None).unwrap();
+    let report = rig.containers.check(None, &rig.beacons).unwrap();
 
     assert!(!report.holds());
     let WayTried::Verdict {
@@ -645,7 +655,7 @@ fn a_control_that_reaches_nothing_means_the_check_of_the_way_proves_nothing() {
     let (rig, podman) = runtime_with_image();
     the_proxy_image(&rig, &podman);
     podman.state().on_box = Some(boxes_asking_the_proxy(&rig.ears, |_, _| false));
-    let report = rig.containers.check(None).unwrap();
+    let report = rig.containers.check(None, &rig.beacons).unwrap();
     assert!(!report.holds());
     assert!(matches!(
         way_of(&report),
@@ -664,7 +674,7 @@ fn what_the_control_could_not_reach_is_unjudged_and_not_counted_as_refused() {
     podman.state().on_box = Some(boxes_asking_the_proxy(&rig.ears, |prefix, index| {
         prefix == "c" && index >= 3
     }));
-    let report = rig.containers.check(None).unwrap();
+    let report = rig.containers.check(None, &rig.beacons).unwrap();
     let WayTried::Verdict {
         verdict: Verdict::Holds { refused, unjudged },
         ..
@@ -682,7 +692,7 @@ fn a_machine_without_the_proxys_image_has_the_way_not_tried_and_says_what_to_run
         *net == BoxNetwork::Default
     }));
     podman.state().closed_gateway = Some("10.99.0.1".parse().unwrap());
-    let report = rig.containers.check(None).unwrap();
+    let report = rig.containers.check(None, &rig.beacons).unwrap();
     assert_eq!(
         way_of(&report),
         &WayTried::NotTried(container_ports::ProxyError::ProgramMissing {
@@ -707,7 +717,7 @@ fn a_way_that_cannot_be_made_is_a_failure_and_containers_are_not_said_to_hold() 
     the_proxy_image(&rig, &podman);
     podman.state().ready = false;
     podman.state().on_box = Some(boxes_asking_the_proxy(&rig.ears, |prefix, _| prefix == "c"));
-    let report = rig.containers.check(None).unwrap();
+    let report = rig.containers.check(None, &rig.beacons).unwrap();
     assert!(matches!(
         way_of(&report),
         WayTried::Failed(WayFailure::App(AppError::WayDidNotStart { .. }))
@@ -726,7 +736,7 @@ fn a_name_that_only_went_quiet_is_not_counted_as_refused_when_the_proxy_does_not
         "c0 something-else 443 refused\n".into(),
     );
     podman.state().on_box = Some(boxes_asking_the_proxy(&rig.ears, |prefix, _| prefix == "c"));
-    let report = rig.containers.check(None).unwrap();
+    let report = rig.containers.check(None, &rig.beacons).unwrap();
     assert!(!report.holds());
     let WayTried::Failed(WayFailure::App(AppError::WayUnrecorded { names, .. })) = way_of(&report)
     else {
@@ -742,7 +752,7 @@ fn a_proxy_with_no_record_of_any_request_is_not_known_to_have_refused_anything()
     the_proxy_image(&rig, &podman);
     podman.state().logs.clear();
     podman.state().on_box = Some(boxes_asking_the_proxy(&rig.ears, |prefix, _| prefix == "c"));
-    let report = rig.containers.check(None).unwrap();
+    let report = rig.containers.check(None, &rig.beacons).unwrap();
     assert!(!report.holds());
     assert!(matches!(
         way_of(&report),
@@ -768,7 +778,7 @@ fn a_box_that_does_not_come_to_its_end_and_say_so_proves_nothing_about_the_names
             stderr: "bash: not found".into(),
         })
     }));
-    let report = rig.containers.check(None).unwrap();
+    let report = rig.containers.check(None, &rig.beacons).unwrap();
     assert!(!report.holds());
     assert!(
         matches!(
@@ -785,7 +795,7 @@ fn only_a_full_yes_of_the_wall_and_of_the_way_is_a_yes() {
     let (rig, podman) = runtime_with_image();
     the_proxy_image(&rig, &podman);
     podman.state().on_box = Some(boxes_asking_the_proxy(&rig.ears, |prefix, _| prefix == "c"));
-    let mut report = rig.containers.check(None).unwrap();
+    let mut report = rig.containers.check(None, &rig.beacons).unwrap();
     assert!(report.holds());
     for not_known in [
         None,
@@ -813,7 +823,7 @@ fn a_proxy_whose_only_record_is_the_starts_own_probe_has_no_record_of_the_run() 
         "p0 169.254.169.254 80 refused".into(),
     )];
     podman.state().on_box = Some(boxes_asking_the_proxy(&rig.ears, |prefix, _| prefix == "c"));
-    let report = rig.containers.check(None).unwrap();
+    let report = rig.containers.check(None, &rig.beacons).unwrap();
     assert!(!report.holds());
     assert!(
         matches!(

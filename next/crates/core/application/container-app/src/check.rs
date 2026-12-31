@@ -110,7 +110,11 @@ const BOX_START: Duration = Duration::from_secs(60);
 
 impl Containers {
     /// Tries the wall of `asked`, or of each runtime that is installed when none is asked for.
-    pub fn check(&self, asked: Option<Runtime>) -> Result<CheckReport, Failure> {
+    pub fn check(
+        &self,
+        asked: Option<Runtime>,
+        beacons: &dyn container_ports::Beacons,
+    ) -> Result<CheckReport, Failure> {
         let found = self.runtimes.installed();
         let wanted: Vec<RuntimeFacts> = match asked {
             None => found,
@@ -145,12 +149,12 @@ impl Containers {
                     report.cleared += done.removed;
                     report.left_alone.extend(done.left_alone);
                     report.kept_back.extend(done.kept_back);
-                    self.try_wall(&*runtime, &claim.id)?
+                    self.try_wall(&*runtime, &claim.id, beacons)?
                 }
             };
             let way = match (&tried, choose(&[facts])) {
                 (Tried::Verdict { .. }, Ok(runtime)) => {
-                    Some(self.try_way(&*self.runtimes.open(runtime), &claim.id))
+                    Some(self.try_way(&*self.runtimes.open(runtime), &claim.id, beacons))
                 }
                 _ => None,
             };
@@ -164,7 +168,12 @@ impl Containers {
     }
 
     /// The wall of one runtime, tried from a box made from the newest image of ctxloom's.
-    fn try_wall(&self, runtime: &dyn ContainerRuntime, owner: &str) -> Result<Tried, Failure> {
+    fn try_wall(
+        &self,
+        runtime: &dyn ContainerRuntime,
+        owner: &str,
+        beacons: &dyn container_ports::Beacons,
+    ) -> Result<Tried, Failure> {
         let Some(image) = newest_image(runtime, &self.way.base_tag)? else {
             return Ok(Tried::NoImage);
         };
@@ -187,7 +196,7 @@ impl Containers {
             for network in [&walled, &open] {
                 made.push(runtime.make_network(network).map_err(boxed)?);
             }
-            self.attempts_in(runtime, &image, owner, &made)
+            self.attempts_in(runtime, &image, owner, &made, beacons)
         })();
         let mut removed = Ok(());
         for network in &made {
@@ -213,6 +222,7 @@ impl Containers {
         image: &ImageFacts,
         owner: &str,
         networks: &[container_ports::NetworkFacts],
+        beacons: &dyn container_ports::Beacons,
     ) -> Result<Tried, Failure> {
         // Boxes go only on what the runtime made and looked at as what was asked.
         let (Some(walled_net), Some(hole_net)) = (
@@ -224,7 +234,7 @@ impl Containers {
                 what: "the networks of the check were not made as the closed one and the one with the hole".to_owned(),
             }));
         };
-        let beacon = self.beacons.start().map_err(boxed)?;
+        let beacon = beacons.start().map_err(boxed)?;
         let default = runtime.default_network().map_err(boxed)?;
         // The machine's addresses are read once the networks are there: a runtime's bridge is an address of the machine too.
         let machine = self.addresses.ipv4().map_err(boxed)?;
@@ -282,7 +292,12 @@ impl Containers {
 impl Containers {
     /// The way out of one runtime: every name of the machine asked of the proxy from a box on the closed network, with the wall (where the
     /// service must hear none) and with the private ranges allowed (where it must hear them), judged as the wall is.
-    fn try_way(&self, runtime: &dyn ContainerRuntime, owner: &str) -> WayTried {
+    fn try_way(
+        &self,
+        runtime: &dyn ContainerRuntime,
+        owner: &str,
+        beacons: &dyn container_ports::Beacons,
+    ) -> WayTried {
         let adapter = match self.way.proxies.pick(self.way.settings.proxy.as_deref()) {
             Ok(adapter) => adapter,
             Err(e) => return WayTried::NotTried(e),
@@ -292,7 +307,7 @@ impl Containers {
             Err(WayFailure::Proxy(e)) => return WayTried::NotTried(e),
             Err(e) => return WayTried::Failed(e),
         }
-        let tried = self.try_names(runtime, owner);
+        let tried = self.try_names(runtime, owner, beacons);
         match tried {
             Ok((verdict, names)) => WayTried::Verdict {
                 proxy: adapter.name().to_owned(),
@@ -308,6 +323,7 @@ impl Containers {
         &self,
         runtime: &dyn ContainerRuntime,
         owner: &str,
+        beacons: &dyn container_ports::Beacons,
     ) -> Result<(Verdict, usize), WayFailure> {
         let agent = newest_image(runtime, &self.way.base_tag)
             .map_err(|_| AppError::NoImage {
@@ -317,7 +333,7 @@ impl Containers {
                 runtime: runtime.runtime().name().to_owned(),
             })?;
         let adapter = self.way.proxies.pick(self.way.settings.proxy.as_deref())?;
-        let beacon = self.beacons.start()?;
+        let beacon = beacons.start()?;
         let machine = self.machine()?;
         let attempts =
             way_out::proxied_attempts(&way_out::machine_names(&machine, runtime.host_name(), None));

@@ -37,7 +37,6 @@ pub fn containers<'a>(
             trusted: true,
         }),
         addresses: Arc::new(HostAddresses::new(Arc::clone(&fs))),
-        beacons: Arc::new(HostBeacons),
         way: WayPorts {
             proxies: Proxies::new(vec![Arc::new(Smokescreen)], "smokescreen"),
             files: Arc::new(FileRunFiles::new(Arc::clone(&fs), root.join("way"))),

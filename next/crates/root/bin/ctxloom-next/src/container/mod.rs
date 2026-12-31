@@ -12,8 +12,8 @@ use std::sync::Arc;
 use clap::{Args, Subcommand, ValueEnum};
 use container_app::{BuildRequest, Containers, WayPorts, WaySettings};
 use container_host::{
-    FileOwners, FileRecordedImages, FileRecords, FileRunFiles, HostAddresses, HostBeacons,
-    HostReleases, HostRuntimes,
+    FileOwners, FileRecordedImages, FileRecords, FileRunFiles, HostAddresses, HostReleases,
+    HostRuntimes,
 };
 use container_ports::{Proxies, Runtime};
 use file_system::Fs;
@@ -128,7 +128,6 @@ pub(crate) fn containers_of(
         owners: Arc::new(FileOwners::new(Arc::clone(fs), root.join("owners"))),
         project: Arc::new(ProjectHere::new(fs, places, own, folder)),
         addresses: Arc::new(HostAddresses::new(Arc::clone(fs))),
-        beacons: Arc::new(HostBeacons),
         way,
     };
     Ok(containers)

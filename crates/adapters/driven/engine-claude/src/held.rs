@@ -76,6 +76,49 @@ pub fn conversation_holds(
     read(BufReader::new(file), ids, tags, tags_in).unwrap_or_else(|| Looked::lacking(ids.len()))
 }
 
+/// Whether the last turn of the conversation `session` is open: the program was cut in it, and a resumed program that is told to go on
+/// finishes it. The last thing that the conversation itself said (a user's line or the assistant's, the rest being the program's
+/// bookkeeping) decides: an answer that ended the turn, or the person's own stop, make it over; a tool call, a tool's result or a
+/// prompt left without an answer, open. A conversation that is not there, or empty, or whose line is too long, is not open: there is
+/// nothing to go on with, and a program told to go on with nothing waits for a turn that never comes.
+pub fn last_turn_open(fs: &dyn Fs, home: &Path, directory: &str, session: &str) -> bool {
+    let Some(path) = transcript_file(home, directory, session) else {
+        return false;
+    };
+    let Ok(file) = fs.open(&path, Open::Read) else {
+        return false;
+    };
+    let mut open = false;
+    let read = each_line(BufReader::new(file), |_, line| {
+        let message = line.get("message");
+        match line.get("type").and_then(Json::as_str) {
+            Some("user") => open = !stopped_by_her(message),
+            Some("assistant") => {
+                // A tool call, or none said: the turn goes on. Any other reason (the answer, a stop sequence, a limit) ends it.
+                open = matches!(
+                    message.and_then(|m| m.get("stop_reason")),
+                    None | Some(Json::Null)
+                ) || message
+                    .and_then(|m| m.get("stop_reason"))
+                    .and_then(Json::as_str)
+                    == Some("tool_use");
+            }
+            _ => {}
+        }
+    });
+    read.is_some() && open
+}
+
+/// Whether a user's line is the program's note that the person stopped the turn (`[Request interrupted by user...`). `[inferred]`:
+/// measured as the last line of a run that was stopped with Esc; whether claude goes on from it by itself was not.
+fn stopped_by_her(message: Option<&Json>) -> bool {
+    let mut texts = Vec::new();
+    strings_of(message, &mut texts);
+    texts
+        .iter()
+        .any(|text| text.starts_with("[Request interrupted by user"))
+}
+
 /// The system prompt that the conversation `session` carries, as the program wrote it into the conversation's own file: the last
 /// `prompt_snapshot` of the file, its parts joined by a line. None when the file cannot be read or holds none.
 ///
@@ -229,9 +272,45 @@ impl Seen<'_> {
     }
 }
 
-/// The lines of `source` one at a time, none held longer than [`MAX_LINE`]. None: a line was longer, or the file could not be read.
+/// The lines of `source` one at a time, as JSON with their numbers, none held longer than [`MAX_LINE`]; a line that is not JSON (a kill
+/// tore it, or claude wrote something else) is passed over. None: a line was longer, or the file could not be read.
+fn each_line(mut source: impl BufRead, mut each: impl FnMut(u64, &Json)) -> Option<()> {
+    let mut line = Vec::new();
+    let mut number = 0u64;
+    loop {
+        line.clear();
+        let bound = u64::try_from(MAX_LINE)
+            .unwrap_or(u64::MAX)
+            .saturating_add(1);
+        let read = (&mut source)
+            .take(bound)
+            .read_until(b'\n', &mut line)
+            .ok()?;
+        if read == 0 {
+            return Some(());
+        }
+        let ended = line.last() == Some(&b'\n');
+        if !ended && line.len() > MAX_LINE {
+            return None;
+        }
+        if ended {
+            line.pop();
+        }
+        number += 1;
+        if let Some(json) = std::str::from_utf8(&line)
+            .ok()
+            .and_then(|text| Json::parse(text).ok())
+        {
+            each(number, &json);
+        }
+        if !ended {
+            return Some(());
+        }
+    }
+}
+
 fn read(
-    mut source: impl BufRead,
+    source: impl BufRead,
     ids: &[String],
     tags: &[String],
     tags_in: &dyn Fn(&str) -> Vec<String>,
@@ -245,39 +324,8 @@ fn read(
         last_spoken: None,
         last_words: None,
     };
-    let mut line = Vec::new();
-    let mut number = 0u64;
-    loop {
-        line.clear();
-        let bound = u64::try_from(MAX_LINE)
-            .unwrap_or(u64::MAX)
-            .saturating_add(1);
-        let read = (&mut source)
-            .take(bound)
-            .read_until(b'\n', &mut line)
-            .ok()?;
-        if read == 0 {
-            return Some(seen.looked());
-        }
-        let ended = line.last() == Some(&b'\n');
-        if !ended && line.len() > MAX_LINE {
-            return None;
-        }
-        if ended {
-            line.pop();
-        }
-        number += 1;
-        // A line that is not JSON (a kill tore it, or claude wrote something else) is passed over: no more is said of it.
-        if let Some(json) = std::str::from_utf8(&line)
-            .ok()
-            .and_then(|text| Json::parse(text).ok())
-        {
-            seen.line(number, &json);
-        }
-        if !ended {
-            return Some(seen.looked());
-        }
-    }
+    each_line(source, |number, json| seen.line(number, json))?;
+    Some(seen.looked())
 }
 
 /// Every string in `json`, at any depth.

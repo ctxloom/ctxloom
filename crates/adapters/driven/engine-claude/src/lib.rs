@@ -37,6 +37,7 @@ mod running;
 mod skills;
 mod stream;
 mod terminal;
+mod turn_words;
 
 use surface_ports::{
     Claim, EngineSurfaces, HookCodec, Inputs, Json, JsonOp, Kind, McpServer, Planned, SurfaceError,
@@ -55,8 +56,8 @@ pub use drive::{
     MCP_TOOL_TIMEOUT_MARGIN,
 };
 pub use held::{
-    conversation_holds, go_on_variables, system_prompt_of, transcript_file, MAX_ANSWER, MAX_LINE,
-    RESUME_CUT_TURN, RETRY_WATCHDOG,
+    conversation_holds, go_on_variables, last_turn_open, system_prompt_of, transcript_file,
+    MAX_ANSWER, MAX_LINE, RESUME_CUT_TURN, RETRY_WATCHDOG,
 };
 pub use messaging::{TerminalWake, SOCKET_VARIABLE, TOKEN_VARIABLE};
 pub use program::ClaudeCode;
@@ -68,6 +69,7 @@ pub use relocate::{
 };
 pub use running::{Processes, PROCESS_FILES};
 pub use terminal::{context_lost, hook_answer_with, terminal_observation};
+pub use turn_words::{child_word, terminal_word, TurnWord};
 
 /// The engine's name.
 pub const NAME: &str = "claude-code";

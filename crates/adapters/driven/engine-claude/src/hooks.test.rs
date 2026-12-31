@@ -380,3 +380,23 @@ fn test_several_authored_hooks_for_one_moment_are_all_written_in_order() {
         .len();
     assert_eq!(entries, 3, "one group, three entries: {doc:?}");
 }
+
+/// A terminal's home calls ctxloom for `Interrupt` (Esc ends a turn with no `Stop`, measured 5/5 on 2.1.358); a child's turn is ended by its
+/// `result`, so its home does not.
+#[test]
+fn test_the_interrupt_hook_is_wired_for_a_terminals_home_only() {
+    for interactive in [false, true] {
+        let settings = Json::parse(&home_settings(interactive, "ctxloom")).unwrap();
+        let hooks = settings.get("hooks").expect("hooks");
+        assert!(
+            hooks.get("Interrupt").is_some() == interactive,
+            "interactive {interactive}: {settings:?}"
+        );
+    }
+}
+
+#[test]
+fn test_the_interrupt_is_a_unified_event_of_its_own() {
+    use surface_ports::HookCodec;
+    assert_eq!(crate::Codec.unified_event("Interrupt"), "interrupt");
+}

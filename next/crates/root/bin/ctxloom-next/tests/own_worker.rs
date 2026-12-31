@@ -79,6 +79,15 @@ fn a_terminal_closed_in_a_turn_is_a_stop_and_the_resume_brings_the_conversation_
             .wait_gone(first, next_acceptance::agent_handle::deadline()),
         "the agent of a closed terminal is left running"
     );
+    // The agent is gone before the run's end is on record. Her command ends after it has told the daemon, and a resume that comes
+    // sooner finds the worker in use: the daemon knows of no end yet, and refuses it at once, as it does a worker that runs.
+    assert!(
+        world.d.wait_gone(
+            terminal.child.id(),
+            next_acceptance::agent_handle::deadline()
+        ),
+        "her command of the closed terminal did not end"
+    );
     // Another window: the resume goes on in the same conversation, and the agent waits for a word.
     let second = world
         .d

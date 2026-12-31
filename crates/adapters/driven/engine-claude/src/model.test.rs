@@ -1,5 +1,10 @@
 //! The question to the model: what its program is started with, what it is given, and what is made of what it says.
 
+#![allow(
+    clippy::disallowed_methods,
+    reason = "a test writes a stand-in program to its own directory, reads what it wrote, and the live one runs the real program"
+)]
+
 use std::os::unix::fs::PermissionsExt as _;
 use std::time::Duration;
 
@@ -19,10 +24,6 @@ fn fs() -> Arc<dyn Fs> {
 }
 
 /// A stand-in `claude` in `dir` that writes what it was given next to itself (`args`, `stdin`, `login`, `home`) and says `says`.
-#[allow(
-    clippy::disallowed_methods,
-    reason = "a test writes a program to its own directory"
-)]
 fn stand_in(dir: &TestDir, says: &str) -> String {
     let path = dir.path().join("claude");
     let script = format!(
@@ -33,10 +34,6 @@ fn stand_in(dir: &TestDir, says: &str) -> String {
     path.display().to_string()
 }
 
-#[allow(
-    clippy::disallowed_methods,
-    reason = "a test reads what its stand-in wrote"
-)]
 fn read(dir: &TestDir, name: &str) -> String {
     std::fs::read_to_string(dir.path().join(name)).unwrap_or_default()
 }
@@ -44,6 +41,7 @@ fn read(dir: &TestDir, name: &str) -> String {
 const SAID: &str = r#"{"type":"system","subtype":"init"}
 {"type":"result","subtype":"success","is_error":false,"result":"Checking the tests"}"#;
 
+/// The program is started once without tools and is given the request on its standard input and the login by name.
 #[test]
 fn the_program_is_started_once_without_tools_and_is_given_the_request_on_its_standard_input_and_the_login_by_name(
 ) {
@@ -89,6 +87,7 @@ fn the_program_is_started_once_without_tools_and_is_given_the_request_on_its_sta
     );
 }
 
+/// Without a login nothing is started.
 #[test]
 fn without_a_login_nothing_is_started() {
     let dir = TestDir::new("claude-model-nologin");
@@ -99,11 +98,11 @@ fn without_a_login_nothing_is_started() {
     assert_eq!(read(&dir, "args"), "", "the program never ran");
 }
 
+/// A program that does not answer in time is ended and fails.
 #[test]
 fn a_program_that_does_not_answer_in_time_is_ended_and_fails() {
     let dir = TestDir::new("claude-model-slow");
     let path = dir.path().join("claude");
-    #[allow(clippy::disallowed_methods, reason = "a test writes a program")]
     {
         std::fs::write(&path, "#!/bin/sh\nsleep 30\n").expect("a program");
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("x");
@@ -126,6 +125,7 @@ fn a_program_that_does_not_answer_in_time_is_ended_and_fails() {
     );
 }
 
+/// The answer is the result and nothing else of the stream.
 #[test]
 fn the_answer_is_the_result_and_nothing_else_of_the_stream() {
     assert_eq!(answer_of(SAID), Ok("Checking the tests".to_owned()));
@@ -139,6 +139,7 @@ fn the_answer_is_the_result_and_nothing_else_of_the_stream() {
     ));
 }
 
+/// A usage limit says when it lifts when the program says so.
 #[test]
 fn a_usage_limit_says_when_it_lifts_when_the_program_says_so() {
     let said = r#"{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":1700000000}}
@@ -156,6 +157,7 @@ fn a_usage_limit_says_when_it_lifts_when_the_program_says_so() {
     );
 }
 
+/// A refused login is no login and any other error is a failure that holds no text of the program.
 #[test]
 fn a_refused_login_is_no_login_and_any_other_error_is_a_failure_that_holds_no_text_of_the_program()
 {
@@ -173,10 +175,6 @@ fn a_refused_login_is_no_login_and_any_other_error_is_a_failure_that_holds_no_te
 /// The token is handed on by name and is never printed.
 #[test]
 #[ignore = "live: calls the real program with Haiku"]
-#[allow(
-    clippy::disallowed_methods,
-    reason = "a live test reads a login's name from the environment and runs the real program"
-)]
 fn live_a_title_comes_back_and_a_question_that_asks_for_a_tool_finds_none() {
     let token = std::env::var("CLAUDE_CODE_OAUTH_TOKEN")
         .or_else(|_| std::env::var("CTXLOOM_CHILD_CLAUDE_CODE_OAUTH_TOKEN"))

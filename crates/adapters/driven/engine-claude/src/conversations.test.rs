@@ -52,6 +52,7 @@ fn write(path: &Path, text: &str) {
     std::fs::write(path, text).unwrap();
 }
 
+/// A conversation holds the message whose id the lender makes.
 #[test]
 fn a_conversation_holds_the_message_whose_id_the_lender_makes() {
     let dir = TestDir::new("conversation-plain");
@@ -69,6 +70,7 @@ fn a_conversation_holds_the_message_whose_id_the_lender_makes() {
     assert!(ClaudeConversations::new(fs(), lent()).is_there(&at(&home)));
 }
 
+/// A conversation that the lent check refuses is not read.
 #[test]
 fn a_conversation_that_the_lent_check_refuses_is_not_read() {
     let dir = TestDir::new("conversation-refused");

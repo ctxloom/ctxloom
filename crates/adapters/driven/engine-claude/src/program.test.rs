@@ -1,11 +1,13 @@
 use super::*;
 
+/// The program is named as a role names it.
 #[test]
 fn test_the_program_is_named_as_a_role_names_it() {
     assert_eq!(ClaudeCode.name(), "claude-code");
     assert_eq!(ClaudeCode.command(), "claude");
 }
 
+/// A hook that says nothing of the agent is heard as nothing.
 #[test]
 fn test_a_hook_that_says_nothing_of_the_agent_is_heard_as_nothing() {
     let heard = ClaudeCode.hear("Stop", "not json", &|_| Vec::new());
@@ -13,6 +15,7 @@ fn test_a_hook_that_says_nothing_of_the_agent_is_heard_as_nothing() {
     assert!(!heard.context_lost);
 }
 
+/// The image is the layer of the shared engine and the command that tries the version.
 #[test]
 fn test_the_image_is_the_layer_of_the_shared_engine_and_the_command_that_tries_the_version() {
     let image = ClaudeCode.image();
@@ -21,6 +24,7 @@ fn test_the_image_is_the_layer_of_the_shared_engine_and_the_command_that_tries_t
     assert_eq!(image.version_command, ["claude", "--version"]);
 }
 
+/// The events that mark a compaction and those that take context are claudes own.
 #[test]
 fn test_the_events_that_mark_a_compaction_and_those_that_take_context_are_claudes_own() {
     for (event, compaction, takes_context) in [

@@ -5,6 +5,7 @@
 pub mod components;
 pub mod exceptions;
 pub mod handlers;
+pub mod handles;
 pub mod mark;
 pub mod markdown;
 pub mod messages;

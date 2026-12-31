@@ -1,0 +1,10 @@
+# What a handle is, for the check `handles` (next-gates, src/handles.rs): `type | what outside the program it holds`. A reactor keeps
+# nothing but handles: what ends with the process or lives outside it. A type of our own is listed only if its own fields are handles too.
+# The check is built and proved by its fixtures and is not switched on for the tree: the reactor and the body are made in one go (the
+# design `reactor-without-ledger`, unit 4), and this list then names what they hold.
+Child | a process that this program started
+ChildStdin | the writing end of a process's pipe
+ChildStdout | the reading end of a process's pipe
+ChildStderr | the reading end of a process's error pipe
+UnixStream | a socket
+UnixListener | a socket that waits for connections

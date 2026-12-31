@@ -1,3 +1,7 @@
+#![allow(
+    clippy::disallowed_methods,
+    reason = "a test reads the size of the files of its own home"
+)]
 //! What the one mailbox costs at its heaviest: forty messages of the most that one may hold (512 KiB) wait for a worker that rests, and its
 //! start is passed all of them, in one event of the worker's own stream. The agent is not here: nobody runs what is posted, and the policy
 //! `MessagesToRun` holds what it cannot send.

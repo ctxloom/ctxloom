@@ -1,6 +1,7 @@
 //! The person's calls on the workers of the new core: each is a command of the page's `worker`, from the person, and the answer is the
 //! aggregate's, whole. A call repeated under the same id is the same answer; a refusal has its code and what to do.
 
+use angzarr_embedded::Payload as _;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -373,6 +374,75 @@ async fn a_refusal_is_whole_with_its_code_and_what_to_do() {
         panic!("refused");
     };
     assert_eq!(closed.code, "is-closed", "{closed:?}");
+    core.shutdown(Duration::ZERO).await;
+}
+
+/// WORKER-MAIL-005: a message of more than 512 KiB is refused at once, before anything is recorded, with its size, the limit, and the word
+/// to put the text into a file; one of exactly that size is taken, and how many wait for a worker has no limit.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_of_more_than_the_limit_is_refused_at_once_and_none_waits_for_the_worker() {
+    let dir = TestDir::new("worker-door-too-large");
+    let core = core(&dir, true).await;
+    let keeper = core.worker_keeper();
+    let worker = keeper
+        .call(CallId::from("call-1"), open())
+        .await
+        .expect("opened")
+        .worker;
+    let Err(WorkerFailure::Refused(large)) = keeper
+        .call(
+            CallId::from("call-2"),
+            WorkerCall::Send {
+                worker: worker.clone(),
+                text: "x".repeat(600 * 1024),
+                way: String::new(),
+            },
+        )
+        .await
+    else {
+        panic!("refused");
+    };
+    assert_eq!(large.code, "message-too-large");
+    assert!(
+        large.advice.contains("600 KiB")
+            && large.advice.contains("512 KiB")
+            && large.advice.contains("file"),
+        "{}",
+        large.advice
+    );
+    let owed = |core: &NewCore| {
+        let cover = angzarr_embedded::v1::Cover {
+            aggregate: "worker".to_owned(),
+            root: Some(angzarr_embedded::v1::Uuid::from_bytes(
+                worker_rules::worker_root(&worker),
+            )),
+            edition: None,
+        };
+        let app = core.app();
+        async move {
+            app.events(&cover)
+                .await
+                .unwrap_or_default()
+                .iter()
+                .filter_map(angzarr_embedded::angzarr_router::page_event)
+                .filter_map(|any| worker_v2::domain::WorkerEvent::from_any(any).ok())
+                .filter(|e| matches!(e, worker_v2::domain::WorkerEvent::MessageAccepted(_)))
+                .count()
+        }
+    };
+    let before = owed(&core).await;
+    keeper
+        .call(
+            CallId::from("call-3"),
+            WorkerCall::Send {
+                worker: worker.clone(),
+                text: "x".repeat(512 * 1024),
+                way: String::new(),
+            },
+        )
+        .await
+        .expect("the most that one message may hold is taken");
+    assert_eq!(owed(&core).await, before + 1, "the large one recorded none");
     core.shutdown(Duration::ZERO).await;
 }
 

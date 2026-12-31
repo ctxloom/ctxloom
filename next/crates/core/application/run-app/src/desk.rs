@@ -24,6 +24,9 @@ use crate::facts::{timestamp, Facts};
 /// How long a call to the run's own App is given: the run's store is in this process.
 const WITHIN: Duration = Duration::from_secs(10);
 
+/// How long the record is given to take the end of an ask, once its time is over, before the call is told that nobody answered.
+const DECLINE_TRY: Duration = Duration::from_secs(1);
+
 /// How an ask ended, as the run recorded it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Settled {
@@ -196,8 +199,19 @@ impl Desk {
     }
 
     /// The time is over: the run is told, until the store takes it, and it declines the ask if it is open still; the reactor then tells
-    /// the call that waits. The call is told nothing before the run has it on record.
+    /// the call that waits. The call is told nothing before the run has it on record, unless the record cannot be written within a short
+    /// time: then it is told that nobody answered all the same, and the run is still told until it has it. What the run recorded first (an
+    /// answer) stands in the record; the call has been told what it was told.
     async fn overdue(&self, call: &str) {
-        let _ = self.facts.ask_overdue(call).await;
+        let told = self.facts.ask_overdue(call);
+        tokio::pin!(told);
+        match tokio::time::timeout(DECLINE_TRY, &mut told).await {
+            Ok(Ok(())) => {}
+            Ok(Err(_)) => self.settle(call, AskHow::Declined, ""),
+            Err(_) => {
+                self.settle(call, AskHow::Declined, "");
+                let _ = told.await;
+            }
+        }
     }
 }

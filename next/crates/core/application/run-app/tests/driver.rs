@@ -599,6 +599,31 @@ async fn an_ask_that_nobody_answers_is_declined_when_its_time_is_over_and_the_en
     assert_eq!(rig.body.stops.load(Ordering::SeqCst), 1);
 }
 
+/// The record cannot be written when the time of the ask is over: the call that waits is told that nobody answered all the same, and the
+/// record follows. An ask is declined in time, not when the store is back.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_ask_is_declined_in_time_though_the_record_cannot_be_written() {
+    let rig = rig("driver-ask-unwritable", true).await;
+    rig.begin(1).await;
+    rig.body
+        .wait("the text is given", |b| b.handed.lock().unwrap().len() == 1);
+    let desk = Arc::clone(&rig.driving.desk);
+    let asking = tokio::spawn(async move {
+        desk.ask("call-9", "Bash", b"ls".to_vec(), vec!["allow".to_owned()])
+            .await
+    });
+    rig.until(|events| count(events, "AskRaised") == 1).await;
+    // The run's record is gone: nothing can be written to it now.
+    rig.app.shutdown(Duration::ZERO).await;
+    rig.clock.now.send_modify(|now| *now += ASK_WAIT);
+    let settled = tokio::time::timeout(BACKSTOP, asking)
+        .await
+        .expect("the call is answered, not left waiting for a record that cannot be written")
+        .expect("joined")
+        .expect("settled");
+    assert_eq!(settled.how, AskHow::Declined);
+}
+
 async fn started_and_given(name: &str) -> Rig {
     let rig = rig(name, true).await;
     rig.begin(1).await;

@@ -391,6 +391,28 @@ fn next_run_of(session: &str, events: &[SessionEvent]) -> String {
     format!("{session}.{}", last + 1)
 }
 
+/// Whether the event closes the worker for good, so that a start that was wanted before it has nothing to run for. A session that a
+/// clear ended is not closed: the worker goes on in the next session, where the resume is asked again.
+fn closes(event: &SessionEvent) -> bool {
+    match event {
+        SessionEvent::SessionEnded(ended) => ended.how != session::domain::EndHow::Cleared,
+        SessionEvent::EndAsked(_) => true,
+        _ => false,
+    }
+}
+
+/// The refusal for a start that was wanted or awaited and then closed, when something after it closes the worker.
+fn closed_before_started(worker: &str, after: &[Caused]) -> Option<WorkerFailure> {
+    after.iter().any(|(e, _, _)| closes(e)).then(|| {
+        refusal(
+            "is-closed",
+            "it was closed before it started: open a new worker",
+            worker,
+            vec![],
+        )
+    })
+}
+
 /// The names of what was recorded, each the name of its event.
 fn recorded(events: &[WorkerEvent]) -> Vec<String> {
     events
@@ -1113,18 +1135,8 @@ impl Keeper {
                 detail: given_up.r#where.clone(),
             })));
         }
-        // A session that a clear ended is not closed: the worker goes on in the next session, where the resume is asked again.
-        if after.iter().any(|(e, _, _)| match e {
-            SessionEvent::SessionEnded(ended) => ended.how != session::domain::EndHow::Cleared,
-            SessionEvent::EndAsked(_) => true,
-            _ => false,
-        }) {
-            return Some(refusal(
-                "is-closed",
-                "it was closed before it started: open a new worker",
-                worker,
-                vec![],
-            ));
+        if let Some(closed) = closed_before_started(worker, after) {
+            return Some(closed);
         }
         after
             .iter()
@@ -1199,16 +1211,8 @@ impl Keeper {
     ) -> Option<Result<WorkerDone, WorkerFailure>> {
         // A close that came after the start was wanted ends it, whether or not the start was made by then: her command has nothing to
         // run for.
-        if after
-            .iter()
-            .any(|(e, _, _)| matches!(e, SessionEvent::SessionEnded(_) | SessionEvent::EndAsked(_)))
-        {
-            return Some(Err(refusal(
-                "is-closed",
-                "it was closed before it started: open a new worker",
-                worker,
-                vec![],
-            )));
+        if let Some(closed) = closed_before_started(worker, after) {
+            return Some(Err(closed));
         }
         let made = after.iter().find_map(|(e, _, _)| match e {
             SessionEvent::StartMade(m) if m.launch.run == ours.run => Some(m.clone()),
@@ -1296,6 +1300,7 @@ impl Keeper {
                             | SessionEvent::SessionEnded(_)
                             | SessionEvent::SessionGivenUp(_)
                     ) || matches!(e, SessionEvent::RunEnded(r) if r.store_damaged)
+                        || closes(e)
                 })
             });
         let busy = open_start && DefaultSession::folded(plain.iter().cloned()).in_use();
@@ -2052,6 +2057,25 @@ mod tests {
             told(session::domain::EndHow::Closed).is_some(),
             "a close is for good"
         );
+    }
+
+    #[test]
+    fn a_start_that_a_clear_ended_is_not_answered_as_closed_and_one_that_a_close_ended_is() {
+        use session::domain::{EndHow, SessionEnded};
+        let ended = |how| -> Vec<Caused> {
+            vec![(
+                SessionEvent::SessionEnded(SessionEnded {
+                    how,
+                    session: "w.1".into(),
+                    never_handed: Vec::new(),
+                    run_goes_on: "w.2.1".into(),
+                }),
+                2,
+                None,
+            )]
+        };
+        assert!(closed_before_started("w", &ended(EndHow::Cleared)).is_none());
+        assert!(closed_before_started("w", &ended(EndHow::Closed)).is_some());
     }
 
     #[test]

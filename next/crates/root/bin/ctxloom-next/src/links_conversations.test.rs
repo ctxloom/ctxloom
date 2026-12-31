@@ -11,9 +11,9 @@ use std::sync::Arc;
 
 use file_system::Fs;
 use test_dir::TestDir;
-use worker_ports::{ConversationAt, Conversations, Holding, MessageId, WorkerName};
+use worker_ports::{ConversationAt, Holding, MessageId, WorkerName};
 
-use super::*;
+use crate::programs::{chosen, lent};
 
 const WORKER: &str = "amber-quiet-heron";
 const SESSION: &str = "0e0e0e0e-1111-4222-8333-444444444444";
@@ -40,7 +40,7 @@ fn line() -> String {
 
 /// Where the program keeps the conversation under `home`.
 fn file_of(home: &Path) -> PathBuf {
-    engine_claude::transcript_file(home, FOLDER, SESSION).unwrap()
+    chosen().conversation_file(home, FOLDER, SESSION).unwrap()
 }
 
 fn write(path: &Path, text: &str) {
@@ -49,7 +49,8 @@ fn write(path: &Path, text: &str) {
 }
 
 fn holds(home: &Path) -> Holding {
-    ClaudeConversations::new(fs())
+    chosen()
+        .conversations(fs(), lent())
         .holds(&at(home), &["m1".to_owned()])
         .holding[0]
 }
@@ -61,7 +62,7 @@ fn a_conversation_that_is_a_plain_file_is_read() {
     write(&file_of(&home), &line());
 
     assert_eq!(holds(&home), Holding::Holds);
-    assert!(ClaudeConversations::new(fs()).is_there(&at(&home)));
+    assert!(chosen().conversation_is_there(fs(), lent(), &at(&home)));
 }
 
 #[test]
@@ -74,7 +75,7 @@ fn a_conversation_that_is_a_link_to_another_file_is_not_followed() {
     symlink(&secret, file_of(&home)).unwrap();
 
     assert_eq!(holds(&home), Holding::Lacks, "what the link names was read");
-    assert!(!ClaudeConversations::new(fs()).is_there(&at(&home)));
+    assert!(!chosen().conversation_is_there(fs(), lent(), &at(&home)));
 }
 
 #[test]
@@ -91,5 +92,5 @@ fn a_link_in_a_folder_on_the_way_to_the_conversation_is_not_followed() {
     symlink(&elsewhere, &projects).unwrap();
 
     assert_eq!(holds(&home), Holding::Lacks, "what the link names was read");
-    assert!(!ClaudeConversations::new(fs()).is_there(&at(&home)));
+    assert!(!chosen().conversation_is_there(fs(), lent(), &at(&home)));
 }

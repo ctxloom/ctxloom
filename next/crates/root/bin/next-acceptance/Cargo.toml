@@ -24,8 +24,9 @@ test-dir.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
-# The reading of claude's mode that the program hands to the role's reader, included from the program's own file.
+# The reading of claude's mode that the program hands to the role's reader, from the program's own adapter.
 engine-claude.workspace = true
+program-claude.workspace = true
 
 [lints]
 workspace = true

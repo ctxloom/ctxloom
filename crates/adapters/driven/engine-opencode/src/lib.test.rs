@@ -116,3 +116,17 @@ fn the_environment_a_launcher_sends_for_an_opencode_child_keeps_its_provider_key
         ]
     );
 }
+
+/// The opencode layer pins the glibc tarball by version and checksum and verifies it, with no
+/// musl or baseline build.
+#[test]
+fn the_opencode_layer_pins_the_glibc_tarball_by_checksum() {
+    assert!(CONTAINERFILE.contains("ARG OPENCODE_VERSION=1.19.6\n"));
+    assert!(CONTAINERFILE.contains(
+        "ARG OPENCODE_SHA256=47734e08968b30cc22a0bffb6d9feeed76ad4aa743213a12122040392d09a057\n"
+    ));
+    assert!(CONTAINERFILE.contains("opencode-linux-x64.tar.gz"));
+    assert!(!CONTAINERFILE.contains("musl") && !CONTAINERFILE.contains("baseline"));
+    assert!(CONTAINERFILE.contains("sha256sum -c -"));
+    assert!(CONTAINERFILE.contains("FROM ${BASE_IMAGE}\n"));
+}

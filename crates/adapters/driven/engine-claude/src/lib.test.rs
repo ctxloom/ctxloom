@@ -379,3 +379,16 @@ fn test_claudes_spelling_has_a_default_only_where_it_can_say_one() {
 fn native_variable_in(text: &str) -> String {
     engine_ports::native_references(text, super::OPENER, &native_variable)
 }
+
+/// The claude layer pins the native binary by version and checksum, verifies it, and stops
+/// self-updates.
+#[test]
+fn the_claude_layer_pins_the_native_binary_by_checksum_and_stops_updates() {
+    assert!(CONTAINERFILE.contains("ARG CLAUDE_VERSION=2.1.334\n"));
+    assert!(CONTAINERFILE.contains(
+        "ARG CLAUDE_SHA256=38f89b5acce0c658cd0145adb53b27bcd26fa046f068d858f2df98c9f0467b05\n"
+    ));
+    assert!(CONTAINERFILE.contains("sha256sum -c -"));
+    assert!(CONTAINERFILE.contains("ENV DISABLE_UPDATES=1\n"));
+    assert!(CONTAINERFILE.contains("FROM ${BASE_IMAGE}\n"));
+}

@@ -1136,6 +1136,9 @@ dependencies = [
  "next-acceptance",
  "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
  "process-env",
+ "program-claude",
+ "program-opencode",
+ "program-ports",
  "prost",
  "proxy-smokescreen",
  "run",
@@ -2937,6 +2940,7 @@ dependencies = [
  "futures",
  "libc",
  "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
+ "program-claude",
  "runner-wire",
  "serde_json",
  "test-dir",
@@ -3416,6 +3420,40 @@ dependencies = [
  "indexmap",
  "nix",
  "windows",
+]
+
+[[package]]
+name = "program-claude"
+version = "0.1.0"
+dependencies = [
+ "engine-claude",
+ "engine-ports",
+ "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
+ "libc",
+ "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
+ "process-env",
+ "program-ports",
+ "serde_json",
+ "test-dir",
+ "worker-ports",
+]
+
+[[package]]
+name = "program-opencode"
+version = "0.1.0"
+dependencies = [
+ "program-ports",
+]
+
+[[package]]
+name = "program-ports"
+version = "0.1.0"
+dependencies = [
+ "agent-feed-port",
+ "engine-ports",
+ "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
+ "process-env",
+ "worker-ports",
 ]
 
 [[package]]
@@ -5820,6 +5858,7 @@ dependencies = [
  "libc",
  "next-acceptance",
  "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
+ "program-ports",
  "serde_json",
  "test-dir",
  "tokio",

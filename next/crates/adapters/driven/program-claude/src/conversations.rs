@@ -5,16 +5,18 @@ use std::sync::Arc;
 
 use engine_claude::{conversation_holds, go_on_variables, Holds};
 use file_system::Fs;
+use program_ports::Lent;
 use worker_ports::{ConversationAt, Conversations, Holding, LaunchVariables, Looked, MessageId};
 
 /// Claude's conversations, read through the host's file system.
 pub struct ClaudeConversations {
     fs: Arc<dyn Fs>,
+    lent: Lent,
 }
 
 impl ClaudeConversations {
-    pub fn new(fs: Arc<dyn Fs>) -> ClaudeConversations {
-        ClaudeConversations { fs }
+    pub fn new(fs: Arc<dyn Fs>, lent: Lent) -> ClaudeConversations {
+        ClaudeConversations { fs, lent }
     }
 }
 
@@ -24,7 +26,7 @@ impl Conversations for ClaudeConversations {
     fn holds(&self, at: &ConversationAt, keys: &[String]) -> Looked {
         let ids: Vec<String> = keys
             .iter()
-            .map(|key| worker_runner::program_id(&at.worker, &MessageId::from(key.as_str())))
+            .map(|key| (self.lent.program_id)(&at.worker, &MessageId::from(key.as_str())))
             .collect();
         let directory = at.directory.display().to_string();
         if !self.clear(at, &directory) {
@@ -37,7 +39,7 @@ impl Conversations for ClaudeConversations {
             at.conversation.as_str(),
             &ids,
             keys,
-            &runner_app::ids_in,
+            &self.lent.ids_in,
         );
         Looked {
             holding: looked
@@ -78,7 +80,7 @@ impl ClaudeConversations {
     /// said on the runner's log). A conversation whose file cannot be named is nothing to refuse.
     fn clear(&self, at: &ConversationAt, directory: &str) -> bool {
         engine_claude::transcript_file(&at.home, directory, at.conversation.as_str())
-            .is_none_or(|path| super::links::clear_or_say(&*self.fs, &at.home, &path))
+            .is_none_or(|path| (self.lent.clear)(&*self.fs, &at.home, &path))
     }
 
     /// Whether the conversation `at` names is there to be resumed: a program that went before anything was written to it (no login, a
@@ -100,28 +102,6 @@ impl ClaudeConversations {
             .rev()
             .find(|line| !line.trim().is_empty())
             .is_none_or(|last| serde_json::from_str::<serde_json::Value>(last).is_ok())
-    }
-}
-
-/// The folder of a run, as the program names its conversations by it: the working directory without a trailing separator. A folder
-/// that ends in one (the daemon's tree path does) is named by the program as the one without, and its conversation is not found.
-pub fn program_folder(folder: &str) -> std::path::PathBuf {
-    std::path::Path::new(folder).components().collect()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_folder_with_a_trailing_separator_is_the_folder_the_program_names() {
-        assert_eq!(
-            program_folder("/data/trees/brisk-copper-moth/")
-                .display()
-                .to_string(),
-            "/data/trees/brisk-copper-moth"
-        );
-        assert_eq!(program_folder("/work").display().to_string(), "/work");
     }
 }
 

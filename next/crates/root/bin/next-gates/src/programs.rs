@@ -77,7 +77,7 @@ fn manifest_of(text: &str) -> String {
     kept
 }
 
-/// The findings, by key (`<file>:<line>`) with the word that stands there. `files` are the `.rs` files and the `Cargo.toml` of
+/// The findings, by key (`<file>: <the line, trimmed>`: a line that moves is the same finding) with the word that stands there. `files` are the `.rs` files and the `Cargo.toml` of
 /// `next/crates`, by path from the repository's root.
 pub fn findings(files: &[Source]) -> BTreeMap<String, String> {
     let mut found = BTreeMap::new();
@@ -87,12 +87,12 @@ pub fn findings(files: &[Source]) -> BTreeMap<String, String> {
         } else {
             manifest_of(&file.text)
         };
-        for (number, line) in code.lines().enumerate() {
+        for line in code.lines() {
             let lower = line.to_ascii_lowercase();
             if let Some(word) = WORDS.iter().find(|word| lower.contains(*word)) {
                 found.insert(
-                    format!("{}:{}", file.path, number + 1),
-                    format!("names a program (`{word}`): {}", line.trim()),
+                    format!("{}: {}", file.path, line.trim()),
+                    format!("names a program (`{word}`)"),
                 );
             }
         }

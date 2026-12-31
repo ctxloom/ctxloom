@@ -85,8 +85,10 @@ container-application.workspace = true
 container-host.workspace = true
 container-ports.workspace = true
 container-rules.workspace = true
-engine-claude.workspace = true
 engine-ports.workspace = true
+program-claude.workspace = true
+program-opencode.workspace = true
+program-ports.workspace = true
 scope-systemd.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -98,6 +100,8 @@ prost.workspace = true
 tonic = { workspace = true, features = ["channel", "router", "server"] }
 
 [dev-dependencies]
+engine-claude.workspace = true
+program-ports = { workspace = true, features = ["test-support"] }
 worker-app.workspace = true
 container-app = { workspace = true, features = ["test-support"] }
 proxy-smokescreen = { workspace = true, features = ["test-support"] }

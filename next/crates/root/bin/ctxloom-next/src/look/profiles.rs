@@ -264,7 +264,7 @@ pub fn programs(ctx: &Ctx<'_>, command: ProgramCommand) -> Result<Looked, Failur
     let found = ctx.env.var("PATH").is_some_and(|path| {
         std::env::split_paths(path)
             .filter(|dir| !dir.as_os_str().is_empty())
-            .map(|dir| dir.join(crate::library::PROGRAM))
+            .map(|dir| dir.join(crate::library::program()))
             .any(|candidate| {
                 ctx.fs
                     .metadata(&candidate)
@@ -272,10 +272,10 @@ pub fn programs(ctx: &Ctx<'_>, command: ProgramCommand) -> Result<Looked, Failur
             })
     });
     let cells = vec![vec![
-        crate::library::PROGRAM.to_owned(),
+        crate::library::program().to_owned(),
         if found { "found" } else { "not found" }.to_owned(),
     ]];
-    let json = vec![json!({ "name": crate::library::PROGRAM, "found": found })];
+    let json = vec![json!({ "name": crate::library::program(), "found": found })];
     Ok(Looked::said(table_or_json(
         ctx,
         &["NAME", "ON THIS MACHINE"],

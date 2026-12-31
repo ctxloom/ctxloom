@@ -51,6 +51,8 @@ pub use home::{
 
 /// The engine's name.
 pub const NAME: &str = "opencode";
+/// The layer of an image that installs opencode on a base: pinned by the checksum of the file that is fetched.
+pub const CONTAINERFILE: &str = include_str!("../assets/opencode.Containerfile");
 
 pub use terminal::{FeedFailure, TerminalWake, RENDEZVOUS_VARIABLE};
 pub use version::{pinned_version, probe_version, version_notice, VersionSource};

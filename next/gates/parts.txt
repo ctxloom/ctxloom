@@ -59,6 +59,9 @@ crate | door-proto | interfaces
 crate | door-grpc | interfaces
 # agents: the adapters of the agents' programs
 crate | agent-tools | agents
+crate | program-ports | agents
+crate | program-claude | agents
+crate | program-opencode | agents
 # no part
 crate | ctxloom-next | -
 crate | next-acceptance | -

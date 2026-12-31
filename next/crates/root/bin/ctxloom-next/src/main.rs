@@ -1,6 +1,6 @@
 //! The one program: supervisor, daemon, runner, the agent's tools and the person's commands.
 //!
-//! Tonight's commands: `daemon status|stop`, `mcp serve`, `hook claude-code execute <event>`, and the two that the
+//! Tonight's commands: `daemon status|stop`, `mcp serve`, `hook ENGINE execute <event>`, and the two that the
 //! program starts itself, `supervise` and `daemon serve`. The data directory is the setting `--data`, else
 //! `CTXLOOM_DATA_DIR`, else `~/.ctxloom-next` (`worker_host::Places::resolve`).
 
@@ -17,10 +17,11 @@ mod health;
 mod hook_input;
 mod keeper;
 mod library;
+mod links;
 mod look;
 mod messages;
 mod person;
-mod program;
+mod programs;
 mod project;
 mod pulled;
 mod real;
@@ -197,8 +198,11 @@ enum Command {
     },
     /// What the agent's program calls back.
     Hook {
+        /// The program whose hooks these are: any of the root's list of programs.
+        #[arg(value_parser = clap::builder::PossibleValuesParser::new(programs::runnable_names()))]
+        engine: String,
         #[command(subcommand)]
-        engine: HookEngine,
+        command: HookCommand,
     },
 }
 
@@ -260,17 +264,8 @@ enum McpCommand {
 }
 
 #[derive(Subcommand)]
-enum HookEngine {
-    /// Claude Code's hooks.
-    ClaudeCode {
-        #[command(subcommand)]
-        command: ClaudeHook,
-    },
-}
-
-#[derive(Subcommand)]
-enum ClaudeHook {
-    /// Passes Claude's JSON for the event to the runner and prints its answer.
+enum HookCommand {
+    /// Passes the program's JSON for the event to the runner and prints its answer.
     Execute { event: String },
 }
 
@@ -809,10 +804,8 @@ fn run() -> Result<ExitCode, Failure> {
             return Ok(ExitCode::SUCCESS);
         }
         Command::Hook {
-            engine:
-                HookEngine::ClaudeCode {
-                    command: ClaudeHook::Execute { event },
-                },
+            command: HookCommand::Execute { event },
+            ..
         } => {
             let code = agent::hook(&env, fs.as_ref(), event);
             return Ok(ExitCode::from(u8::try_from(code).unwrap_or(1)));

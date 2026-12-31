@@ -154,9 +154,9 @@ impl<'a> Roles<'a> {
             seen.prompts_off = admitted.prompts_off;
         } else if let Some(row) = self.row_of(name) {
             // A role that no start can admit says what its own entry says: the program its engine stands for, and where it is to run.
-            seen.program = match row.engine.as_str() {
-                crate::library::ENGINE => crate::library::PROGRAM.to_owned(),
-                other => other.to_owned(),
+            seen.program = match crate::programs::named(&row.engine) {
+                Some(program) => program.command().to_owned(),
+                None => row.engine.clone(),
             };
             seen.place = place_word(&match row.runtime.starts_with("container") {
                 true => Place::Container,

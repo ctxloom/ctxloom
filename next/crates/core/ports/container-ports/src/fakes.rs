@@ -35,7 +35,7 @@ pub struct FakeState {
     pub calls: Vec<String>,
     /// The words of a refusal of a build, when it is to be refused.
     pub refuse_build: Option<String>,
-    /// How a box answers; by default it ends well and says `claude 1.2.3`.
+    /// How a box answers; by default it ends well and says `program 1.2.3`.
     pub on_box: Option<OnBox>,
     /// The runtime's own address in the closed network it makes, and in its default network.
     pub closed_gateway: Option<Ipv4Addr>,
@@ -171,7 +171,7 @@ impl ContainerRuntime for FakeRuntime {
             None => Ok(BoxOutcome {
                 exit: Some(0),
                 // The version of a program, and the "done" that a box of the check ends with.
-                stdout: "claude 1.2.3\ndone\n".into(),
+                stdout: "program 1.2.3\ndone\n".into(),
                 stderr: String::new(),
             }),
         }

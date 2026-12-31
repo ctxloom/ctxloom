@@ -640,7 +640,10 @@ impl ConfigFiles for WithoutProject {
             let name = serde_json::to_string(role).unwrap_or_default();
             layers.push(LayerText {
                 path: "(a role of the project, without what the project says of it)".to_owned(),
-                text: format!("schema_version: 10\nagents:\n  {name}:\n    engine: claude-code\n"),
+                text: format!(
+                    "schema_version: 10\nagents:\n  {name}:\n    engine: {}\n",
+                    crate::library::engine()
+                ),
             });
         }
         Ok(layers)

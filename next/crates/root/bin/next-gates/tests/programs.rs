@@ -27,17 +27,10 @@ fn a_string_or_an_identifier_that_names_a_program_outside_its_adapter_is_a_findi
         CORE,
         "fn a() -> &'static str { \"claude-code\" }\nconst CLAUDE_MODEL: u8 = 1;\nuse engine_claude::X;\nlet d = \".claude/commands\";\nfn o() { opencode(); }\nlet k = \"anthropic/alwaysLoad\";\n",
     )]);
-    let lines: Vec<_> = found.keys().map(String::as_str).collect();
+    assert_eq!(found.len(), 6, "{found:#?}");
     assert_eq!(
-        lines,
-        [
-            format!("{CORE}:1"),
-            format!("{CORE}:2"),
-            format!("{CORE}:3"),
-            format!("{CORE}:4"),
-            format!("{CORE}:5"),
-            format!("{CORE}:6"),
-        ]
+        found.get(&format!("{CORE}: const CLAUDE_MODEL: u8 = 1;")),
+        Some(&"names a program (`claude`)".to_owned())
     );
 }
 
@@ -82,7 +75,7 @@ fn a_manifest_that_depends_on_a_program_is_a_finding() {
     )]);
     assert_eq!(
         found.keys().collect::<Vec<_>>(),
-        ["next/crates/core/domain/x/Cargo.toml:2"]
+        ["next/crates/core/domain/x/Cargo.toml: engine-claude.workspace = true"]
     );
 }
 
@@ -109,5 +102,21 @@ fn a_test_function_in_the_middle_of_a_file_does_not_hide_the_code_after_it() {
         CORE,
         "fn a() {}\n#[cfg(test)]\nfn only_a_test() -> &'static str {\n    \"claude\"\n}\nfn b() -> &'static str { \"opencode\" }\n",
     )]);
-    assert_eq!(found.keys().collect::<Vec<_>>(), [&format!("{CORE}:6")]);
+    assert_eq!(
+        found.keys().collect::<Vec<_>>(),
+        [&format!(
+            "{CORE}: fn b() -> &'static str {{ \"opencode\" }}"
+        )]
+    );
+}
+
+#[test]
+fn the_one_list_is_there() {
+    let fs = tree::fs().expect("fs");
+    for file in THE_ONE_LIST {
+        assert!(
+            fs.read_to_string(&tree::root().join(file)).is_ok(),
+            "{file} is the root's one list of adapters, or its manifest, and is not there"
+        );
+    }
 }

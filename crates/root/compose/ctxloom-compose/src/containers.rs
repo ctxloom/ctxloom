@@ -150,8 +150,8 @@ pub fn host_images(fs: &Arc<dyn file_system::Fs>, env: &Arc<EnvSnapshot>) -> Hos
         ImageLayers::new(
             container_application::BASE,
             [
-                ("claude-code", container_application::CLAUDE_CODE_LAYER),
-                ("opencode", container_application::OPENCODE_LAYER),
+                (engine_claude::NAME, engine_claude::CONTAINERFILE),
+                (engine_opencode::NAME, engine_opencode::CONTAINERFILE),
                 ("mock", ""),
             ],
         ),

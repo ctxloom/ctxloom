@@ -168,7 +168,7 @@ fn the_build_tries_the_programs_version_in_a_closed_box_and_says_it() {
     let rig = rig(FakeRuntimes::podman(), None, true);
     let report = built(&rig, &request()).0.unwrap();
 
-    assert_eq!(report.images[0].version, "claude 1.2.3");
+    assert_eq!(report.images[0].version, "program 1.2.3");
     let boxes = podman(&rig).state().boxes.clone();
     assert_eq!(boxes.len(), 2);
     let probe = &boxes[0];

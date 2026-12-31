@@ -20,7 +20,7 @@ use isolation_axes::Runtime;
 
 use super::{
     diagnostic_samples, ContainerError, Containers, ImageSettings, PruneOutcome, PruneStep, BASE,
-    CLAUDE_CODE_LAYER, DEVCONTAINER_JSON, EN_US, OPENCODE_LAYER, TOOLING_INSTRUCTIONS,
+    DEVCONTAINER_JSON, EN_US, TOOLING_INSTRUCTIONS,
 };
 
 struct Machine {
@@ -845,33 +845,6 @@ fn the_base_is_debian_trixie_pinned_by_index_digest_without_node() {
         !words.contains("node:") && !words.contains("node/npm") && !words.contains("npm install")
     );
     assert!(words.contains("debian-family with apt and glibc"));
-}
-
-/// The claude layer pins the native binary by version and checksum, verifies it, and stops
-/// self-updates.
-#[test]
-fn the_claude_layer_pins_the_native_binary_by_checksum_and_stops_updates() {
-    assert!(CLAUDE_CODE_LAYER.contains("ARG CLAUDE_VERSION=2.1.334\n"));
-    assert!(CLAUDE_CODE_LAYER.contains(
-        "ARG CLAUDE_SHA256=38f89b5acce0c658cd0145adb53b27bcd26fa046f068d858f2df98c9f0467b05\n"
-    ));
-    assert!(CLAUDE_CODE_LAYER.contains("sha256sum -c -"));
-    assert!(CLAUDE_CODE_LAYER.contains("ENV DISABLE_UPDATES=1\n"));
-    assert!(CLAUDE_CODE_LAYER.contains("FROM ${BASE_IMAGE}\n"));
-}
-
-/// The opencode layer pins the glibc tarball by version and checksum and verifies it, with no
-/// musl or baseline build.
-#[test]
-fn the_opencode_layer_pins_the_glibc_tarball_by_checksum() {
-    assert!(OPENCODE_LAYER.contains("ARG OPENCODE_VERSION=1.19.6\n"));
-    assert!(OPENCODE_LAYER.contains(
-        "ARG OPENCODE_SHA256=47734e08968b30cc22a0bffb6d9feeed76ad4aa743213a12122040392d09a057\n"
-    ));
-    assert!(OPENCODE_LAYER.contains("opencode-linux-x64.tar.gz"));
-    assert!(!OPENCODE_LAYER.contains("musl") && !OPENCODE_LAYER.contains("baseline"));
-    assert!(OPENCODE_LAYER.contains("sha256sum -c -"));
-    assert!(OPENCODE_LAYER.contains("FROM ${BASE_IMAGE}\n"));
 }
 
 /// With no backend there is no image to probe with, and the check says so.

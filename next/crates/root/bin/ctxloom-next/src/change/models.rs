@@ -9,26 +9,25 @@ use std::sync::Arc;
 use file_system::Fs;
 use process_env::EnvSnapshot;
 
-/// The engine that Claude Code is called in a role.
-pub const CLAUDE: &str = "claude-code";
-
 /// A model asked once.
 pub trait Models {
     /// `request` put to `model` of `program`; the answer, or why there is none. No secret is in the reason.
     fn ask(&self, program: &str, model: &str, request: &str) -> Result<String, String>;
 }
 
-/// The programs on this machine, asked as each is asked: Claude Code in an empty folder with nothing kept, the login handed on by name.
+/// The programs on this machine, asked as each is asked: the program of the root's list in an empty folder with nothing kept, the login
+/// handed on by name.
 pub struct Programs {
-    claude: Box<dyn worker_ports::Model>,
+    name: &'static str,
+    model: Box<dyn worker_ports::Model>,
 }
 
 impl Programs {
     pub fn new(fs: Arc<dyn Fs>, env: EnvSnapshot) -> Programs {
+        let program = crate::programs::chosen();
         Programs {
-            claude: crate::program::named(CLAUDE)
-                .expect("the program this one has")
-                .model(fs, env),
+            name: program.name(),
+            model: program.model(fs, env),
         }
     }
 }
@@ -36,8 +35,8 @@ impl Programs {
 impl Models for Programs {
     fn ask(&self, program: &str, model: &str, request: &str) -> Result<String, String> {
         match program {
-            CLAUDE => self
-                .claude
+            name if name == self.name => self
+                .model
                 .ask(model, request)
                 .map_err(|e| crate::messages::say(&e)),
             other => Err(format!("a model is not yet asked through {other}")),

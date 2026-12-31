@@ -12,6 +12,7 @@ agent-feed-port.workspace = true
 coded-diagnostic.workspace = true
 engine-ports.workspace = true
 futures.workspace = true
+program-ports.workspace = true
 worker-ports.workspace = true
 worker-rules.workspace = true
 tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }

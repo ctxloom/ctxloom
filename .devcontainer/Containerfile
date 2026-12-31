@@ -2,8 +2,8 @@
 # itself. With isolation.base set to `devcontainer` (or unset while a
 # .devcontainer/ exists), `ctxloom container build <engine>` builds this file
 # and layers the engine onto it: the per-engine layers under
-# crates/core/application/container-application/assets (claude-code.Containerfile,
-# opencode.Containerfile) take it as ARG BASE_IMAGE and add the engine CLI. So
+# crates/adapters/driven/engine-claude/assets (claude-code.Containerfile) and engine-opencode/assets
+# (opencode.Containerfile) take it as ARG BASE_IMAGE and add the engine CLI. So
 # everything an agent needs to build, lint, test and commit ctxloom lives here,
 # and nothing engine-specific does. `ctxloom container scaffold` seeds a
 # .devcontainer/ for a project that has none (from assets/base.Containerfile);

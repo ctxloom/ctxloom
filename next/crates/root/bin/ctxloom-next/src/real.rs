@@ -113,7 +113,7 @@ impl Config for FileConfig {
     }
 
     fn prompts_off(&self, settings: Option<&str>) -> bool {
-        crate::program::chosen().prompts_off(settings)
+        crate::programs::chosen().prompts_off(settings)
     }
 
     fn listing(&self) -> Result<Vec<Setting>, Refusal> {
@@ -254,7 +254,7 @@ pub struct RealRunners {
 
 /// The names of the variables a runner is given besides what finds a program and a home.
 pub fn credential_names() -> &'static [&'static str] {
-    crate::program::chosen().credential_names()
+    crate::programs::chosen().credential_names()
 }
 
 /// What starts `ctxloom-next` as a runner beside the daemon: in a scope of its own where one answers, with the login by the names that
@@ -368,8 +368,8 @@ pub fn outside(
             Arc::clone(fs),
             Arc::clone(&seams.moments),
         ))),
-        running: crate::program::chosen().running(Arc::clone(fs)),
-        model: Arc::from(crate::program::chosen().model(Arc::clone(fs), copy_of(env))),
+        running: crate::programs::chosen().running(Arc::clone(fs)),
+        model: Arc::from(crate::programs::chosen().model(Arc::clone(fs), copy_of(env))),
         records: {
             let places = places.clone();
             Arc::new(run_records::FileRunRecords::new(Box::new(

@@ -48,7 +48,8 @@ use super::store::{self, Parts, Shop};
 use super::surroundings::HostSurroundings;
 use super::upgrade;
 use crate::error::{boxed, Failure, NextError};
-use crate::program::{self, program_folder};
+use crate::links::{self, program_folder};
+use crate::programs;
 use crate::seams::Seams;
 
 /// The code of the error that says a run's record cannot be opened.
@@ -498,7 +499,7 @@ async fn tell_ending(
 
 pub(super) fn leftovers(host: &Host<'_>) -> Leftovers {
     Leftovers::new(
-        program::chosen().running(Arc::clone(&host.fs)),
+        programs::chosen().running(Arc::clone(&host.fs)),
         host.seams.ending(Arc::new(HostEnding::with_moments(
             Arc::clone(&host.fs),
             Arc::clone(&host.seams.moments),
@@ -959,15 +960,15 @@ async fn guidance_of(
     // A conversation that is resumed has the text it began with, whatever the library says now: what is in its own file is what it holds.
     let launched = match (resume.is_empty(), host.places.worker_home(&args.worker)) {
         (true, _) => items.clone(),
-        (false, Ok(home)) => program::chosen()
-            .system_prompt_of(
-                &*host.fs,
-                &home,
-                &program_folder(folder).display().to_string(),
-                &resume,
-            )
-            .map(|prompt| super::guidance::held_in(&prompt, &items))
-            .unwrap_or_default(),
+        (false, Ok(home)) => links::system_prompt_of(
+            programs::chosen(),
+            &*host.fs,
+            &home,
+            &program_folder(folder).display().to_string(),
+            &resume,
+        )
+        .map(|prompt| super::guidance::held_in(&prompt, &items))
+        .unwrap_or_default(),
         (false, Err(_)) => Vec::new(),
     };
     // What hooks gave in the runs before of this conversation, as they recorded it: it is not given again, once for each change.
@@ -1071,7 +1072,7 @@ impl HookSink for BodyHooks {
             // The body tells the record from the thread it is on, which waits: not a thread of the runtime's.
             tokio::task::spawn_blocking(move || {
                 let payload = String::from_utf8_lossy(&payload);
-                let heard = program::chosen().hear(&event, &payload, &runner_app::ids_in);
+                let heard = programs::chosen().hear(&event, &payload, &runner_app::ids_in);
                 // A new conversation begins empty: what the library says now is given into it, if it differs from what the agent has.
                 if event == "PreCompact" || event == "PostCompact" {
                     guidance.compacted.store(true, Ordering::SeqCst);
@@ -1090,7 +1091,7 @@ impl HookSink for BodyHooks {
                         if let Some(held) = held {
                             record(held);
                         }
-                        text.map(|text| program::chosen().hook_answer(&event, &text))
+                        text.map(|text| programs::chosen().hook_answer(&event, &text))
                             .unwrap_or_default()
                     }
                     false => Vec::new(),
@@ -1122,8 +1123,8 @@ async fn body_hooks(
 
 /// The program's adapter, its hooks and its tools calling this very program by its path: the name `ctxloom` is the installed one's, or
 /// none, and the agent finds the program that runs it wherever its PATH goes.
-fn adapter_here(host: &Host<'_>) -> program::Adapter {
-    program::chosen().adapter(
+fn adapter_here(host: &Host<'_>) -> program_ports::Adapter {
+    programs::chosen().adapter(
         std::env::current_exe().ok().as_deref(),
         host.env,
         host.fs.as_ref(),
@@ -1160,7 +1161,7 @@ pub(super) fn make_body(
     let adapter = adapter_here(host);
     let equipment = Equipment {
         program: adapter.program,
-        wake: program::chosen().wake(),
+        wake: programs::chosen().wake(),
         launcher: Arc::new(HostLauncher::default()),
         ending: Arc::new(HostEnding::with_moments(
             Arc::clone(&host.fs),
@@ -1180,8 +1181,8 @@ pub(super) fn make_body(
         moments: Arc::clone(&host.seams.moments),
         runtime: tokio::runtime::Handle::current(),
         env: ChildEnv::new(host.env.vars_utf8().into_iter().collect()),
-        prompts_off: |settings| program::chosen().prompts_off(settings),
-        conversations: program::chosen().conversations(Arc::clone(&host.fs)),
+        prompts_off: |settings| programs::chosen().prompts_off(settings),
+        conversations: programs::chosen().conversations(Arc::clone(&host.fs), programs::lent()),
     };
     Arc::new(if one_off {
         RunnerBody::one_off(equipment)
@@ -1690,7 +1691,7 @@ fn taking(
         directory: program_folder(&loadout.folder),
         conversation: resume.into(),
     };
-    let conversations = program::chosen().conversations(Arc::clone(&host.fs));
+    let conversations = programs::chosen().conversations(Arc::clone(&host.fs), programs::lent());
     let settled = settle(&*conversations, &at, &given_before);
     // A person's worker's program does not go on with a cut turn by itself: she is there, and what its conversation holds is done.
     let cut: Vec<String> = match args.at {
@@ -1732,7 +1733,7 @@ fn conversation_there(host: &Host<'_>, args: &Args, folder: &str, conversation: 
         directory: program_folder(folder),
         conversation: conversation.into(),
     };
-    program::chosen().conversation_is_there(Arc::clone(&host.fs), &at)
+    programs::chosen().conversation_is_there(Arc::clone(&host.fs), programs::lent(), &at)
 }
 
 /// The run is begun by this process: the reactors act only in the run it began, so it says so before the record does.

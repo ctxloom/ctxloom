@@ -1106,8 +1106,8 @@ lane-images:
     set -euo pipefail
     podman pull -q '{{lane_alpine}}' >/dev/null
     podman build -q -t '{{lane_base}}' -f '{{lane_assets}}/base.Containerfile' '{{lane_assets}}' >/dev/null
-    podman build -q -t '{{lane_opencode}}' --build-arg 'BASE_IMAGE={{lane_base}}' -f '{{lane_assets}}/opencode.Containerfile' '{{lane_assets}}' >/dev/null
-    podman build -q -t '{{lane_claude}}' --build-arg 'BASE_IMAGE={{lane_base}}' -f '{{lane_assets}}/claude-code.Containerfile' '{{lane_assets}}' >/dev/null
+    podman build -q -t '{{lane_opencode}}' --build-arg 'BASE_IMAGE={{lane_base}}' -f '{{TOP}}/crates/adapters/driven/engine-opencode/assets/opencode.Containerfile' '{{lane_assets}}' >/dev/null
+    podman build -q -t '{{lane_claude}}' --build-arg 'BASE_IMAGE={{lane_base}}' -f '{{TOP}}/crates/adapters/driven/engine-claude/assets/claude-code.Containerfile' '{{lane_assets}}' >/dev/null
     echo "ok   lane images: {{lane_alpine}} {{lane_opencode}} {{lane_claude}}"
 
 # The container lane (CTXLOOM_LANE=container): the real-podman tests of

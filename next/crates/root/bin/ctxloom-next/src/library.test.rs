@@ -1314,7 +1314,7 @@ fn test_a_role_of_a_program_that_is_not_here_is_refused_by_itself_and_the_others
             }) => {
                 assert_eq!(role, "titler");
                 assert_eq!(key, "agents.titler.engine");
-                assert_eq!(allowed, [super::ENGINE]);
+                assert_eq!(allowed, [super::engine()]);
                 assert_eq!(problem, "library-not-supported");
             }
             Ok(_) => panic!("degraded {degraded}: admitted"),

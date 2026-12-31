@@ -21,8 +21,13 @@ use proxy_smokescreen::Smokescreen;
 use worker_host::Places;
 
 use crate::error::{boxed, Failure, NextError};
-use crate::program::{image_programs, own_base};
+use crate::programs::image_programs;
 use project::ProjectHere;
+
+/// The instructions of the image that ctxloom brings: the base that every program is laid on when the project has no dev container.
+pub(crate) fn own_base() -> &'static str {
+    container_application::BASE
+}
 
 /// The runtimes that can be asked for by name.
 #[derive(Clone, Copy, Debug, ValueEnum)]

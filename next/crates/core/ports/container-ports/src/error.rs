@@ -34,6 +34,9 @@ pub enum RuntimeError {
     /// A directory that a box is to see has a name that a runtime's mount option could misread (a colon, a comma, a line's end), or is not
     /// an absolute path: nothing was made.
     MountNotAllowed { path: String },
+    /// A variable of the box that a file of variables cannot hold (a name with an equals sign or a space in it, a value with a line's end
+    /// in it): the values are given to the runtime on its input, one line each, and nothing was made.
+    VariableNotAllowed { name: String },
 }
 
 impl fmt::Display for RuntimeError {
@@ -54,6 +57,7 @@ impl Diagnostic for RuntimeError {
             RuntimeError::Files { .. } => code!("files"),
             RuntimeError::Machine { .. } => code!("machine"),
             RuntimeError::MountNotAllowed { .. } => code!("mount-not-allowed"),
+            RuntimeError::VariableNotAllowed { .. } => code!("variable-not-allowed"),
         }
     }
 
@@ -92,6 +96,7 @@ impl Diagnostic for RuntimeError {
                 ("ext_err_txt", ext_err_txt.as_str().into()),
             ],
             RuntimeError::MountNotAllowed { path } => vec![("path", path.as_str().into())],
+            RuntimeError::VariableNotAllowed { name } => vec![("name", name.as_str().into())],
         }
     }
 }
@@ -278,6 +283,9 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         }),
         Box::new(RuntimeError::MountNotAllowed {
             path: "/work/a:b,c".into(),
+        }),
+        Box::new(RuntimeError::VariableNotAllowed {
+            name: "TWO_LINES".into(),
         }),
         Box::new(RuntimeError::Machine {
             what: "list the addresses of the machine".into(),

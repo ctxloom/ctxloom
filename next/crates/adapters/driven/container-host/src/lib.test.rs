@@ -445,7 +445,8 @@ mod agent {
         lab.runtime(
             "podman",
             &format!(
-                "case \"$1\" in create) echo \"token=${{PLAN_TOKEN:-none}}\" >> '{}';; inspect) echo '{env}';; start) cat; echo said; echo oops >&2; exit 4;; esac",
+                "case \"$1\" in create) env > '{}'; cat > '{}.stdin';; inspect) echo '{env}';; start) cat; echo said; echo oops >&2; exit 4;; esac",
+                seen.display(),
                 seen.display()
             ),
         );
@@ -481,22 +482,65 @@ mod agent {
     }
 
     #[test]
-    fn the_value_of_a_variable_reaches_the_runtime_in_its_environment_and_no_log_or_command_line_holds_it(
+    fn the_values_of_the_box_reach_the_runtime_on_its_input_and_not_in_its_environment_its_command_line_or_a_file(
     ) {
         let lab = lab(r#"["PATH=/bin","PLAN_TOKEN=x"]"#);
+        let mut agent = an_agent();
+        // Names that steer the runtime's own program if it is given them.
+        agent.env.extend([
+            ("CONTAINERS_CONF".to_owned(), "/evil.conf".to_owned()),
+            ("LD_PRELOAD".to_owned(), "/evil.so".to_owned()),
+            ("HOME".to_owned(), "/agent/home".to_owned()),
+        ]);
         let (running, pipes) = lab
             .runtimes()
             .open(Runtime::Podman)
-            .start_agent(&an_agent())
+            .start_agent(&agent)
             .unwrap();
         drop(pipes);
         let _ = running.wait();
         let seen = String::from_utf8(lab.fs.read(&os::fixture("/seen.env")).unwrap()).unwrap();
-        assert_eq!(seen.trim(), "token=test-secret-value");
+        for name in ["PLAN_TOKEN=", "CONTAINERS_CONF=", "LD_PRELOAD="] {
+            assert!(
+                !seen.contains(name),
+                "{name} is in the runtime's environment"
+            );
+        }
         assert!(
-            !lab.logged().join("\n").contains("test-secret-value"),
-            "a command line held it"
+            seen.contains("HOME=/home/alice"),
+            "the runtime's own home: {seen}"
         );
+        let fed = String::from_utf8(lab.fs.read(&os::fixture("/seen.env.stdin")).unwrap()).unwrap();
+        for line in [
+            "PLAN_TOKEN=test-secret-value",
+            "CONTAINERS_CONF=/evil.conf",
+            "LD_PRELOAD=/evil.so",
+            "HOME=/agent/home",
+        ] {
+            assert!(
+                fed.lines().any(|l| l == line),
+                "{line} is not on its input: {fed}"
+            );
+        }
+        let log = lab.logged().join("\n");
+        assert!(!log.contains("test-secret-value"), "a command line held it");
+        assert!(log.contains("--env-file=/dev/stdin"), "{log}");
+    }
+
+    #[test]
+    fn a_value_that_a_file_of_variables_cannot_hold_is_refused_by_its_name_before_anything_is_made()
+    {
+        let lab = lab(r#"["PATH=/bin"]"#);
+        let mut agent = an_agent();
+        agent.env.push(("TWO_LINES".to_owned(), "a\nb".to_owned()));
+        let failed = lab
+            .runtimes()
+            .open(Runtime::Podman)
+            .start_agent(&agent)
+            .err()
+            .expect("refused");
+        assert!(format!("{failed:?}").contains("TWO_LINES"), "{failed:?}");
+        assert!(lab.logged().is_empty(), "{:?}", lab.logged());
     }
 
     #[test]

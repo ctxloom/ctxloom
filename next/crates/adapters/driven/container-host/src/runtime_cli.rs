@@ -360,12 +360,13 @@ impl ContainerRuntime for CliRuntime {
                 path: agent.work_dir.display().to_string(),
             });
         }
-        // Made with the values in the runtime's own environment, never in its command line.
-        self.program.ok_with(
+        // Made with the values on the runtime's input, never in its command line, its environment or a file.
+        let env_file = args::env_file(&agent.env)?;
+        self.program.ok_fed(
             &args::create_agent(runtime, agent, user_of_the_person()),
             ASK_WITHIN,
             "make a box",
-            &agent.env,
+            &env_file,
         )?;
         let remove = || {
             self.program.ok(

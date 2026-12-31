@@ -4,7 +4,8 @@
 use std::path::Path;
 
 use container_ports::{
-    AgentBox, BoxNetwork, BoxRun, ImageBuild, NetworkKind, NetworkMake, Runtime, ServiceBox,
+    AgentBox, BoxNetwork, BoxRun, ImageBuild, NetworkKind, NetworkMake, Runtime, RuntimeError,
+    ServiceBox,
 };
 
 /// The name by which a box of this runtime reaches the machine.
@@ -144,12 +145,35 @@ pub fn create_agent(runtime: Runtime, agent: &AgentBox, user: (u32, u32)) -> Vec
         ));
     }
     args.push(format!("--workdir={}", agent.work_dir.display()));
-    for (name, _) in &agent.env {
-        args.push(format!("--env={name}"));
+    if !agent.env.is_empty() {
+        // The names and values are on the runtime's input (`env_file`), which no command line, no file and no environment of its own holds.
+        args.push("--env-file=/dev/stdin".to_owned());
     }
     args.push(agent.image.clone());
     args.extend(agent.command.iter().cloned());
     args
+}
+
+/// The environment of an agent's box as the file of variables that `create` reads from its input: `NAME=value`, a line each. A variable
+/// that a line cannot hold is refused by its name.
+///
+/// # Errors
+/// [`RuntimeError::VariableNotAllowed`] for a name that is empty or has an equals sign, a space or a control character in it, and for a
+/// value with a line's end or a NUL in it.
+pub fn env_file(env: &[(String, String)]) -> Result<Vec<u8>, RuntimeError> {
+    let mut out = String::new();
+    for (name, value) in env {
+        let bad_name = name.is_empty()
+            || name
+                .chars()
+                .any(|c| c == '=' || c.is_whitespace() || c.is_control());
+        let bad_value = value.chars().any(|c| c == '\n' || c == '\r' || c == '\0');
+        if bad_name || bad_value {
+            return Err(RuntimeError::VariableNotAllowed { name: name.clone() });
+        }
+        out.push_str(&format!("{name}={value}\n"));
+    }
+    Ok(out.into_bytes())
 }
 
 /// Whether a path can stand in `--volume=outside:inside:mode` and `--workdir=` as it is: absolute, and with no colon (which would split

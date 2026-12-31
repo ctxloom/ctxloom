@@ -540,10 +540,8 @@ mod agent {
     fn a_value_of_the_environment_is_never_in_the_command_line_only_its_name() {
         for runtime in Runtime::PREFERENCE {
             let args = create_agent(runtime, &an_agent(), (1000, 1000));
-            assert!(
-                has(&args, "--env=PLAN_TOKEN") && has(&args, "--env=HTTPS_PROXY"),
-                "{args:?}"
-            );
+            assert!(has(&args, "--env-file=/dev/stdin"), "{args:?}");
+            assert!(!args.iter().any(|a| a.starts_with("--env=")), "{args:?}");
             let said = args.join(" ");
             assert!(
                 !said.contains("test-secret-value") && !said.contains("4750"),

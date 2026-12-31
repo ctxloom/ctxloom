@@ -90,19 +90,20 @@ impl Program {
         })
     }
 
-    /// As [`Program::ok`], with `more` in the program's environment besides what it is always given: where a secret goes to the runtime
-    /// for a box (`--env NAME` takes its value from there), so that no command line holds it.
-    pub fn ok_with(
+    /// As [`Program::ok`], with `input` on the program's standard input: where the values of a box go to the runtime (`--env-file`
+    /// read from there), so that no command line, no file and no variable of the runtime's own environment holds them. What the box
+    /// names (`CONTAINERS_CONF`, `LD_PRELOAD`, `HOME`) cannot steer the runtime, which is run with its own environment alone.
+    pub fn ok_fed(
         &self,
         args: &[String],
         deadline: Duration,
         asked: &str,
-        more: &[(String, String)],
+        input: &[u8],
     ) -> Result<Ran, RuntimeError> {
         let spec = Spec::new(&self.bin)
             .args(args)
             .envs(self.env.iter().map(|(k, v)| (k, v)))
-            .envs(more.iter().map(|(k, v)| (k, v)));
+            .stdin(input.to_vec());
         let outcome =
             run_within(&spec, &Within::new(deadline)).map_err(|e| RuntimeError::NotStarted {
                 runtime: self.runtime.name().to_owned(),

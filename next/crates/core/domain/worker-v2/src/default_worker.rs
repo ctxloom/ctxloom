@@ -32,6 +32,9 @@ struct Question {
 struct Owed {
     message: Message,
     passed_before: bool,
+    /// It came after the latest stop or clear, which a run that the worker had not heard of may still be on its way to: the cut of that
+    /// stop is not its.
+    after_stop: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -84,6 +87,8 @@ pub struct DefaultWorker {
     passed_run: String,
     /// The run that this worker has stopped or cleared: what a killed runner that never heard of it reports as cut, was cut on purpose.
     stopped_run: String,
+    /// A stop or a clear came and no run has been passed anything since.
+    since_stop: bool,
     /// A run of the next session that was heard of before the present session's end: kept until that session is the present one.
     next_run: String,
     questions: Vec<Question>,
@@ -207,7 +212,7 @@ impl DefaultWorker {
             WorkerEvent::PersonAnswered(e) => self.fold_answered(e),
             WorkerEvent::ClearAsked(_) => {
                 self.awaited = true;
-                self.stopped_run = std::mem::take(&mut self.run);
+                self.note_stop();
             }
             WorkerEvent::CloseAsked(e) => {
                 self.closing = Some(Closing {
@@ -259,6 +264,7 @@ impl DefaultWorker {
         self.start_at_once = false;
         self.run.clear();
         self.stopped_run.clear();
+        self.since_stop = false;
         if session_number(&self.next_run) <= e.number {
             self.next_run.clear();
         }
@@ -270,9 +276,21 @@ impl DefaultWorker {
         }
     }
 
+    /// A stop or a clear: what is owed now is what it concerns, and the run that is present is the one it stopped. A second one, with no
+    /// run present, leaves the run that the first stopped.
+    fn note_stop(&mut self) {
+        if !self.run.is_empty() {
+            self.stopped_run = std::mem::take(&mut self.run);
+        }
+        for o in &mut self.owed {
+            o.after_stop = false;
+        }
+        self.since_stop = true;
+    }
+
     /// The run that was stopped is remembered, so that what a killed runner reports of it, as cut, was cut on purpose.
     fn fold_stopped(&mut self, e: &WorkerStopped) {
-        self.stopped_run = std::mem::take(&mut self.run);
+        self.note_stop();
         self.stopped = Some(e.until);
         self.yes_host = false;
         self.may_miss = false;
@@ -327,11 +345,13 @@ impl DefaultWorker {
                 message: e.message.clone(),
                 // One that goes to a run at once is passed to it: a later run has it as passed before.
                 passed_before: !e.run.is_empty(),
+                after_stop: self.since_stop,
             });
         }
     }
 
     fn fold_passed_on(&mut self, e: &MessagesPassedOn) {
+        self.since_stop = false;
         self.run = e.run.clone();
         self.passed_run = e.run.clone();
         self.stopped_run.clear();
@@ -1163,9 +1183,19 @@ impl DefaultWorker {
         }
         let cut_counts = f.on_purpose || (!f.run.is_empty() && f.run == self.stopped_run);
         let mut ids: Vec<String> = Vec::new();
-        let candidates = f.answered.iter().chain(f.cut.iter().filter(|_| cut_counts));
-        for id in candidates {
-            if self.owed.iter().any(|o| &o.message.id == id) && !ids.contains(id) {
+        let candidates = f
+            .answered
+            .iter()
+            .map(|id| (id, true))
+            .chain(f.cut.iter().map(|id| (id, cut_counts)));
+        for (id, counts) in candidates {
+            // A message that came after the stop is not what the stop cut, though the run that it is on its way to may have taken it.
+            let counts = counts
+                && self
+                    .owed
+                    .iter()
+                    .any(|o| &o.message.id == id && (!o.after_stop || f.answered.contains(id)));
+            if counts && !ids.contains(id) {
                 ids.push(id.clone());
             }
         }

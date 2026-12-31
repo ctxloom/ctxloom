@@ -2544,6 +2544,80 @@ fn what_a_cut_turn_had_taken_is_off_only_if_it_was_cut_on_purpose_or_the_worker_
 }
 
 #[test]
+fn a_message_that_came_after_a_stop_is_not_taken_off_by_the_cut_of_that_stop() {
+    // The worker heard of no run when it stopped (the start came late), then a message came and woke it, and the run's set-up passes
+    // that message to the run that the stop is on its way to: its turn is cut on purpose, and it took the new message too.
+    let late = then(
+        then(then(ready(), owing(&["m1"])), vec![stopped_ev()]),
+        vec![accepted_ev(
+            Message {
+                may_wake: true,
+                ..msg("m2", PERSON)
+            },
+            1,
+        )],
+    );
+    let fact = |ids: &[&str]| RecordMessagesSettled {
+        run: "brisk-copper-moth.1.1".into(),
+        answered: vec![],
+        cut: ids.iter().map(|s| (*s).to_owned()).collect(),
+        on_purpose: true,
+    };
+    let events = w(late.clone()).messages_settled(&fact(&["m1", "m2"]));
+    assert_eq!(
+        events,
+        vec![MessagesSettled {
+            ids: vec!["m1".into()]
+        }
+        .into()],
+        "only what was accepted before the stop"
+    );
+    // A second stop is a stop of everything that is owed then.
+    let again = then(late, vec![stopped_ev()]);
+    assert_eq!(
+        w(again).messages_settled(&fact(&["m2"])),
+        vec![MessagesSettled {
+            ids: vec!["m2".into()]
+        }
+        .into()]
+    );
+}
+
+#[test]
+fn a_second_stop_or_a_clear_after_a_stop_keeps_the_run_that_was_stopped() {
+    let stopped = then(
+        then(
+            then(ready(), owing(&["a"])),
+            vec![
+                up_ev("brisk-copper-moth.1.1"),
+                passed_on_ev("brisk-copper-moth.1.1", &["a"]),
+            ],
+        ),
+        vec![stopped_ev()],
+    );
+    let cut = RecordMessagesSettled {
+        run: "brisk-copper-moth.1.1".into(),
+        answered: vec![],
+        cut: vec!["a".into()],
+        on_purpose: false,
+    };
+    let clear = || -> WorkerEvent {
+        ClearAsked {
+            session: 1,
+            name: NAME.to_owned(),
+        }
+        .into()
+    };
+    for later in [vec![stopped_ev()], vec![clear()]] {
+        // The killed runner never heard of the stop: its cut is still the stop's.
+        assert_eq!(
+            names(&w(then(stopped.clone(), later)).messages_settled(&cut)),
+            ["MessagesSettled"]
+        );
+    }
+}
+
+#[test]
 fn a_run_that_refused_is_no_longer_the_present_one_and_a_start_is_wanted_unless_something_rests_the_worker(
 ) {
     let running = then(

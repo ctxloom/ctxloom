@@ -1750,8 +1750,24 @@ fn a_record_spoiled_while_everything_was_killed_is_said_to_be_damaged_and_set_as
         world.agent(PLACE).events_of("ready").len() == 1,
         "a start went on"
     );
-    // The list says what is the matter with it, and not "idle".
-    assert_eq!(world.worker_row(WORKER).expect("listed").kind, "damaged");
+    // The list says what is the matter with it, and not "idle". The screen has the refusal from the session's own record; the row comes
+    // through the worker's policy a moment later, and is waited for. What it said before is kept, to show what the wait was for.
+    let mut seen: Vec<String> = Vec::new();
+    let began = std::time::Instant::now();
+    loop {
+        let kind = world.worker_row(WORKER).expect("listed").kind;
+        if seen.last() != Some(&kind) {
+            seen.push(kind.clone());
+        }
+        if kind == "damaged" {
+            break;
+        }
+        assert!(
+            began.elapsed() < next_acceptance::agent_handle::deadline(),
+            "the list never says damaged; it said {seen:?}"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
     world
         .cmd(&format!("ctxloom worker set-aside-record {WORKER}"))
         .expect("set aside");

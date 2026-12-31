@@ -34,6 +34,8 @@ pub(crate) trait BoxStart: Send + Sync {
     /// Makes what the box needs and describes it for `command`: the names of its environment are the ones that this lends it, and no
     /// other of `command`'s reaches it.
     fn start(&self, command: &TurnCommand) -> Result<Started, String>;
+    /// The box was started and is running: a moment for a test to break the request off at (nothing in production).
+    fn box_started(&self) {}
     /// The end of the request: what is left of what was made for it is taken away, and what the person is told of it is returned.
     fn end(&self) -> Vec<String>;
 }
@@ -120,6 +122,7 @@ impl RunnerLauncher for BoxLauncher {
                 return Err(not_started(e.to_string()));
             }
         };
+        start.box_started();
         if launched() {
             // Broken off while the box was being started: it does not run on.
             let _ = runtime.kill(running.name());

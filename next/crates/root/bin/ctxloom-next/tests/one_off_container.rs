@@ -232,10 +232,14 @@ fn held_request(world: &mut World) -> u32 {
 }
 
 fn wait_labelled_gone(home: &Path) -> Vec<String> {
+    wait_labelled_gone_within(home, 60)
+}
+
+fn wait_labelled_gone_within(home: &Path, seconds: u64) -> Vec<String> {
     let began = std::time::Instant::now();
     loop {
         let left = labelled(home);
-        if left.is_empty() || began.elapsed() > std::time::Duration::from_secs(60) {
+        if left.is_empty() || began.elapsed() > std::time::Duration::from_secs(seconds) {
             return left;
         }
         std::thread::sleep(std::time::Duration::from_millis(200));
@@ -680,6 +684,86 @@ fn a_proxy_that_ends_is_started_again_while_the_request_goes_on_and_its_log_lies
         !logs[0].exists(),
         "the proxy's log stays after the request: it goes with the run's record"
     );
+}
+
+/// Ctrl-C (`times` of them, one after another) while the start is held at `moment`: what the start made goes, the box with it, and
+/// nothing of the request stays in the data directory or the project.
+fn ctrl_c_at(moment: &str, times: usize) {
+    let Some(images) = images() else { return };
+    let _alone = alone(&images);
+    let mut world = world(&images);
+    world.d.moments.hold(moment).expect("held");
+    world.plan(AGENT)["held"] = json!(true);
+    world.flush_plan(AGENT).expect("planned");
+    world
+        .start_cmd(r#"ctxloom run --one-shot "to be broken off""#)
+        .expect("started");
+    world.d.moments.wait_held(moment, 1).expect("it is held");
+    let pid = world.started[0].pid();
+    for _ in 0..times {
+        World::signal(&[pid], libc::SIGINT);
+        std::thread::sleep(std::time::Duration::from_millis(300));
+    }
+    // The start goes on from where it was held, and finds itself broken off.
+    world.d.moments.release(moment).expect("released");
+    let ran = world.started[0].wait();
+    let left = wait_labelled_gone_within(&world.d.home, 30);
+    assert!(
+        left.is_empty(),
+        "{moment} x{times}: {left:?}\n{}",
+        ran.said()
+    );
+    assert_ne!(ran.code, Some(0), "{moment} x{times}: {}", ran.said());
+    let project = world.d.project.clone();
+    assert_eq!(
+        git(&project, &["branch", "--list", "ctxloom/*"]),
+        "",
+        "{moment} x{times}: {}",
+        ran.said()
+    );
+    assert_eq!(
+        git(&project, &["worktree", "list"]).lines().count(),
+        1,
+        "{moment} x{times}"
+    );
+    let stays = left_in(&world.d.data);
+    assert!(stays.is_empty(), "{moment} x{times}: {stays:?}");
+}
+
+#[test]
+#[ignore = "needs podman and the images of a container build: NEXT_REAL_CONTAINERS_HOME"]
+fn ctrl_c_once_when_its_tree_is_made_ends_what_was_made_and_leaves_nothing() {
+    ctrl_c_at("box-tree-made", 1);
+}
+
+#[test]
+#[ignore = "needs podman and the images of a container build: NEXT_REAL_CONTAINERS_HOME"]
+fn ctrl_c_twice_when_its_tree_is_made_ends_what_was_made_and_leaves_nothing() {
+    ctrl_c_at("box-tree-made", 2);
+}
+
+#[test]
+#[ignore = "needs podman and the images of a container build: NEXT_REAL_CONTAINERS_HOME"]
+fn ctrl_c_once_when_its_way_is_made_ends_what_was_made_and_leaves_nothing() {
+    ctrl_c_at("box-way-made", 1);
+}
+
+#[test]
+#[ignore = "needs podman and the images of a container build: NEXT_REAL_CONTAINERS_HOME"]
+fn ctrl_c_twice_when_its_way_is_made_ends_what_was_made_and_leaves_nothing() {
+    ctrl_c_at("box-way-made", 2);
+}
+
+#[test]
+#[ignore = "needs podman and the images of a container build: NEXT_REAL_CONTAINERS_HOME"]
+fn ctrl_c_once_when_its_box_is_started_ends_what_was_made_and_leaves_nothing() {
+    ctrl_c_at("box-started", 1);
+}
+
+#[test]
+#[ignore = "needs podman and the images of a container build: NEXT_REAL_CONTAINERS_HOME"]
+fn ctrl_c_twice_when_its_box_is_started_ends_what_was_made_and_leaves_nothing() {
+    ctrl_c_at("box-started", 2);
 }
 
 /// A proxy that ends and cannot be started again (what it is started from is not there): after three failed starts in a row ctxloom gives

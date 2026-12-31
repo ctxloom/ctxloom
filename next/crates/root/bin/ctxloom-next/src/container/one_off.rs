@@ -10,7 +10,9 @@ use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::Duration;
 
 use container_app::{Containers, WaySpec};
-use container_ports::{AgentBox, Claim, ContainerRuntime, Mount, Sites, LABEL_OWNER};
+use container_ports::{
+    AgentBox, Claim, ContainerRuntime, Kind, Labelled, Mount, Sites, LABEL_OWNER,
+};
 use engine_ports::TurnCommand;
 use file_system::Fs;
 use git_cli::{Invocation, Runner};
@@ -26,6 +28,7 @@ use super::tree::{free_site, Ended, OneOffTree};
 pub(crate) const CLAIMED: worker_ports::Moment = worker_ports::Moment::new("box-claimed");
 const TREE_MADE: worker_ports::Moment = worker_ports::Moment::new("box-tree-made");
 const WAY_MADE: worker_ports::Moment = worker_ports::Moment::new("box-way-made");
+const BOX_STARTED: worker_ports::Moment = worker_ports::Moment::new("box-started");
 
 /// Whether the command's variable `name` is lent to the box. Only what ctxloom or the program's adapter set itself (what the person's
 /// own environment does not hold with the same value), the plan token, what the role names and what a test lends: the person's own
@@ -509,12 +512,18 @@ impl BoxStart for OneOffBox {
         }
     }
 
+    fn box_started(&self) {
+        self.moments.reached(BOX_STARTED);
+    }
+
     fn end(&self) -> Vec<String> {
         // Nothing of the start goes on past the step it is in, and the tree is judged only when no step is under way: a box that is
         // being started may still write in it.
         self.break_off();
         let over = self.wait_for_the_start();
         let mut lines = std::mem::take(&mut self.state().told);
+        // The box goes first, and is removed: a box that is left, running or not, holds the network that the way out is taken away with.
+        let gone = self.box_is_gone();
         // What is left of its way out goes before its tree is looked at.
         self.close_way();
         if !over {
@@ -524,7 +533,7 @@ impl BoxStart for OneOffBox {
             return lines;
         }
         // A tree and a home go only when the box is shown to be gone: a box that lives writes in them.
-        if let Err(why) = self.box_is_gone() {
+        if let Err(why) = gone {
             lines.push(self.told(&format!(
                 "the box could not be shown to be gone ({why}): its worktree, its home and its record stay for the next start"
             )));
@@ -569,16 +578,30 @@ impl OneOffBox {
                 .is_running(&name)
                 .map_err(|e| format!("{what}: {e}"))
         };
-        if !running("asking whether it runs")? {
-            return Ok(());
+        let gone = if running("asking whether it runs")? {
+            // A box that ended by itself between the look and the kill is refused the kill: what counts is that it does not run.
+            let killed = self.runtime.kill(&name);
+            let still = running("asking again");
+            if let (Err(e), Ok(true)) = (&killed, &still) {
+                return Err(format!("ending it: {e}"));
+            }
+            match still? {
+                false => Ok(()),
+                true => Err("it still runs".to_owned()),
+            }
+        } else {
+            Ok(())
+        };
+        // Removed too, when it is not running: an ended box that stays still holds its network. One that is not there is no failure.
+        if gone.is_ok() {
+            let _ = self.runtime.remove(&Labelled {
+                kind: Kind::Container,
+                id: name.clone(),
+                name,
+                owner: self.claim.id.clone(),
+            });
         }
-        self.runtime
-            .kill(&name)
-            .map_err(|e| format!("ending it: {e}"))?;
-        match running("asking again")? {
-            false => Ok(()),
-            true => Err("it still runs".to_owned()),
-        }
+        gone
     }
 }
 

@@ -46,7 +46,7 @@ use worker_bus::os_entropy;
 use worker_ports::{DoorAddress, RunnerLock as _, WorkerAt, WorkerName};
 
 use super::brought::{Brought, Check};
-use super::life::{leftovers, make_body, signal_heard, Host};
+use super::host::{leftovers, make_body, signal_heard, Host};
 use super::run_door::RunDoor;
 use super::store;
 use super::take_over::{take_over, Current, Handover, Life, Shared, Target};
@@ -481,8 +481,8 @@ impl Reader {
             .collect::<Vec<_>>()
             .join("\n\n");
         let launched = super::guidance::held_in(&text, &items);
-        let guidance = super::life::Guidance::new(config, role, folder, names, launched);
-        let _ = cell.set(Arc::new(super::life::BodyHooks(
+        let guidance = super::body_hooks::Guidance::new(config, role, folder, names, launched);
+        let _ = cell.set(Arc::new(super::body_hooks::BodyHooks(
             Arc::clone(body),
             Arc::new(guidance),
             Arc::new(|_| {}),
@@ -1207,7 +1207,7 @@ pub async fn serve(
     refused: BoxFuture<'_, StartRefused>,
 ) -> Result<Done, Failure> {
     #[cfg(feature = "test-support")]
-    super::life::ignore_the_file_size_signal();
+    super::host::ignore_the_file_size_signal();
     let fs = Arc::clone(&host.fs);
     let worker = params.worker();
     // Held until this function ends; the agent does not inherit it. The daemon notices a killed runner by it.

@@ -10,12 +10,13 @@
 //! NATS or an argument list.
 
 use std::collections::BTreeSet;
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use super::door::{HookSink, RunnerDoor};
+use super::body_hooks::{BodyHooks, Guidance};
+use super::door::RunnerDoor;
+use super::host::{failed, leftovers, make_body, signal_heard, Host};
 use super::say::say;
 use angzarr_embedded::angzarr_bus::stop;
 use angzarr_embedded::angzarr_proto_transport_distributed::v1::catch_up_request::Scope;
@@ -26,10 +27,6 @@ use angzarr_embedded::markup::AggregateRoot as _;
 use angzarr_embedded::v1::Cover;
 use angzarr_embedded::Payload as _;
 use bearer_token::Token;
-use file_system::Fs;
-use futures::future::BoxFuture;
-use host_launcher::HostLauncher;
-use process_env::EnvSnapshot;
 use run::domain::{RunClient, RunEvent, RunOver, RunRoot};
 use runner_app::{ids, Desk, Handling, Names, RunFacts, Wiring};
 use runner_wire::wire::{Order, WhatToStart};
@@ -37,22 +34,20 @@ use runner_wire::{spoken, AskError, RunnerAsks, ToStart};
 use runner_wire_grpc::GrpcAsks;
 use worker::domain::WorkerClient;
 use worker_bus::{client_options, endpoint_in, os_entropy, KeyFile, Keys as _};
-use worker_host::{FileLocks, HostEnding, Places, WorkerHomes};
+use worker_host::FileLocks;
 use worker_ports::{
     AgentBody as _, ConversationAt, DoorAddress, MessageId, Moment, RunId, RunRecords as _,
     RunnerLock as _, WorkerAt, WorkerName,
 };
-use worker_runner::{settle, ChildEnv, Equipment, Leftovers, RunnerBody, Trouble, TurnAfter};
+use worker_runner::{settle, RunnerBody, Trouble, TurnAfter};
 
 use super::brought::Brought;
 use super::notices::{Listener, Notices};
 use super::store::{self, Parts, Shop};
-use super::surroundings::HostSurroundings;
 use super::upgrade;
 use crate::error::{boxed, Failure, NextError};
 use crate::links::{self, program_folder};
 use crate::programs;
-use crate::seams::Seams;
 
 /// The code of the error that says a run's record cannot be opened.
 const RECORD_DAMAGED: &str = coded_diagnostic::code!("run-record-damaged");
@@ -94,16 +89,6 @@ pub struct Ended {
     pub code: u8,
 }
 
-/// What the process is given by its program.
-pub struct Host<'a> {
-    pub env: &'a EnvSnapshot,
-    pub fs: Arc<dyn Fs>,
-    pub places: &'a Places,
-    pub seams: &'a Seams,
-    /// More for the agent's environment: a test names its stand-in here. Empty in the real program.
-    pub agent_env: std::collections::BTreeMap<String, String>,
-}
-
 /// How long a call to the run's own App is given.
 /// How long a terminal waits, at its end, for the daemon to take the last reports.
 const TELL_WITHIN: Duration = Duration::from_secs(10);
@@ -121,12 +106,6 @@ const ASK_AGAIN: Duration = Duration::from_secs(2);
 const GRACE: Duration = Duration::from_secs(10);
 /// What an agent of a run before this one is given to go.
 const LEFTOVER_GRACE: Duration = Duration::from_secs(10);
-
-fn failed(what: &str, e: impl std::fmt::Display) -> Failure {
-    boxed(NextError::RunnerFailed {
-        why: format!("{what}: {e}"),
-    })
-}
 
 fn cover(root: &angzarr_embedded::v1::Uuid) -> Cover {
     Cover {
@@ -499,16 +478,6 @@ async fn tell_ending(
     }
 }
 
-pub(super) fn leftovers(host: &Host<'_>) -> Leftovers {
-    Leftovers::new(
-        programs::chosen().running(Arc::clone(&host.fs)),
-        host.seams.ending(Arc::new(HostEnding::with_moments(
-            Arc::clone(&host.fs),
-            Arc::clone(&host.seams.moments),
-        ))),
-    )
-}
-
 /// Writes the mark that a run's store has nothing left to tell, when `told` says that all of it was told; not otherwise. Whether it was
 /// marked.
 fn mark_when(told: bool, write: impl FnOnce() -> Result<(), Failure>) -> Result<bool, Failure> {
@@ -706,28 +675,6 @@ async fn report_itself(app: &Arc<Shop>, args: &Args, host: &Host<'_>, hearing: &
     }
 }
 
-/// The first of `kinds` that this process is sent, as its number: waited for by the returned future, which is asked for before the signals
-/// can come. The one place that listens, for a person's own worker, for the old one-off request and for the new.
-pub(super) fn signal_heard(
-    kinds: &[tokio::signal::unix::SignalKind],
-) -> Result<futures::future::BoxFuture<'static, Option<i32>>, Failure> {
-    let mut streams = Vec::new();
-    for kind in kinds {
-        streams.push((
-            kind.as_raw_value(),
-            tokio::signal::unix::signal(*kind).map_err(|e| failed("the signals", e))?,
-        ));
-    }
-    Ok(Box::pin(async move {
-        futures::future::select_all(streams.iter_mut().map(|(number, stream)| {
-            let number = *number;
-            Box::pin(async move { stream.recv().await.map(|()| number) })
-        }))
-        .await
-        .0
-    }))
-}
-
 /// The terminal of a worker that a person types into is gone: nobody could see its agent or write to it any more, so it is stopped.
 /// The worker stays, and can be resumed.
 fn stop_on_hangup(
@@ -765,14 +712,6 @@ fn stop_on_hangup(
     Ok(())
 }
 
-/// The hooks of the agent, as the body hears them: read by Claude's adapter into what the agent's stream would say.
-pub(super) struct BodyHooks(
-    pub(super) Arc<RunnerBody>,
-    pub(super) Arc<Guidance>,
-    /// Where what hooks gave of the guidance is told before it is given: the run's own stream of a worker; nothing for a request.
-    pub(super) Arc<dyn Fn(Vec<String>) + Send + Sync>,
-);
-
 /// Where what hooks give of the guidance is recorded, before it is given: the run's own stream (rule 6 of the architecture: what
 /// reaches a model is a recorded fact, and a run that follows reads it, never gives it again).
 struct GuidanceRecord {
@@ -805,84 +744,6 @@ impl GuidanceRecord {
                 .send(&format!("guidance-{n}"), WITHIN)
                 .await
         });
-    }
-}
-
-/// What the role loads, as the agent has it: the text it was launched with, and what the library says now.
-/// [inferred] The runner reads the role's files itself (the daemon's own reader, in the same data folder), so that it needs no call of
-/// the daemon to know what changed.
-pub(super) struct Guidance {
-    config: crate::real::FileConfig,
-    role: String,
-    /// The folder whose library the role is read from.
-    folder: std::path::PathBuf,
-    /// The name each fragment (by its reference) has in the block the agent was given: kept, so that a block given again after a
-    /// correction has the name it had, also where its short name has stopped being unique since.
-    names: std::sync::Mutex<std::collections::BTreeMap<String, String>>,
-    state: std::sync::Mutex<super::guidance::Had>,
-    /// A compaction began and what hooks gave is not in the conversation any more: a child's home registers no `SessionStart` (it fires
-    /// at every process of `claude -p`), so its next prompt's hook gives it again.
-    compacted: std::sync::atomic::AtomicBool,
-}
-
-impl Guidance {
-    pub(super) fn new(
-        config: crate::real::FileConfig,
-        role: &str,
-        folder: &str,
-        names: std::collections::BTreeMap<String, String>,
-        launched: Vec<String>,
-    ) -> Guidance {
-        Guidance {
-            config,
-            role: role.to_owned(),
-            folder: folder.into(),
-            names: std::sync::Mutex::new(names),
-            state: std::sync::Mutex::new(super::guidance::Had::launched_with(launched)),
-            compacted: std::sync::atomic::AtomicBool::new(false),
-        }
-    }
-
-    /// What one hook gives now: see [`super::guidance::Had::give`]. Claude Code takes at most [`HOOK_LIMIT`] characters from one hook.
-    /// With it, what the conversation holds from hooks afterwards, when that is not what it held before: to be recorded first.
-    fn due(&self, lost: bool) -> (Option<String>, Option<Vec<String>>) {
-        let kept = self
-            .names
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
-        let Some(items) = self.config.guidance_items(&self.role, &self.folder, &kept) else {
-            return (None, None);
-        };
-        // What is given now has its names, and a fragment that is new takes the name it was given by the items above.
-        self.names
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .extend(
-                items
-                    .iter()
-                    .filter(|i| !i.reference.is_empty())
-                    .map(|i| (i.reference.clone(), i.name.clone())),
-            );
-        let now: Vec<String> = items.into_iter().map(|i| i.block).collect();
-        let mut had = self
-            .state
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let before = had.held_digests();
-        let text = had.give(&now, lost, super::guidance::HOOK_LIMIT);
-        let after = had.held_digests();
-        (text, (after != before).then_some(after))
-    }
-
-    /// What an earlier run of the conversation recorded as given by hooks (by digest) is held, for the items that the library still has.
-    fn after_earlier_runs(&self, now: &[String], recorded: &[String]) {
-        let mut had = self
-            .state
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let current = std::mem::take(&mut *had);
-        *had = current.after_earlier_runs(now, recorded);
     }
 }
 
@@ -1063,48 +924,6 @@ async fn earlier_guidance(host: &Host<'_>, args: &Args, conversation: &str) -> V
     Vec::new()
 }
 
-impl HookSink for BodyHooks {
-    fn heard(&self, event: String, payload: Vec<u8>) -> BoxFuture<'static, Vec<u8>> {
-        let (body, guidance, record) = (
-            Arc::clone(&self.0),
-            Arc::clone(&self.1),
-            Arc::clone(&self.2),
-        );
-        Box::pin(async move {
-            // The body tells the record from the thread it is on, which waits: not a thread of the runtime's.
-            tokio::task::spawn_blocking(move || {
-                let payload = String::from_utf8_lossy(&payload);
-                let heard = programs::chosen().hear(&event, &payload, &worker_ports::ids_in);
-                // A new conversation begins empty: what the library says now is given into it, if it differs from what the agent has.
-                if heard.compaction {
-                    guidance.compacted.store(true, Ordering::SeqCst);
-                }
-                let cleared = heard.context_lost;
-                if let Some(seen) = heard.seen {
-                    body.observe(seen);
-                }
-                // The mark of a compaction is taken by the first hook that can give something, whichever it is.
-                let gives = cleared || heard.takes_context;
-                let lost = gives && (guidance.compacted.swap(false, Ordering::SeqCst) || cleared);
-                match gives {
-                    true => {
-                        let (text, held) = guidance.due(lost);
-                        // Recorded before it is given, and when a clear or a compaction took what hooks had given.
-                        if let Some(held) = held {
-                            record(held);
-                        }
-                        text.map(|text| programs::chosen().hook_answer(&event, &text))
-                            .unwrap_or_default()
-                    }
-                    false => Vec::new(),
-                }
-            })
-            .await
-            .unwrap_or_default()
-        })
-    }
-}
-
 /// The hooks of this run: what they report to the body, and the guidance that they give, as the conversation has it.
 async fn body_hooks(
     host: &Host<'_>,
@@ -1123,16 +942,6 @@ async fn body_hooks(
     ))
 }
 
-/// The program's adapter, its hooks and its tools calling this very program by its path: the name `ctxloom` is the installed one's, or
-/// none, and the agent finds the program that runs it wherever its PATH goes.
-fn adapter_here(host: &Host<'_>) -> program_ports::Adapter {
-    programs::chosen().adapter(
-        std::env::current_exe().ok().as_deref(),
-        host.env,
-        host.fs.as_ref(),
-    )
-}
-
 /// What the role brings besides its guidance, made from the library's files by this process at the launch: nothing of it, and no secret
 /// that a server's entry holds, travels with the order or stands in an event.
 fn brought_of(host: &Host<'_>, order: &Order, held: &crate::asked::Held) -> Option<Brought> {
@@ -1148,49 +957,6 @@ fn brought_of(host: &Host<'_>, order: &Order, held: &crate::asked::Held) -> Opti
 /// What is brought, in the cell that the surroundings read it from at the launch: this one is filled already.
 fn brought_cell(brought: Brought) -> Arc<std::sync::OnceLock<Brought>> {
     Arc::new(std::sync::OnceLock::from(brought))
-}
-
-/// The body of this run's agent, on what the host has: Claude's adapter, the real launcher and ending, the door's record.
-pub(super) fn make_body(
-    host: &Host<'_>,
-    at: WorkerAt,
-    one_off: bool,
-    record: Arc<dyn worker_ports::RunRecord>,
-    door: &Arc<door_grpc::RunningDoor>,
-    brought: Option<Arc<std::sync::OnceLock<Brought>>>,
-) -> Arc<RunnerBody> {
-    let user_home = host.env.home().map_or_else(PathBuf::new, PathBuf::from);
-    let adapter = adapter_here(host);
-    let equipment = Equipment {
-        program: adapter.program,
-        wake: programs::chosen().wake(),
-        launcher: Arc::new(HostLauncher::default()),
-        ending: Arc::new(HostEnding::with_moments(
-            Arc::clone(&host.fs),
-            Arc::clone(&host.seams.moments),
-        )),
-        surroundings: Arc::new(HostSurroundings {
-            places: host.places.clone(),
-            fs: Arc::clone(&host.fs),
-            homes: WorkerHomes::new(host.places.clone(), Arc::clone(&host.fs)),
-            engine: adapter.engine,
-            door: Arc::clone(door),
-            user_home,
-            more: host.agent_env.clone(),
-            brought,
-        }),
-        record,
-        moments: Arc::clone(&host.seams.moments),
-        runtime: tokio::runtime::Handle::current(),
-        env: ChildEnv::new(host.env.vars_utf8().into_iter().collect()),
-        prompts_off: |settings| programs::chosen().prompts_off(settings),
-        conversations: programs::chosen().conversations(Arc::clone(&host.fs), programs::lent()),
-    };
-    Arc::new(if one_off {
-        RunnerBody::one_off(equipment)
-    } else {
-        RunnerBody::new(equipment, at)
-    })
 }
 
 /// What the reactors of this run share: its body, its facts, its desk and where it runs.
@@ -1312,18 +1078,6 @@ async fn until_over(
     }
 }
 
-/// A test makes a disk with no room by a limit on the size of a file for this process alone, whose default answer is a signal that
-/// ends it; a full disk has none, and says no to the write. The real program is not told to ignore it.
-#[cfg(feature = "test-support")]
-pub(super) fn ignore_the_file_size_signal() {
-    use tokio::signal::unix::{signal, SignalKind};
-    if let Ok(mut caught) = signal(SignalKind::from_raw(libc::SIGXFSZ)) {
-        drop(tokio::spawn(async move {
-            while caught.recv().await.is_some() {}
-        }));
-    }
-}
-
 /// What a run holds of its own: its store, the facts it tells, the end of its receiver and the receiver.
 struct Own {
     app: Arc<Shop>,
@@ -1387,7 +1141,7 @@ fn reports_of(host: &Host<'_>, args: &Args) -> runner_wire_grpc::GrpcReports {
 
 async fn go(args: Args, host: Host<'_>) -> Result<Ended, Failure> {
     #[cfg(feature = "test-support")]
-    ignore_the_file_size_signal();
+    super::host::ignore_the_file_size_signal();
     // Held until this function ends; the agent does not inherit it.
     let _lock = take_the_lock(&args, &host).await?;
     let nats = connect(&host).await?;

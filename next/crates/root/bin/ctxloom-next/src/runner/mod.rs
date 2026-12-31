@@ -1,9 +1,11 @@
 //! The runner as a program: `ctxloom-next runner WORKER RUN`, and the same in the person's own process for a terminal.
 
 mod aside;
+mod body_hooks;
 mod brought;
 mod door;
 mod guidance;
+mod host;
 mod life;
 mod notices;
 pub mod one_off_end;
@@ -26,7 +28,8 @@ mod text;
 mod upgrade;
 
 pub use aside::set_aside;
-pub use life::{run, Args, Host};
+pub use host::Host;
+pub use life::{run, Args};
 #[allow(
     unused_imports,
     reason = "the daemon's half of a one-off request calls `serve`; nothing in this program does yet"

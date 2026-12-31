@@ -19,7 +19,7 @@ use words_v2::domain::Launch;
 use worker_host::Places;
 use worker_ports::{ConversationId, Moments, Process, RecordError, RunRecord, Seen};
 
-use super::life::Host;
+use super::host::Host;
 use super::run_door::RunDoor;
 use super::run_life::{failed, open_store, Cell, Opened, Params, CLEARED};
 use crate::error::boxed;

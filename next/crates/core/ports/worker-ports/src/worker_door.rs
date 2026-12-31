@@ -75,7 +75,7 @@ pub struct WorkerDone {
 pub struct WorkerLine {
     pub name: String,
     pub role: String,
-    /// `starting`, `working`, `idle`, `stopped`, `given-up`, `damaged` (its run record cannot be opened) or `closing`.
+    /// `starting`, `working`, `idle`, `stopped`, `given-up`, `damaged` (its run record cannot be opened), `unreadable` (a page of the daemon's own record of it cannot be read) or `closing`.
     pub state: String,
     /// Since when it is so (seconds since the epoch), or `0` when that is not known.
     pub since: i64,

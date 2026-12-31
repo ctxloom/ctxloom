@@ -265,6 +265,8 @@ enum StateKind {
   STATE_DAMAGED = 11;
   // It is being closed: the close waits for its run or its children.
   STATE_CLOSING = 12;
+  // A page of the daemon's own record of it cannot be read: the list shows the rest as ever.
+  STATE_UNREADABLE = 13;
 }
 message State {
   StateKind kind = 1;

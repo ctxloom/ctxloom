@@ -172,12 +172,13 @@ fn refused_stop(r: &StopWorkerRefuses, worker: &str) -> WorkerFailure {
     }
 }
 
-/// A page of the daemon's own store that cannot be read: the door says so, and what it was asked is not done on a part of the stream.
-fn store_unreadable(stream: &str) -> WorkerFailure {
+/// A page of the daemon's own store that cannot be read: the door says so, naming the worker whose record it is, and what it was asked
+/// is not done on a part of the stream.
+fn store_unreadable(worker: &str) -> WorkerFailure {
     refusal(
         "store-unreadable",
         "a page of the daemon's own record cannot be read: see the daemon's log, and do not go on with this worker",
-        stream,
+        worker,
         vec![],
     )
 }
@@ -464,11 +465,22 @@ impl Keeper {
                 _ => "stopped",
             };
             // How long it has been so shows as its age: from the start that the present session last wanted.
-            let since = if matches!(state, "starting" | "working" | "idle") {
-                since_of(&self.session_events(&session).await?)
-            } else {
-                0
-            };
+            let mut state = state;
+            // The session's own record is read for each worker, so that one page that cannot be read is that worker's line and not the
+            // whole list's. How long a live one has been so shows as its age.
+            let mut since = 0;
+            if w.session > 0 {
+                match self.session_events(&session).await {
+                    Ok(events) if matches!(state, "starting" | "working" | "idle") => {
+                        since = since_of(&events);
+                    }
+                    Ok(_) => {}
+                    Err(WorkerFailure::Refused(r)) if r.code == "store-unreadable" => {
+                        state = "unreadable";
+                    }
+                    Err(other) => return Err(other),
+                }
+            }
             lines.push(worker_ports::WorkerLine {
                 name: w.name,
                 role: w.role,
@@ -582,7 +594,7 @@ impl Keeper {
         let end = tokio::time::Instant::now() + ASIDE_WITHIN;
         loop {
             let events: Vec<WorkerEvent> = self
-                .stream("worker", worker_rules::worker_root(worker), |any| {
+                .stream(worker, "worker", worker_rules::worker_root(worker), |any| {
                     WorkerEvent::from_any(any).ok()
                 })
                 .await?
@@ -775,12 +787,13 @@ impl Keeper {
     /// The events of the stream `aggregate` of `name`'s root, with the second each was recorded.
     async fn stream<T>(
         &self,
+        whose: &str,
         aggregate: &str,
         root: [u8; 16],
         decode: impl Fn(&angzarr_embedded::Any) -> Option<T>,
     ) -> Result<Vec<(T, i64)>, WorkerFailure> {
         Ok(self
-            .stream_caused(aggregate, root, decode)
+            .stream_caused(whose, aggregate, root, decode)
             .await?
             .into_iter()
             .map(|(e, at, _)| (e, at))
@@ -790,6 +803,7 @@ impl Keeper {
     /// As [`Keeper::stream`], with what each event belongs to: the id of the command that began what led to it (a policy keeps it).
     async fn stream_caused<T>(
         &self,
+        whose: &str,
         aggregate: &str,
         root: [u8; 16],
         decode: impl Fn(&angzarr_embedded::Any) -> Option<T>,
@@ -811,7 +825,7 @@ impl Keeper {
             let belongs = page.meta.as_ref().and_then(|m| m.correlation_id.clone());
             let event = angzarr_embedded::angzarr_router::page_event(page)
                 .and_then(&decode)
-                .ok_or_else(|| store_unreadable(aggregate))?;
+                .ok_or_else(|| store_unreadable(whose))?;
             read.push((event, at, belongs));
         }
         Ok(read)
@@ -822,24 +836,30 @@ impl Keeper {
         &self,
         session: &str,
     ) -> Result<Vec<(SessionEvent, i64)>, WorkerFailure> {
-        self.stream("session", worker_rules::session_root(session), |any| {
-            SessionEvent::from_any(any).ok()
-        })
+        self.stream(
+            worker_rules::session_of(session),
+            "session",
+            worker_rules::session_root(session),
+            |any| SessionEvent::from_any(any).ok(),
+        )
         .await
     }
 
     /// As [`Keeper::session_events`], with the command that each event belongs to.
     async fn session_events_caused(&self, session: &str) -> Result<Vec<Caused>, WorkerFailure> {
-        self.stream_caused("session", worker_rules::session_root(session), |any| {
-            SessionEvent::from_any(any).ok()
-        })
+        self.stream_caused(
+            worker_rules::session_of(session),
+            "session",
+            worker_rules::session_root(session),
+            |any| SessionEvent::from_any(any).ok(),
+        )
         .await
     }
 
     /// The number of the worker's present session: nought when it has none.
     async fn present_session(&self, worker: &str) -> Result<u32, WorkerFailure> {
         let events: Vec<WorkerEvent> = self
-            .stream("worker", worker_rules::worker_root(worker), |any| {
+            .stream(worker, "worker", worker_rules::worker_root(worker), |any| {
                 WorkerEvent::from_any(any).ok()
             })
             .await?

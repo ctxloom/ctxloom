@@ -597,6 +597,13 @@ fn refused_code(failure: &WorkerFailure) -> String {
     }
 }
 
+fn refused_worker(failure: &WorkerFailure) -> String {
+    match failure {
+        WorkerFailure::Refused(r) => r.worker.clone(),
+        other => format!("{other:?}"),
+    }
+}
+
 async fn opened(
     keeper: &Arc<dyn worker_ports::WorkerKeeper>,
     views: &session_views::Views,
@@ -1686,5 +1693,56 @@ async fn a_page_of_the_sessions_stream_that_cannot_be_read_is_an_error_with_a_co
         .await
         .expect_err("a stream that cannot be read");
     assert_eq!(refused_code(&failure), "store-unreadable", "{failure:?}");
+    // The refusal names the worker that the person gave, not the kind of stream.
+    assert_eq!(refused_worker(&failure), worker, "{failure:?}");
+    core.shutdown(Duration::ZERO).await;
+}
+
+/// A worker whose page cannot be read is one line of the list that says so, with its real name; the others are listed as ever.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worker_whose_record_cannot_be_read_is_one_line_that_says_so_and_the_others_are_listed_as_ever(
+) {
+    let dir = TestDir::new("worker-door-spoiled-list");
+    let core = core(&dir, true).await;
+    let keeper = core.worker_keeper();
+    let spoiled = opened(&keeper, &core.views(), &dir).await;
+    let whole = keeper
+        .call(
+            CallId::from("open-other"),
+            open_in(dir.path().to_path_buf()),
+        )
+        .await
+        .expect("opened")
+        .worker;
+    for worker in [&spoiled, &whole] {
+        keeper
+            .call(CallId::from(format!("resume-{worker}")), resume(worker))
+            .await
+            .expect("started");
+    }
+    spoil_page(
+        &dir,
+        "session",
+        worker_rules::session_root(&format!("{spoiled}.1")),
+        0,
+    )
+    .await;
+    let lines = keeper
+        .call(CallId::from("list"), WorkerCall::List)
+        .await
+        .expect("the list is not taken away by one page")
+        .lines;
+    let state = |name: &str| {
+        lines
+            .iter()
+            .find(|l| l.name == name)
+            .map(|l| l.state.as_str())
+    };
+    assert_eq!(state(&spoiled), Some("unreadable"), "{lines:?}");
+    // The other is listed as ever: its own state, no matter which.
+    assert!(
+        state(&whole).is_some_and(|state| state != "unreadable"),
+        "{lines:?}"
+    );
     core.shutdown(Duration::ZERO).await;
 }

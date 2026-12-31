@@ -499,6 +499,7 @@ fn state_of_line(line: &workers::WorkerLine) -> wire::State {
         "given-up" => wire::StateKind::StateGivenUp,
         "damaged" => wire::StateKind::StateDamaged,
         "closing" => wire::StateKind::StateClosing,
+        "unreadable" => wire::StateKind::StateUnreadable,
         _ => wire::StateKind::StateStopped,
     };
     wire::State {

@@ -80,6 +80,7 @@ pub fn state_kind(state: &wire::State) -> &'static str {
         K::StateNotReachable => "not-reachable",
         K::StateDamaged => "damaged",
         K::StateClosing => "closing",
+        K::StateUnreadable => "unreadable",
     }
 }
 
@@ -110,6 +111,7 @@ pub fn state_words(state: &wire::State, zone: &dyn Zone) -> String {
         K::StateNotReachable => "not reachable".to_owned(),
         K::StateDamaged => "damaged".to_owned(),
         K::StateClosing => "closing".to_owned(),
+        K::StateUnreadable => "unreadable".to_owned(),
     }
 }
 

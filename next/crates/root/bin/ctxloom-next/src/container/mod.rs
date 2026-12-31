@@ -2,13 +2,10 @@
 
 mod before;
 mod launcher;
+mod one_off;
 mod place;
 mod project;
 mod render;
-#[allow(
-    dead_code,
-    reason = "the start of a one-off request in a container uses it"
-)]
 mod tree;
 
 use std::io::Write;
@@ -80,12 +77,9 @@ pub struct BuildArgs {
 }
 
 pub(crate) use before::{before_start, AtTheTerminal, Offer};
-pub(crate) use launcher::{BoxLauncher, SharedSetup};
-#[allow(
-    unused_imports,
-    reason = "the start of a one-off request in a container uses it"
-)]
-pub(crate) use place::ContainerPlacing;
+pub(crate) use launcher::{BoxLauncher, BoxStart, SharedSetup, Started};
+pub(crate) use one_off::{OneOffBox, StandIn};
+pub(crate) use place::{ContainerPlacing, NoContainers};
 
 /// The commands' ports over this machine, for the project in `folder`: the runtimes on the `PATH` of `env`, the files that this data
 /// directory keeps for them, the proxy that the person's settings name.

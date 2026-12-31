@@ -9,17 +9,18 @@ use crate::messages::say;
 use crate::session_making::Placing;
 
 /// The kind of login that an agent in a container is given: the token of the person's plan. [inferred] A role cannot name another yet.
-#[allow(
-    dead_code,
-    reason = "the start of a one-off request in a container puts it into the daemon's making"
-)]
 pub(crate) const PLAN_TOKEN: &str = "plan-token";
 
-#[allow(
-    dead_code,
-    reason = "the start of a one-off request in a container puts it into the daemon's making"
-)]
 pub(crate) struct ContainerPlacing(pub Containers);
+
+/// Containers that cannot be had here (her settings cannot be read): every role that needs one is refused with the reason.
+pub(crate) struct NoContainers(pub String);
+
+impl Placing for NoContainers {
+    fn container(&self, _: &str) -> Result<Place, String> {
+        Err(self.0.clone())
+    }
+}
 
 impl Placing for ContainerPlacing {
     fn container(&self, program: &str) -> Result<Place, String> {

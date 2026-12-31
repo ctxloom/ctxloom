@@ -451,8 +451,9 @@ struct Reader {
     hooks: Option<(Arc<worker_runner::RunnerBody>, super::door::HookCell)>,
     brought: Arc<OnceLock<Brought>>,
     /// What the agent's box is made of, where the launch puts it in one: shared with the launcher, as `brought` is with the surroundings.
-    #[allow(dead_code, reason = "the start in a box fills it")]
     boxed: crate::container::SharedSetup,
+    /// Where a start in a container is made from; none where a test's reader has none.
+    whereabouts: Option<super::boxed::Whereabouts>,
     /// What the person was told already of the start.
     noted: Vec<String>,
 }
@@ -528,6 +529,13 @@ impl Reading for Reader {
             }
         }
         let _ = self.brought.set(brought);
+        // A launch that puts its agent in a container says what the box is made of: the launcher looks here, as the surroundings look
+        // at what the role brings.
+        if !launch.place.image.is_empty() {
+            if let Some(whereabouts) = &self.whereabouts {
+                let _ = self.boxed.set(whereabouts.start_for(launch));
+            }
+        }
         self.hear_hooks(launch);
         differs
     }
@@ -915,7 +923,7 @@ async fn assemble(
     opened: &Arc<Opened>,
     facts: &Arc<Facts>,
     asks: &Arc<GrpcAsks>,
-    (hold, act): (&Cell, &Cell),
+    (hold, act, in_box): (&Cell, &Cell, &crate::container::SharedSetup),
     begins: bool,
 ) -> Result<Assembled, Failure> {
     let fs = Arc::clone(&host.fs);
@@ -943,7 +951,6 @@ async fn assemble(
 
     // What the launch brings is read when the run begins and is the launch's own: the agent is given what was read and compared.
     let brought = Arc::new(OnceLock::new());
-    let boxed: crate::container::SharedSetup = Arc::new(OnceLock::new());
     let current = Arc::new(Current::new(Arc::clone(facts)));
     let handover = Arc::new(Handover::of(host));
     let body = make_body(
@@ -953,7 +960,7 @@ async fn assemble(
         current.clone(),
         &door,
         Some(Arc::clone(&brought)),
-        Arc::clone(&boxed),
+        Arc::clone(in_box),
     );
     // A clear that she types at the terminal is the take-over of a new run. It is on record in the run that is cleared where the program
     // reports it, before the hook is answered, and what the body hears from then on is kept for the run that goes on; the loop that
@@ -976,7 +983,15 @@ async fn assemble(
         worker: params.worker(),
         home: host.places.worker_home(&params.worker()).ok(),
         brought,
-        boxed,
+        boxed: Arc::clone(in_box),
+        whereabouts: Some(super::boxed::Whereabouts {
+            fs: Arc::clone(&host.fs),
+            places: host.places.clone(),
+            env: crate::real::copy_of(host.env),
+            at: crate::asked::Where::of(&host.fs, host.env, host.places.root()),
+            home: host.places.worker_home(&params.worker()).ok(),
+            stand_in: super::boxed::stand_in_of(host),
+        }),
         noted: params.noted.clone(),
     };
     let driving = Arc::new(
@@ -1258,8 +1273,23 @@ pub async fn serve(
 
     // One way out for all: whatever happens between, the application is stopped in order (a runtime that goes while it runs can leave an
     // event undone as a dead letter, though its handler did not fail), the secret files are taken away, and only then is the error handed on.
-    let ran = between(&host, &params, &opened, (&hold, &act), &asks, refused).await;
+    let boxed: crate::container::SharedSetup = Arc::new(OnceLock::new());
+    let ran = between(
+        &host,
+        &params,
+        &opened,
+        (&hold, &act, &boxed),
+        &asks,
+        refused,
+    )
+    .await;
     opened.app.shutdown(SESSION_WITHIN).await;
+    // What was made for an agent in a box goes with the request: its worktree stays only when something came of it, and is named.
+    if let Some(start) = boxed.get() {
+        for line in start.end() {
+            eprintln!("{line}");
+        }
+    }
     if let Ok(home) = host.places.worker_home(&worker) {
         super::surroundings::clear_secret_files(&*host.fs, &home);
     }
@@ -1272,7 +1302,7 @@ async fn between(
     host: &Host<'_>,
     params: &Params,
     opened: &Arc<Opened>,
-    (hold, act): (&Cell, &Cell),
+    (hold, act, in_box): (&Cell, &Cell, &crate::container::SharedSetup),
     asks: &Arc<GrpcAsks>,
     refused: BoxFuture<'_, StartRefused>,
 ) -> Result<Done, Failure> {
@@ -1310,7 +1340,7 @@ async fn between(
         opened,
         &facts,
         asks,
-        (hold, act),
+        (hold, act, in_box),
         earlier.is_empty() && !params.settles,
     )
     .await?;

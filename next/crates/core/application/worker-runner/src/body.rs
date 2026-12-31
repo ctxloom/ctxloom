@@ -425,7 +425,9 @@ impl Shared {
                 "the order is for a worker of another kind than this body serves",
             ));
         }
-        if order.role.place == Place::Container {
+        // Only the request of a one-off is started in a container so far: one's own worker and a child come after it. The launcher that
+        // such a body is given puts the agent there.
+        if order.role.place == Place::Container && self.waits_out_limit {
             return Err(StartError::new(
                 "the role needs a container, which this body does not start",
             ));

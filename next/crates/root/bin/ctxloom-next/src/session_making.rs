@@ -77,10 +77,6 @@ impl ConfigMaking {
 
     /// This, putting the agents of roles that run in a container where `placing` says.
     #[must_use]
-    #[allow(
-        dead_code,
-        reason = "the start of a one-off request in a container puts it into the daemon's making"
-    )]
     pub fn placing(mut self, placing: Arc<dyn Placing>) -> ConfigMaking {
         self.placing = Some(placing);
         self

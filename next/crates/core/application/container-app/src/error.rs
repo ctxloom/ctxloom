@@ -36,6 +36,9 @@ pub enum AppError {
         runtime: String,
         command: String,
     },
+    /// An agent in a container runs on podman alone: docker passes the person's proxy settings into every box, which the way out of the
+    /// box must not have.
+    AgentNeedsPodman { runtime: String },
     /// A start in a container needs the person's login in the environment of the command, and it is not there. Only its name is said.
     NoToken { variable: String, program: String },
     /// The proxy's box did not say that it was ready: `last` is the last of what it said.
@@ -66,6 +69,7 @@ impl Diagnostic for AppError {
             AppError::ProgramDoesNotRun { .. } => code!("program-does-not-run"),
             AppError::NoImage { .. } => code!("no-image"),
             AppError::NoAgentImage { .. } => code!("no-agent-image"),
+            AppError::AgentNeedsPodman { .. } => code!("agent-needs-podman"),
             AppError::NoToken { .. } => code!("no-token"),
             AppError::WayDidNotStart { .. } => code!("way-did-not-start"),
             AppError::WayBoxDidNotFinish { .. } => code!("way-box-did-not-finish"),
@@ -77,7 +81,9 @@ impl Diagnostic for AppError {
 
     fn args(&self) -> Vec<(&str, Arg)> {
         match self {
-            AppError::RuntimeNotInstalled { runtime } | AppError::NoImage { runtime } => {
+            AppError::RuntimeNotInstalled { runtime }
+            | AppError::NoImage { runtime }
+            | AppError::AgentNeedsPodman { runtime } => {
                 vec![("runtime", runtime.as_str().into())]
             }
             AppError::ProgramDoesNotRun {
@@ -136,6 +142,9 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
             program: "a-program".into(),
             runtime: "podman".into(),
             command: "ctxloom-next container build --program a-program".into(),
+        }),
+        Box::new(AppError::AgentNeedsPodman {
+            runtime: "docker".into(),
         }),
         Box::new(AppError::NoToken {
             variable: "A_PROGRAM_TOKEN".into(),

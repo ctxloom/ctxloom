@@ -2,6 +2,7 @@
 
 mod aside;
 mod body_hooks;
+mod boxed;
 mod brought;
 mod door;
 mod guidance;

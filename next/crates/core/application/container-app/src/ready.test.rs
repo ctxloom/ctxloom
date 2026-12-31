@@ -162,3 +162,20 @@ fn nothing_is_built_fetched_or_made_to_find_out() {
     );
     assert!(rig.fakes.releases.fetched.lock().unwrap().is_empty());
 }
+
+#[test]
+fn an_agent_in_a_container_needs_podman_and_docker_alone_is_refused_in_words_that_say_so() {
+    let rig = rig(FakeRuntimes::new(vec![RuntimeFacts {
+        runtime: Runtime::Docker,
+        answers: true,
+        rootless: true,
+    }]));
+    let ready = rig.containers.ready(&needs(true));
+    assert_eq!(codes(&ready), ["container-app-agent-needs-podman"]);
+    assert!(ready.image.is_none());
+    assert!(crate::boxed(crate::AppError::AgentNeedsPodman {
+        runtime: "docker".to_owned()
+    })
+    .to_string()
+    .contains("podman"),);
+}

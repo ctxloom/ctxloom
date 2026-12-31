@@ -273,6 +273,24 @@ pub fn copy_of(env: &EnvSnapshot) -> EnvSnapshot {
     )
 }
 
+/// Git, and the worktrees over it. Git runs with a cleaned environment: the process's own may hold logins, and the repository's
+/// configuration can name programs.
+pub fn git_and_trees(
+    fs: &Arc<dyn Fs>,
+    env: &EnvSnapshot,
+) -> (git_cli::Runner, Arc<dyn WorkerTrees + Send + Sync>) {
+    let git = git_cli::Runner::new(
+        "git",
+        GIT_LIMIT,
+        Arc::new(worker_tree::clean_environment(env)),
+    );
+    let trees: Arc<dyn WorkerTrees + Send + Sync> = Arc::new(worker_tree::GitWorkerTrees::new(
+        git.clone(),
+        Arc::clone(fs),
+    ));
+    (git, trees)
+}
+
 /// Everything the daemon acts on outside, on this machine.
 pub fn outside(
     fs: &Arc<dyn Fs>,
@@ -280,14 +298,7 @@ pub fn outside(
     seams: &Seams,
     env: &EnvSnapshot,
 ) -> Result<Outside, crate::error::Failure> {
-    // Git runs with a cleaned environment: the daemon's own may hold logins, and the repository's configuration can name programs.
-    let git = git_cli::Runner::new(
-        "git",
-        GIT_LIMIT,
-        Arc::new(worker_tree::clean_environment(env)),
-    );
-    let trees: Arc<dyn WorkerTrees + Send + Sync> =
-        Arc::new(worker_tree::GitWorkerTrees::new(git, Arc::clone(fs)));
+    let (_, trees) = git_and_trees(fs, env);
     Ok(Outside {
         clock: Arc::clone(&seams.clock),
         moments: Arc::clone(&seams.moments),

@@ -65,7 +65,14 @@ pub(crate) enum Ended {
     /// The tree and its branch are gone.
     Gone,
     /// One or both stay: the line that names them.
-    Kept { line: String, folder: PathBuf },
+    Kept {
+        line: String,
+        #[allow(
+            dead_code,
+            reason = "the tests read it; what the person is told is the line"
+        )]
+        folder: PathBuf,
+    },
 }
 
 fn plural(n: usize, one: &str, many: &str) -> String {
@@ -227,6 +234,7 @@ impl OneOffTree {
         &self.tree.work_dir
     }
 
+    #[allow(dead_code, reason = "for the commands that come after this unit")]
     pub(crate) fn folder(&self) -> &Path {
         &self.tree.folder
     }

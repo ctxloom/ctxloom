@@ -132,8 +132,9 @@ async fn start_new_core(
             making: Arc::new(
                 ConfigMaking::new(Arc::clone(&outside.config))
                     .with_clock(Arc::clone(&outside.clock))
-                    // [inferred] Not placed yet: no start in a container is built, so a role that runs in one is refused when it is
-                    // judged. The start of a one-off request in a container (`ContainerPlacing`) is what puts it here.
+                    // A one-off request whose role runs in a container is put where the image of its program is; one's own worker and a
+                    // child are refused there, with the reason.
+                    .placing(containers_placing(fs, places, env))
                     .asking(crate::asked::Where::of(fs, env, places.root())),
             ),
             held_retry: crate::runner::record::held_retry(),
@@ -177,6 +178,20 @@ async fn start_new_core(
     #[cfg(feature = "test-support")]
     crate::test_children::open(&core).await;
     Ok(core)
+}
+
+/// Where an agent in a container is put: by the containers of this machine as the settings name them.
+fn containers_placing(
+    fs: &Arc<dyn Fs>,
+    places: &Places,
+    env: &EnvSnapshot,
+) -> Arc<dyn crate::session_making::Placing> {
+    // The project's folder matters for building an image, which a start never does.
+    let folder = env.cwd().unwrap_or_else(|_| places.root().to_owned());
+    match crate::container::containers_of((fs, places, env), folder) {
+        Ok(containers) => Arc::new(crate::container::ContainerPlacing(containers)),
+        Err(e) => Arc::new(crate::container::NoContainers(crate::messages::say(&*e))),
+    }
 }
 
 /// Serves until told to end by a signal, and ends cleanly.

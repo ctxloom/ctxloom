@@ -51,6 +51,12 @@ impl Containers {
         };
         match choose(&self.runtimes.installed()) {
             Err(refused) => lacks.push(boxed(refused)),
+            // Docker is not a runtime of an agent: its settings for a proxy reach every box it makes.
+            Ok(chosen) if chosen != Runtime::Podman => {
+                lacks.push(boxed(AppError::AgentNeedsPodman {
+                    runtime: chosen.name().to_owned(),
+                }));
+            }
             Ok(chosen) => {
                 found.runtime = Some(chosen);
                 let runtime = self.runtimes.open(chosen);

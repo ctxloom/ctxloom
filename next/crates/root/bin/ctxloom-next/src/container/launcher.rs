@@ -6,35 +6,37 @@
 //! The setup is made by whoever reads the start (the reader of the launch), and shared with this as what a role brings is: a launch that
 //! finds none is a launch on the host.
 
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
-use container_ports::{AgentBox, ClosedNetwork, ContainerRuntime, Mount, RunningBox};
+use container_ports::{AgentBox, ContainerRuntime, RunningBox};
 use engine_ports::{
     Exit, LaunchFailure, Limits, PipedProcess, ProcessControl, ProcessError, ProgramNotFound,
     RunnerLauncher, Running, TurnCommand, Waited,
 };
 
-/// What a box is made of, besides the command that is run in it.
-pub(crate) struct BoxSetup {
+/// A box that is made for the command, ready to be started: what it is made of, and what is done when it has ended.
+pub(crate) struct Started {
+    pub agent: AgentBox,
     pub runtime: Arc<dyn ContainerRuntime>,
-    /// The image's id.
-    pub image: String,
-    pub network: ClosedNetwork,
-    /// The box's name, which ends it from any thread and from any later command.
-    pub name: String,
-    /// Every one of ctxloom's labels, the owner's among them.
-    pub labels: Vec<(String, String)>,
-    pub mounts: Vec<Mount>,
-    /// What ctxloom itself puts into the box's environment, value and all.
-    pub given: Vec<(String, String)>,
-    /// The names of the variables that the command's own environment lends the box (the login, what the role and the companions name):
-    /// no other name of it reaches the box.
-    pub lent: Vec<String>,
+    /// Done once, when the box has ended: what was made for it alone (its way out) goes.
+    pub after: Box<dyn FnOnce() + Send>,
+}
+
+/// What an agent's box is made of, which only the one who reads the start knows. Everything that is made for a box (its tree, its network,
+/// its proxy) is made by [`BoxStart::start`], so that a start that fails there is a start that did not happen, with its words.
+pub(crate) trait BoxStart: Send + Sync {
+    /// The program of `command` as the box finds it.
+    fn program(&self, command: &TurnCommand) -> String;
+    /// Makes what the box needs and describes it for `command`: the names of its environment are the ones that this lends it, and no
+    /// other of `command`'s reaches it.
+    fn start(&self, command: &TurnCommand) -> Result<Started, String>;
+    /// The end of the request: what is left of what was made for it is taken away, and what the person is told of it is returned.
+    fn end(&self) -> Vec<String>;
 }
 
 /// The cell that the reader of the launch fills and the launcher looks in.
-pub(crate) type SharedSetup = Arc<OnceLock<BoxSetup>>;
+pub(crate) type SharedSetup = Arc<OnceLock<Arc<dyn BoxStart>>>;
 
 pub(crate) struct BoxLauncher {
     host: Arc<dyn RunnerLauncher>,
@@ -80,52 +82,35 @@ impl RunnerLauncher for BoxLauncher {
     /// The program of an agent in a box is found in the box, on the image's own path; the host's look for it says nothing of that.
     fn find_program(&self, command: &TurnCommand) -> Result<String, ProgramNotFound> {
         match self.setup.get() {
-            Some(_) => Ok(command.program.clone()),
+            Some(start) => Ok(start.program(command)),
             None => self.host.find_program(command),
         }
     }
 
     fn launch_piped(&self, command: &TurnCommand) -> Result<PipedProcess, LaunchFailure> {
-        let Some(setup) = self.setup.get() else {
+        let Some(start) = self.setup.get() else {
             return self.host.launch_piped(command);
         };
-        let Some(work_dir) = command.cwd.as_deref().map(std::path::PathBuf::from) else {
-            return Err(not_started(
-                "an agent in a container has a directory to work in, and the command has none"
-                    .to_owned(),
-            ));
-        };
-        let mut env = setup.given.clone();
-        for name in &setup.lent {
-            if let Some(value) = command.env.get(name) {
-                if !env.iter().any(|(given, _)| given == name) {
-                    env.push((name.clone(), value.clone()));
-                }
+        let Started {
+            agent,
+            runtime,
+            after,
+        } = start.start(command).map_err(not_started)?;
+        let (running, pipes) = match runtime.start_agent(&agent) {
+            Ok(started) => started,
+            Err(e) => {
+                after();
+                return Err(not_started(e.to_string()));
             }
-        }
-        let mut words = vec![command.program.clone()];
-        words.extend(command.args.iter().cloned());
-        let agent = AgentBox {
-            name: setup.name.clone(),
-            image: setup.image.clone(),
-            network: setup.network.clone(),
-            labels: setup.labels.clone(),
-            mounts: setup.mounts.clone(),
-            env,
-            work_dir,
-            command: words,
         };
-        let (running, pipes) = setup
-            .runtime
-            .start_agent(&agent)
-            .map_err(|e| not_started(e.to_string()))?;
         Ok(PipedProcess {
             stdin: pipes.stdin,
             stdout: pipes.stdout,
             stderr: pipes.stderr,
             process: Arc::new(BoxProcess {
                 running,
-                runtime: Arc::clone(&setup.runtime),
+                runtime,
+                after: Mutex::new(Some(after)),
             }),
         })
     }
@@ -135,6 +120,21 @@ impl RunnerLauncher for BoxLauncher {
 struct BoxProcess {
     running: Arc<dyn RunningBox>,
     runtime: Arc<dyn ContainerRuntime>,
+    after: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+}
+
+impl BoxProcess {
+    /// The box has ended: what was made for it goes, once.
+    fn ended(&self) {
+        let after = self
+            .after
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+        if let Some(after) = after {
+            after();
+        }
+    }
 }
 
 fn io(e: impl std::fmt::Display) -> ProcessError {
@@ -156,11 +156,17 @@ impl ProcessControl for BoxProcess {
     }
 
     fn try_wait(&self) -> Result<Option<Waited>, ProcessError> {
-        Ok(self.running.try_wait().map_err(io)?.map(waited))
+        let over = self.running.try_wait().map_err(io)?;
+        if over.is_some() {
+            self.ended();
+        }
+        Ok(over.map(waited))
     }
 
     fn wait(&self) -> Result<Waited, ProcessError> {
-        self.running.wait().map(waited).map_err(io)
+        let over = self.running.wait();
+        self.ended();
+        over.map(waited).map_err(io)
     }
 
     /// A box has no gentler end than its own: its program is told nothing before it goes.

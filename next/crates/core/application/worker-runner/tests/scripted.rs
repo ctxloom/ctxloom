@@ -779,6 +779,19 @@ fn a_container_is_refused_with_its_reason_even_when_its_prompts_are_off() {
     assert_eq!(rig.launches.load(Ordering::SeqCst), 0);
 }
 
+/// The body of a one-off request is the one that starts a role that needs a container: the launcher it is given puts the agent there.
+/// What it does not refuse is what a person's own worker and a child still do, in the test above.
+#[test]
+fn a_one_off_request_is_not_refused_for_its_container() {
+    let rig = Rig::new();
+    let body = rig.wiring.one_off_body();
+    let mut container = order(rig.home.path(), WorkerAt::Pipes, "claude");
+    container.role.place = worker_ports::Place::Container;
+    if let Err(why) = body.start(container) {
+        assert!(!why.to_string().contains("needs a container"), "{why}");
+    }
+}
+
 /// A write that blocks until it is let go, and says when it has begun.
 struct Stuck {
     entered: mpsc::Sender<()>,

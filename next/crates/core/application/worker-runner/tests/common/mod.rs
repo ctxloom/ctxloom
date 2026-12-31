@@ -186,6 +186,11 @@ impl Wiring {
     pub fn body(&self, at: WorkerAt) -> RunnerBody {
         RunnerBody::new(self.equipment(), at)
     }
+
+    /// The body of a one-off request, which is the one kind that may start in a container.
+    pub fn one_off_body(&self) -> RunnerBody {
+        RunnerBody::one_off(self.equipment())
+    }
 }
 
 pub fn no_moments() -> Arc<dyn Moments> {

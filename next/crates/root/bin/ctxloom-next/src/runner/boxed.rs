@@ -1,0 +1,163 @@
+//! What the runner of a one-off request makes of a launch that says its agent runs in a container: the box's start, from what the launch
+//! holds (the image, the project) and what this process has (the command's environment, the data directory, the companions that are
+//! registered). Nothing is made here but the description: the worktree, the way out and the box are made when the agent is launched.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use file_system::Fs;
+use process_env::EnvSnapshot;
+use words_v2::domain::Launch;
+use worker_host::Places;
+use worker_ports::outside::Config as _;
+use worker_ports::WorkerName;
+
+use crate::container::{BoxStart, Started};
+
+/// Where a start in a container is made from: this process's files and places.
+pub(super) struct Whereabouts {
+    pub fs: Arc<dyn Fs>,
+    pub places: Places,
+    pub env: EnvSnapshot,
+    pub at: crate::asked::Where,
+    /// The agent's home on this machine.
+    pub home: Option<PathBuf>,
+    /// A test's own agent, and what it needs mounted (the test home is writable).
+    pub stand_in: Option<crate::container::StandIn>,
+}
+
+/// A start that cannot be described: it fails when the agent is launched, with its words, so that the start does not happen.
+struct Cannot(String);
+
+impl BoxStart for Cannot {
+    fn program(&self, command: &engine_ports::TurnCommand) -> String {
+        command.program.clone()
+    }
+
+    fn start(&self, _: &engine_ports::TurnCommand) -> Result<Started, String> {
+        Err(self.0.clone())
+    }
+
+    fn end(&self) -> Vec<String> {
+        Vec::new()
+    }
+}
+
+/// The file that `name` is, on `path` (a list of directories) as `fs` sees it.
+fn found(fs: &dyn Fs, path: &str, name: &str) -> Option<PathBuf> {
+    path.split(':')
+        .filter(|d| !d.is_empty())
+        .map(|d| Path::new(d).join(name))
+        .find_map(|p| {
+            fs.canonicalize(&p)
+                .ok()
+                .filter(|real| fs.exists(real).unwrap_or(false))
+        })
+}
+
+impl Whereabouts {
+    pub(super) fn start_for(&self, launch: &Launch) -> Arc<dyn BoxStart> {
+        match self.describe(launch) {
+            Ok(start) => start,
+            Err(why) => Arc::new(Cannot(why)),
+        }
+    }
+
+    fn describe(&self, launch: &Launch) -> Result<Arc<dyn BoxStart>, String> {
+        let project = PathBuf::from(&launch.opening.project);
+        let containers =
+            crate::container::containers_of((&self.fs, &self.places, &self.env), project.clone())
+                .map_err(|e| crate::messages::say(&*e))?;
+        let chosen =
+            container_rules::choose(&containers.runtimes.installed()).map_err(|e| e.to_string())?;
+        if chosen != container_ports::Runtime::Podman {
+            return Err(format!(
+                "an agent in a container runs on podman, and the runtime here is {}",
+                chosen.name()
+            ));
+        }
+        let runtime = containers.runtimes.open(chosen);
+        let (git, trees) = crate::real::git_and_trees(&self.fs, &self.env);
+        let rule =
+            crate::real::FileConfig::new(Arc::clone(&self.fs), self.places.root().to_owned())
+                .ignored_rule();
+        let site = tree_ports::WorkerSite {
+            worker: launch.opening.worker.clone(),
+            orchestrator_dir: project.clone(),
+            trees_dir: self.places.trees_dir(),
+        };
+        let home = match &self.home {
+            Some(home) => home.clone(),
+            None => self
+                .places
+                .worker_home(&WorkerName::from(launch.opening.worker.as_str()))
+                .map_err(|e| e.to_string())?,
+        };
+        let registered = {
+            let libraries = self.at.libraries(&launch.library_home);
+            let settings =
+                crate::real::FileConfig::new(Arc::clone(&self.fs), self.places.root().to_owned())
+                    .settings_read()
+                    .map_err(|_| "her settings cannot be read now".to_owned())?;
+            let left_out = settings.companions_left_out_for(&launch.opening.role);
+            libraries
+                .registered_companions(&project, &libraries.home_for(""), launch.trusted, left_out)
+                .0
+        };
+        let companions: Vec<(String, PathBuf)> = registered
+            .into_iter()
+            .filter_map(|r| {
+                found(&*self.fs, &self.at.path, &r.name).map(|program| (r.name, program))
+            })
+            .collect();
+        let mut start = crate::container::OneOffBox::new(
+            Arc::new(containers),
+            runtime,
+            launch.place.image.clone(),
+            (Arc::clone(&self.fs), trees, git),
+            (site, rule),
+            home,
+            companions,
+        )?;
+        start.stand_in = self.stand_in.clone();
+        Ok(Arc::new(start))
+    }
+}
+
+/// The agent of a test home, which is a program of this machine and is put into the box by what it needs: its own directory and the
+/// stand-in program that it starts (read-only), and the test home, which it writes its events in. None in the program that people use.
+#[cfg(feature = "test-support")]
+pub(super) fn stand_in_of(host: &super::Host<'_>) -> Option<crate::container::StandIn> {
+    let home = host
+        .agent_env
+        .get(worker_test_support::TEST_HOME_VARIABLE)?;
+    let path = host.env.utf8("PATH").unwrap_or_default();
+    let program = found_unresolved(&*host.fs, path, "claude")?;
+    let script = host.fs.read_to_string(&program).ok()?;
+    let target = script
+        .lines()
+        .find_map(|l| l.strip_prefix("exec '"))
+        .and_then(|l| l.split('\'').next())
+        .map(PathBuf::from);
+    let mut read_only = vec![program.parent()?.to_path_buf()];
+    read_only.extend(target);
+    Some(crate::container::StandIn {
+        program,
+        read_only,
+        writable: vec![PathBuf::from(home)],
+        lend: host.agent_env.keys().cloned().collect(),
+    })
+}
+
+#[cfg(not(feature = "test-support"))]
+pub(super) fn stand_in_of(_: &super::Host<'_>) -> Option<crate::container::StandIn> {
+    None
+}
+
+#[cfg(feature = "test-support")]
+fn found_unresolved(fs: &dyn Fs, path: &str, name: &str) -> Option<PathBuf> {
+    path.split(':')
+        .filter(|d| !d.is_empty())
+        .map(|d| Path::new(d).join(name))
+        .find(|p| fs.exists(p).unwrap_or(false))
+}

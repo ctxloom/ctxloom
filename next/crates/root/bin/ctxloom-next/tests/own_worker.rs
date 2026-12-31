@@ -1702,6 +1702,19 @@ fn everything_killed_in_a_turn(world: &mut World) -> u32 {
         ))
         .expect("sent");
     world.wait_event(PLACE, "turn-begun", 1).expect("in a turn");
+    // Nothing that starts a daemon again is left: the supervisor starts a killed daemon after five seconds of the machine's time, and a
+    // daemon that lives settles the lost run at once, whatever the test has done to its record by then. It is the first to go, so that
+    // it cannot start one while the others are being killed.
+    let supervisors: Vec<u32> = world.d.runs("supervise").iter().map(|p| p.pid).collect();
+    World::signal(&supervisors, libc::SIGKILL);
+    for pid in &supervisors {
+        assert!(
+            world
+                .d
+                .wait_gone(*pid, next_acceptance::agent_handle::deadline()),
+            "the supervisor {pid} did not die"
+        );
+    }
     let daemons: Vec<u32> = world.d.daemons().iter().map(|p| p.pid).collect();
     let mut all = daemons.clone();
     // Her command is the runner of the run: the process that holds the lock, which is not the one that the terminal started.
@@ -1716,6 +1729,10 @@ fn everything_killed_in_a_turn(world: &mut World) -> u32 {
             "the process {pid} did not die"
         );
     }
+    assert!(
+        world.d.runs("supervise").is_empty() && world.d.daemons().is_empty(),
+        "a supervisor or a daemon is left to settle the run"
+    );
     agent
 }
 

@@ -456,6 +456,7 @@ log is no proof: a silent agent may be thinking or running a long command.
 | When a clear takes effect | When the running turn has ended | It cuts the turn | A clear should lose no work. Accepted: it can take long, and a turn that hangs must be stopped by hand |
 | How it is known after a crash whether a message arrived | The program's adapter looks in the program's own conversation | The run's own record alone | Only the conversation says what a resumed agent knows. Accepted: ctxloom depends on a record whose format is the program's |
 | What is done when the adapter cannot say | The text is given, under the same id. That is the default answer of every adapter, and one that can look for itself overrides it | Given again and marked as a retry; put in the person's inbox as perhaps lost; not given | At least once, as with angzarr, and one answer for every worker. Accepted: an agent can be told a thing twice, and knows it by the id |
+| Where a message can come twice all the same | Three named exceptions to RUN-FEED-001 and WORKER-MAIL-001. *At a terminal*, a write of which nobody can tell whether it arrived, or that the program still had in its own queue at a typed clear; and a disk that was full at that moment. *After a clear*, a message that was answered, when the runner was killed before that was recorded: the new conversation knows nothing of the answer, and it is given again | A record beside the run's; looking into the conversation before the clear | The owner, 31 December: accepted. Each needs a crash or a rare coincidence, and nothing is lost |
 | How a child goes on with a turn that was cut | By itself; the adapter starts the program so that it does | The messages again; a short text of ctxloom's | Nothing is told twice, and ctxloom puts no words into the session |
 | A message whose turn was cut on purpose | Not given again | Given again | Whoever stopped it had a reason, and the message is still in the agent's own conversation. Accepted: a resumed worker waits for a word |
 | What a run holds of the messages | A working copy: the worker holds them until a turn has answered them | The run alone; none, with each asked for when its turn comes | A turn can end while the daemon is away, and the next message is due then. Accepted: a text stands in the worker's record and in the run's |
@@ -489,8 +490,7 @@ log is no proof: a silent agent may be thinking or running a long command.
 ## Open Questions & Future Decisions
 1. Do ctxloom's own short runs, for a title or a distilled form, keep a record as a one-off request does? Proposed: the same store and the same
    removal by age. They have no session (Sessions).
-2. After ctxloom's own clear the new session does not know the program's id of the old conversation. If a runner is killed after an answer and before it is recorded, and the worker is then cleared, the answered message is given again in the new conversation, against WORKER-MAIL-001. Not decided.
-3. How large may a finished turn be? It is delivered to the daemon's projectors over gRPC, where the limit is ctxloom's to set.
+2. How large may a finished turn be? It is delivered to the daemon's projectors over gRPC, where the limit is ctxloom's to set.
 
 To be tested with the real programs before it is built:
 - Whether Claude at a terminal says that it is idle after Esc, after a prompt that a hook blocked and after a missing Stop, and for which prompt. If not, asking `claude agents --json` by an alarm would end the hold; it is not built unless the trial shows that it is needed.

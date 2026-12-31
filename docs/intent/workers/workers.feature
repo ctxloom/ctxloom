@@ -173,6 +173,12 @@ Feature: Workers: whose messages wait, who is asked for an answer, when a child 
     an answered thing there would do it again. That the new conversation begins
     empty is RUN-FEED-009's.
 
+    Accepted exceptions, in which it can be given a message again: the message
+    was answered, but the runner was killed before that was recorded, and then
+    came the clear. And at a terminal: nobody can tell whether the message had
+    reached the program or still waited in it, or the disk was full at that
+    moment.
+
     Scenario Outline: Alice types a clear just after an answer, and the word of the answer comes late
       # new: the new conversation is known before the old one has told what it answered. The program goes on through a clear that is typed.
       Given Alice's own worker "amber-quiet-heron", whose agent has answered "check the tests"

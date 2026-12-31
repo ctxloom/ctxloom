@@ -368,6 +368,14 @@ fn latest_run_of(events: &[(SessionEvent, i64)]) -> String {
 }
 
 /// The name that the next run of `session` will have: one more than the last that it wanted.
+/// Whether the session's record has been read far enough for a resume to be sent into it: a session that exists has its opening on
+/// record, and until that is read nothing is known of the run that its next start makes (a session that a typed clear began goes on with
+/// a run of its own, whose runner's record of itself is what lets its loss be found, and the resume takes away the record of the run that
+/// it is about to make).
+fn read_for_a_resume(session_number: u32, events: &[SessionEvent]) -> bool {
+    session_number == 0 || !events.is_empty()
+}
+
 fn next_run_of(session: &str, events: &[SessionEvent]) -> String {
     let last = events
         .iter()
@@ -380,6 +388,28 @@ fn next_run_of(session: &str, events: &[SessionEvent]) -> String {
         .max()
         .unwrap_or(0);
     format!("{session}.{}", last + 1)
+}
+
+/// Whether the event closes the worker for good, so that a start that was wanted before it has nothing to run for. A session that a
+/// clear ended is not closed: the worker goes on in the next session, where the resume is asked again.
+fn closes(event: &SessionEvent) -> bool {
+    match event {
+        SessionEvent::SessionEnded(ended) => ended.how != session::domain::EndHow::Cleared,
+        SessionEvent::EndAsked(_) => true,
+        _ => false,
+    }
+}
+
+/// The refusal for a start that was wanted or awaited and then closed, when something after it closes the worker.
+fn closed_before_started(worker: &str, after: &[Caused]) -> Option<WorkerFailure> {
+    after.iter().any(|(e, _, _)| closes(e)).then(|| {
+        refusal(
+            "is-closed",
+            "it was closed before it started: open a new worker",
+            worker,
+            vec![],
+        )
+    })
 }
 
 /// The names of what was recorded, each the name of its event.
@@ -1104,16 +1134,8 @@ impl Keeper {
                 detail: given_up.r#where.clone(),
             })));
         }
-        if after
-            .iter()
-            .any(|(e, _, _)| matches!(e, SessionEvent::SessionEnded(_) | SessionEvent::EndAsked(_)))
-        {
-            return Some(refusal(
-                "is-closed",
-                "it was closed before it started: open a new worker",
-                worker,
-                vec![],
-            ));
+        if let Some(closed) = closed_before_started(worker, after) {
+            return Some(closed);
         }
         after
             .iter()
@@ -1188,16 +1210,8 @@ impl Keeper {
     ) -> Option<Result<WorkerDone, WorkerFailure>> {
         // A close that came after the start was wanted ends it, whether or not the start was made by then: her command has nothing to
         // run for.
-        if after
-            .iter()
-            .any(|(e, _, _)| matches!(e, SessionEvent::SessionEnded(_) | SessionEvent::EndAsked(_)))
-        {
-            return Some(Err(refusal(
-                "is-closed",
-                "it was closed before it started: open a new worker",
-                worker,
-                vec![],
-            )));
+        if let Some(closed) = closed_before_started(worker, after) {
+            return Some(Err(closed));
         }
         let made = after.iter().find_map(|(e, _, _)| match e {
             SessionEvent::StartMade(m) if m.launch.run == ours.run => Some(m.clone()),
@@ -1263,7 +1277,7 @@ impl Keeper {
             _ => false,
         });
         // Another terminal's start that waits for the run before (its runner is gone and settling) holds the worker as a start does: until a
-        // start is made for it, it is refused, or a stop comes. Only a wait that was recorded before this call's own holds it: the session
+        // start is made for it, it is refused, or a stop comes, or the run that it waited for ended with a record that cannot be read (no start comes for it). Only a wait that was recorded before this call's own holds it: the session
         // makes one start for the awaits it has, the first one's, and the later one is the one that is told the worker is in use.
         let own_await = events.iter().rposition(|(e, _, belongs)| {
             matches!(e, SessionEvent::StartAwaited(_))
@@ -1284,7 +1298,8 @@ impl Keeper {
                             | SessionEvent::StopAsked(_)
                             | SessionEvent::SessionEnded(_)
                             | SessionEvent::SessionGivenUp(_)
-                    )
+                    ) || matches!(e, SessionEvent::RunEnded(r) if r.store_damaged)
+                        || closes(e)
                 })
             });
         let busy = open_start && DefaultSession::folded(plain.iter().cloned()).in_use();
@@ -1409,7 +1424,7 @@ impl Keeper {
                 sent_for.retain(|s| *s != n);
                 resent += 1;
             }
-            if mine.is_none() && !sent_for.contains(&n) && !over {
+            if mine.is_none() && !sent_for.contains(&n) && !over && read_for_a_resume(n, &plain) {
                 let wanted = plain
                     .iter()
                     .filter(|e| matches!(e, SessionEvent::StartWanted(_)))
@@ -1911,6 +1926,157 @@ mod tests {
             judged(vec![awaited(&mine), awaited(&other)]).is_none(),
             "this call's await came first: the later one of another is the one that is refused, not this"
         );
+    }
+
+    #[test]
+    fn a_wait_whose_run_ended_with_a_damaged_record_holds_no_worker_against_the_next_resume() {
+        use session::domain::{Cause, RunEnded, StartAwaited};
+        use words_v2::domain::{Ending, StartWhy};
+        let (mine, earlier) = (Uuid::from_bytes([1; 16]), Uuid::from_bytes([2; 16]));
+        let awaited = (
+            SessionEvent::StartAwaited(StartAwaited {
+                why: StartWhy::Resume,
+                yes: false,
+                may_miss: false,
+            }),
+            1,
+            Some(earlier.clone()),
+        );
+        let ended = |damaged: bool| {
+            (
+                SessionEvent::RunEnded(RunEnded {
+                    run: "w.1.1".into(),
+                    how: Ending::Stopped,
+                    code: 0,
+                    signal: 0,
+                    cause: Cause::Crash,
+                    when: Timestamp::UNIX_EPOCH,
+                    turn_cut: false,
+                    plans: false,
+                    next_try: Timestamp::UNIX_EPOCH,
+                    settled: Vec::new(),
+                    owed_again: Vec::new(),
+                    store_damaged: damaged,
+                    unreadable: String::new(),
+                    turn_completed: false,
+                    problem: String::new(),
+                }),
+                2,
+                None,
+            )
+        };
+        let judged = |events: Vec<Caused>| {
+            let plain: Vec<SessionEvent> = events.iter().map(|(e, _, _)| e.clone()).collect();
+            Keeper::in_use_by_another("w", &events, &plain, std::slice::from_ref(&mine))
+        };
+        assert!(
+            judged(vec![awaited.clone(), ended(false)]).is_some(),
+            "a run that ended plainly is followed by the start that was awaited: the worker is held for it"
+        );
+        assert!(
+            judged(vec![awaited, ended(true)]).is_none(),
+            "no start follows a run that ended with a damaged record: nothing holds the worker"
+        );
+    }
+
+    #[test]
+    fn a_resume_is_not_sent_into_a_session_whose_opening_is_not_read_yet() {
+        use session::domain::StartWanted;
+        use words_v2::domain::{Kind, Opening, Setup, StartWhy};
+        assert!(
+            !read_for_a_resume(2, &[]),
+            "an opening not read is not waited past"
+        );
+        assert!(
+            read_for_a_resume(0, &[]),
+            "no session is no opening to wait for"
+        );
+        let wanted = SessionEvent::StartWanted(StartWanted {
+            run: "w.2.1".into(),
+            why: StartWhy::Resume,
+            opening: Opening {
+                name: "w.2".into(),
+                worker: "w".into(),
+                kind: Kind::Own,
+                role: "r".into(),
+                orchestrator: String::new(),
+                orchestrator_in_container: false,
+                project: "/p".into(),
+                directory: "/p".into(),
+                own_directory: false,
+                branch: String::new(),
+            },
+            setup: Setup {
+                program: String::new(),
+                model: String::new(),
+                effort: String::new(),
+            },
+            yes: false,
+            may_miss: false,
+            conversation: String::new(),
+            resumes_cut_turn: false,
+            until: Default::default(),
+        });
+        assert!(read_for_a_resume(2, &[wanted]));
+    }
+
+    #[test]
+    fn a_wait_whose_session_a_clear_ended_is_not_voided_as_closed_and_one_that_a_close_ended_is() {
+        use session::domain::{SessionEnded, StartAwaited};
+        use words_v2::domain::StartWhy;
+        let mine = Uuid::from_bytes([1; 16]);
+        let events = |how: session::domain::EndHow| -> Vec<Caused> {
+            vec![
+                (
+                    SessionEvent::StartAwaited(StartAwaited {
+                        why: StartWhy::Resume,
+                        yes: false,
+                        may_miss: false,
+                    }),
+                    1,
+                    Some(mine.clone()),
+                ),
+                (
+                    SessionEvent::SessionEnded(SessionEnded {
+                        how,
+                        session: "w.1".into(),
+                        never_handed: Vec::new(),
+                        run_goes_on: "w.2.1".into(),
+                    }),
+                    2,
+                    None,
+                ),
+            ]
+        };
+        let told =
+            |how| Keeper::awaited_then_voided("w", &events(how), std::slice::from_ref(&mine), None);
+        assert!(
+            told(session::domain::EndHow::Cleared).is_none(),
+            "a clear ends the session and the worker goes on in the next one: the resume is asked again there"
+        );
+        assert!(
+            told(session::domain::EndHow::Closed).is_some(),
+            "a close is for good"
+        );
+    }
+
+    #[test]
+    fn a_start_that_a_clear_ended_is_not_answered_as_closed_and_one_that_a_close_ended_is() {
+        use session::domain::{EndHow, SessionEnded};
+        let ended = |how| -> Vec<Caused> {
+            vec![(
+                SessionEvent::SessionEnded(SessionEnded {
+                    how,
+                    session: "w.1".into(),
+                    never_handed: Vec::new(),
+                    run_goes_on: "w.2.1".into(),
+                }),
+                2,
+                None,
+            )]
+        };
+        assert!(closed_before_started("w", &ended(EndHow::Cleared)).is_none());
+        assert!(closed_before_started("w", &ended(EndHow::Closed)).is_some());
     }
 
     #[test]

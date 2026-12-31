@@ -833,3 +833,44 @@ async fn a_start_that_no_runner_claimed_when_the_daemon_began_again_is_over_afte
     }
     panic!("a start that nobody claimed stayed starting");
 }
+
+/// A resume that has to wait until the run before is cleaned up says so before it waits, not with its answer: the call that is told where
+/// to speak says it at once, while the start is still being waited for.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_resume_that_waits_for_the_run_before_says_so_before_it_waits() {
+    let dir = TestDir::new("worker-door-says-first");
+    let core = core(&dir, true).await;
+    let keeper = core.worker_keeper();
+    let worker = opened(&keeper, &core.views(), &dir).await;
+    keeper
+        .call(CallId::from("first"), resume(&worker))
+        .await
+        .expect("started");
+    // A stop of a run that no runner ever began: the session holds a run that is being ended, and nothing records its end.
+    keeper
+        .call(
+            CallId::from("stop"),
+            WorkerCall::Stop {
+                worker: worker.clone(),
+            },
+        )
+        .await
+        .expect("stop asked");
+    let (say, mut heard) = futures::channel::mpsc::unbounded::<String>();
+    let waiting = tokio::spawn({
+        let (keeper, worker) = (keeper.clone(), worker.clone());
+        async move {
+            keeper
+                .call_saying(CallId::from("second"), resume(&worker), say)
+                .await
+        }
+    });
+    let note = tokio::time::timeout(Duration::from_secs(5), futures::StreamExt::next(&mut heard))
+        .await
+        .expect("it speaks before it has its answer")
+        .expect("a note");
+    assert!(note.contains("being cleaned up"), "{note}");
+    assert!(!waiting.is_finished(), "the start still waits");
+    waiting.abort();
+    core.shutdown(Duration::ZERO).await;
+}

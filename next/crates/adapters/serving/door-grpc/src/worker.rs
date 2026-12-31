@@ -116,7 +116,23 @@ impl WorkerService {
         let (tx, rx) = tokio::sync::mpsc::channel::<Result<wire::WorkerAnswer, Status>>(1);
         let keeper = Arc::clone(&self.keeper);
         tokio::spawn(async move {
-            let (answer, place) = match answered(keeper.call(CallId::from(call), what).await) {
+            // What the call says while it waits goes to the person at once, ahead of the answer.
+            let (say, mut said) = futures::channel::mpsc::unbounded::<String>();
+            let telling = tx.clone();
+            let speaker = tokio::spawn(async move {
+                while let Some(note) = futures::StreamExt::next(&mut said).await {
+                    let note = wire::WorkerAnswer {
+                        answer: Some(wire::worker_answer::Answer::Said(note)),
+                    };
+                    if telling.send(Ok(note)).await.is_err() {
+                        return;
+                    }
+                }
+            });
+            let result = keeper.call_saying(CallId::from(call), what, say).await;
+            // The notes come before the answer: the speaker has told every one that was said when the call ends.
+            let _ = speaker.await;
+            let (answer, place) = match answered(result) {
                 Ok(answered) => answered,
                 Err(status) => {
                     let _ = tx.send(Err(status)).await;
@@ -298,3 +314,7 @@ impl WorkerDoor for WorkerService {
         self.ask(r.call_id, what).await
     }
 }
+
+#[cfg(test)]
+#[path = "worker.test.rs"]
+mod tests;

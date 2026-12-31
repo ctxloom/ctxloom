@@ -624,7 +624,7 @@ fn door_done(ctx: &Context<'_>, answer: workers::WorkerAnswer) -> Result<workers
         Some(workers::worker_answer::Answer::Refused(refused)) => {
             Err(worker_refusal(refused, "", ctx.zone))
         }
-        None => Err(CliError::EmptyAnswer {
+        None | Some(workers::worker_answer::Answer::Said(_)) => Err(CliError::EmptyAnswer {
             call: "worker_answer".to_owned(),
         }),
     }
@@ -700,7 +700,7 @@ fn own_start(
         Some(workers::worker_answer::Answer::Refused(refused)) => {
             return Err(worker_refusal(refused, role, ctx.zone))
         }
-        None => {
+        None | Some(workers::worker_answer::Answer::Said(_)) => {
             return Err(CliError::EmptyAnswer {
                 call: "worker_answer".to_owned(),
             })

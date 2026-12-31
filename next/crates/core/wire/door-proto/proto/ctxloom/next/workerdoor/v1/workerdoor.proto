@@ -113,6 +113,9 @@ message WorkerAnswer {
   oneof answer {
     Done done = 1;
     Refused refused = 2;
+    // A note for the person that is true while the call waits (the run before is being cleaned up): sent before the answer, which
+    // is then the last message but the one that ends the call; the notes of the answer do not repeat it.
+    string said = 3;
   }
 }
 

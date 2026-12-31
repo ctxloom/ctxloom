@@ -190,10 +190,18 @@ macro_rules! door_held {
                         let request = request.clone();
                         async move {
                             let mut call = client.$method(request).await?.into_inner();
-                            let first = call
-                                .message()
-                                .await?
-                                .ok_or_else(|| Status::unavailable("the call ended without an answer"))?;
+                            // What the daemon says while the call waits comes before the answer, and is said at once.
+                            let first = loop {
+                                let message = call.message().await?.ok_or_else(|| {
+                                    Status::unavailable("the call ended without an answer")
+                                })?;
+                                match message.answer {
+                                    Some(workers::worker_answer::Answer::Said(note)) => {
+                                        eprintln!("note: {}", crate::plain::line(&note));
+                                    }
+                                    _ => break message,
+                                }
+                            };
                             self.holds
                                 .lock()
                                 .unwrap_or_else(std::sync::PoisonError::into_inner)

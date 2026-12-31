@@ -150,6 +150,18 @@ pub trait WorkerKeeper: Send + Sync {
         what: WorkerCall,
     ) -> BoxFuture<'_, Result<WorkerDone, WorkerFailure>>;
 
+    /// As [`WorkerKeeper::call`], for a call that may speak before it answers: a note for the person that is true while the call waits (the
+    /// run before is being cleaned up) is sent on `say` at once, and is then not among the answer's notes. A keeper that has nothing to say
+    /// early leaves `say` unused.
+    fn call_saying(
+        &self,
+        call: CallId,
+        what: WorkerCall,
+        _say: futures::channel::mpsc::UnboundedSender<String>,
+    ) -> BoxFuture<'_, Result<WorkerDone, WorkerFailure>> {
+        self.call(call, what)
+    }
+
     /// Keeps a start whose runner is her own command: returns when the run's lock is taken (the call that asked is then over), or when
     /// `hung_up` is ready first, which is that command gone before it took the lock: the start is then over, and the keeper records it
     /// as it records a runner that never came. A keeper that has nothing to keep returns at once.

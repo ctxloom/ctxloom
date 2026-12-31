@@ -753,7 +753,11 @@ impl Keeper {
     /// session, which is the one that decides it; a resume that crosses with a start changes nothing.
     /// What must hold before a resume is sent: the worker's directory is there, and no run lives (one that is being ended is waited for, and
     /// said). Gives how many starts the present session has had, and the notes for the person.
-    async fn ready_to_resume(&self, worker: &str) -> Result<(usize, Vec<String>), WorkerFailure> {
+    async fn ready_to_resume(
+        &self,
+        worker: &str,
+        say: Option<&Say>,
+    ) -> Result<(usize, Vec<String>), WorkerFailure> {
         // She works in the directory that the worker has, wherever she resumes from: if that is gone, nothing is started and the refusal
         // names it.
         if let Some(own) = self
@@ -778,6 +782,7 @@ impl Keeper {
             }
         }
         let mut notes = Vec::new();
+        let mut told = false;
         let mut before = 0;
         // A session that has a run that lives is in use. A run whose runner is gone (the lock is free) is being settled: the start waits for
         // that, a little while, and says so; a runner that holds its lock is a worker that is in use, and is told so at once.
@@ -816,17 +821,15 @@ impl Keeper {
                 })));
             }
             if state.in_use() {
-                if notes.is_empty() {
-                    notes.push(
-                        "the run before is being cleaned up: this start waits for it".to_owned(),
-                    );
+                if !told {
+                    told = true;
+                    note_cleanup(say, &mut notes);
                 }
                 let _ = tokio::time::timeout(Duration::from_secs(1), changed.changed()).await;
                 continue;
             }
-            if state.run_is_ending() && notes.is_empty() {
-                notes
-                    .push("the run before is being cleaned up: this start waits for it".to_owned());
+            if state.run_is_ending() && !told {
+                note_cleanup(say, &mut notes);
             }
             before = events
                 .iter()
@@ -1002,6 +1005,7 @@ impl Keeper {
         worker: &str,
         may_miss: bool,
         mut recorded: Vec<String>,
+        say: Option<&Say>,
     ) -> Result<WorkerDone, WorkerFailure> {
         // A start belongs to one call: what this call's resume recorded is what it waits for. A repeat of the call (the daemon was
         // killed between the record and the answer) finds its own start again; any other call finds a start that is not its own.
@@ -1018,7 +1022,7 @@ impl Keeper {
         let mut notes = if repeat {
             Vec::new()
         } else {
-            self.ready_to_resume(worker).await?.1
+            self.ready_to_resume(worker, say).await?.1
         };
         let moments = Arc::clone(&self.moments);
         let _ = tokio::task::spawn_blocking(move || moments.reached(BEFORE_RESUME)).await;
@@ -1239,7 +1243,12 @@ impl Keeper {
         }
     }
 
-    async fn run(&self, call: CallId, what: WorkerCall) -> Result<WorkerDone, WorkerFailure> {
+    async fn run(
+        &self,
+        call: CallId,
+        what: WorkerCall,
+        say: Option<&Say>,
+    ) -> Result<WorkerDone, WorkerFailure> {
         let person = Caller {
             person: true,
             worker: String::new(),
@@ -1275,7 +1284,7 @@ impl Keeper {
                         may_miss,
                     )
                     .await?;
-                self.start_own(&call, &opened.worker, may_miss, opened.recorded)
+                self.start_own(&call, &opened.worker, may_miss, opened.recorded, say)
                     .await
             }
             WorkerCall::List => Ok(WorkerDone {
@@ -1288,7 +1297,8 @@ impl Keeper {
                 ..WorkerDone::default()
             }),
             WorkerCall::Resume { worker, may_miss } if self.is_own(&worker).await? => {
-                self.start_own(&call, &worker, may_miss, Vec::new()).await
+                self.start_own(&call, &worker, may_miss, Vec::new(), say)
+                    .await
             }
             WorkerCall::Resume { worker, may_miss } => {
                 match self
@@ -1326,6 +1336,18 @@ impl Keeper {
     }
 }
 
+/// Where a call speaks before it answers.
+type Say = futures::channel::mpsc::UnboundedSender<String>;
+
+/// The note that a start which waits for the run before gives: said at once where the call can speak, else kept for the answer.
+fn note_cleanup(say: Option<&Say>, notes: &mut Vec<String>) {
+    let note = "the run before is being cleaned up: this start waits for it".to_owned();
+    match say {
+        Some(say) if say.unbounded_send(note.clone()).is_ok() => {}
+        _ => notes.push(note),
+    }
+}
+
 impl WorkerKeeper for Keeper {
     fn keep_start(&self, place: RunPlace, hung_up: BoxFuture<'static, ()>) -> BoxFuture<'_, ()> {
         Box::pin(async move {
@@ -1352,7 +1374,16 @@ impl WorkerKeeper for Keeper {
         call: CallId,
         what: WorkerCall,
     ) -> BoxFuture<'_, Result<WorkerDone, WorkerFailure>> {
-        Box::pin(self.run(call, what))
+        Box::pin(self.run(call, what, None))
+    }
+
+    fn call_saying(
+        &self,
+        call: CallId,
+        what: WorkerCall,
+        say: Say,
+    ) -> BoxFuture<'_, Result<WorkerDone, WorkerFailure>> {
+        Box::pin(async move { self.run(call, what, Some(&say)).await })
     }
 }
 

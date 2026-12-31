@@ -1946,3 +1946,65 @@ fn a_resume_that_finds_the_lock_held_waits_and_its_agent_begins_only_when_it_is_
         .wait_event(PLACE, "ready", 2)
         .unwrap_or_else(|e| panic!("{e:?}; the resume showed: {}", second.screen()));
 }
+
+/// Her yes to the project, as the first start has it.
+fn trust_the_project(world: &mut World) {
+    let mut terminal = world
+        .d
+        .terminal(&["project".into(), "trust".into()])
+        .expect("a terminal");
+    terminal
+        .wait(next_acceptance::driver::deadline(), |s| s.contains("[y/N]"))
+        .expect("the question");
+    terminal.type_line("y").expect("an answer");
+    let began = std::time::Instant::now();
+    while !terminal.screen().contains("Trusted:") {
+        assert!(
+            began.elapsed() < next_acceptance::agent_handle::deadline(),
+            "the yes was not kept: {}",
+            terminal.screen()
+        );
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+}
+
+/// The file of her settings, changed as she changes it with an editor while no command runs: `change` is given what it holds.
+fn edit_her_settings(world: &World, change: impl FnOnce(&mut serde_json::Map<String, Value>)) {
+    let file = next_acceptance::driver::layout::settings_file(&world.d.data);
+    let mut held: serde_json::Map<String, Value> = std::fs::read_to_string(&file)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default();
+    change(&mut held);
+    std::fs::write(&file, Value::Object(held).to_string()).expect("her settings are written");
+}
+
+/// Whether the agent of its `n`th life was started with the switch that leaves out the project's own settings.
+fn started_without_the_projects_settings(world: &World, n: usize) -> bool {
+    let args = args_of(&world.agent(PLACE).events_of("start")[n - 1]);
+    args.windows(2)
+        .any(|w| w[0] == "--setting-sources" && w[1] == "user")
+}
+
+#[test]
+fn a_yes_to_the_project_that_she_takes_back_between_two_starts_is_not_the_right_of_the_second_agent(
+) {
+    let mut world = world();
+    trust_the_project(&mut world);
+    let (terminal, agent) = running(&mut world);
+    assert!(
+        !started_without_the_projects_settings(&world, 1),
+        "the first start is not trusted"
+    );
+    rest(&mut world, terminal, agent);
+    waits_for_the_list_to_say_stopped(&mut world);
+    edit_her_settings(&world, |held| {
+        held.remove(worker_config::TRUST_PROJECTS);
+    });
+    let _second = resume_for(&mut world, 2);
+    assert!(
+        started_without_the_projects_settings(&world, 2),
+        "the second agent has the project's own settings after the yes was taken back: {:?}",
+        args_of(&world.agent(PLACE).events_of("start")[1])
+    );
+}

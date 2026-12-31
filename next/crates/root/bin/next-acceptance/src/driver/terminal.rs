@@ -15,6 +15,9 @@ use crate::stand_in::{ring, Bell};
 struct Screen {
     text: Mutex<String>,
     closed: AtomicBool,
+    /// Whether the reader has read all that the terminal holds and waits for more. What starts the program's own descendants may hold
+    /// the terminal open long after the program is gone, so the close is not the only sign that the screen is complete.
+    idle: AtomicBool,
 }
 
 /// One terminal with a program on it.
@@ -84,6 +87,7 @@ impl Terminal {
         let screen = Arc::new(Screen {
             text: Mutex::new(String::new()),
             closed: AtomicBool::new(false),
+            idle: AtomicBool::new(false),
         });
         let (mut reader, shown, bells_dir) =
             (master.try_clone()?, Arc::clone(&screen), bells.to_owned());
@@ -98,7 +102,6 @@ impl Terminal {
             use std::os::fd::AsRawFd;
             let mut buffer = [0u8; 4096];
             loop {
-                // Waits for what the program shows, or for the window to be closed: whichever comes.
                 let mut watched = [
                     libc::pollfd {
                         fd: reader.as_raw_fd(),
@@ -111,8 +114,17 @@ impl Terminal {
                         revents: 0,
                     },
                 ];
+                // What is there is read first; when nothing is, the screen is complete as far as the terminal holds, and the wait for what
+                // the program shows, or for the window to be closed, begins.
                 // SAFETY: two valid pollfds, and a count of two.
-                let ready = unsafe { libc::poll(watched.as_mut_ptr(), 2, -1) };
+                let mut ready = unsafe { libc::poll(watched.as_mut_ptr(), 2, 0) };
+                if ready == 0 {
+                    shown.idle.store(true, Ordering::SeqCst);
+                    let _ = crate::stand_in::ring_all(&bells_dir);
+                    // SAFETY: as above.
+                    ready = unsafe { libc::poll(watched.as_mut_ptr(), 2, -1) };
+                    shown.idle.store(false, Ordering::SeqCst);
+                }
                 if ready < 0
                     && std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted
                 {
@@ -151,15 +163,21 @@ impl Terminal {
 
     /// Whether the command still runs, or has ended and what it printed has not all come yet.
     pub fn busy(&self) -> bool {
-        super::is_running(self.child.id()) || !self.closed()
+        super::is_running(self.child.id()) || !self.complete()
     }
 
-    /// What the command was and showed, if it has ended; it is not reaped. What it printed arrives after it ends, and a screen with
-    /// text is not a complete one: the end is seen only when the reader has read to the end (the terminal is closed). The screen
-    /// rings its bell with what it shows, and with its close.
+    /// Whether what the command printed has all come to the screen: the terminal has closed, or the reader has read all that it holds
+    /// (and there is something). A screen with text is not a complete one: the reader may be behind. [inferred] A program's descendants
+    /// that hold the terminal open do not keep the screen from being complete.
+    fn complete(&self) -> bool {
+        self.closed() || (self.screen.idle.load(Ordering::SeqCst) && !self.screen().is_empty())
+    }
+
+    /// What the command was and showed, if it has ended; it is not reaped. What it printed arrives after it ends: the end is seen only
+    /// when the screen is complete. The screen rings its bell with what it shows, when the reader has read to the end, and with its close.
     pub fn peek(&self) -> Option<super::Ran> {
         let (code, signal) = super::ended_as(self.child.id())?;
-        if !self.closed() {
+        if !self.complete() {
             return None;
         }
         Some(super::Ran {
@@ -308,6 +326,7 @@ mod tests {
         let screen = Arc::new(Screen {
             text: Mutex::new(String::new()),
             closed: AtomicBool::new(false),
+            idle: AtomicBool::new(false),
         });
         let terminal = Terminal {
             master: None,
@@ -334,7 +353,7 @@ mod tests {
                 .lock()
                 .expect("not poisoned")
                 .push_str("late\r\n");
-            shown.closed.store(true, Ordering::SeqCst);
+            shown.idle.store(true, Ordering::SeqCst);
             let _ = crate::stand_in::ring_all(&dir_of_bells);
         });
         let ran = terminal
@@ -362,6 +381,7 @@ mod tests {
         let screen = Arc::new(Screen {
             text: Mutex::new("first\r\n".to_owned()),
             closed: AtomicBool::new(false),
+            idle: AtomicBool::new(false),
         });
         let terminal = Terminal {
             master: None,
@@ -386,7 +406,7 @@ mod tests {
                 .lock()
                 .expect("not poisoned")
                 .push_str("second\r\n");
-            shown.closed.store(true, Ordering::SeqCst);
+            shown.idle.store(true, Ordering::SeqCst);
             let _ = crate::stand_in::ring_all(&dir_of_bells);
         });
         let ran = terminal

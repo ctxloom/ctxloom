@@ -1751,3 +1751,357 @@ fn a_frozen_runner_is_ended_by_force_when_the_time_of_a_stop_is_over_and_its_age
     }
     let _ = terminal.child.try_wait();
 }
+
+/// The end of a turn is in the agent's conversation, and the runner is killed before it has told the daemon: the next run gives the
+/// message again to nobody.
+#[test]
+fn a_turn_that_ended_just_before_its_runner_was_killed_is_not_given_to_the_agent_again() {
+    let mut world = world();
+    let (_terminal, agent) = running(&mut world);
+    world
+        .cmd(&format!(
+            "ctxloom worker send {WORKER} wake \"check the tests\""
+        ))
+        .expect("sent");
+    world.wait_event(PLACE, "turn-begun", 1).expect("in a turn");
+    // The runner is frozen: it cannot hear the end of the turn. The conversation has it.
+    // Her command and the runner that it forks (both of `ctxloom run`): the end is told to neither.
+    let runner: Vec<u32> = world.d.runs("run").into_iter().map(|p| p.pid).collect();
+    assert!(!runner.is_empty(), "no runner");
+    World::signal(&runner, libc::SIGSTOP);
+    let handle = world.agent(PLACE);
+    handle.write("the tests pass").expect("written");
+    handle.end_turn().expect("ended");
+    world.wait_event(PLACE, "turn-ended", 1).expect("ended");
+    World::signal(&runner, libc::SIGKILL);
+    assert!(
+        world
+            .d
+            .wait_gone(agent, next_acceptance::agent_handle::deadline()),
+        "the agent of a killed runner is left running"
+    );
+    let second = resume_for(&mut world, 2);
+    world.settle();
+    assert_eq!(
+        handed(&world, "check the tests"),
+        1,
+        "a message whose turn had ended was given again: {:?}; {}",
+        world
+            .runs_of(PLACE)
+            .iter()
+            .map(|r| r.received.clone())
+            .collect::<Vec<_>>(),
+        second.screen()
+    );
+    assert_eq!(world.agent(PLACE).events_of("turn-begun").len(), 1);
+}
+
+/// The runner is killed after the run has decided to hand a message over and before it wrote it to the agent: the conversation does not
+/// hold the message. Nothing starts by itself for her worker, nothing is put in her inbox, and the run that she resumes is given the
+/// message once.
+#[test]
+fn a_crash_before_the_agent_took_the_message_leaves_her_worker_resting_and_the_resume_gives_it_once(
+) {
+    let mut world = world();
+    let (_terminal, agent) = running(&mut world);
+    world
+        .d
+        .moments
+        .kill("hand-over-before-write")
+        .expect("the kill is set");
+    world
+        .cmd(&format!(
+            "ctxloom worker send {WORKER} wake \"check the tests\""
+        ))
+        .expect("sent");
+    assert!(
+        world
+            .d
+            .wait_gone(agent, next_acceptance::agent_handle::deadline()),
+        "the agent of a runner that was killed is left running"
+    );
+    waits_to_rest(&mut world);
+    world.settle();
+    assert_eq!(
+        world.agent(PLACE).events_of("start").len(),
+        1,
+        "something started for her worker by itself"
+    );
+    assert_eq!(handed(&world, "check the tests"), 0, "it was written");
+    let entries = world.inbox().expect("the inbox");
+    assert!(
+        entries.is_empty(),
+        "her inbox is not empty after a crash of her own worker: {entries:?}"
+    );
+    // She resumes: the conversation does not hold the message, so it is given, once.
+    let _second = resume_for(&mut world, 2);
+    world
+        .wait_event(PLACE, "turn-begun", 1)
+        .expect("the message is given to the resumed agent");
+    world.settle();
+    assert_eq!(
+        handed(&world, "check the tests"),
+        1,
+        "{:?}",
+        world
+            .runs_of(PLACE)
+            .iter()
+            .map(|r| r.received.clone())
+            .collect::<Vec<_>>()
+    );
+}
+
+/// The daemon was killed while her worker runs, and she resumes from a second window: the second runner finds the lock held and leaves.
+/// The first run is not ended by that: the new daemon still has it as working, and a message reaches its agent.
+#[test]
+fn a_second_runner_that_leaves_because_the_lock_is_held_does_not_end_the_first_run() {
+    let mut world = world();
+    let (_first, agent) = running(&mut world);
+    idle(&mut world);
+    kill_the_daemon(&mut world);
+    let second = world
+        .d
+        .terminal(&["worker".into(), "resume".into(), WORKER.into()])
+        .expect("a terminal");
+    assert!(
+        world
+            .d
+            .wait_gone(second.child.id(), next_acceptance::agent_handle::deadline()),
+        "the second terminal stays: {}",
+        second.screen()
+    );
+    let said = second.peek().expect("it ended").said();
+    assert!(said.contains("in use"), "the second is not told: {said}");
+    assert!(
+        world.d.is_alive(agent),
+        "the agent of the first run is gone"
+    );
+    // The first run is as it was at the daemon: begun, and not ended.
+    idle(&mut world);
+    world.settle();
+    assert_eq!(
+        world.agent(PLACE).events_of("start").len(),
+        1,
+        "no second agent"
+    );
+    world
+        .cmd(&format!(
+            "ctxloom worker send {WORKER} wake \"still there\""
+        ))
+        .expect("sent");
+    world
+        .wait_event(PLACE, "turn-begun", 1)
+        .expect("the first agent is given the message");
+    assert!(world.d.is_alive(agent));
+}
+
+/// A runner of the worker's session still holds the lock of its place (it has not let go of it yet): the resume finds the lock held and
+/// waits, no agent begins beside it, and the agent of the resume begins when the lock is free.
+#[test]
+fn a_resume_that_finds_the_lock_held_waits_and_its_agent_begins_only_when_it_is_free() {
+    use worker_ports::RunnerLock as _;
+    let mut world = world();
+    rested(&mut world);
+    // The place of the session that the resume goes on in: the lock of the runner before it.
+    let places = worker_host::Places::at(world.d.data.clone()).expect("the places");
+    let fs: std::sync::Arc<dyn file_system::Fs> = std::sync::Arc::new(
+        file_system::Os::new(os::host(), std::path::Path::new("/")).expect("a file system"),
+    );
+    let locks = worker_host::FileLocks::new(places, fs);
+    let place = worker_ports::WorkerName::from(format!("{WORKER}_1"));
+    // The runner that rested the worker may still be letting go of the lock: it is taken when it is free.
+    let began = std::time::Instant::now();
+    let held = loop {
+        match locks.take(&place) {
+            Ok(held) => break held,
+            Err(e) => assert!(
+                began.elapsed() < next_acceptance::agent_handle::deadline(),
+                "the lock is not free: {e:?}"
+            ),
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    };
+    let second = world
+        .d
+        .terminal(&["worker".into(), "resume".into(), WORKER.into()])
+        .expect("a terminal");
+    // The resume has not given up and has begun nothing, for as long as the lock is held.
+    std::thread::sleep(std::time::Duration::from_secs(3));
+    assert!(
+        world.d.is_alive(second.child.id()),
+        "the resume ended while the lock was held: {}",
+        second.screen()
+    );
+    assert_eq!(
+        world.agent(PLACE).events_of("start").len(),
+        1,
+        "an agent began beside the old runner: {}",
+        second.screen()
+    );
+    drop(held);
+    world
+        .pass(std::time::Duration::from_secs(10))
+        .expect("the time passes");
+    world
+        .wait_event(PLACE, "ready", 2)
+        .unwrap_or_else(|e| panic!("{e:?}; the resume showed: {}", second.screen()));
+}
+
+/// Her yes to the project, as the first start has it.
+fn trust_the_project(world: &mut World) {
+    let mut terminal = world
+        .d
+        .terminal(&["project".into(), "trust".into()])
+        .expect("a terminal");
+    terminal
+        .wait(next_acceptance::driver::deadline(), |s| s.contains("[y/N]"))
+        .expect("the question");
+    terminal.type_line("y").expect("an answer");
+    let began = std::time::Instant::now();
+    while !terminal.screen().contains("Trusted:") {
+        assert!(
+            began.elapsed() < next_acceptance::agent_handle::deadline(),
+            "the yes was not kept: {}",
+            terminal.screen()
+        );
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+}
+
+/// The file of her settings, changed as she changes it with an editor while no command runs: `change` is given what it holds.
+fn edit_her_settings(world: &World, change: impl FnOnce(&mut serde_json::Map<String, Value>)) {
+    let file = next_acceptance::driver::layout::settings_file(&world.d.data);
+    let mut held: serde_json::Map<String, Value> = std::fs::read_to_string(&file)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default();
+    change(&mut held);
+    std::fs::write(&file, Value::Object(held).to_string()).expect("her settings are written");
+}
+
+/// Whether the agent of its `n`th life was started with the switch that leaves out the project's own settings.
+fn started_without_the_projects_settings(world: &World, n: usize) -> bool {
+    let args = args_of(&world.agent(PLACE).events_of("start")[n - 1]);
+    args.windows(2)
+        .any(|w| w[0] == "--setting-sources" && w[1] == "user")
+}
+
+#[test]
+fn a_yes_to_the_project_that_she_takes_back_between_two_starts_is_not_the_right_of_the_second_agent(
+) {
+    let mut world = world();
+    trust_the_project(&mut world);
+    let (terminal, agent) = running(&mut world);
+    assert!(
+        !started_without_the_projects_settings(&world, 1),
+        "the first start is not trusted"
+    );
+    rest(&mut world, terminal, agent);
+    waits_for_the_list_to_say_stopped(&mut world);
+    edit_her_settings(&world, |held| {
+        held.remove(worker_config::TRUST_PROJECTS);
+    });
+    let _second = resume_for(&mut world, 2);
+    assert!(
+        started_without_the_projects_settings(&world, 2),
+        "the second agent has the project's own settings after the yes was taken back: {:?}",
+        args_of(&world.agent(PLACE).events_of("start")[1])
+    );
+}
+
+#[test]
+fn a_leave_for_prompts_off_that_she_takes_back_between_two_starts_refuses_the_second_and_no_agent_begins(
+) {
+    let mut world = world();
+    world.set_setting(next_acceptance::driver::layout::PROMPTS_OFF_ON_HOST, "true");
+    world.role("developer").prompts_off = true;
+    let (terminal, agent) = running(&mut world);
+    rest(&mut world, terminal, agent);
+    waits_for_the_list_to_say_stopped(&mut world);
+    world.set_setting(
+        next_acceptance::driver::layout::PROMPTS_OFF_ON_HOST,
+        "false",
+    );
+    world.d.write_files();
+    let resume = world
+        .d
+        .terminal(&["worker".into(), "resume".into(), WORKER.into()])
+        .expect("a terminal");
+    assert!(world
+        .d
+        .wait_gone(resume.child.id(), next_acceptance::agent_handle::deadline()));
+    let ran = resume.peek().expect("it ended");
+    assert_ne!(ran.code, Some(0), "{}", ran.said());
+    assert!(ran.said().contains("developer"), "{}", ran.said());
+    assert!(ran.said().contains("prompts"), "{}", ran.said());
+    world.settle();
+    assert_eq!(
+        world.agent(PLACE).events_of("start").len(),
+        1,
+        "an agent began with prompts off after the leave was taken back"
+    );
+}
+
+#[test]
+fn a_stop_behind_a_message_that_cannot_be_given_still_reaches_the_run() {
+    let mut world = world();
+    let (terminal, agent) = running(&mut world);
+    idle(&mut world);
+    // The runner is held where it is about to write the message to the agent: the message cannot be given, and it does not end.
+    world
+        .d
+        .moments
+        .hold("hand-over-before-write")
+        .expect("held");
+    world
+        .cmd(&format!(
+            "ctxloom worker send {WORKER} wake \"check the tests\""
+        ))
+        .expect("sent");
+    world
+        .d
+        .wait_held("hand-over-before-write", 1)
+        .expect("the runner is held with the message in its hand");
+    world
+        .cmd(&format!("ctxloom worker stop {WORKER}"))
+        .expect("the stop is asked");
+    let ended = world
+        .d
+        .wait_gone(agent, next_acceptance::agent_handle::deadline());
+    // Whatever the outcome, nothing stays held for the next test.
+    let _ = world.d.moments.release("hand-over-before-write");
+    assert!(
+        ended,
+        "the stop did not reach the run: its agent goes on behind the message that cannot be given"
+    );
+    waits_for_the_list_to_say_stopped(&mut world);
+    drop(terminal);
+}
+
+#[test]
+fn two_messages_that_wait_for_a_run_when_the_daemon_is_killed_and_started_arrive_once_and_in_order()
+{
+    let mut world = world();
+    rested(&mut world);
+    for text in ["first words", "second words"] {
+        world
+            .cmd(&format!("ctxloom worker send {WORKER} wake \"{text}\""))
+            .expect("sent");
+    }
+    kill_the_daemon(&mut world);
+    // The resume starts a daemon again, and the run that it makes is given what waited.
+    let _second = resume_for(&mut world, 2);
+    world
+        .wait_event(PLACE, "received", 2)
+        .expect("both messages are given");
+    world.settle();
+    let runs = world.runs_of(PLACE);
+    assert_eq!(
+        runs.last().map(|r| r.received.clone()),
+        Some(vec!["first words".to_owned(), "second words".to_owned()]),
+        "{:?}",
+        runs.iter().map(|r| r.received.clone()).collect::<Vec<_>>()
+    );
+    assert_eq!(handed(&world, "first words"), 1);
+    assert_eq!(handed(&world, "second words"), 1);
+}

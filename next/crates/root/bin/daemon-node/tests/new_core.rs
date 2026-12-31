@@ -313,24 +313,25 @@ async fn a_following_whose_list_cannot_be_read_ends_with_an_error_and_not_in_sil
 async fn the_changes_to_a_library_are_recorded_by_the_new_core_once_each() {
     let dir = TestDir::new("new-core-library-changes");
     let core = core(&dir, Ok(admission())).await;
+    let libraries = core.libraries();
     let file = |path: &str, id: &str| worker_ports::LibraryFile {
         path: path.to_owned(),
         id: id.to_owned(),
     };
     // The first look is what later looks are compared with: nothing was changed by anybody yet.
-    let first = core
-        .observe_library("look-1", "/work/project", vec![file("rules.md", "a1")])
+    let first = libraries
+        .observe("look-1", "/work/project", vec![file("rules.md", "a1")])
         .await
         .expect("looked");
     assert_eq!(first.found, 0);
     // Somebody else changed the file: it is found once, and a look again under another call finds nothing new.
-    let second = core
-        .observe_library("look-2", "/work/project", vec![file("rules.md", "b2")])
+    let second = libraries
+        .observe("look-2", "/work/project", vec![file("rules.md", "b2")])
         .await
         .expect("looked");
     assert_eq!(second.found, 1);
-    let third = core
-        .observe_library("look-3", "/work/project", vec![file("rules.md", "b2")])
+    let third = libraries
+        .observe("look-3", "/work/project", vec![file("rules.md", "b2")])
         .await
         .expect("looked");
     assert_eq!(third.found, 0);
@@ -342,13 +343,13 @@ async fn the_changes_to_a_library_are_recorded_by_the_new_core_once_each() {
             after: "c3".to_owned(),
         }]
     };
-    let told = core
-        .record_library_change("/work/project", "change-1", change())
+    let told = libraries
+        .record("/work/project", "change-1", change())
         .await
         .expect("recorded");
     assert!(told.recorded);
-    let again = core
-        .record_library_change("/work/project", "change-1", change())
+    let again = libraries
+        .record("/work/project", "change-1", change())
         .await
         .expect("recorded");
     assert_eq!(again, told, "the same id is the same answer");

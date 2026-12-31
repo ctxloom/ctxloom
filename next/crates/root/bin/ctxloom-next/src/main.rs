@@ -34,7 +34,6 @@ mod start;
 mod start_pieces;
 mod status;
 mod supervise;
-mod switch;
 #[cfg(feature = "test-support")]
 mod test_children;
 mod trust;

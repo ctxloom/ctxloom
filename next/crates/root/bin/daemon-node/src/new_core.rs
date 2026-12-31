@@ -196,6 +196,32 @@ pub fn session_name(call: &str) -> String {
     call.replace('.', "-")
 }
 
+/// What the new core records of the libraries' changes.
+#[derive(Clone)]
+pub struct Libraries(Arc<Shop>);
+
+impl Libraries {
+    /// The library as it is now: what differs from what the record holds is recorded as somebody else's change. `call` is the look.
+    pub async fn observe(
+        &self,
+        call: &str,
+        library: &str,
+        files: Vec<worker_ports::LibraryFile>,
+    ) -> Result<worker_ports::LibraryObserved, String> {
+        worker_app::library_changes::observe(Arc::clone(&self.0), call, library, files).await
+    }
+
+    /// What a command did to the files of a library, told once under `change`.
+    pub async fn record(
+        &self,
+        library: &str,
+        change: &str,
+        files: Vec<worker_ports::LibraryChange>,
+    ) -> Result<worker_ports::LibraryChangeRecorded, String> {
+        worker_app::library_changes::record(Arc::clone(&self.0), library, change, files).await
+    }
+}
+
 impl NewCore {
     pub async fn start(settings: NewCoreSettings) -> Result<NewCore, Failure> {
         NewCore::start_with(settings, Arc::new(NoRunners)).await
@@ -419,24 +445,10 @@ impl NewCore {
         })
     }
 
-    /// The library as it is now: what differs from what the record holds is recorded as somebody else's change. `call` is the look.
-    pub async fn observe_library(
-        &self,
-        call: &str,
-        library: &str,
-        files: Vec<worker_ports::LibraryFile>,
-    ) -> Result<worker_ports::LibraryObserved, String> {
-        worker_app::library_changes::observe(self.app(), call, library, files).await
-    }
-
-    /// What a command did to the files of a library, told once under `change`.
-    pub async fn record_library_change(
-        &self,
-        library: &str,
-        change: &str,
-        files: Vec<worker_ports::LibraryChange>,
-    ) -> Result<worker_ports::LibraryChangeRecorded, String> {
-        worker_app::library_changes::record(self.app(), library, change, files).await
+    /// The history of the libraries' changes, for the person's commands that change or look at a library. It outlives the core's shutdown:
+    /// a call after it fails.
+    pub fn libraries(&self) -> Libraries {
+        Libraries(self.app())
     }
 
     /// What the daemon reads of the runs: the list of sessions and the transcript.

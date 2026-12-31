@@ -1,12 +1,12 @@
-//! The daemon's side of the person's commands, as far as the daemon is built: the settings it reads, the roles it admits, and the
-//! answers that are true without the bus. `[inferred]` It is the placeholder of the keeper that the daemon on angzarr
-//! fills (`worker_ports::PersonKeeper`); every call that needs the bus fails as `NoBus`: the client does not repeat it.
+//! The person's door: what the person asks of the daemon, answered from the new core and nothing else.
 //!
-//! - `settings` reads `config.json` of the data directory, strictly (`worker-config`), and names value and source.
-//! - `open_worker` finds that nothing opens yet. The roles are the `agents:` of the library of the folder, which only the daemon that
-//!   has its bus reads: a role is judged there, and never by a file of the data directory (no such file is a role).
-//! - What the bus holds (workers, their messages, the inbox, the agents that run) cannot be told without it: every such call fails, saying
-//!   that the daemon has no bus yet (`PersonFailure::NoBus`), and never answers "no workers" for workers that may exist.
+//! - The inbox (`list`, `show`, `answer`), the transcript and the stop of the daemon are the sessions' keeper's own: what the runs of
+//!   the new core have asked or said, and the runs that a stop counts and ends. The inbox holds permissions: what an agent asks of its
+//!   person.
+//! - The settings are read from `config.json` of the data directory, strictly (`worker-config`), naming value and source.
+//! - A library's changes are recorded by the new core ([`LibraryHistory`]).
+//! - The workers are served by the workers' door. What the person's door was asked for them once is answered as what is true now: the
+//!   list is empty, and no worker of this door's by any name exists. Opening is not this door's.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -16,21 +16,72 @@ use file_system::Fs;
 use futures::future::BoxFuture;
 use worker_config::{read_settings, Settings};
 use worker_ports::{
-    CallId, Cleared, Closed, DaemonStopped, DoorError, Entry, EntryDetail, EntryDone, OpenWorker,
-    PersonFailure, PersonKeeper, Refusal, Reply, ResumeWorker, SendTo, Sent, Setting, Started,
+    CallId, Cleared, Closed, DaemonStopped, DoorError, Entry, EntryDetail, EntryDone,
+    LibraryChange, LibraryChangeRecorded, LibraryFile, LibraryObserved, OpenWorker, PersonFailure,
+    PersonKeeper, Refusal, Reply, ResumeWorker, SendTo, Sent, SessionKeeper, Setting, Started,
     Stopped, Transcript, WorkerDetail, WorkerName, WorkerRow,
 };
 
-pub struct InterimKeeper {
-    fs: Arc<dyn Fs>,
-    data: PathBuf,
+/// What records the changes to a library: the new core.
+pub trait LibraryHistory: Send + Sync {
+    fn observe(
+        &self,
+        call: String,
+        library: String,
+        files: Vec<LibraryFile>,
+    ) -> BoxFuture<'_, Result<LibraryObserved, String>>;
+
+    fn record(
+        &self,
+        library: String,
+        change: String,
+        files: Vec<LibraryChange>,
+    ) -> BoxFuture<'_, Result<LibraryChangeRecorded, String>>;
 }
 
-impl InterimKeeper {
-    pub fn new(fs: Arc<dyn Fs>, data: &Path) -> Self {
+impl LibraryHistory for daemon_node::new_core::Libraries {
+    fn observe(
+        &self,
+        call: String,
+        library: String,
+        files: Vec<LibraryFile>,
+    ) -> BoxFuture<'_, Result<LibraryObserved, String>> {
+        Box::pin(async move {
+            daemon_node::new_core::Libraries::observe(self, &call, &library, files).await
+        })
+    }
+
+    fn record(
+        &self,
+        library: String,
+        change: String,
+        files: Vec<LibraryChange>,
+    ) -> BoxFuture<'_, Result<LibraryChangeRecorded, String>> {
+        Box::pin(async move {
+            daemon_node::new_core::Libraries::record(self, &library, &change, files).await
+        })
+    }
+}
+
+pub struct PersonDoor {
+    fs: Arc<dyn Fs>,
+    data: PathBuf,
+    sessions: Arc<dyn SessionKeeper>,
+    libraries: Arc<dyn LibraryHistory>,
+}
+
+impl PersonDoor {
+    pub fn new(
+        fs: Arc<dyn Fs>,
+        data: &Path,
+        sessions: Arc<dyn SessionKeeper>,
+        libraries: Arc<dyn LibraryHistory>,
+    ) -> Self {
         Self {
             fs,
             data: data.to_owned(),
+            sessions,
+            libraries,
         }
     }
 
@@ -47,117 +98,136 @@ impl InterimKeeper {
     }
 }
 
-/// The one answer that is true of everything the bus holds, while the bus has not answered.
-fn no_bus() -> PersonFailure {
-    PersonFailure::NoBus(DoorError::new(
-        "the daemon has no bus yet: the workers, their messages and their inbox are kept through it, so nothing of them can be told or done now",
-    ))
+fn no_such_worker<T: Send + 'static>(worker: &WorkerName) -> BoxFuture<'static, Reply<T>> {
+    let refusal = Refusal::NoSuchWorker {
+        worker: worker.to_string(),
+    };
+    Box::pin(std::future::ready(Err(PersonFailure::Refused(refusal))))
 }
 
-fn ready<T: Send + 'static>(reply: Reply<T>) -> BoxFuture<'static, Reply<T>> {
-    Box::pin(std::future::ready(reply))
+fn not_here<T: Send + 'static>(what: &'static str) -> BoxFuture<'static, Reply<T>> {
+    Box::pin(std::future::ready(Err(PersonFailure::NotBuilt(
+        DoorError::new(what),
+    ))))
 }
 
-impl PersonKeeper for InterimKeeper {
+fn unavailable(why: String) -> PersonFailure {
+    PersonFailure::Unavailable(DoorError::new(why))
+}
+
+impl PersonKeeper for PersonDoor {
     fn open_worker(&self, _: CallId, _: OpenWorker) -> BoxFuture<'_, Reply<Started>> {
-        // What is true without the bus is told: a settings file that is wrong is refused by its key, as everywhere. Nothing opens yet.
-        let reply = self
-            .settings_now()
-            .map_err(PersonFailure::from)
-            .and_then(|_| Err(no_bus()));
-        ready(reply)
+        not_here("workers are opened at the workers' door")
     }
 
-    fn resume_worker(&self, _: CallId, _: ResumeWorker) -> BoxFuture<'_, Reply<Started>> {
-        ready(Err(no_bus()))
+    fn resume_worker(&self, _: CallId, asked: ResumeWorker) -> BoxFuture<'_, Reply<Started>> {
+        no_such_worker(&asked.worker)
     }
 
-    fn send(&self, _: CallId, _: SendTo) -> BoxFuture<'_, Reply<Sent>> {
-        ready(Err(no_bus()))
+    fn send(&self, _: CallId, asked: SendTo) -> BoxFuture<'_, Reply<Sent>> {
+        no_such_worker(&asked.worker)
     }
 
-    fn stop_worker(&self, _: CallId, _: WorkerName) -> BoxFuture<'_, Reply<Stopped>> {
-        ready(Err(no_bus()))
+    fn stop_worker(&self, _: CallId, worker: WorkerName) -> BoxFuture<'_, Reply<Stopped>> {
+        no_such_worker(&worker)
     }
 
-    fn clear_worker(&self, _: CallId, _: WorkerName) -> BoxFuture<'_, Reply<Cleared>> {
-        ready(Err(no_bus()))
+    fn clear_worker(&self, _: CallId, worker: WorkerName) -> BoxFuture<'_, Reply<Cleared>> {
+        no_such_worker(&worker)
     }
 
-    fn close_worker(&self, _: CallId, _: WorkerName) -> BoxFuture<'_, Reply<Closed>> {
-        ready(Err(no_bus()))
+    fn close_worker(&self, _: CallId, worker: WorkerName) -> BoxFuture<'_, Reply<Closed>> {
+        no_such_worker(&worker)
     }
 
-    fn close_worker_with_children(&self, _: CallId, _: WorkerName) -> BoxFuture<'_, Reply<Closed>> {
-        ready(Err(no_bus()))
+    fn close_worker_with_children(
+        &self,
+        _: CallId,
+        worker: WorkerName,
+    ) -> BoxFuture<'_, Reply<Closed>> {
+        no_such_worker(&worker)
     }
 
     fn observe_library(
         &self,
-        _: CallId,
-        _: String,
-        _: Vec<worker_ports::LibraryFile>,
-    ) -> BoxFuture<'_, Reply<worker_ports::LibraryObserved>> {
-        ready(Err(no_bus()))
+        call: CallId,
+        library: String,
+        files: Vec<LibraryFile>,
+    ) -> BoxFuture<'_, Reply<LibraryObserved>> {
+        Box::pin(async move {
+            self.libraries
+                .observe(call.to_string(), library, files)
+                .await
+                .map_err(unavailable)
+        })
     }
 
     fn record_library_change(
         &self,
         _: CallId,
-        _: String,
-        _: String,
-        _: Vec<worker_ports::LibraryChange>,
-    ) -> BoxFuture<'_, Reply<worker_ports::LibraryChangeRecorded>> {
-        ready(Err(no_bus()))
+        library: String,
+        change: String,
+        files: Vec<LibraryChange>,
+    ) -> BoxFuture<'_, Reply<LibraryChangeRecorded>> {
+        Box::pin(async move {
+            self.libraries
+                .record(library, change, files)
+                .await
+                .map_err(unavailable)
+        })
     }
 
     fn list_workers(&self) -> BoxFuture<'_, Reply<Vec<WorkerRow>>> {
-        ready(Err(no_bus()))
+        Box::pin(std::future::ready(Ok(Vec::new())))
     }
 
-    fn show_worker(&self, _: WorkerName) -> BoxFuture<'_, Reply<WorkerDetail>> {
-        ready(Err(no_bus()))
+    fn show_worker(&self, worker: WorkerName) -> BoxFuture<'_, Reply<WorkerDetail>> {
+        no_such_worker(&worker)
     }
 
-    fn transcript(&self, _: WorkerName) -> BoxFuture<'_, Reply<Transcript>> {
-        ready(Err(no_bus()))
+    fn transcript(&self, worker: WorkerName) -> BoxFuture<'_, Reply<Transcript>> {
+        self.sessions.transcript(worker.as_str().to_owned())
     }
 
-    fn wait_stopped(&self, _: WorkerName) -> BoxFuture<'_, Reply<bool>> {
-        ready(Err(no_bus()))
+    fn wait_stopped(&self, worker: WorkerName) -> BoxFuture<'_, Reply<bool>> {
+        no_such_worker(&worker)
     }
 
-    fn list_inbox(&self, _: bool) -> BoxFuture<'_, Reply<Vec<Entry>>> {
-        ready(Err(no_bus()))
+    fn list_inbox(&self, ended: bool) -> BoxFuture<'_, Reply<Vec<Entry>>> {
+        self.sessions.list_inbox(ended)
     }
 
-    fn show_entry(&self, _: String) -> BoxFuture<'_, Reply<EntryDetail>> {
-        ready(Err(no_bus()))
+    fn show_entry(&self, name: String) -> BoxFuture<'_, Reply<EntryDetail>> {
+        self.sessions.show_entry(name)
     }
 
-    fn answer_entry(&self, _: CallId, _: String, _: String) -> BoxFuture<'_, Reply<EntryDone>> {
-        ready(Err(no_bus()))
+    fn answer_entry(
+        &self,
+        call: CallId,
+        name: String,
+        answer: String,
+    ) -> BoxFuture<'_, Reply<EntryDone>> {
+        self.sessions.answer_entry(call, name, answer)
     }
 
     fn resend_entry(&self, _: CallId, _: String) -> BoxFuture<'_, Reply<EntryDone>> {
-        ready(Err(no_bus()))
+        not_here("an entry of the inbox is not resent")
     }
 
     fn dismiss_entry(&self, _: CallId, _: String) -> BoxFuture<'_, Reply<EntryDone>> {
-        ready(Err(no_bus()))
+        not_here("an entry of the inbox is not dismissed")
     }
 
-    fn stop_daemon(&self, _: CallId, _: bool) -> BoxFuture<'_, Reply<DaemonStopped>> {
-        // Agents may run (they outlive a daemon that was restarted), and the bus is what tells which: "none" would not be true.
-        ready(Err(no_bus()))
+    fn stop_daemon(&self, call: CallId, with_agents: bool) -> BoxFuture<'_, Reply<DaemonStopped>> {
+        self.sessions.stop_all(call, with_agents)
     }
 
     fn settings(&self) -> BoxFuture<'_, Reply<Vec<Setting>>> {
-        ready(
+        Box::pin(std::future::ready(
             self.settings_now()
                 .map(|s| s.listing())
                 .map_err(PersonFailure::from),
-        )
+        ))
     }
 }
 

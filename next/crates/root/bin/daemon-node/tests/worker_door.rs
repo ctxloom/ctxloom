@@ -775,7 +775,8 @@ async fn a_resume_is_refused_directory_gone_once_the_list_has_the_worker_whose_d
     let core = core(&dir, true).await;
     let keeper = core.worker_keeper();
     let there = dir.path().join("there");
-    std::fs::create_dir(&there).expect("a directory");
+    fs().create_dir_all(&there, os::Mode::from_bits(0o755))
+        .expect("a directory");
     let worker = keeper
         .call(CallId::from("open"), open_in(there.clone()))
         .await
@@ -785,7 +786,7 @@ async fn a_resume_is_refused_directory_gone_once_the_list_has_the_worker_whose_d
         .until_workers(|ws| ws.iter().any(|w| w.name == worker && w.kind == "Own"))
         .await
         .expect("the workers");
-    std::fs::remove_dir(&there).expect("the directory is removed");
+    fs().remove_dir(&there).expect("the directory is removed");
     let refused = keeper
         .call(CallId::from("resume"), resume(&worker))
         .await

@@ -162,7 +162,7 @@ async fn runner_processes_starts_no_second_runner_for_a_start_made_once_more() {
         .expect("handled");
     assert!(sent.is_empty());
     assert!(host.0.lock().unwrap().is_empty(), "no call: {:?}", host.0);
-    reactor
+    let _ = reactor
         .start_made(&made(false), &reactor_context())
         .await
         .expect("handled");
@@ -184,7 +184,7 @@ async fn runner_processes_starts_no_second_settling_runner_for_a_loss_recorded_o
         .expect("handled");
     assert!(sent.is_empty());
     assert!(host.0.lock().unwrap().is_empty(), "no call: {:?}", host.0);
-    reactor
+    let _ = reactor
         .runner_lost(&lost(false), &reactor_context())
         .await
         .expect("handled");
@@ -215,7 +215,7 @@ async fn the_start_maker_reads_nothing_for_a_start_wanted_once_more() {
         .expect("handled");
     assert!(sent.is_empty());
     assert_eq!(counting.0.load(Ordering::SeqCst), 0, "nothing was read");
-    maker
+    let _ = maker
         .start_wanted(&wanted(false), &reactor_context())
         .await
         .expect("handled");

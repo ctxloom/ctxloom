@@ -336,6 +336,50 @@ impl OneOffTree {
         })
     }
 
+    /// The tree that a request meant to make, from its name alone: what is there of it, as far as it was made. None where nothing was
+    /// made (no folder and no branch). The base is the one that the maker of trees wrote beside it; without it the commits are not counted
+    /// and the tree stays.
+    pub(crate) fn from_site(fs: &Arc<dyn Fs>, site: &WorkerSite) -> Option<OneOffTree> {
+        let folder = site.folder();
+        let there = fs.symlink_metadata(&folder).is_ok();
+        let (own, common) = match own_directory_of(fs, &folder) {
+            Some(own) => {
+                let common = own
+                    .parent()
+                    .filter(|w| w.file_name().is_some_and(|n| n == "worktrees"))
+                    .and_then(Path::parent)
+                    .map(Path::to_path_buf)
+                    .unwrap_or_default();
+                (own, common)
+            }
+            None => (PathBuf::new(), PathBuf::new()),
+        };
+        let base = fs
+            .read_to_string(&site.trees_dir.join(format!("{}.base", site.worker)))
+            .map(|b| b.trim().to_owned())
+            .unwrap_or_default();
+        // A name that nothing of was made has nothing to end; a branch without a folder is for the end to find out.
+        if !there && base.is_empty() && own.as_os_str().is_empty() {
+            return None;
+        }
+        Some(OneOffTree {
+            excludes: site.trees_dir.join(format!("{}.excludes", site.worker)),
+            tree: WorkerTree {
+                folder: folder.clone(),
+                work_dir: folder,
+                branch: site.branch(),
+                base,
+                left_out: Vec::new(),
+            },
+            site: site.clone(),
+            common,
+            own,
+            stand_ins: Vec::new(),
+            closed_made: Vec::new(),
+            existing: Vec::new(),
+        })
+    }
+
     /// The directory the agent works in: the tree's folder, or the subdirectory of it that the project's directory is.
     pub(crate) fn work_dir(&self) -> &Path {
         &self.tree.work_dir
@@ -414,6 +458,9 @@ impl OneOffTree {
     /// been done: its commands follow a link and would write or delete where it leads.
     fn look_at_version_control(&self, fs: &Arc<dyn Fs>) -> Vec<String> {
         let mut named = Vec::new();
+        if self.common.as_os_str().is_empty() || self.own.as_os_str().is_empty() {
+            return named;
+        }
         let mut pending = vec![
             self.common.join("logs"),
             self.common.join("refs"),
@@ -468,7 +515,9 @@ impl OneOffTree {
             "BISECT_LOG",
         ]
         .into_iter()
-        .filter(|name| fs.symlink_metadata(&self.own.join(name)).is_ok())
+        .filter(|name| {
+            !self.own.as_os_str().is_empty() && fs.symlink_metadata(&self.own.join(name)).is_ok()
+        })
         .collect();
         if found.is_empty() {
             return None;
@@ -593,6 +642,16 @@ fn why_kept(because: &KeptBecause) -> String {
         }
         KeptBecause::GitRefused { why } => why.clone(),
     }
+}
+
+/// The same as [`own_directory`] for a folder that may be half made: none when it cannot be read.
+fn own_directory_of(fs: &Arc<dyn Fs>, folder: &Path) -> Option<PathBuf> {
+    let text = fs.read_to_string(&folder.join(".git")).ok()?;
+    let named = text
+        .lines()
+        .find_map(|l| l.strip_prefix("gitdir:"))
+        .map(str::trim)?;
+    fs.canonicalize(Path::new(named)).ok()
 }
 
 /// The directory of the worktree in version control's directory, as the file `.git` of the tree names it.

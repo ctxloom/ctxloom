@@ -93,6 +93,7 @@ impl BoxStart for Start {
             after: Box::new(move || {
                 after.fetch_add(1, Ordering::SeqCst);
             }),
+            launched: Box::new(|| false),
         })
     }
 

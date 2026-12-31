@@ -17,9 +17,11 @@ use file_system::{Fs, Perms};
 use git_cli::{Invocation, Runner};
 use os::Mode;
 use process_env::EnvSnapshot;
+use proxy_smokescreen::Smokescreen;
 use test_dir::TestDir;
 use tree_ports::{IgnoredRule, WorkerSite};
 
+use super::super::launcher::BoxStart;
 use super::OneOffBox;
 
 struct Rig {
@@ -75,7 +77,7 @@ fn rig() -> Rig {
         }),
         addresses: Arc::new(FakeAddresses(vec![])),
         way: WayPorts {
-            proxies: Proxies::new(vec![], "none"),
+            proxies: Proxies::new(vec![Arc::new(Smokescreen)], "smokescreen"),
             files: Arc::new(FakeRunFiles::default()),
             releases: Arc::new(FakeReleases::default()),
             records: Arc::new(FakeRecords::default()),
@@ -201,4 +203,162 @@ fn the_start_names_the_role_the_runtime_the_login_and_the_way_out_and_a_path_und
         "kept: branch ctxloom/swift-otter in ~/.ctxloom-next/trees/swift-otter, 1 commit"
     );
     assert_eq!(rig.start.told("in /elsewhere/x"), "in /elsewhere/x");
+}
+
+// A request that is broken off (Ctrl-C, a closed command) at each step of its start: what was made is ended, nothing is started after
+// it, and no record or directory of the request stays.
+
+struct BreaksAt {
+    at: &'static str,
+    the_box: std::sync::OnceLock<Arc<OneOffBox>>,
+}
+
+impl worker_ports::Moments for BreaksAt {
+    fn reached(&self, moment: worker_ports::Moment) {
+        if moment.name() == self.at {
+            self.the_box.get().expect("the box").break_off();
+        }
+    }
+}
+
+/// The box over a project with a commit, whose start is broken off at the moment `at`, if one is named.
+fn broken_at(at: Option<&'static str>) -> (TestDir, Arc<OneOffBox>) {
+    let Rig { root, mut start } = rig();
+    let project = start.site.orchestrator_dir.clone();
+    for args in [
+        vec!["add", "a"],
+        vec!["-c", "commit.gpgsign=false", "commit", "-q", "-m", "first"],
+    ] {
+        start
+            .git
+            .run(&Invocation::new(Some(&project), &args))
+            .unwrap();
+    }
+    let breaker = at.map(|at| {
+        Arc::new(BreaksAt {
+            at,
+            the_box: std::sync::OnceLock::new(),
+        })
+    });
+    if let Some(breaker) = &breaker {
+        start.moments = breaker.clone();
+    }
+    let start = Arc::new(start);
+    if let Some(breaker) = &breaker {
+        let _ = breaker.the_box.set(Arc::clone(&start));
+    }
+    (root, start)
+}
+
+fn nothing_of_the_request_stays(root: &TestDir, start: &OneOffBox) {
+    let trees = root.path().join("trees");
+    let left: Vec<String> = std::fs::read_dir(&trees)
+        .map(|d| {
+            d.filter_map(Result::ok)
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .collect()
+        })
+        .unwrap_or_default();
+    assert!(left.is_empty(), "left in the trees' directory: {left:?}");
+    assert!(!start.home.exists(), "the home");
+    let branches = start
+        .git
+        .run(&Invocation::new(
+            Some(&start.site.orchestrator_dir),
+            &["branch", "--list", "ctxloom/*"],
+        ))
+        .unwrap();
+    assert!(
+        String::from_utf8_lossy(&branches.stdout).trim().is_empty(),
+        "a branch stays"
+    );
+}
+
+#[test]
+fn a_request_broken_off_before_its_start_starts_nothing() {
+    let (root, start) = broken_at(None);
+    start.break_off();
+    let started = start.start(&command());
+    assert!(started.is_err());
+    assert_eq!(start.end(), Vec::<String>::new());
+    nothing_of_the_request_stays(&root, &start);
+}
+
+#[test]
+fn a_request_broken_off_once_its_tree_is_made_ends_the_tree_and_starts_no_way() {
+    let (root, start) = broken_at(Some("box-tree-made"));
+    let started = start.start(&command());
+    assert!(started.is_err(), "the start goes on past the break");
+    // Judged by the end only after the start has left its step, and found: it is the tree that was made.
+    assert_eq!(start.end(), Vec::<String>::new());
+    nothing_of_the_request_stays(&root, &start);
+    // A second end (the second Ctrl-C) finds nothing and does no harm.
+    assert_eq!(start.end(), Vec::<String>::new());
+    nothing_of_the_request_stays(&root, &start);
+}
+
+#[test]
+fn the_end_of_a_request_waits_for_a_step_of_its_start_and_judges_the_tree_only_after() {
+    let (root, start) = broken_at(None);
+    start.begin().expect("a start begins");
+    let ender = {
+        let start = Arc::clone(&start);
+        std::thread::spawn(move || start.end())
+    };
+    // The end cannot judge the tree, or take the home, while a step of the start is under way.
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    assert!(!ender.is_finished(), "the end did not wait for the start");
+    assert!(start.state().broken, "the end breaks the request off first");
+    start.settle();
+    ender.join().unwrap();
+    nothing_of_the_request_stays(&root, &start);
+}
+
+#[test]
+fn a_tree_that_could_not_be_made_whole_is_taken_back_with_its_branch_by_the_end_of_the_request() {
+    let (root, start) = broken_at(None);
+    let project = start.site.orchestrator_dir.clone();
+    // A link where the project's own directory is expected: the tree is made, and cannot be protected.
+    std::os::unix::fs::symlink("/tmp", project.join(".ctxloom")).unwrap();
+    for args in [vec!["add", ".ctxloom"], vec!["commit", "-q", "-m", "link"]] {
+        start
+            .git
+            .run(&Invocation::new(Some(&project), &args))
+            .unwrap();
+    }
+    let started = start.start(&command());
+    assert!(
+        started.is_err(),
+        "a tree that cannot be protected starts nothing"
+    );
+    let trees = root.path().join("trees");
+    assert!(
+        std::fs::read_dir(&trees).unwrap().count() > 0,
+        "the tree and the record are there until the end: {started:?}",
+        started = started.as_ref().err()
+    );
+    start.end();
+    nothing_of_the_request_stays(&root, &start);
+}
+
+#[test]
+fn a_record_of_the_intent_is_there_before_the_tree_is() {
+    let (root, start) = broken_at(None);
+    let project = start.site.orchestrator_dir.clone();
+    std::os::unix::fs::symlink("/tmp", project.join(".ctxloom")).unwrap();
+    for args in [vec!["add", ".ctxloom"], vec!["commit", "-q", "-m", "link"]] {
+        start
+            .git
+            .run(&Invocation::new(Some(&project), &args))
+            .unwrap();
+    }
+    let _ = start.start(&command());
+    let record = std::fs::read_dir(root.path().join("trees"))
+        .unwrap()
+        .filter_map(Result::ok)
+        .find(|e| e.file_name().to_string_lossy().ends_with(".request"))
+        .expect("the record of the request");
+    let text = std::fs::read_to_string(record.path()).unwrap();
+    assert!(text.contains("\"intent\""), "{text}");
+    start.end();
 }

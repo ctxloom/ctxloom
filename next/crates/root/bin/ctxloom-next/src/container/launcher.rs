@@ -21,6 +21,9 @@ pub(crate) struct Started {
     pub runtime: Arc<dyn ContainerRuntime>,
     /// Done once, when the box has ended: what was made for it alone (its way out) goes.
     pub after: Box<dyn FnOnce() + Send>,
+    /// Called once the runtime has answered to the start of the box, whether it started or not: the start is over. True if the request
+    /// was broken off meanwhile, and the box is then ended by its name.
+    pub launched: Box<dyn FnOnce() -> bool + Send>,
 }
 
 /// What an agent's box is made of, which only the one who reads the start knows. Everything that is made for a box (its tree, its network,
@@ -91,18 +94,40 @@ impl RunnerLauncher for BoxLauncher {
         let Some(start) = self.setup.get() else {
             return self.host.launch_piped(command);
         };
+        // A panic of the start is a start that failed, not a request that is left without a word.
         let Started {
             agent,
             runtime,
             after,
-        } = start.start(command).map_err(not_started)?;
+            launched,
+        } = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| start.start(command)))
+            .unwrap_or_else(|panic| {
+                Err(format!(
+                    "the start of the box panicked: {}",
+                    panic
+                        .downcast_ref::<String>()
+                        .map(String::as_str)
+                        .or_else(|| panic.downcast_ref::<&str>().copied())
+                        .unwrap_or("no word of why")
+                ))
+            })
+            .map_err(not_started)?;
         let (running, pipes) = match runtime.start_agent(&agent) {
             Ok(started) => started,
             Err(e) => {
+                launched();
                 after();
                 return Err(not_started(e.to_string()));
             }
         };
+        if launched() {
+            // Broken off while the box was being started: it does not run on.
+            let _ = runtime.kill(running.name());
+            after();
+            return Err(not_started(
+                "the request was broken off before its box was started".to_owned(),
+            ));
+        }
         Ok(PipedProcess {
             stdin: pipes.stdin,
             stdout: pipes.stdout,

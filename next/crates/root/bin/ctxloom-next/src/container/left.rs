@@ -44,6 +44,32 @@ pub(crate) fn write(
         .map_err(|e| format!("{}: {e}", at.display()))
 }
 
+/// Writes the record before the tree is made: the owner, the home and the name of the tree that is about to be made, so that a
+/// request killed between the making and the record is found by it. `write` replaces it once the tree is there.
+pub(crate) fn write_intent(
+    fs: &Arc<dyn Fs>,
+    trees_dir: &Path,
+    owner: &str,
+    home: &Path,
+    site: &tree_ports::WorkerSite,
+) -> Result<(), String> {
+    fs.create_dir_all(trees_dir, Mode::DIR)
+        .map_err(|e| format!("{}: {e}", trees_dir.display()))?;
+    let text = serde_json::json!({
+        "owner": owner,
+        "home": home.display().to_string(),
+        "tree": null,
+        "intent": {
+            "project": site.orchestrator_dir.display().to_string(),
+            "worker": site.worker,
+        },
+    })
+    .to_string();
+    let at = record_path(trees_dir, owner);
+    fs.write_atomic(&at, text.as_bytes(), Perms::Exact(Mode::FILE))
+        .map_err(|e| format!("{}: {e}", at.display()))
+}
+
 /// What the clearing needs of the machine.
 pub(crate) struct Clearing<'a> {
     pub containers: &'a Containers,
@@ -59,16 +85,20 @@ impl Clearing<'_> {
     /// Clears what a killed request left, and says what it did, a line for each thing worth telling.
     pub(crate) fn clear(&self) -> Vec<String> {
         let mut said = Vec::new();
-        // The boxes and networks first: a worktree that a box still holds is not looked at before it is gone.
+        // The boxes and networks first: a worktree that a box still holds is not looked at before it is gone. If they could not be
+        // cleared, nothing is shown to be gone: the trees, homes and records stay for the next start, and it is said.
         match self.containers.clear_leftovers(self.runtime) {
             Ok(done) if done.removed > 0 => said.push(format!(
                 "cleared what an earlier request left: {} container or network",
                 done.removed
             )),
             Ok(_) => {}
-            Err(e) => said.push(format!(
-                "what an earlier request left could not be cleared: {e}"
-            )),
+            Err(e) => {
+                said.push(format!(
+                    "what an earlier request left could not be cleared, and its worktrees stay until it can: {e}"
+                ));
+                return said;
+            }
         }
         let Ok(entries) = self.fs.read_dir(self.trees_dir) else {
             return said;
@@ -94,9 +124,17 @@ impl Clearing<'_> {
             if owner.is_empty() || !owners.mine(owner) || !owners.is_gone(owner) {
                 continue;
             }
+            let intended = left.get("intent").and_then(|i| {
+                Some(tree_ports::WorkerSite {
+                    worker: i.get("worker")?.as_str()?.to_owned(),
+                    orchestrator_dir: PathBuf::from(i.get("project")?.as_str()?),
+                    trees_dir: self.trees_dir.to_path_buf(),
+                })
+            });
             if let Some(tree) = left
                 .get("tree")
                 .and_then(|t| OneOffTree::from_marker(t, self.trees_dir))
+                .or_else(|| intended.and_then(|site| OneOffTree::from_site(self.fs, &site)))
             {
                 match tree.end(self.trees, self.fs, self.git, self.rule) {
                     Ended::Gone => {}

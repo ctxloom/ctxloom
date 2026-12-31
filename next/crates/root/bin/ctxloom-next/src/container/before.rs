@@ -147,7 +147,7 @@ fn offer_text(containers: &Containers, lacking: &Lacking) -> String {
 
 /// Builds what is missing and that a build makes, saying what it does as it goes.
 fn build_missing(containers: &Containers, lacking: &Lacking) -> Result<(), Failure> {
-    let mut say_line = |line: &str| eprintln!("{line}");
+    let mut say_line = |line: &str| crate::tell::line(line);
     if lacking.proxy {
         containers.build_proxy_image(None, &mut say_line, &mut |_| {})?;
     }

@@ -134,13 +134,13 @@ impl TerminalRunner {
             Ok(done) => {
                 // A signal ended the wait, and the record had not taken what the run told: said once, as the first refusal said it.
                 if let Some(trouble) = &done.trouble {
-                    eprintln!(
+                    crate::tell::tell!(
                         "the end of this request could not be recorded: {}",
                         worker_cli::plain::line(trouble)
                     );
                 } else if !done.told {
                     // A request has no next run to tell it later: what is left is in its run's own store.
-                    eprintln!(
+                    crate::tell::tell!(
                         "the daemon is away: the record of this run is kept in its own store, and is not told to the daemon"
                     );
                 }
@@ -248,8 +248,8 @@ pub(crate) async fn desk(
 }
 
 fn show(outcome: &Outcome) -> ExitCode {
-    print!("{}", outcome.stdout);
-    eprint!("{}", outcome.stderr);
+    crate::tell::out(&outcome.stdout);
+    crate::tell::text(&outcome.stderr);
     ExitCode::from(outcome.code)
 }
 

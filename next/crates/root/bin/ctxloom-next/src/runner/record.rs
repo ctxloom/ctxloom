@@ -100,5 +100,5 @@ pub fn held_retry() -> Backoff {
 
 /// The runner's log, which is its own standard error: the supervisor and the person's terminal keep it.
 pub fn stderr_alert() -> Arc<dyn Fn(&str) + Send + Sync> {
-    Arc::new(|line| eprintln!("runner: {line}"))
+    Arc::new(|line| crate::tell::tell!("runner: {line}"))
 }

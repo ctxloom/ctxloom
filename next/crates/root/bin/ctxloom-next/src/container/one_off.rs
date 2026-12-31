@@ -6,7 +6,8 @@
 //! what is made for the box alone goes when it ends: its way out at once, its worktree and home at the end of the request.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
+use std::time::Duration;
 
 use container_app::{Containers, WaySpec};
 use container_ports::{AgentBox, Claim, ContainerRuntime, Mount, Sites, LABEL_OWNER};
@@ -63,7 +64,7 @@ pub(crate) struct OneOffBox {
     pub needs: Vec<Needed>,
     /// What a test mounts besides: the directories of its stand-in agent (read-only) and of its home (writable), and the stand-in's path.
     pub stand_in: Option<StandIn>,
-    state: Mutex<State>,
+    shared: Arc<Shared>,
     /// The way out, until it is taken away: when the box has ended, or at the end of the request, whichever comes first. The lock is
     /// held while it is taken away, so that the end of the request waits for a way that is going.
     way: Arc<Mutex<Option<container_app::Way>>>,
@@ -84,7 +85,27 @@ struct State {
     tree: Option<OneOffTree>,
     /// What the person is told at the end, and was not before.
     told: Vec<String>,
+    /// A start is under way: made step by step, and the box not yet started. The end of the request waits for it to leave a step, so
+    /// that a tree is never judged while a box that is being started may still write in it.
+    starting: bool,
+    /// The site whose tree the start meant to make, recorded before it was made: what is there of it is ended even if it was not
+    /// finished.
+    intended: Option<WorkerSite>,
+    /// The request is broken off (Ctrl-C, a closed command): no step of the start goes on, and nothing is started after it.
+    broken: bool,
 }
+
+/// What the start and the end of a request share, which is also what the box's launcher holds to say that the box is started.
+#[derive(Default)]
+struct Shared {
+    state: Mutex<State>,
+    changed: Condvar,
+}
+
+/// How long the end of a request waits for a step of its start to be over, at most: each step is bounded, so this is longer than any.
+const STEP_WAIT: Duration = Duration::from_secs(120);
+
+const BROKEN_OFF: &str = "the request was broken off before its box was started";
 
 impl OneOffBox {
     #[allow(clippy::too_many_arguments, reason = "everything a start is made of")]
@@ -119,7 +140,7 @@ impl OneOffBox {
             role: String::new(),
             user_home: None,
             stand_in: None,
-            state: Mutex::new(State::default()),
+            shared: Arc::new(Shared::default()),
             way: Arc::new(Mutex::new(None)),
         })
     }
@@ -127,7 +148,7 @@ impl OneOffBox {
     /// What comes before anything is made: the first line, what an earlier request left and whose owner is gone, and the programs that
     /// the companions' hooks and servers call. Never what a living request made. A guard's missing program refuses the start.
     fn before_making(&self) -> Result<(), String> {
-        eprintln!("{}", self.header());
+        crate::tell::line(&self.header());
         // What an earlier request left, and whose owner is gone, goes first; never what a living request made.
         let clearing = Clearing {
             containers: &self.containers,
@@ -139,7 +160,7 @@ impl OneOffBox {
             trees_dir: &self.site.trees_dir,
         };
         for line in clearing.clear() {
-            eprintln!("{}", self.told(&line));
+            crate::tell::line(&self.told(&line));
         }
         // The programs that hooks and servers call run inside: what is not there is said, and a guard's refuses the start before anything
         // is made.
@@ -157,14 +178,59 @@ impl OneOffBox {
                 return Err(refusal);
             }
             for line in said {
-                eprintln!("{line}");
+                crate::tell::line(&line);
             }
         }
         Ok(())
     }
 
     fn state(&self) -> std::sync::MutexGuard<'_, State> {
-        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+        self.shared
+            .state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The request is broken off: the start goes on no further than the step it is in. Nothing here waits.
+    pub(crate) fn break_off(&self) {
+        self.state().broken = true;
+        self.shared.changed.notify_all();
+    }
+
+    /// The start may begin, or may not: a request that was broken off starts nothing.
+    fn begin(&self) -> Result<(), String> {
+        let mut state = self.state();
+        if state.broken {
+            return Err(BROKEN_OFF.to_owned());
+        }
+        state.starting = true;
+        Ok(())
+    }
+
+    /// The start is over, with a box or without one.
+    fn settle(&self) {
+        self.state().starting = false;
+        self.shared.changed.notify_all();
+    }
+
+    /// Whether the request was broken off, as an error to leave a step with.
+    fn unbroken(&self) -> Result<(), String> {
+        match self.state().broken {
+            true => Err(BROKEN_OFF.to_owned()),
+            false => Ok(()),
+        }
+    }
+
+    /// Waits until no step of the start is under way; false if it did not end within [`STEP_WAIT`].
+    fn wait_for_the_start(&self) -> bool {
+        let state = self.state();
+        let (state, timeout) = self
+            .shared
+            .changed
+            .wait_timeout_while(state, STEP_WAIT, |s| s.starting)
+            .unwrap_or_else(PoisonError::into_inner);
+        drop(state);
+        !timeout.timed_out()
     }
 
     /// Takes the way out away, once.
@@ -263,75 +329,78 @@ impl OneOffBox {
     }
 }
 
-impl BoxStart for OneOffBox {
-    fn program(&self, command: &TurnCommand) -> String {
-        match &self.stand_in {
-            Some(stand_in) => stand_in.program.display().to_string(),
-            None => command.program.clone(),
-        }
-    }
-
-    fn start(&self, command: &TurnCommand) -> Result<Started, String> {
+impl OneOffBox {
+    /// The steps of the start. The tree is in the state as soon as it is made and the way as soon as it is open, so that the end of a
+    /// request that was broken off at any step finds all that was made; each step looks first whether the request was broken off.
+    fn start_in_steps(&self, command: &TurnCommand) -> Result<Started, String> {
         self.before_making()?;
+        self.unbroken()?;
         let site = free_site(&self.fs, &self.git, &self.site)?;
+        // The record names the intent before the tree is made: a kill between the making and the record leaves a tree that the next
+        // start finds by the name.
+        left::write_intent(
+            &self.fs,
+            &self.site.trees_dir,
+            &self.claim.id,
+            &self.home,
+            &site,
+        )?;
+        self.state().intended = Some(site.clone());
         let tree = OneOffTree::make(&*self.trees, &self.fs, &self.git, &site)?;
-        if let Err(e) = left::write(
+        let written = left::write(
             &self.fs,
             &self.site.trees_dir,
             &self.claim.id,
             &self.home,
             Some(&tree),
-        ) {
-            self.state().tree = Some(tree);
-            return Err(e);
-        }
+        );
+        let lines = tree.lines();
+        self.state().tree = Some(tree);
+        written?;
         self.moments.reached(TREE_MADE);
-        for line in tree.lines() {
-            eprintln!("{line}");
+        self.unbroken()?;
+        for line in lines {
+            crate::tell::line(&line);
         }
         if !self.companions.is_empty() {
             let names: Vec<&str> = self.companions.iter().map(|(n, _)| n.as_str()).collect();
-            eprintln!("mounted: {}", names.join(", "));
-            // What a companion asks of the box (directories, variables) is not built yet: each runs with its program alone.
-            eprintln!(
-                "run without the directories that they ask for: {}",
-                names.join(", ")
-            );
+            crate::tell::line(&format!("mounted: {}", names.join(", ")));
         }
         let spec = WaySpec {
             probe_image: self.image.clone(),
             sites: Sites::Open,
             host_name: false,
         };
-        let way = match self
+        let way = self
             .containers
             .open_way(&*self.runtime, &self.claim.id, &spec)
-        {
-            Ok(way) => way,
-            Err(e) => {
-                self.state().tree = Some(tree);
-                return Err(format!("the way out of the box could not be made: {e}"));
-            }
-        };
+            .map_err(|e| format!("the way out of the box could not be made: {e}"))?;
+        let (url, closed) = (way.url.clone(), way.closed().clone());
+        *self.way.lock().unwrap_or_else(PoisonError::into_inner) = Some(way);
         self.moments.reached(WAY_MADE);
-        let mut mounts = tree.mounts();
+        self.unbroken()?;
+        let (mut mounts, work_dir, git_environment) = {
+            let state = self.state();
+            let tree = state.tree.as_ref().ok_or("the tree is gone")?;
+            (
+                tree.mounts(),
+                tree.work_dir().to_path_buf(),
+                tree.git_environment(),
+            )
+        };
         mounts.extend(self.more_mounts());
         let agent = AgentBox {
-            name: format!("ctxloom-next-{}-agent", self.claim.id),
+            name: self.box_name(),
             image: self.image.clone(),
-            network: way.closed().clone(),
+            network: closed,
             labels: vec![(LABEL_OWNER.to_owned(), self.claim.id.clone())],
             mounts,
-            env: self.environment(command, &way.url, tree.git_environment()),
-            work_dir: tree.work_dir().to_path_buf(),
+            env: self.environment(command, &url, git_environment),
+            work_dir,
             command: std::iter::once(self.program(command))
                 .chain(command.args.iter().cloned())
                 .collect(),
         };
-        {
-            self.state().tree = Some(tree);
-            *self.way.lock().unwrap_or_else(PoisonError::into_inner) = Some(way);
-        }
         // The proxy is kept up for as long as the way is there.
         proxy_watch::spawn(
             Arc::clone(&self.containers),
@@ -348,18 +417,67 @@ impl BoxStart for OneOffBox {
             Arc::clone(&self.runtime),
             self.log(),
         );
+        let shared = Arc::clone(&self.shared);
         Ok(Started {
             agent,
             runtime: Arc::clone(&self.runtime),
             after: Box::new(move || close_way(&way, &containers, &*runtime, log)),
+            launched: Box::new(move || {
+                let mut state = shared.state.lock().unwrap_or_else(PoisonError::into_inner);
+                state.starting = false;
+                shared.changed.notify_all();
+                state.broken
+            }),
         })
+    }
+}
+
+impl BoxStart for OneOffBox {
+    fn program(&self, command: &TurnCommand) -> String {
+        match &self.stand_in {
+            Some(stand_in) => stand_in.program.display().to_string(),
+            None => command.program.clone(),
+        }
+    }
+
+    fn start(&self, command: &TurnCommand) -> Result<Started, String> {
+        self.begin()?;
+        match self.start_in_steps(command) {
+            Ok(started) => Ok(started),
+            Err(e) => {
+                self.settle();
+                Err(e)
+            }
+        }
     }
 
     fn end(&self) -> Vec<String> {
-        // The box has ended by now, or the agent was ended: what is left of its way out goes before its tree is looked at.
-        self.close_way();
+        // Nothing of the start goes on past the step it is in, and the tree is judged only when no step is under way: a box that is
+        // being started may still write in it.
+        self.break_off();
+        let over = self.wait_for_the_start();
         let mut lines = std::mem::take(&mut self.state().told);
-        let tree = self.state().tree.take();
+        // What is left of its way out goes before its tree is looked at.
+        self.close_way();
+        if !over {
+            lines.push(
+                "the start of the box was still under way: its worktree, its home and its record stay for the next start".to_owned(),
+            );
+            return lines;
+        }
+        // A tree and a home go only when the box is shown to be gone: a box that lives writes in them.
+        if let Err(why) = self.box_is_gone() {
+            lines.push(self.told(&format!(
+                "the box could not be shown to be gone ({why}): its worktree, its home and its record stay for the next start"
+            )));
+            return lines;
+        }
+        let (tree, intended) = {
+            let mut state = self.state();
+            (state.tree.take(), state.intended.take())
+        };
+        let tree =
+            tree.or_else(|| intended.and_then(|site| OneOffTree::from_site(&self.fs, &site)));
         if let Some(tree) = tree {
             match tree.end(&*self.trees, &self.fs, &self.git, &self.rule) {
                 Ended::Gone => {}
@@ -372,6 +490,34 @@ impl BoxStart for OneOffBox {
             .fs
             .remove_file(&left::record_path(&self.site.trees_dir, &self.claim.id));
         lines
+    }
+}
+
+impl OneOffBox {
+    /// The name of the agent's box.
+    fn box_name(&self) -> String {
+        format!("ctxloom-next-{}-agent", self.claim.id)
+    }
+
+    /// Whether the agent's box is shown to be gone: it is not running, or it was ended by its name and is not running now. A runtime that
+    /// cannot say is no answer.
+    fn box_is_gone(&self) -> Result<(), String> {
+        let name = self.box_name();
+        let running = |what: &str| {
+            self.runtime
+                .is_running(&name)
+                .map_err(|e| format!("{what}: {e}"))
+        };
+        if !running("asking whether it runs")? {
+            return Ok(());
+        }
+        self.runtime
+            .kill(&name)
+            .map_err(|e| format!("ending it: {e}"))?;
+        match running("asking again")? {
+            false => Ok(()),
+            true => Err("it still runs".to_owned()),
+        }
     }
 }
 
@@ -390,7 +536,9 @@ fn close_way(
             proxy_watch::append(fs, at, &said);
         }
         if let Err(e) = ended {
-            eprintln!("the way out of the box could not be taken away: {e}");
+            crate::tell::line(&format!(
+                "the way out of the box could not be taken away: {e}"
+            ));
         }
     }
 }

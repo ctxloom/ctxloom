@@ -79,7 +79,10 @@ pub(crate) fn append(fs: &Arc<dyn Fs>, at: &Path, text: &str) {
         all.push('\n');
     }
     if let Err(e) = fs.write_atomic(at, all.as_bytes(), Perms::Exact(Mode::PRIVATE_FILE)) {
-        eprintln!("the proxy's log could not be kept in {}: {e}", at.display());
+        crate::tell::line(&format!(
+            "the proxy's log could not be kept in {}: {e}",
+            at.display()
+        ));
     }
 }
 
@@ -118,11 +121,11 @@ pub(crate) fn spawn(
                 });
                 match looked {
                     Looked::Fine => {}
-                    Looked::Restarted => eprintln!("the proxy had ended and is started again"),
+                    Looked::Restarted => crate::tell::line("the proxy had ended and is started again"),
                     Looked::Failed(n) => {
-                        eprintln!("the proxy had ended and could not be started again ({n} of {FAILED_STARTS})");
+                        crate::tell::tell!("the proxy had ended and could not be started again ({n} of {FAILED_STARTS})");
                     }
-                    Looked::GaveUp(why) => eprintln!(
+                    Looked::GaveUp(why) => crate::tell::tell!(
                         "the proxy had ended and could not be started {FAILED_STARTS} times in a row, so it is given up: {why}. The agent's connections fail; the run goes on"
                     ),
                 }

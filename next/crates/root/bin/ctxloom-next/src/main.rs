@@ -35,6 +35,7 @@ mod start;
 mod start_pieces;
 mod status;
 mod supervise;
+mod tell;
 #[cfg(feature = "test-support")]
 mod test_children;
 mod trust;
@@ -839,7 +840,7 @@ fn main() -> ExitCode {
     match run() {
         Ok(code) => code,
         Err(failure) => {
-            eprintln!(
+            crate::tell::tell!(
                 "ctxloom-next: {} [{}]",
                 messages::say(&*failure),
                 failure.code()

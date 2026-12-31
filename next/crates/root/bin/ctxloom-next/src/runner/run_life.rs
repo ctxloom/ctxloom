@@ -508,7 +508,7 @@ impl Reading for Reader {
         // What the start says is missing, and the person was not told when the session was opened (what the companions could not bring):
         // said here, on the standard error that the person's process shares.
         for note in launch.missing.iter().filter(|n| !self.noted.contains(n)) {
-            eprintln!("{}", worker_cli::plain::line(note));
+            crate::tell::tell!("{}", worker_cli::plain::line(note));
         }
         // The entries of the servers are read from the place the start was judged from, and with what her settings left out of the role.
         let libraries = self.at.libraries(&launch.library_home);
@@ -823,7 +823,7 @@ async fn tell_not_settled(host: &Host<'_>, params: &Params, place: String) {
         .send(&format!("{}/not-settled", params.run), SESSION_WITHIN)
         .await;
     if let Err(e) = told {
-        eprintln!(
+        crate::tell::tell!(
             "the runner could not tell that {} cannot be settled ({place}): {e}",
             params.run
         );
@@ -853,7 +853,7 @@ async fn tell_damaged(host: &Host<'_>, params: &Params, file: &str, problem: &st
         .send(&format!("{}/damaged", params.run), SESSION_WITHIN)
         .await;
     if let Err(e) = told {
-        eprintln!(
+        crate::tell::tell!(
             "the runner could not tell that the store of {} is damaged: {e}",
             params.run
         );
@@ -1193,7 +1193,9 @@ async fn take_the_lock(
                 }
                 if params.terminal && !said {
                     said = true;
-                    eprintln!("the run before is being cleaned up: this start waits for it");
+                    crate::tell::tell!(
+                        "the run before is being cleaned up: this start waits for it"
+                    );
                 }
                 let (waiting, waited) = (locks.clone(), worker.clone());
                 let free = tokio::task::spawn_blocking(move || waiting.wait_until_free(&waited));
@@ -1290,7 +1292,7 @@ pub async fn serve(
     // What was made for an agent in a box goes with the request: its worktree stays only when something came of it, and is named.
     if let Some(start) = boxed.get() {
         for line in start.end() {
-            eprintln!("{line}");
+            crate::tell::tell!("{line}");
         }
     }
     if let Ok(home) = host.places.worker_home(&worker) {

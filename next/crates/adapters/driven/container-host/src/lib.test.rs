@@ -325,6 +325,26 @@ esac"#,
 }
 
 #[test]
+fn a_network_that_goes_between_the_list_and_the_look_is_said_the_runtimes_other_way_and_is_not_a_failure(
+) {
+    let lab = Lab::new();
+    lab.runtime(
+        "podman",
+        r#"case "$1 $2" in
+ "ps --all") ;;
+ "network ls") echo n1;;
+ "network inspect") echo "Error response from daemon: network n1 not found" >&2; exit 1;;
+esac"#,
+    );
+    let found = lab
+        .runtimes()
+        .open(Runtime::Podman)
+        .labelled("io.ctxloom.next.owner")
+        .expect("what is gone is not a failure");
+    assert!(found.is_empty());
+}
+
+#[test]
 fn a_container_and_a_network_are_removed_each_its_own_way() {
     let lab = Lab::new();
     lab.runtime("docker", "true");

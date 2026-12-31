@@ -208,11 +208,7 @@ impl CliRuntime {
             let things = match self.inspected(args, asked) {
                 Ok(things) => things,
                 // Gone between the list and the look (a box that ended and was removed): there is nothing of it to find.
-                Err(RuntimeError::Refused { last, .. })
-                    if last.to_lowercase().contains("no such") =>
-                {
-                    continue
-                }
+                Err(RuntimeError::Refused { last, .. }) if said_to_be_gone(&last) => continue,
                 Err(e) => return Err(e),
             };
             for thing in things {
@@ -229,6 +225,12 @@ impl CliRuntime {
         }
         Ok(found)
     }
+}
+
+/// Whether a runtime's refusal says that what was asked about is not there (any runtime, any wording of it).
+fn said_to_be_gone(last: &str) -> bool {
+    let last = last.to_lowercase();
+    last.contains("no such") || last.contains("not found")
 }
 
 impl ContainerRuntime for CliRuntime {

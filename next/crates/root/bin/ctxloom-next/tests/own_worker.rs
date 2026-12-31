@@ -1921,6 +1921,19 @@ fn a_resume_that_finds_the_lock_held_waits_and_its_agent_begins_only_when_it_is_
     use worker_ports::RunnerLock as _;
     let mut world = world();
     rested(&mut world);
+    // The lock that is held below stands for the runner before, which is a runner of a run that is over. The list says "stopped" while the
+    // runner that settles the lost run is still to come; a lock taken before it has settled is one that it finds held by the run that it
+    // is to settle, and it leaves with nothing done (the session then stays unsettled and the resume has nothing to wait for).
+    let began = std::time::Instant::now();
+    while world.worker_info(WORKER).map_or(true, |i| {
+        i.runs.last().is_none_or(|r| r.how.starts_with("working"))
+    }) {
+        assert!(
+            began.elapsed() < next_acceptance::agent_handle::deadline(),
+            "the run before is never settled"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
     // The place of the session that the resume goes on in: the lock of the runner before it.
     let places = worker_host::Places::at(world.d.data.clone()).expect("the places");
     let fs: std::sync::Arc<dyn file_system::Fs> = std::sync::Arc::new(

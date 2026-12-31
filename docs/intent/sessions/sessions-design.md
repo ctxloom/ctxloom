@@ -7,7 +7,7 @@ approved: 2026-12-30
 
 One conversation with an agent, through crashes, limits, upgrades and resumes. A clear ends it, and so does the close of its worker. Its aggregate lives in the daemon.
 
-The cut into domains is the owner's (29 December 2026). The owner approved this page on 30 December 2026; what is marked `[inferred]` he has not confirmed singly.
+The cut into domains is the owner's (29 December 2026). The owner approved this page on 30 December 2026, and on 31 December the mailbox and "finished"; what is marked `[inferred]` he has not confirmed singly.
 
 ## Its name and its life
 A session is `<worker>.<number>`, such as `brisk-copper-moth.2`; its runs are `brisk-copper-moth.2.1`, `.2.2`. Numbers only go up: the worker gives the next one, and after a clear that a person typed the runner takes it. A one-off request has a session without a worker, named by its call, which ends with its one run.
@@ -41,7 +41,7 @@ stateDiagram-v2
 ## What it decides
 Whether a run is wanted now, and with what it is launched; what follows when a run has ended; when to try again and when to give up; when a runner has taken too long; its title. **Not** whether its worker may work at all: stopped, a damaged store and the person's yes are the worker's, since they outlive a clear.
 
-**It holds in mind:** what SessionOpened said · the program's own id for the conversation · one yes or no: **the present start was wanted for a message, and no turn has been completed since** · program, model and effort, from its opening or from its first start (permissions are the role's as it is now, at each start, and are kept nowhere) · the person's yes for the host and whether it may start without what is missing, both until a stop · whether it sleeps after a stop, and whether a start waits for the end of a run · the present run: number, phase, process, whether the last one cut a turn · what is waited for: a stop, a clear, an end, and until when · ends in a row by cause, and since when · the waiting times of the last start · the first words of the conversation, once a title was wanted for them · its title · of a one-off request its text, until its start is made. **Not** the text or the id of a message, and not the text of a start or of turns: those of a start and of a title stand in the events, and the fold passes over them.
+**It holds in mind:** what SessionOpened said · the program's own id for the conversation · one yes or no: **the present start was wanted for a message, and no turn has been completed since** · program, model and effort, from its opening or from its first start (permissions are the role's as it is now, at each start, and are kept nowhere) · the person's yes for the host and whether it may start without what is missing, both until a stop · whether it sleeps after a stop, and whether a start waits for the end of a run · the present run: number, phase, process, whether the last one cut a turn · what is waited for: a stop, a clear, an end, and until when · ends in a row by cause, and since when · the waiting times of the last start · the words that a title is wanted for · its title · of a one-off request its text, until its start is made. **Not** the text or the id of a message, and not the text of a start or of turns: those of a start and of a title stand in the events, and the fold passes over them.
 
 **What a one-off request asks is no message:** nobody can write to that session, and it has one run. Its text is part of what the session is opened with, goes into its start, and nothing is crossed off; the end of the run ends the session.
 
@@ -59,7 +59,7 @@ A fact about a run that is not the present one, or that comes after SessionEnded
 | **StopSession** | worker (policy) | until when it may take | StopAsked | SessionIsOver |
 | **ClearSession** | worker (policy) | | ClearAsked; with no run at once SessionEnded; with one that could not be settled also RunnerLost, to try that again | SessionIsOver |
 | **EndSession** | worker (policy), when it closes, and again while it waits | until when it may take; whether as finished | EndAsked, or **Finished** in its place; with no run at once SessionEnded; with one that could not be settled also RunnerLost, to try that again | SessionIsOver |
-| **Retitle** | the person's door | the title, or none for a new one; whether a model is set for titles | TitleSet, or TitleWanted | NoModelForTitles, SessionIsOver |
+| **Retitle** | the person's door | the title, or none for a new one, then with the first words of the conversation, which the door reads in the transcript's projection `[inferred]`; whether a model is set for titles | TitleSet, or TitleWanted | NoModelForTitles, SessionIsOver |
 
 ## Facts
 
@@ -437,5 +437,4 @@ It joins the flows that end a run, and has no way of its own:
 3. How guidance that changes while a run lives is noticed, and by whom it is put together; after a typed clear it is `start-maker`.
 4. How the sender learns that its message was given in a less urgent way than asked for.
 5. What a short run is recorded as that only asks a model for a title: it has no session, and TitleCalled stands for it.
-6. With what a new title is asked for when no first words are on record, since the program had made the title or there was one already. Proposed: the person's door reads the first words in the transcript's projection and gives them with Retitle.
-7. `[inferred]` For a run that is over the daemon's side answers a fact with "nothing recorded". To be built and tried with Finished.
+6. `[inferred]` For a run that is over the daemon's side answers a fact with "nothing recorded". To be built and tried with Finished.

@@ -74,7 +74,7 @@ flowchart LR
   removes old closed workers takes away by age.
 
 ## The domain `run`
-One life of the agent. Its aggregate lives in the runner, in the store file of this run, so that it decides while the daemon is away. The owner approved this page on 30 December 2026; what is marked `[inferred]` he has not confirmed singly.
+One life of the agent. Its aggregate lives in the runner, in the store file of this run, so that it decides while the daemon is away. The owner approved this page on 30 December 2026, and on 31 December the mailbox, "finished", and sleep that does not count for an ask; what is marked `[inferred]` he has not confirmed singly.
 
 **It decides:** what the agent is given and when; when a turn is over; which comes first, an answer to an ask or its end; when the agent has to be ended.
 
@@ -114,7 +114,7 @@ One life of the agent. Its aggregate lives in the runner, in the store file of t
 | **RecordAskOverdue** | the runner's own timer, which does not count the time in which the computer sleeps | call | AskEnded, as declined; nothing if it is over |
 | **RecordRunEnded** | reactor `agent-driver`; the runner, when the program has exited, when a person typed a clear, or when it settles a lost run | how, code or signal; after a typed clear the run that goes on | AskEnded*, RunEnded |
 | **RecordFinished** | session (policy) | | EndAsked, as finished; AskEnded*, EndBegun?, as with EndRun. Before RunBegun: EndAsked, and the run ends as soon as it begins. Nothing after a stop, a clear or an end |
-| **RecordThinksFinished** | the agent's tool, at the runner's door | the id of the claim, the last words that the agent gives with it `[inferred]` | ThinksFinished; nothing if it has claimed that already and was given nothing since. Never refused |
+| **RecordThinksFinished** | the agent's tool, at the runner's door | the id of the claim, the last words that the agent gives with it | ThinksFinished; nothing if it has claimed that already and was given nothing since. Never refused |
 
 ### Events
 | Event | Carries | What the fold does with it | Who acts on it |

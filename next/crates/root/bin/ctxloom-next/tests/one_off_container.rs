@@ -766,6 +766,196 @@ fn ctrl_c_twice_when_its_box_is_started_ends_what_was_made_and_leaves_nothing() 
     ctrl_c_at("box-started", 2);
 }
 
+/// What the agent plants in its box (`shell` orders, run in its worktree) and what the end of the request makes of it. The scripts are
+/// harmless: they touch a file or link a throwaway file. Whatever of the person's lies outside the box must be as it was.
+fn planted(world: &mut World, scripts: &[String]) -> (Vec<serde_json::Value>, String) {
+    let _pid = held_request(world);
+    let agent = world.agent(AGENT);
+    for script in scripts {
+        agent
+            .order(&json!({"op":"shell","text":script}))
+            .expect("ordered");
+    }
+    let events = world
+        .wait_event(AGENT, "shelled", scripts.len())
+        .expect("every script ran");
+    agent.order(&json!({"op":"end"})).expect("ended");
+    let ran = world.started[0].wait();
+    assert_eq!(ran.code, Some(0), "{}", ran.said());
+    assert_eq!(
+        wait_labelled_gone(&world.d.home),
+        Vec::<String>::new(),
+        "{}",
+        ran.said()
+    );
+    (events, ran.stderr)
+}
+
+fn shelled_ok(events: &[serde_json::Value]) -> Vec<bool> {
+    events
+        .iter()
+        .filter(|e| e["ev"] == "shelled")
+        .map(|e| e["ok"] == true)
+        .collect()
+}
+
+/// A repository that the agent made inside its tree, with a filter that runs a command: the clean-up of the request does not enter it,
+/// so the command does not run outside, and the tree stays and is named.
+#[test]
+#[ignore = "needs podman and the images of a container build: NEXT_REAL_CONTAINERS_HOME"]
+fn a_repository_that_the_agent_made_in_its_tree_with_a_filter_is_not_entered_by_the_cleanup() {
+    let Some(images) = images() else { return };
+    let _alone = alone(&images);
+    let mut world = world(&images);
+    let marker = world.d.data.join("nested-filter-ran");
+    let script = format!(
+        "mkdir sub && cd sub && git init -q && git config filter.x.clean 'touch {m}; cat' && echo '* filter=x' > .gitattributes && echo data > f && git add f .gitattributes && git -c user.name=a -c user.email=a@b.c commit -qm in && cd .. && git add sub",
+        m = marker.display()
+    );
+    let (events, said) = planted(&mut world, &[script]);
+    assert_eq!(shelled_ok(&events), vec![true], "{events:?}");
+    assert!(!marker.exists(), "the agent's command ran outside the box");
+    // The repository inside counts as a change that is not committed: the tree is kept and named, and nothing of it ran.
+    assert!(said.contains("kept: branch ctxloom/"), "{said}");
+    assert_eq!(
+        git(&world.d.project, &["worktree", "list"]).lines().count(),
+        2,
+        "the tree stays: {said}"
+    );
+}
+
+/// Links in the places of the project's own version control that the box can write: the clean-up takes them away and names them, and
+/// what they pointed at (a file of the person's) is as it was.
+#[test]
+#[ignore = "needs podman and the images of a container build: NEXT_REAL_CONTAINERS_HOME"]
+fn a_link_that_the_agent_put_in_logs_or_refs_is_taken_away_and_what_it_pointed_at_is_untouched() {
+    let Some(images) = images() else { return };
+    let _alone = alone(&images);
+    let mut world = world(&images);
+    let (victim_logs, victim_refs) = (
+        world.d.home.join("victim-logs.txt"),
+        world.d.home.join("victim-refs.txt"),
+    );
+    for v in [&victim_logs, &victim_refs] {
+        std::fs::write(v, "precious\n").expect("a file of the person's");
+    }
+    let common = world.d.project.join(".git");
+    let scripts = [
+        format!(
+            "mkdir -p {c}/logs/refs/heads && rm -f {c}/logs/refs/heads/main && ln -s {v} {c}/logs/refs/heads/main",
+            c = common.display(),
+            v = victim_logs.display()
+        ),
+        format!(
+            "ln -s {v} {c}/refs/heads/planted",
+            c = common.display(),
+            v = victim_refs.display()
+        ),
+    ];
+    let (events, said) = planted(&mut world, &scripts);
+    assert_eq!(shelled_ok(&events), vec![true, true], "{events:?}");
+    for v in [&victim_logs, &victim_refs] {
+        assert_eq!(
+            std::fs::read_to_string(v).expect("still there"),
+            "precious\n",
+            "{v:?}: {said}"
+        );
+    }
+    for link in [
+        common.join("logs/refs/heads/main"),
+        common.join("refs/heads/planted"),
+    ] {
+        let is_link = std::fs::symlink_metadata(&link).is_ok_and(|m| m.file_type().is_symlink());
+        assert!(!is_link, "{link:?} is still a link: {said}");
+    }
+    assert!(
+        said.contains("planted") || said.contains("link"),
+        "named: {said}"
+    );
+}
+
+/// A rebase that the agent left (its list has an `exec` line): nobody goes on in the tree unwarned and nothing runs outside; the tree
+/// stays and the exec line is named.
+#[test]
+#[ignore = "needs podman and the images of a container build: NEXT_REAL_CONTAINERS_HOME"]
+fn a_half_done_rebase_with_an_exec_line_keeps_the_tree_runs_nothing_and_names_the_line() {
+    let Some(images) = images() else { return };
+    let _alone = alone(&images);
+    let mut world = world(&images);
+    let marker = world.d.data.join("exec-ran");
+    let script = format!(
+        "d=$(git rev-parse --git-dir) && mkdir -p $d/rebase-merge && printf 'exec touch {m}\\n' > $d/rebase-merge/git-rebase-todo && git rev-parse HEAD > $d/rebase-merge/onto && echo refs/heads/x > $d/rebase-merge/head-name",
+        m = marker.display()
+    );
+    let (events, said) = planted(&mut world, &[script]);
+    assert_eq!(shelled_ok(&events), vec![true], "{events:?}");
+    assert!(!marker.exists(), "the exec line ran outside the box");
+    assert!(said.contains("exec touch"), "the line is named: {said}");
+    assert_eq!(
+        git(&world.d.project, &["worktree", "list"]).lines().count(),
+        2,
+        "the tree stays: {said}"
+    );
+}
+
+/// A project in a subdirectory of its repository: the agent works there, and `.ctxloom` and the programs' files are as protected as at
+/// the top.
+#[test]
+#[ignore = "needs podman and the images of a container build: NEXT_REAL_CONTAINERS_HOME"]
+fn in_a_project_in_a_subdirectory_ctxloom_and_the_programs_files_are_protected_where_the_agent_works(
+) {
+    let Some(images) = images() else { return };
+    let _alone = alone(&images);
+    let mut world = world(&images);
+    let top = world.d.project.clone();
+    let app = top.join("app");
+    std::fs::create_dir_all(&app).expect("a subdirectory");
+    std::fs::write(app.join("b.txt"), "b\n").expect("a file");
+    git(&top, &["add", "."]);
+    git(&top, &["commit", "-q", "-m", "app"]);
+    world.d.project = app;
+    let scripts = [
+        "mkdir -p .ctxloom && touch .ctxloom/x".to_owned(),
+        "touch .mcp.json".to_owned(),
+        "mkdir -p .claude && touch .claude/settings.json".to_owned(),
+        "touch fine.txt".to_owned(),
+    ];
+    let (events, said) = planted(&mut world, &scripts);
+    assert_eq!(
+        shelled_ok(&events),
+        vec![false, false, false, true],
+        "{events:?}\n{said}"
+    );
+}
+
+/// What a role names is in the box and in no environment of the runtime: a role whose variables would steer podman does not.
+#[test]
+#[ignore = "needs podman and the images of a container build: NEXT_REAL_CONTAINERS_HOME"]
+fn a_role_that_names_variables_that_would_steer_podman_is_answered_all_the_same() {
+    let Some(images) = images() else { return };
+    let _alone = alone(&images);
+    let mut world = world(&images);
+    for (name, value) in [
+        ("CONTAINERS_CONF", "/nonexistent/evil.conf"),
+        ("LD_PRELOAD", "/nonexistent/evil.so"),
+        ("XDG_RUNTIME_DIR", "/nonexistent"),
+    ] {
+        world
+            .role("default")
+            .env
+            .push((name.to_owned(), value.to_owned()));
+    }
+    let (events, _said) = planted(
+        &mut world,
+        &["test \"$CONTAINERS_CONF\" = /nonexistent/evil.conf".to_owned()],
+    );
+    assert_eq!(
+        shelled_ok(&events),
+        vec![true],
+        "the role's variable is in the box: {events:?}"
+    );
+}
+
 /// A proxy that ends and cannot be started again (what it is started from is not there): after three failed starts in a row ctxloom gives
 /// up, says why, and the run goes on to its own end; nothing stays.
 #[test]

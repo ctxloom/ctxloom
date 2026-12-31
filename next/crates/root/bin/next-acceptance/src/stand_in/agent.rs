@@ -874,6 +874,7 @@ impl Agent {
             "file" => self.write_file(name, text),
             "connect" => self.connect(order),
             "commit" => self.commit(text),
+            "shell" => self.shell(text),
             "ask" => self.ask(order),
             "ask_on_screen" => {
                 let tool = order
@@ -1007,6 +1008,26 @@ impl Agent {
             failed => failed,
         };
         self.event(json!({"ev":"committed","ok":ok,"said":said}));
+    }
+
+    /// Runs `script` with `sh -c` where the agent is and says whether it succeeded, and what it said: a test plants what an agent could
+    /// plant in its box with it (harmless commands, in directories of the test).
+    fn shell(&self, script: &str) {
+        let out = Command::new("sh")
+            .args(["-c", script])
+            .current_dir(&self.cwd)
+            .stdin(Stdio::null())
+            .output();
+        let (ok, said) = out.map_or_else(
+            |e| (false, e.to_string()),
+            |out| {
+                (
+                    out.status.success(),
+                    String::from_utf8_lossy(&out.stderr).trim().to_string(),
+                )
+            },
+        );
+        self.event(json!({"ev":"shelled","ok":ok,"said":said}));
     }
 
     /// Tries a connection from where the agent is: `addr` is `host:port`, or `proxy` for the proxy that the environment names. It says

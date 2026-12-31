@@ -269,7 +269,7 @@ impl WorkerList for DefaultWorkerList {
 
     async fn worker_set_up(&mut self, e: &WorkerSetUp, ctx: &ProjectionContext) -> Result<(), Bug> {
         let worker = worker_rules::run_worker(&e.run).to_owned();
-        self.worker(&worker, ctx, Patch::State("set up", "")).await
+        self.worker(&worker, ctx, Patch::SetUp).await
     }
 
     async fn worker_halted(

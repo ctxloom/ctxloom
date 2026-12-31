@@ -103,6 +103,24 @@ async fn the_state_and_the_damaged_flag_of_a_worker_are_written_in_one_transacti
     );
 }
 
+/// A close that is asked before the session's start is told as set up (the two come from two streams, in either order) is still told as
+/// closing: the later event does not hide it.
+#[tokio::test]
+async fn a_worker_that_is_closing_stays_closing_when_the_set_up_of_its_run_is_told_after_the_close()
+{
+    let views = views().await;
+    views
+        .worker_is("w", 2, Patch::State("resting", ""))
+        .await
+        .expect("resumed");
+    views
+        .worker_is("w", 3, Patch::State("closing", ""))
+        .await
+        .expect("closing");
+    views.worker_is("w", 5, Patch::SetUp).await.expect("set up");
+    assert_eq!(views.workers().await.expect("workers")[0].state, "closing");
+}
+
 /// The list is in the order of the numbers of the session and of the run, not of their text: the latest run of a session is the last,
 /// run 10 after run 9, and session 10 after session 9.
 #[tokio::test]

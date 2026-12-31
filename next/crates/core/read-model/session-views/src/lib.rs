@@ -81,6 +81,8 @@ pub(crate) enum Patch<'a> {
     /// A session of the worker is wanted, and what its state is by then: it starts (running), rests, or sleeps (stopped).
     Session(u32, &'static str),
     State(&'a str, &'a str),
+    /// The run of the worker is made: the worker is set up, unless a close was asked meanwhile and is not over.
+    SetUp,
     Waits(u32),
     Waiting,
     Accepted,
@@ -633,6 +635,10 @@ async fn worker_on(
             Patch::State(state, why) => (
                 "UPDATE new_workers SET state = ?3, why = ?4, seq = ?2 WHERE name = ?1 AND seq < ?2",
                 state.to_owned(), why.to_owned(), String::new(), String::new(),
+            ),
+            Patch::SetUp => (
+                "UPDATE new_workers SET state = CASE WHEN state = 'closing' THEN state ELSE 'set up' END, why = CASE WHEN state = 'closing' THEN why ELSE '' END, seq = ?2 WHERE name = ?1 AND seq < ?2",
+                String::new(), String::new(), String::new(), String::new(),
             ),
             Patch::Waits(n) => (
                 "UPDATE new_workers SET waits = CAST(?3 AS INTEGER), seq = ?2 WHERE name = ?1 AND seq < ?2",

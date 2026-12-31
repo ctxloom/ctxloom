@@ -1979,6 +1979,76 @@ fn a_resume_that_finds_the_lock_held_waits_and_its_agent_begins_only_when_it_is_
         .unwrap_or_else(|e| panic!("{e:?}; the resume showed: {}", second.screen()));
 }
 
+/// A runner that is sent to settle the lost run and finds the lock held by another (a process of the run's own place that is not it)
+/// leaves with nothing done; the session does not stay unsettled for ever: when the time given for the settling is over it says what it
+/// knows, and the worker is then not "working" any more.
+#[test]
+fn a_settling_runner_that_finds_the_lock_held_leaves_and_the_session_frees_itself_when_the_time_for_settling_is_over(
+) {
+    use worker_ports::RunnerLock as _;
+    let mut world = world();
+    let (terminal, agent) = running(&mut world);
+    world.d.moments.hold("runner-before-lock").expect("held");
+    rest(&mut world, terminal, agent);
+    world
+        .d
+        .wait_held("runner-before-lock", 1)
+        .expect("the settling runner is held");
+    let places = worker_host::Places::at(world.d.data.clone()).expect("the places");
+    let fs: std::sync::Arc<dyn file_system::Fs> = std::sync::Arc::new(
+        file_system::Os::new(os::host(), std::path::Path::new("/")).expect("a file system"),
+    );
+    let locks = worker_host::FileLocks::new(places, fs);
+    let place = worker_ports::WorkerName::from(format!("{WORKER}_1"));
+    let began = std::time::Instant::now();
+    let held = loop {
+        match locks.take(&place) {
+            Ok(held) => break held,
+            Err(e) => assert!(
+                began.elapsed() < next_acceptance::agent_handle::deadline(),
+                "the lock is not free: {e:?}"
+            ),
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    };
+    world
+        .d
+        .moments
+        .release("runner-before-lock")
+        .expect("released");
+    // The runner leaves with nothing done, and the run stays unsettled while the time for settling is not over.
+    world
+        .pass(std::time::Duration::from_secs(5))
+        .expect("the time passes");
+    let still = world.worker_info(WORKER).expect("shown");
+    assert!(
+        still
+            .runs
+            .last()
+            .is_some_and(|r| r.how.starts_with("working")),
+        "the run was settled with the lock held: {:?}",
+        still.runs
+    );
+    // Each time that the time for settling is over the runner is asked for again; after the third the session gives up, and the list says so.
+    let mut kinds = Vec::new();
+    for _ in 0..6 {
+        world
+            .pass(std::time::Duration::from_secs(70))
+            .expect("the time passes");
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        let kind = world.worker_row(WORKER).expect("listed").kind;
+        kinds.push(kind.clone());
+        if kind == "given-up" {
+            break;
+        }
+    }
+    assert!(
+        kinds.last().is_some_and(|k| k == "given-up"),
+        "the session does not give up the settling while the lock is held: {kinds:?}"
+    );
+    drop(held);
+}
+
 /// Her yes to the project, as the first start has it.
 fn trust_the_project(world: &mut World) {
     let mut terminal = world

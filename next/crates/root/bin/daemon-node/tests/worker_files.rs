@@ -620,7 +620,8 @@ async fn a_record_that_cannot_be_moved_is_told_with_its_reason_and_the_person_ca
     let runner = locks
         .take(&worker_ports::WorkerName::from(worker.as_str()))
         .expect("the lock");
-    keeper
+    // A record that could not be moved is an answer with a code and the reason, not a success.
+    let refused = keeper
         .call(
             CallId::from("call-2"),
             WorkerCall::SetStoreAside {
@@ -628,7 +629,12 @@ async fn a_record_that_cannot_be_moved_is_told_with_its_reason_and_the_person_ca
             },
         )
         .await
-        .expect("asked");
+        .expect_err("it could not be moved");
+    let worker_ports::WorkerFailure::Refused(refused) = refused else {
+        panic!("a refusal: {refused:?}");
+    };
+    assert_eq!(refused.code, "set-aside-failed");
+    assert!(refused.detail.contains("lock"), "{}", refused.detail);
     let told = core
         .views()
         .until_workers(|ws| {

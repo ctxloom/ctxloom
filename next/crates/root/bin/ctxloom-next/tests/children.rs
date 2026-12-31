@@ -1070,7 +1070,13 @@ async fn a_store_that_cannot_be_opened_is_told_as_damaged_with_the_end_of_the_ru
     .await
     .expect("the end is told");
     assert!(damaged.store_damaged, "{damaged:?}");
-    assert!(!damaged.unreadable.is_empty(), "{damaged:?}");
+    // The file is told, so that the daemon can move it; the words of the error are beside it.
+    assert_eq!(
+        damaged.unreadable,
+        store.display().to_string(),
+        "{damaged:?}"
+    );
+    assert!(!damaged.problem.is_empty(), "{damaged:?}");
     rig.end().await;
 }
 

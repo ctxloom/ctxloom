@@ -899,6 +899,35 @@ fn a_start_with_no_time_records_no_moment_and_no_alarm_can_end_it() {
     assert_eq!(made.alarm("runner", Timestamp::UNIX_EPOCH, at(10)), vec![]);
 }
 
+/// A record that is set aside lets a worker go on by itself, with a new run; a worker of her own has no command to run it in, so it waits
+/// for her resume.
+#[test]
+fn a_record_set_aside_starts_a_child_by_itself_and_a_worker_of_her_own_not_at_all() {
+    let child = s(resting());
+    assert_eq!(
+        names(
+            &child
+                .start(&start_cmd(StartWhy::StoreAside), at(5))
+                .expect("a start")
+        ),
+        ["StartWanted"]
+    );
+    let own = s(vec![opened_ev(Kind::Own, false)]);
+    assert_eq!(
+        own.start(&start_cmd(StartWhy::StoreAside), at(5))
+            .expect("no refusal"),
+        vec![]
+    );
+    // Her resume is her own: it starts.
+    assert_eq!(
+        names(
+            &own.start(&start_cmd(StartWhy::Resume), at(5))
+                .expect("a start")
+        ),
+        ["StartWanted"]
+    );
+}
+
 /// The time to MAKE a start is not the time for the program to have started: the program at a terminal has none of the latter (its
 /// waits say 0 after the first start), and the second start must not be born with its time over, for the alarm of its making would fire
 /// at once and race the maker.

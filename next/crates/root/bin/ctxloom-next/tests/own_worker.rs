@@ -1519,6 +1519,8 @@ fn everything_killed_in_a_turn(world: &mut World) -> u32 {
     world.wait_event(PLACE, "turn-begun", 1).expect("in a turn");
     let daemons: Vec<u32> = world.d.daemons().iter().map(|p| p.pid).collect();
     let mut all = daemons.clone();
+    // Her command is the runner of the run: the process that holds the lock, which is not the one that the terminal started.
+    all.extend(world.runner_of(WORKER));
     all.extend([terminal.child.id(), agent]);
     World::signal(&all, libc::SIGKILL);
     for pid in all {

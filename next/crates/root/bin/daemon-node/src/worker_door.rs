@@ -242,6 +242,19 @@ fn refused_aside(r: &SetStoreAsideRefuses, worker: &str) -> WorkerFailure {
     }
 }
 
+/// The record could not be moved: the code, and why in the detail.
+fn not_moved(worker: &str, why: &str) -> WorkerFailure {
+    WorkerFailure::Refused(Box::new(WorkerRefusal {
+        code: "set-aside-failed".to_owned(),
+        advice: "it is still damaged: ask again".to_owned(),
+        worker: worker.to_owned(),
+        names: Vec::new(),
+        since: 0,
+        place: String::new(),
+        detail: why.to_owned(),
+    }))
+}
+
 fn refused_close(r: &CloseWorkerRefuses, worker: &str) -> WorkerFailure {
     match r {
         CloseWorkerRefuses::NotYourChild(_) => refusal(
@@ -511,8 +524,8 @@ impl Keeper {
         )))
     }
 
-    /// Waits until what the last ask to set the damaged record aside came to is on record (it is set aside, or the reason that it could
-    /// not be), up to [`ASIDE_WITHIN`].
+    /// Waits until what the last ask to set the damaged record aside came to is on record, up to [`ASIDE_WITHIN`]: nothing when it is set
+    /// aside; a refusal `set-aside-failed` with the reason when it could not be moved, or when nothing told within the time.
     async fn until_aside_told(&self, worker: &str) -> Result<(), WorkerFailure> {
         let mut changed = self.views.watch();
         let end = tokio::time::Instant::now() + ASIDE_WITHIN;
@@ -528,16 +541,20 @@ impl Keeper {
             let wanted = events
                 .iter()
                 .rposition(|e| matches!(e, WorkerEvent::StoreAsideWanted(_)));
-            let told = wanted.is_some_and(|at| {
-                events[at + 1..].iter().any(|e| {
-                    matches!(
-                        e,
-                        WorkerEvent::StoreSetAside(_) | WorkerEvent::StoreDamaged(_)
-                    )
+            let told = wanted.and_then(|at| {
+                events[at + 1..].iter().find_map(|e| match e {
+                    WorkerEvent::StoreSetAside(_) => Some(String::new()),
+                    WorkerEvent::StoreDamaged(d) => Some(d.why.clone()),
+                    _ => None,
                 })
             });
-            if told || tokio::time::Instant::now() >= end {
-                return Ok(());
+            match told {
+                Some(why) if why.is_empty() => return Ok(()),
+                Some(why) => return Err(not_moved(worker, &why)),
+                None if tokio::time::Instant::now() >= end => {
+                    return Err(not_moved(worker, "nothing told within the time"));
+                }
+                None => {}
             }
             let _ = tokio::time::timeout(Duration::from_secs(1), changed.changed()).await;
         }

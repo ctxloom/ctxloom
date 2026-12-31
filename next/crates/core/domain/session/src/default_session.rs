@@ -700,6 +700,11 @@ impl DefaultSession {
         if busy && !(self.lives() && self.run_ends()) {
             return Err(InUse {}.into());
         }
+        // A record that is set aside lets a worker go on by itself; one that the person types into has no command to run in until she
+        // resumes it.
+        if cmd.why == StartWhy::StoreAside && self.kind() == Some(Kind::Own) {
+            return Ok(Vec::new());
+        }
         let yes = cmd.yes || self.yes;
         let may_miss = cmd.may_miss || self.may_miss;
         let mut tx = Tx::new(self);

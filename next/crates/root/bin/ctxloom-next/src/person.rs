@@ -195,32 +195,56 @@ impl Stdin for RealStdin {
     }
 }
 
+/// What the daemon said to the telling that a damaged record is set aside.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Lifted {
+    /// The daemon held the damage, and has it off the worker.
+    Told,
+    /// The daemon held no damage for the worker: nothing was held back.
+    NotHeld,
+}
+
 /// Tells the daemon that the damaged run record of `worker` is set aside, and waits until it has that on record, so that a resume that
-/// follows is not refused for the damage. A daemon that does not serve, or that holds no damage for the worker, has nothing to lift.
+/// follows is not refused for the damage. Always asked, also when there was nothing left to move (an earlier try may have moved the
+/// file and been cut off before this), and a daemon is started if none serves: the damage is in its store, and is there when it begins
+/// again. A record that could not be moved is an answer with its reason, which she reads.
 pub(crate) async fn lift_damage(
     fs: &Arc<dyn Fs>,
     places: &Places,
     seams: &Seams,
     worker: &worker_ports::WorkerName,
-) -> Result<(), Failure> {
+) -> Result<Lifted, Failure> {
+    use door_proto::workerdoor::v1::worker_answer::Answer;
     use worker_cli::SessionDesk as _;
-    let Some(desk) = desk(fs, places, seams, false).await? else {
-        return Ok(());
-    };
-    // A refusal is the daemon's word that there is nothing to lift (the worker is not held back, or is gone): the record is moved, which
-    // is what the person asked for. A daemon that cannot be reached is the person's to see.
-    desk.door_set_aside(door_proto::workerdoor::v1::NamedRequest {
-        call_id: new_call_id(),
-        worker: worker.to_string(),
-    })
-    .await
-    .map(drop)
-    .map_err(|e| {
+    let desk = desk(fs, places, seams, true).await?.ok_or_else(|| {
         boxed(NextError::SetAsideFailed {
             worker: worker.to_string(),
-            why: e.to_string(),
+            why: "no daemon serves".to_owned(),
         })
-    })
+    })?;
+    let answer = desk
+        .door_set_aside(door_proto::workerdoor::v1::NamedRequest {
+            call_id: new_call_id(),
+            worker: worker.to_string(),
+        })
+        .await
+        .map_err(|e| {
+            boxed(NextError::SetAsideFailed {
+                worker: worker.to_string(),
+                why: e.to_string(),
+            })
+        })?;
+    match answer.answer {
+        Some(Answer::Refused(r)) if r.code == "set-aside-failed" => {
+            Err(boxed(NextError::SetAsideFailed {
+                worker: worker.to_string(),
+                why: r.detail,
+            }))
+        }
+        // Not damaged to the daemon's mind, or not a worker of the new core: nothing is held back.
+        Some(Answer::Refused(_)) => Ok(Lifted::NotHeld),
+        _ => Ok(Lifted::Told),
+    }
 }
 
 /// The desk of the daemon that serves at `places`, started if none does.

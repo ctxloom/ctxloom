@@ -815,8 +815,9 @@ async fn tell_not_settled(host: &Host<'_>, params: &Params, place: String) {
     }
 }
 
-/// The run's store cannot be opened: the end of the run is told all the same, with the damage and what cannot be read.
-async fn tell_damaged(host: &Host<'_>, params: &Params, why: &str) {
+/// The run's store cannot be opened: the end of the run is told all the same, with the damage: the file that cannot be read, and the
+/// words of the error.
+async fn tell_damaged(host: &Host<'_>, params: &Params, file: &str, problem: &str) {
     let told = session_client(host, params)
         .record_run_ended(session_root(params))
         .run(params.run.clone())
@@ -825,8 +826,8 @@ async fn tell_damaged(host: &Host<'_>, params: &Params, why: &str) {
         .signal(0)
         .goes_on_as(String::new())
         .store_damaged(true)
-        .unreadable(why.to_owned())
-        .problem(String::new())
+        .unreadable(file.to_owned())
+        .problem(problem.to_owned())
         .limit_until(angzarr_embedded::Timestamp::UNIX_EPOCH)
         .differs(Vec::new())
         .unanswered(Vec::new())
@@ -1233,7 +1234,13 @@ pub async fn serve(
         Ok(opened) => Arc::new(opened),
         // A store that cannot be opened is no reason to say nothing: the end of the run is told, and that the store is damaged.
         Err(e) if params.child || params.settles => {
-            tell_damaged(&host, &params, &e.to_string()).await;
+            // The file is what the person's command and the daemon move aside; the words of the error go beside it.
+            let file = host
+                .places
+                .run_store(&worker, &params.run)
+                .map(|file| file.display().to_string())
+                .unwrap_or_default();
+            tell_damaged(&host, &params, &file, &e.to_string()).await;
             return Ok(nothing_to_do());
         }
         Err(e) => return Err(e),

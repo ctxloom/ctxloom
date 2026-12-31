@@ -347,10 +347,20 @@ async fn set_aside_record(
     json: bool,
 ) -> Result<ExitCode, Failure> {
     let worker = worker_ports::WorkerName::from(name);
-    let moved = runner::set_aside(fs, places, &worker).await?;
+    // Nothing left to move is no end of it: an earlier try may have moved the record and been cut off before the daemon was told.
+    let moved = match runner::set_aside(fs, places, &worker).await {
+        Ok(moved) => moved,
+        Err(e) if e.code() == coded_diagnostic::code!("nothing-damaged") => Vec::new(),
+        Err(e) => return Err(e),
+    };
     // The worker is held back by the damage until the daemon has it on record that the record is aside: it is asked, and answers when
-    // that is so (the record is already moved, which it finds where it lies). A daemon that does not serve holds no worker back.
-    person::lift_damage(fs, places, seams, &worker).await?;
+    // that is so (the record is already moved, which it finds where it lies).
+    let lifted = person::lift_damage(fs, places, seams, &worker).await?;
+    if moved.is_empty() && lifted == person::Lifted::NotHeld {
+        return Err(boxed(NextError::NothingDamaged {
+            worker: worker.to_string(),
+        }));
+    }
     if json {
         let moved: Vec<serde_json::Value> = moved
             .iter()

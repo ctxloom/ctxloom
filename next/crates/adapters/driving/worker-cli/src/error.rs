@@ -79,6 +79,10 @@ pub enum CliError {
     IsClosed {
         worker: String,
     },
+    /// The record of a run of the worker cannot be opened, so nothing starts until the person has it set aside.
+    RecordDamaged {
+        worker: String,
+    },
     /// A stop that came while the worker was being started: it started nothing.
     StoppedBeforeStarted {
         worker: String,
@@ -238,6 +242,7 @@ impl Diagnostic for CliError {
             Self::HasOpenChildren { .. } => code!("has-open-children"),
             Self::NotClearable { .. } => code!("not-clearable"),
             Self::StoppedBeforeStarted { .. } => code!("stopped-before-started"),
+            Self::RecordDamaged { .. } => code!("record-damaged"),
             Self::TooLarge { .. } => code!("too-large"),
             Self::IdUsed { .. } => code!("id-used"),
             Self::ConfigInvalid { .. } => code!("config-invalid"),
@@ -302,6 +307,7 @@ impl Diagnostic for CliError {
             | Self::NotRunning { worker }
             | Self::IsClosed { worker }
             | Self::StoppedBeforeStarted { worker }
+            | Self::RecordDamaged { worker }
             | Self::NotClearable { worker }
             | Self::StopNotOver { worker } => {
                 vec![s("worker", worker)]

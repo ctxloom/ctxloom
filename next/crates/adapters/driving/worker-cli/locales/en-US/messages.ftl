@@ -18,6 +18,7 @@ worker-cli-role-invalid = the role { $role } cannot be read: the file { $file } 
 worker-cli-directory-gone = { $worker } works in { $directory }, which is gone, so it is not started. Make the directory again and resume it, or close the worker with "ctxloom worker close { $worker }".
 worker-cli-not-running = { $worker } has no run to stop. Start it again with "ctxloom worker resume { $worker }" or write to it with "ctxloom worker send".
 worker-cli-stopped-before-started = { $worker } was stopped before its program started, so nothing started. Resume it with "ctxloom worker resume { $worker }".
+worker-cli-record-damaged = a run record of { $worker } cannot be opened, so nothing started. The record is kept as it is: move it aside with "ctxloom worker set-aside-record { $worker }", and then resume { $worker }, which goes on with a new one.
 worker-cli-not-clearable = { $worker } is a worker that you type into: clear it by typing the clear of its program in its terminal. ctxloom clears the workers of agents.
 worker-cli-is-closed = { $worker } was closed and is gone for good: it is not started, written to, stopped or closed again. Start a new worker with "ctxloom run".
 worker-cli-has-open-children = { $worker } has children that are not closed: { $children }. Nothing was closed. Close them first, or close all of them with "ctxloom worker close { $worker } --with-children".

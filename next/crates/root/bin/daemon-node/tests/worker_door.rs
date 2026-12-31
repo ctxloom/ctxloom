@@ -1786,3 +1786,59 @@ async fn a_daemon_whose_list_of_runs_cannot_be_read_answers_at_its_start_and_its
     assert!(why.contains("list of runs"), "{why}");
     core.shutdown(Duration::ZERO).await;
 }
+
+/// A run that the record still says is idle or working while nobody holds the lock of its session is not one that lives: the list says
+/// "stopped" at once, and not "idle" until the daemon has noticed the loss. A lock that is held is a runner that lives.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worker_whose_run_the_record_says_is_idle_while_its_lock_is_free_is_listed_as_stopped_and_one_whose_lock_is_held_as_idle(
+) {
+    use angzarr_store_sqlite::sqlx::{self, sqlite::SqliteConnectOptions, SqlitePool};
+    for (free, wanted) in [(true, "stopped"), (false, "idle")] {
+        let dir = TestDir::new(if free {
+            "worker-door-list-lock-free"
+        } else {
+            "worker-door-list-lock-held"
+        });
+        let runners: Arc<dyn session_app::Runners> = if free {
+            Arc::new(StaleRecord(std::sync::atomic::AtomicBool::new(true)))
+        } else {
+            Arc::new(session_app::NoRunners)
+        };
+        let core = core_full(&dir, true, None, runners).await;
+        let keeper = core.worker_keeper();
+        let worker = opened(&keeper, &core.views(), &dir).await;
+        let place = keeper
+            .call(CallId::from("the-call"), resume(&worker))
+            .await
+            .expect("started")
+            .run
+            .expect("a run");
+        // The record of the run, as its runner left it: idle.
+        let pool = SqlitePool::connect_with(
+            SqliteConnectOptions::new().filename(dir.path().join("sessions.db")),
+        )
+        .await
+        .expect("the store");
+        sqlx::query(
+            "INSERT OR REPLACE INTO new_runs (root, run, session, state, seq) VALUES (?1, ?2, ?3, 'idle', 1)",
+        )
+        .bind(place.run.as_bytes())
+        .bind(&place.run)
+        .bind(&place.session)
+        .execute(&pool)
+        .await
+        .expect("a row");
+        pool.close().await;
+        let lines = keeper
+            .call(CallId::from("list"), WorkerCall::List)
+            .await
+            .expect("the list")
+            .lines;
+        let state = lines
+            .iter()
+            .find(|l| l.name == worker)
+            .map(|l| l.state.as_str());
+        assert_eq!(state, Some(wanted), "lock free: {free}");
+        core.shutdown(Duration::ZERO).await;
+    }
+}

@@ -460,6 +460,14 @@ impl Keeper {
                 _ if w.state == "closing" => "closing",
                 // Until its record is set aside: a stop, or a close that failed, does not mend it.
                 _ if w.damaged => "damaged",
+                // A run that has begun holds the lock of its session while it lives: a record that says "working" or "idle" with the
+                // lock free is a runner that is gone, before the daemon has noticed and recorded it (as after a kill of all together).
+                Some(r)
+                    if matches!(r.state.as_str(), "working" | "idle")
+                        && self.runners.lock_is_free(&session) =>
+                {
+                    "stopped"
+                }
                 Some(r) if matches!(r.state.as_str(), "starting" | "working" | "idle") => {
                     r.state.as_str()
                 }

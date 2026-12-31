@@ -35,9 +35,6 @@ type Caused = (SessionEvent, i64, Option<Uuid>);
 /// How long a command of the person's door is waited for.
 const LIMIT: Duration = Duration::from_secs(30);
 
-/// How long a worker that is stopped has to take it. [inferred] The setting `stop.wait` has ten seconds; the door reads no setting.
-const STOP_WITHIN: Duration = Duration::from_secs(10);
-
 /// How long the answer to a set-aside waits for the record to be moved, or for the reason that it was not.
 const ASIDE_WITHIN: Duration = Duration::from_secs(20);
 
@@ -64,6 +61,8 @@ pub(crate) struct Keeper {
     pub(crate) claims: crate::lock_watch::Claims,
     /// What is the matter with the daemon, while something is: every call says it.
     pub(crate) matter: crate::new_core::Matter,
+    /// What a stop or a close gives the run before the daemon ends it: the setting `stop.wait`, as it is when the call is made.
+    pub(crate) stop_wait: crate::new_core::StopWait,
 }
 
 /// Reached when a start of her own command has passed the checks and is about to send its resume: a test holds two calls here.
@@ -1503,7 +1502,8 @@ impl Keeper {
     ) -> Result<WorkerDone, WorkerFailure> {
         let worker = worker.to_owned();
         let call = call.clone();
-        let until = now().checked_add(STOP_WITHIN).unwrap_or(Timestamp::MAX);
+        let stop_within = (self.stop_wait)();
+        let until = now().checked_add(stop_within).unwrap_or(Timestamp::MAX);
         let had_run = self
             .present_state(&worker)
             .await?
@@ -1525,7 +1525,7 @@ impl Keeper {
                 // The stop is over when its run is: the person's command says so when it is.
                 stopped.over = !had_run
                     || self
-                        .until_no_run(&worker, STOP_WITHIN + Duration::from_secs(10))
+                        .until_no_run(&worker, stop_within + Duration::from_secs(10))
                         .await?;
                 Ok(stopped)
             }
@@ -1574,7 +1574,8 @@ impl Keeper {
     ) -> Result<WorkerDone, WorkerFailure> {
         let worker = worker.to_owned();
         let call = call.clone();
-        let until = now().checked_add(STOP_WITHIN).unwrap_or(Timestamp::MAX);
+        let stop_within = (self.stop_wait)();
+        let until = now().checked_add(stop_within).unwrap_or(Timestamp::MAX);
         match self
             .client()
             .close_worker(root(&worker))

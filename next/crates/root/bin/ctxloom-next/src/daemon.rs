@@ -405,7 +405,17 @@ async fn start_new_core(
             ),
         })
     })?
-    .naming(Arc::clone(&outside.names));
+    .naming(Arc::clone(&outside.names))
+    // The setting `stop.wait`, read when a stop is asked; a settings file that cannot be read is told by the commands that need it, and
+    // here the default stands.
+    .stopping_within({
+        let config = Arc::clone(&outside.config);
+        Arc::new(move || {
+            config
+                .times()
+                .map_or(std::time::Duration::from_secs(10), |t| t.stop_wait)
+        })
+    });
     #[cfg(feature = "test-support")]
     crate::test_children::open(&core).await;
     sessions.fill(core.keeper());

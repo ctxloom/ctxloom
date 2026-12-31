@@ -14,8 +14,6 @@ use worker_ports::{CallId, DaemonStopped, DoorError, PersonFailure, Reply};
 
 type Shop = angzarr_embedded_host::App<Arc<SqliteStore>>;
 
-/// What the stop of a session gives its run before the daemon ends it: the time of the setting `stop.wait`'s default. [inferred]
-const GRACE: Duration = Duration::from_secs(10);
 /// How long `daemon stop` waits, after asking, for the runs to end.
 const WAIT: Duration = Duration::from_secs(15);
 
@@ -34,6 +32,7 @@ pub(crate) async fn stop_all(
     views: &Views,
     app: &Arc<Shop>,
     clock: &Arc<dyn worker_ports::Clock>,
+    grace: Duration,
     call: &CallId,
     with_agents: bool,
 ) -> Reply<DaemonStopped> {
@@ -47,7 +46,7 @@ pub(crate) async fn stop_all(
     }
     let until = clock
         .now()
-        .checked_add(GRACE)
+        .checked_add(grace)
         .map_or(Timestamp::UNIX_EPOCH, |at| {
             Timestamp::UNIX_EPOCH
                 .checked_add(at.since_epoch())

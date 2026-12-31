@@ -181,7 +181,14 @@ pub struct NewCore {
     runners: Arc<dyn Runners>,
     fs: Arc<dyn Fs>,
     moments: Arc<dyn worker_ports::Moments>,
+    stop_wait: StopWait,
 }
+
+/// What a stop gives its run before the daemon ends it: the setting `stop.wait`, asked each time a stop is asked.
+pub type StopWait = Arc<dyn Fn() -> Duration + Send + Sync>;
+
+/// The setting `stop.wait` as it stands before anything else says it.
+const STOP_WAIT: Duration = Duration::from_secs(10);
 
 /// The session of a one-off request is named by its call, and its one run by the session's name [inferred]. A dot in the call is
 /// the separator of a run's number, so it is not kept.
@@ -365,7 +372,15 @@ impl NewCore {
             runners,
             fs: settings.fs,
             moments: settings.moments,
+            stop_wait: Arc::new(|| STOP_WAIT),
         })
+    }
+
+    /// A stop gives its run the time that `wait` says when the stop is asked (the setting `stop.wait`); ten seconds until then.
+    #[must_use]
+    pub fn stopping_within(mut self, wait: StopWait) -> NewCore {
+        self.stop_wait = wait;
+        self
     }
 
     /// The names of the workers that the person opens come from `names`: the daemon's own harp names unless a test home gives them.
@@ -388,6 +403,7 @@ impl NewCore {
             moments: Arc::clone(&self.moments),
             claims: self.claims.clone(),
             matter: Arc::clone(&self.matter),
+            stop_wait: Arc::clone(&self.stop_wait),
         })
     }
 
@@ -399,6 +415,7 @@ impl NewCore {
             keys: Arc::clone(&self.keys),
             making: Arc::clone(&self.making),
             clock: Arc::clone(&self.clock),
+            stop_wait: Arc::clone(&self.stop_wait),
         })
     }
 
@@ -502,6 +519,7 @@ struct Keeper {
     keys: Arc<RunDoorKeys>,
     making: Arc<dyn Making>,
     clock: Arc<dyn worker_ports::Clock>,
+    stop_wait: StopWait,
 }
 
 /// The start that a worker of a person's own would want first: the reading is asked the same.
@@ -589,8 +607,15 @@ impl SessionKeeper for Keeper {
         with_agents: bool,
     ) -> BoxFuture<'_, worker_ports::Reply<worker_ports::DaemonStopped>> {
         Box::pin(async move {
-            crate::new_core_stop::stop_all(&self.views, &self.app, &self.clock, &call, with_agents)
-                .await
+            crate::new_core_stop::stop_all(
+                &self.views,
+                &self.app,
+                &self.clock,
+                (self.stop_wait)(),
+                &call,
+                with_agents,
+            )
+            .await
         })
     }
 

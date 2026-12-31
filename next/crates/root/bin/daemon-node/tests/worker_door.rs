@@ -1131,6 +1131,51 @@ async fn a_resume_that_waits_for_the_run_before_says_so_before_it_waits() {
     core.shutdown(Duration::ZERO).await;
 }
 
+/// The time that a stop gives its run is the setting `stop.wait` as it is when the stop is asked, and not a time of the door's own.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_gives_its_run_the_time_that_the_setting_says() {
+    let dir = TestDir::new("worker-door-stop-wait");
+    let wait = Arc::new(std::sync::Mutex::new(Duration::from_secs(3)));
+    let core = core(&dir, true).await.stopping_within({
+        let wait = Arc::clone(&wait);
+        Arc::new(move || *wait.lock().unwrap())
+    });
+    let keeper = core.worker_keeper();
+    let worker = opened(&keeper, &core.views(), &dir).await;
+    keeper
+        .call(CallId::from("first"), resume(&worker))
+        .await
+        .expect("started");
+    let asked_at = std::time::SystemTime::now();
+    keeper
+        .call(
+            CallId::from("stop"),
+            WorkerCall::Stop {
+                worker: worker.clone(),
+            },
+        )
+        .await
+        .expect("stop asked");
+    let until = session_events(&core, &format!("{worker}.1"))
+        .await
+        .into_iter()
+        .find_map(|e| match e {
+            session::domain::SessionEvent::StopAsked(a) => Some(a.until),
+            _ => None,
+        })
+        .expect("the stop is on record with its time");
+    let given = std::time::UNIX_EPOCH
+        + Duration::from_millis(u64::try_from(until.as_millisecond()).unwrap_or(0));
+    let given = given
+        .duration_since(asked_at)
+        .expect("the time is after the ask");
+    assert!(
+        given > Duration::from_secs(2) && given <= Duration::from_secs(4),
+        "the run is given about 3 seconds, not the fixed ten: {given:?}"
+    );
+    core.shutdown(Duration::ZERO).await;
+}
+
 /// What the session `session` has recorded.
 async fn session_events(core: &NewCore, session: &str) -> Vec<session::domain::SessionEvent> {
     use angzarr_embedded::v1::{Cover, Uuid};

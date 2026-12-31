@@ -75,6 +75,14 @@ fn killed_at(moment: &str) {
     let Some(Answer::Opened(first)) = first.answer else {
         panic!("opened: {first:?}");
     };
+    // The kill itself is waited for: a follow that began before the daemon came to the moment would see "starting" of the daemon that is
+    // about to die, and prove nothing of the one that comes back.
+    assert!(
+        world
+            .d
+            .wait_gone(before, next_acceptance::agent_handle::deadline()),
+        "the daemon is killed at {moment}"
+    );
     let row = runtime
         .block_on(desk.follow_session_until("call-1", |r| r.state == "starting"))
         .expect("followed")

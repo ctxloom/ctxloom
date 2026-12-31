@@ -90,6 +90,45 @@ fn lacks(dir: &Path, role: &str, runtimes: FakeRuntimes, token: bool) -> Vec<Str
         &containers(runtimes),
         token,
     )
+    .lines
+}
+
+/// An answer that is given, and the question that was put.
+struct Answers(bool, Vec<String>);
+
+impl Offer for Answers {
+    fn ask(&mut self, question: &str) -> bool {
+        self.1.push(question.to_owned());
+        self.0
+    }
+}
+
+/// `settle` over fake runtimes: how it ended, the questions put, and the calls that the runtime was given.
+fn settled(
+    dir: &Path,
+    token: bool,
+    offer: Option<bool>,
+) -> (Result<(), String>, Vec<String>, Vec<String>) {
+    let fs: Arc<dyn Fs> =
+        Arc::new(file_system::Os::new(os::host(), std::path::Path::new("/")).expect("fs"));
+    let env = EnvSnapshot::of([("HOME", "/nonexistent")]);
+    let project = project(dir);
+    std::fs::create_dir_all(dir.join("data")).unwrap();
+    let runtimes = FakeRuntimes::podman();
+    let podman = runtimes.fake(container_ports::Runtime::Podman);
+    let containers = containers(runtimes);
+    let mut answers = Answers(offer.unwrap_or(false), Vec::new());
+    let ended = settle(
+        "boxed",
+        &project,
+        (&fs, &dir.join("data"), &env),
+        &containers,
+        token,
+        offer.map(|_| &mut answers as &mut dyn Offer),
+    )
+    .map_err(|failure| say(&*failure));
+    let calls = podman.state().calls.clone();
+    (ended, answers.1, calls)
 }
 
 #[test]
@@ -117,4 +156,61 @@ fn the_token_is_looked_for_by_the_name_the_program_gives_and_never_its_value() {
     let dir = TestDir::new("before-token");
     let said = lacks(dir.path(), "boxed", FakeRuntimes::podman(), true);
     assert_eq!(said.len(), 2, "no token is missing: {said:?}");
+}
+
+#[test]
+fn at_a_terminal_the_build_is_offered_with_what_it_fetches_and_how_and_a_yes_builds_it() {
+    let dir = TestDir::new("before-offer-yes");
+    let (ended, asked, calls) = settled(dir.path(), true, Some(true));
+    assert_eq!(ended, Ok(()), "{asked:?}");
+    let [question] = &asked[..] else {
+        panic!("{asked:?}")
+    };
+    assert!(
+        question.contains("smokescreen") && question.contains("https://"),
+        "{question}"
+    );
+    assert!(
+        question.contains("sha") || question.contains("checksum"),
+        "{question}"
+    );
+    assert!(
+        question.contains("debian") && question.contains("claude-code"),
+        "{question}"
+    );
+    assert!(question.ends_with("[y/N] "), "{question}");
+    assert!(calls.iter().any(|c| c == "build"), "{calls:?}");
+}
+
+#[test]
+fn a_no_and_an_unanswered_offer_build_nothing_and_say_all_that_is_missing() {
+    let dir = TestDir::new("before-offer-no");
+    let (ended, asked, calls) = settled(dir.path(), true, Some(false));
+    assert_eq!(asked.len(), 1);
+    let said = ended.expect_err("refused");
+    assert!(
+        said.contains("smokescreen") && said.contains("container build"),
+        "{said}"
+    );
+    assert!(calls.is_empty(), "{calls:?}");
+}
+
+#[test]
+fn without_a_terminal_there_is_no_offer_and_nothing_is_built() {
+    let dir = TestDir::new("before-offer-none");
+    let (ended, asked, calls) = settled(dir.path(), true, None);
+    assert!(asked.is_empty());
+    assert!(ended.is_err());
+    assert!(calls.is_empty(), "{calls:?}");
+}
+
+#[test]
+fn a_build_is_not_offered_where_something_else_is_missing_too() {
+    let dir = TestDir::new("before-offer-token");
+    let (ended, asked, calls) = settled(dir.path(), false, Some(true));
+    assert!(asked.is_empty(), "no build makes a token: {asked:?}");
+    assert!(ended
+        .expect_err("refused")
+        .contains("CLAUDE_CODE_OAUTH_TOKEN"));
+    assert!(calls.is_empty(), "{calls:?}");
 }

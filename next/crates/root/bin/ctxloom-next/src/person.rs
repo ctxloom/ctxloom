@@ -308,7 +308,13 @@ pub async fn execute(
         if args.one_shot.is_some() {
             let role = args.role.as_deref().unwrap_or(worker_cli::ONE_OFF_ROLE);
             if let Ok(folder) = env.cwd() {
-                crate::container::before_start(role, (fs, places, env), &folder)?;
+                use std::io::IsTerminal as _;
+                // The build is offered only where somebody can answer: this command's input and its messages are on a terminal.
+                let mut at_the_terminal = crate::container::AtTheTerminal;
+                let offer: Option<&mut dyn crate::container::Offer> =
+                    (std::io::stdin().is_terminal() && std::io::stderr().is_terminal())
+                        .then_some(&mut at_the_terminal);
+                crate::container::before_start(role, (fs, places, env), &folder, offer)?;
             }
         }
     }

@@ -73,7 +73,7 @@ pub struct BuildArgs {
     proxy: bool,
 }
 
-pub(crate) use before::before_start;
+pub(crate) use before::{before_start, AtTheTerminal, Offer};
 #[allow(
     unused_imports,
     reason = "the start of a one-off request in a container uses it"

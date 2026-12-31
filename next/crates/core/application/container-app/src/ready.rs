@@ -26,6 +26,10 @@ pub struct Readiness {
     pub image: Option<ImageFacts>,
     /// Everything that is missing, each with what to do. Empty: a start may go on.
     pub lacks: Vec<Failure>,
+    /// The image of the agent's program is missing: `container build --program` makes it.
+    pub image_missing: bool,
+    /// The proxy's program is missing or is not the pinned one: `container build --proxy` makes it.
+    pub proxy_missing: bool,
 }
 
 impl Readiness {
@@ -42,6 +46,8 @@ impl Containers {
             runtime: None,
             image: None,
             lacks: Vec::new(),
+            image_missing: false,
+            proxy_missing: false,
         };
         match choose(&self.runtimes.installed()) {
             Err(refused) => lacks.push(boxed(refused)),
@@ -50,21 +56,31 @@ impl Containers {
                 let runtime = self.runtimes.open(chosen);
                 match agent_image(&*runtime, &*self.way.images, &needs.program) {
                     Ok(Some(image)) => found.image = Some(image),
-                    Ok(None) => lacks.push(boxed(AppError::NoAgentImage {
-                        program: needs.program.clone(),
-                        runtime: chosen.name().to_owned(),
-                        command: format!(
-                            "ctxloom-next container build --program {}",
-                            needs.program
-                        ),
-                    })),
+                    Ok(None) => {
+                        found.image_missing = true;
+                        lacks.push(boxed(AppError::NoAgentImage {
+                            program: needs.program.clone(),
+                            runtime: chosen.name().to_owned(),
+                            command: format!(
+                                "ctxloom-next container build --program {}",
+                                needs.program
+                            ),
+                        }))
+                    }
                     Err(failure) => lacks.push(failure),
                 }
                 match self.way.proxies.pick(self.way.settings.proxy.as_deref()) {
                     Err(unknown) => lacks.push(boxed(unknown)),
                     Ok(adapter) => match proxy_image(&*runtime, &*self.way.images, &*adapter) {
                         Ok(_) => {}
-                        Err(WayFailure::Proxy(e)) => lacks.push(boxed(e)),
+                        Err(WayFailure::Proxy(e)) => {
+                            found.proxy_missing = matches!(
+                                e,
+                                container_ports::ProxyError::ProgramMissing { .. }
+                                    | container_ports::ProxyError::ProgramDiffers { .. }
+                            );
+                            lacks.push(boxed(e));
+                        }
                         Err(WayFailure::Runtime(e)) => lacks.push(boxed(e)),
                         Err(WayFailure::Rules(e)) => lacks.push(boxed(e)),
                         Err(WayFailure::App(e)) => lacks.push(boxed(e)),

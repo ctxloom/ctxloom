@@ -20,3 +20,21 @@ fn test_the_image_is_the_layer_of_the_shared_engine_and_the_command_that_tries_t
     assert_eq!(image.layer, engine_claude::CONTAINERFILE);
     assert_eq!(image.version_command, ["claude", "--version"]);
 }
+
+#[test]
+fn test_the_events_that_mark_a_compaction_and_those_that_take_context_are_claudes_own() {
+    for (event, compaction, takes_context) in [
+        ("PreCompact", true, false),
+        ("PostCompact", true, false),
+        ("UserPromptSubmit", false, true),
+        ("PostToolUse", false, true),
+        ("Stop", false, false),
+    ] {
+        let heard = ClaudeCode.hear(event, "{}", &|_| Vec::new());
+        assert_eq!(
+            (heard.compaction, heard.takes_context),
+            (compaction, takes_context),
+            "{event}"
+        );
+    }
+}

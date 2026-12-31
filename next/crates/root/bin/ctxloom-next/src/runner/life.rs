@@ -1074,7 +1074,7 @@ impl HookSink for BodyHooks {
                 let payload = String::from_utf8_lossy(&payload);
                 let heard = programs::chosen().hear(&event, &payload, &runner_app::ids_in);
                 // A new conversation begins empty: what the library says now is given into it, if it differs from what the agent has.
-                if event == "PreCompact" || event == "PostCompact" {
+                if heard.compaction {
                     guidance.compacted.store(true, Ordering::SeqCst);
                 }
                 let cleared = heard.context_lost;
@@ -1082,7 +1082,7 @@ impl HookSink for BodyHooks {
                     body.observe(seen);
                 }
                 // The mark of a compaction is taken by the first hook that can give something, whichever it is.
-                let gives = cleared || event == "UserPromptSubmit" || event == "PostToolUse";
+                let gives = cleared || heard.takes_context;
                 let lost = gives && (guidance.compacted.swap(false, Ordering::SeqCst) || cleared);
                 match gives {
                     true => {

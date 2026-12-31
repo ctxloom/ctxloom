@@ -24,6 +24,11 @@ pub struct Heard {
     pub seen: Option<ChildObservation>,
     /// Whether the agent's context was lost (a clear, a compaction) and begins empty.
     pub context_lost: bool,
+    /// Whether the hook is the mark of a compaction that is coming or has come: what the agent holds of the conversation is shortened
+    /// by it, and the next hook that can give something gives it again.
+    pub compaction: bool,
+    /// Whether the agent takes text as context from the answer to this hook.
+    pub takes_context: bool,
 }
 
 /// What the composition root lends an adapter, that an adapter (which sees ports alone) may not take from the crates that have it.

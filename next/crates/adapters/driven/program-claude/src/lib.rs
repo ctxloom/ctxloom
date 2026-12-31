@@ -99,6 +99,8 @@ impl AgentProgram for ClaudeCode {
         Heard {
             seen: engine_claude::terminal_observation(event, payload, ids_in),
             context_lost: engine_claude::context_lost(event, payload),
+            compaction: matches!(event, "PreCompact" | "PostCompact"),
+            takes_context: matches!(event, "UserPromptSubmit" | "PostToolUse"),
         }
     }
 

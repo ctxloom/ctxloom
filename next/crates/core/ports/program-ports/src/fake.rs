@@ -154,6 +154,8 @@ impl AgentProgram for FakeProgram {
         Heard {
             seen: None,
             context_lost: false,
+            compaction: false,
+            takes_context: false,
         }
     }
 

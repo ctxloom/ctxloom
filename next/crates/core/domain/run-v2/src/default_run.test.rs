@@ -318,6 +318,67 @@ fn begin_after_a_stop_that_came_first_also_ends_the_run_as_stopped() {
 }
 
 #[test]
+fn begin_after_a_clear_or_a_close_that_came_first_also_ends_the_run_as_that() {
+    for how in [Ending::Cleared, Ending::Closed] {
+        let r = run(vec![
+            EndAsked {
+                why: how,
+                until: ts(0),
+            }
+            .into(),
+            EndBegun { why: how }.into(),
+        ]);
+        let events = r
+            .begin(&BeginRun {
+                launch: launch(),
+                took_over: TookOver::default(),
+            })
+            .unwrap();
+        assert_eq!(events.len(), 2, "{how:?}");
+        assert!(matches!(&events[1], RunEvent::RunEnded(e) if e.how == how && !e.cut_on_purpose));
+    }
+}
+
+#[test]
+fn what_is_found_prepared_after_an_end_was_asked_ends_the_run_and_starts_no_program() {
+    let r = run(vec![
+        begun(launch()),
+        EndAsked {
+            why: Ending::Cleared,
+            until: ts(0),
+        }
+        .into(),
+        EndBegun {
+            why: Ending::Cleared,
+        }
+        .into(),
+    ]);
+    let events = r.prepared(&RecordPrepared {
+        servers: vec![],
+        differs: vec![],
+        held: vec![],
+        answered: vec![],
+    });
+    assert_eq!(events.len(), 1);
+    assert!(matches!(&events[0], RunEvent::RunEnded(e) if e.how == Ending::Cleared));
+}
+
+#[test]
+fn what_is_found_prepared_after_a_stop_ends_the_run_as_stopped_and_starts_no_program() {
+    let r = run(vec![begun(launch()), StopAsked {}.into()]);
+    let events = r.prepared(&RecordPrepared {
+        servers: vec![],
+        differs: vec![],
+        held: vec![],
+        answered: vec![],
+    });
+    assert_eq!(events.len(), 1);
+    assert!(
+        matches!(&events[0], RunEvent::RunEnded(e) if e.how == Ending::Stopped && e.cut_on_purpose)
+    );
+}
+
+#[test]
 fn begin_after_a_typed_clear_has_the_agent_there_and_messages_wait_for_the_guidance() {
     let r = run(vec![typed_clear_begun()]);
     // The agent is there: a message would go, but it waits until the conversation's guidance has been looked at.

@@ -160,6 +160,7 @@ pub struct NewCore {
     names: Arc<dyn daemon_app::ports::WorkerNames>,
     runners: Arc<dyn Runners>,
     fs: Arc<dyn Fs>,
+    moments: Arc<dyn worker_ports::Moments>,
 }
 
 /// The session of a one-off request is named by its call, and its one run by the session's name [inferred]. A dot in the call is
@@ -302,7 +303,7 @@ impl NewCore {
         // What a kill lost of what was recorded and not handled is handled now, each component of its own.
         catch_up(&app).await;
         // The lock of every run that is not over is waited for, whoever started its runner: a loss is told as a fact.
-        let watch = crate::lock_watch::begin(&app, &views, &runners, &settings.clock, &stopped);
+        let watch = crate::lock_watch::begin(&app, &views, &runners, &stopped);
         Ok(NewCore {
             app,
             keys,
@@ -317,6 +318,7 @@ impl NewCore {
             names: Arc::new(daemon_app::ports::OwnNames),
             runners,
             fs: settings.fs,
+            moments: settings.moments,
         })
     }
 
@@ -337,6 +339,7 @@ impl NewCore {
             names: Arc::clone(&self.names),
             runners: Arc::clone(&self.runners),
             fs: Arc::clone(&self.fs),
+            moments: Arc::clone(&self.moments),
         })
     }
 

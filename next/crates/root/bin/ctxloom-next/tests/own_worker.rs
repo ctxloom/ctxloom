@@ -1273,13 +1273,24 @@ fn a_stop_from_outside_before_the_program_has_started_leaves_the_worker_resting_
         .d
         .wait_held("runner-before-lock", 1)
         .expect("the runner is held");
+    // The ask is on the session's record before the runner is let go on to take the lock.
+    world.d.moments.hold("door-recorded-ask").expect("held");
     world
         .start_cmd(&format!("ctxloom worker stop {WORKER}"))
         .expect("started");
     world
         .d
+        .wait_held("door-recorded-ask", 1)
+        .expect("the ask is on record");
+    world
+        .d
         .moments
         .release("runner-before-lock")
+        .expect("released");
+    world
+        .d
+        .moments
+        .release("door-recorded-ask")
         .expect("released");
     assert!(
         world.d.wait_gone(
@@ -1290,10 +1301,15 @@ fn a_stop_from_outside_before_the_program_has_started_leaves_the_worker_resting_
         terminal.screen()
     );
     waits_to_rest(&mut world);
+    // Whether a program was started for the start that the stop came before is not forced: the run is told to begin and then to stop
+    // as two commands, and the program's start can come between them. What holds is that it does not run on, and that the worker
+    // rests and is resumed.
     assert!(
-        world.agent(PLACE).events_of("start").is_empty() || agents_running(&world).is_empty(),
+        agents_running(&world).is_empty(),
         "an agent runs after the stop"
     );
+    let readied = world.agent(PLACE).events_of("ready").len();
+    let _second = resume_for(&mut world, readied + 1);
 }
 
 #[test]
@@ -1309,13 +1325,24 @@ fn a_clear_from_outside_before_the_program_has_started_leaves_no_session_startin
         .d
         .wait_held("runner-before-lock", 1)
         .expect("the runner is held");
+    // The ask is on the session's record before the runner is let go on to take the lock.
+    world.d.moments.hold("door-recorded-ask").expect("held");
     world
         .start_cmd(&format!("ctxloom worker clear {WORKER}"))
         .expect("started");
     world
         .d
+        .wait_held("door-recorded-ask", 1)
+        .expect("the ask is on record");
+    world
+        .d
         .moments
         .release("runner-before-lock")
+        .expect("released");
+    world
+        .d
+        .moments
+        .release("door-recorded-ask")
         .expect("released");
     assert!(
         world.d.wait_gone(
@@ -1326,8 +1353,14 @@ fn a_clear_from_outside_before_the_program_has_started_leaves_no_session_startin
         terminal.screen()
     );
     waits_to_rest(&mut world);
+    // Whether a program was started for the start that the clear came before is not forced: the run is told to begin and then to end
+    // as two commands, and the program's start can come between them. What holds is that it does not run on.
     assert!(
         agents_running(&world).is_empty(),
         "an agent runs after the clear"
     );
+    // The resume that the name promises: it starts, and in a new conversation (the program's start number is not counted: the one
+    // that the clear raced with may have been one).
+    let readied = world.agent(PLACE).events_of("ready").len();
+    let _second = resume_for(&mut world, readied + 1);
 }

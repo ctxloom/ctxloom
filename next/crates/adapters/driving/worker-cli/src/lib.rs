@@ -103,6 +103,9 @@ pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
             worker: s("amber-quiet-heron"),
             children: s("brisk-copper-moth, quiet-silver-fern"),
         }),
+        Box::new(CliError::StoppedBeforeStarted {
+            worker: s("brisk-copper-moth"),
+        }),
         Box::new(CliError::NotClearable {
             worker: s("brisk-copper-moth"),
         }),

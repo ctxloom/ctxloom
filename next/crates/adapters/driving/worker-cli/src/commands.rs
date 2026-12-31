@@ -744,6 +744,9 @@ fn worker_refusal(refused: workers::Refused, role: &str, zone: &dyn Zone) -> Cli
         "is-closed" => CliError::IsClosed {
             worker: refused.worker,
         },
+        "stopped-before-started" => CliError::StoppedBeforeStarted {
+            worker: refused.worker,
+        },
         "not-clearable" => CliError::NotClearable {
             worker: refused.worker,
         },

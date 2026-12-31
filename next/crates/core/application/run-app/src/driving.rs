@@ -138,10 +138,11 @@ impl Driving {
 
     /// The agent is ended, and the run's end is told when the program has gone: `how` is what that end is. An end that is asked again is
     /// taken again by the body and by the run, so nothing is remembered of it. If nothing has been started there is no program to end,
-    /// and the run ends at once. It does not wait: the program's exit is told as a fact.
+    /// and the run ends at once (and none is started afterwards). It does not wait: the program's exit is told as a fact.
     pub fn end(&self, how: Ending) {
         self.facts.ending(how);
-        if !self.started() {
+        // The start is claimed for good: a program that was not started is not started after this, whichever of the two comes first.
+        if self.first_start() {
             let facts = Arc::clone(&self.facts);
             drop(self.runtime.spawn(async move { facts.end_now(how).await }));
             return;
@@ -153,7 +154,7 @@ impl Driving {
     /// As [`Driving::end`], and waits until the program has gone: for a way out of the process that must leave nothing of the agent behind.
     pub async fn end_and_wait(&self, how: Ending) {
         self.facts.ending(how);
-        if !self.started() {
+        if self.first_start() {
             return;
         }
         let (body, grace) = (Arc::clone(&self.body), self.setting.grace);

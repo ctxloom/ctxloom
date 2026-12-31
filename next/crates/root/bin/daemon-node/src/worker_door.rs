@@ -46,6 +46,9 @@ const IN_USE_WITHIN: Duration = Duration::from_secs(20);
 /// that asked for the start died with the daemon, so after this the start is over. Not a setting.
 pub(crate) const START_GRACE: Duration = Duration::from_secs(2);
 
+/// How long a resume that has caused no start is waited for before the session is asked again. [inferred]
+const ASK_AGAIN: Duration = Duration::from_secs(2);
+
 /// How many names are tried for one call, each after a name that was taken.
 const NAMES: u32 = 50;
 
@@ -57,7 +60,14 @@ pub(crate) struct Keeper {
     pub(crate) names: Arc<dyn WorkerNames>,
     pub(crate) runners: Arc<dyn session_app::Runners>,
     pub(crate) fs: Arc<dyn file_system::Fs>,
+    pub(crate) moments: Arc<dyn worker_ports::Moments>,
 }
+
+/// Reached when a start of her own command has passed the checks and is about to send its resume: a test holds two calls here.
+pub const BEFORE_RESUME: worker_ports::Moment = worker_ports::Moment::new("door-before-resume");
+
+/// Reached when a stop or a clear of the person's is on the session's record: a test holds the call here.
+pub const RECORDED_ASK: worker_ports::Moment = worker_ports::Moment::new("door-recorded-ask");
 
 fn root(name: &str) -> WorkerRoot {
     WorkerRoot::of(Uuid::from_bytes(worker_rules::worker_root(name)))
@@ -661,6 +671,21 @@ impl Keeper {
         root: [u8; 16],
         decode: impl Fn(&angzarr_embedded::Any) -> Option<T>,
     ) -> Result<Vec<(T, i64)>, WorkerFailure> {
+        Ok(self
+            .stream_caused(aggregate, root, decode)
+            .await?
+            .into_iter()
+            .map(|(e, at, _)| (e, at))
+            .collect())
+    }
+
+    /// As [`Keeper::stream`], with what each event belongs to: the id of the command that began what led to it (a policy keeps it).
+    async fn stream_caused<T>(
+        &self,
+        aggregate: &str,
+        root: [u8; 16],
+        decode: impl Fn(&angzarr_embedded::Any) -> Option<T>,
+    ) -> Result<Vec<(T, i64, Option<Uuid>)>, WorkerFailure> {
         let cover = angzarr_embedded::v1::Cover {
             aggregate: aggregate.to_owned(),
             root: Some(Uuid::from_bytes(root)),
@@ -675,9 +700,10 @@ impl Keeper {
                     .as_ref()
                     .and_then(|m| m.recorded_at.as_ref())
                     .map_or(0, |t| t.seconds);
+                let belongs = page.meta.as_ref().and_then(|m| m.correlation_id.clone());
                 angzarr_embedded::angzarr_router::page_event(page)
                     .and_then(&decode)
-                    .map(|e| (e, at))
+                    .map(|e| (e, at, belongs))
             })
             .collect())
     }
@@ -688,6 +714,17 @@ impl Keeper {
         session: &str,
     ) -> Result<Vec<(SessionEvent, i64)>, WorkerFailure> {
         self.stream("session", worker_rules::session_root(session), |any| {
+            SessionEvent::from_any(any).ok()
+        })
+        .await
+    }
+
+    /// As [`Keeper::session_events`], with the command that each event belongs to.
+    async fn session_events_caused(
+        &self,
+        session: &str,
+    ) -> Result<Vec<(SessionEvent, i64, Option<Uuid>)>, WorkerFailure> {
+        self.stream_caused("session", worker_rules::session_root(session), |any| {
             SessionEvent::from_any(any).ok()
         })
         .await
@@ -792,6 +829,33 @@ impl Keeper {
         Ok((before, notes))
     }
 
+    /// The start that this call asked for: the first `StartWanted` that belongs to the id of one of its resumes (a policy keeps the
+    /// command that began what it sends), with the events that came after it.
+    fn ours<'e>(
+        events: &'e [(SessionEvent, i64, Option<Uuid>)],
+        sent: &[Uuid],
+    ) -> Option<(
+        &'e session::domain::StartWanted,
+        &'e [(SessionEvent, i64, Option<Uuid>)],
+    )> {
+        let by_id = |belongs: &Option<Uuid>| belongs.as_ref().is_some_and(|b| sent.contains(b));
+        // A start that this call asked for, while a run was ending or being settled, is awaited: the session says so under this call's
+        // command, and the start that it then wants is not under it.
+        let awaited = events.iter().position(|(e, _, belongs)| {
+            matches!(e, SessionEvent::StartAwaited(_)) && by_id(belongs)
+        });
+        events
+            .iter()
+            .enumerate()
+            .skip(awaited.map_or(0, |i| i + 1))
+            .find_map(|(i, (e, _, belongs))| match e {
+                SessionEvent::StartWanted(w) if awaited.is_some() || by_id(belongs) => {
+                    Some((w, &events[i + 1..]))
+                }
+                _ => None,
+            })
+    }
+
     async fn start_own(
         &self,
         call: &CallId,
@@ -799,9 +863,29 @@ impl Keeper {
         may_miss: bool,
         mut recorded: Vec<String>,
     ) -> Result<WorkerDone, WorkerFailure> {
-        let (before, mut notes) = self.ready_to_resume(worker).await?;
+        // A start belongs to one call: what this call's resume recorded is what it waits for. A repeat of the call (the daemon was
+        // killed between the record and the answer) finds its own start again; any other call finds a start that is not its own.
+        let first_id = command(call, "resume");
         let first = self.present_session(worker).await?;
+        let repeat = first > 0
+            && Self::ours(
+                &self
+                    .session_events_caused(&worker_ports_session(worker, first))
+                    .await?,
+                &[first_id.clone()],
+            )
+            .is_some();
+        let mut notes = if repeat {
+            Vec::new()
+        } else {
+            self.ready_to_resume(worker).await?.1
+        };
+        let moments = Arc::clone(&self.moments);
+        let _ = tokio::task::spawn_blocking(move || moments.reached(BEFORE_RESUME)).await;
+        let first = self.present_session(worker).await?;
+        let mut sent: Vec<Uuid> = Vec::new();
         let mut sent_for: Vec<u32> = Vec::new();
+        let (mut last_sent, mut resent) = (None::<std::time::Instant>, 0u32);
         let mut changed = self.views.watch();
         loop {
             let n = self.present_session(worker).await?;
@@ -809,50 +893,78 @@ impl Keeper {
             let events = if n == 0 {
                 Vec::new()
             } else {
-                self.session_events(&session).await?
+                self.session_events_caused(&session).await?
             };
-            let wanted: Vec<&session::domain::StartWanted> = events
+            let plain: Vec<SessionEvent> = events.iter().map(|(e, _, _)| e.clone()).collect();
+            let over = plain
                 .iter()
-                .filter_map(|(e, _)| match e {
-                    SessionEvent::StartWanted(w) => Some(w),
-                    _ => None,
-                })
-                .collect();
-            let over = events
-                .iter()
-                .any(|(e, _)| matches!(e, SessionEvent::SessionEnded(_)));
-            // The resume is sent once for each session that is the worker's present one: a clear that crosses with it ends the session that
-            // the resume was for, and the worker's next session is asked again.
-            if !sent_for.contains(&n) && !over && (n == first || wanted.is_empty()) {
-                sent_for.push(n);
-                let id = if sent_for.len() == 1 {
-                    command(call, "resume")
-                } else {
-                    command(call, &format!("resume/{n}"))
-                };
-                let resumed = match self
-                    .client()
-                    .resume_worker(root(worker))
-                    .may_miss(may_miss)
-                    .send(id, LIMIT)
-                    .await
-                    .map_err(unavailable)?
-                {
-                    Answer::Accepted(a) => a.events().map_err(unavailable)?,
-                    Answer::Refused(r) => return Err(refused_resume(&r, worker)),
-                };
-                recorded.extend(self::recorded(&resumed));
-                continue;
+                .any(|e| matches!(e, SessionEvent::SessionEnded(_)));
+            let mine = Self::ours(&events, &sent).or_else(|| {
+                // A repeat that has not sent yet: its own id of the first resume is already on record.
+                Self::ours(&events, &[first_id.clone()])
+            });
+            // A resume that the session refused as in use (its run was still being ended when it came) records nothing: after a moment of
+            // seeing no start that it has caused, and no start of another's, the session is asked again, under an id of its own.
+            let again = mine.is_none()
+                && sent_for.contains(&n)
+                && !over
+                && last_sent.is_some_and(|at| at.elapsed() >= ASK_AGAIN)
+                && !DefaultSession::folded(plain.iter().cloned()).in_use();
+            if again {
+                sent_for.retain(|s| *s != n);
+                resent += 1;
             }
-            let skip = if n == first { before } else { 0 };
-            if let Some(ours) = wanted.get(skip) {
-                let made = events.iter().find_map(|(e, _)| match e {
+            if mine.is_none() && !sent_for.contains(&n) && !over {
+                let wanted = plain
+                    .iter()
+                    .filter(|e| matches!(e, SessionEvent::StartWanted(_)))
+                    .count();
+                // The resume is sent once for each session that is the worker's present one: a clear that crosses with it ends the
+                // session that the resume was for, and the worker's next session is asked again.
+                if n == first || wanted == 0 {
+                    sent_for.push(n);
+                    let id = if sent_for.len() == 1 && resent == 0 {
+                        first_id.clone()
+                    } else {
+                        command(call, &format!("resume/{n}/{resent}"))
+                    };
+                    last_sent = Some(std::time::Instant::now());
+                    sent.push(id.clone());
+                    let resumed = match self
+                        .client()
+                        .resume_worker(root(worker))
+                        .may_miss(may_miss)
+                        .send(id, LIMIT)
+                        .await
+                        .map_err(unavailable)?
+                    {
+                        Answer::Accepted(a) => a.events().map_err(unavailable)?,
+                        Answer::Refused(r) => return Err(refused_resume(&r, worker)),
+                    };
+                    recorded.extend(self::recorded(&resumed));
+                    continue;
+                }
+            }
+            if let Some((ours, after)) = mine {
+                // A close that came after the start was wanted ends it, whether or not the start was made by then: her command has
+                // nothing to run for.
+                if after.iter().any(|(e, _, _)| {
+                    matches!(e, SessionEvent::SessionEnded(_) | SessionEvent::EndAsked(_))
+                }) {
+                    return Err(refusal(
+                        "is-closed",
+                        "it was closed before it started: open a new worker",
+                        worker,
+                        vec![],
+                    ));
+                }
+                let made = after.iter().find_map(|(e, _, _)| match e {
                     SessionEvent::StartMade(m) if m.launch.run == ours.run => Some(m.clone()),
                     _ => None,
                 });
                 if let Some(made) = made {
                     // What of the role is not as it was at the start before is told: the last start that this session made earlier.
-                    let earlier = events.iter().rev().find_map(|(e, _)| match e {
+                    let earlier = plain.iter().rev().find_map(|e| match e {
                         SessionEvent::StartMade(m) if m.launch.run != ours.run => Some(m),
                         _ => None,
                     });
@@ -872,18 +984,83 @@ impl Keeper {
                         ..WorkerDone::default()
                     });
                 }
-                let refused = events.iter().find_map(|(e, _)| match e {
+                let refused = after.iter().find_map(|(e, _, _)| match e {
                     SessionEvent::StartRefused(r) if r.run == ours.run => Some(r.clone()),
                     _ => None,
                 });
                 if let Some(refused) = refused {
                     return Err(refused_start(worker, &refused));
                 }
+                // A stop that came while the start was being made voids it: nothing is made for it any more.
+                if after
+                    .iter()
+                    .any(|(e, _, _)| matches!(e, SessionEvent::StopAsked(_)))
+                {
+                    return Err(refusal(
+                        "stopped-before-started",
+                        "resume it to start it",
+                        worker,
+                        vec![],
+                    ));
+                }
+            } else if !sent_for.is_empty() && !over {
+                // Sent, and the session holds a start that is not this call's and is not over: the worker is in use by another start.
+                // A start that is not this call's and has no end yet: neither made into a refusal nor over by the end of its run.
+                let open_start = plain.iter().any(|e| match e {
+                    SessionEvent::StartWanted(w) => !plain.iter().any(|o| match o {
+                        SessionEvent::RunEnded(r) => r.run == w.run,
+                        SessionEvent::StartRefused(r) => r.run == w.run,
+                        _ => false,
+                    }),
+                    _ => false,
+                });
+                if open_start && DefaultSession::folded(plain.iter().cloned()).in_use() {
+                    let since = events
+                        .iter()
+                        .rev()
+                        .find(|(e, _, _)| matches!(e, SessionEvent::StartWanted(_)))
+                        .map_or(0, |(_, at, _)| *at);
+                    return Err(WorkerFailure::Refused(Box::new(WorkerRefusal {
+                        code: "worker-in-use".to_owned(),
+                        advice: format!("follow it with ctxloom worker transcript watch {worker}, or stop it with ctxloom worker stop {worker}"),
+                        worker: worker.to_owned(),
+                        names: Vec::new(),
+                        since,
+                        place: "this machine".to_owned(),
+                        detail: String::new(),
+                    })));
+                }
             }
             // A change of the views is a change somewhere: the look is made again. A backstop of a second looks once more if the views said
             // nothing (a projection that is behind).
             let _ = tokio::time::timeout(Duration::from_secs(1), changed.changed()).await;
         }
+    }
+
+    /// Reaches [`RECORDED_ASK`] once the worker's session has the ask of a stop or a clear on record (it comes by a policy, a little after
+    /// the worker's own answer), so that a test holds the call there and lets a start go on only after the ask is recorded. A session
+    /// that records none within a few seconds is passed by: the answer does not wait for it.
+    async fn recorded_ask(&self, worker: &str, asked: impl Fn(&SessionEvent) -> bool) {
+        let mut changed = self.views.watch();
+        let until = tokio::time::Instant::now() + Duration::from_secs(5);
+        while tokio::time::Instant::now() < until {
+            let n = self.present_session(worker).await.unwrap_or(0);
+            let events = if n == 0 {
+                Vec::new()
+            } else {
+                self.session_events(&worker_ports_session(worker, n))
+                    .await
+                    .unwrap_or_default()
+            };
+            let state = DefaultSession::folded(events.iter().map(|(e, _)| e.clone()));
+            // A session that has no start or run to end records no ask of this kind that is worth waiting for.
+            if events.iter().any(|(e, _)| asked(e)) || !(state.in_use() || state.run_is_ending()) {
+                break;
+            }
+            let _ = tokio::time::timeout(Duration::from_millis(200), changed.changed()).await;
+        }
+        let moments = Arc::clone(&self.moments);
+        let _ = tokio::task::spawn_blocking(move || moments.reached(RECORDED_ASK)).await;
     }
 
     /// The person stops the worker: answered when its run is over, or when its time to end is.
@@ -910,6 +1087,8 @@ impl Keeper {
             .map_err(unavailable)?
         {
             Answer::Accepted(a) => {
+                self.recorded_ask(&worker, |e| matches!(e, SessionEvent::StopAsked(_)))
+                    .await;
                 let mut stopped = done(&worker, &a.events().map_err(unavailable)?)?;
                 stopped.had_run = had_run;
                 // The stop is over when its run is: the person's command says so when it is.
@@ -941,6 +1120,8 @@ impl Keeper {
             .map_err(unavailable)?
         {
             Answer::Accepted(a) => {
+                self.recorded_ask(&worker, |e| matches!(e, SessionEvent::ClearAsked(_)))
+                    .await;
                 let mut cleared = done(&worker, &a.events().map_err(unavailable)?)?;
                 cleared.had_run = self
                     .present_state(&worker)
@@ -974,7 +1155,11 @@ impl Keeper {
             .await
             .map_err(unavailable)?
         {
-            Answer::Accepted(a) => done(&worker, &a.events().map_err(unavailable)?),
+            Answer::Accepted(a) => {
+                self.recorded_ask(&worker, |e| matches!(e, SessionEvent::EndAsked(_)))
+                    .await;
+                done(&worker, &a.events().map_err(unavailable)?)
+            }
             Answer::Refused(r) => Err(refused_close(&r, &worker)),
         }
     }

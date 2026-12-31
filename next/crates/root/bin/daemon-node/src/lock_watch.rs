@@ -16,6 +16,7 @@ use std::sync::Arc;
 use angzarr_embedded::angzarr_bus::Stop;
 use angzarr_embedded::markup::AggregateRoot as _;
 use angzarr_embedded::v1::Uuid;
+use angzarr_embedded::Payload as _;
 use session::domain::{SessionClient, SessionRoot};
 use session_app::Runners;
 use session_views::Views;
@@ -27,26 +28,18 @@ pub(crate) fn begin(
     app: &Arc<Shop>,
     views: &Views,
     runners: &Arc<dyn Runners>,
-    clock: &Arc<dyn worker_ports::Clock>,
     stopped: &Stop,
 ) -> tokio::task::JoinHandle<()> {
     tokio::spawn(watch(
         Arc::clone(app),
         views.clone(),
         Arc::clone(runners),
-        Arc::clone(clock),
         stopped.clone(),
     ))
 }
 
 /// Watches until `stopped`.
-async fn watch(
-    app: Arc<Shop>,
-    views: Views,
-    runners: Arc<dyn Runners>,
-    clock: Arc<dyn worker_ports::Clock>,
-    stopped: Stop,
-) {
+async fn watch(app: Arc<Shop>, views: Views, runners: Arc<dyn Runners>, stopped: Stop) {
     let mut watched: HashSet<String> = HashSet::new();
     let mut first = true;
     loop {
@@ -77,7 +70,6 @@ async fn watch(
             tokio::spawn(lost(
                 Arc::clone(&app),
                 Arc::clone(&runners),
-                Arc::clone(&clock),
                 views.clone(),
                 session,
                 run,
@@ -96,7 +88,6 @@ pub(crate) const TOOK_LOOK: std::time::Duration = std::time::Duration::from_mill
 async fn lost(
     app: Arc<Shop>,
     runners: Arc<dyn Runners>,
-    clock: Arc<dyn worker_ports::Clock>,
     views: Views,
     session: String,
     run: String,
@@ -135,9 +126,28 @@ async fn lost(
     if !matches!(waited, Ok(true)) {
         return;
     }
-    // One fact for each loss: a loss that comes after a start of the daemon is another one.
-    let id = format!("{run}/gone/{}", clock.now().since_epoch().as_nanos());
-    record_gone(&app, &session, &run, &id).await;
+    // One fact for each loss: it is named by the run and by how many losses of it are on record, so that the same loss seen again (the
+    // daemon began again) is recognised, and the next one, which comes after a settling that was lost, is another.
+    let seen = losses(&app, &session, &run).await;
+    record_gone(&app, &session, &run, &format!("{run}/gone/{seen}")).await;
+}
+
+/// How many losses of the runner of `run` the session has on record.
+async fn losses(app: &Arc<Shop>, session: &str, run: &str) -> usize {
+    let cover = angzarr_embedded::v1::Cover {
+        aggregate: "session".to_owned(),
+        root: Some(Uuid::from_bytes(worker_rules::session_root(session))),
+        edition: None,
+    };
+    let pages = app.events(&cover).await.unwrap_or_default();
+    pages
+        .iter()
+        .filter_map(|page| {
+            angzarr_embedded::angzarr_router::page_event(page)
+                .and_then(|any| session::domain::SessionEvent::from_any(any).ok())
+        })
+        .filter(|e| matches!(e, session::domain::SessionEvent::RunnerLost(l) if l.run == run))
+        .count()
 }
 
 /// Records that the runner of `run` is gone, under `id` (a repeat counts once). A fact that fails is tried again, a few times.

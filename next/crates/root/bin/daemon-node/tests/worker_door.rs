@@ -57,7 +57,54 @@ fn fs() -> Arc<dyn file_system::Fs> {
     Arc::new(file_system::Os::new(os::host(), std::path::Path::new("/")).expect("a file system"))
 }
 
+/// A named moment that holds every thread that reaches it until it is opened, and counts the arrivals: the race of a test is made by it,
+/// never by a wait. A moment that is never opened holds for ever, which is a process that was killed there.
+struct Gate {
+    name: &'static str,
+    state: std::sync::Mutex<(usize, bool)>,
+    changed: std::sync::Condvar,
+}
+
+impl Gate {
+    fn at(name: &'static str) -> Arc<Gate> {
+        Arc::new(Gate {
+            name,
+            state: std::sync::Mutex::new((0, false)),
+            changed: std::sync::Condvar::new(),
+        })
+    }
+
+    fn open(&self) {
+        self.state.lock().expect("state").1 = true;
+        self.changed.notify_all();
+    }
+
+    /// Until `n` have arrived: what is waited for is the hold itself, which the test then acts in.
+    async fn arrived(&self, n: usize) {
+        while self.state.lock().expect("state").0 < n {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+}
+
+impl worker_ports::Moments for Gate {
+    fn reached(&self, moment: worker_ports::Moment) {
+        if moment.name() != self.name {
+            return;
+        }
+        let mut state = self.state.lock().expect("state");
+        state.0 += 1;
+        while !state.1 {
+            state = self.changed.wait(state).expect("state");
+        }
+    }
+}
+
 async fn core(dir: &TestDir, role_there: bool) -> NewCore {
+    core_with(dir, role_there, None).await
+}
+
+async fn core_with(dir: &TestDir, role_there: bool, gate: Option<Arc<Gate>>) -> NewCore {
     let next = std::sync::atomic::AtomicU8::new(1);
     let clock = worker_test_support::SharedClock::open(dir.path()).expect("a clock");
     clock
@@ -74,7 +121,10 @@ async fn core(dir: &TestDir, role_there: bool) -> NewCore {
         entropy: Arc::new(move || Ok([next.fetch_add(1, std::sync::atomic::Ordering::SeqCst); 32])),
         making: Arc::new(Fake(role_there)),
         clock: Arc::new(clock),
-        moments: Arc::new(worker_test_support::TestMoments::open(dir.path()).expect("moments")),
+        moments: match gate {
+            Some(gate) => gate,
+            None => Arc::new(worker_test_support::TestMoments::open(dir.path()).expect("moments")),
+        },
         files: Arc::new(worker_app::NoFiles),
         runner_wait: Duration::from_secs(30),
         held_retry: Backoff {
@@ -484,5 +534,223 @@ async fn a_close_that_is_repeated_after_the_end_gets_the_answer_it_got() {
         panic!("refused");
     };
     assert_eq!(other.code, "is-closed");
+    core.shutdown(Duration::ZERO).await;
+}
+
+fn resume(worker: &str) -> WorkerCall {
+    WorkerCall::Resume {
+        worker: worker.to_owned(),
+        may_miss: false,
+    }
+}
+
+fn refused_code(failure: &WorkerFailure) -> String {
+    match failure {
+        WorkerFailure::Refused(r) => r.code.clone(),
+        other => format!("{other:?}"),
+    }
+}
+
+async fn opened(
+    keeper: &Arc<dyn worker_ports::WorkerKeeper>,
+    views: &session_views::Views,
+    dir: &TestDir,
+) -> String {
+    let worker = keeper
+        .call(CallId::from("open"), open_in(dir.path().to_path_buf()))
+        .await
+        .expect("opened")
+        .worker;
+    // The list that the door reads to tell her own worker is a projection: it is waited for.
+    views
+        .until_workers(|ws| ws.iter().any(|w| w.name == worker && w.kind == "Own"))
+        .await
+        .expect("the workers");
+    worker
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_while_the_start_is_made_answers_the_waiting_command_that_it_was_stopped_before_it_started(
+) {
+    let dir = TestDir::new("worker-door-stop-making");
+    let gate = Gate::at("new-core-making");
+    let core = core_with(&dir, true, Some(gate.clone())).await;
+    let keeper = core.worker_keeper();
+    let worker = opened(&keeper, &core.views(), &dir).await;
+    let waiting = tokio::spawn({
+        let (keeper, worker) = (keeper.clone(), worker.clone());
+        async move { keeper.call(CallId::from("resume"), resume(&worker)).await }
+    });
+    gate.arrived(1).await;
+    keeper
+        .call(
+            CallId::from("stop"),
+            WorkerCall::Stop {
+                worker: worker.clone(),
+            },
+        )
+        .await
+        .expect("stopped");
+    gate.open();
+    let answer = tokio::time::timeout(Duration::from_secs(20), waiting)
+        .await
+        .expect("the command is answered, not left waiting")
+        .expect("joined");
+    assert_eq!(
+        refused_code(&answer.expect_err("a start that was voided")),
+        "stopped-before-started"
+    );
+    core.shutdown(Duration::ZERO).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_close_while_the_start_is_made_answers_the_waiting_command_that_the_worker_is_closed() {
+    let dir = TestDir::new("worker-door-close-making");
+    let gate = Gate::at("new-core-making");
+    let core = core_with(&dir, true, Some(gate.clone())).await;
+    let keeper = core.worker_keeper();
+    let worker = opened(&keeper, &core.views(), &dir).await;
+    let waiting = tokio::spawn({
+        let (keeper, worker) = (keeper.clone(), worker.clone());
+        async move { keeper.call(CallId::from("resume"), resume(&worker)).await }
+    });
+    gate.arrived(1).await;
+    keeper
+        .call(
+            CallId::from("close"),
+            WorkerCall::Close {
+                worker: worker.clone(),
+                with_children: false,
+            },
+        )
+        .await
+        .expect("closed");
+    gate.open();
+    let answer = tokio::time::timeout(Duration::from_secs(20), waiting)
+        .await
+        .expect("the command is answered, not left waiting")
+        .expect("joined");
+    assert_eq!(
+        refused_code(&answer.expect_err("a start that was voided")),
+        "is-closed"
+    );
+    core.shutdown(Duration::ZERO).await;
+}
+
+/// The daemon killed after the start was wanted and before it answered: the gate never opens in the first core. The command repeats its
+/// call under the same id to the next one, and gets its own start, not "in use".
+async fn a_repeat_after_a_killed_daemon_finds_its_own_start(
+    first: WorkerCall,
+    second: WorkerCall,
+    name: &str,
+) {
+    let dir = TestDir::new(name);
+    let gate = Gate::at("new-core-making");
+    let before = core_with(&dir, true, Some(gate.clone())).await;
+    let keeper = before.worker_keeper();
+    let worker = if matches!(first, WorkerCall::Run { .. }) {
+        String::new()
+    } else {
+        opened(&keeper, &before.views(), &dir).await
+    };
+    let first = match first {
+        WorkerCall::Resume { .. } => resume(&worker),
+        other => other,
+    };
+    let waiting = tokio::spawn({
+        let keeper = keeper.clone();
+        async move { keeper.call(CallId::from("the-call"), first).await }
+    });
+    gate.arrived(1).await;
+    waiting.abort();
+    before.shutdown(Duration::ZERO).await;
+    let after = core(&dir, true).await;
+    let keeper = after.worker_keeper();
+    let second = match second {
+        WorkerCall::Resume { .. } => resume(&worker),
+        other => other,
+    };
+    let began = std::time::Instant::now();
+    let done = tokio::time::timeout(
+        Duration::from_secs(15),
+        keeper.call(CallId::from("the-call"), second),
+    )
+    .await
+    .expect("the repeat is answered")
+    .expect("its own start");
+    assert!(done.run.is_some(), "{done:?}");
+    assert!(
+        began.elapsed() < Duration::from_secs(10),
+        "it did not wait for a start that is not its own"
+    );
+    after.shutdown(Duration::ZERO).await;
+    gate.open();
+}
+
+fn run_call(dir: &str) -> WorkerCall {
+    WorkerCall::Run {
+        role: "default".into(),
+        title: "docs".into(),
+        directory: dir.into(),
+        may_miss: false,
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_resume_that_is_repeated_after_a_killed_daemon_finds_its_own_start() {
+    a_repeat_after_a_killed_daemon_finds_its_own_start(
+        resume(""),
+        resume(""),
+        "worker-door-killed-resume",
+    )
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_that_is_repeated_after_a_killed_daemon_finds_its_own_start() {
+    a_repeat_after_a_killed_daemon_finds_its_own_start(
+        run_call("/work"),
+        run_call("/work"),
+        "worker-door-killed-run",
+    )
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn of_two_resumes_held_at_the_door_before_either_is_sent_one_starts_and_the_other_is_told_it_is_in_use(
+) {
+    let dir = TestDir::new("worker-door-two-resumes");
+    let gate = Gate::at("door-before-resume");
+    let core = core_with(&dir, true, Some(gate.clone())).await;
+    let keeper = core.worker_keeper();
+    let worker = opened(&keeper, &core.views(), &dir).await;
+    let calls: Vec<_> = ["a", "b"]
+        .into_iter()
+        .map(|id| {
+            let (keeper, worker) = (keeper.clone(), worker.clone());
+            tokio::spawn(async move { keeper.call(CallId::from(id), resume(&worker)).await })
+        })
+        .collect();
+    gate.arrived(2).await;
+    gate.open();
+    let mut answers = Vec::new();
+    for call in calls {
+        answers.push(
+            tokio::time::timeout(Duration::from_secs(25), call)
+                .await
+                .expect("answered")
+                .expect("joined"),
+        );
+    }
+    let started: Vec<_> = answers
+        .iter()
+        .filter(|a| a.as_ref().is_ok_and(|d| d.run.is_some()))
+        .collect();
+    assert_eq!(started.len(), 1, "{answers:?}");
+    let refused: Vec<String> = answers
+        .iter()
+        .filter_map(|a| a.as_ref().err().map(refused_code))
+        .collect();
+    assert_eq!(refused, ["worker-in-use"], "{answers:?}");
     core.shutdown(Duration::ZERO).await;
 }

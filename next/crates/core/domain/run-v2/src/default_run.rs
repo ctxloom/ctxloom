@@ -497,10 +497,14 @@ impl DefaultRun {
             launch: cmd.launch.clone(),
             took_over: cmd.took_over.clone(),
         });
-        if self.stopping {
-            let ended = tx
-                .state
-                .run_ended("", Ending::Stopped, 0, 0, "", Vec::new());
+        // A stop, a clear or a close that came before the run began ends it as soon as it has: the program is not started for it.
+        let early = if self.stopping {
+            Some(Ending::Stopped)
+        } else {
+            self.ending.as_ref().map(|e| e.why)
+        };
+        if let Some(how) = early {
+            let ended = tx.state.run_ended("", how, 0, 0, "", Vec::new());
             tx.push(ended);
         }
         Ok(tx.done())
@@ -664,6 +668,17 @@ impl DefaultRun {
             return Vec::new();
         }
         let mut tx = Tx::new(self);
+        // A stop, or an end that was asked before the program started, ends the run here: the program is not started for it.
+        let early = if self.stopping {
+            Some(Ending::Stopped)
+        } else {
+            self.ending.as_ref().map(|e| e.why)
+        };
+        if let Some(how) = early {
+            let ended = tx.state.run_ended("", how, 0, 0, "", Vec::new());
+            tx.push(ended);
+            return tx.done();
+        }
         if fact.differs.is_empty() {
             let cut = fact
                 .held

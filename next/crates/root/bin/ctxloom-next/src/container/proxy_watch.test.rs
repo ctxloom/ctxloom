@@ -2,7 +2,9 @@
 
 use std::path::Path;
 
-use super::{log_path, Looked, Watch, FAILED_STARTS};
+use std::time::Duration;
+
+use super::{keep_up, log_path, Looked, Waited, Watch, FAILED_STARTS};
 
 fn failing(why: &str) -> impl FnMut() -> Result<(), String> + '_ {
     move || Err(why.to_owned())
@@ -90,5 +92,37 @@ fn what_an_ended_proxy_said_is_kept_once_for_each_box_and_never_after_the_giving
     assert!(
         !watch.log_due(false),
         "after the giving up nothing is appended again"
+    );
+}
+
+#[test]
+fn after_the_giving_up_the_watch_returns_and_does_not_go_round_without_a_pause() {
+    // A box that has ended is waited for and is ended at once, every time: after the giving up, the loop must not ask again.
+    let mut waits = 0;
+    let mut starts = 0;
+    let mut watch = Watch::default();
+    keep_up(
+        Duration::ZERO,
+        || {
+            waits += 1;
+            assert!(waits < 50, "the watch goes on after the giving up");
+            Waited::Ended
+        },
+        || {
+            starts += 1;
+            Some(watch.look(false, &mut failing("it did not say ready")))
+        },
+    );
+    assert_eq!(starts, FAILED_STARTS as usize);
+    assert_eq!(waits, FAILED_STARTS as usize);
+}
+
+#[test]
+fn a_way_that_was_taken_away_ends_the_watch_and_a_wait_that_cannot_be_answered_is_asked_again() {
+    let mut answers = vec![Waited::Unanswered, Waited::StillRuns, Waited::WayGone].into_iter();
+    keep_up(
+        Duration::ZERO,
+        || answers.next().expect("no more asks after the way is gone"),
+        || panic!("nothing ended"),
     );
 }

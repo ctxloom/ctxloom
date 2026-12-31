@@ -21,8 +21,8 @@ mod script;
 pub use commands::{
     config, daemon_stop, inbox, refusal, run, worker, ConfigCommand, Context, Format, InboxCommand,
     OneOffEnd, OneOffHow, OneOffOrder, Outcome, OwnEnd, OwnOrder, RunArgs, Runner, StartRefusal,
-    Stdin, TranscriptCommand, WayArg, WorkerCommand, EXIT_CODES, REFUSED, UNANSWERED_ASK,
-    USAGE_LIMIT, WRITTEN_WRONGLY,
+    Stdin, TranscriptCommand, WayArg, WorkerCommand, EXIT_CODES, ONE_OFF_ROLE, REFUSED,
+    UNANSWERED_ASK, USAGE_LIMIT, WRITTEN_WRONGLY,
 };
 pub use desk::{new_call_id, Desk, GrpcDesk, Patience, SessionDesk};
 pub use door_proto::person::v1::TerminalOrder;

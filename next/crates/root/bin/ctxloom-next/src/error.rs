@@ -97,6 +97,8 @@ pub enum NextError {
     },
     /// What a command printed could not be written to standard output.
     OutputFailed { ext_err_txt: String },
+    /// A one-off request in a container that cannot start for what is missing: all of it, one to a line, each with what to do.
+    StartNotReady { role: String, lacks: String },
     /// `container build` was asked for a program that has no image: the programs that have are named.
     ContainerProgramUnknown { program: String, known: String },
     /// `container check` found that no runtime holds the wall, or that it proves nothing: the report was printed.
@@ -156,6 +158,7 @@ impl Diagnostic for NextError {
             Self::NotTrusted { .. } => code!("not-trusted"),
             Self::TrustPartlyRead { .. } => code!("trust-partly-read"),
             Self::OutputFailed { .. } => code!("output-failed"),
+            Self::StartNotReady { .. } => code!("start-not-ready"),
             Self::ContainerProgramUnknown { .. } => code!("container-program-unknown"),
             Self::ContainerWallNotHeld => code!("container-wall-not-held"),
             Self::SearchNothing => code!("search-nothing"),
@@ -234,6 +237,10 @@ impl Diagnostic for NextError {
             | Self::TrustNeedsTerminal
             | Self::SearchNothing
             | Self::ContainerWallNotHeld => Vec::new(),
+            Self::StartNotReady { role, lacks } => vec![
+                ("role", role.as_str().into()),
+                ("lacks", lacks.as_str().into()),
+            ],
             Self::ContainerProgramUnknown { program, known } => vec![
                 ("program", program.as_str().into()),
                 ("known", known.as_str().into()),
@@ -316,6 +323,10 @@ fn looking_samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(NextError::ContainerProgramUnknown {
             program: some("gemini"),
             known: some("claude-code, opencode"),
+        }),
+        Box::new(NextError::StartNotReady {
+            role: some("developer"),
+            lacks: some("no image\n  no token"),
         }),
         Box::new(NextError::ContainerWallNotHeld),
         Box::new(NextError::OutputFailed {

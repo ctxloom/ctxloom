@@ -23,8 +23,16 @@ const AT_A_TERMINAL_START_WITHIN: u32 = 0;
 /// crosses to the runner may be 64 MiB, and the rest of the start, and the messages that are owed, need the room.
 pub const START_LIMIT: usize = 48 * 1024 * 1024;
 
+/// Where the agent of a role that runs in a container is put: the image of its program, and the kind of login it is given.
+pub trait Placing: Send + Sync {
+    /// The place of a start of `program` in a container, or what is missing for it, said as the person is told it.
+    fn container(&self, program: &str) -> Result<Place, String>;
+}
+
 pub struct ConfigMaking {
     config: Arc<dyn Config>,
+    /// Where a role in a container is put. None: containers are not available, and such a role is refused.
+    placing: Option<Arc<dyn Placing>>,
     /// Where the companions are asked from. None: a making that asks none (a test's, and the reading of a role alone).
     asking: Option<crate::asked::Where>,
     /// The clock that the pause between two reads of a library is slept on. None: the system's own.
@@ -40,6 +48,7 @@ impl ConfigMaking {
     pub fn new(config: Arc<dyn Config>) -> ConfigMaking {
         ConfigMaking {
             config,
+            placing: None,
             asking: None,
             clock: None,
         }
@@ -64,6 +73,13 @@ impl ConfigMaking {
             Ok(handle) => handle.block_on(clock.sleep_until(until)),
             Err(_) => futures::executor::block_on(clock.sleep_until(until)),
         }
+    }
+
+    /// This, putting the agents of roles that run in a container where `placing` says.
+    #[must_use]
+    pub fn placing(mut self, placing: Arc<dyn Placing>) -> ConfigMaking {
+        self.placing = Some(placing);
+        self
     }
 
     /// This, asking the registered companions at each start, as every start of a run did.
@@ -234,7 +250,7 @@ fn admission(
     };
     // As every start says it: a role whose permission prompts are off runs so on the host only because the setting allows it.
     let mut notes = admitted.notes.clone();
-    if admitted.prompts_off {
+    if admitted.prompts_off && admitted.role.place == worker_ports::Place::Host {
         notes.push(format!(
             "the role {} has its permission prompts off, and the setting allows that on the host",
             admitted.role.name
@@ -311,6 +327,24 @@ impl ConfigMaking {
         Ok(admitted)
     }
 
+    /// Where the role's agent runs: the host, or the image of its program and the kind of login. What is missing for a container is a
+    /// refusal that says it, and nothing is made for it.
+    fn placed(&self, role: &worker_ports::Role) -> Result<Place, Refused> {
+        if role.place != worker_ports::Place::Container {
+            return Ok(Place::default());
+        }
+        let Some(placing) = &self.placing else {
+            return Err(refused(Refusal::NoContainer {
+                role: role.name.clone(),
+            }));
+        };
+        placing
+            .container(crate::programs::chosen().name())
+            .map_err(|lack| Refused::Other {
+                detail: fields("container-not-ready", &[&lack]),
+            })
+    }
+
     /// What the registered companions bring joins what the role gives: their fragments among its guidance, their commands, skills,
     /// servers and hooks among its own, whole and each with its content id, and what could not be had said among the notes. A start that
     /// cannot go on for them (a guard that cannot be known) is refused as a lost guard is.
@@ -354,21 +388,27 @@ impl Making for ConfigMaking {
     fn admit(&self, wanted: &StartWanted) -> Result<Admission, Refused> {
         let mut admitted = self.judged(wanted)?;
         let leave_out = self.with_companions(&mut admitted, wanted)?;
+        let place = self.placed(&admitted.role)?;
         let mut made = admission(
             admitted,
             self.config.as_ref(),
             wanted.opening.kind == words_v2::domain::Kind::Own,
         )?;
         made.leave_out = leave_out;
+        made.place = place;
         Ok(made)
     }
 
     fn judge(&self, wanted: &StartWanted) -> Result<Admission, Refused> {
-        admission(
-            self.judged(wanted)?,
+        let admitted = self.judged(wanted)?;
+        let place = self.placed(&admitted.role)?;
+        let mut made = admission(
+            admitted,
             self.config.as_ref(),
             wanted.opening.kind == words_v2::domain::Kind::Own,
-        )
+        )?;
+        made.place = place;
+        Ok(made)
     }
 }
 

@@ -784,7 +784,9 @@ impl Libraries {
             ));
         }
         let mode = crate::programs::chosen().mode(permissions.as_deref());
-        refuse_mode(role, file, &mode, allow_prompts_off)?;
+        // A role in a container needs no leave to have its prompts off: nothing there reaches the machine (ISO-ONCE-002).
+        let leave = allow_prompts_off || role_body.place == Place::Container;
+        refuse_mode(role, file, &mode, leave)?;
         notes.extend(bringing_notes(
             &gives.loadout.items,
             switch.as_ref(),
@@ -1011,14 +1013,12 @@ fn check(
     if row.runtime.is_empty() {
         return Err(no("runtime", &["host", "container"]));
     }
-    if row.runtime.starts_with("container") {
-        return Err(Refusal::NoContainer {
-            role: role.to_owned(),
-        });
-    }
-    if !row.runtime.is_empty() && row.runtime != "host" {
-        return Err(no("runtime", &["host"]));
-    }
+    // An agent in a container has no administrator's rights (ISO-WALL-001): a role that asks for them is not taken.
+    let place = match row.runtime.as_str() {
+        "host" => Place::Host,
+        "container-rootless" => Place::Container,
+        _ => return Err(no("runtime", &["host", "container-rootless"])),
+    };
     // `env`, `auth`, `command`, `network` and `session_home` ARE keys of today's schema (an agent's binding and an engine's block):
     // each is refused here by its key where ctxloom-next does not do it, never passed over. See `PASSED_OVER` for what is passed over.
     // The engine's own program is run by the session home of the role; `host` would run it in the person's own home, which only a
@@ -1070,7 +1070,7 @@ fn check(
             effort: plan.effort.clone(),
             settings: permissions,
             same_folder: false,
-            place: Place::Host,
+            place,
         },
         notes,
     ))

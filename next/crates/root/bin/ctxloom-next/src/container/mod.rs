@@ -1,6 +1,8 @@
 //! `container build` and `container check`: the image that an agent's program runs in, and the wall tried from inside a box with and
 //! without it. The person's own commands: they need no daemon. Arguments in and the report out; what is decided is `container-app`'s.
 
+mod before;
+mod place;
 mod project;
 mod render;
 
@@ -82,17 +84,15 @@ pub struct CheckArgs {
     runtime: Option<RuntimeName>,
 }
 
-/// Runs the command in the folder that `env` has.
-pub fn run(
-    command: ContainerCommand,
-    json: bool,
+pub(crate) use before::before_start;
+pub(crate) use place::ContainerPlacing;
+
+/// The commands' ports over this machine, for the project in `folder`: the runtimes on the `PATH` of `env`, the files that this data
+/// directory keeps for them, the proxy that the person's settings name.
+pub(crate) fn containers_of(
     (fs, places, env): (&Arc<dyn Fs>, &Places, &EnvSnapshot),
-) -> Result<ExitCode, Failure> {
-    let folder = env.cwd().map_err(|e| {
-        boxed(NextError::WorkingDirectory {
-            ext_err_txt: e.to_string(),
-        })
-    })?;
+    folder: std::path::PathBuf,
+) -> Result<Containers, Failure> {
     let root = places.root().join("container");
     let own = Arc::new(EnvSnapshot::from_parts(
         env.flavor(),
@@ -142,6 +142,21 @@ pub fn run(
         beacons: Arc::new(HostBeacons),
         way,
     };
+    Ok(containers)
+}
+
+/// Runs the command in the folder that `env` has.
+pub fn run(
+    command: ContainerCommand,
+    json: bool,
+    ports: (&Arc<dyn Fs>, &Places, &EnvSnapshot),
+) -> Result<ExitCode, Failure> {
+    let folder = ports.2.cwd().map_err(|e| {
+        boxed(NextError::WorkingDirectory {
+            ext_err_txt: e.to_string(),
+        })
+    })?;
+    let containers = containers_of(ports, folder)?;
     match command {
         ContainerCommand::Build(args) => build(&containers, &args, json),
         ContainerCommand::Check(args) => check(&containers, &args, json),

@@ -540,3 +540,81 @@ fn the_library_and_the_trust_are_read_where_the_person_is_and_not_in_the_directo
     assert!(admission.trusted, "the trust is the project's");
     assert!(admission.guidance[0].text.contains("TONE-TEXT"));
 }
+
+fn project_on_the_host(root: &Path) -> std::path::PathBuf {
+    project(root)
+}
+
+/// A project whose role `scribe` runs in a container.
+fn project_in_a_container(root: &Path) -> std::path::PathBuf {
+    let made = project(root);
+    let file = made.join(".ctxloom/config.yaml");
+    let text = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(
+        &file,
+        text.replace("runtime: host", "runtime:\n      use: container-rootless"),
+    )
+    .unwrap();
+    made
+}
+
+struct Image(Result<Place, String>);
+
+impl Placing for Image {
+    fn container(&self, program: &str) -> Result<Place, String> {
+        assert_eq!(program, "claude-code");
+        self.0.clone()
+    }
+}
+
+#[test]
+fn a_role_in_a_container_is_started_with_its_place_in_the_start_and_the_host_with_none() {
+    let dir = TestDir::new("session-making-place");
+    let boxed = project_in_a_container(dir.path());
+    let place = Place {
+        image: "sha256:abc".into(),
+        login: "plan-token".into(),
+        ..Place::default()
+    };
+    let admission = making(dir.path())
+        .placing(Arc::new(Image(Ok(place.clone()))))
+        .admit(&wanted(&boxed, "scribe"))
+        .expect("admitted");
+    assert_eq!(admission.place, place);
+    let launch = session_app::making::compose(&wanted(&boxed, "scribe"), admission);
+    assert_eq!(launch.place, place);
+    // The same role on the host has no place.
+    let on_the_host = project_on_the_host(dir.path());
+    let admission = making(dir.path())
+        .admit(&wanted(&on_the_host, "scribe"))
+        .expect("admitted");
+    assert_eq!(admission.place, Place::default());
+}
+
+#[test]
+fn a_role_in_a_container_whose_image_is_missing_is_refused_saying_what_is_missing() {
+    let dir = TestDir::new("session-making-place-missing");
+    let project = project_in_a_container(dir.path());
+    let refused = making(dir.path())
+        .placing(Arc::new(Image(Err("no image of claude-code".into()))))
+        .admit(&wanted(&project, "scribe"))
+        .expect_err("refused");
+    let Refused::Other { detail } = refused else {
+        panic!("{refused:?}")
+    };
+    assert!(detail.starts_with("container-not-ready"), "{detail}");
+    assert!(detail.contains("no image of claude-code"), "{detail}");
+}
+
+#[test]
+fn a_role_in_a_container_where_none_is_available_is_refused_as_before() {
+    let dir = TestDir::new("session-making-place-none");
+    let project = project_in_a_container(dir.path());
+    let refused = making(dir.path())
+        .admit(&wanted(&project, "scribe"))
+        .expect_err("refused");
+    let Refused::Role { detail, .. } = refused else {
+        panic!("{refused:?}")
+    };
+    assert!(detail.starts_with("no-container"), "{detail}");
+}

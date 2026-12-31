@@ -100,6 +100,8 @@ pub trait AgentProgram: Send + Sync {
     fn running(&self, fs: Arc<dyn Fs>) -> Arc<dyn RunningAgents>;
     /// A model of the program, asked once (a title).
     fn model(&self, fs: Arc<dyn Fs>, env: EnvSnapshot) -> Box<dyn Model>;
+    /// The variable that holds the token of the person's plan, the login that an agent in a container is given: by name, never its value.
+    fn plan_token(&self) -> &'static str;
     /// The variables by which a child's login is handed on, by name.
     fn credential_names(&self) -> &'static [&'static str];
     /// The files of a worker's home that can hold a secret.

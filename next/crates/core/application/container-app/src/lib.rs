@@ -14,6 +14,7 @@ mod build;
 mod check;
 mod error;
 mod leftovers;
+mod ready;
 #[cfg(test)]
 mod stand_in;
 mod way_out;
@@ -30,6 +31,7 @@ pub use build::{BaseSource, BuildReport, BuildRequest, BuiltImage, ImageProgram,
 pub use check::{CheckReport, RuntimeCheck, Tried, WayTried};
 pub use container_rules::wall::{Attempt, Verdict};
 pub use error::{boxed, diagnostic_samples, AppError, Failure, EN_US};
+pub use ready::{Needs, Readiness};
 pub use way_out::{
     proxy_image, BuiltProxy, Way, WayFailure, WayPorts, WaySettings, WaySpec, WeakenedWay,
     PROXY_PORT,

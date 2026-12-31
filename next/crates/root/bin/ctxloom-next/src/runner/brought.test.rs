@@ -422,7 +422,7 @@ fn a_launch_reads_its_servers_where_the_person_is_and_not_in_the_directory_the_a
     assert!(!launch.servers.is_empty());
     // The agent works in a worktree that holds no library; the library is the project's.
     let tree = dir.path().join("tree");
-    std::fs::create_dir_all(&tree).unwrap();
+    fs().create_dir_all(&tree, os::Mode::DIR).unwrap();
     launch.opening.directory = tree.display().to_string();
     assert_eq!(
         Brought::of_launch(libraries(dir.path()), &launch).check(),

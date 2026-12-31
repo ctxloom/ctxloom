@@ -38,3 +38,11 @@ fn test_the_events_that_mark_a_compaction_and_those_that_take_context_are_claude
         );
     }
 }
+
+#[test]
+fn the_plan_token_is_the_variable_that_claude_setup_token_is_set_in() {
+    assert_eq!(ClaudeCode.plan_token(), "CLAUDE_CODE_OAUTH_TOKEN");
+    assert!(ClaudeCode
+        .credential_names()
+        .contains(&ClaudeCode.plan_token()));
+}

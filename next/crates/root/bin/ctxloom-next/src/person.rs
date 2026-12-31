@@ -303,6 +303,15 @@ pub async fn execute(
         };
         return Ok(show(&Outcome::refused(&error)));
     }
+    // A one-off request in a container finds out first what is missing for it, all of it, before a daemon is started or asked.
+    if let Command::Run(args) = &command {
+        if args.one_shot.is_some() {
+            let role = args.role.as_deref().unwrap_or(worker_cli::ONE_OFF_ROLE);
+            if let Ok(folder) = env.cwd() {
+                crate::container::before_start(role, (fs, places, env), &folder)?;
+            }
+        }
+    }
     let desk = desk(fs, places, true)
         .await?
         .expect("a desk of a daemon that was started");

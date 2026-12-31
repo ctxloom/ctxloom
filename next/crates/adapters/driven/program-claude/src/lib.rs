@@ -116,6 +116,11 @@ impl AgentProgram for ClaudeCode {
         Box::new(model::ClaudeModel::new(fs, env))
     }
 
+    fn plan_token(&self) -> &'static str {
+        // The first of the credential variables: what `claude setup-token` makes.
+        engine_claude::CHILD_CREDENTIAL_ENV[0]
+    }
+
     fn credential_names(&self) -> &'static [&'static str] {
         engine_claude::CHILD_CREDENTIAL_ENV
     }

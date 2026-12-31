@@ -180,12 +180,22 @@ fn test_what_a_role_says_that_ctxloom_next_cannot_do_is_refused_by_its_key() {
 }
 
 #[test]
-fn test_a_role_of_a_container_is_refused_as_one() {
+fn test_a_role_of_a_container_is_admitted_with_its_place() {
     let dir = TestDir::new("library-container");
     let folder = project(dir.path(), "  scribe:\n    engine: claude-code\n    profiles: [writing]\n    runtime:\n      use: container-rootless\n");
+    let Ok(Found::Yes(got)) = admitted(&libraries(dir.path()), "scribe", &folder, false) else {
+        panic!("not admitted");
+    };
+    assert_eq!(got.role.place, Place::Container);
+}
+
+#[test]
+fn test_a_role_of_a_container_with_rights_is_refused_by_its_key() {
+    let dir = TestDir::new("library-rootful");
+    let folder = project(dir.path(), "  scribe:\n    engine: claude-code\n    profiles: [writing]\n    runtime:\n      use: container-rootful\n");
     let got = admitted(&libraries(dir.path()), "scribe", &folder, false);
     assert!(
-        matches!(got, Err(Refusal::NoContainer { .. })),
+        matches!(&got, Err(Refusal::RoleInvalid { key, .. }) if key == "agents.scribe.runtime"),
         "{:?}",
         got.err()
     );
@@ -204,6 +214,20 @@ fn test_a_role_with_its_prompts_off_needs_the_setting() {
         panic!("not admitted");
     };
     assert!(got.prompts_off);
+}
+
+#[test]
+fn test_a_role_in_a_container_with_its_prompts_off_needs_no_setting() {
+    let dir = TestDir::new("library-prompts-container");
+    let agents = SCRIBE
+        .replace("acceptEdits", "bypassPermissions")
+        .replace("runtime: host", "runtime:\n      use: container-rootless");
+    let folder = project(dir.path(), &agents);
+    let Ok(Found::Yes(got)) = admitted(&libraries(dir.path()), "scribe", &folder, false) else {
+        panic!("not admitted");
+    };
+    assert!(got.prompts_off);
+    assert_eq!(got.role.place, Place::Container);
 }
 
 #[test]

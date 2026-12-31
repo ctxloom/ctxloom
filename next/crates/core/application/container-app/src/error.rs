@@ -30,6 +30,14 @@ pub enum AppError {
     },
     /// There is no image of ctxloom's to make the box of the check from.
     NoImage { runtime: String },
+    /// A start in a container needs the image of the agent's program, and ctxloom has none for it: nothing is built for a start.
+    NoAgentImage {
+        program: String,
+        runtime: String,
+        command: String,
+    },
+    /// A start in a container needs the person's login in the environment of the command, and it is not there. Only its name is said.
+    NoToken { variable: String, program: String },
     /// The proxy's box did not say that it was ready: `last` is the last of what it said.
     WayDidNotStart { proxy: String, last: String },
     /// The box that asks the proxy for tunnels did not end well and say that it was done: what it did not say cannot be told from a refusal.
@@ -57,6 +65,8 @@ impl Diagnostic for AppError {
             AppError::RuntimeNotInstalled { .. } => code!("runtime-not-installed"),
             AppError::ProgramDoesNotRun { .. } => code!("program-does-not-run"),
             AppError::NoImage { .. } => code!("no-image"),
+            AppError::NoAgentImage { .. } => code!("no-agent-image"),
+            AppError::NoToken { .. } => code!("no-token"),
             AppError::WayDidNotStart { .. } => code!("way-did-not-start"),
             AppError::WayBoxDidNotFinish { .. } => code!("way-box-did-not-finish"),
             AppError::WayNoRecord { .. } => code!("way-no-record"),
@@ -78,6 +88,19 @@ impl Diagnostic for AppError {
                 ("program", program.as_str().into()),
                 ("image", image.as_str().into()),
                 ("why", why.as_str().into()),
+            ],
+            AppError::NoAgentImage {
+                program,
+                runtime,
+                command,
+            } => vec![
+                ("program", program.as_str().into()),
+                ("runtime", runtime.as_str().into()),
+                ("command", command.as_str().into()),
+            ],
+            AppError::NoToken { variable, program } => vec![
+                ("variable", variable.as_str().into()),
+                ("program", program.as_str().into()),
             ],
             AppError::WayDidNotStart { proxy, last } => vec![
                 ("proxy", proxy.as_str().into()),
@@ -108,6 +131,15 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         }),
         Box::new(AppError::NoImage {
             runtime: "podman".into(),
+        }),
+        Box::new(AppError::NoAgentImage {
+            program: "a-program".into(),
+            runtime: "podman".into(),
+            command: "ctxloom-next container build --program a-program".into(),
+        }),
+        Box::new(AppError::NoToken {
+            variable: "A_PROGRAM_TOKEN".into(),
+            program: "a-program".into(),
         }),
         Box::new(AppError::WayDidNotStart {
             proxy: "smokescreen".into(),

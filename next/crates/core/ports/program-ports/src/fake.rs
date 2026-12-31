@@ -171,6 +171,10 @@ impl AgentProgram for FakeProgram {
         Box::new(Nothing)
     }
 
+    fn plan_token(&self) -> &'static str {
+        "FAKE_PLAN_TOKEN"
+    }
+
     fn credential_names(&self) -> &'static [&'static str] {
         &[]
     }

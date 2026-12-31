@@ -70,12 +70,19 @@ A **one-off request in a container**, with Claude Code and podman: `ctxloom run 
 Since nothing inside can ask, what the role's permissions do not allow is declined at once, and the agent goes on without it. That holds for the
 first layer; how an ask is answered later is told by Runs and Asks.
 
+**The second layer: children in containers** (approved by the owner on 30 December), after the children on the machine. The spawning worker's agent runs on the machine. It adds
+- the opening to the runner and ctxloom's program in the container: hooks, permission asks, ctxloom's tools, messages into a turn
+- a worker's conversation and memory from run to run, and its directory for downloaded packages
+- what follows when something is missing at a child's start (see "The image")
+- of the directories that the user adds, only the one that takes the place of a child's packages
+
 ## What an agent in a container has
 | What | How | Why |
 |---|---|---|
 | **Its worktree** | read and write: a directory of its own with a branch of its own, made by ctxloom (see "The worktree"). Version control's directory beside it is read-only as a whole, but where commits go | it is what the agent is there for |
 | **The project's protected files** (below) | read-only | they make programs run outside the container |
 | **A home** | fresh, written by ctxloom for each run. A worker's conversation and memory stay from run to run; the adapter of the agent's program names the places. A one-off request keeps neither | a session can be resumed, and nothing else that was planted there reaches the next run |
+| **A directory for downloaded packages** | read and write: one for each worker, kept from start to start, gone when the worker is closed. The user's own settings, for a project, can put a directory of hers in its place, read-only unless the entry says "write". The role's variables point the tools at it, such as `CARGO_HOME` where the image keeps that in the read-only system; ctxloom knows no tool | without it every start fetches everything again; one shared by several workers could be used to plant something for another |
 | **Directories that the user added** | read-only, unless the entry says "write". Any directory is allowed, with a warning that names what it opens | only the user's own settings can add them, for each project; the project's files cannot |
 | **Ports that the user opened** | single services on the machine, such as a local model | they differ from machine to machine and user to user, so only the user's own settings can open them, for each project; an entry in a role or in the project's files does not count, and the start says so. The port is found inside at its usual address, 127.0.0.1; it comes in as a socket file, like the runner's, so no other port opens with it |
 | **A login** | a token in its environment, which the agent can read | see "The login" |
@@ -327,7 +334,8 @@ The container is made from the project's dev container if there is one, else fro
 latter. Only the image is taken from the dev container: mounts, options for the container runtime and commands that it would run on the machine are left
 out, and the build says so. The dev container of a project that is not trusted is held back: the container is made from ctxloom's own image, and the build names what was held back. The tools may stand there as a Dockerfile or as the name of an image; a dev container that says them in another way, such as several services, is
 refused, naming what was found `[inferred]`. An agent can change the dev container's files, and so the tools of later containers. The agent's program is laid on top. `ctxloom container build` makes the image. A start never builds or fetches one: if it is missing, the
-start is refused and names the command. At a terminal ctxloom offers to build it at once. An image that is older than ctxloom is used, and the start says so.
+start is refused and names the command. At a terminal ctxloom offers to build it at once. For a child, which exists by then, the user is told, not only the spawning agent: the inbox and the list of workers say that
+the image is missing and which command builds it. The child stays, not started, with its task and its worktree; a resume starts it. The same holds for anything else that is missing at a child's start `[inferred]`. An image that is older than ctxloom is used, and the start says so.
 
 Podman and docker hold the same wall, both without administrator's rights. When both are there, podman is preferred. Docker with administrator's rights is tried first, by ctxloom's own tests, and then
 allowed; until then it is refused. A runtime that is not supported is refused `[inferred]`. The refusal says why.
@@ -362,6 +370,8 @@ allowed; until then it is refused. A runtime that is not supported is refused `[
 | A companion's hook or server whose program is not in the container | The start says so; for a hook with `on_failure: deny` it is refused | Refused always; said only | Such a hook is a guard, and a guard is not lost unseen |
 | Which image a container is made from | The project's dev container, else one that ctxloom brings; the project can choose the latter. A Dockerfile or the name of an image is taken, anything else refused by name `[inferred]` | Always ctxloom's; only a Dockerfile; all of it, through a program that runs the project's commands | The project's tools are there already |
 | An image that is missing at a start | Refused, naming the command that builds it; at a terminal ctxloom offers to run it. Never built or fetched unasked | Built at the start | A start would take minutes without a word. Accepted: one more step the first time |
+| A child whose image is missing | It stays, not started, with its task; the user and the spawning agent are told what is missing and how to mend it. The owner, 30 December | The child is closed again | Nothing is given twice. Accepted: a child that cannot run stands in the list until somebody acts |
+| Downloaded packages | A directory for each worker; the user can put her own in its place. The owner, 30 December | One for each project; the user's own, read-only; none | No worker can plant a package for another. Accepted: each worker's first start fetches everything, and the disk fills with the number of workers |
 | An image that is older than ctxloom | Used, and the start says so | Refused | An upgrade in the evening must not cost the night. Accepted: agents may run an older program for a while |
 | How the directories of protected files are kept in place | The assistants' directories mounted onto themselves; version control's directory mounted read-only as a whole, with `objects`, `refs` and `logs` writable, and for a worktree its own directory in it writable but for `commondir`, `gitdir`, `config.worktree` and `modules`, and the worktree's `.git` file read-only | `.git` mounted onto itself; accepting that they can be renamed; other users and permissions | A read-only directory cannot be renamed, whatever is written to it outside, and no list of git's inner files has to be followed. Tried in rootless podman, also while `git config`, `git gc` and `git pack-refs` ran outside. Accepted: `git init` and removing `.git` fail inside, commits in a submodule too, and empty stand-ins can show for a while |
 | The worktree's own configuration file, `config.worktree` | Protected like the rest, with an empty stand-in when there is none | Left writable, since git reads it only when `extensions.worktreeConfig` is on | A person's `git sparse-checkout init` turns the extension on, and git then runs a command that the file names. Accepted: commands that write it fail inside |

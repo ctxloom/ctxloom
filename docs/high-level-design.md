@@ -203,7 +203,7 @@ the daemon at once. It says whose agent is calling, so a container has one openi
 ### The parts
 
 A part makes decisions that no other part makes. It need not be an aggregate. The order is the order of design. What is designed and not
-built is built in another order: the Library, then containers, then opencode's children, then opencode at the person's terminal, and the VS Code extension last. Of the containers a one-off request comes first (Isolation).
+built is built in another order (the owner, 30 December): the person's own worker at the terminal, the old core out, children on the machine; then containers: a one-off request, children, the person's own worker (Isolation). Then ctxloom-next is installed. opencode and the VS Code extension come later.
 
 | Part | Decides | Leaves to others |
 |---|---|---|

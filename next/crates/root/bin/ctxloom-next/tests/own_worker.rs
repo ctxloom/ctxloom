@@ -2257,6 +2257,19 @@ fn run_logs(world: &World) -> Vec<(std::path::PathBuf, String)> {
     found
 }
 
+/// Waits, with the daemon still away, until the runner has said something of it: angzarr reports that an event had to wait only when
+/// its quick tries are spent, which takes a few seconds of the machine's own time and is not the test's clock.
+fn wait_for_the_log(world: &World) {
+    let began = std::time::Instant::now();
+    while run_logs(world).iter().all(|(_, text)| text.is_empty()) {
+        assert!(
+            began.elapsed() < next_acceptance::agent_handle::deadline(),
+            "the runner said nothing of the daemon that is away"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
 #[test]
 fn a_daemon_that_is_away_and_back_while_her_agent_runs_writes_nothing_of_the_connection_to_her_terminal_and_the_log_of_the_run_has_it(
 ) {
@@ -2276,6 +2289,7 @@ fn a_daemon_that_is_away_and_back_while_her_agent_runs_writes_nothing_of_the_con
         .agent(PLACE)
         .order(&json!({"op":"end"}))
         .expect("ended");
+    wait_for_the_log(&world);
     world
         .pass(std::time::Duration::from_secs(600))
         .expect("the supervisor waits on the clock");

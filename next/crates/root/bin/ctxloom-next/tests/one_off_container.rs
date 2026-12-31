@@ -682,6 +682,76 @@ fn a_proxy_that_ends_is_started_again_while_the_request_goes_on_and_its_log_lies
     );
 }
 
+/// A proxy that ends and cannot be started again (what it is started from is not there): after three failed starts in a row ctxloom gives
+/// up, says why, and the run goes on to its own end; nothing stays.
+#[test]
+#[ignore = "needs podman and the images of a container build: NEXT_REAL_CONTAINERS_HOME"]
+fn a_proxy_that_cannot_be_started_again_is_given_up_after_three_starts_and_the_run_goes_on_to_its_end(
+) {
+    let Some(images) = images() else { return };
+    let _alone = alone(&images);
+    let mut world = world(&images);
+    let _pid = held_request(&mut world);
+    let proxy = labelled(&world.d.home)
+        .into_iter()
+        .find(|n| n.ends_with("-proxy"))
+        .expect("a proxy");
+    // What the proxy is started from (its files, mounted read-only) is put aside, so that every start fails at once.
+    let looked = podman(
+        &world.d.home,
+        &[
+            "inspect",
+            "--format",
+            "{{range .Mounts}}{{.Source}}\n{{end}}",
+            &proxy,
+        ],
+    );
+    let sources: Vec<PathBuf> = String::from_utf8_lossy(&looked.stdout)
+        .lines()
+        .filter(|l| !l.is_empty())
+        .map(PathBuf::from)
+        .collect();
+    assert!(!sources.is_empty(), "the proxy's files");
+    let aside = |p: &PathBuf| PathBuf::from(format!("{}.aside", p.display()));
+    for source in &sources {
+        std::fs::rename(source, aside(source)).expect("put aside");
+    }
+    let killed = podman(&world.d.home, &["kill", &proxy]);
+    assert!(
+        killed.status.success(),
+        "{}",
+        String::from_utf8_lossy(&killed.stderr)
+    );
+    // Three starts, each followed by a pause, and the giving up: waited for in the process's own words.
+    std::thread::sleep(std::time::Duration::from_secs(20));
+    for source in &sources {
+        std::fs::rename(aside(source), source).expect("put back");
+    }
+    let agent = world.agent(AGENT);
+    agent
+        .order(&json!({"op":"write","text":"still going"}))
+        .expect("answered");
+    world.wait_event(AGENT, "wrote", 1).expect("wrote");
+    agent.order(&json!({"op":"end"})).expect("ended");
+    let ran = world.started[0].wait();
+    assert_eq!(ran.code, Some(0), "the run goes on: {}", ran.said());
+    assert_eq!(ran.stdout, "still going\n");
+    assert!(
+        ran.stderr.contains("could not be started 3 times in a row")
+            && ran.stderr.contains("so it is given up")
+            && ran.stderr.contains("the run goes on"),
+        "{}",
+        ran.said()
+    );
+    assert_eq!(
+        ran.stderr.matches("could not be started again").count(),
+        2,
+        "two starts that failed and are said before the third that gives up: {}",
+        ran.said()
+    );
+    assert_eq!(wait_labelled_gone(&world.d.home), Vec::<String>::new());
+}
+
 /// A request whose role allows no Bash, to the real Claude Code (the cheapest model) in the box: the tool is declined by the program
 /// itself, without ctxloom's permission tool, and the request does not hang. `NEXT_REAL_CLAUDE=1` too.
 #[test]

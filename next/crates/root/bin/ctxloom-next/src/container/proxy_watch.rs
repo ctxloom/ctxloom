@@ -84,9 +84,22 @@ pub(crate) fn log_path(record: &Path) -> PathBuf {
     record.with_extension("proxy.log")
 }
 
+/// The record that a proxy's log lies beside: `<run>.door` where the log is `<run>.proxy.log`.
+fn record_of(log: &Path) -> PathBuf {
+    let name = log.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+    log.with_file_name(format!(
+        "{}door",
+        name.strip_suffix("proxy.log").unwrap_or(name)
+    ))
+}
+
 /// `text` after what the file holds.
 pub(crate) fn append(fs: &Arc<dyn Fs>, at: &Path, text: &str) {
     if text.is_empty() {
+        return;
+    }
+    // The log goes with the record: where the record is gone already, nothing is put beside it (the file would stay for ever).
+    if fs.metadata(&record_of(at)).is_err() {
         return;
     }
     let mut all = fs.read_to_string(at).unwrap_or_default();

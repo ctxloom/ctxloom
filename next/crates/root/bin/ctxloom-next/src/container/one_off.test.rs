@@ -329,10 +329,21 @@ fn the_end_of_a_request_waits_for_a_step_of_its_start_and_judges_the_tree_only_a
         let start = Arc::clone(&start);
         std::thread::spawn(move || start.end())
     };
-    // The end cannot judge the tree, or take the home, while a step of the start is under way.
-    std::thread::sleep(std::time::Duration::from_millis(200));
+    // The end breaks the request off first, which is the event that the test waits for, and then cannot go on while a step of the
+    // start is under way: only `settle` lets it.
+    {
+        let state = start.state();
+        let (state, waited) = start
+            .shared
+            .changed
+            .wait_timeout_while(state, std::time::Duration::from_secs(60), |s| !s.broken)
+            .unwrap();
+        assert!(
+            !waited.timed_out() && state.broken,
+            "the end did not break the request off"
+        );
+    }
     assert!(!ender.is_finished(), "the end did not wait for the start");
-    assert!(start.state().broken, "the end breaks the request off first");
     start.settle();
     ender.join().unwrap();
     nothing_of_the_request_stays(&root, &start);

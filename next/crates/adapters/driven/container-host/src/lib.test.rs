@@ -302,6 +302,29 @@ esac"#,
 }
 
 #[test]
+fn a_container_that_goes_between_the_list_and_the_look_is_not_a_failure_of_the_list() {
+    let lab = Lab::new();
+    lab.runtime(
+        "podman",
+        r#"case "$1 $2" in
+ "ps --all") echo gone; echo c1;;
+ "network ls") ;;
+ "inspect --format") case "$4" in
+   gone) echo "Error: no such object: gone" >&2; exit 125;;
+   c1) echo '{"id":"c1","name":"/box-1","labels":{"io.ctxloom.next.owner":"o1"}}';;
+  esac;;
+esac"#,
+    );
+    let found = lab
+        .runtimes()
+        .open(Runtime::Podman)
+        .labelled("io.ctxloom.next.owner")
+        .expect("what is gone is not a failure");
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].id, "c1");
+}
+
+#[test]
 fn a_container_and_a_network_are_removed_each_its_own_way() {
     let lab = Lab::new();
     lab.runtime("docker", "true");

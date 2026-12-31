@@ -205,7 +205,17 @@ impl CliRuntime {
                 Kind::Container => (args::inspect_container(id), "look at a container"),
                 Kind::Network => (args::inspect_network(id), "look at a network"),
             };
-            for thing in self.inspected(args, asked)? {
+            let things = match self.inspected(args, asked) {
+                Ok(things) => things,
+                // Gone between the list and the look (a box that ended and was removed): there is nothing of it to find.
+                Err(RuntimeError::Refused { last, .. })
+                    if last.to_lowercase().contains("no such") =>
+                {
+                    continue
+                }
+                Err(e) => return Err(e),
+            };
+            for thing in things {
                 // Only what carries the label counts, whatever the filter said.
                 if let Some(owner) = thing.labels.get(label) {
                     found.push(Labelled {

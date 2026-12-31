@@ -10,7 +10,7 @@ use file_system::Fs;
 use worker_host::{FileLocks, Places};
 use worker_ports::{RunnerLock as _, WorkerName};
 
-use super::store;
+use super::record;
 use crate::error::{boxed, Failure, NextError};
 
 pub use worker_host::aside::Moved;
@@ -105,7 +105,7 @@ async fn set_aside_in(
     files.sort();
     let mut moved = Vec::new();
     for file in files {
-        let told = store::check(fs, worker, &file).await;
+        let told = record::check(fs, worker, &file).await;
         let Err(failure) = told else { continue };
         if failure.code() != coded_diagnostic::code!("run-record-damaged") {
             // Not damaged: setting it aside would mend nothing.

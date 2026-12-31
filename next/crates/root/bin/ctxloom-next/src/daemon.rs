@@ -378,7 +378,7 @@ async fn start_new_core(
                     .with_clock(Arc::clone(&outside.clock))
                     .asking(crate::asked::Where::of(fs, env, places.root())),
             ),
-            held_retry: crate::runner::store::held_retry(),
+            held_retry: crate::runner::record::held_retry(),
             clock: Arc::clone(&outside.clock),
             // A settings file that cannot be read is told to the person by each request that needs it: here ctxloom's own choice stands.
             runner_wait: outside
@@ -486,7 +486,7 @@ pub async fn serve(
                     nats: client,
                     outside,
                     door,
-                    held_retry: crate::runner::store::held_retry(),
+                    held_retry: crate::runner::record::held_retry(),
                 };
                 let daemon = Daemon::start(settings)
                     .await

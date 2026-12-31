@@ -10,7 +10,9 @@ use std::path::{Path, PathBuf};
 
 use test_dir::TestDir;
 
+use super::super::record::check;
 use super::*;
+use angzarr_store_sqlite::sqlx;
 
 fn fs() -> file_system::Os {
     file_system::Os::new(os::host(), Path::new("/")).unwrap()

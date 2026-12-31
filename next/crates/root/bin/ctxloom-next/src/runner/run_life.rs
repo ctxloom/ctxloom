@@ -48,7 +48,6 @@ use worker_ports::{DoorAddress, RunnerLock as _, WorkerAt, WorkerName};
 use super::brought::{Brought, Check};
 use super::host::{leftovers, make_body, signal_heard, Host};
 use super::run_door::RunDoor;
-use super::store;
 use super::take_over::{take_over, Current, Handover, Life, Shared, Target};
 use crate::error::{boxed, Failure, NextError};
 
@@ -657,11 +656,11 @@ pub(super) async fn open_store(
             )
             .map_err(|e| failed("a projector", e))?;
     }
-    let alert = store::stderr_alert();
+    let alert = super::record::stderr_alert();
     let app = App::builder(Arc::clone(&sqlite), registry, TokioTime::new())
         .spawn_on(Arc::new(TokioSpawn::current()))
         .exposed(Exposure::new([("run", Reach::Loopback)]))
-        .retry_on(store::held_retry())
+        .retry_on(super::record::held_retry())
         .on_serve_report(alerts::listener(move |line| alert(line)))
         .start()
         .await

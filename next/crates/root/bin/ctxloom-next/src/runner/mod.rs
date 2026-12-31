@@ -10,6 +10,7 @@ mod life;
 mod notices;
 pub mod one_off_end;
 pub mod own_end;
+pub(crate) mod record;
 #[allow(
     dead_code,
     reason = "the daemon's half of a one-off request calls `serve`; nothing in this program does yet"

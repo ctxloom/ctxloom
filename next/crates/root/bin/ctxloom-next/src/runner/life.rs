@@ -327,7 +327,7 @@ async fn check_latest(host: &Host<'_>, args: &Args) -> Result<(), Failure> {
         .places
         .run_store(&args.worker, &latest)
         .map_err(boxed)?;
-    store::check(&*host.fs, &args.worker, &file).await
+    super::record::check(&*host.fs, &args.worker, &file).await
 }
 
 /// What the person is to read of a record that cannot be opened is told to the worker, which records the run's end, so that the
@@ -501,11 +501,11 @@ async fn settle_earlier(
             .map_err(boxed)?;
         names.add(args.worker.clone(), earlier.clone());
         let parts = Parts {
-            held_retry: store::held_retry(),
+            held_retry: super::record::held_retry(),
             reports: reports_of(host, args),
             names: Arc::clone(names),
             handling: None,
-            alert: store::stderr_alert(),
+            alert: super::record::stderr_alert(),
         };
         let app = store::open(&args.worker, &file, &parts).await?;
         let (fire, stopped) = stop();
@@ -1103,11 +1103,11 @@ async fn open_own(
         host.places.make_dir(&*host.fs, dir).map_err(boxed)?;
     }
     let parts = Parts {
-        held_retry: store::held_retry(),
+        held_retry: super::record::held_retry(),
         reports: reports_of(host, args),
         names: Arc::clone(names),
         handling: Some(Arc::clone(handling)),
-        alert: store::stderr_alert(),
+        alert: super::record::stderr_alert(),
     };
     let app = store::open(&args.worker, &file, &parts).await?;
     let run_cover = cover(&ids::run_uuid(&args.run));

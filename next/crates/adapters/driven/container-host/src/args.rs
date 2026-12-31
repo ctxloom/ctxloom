@@ -125,6 +125,8 @@ pub fn create_agent(runtime: Runtime, agent: &AgentBox, user: (u32, u32)) -> Vec
         "--tmpfs=/tmp:rw",
         "--sysctl=net.ipv6.conf.all.disable_ipv6=1",
         "--interactive",
+        // What the agent says goes to the runner on the attached streams and nowhere else: the runtime keeps no copy of it on a disk.
+        "--log-driver=none",
     ]));
     args.push(format!("--network={}", agent.network.name()));
     match runtime {

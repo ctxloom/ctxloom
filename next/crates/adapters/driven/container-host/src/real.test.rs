@@ -365,6 +365,14 @@ fn real_podman_the_end_of_a_box_is_waited_for_and_heard_when_it_comes_and_a_box_
         command: ["sleep", "3"].map(str::to_owned).to_vec(),
     };
     let (running, _pipes) = runtime.start_agent(&agent).expect("the agent's box");
+    // The runtime's own wait returns at once for a box that is made and not yet started, which the start of an attached box is for a
+    // moment: the test waits for it to run before it asks what a wait of a running box does.
+    for _ in 0..200 {
+        if runtime.is_running(&agent.name).expect("a look") {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
     // Still running: the wait runs out and says so, in about the time that it was given.
     let began = std::time::Instant::now();
     assert!(!runtime
@@ -386,4 +394,48 @@ fn real_podman_the_end_of_a_box_is_waited_for_and_heard_when_it_comes_and_a_box_
     assert!(runtime
         .wait_ended("ctxloom-next-no-such-box", Duration::from_secs(5))
         .expect("a wait"));
+}
+
+#[test]
+#[ignore = "makes a real box and network of its own: NEXT_REAL_CONTAINERS=1, run by hand"]
+fn real_podman_an_agents_output_reaches_the_attached_streams_and_the_runtime_keeps_no_log_of_it_and_a_box_that_is_not_there_does_not_run(
+) {
+    if !asked() || !podman_has_the_image() {
+        return;
+    }
+    let lab = Lab::new();
+    let runtime = lab.runtime();
+    let made = runtime
+        .make_network(&NetworkMake {
+            name: format!("ctxloom-next-{}-in", lab.owner),
+            labels: lab.labels(),
+            subnet: None,
+            kind: NetworkKind::Closed,
+        })
+        .expect("a network");
+    let agent = AgentBox {
+        name: format!("ctxloom-next-{}-agent", lab.owner),
+        image: IMAGE.to_owned(),
+        network: ClosedNetwork::of(&made).expect("a closed network"),
+        labels: lab.labels(),
+        mounts: Vec::new(),
+        env: Vec::new(),
+        work_dir: PathBuf::from("/"),
+        command: ["sh", "-c", "echo said-out; echo said-err >&2; sleep 2"]
+            .map(str::to_owned)
+            .to_vec(),
+    };
+    let (running, mut pipes) = runtime.start_agent(&agent).expect("the agent's box");
+    drop(pipes.stdin);
+    let (mut out, mut err) = (String::new(), String::new());
+    pipes.stdout.read_to_string(&mut out).expect("its output");
+    pipes.stderr.read_to_string(&mut err).expect("its errors");
+    assert!(out.contains("said-out"), "{out:?}");
+    assert!(err.contains("said-err"), "{err:?}");
+    // The box still exists (it is removed by its wait): what it said is in no log of the runtime.
+    let kept = runtime.logs(&agent.name).unwrap_or_default();
+    assert!(!kept.contains("said-"), "the runtime kept {kept:?}");
+    running.wait().expect("its end");
+    // Removed: a look says it does not run, and does not fail.
+    assert!(!runtime.is_running(&agent.name).expect("a look"));
 }

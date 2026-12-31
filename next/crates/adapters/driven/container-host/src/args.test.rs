@@ -506,6 +506,21 @@ mod agent {
     }
 
     #[test]
+    fn the_agents_box_keeps_none_of_its_output_in_the_runtimes_log_on_either_runtime() {
+        for runtime in Runtime::PREFERENCE {
+            let create = create_agent(runtime, &an_agent(), (1000, 1000));
+            assert!(
+                create.iter().any(|a| a == "--log-driver=none"),
+                "{runtime:?}: {create:?}"
+            );
+            assert!(
+                !create.iter().any(|a| a.starts_with("--log-opt")),
+                "{runtime:?}: no log is kept, so no size is set for one"
+            );
+        }
+    }
+
+    #[test]
     fn an_agents_box_keeps_the_wall_on_both_runtimes_and_sets_no_limit_of_its_own() {
         for runtime in Runtime::PREFERENCE {
             let args = create_agent(runtime, &an_agent(), (1000, 1000));

@@ -14,8 +14,6 @@ file-system.workspace = true
 os.workspace = true
 # The crates whose generated `descriptors` the checks read: every crate of this workspace that declares a component.
 library-changes.workspace = true
-pin-proof.workspace = true
-pin-proof-alarm.workspace = true
 run-v2.workspace = true
 session.workspace = true
 session-alarms.workspace = true

@@ -31,7 +31,6 @@ words-v2.workspace = true
 git-cli.workspace = true
 worker-tree.workspace = true
 tree-ports.workspace = true
-angzarr-bus-nats.workspace = true
 angzarr-embedded.workspace = true
 angzarr-embedded-host.workspace = true
 angzarr-store-sqlite.workspace = true
@@ -46,7 +45,6 @@ runner-wire.workspace = true
 runner-door.workspace = true
 runner-wire-grpc.workspace = true
 worker-runner.workspace = true
-async-nats.workspace = true
 bearer-token.workspace = true
 clap.workspace = true
 coded-diagnostic.workspace = true
@@ -58,7 +56,6 @@ futures.workspace = true
 libc.workspace = true
 os.workspace = true
 jiff.workspace = true
-worker-bus.workspace = true
 worker-cli.workspace = true
 sha2.workspace = true
 surface-ports.workspace = true
@@ -110,7 +107,6 @@ test-dir.workspace = true
 agent-tools = { workspace = true, features = ["test-support"] }
 door-grpc = { workspace = true, features = ["test-support"] }
 engine-ports = { workspace = true, features = ["test-support"] }
-worker-bus = { workspace = true, features = ["test-support"] }
 worker-cli = { workspace = true, features = ["test-support"] }
 worker-config = { workspace = true, features = ["test-support"] }
 worker-host = { workspace = true, features = ["test-support"] }

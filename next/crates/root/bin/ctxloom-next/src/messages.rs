@@ -18,7 +18,6 @@ pub fn sources() -> Vec<(&'static str, &'static str)> {
     vec![
         EN_US,
         worker_host::EN_US,
-        worker_bus::EN_US,
         worker_ports::EN_US,
         runner_wire::EN_US,
         door_grpc::EN_US,

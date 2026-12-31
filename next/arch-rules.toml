@@ -15,7 +15,7 @@ dev_checked = ["adapters/driven", "adapters/driving", "adapters/serving"]
 # Shared infrastructure crates every driven adapter may use, as the root's table
 # lists them (adapters/support: no workspace dependency of their own). They are
 # old crates, reached by path.
-support = ["git-cli", "hook-line", "broker-pin"]
+support = ["git-cli", "hook-line"]
 
 [roles."core/wire"]
 allow = ["core/wire"]

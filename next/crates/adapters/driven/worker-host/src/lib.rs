@@ -1,6 +1,6 @@
 //! This machine: where everything lies (`places`), the lock that says a runner lives (`lock`), the folder
 //! Claude gets as its home (`home`), a process that outlives its starter (`spawn`) and the real clock
-//! (`clock`). Later units add the `nats-server` process and the ending of a leftover agent.
+//! (`clock`).
 //!
 //! All files go through the file-system seam and the environment is read from a snapshot, as everywhere.
 

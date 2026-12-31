@@ -1,7 +1,7 @@
 syntax = "proto3";
 
-// What a runner asks its daemon, and what the daemon answers, as ctxloom's own request and answer on the one NATS
-// connection. angzarr's commands and facts are the other way between them; nothing here is a command of a worker.
+// What a runner asks its daemon, and what the daemon answers, as ctxloom's own request and answer over the
+// runner's door. angzarr's commands and facts are the other way between them; nothing here is a command of a worker.
 //
 // A request names the worker that asks (its runner says it; behind the one shared key the daemon can only believe it)
 // and carries the protocol version. A request that changes something carries the call's id, which the daemon makes the

@@ -96,26 +96,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "angzarr-bus-nats"
-version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=2649d59c01168f2bca0c49067d993c980a7662c2#2649d59c01168f2bca0c49067d993c980a7662c2"
-dependencies = [
- "angzarr-bus",
- "angzarr-coordinator-base",
- "angzarr-ports",
- "angzarr-proto",
- "angzarr-proto-status",
- "angzarr-proto-transport-distributed",
- "async-nats",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=b0581c82042d8f7442bb191257454423dc3fc94f)",
- "futures-util",
- "prost",
- "tokio",
- "tonic",
- "tracing",
-]
-
-[[package]]
 name = "angzarr-codegen"
 version = "0.1.0"
 source = "git+https://github.com/angzarr-io/angzarr?rev=2649d59c01168f2bca0c49067d993c980a7662c2#2649d59c01168f2bca0c49067d993c980a7662c2"
@@ -510,39 +490,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7d902e3d592a523def97af8f317b08ce16b7ab854c1985a0c671e6f15cebc236"
 
 [[package]]
-name = "async-nats"
-version = "0.53.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "486635b3139935dcea5b88d219c5998aefa3c5b99e9a204312b93ac3aa10b30f"
-dependencies = [
- "base64",
- "bytes",
- "futures-util",
- "memchr",
- "pin-project",
- "portable-atomic",
- "rand 0.10.5",
- "regex",
- "ring",
- "rustls-native-certs",
- "rustls-pki-types",
- "rustls-webpki",
- "serde",
- "serde_json",
- "serde_nanos",
- "serde_repr",
- "thiserror 2.0.21",
- "time",
- "tokio",
- "tokio-rustls",
- "tokio-stream",
- "tokio-util",
- "tracing",
- "tryhard",
- "url",
-]
-
-[[package]]
 name = "async-trait"
 version = "0.1.92"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -662,17 +609,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "broker-pin"
-version = "0.1.0"
-dependencies = [
- "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
- "hex",
- "process-env",
- "run-within",
- "sha2 0.10.9",
-]
-
-[[package]]
 name = "bstr"
 version = "1.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -705,9 +641,6 @@ name = "bytes"
 version = "1.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fc652a48c352aef3ea3aed32080501cf3ef6ed5da78602a020c991775b0aff04"
-dependencies = [
- "serde",
-]
 
 [[package]]
 name = "cc"
@@ -948,16 +881,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "core-foundation"
-version = "0.10.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b2a6cd9ae233e7f62ba4e9353e81a88df7fc8a5987b8d445b4d90c879bd156f6"
-dependencies = [
- "core-foundation-sys",
- "libc",
-]
-
-[[package]]
 name = "core-foundation-sys"
 version = "0.8.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1085,7 +1008,6 @@ version = "0.1.0"
 dependencies = [
  "agent-tools",
  "alerts",
- "angzarr-bus-nats",
  "angzarr-coordinator",
  "angzarr-coordinator-grpc",
  "angzarr-embedded",
@@ -1093,7 +1015,6 @@ dependencies = [
  "angzarr-embedded-serve",
  "angzarr-proto-status",
  "angzarr-store-sqlite",
- "async-nats",
  "bearer-token",
  "clap",
  "client-args",
@@ -1162,7 +1083,6 @@ dependencies = [
  "uuid",
  "words-v2",
  "worker-app",
- "worker-bus",
  "worker-cli",
  "worker-config",
  "worker-host",
@@ -1245,7 +1165,6 @@ name = "daemon-node"
 version = "0.1.0"
 dependencies = [
  "alerts",
- "angzarr-bus-nats",
  "angzarr-coordinator",
  "angzarr-coordinator-grpc",
  "angzarr-embedded",
@@ -1254,7 +1173,6 @@ dependencies = [
  "angzarr-proto-status",
  "angzarr-scheduler",
  "angzarr-store-sqlite",
- "async-nats",
  "engine-ports",
  "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
  "futures",
@@ -1262,7 +1180,6 @@ dependencies = [
  "harp-core",
  "library-changes",
  "loadout",
- "nats-test-support",
  "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
  "process-env",
  "prost",
@@ -1385,9 +1302,6 @@ name = "deranged"
 version = "0.5.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9e9de72ce2ad1f90dc62fa25f0f430ef85eb4b0d8fa0be4f30373bc40a21d28e"
-dependencies = [
- "serde_core",
-]
 
 [[package]]
 name = "derive_more"
@@ -2877,15 +2791,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "743fb55ba31b18fb1ecef6bdc9aa2743314978ac084044301a7eee33fb99a20d"
 
 [[package]]
-name = "nats-test-support"
-version = "0.1.0"
-dependencies = [
- "async-nats",
- "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
- "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
-]
-
-[[package]]
 name = "next-acceptance"
 version = "0.1.0"
 dependencies = [
@@ -2915,8 +2820,6 @@ dependencies = [
  "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
  "library-changes",
  "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
- "pin-proof",
- "pin-proof-alarm",
  "prost",
  "run-app",
  "run-v2",
@@ -3020,12 +2923,6 @@ name = "once_cell_polyfill"
 version = "1.70.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
-
-[[package]]
-name = "openssl-probe"
-version = "0.2.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7e036b411754132fd6b74e94b74e9a13c5cf606fa93d1885c35860d3060820b1"
 
 [[package]]
 name = "opentelemetry"
@@ -3166,30 +3063,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "pin-node"
-version = "0.1.0"
-dependencies = [
- "alerts",
- "angzarr-bus-nats",
- "angzarr-embedded",
- "angzarr-embedded-host",
- "angzarr-scheduler",
- "angzarr-store-sqlite",
- "async-nats",
- "bearer-token",
- "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
- "futures",
- "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
- "pin-proof",
- "pin-proof-alarm",
- "test-dir",
- "tokio",
- "worker-bus",
- "worker-ports",
- "worker-test-support",
-]
-
-[[package]]
 name = "pin-project"
 version = "1.1.13"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3214,28 +3087,6 @@ name = "pin-project-lite"
 version = "0.2.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd"
-
-[[package]]
-name = "pin-proof"
-version = "0.1.0"
-dependencies = [
- "angzarr-build",
- "angzarr-embedded",
- "angzarr-scheduler",
- "angzarr-store-sqlite",
- "prost",
- "prost-types",
-]
-
-[[package]]
-name = "pin-proof-alarm"
-version = "0.1.0"
-dependencies = [
- "angzarr-build",
- "angzarr-embedded",
- "angzarr-scheduler",
- "pin-proof",
-]
 
 [[package]]
 name = "pkg-config"
@@ -3839,18 +3690,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rustls-native-certs"
-version = "0.8.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4a073f5dc7469f984c52ad2752b63b0807745133b6de880b7b64c1ac4c48aec4"
-dependencies = [
- "openssl-probe",
- "rustls-pki-types",
- "schannel",
- "security-framework",
-]
-
-[[package]]
 name = "rustls-pki-types"
 version = "1.15.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3883,15 +3722,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "93fc1dc3aaa9bfed95e02e6eadabb4baf7e3078b0bd1b4d7b6b0b68378900502"
 dependencies = [
  "winapi-util",
-]
-
-[[package]]
-name = "schannel"
-version = "0.1.30"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9cb23c424d8ee841bb4d813677ca237e2a610067d594fec130f87d6093495ab5"
-dependencies = [
- "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3988,29 +3818,6 @@ version = "0.1.0"
 source = "git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00#044a56b15a12aaa6a98244fb82430a8fe0bbaf00"
 
 [[package]]
-name = "security-framework"
-version = "3.7.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b7f4bc775c73d9a02cde8bf7b2ec4c9d12743edf609006c7facc23998404cd1d"
-dependencies = [
- "bitflags",
- "core-foundation",
- "core-foundation-sys",
- "libc",
- "security-framework-sys",
-]
-
-[[package]]
-name = "security-framework-sys"
-version = "2.17.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6ce2691df843ecc5d231c0b14ece2acc3efb62c0a398c7e1d875f3983ce020e3"
-dependencies = [
- "core-foundation-sys",
- "libc",
-]
-
-[[package]]
 name = "self_cell"
 version = "0.10.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4100,26 +3907,6 @@ dependencies = [
  "serde",
  "serde_core",
  "zmij",
-]
-
-[[package]]
-name = "serde_nanos"
-version = "0.1.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a93142f0367a4cc53ae0fead1bcda39e85beccfad3dcd717656cacab94b12985"
-dependencies = [
- "serde",
-]
-
-[[package]]
-name = "serde_repr"
-version = "0.1.21"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8d3b1629de253c70a0508c3899572da79ca359fdab27c7920ff00406df418906"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 3.0.9",
 ]
 
 [[package]]
@@ -4767,7 +4554,6 @@ dependencies = [
  "powerfmt",
  "serde_core",
  "time-core",
- "time-macros",
 ]
 
 [[package]]
@@ -4775,16 +4561,6 @@ name = "time-core"
 version = "0.1.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9e1c906769ad99c88eaa54e728060edef082f8e358ff32030cb7c7d315e81109"
-
-[[package]]
-name = "time-macros"
-version = "0.2.32"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7e689342a48d2ea927c87ea50cabf8594854bf940e9310208848d680d668ed85"
-dependencies = [
- "num-conv",
- "time-core",
-]
 
 [[package]]
 name = "tinystr"
@@ -5063,16 +4839,6 @@ name = "try-lock"
 version = "0.2.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e421abadd41a4225275504ea4d6566923418b7f05506fbc9c0fe86ba7396114b"
-
-[[package]]
-name = "tryhard"
-version = "0.5.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9fe58ebd5edd976e0fe0f8a14d2a04b7c81ef153ea9a54eebc42e67c2c23b4e5"
-dependencies = [
- "pin-project-lite",
- "tokio",
-]
 
 [[package]]
 name = "type-map"
@@ -5592,21 +5358,6 @@ dependencies = [
  "worker-ports",
  "worker-rules",
  "worker-v2",
-]
-
-[[package]]
-name = "worker-bus"
-version = "0.1.0"
-dependencies = [
- "async-nats",
- "bearer-token",
- "broker-pin",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
- "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
- "fixture-program",
- "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
- "test-dir",
- "tokio",
 ]
 
 [[package]]

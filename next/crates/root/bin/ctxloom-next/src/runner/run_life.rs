@@ -1010,6 +1010,16 @@ struct Assembled {
         tokio::sync::mpsc::UnboundedReceiver<(worker_ports::ConversationId, worker_ports::Process)>,
 }
 
+/// At her terminal, a program that ends by the hang-up has been stopped by it, whichever of her command and the program the system's
+/// hang-up reached first: the terminal that no longer is one is how the command knows that it is closed and not the program alone.
+pub(super) fn watch_the_terminal(facts: &Facts, params: &Params) {
+    if params.terminal {
+        facts.terminal_is_gone_when(Arc::new(|| {
+            !std::io::IsTerminal::is_terminal(&std::io::stdin())
+        }));
+    }
+}
+
 /// How long the record is given to take the stop that a signal is: the agent is ended whether it does or not.
 const SIGNAL_STOP_WITHIN: Duration = Duration::from_secs(2);
 
@@ -1260,6 +1270,7 @@ async fn between(
         !params.lives_on(),
         Arc::clone(&host.seams.clock),
     ));
+    watch_the_terminal(&facts, params);
     let finished = earlier.iter().any(|e| matches!(e, RunEvent::RunEnded(_)));
     // A runner that is told to settle settles a run that never began too.
     let lost =

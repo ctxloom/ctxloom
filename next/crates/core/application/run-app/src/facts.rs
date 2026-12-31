@@ -48,6 +48,12 @@ struct State {
 /// How long, on the clock, before a fact that the store refused is told again. [inferred]
 const AGAIN: Duration = Duration::from_secs(1);
 
+/// What tells whether the terminal of her command is gone.
+pub type TerminalGone = Arc<dyn Fn() -> bool + Send + Sync>;
+
+/// The signal that the system sends to what runs on a terminal that is closed.
+const HANG_UP: i32 = 1;
+
 /// The facts of one run, sent to the run's own aggregate.
 pub struct Facts {
     client: RunClient,
@@ -62,6 +68,8 @@ pub struct Facts {
     /// the facts after it lean on it. It is not on record yet, and only whoever tells it has it.
     order: tokio::sync::Mutex<()>,
     closed: AtomicBool,
+    /// Whether the terminal that her command runs on is gone: asked when the program has ended by the hang-up.
+    terminal_gone: Mutex<Option<TerminalGone>>,
     /// Counts what came to the run's record through here: whoever waits for the run's end looks again when it grows.
     changed: watch::Sender<u64>,
 }
@@ -79,8 +87,18 @@ impl Facts {
             counter: AtomicU64::new(0),
             order: tokio::sync::Mutex::new(()),
             closed: AtomicBool::new(false),
+            terminal_gone: Mutex::new(None),
             changed: watch::channel(0).0,
         }
+    }
+
+    /// Her command runs on a terminal, and `gone` tells whether it is closed: a program that ends by the hang-up then was stopped by that,
+    /// whether the command or the program heard the hang-up first.
+    pub fn terminal_is_gone_when(&self, gone: TerminalGone) {
+        *self
+            .terminal_gone
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(gone);
     }
 
     /// What the program said of why it could not start or has gone, in this process.
@@ -249,6 +267,35 @@ impl Facts {
                 .map_err(|e| e.to_string())
         })
         .await
+    }
+
+    /// Whether the program went by the hang-up (the signal, or the code that a program leaves with for it) of a terminal that is gone.
+    fn hung_up_with_the_terminal(&self, code: Option<i32>, signal: Option<i32>) -> bool {
+        (signal == Some(HANG_UP) || code == Some(128 + HANG_UP))
+            && self
+                .terminal_gone
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .as_ref()
+                .is_some_and(|gone| gone())
+    }
+
+    /// How the run ends when the agent has exited: the end that was asked for, or a limit, is why it went, whichever the run learned of
+    /// first; else the hang-up of her terminal, a kill, or an exit.
+    fn how_it_exited(&self, code: Option<i32>, signal: Option<i32>) -> Ending {
+        let asked = {
+            let state = self.state();
+            state.ending.or(state.limit_seen.then_some(Ending::Limit))
+        };
+        asked.unwrap_or_else(|| {
+            if self.hung_up_with_the_terminal(code, signal) {
+                Ending::Stopped
+            } else if signal.is_some() {
+                Ending::Killed
+            } else {
+                Ending::Exited
+            }
+        })
     }
 
     async fn ended(&self, how: Ending, code: i32, signal: i32) -> Result<(), RecordError> {
@@ -485,15 +532,7 @@ impl RunRecord for Facts {
                     if !detail.is_empty() {
                         self.state().reasons.push(detail);
                     }
-                    let how = {
-                        let state = self.state();
-                        // An end that was asked for, or a limit, is why the agent went, whichever the run learned of first.
-                        state.ending.or(state.limit_seen.then_some(Ending::Limit))
-                    }
-                    .unwrap_or(match signal {
-                        Some(_) => Ending::Killed,
-                        None => Ending::Exited,
-                    });
+                    let how = self.how_it_exited(code, signal);
                     self.ended(how, code.unwrap_or_default(), signal.unwrap_or_default())
                         .await
                 }

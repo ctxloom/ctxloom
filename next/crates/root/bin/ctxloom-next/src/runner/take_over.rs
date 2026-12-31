@@ -244,6 +244,7 @@ fn driving_of(
         false,
         Arc::clone(&host.seams.clock),
     ));
+    super::run_life::watch_the_terminal(&facts, params);
     let desk = Arc::new(Desk::new(
         RunClient::new(Arc::clone(&opened.app)),
         Arc::clone(&facts),

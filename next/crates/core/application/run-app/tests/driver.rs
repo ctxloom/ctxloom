@@ -902,3 +902,65 @@ async fn a_typed_clear_ends_the_run_as_cleared_naming_the_run_that_goes_on_and_s
         "the agent was stopped"
     );
 }
+
+/// The program ends with the hang-up that the system sends when the terminal is closed, before her command has heard it: the run ends as
+/// stopped, as the command's own hearing of the hang-up would have ended it.
+async fn a_hang_up_ends_it(
+    name: &str,
+    gone: bool,
+    code: Option<i32>,
+    signal: Option<i32>,
+) -> Ending {
+    let rig = started_and_given(name).await;
+    rig.driving
+        .facts
+        .terminal_is_gone_when(Arc::new(move || gone));
+    rig.body
+        .said(Seen::AgentExited {
+            code,
+            signal,
+            detail: String::new(),
+        })
+        .await;
+    let events = rig.until_over().await;
+    let Some(RunEvent::RunEnded(ended)) = events.last() else {
+        panic!("not ended")
+    };
+    ended.how
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_program_ended_by_the_hang_up_of_a_terminal_that_is_gone_ends_the_run_as_stopped() {
+    assert_eq!(
+        a_hang_up_ends_it("driver-hup-gone", true, None, Some(SIGHUP)).await,
+        Ending::Stopped
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_program_that_leaves_with_the_code_of_the_hang_up_of_a_terminal_that_is_gone_is_stopped_too(
+) {
+    assert_eq!(
+        a_hang_up_ends_it("driver-hup-code", true, Some(128 + SIGHUP), None).await,
+        Ending::Stopped
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_hang_up_of_the_program_alone_while_the_terminal_is_there_is_still_a_kill() {
+    assert_eq!(
+        a_hang_up_ends_it("driver-hup-alone", false, None, Some(SIGHUP)).await,
+        Ending::Killed
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn another_signal_of_a_terminal_that_is_gone_is_still_a_kill() {
+    assert_eq!(
+        a_hang_up_ends_it("driver-kill-gone", true, None, Some(9)).await,
+        Ending::Killed
+    );
+}
+
+/// The signal that a closed terminal sends to what runs on it.
+const SIGHUP: i32 = 1;

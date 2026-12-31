@@ -329,6 +329,28 @@ fn since_of(events: &[(SessionEvent, i64)]) -> i64 {
         .map_or(0, |(_, at)| *at)
 }
 
+/// Whether the session has ended for good.
+fn ended(events: &[SessionEvent]) -> bool {
+    events
+        .iter()
+        .any(|e| matches!(e, SessionEvent::SessionEnded(_)))
+}
+
+/// The name that the next run of `session` will have: one more than the last that it wanted.
+fn next_run_of(session: &str, events: &[SessionEvent]) -> String {
+    let last = events
+        .iter()
+        .filter_map(|e| match e {
+            SessionEvent::StartWanted(w) => Some(w.run.as_str()),
+            SessionEvent::SessionOpened(o) => Some(o.run_goes_on.as_str()),
+            _ => None,
+        })
+        .filter_map(|run| run.rsplit('.').next()?.parse::<u32>().ok())
+        .max()
+        .unwrap_or(0);
+    format!("{session}.{}", last + 1)
+}
+
 /// The names of what was recorded, each the name of its event.
 fn recorded(events: &[WorkerEvent]) -> Vec<String> {
     events
@@ -932,6 +954,13 @@ impl Keeper {
         }
     }
 
+    /// The run that a resume is about to make has no start yet, so no runner of it has written of itself: a record of the lock that names
+    /// it was written early (by a hook, for a run that never began), and is taken away before the start is made and looked at.
+    fn forget_early_record(&self, session: &str, events: &[SessionEvent]) {
+        self.runners
+            .forget_stale_record(session, &next_run_of(session, events));
+    }
+
     /// Whether the session awaits a start under the id of one of this call's resumes: that is an answer, waited for and not asked again.
     fn awaits(events: &[Caused], sent: &[Uuid]) -> bool {
         events.iter().any(|(e, _, belongs)| {
@@ -1086,8 +1115,6 @@ impl Keeper {
                 Err(failure) => return Some(Err(failure)),
             }
             notes.extend(made.launch.missing.clone());
-            // Her command has not had the answer yet, so no runner of this run has written of itself: a record that names it is early.
-            self.runners.forget_stale_record(session, &ours.run);
             return Some(Ok(WorkerDone {
                 worker: worker.to_owned(),
                 recorded: std::mem::take(recorded),
@@ -1221,8 +1248,8 @@ impl Keeper {
         let first = self.present_session(worker).await?;
         let mut sent: Vec<Uuid> = Vec::new();
         let mut sent_for: Vec<u32> = Vec::new();
-        let (mut last_sent, mut resent) = (None::<std::time::Instant>, 0u32);
-        let mut remade: Vec<String> = Vec::new();
+        let (mut last_sent, mut resent, mut remade) =
+            (None::<std::time::Instant>, 0u32, Vec::<String>::new());
         let mut changed = self.views.watch();
         loop {
             let n = self.present_session(worker).await?;
@@ -1233,9 +1260,7 @@ impl Keeper {
                 self.session_events_caused(&session).await?
             };
             let plain: Vec<SessionEvent> = events.iter().map(|(e, _, _)| e.clone()).collect();
-            let over = plain
-                .iter()
-                .any(|e| matches!(e, SessionEvent::SessionEnded(_)));
+            let over = ended(&plain);
             let mine = Self::ours(&events, &sent).or_else(|| {
                 // A repeat that has not sent yet: its own id of the first resume is already on record.
                 Self::ours(&events, std::slice::from_ref(&first_id))
@@ -1267,6 +1292,7 @@ impl Keeper {
                 // The resume is sent once for each session that is the worker's present one: a clear that crosses with it ends the
                 // session that the resume was for, and the worker's next session is asked again.
                 if n == first || wanted == 0 {
+                    self.forget_early_record(&session, &plain);
                     sent_for.push(n);
                     let id = if sent_for.len() == 1 && resent == 0 {
                         first_id.clone()

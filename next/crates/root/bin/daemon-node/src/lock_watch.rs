@@ -94,7 +94,7 @@ impl Claims {
         }
     }
 
-    fn is_claimed(&self, run: &str) -> bool {
+    pub(crate) fn is_claimed(&self, run: &str) -> bool {
         self.runs
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -232,6 +232,8 @@ async fn lost(
             () = clock.sleep_until(end) => true,
             () = claims.claimed(&run) => false,
         };
+        // A command that came back as the time ran out has come back: both may be ready when this task is polled.
+        let graced = graced && !claims.is_claimed(&run);
         let starting = views.looks().await.is_ok_and(|looks| {
             looks
                 .iter()

@@ -551,7 +551,17 @@ impl DefaultSession {
             may_miss,
             conversation: self.conversation.clone(),
             resumes_cut_turn: self.cut_turn && !self.run_stopping,
-            until: plus(now, self.waits().start),
+            until: plus(now, self.time_to_make()),
+        }
+    }
+
+    /// The time for a start to be MADE (the library read, the runner begun). The start that the last start made brought is the time for
+    /// the program to have started, which a program at a person's terminal has none of (0): its making has the default all the same, or
+    /// its alarm fires at once and races the maker.
+    fn time_to_make(&self) -> u32 {
+        match self.waits().start {
+            0 => DEFAULT_START,
+            wait => wait,
         }
     }
 
@@ -1170,6 +1180,7 @@ impl DefaultSession {
             owed_again,
             store_damaged: fact.store_damaged,
             unreadable: fact.unreadable.clone(),
+            problem: fact.problem.clone(),
             turn_completed: fact.turn_completed,
         };
         // The streak that this end makes, to know the wait and whether to give up.

@@ -115,7 +115,7 @@ pub fn advice_of(why: &str, detail: &str) -> String {
         ("Other", detail) if detail.starts_with("start-too-large") => {
             "the role brings more than a start can hold: take the large item out of the role, or make it smaller".to_owned()
         }
-        ("StartNotMade", _) => "the start was not made in its time: ask again".to_owned(),
+        ("StartNotMade", _) => "the start was not made in its time: resume it again, or ask again".to_owned(),
         ("ServersDiffer", _) => {
             format!("the servers of the role changed since they were judged ({detail}): ask again")
         }

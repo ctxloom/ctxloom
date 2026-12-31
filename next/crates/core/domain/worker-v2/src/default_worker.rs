@@ -882,6 +882,7 @@ impl DefaultWorker {
                 name: self.name.clone(),
                 orchestrator: self.orchestrator.clone(),
                 why: f.why.clone(),
+                problem: String::new(),
             }
             .into()];
         }
@@ -1109,6 +1110,7 @@ impl DefaultWorker {
             name: self.name.clone(),
             orchestrator: self.orchestrator.clone(),
             why: String::new(),
+            problem: f.problem.clone(),
         }
         .into()]
     }

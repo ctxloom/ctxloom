@@ -187,7 +187,14 @@ impl Family for DefaultFamily {
             &e.orchestrator,
             news(
                 &e.name,
-                &format!("has a record that cannot be read ({})", e.unreadable),
+                &if e.problem.is_empty() {
+                    format!("has a record that cannot be read ({})", e.unreadable)
+                } else {
+                    format!(
+                        "has a record that cannot be read ({}: {})",
+                        e.unreadable, e.problem
+                    )
+                },
                 "ask the person to set the store aside",
                 &format!("store-damaged:{}:{}", e.run, at(ctx)),
             ),

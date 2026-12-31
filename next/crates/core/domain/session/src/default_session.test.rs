@@ -192,6 +192,7 @@ fn ended_fact(n: u32, how: Ending, when: i64) -> RecordRunEnded {
         goes_on_as: String::new(),
         store_damaged: false,
         unreadable: String::new(),
+        problem: String::new(),
         limit_until: at(0),
         differs: vec![],
         unanswered: vec![],
@@ -518,6 +519,7 @@ fn crashed_ev(n: u32, when: i64, next: i64) -> SessionEvent {
         owed_again: vec![],
         store_damaged: false,
         unreadable: String::new(),
+        problem: String::new(),
         turn_completed: false,
     }
     .into()
@@ -897,6 +899,44 @@ fn a_start_with_no_time_records_no_moment_and_no_alarm_can_end_it() {
     assert_eq!(made.alarm("runner", Timestamp::UNIX_EPOCH, at(10)), vec![]);
 }
 
+/// The time to MAKE a start is not the time for the program to have started: the program at a terminal has none of the latter (its
+/// waits say 0 after the first start), and the second start must not be born with its time over, for the alarm of its making would fire
+/// at once and race the maker.
+#[test]
+fn the_second_start_of_a_program_with_no_start_time_has_the_default_time_to_be_made() {
+    let mut launch = Launch {
+        run: run_name(1),
+        waits: waits(),
+        model_for_titles: false,
+        ..bare_launch()
+    };
+    launch.waits.start = 0;
+    let given = then(
+        resting(),
+        vec![
+            wanted_ev(1, StartWhy::First),
+            StartMade {
+                launch,
+                until: Timestamp::UNIX_EPOCH,
+            }
+            .into(),
+            started_ev(1, "c1"),
+        ],
+    );
+    let (_, ended) = after(given, ended_fact(1, Ending::Stopped, 100));
+    let events = ended
+        .start(&start_cmd(StartWhy::Resume), at(1000))
+        .expect("a start");
+    let SessionEvent::StartWanted(w) = &events[0] else {
+        panic!("{events:?}")
+    };
+    assert_eq!(
+        w.until,
+        at(1120),
+        "its time to be made is the default, not now"
+    );
+}
+
 #[test]
 fn a_start_that_is_made_holds_what_the_session_adds_and_an_old_one_records_nothing() {
     let given = then(
@@ -1241,6 +1281,7 @@ impl StreakBuilder {
                     owed_again: vec![],
                     store_damaged: false,
                     unreadable: String::new(),
+                    problem: String::new(),
                     turn_completed: false,
                 }
                 .into(),

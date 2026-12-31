@@ -240,6 +240,8 @@ message RecordRunEnded {
   bool turn_completed = 13;
   bool turn_cut = 14;
   google.protobuf.Timestamp when = 15;
+  // The words of the error that made the store damaged, beside `unreadable`, which is the file.
+  string problem = 16;
 }
 
 message RecordNotSettled {
@@ -425,6 +427,8 @@ message RunEnded {
   string unreadable = 13;
   // Whether a turn was completed in the run: the fold counts the ends in a row from it.
   bool turn_completed = 14;
+  // For the worker: the words of the error that made the store damaged; `unreadable` is its file.
+  string problem = 15;
 }
 
 message SessionGivenUp {

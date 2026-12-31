@@ -135,6 +135,15 @@ async fn core_full(
     gate: Option<Arc<Gate>>,
     runners: Arc<dyn session_app::Runners>,
 ) -> NewCore {
+    core_making(dir, Arc::new(Fake(role_there)), gate, runners).await
+}
+
+async fn core_making(
+    dir: &TestDir,
+    making: Arc<dyn Making>,
+    gate: Option<Arc<Gate>>,
+    runners: Arc<dyn session_app::Runners>,
+) -> NewCore {
     let next = std::sync::atomic::AtomicU8::new(1);
     let clock = worker_test_support::SharedClock::open(dir.path()).expect("a clock");
     clock
@@ -152,7 +161,7 @@ async fn core_full(
             entropy: Arc::new(move || {
                 Ok([next.fetch_add(1, std::sync::atomic::Ordering::SeqCst); 32])
             }),
-            making: Arc::new(Fake(role_there)),
+            making,
             clock: Arc::new(clock),
             moments: match gate {
                 Some(gate) => gate,
@@ -974,6 +983,7 @@ async fn record_settled(core: &NewCore, session: &str, run: &str) {
         .goes_on_as(String::new())
         .store_damaged(false)
         .unreadable(String::new())
+        .problem(String::new())
         .limit_until(angzarr_embedded::Timestamp::UNIX_EPOCH)
         .differs(Vec::new())
         .unanswered(Vec::new())
@@ -1131,4 +1141,81 @@ async fn a_close_that_crosses_a_resume_awaiting_the_run_before_is_refused_with_a
         "is-closed",
     )
     .await;
+}
+
+/// A maker for a program at a person's terminal: it has no time to have started (0), and what reads the library can be held back a moment.
+struct AtATerminal {
+    held: std::sync::atomic::AtomicBool,
+}
+
+impl Making for AtATerminal {
+    fn admit(&self, start: &session::domain::StartWanted) -> Result<Admission, Refused> {
+        while self.held.load(std::sync::atomic::Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let mut admitted = Fake(true).admit(start)?;
+        admitted.waits.start = 0;
+        Ok(admitted)
+    }
+}
+
+/// The second start of a worker whose program has no time to start is born with a time to be made: the maker, held back a moment, is
+/// not raced by the alarm of its own making, which would refuse the start before it was made.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_second_start_of_a_program_with_no_start_time_is_not_refused_while_the_maker_is_held_back(
+) {
+    use session::domain::SessionEvent;
+    let dir = TestDir::new("worker-door-second-start");
+    let making = Arc::new(AtATerminal {
+        held: std::sync::atomic::AtomicBool::new(false),
+    });
+    let core = core_making(&dir, making.clone(), None, Arc::new(session_app::NoRunners)).await;
+    let keeper = core.worker_keeper();
+    let worker = opened(&keeper, &core.views(), &dir).await;
+    let first = keeper
+        .call(CallId::from("first"), resume(&worker))
+        .await
+        .expect("started")
+        .run
+        .expect("a run");
+    let stopping = tokio::spawn({
+        let (keeper, worker) = (keeper.clone(), worker.clone());
+        async move {
+            keeper
+                .call(CallId::from("stop"), WorkerCall::Stop { worker })
+                .await
+        }
+    });
+    recorded(&core, &first.session, |e| {
+        matches!(e, SessionEvent::StopAsked(_))
+    })
+    .await;
+    record_settled(&core, &first.session, &first.run).await;
+    let _ = stopping.await;
+    making.held.store(true, std::sync::atomic::Ordering::SeqCst);
+    let second = tokio::spawn({
+        let (keeper, worker) = (keeper.clone(), worker.clone());
+        async move { keeper.call(CallId::from("second"), resume(&worker)).await }
+    });
+    let wanted =
+        |e: &SessionEvent| matches!(e, SessionEvent::StartWanted(w) if w.run.ends_with(".2"));
+    recorded(&core, &first.session, wanted).await;
+    // The alarm of the making, if it was born over, fires as soon as the clock is past now, which it is after a few seconds.
+    move_on(&dir, Duration::from_secs(100));
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let refused = session_events(&core, &first.session)
+        .await
+        .iter()
+        .any(|e| matches!(e, SessionEvent::StartRefused(_)));
+    making
+        .held
+        .store(false, std::sync::atomic::Ordering::SeqCst);
+    assert!(!refused, "the start was refused while it was being made");
+    let done = tokio::time::timeout(Duration::from_secs(10), second)
+        .await
+        .expect("answered")
+        .expect("joined")
+        .expect("a start");
+    assert!(done.run.is_some(), "{done:?}");
+    core.shutdown(Duration::ZERO).await;
 }

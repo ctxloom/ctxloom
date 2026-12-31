@@ -790,7 +790,12 @@ fn worker_refusal(refused: workers::Refused, role: &str, zone: &dyn Zone) -> Cli
                 code: refused.code,
                 role: String::new(),
                 roles: refused.names,
-                detail: refused.detail,
+                // A refusal that has no detail still says why, and what to do.
+                detail: if refused.detail.is_empty() {
+                    refused.advice
+                } else {
+                    refused.detail
+                },
             },
             role,
         ),

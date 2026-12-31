@@ -217,6 +217,7 @@ fn ended() -> RecordRunEnded {
         goes_on_as: String::new(),
         store_damaged: false,
         unreadable: String::new(),
+        problem: String::new(),
         limit_until: angzarr_embedded::Timestamp::UNIX_EPOCH,
         differs: vec![],
         unanswered: vec![],

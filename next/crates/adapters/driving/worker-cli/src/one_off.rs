@@ -91,7 +91,8 @@ pub(crate) async fn run(
                 return StartRefusal {
                     why: "StartNotMade".to_owned(),
                     detail: String::new(),
-                    advice: "the start was not made in its time: ask again".to_owned(),
+                    advice: "the start was not made in its time: resume it again, or ask again"
+                        .to_owned(),
                 };
             }
             StartRefusal {

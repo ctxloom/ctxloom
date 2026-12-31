@@ -98,6 +98,7 @@ impl ToWorker for DefaultToWorker {
             RecordStoreDamaged {
                 run: e.run.clone(),
                 unreadable: e.unreadable.clone(),
+                problem: e.problem.clone(),
             },
         ))
     }

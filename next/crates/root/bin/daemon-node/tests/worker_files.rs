@@ -607,6 +607,7 @@ async fn a_record_that_cannot_be_moved_is_told_with_its_reason_and_the_person_ca
         ))))
         .run(format!("{worker}.1.1"))
         .unreadable(damaged.display().to_string())
+        .problem(String::new())
         .send("damaged-1", LIMIT)
         .await
         .expect("recorded");
@@ -726,6 +727,7 @@ async fn a_set_aside_is_answered_when_the_worker_is_free_of_the_damage() {
         ))))
         .run(format!("{worker}.1.1"))
         .unreadable(damaged.display().to_string())
+        .problem(String::new())
         .send("damaged-1", LIMIT)
         .await
         .expect("recorded");

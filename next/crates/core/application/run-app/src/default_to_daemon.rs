@@ -69,6 +69,7 @@ pub fn ended(event: &RunEnded, when: angzarr_embedded::Timestamp) -> RecordRunEn
         goes_on_as: event.goes_on_as.clone(),
         store_damaged: false,
         unreadable: String::new(),
+        problem: String::new(),
         limit_until: event.until,
         differs: event.differs.clone(),
         unanswered: event.unanswered.clone(),

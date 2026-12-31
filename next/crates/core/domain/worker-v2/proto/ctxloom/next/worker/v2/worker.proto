@@ -372,6 +372,7 @@ message RecordStoreDamaged {
   }
   string run = 1;
   string unreadable = 2;
+  string problem = 3;
 }
 
 message RecordPersonAnswered {
@@ -562,6 +563,8 @@ message StoreDamaged {
   string orchestrator = 4;
   // Why it could not be set aside, if that is what this says: the person can ask again.
   string why = 5;
+  // The words of the error that made the record damaged; `unreadable` is its file.
+  string problem = 6;
 }
 
 message StoreAsideWanted {

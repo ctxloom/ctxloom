@@ -456,6 +456,7 @@ fn a_waking_message_after_the_waits_passes_on_what_was_held() {
                 name: NAME.into(),
                 orchestrator: BOSS.into(),
                 why: String::new(),
+                problem: String::new(),
             }
             .into(),
             accepted_ev(msg("held", BOSS), 0),
@@ -587,6 +588,7 @@ fn a_resume_is_refused_for_a_damaged_store_a_close_and_a_closed_worker() {
             name: NAME.into(),
             orchestrator: BOSS.into(),
             why: String::new(),
+            problem: String::new(),
         }
         .into()],
     );
@@ -844,6 +846,7 @@ fn the_store_is_set_aside_only_when_it_is_damaged() {
             name: NAME.into(),
             orchestrator: BOSS.into(),
             why: String::new(),
+            problem: String::new(),
         }
         .into()],
     );
@@ -867,6 +870,7 @@ fn damaged_in(run: &str, file: &str) -> Vec<WorkerEvent> {
             name: NAME.into(),
             orchestrator: BOSS.into(),
             why: String::new(),
+            problem: String::new(),
         }
         .into()],
     )
@@ -922,6 +926,7 @@ fn a_closed_worker_refuses_to_set_its_store_aside_like_every_later_command() {
                 name: NAME.into(),
                 orchestrator: BOSS.into(),
                 why: String::new(),
+                problem: String::new(),
             }
             .into(),
             closed_ev(),
@@ -1282,6 +1287,7 @@ fn a_damaged_store_is_told_once_and_set_aside_it_passes_on_what_it_held() {
     let fact = RecordStoreDamaged {
         run: "r".into(),
         unreadable: "run.db".into(),
+        problem: String::new(),
     };
     let events = w(ready()).store_damaged(&fact);
     assert_eq!(names(&events), ["StoreDamaged"]);
@@ -2141,6 +2147,7 @@ fn a_store_that_is_set_aside_says_that_an_open_question_still_holds() {
                 name: NAME.into(),
                 orchestrator: BOSS.into(),
                 why: String::new(),
+                problem: String::new(),
             }
             .into(),
             host_asked_ev(),

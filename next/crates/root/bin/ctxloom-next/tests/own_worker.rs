@@ -1507,3 +1507,115 @@ fn a_clear_from_outside_before_the_program_has_started_leaves_no_session_startin
     let readied = world.agent(PLACE).events_of("ready").len();
     let _second = resume_for(&mut world, readied + 1);
 }
+
+/// Her worker is in a turn; the daemon, her command and the agent are killed together, outright. Nothing of the worker is left running.
+fn everything_killed_in_a_turn(world: &mut World) -> u32 {
+    let (terminal, agent) = running(world);
+    world
+        .cmd(&format!(
+            "ctxloom worker send {WORKER} wake \"check the tests\""
+        ))
+        .expect("sent");
+    world.wait_event(PLACE, "turn-begun", 1).expect("in a turn");
+    let daemons: Vec<u32> = world.d.daemons().iter().map(|p| p.pid).collect();
+    let mut all = daemons.clone();
+    all.extend([terminal.child.id(), agent]);
+    World::signal(&all, libc::SIGKILL);
+    for pid in all {
+        assert!(
+            world
+                .d
+                .wait_gone(pid, next_acceptance::agent_handle::deadline()),
+            "the process {pid} did not die"
+        );
+    }
+    agent
+}
+
+#[test]
+fn a_daemon_a_command_and_an_agent_killed_together_leave_a_worker_that_the_list_says_is_stopped_and_that_resumes_in_its_conversation(
+) {
+    let mut world = world();
+    everything_killed_in_a_turn(&mut world);
+    // A command starts the daemon again; nothing of hers is done after that, and the list says that the worker is stopped.
+    world.cmd("ctxloom worker list").expect("the list");
+    waits_for_the_list_to_say_stopped(&mut world);
+    let second = resume_for(&mut world, 2);
+    let starts = world.agent(PLACE).events_of("start");
+    assert_eq!(
+        resumes(&starts[1]),
+        starts[0]["session"].as_str().map(str::to_owned),
+        "the resume goes on in the conversation of the first life: {}",
+        second.screen()
+    );
+}
+
+/// Spoils the newest run record of the worker, as a disk that failed would: no database, and long enough to be the header of one.
+fn spoil_the_record(world: &World) -> std::path::PathBuf {
+    // The runs of a session lie where the session's name, with the dot of its number as an underscore, has its place.
+    let mut files: Vec<std::path::PathBuf> = std::fs::read_dir(world.d.data.join("workers"))
+        .expect("the workers")
+        .flatten()
+        .filter(|place| place.file_name().to_string_lossy().starts_with(WORKER))
+        .flat_map(|place| {
+            std::fs::read_dir(place.path().join("runs"))
+                .into_iter()
+                .flatten()
+        })
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "db"))
+        .collect();
+    files.sort();
+    let file = files.pop().expect("a run record");
+    for extra in ["-wal", "-shm"] {
+        let mut beside = file.clone().into_os_string();
+        beside.push(extra);
+        let _ = std::fs::remove_file(beside);
+    }
+    std::fs::write(
+        &file,
+        b"this is not a database, and it is long enough to be taken for the header of one",
+    )
+    .expect("spoiled");
+    file
+}
+
+#[test]
+fn a_record_spoiled_while_everything_was_killed_is_said_to_be_damaged_and_set_aside_and_the_resume_goes_on(
+) {
+    let mut world = world();
+    everything_killed_in_a_turn(&mut world);
+    let file = spoil_the_record(&world);
+    world.cmd("ctxloom worker list").expect("the list");
+    // She resumes: the settling of the lost run finds the record damaged, and nothing starts.
+    let refused = world
+        .d
+        .terminal(&["worker".into(), "resume".into(), WORKER.into()])
+        .expect("a terminal");
+    let began = std::time::Instant::now();
+    while !refused.screen().contains("set-aside-record") {
+        assert!(
+            began.elapsed() < next_acceptance::agent_handle::deadline(),
+            "she is not told to set the record aside: {}",
+            refused.screen()
+        );
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert!(
+        world.agent(PLACE).events_of("ready").len() == 1,
+        "a start went on"
+    );
+    world
+        .cmd(&format!("ctxloom worker set-aside-record {WORKER}"))
+        .expect("set aside");
+    let said = world.last().expect("said").clone();
+    assert!(said.succeeded(), "{}", said.said());
+    assert!(
+        said.said().contains(&file.display().to_string()),
+        "she is not told which record: {}",
+        said.said()
+    );
+    // The resume that follows is not refused for the damage that is mended.
+    let _second = resume_for(&mut world, 2);
+}

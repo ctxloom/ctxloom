@@ -757,6 +757,7 @@ fn route_session(n: u32, e: &s::SessionEvent, rec: i64) -> Vec<Msg> {
                 d.store_damaged(&w::RecordStoreDamaged {
                     run: re.run.clone(),
                     unreadable: re.unreadable.clone(),
+                    problem: String::new(),
                 })
             })]
         }
@@ -920,6 +921,7 @@ fn route_run(stream: &str, e: &r::RunEvent, rec: i64) -> Vec<Msg> {
                         goes_on_as: re.goes_on_as.clone(),
                         store_damaged: false,
                         unreadable: String::new(),
+                        problem: String::new(),
                         limit_until: re.until,
                         differs: re.differs.clone(),
                         unanswered: re.unanswered.clone(),
@@ -2701,6 +2703,7 @@ fn unreadable(run: &str) -> Msg {
                     goes_on_as: String::new(),
                     store_damaged: true,
                     unreadable: "the file of the store".into(),
+                    problem: String::new(),
                     limit_until: at(0),
                     differs: vec![],
                     unanswered: vec![],

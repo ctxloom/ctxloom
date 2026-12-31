@@ -826,6 +826,7 @@ async fn tell_damaged(host: &Host<'_>, params: &Params, why: &str) {
         .goes_on_as(String::new())
         .store_damaged(true)
         .unreadable(why.to_owned())
+        .problem(String::new())
         .limit_until(angzarr_embedded::Timestamp::UNIX_EPOCH)
         .differs(Vec::new())
         .unanswered(Vec::new())

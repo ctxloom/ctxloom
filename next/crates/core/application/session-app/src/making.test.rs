@@ -133,3 +133,15 @@ fn what_changed_since_the_last_start_is_said_by_the_name_and_the_content_id_of_e
 fn nothing_is_said_of_a_start_that_is_as_the_last_was() {
     assert!(changes(&launch_of(admission()), &launch_of(admission())).is_empty());
 }
+
+#[test]
+fn that_the_permissions_changed_is_said_and_not_what_they_are() {
+    let before = launch_of(admission());
+    let mut now = admission();
+    now.permissions = "a secret mode".into();
+    let said = changes(&before, &launch_of(now));
+    assert_eq!(
+        said,
+        ["the permissions changed since the worker was last started"]
+    );
+}

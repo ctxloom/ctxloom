@@ -186,6 +186,10 @@ pub fn changes(before: &Launch, now: &Launch) -> Vec<String> {
             }
         }
     }
+    // That the permissions are not as they were is said, and not what they are.
+    if before.permissions != now.permissions {
+        said.push("the permissions changed since the worker was last started".to_owned());
+    }
     said
 }
 

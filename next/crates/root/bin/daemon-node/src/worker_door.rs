@@ -796,6 +796,33 @@ impl Keeper {
         Ok((before, notes))
     }
 
+    /// The start that this one is compared with: the last that the session `n` made earlier, or, where it made none (the session that a
+    /// clear began), the last of the session before.
+    async fn start_before(
+        &self,
+        worker: &str,
+        n: u32,
+        events: &[(SessionEvent, i64)],
+        run: &str,
+    ) -> Result<Option<session::domain::StartMade>, WorkerFailure> {
+        let last = |events: &[(SessionEvent, i64)]| {
+            events.iter().rev().find_map(|(e, _)| match e {
+                SessionEvent::StartMade(m) if m.launch.run != run => Some(m.clone()),
+                _ => None,
+            })
+        };
+        match last(events) {
+            Some(found) => Ok(Some(found)),
+            None if n > 1 => {
+                let before = self
+                    .session_events(&worker_ports_session(worker, n - 1))
+                    .await?;
+                Ok(last(&before))
+            }
+            None => Ok(None),
+        }
+    }
+
     async fn start_own(
         &self,
         call: &CallId,
@@ -855,12 +882,8 @@ impl Keeper {
                     _ => None,
                 });
                 if let Some(made) = made {
-                    // What of the role is not as it was at the start before is told: the last start that this session made earlier.
-                    let earlier = events.iter().rev().find_map(|(e, _)| match e {
-                        SessionEvent::StartMade(m) if m.launch.run != ours.run => Some(m),
-                        _ => None,
-                    });
-                    if let Some(earlier) = earlier {
+                    // What of the role is not as it was at the start before is told.
+                    if let Some(earlier) = self.start_before(worker, n, &events, &ours.run).await? {
                         notes.extend(session_app::changes(&earlier.launch, &made.launch));
                     }
                     notes.extend(made.launch.missing.clone());

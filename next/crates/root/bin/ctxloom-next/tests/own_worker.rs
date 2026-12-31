@@ -488,10 +488,30 @@ fn a_hang_up_of_her_command_alone_while_the_run_after_a_clear_is_made_ends_the_a
     signalled_while_the_run_that_goes_on_is_made(libc::SIGHUP, 128 + libc::SIGHUP);
 }
 
-// A typed clear is on record in the run before and the run that goes on has not begun: the session before is over and waits for a run
-// that never comes, the list says stopped, and a resume is refused as "in use" for ever.
 #[test]
-#[ignore = "red: a command killed between the clear on record and the beginning of the run that goes on leaves a worker that no resume starts (a rule of the worker and the session, not of the runner)"]
+fn a_daemon_killed_after_the_clear_is_on_record_goes_on_with_the_run_that_the_runner_begins() {
+    let mut world = world();
+    let (mut terminal, agent) = running(&mut world);
+    idle(&mut world);
+    world.d.moments.hold("runner-cleared").expect("held");
+    terminal.type_line("/clear").expect("typed");
+    world
+        .d
+        .wait_held("runner-cleared", 1)
+        .expect("the clear is on record");
+    kill_the_daemon(&mut world);
+    world.d.moments.release("runner-cleared").expect("released");
+    // A command starts the daemon again; what the runner recorded while none served reaches it.
+    shown_with(&mut world, &["cleared", "  2  "]);
+    idle(&mut world);
+    assert!(world.d.is_alive(agent), "the agent went with the daemon");
+    assert!(world.d.is_alive(terminal.child.id()), "her command ended");
+    assert_eq!(world.agent(PLACE).events_of("start").len(), 1);
+}
+
+// A typed clear is on record in the run before and the run that goes on has not begun, and the command is killed: the run that goes on
+// is a run whose runner is lost, the worker rests empty, and a resume starts it.
+#[test]
 fn a_command_killed_after_the_clear_is_on_record_leaves_a_worker_that_resumes_and_starts_empty() {
     let mut world = world();
     let (mut terminal, agent) = running(&mut world);
@@ -509,6 +529,7 @@ fn a_command_killed_after_the_clear_is_on_record_leaves_a_worker_that_resumes_an
             .wait_gone(agent, next_acceptance::agent_handle::deadline()),
         "the daemon's settler did not end the agent of a command that was killed"
     );
+    waits_for_the_list_to_say_stopped(&mut world);
     let second = world
         .d
         .terminal(&["worker".into(), "resume".into(), WORKER.into()])

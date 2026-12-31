@@ -57,7 +57,13 @@ impl WorkerList for DefaultWorkerList {
         views
             .session_is(&e.opening.name, sequence(ctx), ("opened", "", ""))
             .await
-            .map_err(|why| failed(&why))
+            .map_err(|why| failed(&why))?;
+        // The run that goes on in it after a typed clear is looked at from now: its runner holds the lock already, and if that runner is
+        // lost before the run has begun, nothing else would tell it.
+        if e.run_goes_on.is_empty() {
+            return Ok(());
+        }
+        self.look(&e.run_goes_on, "running", ctx).await
     }
 
     async fn start_made(&mut self, e: &StartMade, ctx: &ProjectionContext) -> Result<(), Bug> {

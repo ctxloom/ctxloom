@@ -699,8 +699,21 @@ async fn a_repeat_after_a_killed_daemon_finds_its_own_start(
     } else {
         opened(&keeper, &before.views(), &dir).await
     };
+    // The directory of a run exists: a resume is refused where the worker's directory is gone, and whether the call meets that depends on
+    // whether the list has caught up with the opening, which a test does not wait for.
     let first = match first {
         WorkerCall::Resume { .. } => resume(&worker),
+        WorkerCall::Run {
+            role,
+            title,
+            may_miss,
+            ..
+        } => WorkerCall::Run {
+            directory: dir.path().to_path_buf(),
+            role,
+            title,
+            may_miss,
+        },
         other => other,
     };
     let waiting = tokio::spawn({
@@ -714,6 +727,17 @@ async fn a_repeat_after_a_killed_daemon_finds_its_own_start(
     let keeper = after.worker_keeper();
     let second = match second {
         WorkerCall::Resume { .. } => resume(&worker),
+        WorkerCall::Run {
+            role,
+            title,
+            may_miss,
+            ..
+        } => WorkerCall::Run {
+            directory: dir.path().to_path_buf(),
+            role,
+            title,
+            may_miss,
+        },
         other => other,
     };
     let began = std::time::Instant::now();
@@ -740,6 +764,34 @@ fn run_call(dir: &str) -> WorkerCall {
         directory: dir.into(),
         may_miss: false,
     }
+}
+
+/// The order that a run whose directory is not there raced with: the list has the worker when the resume is made, and the resume is
+/// refused at once, whatever the call is. A run that is meant to start therefore works in a directory that is there.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_resume_is_refused_directory_gone_once_the_list_has_the_worker_whose_directory_is_not_there(
+) {
+    let dir = TestDir::new("worker-door-directory-gone");
+    let core = core(&dir, true).await;
+    let keeper = core.worker_keeper();
+    let there = dir.path().join("there");
+    std::fs::create_dir(&there).expect("a directory");
+    let worker = keeper
+        .call(CallId::from("open"), open_in(there.clone()))
+        .await
+        .expect("opened")
+        .worker;
+    core.views()
+        .until_workers(|ws| ws.iter().any(|w| w.name == worker && w.kind == "Own"))
+        .await
+        .expect("the workers");
+    std::fs::remove_dir(&there).expect("the directory is removed");
+    let refused = keeper
+        .call(CallId::from("resume"), resume(&worker))
+        .await
+        .expect_err("a directory that is gone");
+    assert_eq!(refused_code(&refused), "directory-gone");
+    core.shutdown(Duration::ZERO).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -64,13 +64,15 @@ async fn watch(
                 Err(_) => return,
             },
         };
-        let wanted: Vec<(String, String)> = looks
+        let wanted: Vec<(String, String, bool)> = looks
             .iter()
             .filter(|look| fresh(look))
-            .map(|(run, session, _)| (run.clone(), session.clone()))
+            .map(|(run, session, phase)| {
+                (run.clone(), session.clone(), first && phase == "starting")
+            })
             .collect();
         first = false;
-        for (run, session) in wanted {
+        for (run, session, found_starting) in wanted {
             watched.insert(run.clone());
             tokio::spawn(lost(
                 Arc::clone(&app),
@@ -79,15 +81,16 @@ async fn watch(
                 views.clone(),
                 session,
                 run,
+                found_starting,
             ));
         }
     }
 }
 
-/// How often a run that is starting is asked whether its runner has taken the lock yet. It stays because nothing yet tells the daemon
-/// that a command died before it took the lock (that needs the door's call kept open until the lock is taken), and a runner that dies
-/// without ever connecting can only be found by looking.
-const TOOK_LOOK: std::time::Duration = std::time::Duration::from_millis(200);
+/// How often a run that is starting is asked whether its runner has taken the lock yet. What is left for it: a runner that the daemon
+/// itself started (a child's, a settling one). The runner of her own command is kept by the door's call that stays open (see
+/// `keep_start`), which says by itself when it is gone, so that the look is not what finds a command that died before its lock.
+pub(crate) const TOOK_LOOK: std::time::Duration = std::time::Duration::from_millis(200);
 
 /// Waits for the lock of `session` to be free, and says that the runner of `run` is gone.
 async fn lost(
@@ -97,7 +100,22 @@ async fn lost(
     views: Views,
     session: String,
     run: String,
+    found_starting: bool,
 ) {
+    // A run that was starting when the daemon began, and whose lock is free: the call that asked for it died with the daemon, and a
+    // runner that is on its way has the grace to take the lock. After it the start is over, as for a runner that never came.
+    if found_starting {
+        tokio::time::sleep(crate::worker_door::START_GRACE).await;
+        let starting = views.looks().await.is_ok_and(|looks| {
+            looks
+                .iter()
+                .any(|(r, _, phase)| *r == run && phase == "starting")
+        });
+        if starting && !runners.runner_took_lock(&session, &run) {
+            record_gone(&app, &session, &run, &format!("{run}/never-came")).await;
+            return;
+        }
+    }
     // A run that is starting has no runner to lose until one has taken the lock: it is looked at from then on, for as long as the run is
     // looked at at all. The system tells when the lock is let go of; what tells that it was taken is what the runner writes of itself.
     while !runners.runner_took_lock(&session, &run) {
@@ -117,15 +135,20 @@ async fn lost(
     if !matches!(waited, Ok(true)) {
         return;
     }
-    // One fact for each loss: a loss that comes after a start of the daemon is another one. A fact that fails is tried again, a few times.
+    // One fact for each loss: a loss that comes after a start of the daemon is another one.
     let id = format!("{run}/gone/{}", clock.now().since_epoch().as_nanos());
+    record_gone(&app, &session, &run, &id).await;
+}
+
+/// Records that the runner of `run` is gone, under `id` (a repeat counts once). A fact that fails is tried again, a few times.
+pub(crate) async fn record_gone(app: &Arc<Shop>, session: &str, run: &str, id: &str) {
     for attempt in 1..=5u32 {
-        let sent = SessionClient::new(Arc::clone(&app))
+        let sent = SessionClient::new(Arc::clone(app))
             .record_runner_gone(SessionRoot::of(Uuid::from_bytes(
-                worker_rules::session_root(&session),
+                worker_rules::session_root(session),
             )))
-            .run(run.clone())
-            .send(&id, std::time::Duration::from_secs(10))
+            .run(run.to_owned())
+            .send(id, std::time::Duration::from_secs(10))
             .await;
         match sent {
             Ok(_) => return,

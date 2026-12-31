@@ -1108,7 +1108,6 @@ fn waits_to_rest(world: &mut World) {
 // that dies before that leaves the session `starting` for ever. Its way out needs the daemon to know the command (its process, sent with
 // the request, or the connection of the door's call kept open until the lock is taken): a change of the wire that a page has to name.
 #[test]
-#[ignore = "red: a command killed before its runner took the lock leaves the session starting (no way for the daemon to know the command)"]
 fn a_command_killed_before_its_runner_took_the_lock_leaves_no_start_for_ever() {
     let mut world = world();
     world.d.moments.hold("runner-before-lock").expect("held");
@@ -1121,6 +1120,12 @@ fn a_command_killed_before_its_runner_took_the_lock_leaves_no_start_for_ever() {
         .wait_held("runner-before-lock", 1)
         .expect("the runner is held before its lock");
     World::signal(&[terminal.child.id()], libc::SIGKILL);
+    // The moment is let go of, so that the resume that follows is not held by it: nothing that was held is waiting for it any more.
+    world
+        .d
+        .moments
+        .release("runner-before-lock")
+        .expect("released");
     waits_to_rest(&mut world);
     // The worker rests: a resume starts it.
     let _second = resume_for(&mut world, 1);
@@ -1256,7 +1261,6 @@ fn two_terminals_that_resume_the_worker_at_once_start_exactly_one_agent() {
 // Red on some runs (it passed once): a stop that crosses with a start that has no alarm leaves the session `starting`; the same gap as
 // the command killed before its lock (the door's call kept open is the way out that is not built).
 #[test]
-#[ignore = "red on some runs: a stop before the program has started can leave the session starting (no alarm, no connection yet)"]
 fn a_stop_from_outside_before_the_program_has_started_leaves_the_worker_resting_and_starts_nothing()
 {
     let mut world = world();

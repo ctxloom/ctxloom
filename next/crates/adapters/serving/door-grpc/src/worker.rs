@@ -7,7 +7,7 @@ use std::sync::Arc;
 use door_proto::workerdoor::v1 as wire;
 use door_proto::workerdoor::v1::worker_door_server::{WorkerDoor, WorkerDoorServer};
 use tonic::{Request, Response, Status};
-use worker_ports::{CallId, WorkerCall, WorkerFailure, WorkerKeeper, WorkerRefusal};
+use worker_ports::{CallId, RunPlace, WorkerCall, WorkerFailure, WorkerKeeper, WorkerRefusal};
 
 use crate::error::BadCall;
 
@@ -53,21 +53,18 @@ fn refused_of(r: WorkerRefusal) -> wire::Refused {
     }
 }
 
-impl WorkerService {
-    async fn ask(
-        &self,
-        call: String,
-        what: WorkerCall,
-    ) -> Result<Response<wire::WorkerAnswer>, Status> {
-        use wire::worker_answer::Answer;
-        if call.is_empty() {
-            return Err(BadCall::MissingCallId.into());
-        }
-        let answer = match self.keeper.call(CallId::from(call), what).await {
-            Ok(done) => {
-                let (session, run, record, notes) = done.run.map_or_else(Default::default, |p| {
-                    (p.session, p.run, p.record.display().to_string(), p.notes)
-                });
+/// The answer of a call: whole, with the run that her command serves when there is one.
+fn answered(
+    result: Result<worker_ports::WorkerDone, WorkerFailure>,
+) -> Result<(wire::WorkerAnswer, Option<RunPlace>), Status> {
+    use wire::worker_answer::Answer;
+    let (answer, place) = match result {
+        Ok(done) => {
+            let place = done.run.clone();
+            let (session, run, record, notes) = done.run.map_or_else(Default::default, |p| {
+                (p.session, p.run, p.record.display().to_string(), p.notes)
+            });
+            (
                 Answer::Done(wire::Done {
                     worker: done.worker,
                     recorded: done.recorded,
@@ -77,14 +74,67 @@ impl WorkerService {
                     notes,
                     had_run: done.had_run,
                     over: done.over,
-                })
-            }
-            Err(WorkerFailure::Refused(r)) => Answer::Refused(refused_of(*r)),
-            Err(WorkerFailure::Unavailable { why }) => return Err(Status::unavailable(why)),
-        };
-        Ok(Response::new(wire::WorkerAnswer {
+                }),
+                place,
+            )
+        }
+        Err(WorkerFailure::Refused(r)) => (Answer::Refused(refused_of(*r)), None),
+        Err(WorkerFailure::Unavailable { why }) => return Err(Status::unavailable(why)),
+    };
+    Ok((
+        wire::WorkerAnswer {
             answer: Some(answer),
-        }))
+        },
+        place,
+    ))
+}
+
+/// The answers of a call that starts a run for her own command: the answer, and then nothing until the daemon has seen the run's lock
+/// taken, which ends the call. A call that breaks before that is told to the keeper, which records that the start is over.
+type Held =
+    std::pin::Pin<Box<dyn futures::Stream<Item = Result<wire::WorkerAnswer, Status>> + Send>>;
+
+impl WorkerService {
+    async fn ask(
+        &self,
+        call: String,
+        what: WorkerCall,
+    ) -> Result<Response<wire::WorkerAnswer>, Status> {
+        if call.is_empty() {
+            return Err(BadCall::MissingCallId.into());
+        }
+        let (answer, _) = answered(self.keeper.call(CallId::from(call), what).await)?;
+        Ok(Response::new(answer))
+    }
+
+    /// As `ask`, for a call whose answer may name a run for her own command: the call is made on a task of its own (a command that is
+    /// gone before the answer is still a start that was made), and stays open until the lock of the run is taken.
+    fn hold(&self, call: String, what: WorkerCall) -> Result<Response<Held>, Status> {
+        if call.is_empty() {
+            return Err(BadCall::MissingCallId.into());
+        }
+        let (tx, rx) = tokio::sync::mpsc::channel::<Result<wire::WorkerAnswer, Status>>(1);
+        let keeper = Arc::clone(&self.keeper);
+        tokio::spawn(async move {
+            let (answer, place) = match answered(keeper.call(CallId::from(call), what).await) {
+                Ok(answered) => answered,
+                Err(status) => {
+                    let _ = tx.send(Err(status)).await;
+                    return;
+                }
+            };
+            let _ = tx.send(Ok(answer)).await;
+            if let Some(place) = place {
+                let gone = tx.clone();
+                keeper
+                    .keep_start(place, Box::pin(async move { gone.closed().await }))
+                    .await;
+            }
+        });
+        Ok(Response::new(Box::pin(futures::stream::unfold(
+            rx,
+            |mut rx| async move { rx.recv().await.map(|message| (message, rx)) },
+        ))))
     }
 }
 
@@ -147,10 +197,13 @@ impl WorkerDoor for WorkerService {
         }))
     }
 
+    type RunWorkerStream = Held;
+    type ResumeWorkerStream = Held;
+
     async fn run_worker(
         &self,
         request: Request<wire::RunWorkerRequest>,
-    ) -> Result<Response<wire::WorkerAnswer>, Status> {
+    ) -> Result<Response<Held>, Status> {
         let r = request.into_inner();
         let what = WorkerCall::Run {
             role: required(r.role, "role")?,
@@ -158,7 +211,7 @@ impl WorkerDoor for WorkerService {
             directory: PathBuf::from(required(r.directory, "directory")?),
             may_miss: r.may_miss,
         };
-        self.ask(r.call_id, what).await
+        self.hold(r.call_id, what)
     }
 
     async fn open_worker(
@@ -178,13 +231,13 @@ impl WorkerDoor for WorkerService {
     async fn resume_worker(
         &self,
         request: Request<wire::ResumeWorkerRequest>,
-    ) -> Result<Response<wire::WorkerAnswer>, Status> {
+    ) -> Result<Response<Held>, Status> {
         let r = request.into_inner();
         let what = WorkerCall::Resume {
             worker: required(r.worker, "worker")?,
             may_miss: r.may_miss,
         };
-        self.ask(r.call_id, what).await
+        self.hold(r.call_id, what)
     }
 
     async fn send_to_worker(

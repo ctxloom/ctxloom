@@ -42,6 +42,10 @@ const IN_USE_GRACE: Duration = Duration::from_secs(3);
 /// How long a start waits for a run before it whose runner is gone, before it says that the worker is in use.
 const IN_USE_WITHIN: Duration = Duration::from_secs(20);
 
+/// How long a run that was starting when the daemon began, and whose lock is still free, has to get its runner to take it: the call
+/// that asked for the start died with the daemon, so after this the start is over. Not a setting.
+pub(crate) const START_GRACE: Duration = Duration::from_secs(2);
+
 /// How many names are tried for one call, each after a name that was taken.
 const NAMES: u32 = 50;
 
@@ -1063,6 +1067,26 @@ impl Keeper {
 }
 
 impl WorkerKeeper for Keeper {
+    fn keep_start(&self, place: RunPlace, hung_up: BoxFuture<'static, ()>) -> BoxFuture<'_, ()> {
+        Box::pin(async move {
+            let mut hung_up = hung_up;
+            // The lock is looked at as the lock watch looks at it: the file that the runner writes of itself tells that it was taken.
+            while !self.runners.runner_took_lock(&place.session, &place.run) {
+                tokio::select! {
+                    () = &mut hung_up => {
+                        // A command that took the lock and went after that is a lost runner, found by the lock watch.
+                        if !self.runners.runner_took_lock(&place.session, &place.run) {
+                            let id = format!("{}/never-came", place.run);
+                            crate::lock_watch::record_gone(&self.app, &place.session, &place.run, &id).await;
+                        }
+                        return;
+                    }
+                    () = tokio::time::sleep(crate::lock_watch::TOOK_LOOK) => {}
+                }
+            }
+        })
+    }
+
     fn call(
         &self,
         call: CallId,

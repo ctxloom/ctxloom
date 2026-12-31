@@ -7,10 +7,12 @@ package ctxloom.next.workerdoor.v1;
 
 service WorkerDoor {
   // `ctxloom run ROLE`: opens a worker that the person types into and resumes it, in one command. The answer names the run that her command
-  // serves and the record of its door.
-  rpc RunWorker(RunWorkerRequest) returns (WorkerAnswer);
+  // serves and the record of its door. The call stays open after that first answer, and the daemon ends it when it sees the run's lock
+  // taken; a call that breaks before that is a start that is over, and the daemon records it as it records a runner that never came.
+  rpc RunWorker(RunWorkerRequest) returns (stream WorkerAnswer);
   rpc OpenWorker(OpenWorkerRequest) returns (WorkerAnswer);
-  rpc ResumeWorker(ResumeWorkerRequest) returns (WorkerAnswer);
+  // As RunWorker: the call stays open until the run's lock is taken.
+  rpc ResumeWorker(ResumeWorkerRequest) returns (stream WorkerAnswer);
   rpc SendToWorker(SendRequest) returns (WorkerAnswer);
   rpc StopWorker(NamedRequest) returns (WorkerAnswer);
   rpc ClearWorker(NamedRequest) returns (WorkerAnswer);

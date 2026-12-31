@@ -149,4 +149,11 @@ pub trait WorkerKeeper: Send + Sync {
         call: CallId,
         what: WorkerCall,
     ) -> BoxFuture<'_, Result<WorkerDone, WorkerFailure>>;
+
+    /// Keeps a start whose runner is her own command: returns when the run's lock is taken (the call that asked is then over), or when
+    /// `hung_up` is ready first, which is that command gone before it took the lock: the start is then over, and the keeper records it
+    /// as it records a runner that never came. A keeper that has nothing to keep returns at once.
+    fn keep_start(&self, _place: RunPlace, _hung_up: BoxFuture<'static, ()>) -> BoxFuture<'_, ()> {
+        Box::pin(async {})
+    }
 }

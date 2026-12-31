@@ -19,7 +19,7 @@ local-tls.workspace = true
 os.workspace = true
 prost-types.workspace = true
 worker-ports.workspace = true
-tokio = { workspace = true, features = ["rt"] }
+tokio = { workspace = true, features = ["rt", "sync"] }
 tonic = { workspace = true, features = ["router", "server"] }
 
 [dev-dependencies]

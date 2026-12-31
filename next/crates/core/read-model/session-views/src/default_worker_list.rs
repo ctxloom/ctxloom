@@ -130,6 +130,16 @@ impl WorkerList for DefaultWorkerList {
         views
             .look_over(&e.run, sequence(ctx))
             .await
+            .map_err(|why| failed(&why))?;
+        // A run that ended before it began (its runner never came) leaves no row of its own: the session's row must not stay at
+        // "starting". A start that follows sets it again, being later.
+        views
+            .session_is(
+                worker_rules::session_of(&e.run),
+                sequence(ctx),
+                ("resting", "", ""),
+            )
+            .await
             .map_err(|why| failed(&why))
     }
 

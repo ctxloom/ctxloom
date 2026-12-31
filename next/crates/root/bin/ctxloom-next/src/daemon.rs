@@ -83,6 +83,23 @@ impl worker_ports::WorkerKeeper for SessionSwitch {
             }
         })
     }
+
+    fn keep_start(
+        &self,
+        place: worker_ports::RunPlace,
+        hung_up: futures::future::BoxFuture<'static, ()>,
+    ) -> futures::future::BoxFuture<'_, ()> {
+        let keeper = self
+            .workers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        Box::pin(async move {
+            if let Some(keeper) = keeper {
+                keeper.keep_start(place, hung_up).await;
+            }
+        })
+    }
 }
 
 impl SessionSwitch {

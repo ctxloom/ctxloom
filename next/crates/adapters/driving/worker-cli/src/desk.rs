@@ -174,10 +174,47 @@ pub fn ends_without_a_run(row: &sessions::SessionRow) -> bool {
 /// How long the follow of a session waits before it asks again when the daemon is away or its rows ended before a final one.
 const FOLLOW_AGAIN: Duration = Duration::from_secs(1);
 
+/// The calls that start a run for her own command: the answer is the call's first message, and the call is kept open (in the desk,
+/// which lives as long as her command) until the daemon ends it, which it does when it sees the run's lock taken. A command that dies
+/// before that breaks the call, and that is how the daemon knows the start is over.
+macro_rules! door_held {
+    ($($name:ident($method:ident: $request:ident);)*) => {
+        $(fn $name(
+            &self,
+            request: workers::$request,
+        ) -> BoxFuture<'_, Result<workers::WorkerAnswer, CliError>> {
+            Box::pin(async move {
+                self.repeating_as(
+                    |desk| Box::pin(desk.connect_workers()),
+                    |mut client| {
+                        let request = request.clone();
+                        async move {
+                            let mut call = client.$method(request).await?.into_inner();
+                            let first = call
+                                .message()
+                                .await?
+                                .ok_or_else(|| Status::unavailable("the call ended without an answer"))?;
+                            self.holds
+                                .lock()
+                                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                                .push(call);
+                            Ok(first)
+                        }
+                    },
+                )
+                .await
+            })
+        })*
+    };
+}
+
 impl SessionDesk for GrpcDesk {
+    door_held! {
+        door_run(run_worker: RunWorkerRequest);
+        door_resume(resume_worker: ResumeWorkerRequest);
+    }
+
     door_calls! {
-        door_run(run_worker: RunWorkerRequest) -> WorkerAnswer;
-        door_resume(resume_worker: ResumeWorkerRequest) -> WorkerAnswer;
         door_send(send_to_worker: SendRequest) -> WorkerAnswer;
         door_stop(stop_worker: NamedRequest) -> WorkerAnswer;
         door_clear(clear_worker: NamedRequest) -> WorkerAnswer;
@@ -359,6 +396,8 @@ pub struct GrpcDesk {
     patience: Patience,
     /// How the follow of a session pauses between its tries: the clock's own sleep, or a test's.
     pausing: Option<Box<dyn Fn(Duration) -> BoxFuture<'static, ()> + Send + Sync>>,
+    /// The calls of a start that stay open until the daemon sees the run's lock taken.
+    holds: std::sync::Mutex<Vec<tonic::Streaming<workers::WorkerAnswer>>>,
 }
 
 impl GrpcDesk {
@@ -368,6 +407,7 @@ impl GrpcDesk {
             fresh: None,
             patience,
             pausing: None,
+            holds: std::sync::Mutex::new(Vec::new()),
         }
     }
 

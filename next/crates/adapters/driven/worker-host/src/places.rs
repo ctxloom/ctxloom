@@ -88,16 +88,6 @@ impl Places {
         self.runner_doors_dir().join(format!("{run}.door"))
     }
 
-    /// The message bus' files: its store and its key.
-    pub fn bus_dir(&self) -> PathBuf {
-        self.root.join("bus")
-    }
-
-    /// The key that the daemon and the runners show the bus.
-    pub fn bus_key(&self) -> PathBuf {
-        self.bus_dir().join("key")
-    }
-
     /// Where the daemon says where it is, which certificate it shows and the key to show it: written when it serves,
     /// for its owner alone, and the way every client of the daemon finds it.
     pub fn daemon_record(&self) -> PathBuf {

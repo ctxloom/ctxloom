@@ -86,16 +86,6 @@ fn say(error: &CliError) -> String {
 /// The agent's own program on the person's terminal: the runner's code, which this crate does not hold. The command gets its
 /// order from the daemon and ends here.
 pub trait Runner: Send + Sync {
-    /// Runs the agent of an order of the old core on this terminal until it ends; the answer is the program's exit code. The old core
-    /// has no runner any more, so no program holds one: what is left of the old order is refused. (Taken out with the old fallbacks of
-    /// the person's door.)
-    fn run(&self, order: wire::TerminalOrder) -> Result<i32, CliError> {
-        Err(CliError::RunnerFailed {
-            worker: order.worker,
-            ext_err_txt: "the old core and its runner are gone".to_owned(),
-        })
-    }
-
     /// Runs the agent of a worker of hers on this terminal, on the new core, until it ends: how it ended. This process is the run's runner.
     fn run_own(&self, order: OwnOrder) -> Result<OwnEnd, CliError> {
         Err(CliError::RunnerFailed {
@@ -360,7 +350,6 @@ fn ended_words(how: &str) -> String {
         "declined" => "declined because nobody had answered in time",
         "closed" => "closed with its turn",
         "answered" => "answered",
-        "resumed" => "the child was resumed",
         other => other,
     }
     .to_owned()
@@ -381,16 +370,6 @@ pub fn refusal(refused: wire::Refused, zone: &dyn Zone) -> CliError {
     match R::try_from(refused.reason).unwrap_or(R::Unspecified) {
         R::Unspecified => CliError::UnknownRefusal {
             reason: refused.reason,
-        },
-        R::WorkerInUse if refused.orchestrator.is_empty() => CliError::WorkerInUse {
-            worker: refused.worker,
-            since: time(refused.since.as_ref(), zone),
-            place: THIS_MACHINE.to_owned(),
-        },
-        R::WorkerInUse => CliError::WorkerInUseByOrchestrator {
-            worker: refused.worker,
-            since: time(refused.since.as_ref(), zone),
-            orchestrator: refused.orchestrator,
         },
         R::NoSuchWorker => CliError::NoSuchWorker {
             worker: refused.worker,
@@ -429,25 +408,6 @@ pub fn refusal(refused: wire::Refused, zone: &dyn Zone) -> CliError {
             entry: refused.entry,
             options: refused.allowed.join(", "),
         },
-        R::NotRunning => CliError::NotRunning {
-            worker: refused.worker,
-        },
-        R::IsClosed => CliError::IsClosed {
-            worker: refused.worker,
-        },
-        R::HasOpenChildren => CliError::HasOpenChildren {
-            worker: refused.worker,
-            children: refused.children.join(", "),
-        },
-        R::NotClearable => CliError::NotClearable {
-            worker: refused.worker,
-        },
-        R::TooLarge => CliError::TooLarge {
-            what: refused.what,
-            size: refused.size,
-            limit: refused.limit,
-        },
-        R::IdUsed => CliError::IdUsed { id: refused.id },
         R::ConfigInvalid => CliError::ConfigInvalid {
             file: refused.file,
             key: refused.key,
@@ -528,9 +488,7 @@ async fn worker_row(
     ctx: &Context<'_>,
     given: &str,
 ) -> Result<(String, Option<wire::StateKind>), CliError> {
-    let listed = ctx.desk.list_workers(wire::ListWorkersRequest {}).await?;
-    let mut rows = listed.workers;
-    rows.extend(new_lines(ctx).await?.iter().map(row_of_line));
+    let rows: Vec<wire::WorkerRow> = new_lines(ctx).await?.iter().map(row_of_line).collect();
     match resolve(rows.iter().map(|s| s.name.as_str()), given) {
         Resolved::One(name) => {
             let state = rows
@@ -549,10 +507,7 @@ async fn worker_row(
 }
 
 /// One worker of the new core with its runs, as the old show has them (newest first).
-async fn show_new(
-    ctx: &Context<'_>,
-    worker: &str,
-) -> Result<wire::show_worker_answer::Shown, CliError> {
+async fn show_new(ctx: &Context<'_>, worker: &str) -> Result<wire::Shown, CliError> {
     use door_proto::workerdoor::v1::show_worker_answer::Answer;
     let answer = ctx
         .sessions
@@ -601,18 +556,13 @@ async fn show_new(
         })
         .collect();
     runs.reverse();
-    Ok(wire::show_worker_answer::Shown {
+    Ok(wire::Shown {
         row: shown.line.as_ref().map(row_of_line),
         folder: shown.folder,
         runs,
         children: shown.children,
         ..Default::default()
     })
-}
-
-/// Whether `worker` is one of the new core's.
-async fn is_new(ctx: &Context<'_>, worker: &str) -> Result<bool, CliError> {
-    Ok(new_lines(ctx).await?.iter().any(|l| l.name == worker))
 }
 
 /// The answer of the workers' door, or its refusal as the error that says it.
@@ -770,6 +720,10 @@ fn worker_refusal(refused: workers::Refused, role: &str, zone: &dyn Zone) -> Cli
         "no-such-worker" => CliError::NoSuchWorker {
             worker: refused.worker,
         },
+        "open-children" => CliError::HasOpenChildren {
+            worker: refused.worker,
+            children: refused.names.join(", "),
+        },
         "directory-gone" => CliError::DirectoryGone {
             worker: refused.worker,
             directory: refused.names.first().cloned().unwrap_or_default(),
@@ -812,7 +766,6 @@ async fn resume(ctx: &Context<'_>, name: &str) -> Result<Outcome, CliError> {
     needs_terminal(ctx, "worker resume")?;
     // A name that begins one worker is that worker, as it always was; the door gets the whole name.
     let named = worker_named(ctx, name).await?;
-    // A worker of the new core is asked first; one that it does not have is one of the old core.
     let answer = ctx
         .sessions
         .door_resume(workers::ResumeWorkerRequest {
@@ -821,29 +774,7 @@ async fn resume(ctx: &Context<'_>, name: &str) -> Result<Outcome, CliError> {
             may_miss: false,
         })
         .await;
-    let not_new = match &answer {
-        Ok(workers::WorkerAnswer {
-            answer: Some(workers::worker_answer::Answer::Refused(r)),
-        }) => r.code == "no-such-worker",
-        Err(CliError::EmptyAnswer { .. }) => true,
-        _ => false,
-    };
-    if !not_new {
-        return own_start(ctx, answer?, "", None);
-    }
-    let worker = named;
-    let answer = ctx
-        .desk
-        .resume_worker(wire::ResumeWorkerRequest {
-            call_id: (ctx.new_id)(),
-            worker,
-            directory: ctx.directory.display().to_string(),
-        })
-        .await?;
-    hand_over(
-        ctx,
-        unwrap_answer!(ctx.zone, answer, resume_worker_answer, Started)?,
-    )
+    own_start(ctx, answer?, "", None)
 }
 
 fn needs_terminal(ctx: &Context<'_>, command: &str) -> Result<(), CliError> {
@@ -856,47 +787,6 @@ fn needs_terminal(ctx: &Context<'_>, command: &str) -> Result<(), CliError> {
     }
 }
 
-/// The seam: the order is the daemon's, the agent is the runner's.
-fn hand_over(ctx: &Context<'_>, started: wire::Started) -> Result<Outcome, CliError> {
-    let mut stderr = String::new();
-    if started.prompts_off {
-        let role = started
-            .order
-            .as_ref()
-            .and_then(|o| o.loadout.as_ref())
-            .map(|l| l.role.as_str())
-            .unwrap_or_default();
-        stderr.push_str(&format!(
-            "note: the role {} has its permission prompts off, and the setting allows that on the host\n",
-            plain::line(role)
-        ));
-    }
-    for note in &started.notes {
-        stderr.push_str(&format!("note: {}\n", plain::line(note)));
-    }
-    // A child goes on in the background, as a child: the daemon started it, and this terminal has nothing to run.
-    let Some(order) = started.order else {
-        return Ok(Outcome {
-            code: 0,
-            stdout: format!(
-                "{worker} goes on in the background, as a child. Write to it with \"ctxloom worker send {worker}\".\n",
-                worker = plain::line(&started.worker)
-            ),
-            stderr,
-        });
-    };
-    // What the person is told at the start is said at the start, not when the agent has ended.
-    if !stderr.is_empty() && ctx.runner.say(&stderr) {
-        stderr.clear();
-    }
-    let code = ctx.runner.run(order)?;
-    Ok(Outcome {
-        code: u8::try_from(code).unwrap_or(REFUSED),
-        stdout: String::new(),
-        stderr,
-    })
-}
-
 // --- worker ------------------------------------------------------------------------------------------------------------------------
 
 /// `ctxloom worker ...`
@@ -907,31 +797,16 @@ pub async fn worker(ctx: &Context<'_>, command: WorkerCommand) -> Outcome {
 async fn worker_inner(ctx: &Context<'_>, command: WorkerCommand) -> Result<Outcome, CliError> {
     match command {
         WorkerCommand::List => {
-            let mut rows = ctx
-                .desk
-                .list_workers(wire::ListWorkersRequest {})
-                .await?
-                .workers;
-            let mut new = new_lines(ctx).await?;
-            new.sort_by(|a, b| a.name.cmp(&b.name));
-            rows.extend(new.iter().map(row_of_line));
+            let mut lines = new_lines(ctx).await?;
+            lines.sort_by(|a, b| a.name.cmp(&b.name));
+            let rows: Vec<wire::WorkerRow> = lines.iter().map(row_of_line).collect();
             Ok(Outcome::done(render::worker_list(
                 &rows, ctx.now, ctx.zone, ctx.json,
             )))
         }
         WorkerCommand::Show { name } => {
             let worker = worker_named(ctx, &name).await?;
-            if is_new(ctx, &worker).await? {
-                let shown = show_new(ctx, &worker).await?;
-                return Ok(Outcome::done(render::worker_show(
-                    &shown, ctx.now, ctx.zone, ctx.json,
-                )));
-            }
-            let answer = ctx
-                .desk
-                .show_worker(wire::ShowWorkerRequest { worker })
-                .await?;
-            let shown = unwrap_answer!(ctx.zone, answer, show_worker_answer, Shown)?;
+            let shown = show_new(ctx, &worker).await?;
             Ok(Outcome::done(render::worker_show(
                 &shown, ctx.now, ctx.zone, ctx.json,
             )))
@@ -950,31 +825,19 @@ async fn worker_inner(ctx: &Context<'_>, command: WorkerCommand) -> Result<Outco
             with_children,
         } => {
             let worker = worker_named(ctx, &name).await?;
-            if is_new(ctx, &worker).await? {
-                let answer = ctx
-                    .sessions
-                    .door_close(workers::CloseRequest {
-                        call_id: (ctx.new_id)(),
-                        worker: worker.clone(),
-                        with_children,
-                    })
-                    .await?;
-                door_done(ctx, answer)?;
-                let closed = wire::close_worker_answer::Closed {
-                    worker,
-                    ..Default::default()
-                };
-                return Ok(Outcome::done(closed_text(&closed, ctx.json)));
-            }
             let answer = ctx
-                .desk
-                .close_worker(wire::CloseWorkerRequest {
+                .sessions
+                .door_close(workers::CloseRequest {
                     call_id: (ctx.new_id)(),
-                    worker,
+                    worker: worker.clone(),
                     with_children,
                 })
                 .await?;
-            let closed = unwrap_answer!(ctx.zone, answer, close_worker_answer, Closed)?;
+            door_done(ctx, answer)?;
+            let closed = wire::Closed {
+                worker,
+                ..Default::default()
+            };
             Ok(Outcome::done(closed_text(&closed, ctx.json)))
         }
         WorkerCommand::Transcript {
@@ -1031,105 +894,46 @@ async fn send(
         }
     };
     let worker = worker_named(ctx, name).await?;
-    if is_new(ctx, &worker).await? {
-        let id = id.unwrap_or_else(|| (ctx.new_id)());
-        let answer = ctx
-            .sessions
-            .door_send(workers::SendRequest {
-                call_id: id.clone(),
-                worker: worker.clone(),
-                text,
-                way: match way {
-                    Way::Unspecified | Way::Wake => "wake",
-                    Way::Steer => "steer",
-                    Way::Urgent => "urgent",
-                    Way::Interrupt => "interrupt",
-                }
-                .to_owned(),
-            })
-            .await?;
-        door_done(ctx, answer)?;
-        if ctx.json {
-            return Ok(Outcome::done(render::pretty(&serde_json::json!({
-                "worker": worker, "message": id, "resumed": false,
-            }))));
-        }
-        return Ok(Outcome::done(format!(
-            "sent {} to {}\n",
-            plain::line(&id),
-            plain::line(&worker)
-        )));
-    }
+    let id = id.unwrap_or_else(|| (ctx.new_id)());
     let answer = ctx
-        .desk
-        .send_to_worker(wire::SendRequest {
-            call_id: id.unwrap_or_else(|| (ctx.new_id)()),
+        .sessions
+        .door_send(workers::SendRequest {
+            call_id: id.clone(),
             worker: worker.clone(),
-            way: way as i32,
             text,
+            way: match way {
+                Way::Unspecified | Way::Wake => "wake",
+                Way::Steer => "steer",
+                Way::Urgent => "urgent",
+                Way::Interrupt => "interrupt",
+            }
+            .to_owned(),
         })
         .await?;
-    let sent = unwrap_answer!(ctx.zone, answer, send_answer, Sent)?;
+    door_done(ctx, answer)?;
     if ctx.json {
         return Ok(Outcome::done(render::pretty(&serde_json::json!({
-            "worker": worker, "message": sent.message_id, "resumed": sent.resumed,
+            "worker": worker, "message": id, "resumed": false,
         }))));
     }
-    let resumed = if sent.resumed {
-        "; it was stopped, and starts again"
-    } else {
-        ""
-    };
     Ok(Outcome::done(format!(
-        "sent {} to {}{resumed}\n",
-        plain::line(&sent.message_id),
+        "sent {} to {}\n",
+        plain::line(&id),
         plain::line(&worker)
     )))
 }
 
 async fn stop(ctx: &Context<'_>, name: &str) -> Result<Outcome, CliError> {
     let worker = worker_named(ctx, name).await?;
-    if is_new(ctx, &worker).await? {
-        let answer = ctx
-            .sessions
-            .door_stop(workers::NamedRequest {
-                call_id: (ctx.new_id)(),
-                worker: worker.clone(),
-            })
-            .await?;
-        let done = door_done(ctx, answer)?;
-        if !done.had_run {
-            if ctx.json {
-                return Ok(Outcome::done(render::pretty(
-                    &serde_json::json!({"worker": worker, "stopped": false, "run": "none"}),
-                )));
-            }
-            return Ok(Outcome::done(format!(
-                "{} has no run of it to stop\n",
-                plain::line(&worker)
-            )));
-        }
-        if !done.over {
-            return Err(CliError::StopNotOver { worker });
-        }
-        if ctx.json {
-            return Ok(Outcome::done(render::pretty(
-                &serde_json::json!({"worker": worker, "stopped": true}),
-            )));
-        }
-        return Ok(Outcome::done(format!("stopped {}\n", plain::line(&worker))));
-    }
     let answer = ctx
-        .desk
-        .stop_worker(wire::StopWorkerRequest {
+        .sessions
+        .door_stop(workers::NamedRequest {
             call_id: (ctx.new_id)(),
             worker: worker.clone(),
         })
         .await?;
-    let asked = unwrap_answer!(ctx.zone, answer, stop_worker_answer, Asked)?;
-    // What was wanted is already so: the worker said it had no run to stop. What the list shows is a projection that may be behind,
-    // and is not what decides; this only says what the worker answered.
-    if !asked.had_run {
+    let done = door_done(ctx, answer)?;
+    if !done.had_run {
         if ctx.json {
             return Ok(Outcome::done(render::pretty(
                 &serde_json::json!({"worker": worker, "stopped": false, "run": "none"}),
@@ -1140,14 +944,7 @@ async fn stop(ctx: &Context<'_>, name: &str) -> Result<Outcome, CliError> {
             plain::line(&worker)
         )));
     }
-    let waited = ctx
-        .desk
-        .wait_stopped(wire::WaitStoppedRequest {
-            worker: worker.clone(),
-        })
-        .await?;
-    let waited = unwrap_answer!(ctx.zone, waited, wait_stopped_answer, Waited)?;
-    if !waited.over {
+    if !done.over {
         return Err(CliError::StopNotOver { worker });
     }
     if ctx.json {
@@ -1160,63 +957,32 @@ async fn stop(ctx: &Context<'_>, name: &str) -> Result<Outcome, CliError> {
 
 async fn clear(ctx: &Context<'_>, name: &str) -> Result<Outcome, CliError> {
     let worker = worker_named(ctx, name).await?;
-    if is_new(ctx, &worker).await? {
-        let answer = ctx
-            .sessions
-            .door_clear(workers::NamedRequest {
-                call_id: (ctx.new_id)(),
-                worker: worker.clone(),
-            })
-            .await?;
-        let done = door_done(ctx, answer)?;
-        if ctx.json {
-            return Ok(Outcome::done(render::pretty(&serde_json::json!({
-                "worker": worker, "cleared": true,
-                "run": if done.had_run { "ends with its turn" } else { "none" },
-            }))));
-        }
-        let then = if done.had_run {
-            "its run ends when its turn has, and its next conversation begins empty"
-        } else {
-            "it has no run, and its next conversation begins empty"
-        };
-        return Ok(Outcome::done(format!(
-            "clearing {}: {then}\n",
-            plain::line(&worker)
-        )));
-    }
     let answer = ctx
-        .desk
-        .clear_worker(wire::ClearWorkerRequest {
+        .sessions
+        .door_clear(workers::NamedRequest {
             call_id: (ctx.new_id)(),
             worker: worker.clone(),
         })
         .await?;
-    let asked = unwrap_answer!(ctx.zone, answer, clear_worker_answer, Asked)?;
+    let done = door_done(ctx, answer)?;
     if ctx.json {
-        let mut said = serde_json::json!({"worker": worker, "cleared": true, "run": if asked.had_run { "ends with its turn" } else { "none" }});
-        if asked.waits {
-            said["confirmed"] = serde_json::json!(false);
-        }
-        return Ok(Outcome::done(render::pretty(&said)));
+        return Ok(Outcome::done(render::pretty(&serde_json::json!({
+            "worker": worker, "cleared": true,
+            "run": if done.had_run { "ends with its turn" } else { "none" },
+        }))));
     }
-    let then = if asked.had_run {
+    let then = if done.had_run {
         "its run ends when its turn has, and its next conversation begins empty"
     } else {
         "it has no run, and its next conversation begins empty"
     };
-    let not_yet = if asked.waits {
-        "; the clear is recorded and will be carried out, but its run has not confirmed it yet"
-    } else {
-        ""
-    };
     Ok(Outcome::done(format!(
-        "clearing {}: {then}{not_yet}\n",
+        "clearing {}: {then}\n",
         plain::line(&worker)
     )))
 }
 
-fn closed_text(closed: &wire::close_worker_answer::Closed, json: bool) -> String {
+fn closed_text(closed: &wire::Closed, json: bool) -> String {
     if json {
         return render::pretty(&serde_json::json!({
             "worker": closed.worker,
@@ -1250,7 +1016,7 @@ fn closed_text(closed: &wire::close_worker_answer::Closed, json: bool) -> String
     out
 }
 
-fn not_removed_json(n: &wire::close_worker_answer::NotRemoved) -> serde_json::Value {
+fn not_removed_json(n: &wire::NotRemoved) -> serde_json::Value {
     serde_json::json!({"folder": n.folder, "why": n.why})
 }
 
@@ -1259,7 +1025,7 @@ fn closed_line(
     worker: &str,
     kept_worktree: &str,
     kept_ignored: &[String],
-    not_removed: Option<&wire::close_worker_answer::NotRemoved>,
+    not_removed: Option<&wire::NotRemoved>,
 ) -> String {
     let mut out = format!("closed {}\n", plain::line(worker));
     if let Some(n) = not_removed {

@@ -32,11 +32,10 @@ pub use lock::{Held, RunnerLock, Taken};
 pub use mode::{Mode, ModeReader};
 pub use model::{Model, ModelFailure};
 pub use person::{
-    Cleared, Closed, ClosedChild, DaemonStopped, End, Entry, EntryDetail, EntryDone, EntryKind,
-    LibraryChange, LibraryChangeRecorded, LibraryFile, LibraryObserved, NotRemoved, OpenWorker,
-    PersonFailure, PersonKeeper, Refusal, Reply, ResumeWorker, Retitled, RunLine, SendTo, Sent,
-    Setting, SettingValue, Started, State, StateKind, Stopped, TerminalOrder, Transcript, Turn,
-    TurnHow, TurnMessage, WatchCursor, WatchItem, Watched, WorkerDetail, WorkerRow, GUARD_LOST,
+    DaemonStopped, Entry, EntryDetail, EntryDone, EntryKind, LibraryChange, LibraryChangeRecorded,
+    LibraryFile, LibraryObserved, PersonFailure, PersonKeeper, Refusal, Reply, Retitled, Setting,
+    SettingValue, Transcript, Turn, TurnHow, TurnMessage, WatchCursor, WatchItem, Watched,
+    GUARD_LOST,
 };
 pub use record::{RecordError, RunRecord, Seen, TurnEnd};
 pub use records::{NoRecords, ReadFailure, Record, RunRecords, Runner};

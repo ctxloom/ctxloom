@@ -1,7 +1,7 @@
 [package]
 name = "runner-wire"
 version = "0.1.0"
-description = "What a runner asks its daemon and what the daemon answers, over NATS: requests, answers, typed refusals, the protocol version, the daemon's notice; two traits, one for each side."
+description = "What a runner asks its daemon and what the daemon answers, over the runner's door: requests, answers, typed refusals, the protocol version, the daemon's notice; two traits, one for each side."
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

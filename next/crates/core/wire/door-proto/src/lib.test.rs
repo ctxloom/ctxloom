@@ -86,25 +86,16 @@ fn the_person_service_offers_these_calls() {
         methods,
         vec![
             "AnswerEntry",
-            "ClearWorker",
-            "CloseWorker",
             "DismissEntry",
             "ListInbox",
-            "ListWorkers",
             "ObserveLibrary",
-            "OpenWorker",
             "RecordLibraryChange",
             "ResendEntry",
-            "ResumeWorker",
             "RetitleWorker",
-            "SendToWorker",
             "ShowEntry",
             "ShowSettings",
-            "ShowWorker",
             "StopDaemon",
-            "StopWorker",
             "Transcript",
-            "WaitStopped",
             "WatchWorker"
         ]
     );
@@ -133,11 +124,7 @@ fn a_call_that_changes_something_carries_a_call_id_and_a_question_does_not() {
     let fields = person_calls_offered().request_fields;
     let has = |message: &str| fields.iter().any(|f| *f == format!("{message}.call_id"));
     for changes in [
-        "OpenWorkerRequest",
-        "ResumeWorkerRequest",
-        "SendRequest",
-        "StopWorkerRequest",
-        "CloseWorkerRequest",
+        "RetitleWorkerRequest",
         "AnswerEntryRequest",
         "ResendEntryRequest",
         "DismissEntryRequest",
@@ -146,10 +133,7 @@ fn a_call_that_changes_something_carries_a_call_id_and_a_question_does_not() {
         assert!(has(changes), "{changes} has no call_id");
     }
     for asks in [
-        "ListWorkersRequest",
-        "ShowWorkerRequest",
         "TranscriptRequest",
-        "WaitStoppedRequest",
         "ListInboxRequest",
         "ShowEntryRequest",
         "ShowSettingsRequest",

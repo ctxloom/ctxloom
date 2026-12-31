@@ -147,12 +147,6 @@ pub struct Standing<'a> {
 
 /// What a role is given at the start of a run, companions included.
 pub(crate) struct RunGives {
-    /// The guidance without the companions' blocks: what the guidance with them ends with (held by a test of the library).
-    #[allow(
-        dead_code,
-        reason = "only the library's test reads it since the old runner's splice went; a trim of step 4 may take it out with its test"
-    )]
-    pub plain: String,
     /// The guidance with them.
     pub guidance: String,
     /// The names of its blocks, in order.
@@ -682,10 +676,6 @@ impl Libraries {
             return Ok(None);
         };
         let flags = flags_for(trusted, true);
-        let Some(without) = library.materials(&flags, role).result.ok() else {
-            return Ok(None);
-        };
-        let plain = crate::gives::gives(&without, &BTreeMap::new(), leave_out);
         let Some(with) = self.materials_of(&library, &flags, role, asked) else {
             return Ok(None);
         };
@@ -725,7 +715,6 @@ impl Libraries {
         Ok(Some(RunGives {
             whole,
             denied,
-            plain: joined(&plain.blocks),
             guidance: joined(&gives.blocks),
             fragments: gives.blocks.iter().map(|b| b.name.clone()).collect(),
             items,

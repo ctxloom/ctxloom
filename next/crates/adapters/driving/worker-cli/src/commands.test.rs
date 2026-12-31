@@ -9,7 +9,7 @@ use door_proto::person::v1 as wire;
 use door_proto::sessiondoor::v1 as sessions;
 use door_proto::workerdoor::v1 as workers;
 
-use crate::script::{refused, row, stamp, Script};
+use crate::script::{refused, stamp, Script};
 
 use super::*;
 
@@ -38,7 +38,6 @@ impl Stdin for Terminal {
 
 #[derive(Default)]
 struct Seam {
-    orders: Mutex<Vec<wire::TerminalOrder>>,
     /// The runs of workers of hers that were run at the terminal, by the runner.
     own: Mutex<Vec<OwnOrder>>,
     /// The sessions of one-off requests that were run, by the runner.
@@ -55,11 +54,6 @@ impl Runner for Seam {
             code: u8::try_from(self.code).unwrap_or(1),
             said: String::new(),
         })
-    }
-
-    fn run(&self, order: wire::TerminalOrder) -> Result<i32, CliError> {
-        self.orders.lock().unwrap().push(order);
-        Ok(self.code)
     }
 
     fn run_one_off(
@@ -276,23 +270,19 @@ async fn a_first_word_that_is_no_role_lists_the_roles_and_says_it_is_not_the_pro
     ] {
         assert!(out.stderr.contains(word), "{word} is not in {}", out.stderr);
     }
-    assert!(r.runner.orders.lock().unwrap().is_empty());
+    assert!(r.runner.own.lock().unwrap().is_empty());
 }
 
 #[tokio::test]
-async fn resume_of_a_worker_in_use_names_the_worker_the_time_and_the_orchestrator() {
+async fn resume_of_a_worker_in_use_names_the_worker_the_time_and_the_place() {
     let r = Run::new();
-    *r.desk.workers.lock().unwrap() = vec![row(
-        "brisk-copper-moth",
-        "developer",
-        wire::StateKind::StateWorking,
-    )];
-    *r.desk.resume.lock().unwrap() =
-        Some(wire::resume_worker_answer::Answer::Refused(wire::Refused {
+    *r.desk.lines.lock().unwrap() = vec![own_line("brisk-copper-moth", "developer", "working")];
+    *r.desk.own_resume.lock().unwrap() =
+        Some(workers::worker_answer::Answer::Refused(workers::Refused {
+            code: "worker-in-use".into(),
             worker: "brisk-copper-moth".into(),
-            orchestrator: "amber-quiet-heron".into(),
-            since: stamp(17 * 3600 + 120),
-            ..refused(wire::Reason::WorkerInUse)
+            since: 17 * 3600 + 120,
+            ..workers::Refused::default()
         }));
     let out = worker(
         &r.context(),
@@ -304,7 +294,7 @@ async fn resume_of_a_worker_in_use_names_the_worker_the_time_and_the_orchestrato
     assert_eq!(out.code, REFUSED);
     assert_eq!(
         out.stderr,
-        "brisk-copper-moth is in use since 17:02, as a child of amber-quiet-heron. Write to it with \"ctxloom worker send\", or stop it first with \"ctxloom worker stop brisk-copper-moth\". (worker-cli-worker-in-use-by-orchestrator)\n"
+        "brisk-copper-moth is in use since 17:02, in a terminal on this machine. Write to it with \"ctxloom worker send\", or stop it with \"ctxloom worker stop brisk-copper-moth\". (worker-cli-worker-in-use)\n"
     );
 }
 
@@ -404,18 +394,10 @@ async fn resume_needs_a_terminal_too() {
 // --- naming -----------------------------------------------------------------------------------------------------------------
 
 fn two_workers(r: &Run) {
-    *r.desk.workers.lock().unwrap() = vec![
-        row(
-            "brisk-copper-moth",
-            "developer",
-            wire::StateKind::StateWorking,
-        ),
-        row("bold-otter", "planner", wire::StateKind::StateIdle),
-        row(
-            "calm-silver-newt",
-            "reviewer",
-            wire::StateKind::StateStopped,
-        ),
+    *r.desk.lines.lock().unwrap() = vec![
+        own_line("brisk-copper-moth", "developer", "working"),
+        own_line("bold-otter", "planner", "idle"),
+        own_line("calm-silver-newt", "reviewer", "stopped"),
     ];
 }
 
@@ -433,7 +415,7 @@ async fn a_names_beginning_is_enough_where_it_is_unique() {
     .await;
     assert_eq!(
         r.desk.logged(),
-        vec!["list_workers", "close id=id-1 worker=calm-silver-newt"]
+        vec!["door_close id=id-1 worker=calm-silver-newt"]
     );
 }
 
@@ -452,7 +434,7 @@ async fn a_beginning_that_is_not_unique_names_the_matches_and_changes_nothing() 
     assert_eq!(out.code, REFUSED);
     assert_eq!(code_of(&out), "worker-cli-ambiguous-worker");
     assert!(out.stderr.contains("bold-otter, brisk-copper-moth"));
-    assert_eq!(r.desk.logged(), vec!["list_workers"]);
+    assert_eq!(r.desk.logged(), Vec::<String>::new());
 }
 
 #[tokio::test]
@@ -460,10 +442,7 @@ async fn a_name_that_begins_no_worker_goes_to_the_daemon_as_written() {
     let r = Run::new();
     two_workers(&r);
     let out = worker(&r.context(), WorkerCommand::Show { name: "zed".into() }).await;
-    assert_eq!(
-        r.desk.logged(),
-        vec!["list_workers", "show_worker worker=zed"]
-    );
+    assert_eq!(r.desk.logged(), vec!["door_show worker=zed"]);
     assert_eq!(code_of(&out), "worker-cli-no-such-worker");
     assert!(out.stderr.contains("zed"));
 }
@@ -471,32 +450,13 @@ async fn a_name_that_begins_no_worker_goes_to_the_daemon_as_written() {
 // --- list and show ------------------------------------------------------------------------------------------------------------
 
 fn listed(r: &Run) {
-    let mut working = row(
-        "amber-quiet-heron",
-        "planner",
-        wire::StateKind::StateWorking,
-    );
-    working.state.as_mut().unwrap().since = stamp(18 * 3600 - 240);
+    let mut working = own_line("amber-quiet-heron", "planner", "working");
+    working.since = 18 * 3600 - 240;
     working.title = "lid conversion".into();
-    let mut again = row(
-        "calm-silver-newt",
-        "reviewer",
-        wire::StateKind::StateStartsAgain,
-    );
-    again.state = Some(wire::State {
-        kind: wire::StateKind::StateStartsAgain as i32,
-        at: stamp(18 * 3600 + 42 * 60),
-        tries: 3,
-        ..wire::State::default()
-    });
-    again.orchestrator = "amber-quiet-heron".into();
-    let mut limit = row(
-        "brisk-copper-moth",
-        "developer",
-        wire::StateKind::StateUsageLimit,
-    );
-    limit.state.as_mut().unwrap().until = stamp(18 * 3600 + 42 * 60);
-    *r.desk.workers.lock().unwrap() = vec![working, again, limit];
+    let mut given_up = own_line("calm-silver-newt", "reviewer", "given-up");
+    given_up.spawner = "amber-quiet-heron".into();
+    let idle = own_line("brisk-copper-moth", "developer", "idle");
+    *r.desk.lines.lock().unwrap() = vec![working, given_up, idle];
 }
 
 #[tokio::test]
@@ -516,9 +476,9 @@ async fn the_list_has_the_columns_of_the_proposal() {
         ["amber-quiet-heron", "planner", "working,", "4", "min", "-"]
     );
     assert!(lines[1].ends_with("lid conversion"));
-    assert!(lines[2].contains("starts again at 18:42 (3)"));
-    assert!(lines[2].contains("amber-quiet-heron"));
-    assert!(lines[3].contains("usage limit until 18:42"));
+    assert!(lines[2].contains("idle"));
+    assert!(lines[3].contains("given up"));
+    assert!(lines[3].contains("amber-quiet-heron"));
 }
 
 #[tokio::test]
@@ -535,9 +495,9 @@ async fn the_json_of_the_list_has_one_object_for_each_worker_with_the_names_of_t
     assert_eq!(rows[0]["state_kind"], "working");
     assert_eq!(rows[0]["title"], "lid conversion");
     assert_eq!(rows[0]["orchestrator"], serde_json::Value::Null);
-    assert_eq!(rows[1]["orchestrator"], "amber-quiet-heron");
-    assert_eq!(rows[1]["state"], "starts again at 18:42 (3)");
-    assert_eq!(rows[2]["state"], "usage limit until 18:42");
+    assert_eq!(rows[1]["state"], "idle");
+    assert_eq!(rows[2]["orchestrator"], "amber-quiet-heron");
+    assert_eq!(rows[2]["state"], "given up");
 }
 
 /// One form of time in all JSON: a text in RFC 3339, UTC, with a `Z`, whatever the field; no field holds seconds, and nothing is called
@@ -560,8 +520,7 @@ async fn every_time_in_the_json_of_the_list_and_of_show_is_one_form() {
             }
         }
     }
-    assert_eq!(value[1]["at"], "1970-01-01T18:42:00Z");
-    assert_eq!(value[2]["until"], "1970-01-01T18:42:00Z");
+    assert_eq!(value[0]["since"], "1970-01-01T17:56:00Z");
     *r.desk.shown.lock().unwrap() = Some(shown());
     let out = worker(
         &r.context(),
@@ -587,46 +546,23 @@ async fn an_empty_list_is_done_and_says_so() {
     assert_eq!((out.code, out.stdout.as_str()), (0, "no workers\n"));
 }
 
-fn shown() -> wire::show_worker_answer::Shown {
-    let end = |kind: wire::EndKind, code: i32, signal: i32, who: &str| {
-        Some(wire::End {
-            kind: kind as i32,
-            code,
-            signal,
-            who: who.into(),
-            detail: String::new(),
-        })
+fn shown() -> workers::Shown {
+    let run = |number: u32, since: i64, until: i64, how: &str, signal: i32| workers::RunLine {
+        number,
+        since,
+        until,
+        how: how.into(),
+        code: 0,
+        signal,
     };
-    wire::show_worker_answer::Shown {
-        row: Some(row(
-            "brisk-copper-moth",
-            "developer",
-            wire::StateKind::StateWorking,
-        )),
+    workers::Shown {
+        line: Some(own_line("brisk-copper-moth", "developer", "working")),
         folder: "/trees/brisk".into(),
-        branch: "brisk-copper-moth".into(),
-        program: "claude".into(),
-        model: "opus".into(),
         children: vec![],
         runs: vec![
-            wire::RunLine {
-                number: 3,
-                since: stamp(18 * 3600 + 20 * 60),
-                until: None,
-                end: end(wire::EndKind::EndRunning, 0, 0, ""),
-            },
-            wire::RunLine {
-                number: 2,
-                since: stamp(17 * 3600 + 120),
-                until: stamp(18 * 3600 + 19 * 60),
-                end: end(wire::EndKind::EndCrashedSignal, 0, 9, ""),
-            },
-            wire::RunLine {
-                number: 1,
-                since: stamp(16 * 3600 + 40 * 60),
-                until: stamp(17 * 3600 + 120),
-                end: end(wire::EndKind::EndStoppedBy, 0, 0, ""),
-            },
+            run(1, 16 * 3600 + 40 * 60, 17 * 3600 + 120, "stopped", 0),
+            run(2, 17 * 3600 + 120, 18 * 3600 + 19 * 60, "killed", 9),
+            run(3, 18 * 3600 + 20 * 60, 0, "working", 0),
         ],
     }
 }
@@ -673,9 +609,6 @@ async fn the_json_of_show_has_the_runs_with_their_numbers_times_and_ends() {
     let value: serde_json::Value = serde_json::from_str(&out.stdout).unwrap();
     assert_eq!(value["name"], "brisk-copper-moth");
     assert_eq!(value["folder"], "/trees/brisk");
-    assert_eq!(value["branch"], "brisk-copper-moth");
-    assert_eq!(value["program"], "claude");
-    assert_eq!(value["model"], "opus");
     let runs = value["runs"].as_array().unwrap();
     assert_eq!(runs[0]["number"], 3);
     assert_eq!(runs[0]["until"], serde_json::Value::Null);
@@ -704,19 +637,9 @@ async fn send_gives_the_way_and_the_text_and_a_call_id_made_once() {
     assert_eq!(out.code, 0);
     assert_eq!(
         r.desk.logged(),
-        vec![
-            "list_workers",
-            &format!(
-                "send id=id-1 worker=brisk-copper-moth way={} text=check the tests",
-                wire_way(door_proto::agent::v1::Way::Steer)
-            )
-        ]
+        vec!["door_send id=id-1 worker=brisk-copper-moth way=steer text=check the tests"]
     );
     assert_eq!(out.stdout, "sent id-1 to brisk-copper-moth\n");
-}
-
-fn wire_way(way: door_proto::agent::v1::Way) -> i32 {
-    way as i32
 }
 
 #[tokio::test]
@@ -732,7 +655,7 @@ async fn the_id_of_the_person_is_the_id_of_the_call_so_a_repeat_sends_once() {
         },
     )
     .await;
-    assert!(r.desk.logged()[1].starts_with("send id=m1 "));
+    assert!(r.desk.logged()[0].starts_with("door_send id=m1 "));
     assert_eq!(out.stdout, "sent m1 to x-y\n");
 }
 
@@ -753,7 +676,7 @@ async fn the_text_of_a_send_may_come_on_standard_input() {
         },
     )
     .await;
-    assert!(r.desk.logged()[1].ends_with("text=a long task\nover two lines"));
+    assert!(r.desk.logged()[0].ends_with("text=a long task\nover two lines"));
 }
 
 #[tokio::test]
@@ -775,38 +698,21 @@ async fn a_send_with_no_text_and_no_input_is_written_wrongly() {
     assert_eq!(r.desk.logged(), Vec::<String>::new());
 }
 
-#[tokio::test]
-async fn a_message_that_brings_a_stopped_worker_back_says_so() {
-    let r = Run::new();
-    *r.desk.sent.lock().unwrap() = Some(wire::send_answer::Answer::Sent(wire::send_answer::Sent {
-        message_id: "m9".into(),
-        resumed: true,
-    }));
-    let out = worker(
-        &r.context(),
-        WorkerCommand::Send {
-            name: "x-y".into(),
-            way: WayArg::Wake,
-            text: Some("up".into()),
-            id: None,
-        },
-    )
-    .await;
-    assert!(out.stdout.contains("starts again"));
+/// The answer of the worker's door to a stop or a clear: whether the worker had a run, and whether the run is over.
+fn done_with(had_run: bool, over: bool) -> Option<workers::worker_answer::Answer> {
+    Some(workers::worker_answer::Answer::Done(workers::Done {
+        worker: "x-y".into(),
+        had_run,
+        over,
+        ..workers::Done::default()
+    }))
 }
 
 #[tokio::test]
-async fn stop_asks_then_waits_and_says_when_it_is_over() {
+async fn stop_asks_and_says_when_it_is_over() {
     let r = Run::new();
     let out = worker(&r.context(), WorkerCommand::Stop { name: "x-y".into() }).await;
-    assert_eq!(
-        r.desk.logged(),
-        vec![
-            "list_workers",
-            "stop id=id-1 worker=x-y",
-            "wait_stopped worker=x-y"
-        ]
-    );
+    assert_eq!(r.desk.logged(), vec!["door_stop id=id-1 worker=x-y"]);
     assert_eq!((out.code, out.stdout.as_str()), (0, "stopped x-y\n"));
 }
 
@@ -817,19 +723,12 @@ async fn a_stop_is_asked_though_the_list_still_says_stopped_and_the_workers_answ
 {
     let r = Run::new();
     r.desk
-        .workers
+        .lines
         .lock()
         .unwrap()
-        .push(row("x-y", "developer", wire::StateKind::StateStopped));
+        .push(own_line("x-y", "developer", "stopped"));
     let out = worker(&r.context(), WorkerCommand::Stop { name: "x-y".into() }).await;
-    assert_eq!(
-        r.desk.logged(),
-        vec![
-            "list_workers",
-            "stop id=id-1 worker=x-y",
-            "wait_stopped worker=x-y"
-        ]
-    );
+    assert_eq!(r.desk.logged(), vec!["door_stop id=id-1 worker=x-y"]);
     assert_eq!((out.code, out.stdout.as_str()), (0, "stopped x-y\n"));
 }
 
@@ -837,10 +736,7 @@ async fn a_stop_is_asked_though_the_list_still_says_stopped_and_the_workers_answ
 async fn clear_asks_and_does_not_wait_for_the_turn_that_runs() {
     let r = Run::new();
     let out = worker(&r.context(), WorkerCommand::Clear { name: "x-y".into() }).await;
-    assert_eq!(
-        r.desk.logged(),
-        vec!["list_workers", "clear id=id-1 worker=x-y"]
-    );
+    assert_eq!(r.desk.logged(), vec!["door_clear id=id-1 worker=x-y"]);
     assert_eq!(
         (out.code, out.stdout.as_str()),
         (
@@ -849,26 +745,23 @@ async fn clear_asks_and_does_not_wait_for_the_turn_that_runs() {
         )
     );
     let none = Run::new();
-    *none.desk.no_run.lock().unwrap() = true;
+    *none.desk.done.lock().unwrap() = done_with(false, false);
     let out = worker(&none.context(), WorkerCommand::Clear { name: "x-y".into() }).await;
     assert!(out.stdout.contains("it has no run"), "{}", out.stdout);
 }
 
 #[tokio::test]
-async fn a_stop_of_a_worker_that_had_no_run_says_so_and_waits_for_nothing() {
+async fn a_stop_of_a_worker_that_had_no_run_says_so() {
     let r = Run::new();
-    *r.desk.no_run.lock().unwrap() = true;
+    *r.desk.done.lock().unwrap() = done_with(false, false);
     let out = worker(&r.context(), WorkerCommand::Stop { name: "x-y".into() }).await;
-    assert_eq!(
-        r.desk.logged(),
-        vec!["list_workers", "stop id=id-1 worker=x-y"]
-    );
+    assert_eq!(r.desk.logged(), vec!["door_stop id=id-1 worker=x-y"]);
     assert_eq!(
         (out.code, out.stdout.as_str()),
         (0, "x-y has no run of it to stop\n")
     );
     let json = Run::new();
-    *json.desk.no_run.lock().unwrap() = true;
+    *json.desk.done.lock().unwrap() = done_with(false, false);
     let ctx = Context {
         json: true,
         ..json.context()
@@ -884,24 +777,15 @@ async fn a_stop_of_a_worker_that_had_no_run_says_so_and_waits_for_nothing() {
 #[tokio::test]
 async fn a_stop_that_is_not_over_in_time_is_a_failure_and_says_it_is_stopping_still() {
     let r = Run::new();
-    *r.desk.not_over.lock().unwrap() = true;
+    *r.desk.done.lock().unwrap() = done_with(true, false);
     let out = worker(&r.context(), WorkerCommand::Stop { name: "x-y".into() }).await;
     assert_eq!(out.code, REFUSED);
     assert_eq!(code_of(&out), "worker-cli-stop-not-over");
 }
 
 #[tokio::test]
-async fn close_names_a_worktree_that_is_kept() {
+async fn close_asks_the_door_and_says_the_worker_is_closed() {
     let r = Run::new();
-    *r.desk.closed.lock().unwrap() = Some(wire::close_worker_answer::Answer::Closed(
-        wire::close_worker_answer::Closed {
-            worker: "x-y".into(),
-            kept_worktree: "/trees/x-y".into(),
-            kept_ignored: Vec::new(),
-            not_removed: None,
-            children: Vec::new(),
-        },
-    ));
     let out = worker(
         &r.context(),
         WorkerCommand::Close {
@@ -910,36 +794,14 @@ async fn close_names_a_worktree_that_is_kept() {
         },
     )
     .await;
-    assert!(out.stdout.starts_with("closed x-y\n"));
-    assert!(out.stdout.contains("/trees/x-y is kept"));
+    assert_eq!(r.desk.logged(), vec!["door_close id=id-1 worker=x-y"]);
+    assert!(out.stdout.starts_with("closed x-y\n"), "{}", out.stdout);
 }
 
 #[tokio::test]
-async fn close_with_children_asks_for_it_and_names_each_closed_worker_deepest_first() {
+async fn close_with_children_asks_for_it() {
     let r = Run::new();
-    *r.desk.closed.lock().unwrap() = Some(wire::close_worker_answer::Answer::Closed(
-        wire::close_worker_answer::Closed {
-            worker: "x-y".into(),
-            kept_worktree: String::new(),
-            kept_ignored: Vec::new(),
-            not_removed: None,
-            children: vec![
-                wire::close_worker_answer::ClosedChild {
-                    worker: "leaf-one".into(),
-                    kept_worktree: "/trees/leaf-one".into(),
-                    kept_ignored: vec!["deploy.key".into(), "secrets/one.key".into()],
-                    not_removed: None,
-                },
-                wire::close_worker_answer::ClosedChild {
-                    worker: "mid-two".into(),
-                    kept_worktree: String::new(),
-                    kept_ignored: Vec::new(),
-                    not_removed: None,
-                },
-            ],
-        },
-    ));
-    let out = worker(
+    worker(
         &r.context(),
         WorkerCommand::Close {
             name: "x-y".into(),
@@ -949,9 +811,45 @@ async fn close_with_children_asks_for_it_and_names_each_closed_worker_deepest_fi
     .await;
     assert_eq!(
         r.desk.logged().last().unwrap(),
-        "close id=id-1 worker=x-y with-children"
+        "door_close id=id-1 worker=x-y with-children"
     );
-    let said = out.stdout;
+}
+
+#[test]
+fn a_closed_worker_names_a_worktree_that_is_kept() {
+    let said = closed_text(
+        &wire::Closed {
+            worker: "x-y".into(),
+            kept_worktree: "/trees/x-y".into(),
+            ..Default::default()
+        },
+        false,
+    );
+    assert!(said.starts_with("closed x-y\n"));
+    assert!(said.contains("/trees/x-y is kept"));
+}
+
+#[test]
+fn closed_children_are_named_deepest_first_with_what_keeps_a_worktree() {
+    let said = closed_text(
+        &wire::Closed {
+            worker: "x-y".into(),
+            children: vec![
+                wire::ClosedChild {
+                    worker: "leaf-one".into(),
+                    kept_worktree: "/trees/leaf-one".into(),
+                    kept_ignored: vec!["deploy.key".into(), "secrets/one.key".into()],
+                    not_removed: None,
+                },
+                wire::ClosedChild {
+                    worker: "mid-two".into(),
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        },
+        false,
+    );
     let (leaf, mid, top) = (
         said.find("closed leaf-one").unwrap(),
         said.find("closed mid-two").unwrap(),
@@ -967,74 +865,50 @@ async fn close_with_children_asks_for_it_and_names_each_closed_worker_deepest_fi
     );
 }
 
-#[tokio::test]
-async fn a_close_whose_worktree_could_not_be_removed_says_where_it_is_and_why_in_text_and_in_json()
-{
-    let not_removed = || wire::close_worker_answer::NotRemoved {
+#[test]
+fn a_close_whose_worktree_could_not_be_removed_says_where_it_is_and_why_in_text_and_in_json() {
+    let not_removed = || wire::NotRemoved {
         folder: "/trees/x-y".into(),
         why: "no right to remove it".into(),
     };
-    for json in [false, true] {
-        let r = Run::new();
-        *r.desk.closed.lock().unwrap() = Some(wire::close_worker_answer::Answer::Closed(
-            wire::close_worker_answer::Closed {
-                worker: "x-y".into(),
-                kept_worktree: String::new(),
-                kept_ignored: Vec::new(),
-                not_removed: Some(not_removed()),
-                children: vec![wire::close_worker_answer::ClosedChild {
-                    worker: "leaf-one".into(),
-                    kept_worktree: String::new(),
-                    kept_ignored: Vec::new(),
-                    not_removed: Some(not_removed()),
-                }],
-            },
-        ));
-        let mut context = r.context();
-        context.json = json;
-        let out = worker(
-            &context,
-            WorkerCommand::Close {
-                name: "x-y".into(),
-                with_children: true,
-            },
-        )
-        .await;
-        assert_eq!(out.code, 0, "the worker is closed all the same");
-        if json {
-            let said: serde_json::Value = serde_json::from_str(&out.stdout).unwrap();
-            assert_eq!(said["worktree_not_removed"]["why"], "no right to remove it");
-            assert_eq!(
-                said["children"][0]["worktree_not_removed"]["folder"],
-                "/trees/x-y"
-            );
-        } else {
-            assert_eq!(
-                out.stdout
-                    .matches("could not be removed: no right to remove it")
-                    .count(),
-                2,
-                "{}",
-                out.stdout
-            );
-            assert!(
-                out.stdout.contains("remove the folder itself, /trees/x-y"),
-                "{}",
-                out.stdout
-            );
-        }
-    }
+    let closed = wire::Closed {
+        worker: "x-y".into(),
+        not_removed: Some(not_removed()),
+        children: vec![wire::ClosedChild {
+            worker: "leaf-one".into(),
+            not_removed: Some(not_removed()),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let said: serde_json::Value = serde_json::from_str(&closed_text(&closed, true)).unwrap();
+    assert_eq!(said["worktree_not_removed"]["why"], "no right to remove it");
+    assert_eq!(
+        said["children"][0]["worktree_not_removed"]["folder"],
+        "/trees/x-y"
+    );
+    let text = closed_text(&closed, false);
+    assert_eq!(
+        text.matches("could not be removed: no right to remove it")
+            .count(),
+        2,
+        "{text}"
+    );
+    assert!(
+        text.contains("remove the folder itself, /trees/x-y"),
+        "{text}"
+    );
 }
 
 #[tokio::test]
 async fn a_close_that_is_refused_for_open_children_names_them_and_the_flag() {
     let r = Run::new();
-    *r.desk.closed.lock().unwrap() =
-        Some(wire::close_worker_answer::Answer::Refused(wire::Refused {
-            reason: wire::Reason::HasOpenChildren as i32,
+    *r.desk.done.lock().unwrap() =
+        Some(workers::worker_answer::Answer::Refused(workers::Refused {
+            code: "open-children".into(),
             worker: "x-y".into(),
-            children: vec!["brisk-copper-moth".into(), "quiet-silver-fern".into()],
-            ..Default::default()
+            names: vec!["brisk-copper-moth".into(), "quiet-silver-fern".into()],
+            ..workers::Refused::default()
         }));
     let out = worker(
         &r.context(),
@@ -1126,9 +1000,9 @@ async fn control_characters_of_what_an_agent_wrote_never_reach_the_terminal() {
     let evil = "ok\u{1b}]0;owned\u{7}\u{1b}[2J\rgone\u{8}";
     let mut r = Run::new();
     *r.desk.turns.lock().unwrap() = vec![turn(evil, false)];
-    let mut titled = row("amber-quiet-heron", "planner", wire::StateKind::StateIdle);
+    let mut titled = own_line("amber-quiet-heron", "planner", "idle");
     titled.title = evil.into();
-    *r.desk.workers.lock().unwrap() = vec![titled];
+    *r.desk.lines.lock().unwrap() = vec![titled];
     *r.desk.entries.lock().unwrap() = vec![wire::Entry {
         name: "calm-amber-otter".into(),
         kind: wire::EntryKind::EntryPermission as i32,
@@ -1622,21 +1496,13 @@ async fn a_fault_in_the_settings_file_is_said_with_the_file_the_key_and_what_it_
 }
 
 #[tokio::test]
-async fn the_lists_tell_times_in_the_zone_handed_in_and_json_in_utc() {
+async fn show_tells_times_in_the_zone_handed_in_and_json_in_utc() {
     let r = Run::new();
-    listed(&r);
     let zone = crate::FixedZone(2 * 3600);
     let ctx = Context {
         zone: &zone,
         ..r.context()
     };
-    let out = worker(&ctx, WorkerCommand::List).await;
-    assert!(
-        out.stdout.contains("starts again at 20:42 (3)"),
-        "{}",
-        out.stdout
-    );
-    assert!(out.stdout.contains("usage limit until 20:42"));
     *r.desk.shown.lock().unwrap() = Some(shown());
     let out = worker(&ctx, WorkerCommand::Show { name: "x-y".into() }).await;
     assert!(out.stdout.contains("since 20:20"), "{}", out.stdout);

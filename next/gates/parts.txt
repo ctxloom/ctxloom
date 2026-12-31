@@ -17,10 +17,6 @@ crate | alerts | daemon
 crate | supervisor | daemon
 crate | daemon-node | daemon
 crate | worker-host | daemon
-crate | worker-bus | daemon
-crate | pin-proof | daemon
-crate | pin-proof-alarm | daemon
-crate | pin-node | daemon
 # runs: one life of an agent
 crate | runner-wire | runs
 crate | runner-wire-grpc | runs
@@ -58,7 +54,6 @@ crate | program-opencode | agents
 crate | ctxloom-next | -
 crate | next-acceptance | -
 crate | next-gates | -
-crate | nats-test-support | -
 crate | worker-test-support | -
 
 domain | workers | worker | worker-v2

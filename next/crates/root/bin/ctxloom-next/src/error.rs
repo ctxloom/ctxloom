@@ -54,17 +54,6 @@ pub enum NextError {
         file: String,
         problem: String,
     },
-    /// An agent of an earlier run of the worker still runs where ctxloom cannot end it: nothing is started beside it, and it is waited
-    /// for by its exit.
-    #[allow(
-        dead_code,
-        reason = "RUN-LIFE-005: the new runner tells the inbox of an old agent that runs; the scenario is red until it does"
-    )]
-    OldAgentRuns {
-        worker: String,
-        place: String,
-        why: String,
-    },
     /// A record could not be set aside.
     SetAsideFailed { worker: String, why: String },
     /// A record is not set aside while its worker has a runner: what is running holds it.
@@ -141,7 +130,6 @@ impl Diagnostic for NextError {
             Self::WatchFailed { .. } => code!("watch-failed"),
             Self::RunnerFailed { .. } => code!("runner-failed"),
             Self::RunRecordDamaged { .. } => code!("run-record-damaged"),
-            Self::OldAgentRuns { .. } => code!("old-agent-runs"),
             Self::SetAsideFailed { .. } => code!("set-aside-failed"),
             Self::SetAsideInUse { .. } => code!("set-aside-in-use"),
             Self::NothingDamaged { .. } => code!("nothing-damaged"),
@@ -209,11 +197,6 @@ impl Diagnostic for NextError {
                 ("worker", worker.as_str().into()),
                 ("file", file.as_str().into()),
                 ("problem", problem.as_str().into()),
-            ],
-            Self::OldAgentRuns { worker, place, why } => vec![
-                ("worker", worker.as_str().into()),
-                ("place", place.as_str().into()),
-                ("why", why.as_str().into()),
             ],
             Self::SetAsideFailed { worker, why } => {
                 vec![
@@ -366,7 +349,7 @@ fn earlier_samples() -> Vec<Box<dyn Diagnostic>> {
             why: some("it stayed"),
         }),
         Box::new(NextError::DaemonFailed {
-            why: some("the bus"),
+            why: some("the daemon"),
         }),
         Box::new(NextError::CannotStartSupervisor {
             program: some("/bin/ctxloom-next"),
@@ -388,17 +371,12 @@ fn earlier_samples() -> Vec<Box<dyn Diagnostic>> {
             why: some("no runtime"),
         }),
         Box::new(NextError::RunnerFailed {
-            why: some("the bus: it has not been started"),
+            why: some("the daemon: it has not been started"),
         }),
         Box::new(NextError::RunRecordDamaged {
             worker: some("brisk-copper-moth"),
             file: some("/d/workers/brisk-copper-moth/runs/brisk-copper-moth.1.db"),
             problem: some("file is not a database"),
-        }),
-        Box::new(NextError::OldAgentRuns {
-            worker: some("brisk-copper-moth"),
-            place: some("process 4242 on this machine"),
-            why: some("it runs where ctxloom cannot reach it"),
         }),
         Box::new(NextError::SetAsideFailed {
             worker: some("brisk-copper-moth"),

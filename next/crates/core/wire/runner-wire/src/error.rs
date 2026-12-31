@@ -15,8 +15,6 @@ pub enum AskError {
     NoAnswer { within: Duration },
     /// The daemon said no, in its own typed words.
     Refused(Refusal),
-    /// The request is larger than one message of the bus can be, and a request is not sent in chunks.
-    TooLarge { size: u64, limit: u64 },
     /// Bytes that are no answer of this protocol, or an answer that is not the kind that was asked for.
     Garbled { why: String },
     /// The connection could not take the request.
@@ -35,10 +33,6 @@ impl AskError {
             Self::Refused(Refusal::NoSuchWorker {
                 worker: "brave-otter".into(),
             }),
-            Self::TooLarge {
-                size: 2_097_152,
-                limit: 1_048_576,
-            },
             Self::Garbled {
                 why: "the answer is not a message".into(),
             },
@@ -55,7 +49,6 @@ impl Diagnostic for AskError {
             Self::DaemonAway => code!("daemon-away"),
             Self::NoAnswer { .. } => code!("no-answer"),
             Self::Refused(refusal) => refusal.code(),
-            Self::TooLarge { .. } => code!("too-large"),
             Self::Garbled { .. } => code!("garbled"),
             Self::Connection { .. } => code!("connection"),
         }
@@ -66,9 +59,6 @@ impl Diagnostic for AskError {
             Self::DaemonAway => Vec::new(),
             Self::NoAnswer { within } => vec![("seconds", Arg::Uint(within.as_secs()))],
             Self::Refused(refusal) => refusal.args(),
-            Self::TooLarge { size, limit } => {
-                vec![("size", Arg::Uint(*size)), ("limit", Arg::Uint(*limit))]
-            }
             Self::Garbled { why } | Self::Connection { why } => vec![("why", why.as_str().into())],
         }
     }

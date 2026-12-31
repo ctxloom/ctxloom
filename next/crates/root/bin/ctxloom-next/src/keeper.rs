@@ -16,10 +16,9 @@ use file_system::Fs;
 use futures::future::BoxFuture;
 use worker_config::{read_settings, Settings};
 use worker_ports::{
-    CallId, Cleared, Closed, DaemonStopped, DoorError, Entry, EntryDetail, EntryDone,
-    LibraryChange, LibraryChangeRecorded, LibraryFile, LibraryObserved, OpenWorker, PersonFailure,
-    PersonKeeper, Refusal, Reply, ResumeWorker, SendTo, Sent, SessionKeeper, Setting, Started,
-    Stopped, Transcript, WorkerDetail, WorkerName, WorkerRow,
+    CallId, DaemonStopped, DoorError, Entry, EntryDetail, EntryDone, LibraryChange,
+    LibraryChangeRecorded, LibraryFile, LibraryObserved, PersonFailure, PersonKeeper, Refusal,
+    Reply, SessionKeeper, Setting, Transcript, WorkerName,
 };
 
 /// What records the changes to a library: the new core.
@@ -98,13 +97,6 @@ impl PersonDoor {
     }
 }
 
-fn no_such_worker<T: Send + 'static>(worker: &WorkerName) -> BoxFuture<'static, Reply<T>> {
-    let refusal = Refusal::NoSuchWorker {
-        worker: worker.to_string(),
-    };
-    Box::pin(std::future::ready(Err(PersonFailure::Refused(refusal))))
-}
-
 fn not_here<T: Send + 'static>(what: &'static str) -> BoxFuture<'static, Reply<T>> {
     Box::pin(std::future::ready(Err(PersonFailure::NotBuilt(
         DoorError::new(what),
@@ -116,38 +108,6 @@ fn unavailable(why: String) -> PersonFailure {
 }
 
 impl PersonKeeper for PersonDoor {
-    fn open_worker(&self, _: CallId, _: OpenWorker) -> BoxFuture<'_, Reply<Started>> {
-        not_here("workers are opened at the workers' door")
-    }
-
-    fn resume_worker(&self, _: CallId, asked: ResumeWorker) -> BoxFuture<'_, Reply<Started>> {
-        no_such_worker(&asked.worker)
-    }
-
-    fn send(&self, _: CallId, asked: SendTo) -> BoxFuture<'_, Reply<Sent>> {
-        no_such_worker(&asked.worker)
-    }
-
-    fn stop_worker(&self, _: CallId, worker: WorkerName) -> BoxFuture<'_, Reply<Stopped>> {
-        no_such_worker(&worker)
-    }
-
-    fn clear_worker(&self, _: CallId, worker: WorkerName) -> BoxFuture<'_, Reply<Cleared>> {
-        no_such_worker(&worker)
-    }
-
-    fn close_worker(&self, _: CallId, worker: WorkerName) -> BoxFuture<'_, Reply<Closed>> {
-        no_such_worker(&worker)
-    }
-
-    fn close_worker_with_children(
-        &self,
-        _: CallId,
-        worker: WorkerName,
-    ) -> BoxFuture<'_, Reply<Closed>> {
-        no_such_worker(&worker)
-    }
-
     fn observe_library(
         &self,
         call: CallId,
@@ -177,20 +137,8 @@ impl PersonKeeper for PersonDoor {
         })
     }
 
-    fn list_workers(&self) -> BoxFuture<'_, Reply<Vec<WorkerRow>>> {
-        Box::pin(std::future::ready(Ok(Vec::new())))
-    }
-
-    fn show_worker(&self, worker: WorkerName) -> BoxFuture<'_, Reply<WorkerDetail>> {
-        no_such_worker(&worker)
-    }
-
     fn transcript(&self, worker: WorkerName) -> BoxFuture<'_, Reply<Transcript>> {
         self.sessions.transcript(worker.as_str().to_owned())
-    }
-
-    fn wait_stopped(&self, worker: WorkerName) -> BoxFuture<'_, Reply<bool>> {
-        no_such_worker(&worker)
     }
 
     fn list_inbox(&self, ended: bool) -> BoxFuture<'_, Reply<Vec<Entry>>> {

@@ -104,15 +104,11 @@ fn directories_are_private_and_so_is_a_file_with_a_key() {
     let tmp = TestDir::new("places");
     let fs = real_fs();
     let places = Places::at(tmp.path().join("data")).unwrap();
-    let key = places.bus_dir().join("deep").join("key");
+    let key = places.root().join("deep").join("key");
     places.write_private(&*fs, &key, b"secret").unwrap();
     assert_eq!(fs.read(&key).unwrap(), b"secret");
     assert_eq!(mode(&*fs, &key), 0o600);
-    for dir in [
-        places.root().to_path_buf(),
-        places.bus_dir(),
-        places.bus_dir().join("deep"),
-    ] {
+    for dir in [places.root().to_path_buf(), places.root().join("deep")] {
         assert_eq!(mode(&*fs, &dir), 0o700, "{dir:?}");
     }
 }
@@ -152,7 +148,6 @@ fn the_supervisor_and_what_it_keeps_have_their_places() {
     assert_eq!(kept.lock, Path::new("/d/supervisor/bus.lock"));
     assert_eq!(kept.record, Path::new("/d/supervisor/bus.proc"));
     assert_eq!(kept.log, Path::new("/d/supervisor/bus.log"));
-    assert_eq!(places.bus_key(), Path::new("/d/bus/key"));
     assert_eq!(places.daemon_record(), Path::new("/d/daemon/daemon.door"));
 }
 

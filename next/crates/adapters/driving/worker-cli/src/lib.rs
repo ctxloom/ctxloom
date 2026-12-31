@@ -25,7 +25,6 @@ pub use commands::{
     UNANSWERED_ASK, USAGE_LIMIT, WRITTEN_WRONGLY,
 };
 pub use desk::{new_call_id, Desk, GrpcDesk, Patience, SessionDesk};
-pub use door_proto::person::v1::TerminalOrder;
 pub use error::CliError;
 pub use names::{resolve, Resolved};
 pub use plain::{block, line};
@@ -51,11 +50,6 @@ pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
             worker: s("brisk-copper-moth"),
             since: s("17:02"),
             place: s("this machine"),
-        }),
-        Box::new(CliError::WorkerInUseByOrchestrator {
-            worker: s("brisk-copper-moth"),
-            since: s("17:02"),
-            orchestrator: s("amber-quiet-heron"),
         }),
         Box::new(CliError::NoSuchWorker {
             worker: s("brisk-copper-moth"),
@@ -90,9 +84,6 @@ pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
             allowed: s("host, container"),
             problem: s("worker-config-bad-value"),
         }),
-        Box::new(CliError::NotRunning {
-            worker: s("brisk-copper-moth"),
-        }),
         Box::new(CliError::DirectoryGone {
             worker: s("brisk-copper-moth"),
             directory: s("/work/own"),
@@ -122,7 +113,6 @@ pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
             size: 600_000,
             limit: 524_288,
         }),
-        Box::new(CliError::IdUsed { id: s("m1") }),
         Box::new(CliError::ConfigInvalid {
             file: s("/d/config.json"),
             key: s("ask.wait"),
@@ -180,9 +170,6 @@ pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
             ext_err_txt: s("connection refused"),
         }),
         Box::new(CliError::KeyRefused),
-        Box::new(CliError::NoBus {
-            ext_err_txt: s("the daemon has no bus yet"),
-        }),
         Box::new(CliError::CallFailed {
             status: s("Internal"),
             ext_err_txt: s("boom"),

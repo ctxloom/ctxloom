@@ -568,6 +568,7 @@ pub(crate) fn wanted_of(name: &str, role: &str, directory: &str) -> StartWanted 
 fn wanted(session: &str, run: &str, asked: &OpenSession) -> StartWanted {
     let directory = asked.directory.display().to_string();
     StartWanted {
+        again: false,
         run: run.to_owned(),
         why: StartWhy::First,
         opening: opening(session, asked, &directory),

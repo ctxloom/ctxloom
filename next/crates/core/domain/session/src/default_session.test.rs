@@ -107,6 +107,7 @@ fn run_name(n: u32) -> String {
 
 fn wanted_ev(n: u32, why: StartWhy) -> SessionEvent {
     StartWanted {
+        again: false,
         run: run_name(n),
         why,
         opening: opening(Kind::Child),
@@ -128,6 +129,7 @@ fn made_ev(n: u32) -> SessionEvent {
         ..bare_launch()
     };
     StartMade {
+        again: false,
         launch,
         until: at(240),
     }
@@ -531,6 +533,7 @@ fn a_message_that_may_wake_after_a_run_that_could_not_be_settled_tries_that_agai
         running(),
         vec![
             RunnerLost {
+                again: false,
                 run: run_name(1),
                 until: at(70),
             }
@@ -560,6 +563,7 @@ fn the_first_message_asks_for_a_title_where_titles_are_asked_for_and_a_repeat_ch
         ..bare_launch()
     };
     let made = StartMade {
+        again: false,
         launch,
         until: at(240),
     }
@@ -653,6 +657,7 @@ fn a_start_while_a_run_ends_or_is_settled_is_awaited() {
     let settling = then(
         running(),
         vec![RunnerLost {
+            again: false,
             run: run_name(1),
             until: at(9),
         }
@@ -674,6 +679,7 @@ fn a_start_while_a_run_could_not_be_settled_is_awaited_and_tries_that_again() {
         running(),
         vec![
             RunnerLost {
+                again: false,
                 run: run_name(1),
                 until: at(70),
             }
@@ -945,6 +951,7 @@ fn the_second_start_of_a_program_with_no_start_time_has_the_default_time_to_be_m
         vec![
             wanted_ev(1, StartWhy::First),
             StartMade {
+                again: false,
                 launch,
                 until: Timestamp::UNIX_EPOCH,
             }
@@ -1124,6 +1131,7 @@ fn a_run_started_keeps_the_id_and_a_lost_run_keeps_its_phase() {
     let lost = then(
         made,
         vec![RunnerLost {
+            again: false,
             run: run_name(1),
             until: at(9),
         }
@@ -1612,6 +1620,7 @@ fn a_run_that_cannot_be_settled_gives_the_session_up_and_nothing_starts_before_i
     let settling = then(
         running(),
         vec![RunnerLost {
+            again: false,
             run: run_name(1),
             until: at(70),
         }
@@ -1645,6 +1654,7 @@ fn a_runner_found_gone_is_lost_and_the_third_time_for_one_run_is_given_up() {
     assert_eq!(
         events,
         vec![RunnerLost {
+            again: false,
             run: run_name(1),
             until: at(160)
         }
@@ -1722,6 +1732,7 @@ fn titled_run() -> Vec<SessionEvent> {
         opened_ev(Kind::Child, false),
         wanted_ev(1, StartWhy::First),
         StartMade {
+            again: false,
             launch,
             until: at(240),
         }
@@ -1931,6 +1942,7 @@ fn the_runner_alarm_ends_a_start_that_came_to_nothing_by_the_phase_it_finds() {
     let settling = then(
         running(),
         vec![RunnerLost {
+            again: false,
             run: run_name(1),
             until: at(70),
         }
@@ -2037,6 +2049,7 @@ fn the_four_of_the_first_start_and_the_yes_are_kept_for_the_second_start() {
         opened.into(),
         taken_ev("m1", ""),
         StartWanted {
+            again: false,
             run: run_name(1),
             why: StartWhy::Message,
             opening: opening(Kind::Child),
@@ -2049,6 +2062,7 @@ fn the_four_of_the_first_start_and_the_yes_are_kept_for_the_second_start() {
         }
         .into(),
         StartMade {
+            again: false,
             launch,
             until: at(2),
         }
@@ -2111,6 +2125,7 @@ fn a_late_end_of_an_old_run_and_a_healthy_start_are_not_taken_for_a_lost_runner(
     let lost = then(
         starting,
         vec![RunnerLost {
+            again: false,
             run: run_name(1),
             until: at(70),
         }
@@ -2152,6 +2167,7 @@ fn the_fold_of_a_child_that_crashes_once_and_goes_on_is_the_one_of_the_page() {
     );
     events.push(
         RunnerLost {
+            again: false,
             run: run_name(1),
             until: at(70),
         }
@@ -2209,6 +2225,7 @@ fn unsettled_given_up() -> Vec<SessionEvent> {
         running(),
         vec![
             RunnerLost {
+                again: false,
                 run: run_name(1),
                 until: at(70),
             }
@@ -2346,6 +2363,7 @@ fn finding_6_a_stop_or_a_close_in_settling_leaves_the_time_for_settling() {
     let settling = then(
         running(),
         vec![RunnerLost {
+            again: false,
             run: run_name(1),
             until: at(70),
         }
@@ -2546,4 +2564,136 @@ fn what_the_inbox_reads_is_a_code_and_never_a_sentence() {
     assert!(
         matches!(&events[0], SessionEvent::StartRefused(r) if r.why == RefusedWhy::StartNotMade)
     );
+}
+
+// ---- SESSION-START-001: an alarm that comes late is no evidence that nothing happened
+
+fn made_again(n: u32, until: i64) -> SessionEvent {
+    StartMade::once_more(&run_name(n), at(until)).into()
+}
+
+fn lost_ev(until: i64, again: bool) -> SessionEvent {
+    RunnerLost {
+        run: run_name(1),
+        until: at(until),
+        again,
+    }
+    .into()
+}
+
+fn starting() -> Vec<SessionEvent> {
+    then(resting(), vec![wanted_ev(1, StartWhy::First), made_ev(1)])
+}
+
+#[test]
+fn a_start_that_has_not_been_reported_begins_its_time_anew_when_its_alarm_is_more_than_10_seconds_late(
+) {
+    // The start's time ended at 240; the alarm comes at 251, with only the run and the later end.
+    let events = s(starting()).alarm("runner", at(240), at(251));
+    assert_eq!(events, vec![made_again(1, 371)]);
+    // Exactly 10 seconds is on time: the time is really over.
+    let on_time = s(starting()).alarm("runner", at(240), at(250));
+    assert!(
+        matches!(&on_time[..], [SessionEvent::RunnerEndWanted(e)] if e.why == RunnerEndWhy::DidNotStart)
+    );
+}
+
+#[test]
+fn the_start_that_is_made_once_more_changes_nothing_but_its_end() {
+    let once_more = s(then(starting(), vec![made_again(1, 371)]));
+    let new_end = s(then(
+        resting(),
+        vec![
+            wanted_ev(1, StartWhy::First),
+            StartMade {
+                launch: Launch {
+                    run: run_name(1),
+                    waits: waits(),
+                    ..bare_launch()
+                },
+                until: at(371),
+                again: false,
+            }
+            .into(),
+        ],
+    ));
+    assert_eq!(once_more, new_end);
+}
+
+#[test]
+fn the_same_alarm_twice_and_a_report_after_the_new_end_record_nothing_more() {
+    let renewed = s(then(starting(), vec![made_again(1, 371)]));
+    assert_eq!(
+        renewed.alarm("runner", at(240), at(260)),
+        vec![],
+        "the second names an end that the fold has left behind"
+    );
+    // The new end passes with the daemon here: the runner is ended.
+    let events = renewed.alarm("runner", at(371), at(372));
+    assert!(
+        matches!(&events[..], [SessionEvent::RunnerEndWanted(e)] if e.why == RunnerEndWhy::DidNotStart)
+    );
+    // And away again past it: the time begins anew once more.
+    assert_eq!(
+        renewed.alarm("runner", at(371), at(5000)),
+        vec![made_again(1, 5120)]
+    );
+}
+
+#[test]
+fn the_report_before_or_after_the_start_made_once_more_ends_the_wait_as_usual() {
+    let before = then(starting(), vec![started_ev(1, "c1")]);
+    assert_eq!(s(before).alarm("runner", at(240), at(251)), vec![]);
+    let after = then(starting(), vec![made_again(1, 371), started_ev(1, "c1")]);
+    assert_eq!(s(after.clone()).alarm("runner", at(371), at(372)), vec![]);
+    assert_eq!(s(after).phase_name(), "running");
+}
+
+#[test]
+fn a_stop_meanwhile_does_not_begin_its_time_anew() {
+    let stopped = then(
+        starting(),
+        vec![StopAsked {
+            run: run_name(1),
+            until: at(250),
+        }
+        .into()],
+    );
+    let events = s(stopped).alarm("runner", at(250), at(900));
+    assert!(
+        matches!(&events[..], [SessionEvent::RunnerEndWanted(e)] if e.why == RunnerEndWhy::DidNotStop),
+        "{events:?}"
+    );
+}
+
+#[test]
+fn a_start_that_is_being_made_begins_anew_and_a_second_time_changes_nothing_else() {
+    let making = then(resting(), vec![wanted_ev(1, StartWhy::First)]);
+    let events = s(making.clone()).alarm("runner", at(120), at(500));
+    let again = StartWanted::once_more(&run_name(1), at(620));
+    assert_eq!(events, vec![again.clone().into()]);
+    let renewed = s(then(making.clone(), events));
+    assert_eq!(renewed.phase_name(), "making", "nothing but the end moved");
+    assert_eq!(renewed.run(), run_name(1));
+    assert_eq!(renewed.alarm("runner", at(120), at(130)), vec![]);
+    // The maker's own answer still counts, and the page's refusal still comes on time.
+    assert_eq!(
+        names(&s(making).alarm("runner", at(120), at(130))),
+        ["StartRefused"]
+    );
+    assert_eq!(
+        names(&renewed.alarm("runner", at(620), at(621))),
+        ["StartRefused"]
+    );
+}
+
+#[test]
+fn a_run_that_is_settled_begins_anew_and_the_second_time_counts_no_loss() {
+    let settling = then(running(), vec![lost_ev(70, false)]);
+    let events = s(settling.clone()).alarm("runner", at(70), at(500));
+    assert_eq!(events, vec![lost_ev(560, true)]);
+    // One loss is counted and stays one: the third would give the session up.
+    let renewed = then(settling, vec![lost_ev(560, true), lost_ev(1000, true)]);
+    let gone = s(renewed).runner_gone(&RecordRunnerGone { run: run_name(1) }, at(1100));
+    assert_eq!(names(&gone), ["RunnerLost"], "{gone:?}");
 }

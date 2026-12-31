@@ -46,6 +46,8 @@ message Session {
       StartWanted start_wanted = 4;
       TitleWanted title_wanted = 5;
       TitleFailed title_failed = 6;
+      StartMade start_made = 7;
+      RunnerLost runner_lost = 8;
     }
   }
 }
@@ -352,6 +354,8 @@ message StartWanted {
   string conversation = 7;
   bool resumes_cut_turn = 8;
   google.protobuf.Timestamp until = 9;
+  // Once more, with only the later end (SESSION-START-001): `run` and `until` are all it says, and nothing but the fold and `Alarms` hears it.
+  bool again = 10;
 }
 
 message StartAwaited {
@@ -363,6 +367,8 @@ message StartAwaited {
 message StartMade {
   ctxloom.next.words.v2.Launch launch = 1;
   google.protobuf.Timestamp until = 2;
+  // Once more, with only the later end (SESSION-START-001): `launch.run` and `until` are all it says.
+  bool again = 3;
 }
 
 message StartRefused {
@@ -416,6 +422,8 @@ message RunnerEndWanted {
 message RunnerLost {
   string run = 1;
   google.protobuf.Timestamp until = 2;
+  // Once more, with only the later end (SESSION-START-001): the run is settled by the same runner, and nothing is counted.
+  bool again = 3;
 }
 
 message RunEnded {

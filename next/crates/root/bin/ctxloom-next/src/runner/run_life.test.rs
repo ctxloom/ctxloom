@@ -681,6 +681,7 @@ fn judged(
     let config = crate::real::FileConfig::new(Arc::clone(&fs), data).with_libraries(libraries);
     let directory = work.display().to_string();
     let wanted = session::domain::StartWanted {
+        again: false,
         run: "call-1.1".into(),
         why: words_v2::domain::StartWhy::First,
         opening: words_v2::domain::Opening {
@@ -968,6 +969,7 @@ mod reading {
         .asking(at);
         let directory = project.display().to_string();
         let wanted = session::domain::StartWanted {
+            again: false,
             run: "call-1.1".into(),
             why: StartWhy::First,
             opening: Opening {

@@ -1087,6 +1087,8 @@ struct Net {
     queues: BTreeMap<String, VecDeque<Msg>>,
     /// The daemon is away: what the runners tell it, and its clock, wait.
     away: bool,
+    /// When the daemon was last back: an alarm that fell due before that comes late, at that moment; any other comes at its moment.
+    back_at: i64,
 }
 
 /// What may go next: a queue that is not empty, or the clock, if an alarm is due.
@@ -1102,6 +1104,7 @@ impl Net {
             world: World::new(),
             queues: BTreeMap::new(),
             away: false,
+            back_at: i64::MIN,
         }
     }
 
@@ -1161,10 +1164,13 @@ impl Net {
                     .partition(|(_, _, at)| *at <= now);
                 self.world.alarms = rest;
                 for (n, id, when) in due {
+                    // angzarr's clock fires on time while the daemon is there; what fell due while it was away comes with its return.
+                    let late = when.as_second() <= self.back_at;
+                    let moment = move |now: Timestamp| if late { now } else { when };
                     let alarm = if n == 0 {
-                        wk("clock", move |d, now| d.alarm(&id, when, now))
+                        wk("clock", move |d, now| d.alarm(&id, when, moment(now)))
                     } else {
-                        se("clock", n, move |d, now| d.alarm(&id, when, now))
+                        se("clock", n, move |d, now| d.alarm(&id, when, moment(now)))
                     };
                     self.put(vec![alarm]);
                 }
@@ -1181,6 +1187,7 @@ impl Net {
             go(self);
             self.world.now += st.away;
             self.away = false;
+            self.back_at = self.world.now;
         }
         go(self);
     }

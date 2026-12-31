@@ -164,12 +164,10 @@ fn held_before_the_daemon_is_told() -> World {
     world
 }
 
-/// Red, and not mended here: the start's own time (120 s, `START_WITHIN`) runs on while the daemon is away, and a daemon that comes back
-/// finds it passed for a run whose agent is up and whose start it was never told. Its alarm ends "whatever holds the lock", which is the
-/// living command of the request (SIGTERM, code 143). A mend needs a decision on the page: a fact that the runner took its start, or a
-/// start time that does not run while the daemon is away.
+/// The start's own time (120 s, `START_WITHIN`) runs out while the daemon is away, and a daemon that comes back finds it passed for a run
+/// whose agent is up and whose start it was never told. The alarm comes late, which is no evidence (SESSION-START-001): the time begins
+/// anew, and the request's own report comes before the new end.
 #[test]
-#[ignore = "red: a start time that passed while the daemon was away ends a request that lives; waits for the page's decision"]
 fn a_daemon_that_was_away_from_before_the_start_was_told_until_after_the_time_of_a_start_does_not_end_the_request_that_lives(
 ) {
     let mut world = held_before_the_daemon_is_told();

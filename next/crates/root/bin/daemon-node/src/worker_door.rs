@@ -1158,7 +1158,7 @@ impl Keeper {
     /// anew.
     fn is_over(ours: &session::domain::StartWanted, after: &[Caused]) -> bool {
         let made = after.iter().any(|(e, _, _)| match e {
-            SessionEvent::StartMade(m) => m.launch.run == ours.run,
+            SessionEvent::StartMade(m) => !m.again && m.launch.run == ours.run,
             _ => false,
         });
         let gone = after.iter().any(|(e, _, _)| match e {
@@ -1217,7 +1217,7 @@ impl Keeper {
             return Some(Err(closed));
         }
         let made = after.iter().find_map(|(e, _, _)| match e {
-            SessionEvent::StartMade(m) if m.launch.run == ours.run => Some(m.clone()),
+            SessionEvent::StartMade(m) if !m.again && m.launch.run == ours.run => Some(m.clone()),
             _ => None,
         });
         if let Some(made) = made {
@@ -1312,7 +1312,7 @@ impl Keeper {
         let since = events
             .iter()
             .rev()
-            .find(|(e, _, _)| matches!(e, SessionEvent::StartWanted(_)))
+            .find(|(e, _, _)| matches!(e, SessionEvent::StartWanted(w) if !w.again))
             .map_or(0, |(_, at, _)| *at);
         Some(WorkerFailure::Refused(Box::new(WorkerRefusal {
             code: "worker-in-use".to_owned(),
@@ -1828,6 +1828,7 @@ mod tests {
         assert_eq!(since_of(std::slice::from_ref(&opened)), 77);
         let wanted = (
             SessionEvent::StartWanted(StartWanted {
+                again: false,
                 run: "w.1.2".into(),
                 why: StartWhy::Resume,
                 opening,
@@ -1861,6 +1862,7 @@ mod tests {
             })
         };
         let wanted = SessionEvent::StartWanted(StartWanted {
+            again: false,
             run: "w.1.1".into(),
             why: StartWhy::Resume,
             opening: Opening {
@@ -1999,6 +2001,7 @@ mod tests {
             "no session is no opening to wait for"
         );
         let wanted = SessionEvent::StartWanted(StartWanted {
+            again: false,
             run: "w.2.1".into(),
             why: StartWhy::Resume,
             opening: Opening {

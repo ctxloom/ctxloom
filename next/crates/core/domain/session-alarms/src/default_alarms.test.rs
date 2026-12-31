@@ -57,6 +57,7 @@ fn launch() -> Launch {
 
 fn wanted(until: Timestamp) -> StartWanted {
     StartWanted {
+        again: false,
         run: "w.1.1".to_owned(),
         why: StartWhy::First,
         opening: opening(),
@@ -71,6 +72,7 @@ fn wanted(until: Timestamp) -> StartWanted {
 
 fn made(until: Timestamp) -> StartMade {
     StartMade {
+        again: false,
         launch: launch(),
         until,
     }
@@ -189,6 +191,7 @@ fn an_end_asked_and_a_runner_lost_arm_the_runner_alarm_at_their_time() {
         arms(RUNNER, LATER)
     );
     let lost = RunnerLost {
+        again: false,
         run: "w.1.1".to_owned(),
         until: LATER,
     };
@@ -240,4 +243,31 @@ fn the_title_alarm_is_armed_for_a_call_and_for_a_failure_that_is_tried_again() {
 fn a_stream_that_is_deleted_or_ended_arms_nothing() {
     assert_eq!(said(DefaultAlarms.stream_deleted(&ctx())), nothing());
     assert_eq!(said(DefaultAlarms.stream_ended(&ctx())), nothing());
+}
+
+/// An event that is recorded once more with only the later end sets the next alarm for that end (SESSION-START-001): an alarm that has
+/// fired is gone, and only an event lets the policy set the next.
+#[test]
+fn what_is_recorded_once_more_with_the_later_end_arms_the_alarm_for_that_end() {
+    let mut start = wanted(LATER);
+    start.again = true;
+    assert_eq!(
+        said(DefaultAlarms.start_wanted(&start, &ctx())),
+        arms(RUNNER, LATER)
+    );
+    let mut made = made(LATER);
+    made.again = true;
+    assert_eq!(
+        said(DefaultAlarms.start_made(&made, &ctx())),
+        arms(RUNNER, LATER)
+    );
+    let lost = RunnerLost {
+        run: "w.1.1".to_owned(),
+        until: LATER,
+        again: true,
+    };
+    assert_eq!(
+        said(DefaultAlarms.runner_lost(&lost, &ctx())),
+        arms(RUNNER, LATER)
+    );
 }

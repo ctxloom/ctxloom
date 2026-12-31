@@ -23,11 +23,71 @@ pub const LOST_TRIES: u32 = 3;
 /// The times of a start before a start of this session has told them, in seconds. A session that began by a typed clear has had no start
 /// of its own, and its run can crash: so the waits after a crash are needed here, too (the review thought not). `[inferred]`
 const DEFAULT_START: u32 = 120;
+/// An alarm that comes later than this after the moment it was set for says that nobody could hear when it was due: the daemon was away
+/// or the computer slept (SESSION-START-001). `[inferred]`, in seconds.
+const LATE_BY: u32 = 10;
 const DEFAULT_STOP: u32 = 10;
 const DEFAULT_SETTLE: u32 = 60;
 const DEFAULT_FIRST_RETRY: u32 = 5;
 const DEFAULT_LONGEST_RETRY: u32 = 300;
 const DEFAULT_GIVE_UP_AFTER: u32 = 86_400;
+
+/// The events that are recorded a second time with only the later end (SESSION-START-001): the run and the new end, nothing else.
+impl StartWanted {
+    fn once_more(run: &str, until: Timestamp) -> Self {
+        StartWanted {
+            run: run.to_owned(),
+            why: StartWhy::First,
+            opening: empty_opening(),
+            setup: Setup::default(),
+            yes: false,
+            may_miss: false,
+            conversation: String::new(),
+            resumes_cut_turn: false,
+            until,
+            again: true,
+        }
+    }
+}
+
+impl StartMade {
+    fn once_more(run: &str, until: Timestamp) -> Self {
+        StartMade {
+            launch: Launch {
+                run: run.to_owned(),
+                why: StartWhy::First,
+                conversation: String::new(),
+                owed: Vec::new(),
+                given_before: Vec::new(),
+                guidance: Vec::new(),
+                commands: Vec::new(),
+                skills: Vec::new(),
+                hooks: Vec::new(),
+                denied: Vec::new(),
+                servers: Vec::new(),
+                program: String::new(),
+                model: String::new(),
+                effort: String::new(),
+                permissions: String::new(),
+                resumes_cut_turn: false,
+                program_titles: false,
+                model_for_titles: false,
+                place: Default::default(),
+                waits: Default::default(),
+                missing: Vec::new(),
+                ways: Vec::new(),
+                titled: false,
+                trusted: false,
+                library_home: String::new(),
+                leave_out: Vec::new(),
+                project_gave: Vec::new(),
+                opening: empty_opening(),
+            },
+            until,
+            again: true,
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Phase {
@@ -202,6 +262,10 @@ impl DefaultSession {
             SessionEvent::ClearAsked(_) => self.fold_asked(Wait::Clear, None),
             SessionEvent::EndAsked(e) => self.fold_asked(Wait::End, Some(e.until)),
             SessionEvent::RunnerEndWanted(_) => self.phase = Phase::Ending,
+            // Once more: only the later end, and nothing is counted.
+            SessionEvent::RunnerLost(e) if e.again => {
+                self.deadline = Some((DeadlineKind::Settle, e.until));
+            }
             SessionEvent::RunnerLost(e) => {
                 self.phase = Phase::Settling;
                 self.lost_count += 1;
@@ -289,6 +353,10 @@ impl DefaultSession {
     }
 
     fn fold_start_wanted(&mut self, e: &StartWanted) {
+        if e.again {
+            self.deadline = Some((DeadlineKind::Making, e.until));
+            return;
+        }
         self.phase = Phase::Making;
         self.run = e.run.clone();
         self.runs_made = self.runs_made.max(run_number(&e.run));
@@ -306,6 +374,10 @@ impl DefaultSession {
     }
 
     fn fold_start_made(&mut self, e: &StartMade) {
+        if e.again {
+            self.deadline = Some((DeadlineKind::Start, e.until));
+            return;
+        }
         self.phase = Phase::Starting;
         self.waits = e.launch.waits.clone().into();
         self.program_titles = e.launch.program_titles;
@@ -552,6 +624,7 @@ impl DefaultSession {
             conversation: self.conversation.clone(),
             resumes_cut_turn: self.cut_turn && !self.run_stopping,
             until: plus(now, self.time_to_make()),
+            again: false,
         }
     }
 
@@ -678,7 +751,11 @@ impl DefaultSession {
             if s.unsettled {
                 let until = plus(now, s.waits().settle);
                 let run = s.run.clone();
-                tx.push(RunnerLost { run, until });
+                tx.push(RunnerLost {
+                    run,
+                    until,
+                    again: false,
+                });
             } else if s.run.is_empty() {
                 let wanted = s.start_wanted(StartWhy::Message, now, s.yes, s.may_miss);
                 tx.push(wanted);
@@ -726,6 +803,7 @@ impl DefaultSession {
                 tx.push(RunnerLost {
                     run: self.run.clone(),
                     until,
+                    again: false,
                 });
             }
             _ => {
@@ -785,6 +863,7 @@ impl DefaultSession {
             tx.push(RunnerLost {
                 run: self.run.clone(),
                 until,
+                again: false,
             });
         }
         if !self.lives() && !self.unsettled {
@@ -846,7 +925,11 @@ impl DefaultSession {
             plus(now, launch.waits.start)
         };
         let mut tx = Tx::new(self);
-        tx.push(StartMade { launch, until });
+        tx.push(StartMade {
+            launch,
+            until,
+            again: false,
+        });
         let s = &tx.state;
         if s.model_for_titles
             && !s.program_titles
@@ -986,6 +1069,7 @@ impl DefaultSession {
         vec![RunnerLost {
             run: fact.run.clone(),
             until,
+            again: false,
         }
         .into()]
     }
@@ -1061,19 +1145,49 @@ impl DefaultSession {
             return Vec::new();
         }
         match id {
-            "runner" => self.alarm_runner(at),
+            "runner" => self.alarm_runner(at, now),
             "restart" => self.alarm_restart(at, now),
             "title" => self.alarm_title(at),
             _ => Vec::new(),
         }
     }
 
-    fn alarm_runner(&self, at: Timestamp) -> Vec<SessionEvent> {
+    /// Whether the alarm came so long after its moment that nobody could hear meanwhile: the daemon was away, or the computer slept.
+    fn overdue(at: Timestamp, now: Timestamp) -> bool {
+        now > plus(at, LATE_BY)
+    }
+
+    fn alarm_runner(&self, at: Timestamp, now: Timestamp) -> Vec<SessionEvent> {
         let Some((kind, due)) = self.deadline else {
             return Vec::new();
         };
         if due != at {
             return Vec::new();
+        }
+        // A start that is made or not reported, and a run that is settled, begin their time anew when the alarm is overdue: the report
+        // may lie in the runner's store, on its way. A stop, a close and the rest do not: they would only take longer.
+        if Self::overdue(at, now) {
+            match (kind, self.phase) {
+                (DeadlineKind::Making, Phase::Making) => {
+                    return vec![
+                        StartWanted::once_more(&self.run, plus(now, self.time_to_make())).into(),
+                    ];
+                }
+                (DeadlineKind::Start, Phase::Starting) => {
+                    return vec![
+                        StartMade::once_more(&self.run, plus(now, self.waits().start)).into(),
+                    ];
+                }
+                (DeadlineKind::Settle, Phase::Settling) => {
+                    return vec![RunnerLost {
+                        run: self.run.clone(),
+                        until: plus(now, self.waits().settle),
+                        again: true,
+                    }
+                    .into()];
+                }
+                _ => {}
+            }
         }
         let ends = |why| {
             vec![RunnerEndWanted {
@@ -1579,7 +1693,9 @@ impl Session for DefaultSession {
             SessionEnded,
             StartWanted,
             TitleWanted,
-            TitleFailed
+            TitleFailed,
+            StartMade,
+            RunnerLost
         )(self.alarm(&f.alarm_id, f.at, ctx.recorded_at()))
     }
     apply_by_fold!(

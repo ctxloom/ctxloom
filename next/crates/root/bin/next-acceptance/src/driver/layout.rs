@@ -190,11 +190,6 @@ pub mod moments {
         format!("runner-{worker}-ask-declined")
     }
     /// The start of a worker's agent is held before the agent is launched.
-    /// The runner has learned that its daemon speaks a protocol it cannot talk to, and its run is due to end.
-    pub fn upgrade_learned(worker: &str) -> String {
-        format!("runner-{worker}-upgrade-learned")
-    }
-
     pub fn before_launch(worker: &str) -> String {
         format!("runner-{worker}-before-launch")
     }

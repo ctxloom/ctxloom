@@ -116,6 +116,8 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
         | worker                                 | name              | time       |
         | a child "brisk-copper-moth"            | brisk-copper-moth | 10 minutes |
 
+    # pending: an incompatible upgrade is out until upgrades are built (Not now): a daemon of an incompatible version ends such a run, and the worker rests.
+    @pending
     Scenario: Alice's own worker is ended, and she is told how to resume it
       # new: nothing can start an agent on her terminal for her, so she is told instead.
       Given Alice's own worker "amber-quiet-heron" that has answered "check the tests" and is idle

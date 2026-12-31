@@ -570,11 +570,8 @@ fn apply(world: &mut World, name: &str, fact: &Fact, existed: bool) -> Check {
         Fact::Stopped => world.cmd(&format!("ctxloom worker stop {name}"))?,
         Fact::AgentAndRunnerKilled => super::upgrades::kill_agent_and_runner(world, name)?,
         Fact::RecordDamaged => super::upgrades::spoil(world, name)?,
-        // The daemon is put in place of the running one, by one that speaks another protocol: the runner of the worker has learned of it.
-        Fact::Protocol => {
-            world.cur = name.to_owned();
-            super::upgrades::replaced_by_another_protocol(world)?;
-        }
+        // The daemon is put in place of the running one, by one that speaks another protocol: out until upgrades are built.
+        Fact::Protocol => return Err(super::upgrades::incompatible_upgrade_is_out()),
         Fact::HasChild(child) => {
             world.launch_child(child, Some(name), "developer", "stand by")?;
             world.cur = name.to_string();

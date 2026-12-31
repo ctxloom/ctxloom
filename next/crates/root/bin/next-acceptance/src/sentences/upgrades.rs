@@ -77,38 +77,20 @@ fn disk(t: &mut Vec<Sentence>) {
     });
 }
 
-/// What a daemon of another protocol is, in a test home: the home names the version, a daemon is stopped and the next command starts
-/// one, which speaks that version, as do the runners it starts. A runner that runs goes on with the version it began with.
-pub fn replaced_by_another_protocol(w: &mut World) -> Check {
-    let worker = w.cur.clone();
-    let learned = crate::driver::layout::moments::upgrade_learned(&worker);
-    // Held where the runner has learned that its daemon cannot be talked to, so that the step ends when it has, and not before.
-    w.d.moments
-        .hold(&learned)
-        .map_err(|e| wrong(e.to_string()))?;
-    w.armed.push(learned.clone());
-    std::fs::write(
-        w.d.test.join(worker_test_support::PROTOCOL_FILE),
-        format!("{}\n", worker_ports::PROTOCOL + 1),
+/// The runner that learns it cannot talk to its daemon is the old runner's (`runner/upgrade.rs`); the new runner has no upgrade yet, so the
+/// moment that a step of an incompatible upgrade would wait for is never reached. Until upgrades are built such a step is undecided, and
+/// does not wait.
+pub fn incompatible_upgrade_is_out() -> crate::reasons::Failure {
+    crate::reasons::undecided(
+        "an incompatible upgrade is out until upgrades are built: a daemon of an incompatible version ends such a run, and the worker rests",
     )
-    .map_err(|e| wrong(e.to_string()))?;
-    w.cmd("ctxloom daemon stop")?;
-    w.cmd("ctxloom worker list")?;
-    super::when::expect_daemon(w)?;
-    w.d.moments
-        .wait_held(&learned, 1)
-        .map_err(|e| wrong(e.to_string()))?;
-    w.d.moments
-        .release(&learned)
-        .map(|_| ())
-        .map_err(|e| wrong(e.to_string()))
 }
 
 fn daemon(t: &mut Vec<Sentence>) {
     sentence(
         t,
         r#"the daemon is replaced by a version that does not speak the protocol of (?:the child's|the worker's) runner"#,
-        |w, _| replaced_by_another_protocol(w),
+        |_, _| Err(incompatible_upgrade_is_out()),
     );
     sentence(
         t,

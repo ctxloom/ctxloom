@@ -291,17 +291,17 @@ policy ToDaemon          RunEnded              -> session    RunEnded           
 alarm restart                                  -> session    StartWanted
 reactor start-maker      StartWanted           -> session    StartMade
 policy ToWorker          StartMade             -> worker     MessagesPassedOn      m1, passed before
-reactor agent-driver     m1's turn to be given: the conversation is asked for it
-                         it holds m1           -> run        MessageGiven          not given again; the program goes on with the turn
+the agent's program      goes on with the turn -> run        TurnStarted (m1)      it is taken, and not given again
+                         if no turn names it   -> run        MessageHandedOver     with "look first": what the conversation holds is not written
 ```
 What the next run finds, by the moment at which the runner was killed:
 
 | Killed | The conversation holds m1 | Then |
 |---|---|---|
-| before MessageHandedOver, or after it and before the giving | no | it is given, as new |
-| after the giving, before MessageGiven | yes | it is not given again |
-| in the turn | yes | it is not given again; the program goes on with the turn |
-| after the turn, before TurnEnded was recorded | yes, and it is answered | MessageGiven says so, and the worker records MessagesSettled |
+| before the giving, or after it and before the program took it up | no | it is given, as new |
+| in the turn | yes | it is not given again; the program goes on with the turn, and the turn names it |
+| after the turn, before TurnEnded was recorded | yes, and it is answered | the program is not told to go on (RUN-FEED-012). MessageGiven says that it is answered, and the worker records MessagesSettled |
+| in the turn, and the program does not go on with it | yes | it is not given again and holds nothing up; the agent sees it with its next message (Runs) |
 | at any point, and the adapter cannot say | unknown | it is given again, under the same id |
 
 Again and again: each RunEnded finds one more end in a row, and the wait grows. When the next try would fall after the time:
@@ -390,7 +390,7 @@ policy ToSession         SessionWanted         -> session 2  SessionOpened, Star
 reactor start-maker      StartWanted           -> session 2  StartMade
 policy ToWorker          StartMade             -> worker     MessagesPassedOn      all that is owed
 ```
-A message that was on its way when the clear came: if a turn takes it, the clear waits for that turn, and it is settled; else it is still owed, and session 2 gets it.
+A message that was on its way when the clear came: if the turn that runs takes it, it is settled with that turn. The clear waits for no other turn; so else it is still owed, and session 2 gets it.
 
 **The person closes the terminal of her own worker**
 ```

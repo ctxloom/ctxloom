@@ -5,7 +5,7 @@ Feature: Runs: the agent at a person's terminal, and what a run leaves behind
   used at her terminal: what she may do while the program starts, what a signal
   means, what the command says when the agent ends, and how a message reaches an
   agent that waits at its prompt. They say, too, that each run has a record of
-  its own.
+  its own, and what time counts while an ask waits.
 
   Alice is the person. "amber-quiet-heron" is her own worker.
 
@@ -88,6 +88,25 @@ Feature: Runs: the agent at a person's terminal, and what a run leaves behind
         | in a turn             | steer     | been given, at its next step,                            |
         | in a turn             | urgent    | been given, at once, ending that turn at its next point, |
         | in a turn             | interrupt | been given, at once, with that turn cut,                 |
+
+  @RUN-ASK-008 @pending
+  Rule: Time in which the computer sleeps does not count towards the time that an ask waits for an answer.
+
+    Nobody could answer meanwhile. What happens when the time is over is
+    RUN-ASK-002's.
+
+    Scenario Outline: The computer sleeps while an ask waits
+      # new: from the owner's answer. The time is set to a value that ctxloom does not use itself.
+      Given an ask waits <wait> for an answer
+      And a child "brisk-copper-moth" whose agent has asked for a permission
+      When 1 minute passes, and the computer then sleeps for 8 hours
+      Then the inbox still shows the ask as open when the computer wakes, and Alice can answer it
+      When it has waited <wait> in all, without the sleep, and nobody has answered
+      Then it is declined
+
+      Examples:
+        | wait      |
+        | 3 minutes |
 
   @RUN-STORE-001 @pending
   Rule: Each run has a record of its own, and only removing its worker removes it.

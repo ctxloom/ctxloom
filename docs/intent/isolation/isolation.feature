@@ -197,7 +197,7 @@ Feature: What an agent in a container can reach
         | the role, in a project that Alice trusts,  | cannot        | the start says that the entry does not count, and where it belongs |
 
   @ISO-WALL-003 @pending
-  Rule: A start in a container checks first that everything it needs is there; if anything is missing it is refused, naming all of it at once with what to do, and nothing was made.
+  Rule: A start in a container checks first that everything it needs is there; if anything is missing it is refused, naming all of it at once with what to do, and no container or network was made.
 
     Alice should not repair one thing only to be told of the next. Nothing is
     built or fetched for it unasked. A start does not try whether the wall holds:
@@ -217,6 +217,17 @@ Feature: What an agent in a container can reach
         | the image, the program of the proxy, and the token             |
         | the container runtime and the token                            |
         | the image, and a fragment that the profile of the role names   |
+
+    @probe @every-container-runtime
+    Scenario: A child whose image is missing waits for it, and Alice is told how to mend it
+      # from the owner's answer of 30 December. The child is opened before its start is made, so it cannot be as if it had never been.
+      Given a role "developer" that runs in a container, and no image for its agents
+      When an agent launches a child "brisk-copper-moth" in the role "developer" with the task "Add a test"
+      Then no agent is started, and no image was built or fetched
+      And the inbox and "ctxloom worker list" say that the image is missing, and name the command that builds it
+      And the spawning agent is told the same
+      When Alice builds the image, and runs "ctxloom worker resume brisk-copper-moth"
+      Then its agent starts, and has been given "Add a test" once
 
   @ISO-WALL-004 @pending
   Rule: An agent's container is made by podman or docker without administrator's rights, podman first; a runtime whose wall was not tried, such as docker with these rights, is refused, never taken in place of another.
@@ -894,7 +905,8 @@ Feature: What an agent in a container can reach
   Rule: A child that would run on the host starts, when its spawning worker is in a container, only after the person has agreed to that child; the yes holds for the worker until somebody stops it.
 
     An agent could otherwise leave its container by starting another. An ask
-    that nobody answers is declined (RUN-ASK-002). An agent on the host cannot be
+    that nobody answers is declined (RUN-ASK-002); time in which the computer
+    sleeps does not count. An agent on the host cannot be
     contained: its program reads the settings in its directory as they stand, and
     the ask says so. The yes goes on after a crash or an upgrade; after a stop
     the next start asks again.
@@ -921,6 +933,20 @@ Feature: What an agent in a container can reach
         | Alice agrees                   | the child runs on the host                                                |
         | Alice refuses                  | no agent is started, and "amber-quiet-heron" is told that she refused     |
         | the time for an answer is over | no agent is started, and "amber-quiet-heron" is told that nobody answered |
+
+    Scenario Outline: The computer sleeps while the question waits
+      # new: from the owner's answer: sleep does not count here either. The time is set to a value that ctxloom does not use itself.
+      Given an ask waits <wait> for an answer
+      And the inbox asks whether the child "brisk-copper-moth" of "amber-quiet-heron" may run on the host
+      When 1 minute passes, and the computer then sleeps for 8 hours
+      Then the inbox still shows the question as open when the computer wakes, and Alice can answer it
+      And "amber-quiet-heron" is not told of it a second time
+      When it has waited <wait> in all, without the sleep, and nobody has answered
+      Then no agent is started, and "amber-quiet-heron" is told that nobody answered
+
+      Examples:
+        | wait      |
+        | 3 minutes |
 
     @probe @every-container-runtime
     Scenario: A child in a container that reaches more than its spawning worker starts without a yes
@@ -1154,6 +1180,36 @@ Feature: What an agent in a container can reach
       Given Alice has made a one-off request whose agent ran in a container and kept "use just test" in its program's memory
       When she makes another one-off request whose agent runs in a container
       Then its agent finds neither "use just test" nor the conversation of the first one
+
+  @ISO-HOME-002 @pending
+  Rule: Each worker in a container has a directory of its own for downloaded packages, which stays from start to start and goes when the worker is closed; only the user's own settings put another directory in its place.
+
+    Every start would otherwise fetch everything again. One worker's agent must
+    not be able to plant a package that another builds with.
+
+    @probe @every-container-runtime
+    Scenario: What was fetched is there at the next start, and for nobody else
+      # from the owner's answer of 30 December.
+      Given a child "brisk-copper-moth" whose agent runs in a container and has put "left-pad" into its directory for packages
+      When "brisk-copper-moth" is stopped and resumed
+      Then its agent finds "left-pad" there
+      And the agent of another child in a container does not
+      When "brisk-copper-moth" is closed
+      Then that directory is gone
+
+    @probe @every-container-runtime
+    Scenario Outline: Alice puts a directory of hers in its place
+      # from the owner's answer: "if the user wants to map in the cache". Her own directory outlives the worker.
+      Given Alice's own settings name "~/packages" as the directory for packages in this project, <with>
+      When an agent launches a child whose agent runs in a container
+      Then its agent finds in its directory for packages what "~/packages" holds, and <can or cannot> change it
+      When that child is closed
+      Then "~/packages" is still there
+
+      Examples:
+        | with           | can or cannot |
+        | saying "write" | can           |
+        | saying no more | cannot        |
 
   # ---- One-off requests ----
 

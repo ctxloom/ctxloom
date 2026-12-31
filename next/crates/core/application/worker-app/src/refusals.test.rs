@@ -180,8 +180,6 @@ fn an_opening_of_a_session_that_is_over_returns_the_messages_it_carried_for_the_
             program: String::new(),
             model: String::new(),
             effort: String::new(),
-            permissions: String::new(),
-            project_gave: vec![],
         },
         title: String::new(),
         messages: vec![message("a", "x"), message("b", "y")],

@@ -661,8 +661,6 @@ fn route_session(n: u32, e: &s::SessionEvent, rec: i64) -> Vec<Msg> {
                             program: setup.program.clone(),
                             model: setup.model.clone(),
                             effort: setup.effort.clone(),
-                            permissions: setup.permissions.clone(),
-                            project_gave: setup.project_gave.clone(),
                         },
                         image: setup.place.image.clone(),
                     })
@@ -828,8 +826,6 @@ fn route_run(stream: &str, e: &r::RunEvent, rec: i64) -> Vec<Msg> {
                         program: b.launch.program.clone(),
                         model: b.launch.model.clone(),
                         effort: b.launch.effort.clone(),
-                        permissions: b.launch.permissions.clone(),
-                        project_gave: b.launch.project_gave.clone(),
                     },
                 })
             })]

@@ -315,8 +315,6 @@ impl DefaultSession {
                 program: e.launch.program.clone(),
                 model: e.launch.model.clone(),
                 effort: e.launch.effort.clone(),
-                permissions: e.launch.permissions.clone(),
-                project_gave: e.launch.project_gave.clone(),
             };
         }
         self.deadline =

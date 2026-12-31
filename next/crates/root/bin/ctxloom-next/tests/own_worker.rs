@@ -950,3 +950,53 @@ fn a_command_killed_before_its_runner_took_the_lock_leaves_no_start_for_ever() {
     // The worker rests: a resume starts it.
     let _second = resume_for(&mut world, 1);
 }
+
+fn agents_running(world: &World) -> Vec<u32> {
+    world
+        .d
+        .live()
+        .into_iter()
+        .filter(|p| p.argv.iter().any(|a| a.ends_with("stand-in-agent")))
+        .map(|p| p.pid)
+        .collect()
+}
+
+#[test]
+fn a_daemon_stop_names_the_agents_of_the_new_core_and_with_agents_ends_her_worker_and_a_one_off_request(
+) {
+    let mut world = world();
+    world.role("default");
+    world.plan("one-off")["held"] = json!(true);
+    world.flush_plan("one-off").expect("planned");
+    let (_terminal, _agent) = running(&mut world);
+    world
+        .start_cmd(r#"ctxloom run --one-shot "check the tests""#)
+        .expect("started");
+    world
+        .wait_event("one-off", "turn-begun", 1)
+        .expect("in a turn");
+    assert_eq!(agents_running(&world).len(), 2);
+    // Without the flag nothing ends, and the agents that run are told.
+    world
+        .cmd("ctxloom daemon stop --format text")
+        .expect("the command runs");
+    let said = world.last().expect("said").clone();
+    assert_eq!(agents_running(&world).len(), 2, "{}", said.said());
+    assert!(
+        said.said().contains('2') && said.said().contains("agent"),
+        "{}",
+        said.said()
+    );
+    // The daemon ended; a command starts one again, which finds the agents that went on.
+    world.cmd("ctxloom worker list").expect("the list");
+    world
+        .cmd("ctxloom daemon stop --with-agents --format text")
+        .expect("the command runs");
+    let said = world.last().expect("said").clone();
+    assert!(
+        said.stdout.contains("ended 2 agents; none run still"),
+        "{}",
+        said.said()
+    );
+    assert!(agents_running(&world).is_empty(), "{:?}", world.d.live());
+}

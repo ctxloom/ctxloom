@@ -117,8 +117,6 @@ async fn open(app: &Arc<App<Arc<SqliteStore>>>, id: u8) {
             program: String::new(),
             model: String::new(),
             effort: String::new(),
-            permissions: String::new(),
-            project_gave: vec![],
         })
         .title(String::new())
         .messages(vec![Message {

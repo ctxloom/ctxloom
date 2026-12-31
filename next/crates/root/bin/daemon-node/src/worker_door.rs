@@ -740,10 +740,6 @@ impl Keeper {
             let gone = self.runners.lock_is_free(&session);
             let until = if gone { patient } else { grace };
             if state.in_use() && tokio::time::Instant::now() >= until {
-                eprintln!(
-                    "DEBUG in-use refused: session {session} phase {} gone {gone}",
-                    state.phase_name()
-                );
                 let since = events
                     .iter()
                     .rev()

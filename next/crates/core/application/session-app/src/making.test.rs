@@ -31,8 +31,6 @@ fn setup(program: &str) -> Setup {
         program: program.into(),
         model: String::new(),
         effort: String::new(),
-        permissions: String::new(),
-        project_gave: vec!["model".into()],
     }
 }
 
@@ -76,7 +74,6 @@ fn the_launch_is_what_the_files_gave_and_what_the_session_said() {
     assert_eq!(launch.guidance.len(), 1);
     assert_eq!(launch.servers[0].id, "s1");
     assert_eq!(launch.missing, ["server x is held back"]);
-    assert_eq!(launch.project_gave, ["model"]);
     assert_eq!(launch.opening.name, "call-1");
 }
 
@@ -88,10 +85,8 @@ fn what_the_first_start_chose_wins_over_the_role() {
 }
 
 #[test]
-fn the_permissions_are_the_roles_as_it_is_now_and_not_what_the_first_start_had() {
-    let mut first = setup("");
-    first.permissions = "allowed then".into();
-    let launch = compose(&wanted(first), admission());
+fn the_permissions_are_the_roles_as_it_is_now() {
+    let launch = compose(&wanted(setup("")), admission());
     assert_eq!(launch.permissions, "p");
 }
 

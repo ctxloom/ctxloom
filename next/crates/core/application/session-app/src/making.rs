@@ -135,7 +135,7 @@ pub fn compose(wanted: &StartWanted, admitted: Admission) -> Launch {
         library_home: admitted.library_home,
         leave_out: admitted.leave_out,
         opening: wanted.opening.clone(),
-        project_gave: wanted.setup.project_gave.clone(),
+        project_gave: Vec::new(),
     }
 }
 

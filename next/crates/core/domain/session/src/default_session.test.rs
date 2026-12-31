@@ -30,8 +30,6 @@ fn setup() -> Setup {
         program: "claude".into(),
         model: "m".into(),
         effort: "e".into(),
-        permissions: "p".into(),
-        project_gave: vec![],
     }
 }
 

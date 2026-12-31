@@ -1313,8 +1313,6 @@ fn set_up(program: &str, model: &str, image: &str) -> RecordWorkerSetUp {
             program: program.into(),
             model: model.into(),
             effort: String::new(),
-            permissions: String::new(),
-            project_gave: vec![],
         },
         image: image.into(),
     }

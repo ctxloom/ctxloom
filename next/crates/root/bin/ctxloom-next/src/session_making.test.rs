@@ -42,8 +42,6 @@ fn wanted(project: &Path, role: &str) -> StartWanted {
             program: String::new(),
             model: String::new(),
             effort: String::new(),
-            permissions: String::new(),
-            project_gave: vec![],
         },
         yes: false,
         may_miss: false,

@@ -969,6 +969,11 @@ async fn a_repeat_that_finds_its_own_start_over_is_given_a_new_run_and_not_the_d
 
 /// What the settling runner tells when it has settled `run`: it ended, the runner was lost.
 async fn record_settled(core: &NewCore, session: &str, run: &str) {
+    record_settled_with(core, session, run, false).await;
+}
+
+/// The same, with the end telling that the run's store could not be read.
+async fn record_settled_with(core: &NewCore, session: &str, run: &str, damaged: bool) {
     use angzarr_embedded::markup::AggregateRoot as _;
     use angzarr_embedded::v1::Uuid;
     use session::domain::{SessionClient, SessionRoot};
@@ -981,8 +986,12 @@ async fn record_settled(core: &NewCore, session: &str, run: &str) {
         .code(0)
         .signal(0)
         .goes_on_as(String::new())
-        .store_damaged(false)
-        .unreadable(String::new())
+        .store_damaged(damaged)
+        .unreadable(if damaged {
+            "run.db".to_owned()
+        } else {
+            String::new()
+        })
         .problem(String::new())
         .limit_until(angzarr_embedded::Timestamp::UNIX_EPOCH)
         .differs(Vec::new())
@@ -1448,5 +1457,49 @@ async fn a_record_of_a_lock_that_is_free_is_not_a_runner_that_was_lost_for_a_sta
         !lost(&core, &place.session).await,
         "a stale record made a start that has not begun a lost runner"
     );
+    core.shutdown(Duration::ZERO).await;
+}
+
+/// A resume that the session awaits while the settling runner finds the record spoilt is answered that the store is damaged: the run's
+/// end names no start, and the command is not left waiting for one.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_resume_awaited_while_the_settling_runner_finds_the_store_damaged_is_told_so() {
+    use angzarr_embedded::markup::AggregateRoot as _;
+    use angzarr_embedded::v1::Uuid;
+    use session::domain::{SessionClient, SessionEvent, SessionRoot};
+    let dir = TestDir::new("worker-door-awaited-damaged");
+    let core = core(&dir, true).await;
+    let keeper = core.worker_keeper();
+    let worker = opened(&keeper, &core.views(), &dir).await;
+    let first = keeper
+        .call(CallId::from("first"), resume(&worker))
+        .await
+        .expect("started")
+        .run
+        .expect("a run");
+    SessionClient::new(core.app())
+        .record_runner_gone(SessionRoot::of(Uuid::from_bytes(
+            worker_rules::session_root(&first.session),
+        )))
+        .run(first.run.clone())
+        .send("gone", Duration::from_secs(10))
+        .await
+        .expect("lost");
+    let second = tokio::spawn({
+        let (keeper, worker) = (keeper.clone(), worker.clone());
+        async move { keeper.call(CallId::from("second"), resume(&worker)).await }
+    });
+    recorded(&core, &first.session, |e| {
+        matches!(e, SessionEvent::StartAwaited(_))
+    })
+    .await;
+    // The settling runner is held until here: it reports the end, and the record it could not read.
+    record_settled_with(&core, &first.session, &first.run, true).await;
+    let told = tokio::time::timeout(Duration::from_secs(8), second)
+        .await
+        .expect("her command is answered, not left waiting for a start that does not come")
+        .expect("joined")
+        .expect_err("a refusal");
+    assert_eq!(refused_code(&told), "store-is-damaged");
     core.shutdown(Duration::ZERO).await;
 }

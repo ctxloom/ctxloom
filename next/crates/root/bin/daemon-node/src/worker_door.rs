@@ -170,6 +170,15 @@ fn refused_stop(r: &StopWorkerRefuses, worker: &str) -> WorkerFailure {
     }
 }
 
+fn store_is_damaged(worker: &str) -> WorkerFailure {
+    refusal(
+        "store-is-damaged",
+        "its record cannot be read: move it aside with ctxloom worker set-aside-record",
+        worker,
+        vec![],
+    )
+}
+
 fn refused_resume(r: &ResumeWorkerRefuses, worker: &str) -> WorkerFailure {
     match r {
         ResumeWorkerRefuses::NoSuchWorker(_) => refusal(
@@ -178,12 +187,7 @@ fn refused_resume(r: &ResumeWorkerRefuses, worker: &str) -> WorkerFailure {
             worker,
             vec![],
         ),
-        ResumeWorkerRefuses::StoreIsDamaged(_) => refusal(
-            "store-is-damaged",
-            "its record cannot be read: move it aside with ctxloom worker set-aside-record",
-            worker,
-            vec![],
-        ),
+        ResumeWorkerRefuses::StoreIsDamaged(_) => store_is_damaged(worker),
         ResumeWorkerRefuses::IsClosed(_) => refusal(
             "is-closed",
             "it is closed for good: open a new worker",
@@ -977,7 +981,8 @@ impl Keeper {
         sent: &[Uuid],
     ) -> Option<WorkerFailure> {
         let by_id = |belongs: &Option<Uuid>| belongs.as_ref().is_some_and(|b| sent.contains(b));
-        let at = events.iter().position(|(e, _, belongs)| {
+        // The last of this call's: a repeat awaits again, and a start that the first await had is not the second's.
+        let at = events.iter().rposition(|(e, _, belongs)| {
             matches!(e, SessionEvent::StartAwaited(_)) && by_id(belongs)
         })?;
         let after = &events[at + 1..];
@@ -986,6 +991,14 @@ impl Keeper {
             .any(|(e, _, _)| matches!(e, SessionEvent::StartWanted(_)))
         {
             return None;
+        }
+        // The run that was awaited ended with a record that cannot be read: no start comes for it, and the worker is held until the
+        // record is set aside.
+        if after
+            .iter()
+            .any(|(e, _, _)| matches!(e, SessionEvent::RunEnded(r) if r.store_damaged))
+        {
+            return Some(store_is_damaged(worker));
         }
         // The session gave up on the run before: its old agent still runs where ctxloom cannot end it, and nothing starts beside it.
         if let Some(given_up) = after.iter().find_map(|(e, _, _)| match e {
@@ -1681,6 +1694,62 @@ mod tests {
             "the start that it last wanted is the age"
         );
         assert_eq!(since_of(&[]), 0);
+    }
+
+    #[test]
+    fn a_second_awaited_start_is_looked_at_from_its_own_await_and_not_from_the_first() {
+        use session::domain::{StartAwaited, StartWanted, StopAsked};
+        use words_v2::domain::{Kind, Opening, Setup, StartWhy};
+        let (first, second) = (Uuid::from_bytes([1; 16]), Uuid::from_bytes([2; 16]));
+        let awaited = || {
+            SessionEvent::StartAwaited(StartAwaited {
+                why: StartWhy::Resume,
+                yes: false,
+                may_miss: false,
+            })
+        };
+        let wanted = SessionEvent::StartWanted(StartWanted {
+            run: "w.1.1".into(),
+            why: StartWhy::Resume,
+            opening: Opening {
+                name: "w.1".into(),
+                worker: "w".into(),
+                kind: Kind::Own,
+                role: "r".into(),
+                orchestrator: String::new(),
+                orchestrator_in_container: false,
+                project: "/p".into(),
+                directory: "/p".into(),
+                own_directory: false,
+                branch: String::new(),
+            },
+            setup: Setup {
+                program: String::new(),
+                model: String::new(),
+                effort: String::new(),
+            },
+            yes: false,
+            may_miss: false,
+            conversation: String::new(),
+            resumes_cut_turn: false,
+            until: Default::default(),
+        });
+        let stopped = SessionEvent::StopAsked(StopAsked {
+            run: "w.1.1".into(),
+            until: Default::default(),
+        });
+        let events: Vec<Caused> = vec![
+            (awaited(), 1, Some(first.clone())),
+            (wanted, 2, None),
+            (awaited(), 3, Some(second.clone())),
+            (stopped, 4, None),
+        ];
+        let told = Keeper::awaited_then_voided("w", &events, &[first, second])
+            .expect("the second await was voided by the stop, whatever the first one had");
+        let WorkerFailure::Refused(r) = told else {
+            panic!("a refusal: {told:?}");
+        };
+        assert_eq!(r.code, "stopped-before-started");
     }
 
     #[test]

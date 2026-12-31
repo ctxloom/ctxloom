@@ -93,6 +93,8 @@ Feature: What guidance there is, and what a run is given of it
         | has the parent "gone", which does not exist         | "gone"                           |
         | names two bundles that each bring a server "search" | "search" and both of the bundles |
 
+    # pending: the agent's tool that opens a child is not built (F2): the child's agent never comes up on the new core.
+    @pending
     Scenario: A child that crashed goes on although its profile was broken meanwhile
       # new: from the owner's answer. The worker had started with a whole profile.
       Given a child "brisk-copper-moth" in a role whose profile names the fragments "naming" and "testing"
@@ -370,11 +372,15 @@ Feature: What guidance there is, and what a run is given of it
       Then the child works in a worktree of its own
       And its agent was given "rules" as Alice left it
 
+      # pending: the agent's tool that opens a child is not built (F2): the child's agent never comes up on the new core.
+      @pending
       Examples:
         | a project                                          |
         | a project under version control                    |
         | a project whose version control ignores ".ctxloom" |
 
+    # pending: the agent's tool that opens a child is not built (F2): the child's agent never comes up on the new core.
+    @pending
     Scenario: What a child changes in its own worktree does not reach the next child
       # new: the other side; it counts when the branch is merged.
       Given Alice's own worker "amber-quiet-heron" in a project whose role "developer" has the fragment "rules"

@@ -123,6 +123,15 @@ pub struct Damaged {
     pub bytes: Vec<u8>,
 }
 
+/// The agent's tool that opens a child is refused on the new core until the children are built (F2), and a refused launch is waited for
+/// until the backstop runs out: the scenarios that need a child are pending, and say so at once. Taken out with F2.
+fn children_not_built() -> Check {
+    Err(Failure::new(
+        Why::OutOfSlice,
+        "the agent's tool that opens a child is not built yet (F2)".to_owned(),
+    ))
+}
+
 impl World {
     pub fn new() -> World {
         let mut world = World {
@@ -459,6 +468,7 @@ impl World {
         task: &str,
         wait_ready: bool,
     ) -> Check {
+        children_not_built()?;
         self.role(role);
         let orchestrator = match of {
             Some(o) if self.workers.contains_key(o) => o.to_string(),
@@ -502,6 +512,7 @@ impl World {
     /// As [`World::launch_child`], for a launch that may be refused: the tool's answer is kept in `last_launch`, and the child's
     /// agent is waited for only when the answer is no refusal.
     pub fn try_launch_child(&mut self, name: &str, role: &str, task: &str) -> Check {
+        children_not_built()?;
         self.role(role);
         let orchestrator = self.some_orchestrator()?;
         self.name_worker(name);

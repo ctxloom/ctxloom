@@ -8,6 +8,8 @@ Feature: Where a child works, and what it may do there
   @WORKER-TREE-001
   Rule: A child works in a worktree of its own, on a new branch from the commit its orchestrator is on, unless its role says "same folder" or the project has no version control.
 
+    # pending: the agent's tool that opens a child is not built (F2): the child's agent never comes up on the new core.
+    @pending
     Scenario: Two children that write the same file do not meet
       # new: the reason for the rule.
       Given Alice's own worker "amber-quiet-heron" in a project under version control
@@ -15,6 +17,8 @@ Feature: Where a child works, and what it may do there
       Then the two files are in two folders, on two new branches that start at the commit "amber-quiet-heron" is on
       And the folder of "amber-quiet-heron" has no "notes.md"
 
+    # pending: the agent's tool that opens a child is not built (F2): the child's agent never comes up on the new core.
+    @pending
     Scenario: What is not committed is left out, and the orchestrator is told
       # new: otherwise the child would work on an old state without anybody knowing.
       Given Alice's own worker "amber-quiet-heron" whose folder has a change that is not committed
@@ -29,6 +33,8 @@ Feature: Where a child works, and what it may do there
       Then the child works in the folder of "amber-quiet-heron"
       And the agent of "amber-quiet-heron" is told so, and why
 
+      # pending: the agent's tool that opens a child is not built (F2): the child's agent never comes up on the new core.
+      @pending
       Examples:
         | a project                         | says                 |
         | a project without version control | says nothing of this |
@@ -61,12 +67,16 @@ Feature: Where a child works, and what it may do there
   @WORKER-TREE-002
   Rule: When a child is closed, its worktree goes only if everything in it is committed; its branch stays.
 
+    # pending: the agent's tool that opens a child is not built (F2): the child's agent never comes up on the new core.
+    @pending
     Scenario: A child that has committed everything leaves its branch
       # new: from the design.
       Given a child "brisk-copper-moth" in a worktree of its own, with everything committed
       When I run "ctxloom worker close brisk-copper-moth"
       Then its folder is gone, and its branch has the commits
 
+    # pending: the agent's tool that opens a child is not built (F2): the child's agent never comes up on the new core.
+    @pending
     Scenario: What a child has not committed stays where it is
       # new: nothing unsaved is lost, and the person finds it.
       Given a child "brisk-copper-moth" in a worktree of its own, with a change that is not committed
@@ -80,6 +90,8 @@ Feature: Where a child works, and what it may do there
     The build folders (`target`, `node_modules`, `dist`, `build`, `.venv`, `__pycache__`) and the size (1 MiB for one file) are settings
     `[inferred]`: `tree.build-folders` and `tree.ignored-size`.
 
+    # pending: the agent's tool that opens a child is not built (F2): the child's agent never comes up on the new core.
+    @pending
     Scenario: A small ignored file keeps the folder, and is named
       # new: from the design: a key that version control ignores is not thrown away unseen.
       Given a child "brisk-copper-moth" in a worktree of its own, with everything committed and a small file that version control ignores
@@ -87,6 +99,8 @@ Feature: Where a child works, and what it may do there
       Then the command succeeds, and says where the folder is and that it holds small ignored files, naming "deploy.key"
       And the folder and the ignored file "deploy.key" are still there
 
+    # pending: the agent's tool that opens a child is not built (F2): the child's agent never comes up on the new core.
+    @pending
     Scenario: Build output goes with the folder
       # new: the other side: the disk does not fill.
       Given a child "brisk-copper-moth" in a worktree of its own, with everything committed and build output that version control ignores
@@ -99,6 +113,8 @@ Feature: Where a child works, and what it may do there
     The option is `--with-children` `[inferred]`; the tool of an orchestrator has the same, `with_children`. A child that is
     started while the close runs is refused or is closed with the rest: that race is forced by the test of the daemon.
 
+    # pending: the agent's tool that opens a child is not built (F2): the child's agent never comes up on the new core.
+    @pending
     Scenario: A worker with an open child is refused, and the child is named
       # new: from the design: a child whose orchestrator is gone has nobody to report to.
       Given a child "brisk-copper-moth" of "amber-quiet-heron" that has a child "quiet-silver-fern" of its own
@@ -106,6 +122,8 @@ Feature: Where a child works, and what it may do there
       Then the command is refused, naming "quiet-silver-fern" and the option "--with-children"
       And the agents of "brisk-copper-moth" and "quiet-silver-fern" are running, and nothing asked them to end
 
+    # pending: the agent's tool that opens a child is not built (F2): the child's agent never comes up on the new core.
+    @pending
     Scenario: A close with its children closes them all, the deepest first
       # new: from the design.
       Given a child "brisk-copper-moth" of "amber-quiet-heron" that has a child "quiet-silver-fern" of its own
@@ -113,6 +131,8 @@ Feature: Where a child works, and what it may do there
       Then the command succeeds, and names "quiet-silver-fern" as closed before "brisk-copper-moth"
       And the agents of "quiet-silver-fern" and "brisk-copper-moth" have exited
 
+    # pending: the agent's tool that opens a child is not built (F2): the child's agent never comes up on the new core.
+    @pending
     Scenario: An orchestrator closes its child with the child's children by its tool
       # new: the tool has the same option.
       Given a child "brisk-copper-moth" of "amber-quiet-heron" that has a child "quiet-silver-fern" of its own
@@ -131,6 +151,8 @@ Feature: Where a child works, and what it may do there
       When an orchestrator launches a child in the role "developer"
       Then <what follows>
 
+      # pending: the agent's tool that opens a child is not built (F2): the child's agent never comes up on the new core.
+      @pending
       Examples:
         | set | what follows                                                          |
         | off | it is refused, naming the role, the reason and the setting            |

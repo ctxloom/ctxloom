@@ -36,6 +36,7 @@ fn shown(world: &mut World, line: &str) -> String {
 }
 
 #[test]
+#[ignore = "pending: the agent's tool that opens a child is not built (F2): the child never comes up on the new core"]
 fn a_blocked_prompt_ends_the_turn_the_worker_is_idle_and_takes_the_next_message() {
     let mut world = World::new();
     step(

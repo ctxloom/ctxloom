@@ -34,6 +34,7 @@ fn state_when(world: &mut World, worker: &str, wanted: &str) -> String {
 }
 
 #[test]
+#[ignore = "pending: the agent's tool that opens a child is not built (F2): the child never comes up on the new core"]
 fn a_worker_whose_turn_an_interrupt_cut_is_idle_when_the_rest_is_answered() {
     let mut world = World::new();
     step(

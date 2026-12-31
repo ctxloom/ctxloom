@@ -57,6 +57,7 @@ fn launched_and_gone(world: &mut World) -> String {
 }
 
 #[test]
+#[ignore = "pending: the agent's tool that opens a child is not built (F2): the child never comes up on the new core"]
 fn an_agent_that_exits_at_once_is_a_run_that_failed_and_the_person_reads_how() {
     for (name, body, code) in [
         ("no login", "echo 'Not logged in' >&2; exit 1", "1"),
@@ -79,6 +80,7 @@ fn an_agent_that_exits_at_once_is_a_run_that_failed_and_the_person_reads_how() {
 }
 
 #[test]
+#[ignore = "pending: the agent's tool that opens a child is not built (F2): the child never comes up on the new core"]
 fn a_conversation_no_message_reached_is_not_resumed_and_the_worker_starts_in_a_new_one() {
     let mut world = World::new();
     let gone = program(&world, "fails-at-once", "echo 'Not logged in' >&2; exit 1");

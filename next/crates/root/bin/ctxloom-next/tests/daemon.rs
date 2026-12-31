@@ -232,7 +232,8 @@ fn the_variable_of_a_test_home_is_in_the_program_only_with_the_feature() {
 fn a_record_of_a_newer_build_is_refused_in_plain_words() {
     let home = Home::new("daemon-newer-store");
     let file = home.data().join("daemon").join("sessions.db");
-    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs().create_dir_all(file.parent().unwrap(), os::Mode::DIR)
+        .unwrap();
     tokio::runtime::Runtime::new().unwrap().block_on(async {
         use angzarr_store_sqlite::sqlx::Connection as _;
         drop(

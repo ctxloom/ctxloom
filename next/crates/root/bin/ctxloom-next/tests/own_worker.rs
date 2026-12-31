@@ -501,6 +501,9 @@ fn a_resume_after_a_typed_clear_goes_on_in_the_conversation_that_the_clear_began
     assert!(world
         .d
         .wait_gone(agent, next_acceptance::agent_handle::deadline()));
+    // The agent is gone, but the daemon has not heard of the end until its runner has settled: a resume before that is refused, since the
+    // worker is in use (WORKER-RESUME-001), which is what it is. The resume comes when the list says that the worker is stopped.
+    waits_for_the_list_to_say_stopped(&mut world);
     let second = world
         .d
         .terminal(&["worker".into(), "resume".into(), WORKER.into()])

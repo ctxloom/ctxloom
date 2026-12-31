@@ -1264,7 +1264,7 @@ impl Keeper {
             _ => false,
         });
         // Another terminal's start that waits for the run before (its runner is gone and settling) holds the worker as a start does: until a
-        // start is made for it, it is refused, or a stop comes. Only a wait that was recorded before this call's own holds it: the session
+        // start is made for it, it is refused, or a stop comes, or the run that it waited for ended with a record that cannot be read (no start comes for it). Only a wait that was recorded before this call's own holds it: the session
         // makes one start for the awaits it has, the first one's, and the later one is the one that is told the worker is in use.
         let own_await = events.iter().rposition(|(e, _, belongs)| {
             matches!(e, SessionEvent::StartAwaited(_))
@@ -1285,7 +1285,7 @@ impl Keeper {
                             | SessionEvent::StopAsked(_)
                             | SessionEvent::SessionEnded(_)
                             | SessionEvent::SessionGivenUp(_)
-                    )
+                    ) || matches!(e, SessionEvent::RunEnded(r) if r.store_damaged)
                 })
             });
         let busy = open_start && DefaultSession::folded(plain.iter().cloned()).in_use();
@@ -1909,6 +1909,57 @@ mod tests {
         assert!(
             judged(vec![awaited(&mine), awaited(&other)]).is_none(),
             "this call's await came first: the later one of another is the one that is refused, not this"
+        );
+    }
+
+    #[test]
+    fn a_wait_whose_run_ended_with_a_damaged_record_holds_no_worker_against_the_next_resume() {
+        use session::domain::{Cause, RunEnded, StartAwaited};
+        use words_v2::domain::{Ending, StartWhy};
+        let (mine, earlier) = (Uuid::from_bytes([1; 16]), Uuid::from_bytes([2; 16]));
+        let awaited = (
+            SessionEvent::StartAwaited(StartAwaited {
+                why: StartWhy::Resume,
+                yes: false,
+                may_miss: false,
+            }),
+            1,
+            Some(earlier.clone()),
+        );
+        let ended = |damaged: bool| {
+            (
+                SessionEvent::RunEnded(RunEnded {
+                    run: "w.1.1".into(),
+                    how: Ending::Stopped,
+                    code: 0,
+                    signal: 0,
+                    cause: Cause::Crash,
+                    when: Timestamp::UNIX_EPOCH,
+                    turn_cut: false,
+                    plans: false,
+                    next_try: Timestamp::UNIX_EPOCH,
+                    settled: Vec::new(),
+                    owed_again: Vec::new(),
+                    store_damaged: damaged,
+                    unreadable: String::new(),
+                    turn_completed: false,
+                    problem: String::new(),
+                }),
+                2,
+                None,
+            )
+        };
+        let judged = |events: Vec<Caused>| {
+            let plain: Vec<SessionEvent> = events.iter().map(|(e, _, _)| e.clone()).collect();
+            Keeper::in_use_by_another("w", &events, &plain, std::slice::from_ref(&mine))
+        };
+        assert!(
+            judged(vec![awaited.clone(), ended(false)]).is_some(),
+            "a run that ended plainly is followed by the start that was awaited: the worker is held for it"
+        );
+        assert!(
+            judged(vec![awaited, ended(true)]).is_none(),
+            "no start follows a run that ended with a damaged record: nothing holds the worker"
         );
     }
 

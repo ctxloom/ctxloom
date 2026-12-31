@@ -1842,3 +1842,53 @@ async fn a_worker_whose_run_the_record_says_is_idle_while_its_lock_is_free_is_li
         core.shutdown(Duration::ZERO).await;
     }
 }
+
+/// What the door answers to a stop: for a worker that rests, that it had no run and that the stop is over; for one that runs, that it had
+/// one (the answer then waits for the run to end, and says `over` only when it has).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_says_whether_the_worker_had_a_run_and_whether_the_stop_is_over() {
+    let dir = TestDir::new("worker-door-stop-answer");
+    let core = core(&dir, true).await;
+    let keeper = core.worker_keeper();
+    let resting = opened(&keeper, &core.views(), &dir).await;
+    let stopped = keeper
+        .call(
+            CallId::from("stop-resting"),
+            WorkerCall::Stop {
+                worker: resting.clone(),
+            },
+        )
+        .await
+        .expect("stopped");
+    assert!(!stopped.had_run, "{stopped:?}");
+    assert!(stopped.over, "{stopped:?}");
+    core.shutdown(Duration::ZERO).await;
+}
+
+/// A worker whose run lives is told that it had one; and a run that does not end within the time that the answer waits is not said to be
+/// over: the stop is recorded, and the person is told that it is not over yet.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_of_a_worker_that_runs_says_that_it_had_a_run_and_that_it_is_not_over_while_the_run_does_not_end(
+) {
+    let dir = TestDir::new("worker-door-stop-runs");
+    // No runner comes and none is lost: the run lives for as long as the test looks.
+    let core = core_full(&dir, true, None, Arc::new(NoLock)).await;
+    let keeper = core.worker_keeper();
+    let worker = opened(&keeper, &core.views(), &dir).await;
+    keeper
+        .call(CallId::from("resume"), resume(&worker))
+        .await
+        .expect("started");
+    let stopped = keeper
+        .call(
+            CallId::from("stop-runs"),
+            WorkerCall::Stop {
+                worker: worker.clone(),
+            },
+        )
+        .await
+        .expect("stopped");
+    assert!(stopped.had_run, "{stopped:?}");
+    assert!(!stopped.over, "{stopped:?}");
+    core.shutdown(Duration::ZERO).await;
+}

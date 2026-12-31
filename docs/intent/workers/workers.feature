@@ -258,21 +258,21 @@ Feature: Workers: whose messages wait, who is asked for an answer, when a child 
         | holds it         | 0 times   |
 
   @WORKER-MAIL-005 @pending
-  Rule: A message to a worker for which too much waits already is refused at once, and its sender is told.
+  Rule: A message larger than 512 KiB is refused at once, and its sender is told its size, the limit, and to put the text into a file.
 
-    A sender that hears of it later has gone on in the belief that it was read.
+    One message must fit into what the agent can hold in its conversation. How
+    many messages wait for a worker has no limit.
 
-    Scenario Outline: Nothing more fits
-      # new: the person at her command, and an agent by its tool, which is told by a message. The limit is stated here, once.
-      Given 16 messages of the largest size wait for "brisk-copper-moth"
-      When <who sends> "now the docs"
-      Then <who is told> that "now the docs" was not taken, since too much waits for "brisk-copper-moth"
-      And "now the docs" does not wait for "brisk-copper-moth"
+    Scenario Outline: The message is too large
+      # new: from the owner's answer. The person at her command, and an agent by its tool. The limit is stated here, once.
+      When <who sends> "brisk-copper-moth" a message of 600 KiB
+      Then <what is refused>, saying that the message has 600 KiB, that at most 512 KiB are taken, and to put the text into a file
+      And no message waits for "brisk-copper-moth", and its agent received none
 
       Examples:
-        | who sends                                 | who is told                                       |
-        | Alice sends it                            | her command is refused, and says                  |
-        | the agent of "amber-quiet-heron" sends it | the agent of "amber-quiet-heron" gets the message |
+        | who sends                              | what is refused                 |
+        | Alice sends                            | her command is refused          |
+        | the agent of "amber-quiet-heron" sends | the call of its tool is refused |
 
   @WORKER-FINISH-001 @pending
   Rule: When a child says that it has finished, the lists show that it thinks so and its spawning worker is asked, once; it stays open until that one agrees.

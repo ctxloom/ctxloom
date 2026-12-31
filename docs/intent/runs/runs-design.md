@@ -94,7 +94,7 @@ One life of the agent. Its aggregate lives in the runner, in the store file of t
 | **StopRun** | session (policy) | | StopAsked | RunIsOver |
 | **EndRun** | session (policy), as cleared; the runner | why: cleared; a limit that the program does not wait out and until when, a new version of ctxloom, an ask of a one-off request that nobody answered | EndAsked, AskEnded*, EndBegun?. Sent again for a new version while the end waits for a turn: EndBegun, the time for that turn is over `[inferred]` | RunIsOver |
 | **AskPermission** | the agent's program, at the runner's door | call, tool, input, options, when, until when | AskRaised | RunIsOver |
-| **SendMessage** | the agent's tool, at the runner's door | to whom, id, text, urgency | MessageSent | RunIsOver |
+| **SendMessage** | the agent's tool, at the runner's door | to whom, id, text, urgency | MessageSent | MessageTooLarge (Workers), RunIsOver |
 
 ### Facts
 | Fact | From | Carries | Records |

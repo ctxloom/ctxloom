@@ -101,7 +101,7 @@ tool would do may contain a secret; it is kept as the agent's program sent it an
 
 ## Open questions
 1. Does `ctxloom inbox resend` go? It was for a "message that may be lost", and nothing raises that entry any more: a message whose fate the program's adapter cannot tell is delivered (Runs, "Handing something over").
-   What is left, a message that no turn had answered at a close, is only told and dismissed (Workers); one for which there is no room is refused at once. Proposed: remove the command; whoever wants to send such a message again writes to a worker.
+   What is left, a message that no turn had answered at a close, is only told and dismissed (Workers). Proposed: remove the command; whoever wants to send such a message again writes to a worker.
 2. Does ctxloom's plugin in opencode show the inbox to the person at that terminal? It runs inside the agent's program and reaches only the runner, whose service has no
    call that answers (RUN-PLACE-004), so it could show the inbox and not answer. Proposed: it shows how many entries wait and the command that lists them, and nothing more.
 3. Does a child that thinks it has finished stand in the inbox too, while its spawning worker rests? For now only the list shows it `[inferred]` (Workers).

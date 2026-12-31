@@ -71,12 +71,12 @@ impl Surroundings for HostSurroundings {
             .map_err(|e| failed(&e))?;
         let mut agent_env = self.more.clone();
         agent_env.insert(DOOR_VARIABLE.to_owned(), door_file.display().to_string());
-        let role_env = self
-            .brought
-            .as_ref()
-            .and_then(|brought| brought.get())
-            .and_then(|brought| brought.role_env(self.environ.clone()))
-            .unwrap_or_default();
+        let role_env = match self.brought.as_ref().and_then(|brought| brought.get()) {
+            Some(brought) => brought
+                .role_env(self.environ.clone())
+                .map_err(|e| failed(&e))?,
+            None => worker_runner::RoleEnv::default(),
+        };
         Ok(Surrounded {
             home: made.home,
             context_path: made.context_path,

@@ -202,3 +202,40 @@ fn a_launch_reads_its_servers_where_the_person_is_and_not_in_the_directory_the_a
         Some(super::Check::Same)
     );
 }
+
+#[test]
+fn a_role_that_names_its_environment_is_not_started_without_it_when_the_library_cannot_be_read() {
+    let dir = TestDir::new("brought-env-unreadable");
+    let folder = whole_project(dir.path());
+    let launch = launch_for(dir.path(), &folder);
+    // The library is read now as it is: while it is there, the role's environment is made.
+    assert!(Brought::of_launch(libraries(dir.path()), &launch)
+        .role_env(vec![])
+        .is_ok());
+    fs().remove_dir_all(&folder.join(".ctxloom")).unwrap();
+    let refused = Brought::of_launch(libraries(dir.path()), &launch)
+        .role_env(vec![])
+        .expect_err("a start that does not happen");
+    assert!(refused.contains("cannot be read"), "{refused}");
+    assert!(refused.contains("scribe"), "{refused}");
+}
+
+#[test]
+fn a_library_that_is_there_and_cannot_be_read_is_no_start_whatever_else_the_start_holds() {
+    let dir = TestDir::new("brought-env-broken");
+    let folder = whole_project(dir.path());
+    let launch = words_v2::domain::Launch {
+        servers: vec![],
+        ..launch_for(dir.path(), &folder)
+    };
+    put(&folder.join(".ctxloom/config.yaml"), "agents: [unfinished");
+    let refused = Brought::of_launch(libraries(dir.path()), &launch)
+        .role_env(vec![])
+        .expect_err("a start that does not happen");
+    assert!(refused.contains("cannot be read"), "{refused}");
+    // Where there is no library at all and the start holds nothing of one, the role names nothing there.
+    fs().remove_dir_all(&folder.join(".ctxloom")).unwrap();
+    assert!(Brought::of_launch(libraries(dir.path()), &launch)
+        .role_env(vec![])
+        .is_ok());
+}

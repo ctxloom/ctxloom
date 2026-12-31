@@ -63,7 +63,7 @@ pub(crate) fn lacks_of(
             let caller: std::collections::BTreeMap<String, String> =
                 environ.iter().cloned().collect();
             let libraries = crate::real::libraries_of(fs, env, "");
-            if let Some(named) = libraries.launch_env(role, folder, admitted.trusted, environ) {
+            if let Ok(named) = libraries.launch_env(role, folder, admitted.trusted, environ) {
                 let unfilled = named.unfilled(&caller);
                 lacking.other |= !unfilled.is_empty();
                 lacking.lines.extend(unfilled);

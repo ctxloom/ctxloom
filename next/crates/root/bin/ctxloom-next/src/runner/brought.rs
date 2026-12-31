@@ -157,13 +157,23 @@ impl Brought {
     }
 
     /// What the role names of the environment, from the files as they are now: `environ` is the environment of whoever starts the agent.
-    /// `None` where the library cannot be read now `[inferred]`: the agent then starts without it, as it does for a role that names none.
+    /// A library that is there and cannot be read now is a start that does not happen, said with its cause: the agent must not run
+    /// without what its role names. A folder with no library now is the same where the start was to bring something from it (`expects`),
+    /// as `surfaces` has it; a start that holds nothing of a library names nothing there.
     pub(super) fn role_env(
         &self,
         environ: Vec<(String, String)>,
-    ) -> Option<worker_runner::RoleEnv> {
-        self.libraries
+    ) -> Result<worker_runner::RoleEnv, String> {
+        use crate::library::EnvLack;
+        match self
+            .libraries
             .launch_env(&self.role, &self.folder, self.trusted, environ)
+        {
+            Ok(made) => Ok(made),
+            Err(EnvLack::Unreadable) => Err(self.unreadable()),
+            Err(EnvLack::NoLibrary) if self.expects => Err(self.unreadable()),
+            Err(EnvLack::NoLibrary) => Ok(worker_runner::RoleEnv::default()),
+        }
     }
 
     /// This, for a run whose companions were asked.

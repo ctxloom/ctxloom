@@ -143,3 +143,30 @@ fn a_named_value_of_the_projects_dotenv_comes_in_once_the_project_is_trusted_and
     );
     assert!(!ran.said().contains("test-from-the-file"), "{}", ran.said());
 }
+
+#[test]
+fn a_role_whose_env_names_a_ctxloom_variable_is_refused_at_once_by_the_name_and_where_it_stands() {
+    let mut world = World::new();
+    world.role("default").env = vec![("CTXLOOM_ELSE".into(), "${env:OUTSIDE_ELSE}".into())];
+    world
+        .d
+        .extra_env
+        .push(("OUTSIDE_ELSE".into(), "test-else".into()));
+    let began = std::time::Instant::now();
+    let ran = asked(&mut world);
+    assert!(
+        began.elapsed() < std::time::Duration::from_secs(10),
+        "no word for {:?}: {}",
+        began.elapsed(),
+        ran.said()
+    );
+    assert_ne!(ran.code, Some(0), "{}", ran.said());
+    assert!(ran.stderr.contains("CTXLOOM_ELSE"), "{}", ran.said());
+    // Where it stands: the role and the library's file.
+    assert!(
+        ran.stderr.contains("default") && ran.stderr.contains("config.yaml"),
+        "{}",
+        ran.said()
+    );
+    assert!(!ran.said().contains("test-else"), "{}", ran.said());
+}

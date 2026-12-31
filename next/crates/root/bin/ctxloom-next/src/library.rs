@@ -344,7 +344,7 @@ impl Libraries {
         library
             .agent_list(&Flags::default())
             .result
-            .map_err(|e| invalid("", &file, "agents", &library.say(&e)))
+            .map_err(|e| unreadable_or_refused(&library, "", &file, &e))
     }
 
     /// The fragments that the role is given now, as items, read afresh from the files, with the bundles of the companions that this run
@@ -581,15 +581,18 @@ impl Libraries {
     /// `.env` holds of the names they read, from the files as they are now. `environ` is the environment of whoever starts the agent: a
     /// name that it holds is not looked for in the file. What a project says of `env` and what its `.env` holds count only where the
     /// person has agreed to the project (`trusted`): the library holds them back, and says so, otherwise. What ctxloom's own defaults
-    /// say (`DEFAULT_ENV`) is not here: the companions and the runner set those. `None` where the library cannot be read now.
+    /// say (`DEFAULT_ENV`) is not here: the companions and the runner set those. An error where the folder has no library now, and where
+    /// the library cannot be read now: the two are told apart, since a start that holds nothing of a library need not have one.
     pub fn launch_env(
         &self,
         role: &str,
         folder: &Path,
         trusted: bool,
         environ: Vec<(String, String)>,
-    ) -> Option<worker_runner::RoleEnv> {
-        let (library, _) = self.open_changing(folder, &self.home, environ)?;
+    ) -> Result<worker_runner::RoleEnv, EnvLack> {
+        let (library, _) = self
+            .open_changing(folder, &self.home, environ)
+            .ok_or(EnvLack::NoLibrary)?;
         let request = RunRequest {
             agent: role.to_owned(),
             ..RunRequest::default()
@@ -597,7 +600,7 @@ impl Libraries {
         let plan = library
             .dry_run(&flags_for(trusted, true), &request)
             .result
-            .ok()?
+            .map_err(|_| EnvLack::Unreadable)?
             .plan;
         let defaults: Vec<(&str, String)> = DEFAULT_ENV
             .iter()
@@ -618,7 +621,7 @@ impl Libraries {
                     .any(|(variable, from)| *variable == e.variable && *from == e.template.from())
             })
             .collect();
-        Some(worker_runner::RoleEnv::new(
+        Ok(worker_runner::RoleEnv::new(
             entries,
             plan.dotenv,
             self.user_home.as_ref().map(|h| h.display().to_string()),
@@ -786,7 +789,7 @@ impl Libraries {
         // in force what a project's layer says that only a trusted project may (`env`, `command`, `network`, `session_home`, `auth`),
         // and `check` refuses each of them by its key: ctxloom-next does none of them yet. Without it they are held back and named.
         let trust = self.trusts_at(folder, home, trusted, working);
-        let unreadable = |e| invalid(role, &file, "agents", &library.say(&e));
+        let unreadable = |e| unreadable_or_refused(&library, role, &file, &e);
         let flags = flags_for(trust, degraded);
         let previewed = library
             .dry_run(&flags, &request)
@@ -904,6 +907,40 @@ fn says(item: &loadout::Item, there: &dyn Fn(&str) -> bool) -> String {
         ),
         false => said,
     }
+}
+
+/// Why a role's environment cannot be made from the library.
+#[derive(Debug, PartialEq, Eq)]
+pub enum EnvLack {
+    /// The folder has no library.
+    NoLibrary,
+    /// It has one, and it cannot be read.
+    Unreadable,
+}
+
+/// A library that cannot be read as it stands. Where the file itself could not be read or parsed, the key is `agents`: a file that is
+/// being written is whole a moment later, and the start reads it again. Where the file was read and what it says is refused (a key the
+/// schema does not know, a value it forbids, a format of another time), no later read mends it: the key is where it stands (`agents.ROLE`,
+/// or `config` where no role is asked) and the start is refused at once. `[inferred]`: the key is the only thing the refusal carries
+/// for the difference.
+fn unreadable_or_refused(
+    library: &Library,
+    role: &str,
+    file: &str,
+    e: &dyn coded_diagnostic::Diagnostic,
+) -> Refusal {
+    const SAID_BY_THE_FILE: [&str; 4] = [
+        "config-breaks-schema",
+        "config-unknown-key",
+        "config-newer",
+        "config-older",
+    ];
+    let key = match SAID_BY_THE_FILE.iter().any(|c| e.code().ends_with(c)) {
+        false => "agents".to_owned(),
+        true if role.is_empty() => "config".to_owned(),
+        true => format!("agents.{role}"),
+    };
+    invalid(role, file, &key, &library.say(e))
 }
 
 fn invalid(role: &str, file: &str, key: &str, problem: &str) -> Refusal {

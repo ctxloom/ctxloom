@@ -525,6 +525,39 @@ fn a_library_that_cannot_be_read_four_times_in_all_refuses_the_start_and_says_wh
 }
 
 #[test]
+fn a_role_the_library_refuses_for_what_it_says_is_refused_at_once_and_not_read_again() {
+    let dir = TestDir::new("session-making-refused-not-reread");
+    let project = project(dir.path());
+    let config = project.join(".ctxloom/config.yaml");
+    let text = std::fs::read_to_string(&config).unwrap();
+    // A name of ctxloom's own in the role's `env` is refused by the library's schema: no later read mends that.
+    put(
+        &config,
+        &text.replace(
+            "    runtime: host\n",
+            "    runtime: host\n    env:\n      CTXLOOM_ELSE: \"${env:OUTSIDE}\"\n",
+        ),
+    );
+    std::fs::create_dir_all(dir.path().join("data")).unwrap();
+    trust(dir.path(), &project);
+    let clock = stepping(|_| {});
+    let refused = making(dir.path())
+        .with_clock(clock.clone())
+        .admit(&wanted(&project, "scribe"))
+        .expect_err("refused");
+    let Refused::Role { detail, .. } = refused else {
+        panic!("a refused role: {refused:?}");
+    };
+    assert!(detail.starts_with("role-invalid"), "{detail}");
+    assert!(detail.contains("CTXLOOM_ELSE"), "{detail}");
+    assert!(
+        clock.slept.lock().unwrap().is_empty(),
+        "a refusal of what the file says is read once: {:?}",
+        clock.slept.lock().unwrap()
+    );
+}
+
+#[test]
 fn the_library_and_the_trust_are_read_where_the_person_is_and_not_in_the_directory_the_agent_works_in(
 ) {
     let dir = TestDir::new("session-making-apart");

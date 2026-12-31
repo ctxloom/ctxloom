@@ -369,6 +369,13 @@ fn latest_run_of(events: &[(SessionEvent, i64)]) -> String {
 }
 
 /// The name that the next run of `session` will have: one more than the last that it wanted.
+/// The run whose early record of itself a resume takes away before it makes its start. [`next_run_of`] without a single event is the
+/// first run, which is also the run that a typed clear goes on with: a session whose events are not read yet (its opening is not in the
+/// view) may be that one, and the record of its runner, written before the clear was told, is what lets its loss be found.
+fn early_record_of(session: &str, events: &[SessionEvent]) -> Option<String> {
+    (!events.is_empty()).then(|| next_run_of(session, events))
+}
+
 fn next_run_of(session: &str, events: &[SessionEvent]) -> String {
     let last = events
         .iter()
@@ -1021,8 +1028,9 @@ impl Keeper {
     /// The run that a resume is about to make has no start yet, so no runner of it has written of itself: a record of the lock that names
     /// it was written early (by a hook, for a run that never began), and is taken away before the start is made and looked at.
     fn forget_early_record(&self, session: &str, events: &[SessionEvent]) {
-        self.runners
-            .forget_stale_record(session, &next_run_of(session, events));
+        if let Some(run) = early_record_of(session, events) {
+            self.runners.forget_stale_record(session, &run);
+        }
     }
 
     /// Whether the session awaits a start under the id of one of this call's resumes: that is an answer, waited for and not asked again.
@@ -1960,6 +1968,44 @@ mod tests {
         assert!(
             judged(vec![awaited, ended(true)]).is_none(),
             "no start follows a run that ended with a damaged record: nothing holds the worker"
+        );
+    }
+
+    #[test]
+    fn a_session_whose_events_are_not_read_yet_has_no_early_record_to_take_away() {
+        use session::domain::StartWanted;
+        use words_v2::domain::{Kind, Opening, Setup, StartWhy};
+        assert_eq!(early_record_of("w.2", &[]), None);
+        let wanted = SessionEvent::StartWanted(StartWanted {
+            run: "w.2.1".into(),
+            why: StartWhy::Resume,
+            opening: Opening {
+                name: "w.2".into(),
+                worker: "w".into(),
+                kind: Kind::Own,
+                role: "r".into(),
+                orchestrator: String::new(),
+                orchestrator_in_container: false,
+                project: "/p".into(),
+                directory: "/p".into(),
+                own_directory: false,
+                branch: String::new(),
+            },
+            setup: Setup {
+                program: String::new(),
+                model: String::new(),
+                effort: String::new(),
+            },
+            yes: false,
+            may_miss: false,
+            conversation: String::new(),
+            resumes_cut_turn: false,
+            until: Default::default(),
+        });
+        assert_eq!(
+            early_record_of("w.2", &[wanted]).as_deref(),
+            Some("w.2.2"),
+            "a session that is read has the run that its next start makes"
         );
     }
 

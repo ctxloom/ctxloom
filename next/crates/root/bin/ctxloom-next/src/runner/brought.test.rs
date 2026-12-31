@@ -73,6 +73,7 @@ fn launch_for(dir: &Path, folder: &Path) -> words_v2::domain::Launch {
     let config = crate::real::FileConfig::new(Arc::clone(&fs), data).with_libraries(libraries);
     let directory = folder.display().to_string();
     let wanted = session::domain::StartWanted {
+        again: false,
         run: "call-1.1".into(),
         why: StartWhy::First,
         opening: Opening {

@@ -79,6 +79,15 @@ fn a_terminal_closed_in_a_turn_is_a_stop_and_the_resume_brings_the_conversation_
             .wait_gone(first, next_acceptance::agent_handle::deadline()),
         "the agent of a closed terminal is left running"
     );
+    // The agent is gone before the run's end is on record. Her command ends after it has told the daemon, and a resume that comes
+    // sooner finds the worker in use: the daemon knows of no end yet, and refuses it at once, as it does a worker that runs.
+    assert!(
+        world.d.wait_gone(
+            terminal.child.id(),
+            next_acceptance::agent_handle::deadline()
+        ),
+        "her command of the closed terminal did not end"
+    );
     // Another window: the resume goes on in the same conversation, and the agent waits for a word.
     let second = world
         .d
@@ -1744,8 +1753,24 @@ fn a_record_spoiled_while_everything_was_killed_is_said_to_be_damaged_and_set_as
         world.agent(PLACE).events_of("ready").len() == 1,
         "a start went on"
     );
-    // The list says what is the matter with it, and not "idle".
-    assert_eq!(world.worker_row(WORKER).expect("listed").kind, "damaged");
+    // The list says what is the matter with it, and not "idle". The screen has the refusal from the session's own record; the row comes
+    // through the worker's policy a moment later, and is waited for. What it said before is kept, to show what the wait was for.
+    let mut seen: Vec<String> = Vec::new();
+    let began = std::time::Instant::now();
+    loop {
+        let kind = world.worker_row(WORKER).expect("listed").kind;
+        if seen.last() != Some(&kind) {
+            seen.push(kind.clone());
+        }
+        if kind == "damaged" {
+            break;
+        }
+        assert!(
+            began.elapsed() < next_acceptance::agent_handle::deadline(),
+            "the list never says damaged; it said {seen:?}"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
     world
         .cmd(&format!("ctxloom worker set-aside-record {WORKER}"))
         .expect("set aside");
@@ -2271,4 +2296,82 @@ fn a_wake_that_comes_in_a_turn_that_is_held_is_given_when_the_turn_has_ended_and
         .expect("the second is given after the end");
     assert_eq!(handed(&world, "first words"), 1);
     assert_eq!(handed(&world, "second words"), 1);
+}
+
+/// The logs of the home's runs, each beside its run's store (RUN-TERMINAL-005).
+fn run_logs(world: &World) -> Vec<(std::path::PathBuf, String)> {
+    let mut found = Vec::new();
+    let mut open = vec![world.d.data.join("workers")];
+    while let Some(dir) = open.pop() {
+        for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                open.push(path);
+            } else if path.extension().is_some_and(|e| e == "log")
+                && path
+                    .parent()
+                    .and_then(|p| p.file_name())
+                    .is_some_and(|n| n == "runs")
+            {
+                let text = std::fs::read_to_string(&path).unwrap_or_default();
+                found.push((path, text));
+            }
+        }
+    }
+    found
+}
+
+/// Waits, with the daemon still away, until the runner has said something of it: angzarr reports that an event had to wait only when
+/// its quick tries are spent, which takes a few seconds of the machine's own time and is not the test's clock.
+fn wait_for_the_log(world: &World) {
+    let began = std::time::Instant::now();
+    while run_logs(world).iter().all(|(_, text)| text.is_empty()) {
+        assert!(
+            began.elapsed() < next_acceptance::agent_handle::deadline(),
+            "the runner said nothing of the daemon that is away"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
+#[test]
+fn a_daemon_that_is_away_and_back_while_her_agent_runs_writes_nothing_of_the_connection_to_her_terminal_and_the_log_of_the_run_has_it(
+) {
+    let mut world = world();
+    let (mut terminal, agent) = running(&mut world);
+    idle(&mut world);
+    kill_the_daemon(&mut world);
+    // She types a turn of her own while the daemon is away: what the run records waits for it.
+    terminal.type_line("check the tests").expect("typed");
+    world.wait_event(PLACE, "turn-begun", 1).expect("in a turn");
+    world
+        .agent(PLACE)
+        .order(&json!({"op":"write","text":"the tests pass"}))
+        .expect("written");
+    world.wait_event(PLACE, "wrote", 1).expect("wrote");
+    world
+        .agent(PLACE)
+        .order(&json!({"op":"end"}))
+        .expect("ended");
+    wait_for_the_log(&world);
+    world
+        .pass(std::time::Duration::from_secs(600))
+        .expect("the supervisor waits on the clock");
+    world.cmd("ctxloom daemon start").expect("a daemon");
+    assert!(world.last().expect("ran").succeeded());
+    // Everything is told to the daemon again: the list has the run as it is.
+    idle(&mut world);
+    assert!(world.d.is_alive(agent), "the agent went with the daemon");
+    let after = terminal.screen();
+    assert!(
+        !after.contains("runner:") && !after.contains("ANGZARR"),
+        "ctxloom wrote of its connection over the screen of the program: {after}"
+    );
+    let logs = run_logs(&world);
+    assert_eq!(logs.len(), 1, "a log beside the run's store: {logs:?}");
+    assert!(
+        logs[0].1.contains("runner: "),
+        "the log has what the runner said of the daemon that was away: {:?}",
+        logs[0].1
+    );
 }

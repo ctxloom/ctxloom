@@ -4,7 +4,7 @@
 //!
 //! What is not code of the program: a file `*.test.rs`, a folder `tests`, the part of a file from its `#[cfg(test)]` on, the crate that
 //! drives the acceptance scenarios, and the manifests' `[dev-dependencies]`. The one list is a file: [`THE_ONE_LIST`], with the manifest
-//! of the root that has to name the adapters' crates.
+//! of the root that has to name the adapters' crates. The description of a program ([`THE_DESCRIPTION`]) is read as well.
 
 use std::collections::BTreeMap;
 
@@ -18,6 +18,17 @@ pub const WORDS: [&str; 3] = ["claude", "opencode", "anthropic"];
 pub const THE_ONE_LIST: [&str; 2] = [
     "next/crates/root/bin/ctxloom-next/src/programs.rs",
     "next/crates/root/bin/ctxloom-next/Cargo.toml",
+];
+
+/// The files of the one description of an agent program, in `engine-ports` of today's workspace: they name no program, and are read by
+/// this check as the code of `next/crates` is. (`engine-ports` also holds what the engines declare, which does name them; those files
+/// are not the description and are not here.)
+pub const THE_DESCRIPTION: [&str; 5] = [
+    "crates/core/ports/engine-ports/src/agent_program.rs",
+    "crates/core/ports/engine-ports/src/conversation.rs",
+    "crates/core/ports/engine-ports/src/mode.rs",
+    "crates/core/ports/engine-ports/src/model.rs",
+    "crates/core/ports/engine-ports/src/fake_program.rs",
 ];
 
 /// Whether a file is not code that the check reads: the one list, a test, the acceptance driver or the gates. No crate of `next/crates`

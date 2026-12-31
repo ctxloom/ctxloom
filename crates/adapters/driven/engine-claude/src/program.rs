@@ -102,12 +102,8 @@ impl AgentProgram for ClaudeCode {
         crate::CHILD_CREDENTIAL_ENV
     }
 
-    fn secret_files(&self) -> [&'static str; 2] {
-        [crate::MCP_CONFIG_FILE, crate::HOOKS_FILE]
-    }
-
-    fn waits_out_limit_variable(&self) -> &'static str {
-        crate::RETRY_WATCHDOG
+    fn secret_files(&self) -> &'static [&'static str] {
+        &[crate::MCP_CONFIG_FILE, crate::HOOKS_FILE]
     }
 
     fn messages(&self) -> (&'static str, &'static str) {

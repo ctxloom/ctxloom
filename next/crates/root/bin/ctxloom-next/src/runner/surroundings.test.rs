@@ -16,7 +16,7 @@ fn fs() -> Arc<dyn Fs> {
 fn the_files_that_can_hold_a_secret_go_and_the_others_and_a_missing_one_are_no_matter() {
     let dir = TestDir::new("surroundings-secret-files");
     let fs = fs();
-    for file in secret_files().into_iter().chain(["settings.json"]) {
+    for file in secret_files().iter().copied().chain(["settings.json"]) {
         fs.write_atomic(&dir.path().join(file), b"{}", Perms::Exact(os::Mode::FILE))
             .unwrap();
     }

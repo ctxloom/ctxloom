@@ -79,6 +79,22 @@ pub fn image_programs() -> Vec<ImageProgram> {
         .collect()
 }
 
+/// The stand-in agent of a test home poses as the chosen program, which tells a program that waits out its limit by a variable of its
+/// own: the test says which kind of program it is posing as.
+#[cfg(feature = "test-support")]
+pub fn tell_stand_in(env: &mut std::collections::BTreeMap<String, String>, worker: &WorkerName) {
+    if let Some(home) = env.get(worker_test_support::TEST_HOME_VARIABLE) {
+        let waits = worker_test_support::stand_in_waits_out_limit(
+            std::path::Path::new(home),
+            worker.as_str(),
+        );
+        env.insert(
+            engine_claude::RETRY_WATCHDOG.to_owned(),
+            if waits { "1" } else { "0" }.to_owned(),
+        );
+    }
+}
+
 /// What this program lends the adapters, which see ports alone.
 pub fn lent() -> Lent {
     Lent {

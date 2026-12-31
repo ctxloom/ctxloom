@@ -3,19 +3,16 @@
 //! no hooks, no guidance, nothing kept on disk), the login handed on by name from the daemon's environment as a child's is, and the
 //! request on standard input. A time limit ends it. No login, no argument and no log line holds a secret.
 
-use std::io::{Read as _, Write as _};
-#[cfg(unix)]
-use std::os::unix::process::CommandExt as _;
+use std::ffi::OsString;
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use engine_ports::{Model, ModelFailure};
 use file_system::Fs;
 use process_env::EnvSnapshot;
+use run_within::{run_within, Spec, Within};
 use serde_json::Value;
 
 use crate::{question_args, CHILD_CREDENTIAL_ENV};
@@ -24,7 +21,7 @@ use crate::{question_args, CHILD_CREDENTIAL_ENV};
 pub(crate) const LIMIT: Duration = Duration::from_secs(90);
 
 /// The longest answer that is read: a title is a line.
-const ANSWER_LIMIT: u64 = 64 * 1024;
+const ANSWER_LIMIT: usize = 64 * 1024;
 
 /// The longest reason that is kept of a failure.
 const WHY_LIMIT: usize = 200;
@@ -121,81 +118,37 @@ fn run(
     home: &std::path::Path,
     login: &[(&'static str, String)],
 ) -> Result<String, ModelFailure> {
-    let mut command = Command::new(&me.program);
-    command
-        .args(question_args(model))
-        .current_dir(work)
-        .env_clear()
-        .env("HOME", home)
-        .env("CLAUDE_CONFIG_DIR", home.join(".claude"))
-        .env("DISABLE_AUTOUPDATER", "1")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-    #[cfg(unix)]
-    command.process_group(0);
-    // SAFETY: only prctl runs in the child between fork and exec, which is async-signal-safe and touches no memory of ours. The
-    // program dies with the thread that started it, which waits for it below: a daemon that is killed leaves no question running.
-    #[cfg(unix)]
-    unsafe {
-        command.pre_exec(
-            || match libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) {
-                -1 => Err(std::io::Error::last_os_error()),
-                _ => Ok(()),
-            },
-        );
-    }
+    let mut variables: Vec<(OsString, OsString)> = vec![
+        ("HOME".into(), home.into()),
+        (
+            "CLAUDE_CONFIG_DIR".into(),
+            home.join(".claude").into_os_string(),
+        ),
+        ("DISABLE_AUTOUPDATER".into(), "1".into()),
+    ];
     if let Some(path) = me.env.var("PATH") {
-        command.env("PATH", path);
+        variables.push(("PATH".into(), path.to_owned()));
     }
-    for (name, value) in login {
-        command.env(name, value);
-    }
-    let mut child = command
-        .spawn()
+    variables.extend(
+        login
+            .iter()
+            .map(|(name, value)| (OsString::from(*name), OsString::from(value))),
+    );
+    // The program runs in a group of its own, under the limit, with the request on its input and only this environment; what is past the
+    // limit ends it with all it started. `[inferred]` What is gone from before: on Linux the question died with a killed daemon; now it
+    // ends with its own answer, by the limit, or by the broken pipe.
+    let spec = Spec::new(&me.program)
+        .args(question_args(model))
+        .envs(variables)
+        .current_dir(work)
+        .stdin(request.as_bytes().to_vec());
+    let outcome = run_within(&spec, &Within::new(me.limit).max_bytes(ANSWER_LIMIT))
         .map_err(|e| failed(format!("the program could not be started: {e}")))?;
-    let pid = child.id();
-    let mut stdin = child.stdin.take();
-    let mut stdout = child.stdout.take();
-    let text = request.as_bytes().to_vec();
-    let (told, heard) = mpsc::channel();
-    // The reader owns the child: it writes the request, reads what the program says, and reaps it. The caller waits for it up to the
-    // limit, and ends the program if that is not enough.
-    std::thread::spawn(move || {
-        if let Some(mut stdin) = stdin.take() {
-            let _ = stdin.write_all(&text);
-        }
-        let mut said = Vec::new();
-        if let Some(out) = stdout.as_mut() {
-            let _ = out.take(ANSWER_LIMIT).read_to_end(&mut said);
-        }
-        let _ = child.wait();
-        let _ = told.send(said);
-    });
-    match heard.recv_timeout(me.limit) {
-        Ok(said) => answer_of(&String::from_utf8_lossy(&said)),
-        Err(_) => {
-            end(pid);
-            Err(failed("the program did not answer in time".to_owned()))
-        }
+    match outcome.timed_out {
+        true => Err(failed("the program did not answer in time".to_owned())),
+        false => answer_of(&String::from_utf8_lossy(&outcome.stdout)),
     }
 }
-
-/// Ends the program that was started and what it started: its process group is its own (`process_group(0)`), named by its number.
-#[cfg(unix)]
-fn end(pid: u32) {
-    if let Ok(pid) = i32::try_from(pid) {
-        // SAFETY: a signal to the process this one started; at worst it has ended and the call finds no process.
-        unsafe {
-            libc::kill(-pid, libc::SIGKILL);
-        }
-    }
-}
-
-/// Where processes have no group of their own to end, nothing ends the program that did not answer in time: it is left to finish, and
-/// the answer is a failure all the same. `[inferred]`
-#[cfg(not(unix))]
-fn end(_pid: u32) {}
 
 /// What the program's stream of JSON lines says: its answer, or why there is none. A refused limit counts when it is said, with the
 /// time it names; a result that is an error is a limit, a login that was refused, or a failure.

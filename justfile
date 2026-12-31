@@ -144,7 +144,7 @@ workspace_wide := "Cargo.toml Cargo.lock rust-toolchain.toml proto/* .cargo/conf
 # Windows target: driven adapters that use the platform seams, without C
 # dependencies (those need a mingw C compiler). pty-unix is compiled as a
 # Windows build has it: without its `pty-process` feature, refusing spawns.
-windows_packages := "-p content-fs -p config-files -p cache-files -p surface-files -p remote-git -p liveness -p thread-cpu -p session-files -p deps-files -p editor-process -p pty-ports -p pty-unix"
+windows_packages := "-p content-fs -p config-files -p cache-files -p surface-files -p remote-git -p liveness -p thread-cpu -p session-files -p deps-files -p editor-process -p pty-ports -p pty-unix -p engine-claude"
 
 # Where this machine's checkout of rust-support's templates/clippy-disallowed.toml
 # is, the canonical OS and filesystem list `lint-clippy-sync` compares

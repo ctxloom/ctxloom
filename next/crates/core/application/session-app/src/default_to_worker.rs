@@ -57,6 +57,10 @@ fn setup_of(e: &StartMade) -> Setup {
 
 impl ToWorker for DefaultToWorker {
     fn start_made(&self, e: &StartMade, _: &PolicyContext) -> Said {
+        // Once more, with only the later end: nothing to tell the worker (SESSION-START-001).
+        if e.again {
+            return Ok(Outputs::new());
+        }
         let Some(worker) = worker_of_run(&e.launch.run) else {
             return Ok(Outputs::new());
         };

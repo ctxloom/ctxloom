@@ -1090,30 +1090,45 @@ async fn an_alarm_that_comes_after_the_run_has_begun_changes_nothing() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_daemon_that_is_away_while_the_time_falls_due_gives_the_runner_a_short_time_and_then_does_it(
+async fn a_start_whose_time_fell_due_while_the_daemon_was_away_begins_its_time_anew_and_is_given_up_only_when_that_is_over(
 ) {
     let rig = rig_with("alarm-away", Fake::boxed(), false).await;
     rig.settle().await;
     // The daemon is away while the time passes, and no runner is alive.
     let rig = rig.restart_after(Duration::from_secs(130)).await;
     rig.settle().await;
+    let ended = |events: &[SessionEvent]| has(events, |e| matches!(e, SessionEvent::RunEnded(_)));
+    let again = |events: &[SessionEvent]| {
+        has(
+            events,
+            |e| matches!(e, SessionEvent::StartMade(m) if m.again),
+        )
+    };
     let events = rig.session_events().await;
+    assert_eq!(ended(&events), 0, "the runners have their short time first");
+    assert_eq!(again(&events), 0);
+    rig.pass(CONNECT_WAIT).await;
+    // The alarm comes late: it is no evidence, and the time of the start begins anew, with only the later end.
+    let events = rig.until_again(1).await;
+    assert_eq!(again(&events), 1, "the time begins anew");
+    assert_eq!(ended(&events), 0);
     assert_eq!(
-        has(&events, |e| matches!(e, SessionEvent::RunEnded(_))),
-        0,
-        "the runners have their short time first"
+        has(&events, |e| matches!(e, SessionEvent::RunnerEndWanted(_))),
+        0
     );
-    rig.pass(CONNECT_WAIT - Duration::from_secs(1)).await;
     assert_eq!(
-        has(&rig.session_events().await, |e| matches!(
-            e,
-            SessionEvent::RunEnded(_)
-        )),
+        has(&events, |e| matches!(e, SessionEvent::StartMade(_))),
+        2,
+        "the start, and once more"
+    );
+    rig.pass(Duration::from_secs(119)).await;
+    assert_eq!(
+        ended(&rig.session_events().await),
         0,
-        "not before it is over"
+        "not before the new end"
     );
     rig.pass(Duration::from_secs(1)).await;
-    // The alarm clock begins when the time is over: the list says when the session has ended.
+    // The new time is over, and on time: the list says when the session has ended.
     tokio::time::timeout(
         LIMIT,
         rig.core
@@ -1124,11 +1139,91 @@ async fn a_daemon_that_is_away_while_the_time_falls_due_gives_the_runner_a_short
     .expect("the session ends")
     .expect("the list");
     let events = rig.session_events().await;
-    assert_eq!(has(&events, |e| matches!(e, SessionEvent::RunEnded(_))), 1);
+    assert_eq!(ended(&events), 1);
     assert_eq!(
         has(&events, |e| matches!(e, SessionEvent::SessionEnded(_))),
         1
     );
+    rig.end().await;
+}
+
+fn again_count(events: &[SessionEvent]) -> usize {
+    has(
+        events,
+        |e| matches!(e, SessionEvent::StartMade(m) if m.again),
+    )
+}
+
+impl Rig {
+    /// The session's events once the time of the start has begun anew `n` times: what the late alarm records is done when the clock's
+    /// sleeper has woken, and that is not when `pass` returns.
+    async fn until_again(&self, n: usize) -> Vec<SessionEvent> {
+        tokio::time::timeout(LIMIT, async {
+            loop {
+                let events = self.session_events().await;
+                if again_count(&events) >= n {
+                    return events;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("the time of the start began anew")
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_report_that_comes_after_the_start_was_made_once_more_ends_the_wait_and_the_new_end_finds_nothing(
+) {
+    let rig = rig("alarm-after-again").await;
+    rig.quiet().await;
+    let rig = rig.restart_after(Duration::from_secs(600)).await;
+    rig.settle().await;
+    rig.pass(CONNECT_WAIT).await;
+    rig.until_again(1).await;
+    // The runner's report comes now, before the new end.
+    rig.script_turn().await;
+    rig.settle().await;
+    rig.pass(Duration::from_secs(200)).await;
+    let events = rig.session_events().await;
+    assert_eq!(
+        has(&events, |e| matches!(e, SessionEvent::RunStarted(_))),
+        1
+    );
+    assert_eq!(
+        has(&events, |e| matches!(e, SessionEvent::RunnerEndWanted(_))),
+        0
+    );
+    assert_eq!(has(&events, |e| matches!(e, SessionEvent::RunEnded(_))), 0);
+    rig.end().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_daemon_killed_again_before_the_new_end_and_back_after_it_begins_the_time_anew_once_more()
+{
+    let rig = rig("alarm-killed-again").await;
+    rig.quiet().await;
+    let rig = rig.restart_after(Duration::from_secs(600)).await;
+    rig.settle().await;
+    rig.pass(CONNECT_WAIT).await;
+    rig.until_again(1).await;
+    // Killed again; back after the new end: the alarm is late once more, and no end is asked.
+    let rig = rig.restart_after(Duration::from_secs(600)).await;
+    rig.settle().await;
+    rig.pass(CONNECT_WAIT).await;
+    let events = rig.until_again(2).await;
+    assert_eq!(
+        has(&events, |e| matches!(e, SessionEvent::RunnerEndWanted(_))),
+        0
+    );
+    rig.script_turn().await;
+    rig.settle().await;
+    let events = rig.session_events().await;
+    assert_eq!(
+        has(&events, |e| matches!(e, SessionEvent::RunStarted(_))),
+        1
+    );
+    assert_eq!(has(&events, |e| matches!(e, SessionEvent::RunEnded(_))), 0);
     rig.end().await;
 }
 

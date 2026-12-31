@@ -60,6 +60,7 @@ pub fn lacking(held: &[String], present: Vec<Piece>) -> PostMessage {
 /// The start that a take-over is judged as: the role of the session it opened, read as it is now.
 fn judged_as(event: &RunTakenOver) -> StartWanted {
     StartWanted {
+        again: false,
         run: event.run.clone(),
         why: StartWhy::Restart,
         opening: event.opening.clone(),
@@ -122,6 +123,10 @@ impl StartMaker for DefaultStartMaker {
         event: &StartWanted,
         ctx: &ReactorContext,
     ) -> Result<Outputs<StartMakerSends>, Bug> {
+        // Once more, with only the later end: the first reading counts, and nothing is made twice (SESSION-START-001).
+        if event.again {
+            return Ok(Outputs::new());
+        }
         let making = self.making.making();
         let wanted = event.clone();
         let read = tokio::task::spawn_blocking(move || {

@@ -143,6 +143,7 @@ fn recorded(rig: &Rig, role: &str) -> Vec<loadout::Item> {
     let folder = rig.folder.display().to_string();
     let wanted = StartWanted {
         for_message: false,
+        again: false,
         run: "show-1.1".into(),
         why: StartWhy::First,
         opening: Opening {

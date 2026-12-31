@@ -326,7 +326,7 @@ async fn losses(app: &Arc<Shop>, session: &str, run: &str) -> usize {
                             .and_then(|any| session::domain::SessionEvent::from_any(any).ok())
                         {
                             Some(e) => {
-                                matches!(e, session::domain::SessionEvent::RunnerLost(l) if l.run == run)
+                                matches!(e, session::domain::SessionEvent::RunnerLost(l) if l.run == run && !l.again)
                             }
                             None => true,
                         }

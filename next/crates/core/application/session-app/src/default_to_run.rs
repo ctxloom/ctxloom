@@ -47,6 +47,10 @@ impl ToRun for DefaultToRun {
     }
 
     fn start_made(&self, event: &StartMade, _: &PolicyContext) -> Result<Outputs<ToRunSends>, Bug> {
+        // Once more, with only the later end: the run has been told to begin (SESSION-START-001).
+        if event.again {
+            return Ok(Outputs::new());
+        }
         let (root, command) = begin(event);
         Ok(Outputs::new().send_to(root, command))
     }

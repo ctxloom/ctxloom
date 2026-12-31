@@ -85,6 +85,10 @@ impl WorkerList for DefaultWorkerList {
     }
 
     async fn start_made(&mut self, e: &StartMade, ctx: &ProjectionContext) -> Result<(), Bug> {
+        // Once more, with only the later end: the list has the start (SESSION-START-001).
+        if e.again {
+            return Ok(());
+        }
         // The run is looked at from its start: its runner is lost the moment it has held the lock and let go of it.
         self.look(&e.launch.run, "starting", ctx).await?;
         let views = self
@@ -143,6 +147,10 @@ impl WorkerList for DefaultWorkerList {
     }
 
     async fn runner_lost(&mut self, e: &RunnerLost, ctx: &ProjectionContext) -> Result<(), Bug> {
+        // Once more, with only the later end: the list has it already (SESSION-START-001).
+        if e.again {
+            return Ok(());
+        }
         self.look(&e.run, "settling", ctx).await
     }
 

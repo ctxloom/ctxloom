@@ -166,12 +166,8 @@ impl AgentProgram for FakeProgram {
         &[]
     }
 
-    fn secret_files(&self) -> [&'static str; 2] {
-        ["", ""]
-    }
-
-    fn waits_out_limit_variable(&self) -> &'static str {
-        "FAKE_WAITS_OUT_LIMIT"
+    fn secret_files(&self) -> &'static [&'static str] {
+        &[]
     }
 
     fn messages(&self) -> (&'static str, &'static str) {

@@ -5,11 +5,9 @@
     reason = "a test writes a stand-in program to its own directory, reads what it wrote, and the live one runs the real program"
 )]
 
-use std::os::unix::fs::PermissionsExt as _;
-use std::time::Duration;
-
 use std::io::Write as _;
 use std::process::Stdio;
+use std::time::Duration;
 
 use test_dir::TestDir;
 
@@ -25,13 +23,18 @@ fn fs() -> Arc<dyn Fs> {
 
 /// A stand-in `claude` in `dir` that writes what it was given next to itself (`args`, `stdin`, `login`, `home`) and says `says`.
 fn stand_in(dir: &TestDir, says: &str) -> String {
-    let path = dir.path().join("claude");
     let script = format!(
-        "#!/bin/sh\nd=$(dirname \"$0\")\nprintf '%s\\n' \"$@\" > \"$d/args\"\ncat > \"$d/stdin\"\nprintf '%s' \"$CLAUDE_CODE_OAUTH_TOKEN\" > \"$d/login\"\nprintf '%s' \"$HOME\" > \"$d/home\"\npwd > \"$d/cwd\"\nenv | cut -d= -f1 | sort > \"$d/names\"\ncat <<'END'\n{says}\nEND\n"
+        "d=$(dirname \"$0\")\nprintf '%s\\n' \"$@\" > \"$d/args\"\ncat > \"$d/stdin\"\nprintf '%s' \"$CLAUDE_CODE_OAUTH_TOKEN\" > \"$d/login\"\nprintf '%s' \"$HOME\" > \"$d/home\"\npwd > \"$d/cwd\"\nenv | cut -d= -f1 | sort > \"$d/names\"\ncat <<'END'\n{says}\nEND\n"
     );
-    std::fs::write(&path, script).expect("a program");
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("executable");
-    path.display().to_string()
+    install(dir, &script)
+}
+
+/// A program `claude` in `dir` that runs `body`; the path to run it by.
+fn install(dir: &TestDir, body: &str) -> String {
+    fixture_program::install_program(&*fs(), &dir.path().join("claude"), body)
+        .expect("a program")
+        .display()
+        .to_string()
 }
 
 fn read(dir: &TestDir, name: &str) -> String {
@@ -45,6 +48,9 @@ const SAID: &str = r#"{"type":"system","subtype":"init"}
 #[test]
 fn the_program_is_started_once_without_tools_and_is_given_the_request_on_its_standard_input_and_the_login_by_name(
 ) {
+    if !fixture_program::runs_scripts() {
+        return;
+    }
     let dir = TestDir::new("claude-model-args");
     let program = stand_in(&dir, SAID);
     let model = ClaudeModel::new(
@@ -101,12 +107,11 @@ fn without_a_login_nothing_is_started() {
 /// A program that does not answer in time is ended and fails.
 #[test]
 fn a_program_that_does_not_answer_in_time_is_ended_and_fails() {
-    let dir = TestDir::new("claude-model-slow");
-    let path = dir.path().join("claude");
-    {
-        std::fs::write(&path, "#!/bin/sh\nsleep 30\n").expect("a program");
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("x");
+    if !fixture_program::runs_scripts() {
+        return;
     }
+    let dir = TestDir::new("claude-model-slow");
+    let path = install(&dir, "sleep 30\n");
     let model = ClaudeModel::new(
         fs(),
         env(
@@ -117,7 +122,7 @@ fn a_program_that_does_not_answer_in_time_is_ended_and_fails() {
             ],
         ),
     )
-    .with(&path.display().to_string(), Duration::from_millis(300));
+    .with(&path, Duration::from_millis(300));
     let answer = model.ask("haiku", "x");
     assert!(
         matches!(&answer, Err(ModelFailure::Failed { why }) if why.contains("in time")),

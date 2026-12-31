@@ -29,6 +29,9 @@ use worker_v2::domain::{
 
 use crate::new_core::Shop;
 
+/// An event of a session, when it was recorded, and the command that began what led to it.
+type Caused = (SessionEvent, i64, Option<Uuid>);
+
 /// How long a command of the person's door is waited for.
 const LIMIT: Duration = Duration::from_secs(30);
 
@@ -720,10 +723,7 @@ impl Keeper {
     }
 
     /// As [`Keeper::session_events`], with the command that each event belongs to.
-    async fn session_events_caused(
-        &self,
-        session: &str,
-    ) -> Result<Vec<(SessionEvent, i64, Option<Uuid>)>, WorkerFailure> {
+    async fn session_events_caused(&self, session: &str) -> Result<Vec<Caused>, WorkerFailure> {
         self.stream_caused("session", worker_rules::session_root(session), |any| {
             SessionEvent::from_any(any).ok()
         })
@@ -832,12 +832,9 @@ impl Keeper {
     /// The start that this call asked for: the first `StartWanted` that belongs to the id of one of its resumes (a policy keeps the
     /// command that began what it sends), with the events that came after it.
     fn ours<'e>(
-        events: &'e [(SessionEvent, i64, Option<Uuid>)],
+        events: &'e [Caused],
         sent: &[Uuid],
-    ) -> Option<(
-        &'e session::domain::StartWanted,
-        &'e [(SessionEvent, i64, Option<Uuid>)],
-    )> {
+    ) -> Option<(&'e session::domain::StartWanted, &'e [Caused])> {
         let by_id = |belongs: &Option<Uuid>| belongs.as_ref().is_some_and(|b| sent.contains(b));
         // A start that this call asked for, while a run was ending or being settled, is awaited: the session says so under this call's
         // command, and the start that it then wants is not under it.
@@ -856,6 +853,112 @@ impl Keeper {
             })
     }
 
+    /// What a start that is this call's has come to: her command's run, or why there is none; `None` while it is being made.
+    #[allow(clippy::too_many_arguments)]
+    fn answer_of_own(
+        &self,
+        worker: &str,
+        session: &str,
+        ours: &session::domain::StartWanted,
+        after: &[Caused],
+        plain: &[SessionEvent],
+        notes: &mut Vec<String>,
+        recorded: &mut Vec<String>,
+    ) -> Option<Result<WorkerDone, WorkerFailure>> {
+        // A close that came after the start was wanted ends it, whether or not the start was made by then: her command has nothing to
+        // run for.
+        if after
+            .iter()
+            .any(|(e, _, _)| matches!(e, SessionEvent::SessionEnded(_) | SessionEvent::EndAsked(_)))
+        {
+            return Some(Err(refusal(
+                "is-closed",
+                "it was closed before it started: open a new worker",
+                worker,
+                vec![],
+            )));
+        }
+        let made = after.iter().find_map(|(e, _, _)| match e {
+            SessionEvent::StartMade(m) if m.launch.run == ours.run => Some(m.clone()),
+            _ => None,
+        });
+        if let Some(made) = made {
+            // What of the role is not as it was at the start before is told: the last start that this session made earlier.
+            let earlier = plain.iter().rev().find_map(|e| match e {
+                SessionEvent::StartMade(m) if m.launch.run != ours.run => Some(m),
+                _ => None,
+            });
+            if let Some(earlier) = earlier {
+                notes.extend(session_app::changes(&earlier.launch, &made.launch));
+            }
+            notes.extend(made.launch.missing.clone());
+            return Some(Ok(WorkerDone {
+                worker: worker.to_owned(),
+                recorded: std::mem::take(recorded),
+                run: Some(RunPlace {
+                    session: session.to_owned(),
+                    run: ours.run.clone(),
+                    record: self.keys.record_path(&ours.run),
+                    notes: std::mem::take(notes),
+                }),
+                ..WorkerDone::default()
+            }));
+        }
+        let refused = after.iter().find_map(|(e, _, _)| match e {
+            SessionEvent::StartRefused(r) if r.run == ours.run => Some(r.clone()),
+            _ => None,
+        });
+        if let Some(refused) = refused {
+            return Some(Err(refused_start(worker, &refused)));
+        }
+        // A stop that came while the start was being made voids it: nothing is made for it any more.
+        after
+            .iter()
+            .any(|(e, _, _)| matches!(e, SessionEvent::StopAsked(_)))
+            .then(|| {
+                Err(refusal(
+                    "stopped-before-started",
+                    "resume it to start it",
+                    worker,
+                    vec![],
+                ))
+            })
+    }
+
+    /// Sent, and the session holds a start that is not this call's and has no end yet (neither refused nor over by the end of its run):
+    /// the worker is in use by another start.
+    fn in_use_by_another(
+        worker: &str,
+        events: &[Caused],
+        plain: &[SessionEvent],
+    ) -> Option<WorkerFailure> {
+        let open_start = plain.iter().any(|e| match e {
+            SessionEvent::StartWanted(w) => !plain.iter().any(|o| match o {
+                SessionEvent::RunEnded(r) => r.run == w.run,
+                SessionEvent::StartRefused(r) => r.run == w.run,
+                _ => false,
+            }),
+            _ => false,
+        });
+        if !(open_start && DefaultSession::folded(plain.iter().cloned()).in_use()) {
+            return None;
+        }
+        let since = events
+            .iter()
+            .rev()
+            .find(|(e, _, _)| matches!(e, SessionEvent::StartWanted(_)))
+            .map_or(0, |(_, at, _)| *at);
+        Some(WorkerFailure::Refused(Box::new(WorkerRefusal {
+            code: "worker-in-use".to_owned(),
+            advice: format!("follow it with ctxloom worker transcript watch {worker}, or stop it with ctxloom worker stop {worker}"),
+            worker: worker.to_owned(),
+            names: Vec::new(),
+            since,
+            place: "this machine".to_owned(),
+            detail: String::new(),
+        })))
+    }
+
     async fn start_own(
         &self,
         call: &CallId,
@@ -872,7 +975,7 @@ impl Keeper {
                 &self
                     .session_events_caused(&worker_ports_session(worker, first))
                     .await?,
-                &[first_id.clone()],
+                std::slice::from_ref(&first_id),
             )
             .is_some();
         let mut notes = if repeat {
@@ -901,7 +1004,7 @@ impl Keeper {
                 .any(|e| matches!(e, SessionEvent::SessionEnded(_)));
             let mine = Self::ours(&events, &sent).or_else(|| {
                 // A repeat that has not sent yet: its own id of the first resume is already on record.
-                Self::ours(&events, &[first_id.clone()])
+                Self::ours(&events, std::slice::from_ref(&first_id))
             });
             // A resume that the session refused as in use (its run was still being ended when it came) records nothing: after a moment of
             // seeing no start that it has caused, and no start of another's, the session is asked again, under an id of its own.
@@ -946,89 +1049,20 @@ impl Keeper {
                 }
             }
             if let Some((ours, after)) = mine {
-                // A close that came after the start was wanted ends it, whether or not the start was made by then: her command has
-                // nothing to run for.
-                if after.iter().any(|(e, _, _)| {
-                    matches!(e, SessionEvent::SessionEnded(_) | SessionEvent::EndAsked(_))
-                }) {
-                    return Err(refusal(
-                        "is-closed",
-                        "it was closed before it started: open a new worker",
-                        worker,
-                        vec![],
-                    ));
-                }
-                let made = after.iter().find_map(|(e, _, _)| match e {
-                    SessionEvent::StartMade(m) if m.launch.run == ours.run => Some(m.clone()),
-                    _ => None,
-                });
-                if let Some(made) = made {
-                    // What of the role is not as it was at the start before is told: the last start that this session made earlier.
-                    let earlier = plain.iter().rev().find_map(|e| match e {
-                        SessionEvent::StartMade(m) if m.launch.run != ours.run => Some(m),
-                        _ => None,
-                    });
-                    if let Some(earlier) = earlier {
-                        notes.extend(session_app::changes(&earlier.launch, &made.launch));
-                    }
-                    notes.extend(made.launch.missing.clone());
-                    return Ok(WorkerDone {
-                        worker: worker.to_owned(),
-                        recorded,
-                        run: Some(RunPlace {
-                            session,
-                            run: ours.run.clone(),
-                            record: self.keys.record_path(&ours.run),
-                            notes,
-                        }),
-                        ..WorkerDone::default()
-                    });
-                }
-                let refused = after.iter().find_map(|(e, _, _)| match e {
-                    SessionEvent::StartRefused(r) if r.run == ours.run => Some(r.clone()),
-                    _ => None,
-                });
-                if let Some(refused) = refused {
-                    return Err(refused_start(worker, &refused));
-                }
-                // A stop that came while the start was being made voids it: nothing is made for it any more.
-                if after
-                    .iter()
-                    .any(|(e, _, _)| matches!(e, SessionEvent::StopAsked(_)))
-                {
-                    return Err(refusal(
-                        "stopped-before-started",
-                        "resume it to start it",
-                        worker,
-                        vec![],
-                    ));
+                if let Some(answer) = self.answer_of_own(
+                    worker,
+                    &session,
+                    ours,
+                    after,
+                    &plain,
+                    &mut notes,
+                    &mut recorded,
+                ) {
+                    return answer;
                 }
             } else if !sent_for.is_empty() && !over {
-                // Sent, and the session holds a start that is not this call's and is not over: the worker is in use by another start.
-                // A start that is not this call's and has no end yet: neither made into a refusal nor over by the end of its run.
-                let open_start = plain.iter().any(|e| match e {
-                    SessionEvent::StartWanted(w) => !plain.iter().any(|o| match o {
-                        SessionEvent::RunEnded(r) => r.run == w.run,
-                        SessionEvent::StartRefused(r) => r.run == w.run,
-                        _ => false,
-                    }),
-                    _ => false,
-                });
-                if open_start && DefaultSession::folded(plain.iter().cloned()).in_use() {
-                    let since = events
-                        .iter()
-                        .rev()
-                        .find(|(e, _, _)| matches!(e, SessionEvent::StartWanted(_)))
-                        .map_or(0, |(_, at, _)| *at);
-                    return Err(WorkerFailure::Refused(Box::new(WorkerRefusal {
-                        code: "worker-in-use".to_owned(),
-                        advice: format!("follow it with ctxloom worker transcript watch {worker}, or stop it with ctxloom worker stop {worker}"),
-                        worker: worker.to_owned(),
-                        names: Vec::new(),
-                        since,
-                        place: "this machine".to_owned(),
-                        detail: String::new(),
-                    })));
+                if let Some(refused) = Self::in_use_by_another(worker, &events, &plain) {
+                    return Err(refused);
                 }
             }
             // A change of the views is a change somewhere: the look is made again. A backstop of a second looks once more if the views said

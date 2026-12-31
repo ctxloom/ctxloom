@@ -145,34 +145,42 @@ pub fn create_agent(runtime: Runtime, agent: &AgentBox, user: (u32, u32)) -> Vec
         ));
     }
     args.push(format!("--workdir={}", agent.work_dir.display()));
-    if !agent.env.is_empty() {
-        // The names and values are on the runtime's input (`env_file`), which no command line, no file and no environment of its own holds.
-        args.push("--env-file=/dev/stdin".to_owned());
-    }
     args.push(agent.image.clone());
+    // The box's first process takes its variables from the first lines of the input and becomes the program: the values are in no
+    // command line, no setting of the runtime (which keeps them on a disk and shows them in `inspect`), no layer and no log.
+    args.extend(words(&["sh", "-c", ENV_FIRST, "sh"]));
     args.extend(agent.command.iter().cloned());
     args
 }
 
-/// The environment of an agent's box as the file of variables that `create` reads from its input: `NAME=value`, a line each. A variable
-/// that a line cannot hold is refused by its name.
+/// What the first process of an agent's box does, as a script of the shell that every image has: it reads `NAME=value` lines from its
+/// input up to an empty line, puts each in its own environment, and then becomes the program, which finds the rest of the input (the
+/// request) as it would have had it. An input that ends before the empty line, or a line that is not a variable, ends the box at once
+/// with 125 and the program is never started. The shell reads a pipe a byte at a time, so it takes nothing of the request.
+pub const ENV_FIRST: &str = "ok=; while IFS= read -r l; do if [ -z \"$l\" ]; then ok=1; break; fi; export \"$l\" || exit 125; done; \
+[ -n \"$ok\" ] || { echo 'ctxloom: the box was given no environment' >&2; exit 125; }; exec \"$@\"";
+
+/// The environment of an agent's box as what its first process reads from the input before the request: `NAME=value`, a line each, and
+/// an empty line after them. A variable that a line cannot hold is refused by its name.
 ///
 /// # Errors
-/// [`RuntimeError::VariableNotAllowed`] for a name that is empty or has an equals sign, a space or a control character in it, and for a
+/// [`RuntimeError::VariableNotAllowed`] for a name that is not letters, digits and underscores (not beginning with a digit), and for a
 /// value with a line's end or a NUL in it.
 pub fn env_file(env: &[(String, String)]) -> Result<Vec<u8>, RuntimeError> {
     let mut out = String::new();
     for (name, value) in env {
         let bad_name = name.is_empty()
+            || name.starts_with(|c: char| c.is_ascii_digit())
             || name
                 .chars()
-                .any(|c| c == '=' || c.is_whitespace() || c.is_control());
+                .any(|c| !(c.is_ascii_alphanumeric() || c == '_'));
         let bad_value = value.chars().any(|c| c == '\n' || c == '\r' || c == '\0');
         if bad_name || bad_value {
             return Err(RuntimeError::VariableNotAllowed { name: name.clone() });
         }
         out.push_str(&format!("{name}={value}\n"));
     }
+    out.push('\n');
     Ok(out.into_bytes())
 }
 

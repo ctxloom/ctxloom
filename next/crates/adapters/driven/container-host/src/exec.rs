@@ -90,43 +90,6 @@ impl Program {
         })
     }
 
-    /// As [`Program::ok`], with `input` on the program's standard input: where the values of a box go to the runtime (`--env-file`
-    /// read from there), so that no command line, no file and no variable of the runtime's own environment holds them. What the box
-    /// names (`CONTAINERS_CONF`, `LD_PRELOAD`, `HOME`) cannot steer the runtime, which is run with its own environment alone.
-    pub fn ok_fed(
-        &self,
-        args: &[String],
-        deadline: Duration,
-        asked: &str,
-        input: &[u8],
-    ) -> Result<Ran, RuntimeError> {
-        let spec = Spec::new(&self.bin)
-            .args(args)
-            .envs(self.env.iter().map(|(k, v)| (k, v)))
-            .stdin(input.to_vec());
-        let outcome =
-            run_within(&spec, &Within::new(deadline)).map_err(|e| RuntimeError::NotStarted {
-                runtime: self.runtime.name().to_owned(),
-                ext_err_txt: e.to_string(),
-            })?;
-        let Some(status) = outcome.status else {
-            return Err(RuntimeError::TimedOut {
-                runtime: self.runtime.name().to_owned(),
-                asked: asked.to_owned(),
-            });
-        };
-        let ran = Ran {
-            code: status.code(),
-            stdout: String::from_utf8_lossy(&outcome.stdout).into_owned(),
-            stderr: String::from_utf8_lossy(&outcome.stderr).into_owned(),
-            truncated: outcome.truncated,
-        };
-        if ran.code == Some(0) {
-            return Ok(ran);
-        }
-        Err(self.refused(asked, &ran))
-    }
-
     /// Starts `args` with its input and its two outputs as pipes and no deadline, as a tree of its own: the program of an attached box.
     pub fn piped(
         &self,

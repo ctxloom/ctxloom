@@ -9,7 +9,7 @@
     reason = "a probe of the real runtime: its commands and its own configuration file are its own"
 )]
 
-use std::io::Read as _;
+use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
@@ -43,7 +43,13 @@ fn podman_has_the_image() -> bool {
         .is_ok_and(|s| s.success())
 }
 
+/// The machine's variable; for `HOME`, `NEXT_REAL_PODMAN_HOME` first, so that a run can have a storage of its own.
 fn real(var: &str) -> String {
+    if var == "HOME" {
+        if let Ok(home) = std::env::var("NEXT_REAL_PODMAN_HOME") {
+            return home;
+        }
+    }
     std::env::var(var).unwrap_or_default()
 }
 
@@ -207,4 +213,126 @@ fn assert_clean(said: &str) {
         !said.to_ascii_lowercase().contains("proxy") && !said.contains(PROXY_VALUE),
         "a proxy variable of the outside is in the box: {said}"
     );
+}
+
+/// Every file under `dir` that holds `needle`, links not followed and what cannot be read passed over. The layers (`overlay`) are not
+/// looked at: a box's settings are in its own directory and in the database, and the layers are of the image.
+fn holding(dir: &Path, needle: &str, found: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
+        if kind.is_dir() {
+            if path.file_name().is_some_and(|n| n == "overlay") {
+                continue;
+            }
+            holding(&path, needle, found);
+        } else if kind.is_file()
+            && std::fs::read(&path).is_ok_and(|bytes| {
+                bytes
+                    .windows(needle.len())
+                    .any(|window| window == needle.as_bytes())
+            })
+        {
+            found.push(path);
+        }
+    }
+}
+
+#[test]
+#[ignore = "makes a real box of its own: NEXT_REAL_CONTAINERS=1, run by hand"]
+fn real_podman_the_value_of_a_variable_is_nowhere_in_the_runtimes_storage_nor_in_inspect_while_the_box_lives_and_is_in_the_programs_environment(
+) {
+    if !asked() || !podman_has_the_image() {
+        return;
+    }
+    let lab = Lab::new();
+    let runtime = lab.runtime();
+    let login = format!("test-login-{}-7d41c", std::process::id());
+    let made = runtime
+        .make_network(&NetworkMake {
+            name: format!("ctxloom-next-{}-in", lab.owner),
+            labels: lab.labels(),
+            subnet: None,
+            kind: NetworkKind::Closed,
+        })
+        .expect("a network");
+    let agent = AgentBox {
+        name: format!("ctxloom-next-{}-agent", lab.owner),
+        image: IMAGE.to_owned(),
+        network: ClosedNetwork::of(&made).expect("a closed network"),
+        labels: lab.labels(),
+        mounts: Vec::new(),
+        env: vec![
+            ("PLAN_TOKEN".to_owned(), login.clone()),
+            ("A_ROLE_VARIABLE".to_owned(), "with a space".to_owned()),
+        ],
+        work_dir: PathBuf::from("/"),
+        // The program: it shows its environment, says it is ready, and then reads the request from its input.
+        command: [
+            "sh",
+            "-c",
+            "env; echo READY; read request; echo got:$request",
+        ]
+        .map(str::to_owned)
+        .to_vec(),
+    };
+    let (running, mut pipes) = runtime.start_agent(&agent).expect("the agent's box");
+
+    // Alive and waiting for its request: what the runtime keeps of the box is looked at now.
+    let mut said = String::new();
+    let mut byte = [0_u8; 1];
+    while !said.ends_with("READY\n") {
+        assert_eq!(
+            pipes.stdout.read(&mut byte).expect("its output"),
+            1,
+            "{said}"
+        );
+        said.push(char::from(byte[0]));
+    }
+    assert!(
+        said.lines().any(|l| l == format!("PLAN_TOKEN={login}")),
+        "the program has its variable: {said}"
+    );
+    assert!(
+        said.lines().any(|l| l == "A_ROLE_VARIABLE=with a space"),
+        "{said}"
+    );
+    let inspect = Command::new("podman")
+        .args(["inspect", &agent.name])
+        .env_clear()
+        .envs(outside(&lab.config))
+        .output()
+        .expect("podman");
+    assert!(inspect.status.success());
+    assert!(
+        !String::from_utf8_lossy(&inspect.stdout).contains(&login),
+        "podman inspect shows the value"
+    );
+    let info = Command::new("podman")
+        .args(["info", "--format", "{{.Store.GraphRoot}}"])
+        .env_clear()
+        .envs(outside(&lab.config))
+        .output()
+        .expect("podman");
+    let root = PathBuf::from(String::from_utf8_lossy(&info.stdout).trim());
+    assert!(root.is_dir(), "the storage: {root:?}");
+    let mut found = Vec::new();
+    holding(&root, &login, &mut found);
+    assert!(found.is_empty(), "the storage holds the value: {found:?}");
+
+    // The request on its input goes on to the program as it is.
+    pipes
+        .stdin
+        .write_all(b"the request\n")
+        .expect("the request");
+    drop(pipes.stdin);
+    let mut rest = String::new();
+    pipes.stdout.read_to_string(&mut rest).expect("its output");
+    running.wait().expect("its end");
+    assert!(rest.contains("got:the request"), "{rest}");
 }

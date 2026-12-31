@@ -117,8 +117,8 @@ pub struct AgentBox {
     pub labels: Vec<(String, String)>,
     pub mounts: Vec<Mount>,
     /// The environment that ctxloom gives the box, besides what the image and the role set. The runtime is told to pass nothing of the
-    /// person's own environment in. A value goes to the runtime in its environment and never in a command line, which anybody on the
-    /// machine can read.
+    /// person's own environment in. A value is given to the box's first process on the box's own input, before the request, and to the
+    /// runtime nowhere: not in a command line, not in its environment, not in what it keeps of the box on a disk.
     pub env: Vec<(String, String)>,
     pub work_dir: PathBuf,
     pub command: Vec<String>,

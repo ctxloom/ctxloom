@@ -488,7 +488,8 @@ mod agent {
         lab.runtime(
             "podman",
             &format!(
-                "case \"$1\" in create) env > '{}'; cat > '{}.stdin';; inspect) echo '{env}';; start) cat; echo said; echo oops >&2; exit 4;; esac",
+                "case \"$1\" in create) env > '{}';; inspect) echo '{env}';; start) cat > '{}.stdin'; cat '{}.stdin'; echo said; echo oops >&2; exit 4;; esac",
+                seen.display(),
                 seen.display(),
                 seen.display()
             ),
@@ -512,7 +513,11 @@ mod agent {
         pipes.stderr.read_to_string(&mut complained).unwrap();
         assert_eq!(
             (said.as_str(), complained.as_str()),
-            ("the request\nsaid\n", "oops\n")
+            // What the box's first process takes (the variables and an empty line) goes first on the input; the request follows.
+            (
+                "PLAN_TOKEN=test-secret-value\n\nthe request\nsaid\n",
+                "oops\n"
+            )
         );
         assert_eq!(running.wait().unwrap(), Some(4));
         let log = lab.logged();
@@ -567,7 +572,11 @@ mod agent {
         }
         let log = lab.logged().join("\n");
         assert!(!log.contains("test-secret-value"), "a command line held it");
-        assert!(log.contains("--env-file=/dev/stdin"), "{log}");
+        assert!(!log.contains("--env-file"), "{log}");
+        assert!(
+            !log.contains("PLAN_TOKEN=") && !log.contains("LD_PRELOAD="),
+            "{log}"
+        );
     }
 
     #[test]

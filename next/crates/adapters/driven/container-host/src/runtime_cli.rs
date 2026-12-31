@@ -1,5 +1,6 @@
 //! One runtime, driven by its command line.
 
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -372,13 +373,12 @@ impl ContainerRuntime for CliRuntime {
                 path: agent.work_dir.display().to_string(),
             });
         }
-        // Made with the values on the runtime's input, never in its command line, its environment or a file.
-        let env_file = args::env_file(&agent.env)?;
-        self.program.ok_fed(
+        // The values are not given to the runtime at all: they go to the box's first process on its input once it runs.
+        let env_input = args::env_file(&agent.env)?;
+        self.program.ok(
             &args::create_agent(runtime, agent, user_of_the_person()),
             ASK_WITHIN,
             "make a box",
-            &env_file,
         )?;
         let remove = || {
             self.program.ok(
@@ -388,13 +388,23 @@ impl ContainerRuntime for CliRuntime {
             )
         };
         let started = self.program.piped(&args::start_agent(&agent.name));
-        let (piped, pipes) = match started {
+        let (piped, mut pipes) = match started {
             Ok(started) => started,
             Err(e) => {
                 let _ = remove();
                 return Err(e);
             }
         };
+        if let Err(e) = pipes
+            .stdin
+            .write_all(&env_input)
+            .and_then(|()| pipes.stdin.flush())
+        {
+            // A box that cannot be given its environment does not run.
+            let _ = ContainerRuntime::kill(self, &agent.name);
+            let _ = remove();
+            return Err(self.unexpected(format!("the box could not be given its environment: {e}")));
+        }
         Ok((
             Arc::new(CliBox {
                 name: agent.name.clone(),

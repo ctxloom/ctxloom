@@ -540,8 +540,12 @@ mod agent {
     fn a_value_of_the_environment_is_never_in_the_command_line_only_its_name() {
         for runtime in Runtime::PREFERENCE {
             let args = create_agent(runtime, &an_agent(), (1000, 1000));
-            assert!(has(&args, "--env-file=/dev/stdin"), "{args:?}");
-            assert!(!args.iter().any(|a| a.starts_with("--env=")), "{args:?}");
+            assert!(
+                !args
+                    .iter()
+                    .any(|a| a.starts_with("--env=") || a.starts_with("--env-file")),
+                "no option of the environment: {args:?}"
+            );
             let said = args.join(" ");
             assert!(
                 !said.contains("test-secret-value") && !said.contains("4750"),
@@ -573,5 +577,97 @@ mod agent {
                 "ctxloom-next-o1-agent"
             ]
         );
+    }
+
+    /// The first process of a box, run with the shell of this machine on a program that shows what it has: the variables are in its
+    /// environment, its input goes on from the first byte after the empty line, and a missing or broken beginning ends it at 125.
+    mod first_process {
+        use std::io::Write as _;
+        use std::process::{Command, Stdio};
+
+        use crate::args::{env_file, ENV_FIRST};
+
+        fn run(input: &[u8], program: &[&str]) -> (Option<i32>, String, String) {
+            let mut child = Command::new("sh")
+                .args(["-c", ENV_FIRST, "sh"])
+                .args(program)
+                .env_clear()
+                .env("PATH", "/usr/bin:/bin")
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .expect("sh");
+            child
+                .stdin
+                .take()
+                .expect("input")
+                .write_all(input)
+                .expect("written");
+            let out = child.wait_with_output().expect("its end");
+            (
+                out.status.code(),
+                String::from_utf8_lossy(&out.stdout).into_owned(),
+                String::from_utf8_lossy(&out.stderr).into_owned(),
+            )
+        }
+
+        #[test]
+        fn the_variables_come_into_the_programs_environment_and_the_request_after_them_is_the_programs_input(
+        ) {
+            let mut input = env_file(&[
+                (
+                    "PLAN_TOKEN".to_owned(),
+                    "test-login=with = and spaces  ".to_owned(),
+                ),
+                (
+                    "LD_PRELOAD".to_owned(),
+                    "$(touch /tmp/never) `x` \\n".to_owned(),
+                ),
+            ])
+            .expect("a file");
+            input.extend_from_slice(b"the request\n");
+            let (code, out, _) = run(&input, &["sh", "-c", "env; read r; echo got:$r"]);
+            assert_eq!(code, Some(0), "{out}");
+            assert!(
+                out.lines()
+                    .any(|l| l == "PLAN_TOKEN=test-login=with = and spaces  "),
+                "{out}"
+            );
+            assert!(
+                out.lines()
+                    .any(|l| l == "LD_PRELOAD=$(touch /tmp/never) `x` \\n"),
+                "{out}"
+            );
+            assert!(out.contains("got:the request"), "{out}");
+        }
+
+        #[test]
+        fn an_input_that_ends_before_the_empty_line_ends_the_box_and_the_program_never_runs() {
+            for input in [&b""[..], b"PLAN_TOKEN=x\n", b"PLAN_TOKEN=x"] {
+                let (code, out, said) = run(input, &["echo", "ran"]);
+                assert_eq!(code, Some(125), "{input:?}");
+                assert!(!out.contains("ran"), "{out}");
+                assert!(said.contains("no environment"), "{said}");
+            }
+        }
+
+        #[test]
+        fn a_line_that_is_no_variable_ends_the_box_and_the_program_never_runs() {
+            let (code, out, _) = run(b"not a variable\n\n", &["echo", "ran"]);
+            assert!(code.is_some_and(|c| c != 0), "{code:?}");
+            assert!(!out.contains("ran"), "{out}");
+        }
+
+        #[test]
+        fn a_name_that_a_shell_could_not_take_is_refused_by_its_name_before_a_box_is_made() {
+            for name in ["", "A-B", "A B", "1A", "A=B", "A\nB", "A.B"] {
+                let err = env_file(&[(name.to_owned(), "v".to_owned())]).expect_err("refused");
+                assert!(
+                    format!("{err:?}").contains("VariableNotAllowed"),
+                    "{name:?}"
+                );
+            }
+        }
     }
 }

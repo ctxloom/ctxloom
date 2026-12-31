@@ -151,6 +151,8 @@ impl AgentDriver for DefaultAgentDriver {
             driving.launched().cloned(),
             item.passed_before,
         );
+        // Only an agent that goes on by itself with the turn that was cut has a turn that answers what the conversation holds.
+        let goes_on = launch.as_ref().is_some_and(|l| driving.goes_on(l));
         drop(driving.runtime.spawn_blocking(move || {
             // One that was passed to a run before is looked for in the conversation now, when its turn to be given has come, and not
             // before the launch. Held: the agent knows it, and it is not given again; held and answered: the worker is told so. Not held,
@@ -158,8 +160,12 @@ impl AgentDriver for DefaultAgentDriver {
             if let (true, Some(launch)) = (passed_before, &launch) {
                 let found = reading.holds(launch, message.as_str());
                 if found.held {
-                    if !found.answered {
+                    // The run decided on it, and gives it no more: what the body noted of it is let go, or a turn that ends would go on for
+                    // it for ever. Held and unanswered with a turn to go on with: it is the agent's, and that turn's end answers it.
+                    if !found.answered && goes_on {
                         body.holds_already(&message);
+                    } else {
+                        body.not_handed(&message);
                     }
                     drop(runtime.block_on(facts.given_found(
                         message.as_str(),

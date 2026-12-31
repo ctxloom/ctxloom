@@ -178,6 +178,15 @@ impl Driving {
         self.launch.get()
     }
 
+    /// Whether the agent of this launch goes on by itself with the turn that was cut: the launch says the cut was not on purpose, its
+    /// conversation can be resumed, and the program takes it in pipes. Only then does a message that the conversation holds and no
+    /// turn answered have a turn that answers it.
+    pub(crate) fn goes_on(&self, launch: &Launch) -> bool {
+        self.setting.at == WorkerAt::Pipes
+            && launch.resumes_cut_turn
+            && (launch.conversation.is_empty() || self.reading.resumable(launch))
+    }
+
     /// The order for the body, from what the run was launched with.
     pub(crate) fn order(&self, launch: &Launch) -> StartOrder {
         let resumable = launch.conversation.is_empty() || self.reading.resumable(launch);

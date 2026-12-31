@@ -67,6 +67,8 @@ struct FakeBody {
     handed: Mutex<Vec<HandOver>>,
     /// What the conversation was found to hold already and not to have answered.
     holds: Mutex<Vec<String>>,
+    /// What the run decided to hand over and gave up, as the body is told.
+    let_go: Mutex<Vec<String>>,
     answers: Mutex<Vec<Result<(), NotGiven>>>,
     stops: AtomicUsize,
     /// The start waits for the test to let it go.
@@ -142,6 +144,10 @@ impl AgentBody for FakeBody {
     }
     fn holds_already(&self, message: &worker_ports::MessageId) {
         self.holds.lock().unwrap().push(message.to_string());
+        self.ring();
+    }
+    fn not_handed(&self, message: &worker_ports::MessageId) {
+        self.let_go.lock().unwrap().push(message.to_string());
         self.ring();
     }
     fn hand_over(&self, given: HandOver) -> Result<(), NotGiven> {
@@ -1053,8 +1059,22 @@ impl run_app::Reading for Looking {
 
 /// A run with its agent up and its request given, and a message that an earlier run was passed posted to it.
 async fn with_a_message_passed_before(name: &str, held: bool, answered: bool) -> Rig {
+    passed_before_and(name, held, answered, true).await
+}
+
+/// The same, as the agent is told to go on with the turn that was cut or not.
+async fn passed_before_and(name: &str, held: bool, answered: bool, goes_on: bool) -> Rig {
     let rig = rig_reading(name, true, Some(Arc::new(Looking { held, answered }))).await;
-    rig.begin(1).await;
+    rig.client()
+        .begin_run(root())
+        .launch(Launch {
+            resumes_cut_turn: goes_on,
+            ..launch()
+        })
+        .took_over(run_v2::domain::TookOver::default())
+        .send_with(angzarr_embedded::SendOptions::new(Uuid::from_bytes([1; 16])).within(LIMIT))
+        .await
+        .expect("begun");
     rig.body
         .wait("the text is given", |b| b.handed.lock().unwrap().len() == 1);
     rig.until(|events| count(events, "MessageGiven") == 1).await;
@@ -1113,8 +1133,27 @@ async fn a_message_that_the_conversation_holds_and_has_answered_is_reported_answ
     let events = rig.until(|events| count(events, "MessageGiven") == 2).await;
     assert_eq!(rig.body.handed.lock().unwrap().len(), 1);
     assert!(rig.body.holds.lock().unwrap().is_empty());
+    // The body is told that nothing will be handed over: what it noted when the run decided is let go, or every turn that ends goes
+    // on for it for ever.
+    assert_eq!(*rig.body.let_go.lock().unwrap(), ["m2"]);
     assert!(matches!(
         events.iter().rev().find_map(|e| match e { RunEvent::MessageGiven(g) => Some(g), _ => None }),
         Some(g) if g.held && g.answered && g.id == "m2" && g.run == RUN
+    ));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_that_the_conversation_holds_without_a_turn_to_go_on_with_is_not_noted_as_written(
+) {
+    // The agent was not told to go on with the cut turn: it waits for a prompt, so no turn answers what it holds, and the body must not
+    // count a turn as running for it (a wake would be refused, and nothing would offer it again).
+    let rig = passed_before_and("driver-look-held-waits", true, false, false).await;
+    let events = rig.until(|events| count(events, "MessageGiven") == 2).await;
+    assert_eq!(rig.body.handed.lock().unwrap().len(), 1, "not given again");
+    assert!(rig.body.holds.lock().unwrap().is_empty());
+    assert_eq!(*rig.body.let_go.lock().unwrap(), ["m2"]);
+    assert!(matches!(
+        events.iter().rev().find_map(|e| match e { RunEvent::MessageGiven(g) => Some(g), _ => None }),
+        Some(g) if g.held && !g.answered
     ));
 }

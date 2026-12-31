@@ -148,6 +148,10 @@ pub trait AgentBody: Send + Sync {
     /// The conversation holds this message already and has not answered it: the agent has it, and the end of its turn answers it. It is
     /// not given again. Called when the run hands it over and its program's record has been looked at. The default knows nothing of it.
     fn holds_already(&self, _message: &MessageId) {}
+    /// The run decided to hand this message over and will not: the conversation holds it already, and either a turn answered it, or no
+    /// turn goes on with it (the agent was not told to go on by itself). It was named by `will_hand_over`; whatever the body noted of it
+    /// is forgotten, so that no turn goes on for it for ever. The default knows nothing of it.
+    fn not_handed(&self, _message: &MessageId) {}
     /// `Ok`: the agent has the message, once (the same message handed over again is `Ok` too and is not given again).
     /// `Err(NotGiven::NotTaken)`: certainly not given. `Err(NotGiven::MaybeGiven)`: perhaps given, never offered as new.
     fn hand_over(&self, given: HandOver) -> Result<(), NotGiven>;

@@ -945,6 +945,12 @@ impl AgentBody for RunnerBody {
         state.ledger.took(&program_id(&worker, message), message);
     }
 
+    fn not_handed(&self, message: &MessageId) {
+        let mut state = self.shared.state();
+        let worker = state.worker.clone().unwrap_or_else(|| WorkerName::from(""));
+        state.ledger.forget(&program_id(&worker, message));
+    }
+
     fn hand_over(&self, given: HandOver) -> Result<(), NotGiven> {
         let shared = &self.shared;
         let not_taken = |why: &str| NotGiven::NotTaken(NotTaken::new(why));

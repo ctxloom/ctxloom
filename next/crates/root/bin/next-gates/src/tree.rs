@@ -132,3 +132,38 @@ pub fn write_gate_file(fs: &dyn Fs, name: &str, text: &str) -> io::Result<()> {
         file_system::Perms::KeepOr(os::Mode::FILE),
     )
 }
+
+/// Every `.rs` file and every `Cargo.toml` under `next/crates`, with its path from the repository's root, for the check that a program
+/// stays in its adapter. A `target` folder is not looked into.
+pub fn program_files(fs: &dyn Fs) -> io::Result<Vec<Source>> {
+    let top = root();
+    let mut files = Vec::new();
+    all_files(fs, &top.join("next/crates"), &mut files)?;
+    files
+        .into_iter()
+        .map(|path| {
+            Ok(Source {
+                text: fs.read_to_string(&path)?,
+                path: path
+                    .strip_prefix(&top)
+                    .unwrap_or(&path)
+                    .to_string_lossy()
+                    .into_owned(),
+            })
+        })
+        .collect()
+}
+
+fn all_files(fs: &dyn Fs, dir: &Path, found: &mut Vec<PathBuf>) -> io::Result<()> {
+    for name in names(fs, dir, Kind::Dir)? {
+        if name != "target" {
+            all_files(fs, &dir.join(name), found)?;
+        }
+    }
+    for name in names(fs, dir, Kind::File)? {
+        if name.ends_with(".rs") || name == "Cargo.toml" {
+            found.push(dir.join(name));
+        }
+    }
+    Ok(())
+}

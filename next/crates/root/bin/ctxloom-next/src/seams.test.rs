@@ -78,3 +78,15 @@ fn an_ending_in_a_test_home_cannot_end_what_the_home_names_and_ends_the_rest() {
     assert_eq!(refused.pid, 4242);
     assert!(ending.end(&process(4243), grace).is_ok());
 }
+
+/// The daemon that begins again gives a start that it finds a grace, and the command repeats its call after pauses that grow: the grace
+/// must outlast the longest of them, or a start that its command is about to come back for is judged lost first.
+#[test]
+fn the_grace_of_a_found_start_is_longer_than_the_longest_gap_between_two_tries_of_a_command() {
+    let gap = worker_cli::Patience::commands().longest_gap();
+    assert!(
+        daemon_node::START_GRACE > gap,
+        "the grace {:?} is not longer than the gap {gap:?}",
+        daemon_node::START_GRACE
+    );
+}

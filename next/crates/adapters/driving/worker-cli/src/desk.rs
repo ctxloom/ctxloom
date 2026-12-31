@@ -388,6 +388,13 @@ pub struct Patience {
 }
 
 impl Patience {
+    /// The longest time that can pass between two of its calls reaching the daemon: the longest pause, and the connection that a try
+    /// may wait for before it fails.
+    #[must_use]
+    pub fn longest_gap(&self) -> Duration {
+        self.pause * self.attempts.saturating_sub(1) + self.connect
+    }
+
     /// `[inferred]` A command is a person's, and the daemon is on this machine: tries for as long as the supervisor takes to start a
     /// daemon that was killed (its first wait is five seconds), and then it says so.
     pub const fn commands() -> Self {

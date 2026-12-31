@@ -11,7 +11,7 @@
 //! runner that settles and is lost itself; a runner that another daemon started is found at the next start `[inferred]`.
 
 use std::collections::HashSet;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use angzarr_embedded::angzarr_bus::Stop;
 use angzarr_embedded::markup::AggregateRoot as _;
@@ -20,34 +20,102 @@ use angzarr_embedded::Payload as _;
 use session::domain::{SessionClient, SessionRoot};
 use session_app::Runners;
 use session_views::Views;
+use worker_ports::Clock;
 
 use crate::new_core::Shop;
 
-/// Begins the watch, on a task of its own, until `stopped`.
-pub(crate) fn begin(
+/// How long a run that was starting when the daemon began, and whose lock is still free, has to get its runner to take it: the call
+/// that asked for the start died with the daemon, so after this the start is over. Not a setting. It is longer than the longest pause
+/// between two tries of a command (`Patience::commands`, which a test of `ctxloom-next` holds to it), so that the command that repeats
+/// its call finds its start before it is judged; and it ends the moment that call has come back.
+pub const START_GRACE: std::time::Duration = std::time::Duration::from_secs(20);
+
+/// The runs whose command has come back to the daemon with its call (the call that stays open for the start): it says by itself when its
+/// command is gone, so the watch does not judge such a start by the grace.
+#[derive(Clone, Default)]
+pub(crate) struct Claims {
+    runs: Arc<Mutex<HashSet<String>>>,
+    told: Arc<tokio::sync::Notify>,
+}
+
+impl Claims {
+    /// The command of `run` has come back.
+    pub(crate) fn claim(&self, run: &str) {
+        self.runs
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(run.to_owned());
+        self.told.notify_waiters();
+    }
+
+    fn is_claimed(&self, run: &str) -> bool {
+        self.runs
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .contains(run)
+    }
+
+    /// Returns when `run` is claimed.
+    async fn claimed(&self, run: &str) {
+        loop {
+            let told = self.told.notified();
+            tokio::pin!(told);
+            // Listening before looking: a claim that comes between the two is not missed.
+            told.as_mut().enable();
+            if self.is_claimed(run) {
+                return;
+            }
+            told.await;
+        }
+    }
+}
+
+/// Begins the watch, on a task of its own, until `stopped`. The grace of a start that was found is waited for on `clock`.
+pub(crate) async fn begin(
     app: &Arc<Shop>,
     views: &Views,
     runners: &Arc<dyn Runners>,
+    clock: &Arc<dyn Clock>,
+    claims: &Claims,
     stopped: &Stop,
 ) -> tokio::task::JoinHandle<()> {
+    // The runs that the daemon finds as it begins, taken once, before any waiting: only these are starts that nobody may have been kept
+    // for, and a run that is settling is looked at (once) only if it was found so. A run that comes later was never found.
+    let found: Vec<(String, String)> = views
+        .looks()
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(run, _, phase)| (run, phase))
+        .collect();
     tokio::spawn(watch(
         Arc::clone(app),
         views.clone(),
         Arc::clone(runners),
+        Arc::clone(clock),
+        claims.clone(),
+        found,
         stopped.clone(),
     ))
 }
 
 /// Watches until `stopped`.
-async fn watch(app: Arc<Shop>, views: Views, runners: Arc<dyn Runners>, stopped: Stop) {
+async fn watch(
+    app: Arc<Shop>,
+    views: Views,
+    runners: Arc<dyn Runners>,
+    clock: Arc<dyn Clock>,
+    claims: Claims,
+    found: Vec<(String, String)>,
+    stopped: Stop,
+) {
     let mut watched: HashSet<String> = HashSet::new();
-    let mut first = true;
+    let found_as = |run: &str, phase: &str| found.iter().any(|(r, p)| r == run && p == phase);
     loop {
-        // A run that is settling is looked at only at the daemon's start.
         let fresh = |(run, _, phase): &(String, String, String)| {
             !watched.contains(run)
                 && (matches!(phase.as_str(), "starting" | "running" | "ending")
-                    || (first && phase == "settling"))
+                    || (phase == "settling" && found_as(run, "settling")))
         };
         let looks = tokio::select! {
             biased;
@@ -61,15 +129,20 @@ async fn watch(app: Arc<Shop>, views: Views, runners: Arc<dyn Runners>, stopped:
             .iter()
             .filter(|look| fresh(look))
             .map(|(run, session, phase)| {
-                (run.clone(), session.clone(), first && phase == "starting")
+                (
+                    run.clone(),
+                    session.clone(),
+                    phase == "starting" && found_as(run, "starting"),
+                )
             })
             .collect();
-        first = false;
         for (run, session, found_starting) in wanted {
             watched.insert(run.clone());
             tokio::spawn(lost(
                 Arc::clone(&app),
                 Arc::clone(&runners),
+                Arc::clone(&clock),
+                claims.clone(),
                 views.clone(),
                 session,
                 run,
@@ -85,24 +158,35 @@ async fn watch(app: Arc<Shop>, views: Views, runners: Arc<dyn Runners>, stopped:
 pub(crate) const TOOK_LOOK: std::time::Duration = std::time::Duration::from_millis(200);
 
 /// Waits for the lock of `session` to be free, and says that the runner of `run` is gone.
+#[allow(clippy::too_many_arguments)]
 async fn lost(
     app: Arc<Shop>,
     runners: Arc<dyn Runners>,
+    clock: Arc<dyn Clock>,
+    claims: Claims,
     views: Views,
     session: String,
     run: String,
     found_starting: bool,
 ) {
     // A run that was starting when the daemon began, and whose lock is free: the call that asked for it died with the daemon, and a
-    // runner that is on its way has the grace to take the lock. After it the start is over, as for a runner that never came.
+    // runner that is on its way has the grace to take the lock, or the command to come back with its call (the call then says by itself
+    // if the command goes). After the grace the start is over, as for a runner that never came.
     if found_starting {
-        tokio::time::sleep(crate::worker_door::START_GRACE).await;
+        let end = clock
+            .now()
+            .checked_add(START_GRACE)
+            .unwrap_or(worker_rules::At::EPOCH);
+        let graced = tokio::select! {
+            () = clock.sleep_until(end) => true,
+            () = claims.claimed(&run) => false,
+        };
         let starting = views.looks().await.is_ok_and(|looks| {
             looks
                 .iter()
                 .any(|(r, _, phase)| *r == run && phase == "starting")
         });
-        if starting && !runners.runner_took_lock(&session, &run) {
+        if graced && starting && !runners.runner_took_lock(&session, &run) {
             record_gone(&app, &session, &run, &format!("{run}/never-came")).await;
             return;
         }

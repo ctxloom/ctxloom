@@ -44,10 +44,6 @@ const ASIDE_WITHIN: Duration = Duration::from_secs(20);
 /// How long a start waits for a run before it whose runner is gone, before it says that the worker is in use.
 const IN_USE_WITHIN: Duration = Duration::from_secs(20);
 
-/// How long a run that was starting when the daemon began, and whose lock is still free, has to get its runner to take it: the call
-/// that asked for the start died with the daemon, so after this the start is over. Not a setting.
-pub(crate) const START_GRACE: Duration = Duration::from_secs(2);
-
 /// How long a resume that has caused no start is waited for before the session is asked again. [inferred]
 const ASK_AGAIN: Duration = Duration::from_secs(2);
 
@@ -63,6 +59,7 @@ pub(crate) struct Keeper {
     pub(crate) runners: Arc<dyn session_app::Runners>,
     pub(crate) fs: Arc<dyn file_system::Fs>,
     pub(crate) moments: Arc<dyn worker_ports::Moments>,
+    pub(crate) claims: crate::lock_watch::Claims,
 }
 
 /// Reached when a start of her own command has passed the checks and is about to send its resume: a test holds two calls here.
@@ -883,20 +880,27 @@ impl Keeper {
     ) -> Option<(&'e session::domain::StartWanted, &'e [Caused])> {
         let by_id = |belongs: &Option<Uuid>| belongs.as_ref().is_some_and(|b| sent.contains(b));
         // A start that this call asked for, while a run was ending or being settled, is awaited: the session says so under this call's
-        // command, and the start that it then wants is not under it.
-        let awaited = events.iter().position(|(e, _, belongs)| {
+        // command, and the start that it then wants is not under it. The latest of its resumes is the one that counts: an earlier one
+        // was over, or was made anew.
+        let awaited = events.iter().rposition(|(e, _, belongs)| {
             matches!(e, SessionEvent::StartAwaited(_)) && by_id(belongs)
         });
-        events
+        let from = awaited.map_or(0, |i| i + 1);
+        let mut found = events
             .iter()
             .enumerate()
-            .skip(awaited.map_or(0, |i| i + 1))
-            .find_map(|(i, (e, _, belongs))| match e {
+            .skip(from)
+            .filter_map(|(i, (e, _, belongs))| match e {
                 SessionEvent::StartWanted(w) if awaited.is_some() || by_id(belongs) => {
                     Some((w, &events[i + 1..]))
                 }
                 _ => None,
-            })
+            });
+        if awaited.is_some() {
+            found.next()
+        } else {
+            found.last()
+        }
     }
 
     /// A start that this call's resume found the run before still ending, so the session awaits it, and that a stop or a close then
@@ -939,6 +943,51 @@ impl Keeper {
                     vec![],
                 )
             })
+    }
+
+    /// Whether a start of this call's that was made is over: its run was ended, or its runner was found gone, and nothing says that the
+    /// person wanted it so (a stop or a close after it is an answer of its own). Such a start is not answered as if it ran: it is made
+    /// anew.
+    fn is_over(ours: &session::domain::StartWanted, after: &[Caused]) -> bool {
+        let made = after.iter().any(|(e, _, _)| match e {
+            SessionEvent::StartMade(m) => m.launch.run == ours.run,
+            _ => false,
+        });
+        let gone = after.iter().any(|(e, _, _)| match e {
+            SessionEvent::RunEnded(r) => r.run == ours.run,
+            SessionEvent::RunnerLost(l) => l.run == ours.run,
+            _ => false,
+        });
+        let wanted_so = after.iter().any(|(e, _, _)| {
+            matches!(
+                e,
+                SessionEvent::StopAsked(_)
+                    | SessionEvent::SessionEnded(_)
+                    | SessionEvent::EndAsked(_)
+            )
+        });
+        made && gone && !wanted_so
+    }
+
+    /// A start of its own that is over is no answer: the resume is made anew, once for each such run, under an id of its own.
+    fn unless_over<'e>(
+        mine: Option<(&'e session::domain::StartWanted, &'e [Caused])>,
+        n: u32,
+        remade: &mut Vec<String>,
+        sent_for: &mut Vec<u32>,
+        resent: &mut u32,
+    ) -> Option<(&'e session::domain::StartWanted, &'e [Caused])> {
+        match mine {
+            Some((ours, after)) if Self::is_over(ours, after) => {
+                if !remade.contains(&ours.run) {
+                    remade.push(ours.run.clone());
+                    sent_for.retain(|s| *s != n);
+                    *resent += 1;
+                }
+                None
+            }
+            other => other,
+        }
     }
 
     /// What a start that is this call's has come to: her command's run, or why there is none; `None` while it is being made.
@@ -1112,6 +1161,7 @@ impl Keeper {
         let mut sent: Vec<Uuid> = Vec::new();
         let mut sent_for: Vec<u32> = Vec::new();
         let (mut last_sent, mut resent) = (None::<std::time::Instant>, 0u32);
+        let mut remade: Vec<String> = Vec::new();
         let mut changed = self.views.watch();
         loop {
             let n = self.present_session(worker).await?;
@@ -1129,6 +1179,7 @@ impl Keeper {
                 // A repeat that has not sent yet: its own id of the first resume is already on record.
                 Self::ours(&events, std::slice::from_ref(&first_id))
             });
+            let mine = Self::unless_over(mine, n, &mut remade, &mut sent_for, &mut resent);
             let all_sent: Vec<Uuid> = sent.iter().cloned().chain([first_id.clone()]).collect();
             if mine.is_none() {
                 if let Some(voided) = Self::awaited_then_voided(worker, &events, &all_sent) {
@@ -1446,6 +1497,8 @@ impl WorkerKeeper for Keeper {
     fn keep_start(&self, place: RunPlace, hung_up: BoxFuture<'static, ()>) -> BoxFuture<'_, ()> {
         Box::pin(async move {
             let mut hung_up = hung_up;
+            // Her command is here: the watch's grace for a start that it found when the daemon began is over.
+            self.claims.claim(&place.run);
             // The lock is looked at as the lock watch looks at it: the file that the runner writes of itself tells that it was taken.
             while !self.runners.runner_took_lock(&place.session, &place.run) {
                 tokio::select! {

@@ -792,13 +792,39 @@ async fn of_two_resumes_held_at_the_door_before_either_is_sent_one_starts_and_th
     core.shutdown(Duration::ZERO).await;
 }
 
+/// Whether the session `session` has recorded that its runner is gone.
+async fn lost(core: &NewCore, session: &str) -> bool {
+    session_events(core, session)
+        .await
+        .iter()
+        .any(|e| matches!(e, session::domain::SessionEvent::RunnerLost(_)))
+}
+
+/// Moves the test home's clock on, which the lock watch's grace is waited on.
+fn move_on(dir: &TestDir, by: Duration) {
+    worker_test_support::SharedClock::open(dir.path())
+        .expect("a clock")
+        .advance(by)
+        .expect("the clock moves");
+}
+
+/// Until the lock watch waits out the grace of a start that it found: a sleeper of the test home's clock is due that long from now.
+async fn grace_is_waited(dir: &TestDir) {
+    use worker_ports::Clock as _;
+    let clock = worker_test_support::SharedClock::open(dir.path()).expect("a clock");
+    let due = clock
+        .now()
+        .checked_add(daemon_node::START_GRACE)
+        .expect("a time");
+    while !clock.dues().contains(&due) {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
 /// A start that was made, whose call died with the daemon, and whose runner took no lock: the next daemon gives it the grace and then
 /// records that its runner is gone, as for a runner that never came.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_start_that_no_runner_claimed_when_the_daemon_began_again_is_over_after_the_grace() {
-    use angzarr_embedded::v1::{Cover, Uuid};
-    use angzarr_embedded::Payload as _;
-    use session::domain::SessionEvent;
     let dir = TestDir::new("worker-door-unclaimed");
     let before = core(&dir, true).await;
     let keeper = before.worker_keeper();
@@ -810,28 +836,154 @@ async fn a_start_that_no_runner_claimed_when_the_daemon_began_again_is_over_afte
     let session = started.run.expect("a run").session;
     before.shutdown(Duration::ZERO).await;
     let after = core_full(&dir, true, None, Arc::new(NoLock)).await;
-    // The grace is the daemon's own constant; what is waited for is its end, with a backstop.
+    // The grace is waited for on ctxloom's clock: the test moves it when the watch waits, and then waits for the loss, with a backstop.
+    grace_is_waited(&dir).await;
+    move_on(&dir, daemon_node::START_GRACE + Duration::from_secs(1));
     for _ in 0..100 {
-        let lost = after
-            .app()
-            .events(&Cover {
-                aggregate: "session".to_owned(),
-                root: Some(Uuid::from_bytes(worker_rules::session_root(&session))),
-                edition: None,
-            })
-            .await
-            .unwrap_or_default()
-            .iter()
-            .filter_map(angzarr_embedded::angzarr_router::page_event)
-            .filter_map(|any| SessionEvent::from_any(any).ok())
-            .any(|e| matches!(e, SessionEvent::RunnerLost(_)));
-        if lost {
+        if lost(&after, &session).await {
             after.shutdown(Duration::ZERO).await;
             return;
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     panic!("a start that nobody claimed stayed starting");
+}
+
+/// The grace is for the runs that were starting when the daemon began, taken once, before any waiting. A start that comes to a daemon
+/// that has been up for hours is not one of them, however slowly its runner takes the lock.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_made_after_the_daemon_began_is_not_judged_by_the_grace() {
+    let dir = TestDir::new("worker-door-late-start");
+    let core = core_full(&dir, true, None, Arc::new(NoLock)).await;
+    let keeper = core.worker_keeper();
+    let worker = opened(&keeper, &core.views(), &dir).await;
+    let started = keeper
+        .call(CallId::from("the-call"), resume(&worker))
+        .await
+        .expect("started");
+    let session = started.run.expect("a run").session;
+    move_on(&dir, daemon_node::START_GRACE + Duration::from_secs(1));
+    // What the grace would have done at once, on the real clock of the old watch, is given more than its two seconds to happen.
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    assert!(
+        !lost(&core, &session).await,
+        "a start that came after the daemon began was declared lost"
+    );
+    core.shutdown(Duration::ZERO).await;
+}
+
+/// The grace of a start that was found when the daemon began ends when the command's repeated call has come back: the call that is
+/// kept open says by itself if its command goes, and the watch does not judge the start before.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_grace_of_a_found_start_ends_when_the_repeated_call_has_come_back() {
+    let dir = TestDir::new("worker-door-grace-ends");
+    let before = core(&dir, true).await;
+    let keeper = before.worker_keeper();
+    let worker = opened(&keeper, &before.views(), &dir).await;
+    keeper
+        .call(CallId::from("the-call"), resume(&worker))
+        .await
+        .expect("started");
+    before.shutdown(Duration::ZERO).await;
+    let after = core_full(&dir, true, None, Arc::new(NoLock)).await;
+    grace_is_waited(&dir).await;
+    let keeper = after.worker_keeper();
+    let again = keeper
+        .call(CallId::from("the-call"), resume(&worker))
+        .await
+        .expect("its own start");
+    let place = again.run.expect("a run");
+    let session = place.session.clone();
+    let holding = tokio::spawn({
+        let keeper = keeper.clone();
+        async move {
+            keeper
+                .keep_start(place, Box::pin(futures::future::pending()))
+                .await;
+        }
+    });
+    move_on(&dir, daemon_node::START_GRACE + Duration::from_secs(1));
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    assert!(
+        !lost(&after, &session).await,
+        "a start whose command had come back was declared lost by the grace"
+    );
+    holding.abort();
+    after.shutdown(Duration::ZERO).await;
+}
+
+/// A start of her own whose run is over (its runner was found gone) is never answered as if it ran: the command that repeats its call
+/// is given a start of its own that is made anew, once the run is settled.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_repeat_that_finds_its_own_start_over_is_given_a_new_run_and_not_the_dead_one() {
+    let dir = TestDir::new("worker-door-own-over");
+    let before = core(&dir, true).await;
+    let keeper = before.worker_keeper();
+    let worker = opened(&keeper, &before.views(), &dir).await;
+    let first = keeper
+        .call(CallId::from("the-call"), resume(&worker))
+        .await
+        .expect("started")
+        .run
+        .expect("a run");
+    before.shutdown(Duration::ZERO).await;
+    let after = core_full(&dir, true, None, Arc::new(NoLock)).await;
+    grace_is_waited(&dir).await;
+    move_on(&dir, daemon_node::START_GRACE + Duration::from_secs(1));
+    while !lost(&after, &first.session).await {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let keeper = after.worker_keeper();
+    let repeating = tokio::spawn({
+        let (keeper, worker) = (keeper.clone(), worker.clone());
+        async move { keeper.call(CallId::from("the-call"), resume(&worker)).await }
+    });
+    // Her command waits for the settling, as for any run that is being ended; the settling ends the run.
+    recorded(&after, &first.session, |e| {
+        matches!(e, session::domain::SessionEvent::StartAwaited(_))
+    })
+    .await;
+    record_settled(&after, &first.session, &first.run).await;
+    let second = tokio::time::timeout(Duration::from_secs(20), repeating)
+        .await
+        .expect("answered")
+        .expect("joined")
+        .expect("a start")
+        .run
+        .expect("a run");
+    assert_ne!(
+        second.run, first.run,
+        "the dead run was answered as if it ran"
+    );
+    after.shutdown(Duration::ZERO).await;
+}
+
+/// What the settling runner tells when it has settled `run`: it ended, the runner was lost.
+async fn record_settled(core: &NewCore, session: &str, run: &str) {
+    use angzarr_embedded::markup::AggregateRoot as _;
+    use angzarr_embedded::v1::Uuid;
+    use session::domain::{SessionClient, SessionRoot};
+    SessionClient::new(core.app())
+        .record_run_ended(SessionRoot::of(Uuid::from_bytes(
+            worker_rules::session_root(session),
+        )))
+        .run(run.to_owned())
+        .how(words_v2::domain::Ending::RunnerLost)
+        .code(0)
+        .signal(0)
+        .goes_on_as(String::new())
+        .store_damaged(false)
+        .unreadable(String::new())
+        .limit_until(angzarr_embedded::Timestamp::UNIX_EPOCH)
+        .differs(Vec::new())
+        .unanswered(Vec::new())
+        .cut_on_purpose(false)
+        .turn_completed(false)
+        .turn_cut(false)
+        .when(angzarr_embedded::Timestamp::UNIX_EPOCH)
+        .send(&format!("{run}/settled"), Duration::from_secs(10))
+        .await
+        .expect("settled");
 }
 
 /// A resume that has to wait until the run before is cleaned up says so before it waits, not with its answer: the call that is told where

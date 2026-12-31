@@ -9,6 +9,7 @@
 
 pub mod held;
 mod lock_watch;
+pub use lock_watch::START_GRACE;
 pub mod new_core;
 mod new_core_inbox;
 mod new_core_stop;

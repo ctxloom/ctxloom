@@ -155,6 +155,7 @@ pub struct NewCore {
     stop: Option<StopHandle>,
     clock_task: Option<tokio::task::JoinHandle<()>>,
     watch_task: Option<tokio::task::JoinHandle<()>>,
+    claims: crate::lock_watch::Claims,
     making: Arc<dyn Making>,
     clock: Arc<dyn worker_ports::Clock>,
     names: Arc<dyn daemon_app::ports::WorkerNames>,
@@ -303,7 +304,10 @@ impl NewCore {
         // What a kill lost of what was recorded and not handled is handled now, each component of its own.
         catch_up(&app).await;
         // The lock of every run that is not over is waited for, whoever started its runner: a loss is told as a fact.
-        let watch = crate::lock_watch::begin(&app, &views, &runners, &stopped);
+        let claims = crate::lock_watch::Claims::default();
+        let watch =
+            crate::lock_watch::begin(&app, &views, &runners, &settings.clock, &claims, &stopped)
+                .await;
         Ok(NewCore {
             app,
             keys,
@@ -313,6 +317,7 @@ impl NewCore {
             stop: Some(stop_all),
             clock_task: Some(clock_task),
             watch_task: Some(watch),
+            claims,
             making: settings.making,
             clock: settings.clock,
             names: Arc::new(daemon_app::ports::OwnNames),
@@ -340,6 +345,7 @@ impl NewCore {
             runners: Arc::clone(&self.runners),
             fs: Arc::clone(&self.fs),
             moments: Arc::clone(&self.moments),
+            claims: self.claims.clone(),
         })
     }
 

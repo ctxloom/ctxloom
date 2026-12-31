@@ -5,7 +5,6 @@
     reason = "a test writes a stand-in program to its own directory, reads what it wrote, and the live one runs the real program"
 )]
 
-use std::os::unix::fs::PermissionsExt as _;
 use std::time::Duration;
 
 use std::io::Write as _;
@@ -29,8 +28,12 @@ fn stand_in(dir: &TestDir, says: &str) -> String {
     let script = format!(
         "#!/bin/sh\nd=$(dirname \"$0\")\nprintf '%s\\n' \"$@\" > \"$d/args\"\ncat > \"$d/stdin\"\nprintf '%s' \"$CLAUDE_CODE_OAUTH_TOKEN\" > \"$d/login\"\nprintf '%s' \"$HOME\" > \"$d/home\"\npwd > \"$d/cwd\"\nenv | cut -d= -f1 | sort > \"$d/names\"\ncat <<'END'\n{says}\nEND\n"
     );
-    std::fs::write(&path, script).expect("a program");
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("executable");
+    fs().write_atomic(
+        &path,
+        script.as_bytes(),
+        file_system::Perms::Exact(os::Mode::from_bits(0o755)),
+    )
+    .expect("an executable program");
     path.display().to_string()
 }
 
@@ -103,10 +106,12 @@ fn without_a_login_nothing_is_started() {
 fn a_program_that_does_not_answer_in_time_is_ended_and_fails() {
     let dir = TestDir::new("claude-model-slow");
     let path = dir.path().join("claude");
-    {
-        std::fs::write(&path, "#!/bin/sh\nsleep 30\n").expect("a program");
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("x");
-    }
+    fs().write_atomic(
+        &path,
+        b"#!/bin/sh\nsleep 30\n",
+        file_system::Perms::Exact(os::Mode::from_bits(0o755)),
+    )
+    .expect("an executable program");
     let model = ClaudeModel::new(
         fs(),
         env(

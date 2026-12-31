@@ -136,7 +136,9 @@ fn run(
     command.process_group(0);
     // SAFETY: only prctl runs in the child between fork and exec, which is async-signal-safe and touches no memory of ours. The
     // program dies with the thread that started it, which waits for it below: a daemon that is killed leaves no question running.
-    #[cfg(unix)]
+    // Only Linux has `prctl` and `PR_SET_PDEATHSIG` (libc has neither name on macOS): elsewhere the program does not die with the
+    // daemon, and what ends it is its answer or the limit below, which kills its whole process group.
+    #[cfg(target_os = "linux")]
     unsafe {
         command.pre_exec(
             || match libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) {
@@ -245,6 +247,6 @@ pub(crate) fn answer_of(stream: &str) -> Result<String, ModelFailure> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 #[path = "model.test.rs"]
 mod tests;

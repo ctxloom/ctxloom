@@ -36,7 +36,12 @@ fn plain(dir: &Path, args: &[&str]) -> String {
 
 fn script(path: &Path, body: &str) {
     std::fs::write(path, format!("#!/bin/sh\n{body}\n")).unwrap();
-    std::fs::set_permissions(path, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    assert!(std::process::Command::new("chmod")
+        .args(["755"])
+        .arg(path)
+        .status()
+        .unwrap()
+        .success());
 }
 
 /// A repository whose every way of running a program of its own is set, and a directory of programs that each write their name

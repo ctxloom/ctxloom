@@ -1052,7 +1052,7 @@ impl PersonKeeper for Keeper {
     ) -> BoxFuture<'_, Reply<worker_ports::LibraryObserved>> {
         async move {
             let shop = self.core.shop().ok_or_else(|| unavailable("not started"))?;
-            crate::library_changes::observe(shop, scoped(call).as_str(), &library, files)
+            worker_app::library_changes::observe(shop, scoped(call).as_str(), &library, files)
                 .await
                 .map_err(unavailable)
         }
@@ -1068,7 +1068,7 @@ impl PersonKeeper for Keeper {
     ) -> BoxFuture<'_, Reply<worker_ports::LibraryChangeRecorded>> {
         async move {
             let shop = self.core.shop().ok_or_else(|| unavailable("not started"))?;
-            crate::library_changes::record(shop, &library, &change, files)
+            worker_app::library_changes::record(shop, &library, &change, files)
                 .await
                 .map_err(unavailable)
         }

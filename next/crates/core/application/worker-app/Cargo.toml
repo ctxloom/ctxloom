@@ -9,12 +9,17 @@ publish.workspace = true
 
 [dependencies]
 angzarr-embedded.workspace = true
+angzarr-embedded-host.workspace = true
+angzarr-store-sqlite.workspace = true
+library-changes.workspace = true
 session.workspace = true
 worker-v2.workspace = true
 words-v2.workspace = true
 worker-rules.workspace = true
 prost.workspace = true
 tokio = { workspace = true, features = ["rt"] }
+uuid.workspace = true
+worker-ports.workspace = true
 
 [build-dependencies]
 angzarr-build.workspace = true

@@ -6,12 +6,17 @@ use std::sync::Arc;
 
 use angzarr_embedded::markup::AggregateRoot as _;
 use angzarr_embedded::v1::Uuid;
+use angzarr_embedded_host::App;
+use angzarr_store_sqlite::SqliteStore;
 use library_changes::domain::{
     Changed, File, LibraryChangesClient, LibraryChangesEvent, LibraryChangesRoot,
 };
 use worker_ports::{LibraryChange, LibraryChangeRecorded, LibraryFile, LibraryObserved};
 
-use crate::shop::{Shop, LIMIT};
+type Shop = App<Arc<SqliteStore>>;
+
+/// How long a call to the application may take before it is given up: the same as angzarr's own limit of a handler.
+const LIMIT: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// The namespace of the roots of the libraries' streams.
 const LIBRARIES: uuid::Uuid = uuid::Uuid::from_bytes([

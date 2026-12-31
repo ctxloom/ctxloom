@@ -1273,6 +1273,7 @@ dependencies = [
  "words",
  "worker",
  "worker-alarms",
+ "worker-app",
  "worker-list",
  "worker-ports",
  "worker-rules",
@@ -5729,10 +5730,15 @@ version = "0.1.0"
 dependencies = [
  "angzarr-build",
  "angzarr-embedded",
+ "angzarr-embedded-host",
+ "angzarr-store-sqlite",
+ "library-changes",
  "prost",
  "session",
  "tokio",
+ "uuid",
  "words-v2",
+ "worker-ports",
  "worker-rules",
  "worker-v2",
 ]

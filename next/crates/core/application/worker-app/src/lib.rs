@@ -7,6 +7,7 @@ pub mod default_family;
 pub mod default_to_session;
 pub mod default_worker_files;
 pub mod files;
+pub mod library_changes;
 
 #[cfg(test)]
 #[path = "refusals.test.rs"]

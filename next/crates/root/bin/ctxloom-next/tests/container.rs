@@ -150,7 +150,11 @@ fn a_build_says_the_image_the_program_and_its_version_and_gives_the_runtime_noth
         "{probe}"
     );
     assert_eq!(
-        probe.matches("--env").count(),
+        // `--env-host=false` gives nothing: it is the runtime told to pass nothing of the person's environment in.
+        probe
+            .replace("--env-host=false", "")
+            .matches("--env")
+            .count(),
         1,
         "the home is the one variable that it is given: {probe}"
     );

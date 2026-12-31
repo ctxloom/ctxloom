@@ -42,6 +42,8 @@ pub struct HostSurroundings {
     /// What the role brings besides its guidance, made from the library's files at the moment of the launch; none where the order has
     /// no library.
     pub brought: Option<Arc<std::sync::OnceLock<super::brought::Brought>>>,
+    /// The environment of whoever starts the agent (for a one-off request, the command's): what a role's `env:` reads.
+    pub environ: Vec<(String, String)>,
 }
 
 impl Surroundings for HostSurroundings {
@@ -69,11 +71,18 @@ impl Surroundings for HostSurroundings {
             .map_err(|e| failed(&e))?;
         let mut agent_env = self.more.clone();
         agent_env.insert(DOOR_VARIABLE.to_owned(), door_file.display().to_string());
+        let role_env = self
+            .brought
+            .as_ref()
+            .and_then(|brought| brought.get())
+            .and_then(|brought| brought.role_env(self.environ.clone()))
+            .unwrap_or_default();
         Ok(Surrounded {
             home: made.home,
             context_path: made.context_path,
             rendezvous: worker.join("messaging.sock"),
             agent_env,
+            role_env,
         })
     }
 }

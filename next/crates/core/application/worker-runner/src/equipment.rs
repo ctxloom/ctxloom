@@ -6,6 +6,7 @@ use std::fmt;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use crate::role_env::RoleEnv;
 use engine_ports::{RedactedEnv, RunnerLauncher, TerminalWake};
 use worker_ports::{Conversations, Ending, Moments, RunRecord, StartError, StartOrder};
 
@@ -47,6 +48,9 @@ pub struct Surrounded {
     /// The variables the agent is given beyond what the program's adapter passes: where its door is, and the like.
     /// Not secrets by themselves (a key stays in the file they name); they are not logged all the same.
     pub agent_env: BTreeMap<String, String>,
+    /// What the role names of the environment: filled from the environment of whoever starts the agent and from the project's `.env`, and
+    /// set over what the program's adapter passes, never over a name that ctxloom sets itself.
+    pub role_env: RoleEnv,
 }
 
 /// Done by the host: the worker's home (the adapter says its files), the record of the agent's door, the rendezvous.

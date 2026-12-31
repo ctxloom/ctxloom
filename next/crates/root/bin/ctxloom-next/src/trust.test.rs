@@ -269,44 +269,41 @@ fn a_folder_that_is_in_no_project_has_nothing_to_show() {
     );
 }
 
-/// What a role says that ctxloom-next does not do yet (`env`, `command`) is refused by its key: never passed over. Found by looking, in step 1b.
+/// What a role says that ctxloom-next does not do yet (`command`) is refused by its key: never passed over. Found by looking, in step 1b.
+/// Its `env` is done (by the runner that starts the agent) and is not refused.
 #[test]
-fn an_env_or_a_command_of_a_role_is_refused_by_its_key_and_never_passed_over() {
-    for (extra, key) in [
-        ("    env:\n      FOO: bar\n", "agents.mine.env"),
-        ("    command: /opt/another-claude\n", "agents.mine.command"),
-    ] {
-        let dir = TestDir::new("trust-env");
-        let folder = project(
-            dir.path(),
-            "  other:\n    engine: claude-code\n    profiles: [writing]\n    runtime: host\n",
-        );
-        // The person's own library: a role with an env, or with another program.
-        put(
-            &home(dir.path()).join("library/config.yaml"),
-            &format!("schema_version: 10\nagents:\n  mine:\n    engine: claude-code\n    profiles: [writing]\n    runtime: host\n{extra}"),
-        );
-        let got = libraries(dir.path()).admit(
-            "mine",
-            &folder,
-            &Standing {
-                allow_prompts_off: true,
-                ..Standing::default()
-            },
-            false,
-        );
-        match got {
-            Err(worker_ports::Refusal::RoleInvalid {
-                key: said, problem, ..
-            }) => {
-                assert_eq!(
-                    (said.as_str(), problem.as_str()),
-                    (key, "library-not-supported")
-                );
-            }
-            Err(other) => panic!("{key}: {other:?}"),
-            Ok(_) => panic!("{key} was passed over"),
+fn a_command_of_a_role_is_refused_by_its_key_and_never_passed_over() {
+    let (extra, key) = ("    command: /opt/another-claude\n", "agents.mine.command");
+    let dir = TestDir::new("trust-env");
+    let folder = project(
+        dir.path(),
+        "  other:\n    engine: claude-code\n    profiles: [writing]\n    runtime: host\n",
+    );
+    // The person's own library: a role with another program.
+    put(
+        &home(dir.path()).join("library/config.yaml"),
+        &format!("schema_version: 10\nagents:\n  mine:\n    engine: claude-code\n    profiles: [writing]\n    runtime: host\n{extra}"),
+    );
+    let got = libraries(dir.path()).admit(
+        "mine",
+        &folder,
+        &Standing {
+            allow_prompts_off: true,
+            ..Standing::default()
+        },
+        false,
+    );
+    match got {
+        Err(worker_ports::Refusal::RoleInvalid {
+            key: said, problem, ..
+        }) => {
+            assert_eq!(
+                (said.as_str(), problem.as_str()),
+                (key, "library-not-supported")
+            );
         }
+        Err(other) => panic!("{key}: {other:?}"),
+        Ok(_) => panic!("{key} was passed over"),
     }
 }
 
@@ -431,11 +428,6 @@ fn refused_key(
 fn what_a_project_holds_back_is_named_before_the_yes_and_in_force_or_refused_by_its_key_after_it() {
     for (extra, key, refused_as) in [
         (
-            "    env:\n      FOO: bar\n",
-            "agents.scribe.env.FOO",
-            "agents.scribe.env",
-        ),
-        (
             "    command: /opt/another-claude\n",
             "agents.scribe.command",
             "agents.scribe.command",
@@ -463,6 +455,69 @@ fn what_a_project_holds_back_is_named_before_the_yes_and_in_force_or_refused_by_
         assert_eq!(problem, "library-not-supported", "{key}");
         assert_eq!(refused, refused_as, "{key}");
     }
+}
+
+/// A project's `env` is held back until the person has said yes, and named; after it the role is admitted, and its entries are done by
+/// the runner that starts the agent.
+#[test]
+fn the_env_of_a_project_is_named_before_the_yes_and_after_it_the_role_is_admitted() {
+    let dir = TestDir::new("trust-held-env");
+    let folder = project(dir.path(), &format!("{ROLE}    env:\n      FOO: bar\n"));
+    let libraries = libraries(dir.path());
+    let got = admit(&libraries, dir.path(), &folder, "scribe", &[]);
+    let said = got.notes.join("\n");
+    assert!(
+        said.contains("held back until you trust it") && said.contains("agents.scribe.env.FOO"),
+        "{said}"
+    );
+    let yes = entry(&libraries, dir.path(), &folder);
+    assert_eq!(refused_key(&libraries, &folder, "scribe", &[yes]), None);
+}
+
+/// What the runner reads of a role's environment: the entries (never ctxloom's own defaults), and the project's `.env` only for a
+/// project the person has agreed to.
+#[test]
+fn the_entries_of_a_role_and_the_names_they_read_of_the_projects_dotenv_are_read_for_a_trusted_project_alone(
+) {
+    let dir = TestDir::new("trust-launch-env");
+    let folder = project(
+        dir.path(),
+        &format!("{ROLE}    env:\n      FROM_FILE: ${{dotenv:KEY}}\n      FROM_OUTSIDE: ${{env:OUTSIDE}}\n"),
+    );
+    put(
+        &folder.join(".env"),
+        "KEY=test-in-the-file\nNOT_NAMED=test-not-named\n",
+    );
+    let libraries = libraries(dir.path());
+    let said = |trusted: bool| {
+        let role = libraries
+            .launch_env(
+                "scribe",
+                &folder,
+                trusted,
+                vec![("OUTSIDE".into(), "x".into())],
+            )
+            .expect("the library is read");
+        format!("{role:?}")
+    };
+    // Trusted: both entries, and the file's one named value (a name that the environment holds is not looked for in the file).
+    let trusted = said(true);
+    assert!(
+        trusted.contains("FROM_FILE")
+            && trusted.contains("FROM_OUTSIDE")
+            && trusted.contains("KEY"),
+        "{trusted}"
+    );
+    assert!(
+        !trusted.contains("NOT_NAMED") && !trusted.contains("test-"),
+        "{trusted}"
+    );
+    // Not trusted: the project's entries are held back, with its file.
+    let held = said(false);
+    assert!(
+        !held.contains("FROM_FILE") && !held.contains("test-"),
+        "{held}"
+    );
 }
 
 /// The project's own `ctxloom` bundle replaces the operational prompts: ctxloom-next runs none, so after the yes it is named as not given yet.

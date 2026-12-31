@@ -333,6 +333,63 @@ Feature: What an agent in a container can reach
       When Alice makes a one-off request in the role "reviewer"
       Then its agent finds no program "acme", no "~/.acme/projects/beta" and no "ACME_PROJECT"
 
+  @ISO-ENV-001 @pending
+  Rule: A role can name variables, and only those come in: each from the environment of whoever starts the agent or from the project's ".env", under the name the role gives it. Nothing else of the person's environment comes in, whatever the container runtime's own configuration says.
+
+    The role's `env` key, as today's program has it: `${env:NAME}` is read from
+    the environment of whoever starts the agent (for a one-off request, of the
+    command), `${dotenv:NAME}` from the project's ".env", read where the person is.
+    Any name is allowed; there is no list. The file ".env" itself is not in the
+    container (ISO-PROJECT-002), only the values that the role names. ".env" is the
+    recommended place for the values of a project. A project's `env` and its ".env"
+    count only where the person has agreed to the project; what a role names that
+    ctxloom sets itself (the proxy's address, the login) is not replaced, and the
+    start says so. A value is in no event, no log, no refusal and no command line.
+
+    @probe @every-container-runtime
+    Scenario: A variable of the command's environment that the role names is there under the role's name
+      # new: any name; the rest of the environment is shown not to be there in the next scenario.
+      Given a role "developer" that runs in a container and says "EDITION" is "${env:OUTSIDE_EDITION}"
+      And "OUTSIDE_EDITION" is "blue" in the environment of Alice's command
+      When Alice makes a one-off request in the role "developer"
+      Then its agent reads "blue" from "EDITION"
+      And its agent finds no "OUTSIDE_EDITION"
+
+    @probe @every-container-runtime
+    Scenario: A value of the project's ".env" that the role names is there, and the file is not
+      # new: the project is trusted, which is the person's yes to what its `env` and ".env" say.
+      Given Alice trusts the project
+      And the directory that Alice works in has a file ".env" with "KEY_IN_FILE" as "green" and "NOT_NAMED" as "red"
+      And a role "developer" that runs in a container and says "FROM_FILE" is "${dotenv:KEY_IN_FILE}"
+      When Alice makes a one-off request in the role "developer"
+      Then its agent reads "green" from "FROM_FILE"
+      And its agent finds no "NOT_NAMED" and no file ".env"
+
+    @probe @every-container-runtime
+    Scenario: Nothing else of the person's environment is there, whatever the runtime's configuration says
+      # new: both sides, as the runtime's own configuration is set to pass the environment and proxy variables into every container.
+      Given the container runtime's own configuration passes the whole environment and the proxy variables into every container
+      And "SECRET" is "made-up" and "HTTP_PROXY" is "http://elsewhere.invalid:3128" in the environment of Alice's command
+      When Alice makes a one-off request whose agent runs in a container
+      Then its agent finds no "SECRET", and no variable that names a proxy but the one that ctxloom gave it
+
+    @probe @every-container-runtime
+    Scenario: A name that cannot be filled is said before the start, with the others that are missing
+      # new: by name, never by value.
+      Given a role "developer" that runs in a container and says "EDITION" is "${env:OUTSIDE_EDITION}"
+      And "OUTSIDE_EDITION" is not in the environment of Alice's command, and the container runtime has no image for the agent
+      When Alice makes a one-off request in the role "developer"
+      Then the start is refused before anything is made
+      And it names "OUTSIDE_EDITION" and the missing image together
+
+    @probe @every-container-runtime
+    Scenario: A name that ctxloom sets itself is not replaced by the role
+      # new: the proxy's address wins, and the start says so.
+      Given a role "developer" that runs in a container and says "HTTPS_PROXY" is "${env:OUTSIDE_PROXY}"
+      When Alice makes a one-off request in the role "developer"
+      Then its agent's "HTTPS_PROXY" is the proxy that ctxloom gave it
+      And her terminal says that the role names "HTTPS_PROXY", which ctxloom sets itself
+
   @ISO-GUARD-001 @pending
   Rule: The hooks and servers of an agent in a container run inside it; if the program of one is not there the start says so, and if it is a hook whose failure forbids the act, the start is refused.
 

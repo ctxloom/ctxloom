@@ -140,6 +140,7 @@ pub fn surroundings(dir: &Path, agent_env: BTreeMap<String, String>) -> Arc<dyn 
                 context_path,
                 rendezvous: worker.join("messaging.sock"),
                 agent_env: agent_env.clone(),
+                role_env: worker_runner::RoleEnv::default(),
             })
         },
     )

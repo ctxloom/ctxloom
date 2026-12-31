@@ -514,6 +514,17 @@ impl Shared {
         };
         let mut launch = launch;
         launch.env.extend(made.agent_env.clone());
+        // What the role names of the environment comes in over what the adapter passed, and never over a name that ctxloom sets
+        // itself: what differs from the caller's own, that is, the adapter's and the host's. What is left out is said, by name.
+        if !made.role_env.is_empty() {
+            let owned = engine_ports::owned_names(self.eq.env.vars(), &launch.env, &[]);
+            let told = made
+                .role_env
+                .apply(self.eq.env.vars(), &mut launch.env, &owned);
+            for line in crate::role_env::said(&told) {
+                eprintln!("note: {line}");
+            }
+        }
         self.apply_go_on(&mut launch, order);
         // The program as the launcher finds it, on the command's own PATH.
         launch.program = self

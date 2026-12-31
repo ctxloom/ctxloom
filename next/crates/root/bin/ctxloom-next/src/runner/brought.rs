@@ -189,6 +189,16 @@ impl Brought {
         })
     }
 
+    /// What the role names of the environment, from the files as they are now: `environ` is the environment of whoever starts the agent.
+    /// `None` where the library cannot be read now `[inferred]`: the agent then starts without it, as it does for a role that names none.
+    pub(super) fn role_env(
+        &self,
+        environ: Vec<(String, String)>,
+    ) -> Option<worker_runner::RoleEnv> {
+        self.libraries
+            .launch_env(&self.role, &self.folder, self.trusted, environ)
+    }
+
     /// This, for a run whose companions were asked.
     pub(super) fn with(mut self, held: crate::asked::Held) -> Brought {
         self.held = held;

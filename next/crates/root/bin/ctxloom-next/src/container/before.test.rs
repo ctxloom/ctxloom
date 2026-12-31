@@ -93,6 +93,51 @@ fn lacks(dir: &Path, role: &str, runtimes: FakeRuntimes, token: bool) -> Vec<Str
     .lines
 }
 
+/// What is missing for the person's own role `mine`, which runs in a container and names `EDITION` (read from `OUTSIDE_EDITION`), when
+/// the command's environment is `vars`. The person's own library is not held back by trust, as a project's `env` is.
+fn lacks_for_env(dir: &Path, vars: &[(&str, &str)]) -> Vec<String> {
+    let fs: Arc<dyn Fs> =
+        Arc::new(file_system::Os::new(os::host(), std::path::Path::new("/")).expect("fs"));
+    let home = dir.join("home");
+    let home_text = home.display().to_string();
+    let env = EnvSnapshot::of(vars.iter().copied().chain([("HOME", home_text.as_str())]));
+    let project = project(dir);
+    put(
+        &home.join(".ctxloom/library/config.yaml"),
+        "schema_version: 10\nagents:\n  mine:\n    engine: claude-code\n    profiles: [writing]\n    runtime:\n      use: container-rootless\n    env:\n      EDITION: ${env:OUTSIDE_EDITION}\n    engines:\n      claude-code:\n        model: haiku\n        permissions:\n          defaultMode: acceptEdits\n",
+    );
+    std::fs::create_dir_all(dir.join("data")).unwrap();
+    lacks_of(
+        "mine",
+        &project,
+        (&fs, &dir.join("data"), &env),
+        &containers(FakeRuntimes::podman()),
+        true,
+    )
+    .lines
+}
+
+#[test]
+fn a_name_of_the_role_that_cannot_be_filled_is_said_before_the_start_with_the_others_that_are_missing(
+) {
+    let dir = TestDir::new("before-env");
+    // Nothing is set: the image and the proxy's program are missing, and so is the name, said together.
+    let lacking = lacks_for_env(dir.path(), &[]);
+    let said = lacking.join("\n");
+    assert!(
+        said.contains("EDITION") && said.contains("OUTSIDE_EDITION"),
+        "{said}"
+    );
+    assert!(lacking.len() > 1, "{said}");
+    // Set in the command's environment: it is not missing, and its value is said nowhere.
+    let dir = TestDir::new("before-env-set");
+    let said = lacks_for_env(dir.path(), &[("OUTSIDE_EDITION", "test-blue")]).join("\n");
+    assert!(
+        !said.contains("EDITION") && !said.contains("test-blue"),
+        "{said}"
+    );
+}
+
 /// An answer that is given, and the question that was put.
 struct Answers(bool, Vec<String>);
 

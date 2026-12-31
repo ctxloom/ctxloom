@@ -103,6 +103,7 @@ pub(super) fn make_body(
             user_home,
             more: host.agent_env.clone(),
             brought,
+            environ: host.env.vars_utf8().into_iter().collect(),
         }),
         record,
         moments: Arc::clone(&host.seams.moments),

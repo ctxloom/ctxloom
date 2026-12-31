@@ -49,11 +49,26 @@ pub(crate) fn lacks_of(
     // The role itself is judged as the start would judge it, so that what is wrong with it is told with the rest.
     let config =
         crate::real::FileConfig::new(Arc::clone(fs), data.to_path_buf()).with_libraries(libraries);
-    if let Err(refusal) = config.admit(role, folder) {
-        lacking
-            .lines
-            .push(say(&*crate::look::refusal_failure(refusal)));
-        lacking.other = true;
+    match config.admit(role, folder) {
+        Err(refusal) => {
+            lacking
+                .lines
+                .push(say(&*crate::look::refusal_failure(refusal)));
+            lacking.other = true;
+        }
+        // The names that the role reads of this command's environment and of the project's `.env`, and cannot be filled: missing like
+        // the rest, said by name and never by value.
+        Ok(admitted) => {
+            let environ: Vec<(String, String)> = env.vars_utf8().into_iter().collect();
+            let caller: std::collections::BTreeMap<String, String> =
+                environ.iter().cloned().collect();
+            let libraries = crate::real::libraries_of(fs, env, "");
+            if let Some(named) = libraries.launch_env(role, folder, admitted.trusted, environ) {
+                let unfilled = named.unfilled(&caller);
+                lacking.other |= !unfilled.is_empty();
+                lacking.lines.extend(unfilled);
+            }
+        }
     }
     let program = crate::programs::chosen();
     let ready = containers.ready(&Needs {

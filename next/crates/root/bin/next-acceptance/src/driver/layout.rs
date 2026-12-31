@@ -30,6 +30,8 @@ pub struct RoleSpec {
     /// The program's own permission words (`permissions` of its settings), when the role sets some.
     pub permissions: Option<Value>,
     pub default: bool,
+    /// The role's `env:` entries: a variable and the template that fills it.
+    pub env: Vec<(String, String)>,
 }
 
 impl RoleSpec {
@@ -44,6 +46,7 @@ impl RoleSpec {
             prompts_off: false,
             permissions: None,
             default: false,
+            env: Vec::new(),
         }
     }
 
@@ -68,6 +71,12 @@ impl RoleSpec {
             format!("[{}]", self.name)
         };
         entry.push_str(&format!("    profiles: {profiles}\n"));
+        if !self.env.is_empty() {
+            entry.push_str("    env:\n");
+            for (variable, template) in &self.env {
+                entry.push_str(&format!("      {variable}: \"{template}\"\n"));
+            }
+        }
         if self.container {
             entry.push_str("    runtime:\n      use: container-rootless\n");
         } else if !self.no_place {

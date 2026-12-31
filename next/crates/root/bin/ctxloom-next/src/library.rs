@@ -573,6 +573,55 @@ impl Libraries {
         Some(crate::brings::brings_of(&materials, &loadout, Some(&library)).servers)
     }
 
+    /// What the role names of the environment, as the runner that starts the agent has it: the entries of `env:` and what the project's
+    /// `.env` holds of the names they read, from the files as they are now. `environ` is the environment of whoever starts the agent: a
+    /// name that it holds is not looked for in the file. What a project says of `env` and what its `.env` holds count only where the
+    /// person has agreed to the project (`trusted`): the library holds them back, and says so, otherwise. What ctxloom's own defaults
+    /// say (`DEFAULT_ENV`) is not here: the companions and the runner set those. `None` where the library cannot be read now.
+    pub fn launch_env(
+        &self,
+        role: &str,
+        folder: &Path,
+        trusted: bool,
+        environ: Vec<(String, String)>,
+    ) -> Option<worker_runner::RoleEnv> {
+        let (library, _) = self.open_changing(folder, &self.home, environ)?;
+        let request = RunRequest {
+            agent: role.to_owned(),
+            ..RunRequest::default()
+        };
+        let plan = library
+            .dry_run(&flags_for(trusted, true), &request)
+            .result
+            .ok()?
+            .plan;
+        let defaults: Vec<(&str, String)> = DEFAULT_ENV
+            .iter()
+            .filter_map(|(variable, template)| {
+                Some((
+                    *variable,
+                    engine_ports::EnvTemplate::parse(template).ok()?.from(),
+                ))
+            })
+            .collect();
+        let entries = plan
+            .drive
+            .env
+            .into_iter()
+            .filter(|e| {
+                !defaults
+                    .iter()
+                    .any(|(variable, from)| *variable == e.variable && *from == e.template.from())
+            })
+            .collect();
+        Some(worker_runner::RoleEnv::new(
+            entries,
+            plan.dotenv,
+            self.user_home.as_ref().map(|h| h.display().to_string()),
+            Some(folder.display().to_string()),
+        ))
+    }
+
     /// What the program is given of what `role` brings, as the launch works it out and as the person is shown it before her yes: from the
     /// files as they are, a profile that was broken since not stopping it, the companions that were asked joined. `launching` is the runner
     /// that starts the agent (only there the values of a server's secrets file are put into its entry). `None` where the role cannot be
@@ -1031,15 +1080,9 @@ fn check(
     {
         return Err(no("session_home", &["session"]));
     }
-    // What the role says of its environment, the program that is its agent and the ports it may reach is not done by ctxloom-next yet:
-    // refused by its key, never passed over. (A project that is not trusted has those held back by the library, which says so.)
-    if plan.drive.env.iter().any(|e| {
-        !DEFAULT_ENV
-            .iter()
-            .any(|(variable, _)| *variable == e.variable)
-    }) {
-        return Err(no("env", &[]));
-    }
+    // What the role says of its environment is done by the runner that starts the agent (`launch_env`), from the same files; here it is
+    // let through. The program that is its agent and the ports it may reach are not done by ctxloom-next yet: refused by their keys,
+    // never passed over. (A project that is not trusted has those held back by the library, which says so.)
     if !plan.drive.command.is_empty() && plan.drive.command != program() {
         return Err(no("command", &[]));
     }

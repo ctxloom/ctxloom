@@ -75,6 +75,15 @@ first layer; how an ask is answered later is told by Runs and Asks.
 - a worker's conversation and memory from run to run, and its directory for downloaded packages
 - what follows when something is missing at a child's start (see "The image")
 - of the directories that the user adds, only the one that takes the place of a child's packages
+- children that such a child starts: in containers of their own, or on the host with the person's yes (see "A child on the host")
+
+**The third layer: the person's own worker in a container** (approved by the owner on 30 December), after the second. It adds
+- the person's terminal connected to the agent in the container; messages reach it there through the program's own message socket, which its runner has to reach from
+  outside `[inferred: how]`
+- the directories that the user's own settings add
+- the login by a token, also for a person who is otherwise logged in on the machine: without one the start is refused and says so
+
+It does not have ports, a list of sites, docker, opencode, an ask for a change of a protected file, and `--show-ctxloom-home`. After it ctxloom-next is installed.
 
 ## What an agent in a container has
 | What | How | Why |
@@ -351,7 +360,7 @@ allowed; until then it is refused. A runtime that is not supported is refused `[
 ## Decisions & Alternatives
 | Decision | Chosen | Alternatives Considered | Rationale |
 |---|---|---|---|
-| A child that would be less contained than the agent that starts it | Starts only when the person agrees to that child | Refused always; left to the role | Some work needs the machine, and the person can judge it. Accepted: declined at night, when nobody answers, and a hurried yes opens the wall |
+| A child that would be less contained than the agent that starts it | Starts only when the person agrees to that child (confirmed by the owner on 30 December: "it's an escape") | Refused always; left to the role | Some work needs the machine, and the person can judge it. Accepted: declined at night, when nobody answers, and a hurried yes opens the wall |
 | Whom an agent in a container may write to | Its spawning worker, its own children, and whoever wrote to it first | Any agent | A misled agent should not be able to talk to every agent on the machine. Accepted: it cannot begin a talk with another project's agent; its spawning worker passes that on |
 | How ctxloom's tools get out of a container | Through its runner, by the same opening as its hooks | A second opening, to the daemon | One opening and one key, and the daemon never listens to a container |
 | What may add a directory to a container | Only the user's own settings, for each project | The project's files | A project could open its own wall |

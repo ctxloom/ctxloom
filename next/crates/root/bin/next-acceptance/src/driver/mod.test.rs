@@ -1,8 +1,6 @@
 use super::*;
 
-#[path = "../../../ctxloom-next/src/program/mode.rs"]
-mod claude_mode;
-use claude_mode::claude_mode;
+use program_claude::claude_mode;
 
 #[test]
 fn a_command_of_a_program_that_is_not_built_says_so_and_starts_nothing() {

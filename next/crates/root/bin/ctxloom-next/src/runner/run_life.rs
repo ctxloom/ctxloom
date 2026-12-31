@@ -540,7 +540,11 @@ impl Reading for Reader {
             directory: PathBuf::from(&launch.opening.directory),
             conversation: launch.conversation.as_str().into(),
         };
-        crate::program::chosen().conversation_is_there(Arc::clone(&self.fs), &at)
+        crate::programs::chosen().conversation_is_there(
+            Arc::clone(&self.fs),
+            crate::programs::lent(),
+            &at,
+        )
     }
 
     /// What the conversation that is resumed holds of what an earlier run gave: the agent knows it, and is not given it again.
@@ -568,7 +572,8 @@ impl Reading for Reader {
             directory: PathBuf::from(&launch.opening.directory),
             conversation: launch.conversation.as_str().into(),
         };
-        let conversations = crate::program::chosen().conversations(Arc::clone(&self.fs));
+        let conversations =
+            crate::programs::chosen().conversations(Arc::clone(&self.fs), crate::programs::lent());
         let settled = worker_runner::settle(&*conversations, &at, &given_before);
         let held: Vec<String> = settled.held.iter().map(ToString::to_string).collect();
         let answered = if settled.turn == worker_runner::TurnAfter::Over {

@@ -1,6 +1,6 @@
 //! The images that the programs are laid in.
 
-use super::*;
+use crate::programs::image_programs;
 
 #[test]
 fn claude_code_and_opencode_each_have_a_layer_that_is_laid_on_a_base_and_a_version_to_try() {
@@ -39,7 +39,7 @@ fn what_is_fetched_is_checked_by_its_checksum_before_it_is_made_executable() {
 
 #[test]
 fn the_base_is_a_base_that_is_pinned_by_its_digest() {
-    let base = own_base();
+    let base = crate::container::own_base();
     let from = base
         .lines()
         .find(|l| l.starts_with("FROM "))

@@ -66,6 +66,8 @@ pub use terminal::{context_lost, hook_answer_with, terminal_observation};
 
 /// The engine's name.
 pub const NAME: &str = "claude-code";
+/// The layer of an image that installs claude-code on a base: pinned by the checksum of the file that is fetched.
+pub const CONTAINERFILE: &str = include_str!("../assets/claude-code.Containerfile");
 /// The context file claude reads.
 pub const CONTEXT_FILE: &str = "CLAUDE.md";
 /// The MCP registry claude reads.

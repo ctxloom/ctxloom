@@ -102,9 +102,9 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
             runtime: "docker".into(),
         }),
         Box::new(AppError::ProgramDoesNotRun {
-            program: "claude-code".into(),
-            image: "ctxloom-next-claude-code:own".into(),
-            why: "claude: error while loading shared libraries: libc.so.6".into(),
+            program: "a-program".into(),
+            image: "ctxloom-next-a-program:own".into(),
+            why: "a-program: error while loading shared libraries: libc.so.6".into(),
         }),
         Box::new(AppError::NoImage {
             runtime: "podman".into(),

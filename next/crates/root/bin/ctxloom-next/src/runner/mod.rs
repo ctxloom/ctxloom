@@ -52,7 +52,7 @@ pub fn agent_env(seams: &Seams, worker: &WorkerName) -> BTreeMap<String, String>
                 worker.as_str(),
             );
             env.insert(
-                crate::program::chosen()
+                crate::programs::chosen()
                     .waits_out_limit_variable()
                     .to_owned(),
                 if waits { "1" } else { "0" }.to_owned(),

@@ -1,0 +1,4 @@
+# The exceptions of the check `programs`: one line for each finding that is let through, `key | reason`. This list only shrinks
+# (`count` is the number of entries); a finding that is mended has its line removed.
+count: 1
+next/crates/adapters/driving/agent-tools/src/catalog.rs: meta.insert("anthropic/alwaysLoad".to_owned(), Value::Bool(true)); | the MCP `_meta` key by which Claude is told to keep a tool in its prompt, in the one crate that is the agent's tools (an adapter of the driving side, in which the whole of `mcp serve` and the hook is Claude-shaped: the permission answer, its rules, `server/discover`). It leaves with that crate, which the owner has to place under `adapters/driven` first.

@@ -6,7 +6,7 @@ use std::fmt;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use engine_ports::{ChildEngine, Engine, RedactedEnv, RunnerLauncher, TerminalWake};
+use engine_ports::{RedactedEnv, RunnerLauncher, TerminalWake};
 use worker_ports::{Conversations, Ending, Moments, RunRecord, StartError, StartOrder};
 
 /// The environment the runner was given for its agent: where the agent's credentials come from. The program's adapter passes
@@ -66,11 +66,7 @@ where
 /// Whether the settings of a role, as its program's adapter reads them, leave the program's own prompts off.
 pub type PromptsOff = fn(Option<&str>) -> bool;
 
-/// One program's adapter, in the two ways the body drives it: a turn and its terminal (`Engine`) and a child on pipes
-/// (`ChildEngine`). Claude's adapter is both, and one object.
-pub trait Program: Engine + ChildEngine {}
-
-impl<T: Engine + ChildEngine + ?Sized> Program for T {}
+pub use program_ports::Program;
 
 /// Everything one body stands on.
 #[derive(Clone)]

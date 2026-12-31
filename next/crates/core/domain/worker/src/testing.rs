@@ -58,7 +58,7 @@ pub fn text(id: &str, way: Way) -> Text {
 pub fn loadout(role: &str) -> Loadout {
     Loadout {
         role: role.to_string(),
-        program: "claude".to_string(),
+        program: "agent".to_string(),
         place: "host".to_string(),
         prompts_on: true,
         ways: vec![Way::Wake, Way::Steer, Way::Urgent, Way::Interrupt],

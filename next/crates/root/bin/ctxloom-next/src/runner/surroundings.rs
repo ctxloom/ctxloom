@@ -18,7 +18,7 @@ pub const DOOR_VARIABLE: &str = "CTXLOOM_DOOR";
 /// The files of a worker's home that hold what the entries of servers and hooks hold, which can be a secret's value: the program reads
 /// them at its start and nothing needs them after its run.
 pub fn secret_files() -> [&'static str; 2] {
-    crate::program::chosen().secret_files()
+    crate::programs::chosen().secret_files()
 }
 
 /// Removes the files of `home` that can hold secrets: when the run has ended, and again at the next start before it writes its own,

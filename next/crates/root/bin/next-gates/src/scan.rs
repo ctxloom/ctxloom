@@ -4,18 +4,31 @@
 /// The text with every comment and the inside of every string and character literal replaced by spaces (newlines kept), so that the
 /// positions stay.
 pub fn blank(text: &str) -> String {
+    blanked(text, true)
+}
+
+/// The text with every comment replaced by spaces and the strings left as they are: what a check of the words of the code reads, where
+/// a word in a string counts and a word in a comment does not.
+pub fn blank_comments(text: &str) -> String {
+    blanked(text, false)
+}
+
+fn blanked(text: &str, strings_too: bool) -> String {
     let chars: Vec<char> = text.chars().collect();
     let mut out = chars.clone();
+    // Where a string is walked over and not to be blanked, it is walked on a copy that is thrown away.
+    let mut aside = chars.clone();
     let mut at = 0;
     while at < chars.len() {
+        let literal: &mut [char] = if strings_too { &mut out } else { &mut aside };
         at = match (chars[at], chars.get(at + 1)) {
             ('/', Some('/')) => blank_to(&chars, &mut out, at, |c, _| c == '\n'),
             ('/', Some('*')) => block_comment(&chars, &mut out, at),
             ('r', Some('"' | '#')) if raw_start(&chars, at).is_some() => {
-                raw_string(&chars, &mut out, at)
+                raw_string(&chars, literal, at)
             }
-            ('"', _) => string(&chars, &mut out, at),
-            ('\'', _) => character(&chars, &mut out, at),
+            ('"', _) => string(&chars, literal, at),
+            ('\'', _) => character(&chars, literal, at),
             _ => at + 1,
         };
     }

@@ -1,7 +1,7 @@
 [package]
 name = "agent-tools"
 version = "0.1.0"
-description = "What the agent runs: mcp serve and hook claude-code execute, both clients of the door."
+description = "What the agent runs: mcp serve and the hook of the agent's program, both clients of the door."
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

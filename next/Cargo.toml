@@ -47,6 +47,9 @@ library-vcs = { path = "crates/adapters/driven/library-vcs" }
 library-changes = { path = "crates/core/domain/library-changes" }
 worker-ports = { path = "crates/core/ports/worker-ports" }
 tree-ports = { path = "crates/core/ports/tree-ports" }
+program-ports = { path = "crates/core/ports/program-ports" }
+program-claude = { path = "crates/adapters/driven/program-claude" }
+program-opencode = { path = "crates/adapters/driven/program-opencode" }
 nats-test-support = { path = "crates/adapters/test-support/nats-test-support" }
 worker-test-support = { path = "crates/adapters/test-support/worker-test-support" }
 worker-runner = { path = "crates/core/application/worker-runner" }

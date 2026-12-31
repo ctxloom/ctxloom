@@ -21,15 +21,18 @@ use worker_ports::{Mode, Place, Refusal, Role, GUARD_LOST};
 
 use crate::companions::{Asked, By, Registered};
 
-/// The only engine ctxloom-next drives.
-pub(crate) const ENGINE: &str = "claude-code";
-/// The programs of today's ctxloom that this one does not have, with the credential types each declares: known to the reader of the
-/// file so that a role that names one is refused by name, and no role that names one is ever given anything. [inferred] Not support: a
-/// role of one of them is refused at its admission (`admit`), before anything else of it is read.
-const OTHER_PROGRAMS: [(&str, [&str; 3]); 1] = [("opencode", ["provider-keys", "login", "none"])];
+/// The only engine ctxloom-next drives: the name of the program that the root's list chooses. The programs of today's ctxloom that this
+/// one does not have are known to the reader of the file (`programs::other_programs`) so that a role that names one is refused by name,
+/// and no role that names one is ever given anything. [inferred] Not support: a role of one of them is refused at its admission
+/// (`admit`), before anything else of it is read.
+pub(crate) fn engine() -> &'static str {
+    crate::programs::chosen().name()
+}
 
 /// The program that engine is run as, when the role names none.
-pub(crate) const PROGRAM: &str = "claude";
+pub(crate) fn program() -> &'static str {
+    crate::programs::chosen().command()
+}
 
 /// Where the libraries are looked for: the user's data directory of today's program (its home library) and the folders given.
 pub struct Libraries {
@@ -200,7 +203,7 @@ impl Libraries {
             home,
             user_home,
             temp,
-            program: crate::program::chosen().engine_calling("ctxloom-next"),
+            program: crate::programs::chosen().engine_calling("ctxloom-next"),
         }
     }
 
@@ -254,7 +257,7 @@ impl Libraries {
         // never starts here.
         let mut engines = vec![self.program.declared()];
         engines.extend(
-            OTHER_PROGRAMS
+            crate::programs::other_programs()
                 .iter()
                 .map(|(name, auth)| engine_ports::DeclaredEngine::new(name, auth)),
         );
@@ -709,12 +712,12 @@ impl Libraries {
         let roles: Vec<String> = rows.iter().map(|row| row.name.clone()).collect();
         // A role of a program that is not here is refused by itself, before anything of it is read; a role that cannot be read never
         // comes back with fewer restrictions than a refusal.
-        if !row.engine.is_empty() && row.engine != ENGINE {
+        if !row.engine.is_empty() && row.engine != engine() {
             return Err(Refusal::RoleInvalid {
                 role: role.to_owned(),
                 file: self.project_file(folder, home),
                 key: format!("agents.{role}.engine"),
-                allowed: vec![ENGINE.to_owned()],
+                allowed: vec![engine().to_owned()],
                 problem: "library-not-supported".to_owned(),
             });
         }
@@ -769,17 +772,18 @@ impl Libraries {
         let held = self.held_back_permissions(role, &plan, trust, folder, home);
         let (permissions, role_body, mut notes) = check(role, &file, row, &plan, held)?;
         notes.extend(self.denials(role, &file, &materials, allowed_guards)?);
-        notes.extend(crate::gives::profile_hook_notes(&materials, ENGINE));
+        notes.extend(crate::gives::profile_hook_notes(&materials, engine()));
         notes.extend(self.hook_folder_notes(&materials));
         notes.extend(self.held_back_notes(&library, &plan, trust));
         // The yes to the project covers its folders, whatever their files; what is never read whole is the one exception.
         if !trust && working.is_some() && self.trusts(folder, home, trusted) {
             notes.push(format!(
-                "{PROGRAM} reads more program files in {} than are read, so the project is not trusted for this start: see `ctxloom-next project trust` there",
+                "{} reads more program files in {} than are read, so the project is not trusted for this start: see `ctxloom-next project trust` there",
+                program(),
                 working.map_or_else(String::new, |w| w.display().to_string())
             ));
         }
-        let mode = crate::program::chosen().mode(permissions.as_deref());
+        let mode = crate::programs::chosen().mode(permissions.as_deref());
         refuse_mode(role, file, &mode, allow_prompts_off)?;
         notes.extend(bringing_notes(
             &gives.loadout.items,
@@ -908,7 +912,7 @@ fn refuse_mode(
         Mode::Unknown { allowed } => Err(Refusal::RoleInvalid {
             role: role.to_owned(),
             file,
-            key: format!("agents.{role}.engines.{ENGINE}.permissions.defaultMode"),
+            key: format!("agents.{role}.engines.{}.permissions.defaultMode", engine()),
             allowed: allowed.clone(),
             problem: "library-mode-unknown".to_owned(),
         }),
@@ -968,7 +972,8 @@ fn bringing_notes(
     );
     if let Some(switch) = switch {
         notes.push(format!(
-            "the project is not trusted, so {PROGRAM} is started without the project's own settings ({}): see what it would run and say yes with `ctxloom-next project trust`",
+            "the project is not trusted, so {} is started without the project's own settings ({}): see what it would run and say yes with `ctxloom-next project trust`",
+            program(),
             switch.leaves_out.join(", ")
         ));
     }
@@ -999,8 +1004,8 @@ fn check(
         allowed: allowed.iter().map(|a| (*a).to_owned()).collect(),
         problem: "library-not-supported".to_owned(),
     };
-    if plan.engine != ENGINE {
-        return Err(no("engine", &[ENGINE]));
+    if plan.engine != engine() {
+        return Err(no("engine", &[engine()]));
     }
     // A role that names no place is refused like one that names a wrong one: neither is taken by accident (RUN-ROLE-PLACE).
     if row.runtime.is_empty() {
@@ -1035,7 +1040,7 @@ fn check(
     }) {
         return Err(no("env", &[]));
     }
-    if !plan.drive.command.is_empty() && plan.drive.command != PROGRAM {
+    if !plan.drive.command.is_empty() && plan.drive.command != program() {
         return Err(no("command", &[]));
     }
     if !plan.drive.host_ports.is_empty() {
@@ -1060,7 +1065,7 @@ fn check(
         permissions.clone(),
         Role {
             name: role.to_owned(),
-            program: PROGRAM.to_owned(),
+            program: program().to_owned(),
             model: plan.model.clone(),
             effort: plan.effort.clone(),
             settings: permissions,

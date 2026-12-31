@@ -28,25 +28,40 @@ Feature: What an agent in a container can reach
 
   # ---- The wall ----
 
-  @ISO-WALL-003
-  Rule: If the wall does not hold on this machine, no agent is started in a container, and the refusal says what was reached.
+  # pending, for the scenarios: what is missing is found and said together by Containers::ready and before_start (unit tests of container-app
+  # and of the command); the sentences wait for the start in a container, which they need to make a role that runs in one.
+  @ISO-WALL-003 @pending
+  Rule: A start in a container checks first that everything it needs is there; if anything is missing it is refused, naming all of it at once with what to do, and no container or network was made.
 
-    `[inferred]` Runtimes and their versions differ, so the wall is tried from
-    inside at each start and not taken from a list. A start makes a few attempts;
-    "ctxloom container check" makes all of them, without an agent.
+    Alice should not repair one thing only to be told of the next. Nothing is
+    built or fetched for it unasked. A start does not try whether the wall holds:
+    that is shown by ctxloom's own tests.
 
     @probe @every-container-runtime
-    Scenario Outline: The check says whether the wall holds
-      # new: a check that could not have failed must not pass; so it is also made once without the wall.
-      Given a container runtime whose wall <holds or not>
-      When I run "ctxloom container check"
-      Then it says that <what it says>
+    Scenario Outline: Everything that is missing is said at once
+      # new: several things together, since each one alone is told by the rule that it belongs to.
+      Given a role "developer" that runs in a container
+      And <several things> are missing
+      When Alice makes a one-off request in the role "developer", without a terminal
+      Then it is refused, naming <several things>, each with what to do
+      And no worktree, container or network was made, nothing was built or fetched, and no agent was started
 
       Examples:
-        | holds or not                                                    | what it says                                         |
-        | holds                                                           | the wall holds, and how many attempts were refused   |
-        | leaves an address of the machine open to containers             | the wall does not hold, and what was reached         |
-        | cannot be judged, as nothing is reached without the wall either | the check proves nothing, and containers are refused |
+        | several things                                                 |
+        | the image, the program of the proxy, and the token             |
+        | the container runtime and the token                            |
+        | the image, and a fragment that the profile of the role names   |
+
+    @probe @every-container-runtime
+    Scenario: A child whose image is missing waits for it, and Alice is told how to mend it
+      # from the owner's answer of 30 December. The child is opened before its start is made, so it cannot be as if it had never been.
+      Given a role "developer" that runs in a container, and no image for its agents
+      When an agent launches a child "brisk-copper-moth" in the role "developer" with the task "Add a test"
+      Then no agent is started, and no image was built or fetched
+      And the inbox and "ctxloom worker list" say that the image is missing, and name the command that builds it
+      And the spawning agent is told the same
+      When Alice builds the image, and runs "ctxloom worker resume brisk-copper-moth"
+      Then its agent starts, and has been given "Add a test" once
 
   # ---- The image ----
 

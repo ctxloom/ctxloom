@@ -1,6 +1,7 @@
 //! The words of the ports.
 
 use std::collections::BTreeMap;
+use std::io::{Read, Write};
 use std::net::Ipv4Addr;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -86,6 +87,53 @@ pub struct BoxRun {
     pub labels: Vec<(String, String)>,
     /// How long the command may take before the box is ended.
     pub wait: Duration,
+}
+
+/// A directory of the machine that a box sees: read-only unless it says `write`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Mount {
+    /// Where it is on the machine.
+    pub outside: PathBuf,
+    /// Where the box sees it. A worktree is at the same path as outside, so that what the program keeps by a path is found again.
+    pub inside: PathBuf,
+    pub write: bool,
+}
+
+/// A box in which an agent works: made, looked at before it can do anything, and started with its input and its two outputs as
+/// streams. It keeps the wall of every box (no right of an administrator, no new right, the system read-only, IPv6 off), is on a closed
+/// network and nothing else, and has what it is given and nothing besides. For its memory and its processes the runtime's own defaults
+/// hold: ctxloom sets no limit that the runtime has not.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AgentBox {
+    pub name: String,
+    /// The image's id.
+    pub image: String,
+    pub network: ClosedNetwork,
+    /// Every one of ctxloom's labels, the owner's among them (`LABEL_OWNER`).
+    pub labels: Vec<(String, String)>,
+    pub mounts: Vec<Mount>,
+    /// The environment of the box: these variables and no others but the runtime's own and `image_env`. A value goes to the runtime in
+    /// its environment and never in a command line, which anybody on the machine can read.
+    pub env: Vec<(String, String)>,
+    /// The names that the image itself sets and ctxloom allows besides `env`. A box that has any other variable is not started.
+    pub image_env: Vec<String>,
+    pub work_dir: PathBuf,
+    pub command: Vec<String>,
+}
+
+/// What an agent's box takes in and says: its input, and its two outputs, each a stream.
+pub struct AgentPipes {
+    pub stdin: Box<dyn Write + Send>,
+    pub stdout: Box<dyn Read + Send>,
+    pub stderr: Box<dyn Read + Send>,
+}
+
+/// A box that is running, by its name. The box is ended from outside by [`crate::ContainerRuntime::kill`] with that name, from any
+/// thread or any later command.
+pub trait RunningBox: Send + Sync {
+    fn name(&self) -> &str;
+    /// Waits until the box has ended and removes it, whatever came of it: the command's exit code, none when it was ended by a signal.
+    fn wait(&self) -> Result<Option<i32>, crate::RuntimeError>;
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

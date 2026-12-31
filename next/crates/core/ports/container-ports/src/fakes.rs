@@ -10,10 +10,11 @@ use std::path::Path;
 use std::time::Duration;
 
 use crate::{
-    Beacon, Beacons, BoxOutcome, BoxRun, Claim, Connection, ConnectionRecords, ContainerRuntime,
-    DevcontainerFile, Fetched, ImageBuild, ImageFacts, Kind, Labelled, MachineAddresses,
-    NetworkFacts, NetworkMake, Owners, Placed, PlanFile, ProjectFiles, ProxyError, ReleasePin,
-    Releases, RunFiles, Runtime, RuntimeError, RuntimeFacts, Runtimes, ServiceBox,
+    AgentBox, AgentPipes, Beacon, Beacons, BoxOutcome, BoxRun, Claim, Connection,
+    ConnectionRecords, ContainerRuntime, DevcontainerFile, Fetched, ImageBuild, ImageFacts, Kind,
+    Labelled, MachineAddresses, NetworkFacts, NetworkMake, Owners, Placed, PlanFile, ProjectFiles,
+    ProxyError, ReleasePin, Releases, RunFiles, RunningBox, Runtime, RuntimeError, RuntimeFacts,
+    Runtimes, ServiceBox,
 };
 
 type OnBox = Box<dyn FnMut(&BoxRun) -> Result<BoxOutcome, RuntimeError> + Send>;
@@ -48,6 +49,12 @@ pub struct FakeState {
     pub logs: BTreeMap<String, String>,
     /// Whether a box says what it is waited for to say.
     pub ready: bool,
+    /// The agents' boxes that were started, in order.
+    pub agents: Vec<AgentBox>,
+    /// What an agent's box says on its two outputs and how it ends, for the next one that is started: stdout, stderr, exit code.
+    pub agent_says: (String, String, Option<i32>),
+    /// What the agents' boxes were given on their input, by the box's name.
+    pub agent_input: BTreeMap<String, Arc<Mutex<Vec<u8>>>>,
     /// The names of the boxes that were ended at once.
     pub killed: Vec<String>,
     /// What a box says when another box runs: (the end of the running box's name, the box that says it, the line it adds to its log).
@@ -177,6 +184,31 @@ impl ContainerRuntime for FakeRuntime {
         }
     }
 
+    fn start_agent(
+        &self,
+        agent: &AgentBox,
+    ) -> Result<(Arc<dyn RunningBox>, AgentPipes), RuntimeError> {
+        let mut state = self.state();
+        state.calls.push("start_agent".into());
+        state.agents.push(agent.clone());
+        let (said, complained, exit) = state.agent_says.clone();
+        let input = Arc::new(Mutex::new(Vec::new()));
+        state
+            .agent_input
+            .insert(agent.name.clone(), Arc::clone(&input));
+        Ok((
+            Arc::new(FakeBox {
+                name: agent.name.clone(),
+                exit,
+            }),
+            AgentPipes {
+                stdin: Box::new(Taken(input)),
+                stdout: Box::new(std::io::Cursor::new(said.into_bytes())),
+                stderr: Box::new(std::io::Cursor::new(complained.into_bytes())),
+            },
+        ))
+    }
+
     fn make_network(&self, make: &NetworkMake) -> Result<NetworkFacts, RuntimeError> {
         let mut state = self.state();
         state.calls.push("make_network".into());
@@ -268,6 +300,36 @@ impl ContainerRuntime for FakeRuntime {
             state.gone.insert(thing.name.clone());
         }
         state.leftovers.retain(|left| left != thing);
+        Ok(())
+    }
+}
+
+/// A box of the fake: it has said what it was told to and ends with the exit code it was given.
+struct FakeBox {
+    name: String,
+    exit: Option<i32>,
+}
+
+impl RunningBox for FakeBox {
+    fn name(&self) -> &str {
+        &self.name
+    }
+
+    fn wait(&self) -> Result<Option<i32>, RuntimeError> {
+        Ok(self.exit)
+    }
+}
+
+/// The input of a fake box: what is written to it is kept for the test to read.
+struct Taken(Arc<Mutex<Vec<u8>>>);
+
+impl std::io::Write for Taken {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().expect("a fake").extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
         Ok(())
     }
 }

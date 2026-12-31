@@ -1,5 +1,5 @@
-//! `container build` and `container check` as real processes of this crate's binary, against a stand-in `podman` that logs what it was
-//! asked and answers as a runtime would: no real runtime is run and nothing is built. Each runs in a folder of the test's own, with a
+//! `container build` as a real process of this crate's binary, and the attack suite of the wall (a test of ours, since the check is no
+//! command), against a stand-in `podman` that logs what it was asked and answers as a runtime would: no real runtime is run and nothing is built. Each runs in a folder of the test's own, with a
 //! home and a data directory of its own and an environment that holds the one login that the test plants, to see that it goes nowhere.
 
 #![allow(
@@ -9,6 +9,8 @@
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
+
+mod containers_over;
 
 use next_acceptance::stand_in::runtime::{install, Reaches};
 use serde_json::Value;
@@ -230,47 +232,82 @@ fn the_dev_container_of_a_project_that_is_not_trusted_is_held_back_and_named_and
     );
 }
 
+/// The commands' ports over the stand-in runtime of this place, as the attack suite makes them: the check is a test of ours and no
+/// command of the program.
+fn containers(place: &Place) -> container_app::Containers {
+    let path = format!("{}:/usr/bin:/bin", place.bin().display());
+    containers_over::containers(
+        &place.dir.path().join("container"),
+        &place.project(),
+        [("PATH", path.as_str())],
+    )
+}
+
+fn podman_of(report: &container_app::CheckReport) -> &container_app::RuntimeCheck {
+    report
+        .runtimes
+        .iter()
+        .find(|c| c.runtime == container_ports::Runtime::Podman)
+        .expect("podman was tried")
+}
+
 #[test]
-fn a_wall_that_holds_is_said_with_how_many_attempts_were_refused() {
+fn a_wall_that_holds_is_refused_nothing_that_it_must_stop_and_the_way_out_is_not_known_without_the_proxy(
+) {
+    use container_app::{Tried, Verdict, WayTried};
+
     let place = Place::new("container-check-holds");
     place.podman(Reaches::OnlyWithoutTheWall);
-    let out = place.run(&["container", "check", "--format", "text"]);
-    let said = text(&out);
+    let report = containers(&place).check(None).expect("a report");
+    // Only the stand-in's podman is tried: a docker that the machine has is not a box of this test's.
+    let checked = podman_of(&report);
     assert!(
-        said.contains("holds the wall") && said.contains("attempts refused"),
-        "{said}"
+        matches!(&checked.tried, Tried::Verdict { verdict: Verdict::Holds { refused, .. }, .. } if *refused > 0),
+        "{:?}",
+        checked.tried
     );
-    // The wall holds, but the way out was not tried (no proxy image): that is not known, so the command does not say yes, and says what to run.
-    assert!(!out.status.success(), "{said}");
+    // The wall holds, but the way out was not tried (no proxy image): that is not known, so there is no yes.
     assert!(
-        said.contains("way out: not tried") && said.contains("container build --proxy"),
-        "{said}"
+        matches!(&checked.way, Some(WayTried::NotTried(_))),
+        "{:?}",
+        checked.way
     );
+    assert!(!report.holds());
 }
 
 #[test]
-fn a_wall_with_a_hole_is_said_with_what_was_reached_and_fails() {
+fn a_wall_with_a_hole_is_judged_by_what_was_reached() {
+    use container_app::{Tried, Verdict};
+
     let place = Place::new("container-check-hole");
     place.podman(Reaches::Everything);
-    let out = place.run(&["container", "check", "--format", "text"]);
-    assert!(!out.status.success(), "{}", text(&out));
-    let said = text(&out);
+    let report = containers(&place).check(None).expect("a report");
+    assert!(!report.holds());
     assert!(
-        said.contains("the wall does not hold") && said.contains("reached:"),
-        "{said}"
+        matches!(&podman_of(&report).tried, Tried::Verdict { verdict: Verdict::DoesNotHold { reached }, .. } if !reached.is_empty()),
+        "{:?}",
+        podman_of(&report).tried
     );
 }
 
 #[test]
-fn a_check_that_reaches_nothing_without_the_wall_says_it_proves_nothing_and_fails() {
+fn a_check_that_reaches_nothing_without_the_wall_proves_nothing() {
+    use container_app::{Tried, Verdict};
+
     let place = Place::new("container-check-nothing");
     place.podman(Reaches::Nothing);
-    let out = place.run(&["container", "check", "--format", "text"]);
-    assert!(!out.status.success(), "{}", text(&out));
-    let said = text(&out);
+    let report = containers(&place).check(None).expect("a report");
+    assert!(!report.holds());
     assert!(
-        said.contains("the check proves nothing") && said.contains("containers are refused"),
-        "{said}"
+        matches!(
+            &podman_of(&report).tried,
+            Tried::Verdict {
+                verdict: Verdict::ProvesNothing { .. },
+                ..
+            }
+        ),
+        "{:?}",
+        podman_of(&report).tried
     );
 }
 
@@ -278,7 +315,7 @@ fn a_check_that_reaches_nothing_without_the_wall_says_it_proves_nothing_and_fail
 fn what_a_check_makes_is_gone_when_it_ends() {
     let place = Place::new("container-check-clean");
     place.podman(Reaches::OnlyWithoutTheWall);
-    let _ = place.run(&["container", "check"]);
+    let _ = containers(&place).check(None);
     let log = place.logged();
     let made = log
         .iter()

@@ -431,3 +431,118 @@ fn podman_is_told_not_to_hand_the_persons_proxy_variables_to_a_service() {
         ["inspect", "--format", "{{json .Config.Env}}", "b1"]
     );
 }
+
+mod agent {
+    use std::path::PathBuf;
+
+    use container_ports::{AgentBox, Mount, Runtime};
+
+    use super::{a_closed, has};
+    use crate::args::{create_agent, start_agent};
+
+    fn an_agent() -> AgentBox {
+        AgentBox {
+            name: "ctxloom-next-o1-agent".into(),
+            image: "sha256:abc".into(),
+            network: a_closed("ctxloom-next-o1-in"),
+            labels: vec![("io.ctxloom.next.owner".into(), "o1".into())],
+            mounts: vec![
+                Mount {
+                    outside: PathBuf::from("/trees/swift-otter"),
+                    inside: PathBuf::from("/trees/swift-otter"),
+                    write: true,
+                },
+                Mount {
+                    outside: PathBuf::from("/opt/ltk"),
+                    inside: PathBuf::from("/opt/ltk"),
+                    write: false,
+                },
+            ],
+            env: vec![
+                ("PLAN_TOKEN".into(), "test-secret-value".into()),
+                ("HTTPS_PROXY".into(), "http://10.1.0.2:4750".into()),
+            ],
+            image_env: vec!["COLORTERM".into()],
+            work_dir: PathBuf::from("/trees/swift-otter"),
+            command: vec!["claude".into(), "-p".into()],
+        }
+    }
+
+    #[test]
+    fn an_agents_box_keeps_the_wall_on_both_runtimes_and_sets_no_limit_of_its_own() {
+        for runtime in Runtime::PREFERENCE {
+            let args = create_agent(runtime, &an_agent(), (1000, 1000));
+            for kept in [
+                "--cap-drop=ALL",
+                "--security-opt=no-new-privileges",
+                "--read-only",
+                "--network=ctxloom-next-o1-in",
+                "--label=io.ctxloom.next.owner=o1",
+            ] {
+                assert!(has(&args, kept), "{runtime:?} lacks {kept}: {args:?}");
+            }
+            // The runtime's defaults hold for memory and processes: nothing here names a limit.
+            assert!(
+                args.iter().all(|a| !a.contains("memory")
+                    && !a.contains("pids")
+                    && !a.contains("cpus")
+                    && !a.contains("size=")),
+                "{runtime:?}: {args:?}"
+            );
+            assert_eq!(args.last().map(String::as_str), Some("-p"));
+            assert!(has(&args, "sha256:abc"));
+        }
+    }
+
+    #[test]
+    fn mounts_are_read_only_unless_they_say_write_and_the_work_directory_is_the_one_given() {
+        let args = create_agent(Runtime::Podman, &an_agent(), (1000, 1000));
+        assert!(
+            has(&args, "--volume=/trees/swift-otter:/trees/swift-otter:rw"),
+            "{args:?}"
+        );
+        assert!(has(&args, "--volume=/opt/ltk:/opt/ltk:ro"), "{args:?}");
+        assert!(has(&args, "--workdir=/trees/swift-otter"), "{args:?}");
+    }
+
+    #[test]
+    fn a_value_of_the_environment_is_never_in_the_command_line_only_its_name() {
+        for runtime in Runtime::PREFERENCE {
+            let args = create_agent(runtime, &an_agent(), (1000, 1000));
+            assert!(
+                has(&args, "--env=PLAN_TOKEN") && has(&args, "--env=HTTPS_PROXY"),
+                "{args:?}"
+            );
+            let said = args.join(" ");
+            assert!(
+                !said.contains("test-secret-value") && !said.contains("4750"),
+                "{said}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_person_is_the_user_inside_on_each_runtime_by_its_own_way() {
+        let podman = create_agent(Runtime::Podman, &an_agent(), (1000, 1001));
+        assert!(has(&podman, "--userns=keep-id") && has(&podman, "--http-proxy=false"));
+        assert!(
+            podman.iter().all(|a| !a.starts_with("--user=")),
+            "{podman:?}"
+        );
+        let docker = create_agent(Runtime::Docker, &an_agent(), (1000, 1001));
+        assert!(has(&docker, "--user=1000:1001"), "{docker:?}");
+    }
+
+    #[test]
+    fn the_box_is_started_attached_with_its_input_open() {
+        assert_eq!(
+            start_agent("ctxloom-next-o1-agent"),
+            [
+                "start",
+                "--attach",
+                "--interactive",
+                "ctxloom-next-o1-agent"
+            ]
+        );
+    }
+}

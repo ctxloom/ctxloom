@@ -498,3 +498,115 @@ fn a_box_with_the_environment_of_an_image_that_says_nothing_is_started() {
         lab.logged()
     );
 }
+
+mod agent {
+    use std::io::{Read, Write};
+    use std::path::PathBuf;
+
+    use container_ports::{AgentBox, ClosedNetwork, Mount, NetworkFacts, NetworkKind};
+
+    use super::*;
+
+    fn an_agent() -> AgentBox {
+        AgentBox {
+            name: "ctxloom-next-o1-agent".into(),
+            image: "sha256:aa11".into(),
+            network: ClosedNetwork::of(&NetworkFacts {
+                name: "ctxloom-next-o1-in".into(),
+                kind: Some(NetworkKind::Closed),
+                gateway: None,
+                subnet: String::new(),
+            })
+            .unwrap(),
+            labels: vec![("io.ctxloom.next.owner".into(), "o1".into())],
+            mounts: vec![Mount {
+                outside: PathBuf::from("/trees/a"),
+                inside: PathBuf::from("/trees/a"),
+                write: true,
+            }],
+            env: vec![("PLAN_TOKEN".into(), "test-secret-value".into())],
+            image_env: vec!["COLORTERM".into()],
+            work_dir: PathBuf::from("/trees/a"),
+            command: vec!["claude".into()],
+        }
+    }
+
+    /// A runtime whose `inspect` says `env`, whose `start` echoes its input, says a line on each output and ends with 4.
+    fn lab(env: &str) -> Lab {
+        let lab = Lab::new();
+        let seen = lab.root.join("seen.env");
+        lab.runtime(
+            "podman",
+            &format!(
+                "case \"$1\" in create) echo \"token=${{PLAN_TOKEN:-none}}\" >> '{}';; inspect) echo '{env}';; start) cat; echo said; echo oops >&2; exit 4;; esac",
+                seen.display()
+            ),
+        );
+        lab
+    }
+
+    #[test]
+    fn an_agents_box_has_its_input_and_two_outputs_as_streams_and_is_removed_by_the_wait() {
+        let lab = lab(r#"["PATH=/bin","HOME=/h","PLAN_TOKEN=x","COLORTERM=truecolor"]"#);
+        let (running, mut pipes) = lab
+            .runtimes()
+            .open(Runtime::Podman)
+            .start_agent(&an_agent())
+            .unwrap();
+        assert_eq!(running.name(), "ctxloom-next-o1-agent");
+        pipes.stdin.write_all(b"the request\n").unwrap();
+        drop(pipes.stdin);
+        let (mut said, mut complained) = (String::new(), String::new());
+        pipes.stdout.read_to_string(&mut said).unwrap();
+        pipes.stderr.read_to_string(&mut complained).unwrap();
+        assert_eq!(
+            (said.as_str(), complained.as_str()),
+            ("the request\nsaid\n", "oops\n")
+        );
+        assert_eq!(running.wait().unwrap(), Some(4));
+        let log = lab.logged();
+        assert!(log.last().unwrap().starts_with("rm --force"), "{log:?}");
+        assert!(
+            log.iter()
+                .any(|l| l == "start --attach --interactive ctxloom-next-o1-agent"),
+            "{log:?}"
+        );
+    }
+
+    #[test]
+    fn the_value_of_a_variable_reaches_the_runtime_in_its_environment_and_no_log_or_command_line_holds_it(
+    ) {
+        let lab = lab(r#"["PATH=/bin","PLAN_TOKEN=x"]"#);
+        let (running, pipes) = lab
+            .runtimes()
+            .open(Runtime::Podman)
+            .start_agent(&an_agent())
+            .unwrap();
+        drop(pipes);
+        let _ = running.wait();
+        let seen = String::from_utf8(lab.fs.read(&os::fixture("/seen.env")).unwrap()).unwrap();
+        assert_eq!(seen.trim(), "token=test-secret-value");
+        assert!(
+            !lab.logged().join("\n").contains("test-secret-value"),
+            "a command line held it"
+        );
+    }
+
+    #[test]
+    fn a_box_with_a_variable_that_nobody_allowed_is_removed_and_never_started() {
+        let lab = lab(r#"["PATH=/bin","PLAN_TOKEN=x","HTTP_PROXY=http://elsewhere:3128"]"#);
+        let failed = lab
+            .runtimes()
+            .open(Runtime::Podman)
+            .start_agent(&an_agent())
+            .err()
+            .expect("refused");
+        assert!(
+            matches!(&failed, RuntimeError::Unexpected { what, .. } if what.contains("HTTP_PROXY") && !what.contains("PLAN_TOKEN")),
+            "{failed:?}"
+        );
+        let log = lab.logged();
+        assert!(!log.iter().any(|l| l.starts_with("start ")), "{log:?}");
+        assert!(log.iter().any(|l| l.starts_with("rm --force")), "{log:?}");
+    }
+}

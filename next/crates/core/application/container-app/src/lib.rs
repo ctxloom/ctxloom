@@ -1,16 +1,18 @@
-//! `container build` and `container check`.
+//! `container build`, and what a start needs of a container to be there (`ready`).
 //!
 //! **build**: the image for an agent's program, from the project's dev container (a Dockerfile, or the name of an image) when the
 //! person trusts the project, else from the image that ctxloom brings; the program is laid on top of it. What the dev container asks
 //! of the runtime, or would run, is not taken, and said. The program is tried in a closed box, and its version said. What a start
 //! uses is the image's id.
 //!
-//! **check**: a closed network and a box on it try what the wall must stop, against a service of the check's own on every address of
-//! the machine; the same attempts are made once without the wall, where they must succeed, or the check proves nothing.
+//! **The attack suite** (only with the feature `test-support`, so never in the program that people use): a closed network and a box on
+//! it try what the wall must stop, against a service of the test's own on every address of the machine; the same attempts are made once
+//! without the wall, where they must succeed, or the test proves nothing. A start does not try the wall: ctxloom's own tests do.
 //!
 //! Both clear first what an earlier command left that carries ctxloom's label and has no living owner, and nothing else.
 
 mod build;
+#[cfg(any(test, feature = "test-support"))]
 mod check;
 mod error;
 mod leftovers;
@@ -28,6 +30,7 @@ use container_ports::{
 use container_rules::choose;
 
 pub use build::{BaseSource, BuildReport, BuildRequest, BuiltImage, ImageProgram, OWN_BASE_TAG};
+#[cfg(any(test, feature = "test-support"))]
 pub use check::{CheckReport, RuntimeCheck, Tried, WayTried};
 pub use container_rules::wall::{Attempt, Verdict};
 pub use error::{boxed, diagnostic_samples, AppError, Failure, EN_US};

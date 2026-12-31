@@ -1,5 +1,4 @@
-//! `container build` and `container check`: the image that an agent's program runs in, and the wall tried from inside a box with and
-//! without it. The person's own commands: they need no daemon. Arguments in and the report out; what is decided is `container-app`'s.
+//! `container build`: the image that an agent's program runs in, and the image of the proxy. The person's own command: it needs no daemon. Arguments in and the report out; what is decided is `container-app`'s.
 
 mod before;
 mod place;
@@ -54,9 +53,6 @@ pub enum ContainerCommand {
     /// beyond content (mounts, rights, commands) is not taken over, and is said. The program's version is tried in a closed box. What a
     /// start uses is the image's id, which is printed.
     Build(BuildArgs),
-    /// Tries the wall: a closed network and a box on it try to reach a service of its own on this machine, by every address, and the
-    /// runtime's own; then the same attempts without the wall, where they must succeed, or the check proves nothing.
-    Check(CheckArgs),
 }
 
 #[derive(Args)]
@@ -75,13 +71,6 @@ pub struct BuildArgs {
     /// licence. It is run only in a closed box of its own.
     #[arg(long)]
     proxy: bool,
-}
-
-#[derive(Args)]
-pub struct CheckArgs {
-    /// The runtime to try: every one that can be used when none is named.
-    #[arg(long, value_enum)]
-    runtime: Option<RuntimeName>,
 }
 
 pub(crate) use before::before_start;
@@ -159,7 +148,6 @@ pub fn run(
     let containers = containers_of(ports, folder)?;
     match command {
         ContainerCommand::Build(args) => build(&containers, &args, json),
-        ContainerCommand::Check(args) => check(&containers, &args, json),
     }
 }
 
@@ -230,21 +218,6 @@ fn build_proxy(containers: &Containers, args: &BuildArgs, json: bool) -> Result<
         }
     }
     Ok(ExitCode::SUCCESS)
-}
-
-fn check(containers: &Containers, args: &CheckArgs, json: bool) -> Result<ExitCode, Failure> {
-    let report = containers.check(args.runtime.map(Runtime::from))?;
-    if json {
-        print(&render::check_json(&report))?;
-    } else {
-        for line in render::check_text(&report) {
-            println!("{line}");
-        }
-    }
-    match report.holds() {
-        true => Ok(ExitCode::SUCCESS),
-        false => Err(boxed(NextError::ContainerWallNotHeld)),
-    }
 }
 
 fn print(value: &serde_json::Value) -> Result<(), Failure> {

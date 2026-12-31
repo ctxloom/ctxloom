@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use container_ports::{
-    BoxNetwork, BoxRun, ImageBuild, NetworkKind, NetworkMake, Runtime, ServiceBox,
+    AgentBox, BoxNetwork, BoxRun, ImageBuild, NetworkKind, NetworkMake, Runtime, ServiceBox,
 };
 
 /// The name by which a box of this runtime reaches the machine.
@@ -101,6 +101,55 @@ pub fn create_box(runtime: Runtime, run: &BoxRun) -> Vec<String> {
     args.push(run.image.clone());
     args.extend(run.command.iter().cloned());
     args
+}
+
+/// `create` for an agent's box: the wall of every box, the closed network, what it is given to see (a directory read-only unless it says
+/// write) and to be (its working directory), and its environment by name only: the values are in the environment of the runtime's
+/// own program, where nobody reads them from a command line. For memory, processes and sizes the runtime's own defaults hold: no limit
+/// is named here. `user` is the person's own user and group.
+pub fn create_agent(runtime: Runtime, agent: &AgentBox, user: (u32, u32)) -> Vec<String> {
+    let mut args = words(&["create", "--name", &agent.name]);
+    for (name, value) in &agent.labels {
+        args.push(format!("--label={name}={value}"));
+    }
+    args.extend(words(&[
+        "--cap-drop=ALL",
+        "--security-opt=no-new-privileges",
+        "--read-only",
+        "--tmpfs=/tmp:rw",
+        "--sysctl=net.ipv6.conf.all.disable_ipv6=1",
+        "--interactive",
+    ]));
+    args.push(format!("--network={}", agent.network.name()));
+    match runtime {
+        Runtime::Podman => {
+            // An ordinary user of the person's own number, and no proxy variable of the person's shell that podman's own configuration
+            // would put into every box.
+            args.push("--userns=keep-id".to_owned());
+            args.push("--http-proxy=false".to_owned());
+        }
+        Runtime::Docker => args.push(format!("--user={}:{}", user.0, user.1)),
+    }
+    for mount in &agent.mounts {
+        args.push(format!(
+            "--volume={}:{}:{}",
+            mount.outside.display(),
+            mount.inside.display(),
+            if mount.write { "rw" } else { "ro" }
+        ));
+    }
+    args.push(format!("--workdir={}", agent.work_dir.display()));
+    for (name, _) in &agent.env {
+        args.push(format!("--env={name}"));
+    }
+    args.push(agent.image.clone());
+    args.extend(agent.command.iter().cloned());
+    args
+}
+
+/// `start` of an agent's box: attached, with its input open.
+pub fn start_agent(name: &str) -> Vec<String> {
+    words(&["start", "--attach", "--interactive", name])
 }
 
 /// `start`: a box that was made, started and waited for, and what it said is read.

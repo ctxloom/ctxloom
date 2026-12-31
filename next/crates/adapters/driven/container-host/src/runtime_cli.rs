@@ -6,8 +6,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use container_ports::{
-    BoxOutcome, BoxRun, BuildContext, ContainerRuntime, Containerfile, ImageBuild, ImageFacts,
-    Kind, Labelled, NetworkFacts, NetworkMake, Runtime, RuntimeError, ServiceBox,
+    AgentBox, AgentPipes, BoxOutcome, BoxRun, BuildContext, ContainerRuntime, Containerfile,
+    ImageBuild, ImageFacts, Kind, Labelled, NetworkFacts, NetworkMake, RunningBox, Runtime,
+    RuntimeError, ServiceBox,
 };
 use file_system::{Fs, Perms};
 use os::Mode;
@@ -31,6 +32,41 @@ const CONTAINERFILE: &str = "Containerfile";
 
 /// Names a folder of the scratch place for one build.
 static BUILDS: AtomicU64 = AtomicU64::new(0);
+
+/// A box that is running: the runtime's own client, attached to it, and the means to remove the box when it has ended.
+struct CliBox {
+    name: String,
+    program: Program,
+    piped: run_within::Piped,
+}
+
+impl RunningBox for CliBox {
+    fn name(&self) -> &str {
+        &self.name
+    }
+
+    fn wait(&self) -> Result<Option<i32>, RuntimeError> {
+        let ended = self.piped.wait().map_err(|e| RuntimeError::Unexpected {
+            runtime: self.program.runtime.name().to_owned(),
+            what: format!("waiting for the box {}: {e}", self.name),
+        });
+        // The box is removed whatever came of the wait: it ended, or it was ended from outside.
+        let removed = self.program.ok(
+            &args::remove_container(self.program.runtime, &self.name),
+            REMOVE_WITHIN,
+            "remove a box",
+        );
+        let ended = ended?;
+        removed?;
+        Ok(ended.code())
+    }
+}
+
+/// The person's own user and group, which the box's user is.
+fn user_of_the_person() -> (u32, u32) {
+    // SAFETY: both calls take nothing and cannot fail.
+    unsafe { (libc::getuid(), libc::getgid()) }
+}
 
 pub struct CliRuntime {
     program: Program,
@@ -266,6 +302,75 @@ impl ContainerRuntime for CliRuntime {
             stdout: ran.stdout,
             stderr: ran.stderr,
         })
+    }
+
+    fn start_agent(
+        &self,
+        agent: &AgentBox,
+    ) -> Result<(Arc<dyn RunningBox>, AgentPipes), RuntimeError> {
+        let runtime = self.program.runtime;
+        // Made with the values in the runtime's own environment, never in its command line.
+        self.program.ok_with(
+            &args::create_agent(runtime, agent, user_of_the_person()),
+            ASK_WITHIN,
+            "make a box",
+            &agent.env,
+        )?;
+        let remove = || {
+            self.program.ok(
+                &args::remove_container(runtime, &agent.name),
+                REMOVE_WITHIN,
+                "remove a box",
+            )
+        };
+        // Looked at before it can do anything: what the image or the runtime's configuration put into it is as much its environment as
+        // what ctxloom gave. A variable that is not allowed ends it before it is started.
+        let given: Vec<String> = agent
+            .env
+            .iter()
+            .map(|(name, _)| name.clone())
+            .chain(agent.image_env.iter().cloned())
+            .collect();
+        let refused = self
+            .program
+            .ok(&args::inspect_env(&agent.name), ASK_WITHIN, "look at a box")
+            .and_then(|ran| parse::env_names(&ran.stdout).map_err(|e| self.unexpected(e)))
+            .map(|names| parse::env_refused_for_agent(&names, &given));
+        match refused {
+            Ok(refused) if refused.is_empty() => {}
+            Ok(refused) => {
+                let _ = remove();
+                return Err(self.unexpected(format!(
+                    "the box {} was made with variables that ctxloom does not allow in it ({}), and is not started",
+                    agent.name,
+                    refused.join(", ")
+                )));
+            }
+            Err(e) => {
+                let _ = remove();
+                return Err(e);
+            }
+        }
+        let started = self.program.piped(&args::start_agent(&agent.name));
+        let (piped, pipes) = match started {
+            Ok(started) => started,
+            Err(e) => {
+                let _ = remove();
+                return Err(e);
+            }
+        };
+        Ok((
+            Arc::new(CliBox {
+                name: agent.name.clone(),
+                program: self.program.clone(),
+                piped,
+            }),
+            AgentPipes {
+                stdin: Box::new(pipes.stdin),
+                stdout: Box::new(pipes.stdout),
+                stderr: Box::new(pipes.stderr),
+            },
+        ))
     }
 
     fn make_network(&self, make: &NetworkMake) -> Result<NetworkFacts, RuntimeError> {

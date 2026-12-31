@@ -179,6 +179,17 @@ pub fn env_refused(names: &[String]) -> Vec<String> {
         .collect()
 }
 
+/// The variables of an agent's box that ctxloom does not allow: the runtime's own five, the names ctxloom gave the box (a proxy's
+/// address among them, which is ctxloom's own) and the names that the image sets and the caller allows. Any other is refused.
+pub fn env_refused_for_agent(names: &[String], given: &[String]) -> Vec<String> {
+    const OWN: [&str; 5] = ["PATH", "HOSTNAME", "HOME", "TERM", "container"];
+    names
+        .iter()
+        .filter(|name| !OWN.contains(&name.as_str()) && !given.contains(name))
+        .cloned()
+        .collect()
+}
+
 /// The first address of an IPv4 range given as `a.b.c.d/n`: where a runtime has its own address in it.
 fn first_address(subnet: &str) -> Option<Ipv4Addr> {
     let (base, bits) = subnet.split_once('/')?;

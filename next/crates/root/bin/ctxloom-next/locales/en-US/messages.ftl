@@ -47,7 +47,6 @@ ctxloom-next-change-archive-rights = the archive says that { $file } can be run,
 ctxloom-next-change-archive-bad-path = the archive holds the path { $path }, which is refused ({ $why }); nothing was written
 ctxloom-next-change-import-exists = { $name } is a bundle of this project already, and an import does not overwrite it, so nothing was written; to replace it with the archive's, and lose what is there: { $apply }
 ctxloom-next-container-program-unknown = there is no image for the program { $program }; there are for { $known }
-ctxloom-next-container-wall-not-held = the wall was not shown to hold: see the report above, and do not start an agent in a container until it is
 ctxloom-next-output-failed = what the command printed could not be written to standard output: { $ext_err_txt }
 ctxloom-next-search-nothing = a search needs a word of the name, or a tag with --tag
 ctxloom-next-no-such-item = there is no { $kind } called { $ask } in this library; the list of the kind shows what there is

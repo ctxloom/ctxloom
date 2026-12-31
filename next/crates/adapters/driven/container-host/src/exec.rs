@@ -35,6 +35,7 @@ pub struct Ran {
 }
 
 /// One runtime's program, and what it is run with.
+#[derive(Clone)]
 pub struct Program {
     pub runtime: Runtime,
     pub bin: PathBuf,
@@ -77,6 +78,56 @@ impl Program {
             stdout: String::from_utf8_lossy(&outcome.stdout).into_owned(),
             stderr: String::from_utf8_lossy(&outcome.stderr).into_owned(),
             truncated: outcome.truncated,
+        })
+    }
+
+    /// As [`Program::ok`], with `more` in the program's environment besides what it is always given: where a secret goes to the runtime
+    /// for a box (`--env NAME` takes its value from there), so that no command line holds it.
+    pub fn ok_with(
+        &self,
+        args: &[String],
+        deadline: Duration,
+        asked: &str,
+        more: &[(String, String)],
+    ) -> Result<Ran, RuntimeError> {
+        let spec = Spec::new(&self.bin)
+            .args(args)
+            .envs(self.env.iter().map(|(k, v)| (k, v)))
+            .envs(more.iter().map(|(k, v)| (k, v)));
+        let outcome =
+            run_within(&spec, &Within::new(deadline)).map_err(|e| RuntimeError::NotStarted {
+                runtime: self.runtime.name().to_owned(),
+                ext_err_txt: e.to_string(),
+            })?;
+        let Some(status) = outcome.status else {
+            return Err(RuntimeError::TimedOut {
+                runtime: self.runtime.name().to_owned(),
+                asked: asked.to_owned(),
+            });
+        };
+        let ran = Ran {
+            code: status.code(),
+            stdout: String::from_utf8_lossy(&outcome.stdout).into_owned(),
+            stderr: String::from_utf8_lossy(&outcome.stderr).into_owned(),
+            truncated: outcome.truncated,
+        };
+        if ran.code == Some(0) {
+            return Ok(ran);
+        }
+        Err(self.refused(asked, &ran))
+    }
+
+    /// Starts `args` with its input and its two outputs as pipes and no deadline, as a tree of its own: the program of an attached box.
+    pub fn piped(
+        &self,
+        args: &[String],
+    ) -> Result<(run_within::Piped, run_within::Pipes), RuntimeError> {
+        let spec = Spec::new(&self.bin)
+            .args(args)
+            .envs(self.env.iter().map(|(k, v)| (k, v)));
+        run_within::run_piped(&spec, |_| {}).map_err(|e| RuntimeError::NotStarted {
+            runtime: self.runtime.name().to_owned(),
+            ext_err_txt: e.to_string(),
         })
     }
 

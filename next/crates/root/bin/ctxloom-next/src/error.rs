@@ -101,8 +101,6 @@ pub enum NextError {
     StartNotReady { role: String, lacks: String },
     /// `container build` was asked for a program that has no image: the programs that have are named.
     ContainerProgramUnknown { program: String, known: String },
-    /// `container check` found that no runtime holds the wall, or that it proves nothing: the report was printed.
-    ContainerWallNotHeld,
     /// A search was asked for nothing: no word and no tag.
     SearchNothing,
     /// No item of the kind is named so.
@@ -160,7 +158,6 @@ impl Diagnostic for NextError {
             Self::OutputFailed { .. } => code!("output-failed"),
             Self::StartNotReady { .. } => code!("start-not-ready"),
             Self::ContainerProgramUnknown { .. } => code!("container-program-unknown"),
-            Self::ContainerWallNotHeld => code!("container-wall-not-held"),
             Self::SearchNothing => code!("search-nothing"),
             Self::NoSuchItem { .. } => code!("no-such-item"),
             Self::ItemAmbiguous { .. } => code!("item-ambiguous"),
@@ -233,10 +230,9 @@ impl Diagnostic for NextError {
             Self::RemoteRefused { what } => vec![("what", what.as_str().into())],
             Self::DaemonNotAsked { why } => vec![("why", why.as_str().into())],
             Self::AgentsNotStopped { seconds } => vec![("seconds", Arg::Uint(*seconds))],
-            Self::NoDaemonToEndAgents
-            | Self::TrustNeedsTerminal
-            | Self::SearchNothing
-            | Self::ContainerWallNotHeld => Vec::new(),
+            Self::NoDaemonToEndAgents | Self::TrustNeedsTerminal | Self::SearchNothing => {
+                Vec::new()
+            }
             Self::StartNotReady { role, lacks } => vec![
                 ("role", role.as_str().into()),
                 ("lacks", lacks.as_str().into()),
@@ -328,7 +324,6 @@ fn looking_samples() -> Vec<Box<dyn Diagnostic>> {
             role: some("developer"),
             lacks: some("no image\n  no token"),
         }),
-        Box::new(NextError::ContainerWallNotHeld),
         Box::new(NextError::OutputFailed {
             ext_err_txt: some("broken pipe"),
         }),

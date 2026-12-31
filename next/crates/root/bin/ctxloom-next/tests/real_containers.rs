@@ -16,7 +16,8 @@
 
 use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
-use std::time::{Duration, Instant};
+
+mod containers_over;
 
 use serde_json::Value;
 use test_dir::TestDir;
@@ -79,6 +80,22 @@ impl Place {
             command.env("XDG_RUNTIME_DIR", dir);
         }
         command
+    }
+
+    /// The commands' ports over the runtimes of this machine, keeping what they make where the program's own commands keep it.
+    fn containers(&self) -> container_app::Containers {
+        let path = std::env::var("PATH").unwrap_or_default();
+        let home = std::env::var("HOME").unwrap_or_default();
+        let run = std::env::var("XDG_RUNTIME_DIR").unwrap_or_default();
+        containers_over::containers(
+            &self.dir.path().join("data/container"),
+            &self.project(),
+            [
+                ("PATH", path.as_str()),
+                ("HOME", home.as_str()),
+                ("XDG_RUNTIME_DIR", run.as_str()),
+            ],
+        )
     }
 
     fn run(&self, args: &[&str]) -> Output {
@@ -152,23 +169,20 @@ fn real_runtime_image_is_built_and_the_wall_holds_on_each_runtime_that_is_there(
             image["size_bytes"], image["id"], image["version"]
         );
 
-        let checked = place.run(&[
-            "container",
-            "check",
-            "--runtime",
-            runtime,
-            "--format",
-            "json",
-        ]);
-        println!("{runtime}: {}", said(&checked).trim());
-        assert!(checked.status.success(), "{runtime}: {}", said(&checked));
-        let report: Value = serde_json::from_slice(&checked.stdout).expect("one JSON value");
-        assert_eq!(report["runtimes"][0]["result"], "holds", "{report}");
+        // The attack suite: the wall tried from inside a box, with the wall and without it, by the library and no command.
+        let report = place
+            .containers()
+            .check(Some(if runtime == "podman" {
+                container_ports::Runtime::Podman
+            } else {
+                container_ports::Runtime::Docker
+            }))
+            .expect("a report");
+        let verdict = &report.runtimes[0].tried;
+        println!("{runtime}: {verdict:?}");
         assert!(
-            report["runtimes"][0]["refused"]
-                .as_u64()
-                .is_some_and(|n| n > 0),
-            "{report}"
+            matches!(verdict, container_app::Tried::Verdict { verdict: container_app::Verdict::Holds { refused, .. }, .. } if *refused > 0),
+            "{runtime}: {verdict:?}"
         );
         assert_eq!(
             left(runtime),
@@ -180,75 +194,69 @@ fn real_runtime_image_is_built_and_the_wall_holds_on_each_runtime_that_is_there(
     assert!(tried > 0, "no runtime that can be used is on this machine");
 }
 
-/// Waits until `what` holds, for at most a backstop; the check that it makes is of the runtime's own state, which is not ours to order.
-fn until(what: &str, mut holds: impl FnMut() -> bool) {
-    let end = Instant::now() + Duration::from_secs(120);
-    while Instant::now() < end {
-        if holds() {
-            return;
-        }
-        std::thread::yield_now();
-    }
-    panic!("not within 120 s: {what}");
-}
-
 #[test]
 #[ignore = "makes real networks and boxes: NEXT_REAL_CONTAINERS=1, run by hand"]
-fn real_runtime_what_a_killed_check_left_is_cleared_by_the_next_command_and_nothing_else_is() {
+fn real_runtime_what_an_owner_that_is_gone_left_is_cleared_by_the_next_command_and_nothing_else_is()
+{
+    use container_ports::{Kind, NetworkKind, NetworkMake, Runtime, LABEL_OWNER};
+
     if !asked() {
         return;
     }
     for runtime in runtimes() {
+        let kind = if runtime == "podman" {
+            Runtime::Podman
+        } else {
+            Runtime::Docker
+        };
         let place = Place::new(&format!("real-killed-{runtime}"));
-        let built = place.run(&[
-            "container",
-            "build",
-            "--runtime",
-            runtime,
-            "--program",
-            "claude-code",
-            "--format",
-            "json",
-        ]);
-        assert!(built.status.success(), "{runtime}: {}", said(&built));
-        let mut running = place
-            .command(&[
-                "container",
-                "check",
-                "--runtime",
-                runtime,
-                "--format",
-                "text",
-            ])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .expect("the check starts");
-        // The moment that the check has made its network is the moment after which a kill leaves something.
-        until("the check has made a network", || !left(runtime).is_empty());
-        running.kill().expect("the check is killed");
-        running.wait().expect("the check is reaped");
-        let remains = left(runtime);
-        println!(
-            "{runtime}: a killed check left {} things carrying the label",
-            remains.len()
-        );
-        assert!(!remains.is_empty(), "{runtime}: nothing was left to clear");
-
-        let again = place.run(&[
-            "container",
-            "check",
-            "--runtime",
-            runtime,
-            "--format",
-            "text",
-        ]);
-        let said = said(&again);
-        println!("{runtime}: {}", said.trim());
-        assert!(again.status.success(), "{runtime}: {said}");
+        let containers = place.containers();
+        let driven = containers.runtimes.open(kind);
+        // What a command that was killed leaves: a network of ours, labelled with an owner that is gone.
+        let dead = containers.owners.claim().expect("an owner").id;
+        let name = format!("ctxloom-next-{dead}-left");
+        driven
+            .make_network(&NetworkMake {
+                name: name.clone(),
+                labels: vec![(LABEL_OWNER.to_owned(), dead.clone())],
+                subnet: None,
+                kind: NetworkKind::Closed,
+            })
+            .expect("a network of the test's own");
         assert!(
-            said.contains("Removed what an earlier command left"),
-            "{runtime}: {said}"
+            driven
+                .labelled(LABEL_OWNER)
+                .expect("the labelled")
+                .iter()
+                .any(|l| l.kind == Kind::Network && l.name == name),
+            "{runtime}: nothing was left to clear"
+        );
+        // Another network of a person, which carries no label, is not touched: it is made by hand and taken away by hand.
+        let theirs = format!("ctxloom-test-theirs-{dead}");
+        assert!(Command::new(runtime)
+            .args(["network", "create", &theirs])
+            .output()
+            .expect("the runtime")
+            .status
+            .success());
+        let report = containers.check(Some(kind)).expect("a report");
+        let still = Command::new(runtime)
+            .args([
+                "network",
+                "ls",
+                "--quiet",
+                "--filter",
+                &format!("name={theirs}"),
+            ])
+            .output()
+            .expect("the runtime");
+        let _ = Command::new(runtime)
+            .args(["network", "rm", &theirs])
+            .output();
+        assert!(report.cleared >= 1, "{runtime}: nothing was cleared");
+        assert!(
+            !String::from_utf8_lossy(&still.stdout).trim().is_empty(),
+            "{runtime}: a network that carries no label of ours was removed"
         );
         assert_eq!(
             left(runtime),

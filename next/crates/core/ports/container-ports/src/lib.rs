@@ -20,10 +20,11 @@ pub use container_rules::way_out::{answer, Answer, Cidr, Sites};
 pub use container_rules::{Runtime, RuntimeFacts};
 pub use error::{diagnostic_samples, ProxyError, RuntimeError, EN_US};
 pub use types::{
-    BoxNetwork, BoxOutcome, BoxRun, BuildContext, Claim, ClosedNetwork, Connection, Containerfile,
-    DevcontainerFile, HoleNetwork, ImageBuild, ImageFacts, Kind, Labelled, NetworkFacts,
-    NetworkKind, NetworkMake, Outcome, OutwardNetwork, ServiceBox, ServiceNetwork, LABEL_IMAGE,
-    LABEL_OWNER, LABEL_PROGRAM, LABEL_PROXY, LABEL_PROXY_SHA256, LABEL_VERSION,
+    AgentBox, AgentPipes, BoxNetwork, BoxOutcome, BoxRun, BuildContext, Claim, ClosedNetwork,
+    Connection, Containerfile, DevcontainerFile, HoleNetwork, ImageBuild, ImageFacts, Kind,
+    Labelled, Mount, NetworkFacts, NetworkKind, NetworkMake, Outcome, OutwardNetwork, RunningBox,
+    ServiceBox, ServiceNetwork, LABEL_IMAGE, LABEL_OWNER, LABEL_PROGRAM, LABEL_PROXY,
+    LABEL_PROXY_SHA256, LABEL_VERSION,
 };
 pub use way_out::{
     ArchiveMember, Fetched, Limits, Placed, PlanFile, Proxies, ProxyAdapter, ProxyNeeds, ProxyPlan,
@@ -65,6 +66,14 @@ pub trait ContainerRuntime: Send + Sync {
     /// Makes a box, runs its command to its end (ended after `run.wait`), takes what it said, and removes it, whatever came of it.
     fn run_box(&self, run: &BoxRun) -> Result<BoxOutcome, RuntimeError>;
 
+    /// A box in which an agent works: made, its environment looked at (a variable that is not allowed ends it before it is started),
+    /// then started, with its input and its two outputs as streams. The box is removed by [`RunningBox::wait`]; what a killed command
+    /// left of it is found by its label.
+    fn start_agent(
+        &self,
+        agent: &AgentBox,
+    ) -> Result<(Arc<dyn RunningBox>, AgentPipes), RuntimeError>;
+
     /// A closed network: one that leads nowhere, without an address of the runtime's own on it.
     fn make_network(&self, make: &NetworkMake) -> Result<NetworkFacts, RuntimeError>;
 
@@ -81,7 +90,8 @@ pub trait ContainerRuntime: Send + Sync {
     /// Everything that the box `name` has said, both streams, in the order that it was said.
     fn logs(&self, name: &str) -> Result<String, RuntimeError>;
 
-    /// Ends the box `name` at once, without removing it.
+    /// Ends the box `name` at once, without removing it: the way a running box is ended from another thread, and from the next command
+    /// after a killed one.
     fn kill(&self, name: &str) -> Result<(), RuntimeError>;
 
     /// The ranges (`a.b.c.d/n`) of every network that the runtime has, ctxloom's or not: what a new range must not overlap.

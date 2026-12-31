@@ -34,9 +34,22 @@ pub(crate) enum Looked {
 pub(crate) struct Watch {
     failed: u32,
     gave_up: bool,
+    /// What the box that is found ended said was kept already.
+    logged: bool,
 }
 
 impl Watch {
+    /// Whether what the box said is to be kept now: once for each box that is found ended, and never after the giving up.
+    pub(crate) fn log_due(&mut self, alive: bool) -> bool {
+        if alive {
+            self.logged = false;
+            return false;
+        }
+        let due = !self.gave_up && !self.logged;
+        self.logged |= due;
+        due
+    }
+
     /// One look: `alive` is whether the proxy runs; `restart` makes it again.
     pub(crate) fn look(
         &mut self,
@@ -104,12 +117,20 @@ pub(crate) fn spawn(
             let mut watch = Watch::default();
             loop {
                 std::thread::sleep(pace);
-                // The lock is held while the proxy is made again: the end of the request waits for it.
+                // The look is asked with no lock held: an answer that is slow does not hold up the end of the request.
+                let name = {
+                    let held = way.lock().unwrap_or_else(PoisonError::into_inner);
+                    let Some(way) = held.as_ref() else { return };
+                    way.proxy_box.clone()
+                };
+                let asked = runtime.is_running(&name);
+                // A look that could not be answered (it timed out) is no death.
+                let Ok(alive) = asked else { continue };
+                // The lock is held while the proxy is made again, which is bounded: the end of the request waits for that alone.
                 let held = way.lock().unwrap_or_else(PoisonError::into_inner);
                 let Some(way) = held.as_ref() else { return };
-                let alive = containers.proxy_alive(&*runtime, way);
-                if !alive {
-                    // What the box that ended said is kept before it goes.
+                // What the box that ended said is kept before it goes.
+                if watch.log_due(alive) {
                     if let (Some(at), Ok(said)) = (&log, containers.proxy_log(&*runtime, way)) {
                         append(&fs, at, &said);
                     }

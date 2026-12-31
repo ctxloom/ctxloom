@@ -67,3 +67,28 @@ fn the_log_lies_beside_the_run_s_record() {
         Path::new("/d/runners/a-b.1.proxy.log")
     );
 }
+
+#[test]
+fn what_an_ended_proxy_said_is_kept_once_for_each_box_and_never_after_the_giving_up() {
+    let mut watch = Watch::default();
+    assert!(!watch.log_due(true));
+    assert!(
+        watch.log_due(false),
+        "the first look at an ended box keeps its log"
+    );
+    assert!(!watch.log_due(false), "and not again while it stays ended");
+    assert_eq!(watch.look(false, &mut || Ok(())), Looked::Restarted);
+    assert!(!watch.log_due(true));
+    assert!(
+        watch.log_due(false),
+        "another box that ended has its own log"
+    );
+    for _ in 0..FAILED_STARTS {
+        let _ = watch.look(false, &mut failing("no"));
+    }
+    assert!(!watch.log_due(true));
+    assert!(
+        !watch.log_due(false),
+        "after the giving up nothing is appended again"
+    );
+}

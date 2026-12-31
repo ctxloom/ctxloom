@@ -137,11 +137,12 @@ pub trait MachineAddresses: Send + Sync {
     }
 }
 
-/// The id of the image that ctxloom itself built for a proxy, kept in a file of the data directory that only ctxloom writes. That id alone
-/// is started as the proxy: an image that merely carries its labels is anybody's.
-pub trait ProxyImages: Send + Sync {
-    fn record(&self, runtime: Runtime, proxy: &str, id: &str) -> Result<(), RuntimeError>;
-    fn recorded(&self, runtime: Runtime, proxy: &str) -> Result<Option<String>, RuntimeError>;
+/// The id of an image that ctxloom itself built (a proxy's, an agent program's), kept in a file of the data directory that only ctxloom
+/// writes, under the proxy's name, or `agent-` and the program's name. That id alone is started: an image
+/// that merely carries its labels is anybody's.
+pub trait RecordedImages: Send + Sync {
+    fn record(&self, runtime: Runtime, name: &str, id: &str) -> Result<(), RuntimeError>;
+    fn recorded(&self, runtime: Runtime, name: &str) -> Result<Option<String>, RuntimeError>;
 }
 
 /// The files that a run's proxy is given, made for it in a directory that only its box sees.

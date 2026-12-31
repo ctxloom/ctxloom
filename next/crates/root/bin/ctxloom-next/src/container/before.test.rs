@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use container_app::{Containers, WayPorts, WaySettings};
 use container_ports::fakes::{
-    FakeAddresses, FakeBeacons, FakeOwners, FakeProject, FakeProxyImages, FakeRecords,
+    FakeAddresses, FakeBeacons, FakeOwners, FakeProject, FakeRecordedImages, FakeRecords,
     FakeReleases, FakeRunFiles, FakeRuntimes,
 };
 use container_ports::Proxies;
@@ -70,7 +70,7 @@ fn containers(runtimes: FakeRuntimes) -> Containers {
             files: Arc::new(FakeRunFiles::default()),
             releases: Arc::new(FakeReleases::default()),
             records: Arc::new(FakeRecords::default()),
-            images: Arc::new(FakeProxyImages::default()),
+            images: Arc::new(FakeRecordedImages::default()),
             settings: WaySettings::default(),
             image_prefix: "ctxloom-next-test-proxy".into(),
             base_tag: container_app::OWN_BASE_TAG.into(),

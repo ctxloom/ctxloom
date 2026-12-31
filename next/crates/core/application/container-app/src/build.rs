@@ -21,6 +21,11 @@ pub const OWN_BASE_TAG: &str = "ctxloom-next-base:own";
 /// How long the program may take to say its version.
 const PROBE_WITHIN: Duration = Duration::from_secs(120);
 
+/// The name under which the id of the image built for a program is recorded.
+pub(crate) fn agent_key(program: &str) -> String {
+    format!("agent-{program}")
+}
+
 /// An agent's program as the image is made for it: what the program's adapter says, and nothing else knows.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ImageProgram {
@@ -143,6 +148,11 @@ impl Containers {
             };
             let facts = runtime.build(&layer, log).map_err(boxed)?;
             let tried = try_version(&*runtime, program, &layer.tag, &facts.id, &claim.id)?;
+            // What a start runs is this id and no other: an image that only carries the labels is anybody's.
+            self.way
+                .images
+                .record(runtime.runtime(), &agent_key(&program.name), &facts.id)
+                .map_err(boxed)?;
             images.push(BuiltImage {
                 program: program.name.clone(),
                 tag: layer.tag,

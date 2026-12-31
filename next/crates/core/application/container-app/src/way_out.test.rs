@@ -70,7 +70,7 @@ fn podman(rig: &Rig) -> Arc<FakeRuntime> {
 
 /// The proxy's image, as `container build --proxy` leaves it.
 fn the_proxy_image(rig: &Rig, runtime: &FakeRuntime, sha: &str) {
-    container_ports::ProxyImages::record(
+    container_ports::RecordedImages::record(
         &*rig.fakes.images,
         Runtime::Podman,
         "stand-in",
@@ -346,7 +346,7 @@ fn with_no_image_recorded_a_lookalike_is_not_started_and_nothing_is_made() {
 fn a_recorded_id_that_the_runtime_no_longer_has_is_missing_too() {
     let rig = rig();
     let runtime = podman(&rig);
-    container_ports::ProxyImages::record(
+    container_ports::RecordedImages::record(
         &*rig.fakes.images,
         Runtime::Podman,
         "stand-in",
@@ -369,7 +369,7 @@ fn building_records_the_id_of_what_was_built() {
         .build_proxy(&*runtime, &mut |_| {}, &mut |_| {})
         .unwrap();
     assert_eq!(
-        container_ports::ProxyImages::recorded(&*rig.fakes.images, Runtime::Podman, "stand-in")
+        container_ports::RecordedImages::recorded(&*rig.fakes.images, Runtime::Podman, "stand-in")
             .unwrap(),
         Some(built.id)
     );

@@ -3,18 +3,18 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use container_ports::{ProxyImages, Runtime, RuntimeError};
+use container_ports::{RecordedImages, Runtime, RuntimeError};
 use file_system::{Fs, Perms};
 use os::Mode;
 
-pub struct FileProxyImages {
+pub struct FileRecordedImages {
     fs: Arc<dyn Fs>,
     dir: PathBuf,
 }
 
-impl FileProxyImages {
-    pub fn new(fs: Arc<dyn Fs>, dir: PathBuf) -> FileProxyImages {
-        FileProxyImages { fs, dir }
+impl FileRecordedImages {
+    pub fn new(fs: Arc<dyn Fs>, dir: PathBuf) -> FileRecordedImages {
+        FileRecordedImages { fs, dir }
     }
 
     fn path(&self, runtime: Runtime, proxy: &str) -> Result<PathBuf, RuntimeError> {
@@ -34,7 +34,7 @@ fn files(path: &std::path::Path, why: &str) -> RuntimeError {
     }
 }
 
-impl ProxyImages for FileProxyImages {
+impl RecordedImages for FileRecordedImages {
     fn record(&self, runtime: Runtime, proxy: &str, id: &str) -> Result<(), RuntimeError> {
         let path = self.path(runtime, proxy)?;
         self.fs

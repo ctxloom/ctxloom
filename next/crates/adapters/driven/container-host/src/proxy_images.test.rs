@@ -2,14 +2,14 @@
 
 use std::sync::Arc;
 
-use container_ports::{ProxyImages, Runtime};
+use container_ports::{RecordedImages, Runtime};
 use file_system::Rooted;
 
-use super::FileProxyImages;
+use super::FileRecordedImages;
 
 #[test]
 fn an_id_is_kept_for_each_runtime_and_proxy_and_the_last_one_stands() {
-    let images = FileProxyImages::new(
+    let images = FileRecordedImages::new(
         Arc::new(Rooted::temp().unwrap()),
         os::fixture("/proxy-images"),
     );
@@ -51,7 +51,7 @@ fn an_id_is_kept_for_each_runtime_and_proxy_and_the_last_one_stands() {
 
 #[test]
 fn a_name_that_leads_out_of_the_directory_is_refused() {
-    let images = FileProxyImages::new(
+    let images = FileRecordedImages::new(
         Arc::new(Rooted::temp().unwrap()),
         os::fixture("/proxy-images"),
     );

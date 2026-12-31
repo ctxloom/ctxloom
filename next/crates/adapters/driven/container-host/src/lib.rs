@@ -27,7 +27,7 @@ pub use beacon::HostBeacons;
 use exec::Program;
 pub use exec::KEPT as RUNTIME_ENVIRONMENT;
 pub use owners::FileOwners;
-pub use proxy_images::FileProxyImages;
+pub use proxy_images::FileRecordedImages;
 pub use records::FileRecords;
 pub use releases::HostReleases;
 pub use run_files::FileRunFiles;

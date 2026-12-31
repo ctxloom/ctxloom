@@ -486,7 +486,7 @@ const NAMES: usize = 21;
 
 /// The proxy's image is there, and its box says that it is ready.
 fn the_proxy_image(rig: &Rig, runtime: &FakeRuntime) {
-    container_ports::ProxyImages::record(
+    container_ports::RecordedImages::record(
         &*rig.fakes.images,
         Runtime::Podman,
         "stand-in",

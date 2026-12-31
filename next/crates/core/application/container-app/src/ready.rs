@@ -2,7 +2,7 @@
 //! the proxy, the person's login. Everything that is missing is found and named together; nothing is built, fetched or made, and no
 //! container or network is touched.
 
-use container_ports::{ImageFacts, Runtime, LABEL_IMAGE, LABEL_PROGRAM};
+use container_ports::{ImageFacts, Runtime};
 use container_rules::choose;
 
 use crate::error::{boxed, AppError, Failure};
@@ -48,7 +48,7 @@ impl Containers {
             Ok(chosen) => {
                 found.runtime = Some(chosen);
                 let runtime = self.runtimes.open(chosen);
-                match agent_image(&*runtime, &needs.program) {
+                match agent_image(&*runtime, &*self.way.images, &needs.program) {
                     Ok(Some(image)) => found.image = Some(image),
                     Ok(None) => lacks.push(boxed(AppError::NoAgentImage {
                         program: needs.program.clone(),
@@ -83,22 +83,20 @@ impl Containers {
     }
 }
 
-/// The newest image that ctxloom built for `program`: found by its labels, never by a tag that anybody could give.
+/// The image that ctxloom built for `program` and recorded the id of, as the proxy's is: found by that id, and by no label or tag, which
+/// anybody's image can carry. None when none is recorded, or the recorded one is gone.
 fn agent_image(
     runtime: &dyn container_ports::ContainerRuntime,
+    images: &dyn container_ports::RecordedImages,
     program: &str,
 ) -> Result<Option<ImageFacts>, Failure> {
-    let mut images: Vec<ImageFacts> = runtime
-        .images_labelled(LABEL_PROGRAM)
+    let Some(id) = images
+        .recorded(runtime.runtime(), &crate::build::agent_key(program))
         .map_err(boxed)?
-        .into_iter()
-        .filter(|image| {
-            image.labels.get(LABEL_PROGRAM).map(String::as_str) == Some(program)
-                && image.labels.get(LABEL_IMAGE).map(String::as_str) == Some("agent")
-        })
-        .collect();
-    images.sort_by(|a, b| a.created.cmp(&b.created));
-    Ok(images.pop())
+    else {
+        return Ok(None);
+    };
+    runtime.image(&id).map_err(boxed)
 }
 
 #[cfg(test)]

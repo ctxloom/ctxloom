@@ -52,8 +52,8 @@ fn podman(rig: &Rig) -> Arc<FakeRuntime> {
     rig.runtimes.fake(Runtime::Podman)
 }
 
-fn an_agent_image(runtime: &FakeRuntime, id: &str, created: &str, program: &str) {
-    runtime.state().images.push(ImageFacts {
+fn an_agent_image(rig: &Rig, id: &str, created: &str, program: &str, recorded: bool) {
+    podman(rig).state().images.push(ImageFacts {
         id: id.to_owned(),
         size: 1,
         created: created.to_owned(),
@@ -65,6 +65,14 @@ fn an_agent_image(runtime: &FakeRuntime, id: &str, created: &str, program: &str)
         .into_iter()
         .collect(),
     });
+    if recorded {
+        rig.fakes
+            .images
+            .ids
+            .lock()
+            .unwrap()
+            .insert((Runtime::Podman, format!("agent-{program}")), id.to_owned());
+    }
 }
 
 /// The proxy's program, as `container build --proxy` leaves it: recorded by id, and holding the pinned program.
@@ -89,16 +97,27 @@ fn codes(ready: &Readiness) -> Vec<String> {
 }
 
 #[test]
-fn everything_there_is_ready_and_the_image_is_the_newest_of_the_program() {
+fn everything_there_is_ready_and_the_image_is_the_one_that_was_recorded_and_no_newer_one_that_only_carries_the_labels(
+) {
     let rig = rig(FakeRuntimes::podman());
-    an_agent_image(&podman(&rig), "sha256:old", "2026-12-01", "claude-code");
-    an_agent_image(&podman(&rig), "sha256:new", "2026-12-20", "claude-code");
-    an_agent_image(&podman(&rig), "sha256:other", "2026-12-30", "another");
+    an_agent_image(&rig, "sha256:old", "2026-12-01", "claude-code", false);
+    an_agent_image(&rig, "sha256:new", "2026-12-20", "claude-code", true);
+    an_agent_image(&rig, "sha256:other", "2026-12-30", "claude-code", false);
     a_proxy(&rig);
     let ready = rig.containers.ready(&needs(true));
     assert!(ready.is_ready(), "{:?}", codes(&ready));
     assert_eq!(ready.runtime, Some(Runtime::Podman));
     assert_eq!(ready.image.expect("an image").id, "sha256:new");
+}
+
+#[test]
+fn an_image_that_only_carries_the_labels_is_missing_and_the_build_command_is_named() {
+    let rig = rig(FakeRuntimes::podman());
+    an_agent_image(&rig, "sha256:labelled", "2026-12-30", "claude-code", false);
+    a_proxy(&rig);
+    let ready = rig.containers.ready(&needs(true));
+    assert_eq!(codes(&ready), ["container-app-no-agent-image"]);
+    assert!(ready.image.is_none());
 }
 
 #[test]

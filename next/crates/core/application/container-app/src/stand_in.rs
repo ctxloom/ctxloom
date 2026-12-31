@@ -137,7 +137,7 @@ pub struct Fakes {
     pub files: Arc<FakeRunFiles>,
     pub releases: Arc<FakeReleases>,
     pub records: Arc<FakeRecords>,
-    pub images: Arc<container_ports::fakes::FakeProxyImages>,
+    pub images: Arc<container_ports::fakes::FakeRecordedImages>,
 }
 
 pub fn way() -> (WayPorts, Fakes) {
@@ -145,7 +145,7 @@ pub fn way() -> (WayPorts, Fakes) {
         files: Arc::new(FakeRunFiles::default()),
         releases: Arc::new(FakeReleases::default()),
         records: Arc::new(FakeRecords::default()),
-        images: Arc::new(container_ports::fakes::FakeProxyImages::default()),
+        images: Arc::new(container_ports::fakes::FakeRecordedImages::default()),
     };
     let ports = WayPorts {
         proxies: Proxies::new(vec![Arc::new(StandIn)], "stand-in"),

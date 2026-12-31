@@ -13,7 +13,7 @@ use coded_diagnostic::{Arg, Diagnostic};
 use container_ports::{
     BoxNetwork, BoxRun, ClosedNetwork, ConnectionRecords, ContainerRuntime, ImageBuild, ImageFacts,
     Kind, Labelled, MachineAddresses, NetworkKind, NetworkMake, OutwardNetwork, PlanFile, Proxies,
-    ProxyAdapter, ProxyError, ProxyImages, ProxyNeeds, Releases, RunFiles, RuntimeError,
+    ProxyAdapter, ProxyError, ProxyNeeds, RecordedImages, Releases, RunFiles, RuntimeError,
     ServiceBox, ServiceNetwork, Sites, Weakening, LABEL_OWNER, LABEL_PROXY, LABEL_PROXY_SHA256,
     LABEL_VERSION,
 };
@@ -48,7 +48,7 @@ pub struct WayPorts {
     pub files: Arc<dyn RunFiles>,
     pub releases: Arc<dyn Releases>,
     pub records: Arc<dyn ConnectionRecords>,
-    pub images: Arc<dyn ProxyImages>,
+    pub images: Arc<dyn RecordedImages>,
     pub settings: WaySettings,
     /// What the proxy's image is tagged with before the proxy's name and version. A test that builds its own has another, and so never
     /// moves or removes the person's.
@@ -182,7 +182,7 @@ from!(ProxyError => Proxy, RuntimeError => Runtime, RulesError => Rules, AppErro
 /// nothing, for a Dockerfile of anybody's can write them.
 pub fn proxy_image(
     runtime: &dyn ContainerRuntime,
-    images: &dyn ProxyImages,
+    images: &dyn RecordedImages,
     adapter: &dyn ProxyAdapter,
 ) -> Result<ImageFacts, WayFailure> {
     let missing = || ProxyError::ProgramMissing {

@@ -161,6 +161,16 @@ fn the_image_that_a_start_uses_is_the_id_of_what_was_built() {
         assert!(image.id.starts_with("sha256:"));
     }
     assert_eq!(report.images.len(), 2);
+    // And it is recorded under the program's name, as the proxy's is: it is what a start takes, and no other.
+    for image in &report.images {
+        let kept = rig
+            .containers
+            .way
+            .images
+            .recorded(Runtime::Podman, &format!("agent-{}", image.program))
+            .unwrap();
+        assert_eq!(kept.as_deref(), Some(image.id.as_str()));
+    }
 }
 
 #[test]

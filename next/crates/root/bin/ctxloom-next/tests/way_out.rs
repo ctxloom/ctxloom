@@ -105,7 +105,7 @@ impl Machine {
                 std::env::join_paths(env.search_path()).unwrap_or_default(),
             )),
             records: Arc::new(FileRecords::new(Arc::clone(&fs), root.join("records"))),
-            images: Arc::new(container_host::FileProxyImages::new(
+            images: Arc::new(container_host::FileRecordedImages::new(
                 Arc::clone(&fs),
                 root.join("proxy-images"),
             )),

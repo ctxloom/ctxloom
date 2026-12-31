@@ -12,7 +12,7 @@ use std::sync::Arc;
 use clap::{Args, Subcommand, ValueEnum};
 use container_app::{BuildRequest, Containers, WayPorts, WaySettings};
 use container_host::{
-    FileOwners, FileProxyImages, FileRecords, FileRunFiles, HostAddresses, HostBeacons,
+    FileOwners, FileRecordedImages, FileRecords, FileRunFiles, HostAddresses, HostBeacons,
     HostReleases, HostRuntimes,
 };
 use container_ports::{Proxies, Runtime};
@@ -99,7 +99,7 @@ pub(crate) fn containers_of(
             std::env::join_paths(own.search_path()).unwrap_or_default(),
         )),
         records: Arc::new(FileRecords::new(Arc::clone(fs), root.join("records"))),
-        images: Arc::new(FileProxyImages::new(
+        images: Arc::new(FileRecordedImages::new(
             Arc::clone(fs),
             root.join("proxy-images"),
         )),

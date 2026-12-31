@@ -629,3 +629,57 @@ fn a_project_in_a_subdirectory_has_its_protected_files_there_too() {
     w.run_inside(&tree, &work, &["add", "-A"]);
     assert_eq!(w.run_inside(&tree, &work, &["status", "--porcelain"]), "");
 }
+
+#[test]
+fn a_commit_on_another_branch_than_the_trees_own_keeps_the_tree_and_names_it() {
+    let w = world();
+    let project = w.project();
+    let tree = w.make(&project);
+    let folder = tree.work_dir().to_path_buf();
+    w.run(&folder, &["switch", "-q", "-c", "feature"]);
+    w.put(&folder.join("b.txt"), "b\n");
+    w.run(&folder, &["add", "b.txt"]);
+    w.run(&folder, &["commit", "-q", "-m", "on feature"]);
+    let ended = end(&w, tree);
+    let Ended::Kept { line, .. } = &ended else {
+        panic!("kept: {ended:?}")
+    };
+    assert!(line.contains("feature"), "{line}");
+    assert!(line.contains("1 commit"), "{line}");
+    assert!(w.exists(&folder.join("b.txt")));
+    assert!(w
+        .run(&project, &["branch", "--list", "feature"])
+        .ends_with("feature"));
+}
+
+#[test]
+fn a_new_branch_with_a_commit_keeps_the_tree_though_the_head_went_back_to_its_own() {
+    let w = world();
+    let project = w.project();
+    let tree = w.make(&project);
+    let folder = tree.work_dir().to_path_buf();
+    w.run(&folder, &["switch", "-q", "-c", "scratch"]);
+    w.put(&folder.join("c.txt"), "c\n");
+    w.run(&folder, &["add", "c.txt"]);
+    w.run(&folder, &["commit", "-q", "-m", "on scratch"]);
+    w.run(&folder, &["switch", "-q", "ctxloom/swift-otter"]);
+    let ended = end(&w, tree);
+    let Ended::Kept { line, .. } = &ended else {
+        panic!("kept: {ended:?}")
+    };
+    assert!(line.contains("scratch"), "{line}");
+}
+
+#[test]
+fn a_branch_that_was_there_before_and_is_ahead_of_the_base_is_not_the_requests() {
+    let w = world();
+    let project = w.project();
+    w.run(&project, &["switch", "-q", "-c", "persons-work"]);
+    w.put(&project.join("p.txt"), "p\n");
+    w.run(&project, &["add", "p.txt"]);
+    w.run(&project, &["commit", "-q", "-m", "the person's own"]);
+    w.run(&project, &["switch", "-q", "main"]);
+    let tree = w.make(&project);
+    let ended = end(&w, tree);
+    assert!(matches!(ended, Ended::Gone), "{ended:?}");
+}

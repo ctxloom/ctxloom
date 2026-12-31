@@ -57,6 +57,9 @@ pub(crate) struct OneOffTree {
     closed_made: Vec<(PathBuf, bool)>,
     /// What the protected files that exist are, so that each is mounted as what it is.
     existing: Vec<(PathBuf, bool)>,
+    /// The local branches there were when the tree was made, the tree's own not among them: a branch that is not among them is the
+    /// request's, and what is committed on it is judged. None where that is not known (a tree found by its name alone).
+    heads: Option<Vec<String>>,
 }
 
 /// What became of the tree at the end of the request.
@@ -110,6 +113,24 @@ pub(crate) fn free_site(
     })
 }
 
+/// The local branches of the project now, or none where they could not be listed.
+fn heads_of(git: &Runner, project: &Path) -> Option<Vec<String>> {
+    let ran = git
+        .clone()
+        .contained()
+        .run(&Invocation::new(
+            Some(project),
+            &["for-each-ref", "--format=%(refname:short)", "refs/heads"],
+        ))
+        .ok()?;
+    Some(
+        String::from_utf8_lossy(&ran.stdout)
+            .lines()
+            .map(str::to_owned)
+            .collect(),
+    )
+}
+
 fn plural(n: usize, one: &str, many: &str) -> String {
     match n {
         1 => format!("1 {one}"),
@@ -152,6 +173,7 @@ impl OneOffTree {
             stand_ins: Vec::new(),
             closed_made: Vec::new(),
             existing: Vec::new(),
+            heads: heads_of(git, &site.orchestrator_dir),
         };
         if let Err(e) = made.prepare(fs, git) {
             made.take_stand_ins_away(fs);
@@ -292,6 +314,7 @@ impl OneOffTree {
             "base": self.tree.base,
             "common": self.common.display().to_string(),
             "own": self.own.display().to_string(),
+            "heads": self.heads,
             "stand_ins": list(&self.stand_ins),
             "closed_made": list(&self.closed_made),
         })
@@ -333,6 +356,12 @@ impl OneOffTree {
             stand_ins: list("stand_ins")?,
             closed_made: list("closed_made")?,
             existing: Vec::new(),
+            heads: v.get("heads").and_then(|h| {
+                h.as_array()?
+                    .iter()
+                    .map(|n| n.as_str().map(str::to_owned))
+                    .collect()
+            }),
         })
     }
 
@@ -377,6 +406,7 @@ impl OneOffTree {
             stand_ins: Vec::new(),
             closed_made: Vec::new(),
             existing: Vec::new(),
+            heads: None,
         })
     }
 
@@ -582,24 +612,94 @@ impl OneOffTree {
                 folder,
             };
         }
-        let commits = {
-            let range = format!("{}..{branch}", self.tree.base);
-            git.run(&Invocation::new(
-                Some(project),
-                &["rev-list", "--count", &range],
-            ))
-            .ok()
-            .and_then(|ran| {
-                String::from_utf8_lossy(&ran.stdout)
-                    .trim()
-                    .parse::<usize>()
-                    .ok()
-            })
+        let count = |what: &str, extra: &[&str]| -> Option<usize> {
+            let range = format!("{}..{what}", self.tree.base);
+            let mut args = vec!["rev-list", "--count"];
+            args.extend(extra);
+            args.push(&range);
+            git.run(&Invocation::new(Some(project), &args))
+                .ok()
+                .and_then(|ran| {
+                    String::from_utf8_lossy(&ran.stdout)
+                        .trim()
+                        .parse::<usize>()
+                        .ok()
+                })
         };
         let kept = |why: String| Ended::Kept {
             line: format!("kept: branch {branch} in {}, {why}", folder.display()),
             folder: folder.clone(),
         };
+        // What was committed anywhere that this request could commit: its own branch, wherever HEAD is, and every branch that is new.
+        let own = count(&branch, &[]);
+        let mut others: Vec<String> = Vec::new();
+        let own_dir = format!("--git-dir={}", self.own.display());
+        let head_on = (!self.own.as_os_str().is_empty())
+            .then(|| {
+                git.run(&Invocation::new(
+                    Some(project),
+                    &[&own_dir, "symbolic-ref", "--quiet", "--short", "HEAD"],
+                ))
+                .ok()
+                .map(|ran| String::from_utf8_lossy(&ran.stdout).trim().to_owned())
+            })
+            .flatten();
+        if !self.own.as_os_str().is_empty() && head_on.as_deref() != Some(branch.as_str()) {
+            let range = format!("{}..HEAD", self.tree.base);
+            let n = git
+                .run(&Invocation::new(
+                    Some(project),
+                    &[&own_dir, "rev-list", "--count", &range],
+                ))
+                .ok()
+                .and_then(|ran| {
+                    String::from_utf8_lossy(&ran.stdout)
+                        .trim()
+                        .parse::<usize>()
+                        .ok()
+                });
+            let on = head_on
+                .clone()
+                .unwrap_or_else(|| "a detached head".to_owned());
+            match n {
+                Some(0) => {}
+                Some(n) => others.push(format!(
+                    "HEAD is on {on} with {}",
+                    plural(n, "commit", "commits")
+                )),
+                None => others.push(format!("HEAD is on {on}, its commits could not be counted")),
+            }
+        }
+        if let (Some(before), Some(now)) = (&self.heads, heads_of(&git, project)) {
+            for name in now {
+                if name == branch || before.contains(&name) {
+                    continue;
+                }
+                match count(&name, &[]) {
+                    Some(0) => others.push(format!("new branch {name} with no commit")),
+                    Some(n) => others.push(format!(
+                        "new branch {name} with {}",
+                        plural(n, "commit", "commits")
+                    )),
+                    None => others.push(format!(
+                        "new branch {name}, its commits could not be counted"
+                    )),
+                }
+            }
+        }
+        // A new branch with nothing on it is the agent's too: it is kept with the tree only when something else keeps it.
+        let worth = |o: &String| !o.ends_with("with no commit");
+        let commits = own;
+        if others.iter().any(worth) {
+            let mut said: Vec<String> = Vec::new();
+            match commits {
+                Some(0) => {}
+                Some(n) => said.push(plural(n, "commit", "commits")),
+                None => said.push("its commits could not be counted".to_owned()),
+            }
+            said.extend(others.iter().filter(|o| worth(o)).cloned());
+            return kept(said.join("; "));
+        }
         match commits {
             Some(0) => {}
             Some(n) => return kept(plural(n, "commit", "commits")),

@@ -83,6 +83,11 @@ pub enum CliError {
     RecordDamaged {
         worker: String,
     },
+    /// The agent of an earlier run still runs where ctxloom cannot end it: nothing starts beside it.
+    OldAgentRuns {
+        worker: String,
+        place: String,
+    },
     /// A stop that came while the worker was being started: it started nothing.
     StoppedBeforeStarted {
         worker: String,
@@ -243,6 +248,7 @@ impl Diagnostic for CliError {
             Self::NotClearable { .. } => code!("not-clearable"),
             Self::StoppedBeforeStarted { .. } => code!("stopped-before-started"),
             Self::RecordDamaged { .. } => code!("record-damaged"),
+            Self::OldAgentRuns { .. } => code!("old-agent-runs"),
             Self::TooLarge { .. } => code!("too-large"),
             Self::IdUsed { .. } => code!("id-used"),
             Self::ConfigInvalid { .. } => code!("config-invalid"),
@@ -312,6 +318,7 @@ impl Diagnostic for CliError {
             | Self::StopNotOver { worker } => {
                 vec![s("worker", worker)]
             }
+            Self::OldAgentRuns { worker, place } => vec![s("worker", worker), s("place", place)],
             Self::DirectoryGone { worker, directory } => {
                 vec![s("worker", worker), s("directory", directory)]
             }

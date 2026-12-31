@@ -1295,3 +1295,62 @@ async fn the_list_says_closing_for_a_worker_whose_close_waits_for_its_run() {
     assert!(seen.is_ok(), "the list does not say that it closes");
     core.shutdown(Duration::ZERO).await;
 }
+
+/// A resume that waits for the run before, which its session cannot settle (the old agent runs where ctxloom cannot end it), is answered
+/// when the session gives up: where the old agent still runs. It asks the session once, not again for as long as it lives.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_resume_whose_session_gives_up_for_an_old_agent_is_told_where_it_runs_and_asks_once() {
+    use angzarr_embedded::markup::AggregateRoot as _;
+    use angzarr_embedded::v1::Uuid;
+    use session::domain::{SessionClient, SessionEvent, SessionRoot};
+    let dir = TestDir::new("worker-door-given-up");
+    let core = core(&dir, true).await;
+    let keeper = core.worker_keeper();
+    let worker = opened(&keeper, &core.views(), &dir).await;
+    let first = keeper
+        .call(CallId::from("first"), resume(&worker))
+        .await
+        .expect("started")
+        .run
+        .expect("a run");
+    let root = || SessionRoot::of(Uuid::from_bytes(worker_rules::session_root(&first.session)));
+    // The runner of the run is lost, and its settling has not ended.
+    SessionClient::new(core.app())
+        .record_runner_gone(root())
+        .run(first.run.clone())
+        .send("gone", Duration::from_secs(10))
+        .await
+        .expect("lost");
+    let second = tokio::spawn({
+        let (keeper, worker) = (keeper.clone(), worker.clone());
+        async move { keeper.call(CallId::from("second"), resume(&worker)).await }
+    });
+    recorded(&core, &first.session, |e| {
+        matches!(e, SessionEvent::StartAwaited(_))
+    })
+    .await;
+    SessionClient::new(core.app())
+        .record_not_settled(root())
+        .run(first.run.clone())
+        .r#where("process 4242 on this machine".to_owned())
+        .send("not-settled", Duration::from_secs(10))
+        .await
+        .expect("told");
+    let told = tokio::time::timeout(Duration::from_secs(8), second)
+        .await
+        .expect("her command is answered when the session gives up, and does not wait for ever")
+        .expect("joined")
+        .expect_err("a refusal");
+    let worker_ports::WorkerFailure::Refused(told) = told else {
+        panic!("a refusal: {told:?}");
+    };
+    assert_eq!(told.code, "old-agent-runs");
+    assert!(told.detail.contains("4242"), "{}", told.detail);
+    let asked = session_events(&core, &first.session)
+        .await
+        .iter()
+        .filter(|e| matches!(e, SessionEvent::StartAwaited(_)))
+        .count();
+    assert_eq!(asked, 1, "it asked the session again");
+    core.shutdown(Duration::ZERO).await;
+}

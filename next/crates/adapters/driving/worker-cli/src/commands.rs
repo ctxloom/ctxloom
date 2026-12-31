@@ -784,6 +784,10 @@ fn worker_refusal(refused: workers::Refused, role: &str, zone: &dyn Zone) -> Cli
         "stopped-before-started" => CliError::StoppedBeforeStarted {
             worker: refused.worker,
         },
+        "old-agent-runs" => CliError::OldAgentRuns {
+            worker: refused.worker,
+            place: refused.detail,
+        },
         "store-is-damaged" => CliError::RecordDamaged {
             worker: refused.worker,
         },

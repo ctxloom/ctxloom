@@ -922,6 +922,14 @@ impl Keeper {
         }
     }
 
+    /// Whether the session awaits a start under the id of one of this call's resumes: that is an answer, waited for and not asked again.
+    fn awaits(events: &[Caused], sent: &[Uuid]) -> bool {
+        events.iter().any(|(e, _, belongs)| {
+            matches!(e, SessionEvent::StartAwaited(_))
+                && belongs.as_ref().is_some_and(|b| sent.contains(b))
+        })
+    }
+
     /// A start that this call's resume found the run before still ending, so the session awaits it, and that a stop or a close then
     /// voided: no start comes for it, and its command is answered as for a start that was voided while it was made.
     fn awaited_then_voided(
@@ -939,6 +947,25 @@ impl Keeper {
             .any(|(e, _, _)| matches!(e, SessionEvent::StartWanted(_)))
         {
             return None;
+        }
+        // The session gave up on the run before: its old agent still runs where ctxloom cannot end it, and nothing starts beside it.
+        if let Some(given_up) = after.iter().find_map(|(e, _, _)| match e {
+            SessionEvent::SessionGivenUp(g) => Some(g),
+            _ => None,
+        }) {
+            return Some(WorkerFailure::Refused(Box::new(WorkerRefusal {
+                code: if given_up.why == session::domain::GiveUpWhy::OldAgentRuns {
+                    "old-agent-runs".to_owned()
+                } else {
+                    "session-given-up".to_owned()
+                },
+                advice: "resume it again once the old agent is gone".to_owned(),
+                worker: worker.to_owned(),
+                names: Vec::new(),
+                since: 0,
+                place: String::new(),
+                detail: given_up.r#where.clone(),
+            })));
         }
         if after
             .iter()
@@ -1169,11 +1196,10 @@ impl Keeper {
         // killed between the record and the answer) finds its own start again; any other call finds a start that is not its own.
         let first_id = command(call, "resume");
         let repeat = self.is_repeat(worker, &first_id).await?;
-        let mut notes = if repeat {
-            Vec::new()
-        } else {
-            self.ready_to_resume(worker, say).await?.1
-        };
+        let mut notes = Vec::new();
+        if !repeat {
+            notes = self.ready_to_resume(worker, say).await?.1;
+        }
         let moments = Arc::clone(&self.moments);
         let _ = tokio::task::spawn_blocking(move || moments.reached(BEFORE_RESUME)).await;
         let first = self.present_session(worker).await?;
@@ -1208,6 +1234,7 @@ impl Keeper {
             // A resume that the session refused as in use (its run was still being ended when it came) records nothing: after a moment of
             // seeing no start that it has caused, and no start of another's, the session is asked again, under an id of its own.
             let again = mine.is_none()
+                && !Self::awaits(&events, &all_sent)
                 && sent_for.contains(&n)
                 && !over
                 && last_sent.is_some_and(|at| at.elapsed() >= ASK_AGAIN)

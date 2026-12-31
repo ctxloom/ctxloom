@@ -104,6 +104,10 @@ pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
             worker: s("amber-quiet-heron"),
             children: s("brisk-copper-moth, quiet-silver-fern"),
         }),
+        Box::new(CliError::OldAgentRuns {
+            worker: s("brisk-copper-moth"),
+            place: s("process 4242 on this machine"),
+        }),
         Box::new(CliError::RecordDamaged {
             worker: s("brisk-copper-moth"),
         }),

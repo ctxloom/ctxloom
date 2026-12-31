@@ -23,6 +23,7 @@
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 
+use engine_ports::{Holding, LaunchVariables, Looked};
 use file_system::{Fs, Open};
 use surface_ports::Json;
 
@@ -39,38 +40,6 @@ pub const MAX_LINE: usize = 16 * 1024 * 1024;
 
 /// The most of an answer that is kept, in bytes; what is longer is cut at a character.
 pub const MAX_ANSWER: usize = 256 * 1024;
-
-/// What a conversation says of one message.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Holds {
-    /// The resumed claude knows it.
-    Held,
-    /// The resumed claude does not know it.
-    NotHeld,
-    /// The file is not there, or not to be read.
-    CannotSay,
-}
-
-/// What a conversation says of a list of messages, in the order they were asked for.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Looked {
-    pub holds: Vec<Holds>,
-    /// The turn that took the held messages has ended: nothing is left for claude to go on with. Meaningless when none is held.
-    pub turn_over: bool,
-    /// The text that the turn which is over answered: the words of the assistant line that ended it. None when the turn is not
-    /// over, said nothing in words, or the line cannot be had.
-    pub answer: Option<String>,
-}
-
-impl Looked {
-    fn cannot_say(count: usize) -> Looked {
-        Looked {
-            holds: vec![Holds::CannotSay; count],
-            turn_over: false,
-            answer: None,
-        }
-    }
-}
 
 /// Where claude keeps the conversation `session` of the working directory `directory`, under its configuration folder `home`.
 /// None for a session id that is not a plain name: it cannot lead out of the folder.
@@ -99,12 +68,12 @@ pub fn conversation_holds(
     tags_in: &dyn Fn(&str) -> Vec<String>,
 ) -> Looked {
     let Some(path) = transcript_file(home, directory, session) else {
-        return Looked::cannot_say(ids.len());
+        return Looked::lacking(ids.len());
     };
     let Ok(file) = fs.open(&path, Open::Read) else {
-        return Looked::cannot_say(ids.len());
+        return Looked::lacking(ids.len());
     };
-    read(BufReader::new(file), ids, tags, tags_in).unwrap_or_else(|| Looked::cannot_say(ids.len()))
+    read(BufReader::new(file), ids, tags, tags_in).unwrap_or_else(|| Looked::lacking(ids.len()))
 }
 
 /// The system prompt that the conversation `session` carries, as the program wrote it into the conversation's own file: the last
@@ -244,10 +213,16 @@ impl Seen<'_> {
         let answer = if turn_over { self.last_words } else { None };
         Looked {
             answer,
-            holds: self
+            holding: self
                 .held
                 .iter()
-                .map(|held| if *held { Holds::Held } else { Holds::NotHeld })
+                .map(|held| {
+                    if *held {
+                        Holding::Holds
+                    } else {
+                        Holding::Lacks
+                    }
+                })
                 .collect(),
             turn_over,
         }
@@ -338,32 +313,22 @@ fn words_of(message: Option<&Json>) -> Option<String> {
     Some(text[..end].to_owned())
 }
 
-/// What a launch sets so that claude goes on with the turn that was cut.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Variables {
-    /// Set, whatever the environment says.
-    pub set: Vec<(&'static str, &'static str)>,
-    /// Taken out of the environment.
-    pub unset: Vec<&'static str>,
-    /// Set unless the environment has them already.
-    pub defaults: Vec<(&'static str, &'static str)>,
-}
-
 /// The variables of the launch of a child. `go_on`: the turn that was cut is gone on with, by claude itself. Never after a cut
 /// that was meant (a stop, a closed terminal): then the variable is taken out, and claude waits for a word.
-pub fn go_on_variables(go_on: bool) -> Variables {
-    Variables {
+pub fn go_on_variables(go_on: bool) -> LaunchVariables {
+    let own = |name: &str, value: &str| (name.to_owned(), value.to_owned());
+    LaunchVariables {
         set: if go_on {
-            vec![(RESUME_CUT_TURN, "1")]
+            vec![own(RESUME_CUT_TURN, "1")]
         } else {
             Vec::new()
         },
         unset: if go_on {
             Vec::new()
         } else {
-            vec![RESUME_CUT_TURN]
+            vec![RESUME_CUT_TURN.to_owned()]
         },
-        defaults: vec![(RETRY_WATCHDOG, "1")],
+        defaults: vec![own(RETRY_WATCHDOG, "1")],
     }
 }
 

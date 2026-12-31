@@ -26,10 +26,11 @@ use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::Duration;
 
+use engine_ports::Holding;
 use file_system::{Os, Rooted};
 use serde_json::{json, Value};
 
-use crate::held::{conversation_holds, Holds, RESUME_CUT_TURN};
+use crate::held::{conversation_holds, RESUME_CUT_TURN};
 
 const MODEL: &str = "claude-haiku-5-5";
 const LINE: Duration = Duration::from_secs(90);
@@ -162,7 +163,7 @@ impl Place {
         }
     }
 
-    fn holds(&self, ids: &[String]) -> crate::held::Looked {
+    fn holds(&self, ids: &[String]) -> engine_ports::Looked {
         let fs = Os::new(os::host(), Path::new("/")).expect("the file system");
         conversation_holds(
             &fs,
@@ -201,8 +202,8 @@ fn test_live_a_message_is_held_exactly_when_the_agent_took_it() {
     agent.say(&ids[0], "Reply only with the word ONE.", None);
     agent.kill();
     assert_ne!(
-        place.holds(&ids).holds,
-        [Holds::Held],
+        place.holds(&ids).holding,
+        [Holding::Holds],
         "killed with the write in flight"
     );
     // After the echo it is held, and the turn that was cut has not ended.
@@ -215,7 +216,7 @@ fn test_live_a_message_is_held_exactly_when_the_agent_took_it() {
     );
     agent.kill();
     let looked = place.holds(&ids);
-    assert_eq!(looked.holds, [Holds::Held]);
+    assert_eq!(looked.holding, [Holding::Holds]);
     assert!(!looked.turn_over, "the turn was cut in its tool");
     // A finished turn is held, and over.
     let place = Place::new();
@@ -224,7 +225,7 @@ fn test_live_a_message_is_held_exactly_when_the_agent_took_it() {
     assert!(agent.until(LINE, is_result).is_some());
     agent.kill();
     let looked = place.holds(&ids);
-    assert_eq!(looked.holds, [Holds::Held]);
+    assert_eq!(looked.holding, [Holding::Holds]);
     assert!(looked.turn_over);
     assert!(
         looked.answer.as_deref().is_some_and(|a| a.contains("ONE")),
@@ -296,7 +297,7 @@ fn test_live_a_message_that_waits_is_not_held_and_one_that_was_taken_or_merged_i
     agent.say(&ids[1], "Say A", None);
     agent.kill();
     let looked = place.holds(&ids[..2]);
-    assert_eq!(looked.holds, [Holds::Held, Holds::NotHeld]);
+    assert_eq!(looked.holding, [Holding::Holds, Holding::Lacks]);
     // Taken by claude after the tool: held, whether it started a turn or joined the running one.
     let place = Place::new();
     let mut agent = place.start(false, &[]);
@@ -306,7 +307,7 @@ fn test_live_a_message_that_waits_is_not_held_and_one_that_was_taken_or_merged_i
     agent.say(&ids[2], "Say B", None);
     assert!(agent.until(LINE, is_result).is_some());
     agent.kill();
-    assert_eq!(place.holds(&ids[..3]).holds, [Holds::Held; 3]);
+    assert_eq!(place.holds(&ids[..3]).holding, [Holding::Holds; 3]);
     // Sent together to an idle agent: merged into one line, and every one of them held.
     let place = Place::new();
     let mut agent = place.start(false, &[]);
@@ -316,8 +317,12 @@ fn test_live_a_message_that_waits_is_not_held_and_one_that_was_taken_or_merged_i
     assert!(agent.until(LINE, is_result).is_some());
     assert!(
         agent.until(LINE, is_result).is_some()
-            || place.holds(&ids).holds.iter().all(|h| *h == Holds::Held)
+            || place
+                .holds(&ids)
+                .holding
+                .iter()
+                .all(|h| *h == Holding::Holds)
     );
     agent.kill();
-    assert_eq!(place.holds(&ids).holds, [Holds::Held; 4]);
+    assert_eq!(place.holds(&ids).holding, [Holding::Holds; 4]);
 }

@@ -3,12 +3,13 @@
 
 use std::path::Path;
 
+use engine_ports::{Holding, Looked};
 use file_system::{Fs, Perms, Rooted};
 use os::Mode;
 
 use crate::held::{
-    conversation_holds, go_on_variables, system_prompt_of, transcript_file, Holds, Looked,
-    MAX_LINE, RESUME_CUT_TURN, RETRY_WATCHDOG,
+    conversation_holds, go_on_variables, system_prompt_of, transcript_file, MAX_LINE,
+    RESUME_CUT_TURN, RETRY_WATCHDOG,
 };
 
 const HOME: &str = "/worker/home";
@@ -125,8 +126,8 @@ fn the_file_is_the_sessions_in_the_folder_claude_names_for_the_working_directory
 fn a_message_is_held_exactly_when_a_user_line_carries_its_id() {
     let looked = look(&[user(A), assistant(END), noise(), user(B)], None);
     assert_eq!(
-        looked.holds,
-        [Holds::Held, Holds::Held, Holds::NotHeld],
+        looked.holding,
+        [Holding::Holds, Holding::Holds, Holding::Lacks],
         "A and B were taken, C was not written"
     );
 }
@@ -142,7 +143,10 @@ fn a_message_that_a_hook_gave_is_held_when_the_record_has_its_tag() {
     let ids = vec!["u1".to_owned(), "u2".to_owned(), "u3".to_owned()];
     let tags = vec!["m1".to_owned(), "m2".to_owned(), "m3".to_owned()];
     let looked = conversation_holds(&fs, Path::new(HOME), FOLDER, SESSION, &ids, &tags, &tags_in);
-    assert_eq!(looked.holds, [Holds::Held, Holds::Held, Holds::NotHeld]);
+    assert_eq!(
+        looked.holding,
+        [Holding::Holds, Holding::Holds, Holding::Lacks]
+    );
 }
 
 /// A message that a terminal was posted on its messaging socket has no id of its own in the record: its tag is in the text of the
@@ -163,14 +167,17 @@ fn a_message_posted_to_a_terminal_is_held_when_the_tag_is_in_a_user_line_or_a_qu
     let ids = vec!["u1".to_owned(), "u2".to_owned(), "u3".to_owned()];
     let tags = vec!["m1".to_owned(), "m2".to_owned(), "m3".to_owned()];
     let looked = conversation_holds(&fs, Path::new(HOME), FOLDER, SESSION, &ids, &tags, &tags_in);
-    assert_eq!(looked.holds, [Holds::Held, Holds::Held, Holds::NotHeld]);
+    assert_eq!(
+        looked.holding,
+        [Holding::Holds, Holding::Holds, Holding::Lacks]
+    );
 }
 
 /// A line that merges several sends holds every message it names.
 #[test]
 fn a_merged_line_holds_every_message_it_names() {
     let looked = look(&[merged(C, &[A, B]), assistant(END)], None);
-    assert_eq!(looked.holds, [Holds::Held; 3]);
+    assert_eq!(looked.holding, [Holding::Holds; 3]);
 }
 
 /// A message sent into a running turn is held once claude took it, not while it waited or when only a removal names it.
@@ -178,7 +185,10 @@ fn a_merged_line_holds_every_message_it_names() {
 fn a_message_that_joined_a_turn_is_held_when_claude_took_it_and_not_when_it_only_waited() {
     // Sent into a running tool: claude lists it in its queue at once (no id on that line), and takes it a turn later.
     let waiting = look(&[user(A), assistant(TOOL), enqueue("later")], None);
-    assert_eq!(waiting.holds, [Holds::Held, Holds::NotHeld, Holds::NotHeld]);
+    assert_eq!(
+        waiting.holding,
+        [Holding::Holds, Holding::Lacks, Holding::Lacks]
+    );
     let taken = look(
         &[
             user(A),
@@ -189,10 +199,16 @@ fn a_message_that_joined_a_turn_is_held_when_claude_took_it_and_not_when_it_only
         ],
         None,
     );
-    assert_eq!(taken.holds, [Holds::Held, Holds::Held, Holds::NotHeld]);
+    assert_eq!(
+        taken.holding,
+        [Holding::Holds, Holding::Holds, Holding::Lacks]
+    );
     // A removal alone is no proof that the message was taken: it may have been dropped.
     let dropped = look(&[user(A), removed(B)], None);
-    assert_eq!(dropped.holds, [Holds::Held, Holds::NotHeld, Holds::NotHeld]);
+    assert_eq!(
+        dropped.holding,
+        [Holding::Holds, Holding::Lacks, Holding::Lacks]
+    );
 }
 
 /// A last line that a kill tore is passed over; a whole last line without its newline is a line.
@@ -200,11 +216,17 @@ fn a_message_that_joined_a_turn_is_held_when_claude_took_it_and_not_when_it_only
 fn a_torn_last_line_is_passed_over() {
     let torn = &user(B)[..60];
     let looked = look(&[user(A)], Some(torn));
-    assert_eq!(looked.holds, [Holds::Held, Holds::NotHeld, Holds::NotHeld]);
+    assert_eq!(
+        looked.holding,
+        [Holding::Holds, Holding::Lacks, Holding::Lacks]
+    );
     // A last line that is whole but has no newline is a line.
     let whole = user(B);
     let looked = look(&[user(A)], Some(&whole));
-    assert_eq!(looked.holds, [Holds::Held, Holds::Held, Holds::NotHeld]);
+    assert_eq!(
+        looked.holding,
+        [Holding::Holds, Holding::Holds, Holding::Lacks]
+    );
 }
 
 /// A line that is no JSON is passed over wherever it is.
@@ -214,7 +236,10 @@ fn a_line_that_is_no_json_is_passed_over_wherever_it_is() {
         &[user(A), "{\"type\":\"user\",\"uu".to_owned(), user(B)],
         None,
     );
-    assert_eq!(looked.holds, [Holds::Held, Holds::Held, Holds::NotHeld]);
+    assert_eq!(
+        looked.holding,
+        [Holding::Holds, Holding::Holds, Holding::Lacks]
+    );
 }
 
 /// A missing file, one that is a folder, and a session id that is no name all cannot say.
@@ -223,14 +248,14 @@ fn no_file_and_an_unreadable_one_cannot_say() {
     let fs = Rooted::temp().unwrap();
     let ids = vec![A.to_owned()];
     let looked = conversation_holds(&fs, Path::new(HOME), FOLDER, SESSION, &ids, &[], &tags_in);
-    assert_eq!(looked.holds, [Holds::CannotSay]);
+    assert_eq!(looked.holding, [Holding::Lacks]);
     // A folder where the file should be is not a file that can be read.
     let path = transcript_file(Path::new(HOME), FOLDER, SESSION).unwrap();
     fs.create_dir_all(&path, Mode::from_bits(0o755)).unwrap();
     let looked = conversation_holds(&fs, Path::new(HOME), FOLDER, SESSION, &ids, &[], &tags_in);
-    assert_eq!(looked.holds, [Holds::CannotSay]);
+    assert_eq!(looked.holding, [Holding::Lacks]);
     let looked = conversation_holds(&fs, Path::new(HOME), FOLDER, "../x", &ids, &[], &tags_in);
-    assert_eq!(looked.holds, [Holds::CannotSay]);
+    assert_eq!(looked.holding, [Holding::Lacks]);
 }
 
 /// A line longer than the bound cannot be read, and the answer is cannot say.
@@ -241,7 +266,7 @@ fn a_line_longer_than_the_bound_cannot_be_read_and_the_memory_stays_bounded() {
         "x".repeat(MAX_LINE + 10)
     );
     let looked = look(&[user(B), big], None);
-    assert_eq!(looked.holds, [Holds::CannotSay; 3]);
+    assert_eq!(looked.holding, [Holding::Lacks; 3]);
 }
 
 /// A turn is over when the last word is an end of turn that comes after the held messages.
@@ -267,15 +292,15 @@ fn a_turn_is_over_when_the_last_word_is_an_end_of_turn_after_the_held_messages()
 #[test]
 fn what_is_launched_to_go_on_with_a_cut_turn_is_one_variable_and_never_after_a_cut_on_purpose() {
     let on = go_on_variables(true);
-    assert_eq!(on.set, [(RESUME_CUT_TURN, "1")]);
+    assert_eq!(on.set, [(RESUME_CUT_TURN.to_owned(), "1".to_owned())]);
     assert!(on.unset.is_empty());
     // Waiting out a usage limit is for an agent that nobody watches, and is not taken from one that sets it itself.
-    assert_eq!(on.defaults, [(RETRY_WATCHDOG, "1")]);
+    assert_eq!(on.defaults, [(RETRY_WATCHDOG.to_owned(), "1".to_owned())]);
     let off = go_on_variables(false);
     assert!(off.set.is_empty());
     assert_eq!(
         off.unset,
-        [RESUME_CUT_TURN],
+        [RESUME_CUT_TURN.to_owned()],
         "taken away if the environment had it"
     );
     assert_eq!(off.defaults, on.defaults);

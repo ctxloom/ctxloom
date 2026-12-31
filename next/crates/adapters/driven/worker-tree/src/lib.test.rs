@@ -1188,6 +1188,10 @@ fn a_tree_that_stands_on_another_branch_is_refused_with_that_branch_as_the_reaso
     assert_eq!(now.trim(), "somebody-elses");
 }
 
+#[allow(
+    clippy::disallowed_methods,
+    reason = "the test writes a program that must not run, with its execute bit, with the system's own calls"
+)]
 /// A repository inside the worktree whose configuration names a filter that leaves a mark when it runs, with the repository staged as
 /// a link (gitlink) in the tree's own, and one of its files changed after its commit so that a status inside has to read it.
 /// Returns the mark's path.

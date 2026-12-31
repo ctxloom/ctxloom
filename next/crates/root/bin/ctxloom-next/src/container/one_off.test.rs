@@ -1,5 +1,9 @@
 //! What a box is given of the machine: by name, from the command's environment, and what ctxloom gives it, which wins; the home and the
 //! companions' programs it has. Over fake runtimes and a real git of a temporary project.
+#![allow(
+    clippy::disallowed_methods,
+    reason = "the tests plant links, files and directories as the box could, with the system's own calls, which the file-system seam would follow or refuse"
+)]
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

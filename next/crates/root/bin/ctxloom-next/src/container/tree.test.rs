@@ -1,4 +1,8 @@
 //! Real git in temporary repositories, a temporary HOME and no user configuration.
+#![allow(
+    clippy::disallowed_methods,
+    reason = "the tests plant links, files and directories as the box could, with the system's own calls, which the file-system seam would follow or refuse"
+)]
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

@@ -599,6 +599,10 @@ impl OneOffTree {
 
     /// The end: the stand-ins go, and the tree goes with its branch if nothing changed in it and nothing was committed; else both stay
     /// and the line says where and what.
+    #[allow(
+        clippy::too_many_lines,
+        reason = "the end is one reading, in order, of what became of the tree"
+    )]
     pub(crate) fn end(
         self,
         trees: &dyn WorkerTrees,

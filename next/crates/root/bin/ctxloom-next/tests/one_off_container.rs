@@ -276,6 +276,29 @@ fn ctrl_c_and_a_closed_command_end_the_box_by_its_name_and_nothing_stays() {
     }
 }
 
+/// What of a request stays in the data directory, by what each is made of: its record, the file of what its tree leaves out, and the
+/// directories of its proxy's files.
+fn left_in(data: &Path) -> Vec<PathBuf> {
+    fn walk(dir: &Path, found: &mut Vec<PathBuf>) {
+        for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let path = entry.path();
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let in_way = path
+                .parent()
+                .is_some_and(|p| p.file_name().is_some_and(|n| n == "way"));
+            if name.ends_with(".request") || name.ends_with(".excludes") || in_way {
+                found.push(path.clone());
+            }
+            if path.is_dir() && !in_way {
+                walk(&path, found);
+            }
+        }
+    }
+    let mut found = Vec::new();
+    walk(data, &mut found);
+    found
+}
+
 /// The command is killed (SIGKILL, nothing cleaned up) at `moment` of its start, and the next start clears what it left.
 fn killed_at(moment: &str, leaves_boxes: bool) {
     let Some(images) = images() else { return };
@@ -300,6 +323,9 @@ fn killed_at(moment: &str, leaves_boxes: bool) {
     }
     let said = next_request_clears(&mut world);
     let project = world.d.project.clone();
+    // The data directory holds nothing of the killed request, nor of the one that cleared it.
+    let left = left_in(&world.d.data);
+    assert!(left.is_empty(), "{moment}: {left:?}");
     assert_eq!(
         git(&project, &["branch", "--list", "ctxloom/*"]),
         "",
@@ -629,9 +655,10 @@ fn a_proxy_that_ends_is_started_again_while_the_request_goes_on_and_its_log_lies
         !kept.trim().is_empty(),
         "the log of the first proxy was kept"
     );
-    println!(
-        "PROXY LOG (first lines):\n{}",
-        kept.lines().take(3).collect::<Vec<_>>().join("\n")
+    // As smokescreen wrote it: lines of its own, not a translation of ours.
+    assert!(
+        kept.lines().all(|l| !l.trim().is_empty()),
+        "a log of lines as the proxy wrote them: {kept}"
     );
     let agent = world.agent(AGENT);
     agent
@@ -649,13 +676,9 @@ fn a_proxy_that_ends_is_started_again_while_the_request_goes_on_and_its_log_lies
     while logs[0].exists() && began.elapsed() < std::time::Duration::from_secs(20) {
         std::thread::sleep(std::time::Duration::from_millis(200));
     }
-    println!(
-        "log after the request: {}",
-        if logs[0].exists() {
-            "still there"
-        } else {
-            "gone with the record"
-        }
+    assert!(
+        !logs[0].exists(),
+        "the proxy's log stays after the request: it goes with the run's record"
     );
 }
 

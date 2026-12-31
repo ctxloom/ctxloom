@@ -1,6 +1,6 @@
 //! An agent program as the rest of ctxloom knows it: what it does, in the words of the ports. The composition root chooses an adapter
 //! by the program's name (the word a role's `engine` carries); everything else knows this port and the types of the ports it hands
-//! out, never an adapter's crate. This crate names no program.
+//! out, never an adapter's crate. This description names no program.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -95,9 +95,7 @@ pub trait AgentProgram: Send + Sync {
     /// The variables by which a child's login is handed on, by name.
     fn credential_names(&self) -> &'static [&'static str];
     /// The files of a worker's home that can hold a secret.
-    fn secret_files(&self) -> [&'static str; 2];
-    /// The variable by which a test says that its stand-in agent waits out its limit.
-    fn waits_out_limit_variable(&self) -> &'static str;
+    fn secret_files(&self) -> &'static [&'static str];
     /// The program's own message catalog (Fluent, en-US).
     fn messages(&self) -> (&'static str, &'static str);
 }

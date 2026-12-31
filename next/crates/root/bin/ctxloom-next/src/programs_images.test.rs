@@ -14,9 +14,16 @@ fn claude_code_and_opencode_each_have_a_layer_that_is_laid_on_a_base_and_a_versi
             "{}",
             program.name
         );
+        let command = if program.name == "opencode" {
+            "opencode"
+        } else {
+            "claude"
+        };
         assert_eq!(
-            program.version_command.last().map(String::as_str),
-            Some("--version")
+            program.version_command,
+            [command, "--version"],
+            "{}",
+            program.name
         );
     }
 }

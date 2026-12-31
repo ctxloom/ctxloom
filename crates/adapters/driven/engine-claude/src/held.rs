@@ -18,7 +18,7 @@
 //! not measured (a print-mode claude has no such socket); a tag that is not found is "not held", which is deliver.
 //!
 //! Reading is bounded: a line is never held whole when it is longer than [`MAX_LINE`] (then the file cannot be read, and the
-//! answer is "cannot say"), and the last line of a file that a kill tore is passed over.
+//! answer is that nothing is held), and the last line of a file that a kill tore is passed over.
 
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
@@ -35,7 +35,7 @@ pub const RESUME_CUT_TURN: &str = "CLAUDE_CODE_RESUME_INTERRUPTED_TURN";
 pub const RETRY_WATCHDOG: &str = "CLAUDE_CODE_RETRY_WATCHDOG";
 
 /// The longest line that is read, in bytes. A line that holds a whole file is longer than most; one that is longer than this
-/// makes the answer "cannot say", and the caller does what it does when claude's file is not to be read.
+/// makes the answer that nothing is held, which is what the caller is told when claude's file is not to be read.
 pub const MAX_LINE: usize = 16 * 1024 * 1024;
 
 /// The most of an answer that is kept, in bytes; what is longer is cut at a character.

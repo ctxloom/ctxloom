@@ -242,7 +242,7 @@ fn a_line_that_is_no_json_is_passed_over_wherever_it_is() {
     );
 }
 
-/// A missing file, one that is a folder, and a session id that is no name all cannot say.
+/// A missing file, one that is a folder, and a session id that is no name all hold nothing.
 #[test]
 fn no_file_and_an_unreadable_one_cannot_say() {
     let fs = Rooted::temp().unwrap();
@@ -258,7 +258,7 @@ fn no_file_and_an_unreadable_one_cannot_say() {
     assert_eq!(looked.holding, [Holding::Lacks]);
 }
 
-/// A line longer than the bound cannot be read, and the answer is cannot say.
+/// A line longer than the bound cannot be read, and nothing is held.
 #[test]
 fn a_line_longer_than_the_bound_cannot_be_read_and_the_memory_stays_bounded() {
     let big = format!(

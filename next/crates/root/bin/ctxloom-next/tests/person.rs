@@ -15,22 +15,6 @@ fn fs() -> Arc<dyn Fs> {
     Arc::new(file_system::Os::new(os::host(), Path::new("/")).unwrap())
 }
 
-fn real_nats() -> PathBuf {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../../target/nats-server");
-    let found = fs().read_dir(&root).ok().and_then(|entries| {
-        entries
-            .into_iter()
-            .map(|e| root.join(e.name).join("nats-server"))
-            .find(|p| fs().exists(p).unwrap_or(false))
-    });
-    found.unwrap_or_else(|| {
-        panic!(
-            "no nats-server under {}: run `just nats-server` first",
-            root.display()
-        )
-    })
-}
-
 struct Home {
     dir: TestDir,
 }
@@ -41,12 +25,7 @@ impl Home {
         let home = Home {
             dir: TestDir::new(name),
         };
-        let started = home
-            .command(&["daemon", "start"])
-            .arg("--nats-server")
-            .arg(real_nats())
-            .output()
-            .unwrap();
+        let started = home.command(&["daemon", "start"]).output().unwrap();
         assert!(started.status.success(), "{}", text(&started.stderr));
         home
     }
@@ -82,7 +61,7 @@ impl Home {
 impl Drop for Home {
     fn drop(&mut self) {
         let _ = self.run(&["daemon", "stop"]);
-        for name in ["daemon", "bus", "supervisor"] {
+        for name in ["daemon", "supervisor"] {
             let record = self.data().join("supervisor").join(format!("{name}.proc"));
             if let Some(pid) = fs()
                 .read_to_string(&record)

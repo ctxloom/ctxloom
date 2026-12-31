@@ -133,7 +133,7 @@ fn daemon(t: &mut Vec<Sentence>) {
         t,
         r#"the daemon is replaced by a newer version that speaks the same protocol"#,
         |w, _| {
-            // The daemon and the bus end, the agents go on; the next command starts the new daemon, which speaks the same words.
+            // The daemon ends, the agents go on; the next command starts the new daemon, which speaks the same words.
             w.cmd("ctxloom daemon stop")?;
             let ran = w.last()?.clone();
             expect(ran.succeeded(), || {

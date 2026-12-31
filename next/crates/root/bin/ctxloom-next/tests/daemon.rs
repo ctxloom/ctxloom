@@ -14,23 +14,6 @@ fn fs() -> Arc<dyn Fs> {
     Arc::new(file_system::Os::new(os::host(), Path::new("/")).unwrap())
 }
 
-/// The nats-server the claims about NATS are made of: the pinned one, fetched by `just nats-server`.
-fn real_nats() -> PathBuf {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../../target/nats-server");
-    let found = fs().read_dir(&root).ok().and_then(|entries| {
-        entries
-            .into_iter()
-            .map(|e| root.join(e.name).join("nats-server"))
-            .find(|p| fs().exists(p).unwrap_or(false))
-    });
-    found.unwrap_or_else(|| {
-        panic!(
-            "no nats-server under {}: run `just nats-server` first",
-            root.display()
-        )
-    })
-}
-
 /// A home: a data directory, and whatever the test started in it, ended when this drops.
 struct Home {
     dir: TestDir,
@@ -63,10 +46,8 @@ impl Home {
         self.command(args).output().unwrap()
     }
 
-    fn start(&self, nats: &Path) -> Child {
+    fn start(&self) -> Child {
         self.command(&["daemon", "start"])
-            .arg("--nats-server")
-            .arg(nats)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
@@ -81,32 +62,6 @@ impl Home {
         text.lines().next()?.parse().ok()
     }
 
-    /// Blocks until a client of the bus is connected to it, or the time given is over: the client connects in the background
-    /// and goes on trying, and a flush is answered by the server, so it returns when the bus is up.
-    fn wait_for_the_bus(&self) {
-        let fs = fs();
-        let url =
-            worker_bus::endpoint_in(fs.as_ref(), &self.data().join("bus")).expect("a bus address");
-        let key = worker_bus::KeyFile::new(Arc::clone(&fs), &self.data().join("bus").join("key"))
-            .existing()
-            .unwrap()
-            .expect("a key");
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .unwrap();
-        runtime.block_on(async {
-            let client = worker_bus::client_options(&key)
-                .connect(&url)
-                .await
-                .unwrap();
-            tokio::time::timeout(std::time::Duration::from_secs(20), client.flush())
-                .await
-                .expect("the bus came up in time")
-                .unwrap();
-        });
-    }
-
     fn log(&self) -> String {
         fs().read_to_string(&self.data().join("supervisor").join("supervisor.log"))
             .unwrap_or_default()
@@ -117,7 +72,7 @@ impl Drop for Home {
     fn drop(&mut self) {
         // A stop that is already done finds nothing running; one that is not is the way to end what a failed test left.
         let _ = self.run(&["daemon", "stop"]);
-        for name in ["daemon", "bus", "supervisor"] {
+        for name in ["daemon", "supervisor"] {
             let record = self.data().join("supervisor").join(format!("{name}.proc"));
             if let Some(pid) = fs()
                 .read_to_string(&record)
@@ -158,7 +113,7 @@ fn status_of_a_home_where_nothing_runs_says_so_and_makes_nothing() {
     let said = text(&out.stdout);
     assert!(said.contains("supervisor: none runs"), "{said}");
     assert!(said.contains("daemon: not serving"), "{said}");
-    assert!(said.contains("bus: not started"), "{said}");
+    assert!(!said.contains("bus"), "{said}");
     assert!(
         !fs().exists(&home.data()).unwrap(),
         "it made the data directory"
@@ -167,12 +122,11 @@ fn status_of_a_home_where_nothing_runs_says_so_and_makes_nothing() {
 
 /// A command that needs the daemon starts the supervisor by itself, apart from its terminal: the daemon serves when the
 /// command returns, the supervisor lives on in a session of its own and its output is in a file. `daemon status` then says
-/// what runs, since when and that the bus answers, and after a stop that nothing does.
+/// what runs and since when, and after a stop that nothing does.
 #[test]
 fn a_command_starts_the_daemon_apart_and_status_tells_what_runs() {
     let home = Home::new("daemon-start");
-    let nats = real_nats();
-    let started = home.start(&nats).wait_with_output().unwrap();
+    let started = home.start().wait_with_output().unwrap();
     assert!(started.status.success(), "{}", text(&started.stderr));
     assert!(text(&started.stdout).contains("the daemon serves at https://127.0.0.1:"));
 
@@ -185,15 +139,9 @@ fn a_command_starts_the_daemon_apart_and_status_tells_what_runs() {
         home.log()
     );
 
-    // The bus is the supervisor's other program and may still be coming up when the daemon first serves: a client that
-    // is connected to it is what is waited for (with a bound).
-    home.wait_for_the_bus();
     let said = text(&home.run(&["daemon", "status"]).stdout);
     assert!(said.contains("daemon: serving"), "{said}");
-    assert!(
-        said.contains("bus: answering at nats://127.0.0.1:"),
-        "{said}"
-    );
+    assert!(!said.contains("bus"), "{said}");
     assert!(
         said.contains(&format!("supervisor: keeps this home (pid {supervisor})")),
         "{said}"
@@ -201,7 +149,7 @@ fn a_command_starts_the_daemon_apart_and_status_tells_what_runs() {
     assert!(said.contains(" UTC"), "{said}");
 
     // A second command finds the daemon and starts nothing.
-    let again = home.start(&nats).wait_with_output().unwrap();
+    let again = home.start().wait_with_output().unwrap();
     assert!(again.status.success());
     assert_eq!(home.supervisor_pid(), Some(supervisor));
 
@@ -216,8 +164,7 @@ fn a_command_starts_the_daemon_apart_and_status_tells_what_runs() {
 #[test]
 fn two_commands_at_once_start_one_daemon() {
     let home = Home::new("daemon-two-at-once");
-    let nats = real_nats();
-    let (first, second) = (home.start(&nats), home.start(&nats));
+    let (first, second) = (home.start(), home.start());
     let first = first.wait_with_output().unwrap();
     let second = second.wait_with_output().unwrap();
     assert!(first.status.success(), "{}", text(&first.stderr));

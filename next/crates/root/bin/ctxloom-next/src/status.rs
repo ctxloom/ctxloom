@@ -1,14 +1,11 @@
-//! `daemon status`: what runs, since when, and whether the bus is there. It looks and starts nothing, makes no file and no
-//! key.
+//! `daemon status`: what runs and since when. It looks and starts nothing, makes no file and no key.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use file_system::Fs;
 use std::sync::Arc;
-use worker_bus::{answers, endpoint_in, KeyFile};
 use worker_host::Places;
 
-use crate::error::{boxed, Failure};
 use crate::health::serving;
 use crate::supervise::{lives, read_record};
 
@@ -41,8 +38,8 @@ pub fn utc(time: SystemTime) -> String {
     )
 }
 
-/// What runs at `places`, in words, a line each: the supervisor, the daemon, the bus.
-pub async fn lines(fs: &Arc<dyn Fs>, places: &Places) -> Result<Vec<String>, Failure> {
+/// What runs at `places`, in words, a line each: the supervisor and the daemon.
+pub async fn lines(fs: &Arc<dyn Fs>, places: &Places) -> Vec<String> {
     let supervisor =
         match read_record(fs.as_ref(), &places.supervisor_record()).filter(|who| lives(fs, who)) {
             Some(who) => {
@@ -62,17 +59,7 @@ pub async fn lines(fs: &Arc<dyn Fs>, places: &Places) -> Result<Vec<String>, Fai
         ),
         None => "daemon: not serving".to_string(),
     };
-    let bus = match endpoint_in(fs.as_ref(), &places.bus_dir()) {
-        None => "bus: not started".to_string(),
-        Some(url) => {
-            let keys = KeyFile::new(Arc::clone(fs), &places.bus_key());
-            match keys.existing().map_err(boxed)? {
-                Some(key) if answers(&url, &key).await => format!("bus: answering at {url}"),
-                _ => format!("bus: not answering at {url}"),
-            }
-        }
-    };
-    Ok(vec![supervisor, daemon, bus])
+    vec![supervisor, daemon]
 }
 
 #[cfg(test)]

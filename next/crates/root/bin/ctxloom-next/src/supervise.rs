@@ -1,10 +1,10 @@
-//! The supervisor: a small process that keeps two programs, the bus (nats-server) and the daemon, and nothing else.
+//! The supervisor: a small process that keeps the daemon, and nothing else.
 //!
 //! What is decided is in the `supervisor` crate; this is the real thing under it: the clock, the processes, the lock that
 //! lets only one supervisor keep a home, the signals and the mark of a stop on purpose.
 //!
-//! A supervisor that is killed leaves both programs running. The next one finds them by their locks and their process
-//! identity (number and start time) and takes them over. A stop on purpose (`daemon stop`) writes the mark first and
+//! A supervisor that is killed leaves the daemon running. The next one finds it by its lock and its process
+//! identity (number and start time) and takes it over. A stop on purpose (`daemon stop`) writes the mark first and
 //! signals after, so that a stop that crosses a crash is seen as a stop: nothing comes back.
 //!
 //! What if the supervisor is killed here (K), what if a stop comes here (S), at each step. A program's own steps are in
@@ -26,7 +26,7 @@
 mod kept;
 mod process;
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Command;
 use std::sync::Arc;
 use std::time::Duration;
@@ -37,7 +37,6 @@ use file_system::{Fs, Perms};
 use futures::future::BoxFuture;
 use supervisor::{Event, Program, Report, Settings, StopAsked, Stopper, Supervisor};
 use tokio::signal::unix::{signal, SignalKind};
-use worker_bus::{Bus, BusError, Expected, KeyFile, Pings};
 use worker_host::Places;
 use worker_ports::{Moment, Moments};
 
@@ -66,15 +65,6 @@ impl StopAsked for Asked {
     }
 }
 
-/// A message of an error, in the words of the crate that made it.
-struct Words<'a>(&'a BusError);
-
-impl std::fmt::Display for Words<'_> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        coded_diagnostic::catalog::render(worker_bus::EN_US.1, self.0, f)
-    }
-}
-
 /// What the supervisor tells goes to its own standard error, a line each; no key is ever in one.
 struct Lines;
 
@@ -100,29 +90,12 @@ impl Report for Lines {
     }
 }
 
-/// The two programs: the bus first (the daemon needs it), then the daemon.
+/// The one program the supervisor keeps: the daemon.
 fn programs(
     fs: &Arc<dyn Fs>,
     places: &Places,
-    nats_server: &Path,
-    expected: Expected,
     moments: &Arc<dyn Moments>,
 ) -> Vec<Box<dyn supervisor::Program>> {
-    let keys = Arc::new(KeyFile::new(Arc::clone(fs), &places.bus_key()));
-    let bus = Arc::new(Bus::new(
-        Arc::clone(fs),
-        nats_server,
-        &places.bus_dir(),
-        keys,
-        Pings::default(),
-        expected,
-    ));
-    let prepare_bus: kept::Prepare = Box::new(move || {
-        let launch = bus.prepare().map_err(|e| Words(&e).to_string())?;
-        let mut command = Command::new(&launch.program);
-        command.args(&launch.args);
-        Ok(command)
-    });
     let data = places.root().to_path_buf();
     let prepare_daemon: kept::Prepare = Box::new(move || {
         let program = std::env::current_exe().map_err(|e| format!("its program: {e}"))?;
@@ -130,22 +103,13 @@ fn programs(
         command.args(["daemon", "serve", "--data"]).arg(&data);
         Ok(command)
     });
-    vec![
-        Box::new(Kept::new(
-            "bus",
-            Arc::clone(fs),
-            places.kept("bus"),
-            prepare_bus,
-            Arc::clone(moments),
-        )),
-        Box::new(Kept::new(
-            "daemon",
-            Arc::clone(fs),
-            places.kept("daemon"),
-            prepare_daemon,
-            Arc::clone(moments),
-        )),
-    ]
+    vec![Box::new(Kept::new(
+        "daemon",
+        Arc::clone(fs),
+        places.kept("daemon"),
+        prepare_daemon,
+        Arc::clone(moments),
+    ))]
 }
 
 /// Sets the stopper when the program is told to end.
@@ -181,11 +145,10 @@ pub enum Outcome {
     AnotherKeeps,
 }
 
-/// Keeps the home at `data`: the bus run from `nats_server`, and the daemon. Returns after a stop on purpose.
+/// Keeps the home at `data`: the daemon. Returns after a stop on purpose.
 pub async fn run(
     fs: Arc<dyn Fs>,
     places: &Places,
-    nats_server: &Path,
     seams: &Seams,
     settings: Settings,
 ) -> Result<Outcome, String> {
@@ -213,7 +176,7 @@ pub async fn run(
     // killed is started again whatever the scenario's clock says).
     Supervisor::new(Arc::new(worker_host::SystemClock), settings)
         .run(
-            programs(&fs, places, nats_server, seams.nats.clone(), &seams.moments),
+            programs(&fs, places, &seams.moments),
             asked.as_ref(),
             &Lines,
         )
@@ -231,7 +194,7 @@ pub enum Stopped {
     NothingRunning,
 }
 
-/// Whether anything of the home runs: a supervisor (its record names a process that lives, or its lock is held), or a daemon or a bus
+/// Whether anything of the home runs: a supervisor (its record names a process that lives, or its lock is held), or a daemon
 /// that a supervisor that is gone left.
 pub fn something_runs(fs: &Arc<dyn Fs>, places: &Places) -> bool {
     let lives_in = |path: &std::path::Path| {
@@ -239,7 +202,6 @@ pub fn something_runs(fs: &Arc<dyn Fs>, places: &Places) -> bool {
     };
     lives_in(&places.supervisor_record())
         || lives_in(&places.kept("daemon").record)
-        || lives_in(&places.kept("bus").record)
         || lock_within(fs.as_ref(), &places.supervisor_lock(), Duration::ZERO).is_err()
 }
 
@@ -249,9 +211,9 @@ const STOP_WAITS: Duration = Duration::from_secs(60);
 /// How long a program that a stop finds with no supervisor over it is asked to end before it is made to.
 const LEFT_ASKED: Duration = Duration::from_secs(10);
 
-/// Stops the supervisor of the home at `data`, and with it the daemon and the bus: the mark first, the signal after, and a
+/// Stops the supervisor of the home at `data`, and with it the daemon: the mark first, the signal after, and a
 /// wait until its lock is free. The lock then held, no supervisor can start and what a supervisor that ended by a crash
-/// left running (the daemon, the bus: the reverse of the order they started in) is ended here, so that "ended" is said
+/// left running (the daemon) is ended here, so that "ended" is said
 /// of the home and not of a supervisor alone. With no supervisor and nothing left, nothing runs.
 pub async fn stop(fs: &Arc<dyn Fs>, places: &Places) -> Result<Stopped, String> {
     let asked =
@@ -278,11 +240,9 @@ pub async fn stop(fs: &Arc<dyn Fs>, places: &Places) -> Result<Stopped, String> 
             .map_err(|_| "a supervisor is starting; stop it once it has started".to_string())?,
     };
     let mut ended_any = asked.is_some();
-    for left in [places.kept("daemon"), places.kept("bus")] {
-        if let Some(mut running) = Kept::leftover(Arc::clone(fs), left).adopt() {
-            running.end(LEFT_ASKED).await;
-            ended_any = true;
-        }
+    if let Some(mut running) = Kept::leftover(Arc::clone(fs), places.kept("daemon")).adopt() {
+        running.end(LEFT_ASKED).await;
+        ended_any = true;
     }
     drop(held);
     Ok(match ended_any {

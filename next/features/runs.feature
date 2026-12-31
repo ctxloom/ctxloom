@@ -19,11 +19,11 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
   value from its examples. "Just before" a time is one second short of it. What
   ctxloom uses unless changed is stated once, under SET-TIMES.
 
-  A part that comes in several kinds is named as the part: "the bus", "a
-  child", "a container". The suite is run once with each agent program, each
-  bus and each container runtime that ctxloom has an adapter for. Three tags
-  select what belongs to such a run: every-agent, every-bus and
-  every-container-runtime. The rest is run once. Where kinds differ, the
+  A part that comes in several kinds is named as the part: "a child", "a
+  container". The suite is run once with each agent program and each
+  container runtime that ctxloom has an adapter for. Two tags select what
+  belongs to such a run: every-agent and every-container-runtime. The rest is
+  run once. Where kinds differ, the
   scenario names the ability, such as "whose agent waits out a usage limit by
   itself".
 
@@ -39,13 +39,12 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
     daemon learns of that time afterwards is RUN-PLACE-002's; a version that
     does not speak the protocol is RUN-PLACE-005's.
 
-    @every-bus
     Scenario Outline: A turn goes on without its daemon, and the next message reaches the same agent
       # new: each way of losing the daemon, for both kinds of worker, whose runners are started differently.
       Given <worker> whose agent is held in a turn on "check the tests"
       When <the daemon goes>
       And its agent is let go, writes "the tests pass" and ends its turn
-      And the bus and a daemon that speaks the same protocol can be reached again
+      And a daemon that speaks the same protocol can be reached again
       And I run 'ctxloom worker send <name> wake "now the docs"'
       Then the command succeeds
       And the agent of "<name>" received "check the tests" and "now the docs", each exactly once
@@ -56,7 +55,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
         | Alice's own worker "amber-quiet-heron" | amber-quiet-heron | the daemon is frozen, so that nothing can reach it                      |
         | Alice's own worker "amber-quiet-heron" | amber-quiet-heron | the daemon is replaced by a newer version that speaks the same protocol |
         | Alice's own worker "amber-quiet-heron" | amber-quiet-heron | the daemon is killed outright, and none can start                       |
-        | Alice's own worker "amber-quiet-heron" | amber-quiet-heron | the bus is killed outright, and cannot start                            |
 
       # pending: the agent's tool that opens a child is not built (F2): the child's agent never comes up on the new core.
       @pending
@@ -65,7 +63,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
         | a child "brisk-copper-moth"            | brisk-copper-moth | the daemon is frozen, so that nothing can reach it                      |
         | a child "brisk-copper-moth"            | brisk-copper-moth | the daemon is replaced by a newer version that speaks the same protocol |
         | a child "brisk-copper-moth"            | brisk-copper-moth | the daemon is killed outright, and none can start                       |
-        | a child "brisk-copper-moth"            | brisk-copper-moth | the bus is killed outright, and cannot start                            |
 
     # pending: the agent's tool that opens a child is not built (F2): the child's agent never comes up on the new core.
     @pending
@@ -133,7 +130,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
     The record is what Alice reads the next morning. When it arrives is not
     said here; following it live is RUN-WATCH-001's.
 
-    @every-bus
     # pending: the agent's tool that opens a child is not built (F2): the child's agent never comes up on the new core.
     @pending
     Scenario: Two turns that ended while no daemon served are read afterwards, also once the worker is closed
@@ -530,7 +526,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       And I run 'ctxloom worker send brisk-copper-moth wake "now the docs" --id m3'
       Then the agent of "brisk-copper-moth" received "check the tests" 2 times, and "now the docs" once after them
 
-    @every-bus
     Scenario Outline: A send that is repeated because a connection was lost arrives once
       # new: the two connections a send crosses, each cut after the send was taken and before that was said.
       Given a child "brisk-copper-moth" that is open and idle
@@ -1083,7 +1078,7 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
     The agent can do nothing useful with the call until it knows. Who may
     answer is told with the rules about asks; an ask that nobody answers is RUN-ASK-002's.
 
-    @every-agent @every-bus
+    @every-agent
     Scenario Outline: The turn waits, and the answer reaches the call that waits for it
       # new: yes and no, for each way in which an agent asks.
       Given a child "brisk-copper-moth" that has asked to run "Bash" with "rm -rf build/"
@@ -1238,7 +1233,7 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
     Alice wants to see where a child is going before it gets there. How fine
     the pieces are is the program's matter.
 
-    @every-agent @every-bus
+    @every-agent
     # pending: the agent's tool that opens a child is not built (F2): the child's agent never comes up on the new core.
     @pending
     Scenario: A child is followed piece by piece, across a restart of the daemon, from the beginning of its turn
@@ -1451,7 +1446,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
     The daemon may be replaced at any moment, and nobody would notice what it
     forgot. When a daemon starts again is not said here.
 
-    @every-bus
     Scenario Outline: What was due when the daemon was killed is done by the next one
       # new: one row for each kind of thing a daemon still has to do. Nothing but the next daemon can do it.
       Given <what is due>
@@ -1615,26 +1609,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       Given a ctxloom daemon that serves
       When the daemon is killed outright
       Then a new ctxloom daemon serves for this home, though no ctxloom command was run
-
-  @DAEMON-BUS
-  Rule: The bus is started again for as long as it takes, after waits that grow, and the lists say while it is away.
-
-    Without the bus no agent can be reached, so giving up would end the
-    night's work.
-
-    @pending
-    @every-bus
-    Scenario: A bus that cannot start for a long time comes back by itself
-      # new: from the design. A day is longer than a crashing child is given, so that giving up would show.
-      Given a ctxloom daemon that serves, and a child "brisk-copper-moth" that is idle
-      When the bus is killed outright, and cannot start
-      And 2 days pass on ctxloom's clock
-      Then the bus was tried again after waits, none shorter than the one before it
-      And the worker list and the deck say that the bus is away
-      When the bus can start again, and the next wait passes
-      And I run 'ctxloom worker send brisk-copper-moth wake "now the docs"'
-      Then the agent of "brisk-copper-moth" received "now the docs" exactly once
-      And the worker list and the deck no longer say that the bus is away
 
   @WORKER-ONE-OFF
   Rule: A one-off request has no worker; its session and its run are recorded.

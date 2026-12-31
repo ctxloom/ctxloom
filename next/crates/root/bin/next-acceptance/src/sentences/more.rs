@@ -377,7 +377,7 @@ fn holds(t: &mut Vec<Sentence>) {
     );
     sentence(
         t,
-        r"the bus and a daemon that speaks the same protocol can be reached again",
+        r"a daemon that speaks the same protocol can be reached again",
         |w, _| {
             let all: Vec<u32> = w.d.live().into_iter().map(|p| p.pid).collect();
             World::signal(&all, libc::SIGCONT);

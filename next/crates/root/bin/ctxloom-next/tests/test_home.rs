@@ -23,23 +23,6 @@ fn fs() -> Arc<dyn Fs> {
     Arc::new(file_system::Os::new(os::host(), Path::new("/")).unwrap())
 }
 
-/// A nats-server as far as the supervisor can tell, that ends at once when it is started.
-fn short_lived_nats(dir: &Path) -> PathBuf {
-    let body =
-        "if [ \"$1\" = \"--version\" ]; then echo 'nats-server: v2.14.10'; exit 0; fi\nexit 1\n";
-    fixture_program::install_program(fs().as_ref(), &dir.join("nats-server"), body).unwrap()
-}
-
-/// A nats-server as far as the supervisor can tell, that runs for an hour and writes its number where the test can end it,
-/// whatever became of the record.
-fn sleeping_nats(dir: &Path) -> PathBuf {
-    let body = format!(
-        "if [ \"$1\" = \"--version\" ]; then echo 'nats-server: v2.14.10'; exit 0; fi\necho $$ >> {}\nexec sleep 3600\n",
-        dir.join("nats.pids").display()
-    );
-    fixture_program::install_program(fs().as_ref(), &dir.join("nats-server"), &body).unwrap()
-}
-
 /// A home with a test home beside its data directory; whatever started in it is ended when this drops.
 struct World {
     dir: TestDir,
@@ -61,7 +44,7 @@ impl World {
     }
 
     /// A supervisor of this home, its output in `log`.
-    fn supervisor(&self, nats: &Path, log: &str) -> Child {
+    fn supervisor(&self, log: &str) -> Child {
         let out = fs()
             .open(&self.dir.path().join(log), Open::Append(os::Mode::FILE))
             .unwrap();
@@ -72,8 +55,6 @@ impl World {
             "--longest-wait-ms",
             "3600000",
         ])
-        .arg("--nats-server")
-        .arg(nats)
         .stdout(Stdio::null())
         .stderr(out)
         .spawn()
@@ -114,17 +95,7 @@ impl World {
 impl Drop for World {
     fn drop(&mut self) {
         let _ = self.command(&["daemon", "stop"]).output();
-        for line in fs()
-            .read_to_string(&self.dir.path().join("nats.pids"))
-            .unwrap_or_default()
-            .lines()
-        {
-            if let Ok(pid) = line.parse::<i32>() {
-                // SAFETY: kill takes two integers and touches no memory of ours; a number that is gone is ESRCH.
-                unsafe { libc::kill(pid, libc::SIGKILL) };
-            }
-        }
-        for name in ["daemon", "bus", "supervisor"] {
+        for name in ["daemon", "supervisor"] {
             let record = self.data().join("supervisor").join(format!("{name}.proc"));
             if let Some(pid) = fs()
                 .read_to_string(&record)
@@ -143,34 +114,40 @@ impl Drop for World {
 #[test]
 fn the_supervisor_waits_by_the_machines_time_and_not_the_clock_of_the_test_home() {
     let world = World::new("test-home-clock");
-    let nats = short_lived_nats(world.dir.path());
+    // The daemon is killed at the moment it is bound, each time it is started: a program that ends at once.
+    TestMoments::open(&world.test_home())
+        .unwrap()
+        .kill("daemon-starting")
+        .unwrap();
     let clock = SharedClock::open(&world.test_home()).unwrap();
     let log = world.dir.path().join("supervisor.out");
     let out = fs().open(&log, Open::Append(os::Mode::FILE)).unwrap();
     let mut supervisor = world
         .command(&["supervise", "--first-wait-ms", "100"])
-        .arg("--nats-server")
-        .arg(&nats)
         .stdout(Stdio::null())
         .stderr(out)
         .spawn()
         .unwrap();
-    // The bus ended at once and is started again after the machine's wait. The log is looked at until it says so: a wait for an effect.
+    // The daemon ended at once and is started again after the machine's wait. The log is looked at until it says so: a wait for an effect.
     let backstop = std::time::Instant::now() + std::time::Duration::from_secs(60);
     let said = loop {
         let said = fs().read_to_string(&log).unwrap_or_default();
-        if said.contains("bus: ended, started again at") || std::time::Instant::now() > backstop {
+        if said.contains("daemon: ended, started again at") || std::time::Instant::now() > backstop
+        {
             break said;
         }
         std::thread::sleep(std::time::Duration::from_millis(50));
     };
     // 2027-01-01T00:00:00Z is 1798761600: the time of the test home's clock is not the time that was waited for.
-    assert!(said.contains("bus: ended, started again at"), "{said}");
+    assert!(said.contains("daemon: ended, started again at"), "{said}");
     assert!(!said.contains("started again at 17987616"), "{said}");
-    assert_eq!(
-        clock.next_due(),
-        None,
-        "nothing waits on the test home's clock"
+    // The daemon's own wait for a runner (30 seconds) is on that clock; a wait of the supervisor (a tenth of a second) would be due at once.
+    assert!(
+        clock
+            .next_due()
+            .is_none_or(|due| due.since_epoch() >= Duration::from_secs(1_798_761_601)),
+        "the supervisor waits on the test home's clock: {:?}",
+        clock.next_due()
     );
     supervisor.kill().unwrap();
     supervisor.wait().unwrap();
@@ -181,13 +158,10 @@ fn the_supervisor_waits_by_the_machines_time_and_not_the_clock_of_the_test_home(
 #[test]
 fn a_daemon_held_at_a_moment_does_not_serve_until_it_is_let_go() {
     let world = World::new("test-home-moment");
-    let nats = short_lived_nats(world.dir.path());
     let moments = TestMoments::open(&world.test_home()).unwrap();
     moments.hold("daemon-starting").unwrap();
     let start = world
         .command(&["daemon", "start", "--wait-s", "120"])
-        .arg("--nats-server")
-        .arg(&nats)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -234,10 +208,9 @@ fn alive(pid: u32, started: &str) -> bool {
 #[test]
 fn a_stop_that_comes_as_soon_as_the_record_stands_is_a_stop() {
     let world = World::new("test-home-stop-early");
-    let nats = sleeping_nats(world.dir.path());
     let moments = TestMoments::open(&world.test_home()).unwrap();
     moments.hold("supervisor-recorded").unwrap();
-    let mut supervisor = world.supervisor(&nats, "a.log");
+    let mut supervisor = world.supervisor("a.log");
     moments.wait_held("supervisor-recorded", 1).unwrap();
     // What `daemon stop` does, in its order: the mark, then the signal to the supervisor its record names.
     let (pid, _) = world.record("supervisor").unwrap();
@@ -276,43 +249,45 @@ fn a_supervisor_killed_at_any_step_of_a_start_leaves_no_program_nobody_finds() {
         "kept-recorded",
     ] {
         let world = World::new("test-home-kept-killed");
-        let nats = sleeping_nats(world.dir.path());
         TestMoments::open(&world.test_home())
             .unwrap()
             .kill(step)
             .unwrap();
-        let mut first = world.supervisor(&nats, "a.log");
+        let mut first = world.supervisor("a.log");
         assert_eq!(
             first.wait().unwrap().signal(),
             Some(libc::SIGKILL),
             "{step}"
         );
-        let lock = world.data().join("supervisor").join("bus.lock");
+        let lock = world.data().join("supervisor").join("daemon.lock");
         let free = file_lock::lock_within(fs().as_ref(), &lock, Duration::from_secs(5));
         let held = free.is_err();
         drop(free);
         let record = world
-            .record("bus")
+            .record("daemon")
             .filter(|(pid, started)| alive(*pid, started));
         assert!(
             !held || record.is_some(),
-            "{step}: the bus holds its lock and its record names no living process"
+            "{step}: the daemon holds its lock and its record names no living process"
         );
-        let mut second = world.supervisor(&nats, "b.log");
-        until(&format!("{step}: the bus is kept again"), || {
+        let mut second = world.supervisor("b.log");
+        until(&format!("{step}: the daemon is kept again"), || {
             let said = world.log("b.log");
-            said.contains("bus: started") || said.contains("bus: found running, taken over")
+            said.contains("daemon: started") || said.contains("daemon: found running, taken over")
         });
-        let now = world.record("bus").unwrap();
+        let now = world.record("daemon").unwrap();
         assert!(alive(now.0, &now.1), "{step}");
         let said = world.log("b.log");
         // Let go before the kill: the program runs and its record stands, so it is taken over and not started again.
         assert_eq!(
-            said.contains("bus: found running, taken over"),
+            said.contains("daemon: found running, taken over"),
             step == "kept-released",
             "{step}: {said}"
         );
-        assert!(!said.contains("bus: cannot be started"), "{step}: {said}");
+        assert!(
+            !said.contains("daemon: cannot be started"),
+            "{step}: {said}"
+        );
         second.kill().unwrap();
         second.wait().unwrap();
     }
@@ -323,35 +298,22 @@ fn a_supervisor_killed_at_any_step_of_a_start_leaves_no_program_nobody_finds() {
 #[test]
 fn a_stop_after_a_killed_supervisor_ends_what_it_left() {
     let world = World::new("test-home-stop-left");
-    let nats = sleeping_nats(world.dir.path());
-    let mut supervisor = world.supervisor(&nats, "a.log");
-    until("both programs run", || {
-        world.record("bus").is_some() && world.record("daemon").is_some_and(|(p, s)| alive(p, &s))
+    let mut supervisor = world.supervisor("a.log");
+    until("the daemon runs", || {
+        world.record("daemon").is_some_and(|(p, s)| alive(p, &s))
     });
     // The daemon is asked how many agents run only once it serves: a daemon that runs is not yet one that serves.
     until("the daemon serves", || world.serves());
-    let bus = world.record("bus").unwrap();
     let daemon = world.record("daemon").unwrap();
     supervisor.kill().unwrap();
     supervisor.wait().unwrap();
-    assert!(
-        alive(bus.0, &bus.1) && alive(daemon.0, &daemon.1),
-        "both outlive the supervisor"
-    );
+    assert!(alive(daemon.0, &daemon.1), "it outlives the supervisor");
     let stopped = world.command(&["daemon", "stop"]).output().unwrap();
-    // The daemon that serves has a bus that never answers, so it cannot say how many agents run: the stop says that, and why, and ends
-    // the home all the same. ("No agents run" is said only by a daemon that was asked and knows; see `daemon_stop.rs`.)
+    // The daemon that serves is asked and knows that no agent runs.
     let said = String::from_utf8_lossy(&stopped.stdout).into_owned();
-    assert!(
-        said.contains("could not be asked how many agents run")
-            && said.contains("agents may run still"),
-        "{said}"
-    );
+    assert!(said.contains("no agents run"), "{said}");
     assert!(said.ends_with("the daemon has ended\n"), "{said}");
-    assert!(
-        !alive(bus.0, &bus.1) && !alive(daemon.0, &daemon.1),
-        "nothing of the home runs"
-    );
+    assert!(!alive(daemon.0, &daemon.1), "nothing of the home runs");
     let again = world.command(&["daemon", "stop"]).output().unwrap();
     assert_eq!(
         String::from_utf8_lossy(&again.stdout),
@@ -364,10 +326,9 @@ fn a_stop_after_a_killed_supervisor_ends_what_it_left() {
 #[test]
 fn a_stop_while_a_supervisor_is_starting_is_refused_and_leaves_it_be() {
     let world = World::new("test-home-stop-starting");
-    let nats = sleeping_nats(world.dir.path());
     let moments = TestMoments::open(&world.test_home()).unwrap();
     moments.hold("supervisor-locked").unwrap();
-    let mut supervisor = world.supervisor(&nats, "a.log");
+    let mut supervisor = world.supervisor("a.log");
     moments.wait_held("supervisor-locked", 1).unwrap();
     let stopped = world
         .command(&["daemon", "stop", "--ask-wait-s", "1"])
@@ -397,10 +358,10 @@ struct Held<'a> {
 }
 
 impl<'a> Held<'a> {
-    fn new(world: &'a World, nats: &Path) -> Held<'a> {
+    fn new(world: &'a World) -> Held<'a> {
         let moments = TestMoments::open(&world.test_home()).unwrap();
         moments.hold("daemon-starting").unwrap();
-        let supervisor = world.supervisor(nats, "held.log");
+        let supervisor = world.supervisor("held.log");
         moments.wait_held("daemon-starting", 1).unwrap();
         assert!(!world.serves(), "the daemon is held before it serves");
         Held {
@@ -428,8 +389,7 @@ impl Drop for Held<'_> {
 #[test]
 fn a_plain_stop_of_a_daemon_that_does_not_serve_says_it_could_not_ask_and_ends_it() {
     let world = World::new("test-home-stop-silent");
-    let nats = sleeping_nats(world.dir.path());
-    let held = Held::new(&world, &nats);
+    let held = Held::new(&world);
     let stopped = world
         .command(&["daemon", "stop", "--ask-wait-s", "1"])
         .output()
@@ -448,8 +408,7 @@ fn a_plain_stop_of_a_daemon_that_does_not_serve_says_it_could_not_ask_and_ends_i
 #[test]
 fn a_stop_with_agents_of_a_daemon_that_does_not_serve_is_refused_and_stops_nothing() {
     let world = World::new("test-home-stop-silent-agents");
-    let nats = sleeping_nats(world.dir.path());
-    let held = Held::new(&world, &nats);
+    let held = Held::new(&world);
     let stopped = world
         .command(&["daemon", "stop", "--with-agents", "--ask-wait-s", "1"])
         .output()
@@ -467,8 +426,7 @@ fn a_stop_with_agents_of_a_daemon_that_does_not_serve_is_refused_and_stops_nothi
 #[test]
 fn a_stop_waits_for_a_daemon_that_is_on_its_way_and_then_asks_it() {
     let world = World::new("test-home-stop-waits");
-    let nats = sleeping_nats(world.dir.path());
-    let held = Held::new(&world, &nats);
+    let held = Held::new(&world);
     let stopping = world
         .command(&["daemon", "stop"])
         .stdout(Stdio::piped())
@@ -478,11 +436,10 @@ fn a_stop_waits_for_a_daemon_that_is_on_its_way_and_then_asks_it() {
     std::thread::sleep(Duration::from_millis(300));
     held.release();
     let out = stopping.wait_with_output().unwrap();
-    // Asked, and the daemon's bus does not answer: it says that it could not ask (not "no agents run", which nobody knows).
+    // Asked once it serves, the daemon knows that no agent runs.
     let said = String::from_utf8_lossy(&out.stdout).into_owned();
     assert!(
-        said.contains("could not be asked how many agents run")
-            && said.ends_with("the daemon has ended\n"),
+        said.contains("no agents run") && said.ends_with("the daemon has ended\n"),
         "{said}"
     );
     drop(held);

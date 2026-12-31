@@ -32,7 +32,7 @@ use worker_ports::{Moment, Moments, NoMoments};
 
 use super::process::{hold, identity_of, read_record, write_record};
 
-/// The command to start, made ready each time (the bus's config is written then).
+/// The command to start, made ready each time (whatever it needs is written then).
 pub type Prepare = Box<dyn Fn() -> Result<std::process::Command, String> + Send + Sync>;
 
 /// The steps of a start, each a moment where a scenario may kill the supervisor: the lock taken, the process made (held

@@ -78,33 +78,6 @@ fn lists(t: &mut Vec<Sentence>) {
             })
         },
     );
-    sentence(
-        t,
-        r#"the worker list and the deck say that the bus is (?:away|no longer away)"#,
-        |_, _| {
-            Err(crate::reasons::undecided(
-                "how the worker list says that the bus is away: the proposal has the states of a worker, and none for the bus",
-            ))
-        },
-    );
-    sentence(
-        t,
-        r#"the worker list and the deck no longer say that the bus is away"#,
-        |_, _| {
-            Err(crate::reasons::undecided(
-                "how the worker list says that the bus is away: the proposal has the states of a worker, and none for the bus",
-            ))
-        },
-    );
-    sentence(
-        t,
-        r#"the bus (?:was tried again after waits, none shorter than the one before it|can start again, and the next wait passes)"#,
-        |_, _| {
-            Err(crate::reasons::undecided(
-                "how a test sees the bus tried again, and makes it unable to start and then able: the supervisor finds nats-server beside the program, which a test could remove and put back only from a copy of the program of its own",
-            ))
-        },
-    );
 }
 
 fn time(t: &mut Vec<Sentence>) {

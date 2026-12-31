@@ -37,24 +37,6 @@ struct Rig {
     dir: TestDir,
 }
 
-fn real_nats() -> PathBuf {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../../target/nats-server");
-    std::fs::read_dir(&root)
-        .ok()
-        .and_then(|entries| {
-            entries
-                .flatten()
-                .map(|e| e.path().join("nats-server"))
-                .find(|p| p.exists())
-        })
-        .unwrap_or_else(|| {
-            panic!(
-                "no nats-server under {}: run `just nats-server`",
-                root.display()
-            )
-        })
-}
-
 impl Drop for Rig {
     fn drop(&mut self) {
         let _ = self.command(&["daemon", "stop"], None).output();
@@ -164,9 +146,7 @@ fn rig(name: &str) -> Rig {
     write(&bundle.join("fragments/rules.md"), "RULES-OLD\n");
     let rig = Rig { dir };
     let started = Command::new(env!("CARGO_BIN_EXE_ctxloom-next"))
-        .args(["daemon", "start", "--nats-server"])
-        .arg(real_nats())
-        .arg("--data")
+        .args(["daemon", "start", "--data"])
         .arg(rig.dir.path().join("data"))
         .output()
         .expect("the daemon starts");

@@ -46,7 +46,7 @@ impl Group {
             Group::G2 => "G2 order, stop, daemon away",
             Group::G3 => "G3 crash",
             Group::G4 => "G4 asks and the person's list",
-            Group::G5 => "G5 limits, bus",
+            Group::G5 => "G5 limits",
             Group::Out => "out of the slice",
             Group::Upgrades => "upgrades, damaged records, a full disk",
             Group::Workers => "workers.feature",
@@ -128,7 +128,7 @@ pub fn group_of(rule: &str, scenario: &str) -> Group {
         "WORKER-LOST" | "WORKER-STOP" => Group::G3,
         "RUN-PLACE-005" | "WORKER-STORE" => Group::Upgrades,
         "RUN-ASK-001" | "RUN-ASK-002" | "RUN-ASK-006" | "RUN-FEED-003" => Group::G4,
-        "RUN-LIMIT-001" | "RUN-LIMIT-004" | "DAEMON-BUS" => Group::G5,
+        "RUN-LIMIT-001" | "RUN-LIMIT-004" => Group::G5,
         rule if rule.starts_with("LIB-") || rule == "SET-TRUST-001" => Group::Library,
         "ISO-WALL-003" | "ISO-IMAGE-001" => Group::Containers,
         "WORKER-TREE-001"

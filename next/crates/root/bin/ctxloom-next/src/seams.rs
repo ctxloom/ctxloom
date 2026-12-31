@@ -1,15 +1,13 @@
-//! What a test may replace in the program: its clock, its named moments and what its nats-server must be. The real program
-//! has the machine's clock, moments that do nothing and the pinned nats-server.
+//! What a test may replace in the program: its clock and its named moments. The real program has the machine's clock and moments
+//! that do nothing.
 //!
 //! Behind the program's `test-support` feature, and only when the environment names a test home, the clock is the one that
 //! every process of that home shares and the moments are those a scenario holds or kills at. A build without the feature
-//! does not hold the name of that variable at all. In a test home the nats-server is judged by its version alone, so that a
-//! stand-in that ends at once can be the bus.
+//! does not hold the name of that variable at all.
 
 use std::sync::Arc;
 
 use process_env::EnvSnapshot;
-use worker_bus::Expected;
 use worker_host::SystemClock;
 use worker_ports::{Clock, Moments, NoMoments};
 
@@ -84,10 +82,6 @@ pub struct Seams {
     pub zone: Arc<dyn worker_cli::Zone>,
     pub clock: Arc<dyn Clock>,
     pub moments: Arc<dyn Moments>,
-    /// What the nats-server must be: the pin of the install.
-    pub nats: Expected,
-    /// The nats-server a test home runs as the bus, in place of the one beside the program: `None` in the real program.
-    pub nats_server: Option<std::path::PathBuf>,
     /// The names a test home gives its workers, in place of the daemon's own: `None` in the real program.
     #[cfg(feature = "test-support")]
     pub test_names: Option<worker_test_support::TestNames>,
@@ -105,8 +99,6 @@ impl Seams {
             zone: Arc::new(SystemZone(jiff::tz::TimeZone::system())),
             clock: Arc::new(SystemClock),
             moments: Arc::new(NoMoments),
-            nats: Expected::pinned(),
-            nats_server: None,
             #[cfg(feature = "test-support")]
             test_names: None,
             agent_env: std::collections::BTreeMap::new(),
@@ -173,14 +165,6 @@ impl Seams {
             zone: Seams::real().zone,
             clock: Arc::new(worker_test_support::SharedClock::open(home).map_err(failed)?),
             moments: Arc::new(worker_test_support::TestMoments::open(home).map_err(failed)?),
-            // A test home runs a stand-in nats-server: the version the pin names is judged, its file's checksum is not.
-            nats: Expected {
-                sha256: None,
-                ..Expected::pinned()
-            },
-            nats_server: env
-                .non_empty(worker_test_support::NATS_SERVER_VARIABLE)
-                .map(std::path::PathBuf::from),
             test_names: Some(worker_test_support::TestNames::open(home)),
             agent_env: std::collections::BTreeMap::from([(
                 worker_test_support::TEST_HOME_VARIABLE.to_owned(),

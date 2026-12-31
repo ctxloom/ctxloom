@@ -1,6 +1,7 @@
 //! What waiting for the daemon does when the daemon does not come, with scripted programs as the supervisor (the real one
 //! is the integration tests'). None of them waits out its limit but the one that is about the limit.
 
+use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 

@@ -23,7 +23,7 @@ pub enum NextError {
     /// The supervisor ended in failure.
     SupervisorFailed { why: String },
     /// A plain stop whose question "how many agents run" fails (the daemon did not serve in time, or it answered with a failure, as
-    /// when its bus has not answered): it ends the daemon all the same, and says first that it could not ask, why, and that agents may run.
+    /// when the daemon could not tell): it ends the daemon all the same, and says first that it could not ask, why, and that agents may run.
     DaemonNotAsked { why: String },
     /// As above, for a stop that is to end the agents too: refused, and nothing is stopped.
     AgentsNotStopped { seconds: u64 },

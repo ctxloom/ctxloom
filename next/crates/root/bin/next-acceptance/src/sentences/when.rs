@@ -328,19 +328,6 @@ fn deaths(t: &mut Vec<Sentence>) {
             Ok(())
         },
     );
-    sentence(t, "the bus is killed outright, and cannot start", |w, _| {
-        let bus: Vec<u32> =
-            w.d.live()
-                .into_iter()
-                .filter(|p| p.argv.first().is_some_and(|a| a.ends_with("nats-server")))
-                .map(|p| p.pid)
-                .collect();
-        if bus.is_empty() {
-            return Err(no_daemon("no `nats-server` runs in the test home"));
-        }
-        World::signal(&bus, libc::SIGKILL);
-        Ok(())
-    });
     sentence(t, "the daemon is replaced by (.*)", |w, _| {
         w.undecided("how a newer version of the daemon (or one that speaks another protocol) is put in place of the running one")
     });

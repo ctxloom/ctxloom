@@ -15,25 +15,6 @@ struct Rig {
     dir: TestDir,
 }
 
-/// The nats-server the daemon runs on: the pinned one, fetched by `just nats-server`.
-fn real_nats() -> PathBuf {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../../target/nats-server");
-    std::fs::read_dir(&root)
-        .ok()
-        .and_then(|entries| {
-            entries
-                .flatten()
-                .map(|e| e.path().join("nats-server"))
-                .find(|p| p.exists())
-        })
-        .unwrap_or_else(|| {
-            panic!(
-                "no nats-server under {}: run `just nats-server`",
-                root.display()
-            )
-        })
-}
-
 impl Drop for Rig {
     fn drop(&mut self) {
         let _ = self.run(&["daemon", "stop"]);
@@ -66,9 +47,7 @@ fn rig(name: &str) -> Rig {
     let rig = Rig { dir };
     // The daemon records what is changed: it is started as a person's first command would start it, on the test's own data directory.
     let started = Command::new(env!("CARGO_BIN_EXE_ctxloom-next"))
-        .args(["daemon", "start", "--nats-server"])
-        .arg(real_nats())
-        .arg("--data")
+        .args(["daemon", "start", "--data"])
         .arg(rig.dir.path().join("data"))
         .output()
         .expect("the daemon starts");
@@ -238,7 +217,7 @@ fn test_a_refusal_is_a_sentence_that_ends_in_a_code_and_changes_nothing() {
 /// What the daemon holds of the library's changes: each event of its record, as the bytes of its page, in order.
 fn record_of(rig: &Rig) -> Vec<String> {
     use angzarr_store_sqlite::sqlx::{self, sqlite::SqliteConnectOptions, Row, SqlitePool};
-    let file = rig.dir.path().join("data/daemon/store.db");
+    let file = rig.dir.path().join("data/daemon/sessions.db");
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()

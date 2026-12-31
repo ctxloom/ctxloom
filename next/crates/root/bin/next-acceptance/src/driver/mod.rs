@@ -206,19 +206,6 @@ fn stand_in_of(found: Option<PathBuf>) -> PathBuf {
     }
 }
 
-/// The nats-server that `just nats-server` fetched, the newest of those under the repository's `target/nats-server`.
-fn nats_server() -> Option<PathBuf> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../../target/nats-server");
-    let mut found: Vec<PathBuf> = std::fs::read_dir(root)
-        .ok()?
-        .flatten()
-        .map(|e| e.path().join("nats-server"))
-        .filter(|p| p.is_file())
-        .collect();
-    found.sort();
-    found.pop()
-}
-
 impl Driver {
     pub fn new() -> Driver {
         sweep_dead_homes();
@@ -589,12 +576,6 @@ impl Driver {
             if let Ok(login) = login {
                 env.push(("CLAUDE_CODE_OAUTH_TOKEN".into(), login));
             }
-        }
-        if let Some(nats) = nats_server() {
-            env.push((
-                worker_test_support::NATS_SERVER_VARIABLE.into(),
-                nats.display().to_string(),
-            ));
         }
         env
     }

@@ -69,12 +69,9 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Keeps the bus and the daemon of a home running, until a stop.
+    /// Keeps the daemon of a home running, until a stop.
     #[command(hide = true)]
     Supervise {
-        /// The nats-server program; beside this program unless given.
-        #[arg(long)]
-        nats_server: Option<PathBuf>,
         /// [inferred] The first wait before a program that ended is started again, in milliseconds (5000 unless given).
         #[arg(long)]
         first_wait_ms: Option<u64>,
@@ -234,13 +231,10 @@ enum DaemonCommand {
         /// How long to wait for the daemon, in seconds (30 unless given).
         #[arg(long)]
         wait_s: Option<u64>,
-        /// The nats-server program the supervisor runs; beside this program unless given.
-        #[arg(long)]
-        nats_server: Option<PathBuf>,
     },
-    /// Says what runs, since when and whether the bus is there. Starts nothing.
+    /// Says what runs and since when. Starts nothing.
     Status,
-    /// Ends the supervisor, the daemon and the bus; agents go on. Says how many agents run still.
+    /// Ends the supervisor and the daemon; agents go on. Says how many agents run still.
     Stop {
         /// Ends the agents too, before the daemon.
         #[arg(long)]
@@ -283,34 +277,19 @@ fn real_fs(env: &EnvSnapshot) -> Result<Arc<dyn Fs>, Failure> {
     Ok(Arc::new(fs))
 }
 
-/// `nats-server` beside this program, as it is installed.
-fn nats_beside_this_program() -> Result<PathBuf, Failure> {
-    let me = std::env::current_exe().map_err(|e| {
-        boxed(NextError::ThisProgram {
-            ext_err_txt: e.to_string(),
-        })
-    })?;
-    Ok(me.with_file_name(format!("nats-server{}", std::env::consts::EXE_SUFFIX)))
-}
-
 /// A string that failed in one of this program's parts, as the error that names it.
 fn because<T>(result: Result<T, String>, make: fn(String) -> NextError) -> Result<T, Failure> {
     result.map_err(|why| boxed(make(why)))
 }
 
-/// Keeps the bus and the daemon of `places` running, until a stop.
+/// Keeps the daemon of `places` running, until a stop.
 async fn keep(
     fs: Arc<dyn Fs>,
     places: &Places,
-    nats_server: Option<PathBuf>,
     seams: &Seams,
     settings: supervisor::Settings,
 ) -> Result<(), Failure> {
-    let nats = match nats_server {
-        Some(path) => path,
-        None => nats_beside_this_program()?,
-    };
-    let kept = supervise::run(fs, places, &nats, seams, settings).await;
+    let kept = supervise::run(fs, places, seams, settings).await;
     match because(kept, |why| NextError::SupervisorFailed { why })? {
         supervise::Outcome::Kept => {}
         supervise::Outcome::AnotherKeeps => {
@@ -336,7 +315,6 @@ async fn person(
 async fn set_aside_record(
     fs: &Arc<dyn Fs>,
     places: &Places,
-    seams: &Seams,
     name: &str,
     json: bool,
 ) -> Result<ExitCode, Failure> {
@@ -349,7 +327,7 @@ async fn set_aside_record(
     };
     // The worker is held back by the damage until the daemon has it on record that the record is aside: it is asked, and answers when
     // that is so (the record is already moved, which it finds where it lies).
-    let lifted = person::lift_damage(fs, places, seams, &worker).await?;
+    let lifted = person::lift_damage(fs, places, &worker).await?;
     if moved.is_empty() && lifted == person::Lifted::NotHeld {
         return Err(boxed(NextError::NothingDamaged {
             worker: worker.to_string(),
@@ -386,10 +364,9 @@ async fn daemon_start(
     fs: &Arc<dyn Fs>,
     places: &Places,
     wait_s: Option<u64>,
-    nats_server: Option<&std::path::Path>,
 ) -> Result<ExitCode, Failure> {
     let wait = wait_s.map_or(start::LIMIT, std::time::Duration::from_secs);
-    let supervisor = start::own_supervisor(places, nats_server)?;
+    let supervisor = start::own_supervisor(places)?;
     let daemon = start::ensure(fs.as_ref(), places, supervisor, wait).await?;
     println!("the daemon serves at {}", daemon.endpoint);
     Ok(ExitCode::SUCCESS)
@@ -559,7 +536,7 @@ fn said_yes(question: &str) -> bool {
 async fn own(
     command: Command,
     json: bool,
-    (fs, places, seams): (&Arc<dyn Fs>, &Places, &Seams),
+    (fs, places): (&Arc<dyn Fs>, &Places),
     env: &EnvSnapshot,
 ) -> Result<ExitCode, Failure> {
     let folder = env.cwd().map_err(|e| {
@@ -595,7 +572,7 @@ async fn own(
         _ => unreachable!("only the commands that change the library are handed here"),
     };
     // The daemon records what is changed; one that cannot be had is no reason to leave the files as they were.
-    let told = match person::desk(fs, places, seams, true).await {
+    let told = match person::desk(fs, places, true).await {
         Ok(desk) => change::ByDoor::Serving {
             desk: Arc::new(desk.expect("a desk of a daemon that was started")),
             runtime: tokio::runtime::Handle::current(),
@@ -697,13 +674,12 @@ async fn dispatch(cli: Cli, env: &EnvSnapshot, fs: Arc<dyn Fs>) -> Result<ExitCo
     let seams = Seams::of(env)?;
     match cli.command {
         Command::Supervise {
-            nats_server,
             first_wait_ms,
             longest_wait_ms,
             well_ms,
         } => {
             let settings = supervise::settings(first_wait_ms, longest_wait_ms, well_ms);
-            keep(fs, &places, nats_server, &seams, settings).await?;
+            keep(fs, &places, &seams, settings).await?;
             Ok(ExitCode::SUCCESS)
         }
         Command::Daemon {
@@ -712,16 +688,12 @@ async fn dispatch(cli: Cli, env: &EnvSnapshot, fs: Arc<dyn Fs>) -> Result<ExitCo
             .await
             .map(|()| ExitCode::SUCCESS),
         Command::Daemon {
-            command:
-                DaemonCommand::Start {
-                    wait_s,
-                    nats_server,
-                },
-        } => daemon_start(&fs, &places, wait_s, nats_server.as_deref()).await,
+            command: DaemonCommand::Start { wait_s },
+        } => daemon_start(&fs, &places, wait_s).await,
         Command::Daemon {
             command: DaemonCommand::Status,
         } => {
-            for line in status::lines(&fs, &places).await? {
+            for line in status::lines(&fs, &places).await {
                 println!("{line}");
             }
             Ok(ExitCode::SUCCESS)
@@ -738,7 +710,7 @@ async fn dispatch(cli: Cli, env: &EnvSnapshot, fs: Arc<dyn Fs>) -> Result<ExitCo
         }
         Command::Worker {
             command: WorkerCommand::SetAsideRecord { name },
-        } => set_aside_record(&fs, &places, &seams, &name, json).await,
+        } => set_aside_record(&fs, &places, &name, json).await,
         Command::Worker {
             command: WorkerCommand::Door(command),
         } => {
@@ -778,7 +750,7 @@ async fn dispatch(cli: Cli, env: &EnvSnapshot, fs: Arc<dyn Fs>) -> Result<ExitCo
             )
             .await
         }
-        command if is_own(&command) => own(command, json, (&fs, &places, &seams), env).await,
+        command if is_own(&command) => own(command, json, (&fs, &places), env).await,
         Command::Role { .. }
         | Command::Profile { .. }
         | Command::Program { .. }

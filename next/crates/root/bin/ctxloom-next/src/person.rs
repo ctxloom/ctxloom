@@ -211,12 +211,11 @@ pub(crate) enum Lifted {
 pub(crate) async fn lift_damage(
     fs: &Arc<dyn Fs>,
     places: &Places,
-    seams: &Seams,
     worker: &worker_ports::WorkerName,
 ) -> Result<Lifted, Failure> {
     use door_proto::workerdoor::v1::worker_answer::Answer;
     use worker_cli::SessionDesk as _;
-    let desk = desk(fs, places, seams, true).await?.ok_or_else(|| {
+    let desk = desk(fs, places, true).await?.ok_or_else(|| {
         boxed(NextError::SetAsideFailed {
             worker: worker.to_string(),
             why: "no daemon serves".to_owned(),
@@ -251,11 +250,10 @@ pub(crate) async fn lift_damage(
 pub(crate) async fn desk(
     fs: &Arc<dyn Fs>,
     places: &Places,
-    seams: &Seams,
     start_it: bool,
 ) -> Result<Option<GrpcDesk>, Failure> {
     if start_it {
-        let supervisor = start::own_supervisor(places, seams.nats_server.as_deref())?;
+        let supervisor = start::own_supervisor(places)?;
         start::ensure(fs.as_ref(), places, supervisor, start::LIMIT).await?;
     } else if serving(fs.as_ref(), places).await.is_none() {
         return Ok(None);
@@ -305,7 +303,7 @@ pub async fn execute(
         };
         return Ok(show(&Outcome::refused(&error)));
     }
-    let desk = desk(fs, places, seams, true)
+    let desk = desk(fs, places, true)
         .await?
         .expect("a desk of a daemon that was started");
     let directory = env.cwd().map_err(|e| {
@@ -351,7 +349,7 @@ pub async fn execute(
                 None
             } else {
                 Some(
-                    self::desk(fs, places, seams, true)
+                    self::desk(fs, places, true)
                         .await?
                         .expect("a desk of a daemon that was started"),
                 )
@@ -398,7 +396,7 @@ pub async fn stop_agents(
     env: &EnvSnapshot,
     with_agents: bool,
 ) -> Result<Option<Outcome>, Failure> {
-    let Some(desk) = desk(fs, places, seams, false).await? else {
+    let Some(desk) = desk(fs, places, false).await? else {
         return Ok(None);
     };
     let directory = env.cwd().unwrap_or_default();

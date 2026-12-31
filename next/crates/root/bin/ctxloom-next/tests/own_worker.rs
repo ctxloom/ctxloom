@@ -175,6 +175,83 @@ fn a_clear_from_another_window_waits_for_the_turn_then_ends_the_program_and_the_
     );
 }
 
+/// A message waits behind a turn when the clear is asked, and the person is answered: the message is in the new conversation, once, and
+/// the old one does not take it when its turn ends.
+#[test]
+fn a_message_that_waits_behind_a_turn_when_a_clear_is_asked_is_given_once_and_only_to_the_new_conversation(
+) {
+    let mut world = world();
+    let (_terminal, _agent) = running(&mut world);
+    world
+        .cmd(&format!(
+            "ctxloom worker send {WORKER} wake \"check the tests\""
+        ))
+        .expect("sent");
+    world.wait_event(PLACE, "turn-begun", 1).expect("in a turn");
+    let first = agent_pid(&world, PLACE);
+    world
+        .cmd(&format!(
+            "ctxloom worker send {WORKER} wake \"words that wait behind the turn\""
+        ))
+        .expect("sent");
+    world
+        .cmd(&format!("ctxloom worker clear {WORKER}"))
+        .expect("asked");
+    let agent = world.agent(PLACE);
+    agent.write("done").expect("written");
+    agent.end_turn().expect("ended");
+    assert!(
+        world
+            .d
+            .wait_gone(first, next_acceptance::agent_handle::deadline()),
+        "the program is not ended after its turn"
+    );
+    world.wait_last_started_ended(next_acceptance::agent_handle::deadline());
+    let second = world
+        .d
+        .terminal(&["worker".into(), "resume".into(), WORKER.into()])
+        .expect("a terminal");
+    world
+        .wait_event(PLACE, "ready", 2)
+        .unwrap_or_else(|e| panic!("{e:?}; the resume showed: {}", second.screen()));
+    world
+        .wait_event(PLACE, "turn-begun", 2)
+        .unwrap_or_else(|e| {
+            panic!(
+                "{e:?}; the message is not given to the new conversation: {}",
+                second.screen()
+            )
+        });
+    let wait_given = |world: &World| {
+        world
+            .agent(PLACE)
+            .events_of("received")
+            .iter()
+            .filter_map(|e| e["text"].as_str().map(str::to_owned))
+            .filter(|t| t.contains("words that wait behind the turn"))
+            .count()
+    };
+    assert!(
+        world
+            .agent(PLACE)
+            .events_of("received")
+            .iter()
+            .filter(|e| e["text"]
+                .as_str()
+                .is_some_and(|t| t.contains("words that wait behind the turn")))
+            .all(|e| e["pid"].as_u64() != Some(u64::from(first))),
+        "the old conversation took the message"
+    );
+    assert_eq!(wait_given(&world), 1, "once, to one conversation only");
+    let starts = world.agent(PLACE).events_of("start");
+    assert_eq!(
+        resumes(&starts[1]),
+        None,
+        "the new conversation is a new one: {:?}",
+        args_of(&starts[1])
+    );
+}
+
 #[test]
 fn a_run_whose_start_is_refused_leaves_the_worker_in_the_list_resting_and_says_why() {
     let mut world = World::new();

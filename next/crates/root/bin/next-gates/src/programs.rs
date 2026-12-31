@@ -9,7 +9,7 @@
 use std::collections::BTreeMap;
 
 use crate::handlers::Source;
-use crate::scan::blank_comments;
+use crate::scan::{balanced, blank, blank_comments};
 
 /// The words that are a program's own, in any case.
 pub const WORDS: [&str; 3] = ["claude", "opencode", "anthropic"];
@@ -30,13 +30,34 @@ fn outside(path: &str) -> bool {
         || path.split('/').any(|part| part == "tests")
 }
 
-/// The code of a Rust file that the check reads: comments blanked, and nothing from `#[cfg(test)]` on.
+/// The code of a Rust file that the check reads: comments blanked, and no item that is `#[cfg(test)]` (a module of tests, or a function
+/// that only a test has).
 fn code_of(text: &str) -> String {
     let code = blank_comments(text);
-    match code.find("#[cfg(test)]") {
-        Some(at) => code[..at].to_owned(),
-        None => code,
+    // Where a brace closes is found in the text with its strings blanked as well: a brace in a string closes nothing.
+    let shape = blank(text);
+    let mut kept = String::new();
+    let mut from = 0;
+    while let Some(found) = code[from..].find("#[cfg(test)]") {
+        let start = from + found;
+        kept.push_str(&code[from..start]);
+        let after = start + "#[cfg(test)]".len();
+        let end = match shape[after..].find(['{', ';']) {
+            Some(open) if shape.as_bytes()[after + open] == b'{' => balanced(&shape, after + open)
+                .map_or(code.len(), |block| after + open + block.len()),
+            Some(semicolon) => after + semicolon + 1,
+            None => code.len(),
+        };
+        // The lines stay, so that a line of what is read keeps its number.
+        kept.extend(
+            code[start..end]
+                .chars()
+                .map(|c| if c == '\n' { '\n' } else { ' ' }),
+        );
+        from = end;
     }
+    kept.push_str(&code[from..]);
+    kept
 }
 
 /// A manifest without its `[dev-dependencies]` and the comments.

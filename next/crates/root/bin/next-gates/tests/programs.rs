@@ -102,3 +102,12 @@ fn the_tree_holds_to_its_exceptions() {
 fn write_the_exceptions() {
     support::write("programs", &real());
 }
+
+#[test]
+fn a_test_function_in_the_middle_of_a_file_does_not_hide_the_code_after_it() {
+    let found = run(&[(
+        CORE,
+        "fn a() {}\n#[cfg(test)]\nfn only_a_test() -> &'static str {\n    \"claude\"\n}\nfn b() -> &'static str { \"opencode\" }\n",
+    )]);
+    assert_eq!(found.keys().collect::<Vec<_>>(), [&format!("{CORE}:6")]);
+}

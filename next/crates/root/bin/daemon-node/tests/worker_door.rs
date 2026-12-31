@@ -1607,3 +1607,84 @@ async fn the_list_says_damaged_for_a_damaged_worker_after_it_is_stopped() {
     assert_eq!(state, Some("damaged"));
     core.shutdown(Duration::ZERO).await;
 }
+
+/// Spoils one page of a stream in the daemon's own store: its event is of a kind that nothing reads, as a page of a later or a damaged
+/// build is. The page is otherwise whole.
+async fn spoil_page(dir: &TestDir, domain: &str, root: [u8; 16], sequence: i64) {
+    use angzarr_store_sqlite::sqlx::{self, sqlite::SqliteConnectOptions, Row as _, SqlitePool};
+    let pool = SqlitePool::connect_with(
+        SqliteConnectOptions::new().filename(dir.path().join("sessions.db")),
+    )
+    .await
+    .expect("the store");
+    let row = sqlx::query("SELECT page FROM events WHERE domain = ? AND root = ? AND sequence = ?")
+        .bind(domain)
+        .bind(root.to_vec())
+        .bind(sequence)
+        .fetch_one(&pool)
+        .await
+        .expect("the page");
+    let mut page: Vec<u8> = row.get("page");
+    // The kind of the event is the last words of its type url: one letter of it is changed, and no kind is named so.
+    let at = page
+        .windows(5)
+        .rposition(|w| w == b"Asked" || w == b"anted" || w == b"pened" || w == b"Opened")
+        .expect("a kind that ends as expected");
+    page[at + 2] = b'#';
+    sqlx::query("UPDATE events SET page = ? WHERE domain = ? AND root = ? AND sequence = ?")
+        .bind(page)
+        .bind(domain)
+        .bind(root.to_vec())
+        .bind(sequence)
+        .execute(&pool)
+        .await
+        .expect("spoiled");
+    pool.close().await;
+}
+
+/// A page of the daemon's own store that cannot be read is an error with a code, at every door that reads it: never "no such worker", an
+/// empty list or a call that goes on as if the stream were whole.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_page_of_the_workers_stream_that_cannot_be_read_is_an_error_with_a_code_at_the_door() {
+    let dir = TestDir::new("worker-door-spoiled-worker");
+    let core = core(&dir, true).await;
+    let keeper = core.worker_keeper();
+    let worker = opened(&keeper, &core.views(), &dir).await;
+    spoil_page(&dir, "worker", worker_rules::worker_root(&worker), 0).await;
+    let failure = keeper
+        .call(CallId::from("resume"), resume(&worker))
+        .await
+        .expect_err("a stream that cannot be read");
+    assert_eq!(refused_code(&failure), "store-unreadable", "{failure:?}");
+    core.shutdown(Duration::ZERO).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_page_of_the_sessions_stream_that_cannot_be_read_is_an_error_with_a_code_at_the_door() {
+    let dir = TestDir::new("worker-door-spoiled-session");
+    let core = core(&dir, true).await;
+    let keeper = core.worker_keeper();
+    let worker = opened(&keeper, &core.views(), &dir).await;
+    keeper
+        .call(CallId::from("resume"), resume(&worker))
+        .await
+        .expect("started");
+    spoil_page(
+        &dir,
+        "session",
+        worker_rules::session_root(&format!("{worker}.1")),
+        0,
+    )
+    .await;
+    let failure = keeper
+        .call(
+            CallId::from("stop"),
+            WorkerCall::Stop {
+                worker: worker.clone(),
+            },
+        )
+        .await
+        .expect_err("a stream that cannot be read");
+    assert_eq!(refused_code(&failure), "store-unreadable", "{failure:?}");
+    core.shutdown(Duration::ZERO).await;
+}

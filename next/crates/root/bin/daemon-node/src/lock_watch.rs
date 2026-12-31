@@ -140,13 +140,25 @@ pub(crate) async fn begin(
 ) -> tokio::task::JoinHandle<()> {
     // The runs that the daemon finds as it begins, taken once, before any waiting: only these are starts that nobody may have been kept
     // for, and a run that is settling is looked at (once) only if it was found so. A run that comes later was never found.
-    let found: Vec<(String, String)> = views
-        .looks()
-        .await
-        .unwrap_or_default()
-        .into_iter()
-        .map(|(run, _, phase)| (run, phase))
-        .collect();
+    // A list that cannot be read is not an empty one: the runs behind it would not be looked after. It is read again until it can be.
+    let found: Vec<(String, String)> = loop {
+        match views.looks().await {
+            Ok(looks) => {
+                break looks
+                    .into_iter()
+                    .map(|(run, _, phase)| (run, phase))
+                    .collect()
+            }
+            Err(e) => {
+                eprintln!("lock watch: the runs that live could not be read: {e}");
+                tokio::select! {
+                    biased;
+                    () = stopped.fired() => return tokio::spawn(async {}),
+                    () = tokio::time::sleep(std::time::Duration::from_secs(1)) => {}
+                }
+            }
+        }
+    };
     tokio::spawn(watch(
         Arc::clone(app),
         views.clone(),
@@ -282,22 +294,38 @@ async fn lost(
     record_gone(&app, &session, &run, &format!("{run}/gone/{seen}")).await;
 }
 
-/// How many losses of the runner of `run` the session has on record.
+/// How many losses of the runner of `run` the session has on record. A page that cannot be read may be one, and is counted as one: a
+/// loss that is told under the name of an earlier one would count as that, and a runner that is lost is then not told. A stream that
+/// cannot be read at all is read again until it can be.
 async fn losses(app: &Arc<Shop>, session: &str, run: &str) -> usize {
     let cover = angzarr_embedded::v1::Cover {
         aggregate: "session".to_owned(),
         root: Some(Uuid::from_bytes(worker_rules::session_root(session))),
         edition: None,
     };
-    let pages = app.events(&cover).await.unwrap_or_default();
-    pages
-        .iter()
-        .filter_map(|page| {
-            angzarr_embedded::angzarr_router::page_event(page)
-                .and_then(|any| session::domain::SessionEvent::from_any(any).ok())
-        })
-        .filter(|e| matches!(e, session::domain::SessionEvent::RunnerLost(l) if l.run == run))
-        .count()
+    loop {
+        match app.events(&cover).await {
+            Ok(pages) => {
+                return pages
+                    .iter()
+                    .filter(|page| {
+                        match angzarr_embedded::angzarr_router::page_event(page)
+                            .and_then(|any| session::domain::SessionEvent::from_any(any).ok())
+                        {
+                            Some(e) => {
+                                matches!(e, session::domain::SessionEvent::RunnerLost(l) if l.run == run)
+                            }
+                            None => true,
+                        }
+                    })
+                    .count();
+            }
+            Err(e) => {
+                eprintln!("lock watch: the record of {session} could not be read: {e}");
+                tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+            }
+        }
+    }
 }
 
 /// Records that the runner of `run` is gone, under `id` (a repeat counts once), until it is on record. The watch follows a lock and no

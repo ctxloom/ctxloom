@@ -172,6 +172,16 @@ fn refused_stop(r: &StopWorkerRefuses, worker: &str) -> WorkerFailure {
     }
 }
 
+/// A page of the daemon's own store that cannot be read: the door says so, and what it was asked is not done on a part of the stream.
+fn store_unreadable(stream: &str) -> WorkerFailure {
+    refusal(
+        "store-unreadable",
+        "a page of the daemon's own record cannot be read: see the daemon's log, and do not go on with this worker",
+        stream,
+        vec![],
+    )
+}
+
 fn store_is_damaged(worker: &str) -> WorkerFailure {
     refusal(
         "store-is-damaged",
@@ -632,7 +642,7 @@ impl Keeper {
     }
 
     /// Whether a worker of this name has events.
-    async fn has_stream(&self, name: &str) -> bool {
+    async fn has_stream(&self, name: &str) -> Result<bool, WorkerFailure> {
         let cover = angzarr_embedded::v1::Cover {
             aggregate: "worker".to_owned(),
             root: Some(Uuid::from_bytes(worker_rules::worker_root(name))),
@@ -642,7 +652,7 @@ impl Keeper {
             .events(&cover)
             .await
             .map(|pages| !pages.is_empty())
-            .unwrap_or(false)
+            .map_err(unavailable)
     }
 
     async fn open(
@@ -687,7 +697,7 @@ impl Keeper {
             tried.push(name.clone());
             // A name that has a stream may be this call's own, opened before: the command is sent, and the worker answers (a repeat is
             // the same answer). The role is judged only for a name that is new, once.
-            if !judged && !self.has_stream(&name).await {
+            if !judged && !self.has_stream(&name).await? {
                 self.role_exists(role, directory, &name).await?;
                 judged = true;
             }
@@ -790,20 +800,21 @@ impl Keeper {
             edition: None,
         };
         let pages = self.app.events(&cover).await.map_err(unavailable)?;
-        Ok(pages
-            .iter()
-            .filter_map(|page| {
-                let at = page
-                    .meta
-                    .as_ref()
-                    .and_then(|m| m.recorded_at.as_ref())
-                    .map_or(0, |t| t.seconds);
-                let belongs = page.meta.as_ref().and_then(|m| m.correlation_id.clone());
-                angzarr_embedded::angzarr_router::page_event(page)
-                    .and_then(&decode)
-                    .map(|e| (e, at, belongs))
-            })
-            .collect())
+        // A page that cannot be read is no page that is not there: a stream with a gap is not folded, and is told as what it is.
+        let mut read = Vec::with_capacity(pages.len());
+        for page in &pages {
+            let at = page
+                .meta
+                .as_ref()
+                .and_then(|m| m.recorded_at.as_ref())
+                .map_or(0, |t| t.seconds);
+            let belongs = page.meta.as_ref().and_then(|m| m.correlation_id.clone());
+            let event = angzarr_embedded::angzarr_router::page_event(page)
+                .and_then(&decode)
+                .ok_or_else(|| store_unreadable(aggregate))?;
+            read.push((event, at, belongs));
+        }
+        Ok(read)
     }
 
     /// What the session `session` has recorded, in order, with when.
@@ -1392,13 +1403,17 @@ impl Keeper {
         let mut changed = self.views.watch();
         let until = tokio::time::Instant::now() + Duration::from_secs(5);
         while tokio::time::Instant::now() < until {
-            let n = self.present_session(worker).await.unwrap_or(0);
+            // A stream that cannot be read is not waited for: the call goes on and meets the same fault where it reads for its answer.
+            let Ok(n) = self.present_session(worker).await else {
+                break;
+            };
             let events = if n == 0 {
                 Vec::new()
             } else {
-                self.session_events(&worker_ports_session(worker, n))
-                    .await
-                    .unwrap_or_default()
+                match self.session_events(&worker_ports_session(worker, n)).await {
+                    Ok(events) => events,
+                    Err(_) => break,
+                }
             };
             let state = DefaultSession::folded(events.iter().map(|(e, _)| e.clone()));
             // A session that has no start or run to end records no ask of this kind that is worth waiting for.

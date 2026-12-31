@@ -105,6 +105,36 @@ async fn core(dir: &TestDir, role_there: bool) -> NewCore {
 }
 
 async fn core_with(dir: &TestDir, role_there: bool, gate: Option<Arc<Gate>>) -> NewCore {
+    core_full(dir, role_there, gate, Arc::new(session_app::NoRunners)).await
+}
+
+/// A host in which no runner ever takes a lock: what the real host tells by the file that a runner writes of itself.
+struct NoLock;
+
+impl session_app::Runners for NoLock {
+    fn start(
+        &self,
+        _: &session_app::RunnerStart,
+        _: Box<dyn FnOnce() + Send>,
+    ) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn end(&self, _: &str, _: &str) -> bool {
+        false
+    }
+
+    fn runner_took_lock(&self, _: &str, _: &str) -> bool {
+        false
+    }
+}
+
+async fn core_full(
+    dir: &TestDir,
+    role_there: bool,
+    gate: Option<Arc<Gate>>,
+    runners: Arc<dyn session_app::Runners>,
+) -> NewCore {
     let next = std::sync::atomic::AtomicU8::new(1);
     let clock = worker_test_support::SharedClock::open(dir.path()).expect("a clock");
     clock
@@ -114,26 +144,33 @@ async fn core_with(dir: &TestDir, role_there: bool, gate: Option<Arc<Gate>>) -> 
                 .expect("a time"),
         ))
         .expect("the clock is set");
-    NewCore::start(NewCoreSettings {
-        file: dir.path().join("sessions.db"),
-        doors: dir.path().join("session-doors"),
-        fs: fs(),
-        entropy: Arc::new(move || Ok([next.fetch_add(1, std::sync::atomic::Ordering::SeqCst); 32])),
-        making: Arc::new(Fake(role_there)),
-        clock: Arc::new(clock),
-        moments: match gate {
-            Some(gate) => gate,
-            None => Arc::new(worker_test_support::TestMoments::open(dir.path()).expect("moments")),
+    NewCore::start_with(
+        NewCoreSettings {
+            file: dir.path().join("sessions.db"),
+            doors: dir.path().join("session-doors"),
+            fs: fs(),
+            entropy: Arc::new(move || {
+                Ok([next.fetch_add(1, std::sync::atomic::Ordering::SeqCst); 32])
+            }),
+            making: Arc::new(Fake(role_there)),
+            clock: Arc::new(clock),
+            moments: match gate {
+                Some(gate) => gate,
+                None => {
+                    Arc::new(worker_test_support::TestMoments::open(dir.path()).expect("moments"))
+                }
+            },
+            files: Arc::new(worker_app::NoFiles),
+            runner_wait: Duration::from_secs(30),
+            held_retry: Backoff {
+                initial: SignedDuration::from_millis(50),
+                multiplier: 1.6,
+                max: SignedDuration::from_millis(200),
+                jitter: 0.0,
+            },
         },
-        files: Arc::new(worker_app::NoFiles),
-        runner_wait: Duration::from_secs(30),
-        held_retry: Backoff {
-            initial: SignedDuration::from_millis(50),
-            multiplier: 1.6,
-            max: SignedDuration::from_millis(200),
-            jitter: 0.0,
-        },
-    })
+        runners,
+    )
     .await
     .expect("the new core")
 }
@@ -753,4 +790,46 @@ async fn of_two_resumes_held_at_the_door_before_either_is_sent_one_starts_and_th
         .collect();
     assert_eq!(refused, ["worker-in-use"], "{answers:?}");
     core.shutdown(Duration::ZERO).await;
+}
+
+/// A start that was made, whose call died with the daemon, and whose runner took no lock: the next daemon gives it the grace and then
+/// records that its runner is gone, as for a runner that never came.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_that_no_runner_claimed_when_the_daemon_began_again_is_over_after_the_grace() {
+    use angzarr_embedded::v1::{Cover, Uuid};
+    use angzarr_embedded::Payload as _;
+    use session::domain::SessionEvent;
+    let dir = TestDir::new("worker-door-unclaimed");
+    let before = core(&dir, true).await;
+    let keeper = before.worker_keeper();
+    let worker = opened(&keeper, &before.views(), &dir).await;
+    let started = keeper
+        .call(CallId::from("the-call"), resume(&worker))
+        .await
+        .expect("started");
+    let session = started.run.expect("a run").session;
+    before.shutdown(Duration::ZERO).await;
+    let after = core_full(&dir, true, None, Arc::new(NoLock)).await;
+    // The grace is the daemon's own constant; what is waited for is its end, with a backstop.
+    for _ in 0..100 {
+        let lost = after
+            .app()
+            .events(&Cover {
+                aggregate: "session".to_owned(),
+                root: Some(Uuid::from_bytes(worker_rules::session_root(&session))),
+                edition: None,
+            })
+            .await
+            .unwrap_or_default()
+            .iter()
+            .filter_map(angzarr_embedded::angzarr_router::page_event)
+            .filter_map(|any| SessionEvent::from_any(any).ok())
+            .any(|e| matches!(e, SessionEvent::RunnerLost(_)));
+        if lost {
+            after.shutdown(Duration::ZERO).await;
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("a start that nobody claimed stayed starting");
 }

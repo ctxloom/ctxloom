@@ -47,6 +47,7 @@ use worker_ports::{DoorAddress, RunnerLock as _, WorkerAt, WorkerName};
 
 use super::brought::{Brought, Check};
 use super::host::{leftovers, make_body, signal_heard, Host};
+use super::record::RunLog;
 use super::run_door::RunDoor;
 use super::take_over::{take_over, Current, Handover, Life, Shared, Target};
 use crate::error::{boxed, Failure, NextError};
@@ -591,6 +592,8 @@ pub(super) struct Opened {
     pub(super) app: Arc<Shop>,
     store: Arc<SqliteStore>,
     act_on_stop: Arc<dyn Fn() + Send + Sync>,
+    /// What the runner has to say of its own work while the agent runs (RUN-TERMINAL-005).
+    log: Arc<RunLog>,
 }
 
 #[expect(
@@ -602,6 +605,7 @@ pub(super) async fn open_store(
     params: &Params,
     hold: &Cell,
     act_on_stop: Arc<dyn Fn() + Send + Sync>,
+    log: &Arc<RunLog>,
 ) -> Result<Opened, Failure> {
     let worker = params.worker();
     let file = host.places.run_store(&worker, &params.run).map_err(boxed)?;
@@ -659,7 +663,7 @@ pub(super) async fn open_store(
             )
             .map_err(|e| failed("a projector", e))?;
     }
-    let alert = super::record::stderr_alert();
+    let alert = log.alert();
     let app = App::builder(Arc::clone(&sqlite), registry, TokioTime::new())
         .spawn_on(Arc::new(TokioSpawn::current()))
         .exposed(Exposure::new([("run", Reach::Loopback)]))
@@ -674,6 +678,7 @@ pub(super) async fn open_store(
         app: Arc::new(app),
         store: sqlite,
         act_on_stop,
+        log: Arc::clone(log),
     })
 }
 
@@ -807,7 +812,7 @@ fn session_root(params: &Params) -> SessionRoot {
 }
 
 /// The old agent cannot be ended: the session is told so, and nothing starts before the person has resumed and it has gone.
-async fn tell_not_settled(host: &Host<'_>, params: &Params, place: String) {
+async fn tell_not_settled(host: &Host<'_>, params: &Params, log: &RunLog, place: String) {
     let told = session_client(host, params)
         .record_not_settled(session_root(params))
         .run(params.run.clone())
@@ -818,16 +823,17 @@ async fn tell_not_settled(host: &Host<'_>, params: &Params, place: String) {
         )
         .await;
     if let Err(e) = told {
-        eprintln!(
-            "the runner could not tell that {} cannot be settled ({place}): {e}",
+        // Into the run's log: no person is there for a runner that settles (RUN-TERMINAL-005).
+        log.say(&format!(
+            "runner: it could not be told to the daemon that {} cannot be settled ({place}): {e}",
             params.run
-        );
+        ));
     }
 }
 
 /// The run's store cannot be opened: the end of the run is told all the same, with the damage: the file that cannot be read, and the
 /// words of the error.
-async fn tell_damaged(host: &Host<'_>, params: &Params, file: &str, problem: &str) {
+async fn tell_damaged(host: &Host<'_>, params: &Params, log: &RunLog, file: &str, problem: &str) {
     let told = session_client(host, params)
         .record_run_ended(session_root(params))
         .run(params.run.clone())
@@ -851,10 +857,10 @@ async fn tell_damaged(host: &Host<'_>, params: &Params, file: &str, problem: &st
         )
         .await;
     if let Err(e) = told {
-        eprintln!(
-            "the runner could not tell that the store of {} is damaged: {e}",
+        log.say(&format!(
+            "runner: it could not be told to the daemon that the store of {} is damaged: {e}",
             params.run
-        );
+        ));
     }
 }
 
@@ -897,6 +903,7 @@ async fn before_the_start(
     facts: &Facts,
     earlier: &[RunEvent],
     lost: bool,
+    log: &RunLog,
 ) -> Result<bool, Failure> {
     let left = if lost {
         settle_lost(host, params, facts, earlier).await?
@@ -908,7 +915,7 @@ async fn before_the_start(
     match left {
         Left::Ended => Ok(false),
         Left::Runs(place) => {
-            tell_not_settled(host, params, place).await;
+            tell_not_settled(host, params, log, place).await;
             Ok(true)
         }
     }
@@ -1232,6 +1239,10 @@ pub async fn serve(
         params.session.clone(),
     ));
     let hold = Arc::new(OnceLock::new());
+    // What the runner has to say of its own work goes into the run's log, and never to her terminal.
+    let log = RunLog::of_run(&fs, host.places, &worker, &params.run);
+    log.current();
+    let _ends = super::record::CurrentLog;
     // A stop that cannot be recorded acts all the same: what it acts with is filled in once the agent's hold is made.
     let act = Cell::default();
     let acting = Arc::clone(&act);
@@ -1244,6 +1255,7 @@ pub async fn serve(
                 driving.end(Ending::Stopped);
             }
         }),
+        &log,
     )
     .await
     {
@@ -1256,7 +1268,7 @@ pub async fn serve(
                 .run_store(&worker, &params.run)
                 .map(|file| file.display().to_string())
                 .unwrap_or_default();
-            tell_damaged(&host, &params, &file, &e.to_string()).await;
+            tell_damaged(&host, &params, &log, &file, &e.to_string()).await;
             return Ok(nothing_to_do());
         }
         Err(e) => return Err(e),
@@ -1299,7 +1311,7 @@ async fn between(
     // A runner that is told to settle settles a run that never began too.
     let lost =
         !finished && (params.settles || earlier.iter().any(|e| matches!(e, RunEvent::RunBegun(_))));
-    if before_the_start(host, params, &facts, &earlier, lost).await? {
+    if before_the_start(host, params, &facts, &earlier, lost, &opened.log).await? {
         return Ok(nothing_to_do());
     }
 

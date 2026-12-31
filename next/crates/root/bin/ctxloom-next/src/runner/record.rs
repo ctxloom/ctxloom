@@ -1,13 +1,17 @@
 //! What the runner of a run and the daemon share of a run's record: whether it opens, how a held event is sent again, and the runner's log.
 
+use std::io::Write as _;
 use std::path::Path;
+use std::sync::{Mutex, PoisonError};
 
 use angzarr_embedded::angzarr_bus::Backoff;
 use angzarr_embedded::SignedDuration;
 use angzarr_store_sqlite::connect;
 use angzarr_store_sqlite::sqlx::{self, Connection as _};
-use file_system::Fs;
+use file_system::{Fs, Open};
+use os::Mode;
 use std::sync::Arc;
+use worker_host::Places;
 use worker_ports::WorkerName;
 
 use super::host::failed;
@@ -98,7 +102,93 @@ pub fn held_retry() -> Backoff {
     }
 }
 
-/// The runner's log, which is its own standard error: the supervisor and the person's terminal keep it.
-pub fn stderr_alert() -> Arc<dyn Fn(&str) + Send + Sync> {
-    Arc::new(|line| eprintln!("runner: {line}"))
+/// The log of one run, beside its store (RUN-TERMINAL-005): what the runner has to say of its own work. It is written to a person's
+/// terminal never: she could do nothing about it, and the agent works on without the daemon. A log that cannot be opened or written is
+/// dropped for good, and costs nothing but the log; it holds nothing up `[inferred]`. Nothing that is a secret is said here: the lines
+/// are angzarr's reports and the runner's own words about the daemon, the run and its files.
+pub struct RunLog {
+    fs: Arc<dyn Fs>,
+    /// Where the log is, or `None` when the run's name cannot be a file's.
+    file: Option<std::path::PathBuf>,
+    places: Places,
+    state: Mutex<Opened>,
 }
+
+enum Opened {
+    /// Not yet written: the file is made with the first line, so a run that says nothing leaves none.
+    Not,
+    Open(std::fs::File),
+    /// Could not be opened or written: every line after is dropped.
+    Dropped,
+}
+
+impl RunLog {
+    pub fn of_run(fs: &Arc<dyn Fs>, places: &Places, worker: &WorkerName, run: &str) -> Arc<Self> {
+        Arc::new(RunLog {
+            fs: Arc::clone(fs),
+            file: places.run_log(worker, run).ok(),
+            state: Mutex::new(Opened::Not),
+            places: places.clone(),
+        })
+    }
+
+    /// One line, with its end; what cannot be written is dropped.
+    pub fn say(&self, line: &str) {
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        if matches!(*state, Opened::Not) {
+            *state = self.open().map_or(Opened::Dropped, Opened::Open);
+        }
+        if let Opened::Open(file) = &mut *state {
+            if file.write_all(format!("{line}\n").as_bytes()).is_err() {
+                *state = Opened::Dropped;
+            }
+        }
+    }
+
+    fn open(&self) -> Option<std::fs::File> {
+        let file = self.file.as_ref()?;
+        if let Some(dir) = file.parent() {
+            self.places.make_dir(&*self.fs, dir).ok()?;
+        }
+        self.fs.open(file, Open::Append(Mode::PRIVATE_FILE)).ok()
+    }
+
+    /// The sink for angzarr's reports of the run's application: each line, as "runner: ...".
+    pub fn alert(self: &Arc<Self>) -> Arc<dyn Fn(&str) + Send + Sync> {
+        let log = Arc::clone(self);
+        Arc::new(move |line| log.say(&format!("runner: {line}")))
+    }
+
+    /// Makes this the log that [`said`] writes to: one runner process serves one run at a time. [`CurrentLog`] ends it.
+    pub fn current(self: &Arc<Self>) {
+        *CURRENT.lock().unwrap_or_else(PoisonError::into_inner) = Some(Arc::clone(self));
+    }
+}
+
+static CURRENT: Mutex<Option<Arc<RunLog>>> = Mutex::new(None);
+
+/// When it is dropped, no run's log is the current one any more.
+pub struct CurrentLog;
+
+impl Drop for CurrentLog {
+    fn drop(&mut self) {
+        *CURRENT.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    }
+}
+
+/// What the runner has to say, from where no run's log is at hand (a function pointer that an adapter is lent): into the log of the run
+/// that this process serves, and where none is, on the standard error, which is then the person's command's own.
+pub fn said(line: &str) {
+    let current = CURRENT
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    match current {
+        Some(log) => log.say(line),
+        None => eprintln!("{line}"),
+    }
+}
+
+#[cfg(test)]
+#[path = "record.test.rs"]
+mod tests;

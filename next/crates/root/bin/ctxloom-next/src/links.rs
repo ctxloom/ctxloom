@@ -41,10 +41,11 @@ pub fn clear_or_say(fs: &dyn Fs, base: &Path, path: &Path) -> bool {
     match clear(fs, base, path) {
         Ok(()) => true,
         Err(refused) => {
-            eprintln!(
+            // Into the log of the run that this process serves (RUN-TERMINAL-005); on the standard error where none is.
+            crate::runner::record::said(&format!(
                 "runner: {}",
                 worker_cli::plain::line(&crate::messages::say(&refused))
-            );
+            ));
             false
         }
     }

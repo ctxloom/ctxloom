@@ -135,6 +135,68 @@ fn a_daemon_killed_in_its_turn_and_back_before_its_end_gets_the_record_and_the_a
     );
 }
 
+/// The logs that the runners of the home's runs have written: a file beside each run's store, named like it (RUN-TERMINAL-005).
+fn run_logs(world: &World) -> Vec<(std::path::PathBuf, String)> {
+    let mut found = Vec::new();
+    let mut open = vec![world.d.data.join("workers")];
+    while let Some(dir) = open.pop() {
+        for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                open.push(path);
+            } else if path.extension().is_some_and(|e| e == "log")
+                && path
+                    .parent()
+                    .and_then(|p| p.file_name())
+                    .is_some_and(|n| n == "runs")
+            {
+                let text = std::fs::read_to_string(&path).unwrap_or_default();
+                found.push((path, text));
+            }
+        }
+    }
+    found
+}
+
+#[test]
+fn a_daemon_that_is_away_and_back_while_the_request_runs_writes_nothing_of_the_connection_to_its_terminal_and_the_log_of_the_run_has_it(
+) {
+    let mut world = held();
+    let daemons: Vec<u32> = world.d.daemons().iter().map(|p| p.pid).collect();
+    assert!(!daemons.is_empty());
+    kill(&world, &daemons);
+    world
+        .pass(std::time::Duration::from_secs(600))
+        .expect("the supervisor waits on the clock");
+    world.cmd("ctxloom daemon start").expect("a daemon");
+    assert!(world.last().expect("ran").succeeded());
+    answers(&world, "the tests pass");
+    let ran = world.started[0].wait();
+    assert_eq!(ran.code, Some(0), "{}", ran.said());
+    assert_eq!(ran.stdout, "the tests pass\n");
+    // What a start goes without is said before the program starts, and is hers; nothing of the connection is said while it runs.
+    assert!(
+        ran.stderr.lines().all(|line| line.starts_with("note: ")),
+        "nothing of ctxloom's own connection is written to her terminal: {}",
+        ran.stderr
+    );
+    let logs = run_logs(&world);
+    assert_eq!(logs.len(), 1, "a log beside the run's store: {logs:?}");
+    assert!(
+        logs[0]
+            .0
+            .file_name()
+            .is_some_and(|n| n.to_string_lossy().ends_with(".1.log")),
+        "named like the run's store: {:?}",
+        logs[0].0
+    );
+    assert!(
+        logs[0].1.contains("runner: "),
+        "the log says what the runner had to say of its connection: {:?}",
+        logs[0].1
+    );
+}
+
 /// The agent is up and in its turn, and the daemon has not yet been told that it started: the daemon is stopped (not ended) while the
 /// runner launches the program, and ended after.
 fn held_before_the_daemon_is_told() -> World {

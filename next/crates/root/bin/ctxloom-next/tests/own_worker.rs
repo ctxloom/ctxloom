@@ -2233,3 +2233,67 @@ fn two_messages_that_wait_for_a_run_when_the_daemon_is_killed_and_started_arrive
     assert_eq!(handed(&world, "first words"), 1);
     assert_eq!(handed(&world, "second words"), 1);
 }
+
+/// The logs of the home's runs, each beside its run's store (RUN-TERMINAL-005).
+fn run_logs(world: &World) -> Vec<(std::path::PathBuf, String)> {
+    let mut found = Vec::new();
+    let mut open = vec![world.d.data.join("workers")];
+    while let Some(dir) = open.pop() {
+        for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                open.push(path);
+            } else if path.extension().is_some_and(|e| e == "log")
+                && path
+                    .parent()
+                    .and_then(|p| p.file_name())
+                    .is_some_and(|n| n == "runs")
+            {
+                let text = std::fs::read_to_string(&path).unwrap_or_default();
+                found.push((path, text));
+            }
+        }
+    }
+    found
+}
+
+#[test]
+fn a_daemon_that_is_away_and_back_while_her_agent_runs_writes_nothing_of_the_connection_to_her_terminal_and_the_log_of_the_run_has_it(
+) {
+    let mut world = world();
+    let (mut terminal, agent) = running(&mut world);
+    idle(&mut world);
+    kill_the_daemon(&mut world);
+    // She types a turn of her own while the daemon is away: what the run records waits for it.
+    terminal.type_line("check the tests").expect("typed");
+    world.wait_event(PLACE, "turn-begun", 1).expect("in a turn");
+    world
+        .agent(PLACE)
+        .order(&json!({"op":"write","text":"the tests pass"}))
+        .expect("written");
+    world.wait_event(PLACE, "wrote", 1).expect("wrote");
+    world
+        .agent(PLACE)
+        .order(&json!({"op":"end"}))
+        .expect("ended");
+    world
+        .pass(std::time::Duration::from_secs(600))
+        .expect("the supervisor waits on the clock");
+    world.cmd("ctxloom daemon start").expect("a daemon");
+    assert!(world.last().expect("ran").succeeded());
+    // Everything is told to the daemon again: the list has the run as it is.
+    idle(&mut world);
+    assert!(world.d.is_alive(agent), "the agent went with the daemon");
+    let after = terminal.screen();
+    assert!(
+        !after.contains("runner:") && !after.contains("ANGZARR"),
+        "ctxloom wrote of its connection over the screen of the program: {after}"
+    );
+    let logs = run_logs(&world);
+    assert_eq!(logs.len(), 1, "a log beside the run's store: {logs:?}");
+    assert!(
+        logs[0].1.contains("runner: "),
+        "the log has what the runner said of the daemon that was away: {:?}",
+        logs[0].1
+    );
+}

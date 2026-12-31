@@ -171,6 +171,14 @@ impl Places {
             .join(format!("{}.db", run_name(run)?)))
     }
 
+    /// What the run's runner has to say of its own work (RUN-TERMINAL-005): beside the run's store, named like it, and gone with it when
+    /// the worker is removed `[inferred]`.
+    pub fn run_log(&self, worker: &WorkerName, run: &str) -> Result<PathBuf, HostError> {
+        Ok(self
+            .runs_dir(worker)?
+            .join(format!("{}.log", run_name(run)?)))
+    }
+
     /// Exists once everything that the run's runner was to tell its worker is told: the run's store is not opened again.
     pub fn run_reported(&self, worker: &WorkerName, run: &str) -> Result<PathBuf, HostError> {
         Ok(self

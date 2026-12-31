@@ -366,6 +366,9 @@ pub(super) async fn take_over(
     let hold = Cell::default();
     let act = Cell::default();
     let acting = Arc::clone(&act);
+    // The run that goes on has a log of its own, beside its own store; what the runner says from here on goes there.
+    let log = super::record::RunLog::of_run(&host.fs, host.places, &params.worker(), &run);
+    log.current();
     let opened = Arc::new(
         open_store(
             host,
@@ -376,6 +379,7 @@ pub(super) async fn take_over(
                     driving.end(words_v2::domain::Ending::Stopped);
                 }
             }),
+            &log,
         )
         .await?,
     );

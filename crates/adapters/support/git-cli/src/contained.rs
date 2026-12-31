@@ -57,7 +57,7 @@ fn fixed() -> Vec<(String, String)> {
 }
 
 /// Each key that git named (`stdout` of [`DRIVERS_ASKED`], separated by NUL), with what sets it off: a filter that is required is not,
-/// the others are empty.
+/// a converter is the identity, the others are empty.
 pub(crate) fn blanked(stdout: &[u8]) -> Vec<(String, &'static str)> {
     stdout
         .split(|b| *b == 0)
@@ -66,6 +66,9 @@ pub(crate) fn blanked(stdout: &[u8]) -> Vec<(String, &'static str)> {
             let key = String::from_utf8_lossy(key).into_owned();
             let off = if key.ends_with(".required") {
                 "false"
+            // An empty converter is a program with no name, which git fails to run; `cat` hands the file on as it is.
+            } else if key.ends_with(".textconv") {
+                "cat"
             } else {
                 ""
             };
@@ -92,6 +95,8 @@ pub(crate) fn environment_changes(
         changes.push((format!("GIT_CONFIG_VALUE_{n}").into(), Some(value.into())));
     }
     for (name, value) in [
+        // The agent can write refs/replace: an object that it replaced is not read as its replacement.
+        ("GIT_NO_REPLACE_OBJECTS", "1"),
         ("GIT_PAGER", "cat"),
         ("GIT_EDITOR", "true"),
         ("GIT_SEQUENCE_EDITOR", "true"),

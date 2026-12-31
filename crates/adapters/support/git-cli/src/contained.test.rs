@@ -90,6 +90,7 @@ fn calls() -> Vec<Vec<&'static str>> {
         vec!["worktree", "add", "--quiet", "../wt"],
         vec!["EDIT"],
         vec!["diff", "--no-ext-diff"],
+        // Last: the bare diff, which plain git runs the external program for.
         vec!["diff"],
     ]
 }
@@ -176,16 +177,21 @@ fn a_contained_git_runs_no_hook_no_watcher_no_filter_no_converter_and_no_externa
             std::fs::write(repo.join("f.txt"), "two\n").unwrap();
             continue;
         }
+        // Whether the bare diff runs or stops is below; what matters is that nothing ran.
+        if args == ["diff"] {
+            continue;
+        }
         let ran = runner.run(&Invocation::new(Some(&repo), &args));
         assert!(ran.is_ok(), "git {args:?}: {ran:?}");
     }
-    let diff = runner
-        .run(&Invocation::new(Some(&repo), &["diff"]))
-        .unwrap();
-    assert!(
-        String::from_utf8_lossy(&diff.stdout).contains("-one"),
-        "the diff is the file's own text"
-    );
+    // A bare `diff` has no external program to run: some gits ignore the empty setting and show the file's own text, others stop
+    // because an empty name is no program. Neither runs anything; the callers that want a diff say `--no-ext-diff`.
+    if let Ok(diff) = runner.run(&Invocation::new(Some(&repo), &["diff"])) {
+        assert!(
+            String::from_utf8_lossy(&diff.stdout).contains("-one"),
+            "the diff is the file's own text"
+        );
+    }
     assert_eq!(marks_in(&log), Vec::<String>::new());
 }
 
@@ -203,4 +209,37 @@ fn a_contained_git_hashes_the_bytes_of_the_file_whatever_filter_the_repository_n
         .unwrap();
 
     assert_eq!(String::from_utf8_lossy(&ran.stdout).trim(), raw);
+}
+
+#[test]
+fn a_replacement_of_an_object_is_not_read_by_a_contained_git() {
+    let dir = root();
+    let repo = dir.root().join("repo");
+    std::fs::create_dir_all(&repo).unwrap();
+    plain(&repo, &["init", "--quiet", "--initial-branch=main"]);
+    std::fs::write(repo.join("f.txt"), "protected\n").unwrap();
+    plain(&repo, &["add", "f.txt"]);
+    plain(
+        &repo,
+        &[
+            "-c",
+            "user.name=a",
+            "-c",
+            "user.email=a@b",
+            "commit",
+            "-q",
+            "-m",
+            "one",
+        ],
+    );
+    let real = plain(&repo, &["rev-parse", "HEAD:f.txt"]);
+    std::fs::write(repo.join("other.txt"), "planted\n").unwrap();
+    let planted = plain(&repo, &["hash-object", "-w", "other.txt"]);
+    plain(&repo, &["replace", &real, &planted]);
+    assert_eq!(plain(&repo, &["show", "HEAD:f.txt"]), "planted");
+    let ran = Runner::new("git", Duration::from_secs(30), env())
+        .contained()
+        .run(&Invocation::new(Some(&repo), &["show", "HEAD:f.txt"]))
+        .unwrap();
+    assert_eq!(String::from_utf8_lossy(&ran.stdout).trim(), "protected");
 }

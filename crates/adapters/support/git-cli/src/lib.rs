@@ -290,3 +290,7 @@ mod tests;
 #[cfg(test)]
 #[path = "fixtures.test.rs"]
 mod fixtures;
+
+#[cfg(test)]
+#[path = "contained.test.rs"]
+mod contained_tests;

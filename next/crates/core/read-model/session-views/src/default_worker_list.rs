@@ -32,6 +32,17 @@ fn sequence(ctx: &ProjectionContext) -> i64 {
 }
 
 impl DefaultWorkerList {
+    async fn damaged(&self, name: &str, ctx: &ProjectionContext, damaged: bool) -> Result<(), Bug> {
+        let views = self
+            .views
+            .as_ref()
+            .ok_or_else(|| Bug::new("session-views-without-views"))?;
+        views
+            .damaged_is(name, sequence(ctx), damaged)
+            .await
+            .map_err(|why| failed(&why))
+    }
+
     async fn look(&self, run: &str, phase: &str, ctx: &ProjectionContext) -> Result<(), Bug> {
         let views = self
             .views
@@ -291,7 +302,8 @@ impl WorkerList for DefaultWorkerList {
         ctx: &ProjectionContext,
     ) -> Result<(), Bug> {
         self.worker(&e.name, ctx, Patch::State("damaged", &e.why))
-            .await
+            .await?;
+        self.damaged(&e.name, ctx, true).await
     }
 
     async fn store_set_aside(
@@ -299,7 +311,9 @@ impl WorkerList for DefaultWorkerList {
         e: &StoreSetAside,
         ctx: &ProjectionContext,
     ) -> Result<(), Bug> {
-        self.worker(&e.name, ctx, Patch::State("resting", "")).await
+        self.worker(&e.name, ctx, Patch::State("resting", ""))
+            .await?;
+        self.damaged(&e.name, ctx, false).await
     }
 
     /// A close that waits for the run that ends, or for the children: the worker is closing until it is closed or the close fails.

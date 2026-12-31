@@ -39,3 +39,41 @@ async fn a_run_that_the_session_has_over_is_ended_whatever_the_run_said_last() {
         .expect("a session");
     assert_eq!(views.list().await.expect("list")[0].state, "ended");
 }
+
+/// A worker whose record cannot be read stays damaged through a stop and through a close that fails, until the record is set aside:
+/// what the worker's state says last does not hide it.
+#[tokio::test]
+async fn a_worker_is_damaged_through_later_states_until_its_record_is_set_aside() {
+    let views = views().await;
+    views
+        .worker_is("w", 1, Patch::State("resting", ""))
+        .await
+        .expect("a worker");
+    assert!(!views.workers().await.expect("workers")[0].damaged);
+    views
+        .worker_is("w", 2, Patch::State("damaged", "why"))
+        .await
+        .expect("damaged");
+    views.damaged_is("w", 2, true).await.expect("damaged");
+    views
+        .worker_is("w", 3, Patch::State("stopped", ""))
+        .await
+        .expect("stopped");
+    views
+        .worker_is("w", 4, Patch::State("closing", ""))
+        .await
+        .expect("closing");
+    views
+        .worker_is("w", 5, Patch::State("resting", ""))
+        .await
+        .expect("a failed close");
+    let w = &views.workers().await.expect("workers")[0];
+    assert_eq!(w.state, "resting");
+    assert!(w.damaged, "a later state hid the damage");
+    views
+        .worker_is("w", 6, Patch::State("resting", ""))
+        .await
+        .expect("aside");
+    views.damaged_is("w", 6, false).await.expect("aside");
+    assert!(!views.workers().await.expect("workers")[0].damaged);
+}

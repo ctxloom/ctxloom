@@ -444,8 +444,9 @@ impl Keeper {
             let latest = runs.iter().rev().find(|r| r.session == session);
             let state = match latest {
                 _ if w.state == "halted" => "given-up",
-                _ if w.state == "damaged" => "damaged",
                 _ if w.state == "closing" => "closing",
+                // Until its record is set aside: a stop, or a close that failed, does not mend it.
+                _ if w.damaged => "damaged",
                 Some(r) if matches!(r.state.as_str(), "starting" | "working" | "idle") => {
                     r.state.as_str()
                 }

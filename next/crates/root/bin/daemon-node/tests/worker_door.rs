@@ -1503,3 +1503,54 @@ async fn a_resume_awaited_while_the_settling_runner_finds_the_store_damaged_is_t
     assert_eq!(refused_code(&told), "store-is-damaged");
     core.shutdown(Duration::ZERO).await;
 }
+
+/// A worker whose record cannot be read is listed as damaged also after a stop of it: the stop does not mend the record, and only
+/// setting it aside does.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_list_says_damaged_for_a_damaged_worker_after_it_is_stopped() {
+    use angzarr_embedded::markup::AggregateRoot as _;
+    use angzarr_embedded::v1::Uuid;
+    use worker_v2::domain::{WorkerClient, WorkerRoot};
+    let dir = TestDir::new("worker-door-damaged-stopped");
+    let core = core(&dir, true).await;
+    let keeper = core.worker_keeper();
+    let worker = opened(&keeper, &core.views(), &dir).await;
+    WorkerClient::new(core.app())
+        .record_store_damaged(WorkerRoot::of(Uuid::from_bytes(worker_rules::worker_root(
+            &worker,
+        ))))
+        .run(format!("{worker}.1.1"))
+        .unreadable("run.db".to_owned())
+        .problem(String::new())
+        .send("damaged", Duration::from_secs(10))
+        .await
+        .expect("recorded");
+    core.views()
+        .until_workers(|ws| ws.iter().any(|w| w.name == worker && w.state == "damaged"))
+        .await
+        .expect("damaged");
+    keeper
+        .call(
+            CallId::from("stop"),
+            WorkerCall::Stop {
+                worker: worker.clone(),
+            },
+        )
+        .await
+        .expect("stopped");
+    core.views()
+        .until_workers(|ws| ws.iter().any(|w| w.name == worker && w.state == "stopped"))
+        .await
+        .expect("the stop is on the list");
+    let lines = keeper
+        .call(CallId::from("list"), WorkerCall::List)
+        .await
+        .expect("the list")
+        .lines;
+    let state = lines
+        .iter()
+        .find(|l| l.name == worker)
+        .map(|l| l.state.as_str());
+    assert_eq!(state, Some("damaged"));
+    core.shutdown(Duration::ZERO).await;
+}

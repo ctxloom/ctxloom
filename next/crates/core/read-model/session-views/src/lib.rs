@@ -26,7 +26,7 @@ pub const INBOX: &str = "inbox";
 /// Every projector that the runners' applications call by name over the runners' door.
 pub const NAMES: [&str; 3] = [LIST, TRANSCRIPT, INBOX];
 
-const TABLES: [&str; 8] = [
+const TABLES: [&str; 9] = [
     "CREATE TABLE IF NOT EXISTS new_workers (name TEXT PRIMARY KEY, role TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL DEFAULT '', \
      orchestrator TEXT NOT NULL DEFAULT '', title TEXT NOT NULL DEFAULT '', state TEXT NOT NULL DEFAULT 'resting', \
      why TEXT NOT NULL DEFAULT '', session INTEGER NOT NULL DEFAULT 0, waits INTEGER NOT NULL DEFAULT 0, accepted INTEGER NOT NULL DEFAULT 0, directory TEXT NOT NULL DEFAULT '', seq INTEGER NOT NULL DEFAULT -1)",
@@ -41,6 +41,7 @@ const TABLES: [&str; 8] = [
      until INTEGER NOT NULL, UNIQUE (root, seq))",
     "CREATE TABLE IF NOT EXISTS new_inbox_marks (name TEXT PRIMARY KEY, how TEXT NOT NULL, at INTEGER NOT NULL)",
     "CREATE TABLE IF NOT EXISTS new_inbox_runs (root BLOB PRIMARY KEY, run TEXT NOT NULL, session TEXT NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS new_damaged (name TEXT PRIMARY KEY, seq INTEGER NOT NULL)",
     "CREATE TABLE IF NOT EXISTS new_looks (run TEXT PRIMARY KEY, session TEXT NOT NULL, phase TEXT NOT NULL, seq INTEGER NOT NULL)",
 ];
 
@@ -56,6 +57,8 @@ pub struct Worked {
     pub state: String,
     /// For `halted`: why.
     pub why: String,
+    /// Its record cannot be read, and has not been set aside since: later states (stopped, a close that failed) do not say otherwise.
+    pub damaged: bool,
     pub session: u32,
     pub waits: u32,
     /// How many messages the worker has accepted in all, held or given on.
@@ -192,7 +195,8 @@ impl Views {
 
     /// Every worker, by its name.
     pub async fn workers(&self) -> Result<Vec<Worked>, sqlx::Error> {
-        let rows = sqlx::query("SELECT name, role, kind, orchestrator, title, state, why, session, waits, accepted, directory FROM new_workers ORDER BY name")
+        let rows = sqlx::query("SELECT name, role, kind, orchestrator, title, state, why, session, waits, accepted, directory, \
+             EXISTS (SELECT 1 FROM new_damaged d WHERE d.name = new_workers.name) AS damaged FROM new_workers ORDER BY name")
             .fetch_all(&self.pool)
             .await?;
         Ok(rows
@@ -205,6 +209,7 @@ impl Views {
                 title: r.get("title"),
                 state: r.get("state"),
                 why: r.get("why"),
+                damaged: r.get("damaged"),
                 session: u32::try_from(r.get::<i64, _>("session")).unwrap_or(0),
                 waits: u32::try_from(r.get::<i64, _>("waits")).unwrap_or(0),
                 accepted: u32::try_from(r.get::<i64, _>("accepted")).unwrap_or(0),
@@ -228,6 +233,26 @@ impl Views {
                 return Ok(rows);
             }
         }
+    }
+
+    /// Whether the worker's record is damaged, by the sequence of the event that says so: a later event than the last that was folded.
+    pub(crate) async fn damaged_is(
+        &self,
+        name: &str,
+        seq: i64,
+        damaged: bool,
+    ) -> Result<(), sqlx::Error> {
+        if damaged {
+            sqlx::query("INSERT INTO new_damaged (name, seq) VALUES (?1, ?2) ON CONFLICT (name) DO UPDATE SET seq = ?2 WHERE seq < ?2")
+        } else {
+            sqlx::query("DELETE FROM new_damaged WHERE name = ?1 AND seq < ?2")
+        }
+        .bind(name)
+        .bind(seq)
+        .execute(&self.pool)
+        .await?;
+        self.changed();
+        Ok(())
     }
 
     pub(crate) async fn worker_is(

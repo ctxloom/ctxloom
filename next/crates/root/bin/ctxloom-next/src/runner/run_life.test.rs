@@ -1114,3 +1114,42 @@ mod daemon_gate {
         assert!(!gate.owns(&(), &cover("session", "wren.2.1")));
     }
 }
+
+/// A runner that waits for the lock of the run before, and finds when it wakes that its time passed long ago (the daemon was away or the
+/// computer slept: nobody could hear), waits its time once more and does not leave at once (SESSION-START-001).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_runner_that_waits_for_the_lock_and_wakes_long_after_its_time_waits_its_time_once_more() {
+    use worker_ports::RunnerLock as _;
+    let rig = Rig::new("lock-anew").await;
+    let now = rig.clock.advance(Duration::ZERO).expect("the time");
+    let until = i64::try_from(now.since_epoch().as_secs()).expect("seconds") + 60;
+    let params = rig.params().of_a_child().until(until);
+    // Another runner holds the lock of the worker, and does not let go.
+    let locks = worker_host::FileLocks::new(rig.places.clone(), fs());
+    let _held = locks.take(&params.worker()).expect("the lock");
+    let host = rig.host();
+    let clock = rig.clock.clone();
+    let (taken, ()) = tokio::join!(
+        async {
+            tokio::time::timeout(BACKSTOP, super::take_the_lock(&host, &params))
+                .await
+                .expect("the runner left, or waits for ever")
+                .expect("no fault")
+        },
+        async {
+            let asleep = |clock: SharedClock| {
+                tokio::task::spawn_blocking(move || clock.wait_for_sleepers(1))
+            };
+            asleep(clock.clone()).await.expect("joined").expect("waits");
+            // Asleep past its time by ten minutes: it is not over, it begins anew, and waits again.
+            clock.advance(Duration::from_secs(600)).expect("moved");
+            asleep(clock.clone())
+                .await
+                .expect("joined")
+                .expect("waits again");
+            // Its new time, on time: now it leaves.
+            clock.advance(Duration::from_secs(60)).expect("moved");
+        }
+    );
+    assert!(taken.is_none(), "it leaves when its new time is over");
+}

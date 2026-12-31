@@ -1008,13 +1008,24 @@ impl Keeper {
             SessionEvent::SessionGivenUp(g) => Some(g),
             _ => None,
         }) {
+            use session::domain::GiveUpWhy;
+            let (code, advice) = match given_up.why {
+                GiveUpWhy::OldAgentRuns => (
+                    "old-agent-runs",
+                    "resume it again once the old agent is gone",
+                ),
+                GiveUpWhy::RunnerKeptVanishing => (
+                    "session-given-up",
+                    "its runner kept vanishing: resume it again to try once more",
+                ),
+                _ => (
+                    "session-given-up",
+                    "its agent kept ending: resume it again to try once more",
+                ),
+            };
             return Some(WorkerFailure::Refused(Box::new(WorkerRefusal {
-                code: if given_up.why == session::domain::GiveUpWhy::OldAgentRuns {
-                    "old-agent-runs".to_owned()
-                } else {
-                    "session-given-up".to_owned()
-                },
-                advice: "resume it again once the old agent is gone".to_owned(),
+                code: code.to_owned(),
+                advice: advice.to_owned(),
                 worker: worker.to_owned(),
                 names: Vec::new(),
                 since: 0,
@@ -1761,6 +1772,59 @@ mod tests {
             panic!("a refusal: {told:?}");
         };
         assert_eq!(r.code, "stopped-before-started");
+    }
+
+    #[test]
+    fn the_advice_of_a_session_that_gave_up_fits_why_it_gave_up() {
+        use session::domain::{Cause, GiveUpWhy, SessionGivenUp, StartAwaited};
+        use words_v2::domain::StartWhy;
+        let id = Uuid::from_bytes([1; 16]);
+        let advice_of = |why: GiveUpWhy| {
+            let events: Vec<Caused> = vec![
+                (
+                    SessionEvent::StartAwaited(StartAwaited {
+                        why: StartWhy::Resume,
+                        yes: false,
+                        may_miss: false,
+                    }),
+                    1,
+                    Some(id.clone()),
+                ),
+                (
+                    SessionEvent::SessionGivenUp(SessionGivenUp {
+                        run: "w.1.1".into(),
+                        since: Default::default(),
+                        tries: 3,
+                        cause: Cause::Crash,
+                        why,
+                        r#where: String::new(),
+                    }),
+                    2,
+                    None,
+                ),
+            ];
+            let Some(WorkerFailure::Refused(r)) =
+                Keeper::awaited_then_voided("w", &events, std::slice::from_ref(&id))
+            else {
+                panic!("a refusal");
+            };
+            (r.code, r.advice)
+        };
+        let (code, advice) = advice_of(GiveUpWhy::RunnerKeptVanishing);
+        assert_eq!(code, "session-given-up");
+        assert!(
+            !advice.contains("old agent"),
+            "there may be no old agent: {advice}"
+        );
+        let (code, advice) = advice_of(GiveUpWhy::KeptCrashing);
+        assert_eq!(code, "session-given-up");
+        assert!(
+            !advice.contains("old agent"),
+            "there may be no old agent: {advice}"
+        );
+        let (code, advice) = advice_of(GiveUpWhy::OldAgentRuns);
+        assert_eq!(code, "old-agent-runs");
+        assert!(advice.contains("old agent"), "{advice}");
     }
 
     #[test]

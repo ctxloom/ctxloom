@@ -199,3 +199,34 @@ fn a_request_that_commits_in_the_box_keeps_its_tree_and_its_branch_and_names_the
         ran.said()
     );
 }
+
+/// The one request that goes to the real Claude Code (the cheapest model), with the token of the person's plan by name, a home of the
+/// test's own, and nothing printed of the environment. It is run by hand, and says what each run showed: `NEXT_REAL_CLAUDE=1` too.
+#[test]
+#[ignore = "needs podman, the images, and a real login: NEXT_REAL_CONTAINERS_HOME and NEXT_REAL_CLAUDE"]
+fn a_request_in_a_container_is_answered_by_the_real_claude_code_and_the_request_does_not_hang() {
+    let Some(images) = images() else { return };
+    if std::env::var_os("NEXT_REAL_CLAUDE").is_none() {
+        return;
+    }
+    let _alone = alone(&images);
+    let mut world = world(&images);
+    world.role("default").model = "claude-haiku-5-5".to_owned();
+    world.d.pass_login = true;
+    world
+        .d
+        .extra_env
+        .push(("CTXLOOM_NEXT_TEST_REAL_AGENT".to_owned(), "1".to_owned()));
+    world
+        .cmd(r#"ctxloom run --one-shot "Reply with the single word PONG and nothing else.""#)
+        .expect("ran");
+    let ran = world.last().expect("ran");
+    // The answer and how it ended are said; the environment never is.
+    println!("exit: {:?}\nstdout: {}", ran.code, ran.stdout.trim());
+    for line in ran.stderr.lines().filter(|l| !l.contains("TOKEN")) {
+        println!("stderr: {line}");
+    }
+    assert_eq!(ran.code, Some(0));
+    assert!(ran.stdout.to_uppercase().contains("PONG"), "{}", ran.stdout);
+    assert_eq!(labelled(&world.d.home), Vec::<String>::new());
+}

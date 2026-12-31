@@ -133,6 +133,10 @@ pub(super) fn stand_in_of(host: &super::Host<'_>) -> Option<crate::container::St
     let home = host
         .agent_env
         .get(worker_test_support::TEST_HOME_VARIABLE)?;
+    // A test that runs the real program in the box says so: the image's own is then the agent.
+    if host.env.var("CTXLOOM_NEXT_TEST_REAL_AGENT").is_some() {
+        return None;
+    }
     let path = host.env.utf8("PATH").unwrap_or_default();
     let program = found_unresolved(&*host.fs, path, "claude")?;
     let script = host.fs.read_to_string(&program).ok()?;

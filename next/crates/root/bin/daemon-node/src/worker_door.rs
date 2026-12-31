@@ -369,11 +369,12 @@ fn latest_run_of(events: &[(SessionEvent, i64)]) -> String {
 }
 
 /// The name that the next run of `session` will have: one more than the last that it wanted.
-/// The run whose early record of itself a resume takes away before it makes its start. [`next_run_of`] without a single event is the
-/// first run, which is also the run that a typed clear goes on with: a session whose events are not read yet (its opening is not in the
-/// view) may be that one, and the record of its runner, written before the clear was told, is what lets its loss be found.
-fn early_record_of(session: &str, events: &[SessionEvent]) -> Option<String> {
-    (!events.is_empty()).then(|| next_run_of(session, events))
+/// Whether the session's record has been read far enough for a resume to be sent into it: a session that exists has its opening on
+/// record, and until that is read nothing is known of the run that its next start makes (a session that a typed clear began goes on with
+/// a run of its own, whose runner's record of itself is what lets its loss be found, and the resume takes away the record of the run that
+/// it is about to make).
+fn read_for_a_resume(session_number: u32, events: &[SessionEvent]) -> bool {
+    session_number == 0 || !events.is_empty()
 }
 
 fn next_run_of(session: &str, events: &[SessionEvent]) -> String {
@@ -1028,9 +1029,8 @@ impl Keeper {
     /// The run that a resume is about to make has no start yet, so no runner of it has written of itself: a record of the lock that names
     /// it was written early (by a hook, for a run that never began), and is taken away before the start is made and looked at.
     fn forget_early_record(&self, session: &str, events: &[SessionEvent]) {
-        if let Some(run) = early_record_of(session, events) {
-            self.runners.forget_stale_record(session, &run);
-        }
+        self.runners
+            .forget_stale_record(session, &next_run_of(session, events));
     }
 
     /// Whether the session awaits a start under the id of one of this call's resumes: that is an answer, waited for and not asked again.
@@ -1418,7 +1418,7 @@ impl Keeper {
                 sent_for.retain(|s| *s != n);
                 resent += 1;
             }
-            if mine.is_none() && !sent_for.contains(&n) && !over {
+            if mine.is_none() && !sent_for.contains(&n) && !over && read_for_a_resume(n, &plain) {
                 let wanted = plain
                     .iter()
                     .filter(|e| matches!(e, SessionEvent::StartWanted(_)))
@@ -1972,10 +1972,17 @@ mod tests {
     }
 
     #[test]
-    fn a_session_whose_events_are_not_read_yet_has_no_early_record_to_take_away() {
+    fn a_resume_is_not_sent_into_a_session_whose_opening_is_not_read_yet() {
         use session::domain::StartWanted;
         use words_v2::domain::{Kind, Opening, Setup, StartWhy};
-        assert_eq!(early_record_of("w.2", &[]), None);
+        assert!(
+            !read_for_a_resume(2, &[]),
+            "an opening not read is not waited past"
+        );
+        assert!(
+            read_for_a_resume(0, &[]),
+            "no session is no opening to wait for"
+        );
         let wanted = SessionEvent::StartWanted(StartWanted {
             run: "w.2.1".into(),
             why: StartWhy::Resume,
@@ -2002,11 +2009,7 @@ mod tests {
             resumes_cut_turn: false,
             until: Default::default(),
         });
-        assert_eq!(
-            early_record_of("w.2", &[wanted]).as_deref(),
-            Some("w.2.2"),
-            "a session that is read has the run that its next start makes"
-        );
+        assert!(read_for_a_resume(2, &[wanted]));
     }
 
     #[test]

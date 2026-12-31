@@ -137,6 +137,7 @@ pub(crate) async fn begin(
     clock: &Arc<dyn Clock>,
     claims: &Claims,
     stopped: &Stop,
+    matter: &crate::new_core::Matter,
 ) -> tokio::task::JoinHandle<()> {
     // The runs that the daemon finds as it begins, taken once, before any waiting: only these are starts that nobody may have been kept
     // for, and a run that is settling is looked at (once) only if it was found so. A run that comes later was never found.
@@ -151,6 +152,10 @@ pub(crate) async fn begin(
             }
             Err(e) => {
                 eprintln!("lock watch: the runs that live could not be read: {e}");
+                // The door says it, until the list can be read: nothing is served on a list that is not there.
+                matter.send_replace(Some(format!(
+                    "the list of runs cannot be read ({e}); the daemon reads it again every second: see the daemon's log"
+                )));
                 tokio::select! {
                     biased;
                     () = stopped.fired() => return tokio::spawn(async {}),

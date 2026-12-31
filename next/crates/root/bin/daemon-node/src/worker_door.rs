@@ -62,6 +62,8 @@ pub(crate) struct Keeper {
     pub(crate) fs: Arc<dyn file_system::Fs>,
     pub(crate) moments: Arc<dyn worker_ports::Moments>,
     pub(crate) claims: crate::lock_watch::Claims,
+    /// What is the matter with the daemon, while something is: every call says it.
+    pub(crate) matter: crate::new_core::Matter,
 }
 
 /// Reached when a start of her own command has passed the checks and is about to send its resume: a test holds two calls here.
@@ -1553,6 +1555,10 @@ impl Keeper {
         what: WorkerCall,
         say: Option<&Say>,
     ) -> Result<WorkerDone, WorkerFailure> {
+        let matter = self.matter.borrow().clone();
+        if let Some(why) = matter {
+            return Err(unavailable(why));
+        }
         let person = Caller {
             person: true,
             worker: String::new(),

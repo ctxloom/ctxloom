@@ -575,3 +575,56 @@ async fn a_runner_that_is_being_ended_when_the_daemon_is_killed_is_ended_by_the_
     held.1.notify_all();
     second.shutdown(Duration::ZERO).await;
 }
+
+/// The next daemon begins while the forced end of a runner takes long: it answers, and the door says what the matter is (it is catching
+/// up with an end that is not done), instead of the daemon being silent until the process is gone.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_daemon_that_finds_a_forced_end_that_takes_long_answers_and_its_door_says_what_the_matter_is(
+) {
+    let dir = TestDir::new("runner-processes-slow-ending-at-start");
+    let clock = worker_test_support::SharedClock::open(dir.path()).expect("a clock");
+    let before = Arc::new(Asked::default());
+    let held = Arc::new((Mutex::new(false), std::sync::Condvar::new()));
+    *before.end_held.lock().expect("held") = Some(Arc::clone(&held));
+    let first = core_on(&dir, Arc::clone(&before), &clock).await;
+    child_of_an_orchestrator(&first, "brisk-copper-moth").await;
+    asked(&before, 1).await;
+    let moved = clock.clone();
+    tokio::task::spawn_blocking(move || {
+        moved.wait_for_sleepers(1).expect("the alarm clock waits");
+        moved
+            .advance(Duration::from_secs(130))
+            .expect("the clock moves");
+    })
+    .await
+    .expect("moved");
+    asked(&before, 2).await;
+    first.shutdown(Duration::ZERO).await;
+    // The next daemon is given the end again, and the process is still not gone.
+    let after = Arc::new(Asked::default());
+    let again = Arc::new((Mutex::new(false), std::sync::Condvar::new()));
+    *after.end_held.lock().expect("held") = Some(Arc::clone(&again));
+    let second = tokio::time::timeout(
+        Duration::from_secs(30),
+        core_on(&dir, Arc::clone(&after), &clock),
+    )
+    .await
+    .expect("the daemon answers at its start although an end takes long");
+    let failure = second
+        .worker_keeper()
+        .call(
+            worker_ports::CallId::from("list"),
+            worker_ports::WorkerCall::List,
+        )
+        .await
+        .expect_err("not served while it catches up");
+    let worker_ports::WorkerFailure::Unavailable { why } = failure else {
+        panic!("{failure:?}");
+    };
+    assert!(why.contains("catching up"), "{why}");
+    *again.0.lock().expect("held") = true;
+    again.1.notify_all();
+    *held.0.lock().expect("held") = true;
+    held.1.notify_all();
+    second.shutdown(Duration::ZERO).await;
+}

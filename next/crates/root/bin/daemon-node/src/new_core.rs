@@ -145,6 +145,24 @@ pub struct NewCoreSettings {
     pub files: Arc<dyn worker_app::Files>,
 }
 
+/// What is the matter with the daemon at its start, while there is something: told by the door to whoever asks, until it is mended.
+pub(crate) type Matter = Arc<tokio::sync::watch::Sender<Option<String>>>;
+
+/// How long a start waits for the catching up and the first look at the runs before the core is handed on, so that the daemon answers.
+const READY_WITHIN: Duration = Duration::from_secs(5);
+
+/// What the door says while the daemon catches up with what was recorded before it was stopped.
+const CATCHING_UP: &str = "the daemon is catching up with what was recorded before it was stopped (a runner may still be being ended): try again in a moment";
+
+/// A task that is aborted when its handle goes: the end of the task that holds it ends it.
+struct AbortOnDrop(tokio::task::JoinHandle<()>);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
 /// The new core, serving.
 pub struct NewCore {
     app: Arc<Shop>,
@@ -155,6 +173,7 @@ pub struct NewCore {
     stop: Option<StopHandle>,
     clock_task: Option<tokio::task::JoinHandle<()>>,
     watch_task: Option<tokio::task::JoinHandle<()>>,
+    matter: Matter,
     claims: crate::lock_watch::Claims,
     making: Arc<dyn Making>,
     clock: Arc<dyn worker_ports::Clock>,
@@ -301,13 +320,34 @@ impl NewCore {
                 return Err(failure);
             }
         };
-        // What a kill lost of what was recorded and not handled is handled now, each component of its own.
-        catch_up(&app).await;
-        // The lock of every run that is not over is waited for, whoever started its runner: a loss is told as a fact.
+        // What a kill lost of what was recorded and not handled is handled now, each component of its own; then the lock of every run that
+        // is not over is waited for, whoever started its runner: a loss is told as a fact. A forced end that takes long, or a list of runs
+        // that cannot be read, must not leave the daemon silent: the core is handed on when this is done or after READY_WITHIN, and until
+        // it is done the door says what the matter is.
         let claims = crate::lock_watch::Claims::default();
-        let watch =
-            crate::lock_watch::begin(&app, &views, &runners, &settings.clock, &claims, &stopped)
+        let matter: Matter = Arc::new(tokio::sync::watch::channel(Some(CATCHING_UP.to_owned())).0);
+        let watch = tokio::spawn({
+            let (app, views, runners, clock) = (
+                Arc::clone(&app),
+                views.clone(),
+                Arc::clone(&runners),
+                Arc::clone(&settings.clock),
+            );
+            let (claims, stopped, matter) = (claims.clone(), stopped.clone(), Arc::clone(&matter));
+            async move {
+                catch_up(&app).await;
+                let watching = crate::lock_watch::begin(
+                    &app, &views, &runners, &clock, &claims, &stopped, &matter,
+                )
                 .await;
+                matter.send_replace(None);
+                // Ended with this task: the waits for locks are on threads that no signal ends.
+                let mut watching = AbortOnDrop(watching);
+                let _ = (&mut watching.0).await;
+            }
+        });
+        let _ =
+            tokio::time::timeout(READY_WITHIN, matter.subscribe().wait_for(Option::is_none)).await;
         Ok(NewCore {
             app,
             keys,
@@ -317,6 +357,7 @@ impl NewCore {
             stop: Some(stop_all),
             clock_task: Some(clock_task),
             watch_task: Some(watch),
+            matter,
             claims,
             making: settings.making,
             clock: settings.clock,
@@ -346,6 +387,7 @@ impl NewCore {
             fs: Arc::clone(&self.fs),
             moments: Arc::clone(&self.moments),
             claims: self.claims.clone(),
+            matter: Arc::clone(&self.matter),
         })
     }
 

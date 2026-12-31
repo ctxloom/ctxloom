@@ -1746,3 +1746,43 @@ async fn a_worker_whose_record_cannot_be_read_is_one_line_that_says_so_and_the_o
     );
     core.shutdown(Duration::ZERO).await;
 }
+
+/// The list of the runs that live cannot be read when the daemon begins: it answers all the same, and the door says what the matter is,
+/// instead of the daemon waiting for ever behind a log line. When the list can be read the door serves again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_daemon_whose_list_of_runs_cannot_be_read_answers_at_its_start_and_its_door_says_what_the_matter_is(
+) {
+    use angzarr_store_sqlite::sqlx::{self, sqlite::SqliteConnectOptions, SqlitePool};
+    let dir = TestDir::new("worker-door-unreadable-looks");
+    // Once the store is made, its list of runs becomes a view over what is not there: reading it is an error, and nothing else is spoiled.
+    core(&dir, true).await.shutdown(Duration::ZERO).await;
+    let pool = SqlitePool::connect_with(
+        SqliteConnectOptions::new()
+            .filename(dir.path().join("sessions.db"))
+            .create_if_missing(true),
+    )
+    .await
+    .expect("the store");
+    sqlx::query("DROP TABLE new_looks")
+        .execute(&pool)
+        .await
+        .expect("dropped");
+    sqlx::query("CREATE VIEW new_looks AS SELECT * FROM nothing_is_here")
+        .execute(&pool)
+        .await
+        .expect("the view");
+    pool.close().await;
+    let core = tokio::time::timeout(Duration::from_secs(30), core(&dir, true))
+        .await
+        .expect("the daemon answers at its start although the list cannot be read");
+    let failure = core
+        .worker_keeper()
+        .call(CallId::from("list"), WorkerCall::List)
+        .await
+        .expect_err("not served while the list of runs cannot be read");
+    let WorkerFailure::Unavailable { why } = failure else {
+        panic!("{failure:?}");
+    };
+    assert!(why.contains("list of runs"), "{why}");
+    core.shutdown(Duration::ZERO).await;
+}

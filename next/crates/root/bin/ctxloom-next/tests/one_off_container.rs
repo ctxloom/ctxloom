@@ -1026,6 +1026,54 @@ fn a_proxy_that_cannot_be_started_again_is_given_up_after_three_starts_and_the_r
     assert_eq!(wait_labelled_gone(&world.d.home), Vec::<String>::new());
 }
 
+/// A request to the real Claude Code (the cheapest model) in a project that is a subdirectory of its repository: it makes a file and
+/// commits it where it works, and the commit is on the kept branch under the subdirectory. `NEXT_REAL_CLAUDE=1` too.
+#[test]
+#[ignore = "needs podman, the images, and a real login: NEXT_REAL_CONTAINERS_HOME and NEXT_REAL_CLAUDE"]
+fn a_request_that_edits_and_commits_in_a_project_in_a_subdirectory_is_kept_on_its_branch() {
+    let Some(images) = images() else { return };
+    if std::env::var_os("NEXT_REAL_CLAUDE").is_none() {
+        return;
+    }
+    let _alone = alone(&images);
+    let mut world = world(&images);
+    let top = world.d.project.clone();
+    let app = top.join("app");
+    std::fs::create_dir_all(&app).expect("a subdirectory");
+    std::fs::write(app.join("b.txt"), "b\n").expect("a file");
+    git(&top, &["add", "."]);
+    git(&top, &["commit", "-q", "-m", "app"]);
+    world.d.works_in = Some(app);
+    world.role("default").model = "claude-haiku-5-5".to_owned();
+    world.role("default").permissions = Some(json!({"allow":["Bash","Read","Write","Edit"]}));
+    world.d.pass_login = true;
+    world
+        .d
+        .extra_env
+        .push(("CTXLOOM_NEXT_TEST_REAL_AGENT".to_owned(), "1".to_owned()));
+    world
+        .cmd(r#"ctxloom run --one-shot "Create a file hello.txt in the current directory containing the word hello, then commit it with git add hello.txt and git commit -m 'add hello'. Say DONE when it is committed.""#)
+        .expect("ran");
+    let ran = world.last().expect("ran");
+    println!("exit: {:?}\nstdout: {}", ran.code, ran.stdout.trim());
+    for line in ran.stderr.lines().filter(|l| !l.contains("TOKEN")) {
+        println!("stderr: {line}");
+    }
+    assert_eq!(ran.code, Some(0));
+    let branch = git(&top, &["branch", "--list", "ctxloom/*"]);
+    let name = branch.trim_start_matches(['*', '+', ' ']).to_owned();
+    assert_eq!(
+        git(&top, &["show", &format!("{name}:app/hello.txt")]).trim(),
+        "hello"
+    );
+    assert!(
+        ran.stderr.contains("kept: branch ctxloom/") && ran.stderr.contains("1 commit"),
+        "{}",
+        ran.said()
+    );
+    assert_eq!(wait_labelled_gone(&world.d.home), Vec::<String>::new());
+}
+
 /// A request whose role allows no Bash, to the real Claude Code (the cheapest model) in the box: the tool is declined by the program
 /// itself, without ctxloom's permission tool, and the request does not hang. `NEXT_REAL_CLAUDE=1` too.
 #[test]

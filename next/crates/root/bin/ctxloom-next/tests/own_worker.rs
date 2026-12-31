@@ -1795,3 +1795,58 @@ fn a_turn_that_ended_just_before_its_runner_was_killed_is_not_given_to_the_agent
     );
     assert_eq!(world.agent(PLACE).events_of("turn-begun").len(), 1);
 }
+
+/// The runner is killed after the run has decided to hand a message over and before it wrote it to the agent: the conversation does not
+/// hold the message. Nothing starts by itself for her worker, nothing is put in her inbox, and the run that she resumes is given the
+/// message once.
+#[test]
+fn a_crash_before_the_agent_took_the_message_leaves_her_worker_resting_and_the_resume_gives_it_once(
+) {
+    let mut world = world();
+    let (_terminal, agent) = running(&mut world);
+    world
+        .d
+        .moments
+        .kill("hand-over-before-write")
+        .expect("the kill is set");
+    world
+        .cmd(&format!(
+            "ctxloom worker send {WORKER} wake \"check the tests\""
+        ))
+        .expect("sent");
+    assert!(
+        world
+            .d
+            .wait_gone(agent, next_acceptance::agent_handle::deadline()),
+        "the agent of a runner that was killed is left running"
+    );
+    waits_to_rest(&mut world);
+    world.settle();
+    assert_eq!(
+        world.agent(PLACE).events_of("start").len(),
+        1,
+        "something started for her worker by itself"
+    );
+    assert_eq!(handed(&world, "check the tests"), 0, "it was written");
+    let entries = world.inbox().expect("the inbox");
+    assert!(
+        entries.is_empty(),
+        "her inbox is not empty after a crash of her own worker: {entries:?}"
+    );
+    // She resumes: the conversation does not hold the message, so it is given, once.
+    let _second = resume_for(&mut world, 2);
+    world
+        .wait_event(PLACE, "turn-begun", 1)
+        .expect("the message is given to the resumed agent");
+    world.settle();
+    assert_eq!(
+        handed(&world, "check the tests"),
+        1,
+        "{:?}",
+        world
+            .runs_of(PLACE)
+            .iter()
+            .map(|r| r.received.clone())
+            .collect::<Vec<_>>()
+    );
+}

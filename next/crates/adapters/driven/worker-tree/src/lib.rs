@@ -187,6 +187,37 @@ impl GitWorkerTrees {
         Ok(changed)
     }
 
+    /// The folders under `folder` that hold a `.git` of their own (a repository, or a file that names one), found without following a
+    /// link and without running anything. The tree's own `.git` is not one.
+    fn nested_repositories(&self, folder: &Path) -> Result<Vec<String>, TreeError> {
+        let mut found = Vec::new();
+        let mut pending = vec![folder.to_path_buf()];
+        while let Some(dir) = pending.pop() {
+            let entries = match self.fs.read_dir(&dir) {
+                Ok(entries) => entries,
+                // A folder that cannot be read is not entered by git either; the top of the tree must be readable.
+                Err(_) if dir != folder => continue,
+                Err(e) => {
+                    return self
+                        .files(&dir, Err::<Vec<file_system::Entry>, _>(e))
+                        .map(|_| Vec::new())
+                }
+            };
+            if dir != folder && entries.iter().any(|e| e.name == ".git") {
+                if let Ok(rest) = dir.strip_prefix(folder) {
+                    found.push(rest.display().to_string());
+                }
+                continue;
+            }
+            for entry in entries {
+                if entry.kind == file_system::Kind::Dir && entry.name != ".git" {
+                    pending.push(dir.join(&entry.name));
+                }
+            }
+        }
+        Ok(found)
+    }
+
     /// Why the files in `folder` keep it, if they do: changes git shows, changes that git was told not to look at, and the small
     /// files that version control ignores. Nothing here is removed.
     fn kept_for_its_files(
@@ -195,8 +226,16 @@ impl GitWorkerTrees {
         folder: &Path,
         ignored: &IgnoredRule,
     ) -> Result<Option<KeptBecause>, TreeError> {
-        let files = git.unsaved(folder)?;
+        let mut files = git.unsaved(folder)?;
+        // A repository inside the tree is the agent's own, and its configuration is its to write: status does not go into it (see
+        // `Git::unsaved`), so the walk below names it and the tree stays for the person to look at.
+        for nested in self.nested_repositories(folder)? {
+            if !files.iter().any(|f| f.trim_end_matches('/') == nested) {
+                files.push(nested);
+            }
+        }
         if !files.is_empty() {
+            files.sort();
             return Ok(Some(KeptBecause::Unsaved { files }));
         }
         // `git status` is silent on a file that was told not to be looked at.

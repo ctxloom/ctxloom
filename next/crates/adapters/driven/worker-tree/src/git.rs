@@ -88,7 +88,15 @@ impl Git<'_> {
         let ran = self
             .run(
                 dir,
-                &["status", "--porcelain=v1", "-z", "--untracked-files=all"],
+                &[
+                    "status",
+                    "--porcelain=v1",
+                    "-z",
+                    "--untracked-files=all",
+                    // A repository inside the tree is not entered: its configuration is the agent's to write (a filter in it would
+                    // run); the caller names such a folder without a git.
+                    "--ignore-submodules=all",
+                ],
             )
             .map_err(|f| fail("read the status", f))?;
         Ok(paths_of_status(&ran.stdout))

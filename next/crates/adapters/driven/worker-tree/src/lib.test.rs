@@ -830,7 +830,7 @@ fn a_detached_head_that_a_branch_holds_does_not_keep_the_folder() {
 }
 
 #[test]
-fn a_submodule_that_git_will_not_remove_keeps_the_folder_with_gits_words() {
+fn a_checked_out_submodule_keeps_the_folder_and_is_named() {
     let w = world();
     let sub = w.dir("subrepo");
     w.run(&sub, &["init", "-q", "-b", "main"]);
@@ -847,10 +847,11 @@ fn a_submodule_that_git_will_not_remove_keeps_the_folder_with_gits_words() {
     w.run(&t.folder, &["submodule", "update", "-q", "--init"]);
     assert!(w.exists(&t.folder.join("vendor/s.txt")));
     match w.trees.close(&site).unwrap() {
+        // A repository inside the tree is not entered by a status of ours; the tree stays and the folder is named.
         Closed::Kept {
-            because: KeptBecause::GitRefused { why },
+            because: KeptBecause::Unsaved { files },
             ..
-        } => assert!(!why.is_empty()),
+        } => assert_eq!(files, ["vendor"]),
         other => panic!("{other:?}"),
     }
     assert!(w.exists(&t.folder.join("vendor/s.txt")));
@@ -1185,4 +1186,57 @@ fn a_tree_that_stands_on_another_branch_is_refused_with_that_branch_as_the_reaso
     // Nothing is changed: it still stands on that branch.
     let now = w.run(&first.folder, &["rev-parse", "--abbrev-ref", "HEAD"]);
     assert_eq!(now.trim(), "somebody-elses");
+}
+
+/// A repository inside the worktree whose configuration names a filter that leaves a mark when it runs, with the repository staged as
+/// a link (gitlink) in the tree's own, and one of its files changed after its commit so that a status inside has to read it.
+/// Returns the mark's path.
+fn nested_repository_with_a_filter(w: &World, folder: &Path) -> PathBuf {
+    let spy = w.root.path().join("spy.sh");
+    let mark = w.root.path().join("nested-ran");
+    std::fs::write(&spy, format!("#!/bin/sh\ntouch {}\ncat\n", mark.display())).unwrap();
+    std::fs::set_permissions(&spy, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let sub = folder.join("sub");
+    w.mkdir(&sub);
+    w.run(&sub, &["init", "-q", "-b", "main"]);
+    w.put(&sub.join(".gitattributes"), "f.txt filter=x\n");
+    w.put(&sub.join("f.txt"), "one\n");
+    w.run(&sub, &["add", "-A"]);
+    w.run(&sub, &["commit", "-q", "-m", "in"]);
+    w.run(
+        &sub,
+        &["config", "filter.x.clean", &spy.display().to_string()],
+    );
+    // Changed after its commit, with a later time stamp, so that git has to look at its content.
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    w.put(&sub.join("f.txt"), "two\n");
+    w.run(folder, &["add", "sub"]);
+    assert!(!w.exists(&mark), "the set-up ran the filter itself");
+    mark
+}
+
+// ISO-REPO-001: what the agent made inside the tree runs nothing of ours when the tree is judged.
+#[test]
+fn a_repository_made_inside_the_tree_runs_no_filter_of_its_own_when_the_tree_is_judged() {
+    let w = world();
+    let proj = w.project();
+    let site = w.site(AMBER, &proj);
+    let t = w.tree(&site);
+    let mark = nested_repository_with_a_filter(&w, &t.folder);
+    let closed = w.trees.close(&site).unwrap();
+    assert!(!w.exists(&mark), "the filter of the nested repository ran");
+    assert!(matches!(closed, Closed::Kept { .. }), "{closed:?}");
+}
+
+#[test]
+fn a_repository_made_inside_the_tree_keeps_it_and_is_named() {
+    let w = world();
+    let proj = w.project();
+    let site = w.site(AMBER, &proj);
+    let t = w.tree(&site);
+    let sub = t.folder.join("deep/sub");
+    w.mkdir(&sub);
+    w.run(&sub, &["init", "-q", "-b", "main"]);
+    let files = kept_files(w.trees.close(&site).unwrap());
+    assert!(files.iter().any(|f| f.starts_with("deep/sub")), "{files:?}");
 }

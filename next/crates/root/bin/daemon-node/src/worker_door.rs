@@ -332,13 +332,18 @@ fn refused_start(worker: &str, refused: &session::domain::StartRefused) -> Worke
     }))
 }
 
+/// Whether the event is a start that was wanted: `StartWanted` once more, with only a later end (SESSION-START-001), is the same start.
+fn is_start(e: &SessionEvent) -> bool {
+    matches!(e, SessionEvent::StartWanted(w) if !w.again)
+}
+
 /// Since when a session is as it is: from the start that it last wanted, or, for a session that a typed clear began (it wanted none: its
 /// run goes on in the process that is there), from its opening.
 fn since_of(events: &[(SessionEvent, i64)]) -> i64 {
     events
         .iter()
         .rev()
-        .find(|(e, _)| matches!(e, SessionEvent::StartWanted(_)))
+        .find(|(e, _)| is_start(e))
         .or_else(|| {
             events
                 .iter()
@@ -360,7 +365,7 @@ fn latest_run_of(events: &[(SessionEvent, i64)]) -> String {
         .iter()
         .rev()
         .find_map(|(e, _)| match e {
-            SessionEvent::StartWanted(w) => Some(w.run.clone()),
+            SessionEvent::StartWanted(w) if !w.again => Some(w.run.clone()),
             SessionEvent::SessionOpened(o) => Some(o.run_goes_on.clone()),
             _ => None,
         })
@@ -380,7 +385,7 @@ fn next_run_of(session: &str, events: &[SessionEvent]) -> String {
     let last = events
         .iter()
         .filter_map(|e| match e {
-            SessionEvent::StartWanted(w) => Some(w.run.as_str()),
+            SessionEvent::StartWanted(w) if !w.again => Some(w.run.as_str()),
             SessionEvent::SessionOpened(o) => Some(o.run_goes_on.as_str()),
             _ => None,
         })
@@ -572,7 +577,7 @@ impl Keeper {
                     SessionEvent::SessionOpened(o) if folder.is_empty() => {
                         folder.clone_from(&o.opening.directory);
                     }
-                    SessionEvent::StartWanted(w) => {
+                    SessionEvent::StartWanted(w) if !w.again => {
                         number += 1;
                         runs.push(worker_ports::RunSummary {
                             number: u32::try_from(runs.len() + 1).unwrap_or(u32::MAX),
@@ -987,7 +992,7 @@ impl Keeper {
                 let since = events
                     .iter()
                     .rev()
-                    .find(|(e, _)| matches!(e, SessionEvent::StartWanted(_)))
+                    .find(|(e, _)| is_start(e))
                     .map_or(0, |(_, at)| *at);
                 return Err(WorkerFailure::Refused(Box::new(WorkerRefusal {
                     code: "worker-in-use".to_owned(),
@@ -1010,10 +1015,7 @@ impl Keeper {
             if state.run_is_ending() && !told {
                 note_cleanup(say, &mut notes);
             }
-            before = events
-                .iter()
-                .filter(|(e, _)| matches!(e, SessionEvent::StartWanted(_)))
-                .count();
+            before = events.iter().filter(|(e, _)| is_start(e)).count();
             break;
         }
         Ok((before, notes))
@@ -1091,10 +1093,7 @@ impl Keeper {
             matches!(e, SessionEvent::StartAwaited(_)) && by_id(belongs)
         })?;
         let after = &events[at + 1..];
-        if after
-            .iter()
-            .any(|(e, _, _)| matches!(e, SessionEvent::StartWanted(_)))
-        {
+        if after.iter().any(|(e, _, _)| is_start(e)) {
             return None;
         }
         // The run that was awaited ended with a record that cannot be read: no start comes for it, and the worker is held until the
@@ -1312,7 +1311,7 @@ impl Keeper {
         let since = events
             .iter()
             .rev()
-            .find(|(e, _, _)| matches!(e, SessionEvent::StartWanted(w) if !w.again))
+            .find(|(e, _, _)| is_start(e))
             .map_or(0, |(_, at, _)| *at);
         Some(WorkerFailure::Refused(Box::new(WorkerRefusal {
             code: "worker-in-use".to_owned(),
@@ -1428,10 +1427,7 @@ impl Keeper {
                 resent += 1;
             }
             if mine.is_none() && !sent_for.contains(&n) && !over && read_for_a_resume(n, &plain) {
-                let wanted = plain
-                    .iter()
-                    .filter(|e| matches!(e, SessionEvent::StartWanted(_)))
-                    .count();
+                let wanted = plain.iter().filter(|e| is_start(e)).count();
                 // The resume is sent once for each session that is the worker's present one: a clear that crosses with it ends the
                 // session that the resume was for, and the worker's next session is asked again.
                 if n == first || wanted == 0 {
@@ -1847,6 +1843,54 @@ mod tests {
             "the start that it last wanted is the age"
         );
         assert_eq!(since_of(&[]), 0);
+    }
+
+    #[test]
+    fn a_start_that_is_wanted_once_more_is_no_new_start_for_the_age_or_the_run_lines() {
+        use session::domain::StartWanted;
+        use words_v2::domain::{Kind, Opening, Setup, StartWhy};
+        let opening = Opening {
+            name: "w.1".into(),
+            worker: "w".into(),
+            kind: Kind::Own,
+            role: "r".into(),
+            orchestrator: String::new(),
+            orchestrator_in_container: false,
+            project: "/p".into(),
+            directory: "/p".into(),
+            own_directory: false,
+            branch: String::new(),
+        };
+        let wanted = |again: bool, run: &str| {
+            SessionEvent::StartWanted(StartWanted {
+                again,
+                run: run.into(),
+                why: StartWhy::Resume,
+                opening: opening.clone(),
+                setup: Setup {
+                    program: String::new(),
+                    model: String::new(),
+                    effort: String::new(),
+                },
+                yes: false,
+                may_miss: false,
+                conversation: String::new(),
+                resumes_cut_turn: false,
+                until: Default::default(),
+            })
+        };
+        let first = wanted(false, "w.1.1");
+        let once_more = wanted(true, "w.1.1");
+        assert_eq!(
+            since_of(&[(first.clone(), 90), (once_more.clone(), 500)]),
+            90,
+            "the renewal is no new age"
+        );
+        assert_eq!(
+            [first, once_more].iter().filter(|e| is_start(e)).count(),
+            1,
+            "the renewal is no second start"
+        );
     }
 
     #[test]

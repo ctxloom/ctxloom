@@ -225,3 +225,47 @@ fn the_variable_of_a_test_home_is_in_the_program_only_with_the_feature() {
     let known = program.windows(name.len()).any(|window| window == name);
     assert_eq!(known, cfg!(feature = "test-support"));
 }
+
+/// DAEMON-STORE-001: a record that a newer build wrote (its ledger is ahead of this build's) is refused, and the daemon says so in plain
+/// words: a newer build wrote it and going back is not supported. Nothing of angzarr's own code is shown.
+#[test]
+fn a_record_of_a_newer_build_is_refused_in_plain_words() {
+    let home = Home::new("daemon-newer-store");
+    let file = home.data().join("daemon").join("sessions.db");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    tokio::runtime::Runtime::new().unwrap().block_on(async {
+        use angzarr_store_sqlite::sqlx::Connection as _;
+        drop(
+            angzarr_store_sqlite::connect::to_write(
+                &file,
+                &angzarr_store_sqlite::connect::Settings::default(),
+            )
+            .await
+            .expect("a store"),
+        );
+        let mut conn = angzarr_store_sqlite::sqlx::SqliteConnection::connect_with(
+            &angzarr_store_sqlite::sqlx::sqlite::SqliteConnectOptions::new().filename(&file),
+        )
+        .await
+        .unwrap();
+        angzarr_store_sqlite::sqlx::query(
+            "INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time) VALUES (999999, 'later', 1, x'00', 0)",
+        )
+        .execute(&mut conn)
+        .await
+        .expect("a ledger that is ahead");
+        conn.close().await.unwrap();
+    });
+    // What the supervisor starts: it serves on the terminal, and its words are what the supervisor's log keeps of it.
+    let started = home.run(&["daemon", "serve"]);
+    assert!(!started.status.success());
+    let said = format!("{}{}", text(&started.stdout), text(&started.stderr));
+    assert!(
+        said.contains("newer build") && said.contains("going back is not supported"),
+        "{said}"
+    );
+    assert!(
+        !said.contains("angzarr-ports-store-newer-than-build"),
+        "{said}"
+    );
+}

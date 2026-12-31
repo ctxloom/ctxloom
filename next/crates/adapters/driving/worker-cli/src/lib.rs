@@ -50,6 +50,7 @@ pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
         Box::new(CliError::WorkerInUse {
             worker: s("brisk-copper-moth"),
             since: s("17:02"),
+            place: s("this machine"),
         }),
         Box::new(CliError::WorkerInUseByOrchestrator {
             worker: s("brisk-copper-moth"),

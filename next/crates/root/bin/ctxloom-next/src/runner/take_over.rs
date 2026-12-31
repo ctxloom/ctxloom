@@ -10,41 +10,169 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use angzarr_embedded::markup::AggregateRoot as _;
 use angzarr_embedded::v1::Uuid;
+use file_system::Fs;
 use futures::future::BoxFuture;
 use run_app::{Desk, Driving, Facts};
 use run_v2::domain::{RunClient, RunRoot, TookOver};
 use runner_wire_grpc::GrpcAsks;
 use words_v2::domain::Launch;
-use worker_ports::{ConversationId, Process, RecordError, RunRecord, Seen};
+use worker_host::Places;
+use worker_ports::{ConversationId, Moments, Process, RecordError, RunRecord, Seen};
 
 use super::life::Host;
 use super::run_door::RunDoor;
-use super::run_life::{failed, open_store, Cell, Opened, Params};
+use super::run_life::{failed, open_store, Cell, Opened, Params, CLEARED};
+use crate::error::boxed;
 use crate::error::Failure;
 use daemon_node::held;
 use worker_ports::RunnerLock as _;
 
-/// The record that tells the run: the run that is current, whichever it is. What the body saw goes to it.
-pub(super) struct Current(Mutex<Arc<Facts>>);
+/// Where what the body hears goes: to the run that is current, or, from the moment that a clear is typed until the run that goes on has
+/// begun, nowhere yet. What was heard in that time is kept in order and told to the run that goes on, so that a turn that starts or
+/// ends, or the exit of the program, is the new run's and not lost with the run that is over.
+pub(super) struct Current<R = Facts>(Mutex<Where<R>>);
 
-impl Current {
-    pub(super) fn new(facts: Arc<Facts>) -> Current {
-        Current(Mutex::new(facts))
+enum Where<R> {
+    Run(Arc<R>),
+    /// What was heard, by the run that it is for: the first is for the run that is being made, each later one for the run of a clear that
+    /// was typed before that run began.
+    Held(Vec<Vec<Seen>>),
+}
+
+impl<R: RunRecord + Send + Sync + 'static> Current<R> {
+    pub(super) fn new(facts: Arc<R>) -> Current<R> {
+        Current(Mutex::new(Where::Run(facts)))
     }
 
-    fn facts(&self) -> Arc<Facts> {
-        Arc::clone(&self.0.lock().unwrap_or_else(PoisonError::into_inner))
+    fn state(&self) -> std::sync::MutexGuard<'_, Where<R>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn switch(&self, facts: Arc<Facts>) {
-        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = facts;
+    /// From now on what is heard is kept for the run that goes on. The run that was current, the first time; none when it is held
+    /// already: a second clear before the first one's run has begun is a run of its own, and what is heard after it is kept apart.
+    pub(super) fn hold(&self) -> Option<Arc<R>> {
+        let mut state = self.state();
+        match &mut *state {
+            Where::Held(batches) => {
+                batches.push(Vec::new());
+                None
+            }
+            Where::Run(old) => {
+                let old = Arc::clone(old);
+                *state = Where::Held(vec![Vec::new()]);
+                Some(old)
+            }
+        }
+    }
+
+    /// Held, if nobody held it yet: the take-over of a clear whose hook did not.
+    pub(super) fn ensure_held(&self) {
+        let mut state = self.state();
+        if let Where::Run(_) = &*state {
+            *state = Where::Held(vec![Vec::new()]);
+        }
+    }
+
+    /// What was kept for the run that is made is told to `next`, in order, and what comes after it goes there directly, unless another
+    /// clear is waiting: then it is kept for that run. The first refusal is handed on, after everything has been told.
+    pub(super) async fn release(&self, next: Arc<R>) -> Result<(), RecordError> {
+        let mut first = Ok(());
+        loop {
+            // Whether this is the last that is told, and what is told now.
+            let (batch, last) = {
+                let mut state = self.state();
+                match &mut *state {
+                    Where::Held(batches) if batches.len() > 1 => (batches.remove(0), true),
+                    Where::Held(batches) if !batches[0].is_empty() => {
+                        (std::mem::take(&mut batches[0]), false)
+                    }
+                    _ => {
+                        *state = Where::Run(Arc::clone(&next));
+                        return first;
+                    }
+                }
+            };
+            for seen in batch {
+                if let Err(e) = next.tell(seen).await {
+                    first = first.and(Err(e));
+                }
+            }
+            if last {
+                return first;
+            }
+        }
     }
 }
 
-impl RunRecord for Current {
+impl<R: RunRecord + Send + Sync + 'static> RunRecord for Current<R> {
     fn tell(&self, seen: Seen) -> BoxFuture<'_, Result<(), RecordError>> {
-        let facts = self.facts();
+        let facts = match &mut *self.state() {
+            Where::Run(facts) => Arc::clone(facts),
+            Where::Held(batches) => {
+                if let Some(last) = batches.last_mut() {
+                    last.push(seen);
+                }
+                return Box::pin(async { Ok(()) });
+            }
+        };
         Box::pin(async move { facts.tell(seen).await })
+    }
+}
+
+/// What the clear needs before the run that goes on has begun, and what the program's hook has done of it already: the lock of the new
+/// session's place is held before the run before is told that it is over (the daemon looks at that lock for the run that goes on, and
+/// a free lock reads as a runner that is lost), and then the run before ends as cleared, which is on record before the hook is answered.
+pub(super) struct Handover {
+    places: Places,
+    fs: Arc<dyn Fs>,
+    moments: Arc<dyn Moments>,
+    /// The lock that the hook took, for the run that goes on.
+    taken: Mutex<Option<(String, worker_ports::Held)>>,
+}
+
+impl Handover {
+    pub(super) fn of(host: &Host<'_>) -> Handover {
+        Handover {
+            places: host.places.clone(),
+            fs: Arc::clone(&host.fs),
+            moments: Arc::clone(&host.seams.moments),
+            taken: Mutex::new(None),
+        }
+    }
+
+    fn lock_for(&self, run: &str) -> Result<worker_ports::Held, Failure> {
+        let worker = held::place_of(worker_rules::session_of(run));
+        let locks = worker_host::FileLocks::new(self.places.clone(), Arc::clone(&self.fs))
+            .with_moments(Arc::clone(&self.moments));
+        let lock = locks.take(&worker).map_err(boxed)?;
+        held::record(&self.fs, &self.places, &worker, run)
+            .map_err(|e| failed("what the runner says of itself", e))?;
+        Ok(lock)
+    }
+
+    /// The lock for `run`: the one that the hook took, or one taken now.
+    fn lock(&self, run: &str) -> Result<worker_ports::Held, Failure> {
+        let taken = self
+            .taken
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        match taken {
+            Some((named, lock)) if named == run => Ok(lock),
+            _ => self.lock_for(run),
+        }
+    }
+
+    /// The program's hook reported a clear in `old`: the lock of the run that goes on is taken, and `old` ends as cleared, on this thread.
+    /// What cannot be done here is done again, under the same ids, by [`take_over`].
+    pub(super) fn clear(&self, runtime: &tokio::runtime::Handle, old: &Facts) {
+        let Some((_, next)) = successor(old.run()) else {
+            return;
+        };
+        if let Ok(lock) = self.lock_for(&next) {
+            *self.taken.lock().unwrap_or_else(PoisonError::into_inner) = Some((next.clone(), lock));
+            let _ = runtime.block_on(old.cleared(&next));
+        }
     }
 }
 
@@ -69,6 +197,7 @@ pub(super) struct Life {
 /// What every run of this process shares.
 pub(super) struct Shared {
     pub(super) current: Arc<Current>,
+    pub(super) handover: Arc<Handover>,
     pub(super) door: Arc<RunDoor>,
     pub(super) target: Arc<Mutex<Target>>,
     /// The signal that was heard, if one was: a stop that came before the run that goes on had begun was meant for it too.
@@ -145,8 +274,6 @@ fn driving_of(
     driving.took_over(&launch);
     let _ = hold.set(Arc::clone(&driving));
     let _ = act.set(Arc::clone(&driving));
-    let _ = hold.set(Arc::clone(&driving));
-    let _ = act.set(Arc::clone(&driving));
     Ok(NextRun {
         facts,
         desk,
@@ -171,13 +298,45 @@ async fn wait_for_the_key(host: &Host<'_>, record: &Path) {
     .await;
 }
 
+/// Whether the record of the run `from` says that it ended as cleared and goes on as `run`.
+async fn went_on_as(from: &Life, run: &str) -> Result<bool, Failure> {
+    let events = from.opened.events(&from.params.run).await?;
+    Ok(events
+        .iter()
+        .any(|e| matches!(e, run_v2::domain::RunEvent::RunEnded(ended) if ended.goes_on_as == run)))
+}
+
+/// A hang-up or a terminate that was heard while the run that goes on was being made was meant for the agent, which is there still: it is
+/// ended and waited for, and only then is the run recorded as over.
+async fn end_if_signalled(
+    shared: &Shared,
+    driving: &Driving,
+    facts: &Facts,
+) -> Result<(), Failure> {
+    if shared
+        .signalled
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .is_none()
+    {
+        return Ok(());
+    }
+    driving
+        .end_and_wait(words_v2::domain::Ending::Stopped)
+        .await;
+    facts
+        .end_now(words_v2::domain::Ending::Stopped)
+        .await
+        .map_err(|e| failed("the end of the run that goes on", e))
+}
+
 /// The run `from` ends as cleared, and its successor begins in this process with the agent that is there.
 pub(super) async fn take_over(
     host: &Host<'_>,
     shared: &Shared,
     from: &Life,
     (conversation, process): (ConversationId, Process),
-) -> Result<Life, Failure> {
+) -> Result<Option<Life>, Failure> {
     let (session, run) = successor(&from.params.run).ok_or_else(|| {
         failed(
             "a typed clear",
@@ -188,17 +347,20 @@ pub(super) async fn take_over(
     params.run.clone_from(&run);
     params.session.clone_from(&session);
     params.record = record_of(&from.params.record, &run);
-    let worker = params.worker();
-    // The daemon looks at the lock of the session's place for the run that goes on: it is held before the run is told.
-    let locks = worker_host::FileLocks::new(host.places.clone(), Arc::clone(&host.fs))
-        .with_moments(Arc::clone(&host.seams.moments));
-    let lock = locks.take(&worker).map_err(crate::error::boxed)?;
-    held::record(&host.fs, host.places, &worker, &run)
-        .map_err(|e| failed("what the runner says of itself", e))?;
+    // The lock is held before the run before is told, and that is told on the hook's own thread already when she typed this clear.
+    let lock = shared.handover.lock(&run)?;
+    // Held already when the program's hook recorded the clear; held here for a clear that came before the run before had begun.
+    shared.current.ensure_held();
     from.facts
         .cleared(&run)
         .await
         .map_err(|e| failed("the end of the run that was cleared", e))?;
+    // A run that ended some other way first (a stop that came before the clear was heard) has no run that goes on.
+    if !went_on_as(from, &run).await? {
+        let _ = shared.current.release(Arc::clone(&from.facts)).await;
+        return Ok(None);
+    }
+    host.seams.moments.reached(CLEARED);
     wait_for_the_key(host, &params.record).await;
     let hold = Cell::default();
     let act = Cell::default();
@@ -222,8 +384,6 @@ pub(super) async fn take_over(
         driving,
         launch,
     } = driving_of(host, from, &params, &opened, (&hold, &act), &conversation)?;
-    // What the agent does from here on is told to the new run.
-    shared.current.switch(Arc::clone(&facts));
     shared.door.switch(desk);
     *shared.target.lock().unwrap_or_else(PoisonError::into_inner) = Target {
         app: Arc::clone(&opened.app),
@@ -249,33 +409,26 @@ pub(super) async fn take_over(
         )
         .await
         .map_err(|e| failed("the run that goes on", e))?;
-    // A hang-up or a terminate that was heard while this run was being made stopped the agent of the run before: the run that goes on is
-    // over with it, though no word of the agent's exit came to it.
-    if shared
-        .signalled
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .is_some()
-    {
-        facts.ending(words_v2::domain::Ending::Stopped);
-        facts
-            .end_now(words_v2::domain::Ending::Stopped)
-            .await
-            .map_err(|e| failed("the end of the run that goes on", e))?;
-    }
+    // What the agent did while the run was being made is the new run's, and told to it first.
+    shared
+        .current
+        .release(Arc::clone(&facts))
+        .await
+        .map_err(|e| failed("what the agent did while the clear was made", e))?;
+    end_if_signalled(shared, &driving, &facts).await?;
     let asks = Arc::new(GrpcAsks::for_session(
         Arc::clone(&host.fs),
         params.record.clone(),
         params.session.clone(),
     ));
-    Ok(Life {
+    Ok(Some(Life {
         params,
         opened,
         facts,
         driving,
         asks,
         _lock: Some(lock),
-    })
+    }))
 }
 
 #[cfg(test)]

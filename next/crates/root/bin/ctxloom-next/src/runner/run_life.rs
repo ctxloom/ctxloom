@@ -49,7 +49,7 @@ use super::brought::{Brought, Check};
 use super::life::{leftovers, make_body, signal_heard, Host};
 use super::run_door::RunDoor;
 use super::store;
-use super::take_over::{take_over, Current, Life, Shared, Target};
+use super::take_over::{take_over, Current, Handover, Life, Shared, Target};
 use crate::error::{boxed, Failure, NextError};
 
 pub(super) type Shop = App<Arc<SqliteStore>>;
@@ -66,6 +66,9 @@ const LEFTOVER_GRACE: Duration = Duration::from_secs(10);
 pub const SETTLING: worker_ports::Moment = worker_ports::Moment::new("runner-settling");
 /// A runner that has its start and has not yet looked at its lock: a test kills a command here.
 pub const BEFORE_LOCK: worker_ports::Moment = worker_ports::Moment::new("runner-before-lock");
+/// A clear that she typed is on record in the run before, and the run that goes on is not begun: a test holds her command here, or
+/// signals it.
+pub const CLEARED: worker_ports::Moment = worker_ports::Moment::new("runner-cleared");
 /// How long a call to the daemon's session is given.
 const SESSION_WITHIN: Duration = Duration::from_secs(10);
 /// How long a call to the run's own application is given.
@@ -697,7 +700,7 @@ impl Opened {
     }
 
     /// The events of the run. A read that fails is no "no events": it is the store's trouble, and says so.
-    async fn events(&self, run: &str) -> Result<Vec<RunEvent>, Failure> {
+    pub(super) async fn events(&self, run: &str) -> Result<Vec<RunEvent>, Failure> {
         let pages = self
             .app
             .events(&run_cover(run))
@@ -932,6 +935,7 @@ async fn assemble(
     // What the launch brings is read when the run begins and is the launch's own: the agent is given what was read and compared.
     let brought = Arc::new(OnceLock::new());
     let current = Arc::new(Current::new(Arc::clone(facts)));
+    let handover = Arc::new(Handover::of(host));
     let body = make_body(
         host,
         params.at(),
@@ -940,10 +944,17 @@ async fn assemble(
         &door,
         Some(Arc::clone(&brought)),
     );
-    // A clear that she types at the terminal is the take-over of a new run: the body tells it here, and nothing of it to the record.
+    // A clear that she types at the terminal is the take-over of a new run. It is on record in the run that is cleared where the program
+    // reports it, before the hook is answered, and what the body hears from then on is kept for the run that goes on; the loop that
+    // waits is told only to make that run.
     let (cleared, clears) = tokio::sync::mpsc::unbounded_channel();
     if params.terminal {
+        let (current, handover, runtime) =
+            (Arc::clone(&current), Arc::clone(&handover), runtime.clone());
         body.when_cleared(Arc::new(move |conversation, process| {
+            if let Some(old) = current.hold() {
+                handover.clear(&runtime, &old);
+            }
             let _ = cleared.send((conversation, process));
         }));
     }
@@ -983,6 +994,7 @@ async fn assemble(
         door,
         keeper: door_keeper,
         current,
+        handover,
         clears,
     })
 }
@@ -993,6 +1005,7 @@ struct Assembled {
     door: Arc<door_grpc::RunningDoor>,
     keeper: Arc<RunDoor>,
     current: Arc<Current>,
+    handover: Arc<Handover>,
     clears:
         tokio::sync::mpsc::UnboundedReceiver<(worker_ports::ConversationId, worker_ports::Process)>,
 }
@@ -1260,6 +1273,7 @@ async fn between(
         door,
         keeper,
         current,
+        handover,
         mut clears,
     } = assemble(
         host,
@@ -1279,6 +1293,7 @@ async fn between(
     let signalled = Arc::new(std::sync::Mutex::new(None));
     let shared = Shared {
         current,
+        handover,
         door: keeper,
         target: Arc::clone(&target),
         signalled: Arc::clone(&signalled),
@@ -1376,7 +1391,9 @@ async fn wait_through_clears(
                             take_over(host, shared, from, cleared).await
                         };
                         let next = match next {
-                            Ok(next) => next,
+                            Ok(Some(next)) => next,
+                            // A run that ended some other way first has no run that goes on: its own end is waited for.
+                            Ok(None) => continue,
                             Err(e) => return Err(e),
                         };
                         attached.push(tokio::spawn(stay_attached(
@@ -1433,9 +1450,10 @@ async fn conclude(
     };
 
     let told = wind_up(params, lives, &waited, given_up, parts).await;
-    // A read that failed has left the wait without the run's end: the agent is ended and waited for before the failure is handed on. It
-    // must not run on in a person's machine after the request has said that it failed.
-    if waited.is_err() {
+    // No command returns while the program that it holds is there: a run that is over, or a read that failed, leaves nothing running on a
+    // person's machine. A program that is gone is not ended again. Not after a signal that the record did not take in time: the person
+    // who pressed again is not made to wait, and the signal has told the agent to end already.
+    if !given_up {
         driving.end_and_wait(Ending::Stopped).await;
     }
     let (events, start_refused) = waited?;
@@ -1502,7 +1520,11 @@ async fn until_over(
     let mut waiting = true;
     loop {
         let events = opened.events(run).await?;
-        if events.iter().any(|e| matches!(e, RunEvent::RunEnded(_))) {
+        // A run that ended as cleared and names the run that goes on is not the end of what this process serves.
+        if events
+            .iter()
+            .any(|e| matches!(e, RunEvent::RunEnded(ended) if ended.goes_on_as.is_empty()))
+        {
             return Ok((events, None));
         }
         if let Some(why) = told.take() {

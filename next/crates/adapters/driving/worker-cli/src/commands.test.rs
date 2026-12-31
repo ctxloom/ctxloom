@@ -308,6 +308,90 @@ async fn resume_of_a_worker_in_use_names_the_worker_the_time_and_the_orchestrato
     );
 }
 
+fn own_line(name: &str, role: &str, state: &str) -> workers::WorkerLine {
+    workers::WorkerLine {
+        name: name.into(),
+        role: role.into(),
+        state: state.into(),
+        ..workers::WorkerLine::default()
+    }
+}
+
+#[tokio::test]
+async fn a_resume_of_a_worker_of_hers_takes_a_shortened_name_as_it_always_did() {
+    let r = Run::new();
+    *r.desk.lines.lock().unwrap() = vec![own_line("amber-quiet-heron", "developer", "stopped")];
+    *r.desk.own_resume.lock().unwrap() =
+        Some(workers::worker_answer::Answer::Done(workers::Done {
+            worker: "amber-quiet-heron".into(),
+            run: "amber-quiet-heron.1.2".into(),
+            ..workers::Done::default()
+        }));
+    let out = worker(
+        &r.context(),
+        WorkerCommand::Resume {
+            name: "amber".into(),
+        },
+    )
+    .await;
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert!(
+        r.desk
+            .logged()
+            .contains(&"door_resume worker=amber-quiet-heron".to_owned()),
+        "the door was given the name as typed: {:?}",
+        r.desk.logged()
+    );
+}
+
+#[tokio::test]
+async fn a_second_terminal_is_told_since_when_and_where_the_worker_runs_and_how_to_follow_it() {
+    let r = Run::new();
+    *r.desk.lines.lock().unwrap() = vec![own_line("amber-quiet-heron", "developer", "idle")];
+    *r.desk.own_resume.lock().unwrap() =
+        Some(workers::worker_answer::Answer::Refused(workers::Refused {
+            code: "worker-in-use".into(),
+            worker: "amber-quiet-heron".into(),
+            since: 17 * 3600 + 120,
+            place: "this machine".into(),
+            ..workers::Refused::default()
+        }));
+    let out = worker(
+        &r.context(),
+        WorkerCommand::Resume {
+            name: "amber-quiet-heron".into(),
+        },
+    )
+    .await;
+    assert_eq!(out.code, REFUSED);
+    assert_eq!(
+        out.stderr,
+        "amber-quiet-heron is in use since 17:02, in a terminal on this machine. Follow it with \"ctxloom worker transcript watch amber-quiet-heron\", write to it with \"ctxloom worker send\", or stop it with \"ctxloom worker stop amber-quiet-heron\". (worker-cli-worker-in-use)\n"
+    );
+}
+
+#[tokio::test]
+async fn run_beside_a_worker_of_hers_that_runs_says_that_it_opens_another() {
+    let r = Run::new();
+    *r.desk.lines.lock().unwrap() = vec![own_line("bold-otter", "developer", "idle")];
+    let out = run(
+        &r.context(),
+        RunArgs {
+            role: Some("developer".into()),
+            title: None,
+            one_shot: None,
+            degraded: false,
+        },
+    )
+    .await;
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert!(
+        out.stderr.contains("bold-otter") && out.stderr.contains("opens another"),
+        "{}",
+        out.stderr
+    );
+}
+
 #[tokio::test]
 async fn resume_needs_a_terminal_too() {
     let mut r = Run::new();

@@ -23,6 +23,9 @@ pub struct Script {
     pub resume: Mutex<Option<wire::resume_worker_answer::Answer>>,
     /// What running a worker of the new core is answered: started, by default.
     pub own: Mutex<Option<workers::worker_answer::Answer>>,
+    /// The workers of the new core, as its list says them; its door answers a resume only when `own_resume` is set.
+    pub lines: Mutex<Vec<workers::WorkerLine>>,
+    pub own_resume: Mutex<Option<workers::worker_answer::Answer>>,
     pub shown: Mutex<Option<wire::show_worker_answer::Shown>>,
     pub turns: Mutex<Vec<wire::Turn>>,
     /// The transcript is answered as not whole.
@@ -507,6 +510,32 @@ impl SessionDesk for Script {
             Ok(workers::WorkerAnswer {
                 answer: Some(answer),
             })
+        })
+    }
+
+    fn door_list(
+        &self,
+        _: workers::ListWorkersRequest,
+    ) -> BoxFuture<'_, Result<workers::ListWorkersAnswer, CliError>> {
+        let workers = self.lines.lock().unwrap().clone();
+        Box::pin(async move { Ok(workers::ListWorkersAnswer { workers }) })
+    }
+
+    fn door_resume(
+        &self,
+        request: workers::ResumeWorkerRequest,
+    ) -> BoxFuture<'_, Result<workers::WorkerAnswer, CliError>> {
+        self.note(format!("door_resume worker={}", request.worker));
+        let answer = self.own_resume.lock().unwrap().clone();
+        Box::pin(async move {
+            match answer {
+                Some(answer) => Ok(workers::WorkerAnswer {
+                    answer: Some(answer),
+                }),
+                None => Err(CliError::EmptyAnswer {
+                    call: "resume_worker".to_owned(),
+                }),
+            }
         })
     }
 

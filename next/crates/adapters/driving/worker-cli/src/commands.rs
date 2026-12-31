@@ -30,6 +30,9 @@ pub const USAGE_LIMIT: u8 = 4;
 /// terminal 129, a terminate 143. [inferred]
 pub const SIGNALLED: u8 = 128;
 
+/// Where a worker that is in use runs, when the daemon says no more: the old core's workers all run here.
+const THIS_MACHINE: &str = "this machine";
+
 /// The one table of the program's exit codes, as the help of `run` prints it. No number is used twice: the codes from 128 are a
 /// signal's, and the program of a terminal worker ends with its agent's own code, which is the agent's and not the program's.
 pub const EXIT_CODES: &str = "Exit codes:
@@ -38,7 +41,9 @@ pub const EXIT_CODES: &str = "Exit codes:
   2    the command was written wrongly
   3    --one-shot: an ask was not answered in time; the request ended, and the ask is named
   4    --one-shot: the provider's usage limit is reached; nothing waits for it, and the output says when it lifts
-  128+N  --one-shot: ended by signal N (Ctrl-C 130, a closed terminal 129, a terminate 143)";
+  128+N  ended by signal N: --one-shot (Ctrl-C 130, a closed terminal 129, a terminate 143); a worker at your terminal that was stopped
+         by a terminate (143), by a killed program (128 and its signal), or by the closing of the terminal (129, nothing is printed)
+  Otherwise a worker at your terminal ends with the exit code of its program.";
 
 /// What a command did: its output, on the streams, and its exit code.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -295,7 +300,7 @@ pub enum WorkerCommand {
     },
     /// Stops a worker, and its agent with everything it started.
     Stop { name: String },
-    /// Clears the conversation of a child: its turn that runs is let end, and its next conversation begins empty, with the guidance as it is then.
+    /// Clears the conversation of a worker: its turn that runs is let end, and its next conversation begins empty, with the guidance as it is then. A worker at a terminal has its program ended, and the next resume starts empty.
     Clear { name: String },
     /// Sets the title of a worker's present conversation, which stays until its next clear. Without a TEXT, asks the model for a new one.
     Retitle { name: String, text: Option<String> },
@@ -385,6 +390,7 @@ pub fn refusal(refused: wire::Refused, zone: &dyn Zone) -> CliError {
         R::WorkerInUse if refused.orchestrator.is_empty() => CliError::WorkerInUse {
             worker: refused.worker,
             since: time(refused.since.as_ref(), zone),
+            place: THIS_MACHINE.to_owned(),
         },
         R::WorkerInUse => CliError::WorkerInUseByOrchestrator {
             worker: refused.worker,
@@ -653,6 +659,8 @@ async fn run_inner(ctx: &Context<'_>, args: RunArgs) -> Result<Outcome, CliError
     }
     needs_terminal(ctx, "run")?;
     let role = args.role.unwrap_or_default();
+    // A worker of hers of this role that runs is not the one that this opens: another is, and she is told, in case she meant it.
+    let beside = running_beside(ctx, &role).await;
     let answer = ctx
         .sessions
         .door_run(workers::RunWorkerRequest {
@@ -663,7 +671,21 @@ async fn run_inner(ctx: &Context<'_>, args: RunArgs) -> Result<Outcome, CliError
             may_miss: args.degraded,
         })
         .await?;
-    own_start(ctx, answer, &role)
+    own_start(ctx, answer, &role, beside)
+}
+
+/// A worker of hers, of `role`, that runs now: the list of the new core says it. A list that cannot be had says nothing.
+async fn running_beside(ctx: &Context<'_>, role: &str) -> Option<String> {
+    new_lines(ctx)
+        .await
+        .ok()?
+        .into_iter()
+        .find(|l| {
+            l.role == role
+                && l.spawner.is_empty()
+                && matches!(l.state.as_str(), "starting" | "working" | "idle")
+        })
+        .map(|l| l.name)
 }
 
 /// What the door answers to a start of a worker of hers: her command is the run's runner, or the start was refused.
@@ -671,6 +693,7 @@ fn own_start(
     ctx: &Context<'_>,
     answer: workers::WorkerAnswer,
     role: &str,
+    beside: Option<String>,
 ) -> Result<Outcome, CliError> {
     let done = match answer.answer {
         Some(workers::worker_answer::Answer::Done(done)) => done,
@@ -684,6 +707,13 @@ fn own_start(
         }
     };
     let mut said = String::new();
+    if let Some(other) = beside {
+        said.push_str(&format!(
+            "note: {} runs already, and this opens another worker; resume it with \"ctxloom worker resume {}\" if you meant that one\n",
+            plain::line(&other),
+            plain::line(&other)
+        ));
+    }
     for note in &done.notes {
         said.push_str(&format!("note: {}\n", plain::line(note)));
     }
@@ -733,6 +763,11 @@ fn worker_refusal(refused: workers::Refused, role: &str, zone: &dyn Zone) -> Cli
                 }),
                 zone,
             ),
+            place: if refused.place.is_empty() {
+                THIS_MACHINE.to_owned()
+            } else {
+                refused.place
+            },
         },
         "no-such-worker" => CliError::NoSuchWorker {
             worker: refused.worker,
@@ -765,12 +800,14 @@ fn worker_refusal(refused: workers::Refused, role: &str, zone: &dyn Zone) -> Cli
 /// `ctxloom worker resume NAME`.
 async fn resume(ctx: &Context<'_>, name: &str) -> Result<Outcome, CliError> {
     needs_terminal(ctx, "worker resume")?;
+    // A name that begins one worker is that worker, as it always was; the door gets the whole name.
+    let named = worker_named(ctx, name).await?;
     // A worker of the new core is asked first; one that it does not have is one of the old core.
     let answer = ctx
         .sessions
         .door_resume(workers::ResumeWorkerRequest {
             call_id: (ctx.new_id)(),
-            worker: name.to_owned(),
+            worker: named.clone(),
             may_miss: false,
         })
         .await;
@@ -782,9 +819,9 @@ async fn resume(ctx: &Context<'_>, name: &str) -> Result<Outcome, CliError> {
         _ => false,
     };
     if !not_new {
-        return own_start(ctx, answer?, "");
+        return own_start(ctx, answer?, "", None);
     }
-    let worker = worker_named(ctx, name).await?;
+    let worker = named;
     let answer = ctx
         .desk
         .resume_worker(wire::ResumeWorkerRequest {

@@ -6,4 +6,4 @@ mod fake;
 mod program;
 
 pub use fake::FakeProgram;
-pub use program::{Adapter, AgentProgram, Heard, Lent, Program, ProgramImage};
+pub use program::{Adapter, AgentProgram, Heard, Lent, Program, ProgramImage, ProtectedFile};

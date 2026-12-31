@@ -33,6 +33,16 @@ pub fn other_programs() -> Vec<(&'static str, [&'static str; 3])> {
     vec![(program_opencode::NAME, program_opencode::CREDENTIAL_TYPES)]
 }
 
+/// The files of the assistants' own settings at the root of a project, of every program there is (the ones that cannot be run here
+/// too: an agent of another program must not change them either), which an agent in a container may not change.
+pub fn protected_files() -> Vec<program_ports::ProtectedFile> {
+    PROGRAMS
+        .iter()
+        .flat_map(|p| p.protected_files())
+        .chain(program_opencode::protected_files())
+        .collect()
+}
+
 /// What each program that an image can be built for says of it, in the order that they are said.
 pub fn images() -> Vec<ProgramImage> {
     PROGRAMS

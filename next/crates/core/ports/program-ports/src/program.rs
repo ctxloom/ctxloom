@@ -12,6 +12,16 @@ pub trait Program: Engine + ChildEngine {}
 
 impl<T: Engine + ChildEngine + ?Sized> Program for T {}
 
+/// A file or directory of a program's own settings at the root of a project, which an agent in a container may not change.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ProtectedFile {
+    pub name: &'static str,
+    /// It is a directory.
+    pub directory: bool,
+    /// The program does not start in this directory, read-only and empty, without an ignore file inside it.
+    pub needs_ignore_file: bool,
+}
+
 /// What a program's adapter is, as the runner takes it: one object seen as the engine and as the child engine.
 pub struct Adapter {
     pub engine: Arc<dyn Engine>,
@@ -60,6 +70,8 @@ pub trait AgentProgram: Send + Sync {
     fn name(&self) -> &'static str;
     /// What the program says of the image it runs in.
     fn image(&self) -> ProgramImage;
+    /// The files of its own settings at the root of a project (hooks, servers, permissions), which an agent in a container may not change.
+    fn protected_files(&self) -> Vec<ProtectedFile>;
     /// The program as a command of its own is called (the program that a role runs when it names none).
     fn command(&self) -> &'static str;
     /// The adapter, its hooks and tools calling `here` (a program that runs this one wherever the agent's path goes), and the person's

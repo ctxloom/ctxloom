@@ -17,18 +17,18 @@ use tree_ports::{
     WorkerTrees,
 };
 
-/// What the assistants and ctxloom keep at the root of a project, and that an agent in a container may not change: each is mounted
-/// read-only onto itself, and a missing one has an empty stand-in in its place (a file, or a directory for the three that are one).
-const PROTECTED: [(&str, bool); 8] = [
-    (".ctxloom", true),
-    (".mcp.json", false),
-    (".claude", true),
-    ("opencode.json", false),
-    ("opencode.jsonc", false),
-    ("tui.json", false),
-    ("tui.jsonc", false),
-    (".opencode", true),
-];
+/// What ctxloom keeps at the root of a project, besides the files of the assistants' own settings (the programs say those): an agent in
+/// a container may not change them. Each is mounted read-only onto itself, and a missing one has an empty stand-in in its place (a file,
+/// or a directory for the ones that are one).
+fn protected() -> Vec<program_ports::ProtectedFile> {
+    let mut all = vec![program_ports::ProtectedFile {
+        name: ".ctxloom",
+        directory: true,
+        needs_ignore_file: false,
+    }];
+    all.extend(crate::programs::protected_files());
+    all
+}
 
 /// What a commit needs to write in version control's directory.
 const WRITABLE: [&str; 3] = ["objects", "refs", "logs"];
@@ -163,7 +163,8 @@ impl OneOffTree {
     /// Looks at each protected file, makes the stand-ins and the closed places, and writes the file that keeps the stand-ins out of version control inside.
     fn prepare(&mut self, fs: &Arc<dyn Fs>, git: &Runner) -> Result<(), String> {
         let files = |path: &Path, e: std::io::Error| format!("{}: {e}", path.display());
-        for (name, directory) in PROTECTED {
+        for file in protected() {
+            let (name, directory) = (file.name, file.directory);
             let at = self.tree.folder.join(name);
             match fs.symlink_metadata(&at) {
                 Ok(meta) if meta.kind == Kind::Dir && directory => {
@@ -183,8 +184,8 @@ impl OneOffTree {
                 Err(_) => {
                     if directory {
                         fs.create_dir_all(&at, Mode::DIR).map_err(|e| files(&at, e))?;
-                        if name == ".opencode" {
-                            // The program does not start in a read-only `.opencode` that has no `.gitignore`.
+                        if file.needs_ignore_file {
+                            // The program does not start in a read-only directory of its own that has no `.gitignore`.
                             let ignore = at.join(".gitignore");
                             fs.write_atomic(&ignore, b"", Perms::Exact(Mode::FILE))
                                 .map_err(|e| files(&ignore, e))?;
@@ -262,6 +263,67 @@ impl OneOffTree {
                 self.excludes.display().to_string(),
             ),
         ]
+    }
+
+    /// What the next start needs to end this tree if the request is killed: what was made in it, and where it is.
+    pub(crate) fn marker(&self) -> serde_json::Value {
+        let list = |items: &[(PathBuf, bool)]| -> Vec<serde_json::Value> {
+            items
+                .iter()
+                .map(|(path, dir)| serde_json::json!([path.display().to_string(), dir]))
+                .collect()
+        };
+        serde_json::json!({
+            "project": self.site.orchestrator_dir.display().to_string(),
+            "worker": self.site.worker,
+            "folder": self.tree.folder.display().to_string(),
+            "work_dir": self.tree.work_dir.display().to_string(),
+            "branch": self.tree.branch,
+            "base": self.tree.base,
+            "common": self.common.display().to_string(),
+            "own": self.own.display().to_string(),
+            "stand_ins": list(&self.stand_ins),
+            "closed_made": list(&self.closed_made),
+        })
+    }
+
+    /// The tree that a marker describes; none for a marker that is not one.
+    pub(crate) fn from_marker(v: &serde_json::Value, trees_dir: &Path) -> Option<OneOffTree> {
+        let s = |key: &str| v.get(key)?.as_str().map(str::to_owned);
+        let list = |key: &str| -> Option<Vec<(PathBuf, bool)>> {
+            v.get(key)?
+                .as_array()?
+                .iter()
+                .map(|item| {
+                    Some((
+                        PathBuf::from(item.get(0)?.as_str()?),
+                        item.get(1)?.as_bool()?,
+                    ))
+                })
+                .collect()
+        };
+        let site = WorkerSite {
+            worker: s("worker")?,
+            orchestrator_dir: PathBuf::from(s("project")?),
+            trees_dir: trees_dir.to_path_buf(),
+        };
+        let tree = WorkerTree {
+            folder: PathBuf::from(s("folder")?),
+            work_dir: PathBuf::from(s("work_dir")?),
+            branch: s("branch")?,
+            base: s("base")?,
+            left_out: Vec::new(),
+        };
+        Some(OneOffTree {
+            excludes: site.trees_dir.join(format!("{}.excludes", site.worker)),
+            site,
+            tree,
+            common: PathBuf::from(s("common")?),
+            own: PathBuf::from(s("own")?),
+            stand_ins: list("stand_ins")?,
+            closed_made: list("closed_made")?,
+            existing: Vec::new(),
+        })
     }
 
     /// The directory the agent works in: the tree's folder, or the subdirectory of it that the project's directory is.

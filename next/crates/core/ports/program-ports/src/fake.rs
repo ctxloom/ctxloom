@@ -110,6 +110,10 @@ impl AgentProgram for FakeProgram {
         self.name
     }
 
+    fn protected_files(&self) -> Vec<crate::ProtectedFile> {
+        Vec::new()
+    }
+
     fn adapter(&self, _: Option<&Path>, _: &EnvSnapshot, _: &dyn Fs) -> Adapter {
         let one = Arc::new(Engineless(self.name));
         Adapter {

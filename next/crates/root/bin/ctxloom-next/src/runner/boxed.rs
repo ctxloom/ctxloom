@@ -26,6 +26,10 @@ pub(super) struct Whereabouts {
     pub home: Option<PathBuf>,
     /// A test's own agent, and what it needs mounted (the test home is writable).
     pub stand_in: Option<crate::container::StandIn>,
+    /// The moments of the start, which a test kills the command at.
+    pub moments: Arc<dyn worker_ports::Moments>,
+    /// The run's record, which the proxy's log lies beside.
+    pub record: PathBuf,
 }
 
 /// A start that cannot be described: it fails when the agent is launched, with its words, so that the start does not happen.
@@ -123,7 +127,12 @@ impl Whereabouts {
             companions,
         )?;
         start.stand_in = self.stand_in.clone();
+        start.moments = Arc::clone(&self.moments);
+        start.moments.reached(crate::container::CLAIMED);
         start.needs = needs;
+        start.role = launch.opening.role.clone();
+        start.record = Some(self.record.clone());
+        start.user_home = self.env.home().map(PathBuf::from);
         Ok(Arc::new(start))
     }
 
@@ -185,7 +194,7 @@ pub(super) fn stand_in_of(host: &super::Host<'_>) -> Option<crate::container::St
         return None;
     }
     let path = host.env.utf8("PATH").unwrap_or_default();
-    let program = found_unresolved(&*host.fs, path, "claude")?;
+    let program = found_unresolved(&*host.fs, path, crate::programs::chosen().command())?;
     let script = host.fs.read_to_string(&program).ok()?;
     let target = script
         .lines()

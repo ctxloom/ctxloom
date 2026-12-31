@@ -55,6 +55,22 @@ impl AgentProgram for ClaudeCode {
         "claude"
     }
 
+    fn protected_files(&self) -> Vec<program_ports::ProtectedFile> {
+        let file = |name| program_ports::ProtectedFile {
+            name,
+            directory: false,
+            needs_ignore_file: false,
+        };
+        vec![
+            file(".mcp.json"),
+            program_ports::ProtectedFile {
+                name: ".claude",
+                directory: true,
+                needs_ignore_file: false,
+            },
+        ]
+    }
+
     fn adapter(&self, here: Option<&Path>, env: &EnvSnapshot, fs: &dyn Fs) -> Adapter {
         let engine = match here {
             Some(path) => Claude::calling(&path.display().to_string()).refusing_blocked_prompts(),

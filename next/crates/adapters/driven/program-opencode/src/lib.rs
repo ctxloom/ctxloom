@@ -28,6 +28,27 @@ pub fn image() -> ProgramImage {
     }
 }
 
+/// The files of its own settings at the root of a project, which an agent in a container may not change. It does not start in a
+/// read-only `.opencode` that holds no `.gitignore`.
+pub fn protected_files() -> Vec<program_ports::ProtectedFile> {
+    let file = |name| program_ports::ProtectedFile {
+        name,
+        directory: false,
+        needs_ignore_file: false,
+    };
+    vec![
+        file("opencode.json"),
+        file("opencode.jsonc"),
+        file("tui.json"),
+        file("tui.jsonc"),
+        program_ports::ProtectedFile {
+            name: ".opencode",
+            directory: true,
+            needs_ignore_file: true,
+        },
+    ]
+}
+
 #[cfg(test)]
 #[path = "lib.test.rs"]
 mod tests;

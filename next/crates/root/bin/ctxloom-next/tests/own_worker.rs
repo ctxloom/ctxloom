@@ -855,7 +855,7 @@ fn a_session_after_a_clear_from_outside_is_given_the_whole_guidance_once() {
     let mut world = world();
     world.role("developer").guidance = vec!["Always say what you ran.".to_owned()];
     world.d.write_files();
-    let (_terminal, agent) = running(&mut world);
+    let (terminal, agent) = running(&mut world);
     idle(&mut world);
     world
         .cmd(&format!("ctxloom worker clear {WORKER}"))
@@ -863,6 +863,15 @@ fn a_session_after_a_clear_from_outside_is_given_the_whole_guidance_once() {
     assert!(world
         .d
         .wait_gone(agent, next_acceptance::agent_handle::deadline()));
+    // The agent is gone before her command has told the daemon the run's end; a resume that comes sooner finds the worker in use, as the
+    // test below forces. So it waits for her command to end.
+    assert!(
+        world.d.wait_gone(
+            terminal.child.id(),
+            next_acceptance::agent_handle::deadline()
+        ),
+        "her command of the cleared run did not end"
+    );
     let second = world
         .d
         .terminal(&["worker".into(), "resume".into(), WORKER.into()])
@@ -879,6 +888,40 @@ fn a_session_after_a_clear_from_outside_is_given_the_whole_guidance_once() {
             "{text:?}"
         );
     }
+}
+
+/// The cause of the wait above, forced: her command is stopped, the agent is killed, and so the agent is gone while the daemon has not
+/// heard that the run ended. A resume then is refused as in use, and goes on when her command has told the end.
+#[test]
+fn a_resume_while_her_command_has_not_told_the_end_of_a_run_whose_agent_is_gone_is_refused_as_in_use(
+) {
+    let mut world = world();
+    let (terminal, agent) = running(&mut world);
+    idle(&mut world);
+    let command = terminal.child.id();
+    World::signal(&[command], libc::SIGSTOP);
+    World::signal(&[agent], libc::SIGKILL);
+    assert!(world
+        .d
+        .wait_gone(agent, next_acceptance::agent_handle::deadline()));
+    let refused = world
+        .d
+        .terminal(&["worker".into(), "resume".into(), WORKER.into()])
+        .expect("a terminal");
+    let began = std::time::Instant::now();
+    while !refused.screen().contains("worker-in-use") {
+        assert!(
+            began.elapsed() < next_acceptance::agent_handle::deadline(),
+            "no refusal as in use: {}",
+            refused.screen()
+        );
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    World::signal(&[command], libc::SIGCONT);
+    assert!(world
+        .d
+        .wait_gone(command, next_acceptance::agent_handle::deadline()));
+    let _second = resume_for(&mut world, 2);
 }
 
 /// The conversation files that the program wrote under the worker's home.

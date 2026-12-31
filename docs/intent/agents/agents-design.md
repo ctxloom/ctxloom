@@ -82,7 +82,7 @@ read, a key in it that nothing reads, and a hook that a profile brings for one p
 | Effort | by ACP's session option, when the model has that effort; opencode refuses another |
 
 ## What Claude Code does
-Seen with version 2.1.358 on Linux in 62 starts, on 31 December 2026, unless the row says "documented". The figures say how often it was seen of how often it was tried.
+Seen with version 2.1.358 on Linux, on 31 December 2026, unless the row says "documented". The figures say how often it was seen of how often it was tried.
 
 | What is done | What Claude does | Seen |
 |---|---|---|
@@ -103,7 +103,8 @@ Seen with version 2.1.358 on Linux in 62 starts, on 31 December 2026, unless the
 | At a terminal, the same text of the same sender comes again | dropped, after 5 and after 20 seconds with nothing in between; the documentation calls it a short window. After another message, 14 seconds later, it ran | 2 of 2 ran |
 | She presses Esc | no Stop. The hook `Interrupt`, with the prompt's id; Claude has it since 2.1.335. A message in Claude's queue can begin 4 ms before that word | 5 of 5 |
 | She types a clear with a message in Claude's queue | the queue survives, and the message begins a turn in the new conversation 0.08 to 0.2 seconds later | 3 of 3 |
-| It has been idle for about 60 seconds at a terminal | the hook `Notification` with `idle_prompt`. Not if she has typed since without sending, or while a background agent runs | documented |
+| At a terminal, 60 seconds have passed since an ordinary turn, a prompt that a hook blocked, a Stop hook that failed or ran out of time, an API error (after StopFailure), or a turn with a background command | the hook `Notification` with `idle_prompt`, once, with `session_id` and `prompt_id` | 2 of 2 each |
+| The same after Esc (130 seconds), or while text is typed and not sent (110 seconds) | no `idle_prompt` | 2 of 2 each |
 | She sends queued messages with Ctrl+Enter | neither Stop nor Interrupt | documented |
 
 **So the adapter reads:**

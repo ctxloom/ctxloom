@@ -280,10 +280,12 @@ If something waited in the program itself, its prompt B can begin before that wo
 | Why | Until |
 |---|---|
 | she sends queued messages with Ctrl+Enter, for which there is no hook | the end of the new turn, which ends both |
-| ctxloom's hook fails; a Claude before 2.1.335, which has no Interrupt hook; a hook of her own blocks her prompt, so that no turn began | Claude says that it has been idle for about 60 seconds, or her next turn ends |
+| ctxloom's hook for the turn's end fails or runs out of time; a hook of her own blocks her prompt, so that no turn began | Claude says that it is idle, 60 seconds later (tried, Agents), or her next turn ends |
+| she pressed Esc, and the hook Interrupt failed, or her Claude is older than 2.1.335 and has none: Claude does not say then that it is idle | her next turn ends |
+| the word of the end is lost, and she has typed text that she does not send: the same | her next turn ends |
 | the program ends | the next run, which is passed what is owed |
 
-Accepted: if the word is missing, Claude does not say that it is idle, and she sends nothing more, a wake is held without an end. It is not lost: it shows as waiting, and the end of any later turn, a clear or an exit frees it. The same at a usage limit after which her program does not go on by itself.
+Accepted: where only her next turn ends the wait, a wake is held without an end if she sends nothing more. No alarm asks the program for its state. It is not lost: it shows as waiting, and the end of any later turn, a clear or an exit frees it. The same at a usage limit after which her program does not go on by itself.
 
 **The conversation holds a message, unanswered, and the program does not go on with it.** It was cut on purpose; or the turn ended in an API error more than six hours ago; or a hook, the limit of turns or plan mode stopped it. The look finds it: it is *known*, is not written again under its id, which Claude would swallow, and gets no new one. Nothing waits for it. The agent sees it in its conversation when the next message comes. Accepted: until then it shows as unanswered.
 
@@ -496,7 +498,6 @@ log is no proof: a silent agent may be thinking or running a long command.
 2. How large may a finished turn be? It is delivered to the daemon's projectors over gRPC, where the limit is ctxloom's to set.
 
 To be tested with the real programs before it is built:
-- Whether Claude at a terminal says that it is idle after Esc, after a prompt that a hook blocked and after a missing Stop, and for which prompt. If not, asking `claude agents --json` by an alarm would end the hold; it is not built unless the trial shows that it is needed.
 - Whether the hook of a prompt at a terminal names a steer, and whether two wakes at once have a hook each.
 - Whether a message that is written before the program has gone on with a cut turn is answered in that same turn; the end of the turn names both then.
 - From which moment a text that reaches a worker at a terminal through Claude's message socket can be found in Claude Code's conversation file. Until that is known the

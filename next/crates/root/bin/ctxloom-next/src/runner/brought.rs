@@ -120,7 +120,7 @@ impl Brought {
                 ..crate::asked::Held::default()
             },
             role: launch.opening.role.clone(),
-            folder: PathBuf::from(&launch.opening.directory),
+            folder: PathBuf::from(&launch.opening.project),
             trusted: launch.trusted,
             expects: !launch.servers.is_empty(),
             ordered,

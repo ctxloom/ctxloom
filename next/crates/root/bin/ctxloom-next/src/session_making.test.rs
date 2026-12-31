@@ -523,3 +523,20 @@ fn a_library_that_cannot_be_read_four_times_in_all_refuses_the_start_and_says_wh
         "four tries, a second apart"
     );
 }
+
+#[test]
+fn the_library_and_the_trust_are_read_where_the_person_is_and_not_in_the_directory_the_agent_works_in(
+) {
+    let dir = TestDir::new("session-making-apart");
+    let project = project(dir.path());
+    std::fs::create_dir_all(dir.path().join("data")).unwrap();
+    trust(dir.path(), &project);
+    // The worktree of a start in a container: it holds no library at all, and is not trusted.
+    let tree = dir.path().join("tree");
+    std::fs::create_dir_all(&tree).unwrap();
+    let mut apart = wanted(&project, "scribe");
+    apart.opening.directory = tree.display().to_string();
+    let admission = making(dir.path()).admit(&apart).expect("admitted");
+    assert!(admission.trusted, "the trust is the project's");
+    assert!(admission.guidance[0].text.contains("TONE-TEXT"));
+}

@@ -289,7 +289,7 @@ fn admission(
 impl ConfigMaking {
     /// The role as every start admits it, the program's prompts judged from the settings it will run with.
     fn judged(&self, wanted: &StartWanted) -> Result<Admitted, Refused> {
-        let folder = std::path::PathBuf::from(&wanted.opening.directory);
+        let folder = std::path::PathBuf::from(&wanted.opening.project);
         let mut reads = 1;
         let mut admitted = loop {
             match self
@@ -324,7 +324,7 @@ impl ConfigMaking {
         };
         let wants = crate::asked::Wants {
             role: &wanted.opening.role,
-            folder: &wanted.opening.directory,
+            folder: &wanted.opening.project,
             trusted: admitted.trusted,
             library_home: &admitted.library_home,
         };

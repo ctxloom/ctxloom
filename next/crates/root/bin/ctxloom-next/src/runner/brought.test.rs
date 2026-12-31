@@ -413,3 +413,19 @@ fn content_that_is_not_what_its_id_says_is_not_given_and_the_start_does_not_happ
     assert!(refused.contains(&launch.commands[0].name), "{refused}");
     assert!(!refused.contains("test-secret"), "{refused}");
 }
+
+#[test]
+fn a_launch_reads_its_servers_where_the_person_is_and_not_in_the_directory_the_agent_works_in() {
+    let dir = TestDir::new("brought-apart");
+    let folder = whole_project(dir.path());
+    let mut launch = launch_for(dir.path(), &folder);
+    assert!(!launch.servers.is_empty());
+    // The agent works in a worktree that holds no library; the library is the project's.
+    let tree = dir.path().join("tree");
+    std::fs::create_dir_all(&tree).unwrap();
+    launch.opening.directory = tree.display().to_string();
+    assert_eq!(
+        Brought::of_launch(libraries(dir.path()), &launch).check(),
+        Some(super::Check::Same)
+    );
+}

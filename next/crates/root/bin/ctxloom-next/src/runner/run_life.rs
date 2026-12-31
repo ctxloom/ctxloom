@@ -465,7 +465,7 @@ impl Reader {
         };
         let config = crate::real::FileConfig::new(Arc::clone(&self.at.fs), self.at.root.clone())
             .with_libraries(self.at.libraries(&launch.library_home));
-        let (role, folder) = (&launch.opening.role, &launch.opening.directory);
+        let (role, folder) = (&launch.opening.role, &launch.opening.project);
         let names = std::collections::BTreeMap::new();
         let items: Vec<String> = config
             .guidance_items(role, Path::new(folder), &names)
@@ -515,7 +515,7 @@ impl Reading for Reader {
             // now is compared with what was judged by its content id.
             let wants = crate::asked::Wants {
                 role: &launch.opening.role,
-                folder: &launch.opening.directory,
+                folder: &launch.opening.project,
                 trusted: launch.trusted,
                 library_home: &launch.library_home,
             };

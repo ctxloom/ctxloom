@@ -269,7 +269,9 @@ fn a_run_whose_start_is_refused_leaves_the_worker_in_the_list_resting_and_says_w
             .wait_gone(pid, next_acceptance::agent_handle::deadline()),
         "a refused run does not end"
     );
-    let ran = terminal.peek().expect("it ended");
+    let ran = terminal
+        .ended(next_acceptance::agent_handle::deadline())
+        .expect("it ended");
     assert_eq!(ran.code, Some(1), "{}", ran.said());
     assert!(
         ran.said().contains("prompts"),
@@ -542,7 +544,9 @@ fn signalled_while_the_run_that_goes_on_is_made(signal: i32, code: i32) {
         !world.d.is_alive(agent),
         "her command ended and the agent was still running"
     );
-    let ran = terminal.peek().expect("it ended");
+    let ran = terminal
+        .ended(next_acceptance::agent_handle::deadline())
+        .expect("it ended");
     assert_eq!(ran.code, Some(code), "{}", ran.said());
     let second = world
         .d
@@ -700,7 +704,9 @@ fn a_terminate_to_her_command_is_a_stop_with_the_code_of_the_signal_and_a_line_t
     assert!(world
         .d
         .wait_gone(agent, next_acceptance::agent_handle::deadline()));
-    let ran = terminal.peek().expect("it ended");
+    let ran = terminal
+        .ended(next_acceptance::agent_handle::deadline())
+        .expect("it ended");
     assert_eq!(ran.code, Some(128 + libc::SIGTERM), "{}", ran.said());
     assert!(
         ran.said()
@@ -730,7 +736,9 @@ fn a_second_terminal_is_refused_at_once_saying_since_when_and_where_the_worker_r
         "the refusal was waited for: {:?}",
         asked.elapsed()
     );
-    let ran = second.peek().expect("it ended");
+    let ran = second
+        .ended(next_acceptance::agent_handle::deadline())
+        .expect("it ended");
     assert_eq!(ran.code, Some(1), "{}", ran.said());
     let said = ran.said();
     assert!(said.contains("in use since"), "no since: {said}");
@@ -755,7 +763,9 @@ fn an_agent_that_is_killed_leaves_a_worker_that_rests_and_that_she_resumes() {
         terminal.child.id(),
         next_acceptance::agent_handle::deadline()
     ));
-    let ran = terminal.peek().expect("it ended");
+    let ran = terminal
+        .ended(next_acceptance::agent_handle::deadline())
+        .expect("it ended");
     assert_eq!(ran.code, Some(128 + libc::SIGKILL), "{}", ran.said());
     assert!(ran.said().contains("worker resume"), "{}", ran.said());
     waits_for_the_list_to_say_stopped(&mut world);
@@ -823,7 +833,9 @@ fn a_resume_whose_directory_is_gone_is_refused_and_names_it() {
     assert!(world
         .d
         .wait_gone(resume.child.id(), next_acceptance::agent_handle::deadline()));
-    let ran = resume.peek().expect("it ended");
+    let ran = resume
+        .ended(next_acceptance::agent_handle::deadline())
+        .expect("it ended");
     assert_eq!(ran.code, Some(1), "{}", ran.said());
     assert!(
         ran.said().contains(&work.display().to_string())
@@ -1228,7 +1240,9 @@ fn a_resume_whose_role_is_gone_is_refused_naming_the_role_and_the_worker_rests()
     assert!(world
         .d
         .wait_gone(resume.child.id(), next_acceptance::agent_handle::deadline()));
-    let ran = resume.peek().expect("it ended");
+    let ran = resume
+        .ended(next_acceptance::agent_handle::deadline())
+        .expect("it ended");
     assert_ne!(ran.code, Some(0), "{}", ran.said());
     assert!(ran.said().contains("developer"), "{}", ran.said());
     assert_eq!(
@@ -1255,7 +1269,9 @@ fn a_resume_whose_role_has_its_prompts_off_without_leave_is_refused_naming_the_r
     assert!(world
         .d
         .wait_gone(resume.child.id(), next_acceptance::agent_handle::deadline()));
-    let ran = resume.peek().expect("it ended");
+    let ran = resume
+        .ended(next_acceptance::agent_handle::deadline())
+        .expect("it ended");
     assert_ne!(ran.code, Some(0), "{}", ran.said());
     assert!(ran.said().contains("developer"), "{}", ran.said());
     assert!(ran.said().contains("prompts"), "{}", ran.said());
@@ -1889,7 +1905,10 @@ fn a_second_runner_that_leaves_because_the_lock_is_held_does_not_end_the_first_r
         "the second terminal stays: {}",
         second.screen()
     );
-    let said = second.peek().expect("it ended").said();
+    let said = second
+        .ended(next_acceptance::agent_handle::deadline())
+        .expect("it ended")
+        .said();
     assert!(said.contains("in use"), "the second is not told: {said}");
     assert!(
         world.d.is_alive(agent),
@@ -2132,7 +2151,9 @@ fn a_leave_for_prompts_off_that_she_takes_back_between_two_starts_refuses_the_se
     assert!(world
         .d
         .wait_gone(resume.child.id(), next_acceptance::agent_handle::deadline()));
-    let ran = resume.peek().expect("it ended");
+    let ran = resume
+        .ended(next_acceptance::agent_handle::deadline())
+        .expect("it ended");
     assert_ne!(ran.code, Some(0), "{}", ran.said());
     assert!(ran.said().contains("developer"), "{}", ran.said());
     assert!(ran.said().contains("prompts"), "{}", ran.said());

@@ -407,13 +407,16 @@ impl World {
             .terminal(&["worker".into(), "resume".into(), name.into()])?;
         let pid = terminal.child.id();
         let ended = self.d.wait_gone(pid, crate::agent_handle::deadline());
-        let ran = terminal.peek().unwrap_or_else(|| crate::driver::Ran {
-            line: terminal.line.clone(),
-            code: None,
-            signal: None,
-            stdout: terminal.screen(),
-            stderr: String::new(),
-        });
+        let ran = ended
+            .then(|| terminal.ended(crate::agent_handle::deadline()))
+            .flatten()
+            .unwrap_or_else(|| crate::driver::Ran {
+                line: terminal.line.clone(),
+                code: None,
+                signal: None,
+                stdout: terminal.screen(),
+                stderr: String::new(),
+            });
         if !ended {
             self.extra_terminals.push(terminal);
         }

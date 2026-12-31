@@ -77,7 +77,7 @@ pub fn resume(world: &mut World, name: &str) -> Check {
         world.d.wait_gone(pid, crate::agent_handle::deadline()),
         || format!("`ctxloom worker resume {name}` did not end"),
     )?;
-    let ran = terminal.peek();
+    let ran = terminal.ended(crate::agent_handle::deadline());
     expect(ran.as_ref().is_some_and(|r| r.succeeded()), || {
         format!(
             "`ctxloom worker resume {name}` failed: {}",

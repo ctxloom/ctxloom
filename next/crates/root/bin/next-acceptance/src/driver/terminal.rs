@@ -171,6 +171,19 @@ impl Terminal {
         })
     }
 
+    /// Waits until the command has ended and what it printed has come to the screen, or `within` is over: what it was and showed, as
+    /// [`Terminal::peek`] gives it, and not before.
+    pub fn ended(&self, within: std::time::Duration) -> Option<super::Ran> {
+        let began = std::time::Instant::now();
+        if !gone(self.child.id(), within) {
+            return None;
+        }
+        // What it printed arrives after it ends: the screen rings its bell with what it shows and with its close.
+        let left = within.saturating_sub(began.elapsed());
+        self.wait(left, |_| self.peek().is_some()).ok()?;
+        self.peek()
+    }
+
     /// What is on her screen so far, as text.
     pub fn screen(&self) -> String {
         self.screen.text.lock().expect("not poisoned").clone()
@@ -240,10 +253,95 @@ impl Terminal {
     }
 }
 
+/// Blocks until process `pid` is gone, by its process file descriptor: no polling. `false` when it is still there after `within`.
+fn gone(pid: u32, within: std::time::Duration) -> bool {
+    // SAFETY: `pidfd_open` takes a number and flags and returns a descriptor or -1; nothing is shared.
+    let fd = unsafe {
+        libc::syscall(
+            libc::SYS_pidfd_open,
+            libc::pid_t::try_from(pid).unwrap_or(0),
+            0,
+        )
+    };
+    if fd < 0 {
+        return super::ended_as(pid).is_some();
+    }
+    let mut poll = libc::pollfd {
+        fd: i32::try_from(fd).unwrap_or(-1),
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    let millis = i32::try_from(within.as_millis()).unwrap_or(i32::MAX);
+    // SAFETY: one valid `pollfd`, which lives through the call; the descriptor is closed after.
+    let ready = unsafe { libc::poll(&mut poll, 1, millis) };
+    // SAFETY: the descriptor was opened above and is not used again.
+    unsafe { libc::close(poll.fd) };
+    ready > 0
+}
+
 impl Drop for Terminal {
     fn drop(&mut self) {
         self.master = None;
         let _ = self.child.kill();
         let _ = self.child.wait();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The end of a command is seen before its text: the command is gone while what it printed has not come to the screen. The text is
+    /// let in only once the wait for the end is waiting (its bell is there), so that the order holds on every run.
+    #[test]
+    fn the_end_of_a_command_is_waited_for_until_what_it_printed_has_come() {
+        let dir = std::env::temp_dir().join(format!("terminal-ended-{}", std::process::id()));
+        let bells = dir.join("bells");
+        std::fs::create_dir_all(&bells).expect("bells");
+        let mut child = Command::new("/bin/sh")
+            .args(["-c", "exit 3"])
+            .spawn()
+            .expect("a command");
+        let pid = child.id();
+        assert!(gone(pid, std::time::Duration::from_secs(10)));
+        let screen = Arc::new(Screen {
+            text: Mutex::new(String::new()),
+            closed: AtomicBool::new(false),
+        });
+        let terminal = Terminal {
+            master: None,
+            wake: None,
+            child: std::mem::replace(
+                &mut child,
+                Command::new("/bin/true").spawn().expect("a command"),
+            ),
+            line: String::new(),
+            screen: Arc::clone(&screen),
+            bells: bells.clone(),
+        };
+        assert!(terminal.peek().is_none(), "ended, and nothing has come");
+        let (shown, dir_of_bells) = (Arc::clone(&screen), bells.clone());
+        let late = std::thread::spawn(move || {
+            let began = std::time::Instant::now();
+            while std::fs::read_dir(&dir_of_bells).map_or(true, |mut d| d.next().is_none())
+                && began.elapsed() < std::time::Duration::from_secs(5)
+            {
+                std::thread::yield_now();
+            }
+            shown
+                .text
+                .lock()
+                .expect("not poisoned")
+                .push_str("late\r\n");
+            let _ = crate::stand_in::ring_all(&dir_of_bells);
+        });
+        let ran = terminal
+            .ended(std::time::Duration::from_secs(10))
+            .expect("it ended and showed");
+        late.join().expect("the text came");
+        let _ = child.wait();
+        assert_eq!(ran.code, Some(3));
+        assert!(ran.said().contains("late"), "{}", ran.said());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -905,7 +905,8 @@ Feature: What an agent in a container can reach
   Rule: A child that would run on the host starts, when its spawning worker is in a container, only after the person has agreed to that child; the yes holds for the worker until somebody stops it.
 
     An agent could otherwise leave its container by starting another. An ask
-    that nobody answers is declined (RUN-ASK-002). An agent on the host cannot be
+    that nobody answers is declined (RUN-ASK-002); time in which the computer
+    sleeps does not count. An agent on the host cannot be
     contained: its program reads the settings in its directory as they stand, and
     the ask says so. The yes goes on after a crash or an upgrade; after a stop
     the next start asks again.
@@ -932,6 +933,20 @@ Feature: What an agent in a container can reach
         | Alice agrees                   | the child runs on the host                                                |
         | Alice refuses                  | no agent is started, and "amber-quiet-heron" is told that she refused     |
         | the time for an answer is over | no agent is started, and "amber-quiet-heron" is told that nobody answered |
+
+    Scenario Outline: The computer sleeps while the question waits
+      # new: from the owner's answer: sleep does not count here either. The time is set to a value that ctxloom does not use itself.
+      Given an ask waits <wait> for an answer
+      And the inbox asks whether the child "brisk-copper-moth" of "amber-quiet-heron" may run on the host
+      When 1 minute passes, and the computer then sleeps for 8 hours
+      Then the inbox still shows the question as open when the computer wakes, and Alice can answer it
+      And "amber-quiet-heron" is not told of it a second time
+      When it has waited <wait> in all, without the sleep, and nobody has answered
+      Then no agent is started, and "amber-quiet-heron" is told that nobody answered
+
+      Examples:
+        | wait      |
+        | 3 minutes |
 
     @probe @every-container-runtime
     Scenario: A child in a container that reaches more than its spawning worker starts without a yes

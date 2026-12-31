@@ -100,7 +100,7 @@ Feature: Runs: the agent at a person's terminal, and what a run leaves behind
       Given an ask waits <wait> for an answer
       And a child "brisk-copper-moth" whose agent has asked for a permission
       When 1 minute passes, and the computer then sleeps for 8 hours
-      Then the ask still waits when the computer wakes, and Alice can answer it
+      Then the inbox still shows the ask as open when the computer wakes, and Alice can answer it
       When it has waited <wait> in all, without the sleep, and nobody has answered
       Then it is declined
 

@@ -263,8 +263,8 @@ Feature: Workers: whose messages wait, who is asked for an answer, when a child 
     A sender that hears of it later has gone on in the belief that it was read.
 
     Scenario Outline: Nothing more fits
-      # new: the person at her command, and an agent by its tool, which is told by a message.
-      Given so much waits for "brisk-copper-moth" that nothing more fits
+      # new: the person at her command, and an agent by its tool, which is told by a message. The limit is stated here, once.
+      Given 16 messages of the largest size wait for "brisk-copper-moth"
       When <who sends> "now the docs"
       Then <who is told> that "now the docs" was not taken, since too much waits for "brisk-copper-moth"
       And "now the docs" does not wait for "brisk-copper-moth"

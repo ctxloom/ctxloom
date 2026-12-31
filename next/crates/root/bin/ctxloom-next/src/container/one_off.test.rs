@@ -382,3 +382,27 @@ fn a_record_of_the_intent_is_there_before_the_tree_is() {
     assert!(text.contains("\"intent\""), "{text}");
     start.end();
 }
+
+#[test]
+fn the_persons_plugins_folder_is_mounted_read_only_where_the_program_is_told_to_read_it() {
+    let rig = rig();
+    let plugins = rig.root.path().join("persons-claude/plugins");
+    std::fs::create_dir_all(&plugins).unwrap();
+    let mut command = command();
+    command.env.insert(
+        "CLAUDE_CODE_PLUGIN_SEED_DIR".to_owned(),
+        plugins.display().to_string(),
+    );
+    let mounts = rig.start.plugin_mounts(&command);
+    assert_eq!(mounts.len(), 1);
+    assert_eq!(mounts[0].outside, plugins);
+    assert_eq!(mounts[0].inside, plugins);
+    assert!(!mounts[0].write);
+    // A variable that names a folder that is not there mounts nothing; no variable, nothing.
+    command.env.insert(
+        "CLAUDE_CODE_PLUGIN_SEED_DIR".to_owned(),
+        "/no/such/plugins".to_owned(),
+    );
+    assert!(rig.start.plugin_mounts(&command).is_empty());
+    assert!(rig.start.plugin_mounts(&self::command()).is_empty());
+}

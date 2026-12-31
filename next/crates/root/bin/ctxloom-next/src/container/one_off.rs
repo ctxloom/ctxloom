@@ -48,6 +48,9 @@ fn lent(name: &str, value: &str, own: &Own<'_>) -> bool {
     !own.person.iter().any(|(n, v)| n == name && v == value)
 }
 
+/// The variable through which the program is told where her plugins are.
+const PLUGIN_SEED: &str = "CLAUDE_CODE_PLUGIN_SEED_DIR";
+
 /// What decides which of the command's variables the box is lent.
 struct Own<'a> {
     /// The names that the role names: lent whatever their value.
@@ -341,6 +344,24 @@ impl OneOffBox {
         env
     }
 
+    /// The person's Claude plugins, read-only, where the program is told to read them (`CLAUDE_CODE_PLUGIN_SEED_DIR`, which only the
+    /// program's adapter sets, to her own folder): at the same path inside, since the plugins' records name their install paths.
+    pub(crate) fn plugin_mounts(&self, command: &TurnCommand) -> Vec<Mount> {
+        let Some(dir) = command
+            .env
+            .get(PLUGIN_SEED)
+            .map(PathBuf::from)
+            .filter(|dir| dir.is_absolute() && self.fs.symlink_metadata(dir).is_ok())
+        else {
+            return Vec::new();
+        };
+        vec![Mount {
+            outside: dir.clone(),
+            inside: dir,
+            write: false,
+        }]
+    }
+
     /// What the box has besides its worktree: the agent's home (writable), the companions' programs (read-only), and a test's own.
     pub(crate) fn more_mounts(&self) -> Vec<Mount> {
         let at = |p: &Path, write: bool, inside: &Path| Mount {
@@ -424,6 +445,7 @@ impl OneOffBox {
             )
         };
         mounts.extend(self.more_mounts());
+        mounts.extend(self.plugin_mounts(command));
         let agent = AgentBox {
             name: self.box_name(),
             image: self.image.clone(),

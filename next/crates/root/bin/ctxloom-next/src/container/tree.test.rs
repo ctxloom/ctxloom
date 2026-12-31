@@ -683,3 +683,22 @@ fn a_branch_that_was_there_before_and_is_ahead_of_the_base_is_not_the_requests()
     let ended = end(&w, tree);
     assert!(matches!(ended, Ended::Gone), "{ended:?}");
 }
+
+#[test]
+fn a_stand_in_that_is_not_as_it_was_made_is_not_taken_away_and_the_tree_stays_with_it_named() {
+    let w = world();
+    let project = w.project();
+    let tree = w.make(&project);
+    let folder = tree.work_dir().to_path_buf();
+    // Somebody wrote in what was made empty: it is not ours to delete.
+    w.put(&folder.join(".mcp.json"), "{\"servers\": 1}\n");
+    let ended = end(&w, tree);
+    assert_eq!(
+        std::fs::read_to_string(folder.join(".mcp.json")).unwrap(),
+        "{\"servers\": 1}\n"
+    );
+    let Ended::Kept { line, .. } = &ended else {
+        panic!("kept: {ended:?}")
+    };
+    assert!(line.contains(".mcp.json"), "{line}");
+}

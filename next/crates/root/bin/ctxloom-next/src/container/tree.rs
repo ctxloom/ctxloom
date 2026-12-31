@@ -466,20 +466,39 @@ impl OneOffTree {
         mounts
     }
 
-    /// Takes the stand-ins away, as far as they are still what was made.
-    fn take_stand_ins_away(&self, fs: &Arc<dyn Fs>) {
+    /// Takes the stand-ins away, as far as they are still what was made: a file that is empty, a directory that holds nothing or only
+    /// the empty `.gitignore` that was put there. What is not that was changed by somebody, and is not ours to delete: it is named.
+    /// Never called while the box lives: the end of the request has shown it gone first.
+    fn take_stand_ins_away(&self, fs: &Arc<dyn Fs>) -> Vec<String> {
+        let mut left = Vec::new();
         for (at, directory) in self.stand_ins.iter().chain(&self.closed_made) {
-            match fs.symlink_metadata(at) {
-                Ok(meta) if directory == &(meta.kind == Kind::Dir) => {
-                    let _ = match directory {
-                        true => fs.remove_dir_all(at),
-                        false => fs.remove_file(at),
-                    };
-                }
-                _ => {}
+            let Ok(meta) = fs.symlink_metadata(at) else {
+                continue;
+            };
+            let as_made = match (directory, meta.kind) {
+                (false, Kind::File) => meta.len == 0,
+                (true, Kind::Dir) => fs.read_dir(at).is_ok_and(|entries| {
+                    entries.iter().all(|e| {
+                        e.name == ".gitignore"
+                            && e.kind == Kind::File
+                            && fs
+                                .symlink_metadata(&at.join(&e.name))
+                                .is_ok_and(|m| m.len == 0)
+                    })
+                }),
+                _ => false,
+            };
+            if !as_made {
+                left.push(at.display().to_string());
+                continue;
             }
+            let _ = match directory {
+                true => fs.remove_dir_all(at),
+                false => fs.remove_file(at),
+            };
         }
         let _ = fs.remove_file(&self.excludes);
+        left
     }
 
     /// What the box could write in version control's directory (`logs`, `refs`, the worktree's own directory), looked at without following
@@ -588,7 +607,7 @@ impl OneOffTree {
         ignored: &IgnoredRule,
     ) -> Ended {
         let found = self.look_at_version_control(fs);
-        self.take_stand_ins_away(fs);
+        let changed = self.take_stand_ins_away(fs);
         let git = git.clone().contained();
         let branch = self.tree.branch.clone();
         let folder = self.tree.folder.clone();
@@ -630,6 +649,12 @@ impl OneOffTree {
             line: format!("kept: branch {branch} in {}, {why}", folder.display()),
             folder: folder.clone(),
         };
+        if !changed.is_empty() {
+            return kept(format!(
+                "not judged: what ctxloom put in place was changed and is not taken away: {}",
+                changed.join(", ")
+            ));
+        }
         // What was committed anywhere that this request could commit: its own branch, wherever HEAD is, and every branch that is new.
         let own = count(&branch, &[]);
         let mut others: Vec<String> = Vec::new();

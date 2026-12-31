@@ -97,10 +97,9 @@ fn config_show_names_value_and_source_of_each_setting() {
     assert_eq!(lines[1], ["child.give-up-after", "24h", "default"]);
     assert_eq!(lines[2], ["child.longest-wait", "5m", "default"]);
     assert_eq!(lines[3], ["stop.wait", "10s", "default"]);
-    assert_eq!(lines[4], ["upgrade.turn-wait", "10m", "default"]);
-    assert_eq!(lines[5], ["runner.connect-wait", "30s", "default"]);
+    assert_eq!(lines[4], ["runner.connect-wait", "30s", "default"]);
     assert_eq!(
-        lines[6],
+        lines[5],
         [
             "tree.build-folders",
             "target,",
@@ -113,10 +112,10 @@ fn config_show_names_value_and_source_of_each_setting() {
         ]
     );
     assert_eq!(
-        lines[7],
+        lines[6],
         ["tree.ignored-size", "1048576", "bytes", "default"]
     );
-    assert_eq!(lines[8], ["allow_prompts_off_on_host", "off", "default"]);
+    assert_eq!(lines[7], ["allow_prompts_off_on_host", "off", "default"]);
 
     home.put("config.json", r#"{"child.longest-wait":"1m"}"#);
     let out = home.run(&["config", "show", "--format", "text"]);

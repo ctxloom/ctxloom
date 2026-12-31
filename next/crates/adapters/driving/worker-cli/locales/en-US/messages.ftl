@@ -2,7 +2,7 @@
 # the crate's name; the variables are its args. A refusal says what to do.
 
 worker-cli-needs-terminal = "ctxloom { $command }" needs a terminal, because the agent talks to you there, and this is none. Run it in a terminal. To start an agent without one, have an agent launch it as a child.
-worker-cli-worker-in-use = { $worker } is in use since { $since }, in a terminal on { $place }. Follow it with "ctxloom worker transcript watch { $worker }", write to it with "ctxloom worker send", or stop it with "ctxloom worker stop { $worker }".
+worker-cli-worker-in-use = { $worker } is in use since { $since }, in a terminal on { $place }. Write to it with "ctxloom worker send", or stop it with "ctxloom worker stop { $worker }".
 worker-cli-worker-in-use-by-orchestrator = { $worker } is in use since { $since }, as a child of { $orchestrator }. Write to it with "ctxloom worker send", or stop it first with "ctxloom worker stop { $worker }".
 worker-cli-no-such-worker = there is no worker { $worker }. See the workers there are with "ctxloom worker list".
 worker-cli-no-such-role = there is no role { $role }; the roles are { $roles }. The first word of "ctxloom run" is the role now, and no longer the prompt: write the role first, and the prompt to the agent in its terminal.
@@ -37,7 +37,7 @@ worker-cli-ask-unanswered = nobody answered the ask { $ask } in time, so the req
 worker-cli-start-refused = the request was not started: { $why }{ $detail }. { $advice }
 worker-cli-one-off-failed = the request ended without an answer: { $why }.
 worker-cli-interrupted = the request was ended by signal { $signal }, and its agent with it. The run is on record.
-worker-cli-no-worker-given = "ctxloom worker transcript" needs the name of a worker: "ctxloom worker transcript show NAME" prints what it did, "ctxloom worker transcript watch NAME" follows it.
+worker-cli-no-worker-given = "ctxloom worker transcript" needs the name of a worker: "ctxloom worker transcript show NAME" prints what it did.
 worker-cli-stdin-unreadable = standard input could not be read: { $ext_err_txt }
 worker-cli-unknown-refusal = the daemon refused for a reason this program does not know ({ $reason }). It may be newer than this program: install the same version of both.
 worker-cli-runner-failed = the agent of { $worker } could not be run on this terminal: { $ext_err_txt }. The worker is open; "ctxloom worker resume { $worker }" tries again.

@@ -94,7 +94,7 @@ enum Command {
         #[command(subcommand)]
         command: WorkerCommand,
     },
-    /// What needs you: list, show, answer, resend, dismiss. Without a command, the list.
+    /// What needs you: list, show, answer. Without a command, the list.
     Inbox {
         #[command(subcommand)]
         command: Option<worker_cli::InboxCommand>,

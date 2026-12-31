@@ -302,8 +302,6 @@ pub enum WorkerCommand {
     Stop { name: String },
     /// Clears the conversation of a worker: its turn that runs is let end, and its next conversation begins empty, with the guidance as it is then. A worker at a terminal has its program ended, and the next resume starts empty.
     Clear { name: String },
-    /// Sets the title of a worker's present conversation, which stays until its next clear. Without a TEXT, asks the model for a new one.
-    Retitle { name: String, text: Option<String> },
     /// Ends a worker for good. Its worktree goes if all in it is committed and no small ignored file is in it. A worker with open children
     /// is refused, and they are named; `--with-children` closes them first, the deepest first.
     Close {
@@ -312,8 +310,7 @@ pub enum WorkerCommand {
         #[arg(long)]
         with_children: bool,
     },
-    /// What a worker did: `transcript NAME` and `transcript show NAME` print its finished turns, each with the messages it answered;
-    /// `transcript watch NAME` follows it while it works.
+    /// What a worker did: `transcript NAME` and `transcript show NAME` print its finished turns, each with the messages it answered.
     #[command(args_conflicts_with_subcommands = true)]
     Transcript {
         name: Option<String>,
@@ -326,9 +323,6 @@ pub enum WorkerCommand {
 pub enum TranscriptCommand {
     /// The finished turns of a worker, each with the messages it answered.
     Show { name: String },
-    /// Follows a worker: what its agent writes, as it comes, from the start of the turn that runs, until the worker is closed or you end it
-    /// with Ctrl-C, which ends only the watch.
-    Watch { name: String },
 }
 
 #[derive(Subcommand, Debug, Clone)]
@@ -342,10 +336,6 @@ pub enum InboxCommand {
     Show { name: String },
     /// Answers an entry with one of its options, or with a text.
     Answer { name: String, answer: String },
-    /// Sends a message that may be lost again.
-    Resend { name: String },
-    /// Puts an entry away.
-    Dismiss { name: String },
 }
 
 #[derive(Subcommand, Debug, Clone)]
@@ -363,8 +353,6 @@ fn ended_words(how: &str) -> String {
         "declined" => "declined because nobody had answered in time",
         "closed" => "closed with its turn",
         "answered" => "answered",
-        "resent" => "sent again",
-        "dismissed" => "dismissed",
         "resumed" => "the child was resumed",
         other => other,
     }
@@ -950,7 +938,6 @@ async fn worker_inner(ctx: &Context<'_>, command: WorkerCommand) -> Result<Outco
         } => send(ctx, &name, way.into(), text, id).await,
         WorkerCommand::Stop { name } => stop(ctx, &name).await,
         WorkerCommand::Clear { name } => clear(ctx, &name).await,
-        WorkerCommand::Retitle { name, text } => retitle(ctx, &name, text).await,
         WorkerCommand::Close {
             name,
             with_children,
@@ -984,14 +971,6 @@ async fn worker_inner(ctx: &Context<'_>, command: WorkerCommand) -> Result<Outco
             Ok(Outcome::done(closed_text(&closed, ctx.json)))
         }
         WorkerCommand::Transcript {
-            how: Some(TranscriptCommand::Watch { name }),
-            ..
-        } => {
-            let mut shown = String::new();
-            watch(ctx, &name, &mut |text| shown.push_str(text)).await?;
-            Ok(Outcome::done(shown))
-        }
-        WorkerCommand::Transcript {
             name,
             how: Some(TranscriptCommand::Show { name: shown }),
         } => show_transcript(ctx, name.unwrap_or(shown)).await,
@@ -1004,95 +983,6 @@ async fn worker_inner(ctx: &Context<'_>, command: WorkerCommand) -> Result<Outco
         } => Err(CliError::NoWorkerGiven),
     }
 }
-
-/// What a watch holds between its calls: the worker, what was shown (the daemon's cursor) and whether the output is at the start of a
-/// line. Kept by whoever calls again, also with another desk: a daemon that came back is another connection.
-#[derive(Clone, Debug, Default)]
-pub struct Following {
-    worker: String,
-    cursor: wire::WatchCursor,
-    at_start: bool,
-}
-
-impl Following {
-    /// A watch of the worker that `name` names, from the start of the turn that runs.
-    pub async fn of(ctx: &Context<'_>, name: &str) -> Result<Following, CliError> {
-        Ok(Following {
-            worker: worker_named(ctx, name).await?,
-            cursor: wire::WatchCursor::default(),
-            at_start: true,
-        })
-    }
-}
-
-/// `ctxloom worker transcript watch NAME`, shown as it comes: each thing the daemon says follows is given to `out` and nothing is kept.
-/// It asks with the cursor of the last answer, and with the same one again when the daemon is gone; it ends when the worker is closed.
-pub async fn watch(
-    ctx: &Context<'_>,
-    name: &str,
-    out: &mut (dyn FnMut(&str) + Send),
-) -> Result<(), CliError> {
-    let mut following = Following::of(ctx, name).await?;
-    loop {
-        match watch_on(ctx, &mut following, out).await {
-            Err(CliError::DaemonGone { .. }) => {
-                // The daemon may be starting again: what was shown stays shown, and the same cursor is asked with.
-                tokio::time::sleep(WATCH_PAUSE).await;
-            }
-            done => return done,
-        }
-    }
-}
-
-/// Follows on `ctx`'s desk until the worker is closed. When the desk gives up on a daemon that is gone it says so and leaves `following`
-/// where it was, so that the caller asks again, on a desk of the daemon that serves then.
-pub async fn watch_on(
-    ctx: &Context<'_>,
-    following: &mut Following,
-    out: &mut (dyn FnMut(&str) + Send),
-) -> Result<(), CliError> {
-    loop {
-        let answer = ctx
-            .desk
-            .watch_worker(wire::WatchRequest {
-                worker: following.worker.clone(),
-                cursor: Some(following.cursor.clone()),
-            })
-            .await?;
-        let watched = unwrap_answer!(ctx.zone, answer, watch_answer, Watched)?;
-        for item in watched.items {
-            match item.item {
-                Some(wire::watch_item::Item::Piece(text)) => {
-                    out(&render::watched_piece(&text, ctx.json));
-                    following.at_start = text.ends_with('\n');
-                }
-                Some(wire::watch_item::Item::Turn(turn)) => {
-                    out(&render::watched_turn(&turn, following.at_start, ctx.json));
-                    following.at_start = true;
-                }
-                Some(wire::watch_item::Item::Left(_)) => {
-                    out(&render::watched_left(
-                        &following.worker,
-                        following.at_start,
-                        ctx.json,
-                    ));
-                    following.at_start = true;
-                }
-                Some(wire::watch_item::Item::Closed(_)) => {
-                    out(&render::watched_closed(following.at_start, ctx.json));
-                    return Ok(());
-                }
-                None => {}
-            }
-        }
-        if let Some(cursor) = watched.cursor {
-            following.cursor = cursor;
-        }
-    }
-}
-
-/// How long a watch waits before it asks a daemon that was gone again.
-const WATCH_PAUSE: std::time::Duration = std::time::Duration::from_millis(200);
 
 async fn show_transcript(ctx: &Context<'_>, name: String) -> Result<Outcome, CliError> {
     let worker = worker_named(ctx, &name).await?;
@@ -1319,30 +1209,6 @@ async fn clear(ctx: &Context<'_>, name: &str) -> Result<Outcome, CliError> {
     )))
 }
 
-async fn retitle(ctx: &Context<'_>, name: &str, text: Option<String>) -> Result<Outcome, CliError> {
-    let worker = worker_named(ctx, name).await?;
-    let answer = ctx
-        .desk
-        .retitle_worker(wire::RetitleWorkerRequest {
-            call_id: (ctx.new_id)(),
-            worker: worker.clone(),
-            title: text.unwrap_or_default(),
-        })
-        .await?;
-    let done = unwrap_answer!(ctx.zone, answer, retitle_worker_answer, Done)?;
-    if ctx.json {
-        return Ok(Outcome::done(render::pretty(
-            &serde_json::json!({"worker": worker, "set": done.set, "asked": done.asked}),
-        )));
-    }
-    let said = match (done.set, done.asked) {
-        (true, _) => "its title is set, and stays until its next clear",
-        (_, true) => "a new title is asked of the model",
-        _ => "nothing was changed: the text said nothing, or the conversation has no first message to make a title from",
-    };
-    Ok(Outcome::done(format!("{}: {said}\n", plain::line(&worker))))
-}
-
 fn closed_text(closed: &wire::close_worker_answer::Closed, json: bool) -> String {
     if json {
         return render::pretty(&serde_json::json!({
@@ -1456,28 +1322,6 @@ async fn inbox_inner(ctx: &Context<'_>, command: InboxCommand) -> Result<Outcome
                 })
                 .await?;
             entry_done(ctx, done, "answered")
-        }
-        InboxCommand::Resend { name } => {
-            let name = entry_named(ctx, &name).await?;
-            let done = ctx
-                .desk
-                .resend_entry(wire::ResendEntryRequest {
-                    call_id: (ctx.new_id)(),
-                    name,
-                })
-                .await?;
-            entry_done(ctx, done, "sent again")
-        }
-        InboxCommand::Dismiss { name } => {
-            let name = entry_named(ctx, &name).await?;
-            let done = ctx
-                .desk
-                .dismiss_entry(wire::DismissEntryRequest {
-                    call_id: (ctx.new_id)(),
-                    name,
-                })
-                .await?;
-            entry_done(ctx, done, "dismissed")
         }
     }
 }

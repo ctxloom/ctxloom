@@ -207,7 +207,8 @@ impl Answerer {
             texts,
             cut: facts.cut_for(&ask.run),
             ask_wait_seconds: times.as_ref().map_or(300, |t| t.ask_wait.as_secs()),
-            turn_wait_seconds: times.as_ref().map_or(600, |t| t.turn_wait.as_secs()),
+            // The old runner reads it, and the old core goes: ten minutes, as its setting was.
+            turn_wait_seconds: 600,
         }))
     }
 

@@ -115,7 +115,7 @@ pub fn refused(ran: &Ran, named: &[&str]) -> Check {
 // --- config show ------------------------------------------------------------------------------------------------------------
 
 /// The name that `config show` gives each time, by the words of a scenario.
-pub const SETTING_NAMES: [(&str, &str); 5] = [
+pub const SETTING_NAMES: [(&str, &str); 4] = [
     (
         "the time that an ask waits for an answer",
         worker_config::ASK_WAIT,
@@ -131,10 +131,6 @@ pub const SETTING_NAMES: [(&str, &str); 5] = [
     (
         "the time that an agent and its runner have to react to a stop",
         worker_config::STOP_WAIT,
-    ),
-    (
-        "the time that a turn has to finish at an incompatible upgrade",
-        worker_config::TURN_WAIT,
     ),
 ];
 

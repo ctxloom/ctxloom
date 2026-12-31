@@ -366,7 +366,7 @@ async fn a_second_terminal_is_told_since_when_and_where_the_worker_runs_and_how_
     assert_eq!(out.code, REFUSED);
     assert_eq!(
         out.stderr,
-        "amber-quiet-heron is in use since 17:02, in a terminal on this machine. Follow it with \"ctxloom worker transcript watch amber-quiet-heron\", write to it with \"ctxloom worker send\", or stop it with \"ctxloom worker stop amber-quiet-heron\". (worker-cli-worker-in-use)\n"
+        "amber-quiet-heron is in use since 17:02, in a terminal on this machine. Write to it with \"ctxloom worker send\", or stop it with \"ctxloom worker stop amber-quiet-heron\". (worker-cli-worker-in-use)\n"
     );
 }
 
@@ -855,44 +855,6 @@ async fn clear_asks_and_does_not_wait_for_the_turn_that_runs() {
 }
 
 #[tokio::test]
-async fn a_retitle_with_a_text_sets_it_by_hand_and_without_one_asks_the_model_anew() {
-    let r = Run::new();
-    let out = worker(
-        &r.context(),
-        WorkerCommand::Retitle {
-            name: "x-y".into(),
-            text: Some("Night work".into()),
-        },
-    )
-    .await;
-    assert_eq!(
-        r.desk.logged(),
-        vec![
-            "list_workers",
-            "retitle id=id-1 worker=x-y title=Night work"
-        ]
-    );
-    assert_eq!(
-        (out.code, out.stdout.as_str()),
-        (0, "x-y: its title is set, and stays until its next clear\n")
-    );
-    let anew = Run::new();
-    let out = worker(
-        &anew.context(),
-        WorkerCommand::Retitle {
-            name: "x-y".into(),
-            text: None,
-        },
-    )
-    .await;
-    assert_eq!(
-        anew.desk.logged(),
-        vec!["list_workers", "retitle id=id-1 worker=x-y title="]
-    );
-    assert_eq!(out.stdout, "x-y: a new title is asked of the model\n");
-}
-
-#[tokio::test]
 async fn a_stop_of_a_worker_that_had_no_run_says_so_and_waits_for_nothing() {
     let r = Run::new();
     *r.desk.no_run.lock().unwrap() = true;
@@ -1200,7 +1162,7 @@ async fn control_characters_of_what_an_agent_wrote_never_reach_the_terminal() {
     assert!(!out.stdout.chars().any(|c| c.is_control() && c != '\n'));
 }
 
-/// A transcript that sets the clipboard: shown in a terminal (`transcript`, `transcript show`, `transcript watch`) it carries no sign that
+/// A transcript that sets the clipboard: shown in a terminal (`transcript`, `transcript show`) it carries no sign that
 /// steers; in JSON it is kept as it is, escaped by JSON, so that a program that reads it gets what the agent wrote.
 #[tokio::test]
 async fn a_transcript_that_sets_the_clipboard_sets_nothing_in_a_terminal_and_is_whole_in_json() {
@@ -1218,17 +1180,6 @@ async fn a_transcript_that_sets_the_clipboard_sets_nothing_in_a_terminal_and_is_
     .await;
     assert!(!out.stdout.chars().any(steering), "{:?}", out.stdout);
     assert!(out.stdout.contains("]52;c;c2VjcmV0"), "the words stay");
-    r.desk
-        .watches
-        .lock()
-        .unwrap()
-        .push_back(watched(vec![piece(evil)], 0, 1, 0));
-    let watching = watch_x(&r).await;
-    assert!(
-        !watching.stdout.chars().any(steering),
-        "{:?}",
-        watching.stdout
-    );
     r.json = true;
     let out = worker(
         &r.context(),
@@ -1461,7 +1412,10 @@ async fn an_entry_that_ended_and_a_command_that_does_not_fit_the_kind_are_refuse
     }));
     let out = inbox(
         &r.context(),
-        Some(InboxCommand::Dismiss { name: "c-a".into() }),
+        Some(InboxCommand::Answer {
+            name: "c-a".into(),
+            answer: "yes".into(),
+        }),
     )
     .await;
     assert_eq!(code_of(&out), "worker-cli-entry-ended");
@@ -1479,7 +1433,10 @@ async fn an_entry_that_ended_and_a_command_that_does_not_fit_the_kind_are_refuse
     }));
     let out = inbox(
         &r.context(),
-        Some(InboxCommand::Resend { name: "c-a".into() }),
+        Some(InboxCommand::Answer {
+            name: "c-a".into(),
+            answer: "yes".into(),
+        }),
     )
     .await;
     assert_eq!(code_of(&out), "worker-cli-wrong-kind");
@@ -1501,8 +1458,9 @@ async fn an_entry_beginning_that_is_not_unique_names_the_matches() {
     ];
     let out = inbox(
         &r.context(),
-        Some(InboxCommand::Dismiss {
+        Some(InboxCommand::Answer {
             name: "calm".into(),
+            answer: "yes".into(),
         }),
     )
     .await;
@@ -2011,156 +1969,4 @@ async fn a_request_over_the_limit_is_refused_by_the_daemon_with_code_2_and_no_ag
     assert_eq!(code_of(&out), "worker-cli-too-large");
     assert!(out.stderr.contains("524288"));
     assert!(r.runner.sessions.lock().unwrap().is_empty());
-}
-
-// --- following a worker: `worker transcript watch` ---------------------------------------------------------------------------------------
-
-fn watched(
-    items: Vec<wire::watch_item::Item>,
-    after: i64,
-    turn: u32,
-    offset: u64,
-) -> Result<wire::WatchAnswer, CliError> {
-    Ok(wire::WatchAnswer {
-        answer: Some(wire::watch_answer::Answer::Watched(
-            wire::watch_answer::Watched {
-                items: items
-                    .into_iter()
-                    .map(|item| wire::WatchItem { item: Some(item) })
-                    .collect(),
-                cursor: Some(wire::WatchCursor {
-                    begun: true,
-                    after,
-                    run: "x-y.1".into(),
-                    turn,
-                    offset,
-                    check: 0,
-                }),
-            },
-        )),
-    })
-}
-
-fn piece(text: &str) -> wire::watch_item::Item {
-    wire::watch_item::Item::Piece(text.into())
-}
-
-fn gone() -> Result<wire::WatchAnswer, CliError> {
-    Err(CliError::DaemonGone {
-        attempts: 4,
-        ext_err_txt: "refused".into(),
-    })
-}
-
-async fn watch_x(r: &Run) -> Outcome {
-    worker(
-        &r.context(),
-        WorkerCommand::Transcript {
-            name: None,
-            how: Some(TranscriptCommand::Watch { name: "x-y".into() }),
-        },
-    )
-    .await
-}
-
-/// RUN-WATCH-001: what was shown is what the daemon said came next, once, in order; each call is made with the cursor of the answer before,
-/// and a daemon that is gone is asked again with the same one, so that nothing is lost and nothing repeated.
-#[tokio::test]
-async fn a_watch_shows_the_pieces_in_order_and_asks_again_with_the_cursor_it_was_given() {
-    let r = Run::new();
-    {
-        let mut script = r.desk.watches.lock().unwrap();
-        script.push_back(watched(vec![piece("one")], 0, 1, 3));
-        script.push_back(gone());
-        script.push_back(watched(vec![piece("two"), piece("three")], 0, 1, 11));
-    }
-    let out = watch_x(&r).await;
-    assert_eq!(out.code, 0, "{}", out.stderr);
-    assert_eq!(out.stdout, "onetwothree\n");
-    let asked: Vec<String> = r
-        .desk
-        .logged()
-        .into_iter()
-        .filter(|l| l.starts_with("watch"))
-        .collect();
-    assert_eq!(asked.len(), 4, "{asked:?}");
-    assert!(asked[0].contains("begun=false"));
-    assert!(asked[1].contains("begun=true") && asked[1].contains("offset=3"));
-    assert_eq!(
-        asked[1], asked[2],
-        "the same cursor after the daemon was gone"
-    );
-    assert!(asked[3].contains("offset=11"));
-}
-
-/// A turn that ended after its pieces were shown is not shown again; one that was never shown as pieces is shown with its text.
-#[tokio::test]
-async fn a_turn_is_shown_with_its_text_only_when_its_pieces_were_not() {
-    let r = Run::new();
-    let turn = |text: &str, shown: bool| {
-        wire::watch_item::Item::Turn(wire::WatchedTurn {
-            how: wire::TurnHow::TurnAnswered as i32,
-            text: text.into(),
-            shown,
-        })
-    };
-    r.desk.watches.lock().unwrap().push_back(watched(
-        vec![
-            piece("the tests pass"),
-            turn("the tests pass", true),
-            turn("the docs are done", false),
-        ],
-        2,
-        0,
-        0,
-    ));
-    let out = watch_x(&r).await;
-    assert_eq!(out.stdout, "the tests pass\nthe docs are done\n");
-}
-
-/// What an agent writes in pieces cannot move the terminal, also when an escape sequence is cut between two pieces.
-#[tokio::test]
-async fn a_sequence_cut_between_two_pieces_reaches_the_terminal_as_nothing() {
-    let r = Run::new();
-    r.desk.watches.lock().unwrap().push_back(watched(
-        vec![
-            piece("red \u{1b}[3"),
-            piece("1mnot red \u{1b}]0;ti"),
-            piece("tle\u{7}\rdone"),
-        ],
-        0,
-        1,
-        0,
-    ));
-    let out = watch_x(&r).await;
-    assert!(
-        !out.stdout
-            .chars()
-            .any(|c| c.is_control() && c != '\n' && c != '\t'),
-        "{:?}",
-        out.stdout
-    );
-    assert!(out.stdout.contains("red "));
-}
-
-/// `--format json`: one object for each thing shown, a line each.
-#[tokio::test]
-async fn a_json_watch_is_one_object_to_a_line() {
-    let mut r = Run::new();
-    r.json = true;
-    r.desk
-        .watches
-        .lock()
-        .unwrap()
-        .push_back(watched(vec![piece("a\u{1b}b"), piece("c")], 0, 1, 4));
-    let out = watch_x(&r).await;
-    let lines: Vec<serde_json::Value> = out
-        .stdout
-        .lines()
-        .map(|l| serde_json::from_str(l).expect("a line is one object"))
-        .collect();
-    assert_eq!(lines[0]["piece"], "a\u{1b}b");
-    assert_eq!(lines[1]["piece"], "c");
-    assert_eq!(lines[2]["closed"], true);
-    assert_eq!(lines.len(), 3);
 }

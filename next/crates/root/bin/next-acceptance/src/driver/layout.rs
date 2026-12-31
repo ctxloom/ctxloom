@@ -87,7 +87,7 @@ impl RoleSpec {
 
 /// The times a scenario names, each by the words of the scenario and the key it is set under: the names are `worker-config`'s, which
 /// reads the file, and nowhere written again.
-pub const TIMES: [(&str, &str); 5] = [
+pub const TIMES: [(&str, &str); 4] = [
     (
         "the time that an ask waits for an answer",
         worker_config::ASK_WAIT,
@@ -103,10 +103,6 @@ pub const TIMES: [(&str, &str); 5] = [
     (
         "the time that an agent and its runner have to react to a stop",
         worker_config::STOP_WAIT,
-    ),
-    (
-        "the time that a turn has to finish at an incompatible upgrade",
-        worker_config::TURN_WAIT,
     ),
 ];
 

@@ -53,7 +53,6 @@ fn without_a_file_every_setting_is_ctxlooms_own_choice() {
             ),
             ("child.longest-wait".to_owned(), Duration::from_secs(300)),
             ("stop.wait".to_owned(), Duration::from_secs(10)),
-            ("upgrade.turn-wait".to_owned(), Duration::from_secs(600)),
             ("runner.connect-wait".to_owned(), Duration::from_secs(30)),
             ("companions.within".to_owned(), Duration::from_secs(3)),
         ]

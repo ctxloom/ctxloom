@@ -113,20 +113,10 @@ fn daemon(t: &mut Vec<Sentence>) {
     sentence(
         t,
         r#"the daemon is replaced by a version that does not speak the protocol of the child's runner, and the time that a turn has to finish passes"#,
-        |w, _| {
-            replaced_by_another_protocol(w)?;
-            // The time that the runner was given, which the scenario may have set: the setting's own when it did not.
-            let seconds =
-                w.d.settings
-                    .get(
-                        crate::driver::layout::time_key(
-                            "the time that a turn has to finish at an incompatible upgrade",
-                        )
-                        .unwrap_or(""),
-                    )
-                    .and_then(|v| v.parse().ok())
-                    .unwrap_or(600);
-            w.pass(std::time::Duration::from_secs(seconds))
+        |_, _| {
+            Err(crate::reasons::undecided(
+                "the setting upgrade.turn-wait is out until upgrades are built: a daemon of an incompatible version ends such a run, and the worker rests",
+            ))
         },
     );
     sentence(

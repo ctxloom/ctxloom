@@ -118,12 +118,10 @@ fn add_settings(t: &mut Vec<Sentence>) {
     sentence(
         t,
         r"a turn has (\d+ \w+) to finish at an incompatible upgrade",
-        |w, a| {
-            set_time(
-                w,
-                "the time that a turn has to finish at an incompatible upgrade",
-                a.get(1),
-            )
+        |_, _| {
+            Err(crate::reasons::undecided(
+                "the setting upgrade.turn-wait is out until upgrades are built: a daemon of an incompatible version ends such a run, and the worker rests",
+            ))
         },
     );
     sentence(

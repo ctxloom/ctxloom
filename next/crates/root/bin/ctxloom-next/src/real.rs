@@ -108,7 +108,6 @@ impl Config for FileConfig {
             give_up_after: settings.child_give_up_after,
             stop_wait: settings.stop_wait,
             ask_wait: settings.ask_wait,
-            turn_wait: settings.upgrade_turn_wait,
             runner_wait: settings.runner_connect_wait,
             allow_prompts_off_on_host: settings.allow_prompts_off_on_host,
         })

@@ -735,10 +735,6 @@ fn a_second_terminal_is_refused_at_once_saying_since_when_and_where_the_worker_r
     let said = ran.said();
     assert!(said.contains("in use since"), "no since: {said}");
     assert!(said.contains("this machine"), "no place: {said}");
-    assert!(
-        said.contains(&format!("ctxloom worker transcript watch {WORKER}")),
-        "no way to follow it: {said}"
-    );
     assert_eq!(
         world.agent(PLACE).events_of("start").len(),
         1,

@@ -104,6 +104,8 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       Then its agent has exited, and the run of "<name>" is shown ended, because of an upgrade
       And "check the tests" is not given again when the worker goes on
 
+      # pending: the setting upgrade.turn-wait is out until upgrades are built (Not now): a daemon of an incompatible version ends such a run, and the worker rests.
+      @pending
       Examples:
         | worker                                 | name              | time       |
         | Alice's own worker "amber-quiet-heron" | amber-quiet-heron | 45 seconds |
@@ -1247,6 +1249,8 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       And its agent writes "three" and stays held in its turn
       Then she has been shown "one", "two" and "three", in that order, each once
 
+    # pending: `ctxloom worker transcript watch` is out until it is built anew (Not now): no command follows a worker while it works.
+    @pending
     Scenario: A worker that Alice types into is followed turn by turn
       # new: its program shows ctxloom a turn when it has ended.
       Given Alice's own worker "amber-quiet-heron" whose agent is held in a turn on "check the tests"
@@ -1511,7 +1515,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       When Alice resumes "<name>" from another terminal
       Then the command exits with the code for a refusal
       And the output says since when its agent has been running, as its record has it, and that it was started <how>
-      And the output contains "ctxloom worker transcript watch <name>"
       And the output contains "ctxloom worker stop <name>"
       And the agent of "<name>" has been started 1 time, and is still <state>
 
@@ -1679,4 +1682,3 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
         | the time after which a child that keeps crashing is given up  | 24 hours   |
         | the longest wait before a new start                           | 5 minutes  |
         | the time that an agent and its runner have to react to a stop | 10 seconds |
-        | the time that a turn has to finish at an incompatible upgrade | 10 minutes |

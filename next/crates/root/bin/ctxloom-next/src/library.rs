@@ -37,7 +37,7 @@ pub(crate) fn program() -> &'static str {
 /// Where the libraries are looked for: the user's data directory of today's program (its home library) and the folders given.
 pub struct Libraries {
     fs: Arc<dyn Fs>,
-    /// Today's data directory (`~/.ctxloom`): its home layer. [inferred] Not `CTXLOOM_DATA_DIR`, which the daemon does not see.
+    /// Today's data directory (`~/.ctxloom`): its home layer. [inferred] The daemon reads no data-directory variable of today's ctxloom.
     home: PathBuf,
     user_home: Option<PathBuf>,
     temp: PathBuf,

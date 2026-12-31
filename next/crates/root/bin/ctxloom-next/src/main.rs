@@ -2,7 +2,7 @@
 //!
 //! Tonight's commands: `daemon status|stop`, `mcp serve`, `hook ENGINE execute <event>`, and the two that the
 //! program starts itself, `supervise` and `daemon serve`. The data directory is the setting `--data`, else
-//! `CTXLOOM_DATA_DIR`, else `~/.ctxloom-next` (`worker_host::Places::resolve`).
+//! `CTXLOOM_NEXT_DATA_DIR`, else `~/.ctxloom-next` (`worker_host::Places::resolve`).
 
 mod agent;
 mod asked;
@@ -57,7 +57,7 @@ use crate::seams::Seams;
 #[derive(Parser)]
 #[command(name = "ctxloom-next")]
 struct Cli {
-    /// The data directory: this, else CTXLOOM_DATA_DIR, else ~/.ctxloom-next.
+    /// The data directory: this, else CTXLOOM_NEXT_DATA_DIR, else ~/.ctxloom-next.
     #[arg(long, global = true)]
     data: Option<PathBuf>,
     /// The output format: json or text (json when stdout is not a terminal). Under json a list or a show is one JSON value,

@@ -5,13 +5,13 @@ use std::process::ExitStatus;
 use std::sync::mpsc;
 use std::sync::Arc;
 
-use engine_ports::DATA_DIR_VARIABLE;
 use file_system::{Fs, Open};
 use os::process::{spawn_detached, Detach, Stream};
 use os::Mode;
 use process_env::EnvSnapshot;
 use worker_ports::{RunId, WorkerName};
 
+use crate::places::DATA_DIR_VARIABLE;
 use crate::{HostError, Places};
 
 /// The variables of the starter that a runner is given, and no others: what finds a program, a home and a user

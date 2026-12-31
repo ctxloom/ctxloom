@@ -387,8 +387,8 @@ mod tests;
 /// Where today's libraries are: the home layer is the directory of today's program. The daemon reads it from the setting
 /// `library.dir`, else `~/.ctxloom` of the account it runs as, and records the place on the opening of every worker; a runner is
 /// given that place as `handed` and reads the same one, whatever its own home is (a worker's own home, a cleaned environment).
-/// `handed` empty (a worker opened before it was recorded): the home of this process. `CTXLOOM_DATA_DIR` is not read, for the two
-/// programs mean two directories by it. [inferred]
+/// `handed` empty (a worker opened before it was recorded): the home of this process. `CTXLOOM_DATA_DIR` is today's ctxloom's and is read by
+/// no part of this program. [inferred]
 pub fn libraries_of(fs: &Arc<dyn Fs>, env: &EnvSnapshot, handed: &str) -> Libraries {
     let (home, user_home, temp) = library_places(env, handed);
     Libraries::new(Arc::clone(fs), home, user_home, temp)

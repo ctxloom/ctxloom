@@ -14,7 +14,7 @@ fn env(vars: &[(&str, &str)]) -> EnvSnapshot {
 /// The setting wins over the variable, which wins over the home: the order of today's ctxloom.
 #[test]
 fn the_setting_then_the_variable_then_the_home() {
-    let both = env(&[("CTXLOOM_DATA_DIR", "/var"), ("HOME", "/home/a")]);
+    let both = env(&[("CTXLOOM_NEXT_DATA_DIR", "/var"), ("HOME", "/home/a")]);
     let setting = Places::resolve(Some(Path::new("/set")), &both).unwrap();
     assert_eq!(setting.root(), Path::new("/set"));
     let variable = Places::resolve(None, &both).unwrap();
@@ -23,10 +23,33 @@ fn the_setting_then_the_variable_then_the_home() {
     assert_eq!(home.root(), Path::new("/home/a/.ctxloom-next"));
 }
 
+/// Today's variable is not read, not even as a fallback: with only it set the home decides, and with both the new one wins.
+#[test]
+fn today_s_data_directory_variable_is_never_read() {
+    let old = env(&[("CTXLOOM_DATA_DIR", "/old"), ("HOME", "/h")]);
+    assert_eq!(
+        Places::resolve(None, &old).unwrap().root(),
+        Path::new("/h/.ctxloom-next")
+    );
+    let both = env(&[
+        ("CTXLOOM_DATA_DIR", "/old"),
+        ("CTXLOOM_NEXT_DATA_DIR", "/new"),
+        ("HOME", "/h"),
+    ]);
+    assert_eq!(
+        Places::resolve(None, &both).unwrap().root(),
+        Path::new("/new")
+    );
+    assert_eq!(
+        Places::resolve(None, &env(&[("CTXLOOM_DATA_DIR", "/old")])).unwrap_err(),
+        HostError::NoDataDir
+    );
+}
+
 /// An empty variable is no variable, and no way to find the directory is said, not guessed.
 #[test]
 fn an_empty_variable_is_unset_and_nothing_at_all_is_refused() {
-    let empty = env(&[("CTXLOOM_DATA_DIR", ""), ("HOME", "/h")]);
+    let empty = env(&[("CTXLOOM_NEXT_DATA_DIR", ""), ("HOME", "/h")]);
     assert_eq!(
         Places::resolve(None, &empty).unwrap().root(),
         Path::new("/h/.ctxloom-next")
@@ -40,7 +63,7 @@ fn an_empty_variable_is_unset_and_nothing_at_all_is_refused() {
 /// A relative data directory would move with the working directory of whoever reads it.
 #[test]
 fn a_relative_data_directory_is_refused() {
-    let err = Places::resolve(None, &env(&[("CTXLOOM_DATA_DIR", "data")])).unwrap_err();
+    let err = Places::resolve(None, &env(&[("CTXLOOM_NEXT_DATA_DIR", "data")])).unwrap_err();
     assert_eq!(
         err,
         HostError::RelativeDataDir {

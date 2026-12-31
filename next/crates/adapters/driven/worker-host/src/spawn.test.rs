@@ -22,7 +22,7 @@ echo "stdout $(readlink /proc/$$/fd/1)"
 echo "descriptors:"
 readlink /proc/$$/fd/*
 echo "session $(cut -d' ' -f6 /proc/$$/stat) is-pid $$"
-echo "data $CTXLOOM_DATA_DIR passed $PASSED_VAR secret $SECRET_VAR"
+echo "data $CTXLOOM_NEXT_DATA_DIR passed $PASSED_VAR secret $SECRET_VAR"
 echo ready > "$WORKER_HOST_TEST_FIFO"
 exec sleep 100
 "#;

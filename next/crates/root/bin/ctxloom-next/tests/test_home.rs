@@ -87,6 +87,7 @@ impl World {
             .arg(self.data())
             .env(TEST_HOME_VARIABLE, self.test_home())
             .env_remove("CTXLOOM_DATA_DIR")
+            .env_remove("CTXLOOM_NEXT_DATA_DIR")
             .stdin(Stdio::null());
         command
     }

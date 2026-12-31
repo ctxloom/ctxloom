@@ -18,7 +18,7 @@ pub use ending::{HostEnding, Pinned, VERIFIED as ENDING_VERIFIED};
 pub use error::HostError;
 pub use home::{Login, Made, WorkerHomes};
 pub use lock::FileLocks;
-pub use places::{KeptFiles, Places, DEFAULT_DIR};
+pub use places::{KeptFiles, Places, DATA_DIR_VARIABLE, DEFAULT_DIR};
 pub use spawn::{InPlace, Placed, Placement, RunnerSpawner, Spawned};
 
 /// This crate's en-US messages, its name first.

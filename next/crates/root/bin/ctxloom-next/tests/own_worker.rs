@@ -2041,3 +2041,39 @@ fn a_leave_for_prompts_off_that_she_takes_back_between_two_starts_refuses_the_se
         "an agent began with prompts off after the leave was taken back"
     );
 }
+
+#[test]
+fn a_stop_behind_a_message_that_cannot_be_given_still_reaches_the_run() {
+    let mut world = world();
+    let (terminal, agent) = running(&mut world);
+    idle(&mut world);
+    // The runner is held where it is about to write the message to the agent: the message cannot be given, and it does not end.
+    world
+        .d
+        .moments
+        .hold("hand-over-before-write")
+        .expect("held");
+    world
+        .cmd(&format!(
+            "ctxloom worker send {WORKER} wake \"check the tests\""
+        ))
+        .expect("sent");
+    world
+        .d
+        .wait_held("hand-over-before-write", 1)
+        .expect("the runner is held with the message in its hand");
+    world
+        .cmd(&format!("ctxloom worker stop {WORKER}"))
+        .expect("the stop is asked");
+    let ended = world
+        .d
+        .wait_gone(agent, next_acceptance::agent_handle::deadline());
+    // Whatever the outcome, nothing stays held for the next test.
+    let _ = world.d.moments.release("hand-over-before-write");
+    assert!(
+        ended,
+        "the stop did not reach the run: its agent goes on behind the message that cannot be given"
+    );
+    waits_for_the_list_to_say_stopped(&mut world);
+    drop(terminal);
+}

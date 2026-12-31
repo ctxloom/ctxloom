@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use container_ports::Mount;
-use file_system::{Fs, Perms};
+use file_system::{Fs, Kind, Perms};
 use git_cli::{Invocation, Runner};
 use os::Mode;
 use process_env::EnvSnapshot;
@@ -68,6 +68,51 @@ impl World {
         }
     }
 
+    /// Git as the box has it: told of the file of what to leave out by the environment the tree names.
+    fn run_inside(&self, tree: &OneOffTree, dir: &Path, args: &[&str]) -> String {
+        let extra: Vec<(std::ffi::OsString, std::ffi::OsString)> = tree
+            .git_environment()
+            .into_iter()
+            .map(|(k, v)| (k.into(), v.into()))
+            .collect();
+        let invocation = Invocation {
+            extra_env: &extra,
+            ..Invocation::new(Some(dir), args)
+        };
+        match self.git.run(&invocation) {
+            Ok(ran) => String::from_utf8_lossy(&ran.stdout).trim().to_string(),
+            Err(e) => panic!("git {args:?} in {}: {e:?}", dir.display()),
+        }
+    }
+
+    /// Every file in version control's directory of `project` but what a commit and a worktree add, with its bytes.
+    fn closed_part(&self, project: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+        fn walk(fs: &Arc<dyn Fs>, dir: &Path, root: &Path, out: &mut Vec<(PathBuf, Vec<u8>)>) {
+            let mut entries = fs.read_dir(dir).unwrap();
+            entries.sort_by_key(|e| e.name.clone());
+            for e in entries {
+                let path = dir.join(&e.name);
+                let rel = path.strip_prefix(root).unwrap().to_path_buf();
+                let first = rel.components().next().unwrap().as_os_str().to_owned();
+                if ["objects", "refs", "logs", "worktrees", "index", "ORIG_HEAD"]
+                    .iter()
+                    .any(|n| first == *n)
+                {
+                    continue;
+                }
+                if e.kind == Kind::Dir {
+                    walk(fs, &path, root, out);
+                } else {
+                    out.push((rel, fs.read(&path).unwrap()));
+                }
+            }
+        }
+        let mut out = Vec::new();
+        let git = project.join(".git");
+        walk(&self.fs, &git, &git, &mut out);
+        out
+    }
+
     fn put(&self, path: &Path, text: &str) {
         self.fs
             .create_dir_all(path.parent().unwrap(), Mode::DIR)
@@ -102,7 +147,7 @@ impl World {
     }
 
     fn make(&self, project: &Path) -> OneOffTree {
-        OneOffTree::make(&self.trees, &self.fs, &self.site(project))
+        OneOffTree::make(&self.trees, &self.fs, &self.git, &self.site(project))
             .expect("a tree for the request")
     }
 }
@@ -214,8 +259,8 @@ fn what_the_assistants_and_ctxloom_keep_is_read_only_and_a_missing_one_has_an_em
         "opencode does not start in a read-only .opencode without it"
     );
     // `git add -A` inside would take a stand-in; the start keeps them out of version control.
-    w.run(&folder, &["add", "-A"]);
-    assert_eq!(w.run(&folder, &["status", "--porcelain"]), "");
+    w.run_inside(&tree, &folder, &["add", "-A"]);
+    assert_eq!(w.run_inside(&tree, &folder, &["status", "--porcelain"]), "");
     // The person's repository has no change of its own for it.
     assert_eq!(w.run(&project, &["status", "--porcelain"]), "");
 }
@@ -225,7 +270,7 @@ fn a_project_with_no_version_control_or_no_commit_is_refused_with_the_commands_t
     let w = world();
     let bare = w.root.path().join("plain");
     w.fs.create_dir_all(&bare, Mode::DIR).unwrap();
-    let refused = OneOffTree::make(&w.trees, &w.fs, &w.site(&bare))
+    let refused = OneOffTree::make(&w.trees, &w.fs, &w.git, &w.site(&bare))
         .err()
         .expect("refused");
     assert!(
@@ -235,7 +280,7 @@ fn a_project_with_no_version_control_or_no_commit_is_refused_with_the_commands_t
     let empty = w.root.path().join("empty");
     w.fs.create_dir_all(&empty, Mode::DIR).unwrap();
     w.run(&empty, &["init", "-q", "-b", "main"]);
-    let refused = OneOffTree::make(&w.trees, &w.fs, &w.site(&empty))
+    let refused = OneOffTree::make(&w.trees, &w.fs, &w.git, &w.site(&empty))
         .err()
         .expect("refused");
     assert!(refused.contains("git commit"), "{refused}");
@@ -270,11 +315,8 @@ fn a_tree_in_which_nothing_changed_goes_with_its_branch_and_its_stand_ins() {
             .count(),
         1
     );
-    // What the start put into the person's repository for the stand-ins is gone too.
-    let exclude =
-        w.fs.read_to_string(&project.join(".git/info/exclude"))
-            .unwrap_or_default();
-    assert!(!exclude.contains(".mcp.json"), "{exclude}");
+    // The file of ctxloom's own for it is gone too, and the person's repository has no change.
+    assert!(!w.exists(&w.root.path().join("data/trees/swift-otter.excludes")));
     assert_eq!(w.run(&project, &["status", "--porcelain"]), "");
 }
 
@@ -326,4 +368,67 @@ fn a_tree_with_an_uncommitted_change_stays_and_says_so() {
         )
     );
     assert!(w.exists(&folder.join("a.txt")));
+}
+
+#[test]
+fn the_project_s_version_control_directory_is_the_same_after_but_for_what_a_commit_adds() {
+    let w = world();
+    let project = w.project();
+    let before = w.closed_part(&project);
+    let tree = w.make(&project);
+    let folder = tree.work_dir().to_path_buf();
+    // Inside, the stand-ins are kept out through the environment alone; the person's own file is not written.
+    w.run_inside(&tree, &folder, &["add", "-A"]);
+    assert_eq!(w.run_inside(&tree, &folder, &["status", "--porcelain"]), "");
+    assert_eq!(w.closed_part(&project), before, "while the box is there");
+    w.put(&folder.join("b.txt"), "b\n");
+    w.run_inside(&tree, &folder, &["add", "-A"]);
+    w.run(&folder, &["commit", "-q", "-m", "second"]);
+    let ended = end(&w, tree);
+    assert!(matches!(ended, Ended::Kept { .. }), "{ended:?}");
+    assert_eq!(w.closed_part(&project), before, "after the end");
+    assert_eq!(w.run(&project, &["status", "--porcelain"]), "");
+}
+
+#[test]
+fn what_the_project_s_configuration_names_to_leave_out_is_left_out_inside_too() {
+    let w = world();
+    let project = w.project();
+    w.put(&project.join("../ignore-me"), "*.tmp\n");
+    w.run(&project, &["config", "core.excludesFile", "../ignore-me"]);
+    let tree = w.make(&project);
+    let folder = tree.work_dir().to_path_buf();
+    w.put(&folder.join("x.tmp"), "x\n");
+    w.run_inside(&tree, &folder, &["add", "-A"]);
+    assert_eq!(w.run_inside(&tree, &folder, &["status", "--porcelain"]), "");
+    assert!(!w
+        .run_inside(&tree, &folder, &["ls-files"])
+        .contains("x.tmp"));
+}
+
+#[test]
+fn two_requests_at_once_each_keep_their_own_stand_ins_out_and_the_end_of_one_leaves_the_other() {
+    let w = world();
+    let project = w.project();
+    let before = w.closed_part(&project);
+    let one = w.make(&project);
+    let second_site = WorkerSite {
+        worker: "calm-heron".to_owned(),
+        ..w.site(&project)
+    };
+    let two = OneOffTree::make(&w.trees, &w.fs, &w.git, &second_site).expect("a second tree");
+    for tree in [&one, &two] {
+        let folder = tree.work_dir().to_path_buf();
+        w.run_inside(tree, &folder, &["add", "-A"]);
+        assert_eq!(w.run_inside(tree, &folder, &["status", "--porcelain"]), "");
+    }
+    let folder_two = two.work_dir().to_path_buf();
+    assert!(matches!(end(&w, one), Ended::Gone));
+    w.run_inside(&two, &folder_two, &["add", "-A"]);
+    assert_eq!(
+        w.run_inside(&two, &folder_two, &["status", "--porcelain"]),
+        ""
+    );
+    assert!(matches!(end(&w, two), Ended::Gone));
+    assert_eq!(w.closed_part(&project), before);
 }

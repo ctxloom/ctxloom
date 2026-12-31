@@ -48,6 +48,8 @@ pub(crate) struct OneOffTree {
     /// Version control's directory of the project, and the worktree's own directory in it.
     common: PathBuf,
     own: PathBuf,
+    /// The file of what git inside leaves out, beside the tree and gone with it.
+    excludes: PathBuf,
     /// The stand-ins that were made, with whether each is a directory.
     stand_ins: Vec<(PathBuf, bool)>,
     /// What was made in the worktree's own directory so that it could be closed, and goes before the tree does: git takes a directory
@@ -79,6 +81,7 @@ impl OneOffTree {
     pub(crate) fn make(
         trees: &dyn WorkerTrees,
         fs: &Arc<dyn Fs>,
+        git: &Runner,
         site: &WorkerSite,
     ) -> Result<OneOffTree, String> {
         let tree = match trees.make(site, Placement::OwnTree) {
@@ -103,19 +106,20 @@ impl OneOffTree {
             tree,
             common,
             own,
+            excludes: site.trees_dir.join(format!("{}.excludes", site.worker)),
             stand_ins: Vec::new(),
             closed_made: Vec::new(),
             existing: Vec::new(),
         };
-        if let Err(e) = made.prepare(fs) {
+        if let Err(e) = made.prepare(fs, git) {
             made.take_stand_ins_away(fs);
             return Err(e);
         }
         Ok(made)
     }
 
-    /// Looks at each protected file, makes the stand-ins and the closed places, and keeps the stand-ins out of version control.
-    fn prepare(&mut self, fs: &Arc<dyn Fs>) -> Result<(), String> {
+    /// Looks at each protected file, makes the stand-ins and the closed places, and writes the file that keeps the stand-ins out of version control inside.
+    fn prepare(&mut self, fs: &Arc<dyn Fs>, git: &Runner) -> Result<(), String> {
         let files = |path: &Path, e: std::io::Error| format!("{}: {e}", path.display());
         for (name, directory) in PROTECTED {
             let at = self.tree.folder.join(name);
@@ -165,56 +169,57 @@ impl OneOffTree {
                 self.closed_made.push((at, directory));
             }
         }
-        self.exclude(fs, true)
+        self.write_excludes(fs, git)
     }
 
-    /// The marker of the lines that keep this tree's stand-ins out of version control, in the file that lists what every tree of the
-    /// repository leaves out.
-    fn markers(&self) -> (String, String) {
-        (
-            format!("# ctxloom {} begin", self.site.worker),
-            format!("# ctxloom {} end", self.site.worker),
-        )
-    }
-
-    /// Puts the lines of the stand-ins into the repository's exclude file, or takes them out again.
-    fn exclude(&self, fs: &Arc<dyn Fs>, put: bool) -> Result<(), String> {
-        let file = self.common.join("info/exclude");
-        let (begin, finish) = self.markers();
-        let text = fs.read_to_string(&file).unwrap_or_default();
-        let mut kept: Vec<&str> = Vec::new();
-        let mut inside = false;
-        for line in text.lines() {
-            if line == begin {
-                inside = true;
-            } else if line == finish {
-                inside = false;
-            } else if !inside {
-                kept.push(line);
-            }
-        }
-        let mut out = kept.join("\n");
-        if !out.is_empty() {
-            out.push('\n');
-        }
-        if put && !self.stand_ins.is_empty() {
-            out.push_str(&begin);
-            out.push('\n');
-            for (at, _) in &self.stand_ins {
-                if let Ok(rest) = at.strip_prefix(&self.tree.folder) {
-                    out.push_str(&format!("/{}\n", rest.display()));
+    /// The file of ctxloom's own that git inside is told of: what keeps the stand-ins out of version control, and what the project's
+    /// configuration names as its file of what to leave out, if it names one. The project's own `.git/info/exclude` is not touched: it
+    /// is the person's, and every tree of the repository shares it.
+    fn write_excludes(&self, fs: &Arc<dyn Fs>, git: &Runner) -> Result<(), String> {
+        let mut out = String::new();
+        let named = git
+            .run(&Invocation::new(
+                Some(&self.site.orchestrator_dir),
+                &["config", "--get", "--type=path", "core.excludesFile"],
+            ))
+            .ok()
+            .map(|ran| String::from_utf8_lossy(&ran.stdout).trim().to_owned())
+            .filter(|n| !n.is_empty());
+        if let Some(named) = named {
+            let at = self.site.orchestrator_dir.join(named);
+            if let Ok(text) = fs.read_to_string(&at) {
+                out.push_str(&text);
+                if !out.is_empty() && !out.ends_with('\n') {
+                    out.push('\n');
                 }
             }
-            out.push_str(&finish);
-            out.push('\n');
         }
-        if out == text {
-            return Ok(());
+        for (at, _) in &self.stand_ins {
+            if let Ok(rest) = at.strip_prefix(&self.tree.folder) {
+                out.push_str(&format!("/{}\n", rest.display()));
+            }
         }
-        fs.create_dir_all(file.parent().unwrap_or(Path::new("/")), Mode::DIR)
-            .map_err(|e| format!("{}: {e}", file.display()))?;
-        fs.write_atomic(&file, out.as_bytes(), Perms::Exact(Mode::FILE))
-            .map_err(|e| format!("{}: {e}", file.display()))
+        if let Some(parent) = self.excludes.parent() {
+            fs.create_dir_all(parent, Mode::DIR)
+                .map_err(|e| format!("{}: {e}", parent.display()))?;
+        }
+        fs.write_atomic(&self.excludes, out.as_bytes(), Perms::Exact(Mode::FILE))
+            .map_err(|e| format!("{}: {e}", self.excludes.display()))
+    }
+
+    /// What git inside is told by its environment: the file above is the one of what to leave out.
+    pub(crate) fn git_environment(&self) -> Vec<(String, String)> {
+        vec![
+            ("GIT_CONFIG_COUNT".to_owned(), "1".to_owned()),
+            (
+                "GIT_CONFIG_KEY_0".to_owned(),
+                "core.excludesFile".to_owned(),
+            ),
+            (
+                "GIT_CONFIG_VALUE_0".to_owned(),
+                self.excludes.display().to_string(),
+            ),
+        ]
     }
 
     /// The directory the agent works in: the tree's folder, or the subdirectory of it that the project's directory is.
@@ -256,6 +261,11 @@ impl OneOffTree {
         for (path, _) in self.existing.iter().chain(&self.stand_ins) {
             mounts.push(at(path.clone(), false));
         }
+        mounts.push(Mount {
+            outside: self.excludes.clone(),
+            inside: self.excludes.clone(),
+            write: false,
+        });
         mounts.push(at(self.common.clone(), false));
         for name in WRITABLE {
             mounts.push(at(self.common.join(name), true));
@@ -280,7 +290,7 @@ impl OneOffTree {
                 _ => {}
             }
         }
-        let _ = self.exclude(fs, false);
+        let _ = fs.remove_file(&self.excludes);
     }
 
     /// The end: the stand-ins go, and the tree goes with its branch if nothing changed in it and nothing was committed; else both stay

@@ -291,7 +291,10 @@ impl NewCore {
             // What angzarr marks as an alert (an event held with its alert, a dead letter, a suspended handler) is a line of the log.
             .on_serve_report(alerts::listener(|line| eprintln!("new core: {line}")))
             // The session's stream is the runners' door's to serve, to this machine only.
-            .exposed(Exposure::new([("session", Reach::Loopback)]))
+            .exposed(Exposure::new([
+                ("session", Reach::Loopback),
+                ("worker", Reach::Loopback),
+            ]))
             .start()
             .await?,
         );

@@ -629,6 +629,18 @@ pub(super) async fn open_store(
             .limit(SESSION_WITHIN),
         )
         .map_err(|e| failed("the session", e))?;
+    // What a turn answered, or had taken and was cut, goes straight to the worker of the run, over the same connection.
+    registry
+        .remote(
+            "worker",
+            Remote::new(GrpcReports::for_session(
+                Arc::clone(&host.fs),
+                params.record.clone(),
+                params.session.clone(),
+            ))
+            .limit(SESSION_WITHIN),
+        )
+        .map_err(|e| failed("the worker", e))?;
     // The list, the transcript and the inbox of the daemon follow the run over the same door: each is a handler of the daemon, called by name.
     for name in session_views::NAMES {
         registry

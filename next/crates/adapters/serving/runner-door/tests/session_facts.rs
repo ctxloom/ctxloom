@@ -89,13 +89,31 @@ fn cover(session: &str) -> Cover {
     }
 }
 
+fn worker_cover(worker: &str) -> Cover {
+    Cover {
+        aggregate: "worker".to_owned(),
+        root: Some(Uuid {
+            value: worker_rules::worker_root(worker).to_vec().into(),
+        }),
+        edition: None,
+    }
+}
+
 fn fact<M: angzarr_embedded::markup::DomainMessage>(
     session: &str,
     id: &str,
     message: M,
 ) -> ReferenceBook {
+    fact_into(cover(session), id, message)
+}
+
+fn fact_into<M: angzarr_embedded::markup::DomainMessage>(
+    cover: Cover,
+    id: &str,
+    message: M,
+) -> ReferenceBook {
     ReferenceBook {
-        cover: Some(cover(session)),
+        cover: Some(cover),
         page: Some(FactPage {
             payload: Some(pack_message(message)),
             provenance: Some(fact_page::Provenance::External(FactOrigin {
@@ -112,6 +130,8 @@ struct Rig {
     door: runner_door::RunnersDoor,
     channel: tonic::transport::Channel,
     a: Token,
+    /// The key of a run of a worker: `amber-quiet-heron.1.1`.
+    c: Token,
     keys: RunKeys,
 }
 
@@ -132,16 +152,36 @@ async fn rig() -> Rig {
             session::default_session::DefaultSession::default(),
         ))
         .expect("the session");
+    registry
+        .with(worker_v2::adapters::Worker(
+            worker_v2::default_worker::DefaultWorker::default(),
+        ))
+        .expect("the worker");
     let app = Arc::new(
         App::builder(Arc::clone(&store), registry, TokioTime::new())
             .spawn_on(Arc::new(TokioSpawn::current()))
-            .exposed(Exposure::new([("session", Reach::Loopback)]))
+            .exposed(Exposure::new([
+                ("session", Reach::Loopback),
+                ("worker", Reach::Loopback),
+            ]))
             .start()
             .await
             .expect("the app"),
     );
     let keys = RunKeys::new();
-    let (a, b) = (Token::from_bytes([1; 32]), Token::from_bytes([2; 32]));
+    let (a, b, c) = (
+        Token::from_bytes([1; 32]),
+        Token::from_bytes([2; 32]),
+        Token::from_bytes([3; 32]),
+    );
+    keys.admit(
+        &c,
+        RunCaller {
+            worker: "amber-quiet-heron".into(),
+            session: "amber-quiet-heron.1".into(),
+            run: "amber-quiet-heron.1.1".into(),
+        },
+    );
     keys.admit(
         &a,
         RunCaller {
@@ -185,6 +225,7 @@ async fn rig() -> Rig {
         door,
         channel,
         a,
+        c,
         keys,
     }
 }
@@ -244,6 +285,44 @@ async fn a_fact_that_a_runner_reports_is_taken_into_its_own_session() {
     assert!(taken.is_ok(), "{taken:?}");
     let ended = record(&rig, Some(&rig.a), fact(OWN, "f2", ended())).await;
     assert!(ended.is_ok(), "{ended:?}");
+    end(rig).await;
+}
+
+/// What a turn answered goes to the worker of the run, the one fact of `ToDaemon` that is not of a session; into another worker it is refused.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_turn_settled_is_taken_into_the_worker_of_the_run_and_into_no_other() {
+    use worker_v2::domain::RecordMessagesSettled;
+    let rig = rig().await;
+    let settled = || RecordMessagesSettled {
+        run: "amber-quiet-heron.1.1".into(),
+        answered: vec!["m1".into()],
+        cut: vec![],
+        on_purpose: false,
+    };
+    let own = record(
+        &rig,
+        Some(&rig.c),
+        fact_into(worker_cover("amber-quiet-heron"), "s1", settled()),
+    )
+    .await;
+    assert!(own.is_ok(), "{own:?}");
+    let other = record(
+        &rig,
+        Some(&rig.c),
+        fact_into(worker_cover("brisk-copper-moth"), "s2", settled()),
+    )
+    .await
+    .expect_err("refused");
+    assert_eq!(other.code(), Code::PermissionDenied);
+    // A one-off request's key has no worker: its own name is no worker's.
+    let none = record(
+        &rig,
+        Some(&rig.a),
+        fact_into(worker_cover("amber-quiet-heron"), "s3", settled()),
+    )
+    .await
+    .expect_err("refused");
+    assert_eq!(none.code(), Code::PermissionDenied);
     end(rig).await;
 }
 

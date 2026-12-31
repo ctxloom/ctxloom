@@ -146,6 +146,12 @@ async fn runner_app(dir: &TestDir, record: &std::path::Path) -> (Arc<Shop>, Arc<
             Remote::new(GrpcReports::for_session(fs(), record.to_owned(), SESSION)).limit(LIMIT),
         )
         .expect("the session is remote");
+    registry
+        .remote(
+            "worker",
+            Remote::new(GrpcReports::for_session(fs(), record.to_owned(), SESSION)).limit(LIMIT),
+        )
+        .expect("the worker is remote");
     for name in session_views::NAMES {
         registry
             .described_projector(

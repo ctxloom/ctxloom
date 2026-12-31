@@ -285,6 +285,15 @@ impl ContainerRuntime for FakeRuntime {
             && !state.gone.contains(name))
     }
 
+    fn wait_ended(&self, name: &str, within: Duration) -> Result<bool, RuntimeError> {
+        if !self.is_running(name)? {
+            return Ok(true);
+        }
+        // A box that runs is waited for a little only: a test does not wait for the time that was asked.
+        std::thread::sleep(within.min(Duration::from_millis(5)));
+        Ok(false)
+    }
+
     fn kill(&self, name: &str) -> Result<(), RuntimeError> {
         let mut state = self.state();
         state.calls.push("kill".into());

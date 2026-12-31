@@ -105,6 +105,10 @@ pub trait ContainerRuntime: Send + Sync {
     /// Whether the box `name` is running now: false for one that has ended or is not there.
     fn is_running(&self, name: &str) -> Result<bool, RuntimeError>;
 
+    /// Waits, for at most `within`, until the box `name` has ended (or is not there) and says whether it has: the runtime's own wait, so
+    /// that an end is heard when it comes and no box is looked at on a clock. False when it still runs after `within`.
+    fn wait_ended(&self, name: &str, within: Duration) -> Result<bool, RuntimeError>;
+
     /// The ranges (`a.b.c.d/n`) of every network that the runtime has, ctxloom's or not: what a new range must not overlap.
     fn subnets_in_use(&self) -> Result<Vec<String>, RuntimeError>;
 

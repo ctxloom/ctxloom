@@ -501,6 +501,18 @@ impl ContainerRuntime for CliRuntime {
         Ok(ran.code == Some(0) && ran.stdout.trim() == "true")
     }
 
+    fn wait_ended(&self, name: &str, within: Duration) -> Result<bool, RuntimeError> {
+        match self
+            .program
+            .run(&args::wait_ended(name), within, "wait for a box to end")
+        {
+            // It ended, or the runtime says there is no such box: either way it does not run.
+            Ok(_) => Ok(true),
+            Err(RuntimeError::TimedOut { .. }) => Ok(false),
+            Err(other) => Err(other),
+        }
+    }
+
     fn kill(&self, name: &str) -> Result<(), RuntimeError> {
         self.program
             .ok(&args::kill(name), ASK_WITHIN, "end a box")

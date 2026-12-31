@@ -315,6 +315,11 @@ pub fn running(name: &str) -> Vec<String> {
     words(&["inspect", "--format", "{{.State.Running}}", name])
 }
 
+/// Waits until a box has ended; it says its exit code, and fails where there is no such box.
+pub fn wait_ended(name: &str) -> Vec<String> {
+    words(&["wait", name])
+}
+
 /// Ends a box at once.
 pub fn kill(name: &str) -> Vec<String> {
     words(&["kill", name])

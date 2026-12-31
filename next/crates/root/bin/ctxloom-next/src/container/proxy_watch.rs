@@ -14,8 +14,11 @@ use os::Mode;
 /// How many starts in a row may fail before ctxloom gives up.
 pub(crate) const FAILED_STARTS: u32 = 3;
 
-/// How often the proxy is looked at.
+/// The pause after a start that failed, and after a wait that could not be answered.
 const PACE: Duration = Duration::from_secs(1);
+
+/// How long one wait for the proxy's end lasts before the way is looked at again.
+const WAIT_SLICE: Duration = Duration::from_secs(10);
 
 /// What a look at the proxy came to.
 #[derive(Debug, PartialEq, Eq)]
@@ -99,7 +102,7 @@ pub(crate) fn append(fs: &Arc<dyn Fs>, at: &Path, text: &str) {
     }
 }
 
-/// A thread that looks at the proxy every `pace` until the way is taken away.
+/// A thread that waits for the proxy's end until the way is taken away.
 #[allow(clippy::too_many_arguments, reason = "what the look needs, all of it")]
 pub(crate) fn spawn(
     containers: Arc<Containers>,
@@ -111,21 +114,30 @@ pub(crate) fn spawn(
     pace: Option<Duration>,
 ) {
     let pace = pace.unwrap_or(PACE);
+    let slice = pace.max(WAIT_SLICE);
     let _ = std::thread::Builder::new()
         .name("proxy-watch".to_owned())
         .spawn(move || {
             let mut watch = Watch::default();
             loop {
-                std::thread::sleep(pace);
                 // The look is asked with no lock held: an answer that is slow does not hold up the end of the request.
                 let name = {
                     let held = way.lock().unwrap_or_else(PoisonError::into_inner);
                     let Some(way) = held.as_ref() else { return };
                     way.proxy_box.clone()
                 };
-                let asked = runtime.is_running(&name);
-                // A look that could not be answered (it timed out) is no death.
-                let Ok(alive) = asked else { continue };
+                // The proxy's end is waited for (the runtime's own wait): heard when it comes, not looked for on a clock. The wait is
+                // cut into slices so that a way that was taken away is noticed.
+                match runtime.wait_ended(&name, slice) {
+                    Ok(false) => continue,
+                    Ok(true) => {}
+                    // A wait that could not be answered is no death: asked again after a pause.
+                    Err(_) => {
+                        std::thread::sleep(pace);
+                        continue;
+                    }
+                }
+                let alive = false;
                 // The lock is held while the proxy is made again, which is bounded: the end of the request waits for that alone.
                 let held = way.lock().unwrap_or_else(PoisonError::into_inner);
                 let Some(way) = held.as_ref() else { return };
@@ -142,9 +154,16 @@ pub(crate) fn spawn(
                 });
                 match looked {
                     Looked::Fine => {}
-                    Looked::Restarted => crate::tell::line("the proxy had ended and is started again"),
+                    Looked::Restarted => {
+                        // A box that runs again: the next end it has is a new one, and its log is kept again.
+                        watch.log_due(true);
+                        crate::tell::line("the proxy had ended and is started again");
+                    }
                     Looked::Failed(n) => {
                         crate::tell::tell!("the proxy had ended and could not be started again ({n} of {FAILED_STARTS})");
+                        // A pause before the next start: one that ends at once is not started in a spin.
+                        drop(held);
+                        std::thread::sleep(pace);
                     }
                     Looked::GaveUp(why) => crate::tell::tell!(
                         "the proxy had ended and could not be started {FAILED_STARTS} times in a row, so it is given up: {why}. The agent's connections fail; the run goes on"

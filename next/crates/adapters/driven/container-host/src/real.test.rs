@@ -336,3 +336,54 @@ fn real_podman_the_value_of_a_variable_is_nowhere_in_the_runtimes_storage_nor_in
     running.wait().expect("its end");
     assert!(rest.contains("got:the request"), "{rest}");
 }
+
+#[test]
+#[ignore = "makes a real box of its own: NEXT_REAL_CONTAINERS=1, run by hand"]
+fn real_podman_the_end_of_a_box_is_waited_for_and_heard_when_it_comes_and_a_box_that_is_not_there_has_ended(
+) {
+    if !asked() || !podman_has_the_image() {
+        return;
+    }
+    let lab = Lab::new();
+    let runtime = lab.runtime();
+    let made = runtime
+        .make_network(&NetworkMake {
+            name: format!("ctxloom-next-{}-in", lab.owner),
+            labels: lab.labels(),
+            subnet: None,
+            kind: NetworkKind::Closed,
+        })
+        .expect("a network");
+    let agent = AgentBox {
+        name: format!("ctxloom-next-{}-agent", lab.owner),
+        image: IMAGE.to_owned(),
+        network: ClosedNetwork::of(&made).expect("a closed network"),
+        labels: lab.labels(),
+        mounts: Vec::new(),
+        env: Vec::new(),
+        work_dir: PathBuf::from("/"),
+        command: ["sleep", "3"].map(str::to_owned).to_vec(),
+    };
+    let (running, _pipes) = runtime.start_agent(&agent).expect("the agent's box");
+    // Still running: the wait runs out and says so, in about the time that it was given.
+    let began = std::time::Instant::now();
+    assert!(!runtime
+        .wait_ended(&agent.name, Duration::from_secs(1))
+        .expect("a wait"));
+    assert!(began.elapsed() >= Duration::from_millis(900));
+    // Ended: heard when it comes, long before the time that was given.
+    let began = std::time::Instant::now();
+    assert!(runtime
+        .wait_ended(&agent.name, Duration::from_secs(60))
+        .expect("a wait"));
+    assert!(
+        began.elapsed() < Duration::from_secs(20),
+        "{:?}",
+        began.elapsed()
+    );
+    running.wait().expect("its end");
+    // A box that is not there has ended.
+    assert!(runtime
+        .wait_ended("ctxloom-next-no-such-box", Duration::from_secs(5))
+        .expect("a wait"));
+}

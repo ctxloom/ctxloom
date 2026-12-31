@@ -343,7 +343,7 @@ fn earlier_samples() -> Vec<Box<dyn Diagnostic>> {
             why: some("it stayed"),
         }),
         Box::new(NextError::DaemonFailed {
-            why: some("the bus"),
+            why: some("the daemon"),
         }),
         Box::new(NextError::CannotStartSupervisor {
             program: some("/bin/ctxloom-next"),
@@ -365,7 +365,7 @@ fn earlier_samples() -> Vec<Box<dyn Diagnostic>> {
             why: some("no runtime"),
         }),
         Box::new(NextError::RunnerFailed {
-            why: some("the bus: it has not been started"),
+            why: some("the daemon: it has not been started"),
         }),
         Box::new(NextError::RunRecordDamaged {
             worker: some("brisk-copper-moth"),

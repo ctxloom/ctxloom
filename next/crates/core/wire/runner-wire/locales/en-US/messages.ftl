@@ -28,6 +28,5 @@ runner-wire-advice-nothing-to-do = nothing; tell the person
 
 runner-wire-daemon-away = nobody answers: the daemon is away
 runner-wire-no-answer = no answer came within { $seconds } seconds
-runner-wire-too-large = the request is { $size } bytes, and the bus takes { $limit } at most
 runner-wire-garbled = the answer cannot be read: { $why }
-runner-wire-connection = the bus could not take the request: { $why }
+runner-wire-connection = the daemon's door could not take the request: { $why }

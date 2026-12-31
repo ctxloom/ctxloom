@@ -10,9 +10,8 @@
 
 use crate::Refusal;
 
-/// The most of one text: a message, a launch's task, a role's guidance, the worker's copy of a turn's answer. Half a mebibyte, as it
-/// was when a message of the bus was a mebibyte: a message to a run still crosses the bus (the command to the run), and an answer that
-/// was cut to it can be passed on whole as a message.
+/// The most of one text: a message, a launch's task, a role's guidance, the worker's copy of a turn's answer. Half a mebibyte: an answer
+/// that was cut to it can be passed on whole as a message.
 pub const TEXT_LIMIT: usize = 512 * 1024;
 
 /// `text` as the worker's copy of a turn's answer holds it: whole up to [`TEXT_LIMIT`], else cut there, with a word that says so. The

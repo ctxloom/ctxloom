@@ -1,7 +1,7 @@
 [package]
 name = "daemon-node"
 version = "0.1.0"
-description = "The daemon's composition: its one store, its application on angzarr over the bus, the alarm clock on ctxloom's clock, the receiver of the runners' facts, the answers to their requests, and start-up and shutdown in their order. A library, so that the program and the tests start the same daemon."
+description = "The daemon's composition: its one store, its application on angzarr, the alarm clock on ctxloom's clock, the receiver of the runners' facts, the answers to their requests, and start-up and shutdown in their order. A library, so that the program and the tests start the same daemon."
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

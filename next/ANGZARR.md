@@ -30,7 +30,7 @@ impl Run for DefaultRun {
 }
 ```
 **Registering** (the spike's node): `register_<name>` for what needs the host's handles; the generated `register()` also compiles, so EVERY implementation is `Default`
-(`DefaultRunList { pool: Option<SqlitePool> }`). An aggregate of another process is `registry.remote`:
+(`DefaultRunList { pool: Option<SqlitePool> }`). An aggregate of another process is `registry.remote`, here over angzarr's command bus on NATS, which nothing of ctxloom builds any more and which angzarr will remove:
 ```rust
 pin_proof::register_worker(&mut registry, DefaultWorker::default)?;   pin_proof::register_to_run(&mut registry, DefaultToRun)?;
 registry.remote("run", Remote::new(CommandSender::new(nats.clone(), Arc::new(real_time))).limit(Duration::from_secs(30)))?;

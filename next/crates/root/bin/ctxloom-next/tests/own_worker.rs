@@ -1469,33 +1469,52 @@ fn two_terminals_that_resume_the_worker_at_once_start_exactly_one_agent() {
         .d
         .terminal(&["worker".into(), "resume".into(), WORKER.into()])
         .expect("a terminal");
+    // Which of the two the session records first is the one that holds the worker; the other is told that it is in use. The held runner is
+    // the one that settles the run before, so the first terminal has not necessarily been recorded when the second is begun.
+    let began = std::time::Instant::now();
+    let (told, holder) = loop {
+        if let Some(ran) = first.peek() {
+            break (ran.said(), &second);
+        }
+        if let Some(ran) = second.peek() {
+            break (ran.said(), &first);
+        }
+        assert!(
+            began.elapsed() < next_acceptance::agent_handle::deadline(),
+            "neither terminal is told: {} / {}; starts {}; {:?}",
+            first.screen(),
+            second.screen(),
+            world.agent(PLACE).events_of("start").len(),
+            world
+                .d
+                .live()
+                .iter()
+                .map(|p| p.argv[1..].join(" "))
+                .collect::<Vec<_>>()
+        );
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    };
     assert!(
-        world
-            .d
-            .wait_gone(second.child.id(), next_acceptance::agent_handle::deadline()),
-        "the second terminal is not told: {}; starts {}; {:?}",
-        second.screen(),
-        world.agent(PLACE).events_of("start").len(),
-        world
-            .d
-            .live()
-            .iter()
-            .map(|p| p.argv[1..].join(" "))
-            .collect::<Vec<_>>()
+        told.contains("worker-in-use") || told.contains("in use"),
+        "{told}"
     );
-    let said = second.peek().expect("it ended").said();
     assert!(
-        said.contains("worker-in-use") || said.contains("in use"),
-        "{said}"
+        holder.peek().is_none(),
+        "the other terminal holds the worker and goes on: {}",
+        holder.screen()
     );
     world
         .d
         .moments
         .release("runner-before-lock")
         .expect("released");
-    world
-        .wait_event(PLACE, "ready", 2)
-        .unwrap_or_else(|e| panic!("{e:?}; the first showed: {}", first.screen()));
+    world.wait_event(PLACE, "ready", 2).unwrap_or_else(|e| {
+        panic!(
+            "{e:?}; the first showed: {}; the second: {}",
+            first.screen(),
+            second.screen()
+        )
+    });
     assert_eq!(
         world.agent(PLACE).events_of("start").len(),
         2,

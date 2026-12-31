@@ -9,6 +9,7 @@ use std::sync::Arc;
 use file_system::{Fs, Kind};
 
 use crate::handlers::Source;
+use crate::programs::THE_DESCRIPTION;
 
 /// The repository's root: this crate lies at `next/crates/root/bin/next-gates`.
 pub fn root() -> PathBuf {
@@ -133,12 +134,13 @@ pub fn write_gate_file(fs: &dyn Fs, name: &str, text: &str) -> io::Result<()> {
     )
 }
 
-/// Every `.rs` file and every `Cargo.toml` under `next/crates`, with its path from the repository's root, for the check that a program
+/// Every `.rs` file and every `Cargo.toml` under `next/crates`, and the files of the description of a program, with its path from the repository's root, for the check that a program
 /// stays in its adapter. A `target` folder is not looked into.
 pub fn program_files(fs: &dyn Fs) -> io::Result<Vec<Source>> {
     let top = root();
     let mut files = Vec::new();
     all_files(fs, &top.join("next/crates"), &mut files)?;
+    files.extend(THE_DESCRIPTION.iter().map(|file| top.join(file)));
     files
         .into_iter()
         .map(|path| {

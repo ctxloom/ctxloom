@@ -151,15 +151,15 @@ impl Terminal {
 
     /// Whether the command still runs, or has ended and what it printed has not all come yet.
     pub fn busy(&self) -> bool {
-        super::is_running(self.child.id()) || (!self.closed() && self.screen().is_empty())
+        super::is_running(self.child.id()) || !self.closed()
     }
 
-    /// What the command was and showed, if it has ended; it is not reaped. What it printed arrives after it ends, so an end that has
-    /// shown nothing yet and whose terminal is still open is not yet seen: the screen rings its bell with what it shows, and with
-    /// its close.
+    /// What the command was and showed, if it has ended; it is not reaped. What it printed arrives after it ends, and a screen with
+    /// text is not a complete one: the end is seen only when the reader has read to the end (the terminal is closed). The screen
+    /// rings its bell with what it shows, and with its close.
     pub fn peek(&self) -> Option<super::Ran> {
         let (code, signal) = super::ended_as(self.child.id())?;
-        if !self.closed() && self.screen().is_empty() {
+        if !self.closed() {
             return None;
         }
         Some(super::Ran {
@@ -180,7 +180,8 @@ impl Terminal {
         }
         // What it printed arrives after it ends: the screen rings its bell with what it shows and with its close.
         let left = within.saturating_sub(began.elapsed());
-        self.wait(left, |_| self.peek().is_some()).ok()?;
+        // Whether the wait ends in a result or in the close of the terminal does not matter: the screen is as complete as it will be.
+        let _ = self.wait(left, |_| self.peek().is_some());
         self.peek()
     }
 
@@ -333,6 +334,7 @@ mod tests {
                 .lock()
                 .expect("not poisoned")
                 .push_str("late\r\n");
+            shown.closed.store(true, Ordering::SeqCst);
             let _ = crate::stand_in::ring_all(&dir_of_bells);
         });
         let ran = terminal
@@ -342,6 +344,60 @@ mod tests {
         let _ = child.wait();
         assert_eq!(ran.code, Some(3));
         assert!(ran.said().contains("late"), "{}", ran.said());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A screen that is not empty is not yet complete: the program printed a line, waited, printed a second and is gone, and the reader
+    /// has read the first only. The reader is held back (here: it is the test) until `ended` is waiting, so that the order holds.
+    #[test]
+    fn a_screen_with_a_line_is_not_complete_until_the_reader_has_read_to_the_end() {
+        let dir = std::env::temp_dir().join(format!("terminal-complete-{}", std::process::id()));
+        let bells = dir.join("bells");
+        std::fs::create_dir_all(&bells).expect("bells");
+        let child = Command::new("/bin/sh")
+            .args(["-c", "exit 0"])
+            .spawn()
+            .expect("a command");
+        assert!(gone(child.id(), std::time::Duration::from_secs(10)));
+        let screen = Arc::new(Screen {
+            text: Mutex::new("first\r\n".to_owned()),
+            closed: AtomicBool::new(false),
+        });
+        let terminal = Terminal {
+            master: None,
+            wake: None,
+            child,
+            line: String::new(),
+            screen: Arc::clone(&screen),
+            bells: bells.clone(),
+        };
+        assert!(terminal.peek().is_none(), "gone, the reader not at the end");
+        assert!(terminal.busy(), "not done until the screen is complete");
+        let (shown, dir_of_bells) = (Arc::clone(&screen), bells.clone());
+        let late = std::thread::spawn(move || {
+            let began = std::time::Instant::now();
+            while std::fs::read_dir(&dir_of_bells).map_or(true, |mut d| d.next().is_none())
+                && began.elapsed() < std::time::Duration::from_secs(5)
+            {
+                std::thread::yield_now();
+            }
+            shown
+                .text
+                .lock()
+                .expect("not poisoned")
+                .push_str("second\r\n");
+            shown.closed.store(true, Ordering::SeqCst);
+            let _ = crate::stand_in::ring_all(&dir_of_bells);
+        });
+        let ran = terminal
+            .ended(std::time::Duration::from_secs(10))
+            .expect("it ended and showed");
+        late.join().expect("the text came");
+        assert!(
+            ran.said().contains("first") && ran.said().contains("second"),
+            "{}",
+            ran.said()
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -444,6 +444,51 @@ impl OneOffTree {
         named
     }
 
+    /// An operation that was left half done in the worktree (a rebase, a series of picks, a merge, a bisect), named, with the commands that
+    /// its list would run when somebody goes on: git runs an `exec` line of a rebase's list, and the box can write that list. Looked
+    /// at as files; nothing here goes on or runs.
+    fn half_done(&self, fs: &Arc<dyn Fs>) -> Option<String> {
+        let found: Vec<&str> = [
+            "rebase-merge",
+            "rebase-apply",
+            "sequencer",
+            "MERGE_HEAD",
+            "CHERRY_PICK_HEAD",
+            "REVERT_HEAD",
+            "BISECT_LOG",
+        ]
+        .into_iter()
+        .filter(|name| fs.symlink_metadata(&self.own.join(name)).is_ok())
+        .collect();
+        if found.is_empty() {
+            return None;
+        }
+        let mut commands = Vec::new();
+        for list in [
+            "rebase-merge/git-rebase-todo",
+            "rebase-merge/git-rebase-todo.backup",
+            "sequencer/todo",
+        ] {
+            let Ok(text) = fs.read_to_string(&self.own.join(list)) else {
+                continue;
+            };
+            for line in text.lines() {
+                let word = line.split_whitespace().next().unwrap_or_default();
+                if (word == "exec" || word == "x") && !commands.iter().any(|c| c == line.trim()) {
+                    commands.push(line.trim().to_owned());
+                }
+            }
+        }
+        let mut said = format!("an operation is half done in it ({})", found.join(", "));
+        if !commands.is_empty() {
+            said.push_str(&format!(
+                "; its list holds commands that git runs when it goes on, look at them before you do: {}",
+                commands.join("; ")
+            ));
+        }
+        Some(said)
+    }
+
     /// The end: the stand-ins go, and the tree goes with its branch if nothing changed in it and nothing was committed; else both stay
     /// and the line says where and what.
     pub(crate) fn end(
@@ -469,6 +514,15 @@ impl OneOffTree {
             };
         }
         let project = &self.site.orchestrator_dir;
+        if let Some(said) = self.half_done(fs) {
+            return Ended::Kept {
+                line: format!(
+                    "kept: branch {branch} in {}, not judged: {said}",
+                    folder.display()
+                ),
+                folder,
+            };
+        }
         let commits = {
             let range = format!("{}..{branch}", self.tree.base);
             git.run(&Invocation::new(

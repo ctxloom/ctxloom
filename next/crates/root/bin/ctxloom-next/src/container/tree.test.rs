@@ -560,3 +560,42 @@ fn a_link_in_the_worktrees_own_directory_is_named_too() {
         "ref: refs/heads/main\n"
     );
 }
+
+#[test]
+fn an_operation_left_half_done_keeps_the_tree_and_a_command_in_its_list_is_named() {
+    let w = world();
+    let project = w.project();
+    let tree = w.make(&project);
+    let own = common_of(&w, &project).join("worktrees/swift-otter");
+    let todo = own.join("rebase-merge/git-rebase-todo");
+    let mark = w.root.path().join("exec-ran");
+    w.put(
+        &todo,
+        &format!("pick 1234567 first\nexec touch {}\n", mark.display()),
+    );
+    let ended = end(&w, tree);
+    let Ended::Kept { line, .. } = &ended else {
+        panic!("{ended:?}")
+    };
+    assert!(line.contains("rebase"), "{line}");
+    assert!(line.contains("exec touch"), "{line}");
+    assert!(!w.exists(&mark));
+}
+
+#[test]
+fn a_rebase_with_nothing_to_run_in_its_list_is_still_kept_but_not_accused() {
+    let w = world();
+    let project = w.project();
+    let tree = w.make(&project);
+    let own = common_of(&w, &project).join("worktrees/swift-otter");
+    w.put(
+        &own.join("rebase-merge/git-rebase-todo"),
+        "pick 1234567 first\n",
+    );
+    let ended = end(&w, tree);
+    let Ended::Kept { line, .. } = &ended else {
+        panic!("{ended:?}")
+    };
+    assert!(line.contains("rebase"), "{line}");
+    assert!(!line.contains("exec"), "{line}");
+}

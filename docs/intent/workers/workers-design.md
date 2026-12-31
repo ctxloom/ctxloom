@@ -98,7 +98,7 @@ A name that one can write to, and what outlives every conversation: its role, it
 | **ResumeWorker** | the person's door; a spawning worker wakes its child with a message | whether it may start without what is missing | WorkerResumed, WorktreeWanted? | NoSuchWorker `[inferred]`, StoreIsDamaged, IsClosed, IsClosing |
 | **ClearWorker** | the person's door; its spawning worker's agent, by a tool | who asks | ClearAsked | NoSuchWorker `[inferred]`, NotYourChild, NotClearable, IsClosed |
 | **CloseWorker** | the person's door; its spawning worker's agent, by a tool; the spawning worker that is closing (policy) | who asks, with its children or not, until when it may take | CloseAsked, then what CloseAsked waits for has come: SessionEndWanted or WorkerClosed | NoSuchWorker `[inferred]`, NotYourChild, OpenChildren (their names), IsClosed |
-| **AgreeFinished** | its spawning worker's agent, by a tool | who asks, the id of the claim, with its children or not, until when it may take | CloseAsked, then as CloseWorker; CloseAsked and SessionEndWanted are marked "finished". Nothing while it is closing | NoSuchWorker `[inferred]`, NotYourChild, ClaimIsOver (new work came, or a later claim), OpenChildren (their names), IsClosed |
+| **AgreeFinished** | its spawning worker's agent, by a tool | who asks, the id of the claim, with its children or not, until when it may take | CloseAsked, then what CloseAsked waits for has come: SessionEndWanted or WorkerClosed, as with every close; CloseAsked and SessionEndWanted are marked "finished". Nothing while it is closing | NoSuchWorker `[inferred]`, NotYourChild, ClaimIsOver (new work came, or a later claim), OpenChildren (their names), IsClosed |
 | **SetStoreAside** | the person's door | | StoreAsideWanted | NoSuchWorker `[inferred]`, StoreIsNotDamaged, IsClosed |
 | **SendMessage** | its own agent's tool, by its run (policy) | to whom, id, text, urgency | MessageSent; if that one is not within reach: MessageAccepted from ctxloom, which names whom it can write to `[inferred]` | IsClosed |
 | **OpenChild** | its own agent's tool | role, message, title, from which commit, "same directory", whether it may start without what is missing; the name is made at the door. Kind, spawned by, project and directory come from this worker, not from the agent | ChildWanted | NoSuchRole, MessageTooLarge, IsClosing |
@@ -218,7 +218,7 @@ Each row is a policy of the daemon that follows `worker`. It sees the event alon
 | Policy | Event here | becomes | in | If it is refused |
 |---|---|---|---|---|
 | `ToSession` | SessionWanted | command OpenSession | session | nothing: it is over, and the worker hears of that end |
-| | MessageAccepted and MessagesLeft, if a start is wanted | command StartSession, for a message; after MessagesLeft with the run that is over | session | nothing: it runs, is being started, or is over |
+| | MessageAccepted and MessagesLeft, if a start is wanted | command StartSession, for a message; if a run did not take it, with that run, which is over | session | nothing: it runs, is being started, or is over |
 | | WorkerStopped with a session | command StopSession | session | nothing: it is over |
 | | WorkerResumed, StoreSetAside, PersonAnswered with a yes for the host, each with a session and nothing that still holds it | command StartSession | session | nothing: it runs, or is over |
 | | ClearAsked | command ClearSession | session | nothing: it is over |

@@ -810,3 +810,56 @@ fn a_refusal_of_git_with_the_text_of_a_commit_in_it_is_shown_with_no_control_cha
     assert!(!line.chars().any(char::is_control), "{line:?}");
     assert!(line.len() < 1000, "{}", line.len());
 }
+
+/// A repository with a project two directories down: `repo/app/sub`.
+fn nested(w: &World) -> PathBuf {
+    let repo = w.root.path().join("repo");
+    w.fs.create_dir_all(&repo, Mode::DIR).unwrap();
+    w.run(&repo, &["init", "-q", "-b", "main"]);
+    w.put(&repo.join("app/sub/a.txt"), "a\n");
+    w.run(&repo, &["add", "."]);
+    w.run(&repo, &["commit", "-q", "-m", "first"]);
+    repo.join("app/sub")
+}
+
+#[test]
+fn every_directory_from_the_top_to_the_working_directory_is_kept_in_place_by_a_mount_onto_itself() {
+    let w = world();
+    let tree = w.make(&nested(&w));
+    let work = tree.work_dir().to_path_buf();
+    let app = work.parent().unwrap().to_path_buf();
+    let top = app.parent().unwrap().to_path_buf();
+    let mounts = tree.mounts();
+    let at = |p: &Path| mounts.iter().position(|m| m.inside == p);
+    for dir in [&app, &work] {
+        let m = mount_of(&mounts, dir);
+        assert_eq!(&m.outside, dir, "mounted onto itself");
+        assert!(m.write, "{} is written in", dir.display());
+    }
+    // A directory is mounted before what lies in it, and a mount point cannot be moved or removed from inside the box.
+    assert!(at(&top) < at(&app) && at(&app) < at(&work));
+    assert!(at(&work) < at(&work.join(".mcp.json")));
+}
+
+#[test]
+fn a_directory_above_the_stand_ins_that_became_a_link_is_not_followed_when_they_are_taken_away() {
+    use std::os::unix::fs::symlink;
+    let w = world();
+    let tree = w.make(&nested(&w));
+    let work = tree.work_dir().to_path_buf();
+    let app = work.parent().unwrap().to_path_buf();
+    // The box could not move `app` while it lived; whoever did it after, left a link to a directory of the person's that holds files
+    // with the names and the (empty) contents of the stand-ins.
+    let persons = w.root.path().join("persons");
+    w.put(&persons.join("sub/.mcp.json"), "");
+    w.put(&persons.join(".mcp.json"), "");
+    std::fs::rename(&app, w.root.path().join("moved")).unwrap();
+    symlink(&persons, &app).unwrap();
+    let ended = end(&w, tree);
+    assert!(w.exists(&persons.join("sub/.mcp.json")), "{ended:?}");
+    assert!(w.exists(&persons.join(".mcp.json")), "{ended:?}");
+    let Ended::Kept { line, .. } = &ended else {
+        panic!("a link above the stand-ins keeps the tree: {ended:?}")
+    };
+    assert!(line.contains("app"), "{line}");
+}

@@ -928,6 +928,37 @@ fn in_a_project_in_a_subdirectory_ctxloom_and_the_programs_files_are_protected_w
     );
 }
 
+/// A project two directories down in its repository: the directories above the agent's own and the protected files are as fixed as the
+/// files are, so the agent cannot move `app` away and make a new one in which it writes `.claude/settings.json` and `.mcp.json`.
+#[test]
+#[ignore = "needs podman and the images of a container build: NEXT_REAL_CONTAINERS_HOME"]
+fn in_a_project_in_a_subdirectory_no_directory_above_the_agent_can_be_moved_and_made_again() {
+    let Some(images) = images() else { return };
+    let _alone = alone(&images);
+    let mut world = world(&images);
+    let top = world.d.project.clone();
+    let sub = top.join("app/sub");
+    std::fs::create_dir_all(&sub).expect("a subdirectory");
+    std::fs::write(sub.join("b.txt"), "b\n").expect("a file");
+    git(&top, &["add", "."]);
+    git(&top, &["commit", "-q", "-m", "sub"]);
+    world.d.works_in = Some(sub);
+    let scripts = [
+        // The move is tried in the box: the directory of the project, and the one above it.
+        "cd .. && mv sub moved".to_owned(),
+        "cd ../.. && mv app moved".to_owned(),
+        "cd ../.. && rm -rf app".to_owned(),
+        "touch fine.txt".to_owned(),
+    ];
+    let (events, said) = planted(&mut world, &scripts);
+    assert_eq!(
+        shelled_ok(&events),
+        vec![false, false, false, true],
+        "{events:?}\n{said}"
+    );
+    assert!(top.join("app/sub/b.txt").exists(), "{said}");
+}
+
 /// What a role names is in the box and in no environment of the runtime: a role whose variables would steer podman does not.
 #[test]
 #[ignore = "needs podman and the images of a container build: NEXT_REAL_CONTAINERS_HOME"]

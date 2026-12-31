@@ -191,6 +191,17 @@ impl OneOffTree {
         if self.tree.work_dir != self.tree.folder {
             bases.push(self.tree.work_dir.clone());
         }
+        for dir in self.kept_in_place() {
+            if !fs
+                .symlink_metadata(&dir)
+                .is_ok_and(|meta| meta.kind == Kind::Dir)
+            {
+                return Err(format!(
+                    "{} in the worktree is a link or not a directory, and cannot be kept in place; it is not followed",
+                    dir.display()
+                ));
+            }
+        }
         let places: Vec<(program_ports::ProtectedFile, PathBuf)> = bases
             .iter()
             .flat_map(|base| protected().into_iter().map(move |f| (f, base.clone())))
@@ -446,6 +457,9 @@ impl OneOffTree {
             write,
         };
         let mut mounts = vec![at(self.tree.folder.clone(), true)];
+        // Every directory down to the working directory is a mount point of its own: a mount point cannot be moved or replaced from
+        // inside the box, so the directory that the protected files lie in stays where they are mounted.
+        mounts.extend(self.kept_in_place().into_iter().map(|dir| at(dir, true)));
         mounts.push(at(self.tree.folder.join(".git"), false));
         for (path, _) in self.existing.iter().chain(&self.stand_ins) {
             mounts.push(at(path.clone(), false));
@@ -466,6 +480,41 @@ impl OneOffTree {
         mounts
     }
 
+    /// The directories between the tree's top and the working directory, the working directory last: none when the project is the
+    /// repository's top.
+    fn kept_in_place(&self) -> Vec<PathBuf> {
+        let Ok(below) = self.tree.work_dir.strip_prefix(&self.tree.folder) else {
+            return Vec::new();
+        };
+        let mut dir = self.tree.folder.clone();
+        below
+            .components()
+            .map(|part| {
+                dir.push(part);
+                dir.clone()
+            })
+            .collect()
+    }
+
+    /// Whether every directory from the tree's top down to the one that holds `at` is a directory itself and no link, looked at without
+    /// following one: a path through a link leads where a person's own files may be.
+    fn path_is_plain(&self, fs: &Arc<dyn Fs>, at: &Path) -> bool {
+        let Some(parent) = at.parent() else {
+            return false;
+        };
+        let Ok(below) = parent.strip_prefix(&self.tree.folder) else {
+            return false;
+        };
+        let mut dir = self.tree.folder.clone();
+        let mut dirs = vec![dir.clone()];
+        for part in below.components() {
+            dir.push(part);
+            dirs.push(dir.clone());
+        }
+        dirs.iter()
+            .all(|d| fs.symlink_metadata(d).is_ok_and(|m| m.kind == Kind::Dir))
+    }
+
     /// Takes the stand-ins away, as far as they are still what was made: a file that is empty, a directory that holds nothing or only
     /// the empty `.gitignore` that was put there. What is not that was changed by somebody, and is not ours to delete: it is named.
     /// Never called while the box lives: the end of the request has shown it gone first.
@@ -475,6 +524,11 @@ impl OneOffTree {
             let Ok(meta) = fs.symlink_metadata(at) else {
                 continue;
             };
+            // What lies in the tree is reached by a path that is looked at for links first: through a link, what is found is not what was made.
+            if at.starts_with(&self.tree.folder) && !self.path_is_plain(fs, at) {
+                left.push(at.display().to_string());
+                continue;
+            }
             let as_made = match (directory, meta.kind) {
                 (false, Kind::File) => meta.len == 0,
                 (true, Kind::Dir) => fs.read_dir(at).is_ok_and(|entries| {

@@ -244,22 +244,19 @@ impl Views {
         }
     }
 
-    /// Whether the worker's record is damaged, by the sequence of the event that says so: a later event than the last that was folded.
-    pub(crate) async fn damaged_is(
+    /// Whether the worker's record is damaged goes by the sequence of the event that says so: a later event than the last folded.
+    /// The worker's state and its damaged flag in one transaction: a read never sees the one without the other.
+    pub(crate) async fn worker_damaged_is(
         &self,
         name: &str,
         seq: i64,
+        state: (&str, &str),
         damaged: bool,
     ) -> Result<(), sqlx::Error> {
-        if damaged {
-            sqlx::query("INSERT INTO new_damaged (name, seq) VALUES (?1, ?2) ON CONFLICT (name) DO UPDATE SET seq = ?2 WHERE seq < ?2")
-        } else {
-            sqlx::query("DELETE FROM new_damaged WHERE name = ?1 AND seq < ?2")
-        }
-        .bind(name)
-        .bind(seq)
-        .execute(&self.pool)
-        .await?;
+        let mut tx = self.pool.begin().await?;
+        worker_on(&mut tx, name, seq, Patch::State(state.0, state.1)).await?;
+        damaged_on(&mut tx, name, seq, damaged).await?;
+        tx.commit().await?;
         self.changed();
         Ok(())
     }
@@ -270,56 +267,8 @@ impl Views {
         seq: i64,
         patch: Patch<'_>,
     ) -> Result<(), sqlx::Error> {
-        sqlx::query("INSERT OR IGNORE INTO new_workers (name) VALUES (?1)")
-            .bind(name)
-            .execute(&self.pool)
-            .await?;
-        let (sql, a, b, c, d): (&str, String, String, String, String) = match patch {
-            Patch::Opened { role, kind, orchestrator, title, .. } => (
-                "UPDATE new_workers SET role = ?3, kind = ?4, orchestrator = ?5, title = ?6, directory = ?7, seq = ?2 WHERE name = ?1 AND seq < ?2",
-                role.to_owned(), kind.to_owned(), orchestrator.to_owned(), title.to_owned(),
-            ),
-            Patch::Directory(_) => (
-                "UPDATE new_workers SET directory = ?7, seq = ?2 WHERE name = ?1 AND seq < ?2",
-                String::new(), String::new(), String::new(), String::new(),
-            ),
-            Patch::Session(n, state) => (
-                "UPDATE new_workers SET session = CAST(?3 AS INTEGER), state = ?4, seq = ?2 WHERE name = ?1 AND seq < ?2",
-                n.to_string(), (*state).to_owned(), String::new(), String::new(),
-            ),
-            Patch::State(state, why) => (
-                "UPDATE new_workers SET state = ?3, why = ?4, seq = ?2 WHERE name = ?1 AND seq < ?2",
-                state.to_owned(), why.to_owned(), String::new(), String::new(),
-            ),
-            Patch::Waits(n) => (
-                "UPDATE new_workers SET waits = CAST(?3 AS INTEGER), seq = ?2 WHERE name = ?1 AND seq < ?2",
-                n.to_string(), String::new(), String::new(), String::new(),
-            ),
-            Patch::Accepted => (
-                "UPDATE new_workers SET accepted = accepted + 1, seq = ?2 WHERE name = ?1 AND seq < ?2",
-                String::new(), String::new(), String::new(), String::new(),
-            ),
-            Patch::Waiting => (
-                "UPDATE new_workers SET waits = waits + 1, accepted = accepted + 1, seq = ?2 WHERE name = ?1 AND seq < ?2",
-                String::new(), String::new(), String::new(), String::new(),
-            ),
-        };
-        let directory = match &patch {
-            Patch::Opened { directory, .. } | Patch::Directory(directory) => {
-                (*directory).to_owned()
-            }
-            _ => String::new(),
-        };
-        sqlx::query(sql)
-            .bind(name)
-            .bind(seq)
-            .bind(a)
-            .bind(b)
-            .bind(c)
-            .bind(d)
-            .bind(directory)
-            .execute(&self.pool)
-            .await?;
+        let mut conn = self.pool.acquire().await?;
+        worker_on(&mut conn, name, seq, patch).await?;
         self.changed();
         Ok(())
     }
@@ -639,6 +588,81 @@ macro_rules! handler {
 handler!(ListHandler, Which::List);
 handler!(TranscriptHandler, Which::Transcript);
 handler!(InboxHandler, Which::Inbox);
+
+async fn damaged_on(
+    conn: &mut sqlx::SqliteConnection,
+    name: &str,
+    seq: i64,
+    damaged: bool,
+) -> Result<(), sqlx::Error> {
+    if damaged {
+            sqlx::query("INSERT INTO new_damaged (name, seq) VALUES (?1, ?2) ON CONFLICT (name) DO UPDATE SET seq = ?2 WHERE seq < ?2")
+        } else {
+            sqlx::query("DELETE FROM new_damaged WHERE name = ?1 AND seq < ?2")
+        }
+        .bind(name)
+        .bind(seq)
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
+}
+
+async fn worker_on(
+    conn: &mut sqlx::SqliteConnection,
+    name: &str,
+    seq: i64,
+    patch: Patch<'_>,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("INSERT OR IGNORE INTO new_workers (name) VALUES (?1)")
+        .bind(name)
+        .execute(&mut *conn)
+        .await?;
+    let (sql, a, b, c, d): (&str, String, String, String, String) = match patch {
+            Patch::Opened { role, kind, orchestrator, title, .. } => (
+                "UPDATE new_workers SET role = ?3, kind = ?4, orchestrator = ?5, title = ?6, directory = ?7, seq = ?2 WHERE name = ?1 AND seq < ?2",
+                role.to_owned(), kind.to_owned(), orchestrator.to_owned(), title.to_owned(),
+            ),
+            Patch::Directory(_) => (
+                "UPDATE new_workers SET directory = ?7, seq = ?2 WHERE name = ?1 AND seq < ?2",
+                String::new(), String::new(), String::new(), String::new(),
+            ),
+            Patch::Session(n, state) => (
+                "UPDATE new_workers SET session = CAST(?3 AS INTEGER), state = ?4, seq = ?2 WHERE name = ?1 AND seq < ?2",
+                n.to_string(), (*state).to_owned(), String::new(), String::new(),
+            ),
+            Patch::State(state, why) => (
+                "UPDATE new_workers SET state = ?3, why = ?4, seq = ?2 WHERE name = ?1 AND seq < ?2",
+                state.to_owned(), why.to_owned(), String::new(), String::new(),
+            ),
+            Patch::Waits(n) => (
+                "UPDATE new_workers SET waits = CAST(?3 AS INTEGER), seq = ?2 WHERE name = ?1 AND seq < ?2",
+                n.to_string(), String::new(), String::new(), String::new(),
+            ),
+            Patch::Accepted => (
+                "UPDATE new_workers SET accepted = accepted + 1, seq = ?2 WHERE name = ?1 AND seq < ?2",
+                String::new(), String::new(), String::new(), String::new(),
+            ),
+            Patch::Waiting => (
+                "UPDATE new_workers SET waits = waits + 1, accepted = accepted + 1, seq = ?2 WHERE name = ?1 AND seq < ?2",
+                String::new(), String::new(), String::new(), String::new(),
+            ),
+        };
+    let directory = match &patch {
+        Patch::Opened { directory, .. } | Patch::Directory(directory) => (*directory).to_owned(),
+        _ => String::new(),
+    };
+    sqlx::query(sql)
+        .bind(name)
+        .bind(seq)
+        .bind(a)
+        .bind(b)
+        .bind(c)
+        .bind(d)
+        .bind(directory)
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
+}
 
 #[cfg(test)]
 #[path = "lib.test.rs"]

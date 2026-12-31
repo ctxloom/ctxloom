@@ -32,13 +32,20 @@ fn sequence(ctx: &ProjectionContext) -> i64 {
 }
 
 impl DefaultWorkerList {
-    async fn damaged(&self, name: &str, ctx: &ProjectionContext, damaged: bool) -> Result<(), Bug> {
+    /// The state and the damaged flag in one write: a read between the two would see the one without the other.
+    async fn state_and_damaged(
+        &self,
+        name: &str,
+        ctx: &ProjectionContext,
+        state: (&str, &str),
+        damaged: bool,
+    ) -> Result<(), Bug> {
         let views = self
             .views
             .as_ref()
             .ok_or_else(|| Bug::new("session-views-without-views"))?;
         views
-            .damaged_is(name, sequence(ctx), damaged)
+            .worker_damaged_is(name, sequence(ctx), state, damaged)
             .await
             .map_err(|why| failed(&why))
     }
@@ -301,9 +308,8 @@ impl WorkerList for DefaultWorkerList {
         e: &StoreDamaged,
         ctx: &ProjectionContext,
     ) -> Result<(), Bug> {
-        self.worker(&e.name, ctx, Patch::State("damaged", &e.why))
-            .await?;
-        self.damaged(&e.name, ctx, true).await
+        self.state_and_damaged(&e.name, ctx, ("damaged", &e.why), true)
+            .await
     }
 
     async fn store_set_aside(
@@ -311,9 +317,8 @@ impl WorkerList for DefaultWorkerList {
         e: &StoreSetAside,
         ctx: &ProjectionContext,
     ) -> Result<(), Bug> {
-        self.worker(&e.name, ctx, Patch::State("resting", ""))
-            .await?;
-        self.damaged(&e.name, ctx, false).await
+        self.state_and_damaged(&e.name, ctx, ("resting", ""), false)
+            .await
     }
 
     /// A close that waits for the run that ends, or for the children: the worker is closing until it is closed or the close fails.

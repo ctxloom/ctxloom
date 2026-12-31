@@ -51,10 +51,9 @@ async fn a_worker_is_damaged_through_later_states_until_its_record_is_set_aside(
         .expect("a worker");
     assert!(!views.workers().await.expect("workers")[0].damaged);
     views
-        .worker_is("w", 2, Patch::State("damaged", "why"))
+        .worker_damaged_is("w", 2, ("damaged", "why"), true)
         .await
         .expect("damaged");
-    views.damaged_is("w", 2, true).await.expect("damaged");
     views
         .worker_is("w", 3, Patch::State("stopped", ""))
         .await
@@ -71,11 +70,37 @@ async fn a_worker_is_damaged_through_later_states_until_its_record_is_set_aside(
     assert_eq!(w.state, "resting");
     assert!(w.damaged, "a later state hid the damage");
     views
-        .worker_is("w", 6, Patch::State("resting", ""))
+        .worker_damaged_is("w", 6, ("resting", ""), false)
         .await
         .expect("aside");
-    views.damaged_is("w", 6, false).await.expect("aside");
     assert!(!views.workers().await.expect("workers")[0].damaged);
+}
+
+/// The state and the damaged flag of a worker are written together: when the write of the flag fails, a read does not find the state
+/// "damaged" without the flag (or "resting" with it), which is what a read between two separate writes would find.
+#[tokio::test]
+async fn the_state_and_the_damaged_flag_of_a_worker_are_written_in_one_transaction() {
+    let views = views().await;
+    views
+        .worker_is("w", 1, Patch::State("resting", ""))
+        .await
+        .expect("a worker");
+    sqlx::query(
+        "CREATE TRIGGER refuse_flag BEFORE INSERT ON new_damaged BEGIN SELECT RAISE(ABORT, 'refused'); END",
+    )
+    .execute(&views.pool)
+    .await
+    .expect("a trigger");
+    views
+        .worker_damaged_is("w", 2, ("damaged", "why"), true)
+        .await
+        .expect_err("the flag is refused");
+    let w = &views.workers().await.expect("workers")[0];
+    assert_eq!(
+        (w.state.as_str(), w.damaged),
+        ("resting", false),
+        "the state was seen without the flag"
+    );
 }
 
 /// The list is in the order of the numbers of the session and of the run, not of their text: the latest run of a session is the last,

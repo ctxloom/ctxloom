@@ -16,10 +16,6 @@ use test_dir::TestDir;
 /// The made-up event: a stream of the session domain, and a page that holds nothing.
 const ROOT: [u8; 16] = [7; 16];
 
-#[expect(
-    clippy::disallowed_methods,
-    reason = "a test's store of its own, in its own directory, made with the migrations of the old pin"
-)]
 async fn old_store(file: &Path) {
     let migrations = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/old-store");
     let migrator = Migrator::new(migrations).await.expect("the old migrations");
@@ -53,10 +49,6 @@ async fn old_store(file: &Path) {
     conn.close().await.expect("closed");
 }
 
-#[expect(
-    clippy::disallowed_methods,
-    reason = "a test reads the ledger of its own store"
-)]
 async fn counts(file: &Path) -> (i64, i64) {
     let mut conn = SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(file))
         .await
@@ -75,10 +67,6 @@ async fn counts(file: &Path) -> (i64, i64) {
     (ledger, events)
 }
 
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the daemon's own open of its store, as it makes it, on a store of a test's own"
-)]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_store_of_the_old_pin_is_migrated_by_the_open_and_keeps_what_it_held() {
     let dir = TestDir::new("old-store-migrated");
@@ -98,10 +86,6 @@ async fn a_store_of_the_old_pin_is_migrated_by_the_open_and_keeps_what_it_held()
     );
 }
 
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the daemon's own open of its store, as it makes it, on a store of a test's own"
-)]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_store_whose_applied_migration_is_not_the_one_of_this_build_is_refused_and_left_as_it_was(
 ) {
@@ -120,8 +104,7 @@ async fn a_store_whose_applied_migration_is_not_the_one_of_this_build_is_refused
     conn.close().await.expect("closed");
     let refused = connect::to_write(&file, &connect::Settings::default())
         .await
-        .err()
-        .expect("refused");
+        .expect_err("refused");
     let said = format!("{refused:?}");
     assert!(
         said.contains("MigrationChanged") || said.contains("migration-changed"),

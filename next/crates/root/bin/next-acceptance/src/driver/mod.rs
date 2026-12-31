@@ -555,7 +555,10 @@ impl Driver {
         let path = std::env::var("PATH").unwrap_or_default();
         let mut env = vec![
             ("HOME".into(), self.home.display().to_string()),
-            ("CTXLOOM_DATA_DIR".into(), self.data.display().to_string()),
+            (
+                "CTXLOOM_NEXT_DATA_DIR".into(),
+                self.data.display().to_string(),
+            ),
             (
                 worker_test_support::TEST_HOME_VARIABLE.into(),
                 self.test.display().to_string(),

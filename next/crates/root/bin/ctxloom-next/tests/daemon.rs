@@ -38,7 +38,8 @@ impl Home {
             .arg(self.data())
             .stdin(Stdio::null())
             // What the person's own environment holds must not reach a test's program.
-            .env_remove("CTXLOOM_DATA_DIR");
+            .env_remove("CTXLOOM_DATA_DIR")
+            .env_remove("CTXLOOM_NEXT_DATA_DIR");
         command
     }
 
@@ -117,6 +118,43 @@ fn status_of_a_home_where_nothing_runs_says_so_and_makes_nothing() {
     assert!(
         !fs().exists(&home.data()).unwrap(),
         "it made the data directory"
+    );
+}
+
+/// A program with no `--data` finds its data directory by `CTXLOOM_NEXT_DATA_DIR`, else under `HOME`; today's `CTXLOOM_DATA_DIR`
+/// is not read, so nothing is written there: the daemon of this test keeps `HOME/.ctxloom-next` and the directory that the old
+/// name points at is not even made.
+#[test]
+fn today_s_data_directory_variable_is_not_read_and_nothing_is_written_there() {
+    let dir = TestDir::new("daemon-old-variable");
+    let (home, old) = (dir.path().to_path_buf(), dir.path().join("old"));
+    let command = |args: &[&str]| {
+        let mut command = Command::new(PROGRAM);
+        command
+            .args(args)
+            .env("HOME", &home)
+            .env("CTXLOOM_DATA_DIR", &old)
+            .env_remove("CTXLOOM_NEXT_DATA_DIR")
+            .stdin(Stdio::null());
+        command
+    };
+    let started = command(&["daemon", "start"]).output().unwrap();
+    // End what was started, also when an assertion fails.
+    struct Ends<'a>(&'a dyn Fn(&[&str]) -> Command);
+    impl Drop for Ends<'_> {
+        fn drop(&mut self) {
+            let _ = (self.0)(&["daemon", "stop"]).output();
+        }
+    }
+    let _ends = Ends(&command);
+    assert!(started.status.success(), "{}", text(&started.stderr));
+    assert!(
+        fs().exists(&home.join(".ctxloom-next")).unwrap(),
+        "the home's own data directory is used"
+    );
+    assert!(
+        !fs().exists(&old).unwrap(),
+        "something was written where CTXLOOM_DATA_DIR points"
     );
 }
 

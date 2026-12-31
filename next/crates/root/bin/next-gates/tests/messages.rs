@@ -194,7 +194,7 @@ fn real() -> BTreeMap<String, String> {
 
 #[test]
 fn the_descriptors_of_every_crate_decode() {
-    let model = decode("worker", worker::descriptors::DESCRIPTORS).expect("decode");
+    let model = decode("worker-v2", worker_v2::descriptors::DESCRIPTORS).expect("decode");
     assert!(model
         .aggregates
         .iter()

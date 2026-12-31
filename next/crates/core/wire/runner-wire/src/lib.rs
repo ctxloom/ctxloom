@@ -28,9 +28,7 @@ pub use carry::{Carrying, CHUNK};
 pub use door_record::DoorRecord;
 pub use error::AskError;
 pub use refusal::{Advice, Refusal};
-pub use side::{
-    answer, expect, outcome_of, request, DaemonAnswers, Direct, RunnerAsks, ToStart, Who,
-};
+pub use side::{answer, expect, outcome_of, request, DaemonAnswers, Direct, RunnerAsks, Who};
 
 /// The generated messages of `wire.proto`.
 #[allow(clippy::all, clippy::pedantic, clippy::nursery)] // generated code

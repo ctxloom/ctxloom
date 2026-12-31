@@ -41,7 +41,8 @@ impl Home {
             .arg("--data")
             .arg(self.data())
             .stdin(Stdio::null())
-            .env_remove("CTXLOOM_DATA_DIR");
+            .env_remove("CTXLOOM_DATA_DIR")
+            .env_remove("CTXLOOM_NEXT_DATA_DIR");
         command
     }
 

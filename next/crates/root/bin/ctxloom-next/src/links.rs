@@ -53,6 +53,10 @@ pub fn clear_or_say(fs: &dyn Fs, base: &Path, path: &Path) -> bool {
 
 /// The guidance that a conversation of `program` was begun with, as its own file holds it: the file is the agent's, so a link in it or
 /// on the way to it from `home` is not followed (the read is refused, and says which link).
+#[allow(
+    dead_code,
+    reason = "reads a conversation by its own file; the old runner used it and the children and the resume of an own worker will"
+)]
 pub fn system_prompt_of(
     program: &dyn AgentProgram,
     fs: &dyn Fs,
@@ -68,6 +72,10 @@ pub fn system_prompt_of(
 
 /// The folder of a run, as the program names its conversations by it: the working directory without a trailing separator. A folder
 /// that ends in one (the daemon's tree path does) is named by the program as the one without, and its conversation is not found.
+#[allow(
+    dead_code,
+    reason = "reads a conversation by its own file; the old runner used it and the children and the resume of an own worker will"
+)]
 pub fn program_folder(folder: &str) -> std::path::PathBuf {
     Path::new(folder).components().collect()
 }

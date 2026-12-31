@@ -196,15 +196,7 @@ pub async fn serve(
     places
         .make_dir(fs.as_ref(), &places.daemon_dir())
         .map_err(boxed)?;
-    // The runners' door: a key for each run that lives, made when the run is wished and ended with it.
-    let entropy = os_entropy(Arc::clone(&fs));
-    let door = Arc::new(runner_door::RunDoorKeys::new(
-        Arc::clone(&fs),
-        places.runner_doors_dir(),
-        Arc::new(move || entropy().map_err(|e| e.to_string())),
-        std::process::id(),
-    ));
-    let outside = real::outside(&fs, places, seams, env, door)?;
+    let outside = real::outside(&fs, places, seams, env)?;
     let core = start_new_core(&fs, places, env, &outside).await?;
     let person = Arc::new(PersonDoor::new(
         Arc::clone(&fs),

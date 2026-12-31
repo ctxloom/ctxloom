@@ -56,6 +56,10 @@ pub enum NextError {
     },
     /// An agent of an earlier run of the worker still runs where ctxloom cannot end it: nothing is started beside it, and it is waited
     /// for by its exit.
+    #[allow(
+        dead_code,
+        reason = "RUN-LIFE-005: the new runner tells the inbox of an old agent that runs; the scenario is red until it does"
+    )]
     OldAgentRuns {
         worker: String,
         place: String,
@@ -67,9 +71,6 @@ pub enum NextError {
     SetAsideInUse { worker: String },
     /// The worker has no damaged run record to set aside.
     NothingDamaged { worker: String },
-    /// The worker's run was ended because the daemon was replaced by a version that this runner cannot talk to. Said to the person whose
-    /// terminal it was; nothing failed.
-    RunEndedForUpgrade { worker: String },
     /// A file that an agent made is, or lies behind, a link: it is not read.
     ConversationLink { link: String },
     /// The hook could not be run at all.
@@ -144,7 +145,6 @@ impl Diagnostic for NextError {
             Self::SetAsideFailed { .. } => code!("set-aside-failed"),
             Self::SetAsideInUse { .. } => code!("set-aside-in-use"),
             Self::NothingDamaged { .. } => code!("nothing-damaged"),
-            Self::RunEndedForUpgrade { .. } => code!("run-ended-for-upgrade"),
             Self::ConversationLink { .. } => code!("conversation-link"),
             Self::HookFailed { .. } => code!("hook-failed"),
             Self::HookInputCut { .. } => code!("hook-input-cut"),
@@ -221,9 +221,7 @@ impl Diagnostic for NextError {
                     ("why", why.as_str().into()),
                 ]
             }
-            Self::SetAsideInUse { worker }
-            | Self::NothingDamaged { worker }
-            | Self::RunEndedForUpgrade { worker } => {
+            Self::SetAsideInUse { worker } | Self::NothingDamaged { worker } => {
                 vec![("worker", worker.as_str().into())]
             }
             Self::ConversationLink { link } => vec![("link", link.as_str().into())],
@@ -411,9 +409,6 @@ fn earlier_samples() -> Vec<Box<dyn Diagnostic>> {
         }),
         Box::new(NextError::NothingDamaged {
             worker: some("brisk-copper-moth"),
-        }),
-        Box::new(NextError::RunEndedForUpgrade {
-            worker: some("amber-quiet-heron"),
         }),
         Box::new(NextError::ConversationLink {
             link: some("/data/workers/amber-quiet-heron/home/projects"),

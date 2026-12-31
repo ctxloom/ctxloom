@@ -5,7 +5,7 @@ use coded_diagnostic::{Arg, Diagnostic};
 /// What went wrong on this machine, in the words of the part that failed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum HostError {
-    /// No setting, no `CTXLOOM_DATA_DIR` and no `HOME`.
+    /// No setting, no `CTXLOOM_NEXT_DATA_DIR` and no `HOME`.
     NoDataDir,
     /// The data directory was named by a relative path.
     RelativeDataDir {

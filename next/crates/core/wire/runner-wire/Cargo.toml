@@ -17,7 +17,7 @@ tonic = { workspace = true, optional = true }
 tonic-prost = { workspace = true, optional = true }
 tokio = { workspace = true, features = ["io-util", "rt", "sync"], optional = true }
 tokio-stream = { workspace = true, optional = true }
-words.workspace = true
+words-v2.workspace = true
 
 [build-dependencies]
 tonic-prost-build.workspace = true
@@ -38,4 +38,4 @@ tokio = { workspace = true, features = ["macros", "rt"] }
 
 # The generated code names these; machete does not read it.
 [package.metadata.cargo-machete]
-ignored = ["prost", "words", "tonic", "tonic-prost"]
+ignored = ["prost", "words-v2", "tonic", "tonic-prost"]

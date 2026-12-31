@@ -6,26 +6,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::{Clock, Ending, Moments, Refusal, Role, RunId, RunnerLock, Setting, WorkerName};
-use engine_ports::RunningAgents;
-use futures::future::BoxFuture;
+use crate::{Clock, Moments, Refusal, Role, Setting, WorkerName};
 use tree_ports::WorkerTrees;
-
-/// A runner that was started, as far as the daemon can tell: the moment it exits (its process is the daemon's child until then).
-pub type Exited = BoxFuture<'static, ()>;
-
-/// Why a runner could not be started.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CouldNotStart {
-    pub why: String,
-}
-
-/// Starts `ctxloom-next runner WORKER RUN`, a process that outlives the daemon. The login of a child comes from the daemon's own
-/// environment and goes into the runner's, by the names the program's adapter allows; no value is ever an argument, an event
-/// or a message.
-pub trait Runners: Send + Sync {
-    fn start(&self, worker: &WorkerName, run: &RunId) -> Result<Exited, CouldNotStart>;
-}
 
 /// The times of the settings, and the flag that lets a role with its prompts off run on the host.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -175,11 +157,6 @@ pub trait Layout: Send + Sync {
     fn tree_folders(&self) -> Vec<String>;
 }
 
-/// The daemon's log: one line for each failure that nobody else is told of, with its code, and never the contents of a message.
-pub trait Log: Send + Sync {
-    fn line(&self, text: &str);
-}
-
 /// Where the name of a new worker comes from.
 pub trait WorkerNames: Send + Sync {
     /// A name for the worker that `input` (the call and its attempt) opens, which `taken` does not say is in use. `None` leaves it to
@@ -196,24 +173,13 @@ impl WorkerNames for OwnNames {
     }
 }
 
-/// Everything the daemon's reactors and doors act on outside.
+/// What the daemon's composition reads of the outside: the clock, the settings and roles, the places, the worktrees, the names.
 #[derive(Clone)]
 pub struct Outside {
     pub clock: Arc<dyn Clock>,
     pub moments: Arc<dyn Moments>,
-    pub locks: Arc<dyn RunnerLock>,
-    pub runners: Arc<dyn Runners>,
-    /// The runners' door: a key for each run that lives, made when the run is wished and ended with it.
-    pub door: Arc<dyn crate::RunDoor>,
     pub trees: Arc<dyn WorkerTrees + Send + Sync>,
     pub config: Arc<dyn Config>,
     pub layout: Arc<dyn Layout>,
-    pub ending: Arc<dyn Ending>,
-    pub running: Arc<dyn RunningAgents>,
-    pub log: Arc<dyn Log>,
     pub names: Arc<dyn WorkerNames>,
-    /// The kept records of the runs, read when a run's runner is gone.
-    pub records: Arc<dyn crate::RunRecords>,
-    /// What ctxloom asks a model for itself (a title): one question, one answer, no tools.
-    pub model: Arc<dyn crate::Model>,
 }

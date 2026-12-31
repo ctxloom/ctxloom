@@ -7,9 +7,9 @@ use super::{HookSink, RunnerDoor};
 use futures::future::BoxFuture;
 use runner_wire::wire::{
     ChildCleared, ChildClosed, ChildOpened, ChildStopped, ClearChild, CloseChild, OpenChild,
-    SendMessage, Sent, StopChild, WhatToStart, WorkerInfo, Workers,
+    SendMessage, Sent, StopChild, WorkerInfo, Workers,
 };
-use runner_wire::{AskError, Refusal, RunnerAsks, ToStart};
+use runner_wire::{AskError, Refusal, RunnerAsks};
 use worker_ports::{CallId, DoorKeeper, Tool, ToolAnswer, Way, WorkerName};
 
 #[derive(Default)]
@@ -32,9 +32,6 @@ impl Daemon {
 }
 
 impl RunnerAsks for Daemon {
-    fn what_to_start(&self, _: WhatToStart) -> BoxFuture<'_, Result<ToStart, AskError>> {
-        Box::pin(async { Err(AskError::DaemonAway) })
-    }
     fn open_child(
         &self,
         call: String,
@@ -184,7 +181,10 @@ async fn each_tool_is_a_request_to_the_daemon_under_the_calls_id() {
             ("c1".to_owned(), "open worker look ".to_owned()),
             (
                 "c2".to_owned(),
-                format!("send quiet-fox hi {}", words::wire::Way::Steer as i32)
+                format!(
+                    "send quiet-fox hi {}",
+                    words_v2::wire::Urgency::Steer as i32
+                )
             ),
             ("c3".to_owned(), "stop quiet-fox".to_owned()),
             ("c4".to_owned(), "close quiet-fox".to_owned()),

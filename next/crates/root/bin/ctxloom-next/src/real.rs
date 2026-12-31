@@ -11,11 +11,9 @@ use process_env::EnvSnapshot;
 use scope_systemd::settings::Settings as ScopeSettings;
 use tree_ports::WorkerTrees;
 use worker_config::{read_settings, ConfigError};
-use worker_host::{FileLocks, HostEnding, Places, RunnerSpawner};
-use worker_ports::outside::{
-    Admitted, Config, CouldNotStart, Exited, Layout, Outside, Runners, Times,
-};
-use worker_ports::{Refusal, RunId, Setting, WorkerName};
+use worker_host::{Places, RunnerSpawner};
+use worker_ports::outside::{Admitted, Config, Layout, Outside, Times};
+use worker_ports::{Refusal, Setting, WorkerName};
 
 use crate::companions::Asked;
 use crate::library::{Found, Libraries, Standing};
@@ -55,13 +53,6 @@ impl FileConfig {
             libraries: None,
             asked: Arc::new(Asked::default()),
         }
-    }
-
-    /// This, with the bundles of the companions that the runner of a run asked for it: what it gives and what it re-reads has them.
-    #[must_use]
-    pub(crate) fn with_companions(mut self, asked: Arc<Asked>) -> FileConfig {
-        self.asked = asked;
-        self
     }
 
     /// The settings of the data directory, as the program reads them.
@@ -246,13 +237,6 @@ impl Layout for RealLayout {
     }
 }
 
-/// A runner is `ctxloom-next runner WORKER RUN` in a process of its own. The login of a child comes from the daemon's own environment,
-/// by the names that the program's adapter allows, and goes into the runner's environment and nowhere else:
-/// no event, no message on the bus, no log line and no argument holds one.
-pub struct RealRunners {
-    spawner: RunnerSpawner,
-}
-
 /// The names of the variables a runner is given besides what finds a program and a home.
 pub fn credential_names() -> &'static [&'static str] {
     crate::programs::chosen().credential_names()
@@ -279,30 +263,6 @@ pub fn runner_spawner(
     spawner
 }
 
-impl RealRunners {
-    pub fn new(places: Places, fs: Arc<dyn Fs>, program: PathBuf, env: EnvSnapshot) -> RealRunners {
-        RealRunners {
-            spawner: runner_spawner(places, fs, program, env),
-        }
-    }
-}
-
-impl Runners for RealRunners {
-    fn start(&self, worker: &WorkerName, run: &RunId) -> Result<Exited, CouldNotStart> {
-        let spawned = self
-            .spawner
-            .spawn(worker, run)
-            .map_err(|e| CouldNotStart { why: e.to_string() })?;
-        // The process is this one's child until it exits: a thread of the host waits for it, and this task waits for the thread.
-        let waiting = tokio::task::spawn_blocking(move || {
-            let _ = spawned.wait();
-        });
-        Ok(Box::pin(async move {
-            let _ = waiting.await;
-        }))
-    }
-}
-
 /// The same snapshot again: the daemon's parts each keep one, and the type has no clone.
 pub fn copy_of(env: &EnvSnapshot) -> EnvSnapshot {
     EnvSnapshot::from_parts(
@@ -313,29 +273,13 @@ pub fn copy_of(env: &EnvSnapshot) -> EnvSnapshot {
     )
 }
 
-/// The daemon's log: its own standard error, which the supervisor keeps in a file. One line for a failure, with its code and never
-/// the contents of a message.
-pub struct StderrLog;
-
-impl worker_ports::outside::Log for StderrLog {
-    fn line(&self, text: &str) {
-        eprintln!("daemon: {text}");
-    }
-}
-
 /// Everything the daemon acts on outside, on this machine.
 pub fn outside(
     fs: &Arc<dyn Fs>,
     places: &Places,
     seams: &Seams,
     env: &EnvSnapshot,
-    door: Arc<dyn worker_ports::RunDoor>,
 ) -> Result<Outside, crate::error::Failure> {
-    let program = std::env::current_exe().map_err(|e| {
-        crate::error::boxed(crate::error::NextError::ThisProgram {
-            ext_err_txt: e.to_string(),
-        })
-    })?;
     // Git runs with a cleaned environment: the daemon's own may hold logins, and the repository's configuration can name programs.
     let git = git_cli::Runner::new(
         "git",
@@ -345,38 +289,15 @@ pub fn outside(
     let trees: Arc<dyn WorkerTrees + Send + Sync> =
         Arc::new(worker_tree::GitWorkerTrees::new(git, Arc::clone(fs)));
     Ok(Outside {
-        door,
         clock: Arc::clone(&seams.clock),
         moments: Arc::clone(&seams.moments),
-        locks: Arc::new(
-            FileLocks::new(places.clone(), Arc::clone(fs)).with_moments(Arc::clone(&seams.moments)),
-        ),
-        runners: Arc::new(RealRunners::new(
-            places.clone(),
-            Arc::clone(fs),
-            program,
-            copy_of(env),
-        )),
         trees,
         config: Arc::new(
             FileConfig::new(Arc::clone(fs), places.root().to_owned())
                 .with_libraries(libraries_of(fs, env, "")),
         ),
         layout: Arc::new(RealLayout(places.clone(), Arc::clone(fs))),
-        log: Arc::new(StderrLog),
         names: seams.names(),
-        ending: seams.ending(Arc::new(HostEnding::with_moments(
-            Arc::clone(fs),
-            Arc::clone(&seams.moments),
-        ))),
-        running: crate::programs::chosen().running(Arc::clone(fs)),
-        model: Arc::from(crate::programs::chosen().model(Arc::clone(fs), copy_of(env))),
-        records: {
-            let places = places.clone();
-            Arc::new(run_records::FileRunRecords::new(Box::new(
-                move |worker, run| places.run_store(worker, run).ok(),
-            )))
-        },
     })
 }
 
@@ -387,8 +308,8 @@ mod tests;
 /// Where today's libraries are: the home layer is the directory of today's program. The daemon reads it from the setting
 /// `library.dir`, else `~/.ctxloom` of the account it runs as, and records the place on the opening of every worker; a runner is
 /// given that place as `handed` and reads the same one, whatever its own home is (a worker's own home, a cleaned environment).
-/// `handed` empty (a worker opened before it was recorded): the home of this process. `CTXLOOM_DATA_DIR` is not read, for the two
-/// programs mean two directories by it. [inferred]
+/// `handed` empty (a worker opened before it was recorded): the home of this process. `CTXLOOM_DATA_DIR` is today's ctxloom's and is read by
+/// no part of this program. [inferred]
 pub fn libraries_of(fs: &Arc<dyn Fs>, env: &EnvSnapshot, handed: &str) -> Libraries {
     let (home, user_home, temp) = library_places(env, handed);
     Libraries::new(Arc::clone(fs), home, user_home, temp)

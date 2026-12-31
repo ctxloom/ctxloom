@@ -8,13 +8,9 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use runner_wire::wire::Order;
-
 use crate::companions::{self, Asked};
-use crate::error::{boxed, Failure, NextError};
 use crate::library::RunGives;
 use crate::real::FileConfig;
-use crate::runner::Host;
 
 /// What a run's runner holds of its companions and of what her settings leave out of the role.
 #[derive(Clone, Default)]
@@ -22,68 +18,6 @@ pub(crate) struct Held {
     pub asked: Arc<Asked>,
     /// What her own settings leave out of the role: references of fragments and servers.
     pub leave_out: Vec<String>,
-}
-
-/// The guidance of the order with the text of the blocks that the daemon put there (`plain`) replaced by `with` (the same with the
-/// companions' blocks among them). None where the order's guidance does not end with `plain`: the library changed between the daemon's
-/// reading and this one, and the order is left as it is.
-pub(crate) fn splice(guidance: &str, plain: &str, with: &str) -> Option<String> {
-    let head = guidance.strip_suffix(plain)?;
-    // A child's guidance begins with what it is told of its place, which the blocks follow after a blank line.
-    let sep = match head.is_empty() || with.is_empty() || head.ends_with("\n\n") {
-        true => "",
-        false => "\n\n",
-    };
-    Some(format!("{head}{sep}{with}"))
-}
-
-/// What her own settings leave out of the role of `order`: none where they cannot be read or the guidance is not a library's.
-pub(crate) fn leave_out_of(host: &Host<'_>, order: &Order) -> Vec<String> {
-    let Some(loadout) = order
-        .loadout
-        .as_ref()
-        .filter(|l| !l.library_home.is_empty())
-    else {
-        return Vec::new();
-    };
-    FileConfig::new(Arc::clone(&host.fs), host.places.root().to_owned())
-        .settings_read()
-        .map(|settings| settings.leave_out_for(&loadout.role).to_vec())
-        .unwrap_or_default()
-}
-
-/// A start that does not go on because of its companions.
-fn refused(why: &str) -> Failure {
-    boxed(NextError::RunnerFailed {
-        why: format!("the companions of the run: {why}"),
-    })
-}
-
-/// What a lost guard of a companion says, when `failure` is that: the person is told in the inbox, as for any lost guard, and not only on
-/// this process's own output.
-pub(crate) fn guard_lost(failure: &Failure) -> Option<String> {
-    failure
-        .args()
-        .into_iter()
-        .find_map(|(name, value)| match value {
-            coded_diagnostic::Arg::Str(text) if name == "why" => text
-                .split_once(worker_ports::GUARD_LOST)
-                .map(|(_, rest)| rest.trim_start_matches(": ").to_owned()),
-            _ => None,
-        })
-}
-
-fn recorded(item: &loadout::Item) -> words::wire::LoadoutItem {
-    words::wire::LoadoutItem {
-        kind: item.kind.word().to_owned(),
-        name: item.name.clone(),
-        bundle: item.bundle.clone(),
-        source: item.source.clone(),
-        id: item.id.clone(),
-        state: item.state.word().to_owned(),
-        reason: item.reason.word().to_owned(),
-        reason_of: item.reason.arg().to_owned(),
-    }
 }
 
 /// Where the companions of a run are asked from: the files and the places of this process. Plain data, so that the daemon's start-maker and
@@ -139,7 +73,7 @@ pub(crate) struct Gathered {
 }
 
 /// Asks the companions of a run of `wants.role`, all at the same time, and works out what the role is given with what they brought. An
-/// `Err` is a start that does not go on, and why (a lost guard is known by [`guard_lost`] in the words).
+/// `Err` is a start that does not go on, and why.
 ///
 /// It blocks: the companions are programs that are waited for, each within her own time.
 pub(crate) fn gather(at: &Where, wants: &Wants<'_>) -> Result<Gathered, String> {
@@ -214,60 +148,6 @@ pub(crate) fn gather(at: &Where, wants: &Wants<'_>) -> Result<Gathered, String> 
 /// The words of a start that does not go on because of its companions, for the one place that makes them.
 fn guard_unknown_text(why: &str) -> String {
     format!("{}: {why}", worker_ports::GUARD_LOST)
-}
-
-/// Asks the companions of the run that `order` begins, and amends the order with what they brought. What could not be had is said on
-/// the terminal (the standard error of this process, which a terminal's runner shares with the person) and is among the items of the
-/// order, and so in the run's record. An `Err` is a start that does not go on, and why.
-///
-/// What the companions brought is in the order from here on: in the record that the run begins with, in the text that the agent is
-/// launched with, and in what its hooks compare the library with.
-pub(crate) async fn start(host: &Host<'_>, order: &mut Order) -> Result<Held, Failure> {
-    let Some(loadout) = order.loadout.as_mut() else {
-        return Ok(Held::default());
-    };
-    let folder = match loadout.library_folder.is_empty() {
-        true => loadout.folder.clone(),
-        false => loadout.library_folder.clone(),
-    };
-    let said_folder = folder.clone();
-    let at = Where::of(&host.fs, host.env, host.places.root());
-    let (role, trusted, library_home) = (
-        loadout.role.clone(),
-        loadout.trusted,
-        loadout.library_home.clone(),
-    );
-    let gathered = tokio::task::spawn_blocking(move || {
-        gather(
-            &at,
-            &Wants {
-                role: &role,
-                folder: &folder,
-                trusted,
-                library_home: &library_home,
-            },
-        )
-    })
-    .await
-    .map_err(|e| refused(&format!("the companions could not be asked: {e}")))?
-    .map_err(|why| refused(&why))?;
-    for note in &gathered.notes {
-        eprintln!("{}", worker_cli::plain::line(note));
-    }
-    let Some(given) = gathered.given else {
-        return Ok(gathered.held);
-    };
-    let Some(guidance) = splice(&loadout.guidance, &given.plain, &given.guidance) else {
-        eprintln!(
-            "the library of {} changed while the run began, so the guidance of the companions is not given at its start",
-            worker_cli::plain::line(&said_folder)
-        );
-        return Ok(gathered.held);
-    };
-    loadout.guidance = guidance;
-    loadout.fragments = given.fragments;
-    loadout.items = given.items.iter().map(recorded).collect();
-    Ok(gathered.held)
 }
 
 #[cfg(test)]

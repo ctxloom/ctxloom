@@ -8,7 +8,7 @@ syntax = "proto3";
 // command's id, so that a repeat changes nothing twice. No message holds a login or a key.
 package ctxloom.next.runner.v1;
 
-import "ctxloom/next/words/v1/words.proto";
+import "ctxloom/next/words/v2/words.proto";
 
 // The runners' door of the daemon: the one service of ctxloom's own on it. A runner asks, the daemon answers; the daemon never
 // calls a runner. The caller is the key's: the worker that a request names must be the one the key names.
@@ -32,16 +32,12 @@ message Request {
   // The call's id: made once by the asker and kept while it repeats. Empty for a question that changes nothing.
   string call = 3;
   oneof ask {
-    WhatToStart what_to_start = 10;
     OpenChild open_child = 11;
     SendMessage send_message = 12;
     StopChild stop_child = 13;
     CloseChild close_child = 14;
     ListWorkers list_workers = 15;
     ClearChild clear_child = 40;
-    RecordDamaged record_damaged = 60;
-    RunEndedUnrecorded run_ended_unrecorded = 61;
-    Text text = 16;
   }
 }
 
@@ -49,8 +45,6 @@ message Answer {
   // The daemon's own protocol version.
   uint32 protocol = 1;
   oneof outcome {
-    Order order = 10;
-    NothingToStart nothing_to_start = 11;
     ChildOpened child_opened = 12;
     Sent sent = 13;
     ChildStopped child_stopped = 14;
@@ -58,8 +52,6 @@ message Answer {
     Workers workers = 16;
     Refusal refusal = 17;
     ChildCleared child_cleared = 40;
-    Told told = 60;
-    TextHeld text_held = 18;
   }
 }
 
@@ -67,34 +59,6 @@ message Answer {
 // asks.
 message Notice {
   uint32 protocol = 1;
-}
-
-// What do I start for this run?
-message WhatToStart {
-  string run = 1;
-}
-
-// What a run begins with: the run's `BeginRun` takes it as it is. The loadout holds the guidance whole, however long.
-message Order {
-  ctxloom.next.words.v1.Loadout loadout = 1;
-  // The conversation to resume; empty for a new one.
-  string resume = 2;
-  // What waits for the agent, in the order the worker wants it given.
-  repeated ctxloom.next.words.v1.Text texts = 3;
-  // How long an ask of the agent waits for an answer before the run declines it: the setting `ask.wait`, as the daemon has it when it
-  // gives the order. The run's own process keeps the time, so that an ask is declined also while no daemon serves.
-  uint64 ask_wait_seconds = 4;
-  // The ids among the texts that were given before and cut on purpose (a stop): if the agent's conversation holds one, the turn that took
-  // it is not gone on with.
-  repeated string cut = 5;
-  // How long a turn that runs has to finish when the daemon turns out to speak another protocol: the setting `upgrade.turn-wait`, as the
-  // daemon has it when it gives the order. The run's own process keeps the time, on its own clock.
-  uint64 turn_wait_seconds = 60;
-}
-
-// The worker wants no run now (it was stopped, closed, or another run took its place): the runner ends.
-message NothingToStart {
-  string why = 1;
 }
 
 message OpenChild {
@@ -112,7 +76,7 @@ message ChildOpened {
 message SendMessage {
   string to = 1;
   string text = 2;
-  ctxloom.next.words.v1.Way way = 3;
+  ctxloom.next.words.v2.Urgency way = 3;
 }
 message Sent {
   string message = 1;
@@ -170,46 +134,4 @@ message WorkerInfo {
 message Refusal {
   string name = 1;
   map<string, string> args = 2;
-}
-
-// The run's record cannot be opened, so the run never begins: the daemon records the run's end, which the person reads in their inbox.
-message RecordDamaged {
-  string run = 1;
-  // Where the record lies, as the runner found it; or where the agent that cannot be ended runs.
-  string file = 2;
-  // What the store said, in its own words; or why the agent cannot be ended.
-  string problem = 3;
-  // How the run ended without beginning, as the words' `Ending`: the record damaged (60, and 0) or an agent of an earlier run that runs
-  // where ctxloom cannot end it (62).
-  int32 ending = 4;
-}
-message Told {}
-
-// The run's end could not be recorded in the run's own store (the disk has no room), and its runner tells its worker all the same, so that
-// nothing waits for a record that cannot be made: the run's own record follows when it can. `ending` is the words' `Ending`.
-message RunEndedUnrecorded {
-  string run = 1;
-  int32 ending = 2;
-  int32 code = 3;
-  int32 signal = 4;
-}
-
-// The text of the turn that runs, as the run's record has it: `text` begins at byte `offset` of the turn's text. It is told
-// again from what the daemon says it holds, so that a piece that was missed, or a daemon that was away, leaves no gap and a repeat
-// no doubled text. An empty `text` asks only what the daemon holds. Changes nothing the daemon keeps but a copy in its memory: the
-// run's record is the text's own place.
-message Text {
-  string run = 1;
-  // The ordinal of the turn in the run, from 1.
-  uint32 turn = 2;
-  uint64 offset = 3;
-  string text = 4;
-}
-
-// What the daemon holds of the worker's latest turn: the run and turn, and how many bytes of its text. When the turn is another
-// than the one told, the runner begins the other from the start.
-message TextHeld {
-  string run = 1;
-  uint32 turn = 2;
-  uint64 have = 3;
 }

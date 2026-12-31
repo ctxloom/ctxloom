@@ -37,7 +37,7 @@ mod pure {
     use futures::future::BoxFuture;
 
     use crate::wire::{self, request::Ask};
-    use crate::{AskError, DaemonAnswers, Direct, Refusal, RunnerAsks, ToStart, Who, PROTOCOL};
+    use crate::{AskError, DaemonAnswers, Direct, Refusal, RunnerAsks, Who, PROTOCOL};
 
     /// A refusal goes over the wire as a name and arguments and comes back the same value, whatever it is.
     #[test]
@@ -79,22 +79,6 @@ mod pure {
     }
 
     impl DaemonAnswers for Counting {
-        fn what_to_start(
-            &self,
-            who: Who,
-            ask: wire::WhatToStart,
-        ) -> BoxFuture<'_, Result<ToStart, Refusal>> {
-            self.served.fetch_add(1, Ordering::SeqCst);
-            Box::pin(async move {
-                Ok(ToStart::Order(wire::Order {
-                    ask_wait_seconds: 300,
-                    cut: Vec::new(),
-                    turn_wait_seconds: 600,
-                    resume: format!("{}:{}", who.worker, ask.run),
-                    ..wire::Order::default()
-                }))
-            })
-        }
         fn open_child(
             &self,
             who: Who,
@@ -139,42 +123,6 @@ mod pure {
         fn list_workers(&self, _: Who) -> BoxFuture<'_, Result<wire::Workers, Refusal>> {
             Box::pin(async { Ok(wire::Workers::default()) })
         }
-        fn text(
-            &self,
-            who: Who,
-            ask: wire::Text,
-        ) -> BoxFuture<'_, Result<wire::TextHeld, Refusal>> {
-            Box::pin(async move {
-                Ok(wire::TextHeld {
-                    run: format!("{}:{}", who.worker, ask.run),
-                    turn: ask.turn,
-                    have: ask.offset + ask.text.len() as u64,
-                })
-            })
-        }
-    }
-
-    /// The text of a turn is told as the worker's, and what the daemon says it holds comes back; a daemon that has no such answer refuses.
-    #[tokio::test]
-    async fn the_text_of_a_turn_is_told_and_what_is_held_comes_back() {
-        let asks = Direct::new(Arc::new(Counting::default()), "brave-otter");
-        let held = asks
-            .text(wire::Text {
-                run: "r1".into(),
-                turn: 2,
-                offset: 3,
-                text: "abcd".into(),
-            })
-            .await
-            .expect("held");
-        assert_eq!(
-            held,
-            wire::TextHeld {
-                run: "brave-otter:r1".into(),
-                turn: 2,
-                have: 7
-            }
-        );
     }
 
     /// The worker that the runner names and the call's id reach the daemon as they were said.
@@ -182,20 +130,6 @@ mod pure {
     async fn the_daemon_is_told_the_worker_and_the_call_that_were_named() {
         let daemon = Arc::new(Counting::default());
         let asks = Direct::new(daemon.clone(), "brave-otter");
-        let order = asks
-            .what_to_start(wire::WhatToStart { run: "r1".into() })
-            .await
-            .expect("an order");
-        assert_eq!(
-            order,
-            ToStart::Order(wire::Order {
-                ask_wait_seconds: 300,
-                cut: Vec::new(),
-                turn_wait_seconds: 600,
-                resume: "brave-otter:r1".into(),
-                ..wire::Order::default()
-            })
-        );
         let opened = asks
             .open_child("call-7".into(), wire::OpenChild::default())
             .await
@@ -222,7 +156,7 @@ mod pure {
         let daemon = Arc::new(Counting::default());
         let asks = Direct::new(daemon.clone(), "brave-otter").speaking(PROTOCOL + 1);
         let said = asks
-            .what_to_start(wire::WhatToStart::default())
+            .open_child("c".into(), wire::OpenChild::default())
             .await
             .unwrap_err();
         assert_eq!(

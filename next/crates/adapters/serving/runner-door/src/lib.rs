@@ -20,7 +20,7 @@ pub use door::{
     angzarr_services, open, open_with, projector_service, DoorBuilder, RunnersDoor, CERT_LIFETIME,
 };
 pub use error::RunnerDoorError;
-pub use gate::{RunGate, RunVerifier};
+pub use gate::RunVerifier;
 pub use keys::{RunCaller, RunKeys};
 pub use records::{Entropy, RunDoorKeys};
 pub use service::{questions, Questions, MAX_MESSAGE};

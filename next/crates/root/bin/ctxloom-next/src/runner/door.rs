@@ -6,7 +6,6 @@
 use std::sync::{Arc, OnceLock};
 
 use futures::future::BoxFuture;
-use run::domain::AskEnd;
 use runner_wire::wire::{
     ChildCleared, ChildClosed, ChildOpened, ChildStopped, ClearChild, CloseChild, OpenChild,
     SendMessage, Sent, StopChild, Workers,
@@ -16,8 +15,6 @@ use worker_ports::{
     AskAnswer, CallId, DoorError, DoorKeeper, MessageId, Tool, ToolAnswer, Way, WorkerInfo,
     WorkerName,
 };
-
-use runner_app::{Desk, Settled, Unasked};
 
 use super::say::say;
 
@@ -35,7 +32,6 @@ pub type HookCell = Arc<OnceLock<Arc<dyn HookSink>>>;
 pub struct RunnerDoor {
     asks: Arc<dyn RunnerAsks>,
     hooks: HookCell,
-    desk: Option<Arc<Desk>>,
 }
 
 /// What the agent is told when nobody answered its ask in time: the words of the design, which say what to do next.
@@ -47,9 +43,6 @@ pub const TURN_ENDED: &str =
     "the turn that asked has ended, so this ask was closed: go on with something else";
 /// What the agent is told when the run is over.
 pub const RUN_IS_OVER: &str = "this run is over, so nobody can answer: go on with something else";
-
-/// The one answer to an ask that the person denied: Claude's own word for it.
-const DENY: &str = "deny";
 
 impl RunnerDoor {
     /// A child's conversation is cleared, if the daemon says it is the caller's own.
@@ -78,14 +71,7 @@ impl RunnerDoor {
         RunnerDoor {
             asks,
             hooks: HookCell::default(),
-            desk: None,
         }
-    }
-
-    /// A door whose asks are put to the run through `desk`: without one nobody can be asked, and every ask is denied.
-    pub fn asking(mut self, desk: Arc<Desk>) -> RunnerDoor {
-        self.desk = Some(desk);
-        self
     }
 
     /// Where the reports of the agent's hooks go once there is a sink; until then they are heard by nobody.
@@ -96,10 +82,10 @@ impl RunnerDoor {
 
 fn way(way: Way) -> i32 {
     match way {
-        Way::Wake => words::wire::Way::Wake,
-        Way::Steer => words::wire::Way::Steer,
-        Way::Urgent => words::wire::Way::Urgent,
-        Way::Interrupt => words::wire::Way::Interrupt,
+        Way::Wake => words_v2::wire::Urgency::Wake,
+        Way::Steer => words_v2::wire::Urgency::Steer,
+        Way::Urgent => words_v2::wire::Urgency::Urgent,
+        Way::Interrupt => words_v2::wire::Urgency::Interrupt,
     }
     .into()
 }
@@ -132,47 +118,19 @@ impl DoorKeeper for RunnerDoor {
         })
     }
 
-    /// A permission is put to the run, which holds the ask; this call waits until the run records how it ended. What the program
-    /// asked to do goes to the run as it was sent and to nothing else: no log, no error, not this door's answer.
+    /// This door has no run to put a permission to: it is denied, in words. The door of a run ([`super::run_door::RunDoor`]) answers
+    /// an ask itself and uses this one for the hooks and the tools alone.
     fn ask(
         &self,
-        call: CallId,
-        tool: String,
-        input: Vec<u8>,
-        options: Vec<String>,
+        _: CallId,
+        _: String,
+        _: Vec<u8>,
+        _: Vec<String>,
     ) -> BoxFuture<'_, Result<AskAnswer, DoorError>> {
         Box::pin(async move {
-            let denied = |why: &str| {
-                Ok(AskAnswer::Denied {
-                    why: why.to_owned(),
-                })
-            };
-            let Some(desk) = &self.desk else {
-                return denied("no one can be asked for a permission here");
-            };
-            match desk.ask(call.as_str(), &tool, input, options).await {
-                Ok(Settled {
-                    how: AskEnd::Answered,
-                    option,
-                }) if option == DENY => denied(SAID_NO),
-                Ok(Settled {
-                    how: AskEnd::Answered,
-                    option,
-                }) => Ok(AskAnswer::Allowed {
-                    // What may run is what the program asked: nothing is changed on the way.
-                    input: Vec::new(),
-                    option,
-                }),
-                Ok(Settled {
-                    how: AskEnd::Declined,
-                    ..
-                }) => denied(NOBODY_ANSWERED),
-                Ok(Settled { .. }) => denied(TURN_ENDED),
-                Err(Unasked::RunOver) => denied(RUN_IS_OVER),
-                Err(Unasked::NotRecorded(_)) => Err(DoorError::new(
-                    "the ask could not be recorded now".to_owned(),
-                )),
-            }
+            Ok(AskAnswer::Denied {
+                why: "no one can be asked for a permission here".to_owned(),
+            })
         })
     }
 

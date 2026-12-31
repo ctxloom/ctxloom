@@ -19,7 +19,6 @@ ctxloom-next-run-record-damaged = the run record of { $worker } cannot be opened
 ctxloom-next-set-aside-failed = the run record of { $worker } could not be set aside: { $why }
 ctxloom-next-set-aside-in-use = the run record of { $worker } is not set aside while its agent runs; stop the worker first
 ctxloom-next-nothing-damaged = { $worker } has no run record that cannot be opened
-ctxloom-next-run-ended-for-upgrade = { $worker } was ended because ctxloom was upgraded while it ran, and the new version cannot talk to this one; it goes on in the same conversation with: ctxloom worker resume { $worker }
 ctxloom-next-conversation-link = { $link } is a link, or lies behind one, in what an agent made: it is not read, because it could lead out of the agent's own files
 ctxloom-next-old-agent-runs = an agent of an earlier run of { $worker } still runs where ctxloom cannot end it ({ $place }: { $why }); nothing is started beside it, and { $worker } goes on when it has exited
 ctxloom-next-daemon-not-asked = the daemon runs, but it could not be asked how many agents run ({ $why }); agents may run still: see "ctxloom daemon status"

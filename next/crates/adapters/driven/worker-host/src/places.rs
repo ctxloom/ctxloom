@@ -1,6 +1,5 @@
 use std::path::{Path, PathBuf};
 
-use engine_ports::DATA_DIR_VARIABLE;
 use file_system::{Fs, Perms};
 use os::Mode;
 use process_env::EnvSnapshot;
@@ -8,6 +7,10 @@ use tree_ports::valid_worker;
 use worker_ports::WorkerName;
 
 use crate::HostError;
+
+/// The variable that names the data directory of this program: its own, not today's ctxloom's (`CTXLOOM_DATA_DIR`), which is
+/// never read, not even as a fallback.
+pub const DATA_DIR_VARIABLE: &str = "CTXLOOM_NEXT_DATA_DIR";
 
 /// The data directory of the new program, under the home, while today's `~/.ctxloom` is another's.
 pub const DEFAULT_DIR: &str = ".ctxloom-next";
@@ -42,8 +45,7 @@ impl Places {
         }
     }
 
-    /// Where the data directory is: the setting, else `CTXLOOM_DATA_DIR` (the directory itself, as today's
-    /// ctxloom reads it), else [`DEFAULT_DIR`] under `HOME`. A variable that is set and empty is not set.
+    /// Where the data directory is: the setting, else `CTXLOOM_NEXT_DATA_DIR` (the directory itself), else [`DEFAULT_DIR`] under `HOME`. A variable that is set and empty is not set.
     ///
     /// [inferred] The account's home from the system's database is not asked when `HOME` is missing, as
     /// today's CLI (not its daemon) does not: a program with neither is told so.

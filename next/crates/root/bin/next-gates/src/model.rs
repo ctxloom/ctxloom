@@ -111,28 +111,22 @@ type Descriptors = &'static [(&'static str, &'static [u8])];
 /// Every crate of the workspace that declares a component, by its cargo name. A crate with protos that is not here is found by
 /// `crates_with_components`, which a test holds this list to.
 pub fn linked() -> Result<Model, String> {
-    let sets: [(&str, Descriptors); 18] = [
-        ("daemon-app", daemon_app::descriptors::DESCRIPTORS),
+    let sets: [(&str, Descriptors); 12] = [
         ("library-changes", library_changes::descriptors::DESCRIPTORS),
         ("pin-proof", pin_proof::descriptors::DESCRIPTORS),
         ("pin-proof-alarm", pin_proof_alarm::descriptors::DESCRIPTORS),
-        ("run", run::descriptors::DESCRIPTORS),
         ("run-v2", run_v2::descriptors::DESCRIPTORS),
         ("run-app", run_app::descriptors::DESCRIPTORS),
-        ("runner-app", runner_app::descriptors::DESCRIPTORS),
         ("session", session::descriptors::DESCRIPTORS),
         ("session-alarms", session_alarms::descriptors::DESCRIPTORS),
         ("session-app", session_app::descriptors::DESCRIPTORS),
         ("session-views", session_views::descriptors::DESCRIPTORS),
-        ("worker", worker::descriptors::DESCRIPTORS),
         ("worker-v2", worker_v2::descriptors::DESCRIPTORS),
-        ("worker-alarms", worker_alarms::descriptors::DESCRIPTORS),
         (
             "worker-alarms-v2",
             worker_alarms_v2::descriptors::DESCRIPTORS,
         ),
         ("worker-app", worker_app::descriptors::DESCRIPTORS),
-        ("worker-list", worker_list::descriptors::DESCRIPTORS),
     ];
     let mut all = Model::default();
     for (krate, descriptors) in sets {
@@ -144,23 +138,17 @@ pub fn linked() -> Result<Model, String> {
 }
 
 /// The crates that `linked` reads.
-pub const LINKED: [&str; 18] = [
-    "daemon-app",
+pub const LINKED: [&str; 12] = [
     "library-changes",
     "pin-proof",
     "pin-proof-alarm",
-    "run",
     "run-app",
     "run-v2",
-    "runner-app",
     "session",
     "session-alarms",
     "session-app",
     "session-views",
-    "worker",
     "worker-v2",
-    "worker-alarms",
     "worker-alarms-v2",
     "worker-app",
-    "worker-list",
 ];

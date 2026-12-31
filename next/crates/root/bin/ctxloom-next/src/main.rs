@@ -2,7 +2,7 @@
 //!
 //! Tonight's commands: `daemon status|stop`, `mcp serve`, `hook ENGINE execute <event>`, and the two that the
 //! program starts itself, `supervise` and `daemon serve`. The data directory is the setting `--data`, else
-//! `CTXLOOM_DATA_DIR`, else `~/.ctxloom-next` (`worker_host::Places::resolve`).
+//! `CTXLOOM_NEXT_DATA_DIR`, else `~/.ctxloom-next` (`worker_host::Places::resolve`).
 
 mod agent;
 mod asked;
@@ -57,7 +57,7 @@ use crate::seams::Seams;
 #[derive(Parser)]
 #[command(name = "ctxloom-next")]
 struct Cli {
-    /// The data directory: this, else CTXLOOM_DATA_DIR, else ~/.ctxloom-next.
+    /// The data directory: this, else CTXLOOM_NEXT_DATA_DIR, else ~/.ctxloom-next.
     #[arg(long, global = true)]
     data: Option<PathBuf>,
     /// The output format: json or text (json when stdout is not a terminal). Under json a list or a show is one JSON value,
@@ -157,15 +157,6 @@ enum Command {
     Config {
         #[command(subcommand)]
         command: worker_cli::ConfigCommand,
-    },
-    /// The runner of one run of a worker: started by the daemon, or by the person's own program for a terminal.
-    #[command(hide = true)]
-    Runner {
-        worker: String,
-        run: String,
-        /// The agent sits at the person's terminal, and this program's end code is its own.
-        #[arg(long)]
-        terminal: bool,
     },
     /// The runner of a one-off request of the new core: its session and its run, and the project's directory. The record of the run's
     /// door, which the daemon wrote, holds the key and the address. Started by the daemon.
@@ -764,10 +755,7 @@ async fn dispatch(cli: Cli, env: &EnvSnapshot, fs: Arc<dyn Fs>) -> Result<ExitCo
             print!("{}", version::say(json));
             Ok(ExitCode::SUCCESS)
         }
-        Command::Mcp { .. }
-        | Command::Hook { .. }
-        | Command::Runner { .. }
-        | Command::SessionRunner { .. } => {
+        Command::Mcp { .. } | Command::Hook { .. } | Command::SessionRunner { .. } => {
             unreachable!("the agent's commands are run before the runtime")
         }
     }
@@ -802,37 +790,6 @@ fn run() -> Result<ExitCode, Failure> {
                 why: format!("the runtime: {e}"),
             })
         })?;
-    if let Command::Runner {
-        worker,
-        run,
-        terminal,
-    } = &cli.command
-    {
-        let places = Places::resolve(cli.data.as_deref(), &env).map_err(boxed)?;
-        let seams = Seams::of(&env)?;
-        let worker = worker_ports::WorkerName::from(worker.as_str());
-        // A test names its stand-in agent by the worker; the real program has nothing to add.
-        let agent_env = runner::agent_env(&seams, &worker);
-        let args = runner::Args {
-            worker,
-            run: worker_ports::RunId::from(run.as_str()),
-            at: if *terminal {
-                worker_ports::WorkerAt::Terminal
-            } else {
-                worker_ports::WorkerAt::Pipes
-            },
-        };
-        let host = runner::Host {
-            env: &env,
-            fs,
-            places: &places,
-            seams: &seams,
-            agent_env,
-        };
-        return runtime
-            .block_on(runner::run(args, host))
-            .map(ExitCode::from);
-    }
     if let Command::SessionRunner {
         session,
         run,

@@ -24,9 +24,7 @@ use futures::future::BoxFuture;
 use local_dial::BearerInterceptor;
 use runner_wire::wire::runner_door_client::RunnerDoorClient;
 use runner_wire::wire::{self, request::Ask};
-use runner_wire::{
-    expect, outcome_of, request, AskError, RunnerAsks, ToStart, ANSWER_WITHIN, MAX_MESSAGE,
-};
+use runner_wire::{expect, outcome_of, request, AskError, RunnerAsks, ANSWER_WITHIN, MAX_MESSAGE};
 use tonic::Code;
 
 use link::Link;
@@ -112,11 +110,6 @@ impl std::fmt::Debug for GrpcAsks {
 }
 
 impl RunnerAsks for GrpcAsks {
-    fn what_to_start(&self, ask: wire::WhatToStart) -> BoxFuture<'_, Result<ToStart, AskError>> {
-        Box::pin(
-            async move { expect::to_start(self.ask(String::new(), Ask::WhatToStart(ask)).await?) },
-        )
-    }
     fn open_child(
         &self,
         call: String,
@@ -173,22 +166,5 @@ impl RunnerAsks for GrpcAsks {
                 .await?;
             Ok(answer.protocol)
         })
-    }
-    fn record_damaged(
-        &self,
-        call: String,
-        ask: wire::RecordDamaged,
-    ) -> BoxFuture<'_, Result<wire::Told, AskError>> {
-        Box::pin(async move { expect::told(self.ask(call, Ask::RecordDamaged(ask)).await?) })
-    }
-    fn run_ended_unrecorded(
-        &self,
-        call: String,
-        ask: wire::RunEndedUnrecorded,
-    ) -> BoxFuture<'_, Result<wire::Told, AskError>> {
-        Box::pin(async move { expect::told(self.ask(call, Ask::RunEndedUnrecorded(ask)).await?) })
-    }
-    fn text(&self, ask: wire::Text) -> BoxFuture<'_, Result<wire::TextHeld, AskError>> {
-        Box::pin(async move { expect::text_held(self.ask(String::new(), Ask::Text(ask)).await?) })
     }
 }

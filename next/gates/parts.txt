@@ -6,19 +6,15 @@
 #   domain  | <part> | <aggregate> | <crate that generates it, or - when none does>
 
 # workers: the named uses of roles
-crate | worker | workers
 crate | worker-v2 | workers
-crate | worker-alarms | workers
 crate | worker-alarms-v2 | workers
 crate | worker-app | workers
 crate | worker-rules | workers
-crate | worker-list | workers
 crate | worker-ports | workers
 crate | worker-runner | workers
 crate | worker-cli | workers
 crate | alerts | daemon
 crate | supervisor | daemon
-crate | daemon-app | daemon
 crate | daemon-node | daemon
 crate | worker-host | daemon
 crate | worker-bus | daemon
@@ -26,13 +22,9 @@ crate | pin-proof | daemon
 crate | pin-proof-alarm | daemon
 crate | pin-node | daemon
 # runs: one life of an agent
-crate | run | runs
-crate | run-records | runs
-crate | runner-app | runs
 crate | runner-wire | runs
 crate | runner-wire-grpc | runs
 crate | runner-door | runs
-crate | words | runs
 crate | words-v2 | runs
 crate | run-v2 | runs
 crate | run-app | runs

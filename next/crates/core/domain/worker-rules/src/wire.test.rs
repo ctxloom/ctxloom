@@ -1,4 +1,4 @@
-use words::wire::Way as Word;
+use words_v2::wire::Urgency as Word;
 
 use super::*;
 

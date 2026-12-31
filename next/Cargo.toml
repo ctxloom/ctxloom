@@ -22,12 +22,7 @@ pin-proof = { path = "crates/core/domain/pin-proof" }
 pin-proof-alarm = { path = "crates/core/domain/pin-proof-alarm" }
 loadout = { path = "crates/core/domain/loadout" }
 worker-rules = { path = "crates/core/domain/worker-rules" }
-worker = { path = "crates/core/domain/worker" }
-worker-alarms = { path = "crates/core/domain/worker-alarms" }
-daemon-app = { path = "crates/core/application/daemon-app" }
-worker-list = { path = "crates/core/read-model/worker-list" }
 door-proto = { path = "crates/core/wire/door-proto" }
-words = { path = "crates/core/wire/words" }
 words-v2 = { path = "crates/core/wire/words-v2" }
 run-v2 = { path = "crates/core/domain/run-v2" }
 session = { path = "crates/core/domain/session" }
@@ -39,10 +34,8 @@ run-app = { path = "crates/core/application/run-app" }
 session-views = { path = "crates/core/read-model/session-views" }
 worker-v2 = { path = "crates/core/domain/worker-v2" }
 alerts = { path = "crates/core/application/alerts" }
-runner-app = { path = "crates/core/application/runner-app" }
 runner-wire = { path = "crates/core/wire/runner-wire" }
 runner-wire-grpc = { path = "crates/adapters/driven/runner-wire-grpc" }
-run = { path = "crates/core/domain/run" }
 library-vcs = { path = "crates/adapters/driven/library-vcs" }
 library-changes = { path = "crates/core/domain/library-changes" }
 worker-ports = { path = "crates/core/ports/worker-ports" }
@@ -56,7 +49,6 @@ worker-runner = { path = "crates/core/application/worker-runner" }
 supervisor = { path = "crates/core/application/supervisor" }
 worker-host = { path = "crates/adapters/driven/worker-host" }
 worker-tree = { path = "crates/adapters/driven/worker-tree" }
-run-records = { path = "crates/adapters/driven/run-records" }
 worker-bus = { path = "crates/adapters/driven/worker-bus" }
 daemon-node = { path = "crates/root/bin/daemon-node" }
 door-grpc = { path = "crates/adapters/serving/door-grpc" }

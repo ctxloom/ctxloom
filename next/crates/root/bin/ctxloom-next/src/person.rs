@@ -8,11 +8,9 @@ use std::sync::Arc;
 
 use file_system::Fs;
 use process_env::EnvSnapshot;
-use worker_cli::{
-    new_call_id, CliError, Context, GrpcDesk, Outcome, Patience, Runner, Stdin, TerminalOrder,
-};
+use worker_cli::{new_call_id, CliError, Context, GrpcDesk, Outcome, Patience, Runner, Stdin};
 use worker_host::Places;
-use worker_ports::{RunId, WorkerAt, WorkerName};
+use worker_ports::WorkerName;
 
 use crate::error::{boxed, Failure, NextError};
 use crate::health::{record_of, serving};
@@ -90,30 +88,6 @@ impl Runner for TerminalRunner {
         });
         match ended {
             Ok(done) => Ok(runner::own_end::end_of(&order.worker, &done)),
-            Err(failure) => Err(CliError::RunnerFailed {
-                worker: order.worker,
-                ext_err_txt: format!("{} [{}]", crate::messages::say(&*failure), failure.code()),
-            }),
-        }
-    }
-
-    fn run(&self, order: TerminalOrder) -> Result<i32, CliError> {
-        let worker = WorkerName::from(order.worker.as_str());
-        let args = runner::Args {
-            run: RunId::from(order.run.as_str()),
-            worker: worker.clone(),
-            at: WorkerAt::Terminal,
-        };
-        let host = runner::Host {
-            env: &self.env,
-            fs: Arc::clone(&self.fs),
-            places: &self.places,
-            seams: &self.seams,
-            agent_env: runner::agent_env(&self.seams, &worker),
-        };
-        let ended = tokio::task::block_in_place(|| self.runtime.block_on(runner::run(args, host)));
-        match ended {
-            Ok(code) => Ok(i32::from(code)),
             Err(failure) => Err(CliError::RunnerFailed {
                 worker: order.worker,
                 ext_err_txt: format!("{} [{}]", crate::messages::say(&*failure), failure.code()),

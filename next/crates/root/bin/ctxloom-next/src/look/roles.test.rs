@@ -6,12 +6,14 @@ use std::sync::Arc;
 use file_system::{Fs, Perms};
 use process_env::EnvSnapshot;
 use serde_json::Value;
+use session::domain::StartWanted;
 use test_dir::TestDir;
+use words_v2::domain::{Kind as OpeningKind, Opening, Setup, StartWhy};
 use worker_host::Places;
-use worker_ports::outside::Config;
 
 use super::super::{Ctx, Looked};
 use super::*;
+use crate::session_making::ConfigMaking;
 
 fn fs() -> Arc<dyn Fs> {
     Arc::new(file_system::Os::new(os::host(), Path::new("/")).unwrap())
@@ -131,27 +133,54 @@ fn trust(rig: &Rig) {
         .unwrap();
 }
 
-/// What a start records of the role, by the function that makes the record of a run.
-fn recorded(rig: &Rig, role: &str) -> Vec<words::domain::LoadoutItem> {
+/// What the start-maker of the new core admits of the role: the items of its judgment, the ones every start gives, holds back or
+/// finds missing.
+fn recorded(rig: &Rig, role: &str) -> Vec<loadout::Item> {
     let fs = fs();
     let env = env(rig);
     let config = FileConfig::new(Arc::clone(&fs), rig.places.root().to_owned())
         .with_libraries(libraries_of(&fs, &env, ""));
-    let admitted = config
-        .admit_working(role, &rig.folder, &rig.folder, false)
-        .expect("a start admits it");
     let folder = rig.folder.display().to_string();
-    daemon_app::core::loadout_of(&admitted, &folder, "", &folder).items
+    let wanted = StartWanted {
+        run: "show-1.1".into(),
+        why: StartWhy::First,
+        opening: Opening {
+            name: "show-1".into(),
+            worker: String::new(),
+            kind: OpeningKind::OneOff,
+            role: role.into(),
+            orchestrator: String::new(),
+            orchestrator_in_container: false,
+            project: folder.clone(),
+            directory: folder,
+            own_directory: true,
+            branch: String::new(),
+        },
+        setup: Setup {
+            program: String::new(),
+            model: String::new(),
+            effort: String::new(),
+        },
+        yes: false,
+        may_miss: false,
+        conversation: String::new(),
+        resumes_cut_turn: false,
+        until: angzarr_embedded::Timestamp::constant(0, 0),
+    };
+    ConfigMaking::new(Arc::new(config))
+        .judged(&wanted)
+        .expect("a start admits it")
+        .items
 }
 
-fn agrees(shown: &Value, record: &[words::domain::LoadoutItem]) {
+fn agrees(shown: &Value, record: &[loadout::Item]) {
     let items = shown["items"].as_array().expect("items");
     assert_eq!(items.len(), record.len(), "{shown}");
     for (item, kept) in items.iter().zip(record) {
-        assert_eq!(item["kind"], kept.kind.as_str());
+        assert_eq!(item["kind"], kept.kind.word());
         assert_eq!(item["name"], kept.name.as_str());
         assert_eq!(item["bundle"], kept.bundle.as_str());
-        assert_eq!(item["state"], kept.state.as_str());
+        assert_eq!(item["state"], kept.state.word());
         let id = item["id"].as_str().unwrap_or_default();
         assert_eq!(id, kept.id, "{item}");
     }

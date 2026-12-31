@@ -1113,10 +1113,12 @@ impl Keeper {
                 detail: given_up.r#where.clone(),
             })));
         }
-        if after
-            .iter()
-            .any(|(e, _, _)| matches!(e, SessionEvent::SessionEnded(_) | SessionEvent::EndAsked(_)))
-        {
+        // A session that a clear ended is not closed: the worker goes on in the next session, where the resume is asked again.
+        if after.iter().any(|(e, _, _)| match e {
+            SessionEvent::SessionEnded(ended) => ended.how != session::domain::EndHow::Cleared,
+            SessionEvent::EndAsked(_) => true,
+            _ => false,
+        }) {
             return Some(refusal(
                 "is-closed",
                 "it was closed before it started: open a new worker",
@@ -2010,6 +2012,46 @@ mod tests {
             until: Default::default(),
         });
         assert!(read_for_a_resume(2, &[wanted]));
+    }
+
+    #[test]
+    fn a_wait_whose_session_a_clear_ended_is_not_voided_as_closed_and_one_that_a_close_ended_is() {
+        use session::domain::{SessionEnded, StartAwaited};
+        use words_v2::domain::StartWhy;
+        let mine = Uuid::from_bytes([1; 16]);
+        let events = |how: session::domain::EndHow| -> Vec<Caused> {
+            vec![
+                (
+                    SessionEvent::StartAwaited(StartAwaited {
+                        why: StartWhy::Resume,
+                        yes: false,
+                        may_miss: false,
+                    }),
+                    1,
+                    Some(mine.clone()),
+                ),
+                (
+                    SessionEvent::SessionEnded(SessionEnded {
+                        how,
+                        session: "w.1".into(),
+                        never_handed: Vec::new(),
+                        run_goes_on: "w.2.1".into(),
+                    }),
+                    2,
+                    None,
+                ),
+            ]
+        };
+        let told =
+            |how| Keeper::awaited_then_voided("w", &events(how), std::slice::from_ref(&mine), None);
+        assert!(
+            told(session::domain::EndHow::Cleared).is_none(),
+            "a clear ends the session and the worker goes on in the next one: the resume is asked again there"
+        );
+        assert!(
+            told(session::domain::EndHow::Closed).is_some(),
+            "a close is for good"
+        );
     }
 
     #[test]

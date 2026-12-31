@@ -24,13 +24,13 @@ use angzarr_embedded::{BoxFuture, Deadline, Registry};
 use angzarr_embedded_host::{App, TokioSpawn, TokioTime};
 use angzarr_store_sqlite::{connect, SqliteStore};
 use common::{fs, Silent};
-use run::default_run::DefaultRun;
-use run::domain::{RunClient, RunRoot};
+use run_v2::default_run::DefaultRun;
+use run_v2::domain::{RunClient, RunRoot};
 use runner_door::{open, projector_service, RunDoorKeys, RunnersDoor};
 use runner_wire_grpc::GrpcProjector;
 use test_dir::TestDir;
 use tokio::sync::{watch, Notify};
-use words::domain::{Text, Way};
+use words_v2::domain::{Item, Urgency};
 use worker_ports::RunDoor as _;
 
 type Shop = App<Arc<SqliteStore>>;
@@ -209,7 +209,7 @@ async fn rig(name: &str) -> Rig {
             .expect("a store"),
     ));
     let mut registry = Registry::new();
-    run::register_run(&mut registry, DefaultRun::default).expect("registered");
+    run_v2::register_run(&mut registry, DefaultRun::default).expect("registered");
     let counts = Counts(Arc::new(watch::channel(0).0));
     registry
         .described_policy(
@@ -289,13 +289,14 @@ impl Rig {
     async fn post(&self, n: u8) {
         RunClient::new(Arc::clone(&self.app))
             .post_message(RunRoot::of(Uuid::from_bytes(worker_rules::run_root(RUN))))
-            .text(Text {
+            .items(vec![Item {
                 id: format!("m{n}"),
                 text: format!("message {n}"),
-                way: Way::Wake,
+                urgency: Urgency::Wake,
+                guidance: false,
                 from: "daemon".into(),
-                retry: false,
-            })
+                accepted: angzarr_embedded::Timestamp::constant(0, 0),
+            }])
             .send(Uuid::from_bytes([n; 16]), LIMIT)
             .await
             .expect("the run takes the command");

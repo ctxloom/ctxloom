@@ -102,6 +102,9 @@ pub trait ContainerRuntime: Send + Sync {
     /// after a killed one.
     fn kill(&self, name: &str) -> Result<(), RuntimeError>;
 
+    /// Whether the box `name` is running now: false for one that has ended or is not there.
+    fn is_running(&self, name: &str) -> Result<bool, RuntimeError>;
+
     /// The ranges (`a.b.c.d/n`) of every network that the runtime has, ctxloom's or not: what a new range must not overlap.
     fn subnets_in_use(&self) -> Result<Vec<String>, RuntimeError>;
 

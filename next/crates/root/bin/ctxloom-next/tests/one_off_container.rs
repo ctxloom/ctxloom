@@ -175,6 +175,8 @@ fn a_request_that_commits_in_the_box_keeps_its_tree_and_its_branch_and_names_the
     world.wait_event(AGENT, "wrote", 1).expect("wrote");
     agent.order(&json!({"op":"end"})).expect("ended");
     let ran = world.started[0].wait();
+    // What a start printed, for whoever compares it with the page.
+    println!("STDERR OF THE START:\n{}", ran.stderr);
     assert_eq!(ran.code, Some(0), "{}", ran.said());
     assert_eq!(ran.stdout, "done\n");
     assert!(
@@ -198,6 +200,169 @@ fn a_request_that_commits_in_the_box_keeps_its_tree_and_its_branch_and_names_the
         "{}",
         ran.said()
     );
+}
+
+/// What the next request says and does when an earlier one was killed: it clears what that left, and the request itself ends clean.
+fn next_request_clears(world: &mut World) -> String {
+    world.plan(AGENT)["held"] = json!(false);
+    world.flush_plan(AGENT).expect("planned");
+    world
+        .cmd(r#"ctxloom run --one-shot "after the kill""#)
+        .expect("ran");
+    let ran = world.last().expect("ran");
+    assert_eq!(ran.code, Some(0), "{}", ran.said());
+    assert_eq!(
+        labelled(&world.d.home),
+        Vec::<String>::new(),
+        "{}",
+        ran.said()
+    );
+    ran.stderr.clone()
+}
+
+/// A request that is held at its agent's first turn, and its command's process.
+fn held_request(world: &mut World) -> u32 {
+    world.plan(AGENT)["held"] = json!(true);
+    world.flush_plan(AGENT).expect("planned");
+    world
+        .start_cmd(r#"ctxloom run --one-shot "held""#)
+        .expect("started");
+    world.wait_event(AGENT, "turn-begun", 1).expect("in a turn");
+    world.started[0].pid()
+}
+
+fn wait_labelled_gone(home: &Path) -> Vec<String> {
+    let began = std::time::Instant::now();
+    loop {
+        let left = labelled(home);
+        if left.is_empty() || began.elapsed() > std::time::Duration::from_secs(60) {
+            return left;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+}
+
+#[test]
+#[ignore = "needs podman and the images of a container build: NEXT_REAL_CONTAINERS_HOME"]
+fn ctrl_c_and_a_closed_command_end_the_box_by_its_name_and_nothing_stays() {
+    let Some(images) = images() else { return };
+    let _alone = alone(&images);
+    for (name, signal) in [
+        ("Ctrl-C", libc::SIGINT),
+        ("a closed terminal", libc::SIGHUP),
+    ] {
+        let mut world = world(&images);
+        let pid = held_request(&mut world);
+        assert!(
+            !labelled(&world.d.home).is_empty(),
+            "{name}: the box is there while the request works"
+        );
+        World::signal(&[pid], signal);
+        let ran = world.started[0].wait();
+        let left = wait_labelled_gone(&world.d.home);
+        assert!(left.is_empty(), "{name}: {left:?}\n{}", ran.said());
+        let project = world.d.project.clone();
+        // Nothing changed in its tree: it went with its branch.
+        assert_eq!(
+            git(&project, &["branch", "--list", "ctxloom/*"]),
+            "",
+            "{name}"
+        );
+        assert_eq!(
+            git(&project, &["worktree", "list"]).lines().count(),
+            1,
+            "{name}"
+        );
+    }
+}
+
+/// The command is killed (SIGKILL, nothing cleaned up) at `moment` of its start, and the next start clears what it left.
+fn killed_at(moment: &str, leaves_boxes: bool) {
+    let Some(images) = images() else { return };
+    let _alone = alone(&images);
+    let mut world = world(&images);
+    world.d.moments.kill(moment).expect("armed");
+    world
+        .cmd(r#"ctxloom run --one-shot "to be killed""#)
+        .expect("ran");
+    let killed = world.last().expect("ran");
+    assert_eq!(
+        killed.signal,
+        Some(libc::SIGKILL),
+        "{moment}: {}",
+        killed.said()
+    );
+    if leaves_boxes {
+        assert!(
+            !labelled(&world.d.home).is_empty(),
+            "{moment}: a way was left to clear"
+        );
+    }
+    let said = next_request_clears(&mut world);
+    let project = world.d.project.clone();
+    assert_eq!(
+        git(&project, &["branch", "--list", "ctxloom/*"]),
+        "",
+        "{moment}: {said}"
+    );
+    assert_eq!(
+        git(&project, &["worktree", "list"]).lines().count(),
+        1,
+        "{moment}"
+    );
+}
+
+#[test]
+#[ignore = "needs podman and the images of a container build: NEXT_REAL_CONTAINERS_HOME"]
+fn a_command_killed_once_it_has_its_claim_leaves_nothing_that_the_next_start_cannot_clear() {
+    killed_at("box-claimed", false);
+}
+
+#[test]
+#[ignore = "needs podman and the images of a container build: NEXT_REAL_CONTAINERS_HOME"]
+fn a_command_killed_once_its_tree_is_made_has_it_and_its_home_cleared_by_the_next_start() {
+    killed_at("box-tree-made", false);
+}
+
+#[test]
+#[ignore = "needs podman and the images of a container build: NEXT_REAL_CONTAINERS_HOME"]
+fn a_command_killed_once_its_way_is_made_has_the_proxy_and_the_networks_cleared_by_the_next_start()
+{
+    killed_at("box-way-made", true);
+}
+
+#[test]
+#[ignore = "needs podman and the images of a container build: NEXT_REAL_CONTAINERS_HOME"]
+fn a_command_killed_outright_while_its_agent_works_leaves_its_box_which_the_next_start_ends_and_what_was_committed_stays(
+) {
+    let Some(images) = images() else { return };
+    let _alone = alone(&images);
+    let mut world = world(&images);
+    let pid = held_request(&mut world);
+    let agent = world.agent(AGENT);
+    agent
+        .order(&json!({"op":"file","name":"b.txt","text":"b\n"}))
+        .expect("written");
+    agent
+        .order(&json!({"op":"commit","text":"add b"}))
+        .expect("committed");
+    world.wait_event(AGENT, "committed", 1).expect("committed");
+    World::signal(&[pid], libc::SIGKILL);
+    let killed = world.started[0].wait();
+    assert_eq!(killed.signal, Some(libc::SIGKILL), "{}", killed.said());
+    assert!(
+        !labelled(&world.d.home).is_empty(),
+        "a killed command leaves its box and its way"
+    );
+    let said = next_request_clears(&mut world);
+    assert!(
+        said.contains("kept: branch ctxloom/") && said.contains("1 commit"),
+        "{said}"
+    );
+    let project = world.d.project.clone();
+    let branch = git(&project, &["branch", "--list", "ctxloom/*"]);
+    let name = branch.trim_start_matches(['*', '+', ' ']).to_owned();
+    assert_eq!(git(&project, &["show", &format!("{name}:b.txt")]), "b");
 }
 
 /// The one request that goes to the real Claude Code (the cheapest model), with the token of the person's plan by name, a home of the

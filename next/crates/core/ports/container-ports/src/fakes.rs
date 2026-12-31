@@ -55,6 +55,8 @@ pub struct FakeState {
     pub agent_says: (String, String, Option<i32>),
     /// What the agents' boxes were given on their input, by the box's name.
     pub agent_input: BTreeMap<String, Arc<Mutex<Vec<u8>>>>,
+    /// The names of the services that have ended on their own (the test says which), as a proxy that dies does.
+    pub stopped: BTreeSet<String>,
     /// The names of the boxes that were ended at once.
     pub killed: Vec<String>,
     /// What a box says when another box runs: (the end of the running box's name, the box that says it, the line it adds to its log).
@@ -247,6 +249,7 @@ impl ContainerRuntime for FakeRuntime {
         state.calls.push("start_service".into());
         // A name that is made again is a box again, whatever one of that name was before.
         state.gone.remove(&service.name);
+        state.stopped.remove(&service.name);
         state.services.push(service.clone());
         Ok(())
     }
@@ -274,6 +277,13 @@ impl ContainerRuntime for FakeRuntime {
             });
         }
         Ok(state.logs.get(name).cloned().unwrap_or_default())
+    }
+
+    fn is_running(&self, name: &str) -> Result<bool, RuntimeError> {
+        let state = self.state();
+        Ok(state.services.iter().any(|s| s.name == name)
+            && !state.stopped.contains(name)
+            && !state.gone.contains(name))
     }
 
     fn kill(&self, name: &str) -> Result<(), RuntimeError> {

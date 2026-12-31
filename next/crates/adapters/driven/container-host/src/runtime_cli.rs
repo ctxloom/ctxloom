@@ -470,6 +470,14 @@ impl ContainerRuntime for CliRuntime {
         Ok(format!("{}{}", ran.stdout, ran.stderr))
     }
 
+    fn is_running(&self, name: &str) -> Result<bool, RuntimeError> {
+        // A box that is not there is not running: the runtime's refusal to look at it is the answer, and no failure.
+        let ran = self
+            .program
+            .run(&args::running(name), ASK_WITHIN, "look at a box")?;
+        Ok(ran.code == Some(0) && ran.stdout.trim() == "true")
+    }
+
     fn kill(&self, name: &str) -> Result<(), RuntimeError> {
         self.program
             .ok(&args::kill(name), ASK_WITHIN, "end a box")

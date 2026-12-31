@@ -16,8 +16,15 @@ use git_cli::{Invocation, Runner};
 use tree_ports::{IgnoredRule, WorkerSite, WorkerTrees};
 
 use super::launcher::{BoxStart, Started};
+use super::left::{self, Clearing};
 use super::needs::{judge, missing_in, Needed};
+use super::proxy_watch;
 use super::tree::{free_site, Ended, OneOffTree};
+
+/// The moments of a start that a test kills the command at (SIGKILL: nothing is cleaned up), each after the step it names.
+pub(crate) const CLAIMED: worker_ports::Moment = worker_ports::Moment::new("box-claimed");
+const TREE_MADE: worker_ports::Moment = worker_ports::Moment::new("box-tree-made");
+const WAY_MADE: worker_ports::Moment = worker_ports::Moment::new("box-way-made");
 
 /// The names that the command's environment never lends a box: ctxloom's own (the door above all), and the path of the machine's
 /// programs, which the box finds in its image.
@@ -42,6 +49,16 @@ pub(crate) struct OneOffBox {
     /// The companions that are registered, with the program of each as this machine finds it: mounted read-only, each in the place that
     /// the box's path finds it.
     pub companions: Vec<(String, PathBuf)>,
+    /// The moments of the start, which a test kills the command at; the real program has none.
+    pub moments: Arc<dyn worker_ports::Moments>,
+    /// The run's record, which the proxy's log lies beside; none for a test that has none.
+    pub record: Option<PathBuf>,
+    /// How often the proxy is looked at; the default where none.
+    pub watch_pace: Option<std::time::Duration>,
+    /// The role, as the first line of the start names it.
+    pub role: String,
+    /// The person's own home: a path under it is written with `~` in what the person is told.
+    pub user_home: Option<PathBuf>,
     /// The programs that the companions' hooks and servers call, which run inside.
     pub needs: Vec<Needed>,
     /// What a test mounts besides: the directories of its stand-in agent (read-only) and of its home (writable), and the stand-in's path.
@@ -81,6 +98,8 @@ impl OneOffBox {
         companions: Vec<(String, PathBuf)>,
     ) -> Result<OneOffBox, String> {
         let claim = containers.owners.claim().map_err(|e| e.to_string())?;
+        // The record of what this request makes, so that the next start can clear it if this one is killed.
+        left::write(&fs, &site.trees_dir, &claim.id, &home, None)?;
         Ok(OneOffBox {
             containers,
             runtime,
@@ -94,10 +113,54 @@ impl OneOffBox {
             home,
             companions,
             needs: Vec::new(),
+            moments: Arc::new(worker_ports::NoMoments),
+            record: None,
+            watch_pace: None,
+            role: String::new(),
+            user_home: None,
             stand_in: None,
             state: Mutex::new(State::default()),
             way: Arc::new(Mutex::new(None)),
         })
+    }
+
+    /// What comes before anything is made: the first line, what an earlier request left and whose owner is gone, and the programs that
+    /// the companions' hooks and servers call. Never what a living request made. A guard's missing program refuses the start.
+    fn before_making(&self) -> Result<(), String> {
+        eprintln!("{}", self.header());
+        // What an earlier request left, and whose owner is gone, goes first; never what a living request made.
+        let clearing = Clearing {
+            containers: &self.containers,
+            runtime: &*self.runtime,
+            fs: &self.fs,
+            trees: &*self.trees,
+            git: &self.git,
+            rule: &self.rule,
+            trees_dir: &self.site.trees_dir,
+        };
+        for line in clearing.clear() {
+            eprintln!("{}", self.told(&line));
+        }
+        // The programs that hooks and servers call run inside: what is not there is said, and a guard's refuses the start before anything
+        // is made.
+        if !self.needs.is_empty() {
+            let missing = missing_in(
+                &*self.runtime,
+                &self.image,
+                &self.claim.id,
+                &self.needs,
+                &self.companions,
+            );
+            let (said, refusal) =
+                judge(&self.needs, &self.companions, &missing.unwrap_or_default());
+            if let Some(refusal) = refusal {
+                return Err(refusal);
+            }
+            for line in said {
+                eprintln!("{line}");
+            }
+        }
+        Ok(())
     }
 
     fn state(&self) -> std::sync::MutexGuard<'_, State> {
@@ -106,7 +169,32 @@ impl OneOffBox {
 
     /// Takes the way out away, once.
     fn close_way(&self) {
-        close_way(&self.way, &self.containers, &*self.runtime);
+        close_way(&self.way, &self.containers, &*self.runtime, self.log());
+    }
+
+    /// Where the proxy's log is kept: beside the run's record.
+    fn log(&self) -> Option<(Arc<dyn Fs>, PathBuf)> {
+        self.record
+            .as_deref()
+            .map(|record| (Arc::clone(&self.fs), proxy_watch::log_path(record)))
+    }
+
+    /// The first line of a start: the role, the runtime, the login and how far the way out reaches. A list of sites is not in this layer:
+    /// the way out is the whole internet.
+    pub(crate) fn header(&self) -> String {
+        format!(
+            "{}: {}, plan token, whole internet",
+            self.role,
+            self.runtime.runtime().name()
+        )
+    }
+
+    /// `line` with the person's home written `~`, where it names a path under it.
+    pub(crate) fn told(&self, line: &str) -> String {
+        match &self.user_home {
+            Some(home) => line.replace(&format!("{}/", home.display()), "~/"),
+            None => line.to_owned(),
+        }
     }
 
     /// `git config KEY` of the project, or nothing.
@@ -184,27 +272,20 @@ impl BoxStart for OneOffBox {
     }
 
     fn start(&self, command: &TurnCommand) -> Result<Started, String> {
-        // The programs that hooks and servers call run inside: what is not there is said, and a guard's refuses the start before anything
-        // is made.
-        if !self.needs.is_empty() {
-            let missing = missing_in(
-                &*self.runtime,
-                &self.image,
-                &self.claim.id,
-                &self.needs,
-                &self.companions,
-            );
-            let (said, refusal) =
-                judge(&self.needs, &self.companions, &missing.unwrap_or_default());
-            if let Some(refusal) = refusal {
-                return Err(refusal);
-            }
-            for line in said {
-                eprintln!("{line}");
-            }
-        }
+        self.before_making()?;
         let site = free_site(&self.fs, &self.git, &self.site)?;
         let tree = OneOffTree::make(&*self.trees, &self.fs, &self.git, &site)?;
+        if let Err(e) = left::write(
+            &self.fs,
+            &self.site.trees_dir,
+            &self.claim.id,
+            &self.home,
+            Some(&tree),
+        ) {
+            self.state().tree = Some(tree);
+            return Err(e);
+        }
+        self.moments.reached(TREE_MADE);
         for line in tree.lines() {
             eprintln!("{line}");
         }
@@ -232,6 +313,7 @@ impl BoxStart for OneOffBox {
                 return Err(format!("the way out of the box could not be made: {e}"));
             }
         };
+        self.moments.reached(WAY_MADE);
         let mut mounts = tree.mounts();
         mounts.extend(self.more_mounts());
         let agent = AgentBox {
@@ -250,15 +332,26 @@ impl BoxStart for OneOffBox {
             self.state().tree = Some(tree);
             *self.way.lock().unwrap_or_else(PoisonError::into_inner) = Some(way);
         }
-        let (way, containers, runtime) = (
+        // The proxy is kept up for as long as the way is there.
+        proxy_watch::spawn(
+            Arc::clone(&self.containers),
+            Arc::clone(&self.runtime),
+            Arc::clone(&self.fs),
+            Arc::clone(&self.way),
+            spec,
+            self.log().map(|(_, at)| at),
+            self.watch_pace,
+        );
+        let (way, containers, runtime, log) = (
             Arc::clone(&self.way),
             Arc::clone(&self.containers),
             Arc::clone(&self.runtime),
+            self.log(),
         );
         Ok(Started {
             agent,
             runtime: Arc::clone(&self.runtime),
-            after: Box::new(move || close_way(&way, &containers, &*runtime)),
+            after: Box::new(move || close_way(&way, &containers, &*runtime, log)),
         })
     }
 
@@ -270,24 +363,33 @@ impl BoxStart for OneOffBox {
         if let Some(tree) = tree {
             match tree.end(&*self.trees, &self.fs, &self.git, &self.rule) {
                 Ended::Gone => {}
-                Ended::Kept { line, .. } => lines.push(line),
+                Ended::Kept { line, .. } => lines.push(self.told(&line)),
             }
         }
         // The agent's home goes with the request, its conversation with it.
         let _ = self.fs.remove_dir_all(&self.home);
+        let _ = self
+            .fs
+            .remove_file(&left::record_path(&self.site.trees_dir, &self.claim.id));
         lines
     }
 }
 
-/// Takes the way out away, if it is still there: the proxy is stopped and what it told of its connections is kept first.
+/// Takes the way out away, if it is still there: the proxy is stopped, and what it said, as it wrote it, is kept in the file beside the
+/// run's record, which goes with the record.
 fn close_way(
     cell: &Mutex<Option<container_app::Way>>,
     containers: &Containers,
     runtime: &dyn ContainerRuntime,
+    log: Option<(Arc<dyn Fs>, PathBuf)>,
 ) {
     let mut held = cell.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some(way) = held.take() {
-        if let Err(e) = containers.close_way(runtime, &way) {
+        let (said, ended) = containers.end_way(runtime, &way);
+        if let Some((fs, at)) = &log {
+            proxy_watch::append(fs, at, &said);
+        }
+        if let Err(e) = ended {
             eprintln!("the way out of the box could not be taken away: {e}");
         }
     }

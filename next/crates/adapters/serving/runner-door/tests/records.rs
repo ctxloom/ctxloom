@@ -308,3 +308,38 @@ fn keys_old(_: &TestDir) -> Vec<u8> {
     .encode()
     .expect("encoded")
 }
+
+/// The log that a run's proxy keeps lies beside the run's record (its name, with `.proxy.log` where the record has `.door`) and goes with it.
+#[test]
+fn the_log_of_a_runs_proxy_lies_beside_its_record_and_goes_with_it() {
+    let dir = TestDir::new("keys-proxy-log");
+    let keys = keys_in(&dir);
+    keys.opened("https://127.0.0.1:4433", cert()).expect("open");
+    keys.ensure_key("a-b", "a-b.1").expect("made");
+    keys.ensure_key("a-b", "a-b.2").expect("made");
+    let record = keys.record_path("a-b.1");
+    let log = record.with_extension("proxy.log");
+    assert_eq!(log, dir.path().join("runners").join("a-b.1.proxy.log"));
+    let other = keys.record_path("a-b.2").with_extension("proxy.log");
+    for at in [&log, &other] {
+        fs().write_atomic(
+            at,
+            b"{}\n",
+            file_system::Perms::Exact(os::Mode::PRIVATE_FILE),
+        )
+        .expect("written");
+    }
+    keys.revoke("a-b.1");
+    assert!(!fs().exists(&log).unwrap(), "gone with its record");
+    assert!(fs().exists(&other).unwrap(), "the other run's is its own");
+    // The log of a run that holds no key is swept with the records.
+    keys.revoke("a-b.2");
+    fs().write_atomic(
+        &other,
+        b"x",
+        file_system::Perms::Exact(os::Mode::PRIVATE_FILE),
+    )
+    .expect("written");
+    keys.sweep_records();
+    assert!(!fs().exists(&other).unwrap());
+}

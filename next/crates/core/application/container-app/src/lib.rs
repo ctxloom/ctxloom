@@ -33,6 +33,7 @@ pub use build::{BaseSource, BuildReport, BuildRequest, BuiltImage, ImageProgram,
 pub use check::{CheckReport, RuntimeCheck, Tried, WayTried};
 pub use container_rules::wall::{Attempt, Verdict};
 pub use error::{boxed, diagnostic_samples, AppError, Failure, EN_US};
+pub use leftovers::Cleared;
 pub use ready::{Needs, Readiness};
 #[cfg(any(test, feature = "test-support"))]
 pub use way_out::WeakenedWay;
@@ -51,6 +52,19 @@ pub struct Containers {
 }
 
 impl Containers {
+    /// Removes what an earlier request left that carries ctxloom's label and whose owner is gone, and nothing else: never what another
+    /// living request made, nor what another data directory's owners did. A proxy's log is not kept (the record of a request that was
+    /// killed goes with it).
+    ///
+    /// # Errors
+    /// What the runtime says when it cannot list or remove.
+    pub fn clear_leftovers(
+        &self,
+        runtime: &dyn ContainerRuntime,
+    ) -> Result<Cleared, container_ports::RuntimeError> {
+        leftovers::clear(runtime, &*self.owners, &mut |_| Ok(()))
+    }
+
     /// The runtime that `asked` names, else the one that makes containers by the rules; a refusal says why.
     pub(crate) fn pick(
         &self,

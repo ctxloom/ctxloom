@@ -185,3 +185,20 @@ fn the_home_is_writable_and_the_companions_programs_are_read_only_where_the_box_
     assert!(!program.write);
     assert_eq!(program.outside, PathBuf::from("/opt/bin/taskloom"));
 }
+
+#[test]
+fn the_start_names_the_role_the_runtime_the_login_and_the_way_out_and_a_path_under_the_home_is_told_with_a_tilde(
+) {
+    let mut rig = rig();
+    rig.start.role = "developer-container".to_owned();
+    assert_eq!(
+        rig.start.header(),
+        "developer-container: podman, plan token, whole internet"
+    );
+    rig.start.user_home = Some(PathBuf::from("/home/ada"));
+    assert_eq!(
+        rig.start.told("kept: branch ctxloom/swift-otter in /home/ada/.ctxloom-next/trees/swift-otter, 1 commit"),
+        "kept: branch ctxloom/swift-otter in ~/.ctxloom-next/trees/swift-otter, 1 commit"
+    );
+    assert_eq!(rig.start.told("in /elsewhere/x"), "in /elsewhere/x");
+}

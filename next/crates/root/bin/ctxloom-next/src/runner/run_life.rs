@@ -992,6 +992,8 @@ async fn assemble(
             worker: params.worker(),
             home: host.places.worker_home(&params.worker()).ok(),
             stand_in: super::boxed::stand_in_of(host),
+            moments: Arc::clone(&host.seams.moments),
+            record: params.record.clone(),
         }),
         noted: params.noted.clone(),
     };

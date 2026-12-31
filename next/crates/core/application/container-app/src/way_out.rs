@@ -536,27 +536,7 @@ impl crate::Containers {
         way.url = plan.url.clone();
         let read_back: Vec<PlanFile> = placed.read_back;
         way.adapter.verify(&needs, weakened, &read_back)?;
-        runtime.start_service(&ServiceBox {
-            name: way.proxy_box.clone(),
-            image: image.id.clone(),
-            labels: vec![(LABEL_OWNER.to_owned(), way.owner.clone())],
-            networks: vec![
-                ServiceNetwork {
-                    name: way.closed.name().to_owned(),
-                    ip: Some(way.proxy),
-                },
-                ServiceNetwork {
-                    name: way.outward.name().to_owned(),
-                    ip: None,
-                },
-            ],
-            read_only: vec![(placed.dir, plan.inside.clone())],
-            command: plan.command.clone(),
-            memory_mb: plan.limits.memory_mb,
-            cpus: plan.limits.cpus,
-            pids: plan.limits.pids,
-            host_name: spec.host_name,
-        })?;
+        runtime.start_service(&service_of(way, &image.id, spec, &plan, placed.dir))?;
         if !runtime.wait_logged(&way.proxy_box, &plan.ready, READY_WITHIN)? {
             let said = runtime.logs(&way.proxy_box).unwrap_or_default();
             let last = said.lines().last().unwrap_or("nothing").to_owned();
@@ -662,6 +642,79 @@ printf 'CONNECT 169.254.169.254:80 HTTP/1.1\\r\\nHost: 169.254.169.254:80\\r\\n\
         first.map_or(Ok(()), Err)
     }
 
+    /// Ends the way of a request: the proxy is ended, what it said is read as it wrote it (and is returned, whatever else comes of it), and
+    /// the way is taken away. Nothing of the proxy's log is translated or recorded here: its owner keeps it.
+    pub fn end_way(
+        &self,
+        runtime: &dyn ContainerRuntime,
+        way: &Way,
+    ) -> (String, Result<(), WayFailure>) {
+        // A proxy that has ended already cannot be ended: its log is read all the same.
+        let _ = runtime.kill(&way.proxy_box);
+        let log = runtime.logs(&way.proxy_box).unwrap_or_default();
+        (log, self.discard_way(runtime, way))
+    }
+
+    /// Whether the proxy's box is running now.
+    pub fn proxy_alive(&self, runtime: &dyn ContainerRuntime, way: &Way) -> bool {
+        runtime.is_running(&way.proxy_box).unwrap_or(false)
+    }
+
+    /// Makes the proxy's box again, where it was: its name, its address on the closed network, its files. The one that ended goes first.
+    /// What the old one said is the caller's to read before this.
+    ///
+    /// # Errors
+    /// When the box cannot be made, or does not say that it is ready.
+    pub fn restart_proxy(
+        &self,
+        runtime: &dyn ContainerRuntime,
+        way: &Way,
+        spec: &WaySpec,
+    ) -> Result<(), WayFailure> {
+        let settings = &self.way.settings;
+        let image = proxy_image(runtime, &*self.way.images, &*way.adapter)?;
+        let machine = self.addresses.ipv4()?;
+        let needs = ProxyNeeds {
+            listen: way.proxy,
+            port: way.port,
+            deny_ranges: deny_ranges(&machine, &settings.own_public),
+            sites: spec.sites.clone(),
+            own: settings.own.clone(),
+        };
+        let plan = way
+            .adapter
+            .plan(&needs, container_ports::Control::default())?;
+        runtime.remove(&Labelled {
+            kind: Kind::Container,
+            id: way.proxy_box.clone(),
+            name: way.proxy_box.clone(),
+            owner: way.owner.clone(),
+        })?;
+        runtime.start_service(&service_of(way, &image.id, spec, &plan, way.files.clone()))?;
+        if !runtime.wait_logged(&way.proxy_box, &plan.ready, READY_WITHIN)? {
+            let said = runtime.logs(&way.proxy_box).unwrap_or_default();
+            let last = said.lines().last().unwrap_or("nothing").to_owned();
+            return Err(AppError::WayDidNotStart {
+                proxy: way.adapter.name().to_owned(),
+                last,
+            }
+            .into());
+        }
+        Ok(())
+    }
+
+    /// The log of the proxy's box, as it wrote it.
+    ///
+    /// # Errors
+    /// When the runtime cannot say.
+    pub fn proxy_log(
+        &self,
+        runtime: &dyn ContainerRuntime,
+        way: &Way,
+    ) -> Result<String, WayFailure> {
+        Ok(runtime.logs(&way.proxy_box)?)
+    }
+
     /// Keeps what the proxy has told so far of its connections in the record of `run`: a connection seen open and later closed is kept
     /// once. How many connections the proxy has told of.
     pub fn keep_record(
@@ -701,6 +754,37 @@ printf 'CONNECT 169.254.169.254:80 HTTP/1.1\\r\\nHost: 169.254.169.254:80\\r\\n\
     /// The machine's addresses, for the check's attempts through the way out.
     pub(crate) fn machine(&self) -> Result<Vec<Ipv4Addr>, RuntimeError> {
         MachineAddresses::ipv4(&*self.addresses)
+    }
+}
+
+/// The proxy's box as it is made: on the closed network at its address and on the one that leads out, with its files read-only.
+fn service_of(
+    way: &Way,
+    image: &str,
+    spec: &WaySpec,
+    plan: &container_ports::ProxyPlan,
+    files: PathBuf,
+) -> ServiceBox {
+    ServiceBox {
+        name: way.proxy_box.clone(),
+        image: image.to_owned(),
+        labels: vec![(LABEL_OWNER.to_owned(), way.owner.clone())],
+        networks: vec![
+            ServiceNetwork {
+                name: way.closed.name().to_owned(),
+                ip: Some(way.proxy),
+            },
+            ServiceNetwork {
+                name: way.outward.name().to_owned(),
+                ip: None,
+            },
+        ],
+        read_only: vec![(files, plan.inside.clone())],
+        command: plan.command.clone(),
+        memory_mb: plan.limits.memory_mb,
+        cpus: plan.limits.cpus,
+        pids: plan.limits.pids,
+        host_name: spec.host_name,
     }
 }
 

@@ -84,6 +84,11 @@ impl RunDoorKeys {
         self.path(run)
     }
 
+    /// The log of the run's proxy, beside its record, which the runner writes and which goes with the record.
+    fn proxy_log(&self, run: &str) -> PathBuf {
+        self.dir.join(format!("{run}.proxy.log"))
+    }
+
     fn marker(&self, run: &str) -> PathBuf {
         self.dir.join(format!("{run}.ended"))
     }
@@ -311,7 +316,10 @@ impl RunDoorKeys {
         };
         for entry in entries {
             let name = entry.name.to_string_lossy().into_owned();
-            if let Some(run) = name.strip_suffix(".door") {
+            if let Some(run) = name
+                .strip_suffix(".door")
+                .or_else(|| name.strip_suffix(".proxy.log"))
+            {
                 if !self.keys.has(run) {
                     let _ = self.fs.remove_file(&self.dir.join(&entry.name));
                 }
@@ -435,6 +443,7 @@ impl RunDoor for RunDoorKeys {
         self.state().runs.remove(run);
         let _ = self.fs.remove_file(&self.path(run));
         let _ = self.fs.remove_file(&self.marker(run));
+        let _ = self.fs.remove_file(&self.proxy_log(run));
     }
 }
 

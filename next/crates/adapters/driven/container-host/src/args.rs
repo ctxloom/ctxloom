@@ -278,6 +278,11 @@ pub fn logs(name: &str) -> Vec<String> {
     words(&["logs", name])
 }
 
+/// Whether a box is running: `true` or `false`, and a failure where there is no such box.
+pub fn running(name: &str) -> Vec<String> {
+    words(&["inspect", "--format", "{{.State.Running}}", name])
+}
+
 /// Ends a box at once.
 pub fn kill(name: &str) -> Vec<String> {
     words(&["kill", name])

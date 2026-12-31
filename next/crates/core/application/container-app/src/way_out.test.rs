@@ -885,3 +885,34 @@ fn build_check_and_the_build_of_the_proxy_each_keep_the_record_of_a_proxy_that_t
         its_record_was_kept_and_it_is_gone(&rig, &runtime, "build --proxy");
     }
 }
+
+#[test]
+fn a_proxy_that_ended_is_made_again_where_it_was_and_one_that_cannot_be_made_is_a_failure() {
+    let rig = rig();
+    let runtime = podman(&rig);
+    the_proxy_image(&rig, &runtime, PROGRAM_SHA);
+    let way = open(&rig, &runtime).unwrap();
+    assert!(rig.containers.proxy_alive(&*runtime, &way));
+    // It ends on its own.
+    runtime.state().stopped.insert(way.proxy_box.clone());
+    assert!(!rig.containers.proxy_alive(&*runtime, &way));
+    let before = runtime.state().services[0].clone();
+    rig.containers
+        .restart_proxy(&*runtime, &way, &spec())
+        .unwrap();
+    assert!(rig.containers.proxy_alive(&*runtime, &way));
+    {
+        let state = runtime.state();
+        // The same box, at the same address on the same networks, with the same files: the agent's settings name that address.
+        assert_eq!(state.services.len(), 2);
+        assert_eq!(state.services[1], before);
+        assert!(state.removed.iter().any(|t| t.name == way.proxy_box));
+    }
+    // A box that does not say that it is ready is a failure, which the caller counts.
+    runtime.state().stopped.insert(way.proxy_box.clone());
+    runtime.state().ready = false;
+    assert!(rig
+        .containers
+        .restart_proxy(&*runtime, &way, &spec())
+        .is_err());
+}

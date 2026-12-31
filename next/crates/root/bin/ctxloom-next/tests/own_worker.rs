@@ -302,18 +302,6 @@ fn a_clear_that_she_types_keeps_the_system_prompt_and_nothing_is_given_again() {
     );
 }
 
-/// Keeps the stores of the daemon and the runs for a look at what a test that failed left (the directory is removed with the test).
-fn keep(world: &World, name: &str) {
-    let to = format!("/tmp/claude-1000/f1a/keep-{name}");
-    let _ = std::process::Command::new("sh")
-        .arg("-c")
-        .arg(format!(
-            "rm -rf {to}; mkdir -p {to}; cp -r {0}/daemon {0}/workers {to}/",
-            world.d.data.display()
-        ))
-        .output();
-}
-
 /// What `worker show` says of the worker, once it says `wanted`: the list follows the runs over the connection, so it is waited for.
 fn shown_with(world: &mut World, wanted: &[&str]) -> String {
     let began = std::time::Instant::now();
@@ -386,10 +374,7 @@ fn a_message_after_a_typed_clear_is_given_once_to_the_agent_that_is_there() {
         .expect("sent");
     world
         .wait_event(PLACE, "turn-begun", 1)
-        .unwrap_or_else(|e| {
-            keep(&world, "message");
-            panic!("{e:?}; her terminal: {}", terminal.screen())
-        });
+        .unwrap_or_else(|e| panic!("{e:?}; her terminal: {}", terminal.screen()));
     // The agent's turn is the new run's: the list says that the worker works.
     let began = std::time::Instant::now();
     while world.worker_row(WORKER).expect("listed").kind != "working" {
@@ -447,28 +432,91 @@ fn a_resume_after_a_typed_clear_goes_on_in_the_conversation_that_the_clear_began
     );
 }
 
-#[test]
-fn a_terminal_closed_right_after_a_typed_clear_ends_the_agent_and_the_resume_goes_on() {
+/// Her command is signalled alone, while the run that goes on is being made (its start is held where the run before is on record as
+/// cleared): the program is not hung up with it, so that only the runner can end it.
+fn signalled_while_the_run_that_goes_on_is_made(signal: i32, code: i32) {
     let mut world = world();
     let (mut terminal, agent) = running(&mut world);
+    world.d.moments.hold("runner-cleared").expect("held");
     terminal.type_line("/clear").expect("typed");
-    world.wait_event(PLACE, "cleared", 1).expect("cleared");
-    // No wait for the list: the hang-up may come before or after the run that goes on has begun.
-    terminal.hang_up();
+    world
+        .d
+        .wait_held("runner-cleared", 1)
+        .expect("the run that goes on is being made");
+    World::signal(&[terminal.child.id()], signal);
+    // The signal is heard before the hold is let go: nothing of it can be waited for but its own count.
+    world.settle();
+    world.d.moments.release("runner-cleared").expect("released");
+    assert!(
+        world.d.wait_gone(
+            terminal.child.id(),
+            next_acceptance::agent_handle::deadline()
+        ),
+        "her command did not end"
+    );
+    // No command returns while the program that it holds is alive: nobody but the command may be what ended it.
+    assert!(
+        !world.d.is_alive(agent),
+        "her command ended and the agent was still running"
+    );
+    let ran = terminal.peek().expect("it ended");
+    assert_eq!(ran.code, Some(code), "{}", ran.said());
+    let second = world
+        .d
+        .terminal(&["worker".into(), "resume".into(), WORKER.into()])
+        .expect("a terminal");
+    world
+        .wait_event(PLACE, "ready", 2)
+        .unwrap_or_else(|e| panic!("{e:?}; the resume showed: {}", second.screen()));
+}
+
+#[test]
+fn a_terminate_to_her_command_while_the_run_after_a_clear_is_made_ends_the_agent_and_the_resume_goes_on(
+) {
+    signalled_while_the_run_that_goes_on_is_made(libc::SIGTERM, 128 + libc::SIGTERM);
+}
+
+#[test]
+fn a_hang_up_of_her_command_alone_while_the_run_after_a_clear_is_made_ends_the_agent_and_the_resume_goes_on(
+) {
+    signalled_while_the_run_that_goes_on_is_made(libc::SIGHUP, 128 + libc::SIGHUP);
+}
+
+// A typed clear is on record in the run before and the run that goes on has not begun: the session before is over and waits for a run
+// that never comes, the list says stopped, and a resume is refused as "in use" for ever.
+#[test]
+#[ignore = "red: a command killed between the clear on record and the beginning of the run that goes on leaves a worker that no resume starts (a rule of the worker and the session, not of the runner)"]
+fn a_command_killed_after_the_clear_is_on_record_leaves_a_worker_that_resumes_and_starts_empty() {
+    let mut world = world();
+    let (mut terminal, agent) = running(&mut world);
+    idle(&mut world);
+    world.d.moments.hold("runner-cleared").expect("held");
+    terminal.type_line("/clear").expect("typed");
+    world
+        .d
+        .wait_held("runner-cleared", 1)
+        .expect("the clear is on record");
+    World::signal(&[terminal.child.id()], libc::SIGKILL);
     assert!(
         world
             .d
             .wait_gone(agent, next_acceptance::agent_handle::deadline()),
-        "the agent of a closed terminal is left running"
+        "the daemon's settler did not end the agent of a command that was killed"
     );
     let second = world
         .d
         .terminal(&["worker".into(), "resume".into(), WORKER.into()])
         .expect("a terminal");
-    world.wait_event(PLACE, "ready", 2).unwrap_or_else(|e| {
-        keep(&world, "hangup");
-        panic!("{e:?}; the resume showed: {}", second.screen())
-    });
+    world
+        .wait_event(PLACE, "ready", 2)
+        .unwrap_or_else(|e| panic!("{e:?}; the resume showed: {}", second.screen()));
+    let starts = world.agent(PLACE).events_of("start");
+    assert_eq!(
+        resumes(&starts[1]),
+        None,
+        "the conversation that she cleared is back: {:?}",
+        args_of(&starts[1])
+    );
 }
 
 /// A worker of hers at a terminal, its agent up and in no turn: the terminal and the agent's pid.

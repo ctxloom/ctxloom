@@ -846,7 +846,13 @@ fn route_run(stream: &str, e: &r::RunEvent, rec: i64) -> Vec<Msg> {
         // The reactor `agent-driver`.
         E::RunBegun(b) if b.took_over == r::TookOver::default() => vec![own(
             &agent,
-            Box::new(|d| d.prepared(&r::RecordPrepared::default())),
+            Box::new(move |d| {
+                d.prepared(&r::RecordPrepared {
+                    servers: vec![],
+                    differs: vec![],
+                    launch: b.launch.clone(),
+                })
+            }),
         )],
         // The policy `ToDaemon`: a run that took over reports it, with all that a session opens with.
         E::RunBegun(b) => {
@@ -994,6 +1000,7 @@ fn turn_started(run: &str, took: &'static [&'static str]) -> Msg {
         d.turn_started(&r::RecordTurnStarted {
             took: took.iter().map(|t| (*t).to_owned()).collect(),
             typed: String::new(),
+            prompt: String::new(),
         })
     })
 }
@@ -1003,7 +1010,9 @@ fn turn_ended(run: &str, how: x::TurnHow) -> Msg {
         d.turn_ended(&r::RecordTurnEnded {
             how,
             text: "said".into(),
-            goes_on: false,
+            // What a child's `result` names: all that was handed over and no turn has answered.
+            names: d.unanswered(),
+            prompt: String::new(),
         })
     })
 }
@@ -1857,6 +1866,7 @@ fn a_typed_clear_ends_one_run_and_begins_the_next_in_either_order_and_the_next_s
                 pid: 7,
                 process_started: "t".into(),
                 conversation: "c2".into(),
+                old_conversation: String::new(),
             },
         })
         .unwrap_or_default()
@@ -1967,6 +1977,7 @@ fn w1_a_message_that_the_old_run_answered_just_before_a_typed_clear_is_not_given
                 pid: 7,
                 process_started: "t".into(),
                 conversation: "c2".into(),
+                old_conversation: String::new(),
             },
         })
         .unwrap_or_default()
@@ -3483,6 +3494,7 @@ fn typed(run: &str, took: &'static [&'static str], text: &'static str) -> Msg {
         d.turn_started(&r::RecordTurnStarted {
             took: took.iter().map(|t| (*t).to_owned()).collect(),
             typed: text.to_owned(),
+            prompt: String::new(),
         })
     })
 }
@@ -3776,6 +3788,7 @@ fn a_clear_that_she_types_goes_on_in_the_same_process_and_the_conversation_and_t
                 pid: 7,
                 process_started: "t".into(),
                 conversation: "c2".into(),
+                old_conversation: String::new(),
             },
         })
         .unwrap_or_default()

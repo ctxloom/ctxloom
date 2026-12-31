@@ -406,6 +406,13 @@ pub(super) async fn take_over(
             pid: process.pid,
             process_started: process.started.clone(),
             conversation: conversation.to_string(),
+            // What the old run was launched to go on with; the program's id that it was started with is in the old run's own record,
+            // which the successor does not read yet.
+            old_conversation: from
+                .driving
+                .launched()
+                .map(|l| l.conversation.clone())
+                .unwrap_or_default(),
         })
         .send_with(
             angzarr_embedded::SendOptions::new(Uuid::from_bytes(*id.as_bytes()))

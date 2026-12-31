@@ -206,6 +206,7 @@ impl Facts {
         &self,
         servers: Vec<words_v2::domain::Server>,
         differs: Vec<String>,
+        launch: words_v2::domain::Launch,
     ) -> Result<(), RecordError> {
         let id = format!("{}/prepared", self.run);
         self.until_taken(|| async {
@@ -213,6 +214,7 @@ impl Facts {
                 .record_prepared(self.root())
                 .servers(servers.clone())
                 .differs(differs.clone())
+                .launch(launch.clone())
                 .send_with(angzarr_embedded::SendOptions::new(id.as_str()).within(WITHIN))
                 .await
                 .map(drop)
@@ -312,7 +314,7 @@ impl Facts {
     async fn ended(&self, how: Ending, code: i32, signal: i32) -> Result<(), RecordError> {
         // The turn that the agent was in is cut by its exit: it is recorded first, as cut, and then the end of the run.
         if std::mem::take(&mut self.state().turn_running) {
-            self.record_turn_end(&TurnEnd::Cut, String::new(), false)
+            self.record_turn_end(&TurnEnd::Cut, String::new(), Vec::new())
                 .await?;
         }
         self.ended_going_on(how, code, signal, "").await
@@ -363,7 +365,8 @@ impl Facts {
                     .record_turn_ended(self.root())
                     .how(TurnHow::Cut)
                     .text(String::new())
-                    .goes_on(false)
+                    .names(Vec::<String>::new())
+                    .prompt(String::new())
                     .send_with(angzarr_embedded::SendOptions::new(fact.as_str()).within(WITHIN))
                     .await
                     .map(drop)
@@ -413,6 +416,7 @@ impl Facts {
                 .record_turn_started(self.root())
                 .took(took.clone())
                 .typed(String::new())
+                .prompt(String::new())
                 .send_with(angzarr_embedded::SendOptions::new(fact.as_str()).within(WITHIN))
                 .await
                 .map(drop)
@@ -426,7 +430,7 @@ impl Facts {
         &self,
         how: &TurnEnd,
         text: String,
-        goes_on: bool,
+        names: Vec<String>,
     ) -> Result<(), RecordError> {
         let (how_run, text) = match how {
             TurnEnd::Answered => (TurnHow::Completed, text),
@@ -443,7 +447,8 @@ impl Facts {
                 .record_turn_ended(self.root())
                 .how(how_run)
                 .text(text.clone())
-                .goes_on(goes_on)
+                .names(names.clone())
+                .prompt(String::new())
                 .send_with(angzarr_embedded::SendOptions::new(fact.as_str()).within(WITHIN))
                 .await
                 .map(drop)
@@ -452,10 +457,21 @@ impl Facts {
         .await
     }
 
-    async fn turn_ended(&self, how: &TurnEnd, text: String) -> Result<(), RecordError> {
+    fn turn_goes_on(&self) -> Result<(), RecordError> {
+        self.state().goes_on = true;
+        Ok(())
+    }
+
+    async fn turn_ended(
+        &self,
+        how: &TurnEnd,
+        text: String,
+        messages: &[worker_ports::MessageId],
+    ) -> Result<(), RecordError> {
+        let names = messages.iter().map(ToString::to_string).collect();
         let goes_on = std::mem::take(&mut self.state().goes_on);
         self.state().turn_running = goes_on;
-        let told = self.record_turn_end(how, text, goes_on).await;
+        let told = self.record_turn_end(how, text, names).await;
         // A one-off request has the one turn: its end is the request's. A limit ends it by itself, with its own time.
         if self.one_off && !goes_on && !matches!(how, TurnEnd::Limit) {
             return self
@@ -507,11 +523,12 @@ impl RunRecord for Facts {
                 }
                 // What the agent writes while it writes is passed on to whoever watches, and recorded nowhere.
                 Seen::Wrote { .. } => Ok(()),
-                Seen::TurnGoesOn => {
-                    self.state().goes_on = true;
-                    Ok(())
-                }
-                Seen::TurnEnded { how, text, .. } => self.turn_ended(&how, text).await,
+                Seen::TurnGoesOn => self.turn_goes_on(),
+                Seen::TurnEnded {
+                    messages: m,
+                    how,
+                    text,
+                } => self.turn_ended(&how, text, &m).await,
                 Seen::MessageRefused { message, .. } => {
                     self.not_taken(message.as_str(), NotTaken::Refused).await
                 }

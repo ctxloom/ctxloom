@@ -916,6 +916,7 @@ async fn a_run_that_took_over_starts_no_agent_and_its_stop_ends_the_one_that_is_
             pid: 41,
             process_started: "t".to_owned(),
             conversation: "conv-2".to_owned(),
+            old_conversation: String::new(),
         })
         .send_with(angzarr_embedded::SendOptions::new(Uuid::from_bytes([1; 16])).within(LIMIT))
         .await

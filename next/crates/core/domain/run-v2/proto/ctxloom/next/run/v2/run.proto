@@ -58,7 +58,8 @@ message PostMessage {
   message Emits {
     MessagePosted message_posted = 1;
     MessageHandedOver message_handed_over = 2;
-    MessageNotTaken message_not_taken = 3;
+    // 3 was MessageNotTaken: an interrupt no longer displaces the message on its way.
+    CutAsked cut_asked = 4;
   }
   message Refuses {
     RunIsOver run_is_over = 1;
@@ -138,6 +139,9 @@ message RecordPrepared {
   reserved "held", "answered";
   // Names of the servers that are not the one that was judged.
   repeated string differs = 4;
+  // The launch, whole, as the reactor read it from RunBegun: the run keeps no text of the start, and RunPrepared carries it on for the
+  // reactor, which has no fold.
+  ctxloom.next.words.v2.Launch launch = 5;
 }
 
 message RecordAgentStarted {
@@ -169,6 +173,7 @@ message RecordMessageNotTaken {
   message Emits {
     MessageNotTaken message_not_taken = 1;
     MessageHandedOver message_handed_over = 2;
+    EndBegun end_begun = 4;
   }
   string id = 1;
   NotTaken why = 2;
@@ -191,6 +196,8 @@ message RecordTurnStarted {
   }
   repeated string took = 1;
   string typed = 2;
+  // At a terminal: the program's id of the prompt. A prompt that joins a turn that runs is noted beside it.
+  string prompt = 3;
 }
 
 message RecordTurnEnded {
@@ -198,12 +205,19 @@ message RecordTurnEnded {
   message Emits {
     TurnEnded turn_ended = 1;
     AskEnded ask_ended = 2;
-    EndBegun end_begun = 3;
-    MessageHandedOver message_handed_over = 4;
+    EndAsked end_asked = 3;
+    EndBegun end_begun = 4;
+    MessageHandedOver message_handed_over = 5;
   }
   ctxloom.next.words.v2.TurnHow how = 1;
   string text = 2;
-  bool goes_on = 3;
+  // 3 was `goes_on`: the run says whether the program goes on, from what it holds as given.
+  reserved 3;
+  reserved "goes_on";
+  // The ids that the program names as answered: a child's `result` names them. A terminal's hook names none.
+  repeated string names = 4;
+  // At a terminal: the program's id of the prompt whose turn ended, or none for whatever runs.
+  string prompt = 5;
 }
 
 message RecordConversationShortened {
@@ -263,6 +277,7 @@ message RecordAskOverdue {
 message RecordRunEnded {
   option (io.angzarr.v1.fact) = {};
   message Emits {
+    TurnEnded turn_ended = 3;
     AskEnded ask_ended = 1;
     RunEnded run_ended = 2;
   }
@@ -289,6 +304,8 @@ message TookOver {
   uint32 pid = 2;
   string process_started = 3;
   string conversation = 4;
+  // The program's id of the conversation before the clear: a message that may be held there is looked for in it and in the new one.
+  string old_conversation = 5;
 }
 
 // Only what was added.
@@ -298,6 +315,8 @@ message RunPrepared {
   reserved "answered", "cut";
   // For the policy: the run's name, which it needs to say whom the fact is about.
   string run = 4;
+  // For the reactor, which has no fold: the launch, whole, as RunBegun has it.
+  ctxloom.next.words.v2.Launch launch = 5;
 }
 
 message AgentStarted {
@@ -318,8 +337,11 @@ message MessagePosted {
 message MessageHandedOver {
   ctxloom.next.words.v2.Item item = 1;
   ctxloom.next.words.v2.Urgency way = 2;
-  // The hook's call, if one asked.
+  // The hook's call, if one asked. [kept for now: how guidance that came during a run reaches the agent is with the owner]
   string call = 3;
+  // For the reactor: the conversations in which it looks first, if the program may hold the message already (it was passed to a run before,
+  // or it could not be told): what one of them holds is never written. After a typed clear the old and the new one.
+  repeated string look = 4;
 }
 
 message MessageGiven {
@@ -346,6 +368,8 @@ message TurnStarted {
   string run = 5;
   // For the policy, at the first turn of a conversation that has no title: the first words, of a message or typed. Empty otherwise.
   string beginning = 6;
+  // At a terminal: the program's id of the prompt.
+  string prompt = 7;
 }
 
 message TurnEnded {
@@ -360,6 +384,8 @@ message TurnEnded {
   // For the policy, if it was cut or stopped by a limit: the ids that it had taken, and whether it was cut on purpose.
   repeated string took = 7;
   bool on_purpose = 8;
+  // At a terminal: the prompt whose end this is, or none for whatever ran: the fold ends it and what began before it.
+  string prompt = 9;
 }
 
 message ConversationShortened {
@@ -389,6 +415,9 @@ message MessageSent {
 }
 
 message LimitReached { google.protobuf.Timestamp until = 1; }
+
+// An interrupt waits while a turn runs: the reactor writes it, and the turn's end then follows from the program.
+message CutAsked {}
 
 message StopAsked {}
 

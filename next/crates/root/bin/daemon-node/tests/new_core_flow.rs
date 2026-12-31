@@ -329,10 +329,21 @@ impl Rig {
     async fn script_turn(&self) {
         let client = || RunClient::new(Arc::clone(&self.runner));
         let root = || RunRoot::of(Uuid::from_bytes(worker_rules::run_root(RUN)));
+        // The reactor passes on the launch that it saw in RunBegun: the run keeps no text of the start.
+        let launch = self
+            .runner_events()
+            .await
+            .into_iter()
+            .find_map(|e| match e {
+                RunEvent::RunBegun(b) => Some(b.launch),
+                _ => None,
+            })
+            .expect("the run began");
         client()
             .record_prepared(root())
             .servers(vec![])
             .differs(vec![])
+            .launch(launch)
             .send_with(angzarr_embedded::SendOptions::new("prepared").within(LIMIT))
             .await
             .expect("prepared");
@@ -449,6 +460,7 @@ async fn the_transcript_of_a_one_off_session_is_found_by_the_name_of_its_session
         .record_turn_started(root())
         .took(vec![SESSION.to_owned()])
         .typed(String::new())
+        .prompt(String::new())
         .send_with(angzarr_embedded::SendOptions::new("turn-started").within(LIMIT))
         .await
         .expect("started");
@@ -456,7 +468,8 @@ async fn the_transcript_of_a_one_off_session_is_found_by_the_name_of_its_session
         .record_turn_ended(root())
         .how(words_v2::domain::TurnHow::Completed)
         .text("the tests pass".to_owned())
-        .goes_on(false)
+        .names(Vec::<String>::new())
+        .prompt(String::new())
         .send_with(angzarr_embedded::SendOptions::new("turn-ended").within(LIMIT))
         .await
         .expect("ended");
@@ -584,6 +597,7 @@ async fn the_transcript_and_the_list_follow_the_turns_of_the_run() {
         .record_turn_started(root())
         .took(vec![SESSION.to_owned()])
         .typed(String::new())
+        .prompt(String::new())
         .send_with(angzarr_embedded::SendOptions::new("turn-started").within(LIMIT))
         .await
         .expect("started");
@@ -596,7 +610,8 @@ async fn the_transcript_and_the_list_follow_the_turns_of_the_run() {
         .record_turn_ended(root())
         .how(words_v2::domain::TurnHow::Completed)
         .text("the tests pass".to_owned())
-        .goes_on(false)
+        .names(Vec::<String>::new())
+        .prompt(String::new())
         .send_with(angzarr_embedded::SendOptions::new("turn-ended").within(LIMIT))
         .await
         .expect("ended");
@@ -836,6 +851,7 @@ async fn a_daemon_that_is_back_is_told_the_rest_of_the_turn_that_it_missed_by_th
         .record_turn_started(root())
         .took(vec![SESSION.to_owned()])
         .typed(String::new())
+        .prompt(String::new())
         .send_with(angzarr_embedded::SendOptions::new("turn-started").within(LIMIT))
         .await
         .expect("started");
@@ -846,7 +862,8 @@ async fn a_daemon_that_is_back_is_told_the_rest_of_the_turn_that_it_missed_by_th
         .record_turn_ended(root())
         .how(words_v2::domain::TurnHow::Completed)
         .text("the tests pass".to_owned())
-        .goes_on(false)
+        .names(Vec::<String>::new())
+        .prompt(String::new())
         .send_with(angzarr_embedded::SendOptions::new("turn-ended").within(LIMIT))
         .await
         .expect("ended");

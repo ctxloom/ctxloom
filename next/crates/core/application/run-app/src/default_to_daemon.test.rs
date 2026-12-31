@@ -101,6 +101,7 @@ fn a_run_that_took_over_tells_its_session_what_it_holds() {
         pid: 7,
         process_started: "t".to_owned(),
         conversation: "c2".to_owned(),
+        old_conversation: String::new(),
     });
     let fact = taken_over(&event).expect("a take-over is told");
     assert_eq!(fact.run, "wren.2.1");

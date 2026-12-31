@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use words_v2::domain::{Ending, Item, TurnHow, Urgency};
+use words_v2::domain::{Ending, Item, Kind, TurnHow, Urgency};
 use worker_rules::MESSAGE_LIMIT;
 
 use crate::domain::*;
@@ -32,7 +32,34 @@ struct EndWait {
     begun: bool,
 }
 
-/// One run: what waits, what is on its way, the turn, the asks, and whether it is over.
+/// A message that the program has and will take up by itself.
+#[derive(Clone, Debug, PartialEq)]
+struct Given {
+    id: String,
+    /// It was given as a steer: at a terminal, one that no prompt ever names is taken off with a later completed turn.
+    steer: bool,
+}
+
+/// A turn that runs: at a terminal the program's id of its prompt, and the ids that it took.
+#[derive(Clone, Debug, PartialEq)]
+struct Running {
+    prompt: String,
+    took: Vec<String>,
+}
+
+/// Where a message is, as the page draws it (`runs-design.md`, "Each message is in one place"). A message that is answered is nowhere.
+#[cfg(any(test, feature = "test-support"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Where {
+    Waiting,
+    OnItsWay,
+    Given,
+    Taken,
+    Known,
+}
+
+/// One run: where each message is, the turns that run, the asks, and whether it is over. It is the only record of all this: a reactor
+/// that acts for it keeps handles and nothing else.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct DefaultRun {
     /// The run's own name, from its launch.
@@ -43,30 +70,48 @@ pub struct DefaultRun {
     over: bool,
     stopping: bool,
     ending: Option<EndWait>,
+    /// A person types into the program: its turns and prompts are told by its hooks.
+    terminal: bool,
+    /// The run is a one-off request's: the end of its turn is the request's end.
+    one_off: bool,
     ways: Vec<Urgency>,
+    /// The call of the hook that asked last: a repeat of it records nothing.
+    hook: String,
     seq: u64,
+    /// Waiting: the agent has not been given it.
     waiting: Vec<Waiting>,
     /// The guidance of the start, whole, and whether the conversation holds it.
     guidance: Vec<(Item, bool)>,
+    /// On its way: handed over, and no report yet.
     on_way: Option<Waiting>,
-    /// Handed over and not answered.
-    handed: Vec<String>,
-    /// Of these, what a turn took: only that is crossed off when such a turn is cut on purpose.
-    taken: Vec<String>,
+    /// Given: the program has it and will take it up by itself.
+    given: Vec<Given>,
+    /// Of these, at a terminal: the steers that a turn began without naming them.
+    passed_over: BTreeSet<String>,
+    /// Known: the conversation holds it, and no turn has answered it.
+    known: Vec<String>,
+    /// The turns that run; none, no turn runs. At a child one, to which a message that joins is added.
+    running: Vec<Running>,
+    /// Waiting with "look first": it could not be told whether the program has it.
+    looks: BTreeSet<String>,
+    /// The program's ids of the conversations that this run has been in, for the look.
+    conversations: Vec<String>,
     /// The first words of each message that came, by id: a turn that takes one has them as its first words.
     begin: BTreeMap<String, String>,
-    /// Every id taken in, so that a repeat changes nothing.
+    /// Every id taken in, or named by a turn before it came, so that a repeat changes nothing.
     seen: BTreeSet<String>,
-    /// Refused ones, offered again at the next prompt.
+    /// Refused ones, offered again after the next turn's end.
     refused: BTreeSet<String>,
     /// After a typed clear the messages wait until the conversation's guidance has been looked at.
     awaiting_shortened: bool,
+    /// An interrupt was asked for this turn, whose end then counts as cut on purpose.
+    cut_asked: bool,
+    /// The last turn met a usage limit: what waits is held until the next turn has ended.
+    limit_held: bool,
     turn: u32,
-    turn_running: bool,
     turn_completed: bool,
     turn_cut: bool,
     asks: BTreeMap<String, Ask>,
-    hook: String,
     title: String,
     model: String,
     effort: String,
@@ -98,15 +143,38 @@ fn rank(urgency: Urgency) -> u8 {
 words_v2::tx!(DefaultRun, RunEvent);
 
 impl Tx {
-    /// Hands over what goes next, if anything can go.
+    /// Hands over what goes next, if anything can go; if an interrupt is all that waits and a turn runs, asks for the cut.
     fn hand_over(&mut self, call: &str) {
         if let Some(item) = self.state.pick() {
-            let way = self.state.lowered(item.urgency);
-            self.push(MessageHandedOver {
-                item,
-                way,
-                call: call.to_owned(),
-            });
+            self.hand(item, call);
+        }
+    }
+
+    /// Records the hand-over of `item`: the way it is given in and, if the program may hold it already, where to look first.
+    fn hand(&mut self, mut item: Item, call: &str) {
+        let way = self.state.lowered(item.urgency);
+        let look = if !item.guidance && (item.passed_before || self.state.looks.contains(&item.id))
+        {
+            self.state.conversations.clone()
+        } else {
+            Vec::new()
+        };
+        // The reactor of today still reads the item's own mark: it says the same.
+        if !look.is_empty() {
+            item.passed_before = true;
+        }
+        self.push(MessageHandedOver {
+            item,
+            way,
+            call: call.to_owned(),
+            look,
+        });
+    }
+
+    /// An interrupt waits while a turn runs: the cut is asked for once for each turn.
+    fn cut_if_needed(&mut self) {
+        if self.state.interrupt_waits() {
+            self.push(CutAsked {});
         }
     }
 
@@ -129,7 +197,7 @@ impl Tx {
     }
 
     fn begin_end_if_due(&mut self) {
-        let due = self.state.ending.as_ref().is_some_and(|e| !e.begun) && !self.state.turn_running;
+        let due = self.state.ending.as_ref().is_some_and(|e| !e.begun) && !self.state.turn_runs();
         if due {
             let why = self
                 .state
@@ -157,11 +225,15 @@ impl DefaultRun {
         match event {
             RunEvent::RunBegun(e) => self.fold_begun(e),
             RunEvent::RunPrepared(e) => self.fold_prepared(e),
-            RunEvent::AgentStarted(_) => self.agent_ready = true,
+            RunEvent::AgentStarted(e) => {
+                self.agent_ready = true;
+                self.in_conversation(&e.conversation);
+            }
             RunEvent::MessagePosted(e) => self.fold_posted(e),
             RunEvent::MessageHandedOver(e) => self.fold_handed_over(e),
             RunEvent::MessageGiven(e) => self.fold_given(e),
-            RunEvent::MessageNotTaken(e) => self.fold_not_taken(&e.id),
+            RunEvent::MessageNotTaken(e) => self.fold_not_taken(e),
+            RunEvent::CutAsked(_) => self.cut_asked = true,
             RunEvent::TurnStarted(e) => self.fold_turn_started(e),
             RunEvent::TurnEnded(e) => self.fold_turn_ended(e),
             RunEvent::ConversationShortened(e) => self.fold_shortened(e),
@@ -207,6 +279,18 @@ impl DefaultRun {
         }
     }
 
+    /// Whether a turn runs, as the program has said.
+    fn turn_runs(&self) -> bool {
+        !self.running.is_empty()
+    }
+
+    /// The conversation is one of those in which a message may be held.
+    fn in_conversation(&mut self, id: &str) {
+        if !id.is_empty() && !self.conversations.iter().any(|c| c == id) {
+            self.conversations.push(id.to_owned());
+        }
+    }
+
     /// Posted: it waits; guidance, or no item at all, ends the wait of the messages for the present guidance.
     fn fold_posted(&mut self, e: &MessagePosted) {
         if e.complete {
@@ -240,14 +324,22 @@ impl DefaultRun {
         }
     }
 
-    /// The one on its way is had by the agent: guidance is held by the conversation, a message is handed over and not answered.
+    /// The one on its way is had by the agent: guidance is held by the conversation. A message is *given*; if the conversation held it
+    /// already it is *known*, and if it had answered it too, it is off.
     fn fold_given(&mut self, e: &MessageGiven) {
         let Some(w) = self.on_way.take() else { return };
+        self.looks.remove(&w.item.id);
         if w.item.guidance {
             self.hold_guidance(w.item);
-        } else if !e.answered {
-            // A message that the conversation held and had answered is off: the worker is told.
-            self.handed.push(w.item.id);
+        } else if e.held && e.answered {
+            // Held and answered: off at once, and the worker is told.
+        } else if e.held {
+            self.known.push(w.item.id);
+        } else {
+            self.given.push(Given {
+                steer: w.item.urgency == Urgency::Steer,
+                id: w.item.id,
+            });
         }
     }
 
@@ -259,82 +351,142 @@ impl DefaultRun {
         }
     }
 
-    fn fold_not_taken(&mut self, id: &str) {
-        if self.on_way.as_ref().is_some_and(|w| w.item.id == id) {
+    /// Refused, or it cannot be told: it waits again; a message that cannot be told waits with "look first".
+    fn fold_not_taken(&mut self, e: &MessageNotTaken) {
+        if self.on_way.as_ref().is_some_and(|w| w.item.id == e.id) {
             let back = self.on_way.take();
             self.waiting.extend(back);
         }
-        self.refused.insert(id.to_owned());
+        self.refused.insert(e.id.clone());
+        if e.why == NotTaken::CannotBeTold {
+            self.looks.insert(e.id.clone());
+        }
+    }
+
+    /// Takes `id` into the turn `at`, wherever it stood: waiting, on its way, given, known; or nowhere yet, then the run remembers it.
+    fn name(&mut self, id: &str, at: usize) {
+        self.seen.insert(id.to_owned());
+        let mut guidance = None;
+        if let Some(at) = self.waiting.iter().position(|w| w.item.id == id) {
+            let w = self.waiting.remove(at);
+            if w.item.guidance {
+                guidance = Some(w.item);
+            }
+        }
+        if self.on_way.as_ref().is_some_and(|w| w.item.id == id) {
+            if let Some(w) = self.on_way.take() {
+                if w.item.guidance {
+                    guidance = Some(w.item);
+                }
+            }
+        }
+        self.given.retain(|g| g.id != id);
+        self.passed_over.remove(id);
+        self.known.retain(|k| k != id);
+        self.looks.remove(id);
+        if let Some(item) = guidance {
+            self.hold_guidance(item);
+            return;
+        }
+        if let Some(turn) = self.running.get_mut(at) {
+            if !turn.took.iter().any(|t| t == id) {
+                turn.took.push(id.to_owned());
+            }
+        }
     }
 
     fn fold_turn_started(&mut self, e: &TurnStarted) {
         self.agent_ready = true;
-        self.turn = e.turn;
-        self.turn_running = true;
-        self.refused.clear();
         if !e.typed.is_empty() || !e.beginning.is_empty() {
             self.typed_seen = true;
         }
-        let on_way = self
-            .on_way
-            .as_ref()
-            .is_some_and(|w| e.took.contains(&w.item.id));
-        if on_way {
-            if let Some(w) = self.on_way.take() {
-                self.took(w.item);
+        // A prompt that is not running begins a turn, or is noted beside the one that runs; a word without a prompt, or of one that runs,
+        // joins the last.
+        let at = match self.running.iter().position(|r| r.prompt == e.prompt) {
+            Some(at) => at,
+            None if e.prompt.is_empty() && !self.running.is_empty() => self.running.len() - 1,
+            None => {
+                if self.running.is_empty() {
+                    self.turn = e.turn;
+                }
+                self.running.push(Running {
+                    prompt: e.prompt.clone(),
+                    took: Vec::new(),
+                });
+                self.running.len() - 1
+            }
+        };
+        // At a terminal a steer that is given, and a turn begins without naming it, is passed over: with the end of the next completed turn
+        // it is off.
+        if self.terminal {
+            for g in &self.given {
+                if g.steer && !e.took.contains(&g.id) {
+                    self.passed_over.insert(g.id.clone());
+                }
             }
         }
-        // What waited, among them what the agent refused or could not be told, and was taken all the same.
-        let taken: Vec<Waiting> = self
-            .waiting
-            .iter()
-            .filter(|w| e.took.contains(&w.item.id))
-            .cloned()
-            .collect();
-        self.waiting.retain(|w| !e.took.contains(&w.item.id));
-        for w in taken {
-            self.took(w.item);
-        }
-        // What the agent was given already, and the turn took.
         for id in &e.took {
-            if self.handed.contains(id) && !self.taken.contains(id) {
-                self.taken.push(id.clone());
-            }
+            self.name(id, at);
         }
     }
 
-    /// The agent has it: a message is handed over and not answered, guidance is held by the conversation.
-    fn took(&mut self, item: Item) {
-        if item.guidance {
-            self.hold_guidance(item);
-        } else {
-            if !self.taken.contains(&item.id) {
-                self.taken.push(item.id.clone());
-            }
-            if !self.handed.contains(&item.id) {
-                self.handed.push(item.id);
-            }
+    /// The turns that end for a word about `prompt`: that one and what began before it, or all if the word names none. None, if no turn
+    /// of that prompt runs.
+    fn ended_by(&self, prompt: &str) -> Option<usize> {
+        if self.running.is_empty() {
+            return None;
         }
+        if prompt.is_empty() {
+            return Some(self.running.len());
+        }
+        self.running
+            .iter()
+            .position(|r| r.prompt == prompt)
+            .map(|at| at + 1)
     }
 
     fn fold_turn_ended(&mut self, e: &TurnEnded) {
-        self.handed.retain(|id| !e.settles.contains(id));
-        self.taken.retain(|id| !e.settles.contains(id));
-        // What a turn had taken and that was cut on purpose is reported: it is off.
-        if e.on_purpose {
-            self.handed.retain(|id| !e.took.contains(id));
-            self.taken.retain(|id| !e.took.contains(id));
+        let Some(count) = self.ended_by(&e.prompt) else {
+            return;
+        };
+        let had: Vec<String> = self.running.drain(..count).flat_map(|r| r.took).collect();
+        for id in &e.settles {
+            self.seen.insert(id.clone());
+            self.waiting.retain(|w| &w.item.id != id);
+            if self.on_way.as_ref().is_some_and(|w| &w.item.id == id) {
+                self.on_way = None;
+            }
         }
-        if !e.goes_on {
-            self.turn_running = false;
+        self.given.retain(|g| !e.settles.contains(&g.id));
+        self.passed_over.retain(|id| !e.settles.contains(id));
+        self.known.retain(|id| !e.settles.contains(id));
+        let rest: Vec<String> = had
+            .into_iter()
+            .filter(|id| !e.settles.contains(id))
+            .collect();
+        match e.how {
+            // What the turn had taken and nothing named: the program has it still, and will take it up by itself.
+            TurnHow::Completed | TurnHow::Interrupted => {
+                for id in rest {
+                    self.given.push(Given { id, steer: false });
+                }
+            }
+            // Cut on purpose it is off; else the conversation holds it, and no turn has answered it. The same for a turn that failed.
+            TurnHow::Cut if e.on_purpose => {}
+            TurnHow::Cut | TurnHow::Limit | TurnHow::Failed => self.known.extend(rest),
         }
+        // What the agent refused is offered again after a turn's end.
+        self.refused.clear();
+        self.cut_asked = false;
+        self.limit_held = e.how == TurnHow::Limit;
         match e.how {
             TurnHow::Completed => {
                 self.turn_completed = true;
                 self.turn_cut = false;
             }
             TurnHow::Interrupted => self.turn_cut = false,
-            TurnHow::Cut | TurnHow::Limit | TurnHow::Failed => self.turn_cut = true,
+            // A turn that was cut on purpose is no cut turn for the session: whoever stopped it had a reason.
+            TurnHow::Cut | TurnHow::Limit | TurnHow::Failed => self.turn_cut = !e.on_purpose,
         }
     }
 
@@ -360,6 +512,9 @@ impl DefaultRun {
         self.ways = e.launch.ways.clone();
         self.model = e.launch.model.clone();
         self.effort = e.launch.effort.clone();
+        self.terminal = e.launch.opening.kind == Kind::Own;
+        self.one_off = e.launch.opening.kind == Kind::OneOff || !e.launch.request.is_empty();
+        self.in_conversation(&e.launch.conversation);
         self.fresh_conversation = e.launch.conversation.is_empty() && !e.launch.titled;
         if !e.launch.request.is_empty() {
             // The request of a one-off session is what its run waits with; nobody can write to that session.
@@ -397,6 +552,8 @@ impl DefaultRun {
             self.agent_ready = true;
             self.awaiting_shortened = true;
             self.fresh_conversation = true;
+            self.in_conversation(&e.took_over.old_conversation);
+            self.in_conversation(&e.took_over.conversation);
         }
     }
 
@@ -433,20 +590,31 @@ impl DefaultRun {
             && !self.stopping
             && self.ending.is_none()
             && self.on_way.is_none()
+            && !self.limit_held
     }
 
-    /// What goes next: guidance first, then the more urgent, then the oldest. A running turn takes only what can join it.
-    fn pick(&self) -> Option<Item> {
-        if !self.can_give() {
-            return None;
-        }
+    /// What may be offered now, apart from whether a turn runs: not what was refused, not a message before the guidance is complete.
+    fn offered(&self) -> impl Iterator<Item = &Waiting> {
         self.waiting
             .iter()
             .filter(|w| !self.refused.contains(&w.item.id))
             .filter(|w| w.item.guidance || !self.awaiting_shortened)
+    }
+
+    /// What goes next: guidance first, then the more urgent, then the oldest. While a turn runs only what joins it goes: a steer, and an
+    /// urgent message, which is one write. A wake waits for the turn's end; an interrupt asks for the cut.
+    fn pick(&self) -> Option<Item> {
+        if !self.can_give() {
+            return None;
+        }
+        self.offered()
             .filter(|w| {
-                !self.turn_running
-                    || rank(w.item.urgency) >= rank(Urgency::Steer) && !w.item.guidance
+                !self.turn_runs()
+                    || !w.item.guidance
+                        && matches!(
+                            self.lowered(w.item.urgency),
+                            Urgency::Steer | Urgency::Urgent
+                        )
             })
             .min_by_key(|w| {
                 (
@@ -459,11 +627,33 @@ impl DefaultRun {
             .map(|w| w.item.clone())
     }
 
+    /// Whether an interrupt waits for a turn that runs and the cut is not asked for yet.
+    fn interrupt_waits(&self) -> bool {
+        self.can_give_in_principle()
+            && self.turn_runs()
+            && !self.cut_asked
+            && self
+                .offered()
+                .any(|w| !w.item.guidance && self.lowered(w.item.urgency) == Urgency::Interrupt)
+    }
+
+    /// Like `can_give`, but not held by a message on its way: the cut is asked for as soon as the interrupt waits.
+    fn can_give_in_principle(&self) -> bool {
+        self.begun && self.agent_ready && !self.over && !self.stopping && self.ending.is_none()
+    }
+
+    /// Whether the agent will go on with something that it has: a message given, or on its way, that no turn has answered yet.
+    fn program_goes_on(&self) -> bool {
+        !self.terminal && (!self.given.is_empty() || self.on_way.is_some())
+    }
+
     /// Whether something is left: a message that the run was passed and that is neither answered nor cut on purpose.
     fn owes(&self) -> bool {
         self.waiting.iter().any(|w| !w.item.guidance)
             || self.on_way.as_ref().is_some_and(|w| !w.item.guidance)
-            || !self.handed.is_empty()
+            || !self.given.is_empty()
+            || !self.known.is_empty()
+            || self.running.iter().any(|r| !r.took.is_empty())
     }
 
     fn run_ended(
@@ -496,8 +686,9 @@ impl DefaultRun {
             goes_on_as: goes_on_as.to_owned(),
             left: self.owes(),
             turn_completed: self.turn_completed,
-            // A turn that was cut on purpose is no cut turn for the session: whoever stopped it had a reason.
-            turn_cut: (self.turn_cut || self.turn_running) && !self.stopping,
+            // The turn that a stop or an interrupt cut is no cut turn for the session: whoever asked had a reason. One that is still
+            // running is recorded as cut first, so it is counted here.
+            turn_cut: self.turn_cut,
         }
     }
 
@@ -514,10 +705,38 @@ impl DefaultRun {
         self.over
     }
 
-    /// The ids handed over and not answered.
+    /// The ids handed over and not answered: on their way, given, taken by a turn that runs, known.
     #[cfg(any(test, feature = "test-support"))]
-    pub fn unanswered(&self) -> &[String] {
-        &self.handed
+    pub fn unanswered(&self) -> Vec<String> {
+        let mut ids: Vec<String> = self.on_way.iter().map(|w| w.item.id.clone()).collect();
+        ids.extend(self.given.iter().map(|g| g.id.clone()));
+        ids.extend(self.running.iter().flat_map(|r| r.took.clone()));
+        ids.extend(self.known.iter().cloned());
+        ids
+    }
+
+    /// Where a message is; none if it is answered, or the run does not have it.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn where_is(&self, id: &str) -> Option<Where> {
+        if self.waiting.iter().any(|w| w.item.id == id) {
+            Some(Where::Waiting)
+        } else if self.on_way.as_ref().is_some_and(|w| w.item.id == id) {
+            Some(Where::OnItsWay)
+        } else if self.given.iter().any(|g| g.id == id) {
+            Some(Where::Given)
+        } else if self.running.iter().any(|r| r.took.iter().any(|t| t == id)) {
+            Some(Where::Taken)
+        } else if self.known.iter().any(|k| k == id) {
+            Some(Where::Known)
+        } else {
+            None
+        }
+    }
+
+    /// Whether a turn runs, for the run's own tests.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn turn_is_running(&self) -> bool {
+        self.turn_runs()
     }
 
     /// The ids that wait, in the order in which they would go.
@@ -571,46 +790,24 @@ impl DefaultRun {
         }
         let mut tx = Tx::new(self);
         for item in &cmd.items {
+            // A message whose id the run knows, also because a turn has named it, records nothing.
             if tx.state.seen.contains(&item.id) {
                 continue;
             }
             // Would it go at once? Ask a copy in which it waits.
             let mut probe = tx.state.clone();
-            let interrupts =
-                item.urgency == Urgency::Interrupt && probe.on_way.is_some() && probe.agent_ready;
-            let displaced = if interrupts {
-                probe.on_way.take()
-            } else {
-                None
-            };
             probe.accept(item);
-            if let Some(w) = displaced.clone() {
-                probe.waiting.push(w);
-                probe.refused.insert(w_id(&displaced));
-            }
-            let goes_now = probe.pick().is_some_and(|p| p.id == item.id) && {
-                // An interrupt does not wait for the one on its way.
-                interrupts || tx.state.on_way.is_none()
-            };
+            let goes_now = probe.pick().is_some_and(|p| p.id == item.id);
             if goes_now {
-                if interrupts {
-                    tx.push(MessageNotTaken {
-                        id: w_id(&displaced),
-                        why: NotTaken::CannotBeTold,
-                    });
-                }
                 tx.state.seen.insert(item.id.clone());
-                let way = tx.state.lowered(item.urgency);
-                tx.push(MessageHandedOver {
-                    item: item.clone(),
-                    way,
-                    call: String::new(),
-                });
+                tx.hand(item.clone(), "");
             } else {
                 tx.push(MessagePosted {
                     item: item.clone(),
                     complete: false,
                 });
+                // An interrupt that waits for the turn that runs asks for the cut.
+                tx.cut_if_needed();
             }
         }
         // Guidance that came ends the wait of messages that are posted already.
@@ -670,7 +867,7 @@ impl DefaultRun {
         });
         tx.close_asks();
         // Only a clear and an incompatible upgrade wait for the turn that runs.
-        let waits = matches!(cmd.why, Ending::Cleared | Ending::Upgrade) && tx.state.turn_running;
+        let waits = matches!(cmd.why, Ending::Cleared | Ending::Upgrade) && tx.state.turn_runs();
         if !waits {
             tx.push(EndBegun { why: cmd.why });
         }
@@ -745,6 +942,7 @@ impl DefaultRun {
             tx.push(RunPrepared {
                 run: self.name.clone(),
                 servers: fact.servers.clone(),
+                launch: fact.launch.clone(),
             });
         } else {
             let ended =
@@ -806,6 +1004,7 @@ impl DefaultRun {
             why: fact.why,
         });
         tx.hand_over("");
+        tx.begin_end_if_due();
         tx.done()
     }
 
@@ -841,7 +1040,7 @@ impl DefaultRun {
             && self.title.is_empty()
             && !self.typed_seen
             && self.fresh_conversation;
-        let turn = if self.turn_running {
+        let turn = if self.turn_runs() {
             self.turn
         } else {
             self.turn + 1
@@ -852,48 +1051,98 @@ impl DefaultRun {
             took: fact.took.clone(),
             typed: fact.typed.clone(),
             beginning: if first_words { words } else { String::new() },
+            prompt: fact.prompt.clone(),
         }
         .into()]
     }
 
-    /// RecordTurnEnded.
+    /// RecordTurnEnded. The words of the program are what ends a turn, and nothing else: one for a prompt that does not run, or when no
+    /// turn runs, changes nothing.
     pub fn turn_ended(&self, fact: &RecordTurnEnded) -> Vec<RunEvent> {
-        if !self.live() || !self.turn_running {
+        if !self.live() {
             return Vec::new();
         }
-        let settling =
-            matches!(fact.how, TurnHow::Completed | TurnHow::Interrupted) && !fact.goes_on;
+        let Some(ended) = self.ended_by(&fact.prompt) else {
+            return Vec::new();
+        };
         let mut tx = Tx::new(self);
-        tx.push(self.turn_end(fact.how, settling, &fact.text, fact.goes_on));
+        tx.push(self.turn_end(fact.how, &fact.text, &fact.names, &fact.prompt, ended));
         tx.close_asks();
-        if !fact.goes_on {
+        if !tx.state.turn_runs() {
+            // A one-off request has the one turn: its end is the request's. A limit ends it by itself, with its own time, and a cut is
+            // the end of the run, which is on its way.
+            let closes = self.one_off
+                && !matches!(fact.how, TurnHow::Limit | TurnHow::Cut)
+                && !self.stopping
+                && self.ending.is_none();
+            if closes {
+                tx.push(EndAsked {
+                    why: Ending::Closed,
+                    until: angzarr_embedded::Timestamp::UNIX_EPOCH,
+                });
+            }
             tx.begin_end_if_due();
-            if settling {
+            // After a turn's end the next message goes, also after a failed one; not after a limit (the fold holds it), and not after a
+            // cut that nobody asked for, which is the death of the program: its exit ends the run.
+            if fact.how != TurnHow::Cut || self.cut_asked {
                 tx.hand_over("");
             }
         }
         tx.done()
     }
 
-    /// The end of the turn that runs: a turn that answered settles what was handed over; one that was cut tells what it had taken, and whether
-    /// it was cut on purpose, which a usage limit never is.
-    fn turn_end(&self, how: TurnHow, settling: bool, text: &str, goes_on: bool) -> TurnEnded {
-        let cut =
-            !settling && !goes_on && !matches!(how, TurnHow::Completed | TurnHow::Interrupted);
-        TurnEnded {
+    /// The end of `ended` of the turns that run, by what the program said: what is answered, what a turn that did not answer had taken, and
+    /// whether it was cut on purpose, which a usage limit never is. `goes_on`: whether the program has more to do by itself.
+    fn turn_end(
+        &self,
+        how: TurnHow,
+        text: &str,
+        names: &[String],
+        prompt: &str,
+        ended: usize,
+    ) -> TurnEnded {
+        let had: Vec<String> = self
+            .running
+            .iter()
+            .take(ended)
+            .flat_map(|r| r.took.clone())
+            .collect();
+        let mut settles: Vec<String> = Vec::new();
+        let mut settle = |ids: &mut dyn Iterator<Item = String>| {
+            for id in ids {
+                if !settles.contains(&id) {
+                    settles.push(id);
+                }
+            }
+        };
+        if matches!(how, TurnHow::Completed | TurnHow::Interrupted) {
+            settle(&mut names.iter().cloned());
+            if self.terminal {
+                // What the turn had taken is answered by it.
+                settle(&mut had.iter().cloned());
+            }
+        }
+        if how == TurnHow::Completed {
+            // The conversation held it, and the next completed turn takes it off; so does a steer that no turn at a terminal ever named.
+            settle(&mut self.known.iter().cloned());
+            settle(&mut self.passed_over.iter().cloned());
+        }
+        let cut = !matches!(how, TurnHow::Completed | TurnHow::Interrupted);
+        let mut event = TurnEnded {
             run: self.name.clone(),
             turn: self.turn,
             how,
-            settles: if settling {
-                self.handed.clone()
-            } else {
-                Vec::new()
-            },
+            settles,
             text: text.to_owned(),
-            goes_on,
-            took: if cut { self.taken.clone() } else { Vec::new() },
-            on_purpose: cut && self.stopping && how != TurnHow::Limit,
-        }
+            goes_on: false,
+            took: if cut { had } else { Vec::new() },
+            on_purpose: how == TurnHow::Cut && (self.stopping || self.cut_asked),
+            prompt: prompt.to_owned(),
+        };
+        let mut after = self.clone();
+        after.fold(&RunEvent::TurnEnded(event.clone()));
+        event.goes_on = after.program_goes_on();
+        event
     }
 
     /// RecordConversationShortened.
@@ -991,6 +1240,10 @@ impl DefaultRun {
             return Vec::new();
         }
         let mut tx = Tx::new(self);
+        // A turn that the agent was in is cut by its exit: it is recorded first, as cut, and then the end of the run; never the end alone.
+        if self.turn_runs() {
+            tx.push(self.turn_end(TurnHow::Cut, "", &[], "", self.running.len()));
+        }
         tx.close_asks();
         let ended = tx.state.run_ended(
             &fact.run,
@@ -1003,10 +1256,6 @@ impl DefaultRun {
         tx.push(ended);
         tx.done()
     }
-}
-
-fn w_id(w: &Option<Waiting>) -> String {
-    w.as_ref().map(|w| w.item.id.clone()).unwrap_or_default()
 }
 
 impl Run for DefaultRun {
@@ -1030,7 +1279,7 @@ impl Run for DefaultRun {
                 PostMessageEmits,
                 MessagePosted,
                 MessageHandedOver,
-                MessageNotTaken
+                CutAsked
             )(events)
             .map_err(Failed::from)
         })
@@ -1104,7 +1353,8 @@ impl Run for DefaultRun {
             RunEvent,
             RecordMessageNotTakenEmits,
             MessageNotTaken,
-            MessageHandedOver
+            MessageHandedOver,
+            EndBegun
         )(self.message_not_taken(f))
     }
     fn record_ready_for_hand_over(
@@ -1136,6 +1386,7 @@ impl Run for DefaultRun {
             RecordTurnEndedEmits,
             TurnEnded,
             AskEnded,
+            EndAsked,
             EndBegun,
             MessageHandedOver
         )(self.turn_ended(f))
@@ -1188,7 +1439,7 @@ impl Run for DefaultRun {
         f: &RecordRunEnded,
         _: &Context,
     ) -> Result<RecordRunEndedEmits, Bug> {
-        emits!(RunEvent, RecordRunEndedEmits, AskEnded, RunEnded)(self.run_over(f))
+        emits!(RunEvent, RecordRunEndedEmits, TurnEnded, AskEnded, RunEnded)(self.run_over(f))
     }
 
     apply_by_fold!(
@@ -1197,6 +1448,7 @@ impl Run for DefaultRun {
         apply_message_posted(MessagePosted),
         apply_message_handed_over(MessageHandedOver),
         apply_message_not_taken(MessageNotTaken),
+        apply_cut_asked(CutAsked),
         apply_stop_asked(StopAsked),
         apply_end_asked(EndAsked),
         apply_ask_ended(AskEnded),

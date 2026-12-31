@@ -17,6 +17,7 @@ fn turn(how: TurnHow, text: &str) -> RunEvent {
         run: "call-1.1".to_owned(),
         took: vec![],
         on_purpose: false,
+        prompt: String::new(),
     }
     .into()
 }

@@ -1850,3 +1850,47 @@ fn a_crash_before_the_agent_took_the_message_leaves_her_worker_resting_and_the_r
             .collect::<Vec<_>>()
     );
 }
+
+/// The daemon was killed while her worker runs, and she resumes from a second window: the second runner finds the lock held and leaves.
+/// The first run is not ended by that: the new daemon still has it as working, and a message reaches its agent.
+#[test]
+fn a_second_runner_that_leaves_because_the_lock_is_held_does_not_end_the_first_run() {
+    let mut world = world();
+    let (_first, agent) = running(&mut world);
+    idle(&mut world);
+    kill_the_daemon(&mut world);
+    let second = world
+        .d
+        .terminal(&["worker".into(), "resume".into(), WORKER.into()])
+        .expect("a terminal");
+    assert!(
+        world
+            .d
+            .wait_gone(second.child.id(), next_acceptance::agent_handle::deadline()),
+        "the second terminal stays: {}",
+        second.screen()
+    );
+    let said = second.peek().expect("it ended").said();
+    assert!(said.contains("in use"), "the second is not told: {said}");
+    assert!(
+        world.d.is_alive(agent),
+        "the agent of the first run is gone"
+    );
+    // The first run is as it was at the daemon: begun, and not ended.
+    idle(&mut world);
+    world.settle();
+    assert_eq!(
+        world.agent(PLACE).events_of("start").len(),
+        1,
+        "no second agent"
+    );
+    world
+        .cmd(&format!(
+            "ctxloom worker send {WORKER} wake \"still there\""
+        ))
+        .expect("sent");
+    world
+        .wait_event(PLACE, "turn-begun", 1)
+        .expect("the first agent is given the message");
+    assert!(world.d.is_alive(agent));
+}

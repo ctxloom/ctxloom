@@ -124,7 +124,7 @@ impl SessionKeeper for SessionSwitch {
     fn follow(
         &self,
         session: String,
-    ) -> futures::stream::BoxStream<'static, worker_ports::SessionRow> {
+    ) -> futures::stream::BoxStream<'static, Result<worker_ports::SessionRow, String>> {
         let keeper = self
             .keeper
             .lock()
@@ -132,7 +132,9 @@ impl SessionKeeper for SessionSwitch {
             .clone();
         match keeper {
             Some(keeper) => keeper.follow(session),
-            None => Box::pin(futures::stream::empty()),
+            None => Box::pin(futures::stream::once(std::future::ready(Err(
+                "the daemon is starting".to_owned(),
+            )))),
         }
     }
 

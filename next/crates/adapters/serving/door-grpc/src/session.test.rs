@@ -8,15 +8,20 @@ impl SessionKeeper for Keeper {
     fn follow(
         &self,
         session: String,
-    ) -> futures::stream::BoxStream<'static, worker_ports::SessionRow> {
-        Box::pin(futures::stream::iter([worker_ports::SessionRow {
+    ) -> futures::stream::BoxStream<'static, Result<worker_ports::SessionRow, String>> {
+        if session == "unreadable" {
+            return Box::pin(futures::stream::iter([Err(
+                "the list of runs cannot be read".to_owned(),
+            )]));
+        }
+        Box::pin(futures::stream::iter([Ok(worker_ports::SessionRow {
             session,
             run: String::new(),
             state: "refused".into(),
             why: "RoleRefused".into(),
             detail: "no-such-role".into(),
             advice: "choose a role that is".into(),
-        }]))
+        })]))
     }
 
     fn open_session(
@@ -136,4 +141,21 @@ async fn a_request_over_the_limit_is_refused_with_its_size_and_the_limit_and_the
     };
     assert_eq!(r.code, "too-large");
     assert_eq!(r.detail, "600000 524288");
+}
+
+#[tokio::test]
+async fn a_following_that_cannot_read_the_list_is_an_error_status_that_says_why_and_not_the_end_of_the_rows(
+) {
+    use futures::StreamExt as _;
+    let mut rows = service(Err(SessionRefusal::Unavailable { why: String::new() }))
+        .follow_session(Request::new(wire::FollowSessionRequest {
+            session: "unreadable".into(),
+        }))
+        .await
+        .expect("a stream")
+        .into_inner();
+    let first = rows.next().await.expect("not ended in silence");
+    let status = first.expect_err("an error status");
+    assert_eq!(status.code(), tonic::Code::Internal);
+    assert!(status.message().contains("cannot be read"), "{status:?}");
 }

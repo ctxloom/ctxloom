@@ -356,6 +356,13 @@ impl GrpcDesk {
                         }
                         break;
                     }
+                    // The daemon says that it cannot follow: that is said, and not followed again as a daemon that is away is.
+                    Err(status) if status.code() == tonic::Code::Internal => {
+                        return Err(CliError::CallFailed {
+                            status: "follow".to_owned(),
+                            ext_err_txt: status.message().to_owned(),
+                        });
+                    }
                     Err(status) => {
                         last = status.message().to_owned();
                         break;

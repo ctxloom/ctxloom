@@ -594,7 +594,10 @@ impl SessionKeeper for Keeper {
         })
     }
 
-    fn follow(&self, session: String) -> futures::stream::BoxStream<'static, SessionRow> {
+    fn follow(
+        &self,
+        session: String,
+    ) -> futures::stream::BoxStream<'static, Result<SessionRow, String>> {
         // The row, now or when there is one, and again each time it changes, up to its last. The projection tells when: nobody polls.
         let start: (Views, String, Option<SessionRow>, bool) =
             (self.views.clone(), session, None, false);
@@ -605,17 +608,27 @@ impl SessionKeeper for Keeper {
                     return None;
                 }
                 let seen = last.clone();
-                let rows = views
+                let rows = match views
                     .until(|rows| {
                         rows.iter()
                             .find(|r| r.session == session)
                             .is_some_and(|r| Some(row_of(r)) != seen)
                     })
                     .await
-                    .ok()?;
-                let row = row_of(rows.iter().find(|r| r.session == session)?);
+                {
+                    Ok(rows) => rows,
+                    Err(e) => {
+                        let why = format!("the list of runs cannot be read: {e}");
+                        return Some((Err(why), (views, session, last, true)));
+                    }
+                };
+                let Some(listed) = rows.iter().find(|r| r.session == session) else {
+                    let why = "the session is not in the list of runs any more".to_owned();
+                    return Some((Err(why), (views, session, last, true)));
+                };
+                let row = row_of(listed);
                 let done = row.is_final();
-                Some((row.clone(), (views, session, Some(row), done)))
+                Some((Ok(row.clone()), (views, session, Some(row), done)))
             },
         ))
     }

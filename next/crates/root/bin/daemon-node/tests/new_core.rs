@@ -256,7 +256,14 @@ async fn a_role_that_disappears_between_the_two_readings_is_told_with_why_and_wh
         .open_session(CallId::from("call-5"), asked())
         .await
         .expect("opened");
-    let rows: Vec<_> = core.keeper().follow(opened.session).collect().await;
+    let rows: Vec<_> = core
+        .keeper()
+        .follow(opened.session)
+        .collect::<Vec<_>>()
+        .await
+        .into_iter()
+        .map(|row| row.expect("a row"))
+        .collect();
     let last = rows.last().expect("a row");
     assert_eq!(last.state, "refused", "{rows:?}");
     assert_eq!(
@@ -265,5 +272,39 @@ async fn a_role_that_disappears_between_the_two_readings_is_told_with_why_and_wh
     );
     assert!(last.advice.contains("ctxloom role list"), "{}", last.advice);
     // No message went to a run that never began: the run has no events at all.
+    core.shutdown(Duration::ZERO).await;
+}
+
+/// The list of runs cannot be read while a session is followed: the following says so with an error and does not end as if the session
+/// were over.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_following_whose_list_cannot_be_read_ends_with_an_error_and_not_in_silence() {
+    use angzarr_store_sqlite::sqlx::{self, sqlite::SqliteConnectOptions, SqlitePool};
+    use futures::StreamExt as _;
+    let dir = TestDir::new("new-core-follow-unreadable");
+    core(&dir, Ok(admission()))
+        .await
+        .shutdown(Duration::ZERO)
+        .await;
+    let pool = SqlitePool::connect_with(
+        SqliteConnectOptions::new().filename(dir.path().join("sessions.db")),
+    )
+    .await
+    .expect("the store");
+    sqlx::query("DROP TABLE new_runs")
+        .execute(&pool)
+        .await
+        .expect("dropped");
+    sqlx::query("CREATE VIEW new_runs AS SELECT * FROM nothing_is_here")
+        .execute(&pool)
+        .await
+        .expect("the view");
+    pool.close().await;
+    let core = core(&dir, Ok(admission())).await;
+    let rows: Vec<_> = core.keeper().follow("call-1".to_owned()).collect().await;
+    assert!(
+        matches!(rows.as_slice(), [Err(why)] if !why.is_empty()),
+        "{rows:?}"
+    );
     core.shutdown(Duration::ZERO).await;
 }

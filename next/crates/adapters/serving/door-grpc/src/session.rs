@@ -61,6 +61,8 @@ impl SessionDoor for SessionService {
     ) -> Result<Response<Self::FollowSessionStream>, Status> {
         let session = required(request.into_inner().session, "session")?;
         let rows = self.keeper.follow(session).map(|row| {
+            // A list that cannot be read is said as the daemon's own failure: the client does not follow again for it.
+            let row = row.map_err(Status::internal)?;
             Ok(wire::SessionRow {
                 session: row.session,
                 run: row.run,

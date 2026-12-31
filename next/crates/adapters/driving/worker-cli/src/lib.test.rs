@@ -412,6 +412,8 @@ fn a_daemon_without_a_bus_is_a_failure_with_a_code_and_words_that_say_what_to_do
 /// The session door of a daemon that follows a session: the rows it says at each following, one following after the other.
 struct Following {
     followings: Mutex<std::collections::VecDeque<Vec<door_proto::sessiondoor::v1::SessionRow>>>,
+    /// When set, a following says this as the daemon's own failure.
+    fails: Option<String>,
 }
 
 #[tonic::async_trait]
@@ -427,6 +429,11 @@ impl door_proto::sessiondoor::v1::session_door_server::SessionDoor for Following
         &self,
         _: Request<door_proto::sessiondoor::v1::FollowSessionRequest>,
     ) -> Result<Response<Self::FollowSessionStream>, Status> {
+        if let Some(why) = &self.fails {
+            return Ok(Response::new(Box::pin(futures::stream::iter([Err(
+                Status::internal(why.clone()),
+            )]))));
+        }
         let rows = self
             .followings
             .lock()
@@ -497,6 +504,7 @@ async fn the_follow_of_a_start_waits_for_a_daemon_that_is_away_over_a_minute_and
     let (gone, gone_record) = serve_sessions(
         Following {
             followings: Mutex::default(),
+            fails: None,
         },
         &Token::from_bytes([7; 32]),
     )
@@ -512,6 +520,7 @@ async fn the_follow_of_a_start_waits_for_a_daemon_that_is_away_over_a_minute_and
                 ]
                 .into(),
             ),
+            fails: None,
         },
         &Token::from_bytes([9; 32]),
     )
@@ -550,4 +559,37 @@ async fn the_follow_of_a_start_waits_for_a_daemon_that_is_away_over_a_minute_and
 
 fn sessions_of(desk: &GrpcDesk) -> &dyn SessionDesk {
     desk
+}
+
+/// The daemon says that it cannot read its list of runs: the follow says that, once, and does not follow again as it does for a daemon
+/// that is away.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_follow_that_the_daemon_ends_with_an_error_says_it_and_does_not_follow_again() {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    let (_daemon, record) = serve_sessions(
+        Following {
+            followings: Mutex::default(),
+            fails: Some("the list of runs cannot be read".to_owned()),
+        },
+        &Token::from_bytes([5; 32]),
+    )
+    .await;
+    let renewed = Arc::new(AtomicU64::new(0));
+    let counted = Arc::clone(&renewed);
+    let desk = GrpcDesk::new(record, quick()).renewing(move || {
+        counted.fetch_add(1, Ordering::SeqCst);
+        None
+    });
+    let failure = tokio::time::timeout(
+        Duration::from_secs(30),
+        desk.follow_session_until("call-1", |_| false),
+    )
+    .await
+    .expect("it ends")
+    .expect_err("the failure is said");
+    let CliError::CallFailed { ext_err_txt, .. } = failure else {
+        panic!("{failure:?}");
+    };
+    assert!(ext_err_txt.contains("cannot be read"), "{ext_err_txt}");
+    assert_eq!(renewed.load(Ordering::SeqCst), 0, "followed again");
 }

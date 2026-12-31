@@ -213,7 +213,10 @@ impl SessionKeeper for NewInbox {
     ) -> BoxFuture<'_, Result<worker_ports::SessionOpened, worker_ports::SessionRefusal>> {
         unreachable!("the inbox opens no session")
     }
-    fn follow(&self, _: String) -> futures::stream::BoxStream<'static, worker_ports::SessionRow> {
+    fn follow(
+        &self,
+        _: String,
+    ) -> futures::stream::BoxStream<'static, Result<worker_ports::SessionRow, String>> {
         Box::pin(futures::stream::empty())
     }
     fn list_inbox(&self, _: bool) -> BoxFuture<'_, Reply<Vec<Entry>>> {

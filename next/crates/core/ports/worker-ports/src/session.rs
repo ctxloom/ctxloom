@@ -66,8 +66,9 @@ pub trait SessionKeeper: Send + Sync {
         asked: OpenSession,
     ) -> BoxFuture<'_, Result<SessionOpened, SessionRefusal>>;
 
-    /// The row of `session`, once there is one and each time it changes, up to its last: from the projection, with no poll.
-    fn follow(&self, session: String) -> BoxStream<'static, SessionRow>;
+    /// The row of `session`, once there is one and each time it changes, up to its last: from the projection, with no poll. A list that
+    /// cannot be read ends the rows with an error that says why, never in silence as if the session were over.
+    fn follow(&self, session: String) -> BoxStream<'static, Result<SessionRow, String>>;
 
     /// The entries of the inbox that come from the runs of the new core, oldest first; with `ended` also those that have ended. Each of
     /// them is an ask of a run: a permission. Until the old core goes, the person's door reads this list after the old one's.

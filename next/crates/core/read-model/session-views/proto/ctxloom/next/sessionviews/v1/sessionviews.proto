@@ -36,5 +36,7 @@ message WorkerList {
     ctxloom.next.worker.v2.WorkerClosed worker_closed = 20;
     ctxloom.next.worker.v2.WorktreeRefused worktree_refused = 21;
     ctxloom.next.worker.v2.WorktreeMade worktree_made = 22;
+    ctxloom.next.worker.v2.CloseAsked close_asked = 23;
+    ctxloom.next.worker.v2.CloseFailed close_failed = 24;
   }
 }

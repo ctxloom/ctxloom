@@ -261,6 +261,10 @@ enum StateKind {
   STATE_GIVEN_UP = 9;
   // Its runner does not answer; it is not called dead.
   STATE_NOT_REACHABLE = 10;
+  // Its run record cannot be opened; set it aside to go on.
+  STATE_DAMAGED = 11;
+  // It is being closed: the close waits for its run or its children.
+  STATE_CLOSING = 12;
 }
 message State {
   StateKind kind = 1;

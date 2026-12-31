@@ -615,6 +615,19 @@ async fn a_record_that_cannot_be_moved_is_told_with_its_reason_and_the_person_ca
         .until_workers(|ws| ws.iter().any(|w| w.name == worker && w.state == "damaged"))
         .await
         .expect("the workers");
+    // The list says that it is damaged, not idle or stopped.
+    let listed = keeper
+        .call(CallId::from("list-1"), WorkerCall::List)
+        .await
+        .expect("the list");
+    assert_eq!(
+        listed
+            .lines
+            .iter()
+            .find(|l| l.name == worker)
+            .map(|l| l.state.as_str()),
+        Some("damaged")
+    );
     // A runner holds the lock of the worker: the record is not moved, and the reason is told.
     let locks = worker_host::FileLocks::new(world.places(), Arc::clone(&world.fs));
     let runner = locks

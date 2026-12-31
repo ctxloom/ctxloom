@@ -1608,6 +1608,8 @@ fn a_record_spoiled_while_everything_was_killed_is_said_to_be_damaged_and_set_as
         world.agent(PLACE).events_of("ready").len() == 1,
         "a start went on"
     );
+    // The list says what is the matter with it, and not "idle".
+    assert_eq!(world.worker_row(WORKER).expect("listed").kind, "damaged");
     world
         .cmd(&format!("ctxloom worker set-aside-record {WORKER}"))
         .expect("set aside");

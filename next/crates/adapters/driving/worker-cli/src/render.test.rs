@@ -112,6 +112,8 @@ fn every_state_has_its_words() {
     assert_eq!(words(K::StateGivenUp), "given up");
     assert_eq!(words(K::StateNotReachable), "not reachable");
     assert_eq!(words(K::StateUsageLimit), "usage limit");
+    assert_eq!(words(K::StateDamaged), "damaged");
+    assert_eq!(words(K::StateClosing), "closing");
 }
 
 /// A limit whose time has gone by is not shown as coming: the list says when it was to lift.

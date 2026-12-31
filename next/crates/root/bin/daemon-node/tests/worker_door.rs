@@ -1219,3 +1219,79 @@ async fn a_second_start_of_a_program_with_no_start_time_is_not_refused_while_the
     assert!(done.run.is_some(), "{done:?}");
     core.shutdown(Duration::ZERO).await;
 }
+
+/// What the worker has recorded.
+async fn worker_events(core: &NewCore, worker: &str) -> Vec<worker_v2::domain::WorkerEvent> {
+    use angzarr_embedded::v1::{Cover, Uuid};
+    use angzarr_embedded::Payload as _;
+    let cover = Cover {
+        aggregate: "worker".to_owned(),
+        root: Some(Uuid::from_bytes(worker_rules::worker_root(worker))),
+        edition: None,
+    };
+    core.app()
+        .events(&cover)
+        .await
+        .unwrap_or_default()
+        .iter()
+        .filter_map(angzarr_embedded::angzarr_router::page_event)
+        .filter_map(|any| worker_v2::domain::WorkerEvent::from_any(any).ok())
+        .collect()
+}
+
+/// A close that waits for the run that is ending is told by the list while it waits: the worker is closing, not idle or starting.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_list_says_closing_for_a_worker_whose_close_waits_for_its_run() {
+    let dir = TestDir::new("worker-door-closing");
+    let core = core(&dir, true).await;
+    let keeper = core.worker_keeper();
+    let worker = opened(&keeper, &core.views(), &dir).await;
+    keeper
+        .call(CallId::from("first"), resume(&worker))
+        .await
+        .expect("started");
+    let closing = tokio::spawn({
+        let (keeper, worker) = (keeper.clone(), worker.clone());
+        async move {
+            keeper
+                .call(
+                    CallId::from("close"),
+                    WorkerCall::Close {
+                        worker,
+                        with_children: false,
+                    },
+                )
+                .await
+        }
+    });
+    while !worker_events(&core, &worker)
+        .await
+        .iter()
+        .any(|e| matches!(e, worker_v2::domain::WorkerEvent::CloseAsked(_)))
+    {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    // The list is a projection: it is waited for to show what is on record.
+    let seen = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let lines = keeper
+                .call(CallId::from("list"), WorkerCall::List)
+                .await
+                .expect("the list")
+                .lines;
+            let state = lines
+                .iter()
+                .find(|l| l.name == worker)
+                .map(|l| l.state.clone())
+                .unwrap_or_default();
+            if state == "closing" {
+                return state;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await;
+    closing.abort();
+    assert!(seen.is_ok(), "the list does not say that it closes");
+    core.shutdown(Duration::ZERO).await;
+}

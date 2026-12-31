@@ -366,10 +366,11 @@ impl Views {
     /// session says of it.
     pub async fn list(&self) -> Result<Vec<Listed>, sqlx::Error> {
         // A session that has ended is ended, whatever the last event of its run that came over the door said: the key of a run that ended is
-        // taken back with its end, and what its runner had still to tell is refused from then on.
+        // taken back with its end, and what its runner had still to tell is refused from then on. Whether a run lives is the session's
+        // word as well: a session at rest has no run that lives, though the run could not record its own end (its store was damaged).
         let rows = sqlx::query(
             "SELECT r.session AS session, r.run AS run, \
-             CASE WHEN s.state IN ('ended', 'refused') THEN s.state ELSE r.state END AS state, r.how AS how, \
+             CASE WHEN s.state IN ('ended', 'refused') THEN s.state WHEN s.state = 'resting' THEN 'ended' ELSE r.state END AS state, r.how AS how, \
              COALESCE(s.detail, '') AS detail \
              FROM new_runs r LEFT JOIN new_sessions s ON s.session = r.session \
              UNION ALL SELECT s.session, '', s.state, s.why, s.detail FROM new_sessions s \
@@ -601,3 +602,7 @@ macro_rules! handler {
 handler!(ListHandler, Which::List);
 handler!(TranscriptHandler, Which::Transcript);
 handler!(InboxHandler, Which::Inbox);
+
+#[cfg(test)]
+#[path = "lib.test.rs"]
+mod tests;

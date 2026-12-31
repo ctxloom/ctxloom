@@ -497,6 +497,8 @@ fn state_of_line(line: &workers::WorkerLine) -> wire::State {
         "working" => wire::StateKind::StateWorking,
         "idle" => wire::StateKind::StateIdle,
         "given-up" => wire::StateKind::StateGivenUp,
+        "damaged" => wire::StateKind::StateDamaged,
+        "closing" => wire::StateKind::StateClosing,
         _ => wire::StateKind::StateStopped,
     };
     wire::State {

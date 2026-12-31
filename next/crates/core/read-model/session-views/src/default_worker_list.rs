@@ -5,9 +5,9 @@ use session::domain::{
     StartMade, StartRefused,
 };
 use worker_v2::domain::{
-    MessageAccepted, MessagesPassedOn, SessionWanted, StoreDamaged, StoreSetAside, WorkerClosed,
-    WorkerHalted, WorkerOpened, WorkerResumed, WorkerSetUp, WorkerStopped, WorktreeMade,
-    WorktreeRefused,
+    CloseAsked, CloseFailed, MessageAccepted, MessagesPassedOn, SessionWanted, StoreDamaged,
+    StoreSetAside, WorkerClosed, WorkerHalted, WorkerOpened, WorkerResumed, WorkerSetUp,
+    WorkerStopped, WorktreeMade, WorktreeRefused,
 };
 
 use crate::Patch;
@@ -299,6 +299,15 @@ impl WorkerList for DefaultWorkerList {
         e: &StoreSetAside,
         ctx: &ProjectionContext,
     ) -> Result<(), Bug> {
+        self.worker(&e.name, ctx, Patch::State("resting", "")).await
+    }
+
+    /// A close that waits for the run that ends, or for the children: the worker is closing until it is closed or the close fails.
+    async fn close_asked(&mut self, e: &CloseAsked, ctx: &ProjectionContext) -> Result<(), Bug> {
+        self.worker(&e.name, ctx, Patch::State("closing", "")).await
+    }
+
+    async fn close_failed(&mut self, e: &CloseFailed, ctx: &ProjectionContext) -> Result<(), Bug> {
         self.worker(&e.name, ctx, Patch::State("resting", "")).await
     }
 

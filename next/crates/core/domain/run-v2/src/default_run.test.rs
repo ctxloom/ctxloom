@@ -849,7 +849,28 @@ fn a_message_of_the_agent_is_recorded_and_refused_when_over() {
     // A repeat of the same id is spotted by angzarr, by the command's id: the run keeps no list of what it sent.
     assert_eq!(
         run(then(idle(), vec![over_ev()])).send(&cmd),
-        Err(RunIsOver {})
+        Err(RunIsOver {}.into())
+    );
+}
+
+#[test]
+fn a_message_of_the_agent_over_the_limit_is_refused_at_once_with_its_size_and_the_limit() {
+    let limit = worker_rules::MESSAGE_LIMIT;
+    let cmd = |n: usize| SendMessage {
+        to: "amber-quiet-heron".into(),
+        id: "s1".into(),
+        text: "x".repeat(n),
+        urgency: Urgency::Wake,
+    };
+    let r = run(idle());
+    assert_eq!(r.send(&cmd(limit)).unwrap().len(), 1);
+    assert_eq!(
+        r.send(&cmd(limit + 1)),
+        Err(MessageTooLarge {
+            size: limit as u64 + 1,
+            limit: limit as u64
+        }
+        .into())
     );
 }
 

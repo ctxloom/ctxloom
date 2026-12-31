@@ -3547,6 +3547,7 @@ dependencies = [
  "prost",
  "prost-types",
  "words-v2",
+ "worker-rules",
 ]
 
 [[package]]

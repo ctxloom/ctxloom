@@ -200,6 +200,7 @@ message SendMessage {
   }
   message Refuses {
     IsClosed is_closed = 1;
+    MessageTooLarge message_too_large = 2;
   }
   string to = 1;
   string id = 2;

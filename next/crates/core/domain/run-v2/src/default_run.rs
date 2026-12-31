@@ -5,6 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use words_v2::domain::{Ending, Item, TurnHow, Urgency};
+use worker_rules::MESSAGE_LIMIT;
 
 use crate::domain::*;
 use words_v2::{apply_by_fold, emits};
@@ -696,9 +697,16 @@ impl DefaultRun {
     }
 
     /// SendMessage.
-    pub fn send(&self, cmd: &SendMessage) -> Result<Vec<RunEvent>, RunIsOver> {
+    pub fn send(&self, cmd: &SendMessage) -> Result<Vec<RunEvent>, SendMessageRefuses> {
         if self.over {
-            return Err(RunIsOver {});
+            return Err(RunIsOver {}.into());
+        }
+        if cmd.text.len() > MESSAGE_LIMIT {
+            return Err(MessageTooLarge {
+                size: cmd.text.len() as u64,
+                limit: MESSAGE_LIMIT as u64,
+            }
+            .into());
         }
         Ok(vec![MessageSent {
             run: self.name.clone(),
@@ -1055,7 +1063,7 @@ impl Run for DefaultRun {
         &self,
         cmd: &SendMessage,
         _: &Context,
-    ) -> Result<SendMessageEmits<Self>, Failed<RunIsOver>> {
+    ) -> Result<SendMessageEmits<Self>, Failed<SendMessageRefuses>> {
         self.send(cmd).map_err(Failed::from).and_then(|events| {
             emits!(RunEvent, SendMessageEmits, MessageSent)(events).map_err(Failed::from)
         })

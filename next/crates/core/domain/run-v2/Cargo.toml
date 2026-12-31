@@ -11,6 +11,7 @@ links = "ctxloom_next_run_v2"
 [dependencies]
 angzarr-embedded.workspace = true
 words-v2.workspace = true
+worker-rules.workspace = true
 prost.workspace = true
 prost-types.workspace = true
 

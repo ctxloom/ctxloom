@@ -788,9 +788,16 @@ impl DefaultWorker {
         &self,
         cmd: &SendMessage,
         now: Timestamp,
-    ) -> Result<Vec<WorkerEvent>, IsClosed> {
+    ) -> Result<Vec<WorkerEvent>, SendMessageRefuses> {
         if self.closed {
-            return Err(IsClosed {});
+            return Err(IsClosed {}.into());
+        }
+        if cmd.text.len() > MESSAGE_LIMIT {
+            return Err(MessageTooLarge {
+                size: cmd.text.len() as u64,
+                limit: MESSAGE_LIMIT as u64,
+            }
+            .into());
         }
         let in_reach = self.image.is_empty()
             || cmd.to == self.orchestrator
@@ -1562,7 +1569,7 @@ impl Worker for DefaultWorker {
         &self,
         c: &SendMessage,
         ctx: &Context,
-    ) -> Result<SendMessageEmits<Self>, Failed<IsClosed>> {
+    ) -> Result<SendMessageEmits<Self>, Failed<SendMessageRefuses>> {
         DefaultWorker::send_message(self, c, ctx.recorded_at())
             .map_err(Failed::from)
             .and_then(|events| {

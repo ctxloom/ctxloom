@@ -968,6 +968,31 @@ fn in_container() -> Vec<WorkerEvent> {
 }
 
 #[test]
+fn a_message_of_the_agent_over_the_limit_is_refused_at_once_whoever_it_is_for() {
+    let big = |to: &str, n: usize| SendMessage {
+        text: "x".repeat(n),
+        ..send_msg(to, "s1")
+    };
+    let refused = Err(MessageTooLarge {
+        size: MESSAGE_LIMIT as u64 + 1,
+        limit: MESSAGE_LIMIT as u64,
+    }
+    .into());
+    for r in [w(ready()), w(in_container())] {
+        assert_eq!(
+            r.send_message(&big(BOSS, MESSAGE_LIMIT + 1), at(0)),
+            refused
+        );
+        // Not within reach is told to the agent as a message; too large is refused before that is asked.
+        assert_eq!(
+            r.send_message(&big("stranger", MESSAGE_LIMIT + 1), at(0)),
+            refused
+        );
+        assert!(r.send_message(&big(BOSS, MESSAGE_LIMIT), at(0)).is_ok());
+    }
+}
+
+#[test]
 fn on_the_host_a_message_of_the_agent_reaches_everybody() {
     let events = w(ready())
         .send_message(&send_msg("anybody", "s1"), at(0))
@@ -1009,7 +1034,7 @@ fn in_a_container_it_reaches_its_orchestrator_its_children_and_who_wrote_first_a
     );
     assert_eq!(
         w(then(ready(), vec![closed_ev()])).send_message(&send_msg("x", "s"), at(0)),
-        Err(IsClosed {})
+        Err(IsClosed {}.into())
     );
 }
 

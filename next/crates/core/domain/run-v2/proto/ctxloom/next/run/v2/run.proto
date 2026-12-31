@@ -116,6 +116,7 @@ message SendMessage {
   }
   message Refuses {
     RunIsOver run_is_over = 1;
+    MessageTooLarge message_too_large = 2;
   }
   string to = 1;
   string id = 2;
@@ -438,6 +439,11 @@ message RunEnded {
 
 message AlreadyBegun {}
 message RunIsOver {}
+// A message of the agent of more than the limit: how large it is and what the limit is, in bytes. The answer says to put the text into a file.
+message MessageTooLarge {
+  uint64 size = 1;
+  uint64 limit = 2;
+}
 
 // ---- enums
 

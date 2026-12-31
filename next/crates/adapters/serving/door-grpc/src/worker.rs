@@ -139,12 +139,15 @@ impl WorkerService {
                     return;
                 }
             };
-            let _ = tx.send(Ok(answer)).await;
-            if let Some(place) = place {
+            // The call that stays open is counted before the answer that names its run is sent: once her command has the answer, a call
+            // of it that breaks must find this one.
+            let kept = place.map(|place| {
                 let gone = tx.clone();
-                keeper
-                    .keep_start(place, Box::pin(async move { gone.closed().await }))
-                    .await;
+                keeper.keep_start(place, Box::pin(async move { gone.closed().await }))
+            });
+            let _ = tx.send(Ok(answer)).await;
+            if let Some(kept) = kept {
+                kept.await;
             }
         });
         Ok(Response::new(Box::pin(futures::stream::unfold(

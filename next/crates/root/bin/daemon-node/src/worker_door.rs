@@ -1598,21 +1598,29 @@ fn note_cleanup(say: Option<&Say>, notes: &mut Vec<String>) {
 }
 
 impl WorkerKeeper for Keeper {
-    fn keep_start(&self, place: RunPlace, hung_up: BoxFuture<'static, ()>) -> BoxFuture<'_, ()> {
-        // Her command is here: the watch's grace for a start that it found when the daemon began is over. The call is counted when it is
-        // made, so that a repeat of it is known to be open.
+    fn keep_start(
+        &self,
+        place: RunPlace,
+        hung_up: BoxFuture<'static, ()>,
+    ) -> BoxFuture<'static, ()> {
+        // Her command is here: the watch's grace for a start that it found when the daemon began is over. The call is counted when this
+        // is called, before the answer that names the run is sent (not when the future is first polled), so that a call that breaks at
+        // that moment knows the other.
         let open = self.claims.open_call(&place.run);
+        let (app, runners) = (Arc::clone(&self.app), Arc::clone(&self.runners));
         Box::pin(async move {
             let mut hung_up = hung_up;
             // The lock is looked at as the lock watch looks at it: the file that the runner writes of itself tells that it was taken.
-            while !self.runners.runner_took_lock(&place.session, &place.run) {
+            while !runners.runner_took_lock(&place.session, &place.run) {
                 tokio::select! {
                     () = &mut hung_up => {
                         // A call that breaks while another of the same run is open (the command repeated it) says nothing: the start is
-                        // the repeat's. A command that took the lock and went after that is a lost runner, found by the lock watch.
-                        if !open.another_is_open() && !self.runners.runner_took_lock(&place.session, &place.run) {
+                        // the repeat's. Whether it is the last is decided as it leaves, under one lock, so that two that break together
+                        // are not each the other's reason to be silent. A command that took the lock and went after that is a lost
+                        // runner, found by the lock watch.
+                        if open.leave() && !runners.runner_took_lock(&place.session, &place.run) {
                             let id = format!("{}/never-came", place.run);
-                            crate::lock_watch::record_gone(&self.app, &place.session, &place.run, &id).await;
+                            crate::lock_watch::record_gone(&app, &place.session, &place.run, &id).await;
                         }
                         return;
                     }

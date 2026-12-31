@@ -88,17 +88,17 @@ impl worker_ports::WorkerKeeper for SessionSwitch {
         &self,
         place: worker_ports::RunPlace,
         hung_up: futures::future::BoxFuture<'static, ()>,
-    ) -> futures::future::BoxFuture<'_, ()> {
+    ) -> futures::future::BoxFuture<'static, ()> {
         let keeper = self
             .workers
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
-        Box::pin(async move {
-            if let Some(keeper) = keeper {
-                keeper.keep_start(place, hung_up).await;
-            }
-        })
+        // Asked now, not when the future is polled: the keeper counts the call as it is made.
+        match keeper {
+            Some(keeper) => keeper.keep_start(place, hung_up),
+            None => Box::pin(async {}),
+        }
     }
 }
 

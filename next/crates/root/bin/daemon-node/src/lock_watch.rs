@@ -44,33 +44,45 @@ pub(crate) struct Claims {
 pub(crate) struct OpenCall {
     claims: Claims,
     run: String,
+    left: bool,
 }
 
 impl OpenCall {
-    /// Whether another call for the same run is open beside this one.
-    pub(crate) fn another_is_open(&self) -> bool {
-        self.claims
-            .open
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get(&self.run)
-            .is_some_and(|count| *count > 1)
-    }
-}
-
-impl Drop for OpenCall {
-    fn drop(&mut self) {
+    /// Ends this call, and says whether it was the last open for its run: decided and dropped under one lock, so that two calls that
+    /// end together are not each the other's reason to say nothing.
+    pub(crate) fn leave(mut self) -> bool {
+        self.left = true;
         let mut open = self
             .claims
             .open
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        if let Some(count) = open.get_mut(&self.run) {
+        let last = open.get(&self.run).is_none_or(|count| *count <= 1);
+        Self::drop_one(&mut open, &self.run);
+        last
+    }
+
+    fn drop_one(open: &mut std::collections::HashMap<String, usize>, run: &str) {
+        if let Some(count) = open.get_mut(run) {
             *count -= 1;
             if *count == 0 {
-                open.remove(&self.run);
+                open.remove(run);
             }
         }
+    }
+}
+
+impl Drop for OpenCall {
+    fn drop(&mut self) {
+        if self.left {
+            return;
+        }
+        let mut open = self
+            .claims
+            .open
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        Self::drop_one(&mut open, &self.run);
     }
 }
 
@@ -91,6 +103,7 @@ impl Claims {
         OpenCall {
             claims: self.clone(),
             run: run.to_owned(),
+            left: false,
         }
     }
 
@@ -305,5 +318,28 @@ pub(crate) async fn record_gone(app: &Arc<Shop>, session: &str, run: &str, id: &
                     .await;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn of_two_calls_that_leave_for_one_run_exactly_the_second_is_the_last() {
+        let claims = Claims::default();
+        let (first, second) = (claims.open_call("w.1.1"), claims.open_call("w.1.1"));
+        assert!(!first.leave(), "another call of the run is open");
+        assert!(second.leave(), "no other is open");
+    }
+
+    #[test]
+    fn a_call_that_is_dropped_is_no_longer_open() {
+        let claims = Claims::default();
+        let (first, second) = (claims.open_call("w.1.1"), claims.open_call("w.1.1"));
+        drop(first);
+        assert!(second.leave());
+        let other = claims.open_call("w.1.2");
+        assert!(other.leave(), "calls of another run are not counted");
     }
 }

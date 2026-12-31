@@ -103,6 +103,7 @@ impl Gate for TheDaemon {
         let allowed = Allowlist::none()
             .send(BodyKind::Command, url::<BeginRun>())
             .send(BodyKind::Command, url::<StopRun>())
+            .send(BodyKind::Command, url::<run_v2::domain::PostMessage>())
             .send(BodyKind::Fact, url::<run_v2::domain::RecordAskAnswered>());
         Box::pin(std::future::ready(Ok(Principal::new((), allowed))))
     }
@@ -1222,5 +1223,116 @@ async fn a_command_to_a_run_that_ended_is_answered_as_over_also_after_the_daemon
     .expect("answered at once, not held")
     .expect("accepted");
     assert!(answered.accepted().is_some());
+    rig.end().await;
+}
+
+// ---- what the one mailbox relies on: a run that is over answers, and its reports keep their order
+
+/// A command to a run that is over is refused, and a fact to it records nothing and is not refused: the way that a policy's sends take.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_post_to_a_run_that_is_over_is_refused_and_a_fact_to_it_records_nothing() {
+    let rig = rig("flow-over-answers").await;
+    rig.quiet().await;
+    rig.script_turn().await;
+    RunClient::new(Arc::clone(&rig.runner))
+        .record_run_ended(RunRoot::of(Uuid::from_bytes(worker_rules::run_root(RUN))))
+        .how(Ending::Exited)
+        .code(0)
+        .signal(0)
+        .goes_on_as(String::new())
+        .run(RUN.to_owned())
+        .send_with(angzarr_embedded::SendOptions::new("ended").within(LIMIT))
+        .await
+        .expect("ended");
+    rig.settle().await;
+    let before = rig.runner_events().await.len();
+    let root = || RunRoot::of(Uuid::from_bytes(worker_rules::run_root(RUN)));
+    // The runner is still attached: the run itself refuses. Then it is gone: the daemon says that the run is over.
+    for (id, attached) in [(5, true), (6, false)] {
+        if !attached {
+            rig.attached.abort();
+            rig.settle().await;
+        }
+        let posted = RunClient::new(rig.core.app())
+            .post_message(root())
+            .items(vec![words_v2::domain::Item {
+                id: "m1".into(),
+                text: "now the docs".into(),
+                urgency: words_v2::domain::Urgency::Wake,
+                guidance: false,
+                from: "boss".into(),
+                accepted: angzarr_embedded::Timestamp::UNIX_EPOCH,
+            }])
+            .send_with(angzarr_embedded::SendOptions::new(Uuid::from_bytes([id; 16])).within(LIMIT))
+            .await
+            .expect("answered");
+        assert!(
+            posted.refused().is_some() && posted.accepted().is_none(),
+            "a command to a run that is over comes back as a refusal"
+        );
+    }
+    let told = RunClient::new(rig.core.app())
+        .record_ask_answered(root())
+        .call("c1".to_owned())
+        .option("yes".to_owned())
+        .who(run_v2::domain::Who::User)
+        .send_with(angzarr_embedded::SendOptions::new("fact-1").within(LIMIT))
+        .await
+        .expect("answered");
+    assert!(
+        told.events().expect("answered with its events").is_empty(),
+        "a fact to a run that is over is not refused, and records nothing"
+    );
+    assert_eq!(rig.runner_events().await.len(), before);
+    rig.end().await;
+}
+
+/// What a run reports reaches the daemon in the order of the run's stream, also when the daemon is away for some of it and for the
+/// moment between.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_run_reports_reaches_the_daemon_in_the_order_of_its_stream_over_a_daemon_that_was_away(
+) {
+    let mut rig = rig("flow-report-order").await;
+    rig.quiet().await;
+    rig.script_turn().await;
+    let root = || RunRoot::of(Uuid::from_bytes(worker_rules::run_root(RUN)));
+    let runner = Arc::clone(&rig.runner);
+    let choose = |model: &'static str| {
+        let (runner, id) = (Arc::clone(&runner), model);
+        async move {
+            RunClient::new(runner)
+                .record_model_chosen(root())
+                .model(model.to_owned())
+                .effort(String::new())
+                .send_with(angzarr_embedded::SendOptions::new(id).within(LIMIT))
+                .await
+                .expect("chosen");
+        }
+    };
+    choose("m1").await;
+    rig.quiet().await;
+    rig.core.shutdown(Duration::ZERO).await;
+    choose("m2").await;
+    choose("m3").await;
+    choose("m4").await;
+    rig.core = NewCore::start((rig.settings)())
+        .await
+        .expect("started again");
+    rig.attached.abort();
+    rig.attached = attach(&rig.asks, &rig.routes);
+    choose("m5").await;
+    tokio::time::timeout(LIMIT, rig.quiet())
+        .await
+        .expect("all that the run recorded is told");
+    let models: Vec<String> = rig
+        .session_events()
+        .await
+        .into_iter()
+        .filter_map(|e| match e {
+            SessionEvent::ModelChosen(m) => Some(m.model),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(models, ["m1", "m2", "m3", "m4", "m5"]);
     rig.end().await;
 }

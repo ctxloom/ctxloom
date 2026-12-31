@@ -2697,3 +2697,13 @@ fn a_run_that_is_settled_begins_anew_and_the_second_time_counts_no_loss() {
     let gone = s(renewed).runner_gone(&RecordRunnerGone { run: run_name(1) }, at(1100));
     assert_eq!(names(&gone), ["RunnerLost"], "{gone:?}");
 }
+
+#[test]
+fn a_clear_that_waits_does_not_begin_the_time_of_a_start_anew() {
+    let clearing = then(starting(), vec![ClearAsked { run: run_name(1) }.into()]);
+    let events = s(clearing).alarm("runner", at(240), at(900));
+    assert!(
+        matches!(&events[..], [SessionEvent::RunnerEndWanted(e)] if e.why == RunnerEndWhy::DidNotStart),
+        "{events:?}"
+    );
+}

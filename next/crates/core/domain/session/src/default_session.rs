@@ -1165,8 +1165,9 @@ impl DefaultSession {
             return Vec::new();
         }
         // A start that is made or not reported, and a run that is settled, begin their time anew when the alarm is overdue: the report
-        // may lie in the runner's store, on its way. A stop, a close and the rest do not: they would only take longer.
-        if Self::overdue(at, now) {
+        // may lie in the runner's store, on its way. A stop, a close, a clear that waits and the rest do not: they would only take longer
+        // `[inferred]` (the page names a stop, a close and a finished child; a clear is its row to add).
+        if Self::overdue(at, now) && self.awaited.is_none() {
             match (kind, self.phase) {
                 (DeadlineKind::Making, Phase::Making) => {
                     return vec![

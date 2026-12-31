@@ -2008,3 +2008,36 @@ fn a_yes_to_the_project_that_she_takes_back_between_two_starts_is_not_the_right_
         args_of(&world.agent(PLACE).events_of("start")[1])
     );
 }
+
+#[test]
+fn a_leave_for_prompts_off_that_she_takes_back_between_two_starts_refuses_the_second_and_no_agent_begins(
+) {
+    let mut world = world();
+    world.set_setting(next_acceptance::driver::layout::PROMPTS_OFF_ON_HOST, "true");
+    world.role("developer").prompts_off = true;
+    let (terminal, agent) = running(&mut world);
+    rest(&mut world, terminal, agent);
+    waits_for_the_list_to_say_stopped(&mut world);
+    world.set_setting(
+        next_acceptance::driver::layout::PROMPTS_OFF_ON_HOST,
+        "false",
+    );
+    world.d.write_files();
+    let resume = world
+        .d
+        .terminal(&["worker".into(), "resume".into(), WORKER.into()])
+        .expect("a terminal");
+    assert!(world
+        .d
+        .wait_gone(resume.child.id(), next_acceptance::agent_handle::deadline()));
+    let ran = resume.peek().expect("it ended");
+    assert_ne!(ran.code, Some(0), "{}", ran.said());
+    assert!(ran.said().contains("developer"), "{}", ran.said());
+    assert!(ran.said().contains("prompts"), "{}", ran.said());
+    world.settle();
+    assert_eq!(
+        world.agent(PLACE).events_of("start").len(),
+        1,
+        "an agent began with prompts off after the leave was taken back"
+    );
+}

@@ -1,0 +1,210 @@
+//! The runtime itself, not a stand-in: what a podman whose own `containers.conf` says that the person's environment and proxy variables
+//! go into every box puts into a box that ctxloom makes. It makes a real box and a real network, each labelled with the owner of this
+//! test alone, and takes them away again by that owner; nothing else of the machine is listed, changed or removed. Run by hand:
+//!
+//! `NEXT_REAL_CONTAINERS=1 just next-test -p container-host --run-ignored only real_podman`
+
+#![allow(
+    clippy::disallowed_methods,
+    reason = "a probe of the real runtime: its commands and its own configuration file are its own"
+)]
+
+use std::io::Read as _;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::Arc;
+use std::time::Duration;
+
+use container_ports::{
+    AgentBox, BoxNetwork, BoxRun, ClosedNetwork, ContainerRuntime, NetworkKind, NetworkMake,
+    Runtime, LABEL_OWNER,
+};
+use file_system::Fs;
+use process_env::EnvSnapshot;
+use test_dir::TestDir;
+
+use crate::exec::Program;
+use crate::runtime_cli::CliRuntime;
+
+/// The image of the box: Debian, as ctxloom's own base has it; it is only run from, never changed or removed.
+const IMAGE: &str = "docker.io/library/debian:trixie-slim";
+const SECRET: &str = "TEST_SECRET_FROM_THE_OUTSIDE";
+const SECRET_VALUE: &str = "test-secret-5c2e91";
+const PROXY_VALUE: &str = "http://outside.invalid:3128";
+
+fn asked() -> bool {
+    std::env::var_os("NEXT_REAL_CONTAINERS").is_some()
+}
+
+fn podman_has_the_image() -> bool {
+    Command::new("podman")
+        .args(["image", "exists", IMAGE])
+        .status()
+        .is_ok_and(|s| s.success())
+}
+
+fn real(var: &str) -> String {
+    std::env::var(var).unwrap_or_default()
+}
+
+/// What `podman` of this test is given: what it needs to find itself, its own configuration directory, and what the person's shell
+/// would hold (a made-up secret and the proxy variables, upper and lower case).
+fn outside(config: &Path) -> Vec<(String, String)> {
+    let config = config.display().to_string();
+    [
+        ("PATH", real("PATH")),
+        ("HOME", real("HOME")),
+        ("XDG_RUNTIME_DIR", real("XDG_RUNTIME_DIR")),
+        ("XDG_CONFIG_HOME", config),
+        (SECRET, SECRET_VALUE.to_owned()),
+        ("HTTP_PROXY", PROXY_VALUE.to_owned()),
+        ("http_proxy", PROXY_VALUE.to_owned()),
+        ("HTTPS_PROXY", PROXY_VALUE.to_owned()),
+    ]
+    .into_iter()
+    .map(|(k, v)| (k.to_owned(), v))
+    .collect()
+}
+
+struct Lab {
+    _dir: TestDir,
+    config: PathBuf,
+    owner: String,
+}
+
+impl Lab {
+    fn new() -> Lab {
+        let dir = TestDir::new("container-host-real-env");
+        let config = dir.path().join("config");
+        std::fs::create_dir_all(config.join("containers")).expect("a directory");
+        std::fs::write(
+            config.join("containers/containers.conf"),
+            "[containers]\nenv_host = true\nhttp_proxy = true\n",
+        )
+        .expect("the configuration");
+        Lab {
+            owner: format!("env-test-{}", std::process::id()),
+            config,
+            _dir: dir,
+        }
+    }
+
+    fn runtime(&self) -> CliRuntime {
+        let fs: Arc<dyn Fs> =
+            Arc::new(file_system::Os::new(os::host(), Path::new("/")).expect("the file system"));
+        let program = Program::new(
+            Runtime::Podman,
+            PathBuf::from("/usr/bin/podman"),
+            &EnvSnapshot::of(Vec::<(String, String)>::new()),
+        )
+        .with_env(
+            &outside(&self.config)
+                .iter()
+                .map(|(k, v)| (k.as_str(), v.as_str()))
+                .collect::<Vec<_>>(),
+        );
+        CliRuntime::new(program, fs, self._dir.path().join("scratch"))
+    }
+
+    fn labels(&self) -> Vec<(String, String)> {
+        vec![(LABEL_OWNER.to_owned(), self.owner.clone())]
+    }
+
+    /// Whatever carries this test's owner, taken away: nothing else.
+    fn clear(&self) {
+        let runtime = self.runtime();
+        let mine = runtime.labelled(LABEL_OWNER).unwrap_or_default();
+        for thing in mine.iter().filter(|t| t.owner == self.owner) {
+            let _ = runtime.remove(thing);
+        }
+    }
+}
+
+impl Drop for Lab {
+    fn drop(&mut self) {
+        self.clear();
+    }
+}
+
+#[test]
+#[ignore = "makes a real box and network of its own: NEXT_REAL_CONTAINERS=1, run by hand"]
+fn real_podman_a_variable_of_the_outside_is_in_no_box_though_the_runtimes_own_configuration_says_it_is(
+) {
+    if !asked() || !podman_has_the_image() {
+        return;
+    }
+    let lab = Lab::new();
+    let runtime = lab.runtime();
+
+    // The control: the same runtime, the same configuration and the same outside, asked for nothing. If the secret is not in this box the
+    // test proves nothing, and says so.
+    let control = Command::new("podman")
+        .args(["run", "--rm", "--network=none", "--label"])
+        .arg(format!("{LABEL_OWNER}={}", lab.owner))
+        .arg(IMAGE)
+        .arg("env")
+        .env_clear()
+        .envs(outside(&lab.config))
+        .output()
+        .expect("podman");
+    let said = String::from_utf8_lossy(&control.stdout).into_owned();
+    assert!(
+        said.contains(SECRET) && said.contains("HTTP_PROXY"),
+        "the configuration did not put the outside into a box of its own: nothing is shown ({said})"
+    );
+
+    // A box of ctxloom's, by the one-time command.
+    let run = BoxRun {
+        name: format!("ctxloom-next-{}-run", lab.owner),
+        image: IMAGE.to_owned(),
+        network: BoxNetwork::Nothing,
+        host_name: false,
+        command: vec!["env".to_owned()],
+        labels: lab.labels(),
+        wait: Duration::from_secs(60),
+    };
+    let outcome = runtime.run_box(&run).expect("the box ran");
+    assert_eq!(outcome.exit, Some(0), "{}", outcome.stderr);
+    assert_clean(&outcome.stdout);
+
+    // An agent's box: the one that people use, with what ctxloom gives it and nothing else.
+    let made = runtime
+        .make_network(&NetworkMake {
+            name: format!("ctxloom-next-{}-in", lab.owner),
+            labels: lab.labels(),
+            subnet: None,
+            kind: NetworkKind::Closed,
+        })
+        .expect("a network");
+    let agent = AgentBox {
+        name: format!("ctxloom-next-{}-agent", lab.owner),
+        image: IMAGE.to_owned(),
+        network: ClosedNetwork::of(&made).expect("a closed network"),
+        labels: lab.labels(),
+        mounts: Vec::new(),
+        env: vec![("GIVEN_BY_CTXLOOM".to_owned(), "given".to_owned())],
+        work_dir: PathBuf::from("/"),
+        command: vec!["env".to_owned()],
+    };
+    let (running, mut pipes) = runtime.start_agent(&agent).expect("the agent's box");
+    drop(pipes.stdin);
+    let mut out = String::new();
+    pipes.stdout.read_to_string(&mut out).expect("its output");
+    running.wait().expect("its end");
+    assert_clean(&out);
+    assert!(
+        out.contains("GIVEN_BY_CTXLOOM=given"),
+        "what ctxloom gave is there: {out}"
+    );
+}
+
+fn assert_clean(said: &str) {
+    assert!(
+        !said.contains(SECRET) && !said.contains(SECRET_VALUE),
+        "a secret of the outside is in the box: {said}"
+    );
+    assert!(
+        !said.to_ascii_lowercase().contains("proxy") && !said.contains(PROXY_VALUE),
+        "a proxy variable of the outside is in the box: {said}"
+    );
+}

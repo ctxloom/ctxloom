@@ -126,3 +126,7 @@ impl Runtimes for HostRuntimes {
 #[cfg(test)]
 #[path = "lib.test.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "real.test.rs"]
+mod real;

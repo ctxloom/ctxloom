@@ -86,8 +86,9 @@ pub fn create_box(runtime: Runtime, run: &BoxRun) -> Vec<String> {
     if runtime == Runtime::Podman {
         // An ordinary user of the person's own number, as the design has it.
         args.push("--userns=keep-id".to_owned());
-        // Podman's own configuration may put the proxy variables of the person's shell into every box; not into this one.
-        args.push("--http-proxy=false".to_owned());
+        // Podman's own configuration (`containers.conf`) may put the proxy variables and the whole environment of the person's shell
+        // into every box; not into this one, whatever that file says.
+        args.extend(words(&["--http-proxy=false", "--env-host=false"]));
     }
     match &run.network {
         BoxNetwork::Nothing => args.push("--network=none".to_owned()),
@@ -127,10 +128,10 @@ pub fn create_agent(runtime: Runtime, agent: &AgentBox, user: (u32, u32)) -> Vec
     args.push(format!("--network={}", agent.network.name()));
     match runtime {
         Runtime::Podman => {
-            // An ordinary user of the person's own number, and no proxy variable of the person's shell that podman's own configuration
-            // would put into every box.
+            // An ordinary user of the person's own number, and nothing of the person's environment that podman's own configuration
+            // (`containers.conf`) would put into every box: the box has what ctxloom, its image and its role name.
             args.push("--userns=keep-id".to_owned());
-            args.push("--http-proxy=false".to_owned());
+            args.extend(words(&["--http-proxy=false", "--env-host=false"]));
         }
         Runtime::Docker => args.push(format!("--user={}:{}", user.0, user.1)),
     }
@@ -228,8 +229,9 @@ pub fn service_commands(runtime: Runtime, service: &ServiceBox) -> Vec<Vec<Strin
     create.push(format!("--pids-limit={}", service.pids));
     if runtime == Runtime::Podman {
         create.push("--userns=keep-id".to_owned());
-        // Podman's own configuration may put the proxy variables of the person's shell into every box; not into this one.
-        create.push("--http-proxy=false".to_owned());
+        // Podman's own configuration (`containers.conf`) may put the proxy variables and the environment of the person's shell into every
+        // box; not into this one, whatever that file says.
+        create.extend(words(&["--http-proxy=false", "--env-host=false"]));
     }
     if service.host_name && runtime == Runtime::Docker {
         create.push(format!("--add-host={}:host-gateway", host_name(runtime)));
@@ -269,11 +271,6 @@ pub fn service_commands(runtime: Runtime, service: &ServiceBox) -> Vec<Vec<Strin
     commands.extend(more);
     commands.push(words(&["start", &service.name]));
     commands
-}
-
-/// The environment that a box was made with, as a list of `NAME=value`.
-pub fn inspect_env(name: &str) -> Vec<String> {
-    words(&["inspect", "--format", "{{json .Config.Env}}", name])
 }
 
 /// What a box has said.

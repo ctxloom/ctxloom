@@ -266,30 +266,16 @@ impl ContainerRuntime for CliRuntime {
     }
 
     fn run_box(&self, run: &BoxRun) -> Result<BoxOutcome, RuntimeError> {
-        // Made, looked at before it can do anything, then started: what a runtime's own configuration puts into every box (docker's
-        // `proxies`) is as much in an agent's box as in the proxy's, and an agent's must not send its traffic where ctxloom did not say.
+        // The runtime is told, as it makes the box, to pass nothing of the person's environment in (`args::create_box`).
         let made = self.program.ok(
             &args::create_box(self.program.runtime, run),
             ASK_WITHIN,
             "make a box",
         );
-        let ran = made
-            .and_then(|_| self.env_refused(&run.name))
-            .and_then(|refused| {
-                if refused.is_empty() {
-                    self.program.run(
-                        &args::start_attached(&run.name),
-                        run.wait,
-                        "run a box",
-                    )
-                } else {
-                    Err(self.unexpected(format!(
-                        "the box {} was made with variables that ctxloom does not allow in it ({}), and is not started",
-                        run.name,
-                        refused.join(", ")
-                    )))
-                }
-            });
+        let ran = made.and_then(|_| {
+            self.program
+                .run(&args::start_attached(&run.name), run.wait, "run a box")
+        });
         // A box is removed whatever came of it: it ended, was not made, or was ended for taking too long.
         let removed = self.program.ok(
             &args::remove_container(self.program.runtime, &run.name),
@@ -339,34 +325,6 @@ impl ContainerRuntime for CliRuntime {
                 "remove a box",
             )
         };
-        // Looked at before it can do anything: what the image or the runtime's configuration put into it is as much its environment as
-        // what ctxloom gave. A variable that is not allowed ends it before it is started.
-        let given: Vec<String> = agent
-            .env
-            .iter()
-            .map(|(name, _)| name.clone())
-            .chain(agent.image_env.iter().cloned())
-            .collect();
-        let refused = self
-            .program
-            .ok(&args::inspect_env(&agent.name), ASK_WITHIN, "look at a box")
-            .and_then(|ran| parse::env_names(&ran.stdout).map_err(|e| self.unexpected(e)))
-            .map(|names| parse::env_refused_for_agent(&names, &given));
-        match refused {
-            Ok(refused) if refused.is_empty() => {}
-            Ok(refused) => {
-                let _ = remove();
-                return Err(self.unexpected(format!(
-                    "the box {} was made with variables that ctxloom does not allow in it ({}), and is not started",
-                    agent.name,
-                    refused.join(", ")
-                )));
-            }
-            Err(e) => {
-                let _ = remove();
-                return Err(e);
-            }
-        }
         let started = self.program.piped(&args::start_agent(&agent.name));
         let (piped, pipes) = match started {
             Ok(started) => started,
@@ -429,22 +387,6 @@ impl ContainerRuntime for CliRuntime {
 
     fn start_service(&self, service: &ServiceBox) -> Result<(), RuntimeError> {
         for command in args::service_commands(self.program.runtime, service) {
-            if command.first().map(String::as_str) == Some("start") {
-                // Between its making and its start, before it can do anything: what its environment is, as the runtime says it.
-                let refused = self.env_refused(&service.name)?;
-                if !refused.is_empty() {
-                    let _ = self.program.run(
-                        &args::remove_container(self.program.runtime, &service.name),
-                        REMOVE_WITHIN,
-                        "remove a box",
-                    );
-                    return Err(self.unexpected(format!(
-                        "the box {} was made with variables that ctxloom does not allow in it ({}), and is not started",
-                        service.name,
-                        refused.join(", ")
-                    )));
-                }
-            }
             self.program
                 .ok(&command, ASK_WITHIN, "start a box that stays")?;
         }
@@ -517,15 +459,6 @@ impl ContainerRuntime for CliRuntime {
 }
 
 impl CliRuntime {
-    /// The variables of a box that ctxloom does not allow in it.
-    fn env_refused(&self, name: &str) -> Result<Vec<String>, RuntimeError> {
-        let ran = self
-            .program
-            .ok(&args::inspect_env(name), ASK_WITHIN, "look at a box")?;
-        let names = parse::env_names(&ran.stdout).map_err(|e| self.unexpected(e))?;
-        Ok(parse::env_refused(&names))
-    }
-
     fn network_facts(&self, name: &str) -> Result<NetworkFacts, RuntimeError> {
         let ran = self.program.ok(
             &args::network_inspect_all(name),

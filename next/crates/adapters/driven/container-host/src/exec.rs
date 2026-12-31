@@ -52,6 +52,15 @@ impl Program {
         Program { runtime, bin, env }
     }
 
+    /// This program with more in its own environment than a runtime is ever given: a test that shows the runtime is told to keep its own
+    /// environment out of a box puts a made-up secret there.
+    #[cfg(test)]
+    pub fn with_env(mut self, more: &[(&str, &str)]) -> Program {
+        self.env
+            .extend(more.iter().map(|(k, v)| ((*k).into(), (*v).into())));
+        self
+    }
+
     /// Runs `args` within `deadline`; `asked` says in a few words what that is for.
     pub fn run(
         &self,

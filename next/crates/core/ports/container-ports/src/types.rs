@@ -116,11 +116,10 @@ pub struct AgentBox {
     /// Every one of ctxloom's labels, the owner's among them (`LABEL_OWNER`).
     pub labels: Vec<(String, String)>,
     pub mounts: Vec<Mount>,
-    /// The environment of the box: these variables and no others but the runtime's own and `image_env`. A value goes to the runtime in
-    /// its environment and never in a command line, which anybody on the machine can read.
+    /// The environment that ctxloom gives the box, besides what the image and the role set. The runtime is told to pass nothing of the
+    /// person's own environment in. A value goes to the runtime in its environment and never in a command line, which anybody on the
+    /// machine can read.
     pub env: Vec<(String, String)>,
-    /// The names that the image itself sets and ctxloom allows besides `env`. A box that has any other variable is not started.
-    pub image_env: Vec<String>,
     pub work_dir: PathBuf,
     pub command: Vec<String>,
 }

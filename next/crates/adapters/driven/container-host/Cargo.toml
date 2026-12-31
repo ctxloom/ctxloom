@@ -29,6 +29,7 @@ container-host = { path = ".", features = ["test-support"] }
 fixture-program.workspace = true
 file-system = { workspace = true, features = ["test-support"] }
 os = { workspace = true, features = ["test-support"] }
+test-dir.workspace = true
 
 [lints]
 workspace = true

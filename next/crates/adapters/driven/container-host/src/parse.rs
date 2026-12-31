@@ -156,40 +156,6 @@ pub fn network_is(
     }
 }
 
-/// The names of the variables in what `inspect` said of a box's environment (`["A=1","B=2"]`).
-pub fn env_names(text: &str) -> Result<Vec<String>, String> {
-    let list: Option<Vec<String>> = serde_json::from_str(text).map_err(|e| e.to_string())?;
-    Ok(list
-        .unwrap_or_default()
-        .iter()
-        .map(|entry| entry.split('=').next().unwrap_or_default().to_owned())
-        .collect())
-}
-
-/// The variables that a runtime puts into a box by itself or an image says, and ctxloom allows. Any other, and any that names a proxy,
-/// could send the box's traffic where ctxloom did not say, and the box is not started.
-pub fn env_refused(names: &[String]) -> Vec<String> {
-    const ALLOWED: [&str; 5] = ["PATH", "HOSTNAME", "HOME", "TERM", "container"];
-    names
-        .iter()
-        .filter(|name| {
-            name.to_ascii_lowercase().contains("proxy") || !ALLOWED.contains(&name.as_str())
-        })
-        .cloned()
-        .collect()
-}
-
-/// The variables of an agent's box that ctxloom does not allow: the runtime's own five, the names ctxloom gave the box (a proxy's
-/// address among them, which is ctxloom's own) and the names that the image sets and the caller allows. Any other is refused.
-pub fn env_refused_for_agent(names: &[String], given: &[String]) -> Vec<String> {
-    const OWN: [&str; 5] = ["PATH", "HOSTNAME", "HOME", "TERM", "container"];
-    names
-        .iter()
-        .filter(|name| !OWN.contains(&name.as_str()) && !given.contains(name))
-        .cloned()
-        .collect()
-}
-
 /// The first address of an IPv4 range given as `a.b.c.d/n`: where a runtime has its own address in it.
 fn first_address(subnet: &str) -> Option<Ipv4Addr> {
     let (base, bits) = subnet.split_once('/')?;

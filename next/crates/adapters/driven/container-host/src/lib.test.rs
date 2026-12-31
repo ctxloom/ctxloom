@@ -252,44 +252,8 @@ fn a_box_says_what_it_said_and_is_removed_after_it() {
         log[0].starts_with("create --name ctxloom-next-b1 "),
         "{log:?}"
     );
-    assert_eq!(
-        log[1],
-        "inspect --format {{json .Config.Env}} ctxloom-next-b1"
-    );
-    assert_eq!(log[2], "start --attach ctxloom-next-b1");
-    assert_eq!(log[3], "rm --force --ignore ctxloom-next-b1");
-}
-
-#[test]
-fn a_box_that_the_runtime_made_with_a_proxy_variable_in_it_is_removed_and_never_started() {
-    // Docker's own configuration (`proxies` in its config.json) puts variables into every box that it makes: it is looked at before the
-    // box can do anything, for an agent's box as for the proxy's.
-    let lab = Lab::new();
-    lab.runtime(
-        "docker",
-        r#"case "$1" in
- inspect) echo '["PATH=/bin","HOME=/tmp","HTTP_PROXY=http://elsewhere:3128"]';;
-esac"#,
-    );
-    let failed = lab
-        .runtimes()
-        .open(Runtime::Docker)
-        .run_box(&a_box(Duration::from_secs(30)))
-        .unwrap_err();
-    assert!(
-        matches!(&failed, RuntimeError::Unexpected { what, .. } if what.contains("HTTP_PROXY")),
-        "{failed:?}"
-    );
-    let log = lab.logged();
-    assert!(
-        !log.iter()
-            .any(|l| l.starts_with("start ") || l.starts_with("run ")),
-        "the box was started: {log:?}"
-    );
-    assert!(
-        log.iter().any(|l| l.starts_with("rm --force")),
-        "and it is removed: {log:?}"
-    );
+    assert_eq!(log[1], "start --attach ctxloom-next-b1");
+    assert_eq!(log[2], "rm --force --ignore ctxloom-next-b1");
 }
 
 #[test]
@@ -443,62 +407,6 @@ esac"#,
     );
 }
 
-fn a_service_box() -> container_ports::ServiceBox {
-    container_ports::ServiceBox {
-        name: "b1".into(),
-        image: "sha256:feed".into(),
-        labels: vec![],
-        networks: vec![container_ports::ServiceNetwork {
-            name: "n1".into(),
-            ip: None,
-        }],
-        read_only: vec![],
-        command: vec![],
-        memory_mb: 256,
-        cpus: 1,
-        pids: 256,
-        host_name: false,
-    }
-}
-
-#[test]
-fn a_box_made_with_a_proxy_variable_in_it_is_removed_before_it_is_started() {
-    let lab = Lab::new();
-    lab.runtime(
-        "docker",
-        r#"case "$1" in
- inspect) echo '["PATH=/bin","HTTP_PROXY=http://elsewhere:3128"]';;
-esac"#,
-    );
-    let failed = lab
-        .runtimes()
-        .open(Runtime::Docker)
-        .start_service(&a_service_box())
-        .unwrap_err();
-    assert!(
-        matches!(&failed, RuntimeError::Unexpected { what, .. } if what.contains("HTTP_PROXY")),
-        "{failed:?}"
-    );
-    let log = lab.logged();
-    assert!(!log.iter().any(|l| l.starts_with("start ")), "{log:?}");
-    assert!(log.iter().any(|l| l == "rm --force b1"), "{log:?}");
-}
-
-#[test]
-fn a_box_with_the_environment_of_an_image_that_says_nothing_is_started() {
-    let lab = Lab::new();
-    lab.runtime("docker", r#"case "$1" in inspect) echo 'null';; esac"#);
-    lab.runtimes()
-        .open(Runtime::Docker)
-        .start_service(&a_service_box())
-        .unwrap();
-    assert!(
-        lab.logged().iter().any(|l| l == "start b1"),
-        "{:?}",
-        lab.logged()
-    );
-}
-
 mod agent {
     use std::io::{Read, Write};
     use std::path::PathBuf;
@@ -525,7 +433,6 @@ mod agent {
                 write: true,
             }],
             env: vec![("PLAN_TOKEN".into(), "test-secret-value".into())],
-            image_env: vec!["COLORTERM".into()],
             work_dir: PathBuf::from("/trees/a"),
             command: vec!["claude".into()],
         }
@@ -590,24 +497,6 @@ mod agent {
             !lab.logged().join("\n").contains("test-secret-value"),
             "a command line held it"
         );
-    }
-
-    #[test]
-    fn a_box_with_a_variable_that_nobody_allowed_is_removed_and_never_started() {
-        let lab = lab(r#"["PATH=/bin","PLAN_TOKEN=x","HTTP_PROXY=http://elsewhere:3128"]"#);
-        let failed = lab
-            .runtimes()
-            .open(Runtime::Podman)
-            .start_agent(&an_agent())
-            .err()
-            .expect("refused");
-        assert!(
-            matches!(&failed, RuntimeError::Unexpected { what, .. } if what.contains("HTTP_PROXY") && !what.contains("PLAN_TOKEN")),
-            "{failed:?}"
-        );
-        let log = lab.logged();
-        assert!(!log.iter().any(|l| l.starts_with("start ")), "{log:?}");
-        assert!(log.iter().any(|l| l.starts_with("rm --force")), "{log:?}");
     }
 
     #[test]

@@ -915,6 +915,7 @@ dependencies = [
  "run-within",
  "serde_json",
  "sha2 0.10.9",
+ "test-dir",
  "uuid",
 ]
 

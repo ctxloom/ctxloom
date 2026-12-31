@@ -96,7 +96,7 @@ fn every_range_of_a_docker_or_a_podman_network_is_read_and_a_range_of_ipv6_is_le
 mod made {
     use container_ports::{NetworkKind, Runtime};
 
-    use super::super::{env_names, env_refused, network_is};
+    use super::super::network_is;
 
     const DOCKER_CLOSED: &str = r#"[{"Internal": true, "Options": {"com.docker.network.bridge.gateway_mode_ipv4": "isolated"}}]"#;
     const DOCKER_IGNORED: &str = r#"[{"Internal": true, "Options": {}}]"#;
@@ -128,19 +128,5 @@ mod made {
         assert!(network_is(Runtime::Docker, NetworkKind::Outward, DOCKER_CLOSED).is_err());
         // A runtime that does not say is not taken for yes.
         assert!(network_is(Runtime::Docker, NetworkKind::Outward, "[{}]").is_err());
-    }
-
-    #[test]
-    fn a_box_may_have_what_a_runtime_and_an_image_put_in_and_no_variable_that_names_a_proxy() {
-        let names = env_names(r#"["PATH=/bin","HTTP_PROXY=http://x","https_proxy=y","container=podman","LD_PRELOAD=/x"]"#).unwrap();
-        assert_eq!(
-            env_refused(&names),
-            vec!["HTTP_PROXY", "https_proxy", "LD_PRELOAD"]
-        );
-        assert!(env_refused(&env_names("null").unwrap()).is_empty());
-        assert!(env_refused(
-            &env_names(r#"["PATH=/bin","HOSTNAME=a","HOME=/","TERM=xterm"]"#).unwrap()
-        )
-        .is_empty());
     }
 }

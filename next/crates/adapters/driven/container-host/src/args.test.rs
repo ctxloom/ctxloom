@@ -54,7 +54,9 @@ fn a_box_has_no_rights_nothing_writable_and_no_environment_of_the_machine_on_bot
         );
         let environment: Vec<&String> = args
             .iter()
-            .filter(|a| a.starts_with("--env") || *a == "-e" || *a == "-v")
+            .filter(|a| {
+                (a.starts_with("--env") && *a != "--env-host=false") || *a == "-e" || *a == "-v"
+            })
             .collect();
         assert_eq!(
             environment,
@@ -290,11 +292,13 @@ fn a_service_is_made_with_the_wall_of_every_box_an_empty_environment_and_one_fol
             assert!(has(create, kept), "{runtime:?} lacks {kept}: {create:?}");
         }
         assert!(
-            !create.iter().any(|a| a.starts_with("--env")
-                || a == "-e"
-                || a.starts_with("--privileged")
-                || a.starts_with("--publish")
-                || a == "-p"),
+            !create
+                .iter()
+                .any(|a| (a.starts_with("--env") && a != "--env-host=false")
+                    || a == "-e"
+                    || a.starts_with("--privileged")
+                    || a.starts_with("--publish")
+                    || a == "-p"),
             "{create:?}"
         );
         // The image, then what it is asked to do, last.
@@ -426,10 +430,30 @@ fn podman_is_told_not_to_hand_the_persons_proxy_variables_to_a_service() {
         &service_commands(Runtime::Podman, &a_service())[0],
         "--http-proxy=false"
     ));
-    assert_eq!(
-        inspect_env("b1"),
-        ["inspect", "--format", "{{json .Config.Env}}", "b1"]
-    );
+}
+
+#[test]
+fn podman_is_told_to_pass_nothing_of_the_persons_environment_into_any_box_whatever_its_own_configuration_says(
+) {
+    // `--env-host=false` and `--http-proxy=false` override a `containers.conf` that says the opposite; docker passes nothing of its own.
+    let run = a_run(BoxNetwork::Nothing, false);
+    let podman = [
+        create_box(Runtime::Podman, &run),
+        service_commands(Runtime::Podman, &a_service())[0].clone(),
+        agent::create(Runtime::Podman),
+    ];
+    for args in &podman {
+        assert!(
+            has(args, "--env-host=false") && has(args, "--http-proxy=false"),
+            "{args:?}"
+        );
+    }
+    for args in [
+        create_box(Runtime::Docker, &run),
+        agent::create(Runtime::Docker),
+    ] {
+        assert!(!has(&args, "--env-host=false"), "{args:?}");
+    }
 }
 
 mod agent {
@@ -462,10 +486,13 @@ mod agent {
                 ("PLAN_TOKEN".into(), "test-secret-value".into()),
                 ("HTTPS_PROXY".into(), "http://10.1.0.2:4750".into()),
             ],
-            image_env: vec!["COLORTERM".into()],
             work_dir: PathBuf::from("/trees/swift-otter"),
             command: vec!["claude".into(), "-p".into()],
         }
+    }
+
+    pub(super) fn create(runtime: Runtime) -> Vec<String> {
+        create_agent(runtime, &an_agent(), (1000, 1000))
     }
 
     #[test]

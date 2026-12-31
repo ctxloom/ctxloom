@@ -10,11 +10,10 @@ use std::path::Path;
 use std::time::Duration;
 
 use crate::{
-    AgentBox, AgentPipes, Beacon, Beacons, BoxOutcome, BoxRun, Claim, Connection,
-    ConnectionRecords, ContainerRuntime, DevcontainerFile, Fetched, ImageBuild, ImageFacts, Kind,
-    Labelled, MachineAddresses, NetworkFacts, NetworkMake, Owners, Placed, PlanFile, ProjectFiles,
-    ProxyError, ReleasePin, Releases, RunFiles, RunningBox, Runtime, RuntimeError, RuntimeFacts,
-    Runtimes, ServiceBox,
+    AgentBox, AgentPipes, Beacon, Beacons, BoxOutcome, BoxRun, Claim, ContainerRuntime,
+    DevcontainerFile, Fetched, ImageBuild, ImageFacts, Kind, Labelled, MachineAddresses,
+    NetworkFacts, NetworkMake, Owners, Placed, PlanFile, ProjectFiles, ProxyError, ReleasePin,
+    Releases, RunFiles, RunningBox, Runtime, RuntimeError, RuntimeFacts, Runtimes, ServiceBox,
 };
 
 type OnBox = Box<dyn FnMut(&BoxRun) -> Result<BoxOutcome, RuntimeError> + Send>;
@@ -522,32 +521,6 @@ impl crate::RecordedImages for FakeRecordedImages {
             .expect("a fake")
             .get(&(runtime, proxy.to_owned()))
             .cloned())
-    }
-}
-
-/// A record kept in memory, by run.
-#[derive(Default)]
-pub struct FakeRecords {
-    pub kept: Mutex<BTreeMap<String, Vec<Connection>>>,
-    /// The record cannot be kept: the disk is full.
-    pub full: Mutex<bool>,
-}
-
-impl ConnectionRecords for FakeRecords {
-    fn keep(&self, run: &str, connections: &[Connection]) -> Result<(), RuntimeError> {
-        if *self.full.lock().expect("a fake") {
-            return Err(RuntimeError::Files {
-                path: format!("{run}.jsonl"),
-                ext_err_txt: "no space left on device".into(),
-            });
-        }
-        let mut kept = self.kept.lock().expect("a fake");
-        let held = kept.entry(run.to_owned()).or_default();
-        for connection in connections {
-            held.retain(|c| c.id != connection.id);
-            held.push(connection.clone());
-        }
-        Ok(())
     }
 }
 

@@ -10,8 +10,8 @@ use std::sync::Arc;
 
 use container_app::{Containers, WayPorts, WaySettings};
 use container_ports::fakes::{
-    FakeAddresses, FakeOwners, FakeProject, FakeRecordedImages, FakeRecords, FakeReleases,
-    FakeRunFiles, FakeRuntimes,
+    FakeAddresses, FakeOwners, FakeProject, FakeRecordedImages, FakeReleases, FakeRunFiles,
+    FakeRuntimes,
 };
 use container_ports::Proxies;
 use file_system::Fs;
@@ -68,7 +68,6 @@ fn containers(runtimes: FakeRuntimes) -> Containers {
             proxies: Proxies::new(vec![Arc::new(Smokescreen)], "smokescreen"),
             files: Arc::new(FakeRunFiles::default()),
             releases: Arc::new(FakeReleases::default()),
-            records: Arc::new(FakeRecords::default()),
             images: Arc::new(FakeRecordedImages::default()),
             settings: WaySettings::default(),
             image_prefix: "ctxloom-next-test-proxy".into(),

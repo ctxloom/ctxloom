@@ -6,8 +6,7 @@ use std::sync::Arc;
 
 use container_app::{Containers, WayPorts, WaySettings};
 use container_host::{
-    FileOwners, FileRecordedImages, FileRecords, FileRunFiles, HostAddresses, HostReleases,
-    HostRuntimes,
+    FileOwners, FileRecordedImages, FileRunFiles, HostAddresses, HostReleases, HostRuntimes,
 };
 use container_ports::fakes::FakeProject;
 use container_ports::Proxies;
@@ -45,7 +44,6 @@ pub fn containers<'a>(
                 root.join("scratch"),
                 std::env::join_paths(env.search_path()).unwrap_or_default(),
             )),
-            records: Arc::new(FileRecords::new(Arc::clone(&fs), root.join("records"))),
             images: Arc::new(FileRecordedImages::new(fs, root.join("proxy-images"))),
             settings: WaySettings::default(),
             image_prefix: "ctxloom-next-proxy".to_owned(),

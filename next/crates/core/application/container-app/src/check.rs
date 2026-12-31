@@ -143,7 +143,8 @@ impl Containers {
                 Ok(runtime) => {
                     let runtime = self.runtimes.open(runtime);
                     let done = leftovers::clear(&*runtime, &*self.owners, &mut |t| {
-                        self.keep_before_removal(&*runtime, t)
+                        let _ = t;
+                        Ok(())
                     })
                     .map_err(boxed)?;
                     report.cleared += done.removed;

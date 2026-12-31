@@ -175,13 +175,6 @@ pub trait Releases: Send + Sync {
     fn fetch(&self, pin: &ReleasePin, containerfile: &str) -> Result<Fetched, ProxyError>;
 }
 
-/// Where the connections of a run are kept, for the person to read.
-pub trait ConnectionRecords: Send + Sync {
-    /// Adds `connections` to the record of the run `run` and `worker`; one that the record holds already (by its id) is replaced, for a
-    /// connection is first seen open and later closed.
-    fn keep(&self, run: &str, connections: &[Connection]) -> Result<(), RuntimeError>;
-}
-
 /// A service of the attack suite's own, on every address of the machine, which says what was said to it.
 #[cfg(feature = "test-support")]
 pub trait Beacons: Send + Sync {

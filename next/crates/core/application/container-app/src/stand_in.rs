@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use container_ports::fakes::{FakeRecords, FakeReleases, FakeRunFiles};
+use container_ports::fakes::{FakeReleases, FakeRunFiles};
 use container_ports::{
     ArchiveMember, Connection, Limits, Outcome, PlanFile, Proxies, ProxyAdapter, ProxyError,
     ProxyNeeds, ProxyPlan, ReleasePin,
@@ -136,7 +136,6 @@ impl ProxyAdapter for StandIn {
 pub struct Fakes {
     pub files: Arc<FakeRunFiles>,
     pub releases: Arc<FakeReleases>,
-    pub records: Arc<FakeRecords>,
     pub images: Arc<container_ports::fakes::FakeRecordedImages>,
 }
 
@@ -144,14 +143,12 @@ pub fn way() -> (WayPorts, Fakes) {
     let fakes = Fakes {
         files: Arc::new(FakeRunFiles::default()),
         releases: Arc::new(FakeReleases::default()),
-        records: Arc::new(FakeRecords::default()),
         images: Arc::new(container_ports::fakes::FakeRecordedImages::default()),
     };
     let ports = WayPorts {
         proxies: Proxies::new(vec![Arc::new(StandIn)], "stand-in"),
         files: fakes.files.clone(),
         releases: fakes.releases.clone(),
-        records: fakes.records.clone(),
         images: fakes.images.clone(),
         settings: WaySettings::default(),
         image_prefix: "ctxloom-next-proxy".to_owned(),

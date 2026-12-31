@@ -11,10 +11,10 @@ use std::time::Duration;
 
 use coded_diagnostic::{Arg, Diagnostic};
 use container_ports::{
-    BoxNetwork, BoxRun, ClosedNetwork, ConnectionRecords, ContainerRuntime, ImageBuild, ImageFacts,
-    Kind, Labelled, MachineAddresses, NetworkKind, NetworkMake, OutwardNetwork, PlanFile, Proxies,
-    ProxyAdapter, ProxyError, ProxyNeeds, RecordedImages, Releases, RunFiles, RuntimeError,
-    ServiceBox, ServiceNetwork, Sites, LABEL_OWNER, LABEL_PROXY, LABEL_PROXY_SHA256, LABEL_VERSION,
+    BoxNetwork, BoxRun, ClosedNetwork, ContainerRuntime, ImageBuild, ImageFacts, Kind, Labelled,
+    MachineAddresses, NetworkKind, NetworkMake, OutwardNetwork, PlanFile, Proxies, ProxyAdapter,
+    ProxyError, ProxyNeeds, RecordedImages, Releases, RunFiles, RuntimeError, ServiceBox,
+    ServiceNetwork, Sites, LABEL_OWNER, LABEL_PROXY, LABEL_PROXY_SHA256, LABEL_VERSION,
 };
 use container_rules::way_out::{deny_ranges, pick_subnets, proxy_address, Cidr};
 use container_rules::RulesError;
@@ -46,7 +46,6 @@ pub struct WayPorts {
     pub proxies: Proxies,
     pub files: Arc<dyn RunFiles>,
     pub releases: Arc<dyn Releases>,
-    pub records: Arc<dyn ConnectionRecords>,
     pub images: Arc<dyn RecordedImages>,
     pub settings: WaySettings,
     /// What the proxy's image is tagged with before the proxy's name and version. A test that builds its own has another, and so never
@@ -243,7 +242,7 @@ impl Way {
     }
 
     /// What the proxy's log tells of the connections of the run: all but the start's own probe, exactly the connections that the probe
-    /// made.
+    /// made. The check reads the proxy's refusals from it; no record of it is kept.
     pub fn told(&self, log: &str) -> Vec<container_ports::Connection> {
         let mut told = self.adapter.connections(log);
         told.retain(|c| !self.probe.contains(&c.id));
@@ -268,7 +267,8 @@ impl crate::Containers {
         let runtime = self.pick(asked)?;
         let _claim = self.owners.claim().map_err(crate::boxed)?;
         let done = crate::leftovers::clear(&*runtime, &*self.owners, &mut |t| {
-            self.keep_before_removal(&*runtime, t)
+            self.show_before_removal(&*runtime, t, log);
+            Ok(())
         })
         .map_err(crate::boxed)?;
         let image = self
@@ -603,18 +603,8 @@ printf 'CONNECT 169.254.169.254:80 HTTP/1.1\\r\\nHost: 169.254.169.254:80\\r\\n\
         .into())
     }
 
-    /// Ends the way out of a run that was served: the proxy is stopped, so that its log is whole, and what it told of its connections is
-    /// kept; if that cannot be kept the proxy stays, with its networks, and the failure is said, for a record that is not kept is a
-    /// record lost. Then as [`Containers::discard_way`].
-    pub fn close_way(&self, runtime: &dyn ContainerRuntime, way: &Way) -> Result<(), WayFailure> {
-        // A proxy that has ended already cannot be ended: the log is read all the same.
-        let _ = runtime.kill(&way.proxy_box);
-        self.keep_record(runtime, way, &way.owner)?;
-        self.discard_way(runtime, way)
-    }
-
     /// Takes the way out away: the proxy's box, then the networks, then the proxy's files. All of it is tried, and the first thing that
-    /// could not be done is the failure. Nothing of the record is kept: for a way that never served (a start that failed, the check's own).
+    /// could not be done is the failure. The proxy's log is not read: for a way that never served (a start that failed, the check's own).
     pub fn discard_way(&self, runtime: &dyn ContainerRuntime, way: &Way) -> Result<(), WayFailure> {
         let labels = vec![(LABEL_OWNER.to_owned(), way.owner.clone())];
         let mut first: Option<WayFailure> = None;
@@ -715,40 +705,22 @@ printf 'CONNECT 169.254.169.254:80 HTTP/1.1\\r\\nHost: 169.254.169.254:80\\r\\n\
         Ok(runtime.logs(&way.proxy_box)?)
     }
 
-    /// Keeps what the proxy has told so far of its connections in the record of `run`: a connection seen open and later closed is kept
-    /// once. How many connections the proxy has told of.
-    pub fn keep_record(
-        &self,
-        runtime: &dyn ContainerRuntime,
-        way: &Way,
-        run: &str,
-    ) -> Result<usize, WayFailure> {
-        let log = runtime.logs(&way.proxy_box)?;
-        let connections = way.told(&log);
-        self.way.records.keep(run, &connections)?;
-        Ok(connections.len())
-    }
-
-    /// What the proxy of a left-over box told of its connections, kept in the record of its owner before the box goes.
-    pub(crate) fn keep_before_removal(
+    /// What the proxy of a left-over box said, as it wrote it, shown before the box goes: `container build` and the commands that clear
+    /// leftovers pass it on. A box that is no proxy's, or whose log cannot be read (it is gone), shows nothing.
+    pub(crate) fn show_before_removal(
         &self,
         runtime: &dyn ContainerRuntime,
         thing: &Labelled,
-    ) -> Result<(), String> {
+        show: &mut dyn FnMut(&str),
+    ) {
         if !thing.name.ends_with("-proxy") {
-            return Ok(());
+            return;
         }
-        // A box that is a proxy's and whose adapter is not known cannot have its log read for connections: it stays, and says why.
-        let adapter = self
-            .way
-            .proxies
-            .pick(self.way.settings.proxy.as_deref())
-            .map_err(|e| e.to_string())?;
-        let log = runtime.logs(&thing.id).map_err(|e| e.to_string())?;
-        self.way
-            .records
-            .keep(&thing.owner, &adapter.connections(&log))
-            .map_err(|e| e.to_string())
+        if let Ok(log) = runtime.logs(&thing.id) {
+            if !log.trim().is_empty() {
+                show(&log);
+            }
+        }
     }
 
     /// The machine's addresses, for the check's attempts through the way out.

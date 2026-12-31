@@ -12,8 +12,8 @@ use std::time::Duration;
 
 use container_app::{Containers, WayPorts, WaySettings};
 use container_ports::fakes::{
-    FakeAddresses, FakeOwners, FakeProject, FakeRecordedImages, FakeRecords, FakeReleases,
-    FakeRunFiles, FakeRuntimes,
+    FakeAddresses, FakeOwners, FakeProject, FakeRecordedImages, FakeReleases, FakeRunFiles,
+    FakeRuntimes,
 };
 use container_ports::{Proxies, Runtime};
 use engine_ports::TurnCommand;
@@ -84,7 +84,6 @@ fn rig() -> Rig {
             proxies: Proxies::new(vec![Arc::new(Smokescreen)], "smokescreen"),
             files: Arc::new(FakeRunFiles::default()),
             releases: Arc::new(FakeReleases::default()),
-            records: Arc::new(FakeRecords::default()),
             images: Arc::new(FakeRecordedImages::default()),
             image_prefix: "p".to_owned(),
             base_tag: "b".to_owned(),

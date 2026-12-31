@@ -28,7 +28,7 @@ use container_app::{
     Containers, Verdict, Way, WayPorts, WaySettings, WaySpec, WayTried, WeakenedWay,
 };
 use container_host::{
-    FileOwners, FileRecords, FileRunFiles, HostAddresses, HostBeacons, HostReleases, HostRuntimes,
+    FileOwners, FileRunFiles, HostAddresses, HostBeacons, HostReleases, HostRuntimes,
 };
 use container_ports::Runtimes as _;
 use container_ports::{
@@ -80,7 +80,6 @@ struct Machine {
     containers: Containers,
     owners: Arc<FileOwners>,
     /// The record files, where the person reads them.
-    records: PathBuf,
     made: Vec<String>,
     _dir: TestDir,
 }
@@ -104,7 +103,6 @@ impl Machine {
                 root.join("scratch"),
                 std::env::join_paths(env.search_path()).unwrap_or_default(),
             )),
-            records: Arc::new(FileRecords::new(Arc::clone(&fs), root.join("records"))),
             images: Arc::new(container_host::FileRecordedImages::new(
                 Arc::clone(&fs),
                 root.join("proxy-images"),
@@ -127,7 +125,6 @@ impl Machine {
             rt,
             containers,
             owners,
-            records: root.join("records"),
             made: Vec::new(),
             _dir: dir,
         }
@@ -762,31 +759,30 @@ read -r -t 20 line <&3; echo \"c$i=$line\"; read -r -t 14 _ </dev/zero ) & done;
     // ours on the machine takes a connection whatever it says, so that a request that is no tunnel can be told forwarded or not.
     unjudged_paths(m, &wall, private, &mut unjudged);
 
-    // 9. The record: what the proxy told of the attacks is kept for the person, refused and allowed, with why.
-    let recorded = m
+    // 9. The proxy's own log, as it wrote it (ctxloom translates nothing of it): the allowed and the refused, with its own `allow`.
+    let text = m
         .containers
-        .keep_record(&*m.rt, &listed, "listed")
-        .expect("the record");
-    let text = std::fs::read_to_string(m.records.join("listed.jsonl")).expect("the record file");
+        .proxy_log(&*m.rt, &listed)
+        .expect("the proxy's own log");
     println!(
-        "| {:<7} | the record of the run with a list | {recorded} connections | - | |",
-        runtime.name()
+        "| {:<7} | the proxy's log of the run with a list | {} lines | - | |",
+        runtime.name(),
+        text.lines().count()
     );
     assert!(
-        text.lines()
-            .any(|l| l.contains("\"server.address\":\"example.com\"")
-                && l.contains("\"ctxloom.outcome\":\"allowed\"")),
+        text.lines().any(
+            |l| l.contains("\"requested_host\":\"example.com:") && l.contains("\"allow\":true")
+        ),
         "{text}"
     );
     assert!(
         text.lines()
-            .any(|l| l.contains("\"server.address\":\"iana.org\"")
-                && l.contains("\"ctxloom.outcome\":\"refused\"")),
+            .any(|l| l.contains("\"requested_host\":\"iana.org:") && l.contains("\"allow\":false")),
         "{text}"
     );
 
     for way in [&wall, &listed, &other, &killed] {
-        m.containers.close_way(&*m.rt, way).expect("a way goes");
+        m.containers.end_way(&*m.rt, way).1.expect("a way goes");
     }
     for way in [&private_weak, &nolimit_weak] {
         m.containers

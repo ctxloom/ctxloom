@@ -101,7 +101,8 @@ impl Containers {
         let runtime = self.pick(request.runtime)?;
         let claim = self.owners.claim().map_err(boxed)?;
         let cleared = leftovers::clear(&*runtime, &*self.owners, &mut |t| {
-            self.keep_before_removal(&*runtime, t)
+            self.show_before_removal(&*runtime, t, log);
+            Ok(())
         })
         .map_err(boxed)?;
         let (left_alone, kept_back, cleared) =

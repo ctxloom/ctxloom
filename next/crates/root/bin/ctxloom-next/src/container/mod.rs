@@ -18,8 +18,7 @@ use std::sync::Arc;
 use clap::{Args, Subcommand, ValueEnum};
 use container_app::{BuildRequest, Containers, WayPorts, WaySettings};
 use container_host::{
-    FileOwners, FileRecordedImages, FileRecords, FileRunFiles, HostAddresses, HostReleases,
-    HostRuntimes,
+    FileOwners, FileRecordedImages, FileRunFiles, HostAddresses, HostReleases, HostRuntimes,
 };
 use container_ports::{Proxies, Runtime};
 use file_system::Fs;
@@ -107,7 +106,6 @@ pub(crate) fn containers_of(
             root.join("scratch"),
             std::env::join_paths(own.search_path()).unwrap_or_default(),
         )),
-        records: Arc::new(FileRecords::new(Arc::clone(fs), root.join("records"))),
         images: Arc::new(FileRecordedImages::new(
             Arc::clone(fs),
             root.join("proxy-images"),

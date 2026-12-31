@@ -1217,3 +1217,56 @@ async fn a_command_to_a_run_that_ended_is_answered_as_over_also_after_the_daemon
     assert!(answered.accepted().is_some());
     rig.end().await;
 }
+
+/// A role in a container that is refused when it is judged leaves nothing: no session, no key, no door.
+struct NoContainerHere;
+
+impl Making for NoContainerHere {
+    fn admit(&self, _: &session::domain::StartWanted) -> Result<Admission, Refused> {
+        Err(Refused::Role {
+            detail: "no-container\u{1f}developer".into(),
+            roles: Vec::new(),
+        })
+    }
+}
+
+#[tokio::test]
+async fn a_one_off_request_in_a_container_that_is_refused_when_judged_leaves_no_session_and_no_key()
+{
+    let dir = TestDir::new("new-core-no-container");
+    let home = dir.path().to_owned();
+    let doors = dir.path().join("session-doors");
+    let core = NewCore::start(NewCoreSettings {
+        file: dir.path().join("sessions.db"),
+        doors: doors.clone(),
+        fs: fs(),
+        entropy: Arc::new(|| Ok([1; 32])),
+        making: Arc::new(NoContainerHere),
+        held_retry: held(),
+        files: Arc::new(worker_app::NoFiles),
+        moments: Arc::new(worker_test_support::TestMoments::open(&home).expect("moments")),
+        clock: Arc::new(worker_test_support::SharedClock::open(&home).expect("a clock")),
+        runner_wait: CONNECT_WAIT,
+    })
+    .await
+    .expect("the new core");
+    let refused = core
+        .keeper()
+        .open_session(
+            CallId::from("call-9"),
+            OpenSession {
+                role: "developer".into(),
+                directory: "/work".into(),
+                text: "go".into(),
+                degraded: false,
+            },
+        )
+        .await
+        .expect_err("refused");
+    assert!(
+        matches!(&refused, worker_ports::SessionRefusal::Refused { code, .. } if code == "no-container"),
+        "{refused:?}"
+    );
+    let made = fs().read_dir(&doors).map_or(0, |entries| entries.len());
+    assert_eq!(made, 0, "a key or a door was made");
+}

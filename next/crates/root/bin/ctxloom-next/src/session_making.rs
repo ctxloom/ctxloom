@@ -329,11 +329,21 @@ impl ConfigMaking {
 
     /// Where the role's agent runs: the host, or the image of its program and the kind of login. What is missing for a container is a
     /// refusal that says it, and nothing is made for it.
-    fn placed(&self, role: &worker_ports::Role) -> Result<Place, Refused> {
+    fn placed(
+        &self,
+        role: &worker_ports::Role,
+        kind: words_v2::domain::Kind,
+    ) -> Result<Place, Refused> {
         if role.place != worker_ports::Place::Container {
             return Ok(Place::default());
         }
-        let Some(placing) = &self.placing else {
+        // Only a one-off request is started in a container so far: a person's own worker and a child come after it, and are refused here,
+        // before any worker is opened, and not by the runner's body when the start has been made.
+        let Some(placing) = self
+            .placing
+            .as_ref()
+            .filter(|_| kind == words_v2::domain::Kind::OneOff)
+        else {
             return Err(refused(Refusal::NoContainer {
                 role: role.name.clone(),
             }));
@@ -388,7 +398,7 @@ impl Making for ConfigMaking {
     fn admit(&self, wanted: &StartWanted) -> Result<Admission, Refused> {
         let mut admitted = self.judged(wanted)?;
         let leave_out = self.with_companions(&mut admitted, wanted)?;
-        let place = self.placed(&admitted.role)?;
+        let place = self.placed(&admitted.role, wanted.opening.kind)?;
         let mut made = admission(
             admitted,
             self.config.as_ref(),
@@ -401,7 +411,7 @@ impl Making for ConfigMaking {
 
     fn judge(&self, wanted: &StartWanted) -> Result<Admission, Refused> {
         let admitted = self.judged(wanted)?;
-        let place = self.placed(&admitted.role)?;
+        let place = self.placed(&admitted.role, wanted.opening.kind)?;
         let mut made = admission(
             admitted,
             self.config.as_ref(),

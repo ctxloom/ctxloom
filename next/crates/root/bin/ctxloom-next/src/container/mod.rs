@@ -74,6 +74,10 @@ pub struct BuildArgs {
 }
 
 pub(crate) use before::before_start;
+#[allow(
+    unused_imports,
+    reason = "the start of a one-off request in a container uses it"
+)]
 pub(crate) use place::ContainerPlacing;
 
 /// The commands' ports over this machine, for the project in `folder`: the runtimes on the `PATH` of `env`, the files that this data

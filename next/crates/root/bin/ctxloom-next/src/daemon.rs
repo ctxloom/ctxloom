@@ -132,12 +132,8 @@ async fn start_new_core(
             making: Arc::new(
                 ConfigMaking::new(Arc::clone(&outside.config))
                     .with_clock(Arc::clone(&outside.clock))
-                    .placing(Arc::new(crate::container::ContainerPlacing(
-                        crate::container::containers_of(
-                            (fs, places, env),
-                            places.root().to_path_buf(),
-                        )?,
-                    )))
+                    // [inferred] Not placed yet: no start in a container is built, so a role that runs in one is refused when it is
+                    // judged. The start of a one-off request in a container (`ContainerPlacing`) is what puts it here.
                     .asking(crate::asked::Where::of(fs, env, places.root())),
             ),
             held_retry: crate::runner::record::held_retry(),

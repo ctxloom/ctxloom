@@ -618,3 +618,21 @@ fn a_role_in_a_container_where_none_is_available_is_refused_as_before() {
     };
     assert!(detail.starts_with("no-container"), "{detail}");
 }
+
+#[test]
+fn a_role_in_a_container_is_refused_for_a_worker_of_ones_own_and_for_a_child_before_anything_is_opened(
+) {
+    let dir = TestDir::new("session-making-place-kinds");
+    let boxed = project_in_a_container(dir.path());
+    for kind in [OpeningKind::Own, OpeningKind::Child] {
+        let mut asked = wanted(&boxed, "scribe");
+        asked.opening.kind = kind;
+        let making = making(dir.path()).placing(Arc::new(Image(Ok(Place::default()))));
+        for refused in [making.admit(&asked), making.judge(&asked)] {
+            let Err(Refused::Role { detail, .. }) = refused else {
+                panic!("{kind:?} was not refused");
+            };
+            assert!(detail.starts_with("no-container"), "{detail}");
+        }
+    }
+}

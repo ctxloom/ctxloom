@@ -762,14 +762,20 @@ fn a_body_starts_one_agent() {
     ender.join().unwrap();
 }
 
-/// A role that needs a container is refused, and nothing is launched.
+/// A role that needs a container is refused here, and nothing is launched: the last line, after the refusal that admission makes. Such a
+/// role may have its prompts off with no leave (it is allowed only because it is in a container), so a start of it on the host would
+/// run it without any of the asks that the host's setting guards.
 #[test]
-fn a_container_is_refused() {
+fn a_container_is_refused_with_its_reason_even_when_its_prompts_are_off() {
     let rig = Rig::new();
-    let body = rig.wiring.body(WorkerAt::Pipes);
-    let mut refused = order(rig.home.path(), WorkerAt::Pipes, "claude");
-    refused.role.place = worker_ports::Place::Container;
-    assert!(body.start(refused).is_err());
+    for at in [WorkerAt::Pipes, WorkerAt::Terminal] {
+        let body = rig.wiring.body(at);
+        let mut refused = order(rig.home.path(), at, "claude");
+        refused.role.place = worker_ports::Place::Container;
+        refused.role.settings = Some(r#"{"defaultMode":"bypassPermissions"}"#.to_owned());
+        let why = body.start(refused).expect_err("refused").to_string();
+        assert!(why.contains("needs a container"), "{why}");
+    }
     assert_eq!(rig.launches.load(Ordering::SeqCst), 0);
 }
 

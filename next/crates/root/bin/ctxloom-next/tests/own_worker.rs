@@ -119,9 +119,10 @@ fn a_clear_from_another_window_waits_for_the_turn_then_ends_the_program_and_the_
         .expect("sent");
     world.wait_event(PLACE, "turn-begun", 1).expect("in a turn");
     let first = agent_pid(&world, PLACE);
+    // The command returns when the clear is on record, and not when the program has ended.
     world
-        .start_cmd(&format!("ctxloom worker clear {WORKER}"))
-        .expect("started");
+        .cmd(&format!("ctxloom worker clear {WORKER}"))
+        .expect("asked");
     // The turn is not cut: the program is still there until its turn has ended.
     assert!(
         world.d.is_alive(first),
@@ -572,8 +573,16 @@ fn ctrl_c_is_the_programs_and_does_not_end_her_command() {
     let mut world = world();
     let (terminal, agent) = running(&mut world);
     World::signal(&[terminal.child.id()], libc::SIGINT);
-    // Nothing comes of it that an event could be waited for: the one wait of this test is the harness's own, for an absence.
-    world.settle();
+    // The command still serves her worker: a message that is sent after the signal reaches the program, which only a runner that lives
+    // can do.
+    world
+        .cmd(&format!(
+            "ctxloom worker send {WORKER} wake \"after the signal\""
+        ))
+        .expect("sent");
+    world
+        .wait_event(PLACE, "turn-begun", 1)
+        .expect("her command ended with Ctrl-C and nothing was handed over");
     assert!(
         world.d.is_alive(terminal.child.id()),
         "Ctrl-C ended her command"
@@ -651,6 +660,7 @@ fn an_agent_that_is_killed_leaves_a_worker_that_rests_and_that_she_resumes() {
     let ran = terminal.peek().expect("it ended");
     assert_eq!(ran.code, Some(128 + libc::SIGKILL), "{}", ran.said());
     assert!(ran.said().contains("worker resume"), "{}", ran.said());
+    waits_for_the_list_to_say_stopped(&mut world);
     let second = world
         .d
         .terminal(&["worker".into(), "resume".into(), WORKER.into()])
@@ -672,6 +682,7 @@ fn a_killed_command_leaves_no_agent_behind_and_the_worker_rests() {
             .wait_gone(agent, next_acceptance::agent_handle::deadline()),
         "the daemon's settler did not end the agent of a command that was killed"
     );
+    waits_for_the_list_to_say_stopped(&mut world);
     let second = world
         .d
         .terminal(&["worker".into(), "resume".into(), WORKER.into()])
@@ -1286,6 +1297,11 @@ fn a_daemon_stop_names_the_agents_of_the_new_core_and_with_agents_ends_her_worke
 fn rested(world: &mut World) {
     let (terminal, agent) = running(world);
     rest(world, terminal, agent);
+    waits_for_the_list_to_say_stopped(world);
+}
+
+/// Waits until the list says that the worker is stopped.
+fn waits_for_the_list_to_say_stopped(world: &mut World) {
     // Nothing of the life before is left: the list says that the worker is stopped, which it does once the runner that settles what the
     // life left is done.
     let began = std::time::Instant::now();

@@ -356,6 +356,19 @@ fn ended(events: &[SessionEvent]) -> bool {
 }
 
 /// The name that the next run of `session` will have: one more than the last that it wanted.
+/// The run that the session's latest start (or its opening) made.
+fn latest_run_of(events: &[(SessionEvent, i64)]) -> String {
+    events
+        .iter()
+        .rev()
+        .find_map(|(e, _)| match e {
+            SessionEvent::StartWanted(w) => Some(w.run.clone()),
+            SessionEvent::SessionOpened(o) => Some(o.run_goes_on.clone()),
+            _ => None,
+        })
+        .unwrap_or_default()
+}
+
 fn next_run_of(session: &str, events: &[SessionEvent]) -> String {
     let last = events
         .iter()
@@ -930,7 +943,10 @@ impl Keeper {
             let gone = self.runners.lock_is_free(&session);
             // A worker whose runner lives and whose run is not being ended is in use, and is told so at once: a run that is being ended is
             // not in use, and is not refused.
-            let until = if gone {
+            // A start whose command is still there (its call is open until the runner takes the lock) is not lost, whatever the lock says: the
+            // lock is free because the runner has not begun.
+
+            let until = if gone && !self.claims.is_open(&latest_run_of(&events)) {
                 patient
             } else {
                 tokio::time::Instant::now()
@@ -1237,6 +1253,7 @@ impl Keeper {
         worker: &str,
         events: &[Caused],
         plain: &[SessionEvent],
+        sent: &[Uuid],
     ) -> Option<WorkerFailure> {
         let open_start = plain.iter().any(|e| match e {
             SessionEvent::StartWanted(w) => !plain.iter().any(|o| match o {
@@ -1246,7 +1263,28 @@ impl Keeper {
             }),
             _ => false,
         });
-        if !(open_start && DefaultSession::folded(plain.iter().cloned()).in_use()) {
+        // Another terminal's start that waits for the run before (its runner is gone and settling) holds the worker as a start does: until a
+        // start is made for it, it is refused, or a stop comes.
+        let awaiting = events
+            .iter()
+            .rposition(|(e, _, belongs)| {
+                matches!(e, SessionEvent::StartAwaited(_))
+                    && !belongs.as_ref().is_some_and(|b| sent.contains(b))
+            })
+            .is_some_and(|at| {
+                !plain[at + 1..].iter().any(|e| {
+                    matches!(
+                        e,
+                        SessionEvent::StartWanted(_)
+                            | SessionEvent::StartRefused(_)
+                            | SessionEvent::StopAsked(_)
+                            | SessionEvent::SessionEnded(_)
+                            | SessionEvent::SessionGivenUp(_)
+                    )
+                })
+            });
+        let busy = open_start && DefaultSession::folded(plain.iter().cloned()).in_use();
+        if !(busy || awaiting) {
             return None;
         }
         let since = events
@@ -1416,7 +1454,7 @@ impl Keeper {
                     return answer;
                 }
             } else if !sent_for.is_empty() && !over {
-                if let Some(refused) = Self::in_use_by_another(worker, &events, &plain) {
+                if let Some(refused) = Self::in_use_by_another(worker, &events, &plain, &all_sent) {
                     return Err(refused);
                 }
             }

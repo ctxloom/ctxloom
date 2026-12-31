@@ -107,6 +107,14 @@ impl Claims {
         }
     }
 
+    /// Whether a command of `run` has a call open now: its start has not yet been taken by its runner, and its person is looking at it.
+    pub(crate) fn is_open(&self, run: &str) -> bool {
+        self.open
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .contains_key(run)
+    }
+
     pub(crate) fn is_claimed(&self, run: &str) -> bool {
         self.runs
             .lock()

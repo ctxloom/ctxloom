@@ -34,7 +34,9 @@ pub(super) struct Current<R = Facts>(Mutex<Where<R>>);
 
 enum Where<R> {
     Run(Arc<R>),
-    Held { kept: Vec<Seen> },
+    /// What was heard, by the run that it is for: the first is for the run that is being made, each later one for the run of a clear that
+    /// was typed before that run began.
+    Held(Vec<Vec<Seen>>),
 }
 
 impl<R: RunRecord + Send + Sync + 'static> Current<R> {
@@ -47,26 +49,51 @@ impl<R: RunRecord + Send + Sync + 'static> Current<R> {
     }
 
     /// From now on what is heard is kept for the run that goes on. The run that was current, the first time; none when it is held
-    /// already (a second clear before the first one's run has begun).
+    /// already: a second clear before the first one's run has begun is a run of its own, and what is heard after it is kept apart.
     pub(super) fn hold(&self) -> Option<Arc<R>> {
         let mut state = self.state();
-        let old = match &*state {
-            Where::Run(old) => Arc::clone(old),
-            Where::Held { .. } => return None,
-        };
-        *state = Where::Held { kept: Vec::new() };
-        Some(old)
+        match &mut *state {
+            Where::Held(batches) => {
+                batches.push(Vec::new());
+                None
+            }
+            Where::Run(old) => {
+                let old = Arc::clone(old);
+                *state = Where::Held(vec![Vec::new()]);
+                Some(old)
+            }
+        }
     }
 
-    /// What was kept is told to `next`, in order, and what comes after it goes there directly. The first refusal is handed on, after
-    /// everything has been told.
+    /// Held, if nobody held it yet: the take-over of a clear whose hook did not.
+    pub(super) fn ensure_held(&self) {
+        let mut state = self.state();
+        if let Where::Run(_) = &*state {
+            *state = Where::Held(vec![Vec::new()]);
+        }
+    }
+
+    /// What was kept for the run that is made is told to `next`, in order, and what comes after it goes there directly, unless another
+    /// clear is waiting: then it is kept for that run. The first refusal is handed on, after everything has been told.
     pub(super) async fn release(&self, next: Arc<R>) -> Result<(), RecordError> {
         let mut first = Ok(());
         loop {
             let batch = {
                 let mut state = self.state();
                 match &mut *state {
-                    Where::Held { kept, .. } if !kept.is_empty() => std::mem::take(kept),
+                    Where::Held(batches) if batches.len() > 1 => {
+                        let batch = batches.remove(0);
+                        drop(state);
+                        for seen in batch {
+                            if let Err(e) = next.tell(seen).await {
+                                first = first.and(Err(e));
+                            }
+                        }
+                        return first;
+                    }
+                    Where::Held(batches) if !batches[0].is_empty() => {
+                        std::mem::take(&mut batches[0])
+                    }
                     _ => {
                         *state = Where::Run(Arc::clone(&next));
                         return first;
@@ -86,8 +113,10 @@ impl<R: RunRecord + Send + Sync + 'static> RunRecord for Current<R> {
     fn tell(&self, seen: Seen) -> BoxFuture<'_, Result<(), RecordError>> {
         let facts = match &mut *self.state() {
             Where::Run(facts) => Arc::clone(facts),
-            Where::Held { kept, .. } => {
-                kept.push(seen);
+            Where::Held(batches) => {
+                if let Some(last) = batches.last_mut() {
+                    last.push(seen);
+                }
                 return Box::pin(async { Ok(()) });
             }
         };
@@ -326,7 +355,7 @@ pub(super) async fn take_over(
     // The lock is held before the run before is told, and that is told on the hook's own thread already when she typed this clear.
     let lock = shared.handover.lock(&run)?;
     // Held already when the program's hook recorded the clear; held here for a clear that came before the run before had begun.
-    shared.current.hold();
+    shared.current.ensure_held();
     from.facts
         .cleared(&run)
         .await

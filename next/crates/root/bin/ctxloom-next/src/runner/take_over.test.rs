@@ -82,11 +82,26 @@ async fn what_the_body_hears_after_a_clear_is_told_to_the_run_that_goes_on_in_or
 }
 
 #[tokio::test]
-async fn a_second_hold_before_the_release_is_the_same_hold() {
+async fn what_is_heard_after_a_second_clear_is_kept_for_the_run_of_that_clear() {
+    let (first, second) = (Arc::new(Told::default()), Arc::new(Told::default()));
     let current = Current::new(Arc::new(Told::default()));
     assert!(current.hold().is_some());
+    current.tell(turn()).await.expect("kept");
     assert!(
         current.hold().is_none(),
         "the run before is not the run that is held"
     );
+    current.tell(exit()).await.expect("kept");
+    current.release(Arc::clone(&first)).await.expect("released");
+    assert_eq!(*first.0.lock().unwrap(), [format!("{:?}", turn())]);
+    current.tell(turn()).await.expect("kept");
+    current
+        .release(Arc::clone(&second))
+        .await
+        .expect("released");
+    assert_eq!(
+        *second.0.lock().unwrap(),
+        [format!("{:?}", exit()), format!("{:?}", turn())]
+    );
+    assert_eq!(first.0.lock().unwrap().len(), 1);
 }

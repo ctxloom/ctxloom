@@ -531,7 +531,8 @@ message Passed {
 message MessagesPassedOn {
   reserved 1, 2;
   reserved "session";
-  // For the policy: this worker's name, which the session's name is made of `[inferred]`.
+  // For the list (`worker-list`, "waits" is none now): this worker's name, which the list's row is found by. The policy `MessagesToRun` uses
+  // only `run` and `messages`.
   string name = 3;
   repeated Passed messages = 4;
   string run = 5;

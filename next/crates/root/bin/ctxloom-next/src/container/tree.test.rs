@@ -755,3 +755,58 @@ fn a_tree_whose_folder_was_removed_before_the_end_leaves_neither_branch_nor_a_fa
     assert!(matches!(ended, Ended::Gone), "{ended:?}");
     assert_eq!(w.run(&project, &["branch", "--list", "ctxloom/*"]), "");
 }
+
+#[test]
+fn what_the_box_named_reaches_the_person_with_no_control_character_in_it() {
+    use std::os::unix::fs::symlink;
+    let w = world();
+    let project = w.project();
+    let tree = w.make(&project);
+    // An escape sign in the name of a link that the box put in version control's directory.
+    let logs = common_of(&w, &project).join("logs/refs/heads/ctxloom");
+    std::fs::create_dir_all(logs.parent().unwrap()).unwrap();
+    let _ = std::fs::remove_dir_all(&logs);
+    symlink("/nowhere", &logs).unwrap();
+    symlink("/nowhere", logs.with_file_name("a\x1b[31mred\x1b[0m")).unwrap();
+    let ended = end(&w, tree);
+    let Ended::Kept { line, .. } = &ended else {
+        panic!("{ended:?}")
+    };
+    assert!(!line.chars().any(char::is_control), "{line:?}");
+    assert!(
+        line.contains("\\x1b[31mred"),
+        "the link is still named: {line}"
+    );
+}
+
+#[test]
+fn a_command_of_a_half_done_rebase_with_an_escape_sign_in_it_is_named_and_shown_without_it() {
+    let w = world();
+    let project = w.project();
+    let tree = w.make(&project);
+    let own = common_of(&w, &project).join("worktrees/swift-otter");
+    w.put(
+        &own.join("rebase-merge/git-rebase-todo"),
+        "pick 1234567 first\nexec printf '\x1b[2J\x1b]0;owned\x07'\n",
+    );
+    let ended = end(&w, tree);
+    let Ended::Kept { line, .. } = &ended else {
+        panic!("{ended:?}")
+    };
+    assert!(!line.chars().any(char::is_control), "{line:?}");
+    assert!(
+        line.contains("\\x1b[2J"),
+        "the command is still named: {line}"
+    );
+}
+
+#[test]
+fn a_refusal_of_git_with_the_text_of_a_commit_in_it_is_shown_with_no_control_character_and_cut() {
+    let said = format!(
+        "hook refused: fix \x1b[2Jthe thing\n{}",
+        "very long ".repeat(500)
+    );
+    let line = super::why_kept(&tree_ports::KeptBecause::GitRefused { why: said });
+    assert!(!line.chars().any(char::is_control), "{line:?}");
+    assert!(line.len() < 1000, "{}", line.len());
+}

@@ -293,10 +293,12 @@ impl OneOffBox {
 
     /// `line` with the person's home written `~`, where it names a path under it.
     pub(crate) fn told(&self, line: &str) -> String {
-        match &self.user_home {
+        let line = match &self.user_home {
             Some(home) => line.replace(&format!("{}/", home.display()), "~/"),
             None => line.to_owned(),
-        }
+        };
+        // Whatever the line names of the box's own is shown with its control characters made visible and cut to a length.
+        crate::tell::visible(&line, 2000)
     }
 
     /// `git config KEY` of the project, or nothing.
@@ -535,7 +537,8 @@ impl BoxStart for OneOffBox {
         // A tree and a home go only when the box is shown to be gone: a box that lives writes in them.
         if let Err(why) = gone {
             lines.push(self.told(&format!(
-                "the box could not be shown to be gone ({why}): its worktree, its home and its record stay for the next start"
+                "the box could not be shown to be gone ({}): its worktree, its home and its record stay for the next start",
+                crate::tell::visible(&why, 500)
             )));
             return lines;
         }

@@ -583,7 +583,7 @@ impl OneOffTree {
             for line in text.lines() {
                 let word = line.split_whitespace().next().unwrap_or_default();
                 if (word == "exec" || word == "x") && !commands.iter().any(|c| c == line.trim()) {
-                    commands.push(line.trim().to_owned());
+                    commands.push(shown(line.trim()));
                 }
             }
         }
@@ -599,11 +599,28 @@ impl OneOffTree {
 
     /// The end: the stand-ins go, and the tree goes with its branch if nothing changed in it and nothing was committed; else both stay
     /// and the line says where and what.
+    pub(crate) fn end(
+        self,
+        trees: &dyn WorkerTrees,
+        fs: &Arc<dyn Fs>,
+        git: &Runner,
+        ignored: &IgnoredRule,
+    ) -> Ended {
+        // The line names what the box wrote: it is shown through one function, whatever way the end took.
+        match self.judge(trees, fs, git, ignored) {
+            Ended::Kept { line, folder } => Ended::Kept {
+                line: crate::tell::visible(&line, LINE_MAX),
+                folder,
+            },
+            gone => gone,
+        }
+    }
+
     #[allow(
         clippy::too_many_lines,
         reason = "the end is one reading, in order, of what became of the tree"
     )]
-    pub(crate) fn end(
+    fn judge(
         self,
         trees: &dyn WorkerTrees,
         fs: &Arc<dyn Fs>,
@@ -620,7 +637,7 @@ impl OneOffTree {
                 line: format!(
                     "kept: branch {branch} in {}, not judged: what the agent put in version control's directory is not what belongs there ({}); links were taken away",
                     folder.display(),
-                    found.join("; ")
+                    found.iter().map(|f| shown(f)).collect::<Vec<_>>().join("; ")
                 ),
                 folder,
             };
@@ -656,7 +673,11 @@ impl OneOffTree {
         if !changed.is_empty() {
             return kept(format!(
                 "not judged: what ctxloom put in place was changed and is not taken away: {}",
-                changed.join(", ")
+                changed
+                    .iter()
+                    .map(|c| shown(c))
+                    .collect::<Vec<_>>()
+                    .join(", ")
             ));
         }
         // What was committed anywhere that this request could commit: its own branch, wherever HEAD is, and every branch that is new.
@@ -689,8 +710,8 @@ impl OneOffTree {
                         .ok()
                 });
             let on = head_on
-                .clone()
-                .unwrap_or_else(|| "a detached head".to_owned());
+                .as_deref()
+                .map_or_else(|| "a detached head".to_owned(), shown);
             match n {
                 Some(0) => {}
                 Some(n) => others.push(format!(
@@ -705,7 +726,9 @@ impl OneOffTree {
                 if name == branch || before.contains(&name) {
                     continue;
                 }
-                match count(&name, &[]) {
+                let count = count(&name, &[]);
+                let name = shown(&name);
+                match count {
                     Some(0) => others.push(format!("new branch {name} with no commit")),
                     Some(n) => others.push(format!(
                         "new branch {name} with {}",
@@ -774,9 +797,21 @@ impl OneOffTree {
                 }
             }
             Ok(Closed::Kept { because, .. }) => kept(format!("no commit, {}", why_kept(&because))),
-            Err(e) => kept(format!("no commit; it could not be taken back: {e}")),
+            Err(e) => kept(format!(
+                "no commit; it could not be taken back: {}",
+                crate::tell::visible(&e.to_string(), 500)
+            )),
         }
     }
+}
+
+/// How many characters one name of the box's own may take in a line, and how many a whole line may.
+const NAME_MAX: usize = 200;
+const LINE_MAX: usize = 2000;
+
+/// A name or a text that the box wrote, as it is shown.
+fn shown(text: &str) -> String {
+    crate::tell::visible(text, NAME_MAX)
 }
 
 fn why_kept(because: &KeptBecause) -> String {
@@ -789,9 +824,9 @@ fn why_kept(because: &KeptBecause) -> String {
             plural(files.len(), "small file", "small files")
         ),
         KeptBecause::DetachedCommits { head } => {
-            format!("commits on a detached head at {head}")
+            format!("commits on a detached head at {}", shown(head))
         }
-        KeptBecause::GitRefused { why } => why.clone(),
+        KeptBecause::GitRefused { why } => crate::tell::visible(why, 500),
     }
 }
 

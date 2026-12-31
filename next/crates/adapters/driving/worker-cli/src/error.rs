@@ -13,6 +13,8 @@ pub enum CliError {
     WorkerInUse {
         worker: String,
         since: String,
+        /// Where it runs: `this machine`.
+        place: String,
     },
     /// In use, and a child of an orchestrator.
     WorkerInUseByOrchestrator {
@@ -265,7 +267,11 @@ impl Diagnostic for CliError {
         let s = |name, value: &str| -> (&str, Arg) { (name, value.into()) };
         match self {
             Self::NeedsTerminal { command } => vec![s("command", command)],
-            Self::WorkerInUse { worker, since } => vec![s("worker", worker), s("since", since)],
+            Self::WorkerInUse {
+                worker,
+                since,
+                place,
+            } => vec![s("worker", worker), s("since", since), s("place", place)],
             Self::WorkerInUseByOrchestrator {
                 worker,
                 since,

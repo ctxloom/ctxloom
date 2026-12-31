@@ -237,6 +237,11 @@ fn the_whole_guidance_of_the_role_is_in_the_system_prompt_at_the_first_start_and
     assert!(world
         .d
         .wait_gone(first, next_acceptance::agent_handle::deadline()));
+    // Her command is over, and the worker with it: a worker whose command still runs is in use.
+    assert!(world.d.wait_gone(
+        terminal.child.id(),
+        next_acceptance::agent_handle::deadline()
+    ));
     let second = world
         .d
         .terminal(&["worker".into(), "resume".into(), WORKER.into()])
@@ -549,6 +554,20 @@ fn idle(world: &mut World) {
 }
 
 #[test]
+fn the_list_shows_how_long_her_worker_has_been_in_its_state() {
+    let mut world = world();
+    let (_terminal, _agent) = running(&mut world);
+    idle(&mut world);
+    world.cmd("ctxloom worker list").expect("listed");
+    let said = world.said().expect("it said").said();
+    assert!(
+        said.lines()
+            .any(|l| l.contains(WORKER) && l.contains("idle") && l.contains("<1 min")),
+        "the row has no age: {said}"
+    );
+}
+
+#[test]
 fn ctrl_c_is_the_programs_and_does_not_end_her_command() {
     let mut world = world();
     let (terminal, agent) = running(&mut world);
@@ -585,9 +604,12 @@ fn a_terminate_to_her_command_is_a_stop_with_the_code_of_the_signal_and_a_line_t
 }
 
 #[test]
-fn a_second_terminal_is_refused_at_once_saying_that_the_worker_is_in_use() {
+fn a_second_terminal_is_refused_at_once_saying_since_when_and_where_the_worker_runs_and_how_to_follow_it(
+) {
     let mut world = world();
     let (_first, _agent) = running(&mut world);
+    idle(&mut world);
+    let asked = std::time::Instant::now();
     let second = world
         .d
         .terminal(&["worker".into(), "resume".into(), WORKER.into()])
@@ -595,9 +617,21 @@ fn a_second_terminal_is_refused_at_once_saying_that_the_worker_is_in_use() {
     assert!(world
         .d
         .wait_gone(second.child.id(), next_acceptance::agent_handle::deadline()));
+    // The grace of a run that is known to be ending is three seconds; a worker that is plainly in use is not waited for at all.
+    assert!(
+        asked.elapsed() < std::time::Duration::from_secs(2),
+        "the refusal was waited for: {:?}",
+        asked.elapsed()
+    );
     let ran = second.peek().expect("it ended");
     assert_eq!(ran.code, Some(1), "{}", ran.said());
-    assert!(ran.said().contains("in use"), "{}", ran.said());
+    let said = ran.said();
+    assert!(said.contains("in use since"), "no since: {said}");
+    assert!(said.contains("this machine"), "no place: {said}");
+    assert!(
+        said.contains(&format!("ctxloom worker transcript watch {WORKER}")),
+        "no way to follow it: {said}"
+    );
     assert_eq!(
         world.agent(PLACE).events_of("start").len(),
         1,
@@ -752,6 +786,10 @@ fn resume_after(spoil: impl Fn(&std::path::Path)) {
     assert!(world
         .d
         .wait_gone(agent, next_acceptance::agent_handle::deadline()));
+    assert!(world.d.wait_gone(
+        terminal.child.id(),
+        next_acceptance::agent_handle::deadline()
+    ));
     let files = conversation_files(&world.d.data.join("workers"));
     assert!(!files.is_empty(), "the program wrote no conversation");
     for file in &files {

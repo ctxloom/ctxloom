@@ -2,7 +2,7 @@
 # the crate's name; the variables are its args. A refusal says what to do.
 
 worker-cli-needs-terminal = "ctxloom { $command }" needs a terminal, because the agent talks to you there, and this is none. Run it in a terminal. To start an agent without one, have an agent launch it as a child.
-worker-cli-worker-in-use = { $worker } is in use since { $since }, started in a terminal. Write to it with "ctxloom worker send", or stop it first with "ctxloom worker stop { $worker }".
+worker-cli-worker-in-use = { $worker } is in use since { $since }, in a terminal on { $place }. Follow it with "ctxloom worker transcript watch { $worker }", write to it with "ctxloom worker send", or stop it with "ctxloom worker stop { $worker }".
 worker-cli-worker-in-use-by-orchestrator = { $worker } is in use since { $since }, as a child of { $orchestrator }. Write to it with "ctxloom worker send", or stop it first with "ctxloom worker stop { $worker }".
 worker-cli-no-such-worker = there is no worker { $worker }. See the workers there are with "ctxloom worker list".
 worker-cli-no-such-role = there is no role { $role }; the roles are { $roles }. The first word of "ctxloom run" is the role now, and no longer the prompt: write the role first, and the prompt to the agent in its terminal.

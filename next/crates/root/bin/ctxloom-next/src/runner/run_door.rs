@@ -3,10 +3,10 @@
 
 use std::sync::Arc;
 
+use super::door::{HookCell, RunnerDoor, NOBODY_ANSWERED, RUN_IS_OVER, SAID_NO, TURN_ENDED};
 use futures::future::BoxFuture;
 use run_app::{Desk, Unasked};
 use run_v2::domain::AskHow;
-use runner_app::{HookCell, RunnerDoor, NOBODY_ANSWERED, RUN_IS_OVER, SAID_NO, TURN_ENDED};
 use runner_wire::RunnerAsks;
 use worker_ports::{AskAnswer, CallId, DoorError, DoorKeeper, Tool, ToolAnswer};
 

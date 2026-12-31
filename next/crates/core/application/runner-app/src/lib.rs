@@ -7,7 +7,6 @@
 //!   would block every later hand-over of its stream.
 //! - [`default_to_worker`]: the policy that reports the run to its worker, in the daemon's process, as facts.
 //! - [`RunFacts`]: the body's reports (`Seen`) as facts of the run, each under an id that a repeat reuses.
-//! - [`RunnerDoor`]: the agent's door, answered by the daemon through `runner-wire`.
 //!
 //! [inferred] One run id and one stream root: `ids` holds the only place that makes a root from a name, until the worker's
 //! shared function is there.
@@ -15,11 +14,9 @@
 pub mod ids;
 
 mod desk;
-mod door;
 mod facts;
 mod gather;
 mod handling;
-mod say;
 mod tag;
 pub mod tail;
 
@@ -35,11 +32,9 @@ pub mod default_to_worker;
 pub use default_to_worker::Names;
 pub use default_to_worker::NO_ANSWER;
 pub use desk::{Desk, Settled, Unasked};
-pub use door::{HookCell, HookSink, RunnerDoor, NOBODY_ANSWERED, RUN_IS_OVER, SAID_NO, TURN_ENDED};
 pub use facts::{tried_until_recorded, RunFacts, LIMIT_UNTIL};
 pub use gather::{Flushes, Gathering, Recording, GATHER_BYTES, GATHER_FOR};
 pub use handling::{Handling, Wiring};
-pub use say::say;
 pub use tag::as_given;
 pub use tail::{Held, Tail};
 

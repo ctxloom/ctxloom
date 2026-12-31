@@ -2,6 +2,7 @@
 
 mod aside;
 mod brought;
+mod door;
 mod guidance;
 mod life;
 mod notices;
@@ -17,6 +18,7 @@ mod run_door;
     reason = "the daemon's half of a one-off request calls `serve`; nothing in this program does yet"
 )]
 mod run_life;
+mod say;
 pub(crate) mod store;
 mod surroundings;
 mod take_over;

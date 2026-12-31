@@ -449,7 +449,7 @@ struct Reader {
     home: Option<PathBuf>,
     at: crate::asked::Where,
     /// The agent's body, which hears what the agent's hooks report, and the cell where the door finds what hears them.
-    hooks: Option<(Arc<worker_runner::RunnerBody>, runner_app::HookCell)>,
+    hooks: Option<(Arc<worker_runner::RunnerBody>, super::door::HookCell)>,
     brought: Arc<OnceLock<Brought>>,
     /// What the person was told already of the start.
     noted: Vec<String>,

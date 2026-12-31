@@ -3,8 +3,8 @@
 
 use std::sync::{Arc, Mutex};
 
+use super::{HookSink, RunnerDoor};
 use futures::future::BoxFuture;
-use runner_app::{HookSink, RunnerDoor};
 use runner_wire::wire::{
     ChildCleared, ChildClosed, ChildOpened, ChildStopped, ClearChild, CloseChild, OpenChild,
     SendMessage, Sent, StopChild, WhatToStart, WorkerInfo, Workers,

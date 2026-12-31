@@ -15,6 +15,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
+use super::door::{HookSink, RunnerDoor};
+use super::say::say;
 use angzarr_embedded::angzarr_bus::stop;
 use angzarr_embedded::angzarr_proto_transport_distributed::v1::catch_up_request::Scope;
 use angzarr_embedded::angzarr_proto_transport_distributed::v1::{
@@ -29,7 +31,7 @@ use futures::future::BoxFuture;
 use host_launcher::HostLauncher;
 use process_env::EnvSnapshot;
 use run::domain::{RunClient, RunEvent, RunOver, RunRoot};
-use runner_app::{ids, say, Desk, Handling, HookSink, Names, RunFacts, RunnerDoor, Wiring};
+use runner_app::{ids, Desk, Handling, Names, RunFacts, Wiring};
 use runner_wire::wire::{Order, WhatToStart};
 use runner_wire::{spoken, AskError, RunnerAsks, ToStart};
 use runner_wire_grpc::GrpcAsks;

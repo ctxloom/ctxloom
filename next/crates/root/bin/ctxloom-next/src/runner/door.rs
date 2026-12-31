@@ -17,7 +17,9 @@ use worker_ports::{
     WorkerName,
 };
 
-use crate::{say, Desk, Settled, Unasked};
+use runner_app::{Desk, Settled, Unasked};
+
+use super::say::say;
 
 /// Where the runner takes what a hook reports. The program's adapter reads the report; what it says of the agent is the body's.
 pub trait HookSink: Send + Sync {
@@ -286,3 +288,7 @@ fn closed_answer(closed: ChildClosed) -> ToolAnswer {
             .collect(),
     }
 }
+
+#[cfg(test)]
+#[path = "door.test.rs"]
+mod tests;

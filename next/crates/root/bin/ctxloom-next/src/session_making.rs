@@ -27,13 +27,42 @@ pub struct ConfigMaking {
     config: Arc<dyn Config>,
     /// Where the companions are asked from. None: a making that asks none (a test's, and the reading of a role alone).
     asking: Option<crate::asked::Where>,
+    /// The clock that the pause between two reads of a library is slept on. None: the system's own.
+    clock: Option<Arc<dyn worker_ports::Clock>>,
 }
+
+/// A library that cannot be read is read again, a second apart, up to four times in all: a file that is being written is whole a moment
+/// later. Then the role counts as refused.
+const LIBRARY_READS: u32 = 4;
+const LIBRARY_PAUSE: std::time::Duration = std::time::Duration::from_secs(1);
 
 impl ConfigMaking {
     pub fn new(config: Arc<dyn Config>) -> ConfigMaking {
         ConfigMaking {
             config,
             asking: None,
+            clock: None,
+        }
+    }
+
+    /// This, pausing between two reads of a library on `clock`.
+    #[must_use]
+    pub fn with_clock(mut self, clock: Arc<dyn worker_ports::Clock>) -> ConfigMaking {
+        self.clock = Some(clock);
+        self
+    }
+
+    /// One pause between two reads of the library. The caller is a thread of its own that may block (the start-maker's reading).
+    fn pause(&self) {
+        let Some(clock) = &self.clock else {
+            std::thread::sleep(LIBRARY_PAUSE);
+            return;
+        };
+        let now = clock.now();
+        let until = now.checked_add(LIBRARY_PAUSE).unwrap_or(now);
+        match tokio::runtime::Handle::try_current() {
+            Ok(handle) => handle.block_on(clock.sleep_until(until)),
+            Err(_) => futures::executor::block_on(clock.sleep_until(until)),
         }
     }
 
@@ -261,10 +290,22 @@ impl ConfigMaking {
     /// The role as every start admits it, the program's prompts judged from the settings it will run with.
     fn judged(&self, wanted: &StartWanted) -> Result<Admitted, Refused> {
         let folder = std::path::PathBuf::from(&wanted.opening.directory);
-        let mut admitted = self
-            .config
-            .admit_degraded(&wanted.opening.role, &folder, wanted.may_miss)
-            .map_err(refused)?;
+        let mut reads = 1;
+        let mut admitted = loop {
+            match self
+                .config
+                .admit_degraded(&wanted.opening.role, &folder, wanted.may_miss)
+            {
+                // The library itself could not be read (what is wrong inside a role names another key).
+                Err(Refusal::RoleInvalid { ref key, .. })
+                    if key == "agents" && reads < LIBRARY_READS =>
+                {
+                    reads += 1;
+                    self.pause();
+                }
+                other => break other.map_err(refused)?,
+            }
+        };
         // The prompts are judged from the settings the program will run with, as every start judges them.
         admitted.prompts_off = self.config.prompts_off(admitted.role.settings.as_deref());
         Ok(admitted)

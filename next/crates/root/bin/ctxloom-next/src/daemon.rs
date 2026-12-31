@@ -372,11 +372,9 @@ async fn start_new_core(
             fs: Arc::clone(fs),
             entropy: Arc::new(move || entropy().map_err(|e| e.to_string())),
             making: Arc::new(
-                ConfigMaking::new(Arc::clone(&outside.config)).asking(crate::asked::Where::of(
-                    fs,
-                    env,
-                    places.root(),
-                )),
+                ConfigMaking::new(Arc::clone(&outside.config))
+                    .with_clock(Arc::clone(&outside.clock))
+                    .asking(crate::asked::Where::of(fs, env, places.root())),
             ),
             held_retry: crate::runner::store::held_retry(),
             clock: Arc::clone(&outside.clock),

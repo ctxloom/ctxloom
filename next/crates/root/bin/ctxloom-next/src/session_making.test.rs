@@ -449,3 +449,77 @@ fn a_start_at_a_terminal_has_no_time_limit_that_a_login_or_a_dialog_could_run_in
     let launch = session_app::making::compose(&wanted(&project, "scribe"), other);
     assert_eq!(launch.waits.start, 120);
 }
+
+/// A clock that moves only when it is slept on, and that does something at each sleep: a library that is being written is whole a moment
+/// later, and the test makes that moment. Nothing waits for time.
+struct Stepping {
+    at: std::sync::Mutex<worker_ports::At>,
+    slept: std::sync::Mutex<Vec<std::time::Duration>>,
+    each: Box<dyn Fn(usize) + Send + Sync>,
+}
+
+impl worker_ports::Clock for Stepping {
+    fn now(&self) -> worker_ports::At {
+        *self.at.lock().unwrap()
+    }
+
+    fn sleep_until(&self, at: worker_ports::At) -> futures::future::BoxFuture<'_, ()> {
+        let before = std::mem::replace(&mut *self.at.lock().unwrap(), at);
+        let mut slept = self.slept.lock().unwrap();
+        slept.push(at.since_epoch() - before.since_epoch());
+        (self.each)(slept.len());
+        Box::pin(std::future::ready(()))
+    }
+}
+
+fn stepping(each: impl Fn(usize) + Send + Sync + 'static) -> Arc<Stepping> {
+    Arc::new(Stepping {
+        at: std::sync::Mutex::new(worker_ports::At::from_unix(std::time::Duration::from_secs(
+            1_000,
+        ))),
+        slept: std::sync::Mutex::new(Vec::new()),
+        each: Box::new(each),
+    })
+}
+
+const GOOD_CONFIG: &str = "schema_version: 10\nagents:\n  scribe:\n    engine: claude-code\n    profiles: [writing]\n    runtime: host\n    engines:\n      claude-code:\n        model: haiku\n        permissions:\n          defaultMode: acceptEdits\n";
+
+#[test]
+fn a_library_that_cannot_be_read_once_is_read_again_a_second_later_and_the_start_goes_on() {
+    let dir = TestDir::new("session-making-reread");
+    let project = project(dir.path());
+    let config = project.join(".ctxloom/config.yaml");
+    put(&config, "agents: [unfinished");
+    let mended = config.clone();
+    let clock = stepping(move |_| put(&mended, GOOD_CONFIG));
+    let admission = making(dir.path())
+        .with_clock(clock.clone())
+        .admit(&wanted(&project, "scribe"))
+        .expect("the second try reads it");
+    assert_eq!(admission.model, "haiku");
+    assert_eq!(
+        *clock.slept.lock().unwrap(),
+        [std::time::Duration::from_secs(1)]
+    );
+}
+
+#[test]
+fn a_library_that_cannot_be_read_four_times_in_all_refuses_the_start_and_says_why() {
+    let dir = TestDir::new("session-making-reread-four");
+    let project = project(dir.path());
+    put(&project.join(".ctxloom/config.yaml"), "agents: [unfinished");
+    let clock = stepping(|_| {});
+    let refused = making(dir.path())
+        .with_clock(clock.clone())
+        .admit(&wanted(&project, "scribe"))
+        .expect_err("four tries are made, then it is refused");
+    let Refused::Role { detail, .. } = refused else {
+        panic!("a refused role: {refused:?}");
+    };
+    assert!(detail.starts_with("role-invalid"), "{detail}");
+    assert_eq!(
+        *clock.slept.lock().unwrap(),
+        [std::time::Duration::from_secs(1); 3],
+        "four tries, a second apart"
+    );
+}

@@ -83,20 +83,6 @@ impl Guidance {
         let after = had.held_digests();
         (text, (after != before).then_some(after))
     }
-
-    /// What an earlier run of the conversation recorded as given by hooks (by digest) is held, for the items that the library still has.
-    #[allow(
-        dead_code,
-        reason = "kept for the typed clear and the resume of an own worker (F1, part A item 3): what hooks gave is recorded, so that a resume gives it once"
-    )]
-    pub(super) fn after_earlier_runs(&self, now: &[String], recorded: &[String]) {
-        let mut had = self
-            .state
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let current = std::mem::take(&mut *had);
-        *had = current.after_earlier_runs(now, recorded);
-    }
 }
 
 impl HookSink for BodyHooks {

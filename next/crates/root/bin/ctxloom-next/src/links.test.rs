@@ -57,12 +57,12 @@ fn a_link_in_the_file_or_in_a_folder_on_the_way_is_refused_and_named() {
 #[test]
 fn a_folder_with_a_trailing_separator_is_the_folder_the_program_names() {
     assert_eq!(
-        program_folder("/data/trees/brisk-copper-moth/")
+        program_directory("/data/trees/brisk-copper-moth/")
             .display()
             .to_string(),
         "/data/trees/brisk-copper-moth"
     );
-    assert_eq!(program_folder("/work").display().to_string(), "/work");
+    assert_eq!(program_directory("/work").display().to_string(), "/work");
 }
 
 /// The guidance that a conversation began with is read from its file, which is the agent's: a link is not followed.

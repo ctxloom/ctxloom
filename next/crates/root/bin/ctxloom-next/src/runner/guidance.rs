@@ -47,10 +47,7 @@ pub(super) fn digest(item: &str) -> String {
 impl Had {
     /// What the agent's conversation holds from hooks, as an earlier run of it recorded (`recorded`, by digest): the items of the library
     /// that are among them are not given again, those that changed since are due, once for that change.
-    #[allow(
-        dead_code,
-        reason = "kept for the typed clear and the resume of an own worker (F1, part A item 3): what hooks gave is recorded, so that a resume gives it once"
-    )]
+    #[cfg(test)]
     pub fn after_earlier_runs(mut self, now: &[String], recorded: &[String]) -> Had {
         for item in now {
             if !self.launched.contains(item)

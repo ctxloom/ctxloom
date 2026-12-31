@@ -181,7 +181,7 @@ The text of a turn while it is written is passed on to whoever watches; what a c
 
 **Flows** across all domains stand in Sessions, "How it flows".
 
-**After a typed clear** the new run goes on in the same process with the key of the run it took over from `[inferred]`. Its messages come from the session, after the guidance.
+**After a typed clear** the new run goes on in the same process with a key of its own, which the daemon makes when the old session has ended, for the first run of this worker's next session only. Its messages come from the session, after the guidance.
 
 ## The life of a run
 | Step | What happens |

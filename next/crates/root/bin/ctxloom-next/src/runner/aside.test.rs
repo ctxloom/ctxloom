@@ -114,8 +114,7 @@ async fn an_older_sound_record_is_looked_at_and_not_migrated() {
     let (dir, places, runs) = home("aside-older");
     let file = runs.join("brisk-copper-moth.1.db");
     std::fs::copy(
-        Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../adapters/driven/run-records/tests/fixtures/mvp-9dc54160b-run.db"),
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mvp-9dc54160b-run.db"),
         &file,
     )
     .unwrap();

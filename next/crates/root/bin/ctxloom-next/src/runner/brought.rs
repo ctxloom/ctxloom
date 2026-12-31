@@ -25,8 +25,7 @@ pub(super) struct Brought {
     /// What the daemon judged and ordered of what can run or forbid, by what stands for it: its kind, bundle and name, and the id of its
     /// content (empty where the order has none).
     ordered: Vec<Judged>,
-    /// A start of the new core: its commands, skills, hooks and denied tools, whole. None where the order is the old core's, whose runner
-    /// reads all of it from the library.
+    /// The commands, skills, hooks and denied tools of the start, whole.
     pieces: Option<Pieces>,
 }
 
@@ -67,38 +66,6 @@ pub(super) enum Check {
 }
 
 impl Brought {
-    /// For the run whose order holds `loadout`. A worker opened before the library was read has no folder of its own recorded for it, and
-    /// reads that of the folder it works in.
-    pub(super) fn of(libraries: Libraries, loadout: &words::wire::Loadout) -> Brought {
-        let folder = match loadout.library_folder.is_empty() {
-            true => &loadout.folder,
-            false => &loadout.library_folder,
-        };
-        Brought {
-            libraries,
-            held: crate::asked::Held::default(),
-            role: loadout.role.clone(),
-            folder: PathBuf::from(folder),
-            trusted: loadout.trusted,
-            expects: loadout.items.iter().any(|item| {
-                item.state == "given"
-                    && ["command", "skill", "server", "hook"].contains(&item.kind.as_str())
-            }),
-            ordered: loadout
-                .items
-                .iter()
-                .filter(|i| i.state == "given" && COMPARED.contains(&i.kind.as_str()))
-                .map(|i| Judged {
-                    kind: i.kind.clone(),
-                    bundle: i.bundle.clone(),
-                    name: i.name.clone(),
-                    id: i.id.clone(),
-                })
-                .collect(),
-            pieces: None,
-        }
-    }
-
     /// For a run of the new core, whose start holds the commands, skills, hooks and denied tools whole and the servers by name and content
     /// id: the daemon judged these, and whether the project is trusted is what the launch says. Only the servers are read again.
     pub(super) fn of_launch(libraries: Libraries, launch: &words_v2::domain::Launch) -> Brought {

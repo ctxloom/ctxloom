@@ -147,7 +147,11 @@ pub struct Standing<'a> {
 
 /// What a role is given at the start of a run, companions included.
 pub(crate) struct RunGives {
-    /// The guidance the daemon put into the order: the same without the companions.
+    /// The guidance without the companions' blocks: what the guidance with them ends with (held by a test of the library).
+    #[allow(
+        dead_code,
+        reason = "only the library's test reads it since the old runner's splice went; a trim of step 4 may take it out with its test"
+    )]
     pub plain: String,
     /// The guidance with them.
     pub guidance: String,

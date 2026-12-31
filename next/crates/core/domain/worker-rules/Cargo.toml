@@ -12,7 +12,7 @@ uuid.workspace = true
 
 [dev-dependencies]
 # The numbers of `words.proto`, which a test holds this crate's ways to.
-words.workspace = true
+words-v2.workspace = true
 
 [lints]
 workspace = true

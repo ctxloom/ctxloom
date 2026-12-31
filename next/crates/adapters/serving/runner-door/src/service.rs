@@ -3,7 +3,6 @@
 
 use std::sync::Arc;
 
-use runner_wire::wire::request::Ask;
 use runner_wire::wire::runner_door_server::{RunnerDoor, RunnerDoorServer};
 use runner_wire::wire::{Answer, Chunk, Request};
 use runner_wire::DaemonAnswers;
@@ -61,18 +60,6 @@ impl RunnerDoor for Questions {
             .ok_or_else(|| Status::new(Code::Unauthenticated, ""))?;
         let mut request = request.into_inner();
         if request.worker != caller.worker {
-            return Err(Status::new(Code::PermissionDenied, ""));
-        }
-        // A key is of one run: a question about another run (an older one of the same worker) is refused as one of another worker is. A
-        // runner asks only of its own run: what to start for it, its text, its damaged record, its end that was not recorded.
-        let named = match &request.ask {
-            Some(Ask::WhatToStart(a)) => Some(&a.run),
-            Some(Ask::Text(a)) => Some(&a.run),
-            Some(Ask::RecordDamaged(a)) => Some(&a.run),
-            Some(Ask::RunEndedUnrecorded(a)) => Some(&a.run),
-            _ => None,
-        };
-        if named.is_some_and(|run| *run != caller.run) {
             return Err(Status::new(Code::PermissionDenied, ""));
         }
         request.worker = caller.worker;

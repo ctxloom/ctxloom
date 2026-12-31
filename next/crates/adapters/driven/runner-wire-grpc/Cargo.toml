@@ -21,14 +21,11 @@ tokio = { workspace = true, features = ["rt", "time", "sync"] }
 tonic = { workspace = true, features = ["channel", "router", "server"] }
 
 [dev-dependencies]
-run.workspace = true
 run-v2.workspace = true
 words-v2.workspace = true
 angzarr-coordinator.workspace = true
 angzarr-embedded-serve.workspace = true
 angzarr-store-sqlite.workspace = true
-words.workspace = true
-worker.workspace = true
 worker-rules.workspace = true
 file-system.workspace = true
 local-tls.workspace = true

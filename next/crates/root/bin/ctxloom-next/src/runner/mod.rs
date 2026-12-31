@@ -1,4 +1,4 @@
-//! The runner as a program: `ctxloom-next runner WORKER RUN`, and the same in the person's own process for a terminal.
+//! The runner as a program: `ctxloom-next session-runner SESSION RUN DIRECTORY`, started by the daemon or by the person's own command for a terminal.
 
 mod aside;
 mod body_hooks;
@@ -6,8 +6,6 @@ mod brought;
 mod door;
 mod guidance;
 mod host;
-mod life;
-mod notices;
 pub mod one_off_end;
 pub mod own_end;
 pub(crate) mod record;
@@ -22,15 +20,11 @@ mod run_door;
 )]
 mod run_life;
 mod say;
-pub(crate) mod store;
 mod surroundings;
 mod take_over;
-mod text;
-mod upgrade;
 
 pub use aside::set_aside;
 pub use host::Host;
-pub use life::{run, Args};
 #[allow(
     unused_imports,
     reason = "the daemon's half of a one-off request calls `serve`; nothing in this program does yet"

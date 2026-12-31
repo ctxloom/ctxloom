@@ -28,7 +28,6 @@ hyper-util.workspace = true
 runner-wire = { workspace = true, features = ["server", "carry"] }
 tokio = { workspace = true, features = ["rt"] }
 tonic = { workspace = true, features = ["channel", "router", "server"] }
-worker.workspace = true
 worker-ports.workspace = true
 worker-rules.workspace = true
 
@@ -40,7 +39,6 @@ angzarr-store-sqlite.workspace = true
 local-dial.workspace = true
 runner-wire = { workspace = true, features = ["server", "client"] }
 test-dir.workspace = true
-words.workspace = true
 words-v2.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time"] }
 tonic = { workspace = true, features = ["channel", "router", "server"] }

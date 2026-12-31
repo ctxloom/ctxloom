@@ -40,12 +40,15 @@ async fn a_runner_is_given_the_login_by_its_allowed_names_and_nothing_else_of_th
         ("ANTHROPIC_API_KEY", "test-key-1"),
         ("SECRET_OF_THE_PERSON", "test-not-for-the-runner"),
     ]);
-    let runners = RealRunners::new(places.clone(), fs, program, env);
+    let spawner = runner_spawner(places.clone(), fs, program, env);
     let worker = WorkerName::from("brisk-copper-moth");
-    let exited = runners
-        .start(&worker, &RunId::from("brisk-copper-moth.1"))
-        .expect("started");
-    exited.await;
+    let args = ["runner", "brisk-copper-moth", "brisk-copper-moth.1"].map(String::from);
+    let spawned = spawner.spawn_with(&worker, &args).expect("started");
+    tokio::task::spawn_blocking(move || {
+        let _ = spawned.wait();
+    })
+    .await
+    .expect("waited");
     let given = std::fs::read_to_string(places.worker_dir(&worker).expect("dir").join("given.txt"))
         .expect("what it was given");
     assert_eq!(

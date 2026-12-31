@@ -1,7 +1,7 @@
 use crate::Way;
 
 impl Way {
-    /// The number of this way in `words.proto`: the one place where a way and its wire word meet.
+    /// The number of this way in `words.proto` (`Urgency`): the one place where a way and its wire word meet.
     pub fn to_wire(self) -> i32 {
         match self {
             Way::Wake => 1,

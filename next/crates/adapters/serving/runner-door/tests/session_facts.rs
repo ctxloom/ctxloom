@@ -42,11 +42,6 @@ macro_rules! no {
 
 impl DaemonAnswers for Silent {
     no!(
-        what_to_start,
-        runner_wire::wire::WhatToStart,
-        runner_wire::ToStart
-    );
-    no!(
         open_child,
         runner_wire::wire::OpenChild,
         runner_wire::wire::ChildOpened

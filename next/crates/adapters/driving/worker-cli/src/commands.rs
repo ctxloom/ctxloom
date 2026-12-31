@@ -86,8 +86,15 @@ fn say(error: &CliError) -> String {
 /// The agent's own program on the person's terminal: the runner's code, which this crate does not hold. The command gets its
 /// order from the daemon and ends here.
 pub trait Runner: Send + Sync {
-    /// Runs the agent on this terminal until it ends; the answer is the program's exit code.
-    fn run(&self, order: wire::TerminalOrder) -> Result<i32, CliError>;
+    /// Runs the agent of an order of the old core on this terminal until it ends; the answer is the program's exit code. The old core
+    /// has no runner any more, so no program holds one: what is left of the old order is refused. (Taken out with the old fallbacks of
+    /// the person's door.)
+    fn run(&self, order: wire::TerminalOrder) -> Result<i32, CliError> {
+        Err(CliError::RunnerFailed {
+            worker: order.worker,
+            ext_err_txt: "the old core and its runner are gone".to_owned(),
+        })
+    }
 
     /// Runs the agent of a worker of hers on this terminal, on the new core, until it ends: how it ended. This process is the run's runner.
     fn run_own(&self, order: OwnOrder) -> Result<OwnEnd, CliError> {

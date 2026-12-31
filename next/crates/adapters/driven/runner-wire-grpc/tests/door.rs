@@ -10,9 +10,9 @@ use futures::future::BoxFuture;
 use runner_door::{open, RunDoorKeys, RunnersDoor};
 use runner_wire::wire::{
     ChildCleared, ChildClosed, ChildOpened, ChildStopped, ClearChild, CloseChild, OpenChild,
-    SendMessage, Sent, StopChild, Text, TextHeld, WhatToStart, WorkerInfo, Workers,
+    SendMessage, Sent, StopChild, WorkerInfo, Workers,
 };
-use runner_wire::{AskError, DaemonAnswers, Refusal, RunnerAsks, ToStart, Who};
+use runner_wire::{AskError, DaemonAnswers, Refusal, RunnerAsks, Who};
 use runner_wire_grpc::GrpcAsks;
 use test_dir::TestDir;
 use worker_ports::RunDoor as _;
@@ -25,9 +25,6 @@ struct Daemon {
 }
 
 impl DaemonAnswers for Daemon {
-    fn what_to_start(&self, _: Who, _: WhatToStart) -> BoxFuture<'_, Result<ToStart, Refusal>> {
-        Box::pin(async { Err(Refusal::Unavailable { why: "no".into() }) })
-    }
     fn open_child(&self, who: Who, _: OpenChild) -> BoxFuture<'_, Result<ChildOpened, Refusal>> {
         self.asked.fetch_add(1, Ordering::SeqCst);
         Box::pin(async move {
@@ -37,8 +34,12 @@ impl DaemonAnswers for Daemon {
             })
         })
     }
-    fn send_message(&self, _: Who, _: SendMessage) -> BoxFuture<'_, Result<Sent, Refusal>> {
-        unreachable!()
+    fn send_message(&self, _: Who, ask: SendMessage) -> BoxFuture<'_, Result<Sent, Refusal>> {
+        Box::pin(async move {
+            Ok(Sent {
+                message: ask.text.len().to_string(),
+            })
+        })
     }
     fn stop_child(&self, _: Who, _: StopChild) -> BoxFuture<'_, Result<ChildStopped, Refusal>> {
         unreachable!()
@@ -60,15 +61,6 @@ impl DaemonAnswers for Daemon {
                     name: who.worker,
                     ..WorkerInfo::default()
                 }],
-            })
-        })
-    }
-    fn text(&self, _: Who, ask: Text) -> BoxFuture<'_, Result<TextHeld, Refusal>> {
-        Box::pin(async move {
-            Ok(TextHeld {
-                run: ask.run,
-                turn: ask.turn,
-                have: ask.text.len() as u64,
             })
         })
     }
@@ -284,24 +276,26 @@ async fn the_same_call_asked_twice_is_one_call_of_the_daemon_with_the_same_answe
         .expect("stopped");
 }
 
-/// Above gRPC's default of 4 MiB, in the one direction that carries texts.
+/// Above gRPC's default of 4 MiB, in the one direction that carries texts: an agent's message.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_text_above_four_mebibytes_crosses() {
+async fn a_message_above_four_mebibytes_crosses() {
     let dir = TestDir::new("grpc-big");
     let keys = keys_in(&dir);
     let door = door(&keys, Arc::new(Daemon::default())).await;
     keys.ensure_key("amber-quiet-heron", "amber-quiet-heron.1")
         .expect("a key");
-    let held = asks(&dir, "amber-quiet-heron", "amber-quiet-heron.1")
-        .text(Text {
-            run: "amber-quiet-heron.1".into(),
-            turn: 1,
-            offset: 0,
-            text: "x".repeat(5 * 1024 * 1024),
-        })
+    let sent = asks(&dir, "amber-quiet-heron", "amber-quiet-heron.1")
+        .send_message(
+            "call-1".into(),
+            SendMessage {
+                to: "quiet-fox".into(),
+                text: "x".repeat(5 * 1024 * 1024),
+                way: 0,
+            },
+        )
         .await
         .expect("answered");
-    assert_eq!(held.have, 5 * 1024 * 1024);
+    assert_eq!(sent.message, (5 * 1024 * 1024).to_string());
     door.stop_within(Duration::from_secs(1))
         .await
         .expect("stopped");

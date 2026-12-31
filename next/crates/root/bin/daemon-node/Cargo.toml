@@ -21,7 +21,6 @@ angzarr-embedded-host.workspace = true
 angzarr-scheduler.workspace = true
 angzarr-store-sqlite.workspace = true
 async-nats.workspace = true
-daemon-app.workspace = true
 file-system.workspace = true
 futures.workspace = true
 session.workspace = true
@@ -37,12 +36,12 @@ words-v2.workspace = true
 worker-rules.workspace = true
 runner-door.workspace = true
 runner-wire = { workspace = true, features = ["server"] }
-worker-list.workspace = true
 worker-ports.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time"] }
 worker-host.workspace = true
 
 [dev-dependencies]
+run-app.workspace = true
 git-cli.workspace = true
 process-env.workspace = true
 worker-tree.workspace = true
@@ -51,7 +50,6 @@ angzarr-coordinator-grpc.workspace = true
 session-views.workspace = true
 session.workspace = true
 session-app.workspace = true
-run-app.workspace = true
 tonic = { workspace = true, features = ["channel", "router", "server"] }
 words-v2.workspace = true
 angzarr-proto-status.workspace = true
@@ -65,14 +63,11 @@ angzarr-bus-nats.workspace = true
 angzarr-embedded-host.workspace = true
 async-nats.workspace = true
 nats-test-support.workspace = true
-run.workspace = true
-worker.workspace = true
 worker-rules.workspace = true
 worker-ports = { workspace = true, features = ["test-support"] }
 worker-test-support.workspace = true
 test-dir.workspace = true
 tree-ports.workspace = true
-words.workspace = true
 engine-ports.workspace = true
 uuid.workspace = true
 

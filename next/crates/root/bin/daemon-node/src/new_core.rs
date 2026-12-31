@@ -508,11 +508,6 @@ macro_rules! unasked {
 
 impl runner_wire::DaemonAnswers for NoQuestions {
     unasked!(
-        what_to_start,
-        runner_wire::wire::WhatToStart,
-        runner_wire::ToStart
-    );
-    unasked!(
         open_child,
         runner_wire::wire::OpenChild,
         runner_wire::wire::ChildOpened

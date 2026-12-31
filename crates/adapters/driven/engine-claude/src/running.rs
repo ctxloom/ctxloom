@@ -8,6 +8,10 @@
 //! The keys are those of a real file read on 2026-12-26 (claude 2.1.358), tokens left out. A file whose number is not its
 //! name, whose `procStart` is missing, or a name that is not `<number>.json` is an error: a program that has changed what
 //! it writes must be noticed, not read as "nothing runs".
+//!
+//! One second kind is known: claude 2.1.358 (seen on 2026-12-30) writes `<number>.<64 lower-case hex digits>.key` beside the process
+//! file, and a killed claude leaves both. It says nothing of a running process and holds a secret: it is passed over, and never
+//! opened.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -48,6 +52,20 @@ fn number_of(name: &str) -> Option<u32> {
         .flatten()
 }
 
+/// A name `<number>.<64 lower-case hex digits>.key`: the second kind of file that claude writes beside a process file.
+fn is_key_file(name: &str) -> bool {
+    let Some(rest) = name.strip_suffix(".key") else {
+        return false;
+    };
+    let Some((digits, hex)) = rest.split_once('.') else {
+        return false;
+    };
+    !digits.is_empty()
+        && digits.bytes().all(|b| b.is_ascii_digit())
+        && hex.len() == 64
+        && hex.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
 impl RunningAgents for Processes {
     fn running(&self, home: &Path) -> Result<Vec<Leftover>, CannotTell> {
         let dir = home.join(PROCESS_FILES);
@@ -59,6 +77,9 @@ impl RunningAgents for Processes {
         let mut found = Vec::new();
         for entry in entries {
             let path = dir.join(&entry.name);
+            if entry.kind == Kind::File && entry.name.to_str().is_some_and(is_key_file) {
+                continue;
+            }
             let named = entry.name.to_str().and_then(number_of);
             let (Kind::File, Some(pid)) = (entry.kind, named) else {
                 return Err(cannot(&path, "not a process file of this program"));

@@ -310,6 +310,21 @@ impl ContainerRuntime for CliRuntime {
         agent: &AgentBox,
     ) -> Result<(Arc<dyn RunningBox>, AgentPipes), RuntimeError> {
         let runtime = self.program.runtime;
+        // A name that a runtime's option could misread is refused by name before anything is made.
+        for mount in &agent.mounts {
+            for path in [&mount.outside, &mount.inside] {
+                if !args::mount_path_is_plain(path) {
+                    return Err(RuntimeError::MountNotAllowed {
+                        path: path.display().to_string(),
+                    });
+                }
+            }
+        }
+        if !args::mount_path_is_plain(&agent.work_dir) {
+            return Err(RuntimeError::MountNotAllowed {
+                path: agent.work_dir.display().to_string(),
+            });
+        }
         // Made with the values in the runtime's own environment, never in its command line.
         self.program.ok_with(
             &args::create_agent(runtime, agent, user_of_the_person()),

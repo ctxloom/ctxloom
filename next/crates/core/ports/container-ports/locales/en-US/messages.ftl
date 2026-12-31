@@ -16,3 +16,4 @@ container-ports-proxy-cannot = the proxy { $proxy } cannot do what is asked of i
 container-ports-checksum-differs = { $what } is not the file that ctxloom expects (expected { $expected }, found { $found }), and nothing of it is kept
 container-ports-fetch-failed = could not fetch { $what }: { $ext_err_txt }
 container-ports-other-machine = the program of the proxy { $proxy } that ctxloom has a checksum for is not for this kind of machine ({ $machine }); no other file is taken
+container-ports-mount-not-allowed = the directory { $path } is not shown to a box: its name has a colon, a comma or a line's end in it, which a runtime reads as part of its own option (a name could make itself writable, or land elsewhere), or it is no absolute path; nothing was made. Rename the directory

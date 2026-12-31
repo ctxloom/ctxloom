@@ -151,6 +151,16 @@ pub fn create_agent(runtime: Runtime, agent: &AgentBox, user: (u32, u32)) -> Vec
     args
 }
 
+/// Whether a path can stand in `--volume=outside:inside:mode` and `--workdir=` as it is: absolute, and with no colon (which would split
+/// the option elsewhere: a name could make itself writable or land elsewhere), no comma (which another form of the option splits at),
+/// and no control character.
+pub fn mount_path_is_plain(path: &Path) -> bool {
+    path.is_absolute()
+        && path
+            .to_str()
+            .is_some_and(|text| !text.chars().any(|c| c == ':' || c == ',' || c.is_control()))
+}
+
 /// `start` of an agent's box: attached, with its input open.
 pub fn start_agent(name: &str) -> Vec<String> {
     words(&["start", "--attach", "--interactive", name])

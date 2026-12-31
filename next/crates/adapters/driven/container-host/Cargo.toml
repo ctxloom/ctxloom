@@ -25,6 +25,7 @@ test-support = ["container-ports/test-support"]
 
 [dev-dependencies]
 container-ports = { workspace = true, features = ["test-support"] }
+container-host = { path = ".", features = ["test-support"] }
 fixture-program.workspace = true
 file-system = { workspace = true, features = ["test-support"] }
 os = { workspace = true, features = ["test-support"] }

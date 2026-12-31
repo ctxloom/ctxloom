@@ -609,4 +609,40 @@ mod agent {
         assert!(!log.iter().any(|l| l.starts_with("start ")), "{log:?}");
         assert!(log.iter().any(|l| l.starts_with("rm --force")), "{log:?}");
     }
+
+    #[test]
+    fn a_directory_whose_name_a_runtime_could_misread_is_refused_by_name_before_anything_is_made() {
+        for bad in [
+            "/work/a:b",
+            "/work/a:rw",
+            "/work/a,readonly=false",
+            "/work/a\nb",
+            "relative/dir",
+        ] {
+            for place in ["outside", "inside", "work_dir"] {
+                let lab = lab(r#"["PATH=/bin","PLAN_TOKEN=x"]"#);
+                let mut agent = an_agent();
+                match place {
+                    "outside" => agent.mounts[0].outside = PathBuf::from(bad),
+                    "inside" => agent.mounts[0].inside = PathBuf::from(bad),
+                    _ => agent.work_dir = PathBuf::from(bad),
+                }
+                let failed = lab
+                    .runtimes()
+                    .open(Runtime::Podman)
+                    .start_agent(&agent)
+                    .err()
+                    .expect("refused");
+                assert!(
+                    matches!(&failed, RuntimeError::MountNotAllowed { path } if path == bad),
+                    "{bad} as {place}: {failed:?}"
+                );
+                assert!(
+                    lab.logged().is_empty(),
+                    "{bad}: the runtime was asked: {:?}",
+                    lab.logged()
+                );
+            }
+        }
+    }
 }

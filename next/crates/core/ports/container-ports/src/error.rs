@@ -31,6 +31,9 @@ pub enum RuntimeError {
     Files { path: String, ext_err_txt: String },
     /// Something of the machine itself could not be had: its addresses, a service of the check's own, the claim on what is made.
     Machine { what: String, ext_err_txt: String },
+    /// A directory that a box is to see has a name that a runtime's mount option could misread (a colon, a comma, a line's end), or is not
+    /// an absolute path: nothing was made.
+    MountNotAllowed { path: String },
 }
 
 impl fmt::Display for RuntimeError {
@@ -50,6 +53,7 @@ impl Diagnostic for RuntimeError {
             RuntimeError::TimedOut { .. } => code!("timed-out"),
             RuntimeError::Files { .. } => code!("files"),
             RuntimeError::Machine { .. } => code!("machine"),
+            RuntimeError::MountNotAllowed { .. } => code!("mount-not-allowed"),
         }
     }
 
@@ -87,6 +91,7 @@ impl Diagnostic for RuntimeError {
                 ("what", what.as_str().into()),
                 ("ext_err_txt", ext_err_txt.as_str().into()),
             ],
+            RuntimeError::MountNotAllowed { path } => vec![("path", path.as_str().into())],
         }
     }
 }
@@ -270,6 +275,9 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(RuntimeError::Files {
             path: "/tmp/ctxloom/Containerfile".into(),
             ext_err_txt: "no space left on device".into(),
+        }),
+        Box::new(RuntimeError::MountNotAllowed {
+            path: "/work/a:b,c".into(),
         }),
         Box::new(RuntimeError::Machine {
             what: "list the addresses of the machine".into(),

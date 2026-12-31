@@ -300,22 +300,47 @@ async fn losses(app: &Arc<Shop>, session: &str, run: &str) -> usize {
         .count()
 }
 
-/// Records that the runner of `run` is gone, under `id` (a repeat counts once). A fact that fails is tried again, a few times.
+/// Records that the runner of `run` is gone, under `id` (a repeat counts once), until it is on record. The watch follows a lock and no
+/// event, so no handler of angzarr's is given the loss again: this call is the sender, and a sender whose call fails sends again under the
+/// same id (the pause grows to a few seconds). A fact that the session refuses is answered, and is on record or changes nothing.
 pub(crate) async fn record_gone(app: &Arc<Shop>, session: &str, run: &str, id: &str) {
-    for attempt in 1..=5u32 {
-        let sent = SessionClient::new(Arc::clone(app))
-            .record_runner_gone(SessionRoot::of(Uuid::from_bytes(
-                worker_rules::session_root(session),
-            )))
-            .run(run.to_owned())
-            .send(id, std::time::Duration::from_secs(10))
-            .await;
-        match sent {
-            Ok(_) => return,
+    tell_until_recorded(
+        || async {
+            SessionClient::new(Arc::clone(app))
+                .record_runner_gone(SessionRoot::of(Uuid::from_bytes(
+                    worker_rules::session_root(session),
+                )))
+                .run(run.to_owned())
+                .send(id, std::time::Duration::from_secs(10))
+                .await
+                .map(|_| ())
+                .map_err(|e| e.to_string())
+        },
+        |attempt| async move {
+            let pause = std::time::Duration::from_millis(500 * u64::from(attempt.min(10)));
+            tokio::time::sleep(pause).await;
+        },
+        run,
+    )
+    .await;
+}
+
+/// Sends until a send is answered; `pause` is waited between two sends, given how many have failed.
+async fn tell_until_recorded<Send, Sent, Pause, Paused>(mut send: Send, pause: Pause, run: &str)
+where
+    Send: FnMut() -> Sent,
+    Sent: std::future::Future<Output = Result<(), String>>,
+    Pause: Fn(u32) -> Paused,
+    Paused: std::future::Future<Output = ()>,
+{
+    let mut attempt = 0u32;
+    loop {
+        attempt = attempt.saturating_add(1);
+        match send().await {
+            Ok(()) => return,
             Err(e) => {
                 eprintln!("lock watch: the loss of the runner of {run} could not be recorded ({attempt}): {e}");
-                tokio::time::sleep(std::time::Duration::from_millis(500 * u64::from(attempt)))
-                    .await;
+                pause(attempt).await;
             }
         }
     }
@@ -324,6 +349,30 @@ pub(crate) async fn record_gone(app: &Arc<Shop>, session: &str, run: &str, id: &
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_loss_that_cannot_be_recorded_is_told_again_until_it_is() {
+        let tries = std::sync::atomic::AtomicU32::new(0);
+        let pauses = std::sync::Mutex::new(Vec::new());
+        tell_until_recorded(
+            || async {
+                // The first six sends fail: more than the five that the watch once made.
+                if tries.fetch_add(1, std::sync::atomic::Ordering::SeqCst) < 6 {
+                    Err("the store is away".to_owned())
+                } else {
+                    Ok(())
+                }
+            },
+            |failed| {
+                pauses.lock().expect("pauses").push(failed);
+                std::future::ready(())
+            },
+            "w.1.1",
+        )
+        .await;
+        assert_eq!(tries.load(std::sync::atomic::Ordering::SeqCst), 7);
+        assert_eq!(*pauses.lock().expect("pauses"), [1, 2, 3, 4, 5, 6]);
+    }
 
     #[test]
     fn of_two_calls_that_leave_for_one_run_exactly_the_second_is_the_last() {

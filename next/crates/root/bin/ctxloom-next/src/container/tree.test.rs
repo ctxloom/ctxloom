@@ -374,6 +374,10 @@ fn a_tree_with_an_uncommitted_change_stays_and_says_so() {
 fn the_project_s_version_control_directory_is_the_same_after_but_for_what_a_commit_adds() {
     let w = world();
     let project = w.project();
+    // The person's own file of what to leave out, which every tree of the repository shares.
+    w.fs.create_dir_all(&project.join(".git/info"), Mode::DIR)
+        .unwrap();
+    w.put(&project.join(".git/info/exclude"), "# mine\n*.mine\n");
     let before = w.closed_part(&project);
     let tree = w.make(&project);
     let folder = tree.work_dir().to_path_buf();

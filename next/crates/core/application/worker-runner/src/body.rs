@@ -112,6 +112,8 @@ struct Shared {
     at: WorkerAt,
     /// The program is let wait out a usage limit by itself (a child). A one-off request is not: it ends at the limit.
     waits_out_limit: bool,
+    /// This body serves the request of a one-off, whose agent may run in a container.
+    one_off: bool,
     state: Mutex<State>,
     changed: Condvar,
     trouble: Mutex<Vec<Trouble>>,
@@ -131,21 +133,27 @@ pub struct RunnerBody {
 impl RunnerBody {
     /// A body for an agent that sits at `at`: a terminal, or pipes.
     pub fn new(equipment: Equipment, at: WorkerAt) -> RunnerBody {
-        Self::with_waiting(equipment, at, true)
+        Self::with_waiting(equipment, at, true, false)
     }
 
     /// A body for the agent of a one-off request: nothing is set that makes the program wait out a usage limit, so that the
     /// limit ends its turn and the request says so.
     pub fn one_off(equipment: Equipment) -> RunnerBody {
-        Self::with_waiting(equipment, WorkerAt::Pipes, false)
+        Self::with_waiting(equipment, WorkerAt::Pipes, false, true)
     }
 
-    fn with_waiting(equipment: Equipment, at: WorkerAt, waits_out_limit: bool) -> RunnerBody {
+    fn with_waiting(
+        equipment: Equipment,
+        at: WorkerAt,
+        waits_out_limit: bool,
+        one_off: bool,
+    ) -> RunnerBody {
         RunnerBody {
             shared: Arc::new(Shared {
                 eq: equipment,
                 at,
                 waits_out_limit,
+                one_off,
                 state: Mutex::new(State::default()),
                 changed: Condvar::new(),
                 trouble: Mutex::new(Vec::new()),
@@ -427,7 +435,7 @@ impl Shared {
         }
         // Only the request of a one-off is started in a container so far: one's own worker and a child come after it. The launcher that
         // such a body is given puts the agent there.
-        if order.role.place == Place::Container && self.waits_out_limit {
+        if order.role.place == Place::Container && !self.one_off {
             return Err(StartError::new(
                 "the role needs a container, which this body does not start",
             ));

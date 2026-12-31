@@ -73,12 +73,17 @@ fn closing_the_terminal_ends_the_run_as_stopped_and_not_as_a_crash() {
         .last()
         .map(|r| u32::try_from(r.pid).unwrap_or(0))
         .expect("an agent");
-    world
+    // The hang-up goes to her command alone: the system's hang-up reaches the program in the same instant, and which of the two the
+    // run hears first is no order that a test can have (the program that exits first is an exit, the command that is signalled first is
+    // a stop). Here the command is first, as closing the terminal means it.
+    let command = world
         .workers
-        .get_mut("amber-quiet-heron")
-        .and_then(|s| s.terminal.as_mut())
+        .get("amber-quiet-heron")
+        .and_then(|s| s.terminal.as_ref())
         .expect("her terminal")
-        .hang_up();
+        .child
+        .id();
+    World::signal(&[command], libc::SIGHUP);
     assert!(
         world.d.wait_gone(pid, std::time::Duration::from_secs(20)),
         "the agent ended"
@@ -113,4 +118,32 @@ fn a_plain_stop_of_a_daemon_that_is_asked_and_has_no_agent_says_that_none_runs()
         "{}",
         ran.said()
     );
+}
+
+/// The other order of the same closing, forced: the program is gone, and its exit recorded, before her command hears the hang-up. The run
+/// then ended by an exit, and nothing in it says that the terminal was closed: the system's hang-up reaches both in one instant, so a
+/// closed terminal is "stopped" or "exited" as the race goes.
+#[test]
+fn a_program_that_exits_before_her_command_hears_the_hang_up_is_an_exit() {
+    let mut world = World::new();
+    world
+        .start_own("amber-quiet-heron", "developer")
+        .expect("a worker of her own, with its agent");
+    let pid = world
+        .runs_of("amber-quiet-heron")
+        .last()
+        .map(|r| u32::try_from(r.pid).unwrap_or(0))
+        .expect("an agent");
+    World::signal(&[pid], libc::SIGHUP);
+    assert!(world.d.wait_gone(pid, std::time::Duration::from_secs(20)));
+    let mut how = String::new();
+    for _ in 0..200 {
+        let info = world.worker_info("amber-quiet-heron").expect("worker show");
+        how = info.runs.first().map(|r| r.how.clone()).unwrap_or_default();
+        if !how.is_empty() && !how.starts_with("working") {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    assert!(!how.starts_with("stopped"), "{how:?}");
 }

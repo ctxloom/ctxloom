@@ -271,6 +271,24 @@ fn a_message_is_written_once_and_not_again_when_handed_over_again() {
     assert_eq!(heard(&mut peer)["uuid"], uuid("m2"));
 }
 
+/// After a typed clear the conversation is a new one: what was handed over to the old one is not in it, and the same message handed over
+/// again (the worker passes on what the old run left unanswered) is to be written, not taken as given already.
+/// The body keeps its ledger across the clear (`take_over.rs::driving_of` reuses the body), so the second hand-over is answered without a
+/// write. Not mended: whether the agent's reactor keeps a ledger at all is being designed.
+#[test]
+#[ignore = "the ledger outlives a typed clear (outside read, 4); not mended while the reactor's own ledger is being redesigned"]
+fn a_message_handed_over_before_a_clear_is_written_again_in_the_new_conversation() {
+    let mut rig = Rig::new();
+    let body = rig.wiring.body(WorkerAt::Pipes);
+    rig.start(&body);
+    let mut peer = rig.peer.take().unwrap();
+    body.hand_over(wake("m1", "check the tests")).unwrap();
+    assert_eq!(heard(&mut peer)["uuid"], uuid("m1"));
+    // The clear comes before the turn was reported: m1 stands as written, and no turn has answered it.
+    body.hand_over(wake("m1", "check the tests")).unwrap();
+    assert_eq!(heard(&mut peer)["uuid"], uuid("m1"));
+}
+
 /// The same words in two messages are two messages; the id, not the text, is the message.
 #[test]
 fn the_same_words_with_two_ids_are_two_messages() {

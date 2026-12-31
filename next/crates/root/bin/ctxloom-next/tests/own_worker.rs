@@ -2197,6 +2197,10 @@ fn a_stop_behind_a_message_that_cannot_be_given_still_reaches_the_run() {
     drop(terminal);
 }
 
+/// The stand-in is held in its turns (`world`): a wake that comes while a turn runs waits for that turn's end, as the page says (a wake is
+/// handed over when the turn has ended). Whether the second of two waiting messages is handed over before the run has heard that the first
+/// one's turn began depends on which report reaches the run first, so the test ends the turn once it has begun, and in either order both
+/// are given, once and in order.
 #[test]
 fn two_messages_that_wait_for_a_run_when_the_daemon_is_killed_and_started_arrive_once_and_in_order()
 {
@@ -2211,6 +2215,13 @@ fn two_messages_that_wait_for_a_run_when_the_daemon_is_killed_and_started_arrive
     // The resume starts a daemon again, and the run that it makes is given what waited.
     let _second = resume_for(&mut world, 2);
     world
+        .wait_event(PLACE, "turn-begun", 1)
+        .expect("a turn begins on the first");
+    world
+        .agent(PLACE)
+        .order(&json!({"op":"end"}))
+        .expect("the turn ends");
+    world
         .wait_event(PLACE, "received", 2)
         .expect("both messages are given");
     world.settle();
@@ -2221,6 +2232,40 @@ fn two_messages_that_wait_for_a_run_when_the_daemon_is_killed_and_started_arrive
         "{:?}",
         runs.iter().map(|r| r.received.clone()).collect::<Vec<_>>()
     );
+    assert_eq!(handed(&world, "first words"), 1);
+    assert_eq!(handed(&world, "second words"), 1);
+}
+
+/// The order forced: the turn on the first message has begun and is held when the second is sent. A wake waits behind that turn, and is
+/// given once the turn has ended.
+#[test]
+fn a_wake_that_comes_in_a_turn_that_is_held_is_given_when_the_turn_has_ended_and_not_before() {
+    let mut world = world();
+    rested(&mut world);
+    world
+        .cmd(&format!(
+            "ctxloom worker send {WORKER} wake \"first words\""
+        ))
+        .expect("sent");
+    kill_the_daemon(&mut world);
+    let _second = resume_for(&mut world, 2);
+    world
+        .wait_event(PLACE, "turn-begun", 1)
+        .expect("a turn begins on the first");
+    world
+        .cmd(&format!(
+            "ctxloom worker send {WORKER} wake \"second words\""
+        ))
+        .expect("sent");
+    world.settle();
+    assert_eq!(handed(&world, "second words"), 0, "given in a held turn");
+    world
+        .agent(PLACE)
+        .order(&json!({"op":"end"}))
+        .expect("the turn ends");
+    world
+        .wait_event(PLACE, "received", 2)
+        .expect("the second is given after the end");
     assert_eq!(handed(&world, "first words"), 1);
     assert_eq!(handed(&world, "second words"), 1);
 }

@@ -72,6 +72,17 @@ flowchart LR
 - **Each run has a store file of its own** (RUN-STORE-001), with one stream, the run's. A worker that was resumed or cleared has one for each of its runs; a one-off request has one too. An agent in a container cannot reach it; outside one that is a
   guard and not a wall. Only removing the worker deletes those of its runs. The file of a one-off request is not a worker's, and the command that
   removes old closed workers takes away by age.
+- **What the runner has to say of its own work goes into the run's log** (RUN-TERMINAL-005), a file beside the run's store, named like it (`brisk-copper-moth.2.1.log`) and gone with it `[inferred]`. From the launch of the agent's program until its end, nothing about ctxloom's own connection is written to the person's terminal, neither at a
+  worker of her own nor at a one-off request. After the end she reads one plain sentence, and only if something concerns her, such as a record that could not be delivered; it stands before the closing line. What cannot be written into the log is dropped and holds up nothing `[inferred]`. A runner that the daemon started writes there too `[inferred]`. No secret stands in it.
+
+  | What the runner writes to standard error today | Goes |
+  |---|---|
+  | angzarr's reports of the run's application, "runner: ...": the connection to the daemon that broke or cannot be had, a report that is tried again | into the log |
+  | a link in the program's files that is not followed, "runner: ..." | into the log |
+  | that a damaged store, or a run that cannot be settled, could not be told to the daemon | into the log; at the end the sentence, if she is there `[inferred]` |
+  | that a proxy had ended and is started again, or could not be started yet (Isolation) | into the log `[inferred]`; that ctxloom gives it up is said as ISO-NET-007 has it |
+  | that the end of a one-off request could not be recorded, or its record was not told to the daemon | stays: it is that sentence, after the end |
+  | before the program starts: that the run before is being cleaned up, what a start goes without, that the conversation is gone and a new one begins, what a container opens and mounts | stays: it is for her, and no screen is there yet |
 
 ## The domain `run`
 One life of the agent. Its aggregate lives in the runner, in the store file of this run, so that it decides while the daemon is away. The owner approved this page on 30 December 2026, and on 31 December the mailbox, "finished", and sleep that does not count for an ask; what is marked `[inferred]` he has not confirmed singly.
@@ -337,6 +348,7 @@ log is no proof: a silent agent may be thinking or running a long command.
 | How long the start of a worker's agent at a terminal may take | No time limit until the program has started: she may be sitting before a login or a dialog | The time of a child's start | A person's wait is her own. As today (RUN-TERMINAL-001) |
 | Ctrl-C, and a signal to `ctxloom run` | Ctrl-C is the program's, and ctxloom does nothing with it. SIGTERM and SIGHUP to the command are a stop, as a closed terminal is | Ctrl-C ends the run | The program knows what Ctrl-C means at its screen. As today (RUN-TERMINAL-002) |
 | What `ctxloom run` says and returns when the agent ends | At every end but her own closing of the terminal: one line that says why it ended and how to resume. The exit code is the program's; after a stop by a signal 128 and the signal; a refusal 1 | Silence; always 0 | She learns at the shell what happened and what to type. As today (RUN-TERMINAL-003) |
+| Where the runner's technical lines go while an agent runs | Into the run's log, beside its record; nothing about ctxloom's own connection is written to the terminal, at her own worker as at a one-off request. After the end one plain sentence, only if something concerns her (RUN-TERMINAL-005) | One plain sentence at once: it is written over the program's screen; as it is, with every line on the terminal | "Into the run's log": the owner, 31 December. She can do nothing about it, and the agent works on. Accepted: she learns only at the end, or from the log, that the daemon was away |
 | Order of a hand-over | Recorded, handed over by the program's adapter, confirmed by it, closed | Handed over, then recorded; closed without being confirmed | It is angzarr's order for every act, so that one mechanism serves messages and guidance |
 | Going on after a cut | One way back after a crash, a limit and an upgrade | a paused run | One mechanism. Accepted: the agent's background processes end |
 | A leftover agent | An agent without its runner is ended | a new runner picks it up | What it did unrecorded cannot be recovered |

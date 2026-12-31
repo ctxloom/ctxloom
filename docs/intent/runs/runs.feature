@@ -3,8 +3,8 @@ Feature: Runs: the agent at a person's terminal, and what a run leaves behind
 
   A run is one life of an agent. These rules say how a person's own worker is
   used at her terminal: what she may do while the program starts, what a signal
-  means, what the command says when the agent ends, and how a message reaches an
-  agent that waits at its prompt. They say, too, that each run has a record of
+  means, what the command says while the agent runs and when it ends, and how a
+  message reaches an agent that waits at its prompt. They say, too, that each run has a record of
   its own, and what time counts while an ask waits.
 
   Alice is the person. "amber-quiet-heron" is her own worker.
@@ -88,6 +88,33 @@ Feature: Runs: the agent at a person's terminal, and what a run leaves behind
         | in a turn             | steer     | been given, at its next step,                            |
         | in a turn             | urgent    | been given, at once, ending that turn at its next point, |
         | in a turn             | interrupt | been given, at once, with that turn cut,                 |
+
+  @RUN-TERMINAL-005 @pending
+  Rule: While an agent runs, ctxloom writes nothing about its own connection to the person's terminal; it goes into a log beside the run's record, and after the end she is told in one plain sentence only what concerns her.
+
+    A line would be written over the program's screen, and she could do nothing
+    about it: the agent works on without the daemon (RUN-PLACE-001).
+
+    Scenario Outline: The daemon goes away while the agent runs, and comes back
+      # new: from the owner's answer. A worker at a terminal, and a one-off request.
+      Given <what Alice has started>, and its agent is at work
+      When the daemon is killed, and is back after 2 minutes
+      Then ctxloom has written nothing to her terminal meanwhile
+      And the log beside the record of that run says that the daemon could not be reached
+      When everything has been told to the daemon, and the agent ends
+      Then her terminal says nothing of the connection
+
+      Examples:
+        | what Alice has started        |
+        | Alice's own worker            |
+        | a one-off request on the host |
+
+    Scenario: The record could not be delivered
+      # new: the one thing of these that concerns her. A request has no next run that could deliver it later.
+      Given Alice has made a one-off request, and its agent is at work
+      When the daemon is killed, and none can start
+      And the agent has given its answer and ended
+      Then her terminal says once, after the end and apart from the answer, that the record of this run was not told to the daemon
 
   @RUN-ASK-008 @pending
   Rule: Time in which the computer sleeps does not count towards the time that an ask waits for an answer.

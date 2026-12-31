@@ -114,11 +114,29 @@ impl Terminal {
         super::is_running(self.child.id()) || !self.complete()
     }
 
-    /// Whether what the command printed has all come to the screen: the terminal has closed, or the reader has read all that it holds
-    /// (and there is something). A screen with text is not a complete one: the reader may be behind. [inferred] A program's descendants
-    /// that hold the terminal open do not keep the screen from being complete.
+    /// Whether what the command printed has all come to the screen: the terminal has closed, or nothing is unread on the master, the
+    /// reader is idle and there is text. Asked in this order: once the program is gone all it wrote lies in the terminal, so nothing
+    /// unread means the reader has taken it, and it is idle again only after it has pushed it. A program's descendants that hold the
+    /// terminal open do not keep the screen from being complete.
     fn complete(&self) -> bool {
-        self.closed() || (self.screen.idle.load(Ordering::SeqCst) && !self.screen().is_empty())
+        self.closed()
+            || (!self.unread()
+                && self.screen.idle.load(Ordering::SeqCst)
+                && !self.screen().is_empty())
+    }
+
+    /// Whether the master holds what the reader has not yet read.
+    fn unread(&self) -> bool {
+        let Some(master) = self.master.as_ref() else {
+            return false;
+        };
+        let mut watched = libc::pollfd {
+            fd: master.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        // SAFETY: one valid pollfd, and a count of one; a timeout of nothing returns at once.
+        unsafe { libc::poll(&mut watched, 1, 0) > 0 && watched.revents & libc::POLLIN != 0 }
     }
 
     /// What the command was and showed, if it has ended; it is not reaped. What it printed arrives after it ends: the end is seen only
@@ -421,5 +439,37 @@ mod tests {
             ran.said()
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The reader is idle from before, the program is gone, and its last text still lies unread on the master: not complete. (A pipe
+    /// stands for the master.)
+    #[test]
+    fn a_screen_is_not_complete_while_the_master_holds_unread_text() {
+        let child = Command::new("/bin/sh")
+            .args(["-c", "exit 0"])
+            .spawn()
+            .expect("a command");
+        assert!(gone(child.id(), std::time::Duration::from_secs(10)));
+        let mut ends = [0; 2];
+        // SAFETY: `pipe` fills the two descriptors on success.
+        assert_eq!(unsafe { libc::pipe(ends.as_mut_ptr()) }, 0);
+        // SAFETY: `pipe` made these descriptors and nothing else owns them.
+        let (read, mut write) = unsafe { (File::from_raw_fd(ends[0]), File::from_raw_fd(ends[1])) };
+        let terminal = Terminal {
+            master: Some(read),
+            wake: None,
+            child,
+            line: String::new(),
+            screen: Arc::new(Screen {
+                text: Mutex::new("first\r\n".to_owned()),
+                closed: AtomicBool::new(false),
+                idle: AtomicBool::new(true),
+            }),
+            bells: std::env::temp_dir(),
+        };
+        assert!(terminal.complete(), "nothing unread, idle, text");
+        write.write_all(b"second\r\n").expect("written");
+        assert!(!terminal.complete(), "unread text on the master");
+        assert!(terminal.peek().is_none());
     }
 }

@@ -74,13 +74,13 @@ pub fn state_kind(state: &wire::State) -> &'static str {
         K::StateWaitsForYou => "waits-for-you",
         K::StateStartsAgain => "starts-again",
         K::StateUsageLimit => "usage-limit",
-        K::StateStopping => "stopping",
         K::StateStopped => "stopped",
         K::StateGivenUp => "given-up",
-        K::StateNotReachable => "not-reachable",
         K::StateDamaged => "damaged",
         K::StateClosing => "closing",
         K::StateUnreadable => "unreadable",
+        // No door says stopping or not reachable any more.
+        _ => "unknown",
     }
 }
 
@@ -93,25 +93,25 @@ pub fn state_words(state: &wire::State, zone: &dyn Zone) -> String {
         K::StateWorking => "working".to_owned(),
         K::StateIdle => "idle".to_owned(),
         K::StateWaitsForYou => "waits for you".to_owned(),
-        K::StateStartsAgain => {
-            let at = state
+        K::StateStartsAgain => format!(
+            "starts again at {} ({})",
+            state
                 .at
                 .as_ref()
                 .map(|t| clock(t, zone))
-                .unwrap_or_default();
-            format!("starts again at {at} ({})", state.tries)
-        }
+                .unwrap_or_default(),
+            state.tries
+        ),
         K::StateUsageLimit => match &state.until {
             Some(until) => format!("usage limit until {}", clock(until, zone)),
             None => "usage limit".to_owned(),
         },
-        K::StateStopping => "stopping".to_owned(),
         K::StateStopped => "stopped".to_owned(),
         K::StateGivenUp => "given up".to_owned(),
-        K::StateNotReachable => "not reachable".to_owned(),
         K::StateDamaged => "damaged".to_owned(),
         K::StateClosing => "closing".to_owned(),
         K::StateUnreadable => "unreadable".to_owned(),
+        _ => "unknown".to_owned(),
     }
 }
 
@@ -145,7 +145,6 @@ pub fn end_words(end: &wire::End) -> String {
         K::EndRunning => "working".to_owned(),
         K::EndExited => format!("exited (code {})", end.code),
         K::EndCrashedSignal => format!("crashed: killed by signal {}", end.signal),
-        K::EndCrashedExit => format!("crashed: exit code {} in a turn", end.code),
         K::EndStoppedBy => format!(
             "stopped by {}",
             if end.who.is_empty() { "you" } else { &end.who }
@@ -155,6 +154,8 @@ pub fn end_words(end: &wire::End) -> String {
         K::EndCleared => "cleared".to_owned(),
         K::EndUpgrade => "ended for an upgrade".to_owned(),
         K::EndRunnerLost => "its runner was lost".to_owned(),
+        // No door says a crash with an exit code in a turn any more.
+        _ => "unknown".to_owned(),
     }
 }
 

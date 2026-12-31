@@ -2077,3 +2077,31 @@ fn a_stop_behind_a_message_that_cannot_be_given_still_reaches_the_run() {
     waits_for_the_list_to_say_stopped(&mut world);
     drop(terminal);
 }
+
+#[test]
+fn two_messages_that_wait_for_a_run_when_the_daemon_is_killed_and_started_arrive_once_and_in_order()
+{
+    let mut world = world();
+    rested(&mut world);
+    for text in ["first words", "second words"] {
+        world
+            .cmd(&format!("ctxloom worker send {WORKER} wake \"{text}\""))
+            .expect("sent");
+    }
+    kill_the_daemon(&mut world);
+    // The resume starts a daemon again, and the run that it makes is given what waited.
+    let _second = resume_for(&mut world, 2);
+    world
+        .wait_event(PLACE, "received", 2)
+        .expect("both messages are given");
+    world.settle();
+    let runs = world.runs_of(PLACE);
+    assert_eq!(
+        runs.last().map(|r| r.received.clone()),
+        Some(vec!["first words".to_owned(), "second words".to_owned()]),
+        "{:?}",
+        runs.iter().map(|r| r.received.clone()).collect::<Vec<_>>()
+    );
+    assert_eq!(handed(&world, "first words"), 1);
+    assert_eq!(handed(&world, "second words"), 1);
+}

@@ -1482,7 +1482,7 @@ fn an_answer_ends_an_open_ask_once_and_the_door_reads_how_it_ended() {
         option: "yes".into(),
         who: Who::User,
     };
-    let events = r.ask_answered(&fact);
+    let events = r.ask_answered(&fact, ts(10));
     assert_eq!(
         events,
         vec![AskEnded {
@@ -1494,7 +1494,7 @@ fn an_answer_ends_an_open_ask_once_and_the_door_reads_how_it_ended() {
         .into()]
     );
     let after = run(then(idle(), then(vec![ask_raised("c1")], events)));
-    assert_eq!(after.ask_answered(&fact), vec![]);
+    assert_eq!(after.ask_answered(&fact, ts(10)), vec![]);
     assert_eq!(after.ask_ended("c1").map(|e| e.how), Some(AskHow::Answered));
 }
 
@@ -1518,14 +1518,29 @@ fn an_answer_that_is_late_or_for_no_ask_or_after_the_end_records_nothing() {
         option: "yes".into(),
         who: Who::User,
     };
-    assert_eq!(overdue.ask_answered(&fact), vec![]);
+    assert_eq!(overdue.ask_answered(&fact, ts(10)), vec![]);
     assert_eq!(
         overdue.ask_ended("c1").map(|e| e.how),
         Some(AskHow::Declined)
     );
-    assert_eq!(run(idle()).ask_answered(&fact), vec![]);
+    assert_eq!(run(idle()).ask_answered(&fact, ts(10)), vec![]);
     let over = run(then(idle(), vec![ask_raised("c1"), over_ev()]));
-    assert_eq!(over.ask_answered(&fact), vec![]);
+    assert_eq!(over.ask_answered(&fact, ts(10)), vec![]);
+}
+
+/// The ask's time is over and the record has not yet declined it (the store was away): an answer that is recorded now is too late, since
+/// the agent was told that nobody answered. The answer is recorded when it is in time, and at the very moment the time is over.
+#[test]
+fn an_answer_recorded_after_the_time_of_the_ask_is_too_late_though_the_ask_is_open() {
+    let r = run(then(idle(), vec![ask_raised("c1")]));
+    let fact = RecordAskAnswered {
+        call: "c1".into(),
+        option: "yes".into(),
+        who: Who::User,
+    };
+    assert_eq!(r.ask_answered(&fact, ts(301)), vec![]);
+    assert_eq!(r.ask_ended("c1"), None);
+    assert_eq!(r.ask_answered(&fact, ts(300)).len(), 1);
 }
 
 #[test]

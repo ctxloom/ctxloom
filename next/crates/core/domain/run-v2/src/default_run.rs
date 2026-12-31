@@ -12,6 +12,8 @@ use words_v2::{apply_by_fold, emits};
 /// One ask: what the program may be answered, and how it ended.
 #[derive(Clone, Debug, PartialEq)]
 struct Ask {
+    /// When its time is over: an answer recorded after that is too late, whether the ask was declined yet or not.
+    until: angzarr_embedded::Timestamp,
     ended: Option<AskEnded>,
 }
 
@@ -172,7 +174,13 @@ impl DefaultRun {
                 }
             }
             RunEvent::AskRaised(e) => {
-                self.asks.insert(e.call.clone(), Ask { ended: None });
+                self.asks.insert(
+                    e.call.clone(),
+                    Ask {
+                        until: e.until,
+                        ended: None,
+                    },
+                );
             }
             RunEvent::AskEnded(e) => {
                 if let Some(a) = self.asks.get_mut(&e.call) {
@@ -864,9 +872,15 @@ impl DefaultRun {
         self.live() && self.asks.get(call).is_some_and(|a| a.ended.is_none())
     }
 
-    /// RecordAskAnswered.
-    pub fn ask_answered(&self, fact: &RecordAskAnswered) -> Vec<RunEvent> {
-        if !self.open(&fact.call) {
+    /// RecordAskAnswered, recorded at `at`. An answer that lands after the time of the ask is too late and records nothing: the agent was
+    /// told by then that nobody answered, also when the store was away and the decline is not on record yet.
+    pub fn ask_answered(
+        &self,
+        fact: &RecordAskAnswered,
+        at: angzarr_embedded::Timestamp,
+    ) -> Vec<RunEvent> {
+        let in_time = self.asks.get(&fact.call).is_some_and(|ask| at <= ask.until);
+        if !self.open(&fact.call) || !in_time {
             return Vec::new();
         }
         vec![AskEnded {
@@ -1079,9 +1093,9 @@ impl Run for DefaultRun {
     fn record_ask_answered(
         &self,
         f: &RecordAskAnswered,
-        _: &Context,
+        ctx: &Context,
     ) -> Result<RecordAskAnsweredEmits, Bug> {
-        emits!(RunEvent, RecordAskAnsweredEmits, AskEnded)(self.ask_answered(f))
+        emits!(RunEvent, RecordAskAnsweredEmits, AskEnded)(self.ask_answered(f, ctx.recorded_at()))
     }
     fn record_ask_overdue(
         &self,

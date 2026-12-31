@@ -1516,11 +1516,14 @@ fn an_ask_is_the_runs_alone_and_session_and_worker_take_no_part() {
         .unwrap_or_default()
     });
     let answer = ru("program", &first, |d| {
-        d.ask_answered(&r::RecordAskAnswered {
-            call: "c1".into(),
-            option: "yes".into(),
-            who: r::Who::User,
-        })
+        d.ask_answered(
+            &r::RecordAskAnswered {
+                call: "c1".into(),
+                option: "yes".into(),
+                who: r::Who::User,
+            },
+            at(10),
+        )
     });
     let mut net = Net::new();
     for st in up() {

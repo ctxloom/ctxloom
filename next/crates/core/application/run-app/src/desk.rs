@@ -199,12 +199,18 @@ impl Desk {
     }
 
     /// The time is over: the run is told, until the store takes it, and it declines the ask if it is open still; the reactor then tells
-    /// the call that waits. The call is told nothing before the run has it on record, unless the record cannot be written within a short
-    /// time: then it is told that nobody answered all the same, and the run is still told until it has it. What the run recorded first (an
-    /// answer) stands in the record; the call has been told what it was told.
+    /// the call that waits, and for a one-off request only after the end of the request is on record, so that its agent cannot go on and
+    /// answer first. For a person's own worker the call is told nothing before the run has it on record, unless the record cannot be
+    /// written within a short time: then it is told that nobody answered all the same, and the run is still told until it has it. What the
+    /// run recorded first (an answer) stands in the record; an answer recorded after the time of the ask is too late, whatever the call
+    /// was told.
     async fn overdue(&self, call: &str) {
         let told = self.facts.ask_overdue(call);
         tokio::pin!(told);
+        if self.facts.one_off() {
+            let _ = told.await;
+            return;
+        }
         match tokio::time::timeout(DECLINE_TRY, &mut told).await {
             Ok(Ok(())) => {}
             Ok(Err(_)) => self.settle(call, AskHow::Declined, ""),

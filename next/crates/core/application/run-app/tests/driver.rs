@@ -240,7 +240,7 @@ async fn rig(name: &str, began: bool) -> Rig {
 }
 
 async fn rig_reading(name: &str, began: bool, reading: Option<Arc<dyn run_app::Reading>>) -> Rig {
-    rig_at(name, began, reading, WorkerAt::Pipes).await
+    rig_of(name, began, reading, WorkerAt::Pipes, true).await
 }
 
 async fn rig_at(
@@ -248,6 +248,16 @@ async fn rig_at(
     began: bool,
     reading: Option<Arc<dyn run_app::Reading>>,
     at: WorkerAt,
+) -> Rig {
+    rig_of(name, began, reading, at, true).await
+}
+
+async fn rig_of(
+    name: &str,
+    began: bool,
+    reading: Option<Arc<dyn run_app::Reading>>,
+    at: WorkerAt,
+    one_off: bool,
 ) -> Rig {
     let dir = TestDir::new(name);
     let store = Arc::new(SqliteStore::over(
@@ -280,7 +290,7 @@ async fn rig_at(
     let facts = Arc::new(Facts::new(
         RunClient::new(Arc::clone(&app)),
         RUN,
-        true,
+        one_off,
         clock.clone(),
     ));
     let record: Arc<dyn RunRecord> = facts.clone();
@@ -599,13 +609,11 @@ async fn an_ask_that_nobody_answers_is_declined_when_its_time_is_over_and_the_en
     assert_eq!(rig.body.stops.load(Ordering::SeqCst), 1);
 }
 
-/// The record cannot be written when the time of the ask is over: the call that waits is told that nobody answered all the same, and the
-/// record follows. An ask is declined in time, not when the store is back.
+/// The record cannot be written when the time of the ask is over: the call that waits (a person's own worker's agent) is told that nobody
+/// answered all the same, and the record follows. An ask is declined in time, not when the store is back.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_ask_is_declined_in_time_though_the_record_cannot_be_written() {
-    // The text is on record as given before the store goes: the hand-over tells that fact from a blocking thread, until the record takes
-    // it, and a thread that waits so keeps the test's runtime from ending.
-    let rig = started_and_given("driver-ask-unwritable").await;
+    let rig = started_and_given_by("driver-ask-unwritable", false).await;
     let desk = Arc::clone(&rig.driving.desk);
     let asking = tokio::spawn(async move {
         desk.ask("call-9", "Bash", b"ls".to_vec(), vec!["allow".to_owned()])
@@ -625,8 +633,35 @@ async fn an_ask_is_declined_in_time_though_the_record_cannot_be_written() {
     rig.driving.facts.close();
 }
 
+/// A one-off request whose record cannot be written when the time of its ask is over: the agent is not told "declined" before the end of
+/// the request is on record, so that it cannot go on and answer first.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_one_off_request_is_not_told_that_its_ask_was_declined_before_its_end_is_on_record() {
+    let rig = started_and_given_by("driver-ask-unwritable-one-off", true).await;
+    let desk = Arc::clone(&rig.driving.desk);
+    let mut asking = tokio::spawn(async move {
+        desk.ask("call-9", "Bash", b"ls".to_vec(), vec!["allow".to_owned()])
+            .await
+    });
+    rig.until(|events| count(events, "AskRaised") == 1).await;
+    rig.app.shutdown(Duration::ZERO).await;
+    rig.clock.now.send_modify(|now| *now += ASK_WAIT);
+    // Longer than the record is given before a person's own agent is told.
+    let early = tokio::time::timeout(Duration::from_millis(2500), &mut asking).await;
+    assert!(
+        early.is_err(),
+        "told before the end is on record: {early:?}"
+    );
+    rig.driving.facts.close();
+    asking.abort();
+}
+
 async fn started_and_given(name: &str) -> Rig {
-    let rig = rig(name, true).await;
+    started_and_given_by(name, true).await
+}
+
+async fn started_and_given_by(name: &str, one_off: bool) -> Rig {
+    let rig = rig_of(name, true, None, WorkerAt::Pipes, one_off).await;
     rig.begin(1).await;
     rig.body
         .wait("the text is given", |b| b.handed.lock().unwrap().len() == 1);

@@ -12,6 +12,9 @@ angzarr-embedded.workspace = true
 angzarr-scheduler.workspace = true
 session.workspace = true
 
+[dev-dependencies]
+words-v2.workspace = true
+
 [build-dependencies]
 angzarr-build.workspace = true
 

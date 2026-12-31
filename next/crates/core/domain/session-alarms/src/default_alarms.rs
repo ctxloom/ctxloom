@@ -84,3 +84,7 @@ impl Alarms for DefaultAlarms {
         Ok(Outputs::new())
     }
 }
+
+#[cfg(test)]
+#[path = "default_alarms.test.rs"]
+mod tests;

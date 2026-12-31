@@ -4263,6 +4263,7 @@ dependencies = [
  "angzarr-embedded",
  "angzarr-scheduler",
  "session",
+ "words-v2",
 ]
 
 [[package]]

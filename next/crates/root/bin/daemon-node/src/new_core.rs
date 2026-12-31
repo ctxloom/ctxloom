@@ -851,7 +851,13 @@ impl TakesBack for Ended {
 
 /// Everything that was recorded and not handled when the daemon was killed is handled now: each handler of its own, to the end.
 async fn catch_up(app: &Arc<Shop>) {
-    let _ = app.catch_up_all().await;
+    // Whatever is left behind is told, each handler and stream by name; the daemon is ready all the same (what waits is handled by the
+    // handler's own tries, and nothing is lost).
+    if let Err(left) = app.catch_up_all().await {
+        for line in alerts::not_caught_up(&left) {
+            eprintln!("new core: {line}");
+        }
+    }
 }
 
 /// What the host does for the new core: the runners, the named moments, the files of the workers and the reading of a start.

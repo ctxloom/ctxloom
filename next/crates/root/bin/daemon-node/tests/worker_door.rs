@@ -1950,25 +1950,20 @@ async fn a_worker_whose_record_cannot_be_read_is_one_line_that_says_so_and_the_o
             .await
             .expect("started");
     }
-    // The list is a projection: both are waited for to be in it before one page is spoiled.
-    tokio::time::timeout(Duration::from_secs(10), async {
-        loop {
-            let lines = keeper
-                .call(CallId::from("before"), WorkerCall::List)
-                .await
-                .expect("the list")
-                .lines;
-            if [&spoiled, &whole]
+    // The list is a projection, and it reads a worker's session page only for a row that knows its session: the row is made by
+    // WorkerOpened and the session number comes with SessionWanted, a later event. Spoiled between the two, the line would say "stopped"
+    // (the interleaving that failed once under load). So both are waited for to have their session before a page is spoiled.
+    tokio::time::timeout(
+        Duration::from_secs(10),
+        core.views().until_workers(|rows| {
+            [&spoiled, &whole]
                 .iter()
-                .all(|w| lines.iter().any(|l| &l.name == *w))
-            {
-                return;
-            }
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-    })
+                .all(|w| rows.iter().any(|r| &r.name == *w && r.session > 0))
+        }),
+    )
     .await
-    .expect("both are in the list");
+    .expect("both have their session in the list")
+    .expect("the workers");
     spoil_page(
         &dir,
         "session",

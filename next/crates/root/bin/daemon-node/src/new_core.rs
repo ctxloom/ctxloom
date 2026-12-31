@@ -478,8 +478,6 @@ fn wanted(session: &str, run: &str, asked: &OpenSession) -> StartWanted {
             program: String::new(),
             model: String::new(),
             effort: String::new(),
-            permissions: String::new(),
-            project_gave: vec![],
         },
         yes: false,
         may_miss: asked.degraded,
@@ -642,8 +640,6 @@ impl SessionKeeper for Keeper {
                     program: String::new(),
                     model: String::new(),
                     effort: String::new(),
-                    permissions: String::new(),
-                    project_gave: vec![],
                 })
                 .title(String::new())
                 .messages(vec![Message {

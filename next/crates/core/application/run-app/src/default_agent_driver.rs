@@ -138,10 +138,18 @@ impl AgentDriver for DefaultAgentDriver {
         let message = MessageId::from(item.id.as_str());
         // The body knows of this hand-over before it is begun: the agent can end its turn for it before it is looked at here.
         driving.body.will_hand_over(std::slice::from_ref(&message));
+        let way = way_of(event.way);
+        // What a person types into is given the message with its tag (its id, its sender, its way): the id is how its conversation is
+        // known to hold it after a crash. A child is given the id as the uuid of the line it writes.
+        let text = if driving.setting.at == worker_ports::WorkerAt::Terminal {
+            worker_ports::message_tag(&item.id, &item.from, way, &item.text)
+        } else {
+            item.text.clone()
+        };
         let given = HandOver {
             message: message.clone(),
-            text: item.text.clone(),
-            way: way_of(event.way),
+            text,
+            way,
         };
         let (body, facts) = (Arc::clone(&driving.body), Arc::clone(&driving.facts));
         let runtime = driving.runtime.clone();

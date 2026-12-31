@@ -64,8 +64,6 @@ fn judged_as(event: &RunTakenOver) -> StartWanted {
             program: String::new(),
             model: String::new(),
             effort: String::new(),
-            permissions: String::new(),
-            project_gave: Vec::new(),
         },
         yes: false,
         may_miss: false,

@@ -114,10 +114,18 @@ pub(crate) async fn run(
 
 /// What the daemon refuses when it opens the session, as the person is told it.
 pub(crate) fn refused_open(refused: sessions::Refused, role: &str) -> CliError {
-    let role = if refused.role.is_empty() {
-        role.to_owned()
-    } else {
+    // A refusal that is told late (a resume) names the role in its detail, after the unit separator.
+    let named = refused.detail.split('\u{1f}').nth(1).unwrap_or_default();
+    let role = if !refused.role.is_empty() {
         refused.role
+    } else if matches!(
+        refused.code.as_str(),
+        "no-such-role" | "prompts-off" | "no-container"
+    ) && !named.is_empty()
+    {
+        named.to_owned()
+    } else {
+        role.to_owned()
     };
     match refused.code.as_str() {
         "no-such-role" if refused.roles.is_empty() => CliError::NoRoles { role },

@@ -31,8 +31,6 @@ fn setup(program: &str) -> Setup {
         program: program.into(),
         model: String::new(),
         effort: String::new(),
-        permissions: String::new(),
-        project_gave: vec!["model".into()],
     }
 }
 
@@ -76,7 +74,6 @@ fn the_launch_is_what_the_files_gave_and_what_the_session_said() {
     assert_eq!(launch.guidance.len(), 1);
     assert_eq!(launch.servers[0].id, "s1");
     assert_eq!(launch.missing, ["server x is held back"]);
-    assert_eq!(launch.project_gave, ["model"]);
     assert_eq!(launch.opening.name, "call-1");
 }
 
@@ -85,4 +82,54 @@ fn what_the_first_start_chose_wins_over_the_role() {
     let launch = compose(&wanted(setup("opencode")), admission());
     assert_eq!(launch.program, "opencode");
     assert_eq!(launch.model, "haiku");
+}
+
+#[test]
+fn the_permissions_are_the_roles_as_it_is_now() {
+    let launch = compose(&wanted(setup("")), admission());
+    assert_eq!(launch.permissions, "p");
+}
+
+#[test]
+fn the_model_and_effort_stay_as_at_the_opening_though_the_role_has_changed() {
+    let mut first = setup("");
+    first.model = "opus".into();
+    first.effort = "high".into();
+    let launch = compose(&wanted(first), admission());
+    assert_eq!(
+        (launch.model.as_str(), launch.effort.as_str()),
+        ("opus", "high")
+    );
+}
+
+fn launch_of(admitted: Admission) -> Launch {
+    compose(&wanted(setup("")), admitted)
+}
+
+#[test]
+fn what_changed_since_the_last_start_is_said_by_the_name_and_the_content_id_of_each_piece() {
+    let before = launch_of(admission());
+    let mut now = admission();
+    now.guidance[0].id = "g2".into();
+    now.servers.clear();
+    now.skills.push(Piece {
+        name: "naming".into(),
+        id: "k1".into(),
+        text: String::new(),
+        files: vec![],
+    });
+    let said = changes(&before, &launch_of(now));
+    assert_eq!(
+        said,
+        [
+            "the guidance default changed since the worker was last started",
+            "the skill naming is new since the worker was last started",
+            "the server search is gone since the worker was last started",
+        ]
+    );
+}
+
+#[test]
+fn nothing_is_said_of_a_start_that_is_as_the_last_was() {
+    assert!(changes(&launch_of(admission()), &launch_of(admission())).is_empty());
 }

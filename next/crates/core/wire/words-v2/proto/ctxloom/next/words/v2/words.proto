@@ -176,8 +176,9 @@ message Setup {
   string program = 1;
   string model = 2;
   string effort = 3;
-  string permissions = 4;
-  repeated string project_gave = 5;
+  // Numbers 4 and 5 were the permissions and what a project gave: each start takes them from the role as it is now, so none is kept.
+  reserved 4, 5;
+  reserved "permissions", "project_gave";
 }
 
 // What a session is opened with, apart from its setup.

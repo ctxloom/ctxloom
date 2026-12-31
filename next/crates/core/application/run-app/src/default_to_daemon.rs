@@ -47,8 +47,6 @@ pub fn taken_over(event: &RunBegun) -> Option<RecordRunTakenOver> {
             program: launch.program.clone(),
             model: launch.model.clone(),
             effort: launch.effort.clone(),
-            permissions: launch.permissions.clone(),
-            project_gave: launch.project_gave.clone(),
         },
     })
 }

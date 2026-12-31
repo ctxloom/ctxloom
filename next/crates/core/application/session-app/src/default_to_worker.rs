@@ -52,8 +52,6 @@ fn setup_of(e: &StartMade) -> Setup {
         program: e.launch.program.clone(),
         model: e.launch.model.clone(),
         effort: e.launch.effort.clone(),
-        permissions: e.launch.permissions.clone(),
-        project_gave: e.launch.project_gave.clone(),
     }
 }
 
@@ -85,8 +83,6 @@ impl ToWorker for DefaultToWorker {
                     program: String::new(),
                     model: e.model.clone(),
                     effort: e.effort.clone(),
-                    permissions: String::new(),
-                    project_gave: vec![],
                 },
                 image: String::new(),
             },

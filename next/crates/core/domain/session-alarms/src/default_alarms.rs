@@ -36,6 +36,10 @@ impl Alarms for DefaultAlarms {
     }
 
     fn start_made(&self, event: &StartMade, ctx: &PolicyContext) -> Said {
+        // A start with no time (a program at a person's terminal) sets no alarm.
+        if !set(event.until) {
+            return Ok(Outputs::new());
+        }
         arm(ctx, RUNNER, event.until)
     }
 

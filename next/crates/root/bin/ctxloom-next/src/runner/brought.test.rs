@@ -318,8 +318,6 @@ fn launch_for(dir: &Path, folder: &Path) -> words_v2::domain::Launch {
             program: String::new(),
             model: String::new(),
             effort: String::new(),
-            permissions: String::new(),
-            project_gave: vec![],
         },
         yes: false,
         may_miss: false,

@@ -15,6 +15,7 @@ mod person;
 mod record;
 mod records;
 mod session;
+mod tag;
 mod time;
 mod worker_door;
 
@@ -39,6 +40,7 @@ pub use person::{
 pub use record::{RecordError, RunRecord, Seen, TurnEnd};
 pub use records::{NoRecords, ReadFailure, Record, RunRecords, Runner};
 pub use session::{OpenSession, SessionKeeper, SessionOpened, SessionRefusal, SessionRow};
+pub use tag::message_tag;
 pub use time::{Clock, Moment, Moments, NoMoments};
 pub use worker_door::{
     RunPlace, RunSummary, WorkerCall, WorkerDone, WorkerFailure, WorkerKeeper, WorkerLine,

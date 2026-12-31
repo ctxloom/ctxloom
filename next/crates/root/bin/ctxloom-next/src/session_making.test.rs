@@ -42,8 +42,6 @@ fn wanted(project: &Path, role: &str) -> StartWanted {
             program: String::new(),
             model: String::new(),
             effort: String::new(),
-            permissions: String::new(),
-            project_gave: vec![],
         },
         yes: false,
         may_miss: false,
@@ -274,7 +272,7 @@ fn a_role_that_is_not_there_is_refused_with_the_roles_that_are() {
     assert_eq!(
         refused,
         Refused::Role {
-            detail: "no-such-role".into(),
+            detail: "no-such-role\u{1f}default".into(),
             roles: vec!["scribe".into()]
         }
     );
@@ -440,7 +438,10 @@ fn a_start_at_a_terminal_has_no_time_limit_that_a_login_or_a_dialog_could_run_in
     at_a_terminal.opening.kind = OpeningKind::Own;
     let made = making(dir.path()).admit(&at_a_terminal).expect("admitted");
     let launch = session_app::making::compose(&at_a_terminal, made);
-    assert!(launch.waits.start >= 24 * 3600, "{}", launch.waits.start);
+    assert_eq!(
+        launch.waits.start, 0,
+        "no time at all: no alarm is set for such a start"
+    );
     // Every other start keeps its time.
     let other = making(dir.path())
         .admit(&wanted(&project, "scribe"))

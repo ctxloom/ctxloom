@@ -182,6 +182,38 @@ impl SessionKeeper for SessionSwitch {
             }
         })
     }
+
+    fn stop_all(
+        &self,
+        call: worker_ports::CallId,
+        with_agents: bool,
+    ) -> futures::future::BoxFuture<'_, worker_ports::Reply<worker_ports::DaemonStopped>> {
+        let keeper = self.held();
+        Box::pin(async move {
+            match keeper {
+                Some(keeper) => keeper.stop_all(call, with_agents).await,
+                None => Ok(worker_ports::DaemonStopped {
+                    ended: 0,
+                    running: 0,
+                }),
+            }
+        })
+    }
+
+    fn transcript(
+        &self,
+        name: String,
+    ) -> futures::future::BoxFuture<'_, worker_ports::Reply<worker_ports::Transcript>> {
+        let keeper = self.held();
+        Box::pin(async move {
+            match keeper {
+                Some(keeper) => keeper.transcript(name).await,
+                None => Err(worker_ports::PersonFailure::Refused(
+                    worker_ports::Refusal::NoSuchWorker { worker: name },
+                )),
+            }
+        })
+    }
 }
 
 /// Before the new core is there it has no entries.

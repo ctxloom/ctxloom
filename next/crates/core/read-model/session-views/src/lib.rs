@@ -102,7 +102,7 @@ pub struct Listed {
 /// [inferred] The words.
 pub fn advice_of(why: &str, detail: &str) -> String {
     match (why, detail) {
-        ("RoleRefused", "no-such-role") => {
+        ("RoleRefused", detail) if detail.split('\u{1f}').next() == Some("no-such-role") => {
             "the role is not in the library any more: choose a role that is (ctxloom role list)"
                 .to_owned()
         }

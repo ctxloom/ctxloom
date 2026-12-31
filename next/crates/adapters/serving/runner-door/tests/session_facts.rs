@@ -304,8 +304,6 @@ async fn a_command_is_refused_though_the_session_is_its_own() {
                     program: String::new(),
                     model: String::new(),
                     effort: String::new(),
-                    permissions: String::new(),
-                    project_gave: vec![],
                 },
                 title: String::new(),
                 messages: vec![],
@@ -397,8 +395,6 @@ fn taken_over(run: &str) -> RecordRunTakenOver {
             program: String::new(),
             model: String::new(),
             effort: String::new(),
-            permissions: String::new(),
-            project_gave: vec![],
         },
     }
 }

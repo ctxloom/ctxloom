@@ -84,7 +84,9 @@ async fn watch(
     }
 }
 
-/// How often a run that is starting is asked whether its runner has taken the lock yet.
+/// How often a run that is starting is asked whether its runner has taken the lock yet. It stays because nothing yet tells the daemon
+/// that a command died before it took the lock (that needs the door's call kept open until the lock is taken), and a runner that dies
+/// without ever connecting can only be found by looking.
 const TOOK_LOOK: std::time::Duration = std::time::Duration::from_millis(200);
 
 /// Waits for the lock of `session` to be free, and says that the runner of `run` is gone.

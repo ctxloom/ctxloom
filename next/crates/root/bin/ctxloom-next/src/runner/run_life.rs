@@ -43,7 +43,7 @@ use tonic::service::Routes;
 use words_v2::domain::{Ending, Launch, TurnHow};
 use daemon_node::held;
 use worker_bus::os_entropy;
-use worker_ports::{Clock, DoorAddress, RunnerLock as _, WorkerAt, WorkerName};
+use worker_ports::{DoorAddress, RunnerLock as _, WorkerAt, WorkerName};
 
 use super::brought::{Brought, Check};
 use super::life::{leftovers, make_body, signal_heard, Host};
@@ -64,6 +64,8 @@ const GRACE: Duration = Duration::from_secs(10);
 const LEFTOVER_GRACE: Duration = Duration::from_secs(10);
 /// Reached when a runner that settles a run begins: a test kills or holds it here.
 pub const SETTLING: worker_ports::Moment = worker_ports::Moment::new("runner-settling");
+/// A runner that has its start and has not yet looked at its lock: a test kills a command here.
+pub const BEFORE_LOCK: worker_ports::Moment = worker_ports::Moment::new("runner-before-lock");
 /// How long a call to the daemon's session is given.
 const SESSION_WITHIN: Duration = Duration::from_secs(10);
 /// How long a call to the run's own application is given.
@@ -723,15 +725,14 @@ pub(super) async fn stay_attached(
     asks: Arc<GrpcAsks>,
     opened: Arc<Opened>,
     run: String,
-    clock: Arc<dyn Clock>,
     over: tokio::sync::watch::Receiver<bool>,
 ) {
     while !*over.borrow() {
         let _ = asks.attach(opened.routes(&run)).await;
-        let now = clock.now();
-        let again = now.checked_add(ATTACH_AGAIN).unwrap_or(now);
+        // The machine's own time, not ctxloom's clock: how soon a runner knocks again at a daemon that is away is no time of the domain,
+        // and a clock that a test holds must not hold it.
         tokio::select! {
-            () = clock.sleep_until(again) => {}
+            () = tokio::time::sleep(ATTACH_AGAIN) => {}
             () = wait_for_true(over.clone()) => {}
         }
     }
@@ -1110,6 +1111,7 @@ async fn take_the_lock(
     params: &Params,
 ) -> Result<Option<worker_ports::Held>, Failure> {
     let worker = params.worker();
+    host.seams.moments.reached(BEFORE_LOCK);
     let locks = worker_host::FileLocks::new(host.places.clone(), Arc::clone(&host.fs))
         .with_moments(Arc::clone(&host.seams.moments));
     let mut said = false;
@@ -1301,7 +1303,6 @@ async fn between(
                 Arc::clone(asks),
                 Arc::clone(opened),
                 params.run.clone(),
-                Arc::clone(&host.seams.clock),
                 over_rx.clone(),
             ))
         })
@@ -1382,7 +1383,6 @@ async fn wait_through_clears(
                             Arc::clone(&next.asks),
                             Arc::clone(&next.opened),
                             next.params.run.clone(),
-                            Arc::clone(&host.seams.clock),
                             over_rx.clone(),
                         )));
                         lives.push(next);

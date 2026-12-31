@@ -599,3 +599,33 @@ fn a_rebase_with_nothing_to_run_in_its_list_is_still_kept_but_not_accused() {
     assert!(line.contains("rebase"), "{line}");
     assert!(!line.contains("exec"), "{line}");
 }
+
+#[test]
+fn a_project_in_a_subdirectory_has_its_protected_files_there_too() {
+    let w = world();
+    let repo = w.root.path().join("repo");
+    w.fs.create_dir_all(&repo, Mode::DIR).unwrap();
+    w.run(&repo, &["init", "-q", "-b", "main"]);
+    w.put(&repo.join("app/a.txt"), "a\n");
+    w.put(&repo.join("app/.claude/settings.json"), "{}\n");
+    w.run(&repo, &["add", "."]);
+    w.run(&repo, &["commit", "-q", "-m", "first"]);
+    let tree = w.make(&repo.join("app"));
+    let work = tree.work_dir().to_path_buf();
+    let top = work.parent().unwrap().to_path_buf();
+    assert!(work.ends_with("app"), "{}", work.display());
+    let mounts = tree.mounts();
+    for name in [".ctxloom", ".mcp.json", ".claude"] {
+        assert!(
+            !mount_of(&mounts, &work.join(name)).write,
+            "{name} in the project's directory"
+        );
+        assert!(
+            !mount_of(&mounts, &top.join(name)).write,
+            "{name} at the top"
+        );
+    }
+    // The stand-ins stay out of version control inside, at both places.
+    w.run_inside(&tree, &work, &["add", "-A"]);
+    assert_eq!(w.run_inside(&tree, &work, &["status", "--porcelain"]), "");
+}

@@ -163,9 +163,19 @@ impl OneOffTree {
     /// Looks at each protected file, makes the stand-ins and the closed places, and writes the file that keeps the stand-ins out of version control inside.
     fn prepare(&mut self, fs: &Arc<dyn Fs>, git: &Runner) -> Result<(), String> {
         let files = |path: &Path, e: std::io::Error| format!("{}: {e}", path.display());
-        for file in protected() {
+        // The agent works in the project's directory, which is below the tree's top when the project is in a subdirectory of its
+        // repository; the programs read their files there. Both places are protected.
+        let mut bases = vec![self.tree.folder.clone()];
+        if self.tree.work_dir != self.tree.folder {
+            bases.push(self.tree.work_dir.clone());
+        }
+        let places: Vec<(program_ports::ProtectedFile, PathBuf)> = bases
+            .iter()
+            .flat_map(|base| protected().into_iter().map(move |f| (f, base.clone())))
+            .collect();
+        for (file, base) in places {
             let (name, directory) = (file.name, file.directory);
-            let at = self.tree.folder.join(name);
+            let at = base.join(name);
             match fs.symlink_metadata(&at) {
                 Ok(meta) if meta.kind == Kind::Dir && directory => {
                     self.existing.push((at, true));

@@ -469,3 +469,94 @@ fn the_request_s_tree_and_branch_have_a_short_readable_name_that_is_not_the_sess
         format!("ctxloom/{}", third.worker)
     );
 }
+
+fn common_of(w: &World, project: &Path) -> PathBuf {
+    w.fs.canonicalize(&project.join(".git")).unwrap()
+}
+
+#[test]
+fn a_link_that_the_box_put_in_the_logs_does_not_reach_a_file_of_the_person_when_the_tree_is_ended()
+{
+    use std::os::unix::fs::symlink;
+    let w = world();
+    let project = w.project();
+    let tree = w.make(&project);
+    let folder = tree.work_dir().to_path_buf();
+    // The box replaces the directory of the branch's reflog by a link to a directory of the person's, where a file has the branch's name.
+    let victim = w.root.path().join("persons-notes");
+    w.put(&victim.join("swift-otter"), "keep me\n");
+    let logs = common_of(&w, &project).join("logs/refs/heads/ctxloom");
+    std::fs::create_dir_all(logs.parent().unwrap()).unwrap();
+    let _ = std::fs::remove_dir_all(&logs);
+    symlink(&victim, &logs).unwrap();
+    let ended = end(&w, tree);
+    assert_eq!(
+        std::fs::read_to_string(victim.join("swift-otter")).unwrap(),
+        "keep me\n",
+        "{ended:?}"
+    );
+    let Ended::Kept { line, .. } = &ended else {
+        panic!("a link in the logs is named: {ended:?}")
+    };
+    assert!(line.contains("logs/refs/heads/ctxloom"), "{line}");
+    // The link itself is taken away, so that nobody else's command follows it.
+    assert!(std::fs::symlink_metadata(&logs).is_err());
+    assert!(w.exists(&folder));
+}
+
+#[test]
+fn a_ref_that_is_a_link_or_a_directory_is_named_and_nothing_is_judged_on_it() {
+    use std::os::unix::fs::symlink;
+    let w = world();
+    let project = w.project();
+    let tree = w.make(&project);
+    let target = w.root.path().join("a-file-of-the-person");
+    w.put(&target, "0000\n");
+    let common = common_of(&w, &project);
+    let branch = common.join("refs/heads/ctxloom/swift-otter");
+    w.fs.remove_file(&branch).unwrap();
+    symlink(&target, &branch).unwrap();
+    let ended = end(&w, tree);
+    let Ended::Kept { line, .. } = &ended else {
+        panic!("{ended:?}")
+    };
+    assert!(line.contains("refs/heads/ctxloom/swift-otter"), "{line}");
+    assert_eq!(std::fs::read_to_string(&target).unwrap(), "0000\n");
+}
+
+#[test]
+fn a_directory_where_the_branch_s_ref_belongs_keeps_the_tree_and_is_named() {
+    let w = world();
+    let project = w.project();
+    let tree = w.make(&project);
+    let branch = common_of(&w, &project).join("refs/heads/ctxloom/swift-otter");
+    w.fs.remove_file(&branch).unwrap();
+    w.fs.create_dir_all(&branch, Mode::DIR).unwrap();
+    let ended = end(&w, tree);
+    let Ended::Kept { line, .. } = &ended else {
+        panic!("{ended:?}")
+    };
+    assert!(line.contains("refs/heads/ctxloom/swift-otter"), "{line}");
+}
+
+#[test]
+fn a_link_in_the_worktrees_own_directory_is_named_too() {
+    use std::os::unix::fs::symlink;
+    let w = world();
+    let project = w.project();
+    let tree = w.make(&project);
+    let own = common_of(&w, &project).join("worktrees/swift-otter");
+    let target = w.root.path().join("persons-head");
+    w.put(&target, "ref: refs/heads/main\n");
+    let _ = std::fs::remove_file(own.join("ORIG_HEAD"));
+    symlink(&target, own.join("ORIG_HEAD")).unwrap();
+    let ended = end(&w, tree);
+    let Ended::Kept { line, .. } = &ended else {
+        panic!("{ended:?}")
+    };
+    assert!(line.contains("ORIG_HEAD"), "{line}");
+    assert_eq!(
+        std::fs::read_to_string(&target).unwrap(),
+        "ref: refs/heads/main\n"
+    );
+}

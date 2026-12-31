@@ -398,6 +398,52 @@ impl OneOffTree {
         let _ = fs.remove_file(&self.excludes);
     }
 
+    /// What the box could write in version control's directory (`logs`, `refs`, the worktree's own directory), looked at without following
+    /// a link: a link or a file that is none (a socket, a pipe, a device) is taken away, itself and never what it leads to, and named;
+    /// a directory where the branch's own ref belongs is named and stays. Nothing of version control runs on this tree before this has
+    /// been done: its commands follow a link and would write or delete where it leads.
+    fn look_at_version_control(&self, fs: &Arc<dyn Fs>) -> Vec<String> {
+        let mut named = Vec::new();
+        let mut pending = vec![
+            self.common.join("logs"),
+            self.common.join("refs"),
+            self.own.clone(),
+        ];
+        while let Some(dir) = pending.pop() {
+            let Ok(entries) = fs.read_dir(&dir) else {
+                continue;
+            };
+            for entry in entries {
+                let path = dir.join(&entry.name);
+                match entry.kind {
+                    Kind::Dir => pending.push(path),
+                    Kind::File => {}
+                    Kind::Symlink | Kind::Other => {
+                        // Only the entry itself goes: `remove_file` does not follow.
+                        let gone = fs.remove_file(&path).is_ok();
+                        named.push(format!(
+                            "{} was not a plain file{}",
+                            path.display(),
+                            if gone {
+                                ""
+                            } else {
+                                " and could not be taken away"
+                            }
+                        ));
+                    }
+                }
+            }
+        }
+        let branch_ref = self.common.join("refs/heads").join(&self.tree.branch);
+        if fs
+            .symlink_metadata(&branch_ref)
+            .is_ok_and(|meta| meta.kind == Kind::Dir)
+        {
+            named.push(format!("{} is a directory", branch_ref.display()));
+        }
+        named
+    }
+
     /// The end: the stand-ins go, and the tree goes with its branch if nothing changed in it and nothing was committed; else both stay
     /// and the line says where and what.
     pub(crate) fn end(
@@ -407,10 +453,21 @@ impl OneOffTree {
         git: &Runner,
         ignored: &IgnoredRule,
     ) -> Ended {
+        let found = self.look_at_version_control(fs);
         self.take_stand_ins_away(fs);
         let git = git.clone().contained();
         let branch = self.tree.branch.clone();
         let folder = self.tree.folder.clone();
+        if !found.is_empty() {
+            return Ended::Kept {
+                line: format!(
+                    "kept: branch {branch} in {}, not judged: what the agent put in version control's directory is not what belongs there ({}); links were taken away",
+                    folder.display(),
+                    found.join("; ")
+                ),
+                folder,
+            };
+        }
         let project = &self.site.orchestrator_dir;
         let commits = {
             let range = format!("{}..{branch}", self.tree.base);

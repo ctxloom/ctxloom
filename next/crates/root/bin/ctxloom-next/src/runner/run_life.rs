@@ -553,7 +553,9 @@ impl Reading for Reader {
         let Some(home) = &self.home else {
             return Held::default();
         };
-        if launch.conversation.is_empty() {
+        // A conversation that cannot be resumed (its last line torn by a kill) is not the one the program starts with: it starts an empty
+        // one, which holds nothing, so the message is given.
+        if launch.conversation.is_empty() || !self.resumable(launch) {
             return Held::default();
         }
         let at = engine_ports::ConversationAt {

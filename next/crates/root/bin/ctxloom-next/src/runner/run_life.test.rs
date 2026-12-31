@@ -1032,6 +1032,38 @@ mod reading {
         }
     }
 
+    /// The conversation of the worker `w`, as the program keeps it, under `home`.
+    fn conversation_file(home: &Path) -> std::path::PathBuf {
+        engine_claude::transcript_file(home, "/work/tree", "0e0e0e0e-1111-4222-8333-444444444444")
+            .expect("a file")
+    }
+
+    #[test]
+    fn a_conversation_whose_last_line_a_kill_tore_holds_nothing_and_the_message_is_given_again() {
+        let dir = TestDir::new("reading-torn");
+        let home = dir.path().join("home");
+        let id = worker_runner::program_id(
+            &worker_ports::WorkerName::from("w"),
+            &worker_ports::MessageId::from("m1"),
+        );
+        let whole =
+            format!(r#"{{"type":"user","uuid":"{id}","message":{{"role":"user","content":"x"}}}}"#);
+        let file = conversation_file(&home);
+        let mut reader = reader(dir.path(), &dir.path().join("bin"));
+        reader.home = Some(home.clone());
+        let (project, bin) = world(dir.path(), &dir.path().join("account/.ctxloom"));
+        let mut launch = launch(dir.path(), &project, &bin);
+        launch.conversation = "0e0e0e0e-1111-4222-8333-444444444444".into();
+        launch.opening.directory = "/work/tree".into();
+        // Whole: it is held, and the agent goes on with it.
+        put(&file, &format!("{whole}\n"));
+        assert!(reader.holds(&launch, "m1").held);
+        // Torn: the program starts an empty conversation, which holds nothing, so the message is given again.
+        put(&file, &format!("{whole}\n{{\"type\":\"assis"));
+        assert!(!reader.resumable(&launch));
+        assert!(!reader.holds(&launch, "m1").held);
+    }
+
     #[test]
     fn the_runner_reads_the_servers_from_the_library_that_the_start_was_judged_from() {
         let dir = TestDir::new("reading-library-dir");

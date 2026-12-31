@@ -1341,6 +1341,88 @@ fn a_message_after_a_stop_that_may_wake_starts_a_new_run_at_once() {
 }
 
 #[test]
+fn a_start_awaited_for_a_message_that_a_run_refused_waits_as_a_crash_does_when_that_run_took_no_turn(
+) {
+    // W3: the run was started for a message and completed no turn; it died before the post arrived. Starting again at once would be a
+    // start without pause for an agent that dies at each start.
+    let for_message = vec![
+        opened_ev(Kind::Child, false),
+        wanted_ev(1, StartWhy::Message),
+        made_ev(1),
+        started_ev(1, "c1"),
+        StartAwaited {
+            why: StartWhy::Message,
+            yes: false,
+            may_miss: false,
+            for_message: true,
+        }
+        .into(),
+    ];
+    let (events, state) = after(for_message.clone(), ended_fact(1, Ending::Killed, 100));
+    assert_eq!(names(&events), ["RunEnded"], "no start at once");
+    let SessionEvent::RunEnded(e) = &events[0] else {
+        panic!()
+    };
+    assert_eq!(
+        (e.cause, e.plans, e.next_try),
+        (Cause::Crash, true, at(105))
+    );
+    assert_eq!(
+        (state.phase_name(), state.planned(), state.ends_in_a_row()),
+        ("waiting", Some(at(105)), 1)
+    );
+    // A run that completed a turn did its work: the message starts a new run at once.
+    let mut done = ended_fact(1, Ending::Killed, 100);
+    done.turn_completed = true;
+    assert_eq!(
+        names(&after(for_message.clone(), done).0),
+        ["RunEnded", "StartWanted"]
+    );
+    // After a stop it is at once, too.
+    let mut stopped = for_message[..4].to_vec();
+    stopped.push(
+        StopAsked {
+            run: run_name(1),
+            until: at(9),
+        }
+        .into(),
+    );
+    stopped.push(for_message[4].clone());
+    let (events, _) = after(stopped, ended_fact(1, Ending::Stopped, 100));
+    assert_eq!(names(&events), ["RunEnded", "StartWanted"]);
+}
+
+#[test]
+fn a_message_that_comes_while_a_resume_is_awaited_keeps_the_yes_and_what_may_be_missing() {
+    let awaited = then(
+        then(
+            running(),
+            vec![StopAsked {
+                run: run_name(1),
+                until: at(99),
+            }
+            .into()],
+        ),
+        vec![StartAwaited {
+            why: StartWhy::Resume,
+            yes: true,
+            may_miss: true,
+            for_message: false,
+        }
+        .into()],
+    );
+    let events = s(awaited).start(&message_cmd(""), at(5)).unwrap();
+    let [SessionEvent::StartAwaited(a)] = &events[..] else {
+        panic!("{events:?}")
+    };
+    assert_eq!(
+        (a.why, a.yes, a.may_miss, a.for_message),
+        (StartWhy::Resume, true, true, true),
+        "the resume keeps its permission, and something is owed too"
+    );
+}
+
+#[test]
 fn a_start_awaited_a_new_version_and_a_server_that_differs_start_again_at_once() {
     let awaited = then(
         running(),

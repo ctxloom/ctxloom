@@ -640,22 +640,33 @@ impl DefaultSession {
         }
         let yes = cmd.yes || self.yes;
         let may_miss = cmd.may_miss || self.may_miss;
+        // A start that is awaited already keeps what it was given: a message that comes meanwhile adds to it and takes nothing off. Another
+        // kind of start is the person's word and replaces it.
+        let (why, yes, may_miss, for_message) = match self.start_awaited.filter(|_| message) {
+            Some((why, was_yes, was_may_miss, was_for_message)) => (
+                why,
+                yes || was_yes,
+                may_miss || was_may_miss,
+                message || was_for_message,
+            ),
+            None => (cmd.why, yes, may_miss, message),
+        };
         let mut tx = Tx::new(self);
         match self.phase {
             _ if unheard || (self.lives() && self.run_ends()) => {
                 tx.push(StartAwaited {
-                    why: cmd.why,
+                    why,
                     yes,
                     may_miss,
-                    for_message: message,
+                    for_message,
                 });
             }
             Phase::Resting if self.unsettled => {
                 tx.push(StartAwaited {
-                    why: cmd.why,
+                    why,
                     yes,
                     may_miss,
-                    for_message: message,
+                    for_message,
                 });
                 let until = plus(now, self.waits().settle);
                 tx.push(RunnerLost {
@@ -1172,8 +1183,17 @@ impl DefaultSession {
         if fact.store_damaged {
             return Next::Rest;
         }
-        if let Some((why, yes, may_miss, _)) = self.start_awaited {
-            return Next::Start(why, yes, may_miss);
+        // What was awaited starts at once. Not a message that a run refused when that run was itself started for a message and completed no
+        // turn (W3): an agent that dies before its post arrives would be started without pause, so the growing wait counts. After a stop it
+        // is at once.
+        if let Some((why, yes, may_miss, for_message)) = self.start_awaited {
+            let without_pause = for_message
+                && self.for_message
+                && !fact.turn_completed
+                && ended.cause != Cause::Stopped;
+            if !without_pause {
+                return Next::Start(why, yes, may_miss);
+            }
         }
         if probe.sleeps || own {
             return Next::Rest;

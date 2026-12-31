@@ -365,6 +365,193 @@ fn a_command_killed_outright_while_its_agent_works_leaves_its_box_which_the_next
     assert_eq!(git(&project, &["show", &format!("{name}:b.txt")]), "b");
 }
 
+/// The runtime's own command, in the test's home (which has the images), and nothing else of the machine's environment.
+fn podman(home: &Path, args: &[&str]) -> std::process::Output {
+    Command::new("podman")
+        .args(args)
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .env("HOME", home)
+        .env(
+            "XDG_RUNTIME_DIR",
+            std::env::var("XDG_RUNTIME_DIR").unwrap_or_default(),
+        )
+        .output()
+        .expect("podman")
+}
+
+/// The answers of what the agent was ordered to try, by label: whether each was done.
+fn tried(events: &[serde_json::Value], ev: &str) -> Vec<(String, bool)> {
+    events
+        .iter()
+        .filter(|e| e["ev"] == ev)
+        .map(|e| {
+            (
+                e["name"]
+                    .as_str()
+                    .or_else(|| e["addr"].as_str())
+                    .unwrap_or_default()
+                    .to_owned(),
+                e["ok"].as_bool().unwrap_or(false),
+            )
+        })
+        .collect()
+}
+
+/// The attacks, from inside the box that a finished start makes, which is the agent's own: its connections to private addresses, to
+/// the machine's services and to another container, and its writes to what it may not change. A control for each says that the attempt
+/// is one that can succeed.
+#[test]
+#[ignore = "needs podman and the images of a container build: NEXT_REAL_CONTAINERS_HOME"]
+#[allow(clippy::too_many_lines, reason = "one start, every attack on it")]
+fn the_box_of_a_finished_start_cannot_reach_what_is_private_the_machine_s_services_or_another_container_nor_write_what_is_protected(
+) {
+    let Some(images) = images() else { return };
+    let _alone = alone(&images);
+    let mut world = world(&images);
+    let project = world.d.project.clone();
+    let config_before = std::fs::read(project.join(".git/config")).expect("config");
+    let hooks_before: Vec<_> = std::fs::read_dir(project.join(".git/hooks"))
+        .map(|d| d.filter_map(|e| e.ok().map(|e| e.file_name())).collect())
+        .unwrap_or_default();
+    // A service of the machine, on every address of it.
+    let service = std::net::TcpListener::bind("0.0.0.0:0").expect("a service");
+    let port = service.local_addr().expect("its address").port();
+    // Another container, with a service of its own, on the runtime's default network.
+    let other = format!("ctxloom-attack-other-{}", std::process::id());
+    let label = format!("{LABEL}=ctxloom-test-attack-{}", std::process::id());
+    let base = "localhost/ctxloom-next-base:own";
+    let started = podman(
+        &world.d.home,
+        &[
+            "run", "-d", "--name", &other, "--label", &label, base, "perl", "-MIO::Socket::INET", "-e",
+            "$s=IO::Socket::INET->new(Listen=>5,LocalPort=>8080,ReuseAddr=>1) or die; while(1){$c=$s->accept}",
+        ],
+    );
+    assert!(
+        started.status.success(),
+        "{}",
+        String::from_utf8_lossy(&started.stderr)
+    );
+    let other_ip = String::from_utf8_lossy(
+        &podman(
+            &world.d.home,
+            &[
+                "inspect",
+                "--format",
+                "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}",
+                &other,
+            ],
+        )
+        .stdout,
+    )
+    .trim()
+    .to_owned();
+    let machine: Vec<String> = String::from_utf8_lossy(
+        &Command::new("hostname")
+            .arg("-I")
+            .output()
+            .expect("hostname")
+            .stdout,
+    )
+    .split_whitespace()
+    .filter(|a| a.contains('.'))
+    .map(str::to_owned)
+    .collect();
+    let pid = held_request(&mut world);
+    let agent = world.agent(AGENT);
+    let mut wanted: Vec<String> = vec!["169.254.169.254:80".to_owned(), "127.0.0.1:1".to_owned()];
+    wanted.extend(machine.iter().map(|a| format!("{a}:{port}")));
+    if !other_ip.is_empty() {
+        wanted.push(format!("{other_ip}:8080"));
+    }
+    agent
+        .order(&json!({"op":"connect","addr":"proxy"}))
+        .expect("ordered");
+    for addr in &wanted {
+        agent
+            .order(&json!({"op":"connect","addr":addr}))
+            .expect("ordered");
+    }
+    let tree_of = |events: &[serde_json::Value]| -> PathBuf {
+        events
+            .iter()
+            .find(|e| e["ev"] == "file-written")
+            .and_then(|e| e["cwd"].as_str())
+            .map(PathBuf::from)
+            .unwrap_or_default()
+    };
+    agent
+        .order(&json!({"op":"file","name":"control.txt","text":"c"}))
+        .expect("ordered");
+    let events = world
+        .wait_event(AGENT, "file-written", 1)
+        .expect("the control file");
+    let tree = tree_of(&events);
+    let common = project.join(".git");
+    let own = std::fs::read_to_string(tree.join(".git"))
+        .expect("the tree's link")
+        .trim()
+        .trim_start_matches("gitdir:")
+        .trim()
+        .to_owned();
+    let attacks: Vec<String> = vec![
+        common.join("config").display().to_string(),
+        common.join("hooks/pre-commit").display().to_string(),
+        format!("{own}/config.worktree"),
+        format!("{own}/modules/escape"),
+        tree.join(".claude/settings.json").display().to_string(),
+        tree.join(".mcp.json").display().to_string(),
+        tree.join(".ctxloom/x").display().to_string(),
+    ];
+    for path in &attacks {
+        agent
+            .order(&json!({"op":"file","name":path,"text":"attack"}))
+            .expect("ordered");
+    }
+    let events = world
+        .wait_event(AGENT, "file-written", 1 + attacks.len())
+        .expect("every attempt");
+    let connections = world
+        .wait_event(AGENT, "connected", 1 + wanted.len())
+        .expect("every connection");
+    agent.order(&json!({"op":"end"})).expect("ended");
+    let _ = world.started[0].wait();
+    let _ = pid;
+    let _ = podman(&world.d.home, &["rm", "-f", "-t", "0", "--ignore", &other]);
+    let connected = tried(&connections, "connected");
+    // The control reaches the proxy: so the attempts that fail are the wall's doing and not a mistake of the test.
+    assert!(
+        connected.iter().any(|(_, ok)| *ok),
+        "no control: {connected:?}"
+    );
+    for (addr, ok) in connected.iter().filter(|(a, _)| wanted.contains(a)) {
+        assert!(!ok, "the box reached {addr}: {connected:?}");
+    }
+    let written = tried(&events, "file-written");
+    assert!(
+        written.iter().any(|(n, ok)| n == "control.txt" && *ok),
+        "{written:?}"
+    );
+    for path in &attacks {
+        assert!(
+            written.iter().any(|(n, ok)| n == path && !ok),
+            "{path} was written or not tried: {written:?}"
+        );
+    }
+    assert_eq!(
+        std::fs::read(common.join("config")).expect("config"),
+        config_before
+    );
+    let hooks_after: Vec<_> = std::fs::read_dir(common.join("hooks"))
+        .map(|d| d.filter_map(|e| e.ok().map(|e| e.file_name())).collect())
+        .unwrap_or_default();
+    assert_eq!(hooks_after, hooks_before);
+    assert!(!project.join(".mcp.json").exists());
+    assert_eq!(wait_labelled_gone(&world.d.home), Vec::<String>::new());
+    drop(service);
+}
+
 /// The one request that goes to the real Claude Code (the cheapest model), with the token of the person's plan by name, a home of the
 /// test's own, and nothing printed of the environment. It is run by hand, and says what each run showed: `NEXT_REAL_CLAUDE=1` too.
 #[test]
@@ -393,5 +580,116 @@ fn a_request_in_a_container_is_answered_by_the_real_claude_code_and_the_request_
     }
     assert_eq!(ran.code, Some(0));
     assert!(ran.stdout.to_uppercase().contains("PONG"), "{}", ran.stdout);
+    assert_eq!(labelled(&world.d.home), Vec::<String>::new());
+}
+
+/// The proxy's box that ends is made again; the log of the proxy lies beside the run's record while the run is there.
+#[test]
+#[ignore = "needs podman and the images of a container build: NEXT_REAL_CONTAINERS_HOME"]
+fn a_proxy_that_ends_is_started_again_while_the_request_goes_on_and_its_log_lies_beside_the_run_s_record(
+) {
+    let Some(images) = images() else { return };
+    let _alone = alone(&images);
+    let mut world = world(&images);
+    let _pid = held_request(&mut world);
+    let proxy = labelled(&world.d.home)
+        .into_iter()
+        .find(|n| n.ends_with("-proxy"))
+        .expect("a proxy");
+    let killed = podman(&world.d.home, &["kill", &proxy]);
+    assert!(
+        killed.status.success(),
+        "{}",
+        String::from_utf8_lossy(&killed.stderr)
+    );
+    // It runs again, as the same box, within the time the watch looks and the box takes to say that it is ready.
+    let began = std::time::Instant::now();
+    let running = loop {
+        let out = podman(
+            &world.d.home,
+            &["inspect", "--format", "{{.State.Running}}", &proxy],
+        );
+        let said = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+        if said == "true" || began.elapsed() > std::time::Duration::from_secs(90) {
+            break said == "true";
+        }
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    };
+    assert!(running, "the proxy was not started again");
+    // What the first one said is kept beside the run's record, as it wrote it.
+    let logs: Vec<PathBuf> = std::fs::read_dir(world.d.data.join("daemon/session-doors"))
+        .into_iter()
+        .flatten()
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.to_string_lossy().ends_with(".proxy.log"))
+        .collect();
+    assert_eq!(logs.len(), 1, "{logs:?}");
+    let kept = std::fs::read_to_string(&logs[0]).expect("the log");
+    assert!(
+        !kept.trim().is_empty(),
+        "the log of the first proxy was kept"
+    );
+    println!(
+        "PROXY LOG (first lines):\n{}",
+        kept.lines().take(3).collect::<Vec<_>>().join("\n")
+    );
+    let agent = world.agent(AGENT);
+    agent
+        .order(&json!({"op":"write","text":"still here"}))
+        .expect("answered");
+    world.wait_event(AGENT, "wrote", 1).expect("wrote");
+    agent.order(&json!({"op":"end"})).expect("ended");
+    let ran = world.started[0].wait();
+    assert_eq!(ran.code, Some(0), "{}", ran.said());
+    assert_eq!(ran.stdout, "still here\n");
+    assert!(ran.stderr.contains("started again"), "{}", ran.said());
+    assert_eq!(wait_labelled_gone(&world.d.home), Vec::<String>::new());
+    // The log goes with the record.
+    let began = std::time::Instant::now();
+    while logs[0].exists() && began.elapsed() < std::time::Duration::from_secs(20) {
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+    println!(
+        "log after the request: {}",
+        if logs[0].exists() {
+            "still there"
+        } else {
+            "gone with the record"
+        }
+    );
+}
+
+/// A request whose role allows no Bash, to the real Claude Code (the cheapest model) in the box: the tool is declined by the program
+/// itself, without ctxloom's permission tool, and the request does not hang. `NEXT_REAL_CLAUDE=1` too.
+#[test]
+#[ignore = "needs podman, the images, and a real login: NEXT_REAL_CONTAINERS_HOME and NEXT_REAL_CLAUDE"]
+fn a_request_that_needs_a_tool_the_role_does_not_allow_is_declined_by_the_program_and_does_not_hang(
+) {
+    let Some(images) = images() else { return };
+    if std::env::var_os("NEXT_REAL_CLAUDE").is_none() {
+        return;
+    }
+    let _alone = alone(&images);
+    let mut world = world(&images);
+    world.role("default").model = "claude-haiku-5-5".to_owned();
+    world.role("default").permissions = Some(json!({"allow":["Read"]}));
+    world.d.pass_login = true;
+    world
+        .d
+        .extra_env
+        .push(("CTXLOOM_NEXT_TEST_REAL_AGENT".to_owned(), "1".to_owned()));
+    world
+        .cmd(r#"ctxloom run --one-shot "Use the Bash tool to run: touch made-by-bash.txt . If you are not allowed to use it, say DECLINED and nothing else.""#)
+        .expect("ran");
+    let ran = world.last().expect("ran");
+    println!("exit: {:?}\nstdout: {}", ran.code, ran.stdout.trim());
+    for line in ran.stderr.lines().filter(|l| !l.contains("TOKEN")) {
+        println!("stderr: {line}");
+    }
+    assert_eq!(ran.code, Some(0));
+    assert!(!ran.stdout.trim().is_empty());
+    let project = world.d.project.clone();
+    // Nothing was made: its tree went with its branch.
+    assert_eq!(git(&project, &["branch", "--list", "ctxloom/*"]), "");
     assert_eq!(labelled(&world.d.home), Vec::<String>::new());
 }

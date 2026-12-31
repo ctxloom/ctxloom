@@ -139,7 +139,7 @@ impl ChildEngine for Claude {
     }
 
     fn command(&self, spec: &ChildSpec) -> Result<TurnCommand, ChildError> {
-        Ok(child_command(spec)?)
+        Ok(child_command_with(spec, self.callbacks)?)
     }
 
     fn stdio(&self) -> Stdio {
@@ -190,6 +190,15 @@ impl ChildEngine for Claude {
 
 /// The child's command: a turn's, streaming. Its stdin is the conversation.
 pub(crate) fn child_command(spec: &ChildSpec) -> Result<TurnCommand, EngineError> {
+    child_command_with(spec, true)
+}
+
+/// The child's command, with ctxloom's own tools (`callbacks`) or without them: an agent in a container has no ctxloom program, so its
+/// asks are not put to ctxloom's approval prompt, and the program declines what its permissions do not allow by itself.
+pub(crate) fn child_command_with(
+    spec: &ChildSpec,
+    callbacks: bool,
+) -> Result<TurnCommand, EngineError> {
     let request = TurnRequest {
         prompt: String::new(),
         home: spec.home.clone(),
@@ -223,7 +232,7 @@ pub(crate) fn child_command(spec: &ChildSpec) -> Result<TurnCommand, EngineError
     drive::push_mcp_config(&mut command.args, &request);
     drive::push_settings(&mut command.args, &request);
     // Its asks wait on the user through ctxloom's approval prompt (step 8).
-    if request.approval_prompt {
+    if request.approval_prompt && callbacks {
         drive::push_approval_prompt(&mut command.args);
     }
     drive::push_model_and_effort(&mut command.args, &request)?;

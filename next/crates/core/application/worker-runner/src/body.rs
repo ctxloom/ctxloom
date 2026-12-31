@@ -482,9 +482,11 @@ impl Shared {
             .map_err(|e| StartError::new(e.to_string()))?;
         let launch = match order.at {
             WorkerAt::Pipes => {
-                let mut command = self
-                    .eq
-                    .program
+                let program = match (order.role.place, &self.eq.in_box) {
+                    (Place::Container, Some(in_box)) => in_box,
+                    _ => &self.eq.program,
+                };
+                let mut command = program
                     .command(&spec)
                     .map_err(|e| StartError::new(e.to_string()))?;
                 if let Some(switch) = &switch {

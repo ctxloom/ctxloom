@@ -76,6 +76,9 @@ pub use program_ports::Program;
 #[derive(Clone)]
 pub struct Equipment {
     pub program: Arc<dyn Program>,
+    /// The same program's adapter for an agent in a container, where ctxloom's own program and tools are not: its command names none of
+    /// them. None: the program's own is used there too.
+    pub in_box: Option<Arc<dyn Program>>,
     /// How the program is fed in its terminal: a different object of the same program's adapter.
     pub wake: Arc<dyn TerminalWake>,
     pub launcher: Arc<dyn RunnerLauncher>,

@@ -19,7 +19,7 @@ use engine_ports::{
 use engine_test_support::Spawning;
 use file_system::{Fs, Rooted};
 
-use crate::child::{child_command, detail_of, read_line, Line};
+use crate::child::{child_command, child_command_with, detail_of, read_line, Line};
 use crate::Claude;
 
 /// Whether this host runs the tests' fake programs: unix, the one flavor
@@ -1161,4 +1161,19 @@ fn answered_nothing(text: &str, native: &str) -> ChildObservation {
             native_id: Some(native.to_string()),
         },
     }
+}
+
+/// An agent in a container has no ctxloom program to put its asks to: its command names no permission prompt tool, so the program
+/// declines what its permissions do not allow by itself (seen, with the real program, to answer and not to hang).
+#[test]
+fn a_command_without_callbacks_names_no_permission_prompt_tool() {
+    let has = |callbacks| {
+        child_command_with(&spec(""), callbacks)
+            .unwrap()
+            .args
+            .iter()
+            .any(|a| a == "--permission-prompt-tool")
+    };
+    assert!(has(true));
+    assert!(!has(false));
 }

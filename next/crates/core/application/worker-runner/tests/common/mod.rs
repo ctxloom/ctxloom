@@ -169,6 +169,7 @@ impl Wiring {
     pub fn equipment(&self) -> Equipment {
         let claude = Arc::new(Claude::new());
         Equipment {
+            in_box: None,
             program: claude,
             wake: Arc::new(TerminalWake),
             launcher: Arc::clone(&self.launcher),

@@ -872,6 +872,7 @@ impl Agent {
             }
             "mcp" => self.mcp_call(order),
             "file" => self.write_file(name, text),
+            "connect" => self.connect(order),
             "commit" => self.commit(text),
             "ask" => self.ask(order),
             "ask_on_screen" => {
@@ -1006,6 +1007,32 @@ impl Agent {
             failed => failed,
         };
         self.event(json!({"ev":"committed","ok":ok,"said":said}));
+    }
+
+    /// Tries a connection from where the agent is: `addr` is `host:port`, or `proxy` for the proxy that the environment names. It says
+    /// whether it was made, and reads and sends nothing.
+    fn connect(&self, order: &Value) {
+        use std::net::ToSocketAddrs as _;
+        let addr = order.get("addr").and_then(Value::as_str).unwrap_or("");
+        let named = match addr {
+            "proxy" => std::env::var("HTTPS_PROXY")
+                .ok()
+                .map(|url| {
+                    url.trim_start_matches("http://")
+                        .trim_end_matches('/')
+                        .to_owned()
+                })
+                .unwrap_or_default(),
+            other => other.to_owned(),
+        };
+        let reached = named
+            .to_socket_addrs()
+            .ok()
+            .and_then(|mut all| all.next())
+            .is_some_and(|to| {
+                std::net::TcpStream::connect_timeout(&to, std::time::Duration::from_secs(3)).is_ok()
+            });
+        self.event(json!({"ev":"connected","addr":named,"label":order.get("label").cloned().unwrap_or(Value::Null),"ok":reached}));
     }
 
     fn write_file(&self, name: &str, text: &str) {
